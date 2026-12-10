@@ -21,7 +21,7 @@ Prowl animation graphs are not Unity's Animator Controller. Transitions have no 
 - It needs an `Avatar`, or nothing animates.
 - Each frame it runs after every `Update` and before `LateUpdate`. Set parameters in `Update`. Override bones in `LateUpdate`.
 - `SetFloat`, `SetBool`, `SetInt`, `SetTrigger`, `ResetTrigger`, and the matching getters. A parameter must be declared in the graph.
-- Without a graph: `Play(clip)` or `Play("Fire")` (by name from `Clips`), `CrossFade(clip, normalizedStartTime, fadeDuration)` (so `CrossFade(clip, 0f, seconds)`). `PlayAutomatically` plays `Clips[0]`. There is no separate legacy Animation component.
+- Without a graph: `Play(clip)` or `Play("Fire")` (by name from `Clips`), `CrossFade(clip, normalizedStartTime, fadeDuration)` (so `CrossFade(clip, 0f, seconds)`). `Inertialize(clip, normalizedStartTime, blendTime)` jumps to the clip and smooths the jump in pose, velocity and root motion over `blendTime` while sampling only the new clip; prefer it to `CrossFade` when switching clips every few frames, as motion matching does. `PlayAutomatically` plays `Clips[0]`. There is no separate legacy Animation component.
 - Assign a graph with `set /Arms:Animator Graph Anim/Arms.animgraph`.
 - Call `Rebind()` after adding or removing bones under it.
 

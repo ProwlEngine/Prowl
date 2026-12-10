@@ -107,11 +107,7 @@ float PBR_RefractedAlpha(PBR_Closure c)
 // motion says, else geometry_opacity times transmission_weight
 float PBR_ReactiveCoverage(PBR_Closure c, PBR_Params p)
 {
-#if defined(PBR_THIN_WALLED) || defined(PBR_TIER_LITE)
-    return c.opacity * clamp(p.transmissionWeight, 0.0, 1.0);
-#else
-    return c.opacity;
-#endif
+    return PBR_THIN_WALLED || PBR_LITE ? c.opacity * clamp(p.transmissionWeight, 0.0, 1.0) : c.opacity;
 }
 
 // probes those PBR_FindProbes found for the closure
@@ -122,17 +118,17 @@ PBR_Transmitted PBR_GatherTransmitted(PBR_Closure c, PBR_Params p, Graphite_Prob
     t.pathLength = 0.0;
     float alpha = PBR_RefractedAlpha(c);
 
-#ifdef PBR_THIN_WALLED
     vec3 R = -c.view;
-#else
-    vec3 R = PBR_RefractedDirection(c, c.refractionEta);
-    float muT = max(-dot(R, c.normal), 1e-4);
-#endif
+    float muT = 1.0;
+    if (!PBR_THIN_WALLED)
+    {
+        R = PBR_RefractedDirection(c, c.refractionEta);
+        muT = max(-dot(R, c.normal), 1e-4);
+    }
 
 #ifdef PBR_TIER_LITE
-#ifndef PBR_THIN_WALLED
-    t.pathLength = max(p.transmissionDepth, 0.0) / muT;
-#endif
+    if (!PBR_THIN_WALLED)
+        t.pathLength = max(p.transmissionDepth, 0.0) / muT;
     vec3 unscattered = pbr_ProbesAlong(probes, R, alpha);
 #else
     vec2 uv = Graphite_ScreenUV();
@@ -141,16 +137,16 @@ PBR_Transmitted PBR_GatherTransmitted(PBR_Closure c, PBR_Params p, Graphite_Prob
     float sceneDepth = Graphite_FetchSceneDepth(uv);
     float behind = sceneDepth > 0.0 ? clamp(dot(Graphite_SceneRelativePosition(uv), ray) - front, 0.0, PBR_FAR_LEVER) : PBR_FAR_LEVER;
     float travel = 0.0;
-#ifndef PBR_THIN_WALLED
-    float back = Graphite_FetchBackDepth(uv);
-    if (back > front)
-        travel = (min(back, front + behind) - front) * abs(dot(c.geomNormal, ray)) / muT;
-    t.pathLength = back > front ? travel : max(p.transmissionDepth, 0.0) / muT;
-#endif
+    if (!PBR_THIN_WALLED)
+    {
+        float back = Graphite_FetchBackDepth(uv);
+        if (back > front)
+            travel = (min(back, front + behind) - front) * abs(dot(c.geomNormal, ray)) / muT;
+        t.pathLength = back > front ? travel : max(p.transmissionDepth, 0.0) / muT;
+    }
     vec3 exit = c.position + R * travel;
     vec3 unscattered;
-#ifndef PBR_THIN_WALLED
-    if (p.transmissionDispersionScale > 0.0)
+    if (!PBR_THIN_WALLED && p.transmissionDispersionScale > 0.0)
     {
         vec3 eta = PBR_DispersedEta(c.refractionEta, p.transmissionDispersionScale, p.transmissionDispersionAbbeNumber);
         for (int k = 0; k < 3; k++)
@@ -161,13 +157,11 @@ PBR_Transmitted PBR_GatherTransmitted(PBR_Closure c, PBR_Params p, Graphite_Prob
         }
     }
     else
-#endif
         unscattered = pbr_ViewBehind(probes, exit, R, alpha, behind);
 #endif
 
     t.light = unscattered;
-#ifndef PBR_THIN_WALLED
-    if (p.transmissionDepth > 0.0)
+    if (!PBR_THIN_WALLED && p.transmissionDepth > 0.0)
     {
         vec3 extinction, albedo;
         PBR_VolumeCoefficients(p, extinction, albedo);
@@ -188,6 +182,5 @@ PBR_Transmitted PBR_GatherTransmitted(PBR_Closure c, PBR_Params p, Graphite_Prob
 #endif
         }
     }
-#endif
     return t;
 }

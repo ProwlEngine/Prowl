@@ -26,7 +26,7 @@ public sealed class BakedVariants : IShaderCompiler
     }
 
     private const uint Magic = 0x56424750; // PGBV
-    private const int Version = 2;
+    private const int Version = 3;
 
     private readonly ConcurrentDictionary<(string Name, ulong Hash), Pass> _passes = new();
 
@@ -102,6 +102,7 @@ public sealed class BakedVariants : IShaderCompiler
                 writer.Write(axis.Name);
                 writer.Write((int)axis.Scope);
                 writer.Write(axis.IsToggle);
+                writer.Write(axis.IsConstant);
                 writer.Write(axis.Values.Count);
                 foreach (string value in axis.Values)
                     writer.Write(value);
@@ -164,10 +165,11 @@ public sealed class BakedVariants : IShaderCompiler
                 string axis = reader.ReadString();
                 VariantScope scope = (VariantScope)reader.ReadInt32();
                 bool toggle = reader.ReadBoolean();
+                bool constant = reader.ReadBoolean();
                 string[] values = new string[reader.ReadInt32()];
                 for (int v = 0; v < values.Length; v++)
                     values[v] = reader.ReadString();
-                axes[a] = toggle ? VariantSpace.Toggle(axis, scope) : new VariantSpace(axis, values, scope);
+                axes[a] = toggle ? VariantSpace.Toggle(axis, scope, constant) : new VariantSpace(axis, values, scope, constant);
             }
             ShaderGlobal[] globals = new ShaderGlobal[reader.ReadInt32()];
             for (int g = 0; g < globals.Length; g++)

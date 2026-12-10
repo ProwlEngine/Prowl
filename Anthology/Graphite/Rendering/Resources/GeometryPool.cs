@@ -182,6 +182,9 @@ internal sealed class MeshPlacement
     public required SubMesh[] SubMeshes;
     public required AABB Bounds;
 
+    /// <summary>Whether the vertices are another mesh's, so only the indices and chunks are this placement's own.</summary>
+    public bool SharesVertices;
+
     /// <summary>First index of the mesh in its page's index buffer. Chunk index starts are relative to it.</summary>
     public uint IndexBase => Indices.Offset;
 
@@ -258,6 +261,10 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
     private readonly List<(ulong Execution, MeshPlacement Placement)> _retiringRanges = [];
     private readonly List<(ulong Execution, int Id)> _retiringIds = [];
 
+    // Meshes drawing another's vertices, by that mesh, with their layouts to place again whenever it moves
+    private readonly Dictionary<GpuMesh, List<(GpuMesh Mesh, MeshLayout Layout)>> _dependents = [];
+    private readonly List<(GpuMesh Mesh, MeshLayout Layout)> _deferred = [];
+
     public List<GeometryPage> Pages { get; } = [];
 
     public GpuTable Chunks { get; } = GpuTable.Of<ChunkRecord>(device, store, "Graphite.ChunkTable", 1024);
@@ -307,6 +314,8 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
             (GpuMesh Mesh, int Stream, uint[] Words) write = _streamWrites[i];
             if (write.Mesh.IsDisposed)
                 continue;
+            if (write.Mesh.Placement is { SharesVertices: true })
+                continue;
             if (write.Mesh.Placement is not { } placement || waiting.Contains(write.Mesh))
             {
                 _streamWrites[kept++] = write;
@@ -344,6 +353,7 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                     Meshes.Set((uint)mesh.Id, default(MeshRecord));
                     _retiringIds.Add((lastDispatched, mesh.Id));
                     changed.Add(mesh);
+                    Forget(mesh, lastDispatched, changed);
                     continue;
                 }
 
@@ -354,8 +364,26 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                 if (spent > 0 && spent + bytes > budgetBytes)
                     break;
 
-                Release(mesh, lastDispatched);
-                MeshPlacement placement = Place(layout.StreamsPresent, layout.VertexCount, (uint)layout.Indices.Length, layout.Chunks, layout.SubMeshes, layout.Bounds, layout.BlendFrames);
+                MeshPlacement placement;
+                if (layout.VertexSource is { } source)
+                {
+                    Depend(source, mesh, layout);
+                    if (source.IsDisposed || source.Placement is not { SharesVertices: false } shared || shared.VertexCount != layout.VertexCount
+                        || PlaceShared(shared, layout) is not { } own)
+                    {
+                        Release(mesh, lastDispatched);
+                        if (!source.IsDisposed)
+                            _deferred.Add((mesh, layout));
+                        continue;
+                    }
+                    Release(mesh, lastDispatched);
+                    placement = own;
+                }
+                else
+                {
+                    Release(mesh, lastDispatched);
+                    placement = Place(layout.StreamsPresent, layout.VertexCount, (uint)layout.Indices.Length, layout.Chunks, layout.SubMeshes, layout.Bounds, layout.BlendFrames);
+                }
                 placement.BlendShapes = layout.BlendShapes;
                 Write(uploader, placement, layout);
                 WriteChunks(mesh.Id, placement);
@@ -363,9 +391,20 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                 mesh.Placement = placement;
                 changed.Add(mesh);
                 spent += bytes;
+                if (_dependents.TryGetValue(mesh, out List<(GpuMesh Mesh, MeshLayout Layout)>? dependents))
+                {
+                    foreach ((GpuMesh dependent, MeshLayout dependentLayout) in dependents)
+                        _pending.Add((dependent, dependentLayout));
+                }
             }
 
             _pending.RemoveRange(0, applied);
+            foreach ((GpuMesh deferred, MeshLayout deferredLayout) in _deferred)
+            {
+                if (deferred.Placement == null)
+                    _pending.Add((deferred, deferredLayout));
+            }
+            _deferred.Clear();
             ApplyStreamWrites(uploader, changed);
         }
 
@@ -412,7 +451,8 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                 continue;
 
             GeometryPage page = Pages[placement.Page];
-            page.VertexWords.Free(placement.Vertices);
+            if (!placement.SharesVertices)
+                page.VertexWords.Free(placement.Vertices);
             page.IndexSpace.Free(placement.Indices);
             _chunkSpace.Free(placement.ChunkRange);
             _retiringRanges.RemoveAt(i);
@@ -427,6 +467,55 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                 _freeIds.Push(_retiringIds[i].Id);
             _retiringIds.RemoveAt(i);
         }
+    }
+
+    // A mesh that draws another's vertices is placed again whenever that one is
+    private void Depend(GpuMesh source, GpuMesh mesh, MeshLayout layout)
+    {
+        if (!_dependents.TryGetValue(source, out List<(GpuMesh Mesh, MeshLayout Layout)>? list))
+            _dependents[source] = list = [];
+        int at = list.FindIndex(d => d.Mesh == mesh);
+        if (at >= 0)
+            list[at] = (mesh, layout);
+        else
+            list.Add((mesh, layout));
+    }
+
+    // A freed mesh stops following its source, and meshes drawing its vertices stop drawing
+    private void Forget(GpuMesh mesh, ulong execution, List<GpuMesh> changed)
+    {
+        foreach (List<(GpuMesh Mesh, MeshLayout Layout)> list in _dependents.Values)
+            list.RemoveAll(d => d.Mesh == mesh);
+        if (!_dependents.Remove(mesh, out List<(GpuMesh Mesh, MeshLayout Layout)>? dependents))
+            return;
+        foreach ((GpuMesh dependent, MeshLayout _) in dependents)
+        {
+            Release(dependent, execution);
+            changed.Add(dependent);
+        }
+    }
+
+    // Indices and chunks in the page of the source's vertices, which this placement reads, or null when the page is full
+    private MeshPlacement? PlaceShared(MeshPlacement source, MeshLayout layout)
+    {
+        if (!Pages[source.Page].IndexSpace.TryAllocate(Math.Max(1, (uint)layout.Indices.Length), 1, out RangeAllocation indices))
+            return null;
+        if (!_chunkSpace.TryAllocate((uint)Math.Max(1, layout.Chunks.Length), 1, out RangeAllocation chunkRange))
+            throw new InvalidOperationException("The chunk table is full.");
+        return new MeshPlacement
+        {
+            Page = source.Page,
+            Vertices = default,
+            Indices = indices,
+            ChunkRange = chunkRange,
+            Bounds = layout.Bounds,
+            StreamOffsets = source.StreamOffsets,
+            StreamsPresent = source.StreamsPresent,
+            VertexCount = source.VertexCount,
+            Chunks = layout.Chunks,
+            SubMeshes = layout.SubMeshes,
+            SharesVertices = true,
+        };
     }
 
     private void Release(GpuMesh mesh, ulong execution)
@@ -537,7 +626,7 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
     private void Write(Uploader uploader, MeshPlacement placement, MeshLayout layout)
     {
         GeometryPage page = Pages[placement.Page];
-        for (int s = 0; s < MeshLayout.StreamCount; s++)
+        for (int s = 0; s < MeshLayout.StreamCount && !placement.SharesVertices; s++)
         {
             if (layout.Streams[s] is { } stream)
                 uploader.Write(page.Vertices, placement.StreamOffsets[s], stream);

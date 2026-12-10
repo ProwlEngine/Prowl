@@ -544,7 +544,7 @@ internal sealed class AnimationGraphView : GraphView<GraphNodeRecord>
         if (font == null) return;
 
         ctx.Paper.Box(ctx.Id("summary")).Width(ctx.Paper.Percent(100)).Height(ctx.Paper.Percent(100))
-            .Margin(9f, 9f, 0, 0).IsNotInteractable()
+            .Margin(9f, 0).IsNotInteractable()
             .Text(summary, font).FontSize(11f)
             .TextColor(EditorTheme.Ink400).Alignment(TextAlignment.MiddleLeft);
     }
@@ -731,7 +731,7 @@ internal sealed class AnimationGraphStateView : GraphCanvas
         if (font == null) return;
 
         ctx.Paper.Box(ctx.Id("pose")).Width(ctx.Paper.Percent(100)).Height(ctx.Paper.Percent(100))
-            .Margin(ctx.S(9f), ctx.S(9f), 0, 0).IsNotInteractable()
+            .Margin(ctx.S(9f), 0).IsNotInteractable()
             .Text(text, font).FontSize(ctx.S(11f))
             .TextColor(EditorTheme.Ink400).Alignment(TextAlignment.MiddleLeft);
     }

@@ -1,6 +1,6 @@
 // The volumetric fog over the drawn scene: every pixel takes the fog between the camera and the opaque surface it
 // shows, pixels with none the fog grid's whole column. Transparent surfaces are fogged as what lies behind them.
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 #include "Graphite/VolumetricFog.glsl"
 
 uniform GRAPHITE_SCREEN_TEXTURE _FogSceneDepth;

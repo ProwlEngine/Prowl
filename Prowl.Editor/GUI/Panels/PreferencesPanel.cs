@@ -70,7 +70,7 @@ public class PreferencesPanel : DockPanel
 
         using (paper.Column("pref_outer").Width(width).Height(height).Clip().Enter())
         {
-            using (paper.Box("pref_search_w").Width(width).Height(searchH).Padding(m.PaddingLarge, m.PaddingLarge, m.Padding, m.Padding).Enter())
+            using (paper.Box("pref_search_w").Width(width).Height(searchH).Padding(m.PaddingLarge, m.Padding).Enter())
                 Origami.SearchField(paper, "pref_search", _search, v => _search = v, Loc.Get("pref.search_all")).Show();
             paper.Box("pref_hdiv").Height(1).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
 
@@ -192,7 +192,7 @@ public class PreferencesPanel : DockPanel
         EditorGUI.SectionHeader(paper, "pref_sec_hdr", section.Name, first: true);
 
         using (paper.Row("pref_sec_actions").Height(EditorTheme.RowHeight).PaddingLeft(Origami.Current.Metrics.PaddingLarge)
-            .Margin(0, 0, 0, EditorTheme.Padding * 2).Enter())
+            .MarginBottom(EditorTheme.Padding * 2).Enter())
             Origami.Button(paper, "pref_sec_reset", $"{EditorIcons.RotateLeft}  {Loc.Get("pref.reset_section")}", () => Preferences.Reset(section)).Show();
 
         if (section.ProjectOverridable && Projects.Project.Current != null)
@@ -230,9 +230,8 @@ public class PreferencesPanel : DockPanel
 
     // Only applies outside play mode; the game gets an unpaced loop and sets its own.
     private static readonly int[] s_frameRates = [0, 30, 60, 120, 144, 240];
-    private static readonly string[] s_frameRateNames = ["Unlimited", "30", "60", "120", "144", "240"];
     private static readonly int[] s_unfocusedFrameRates = [0, 5, 10, 15, 30, 60];
-    private static readonly string[] s_unfocusedFrameRateNames = ["Same as Focused", "5", "10", "15", "30", "60"];
+    private static readonly int[] s_thumbnailSizes = [32, 64, 128];
 
     private static void DrawGeneral(Paper paper, EditorSettings s)
     {
@@ -254,41 +253,37 @@ public class PreferencesPanel : DockPanel
             v => { s.ReimportOnFocusOnly = v; s.Save(); });
 
 
-        string[] thumbOptions = ["32x32", "64x64", "128x128"];
-        int thumbIndex = s.ThumbnailSize switch { 64 => 1, 128 => 2, _ => 0 };
         EditorGUI.SettingsRow(paper, "pref_thumb_size", Loc.Get("pref.thumbnail_size"), () =>
-            Origami.Dropdown(paper, "pref_thumb_size_v", thumbIndex,
+            EditorGUI.NumericDropdown(paper, "pref_thumb_size_v", s.ThumbnailSize,
                 v =>
                 {
-                    s.ThumbnailSize = v switch { 1 => 64, 2 => 128, _ => 32 };
+                    s.ThumbnailSize = v;
                     s.Save();
                     EditorAssetBackend.Instance?.RegenerateThumbnails();
-                }, thumbOptions).Show());
+                }, s_thumbnailSizes, static v => $"{v}x{v}").Show());
 
         EditorGUI.SectionHeader(paper, "pref_gen_perf", Loc.Get("pref.performance"));
 
         EditorGUI.SettingsToggle(paper, "pref_vsync", Loc.Get("pref.vsync"), s.VSync,
             v => { s.VSync = v; s.Save(); EditorApplication.ApplyFramePacing(); });
 
-        int fpsIndex = Array.IndexOf(s_frameRates, s.TargetFrameRate);
         EditorGUI.SettingsRow(paper, "pref_fps_limit", Loc.Get("pref.frame_rate_limit"), () =>
-            Origami.Dropdown(paper, "pref_fps_limit_v", fpsIndex < 0 ? 0 : fpsIndex,
+            EditorGUI.NumericDropdown(paper, "pref_fps_limit_v", Math.Max(s.TargetFrameRate, 0),
                 v =>
                 {
-                    s.TargetFrameRate = s_frameRates[v];
+                    s.TargetFrameRate = v;
                     s.Save();
                     EditorApplication.ApplyFramePacing();
-                }, s_frameRateNames).Show());
+                }, s_frameRates, static v => v > 0 ? v.ToString() : "Unlimited").Show());
 
-        int unfocusedIndex = Array.IndexOf(s_unfocusedFrameRates, s.UnfocusedFrameRate);
         EditorGUI.SettingsRow(paper, "pref_unfocused_fps", Loc.Get("pref.unfocused_frame_rate"), () =>
-            Origami.Dropdown(paper, "pref_unfocused_fps_v", unfocusedIndex < 0 ? 0 : unfocusedIndex,
+            EditorGUI.NumericDropdown(paper, "pref_unfocused_fps_v", Math.Max(s.UnfocusedFrameRate, 0),
                 v =>
                 {
-                    s.UnfocusedFrameRate = s_unfocusedFrameRates[v];
+                    s.UnfocusedFrameRate = v;
                     s.Save();
                     EditorApplication.ApplyFramePacing();
-                }, s_unfocusedFrameRateNames).Show());
+                }, s_unfocusedFrameRates, static v => v > 0 ? v.ToString() : "Same as Focused").Show());
 
         EditorGUI.SectionHeader(paper, "pref_gen_cli", Loc.Get("pref.cli"));
         EditorGUI.SettingsToggle(paper, "pref_cli_eval", Loc.Get("pref.cli_allow_eval"), s.AllowCliEval,
@@ -380,7 +375,7 @@ public class PreferencesPanel : DockPanel
                         {
                             case "presets":
                                 using (paper.Column("pref_theme_pr_center").Height(UnitValue.Auto)
-                                    .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                                    .Margin(0, UnitValue.StretchOne).Enter())
                                     DrawThemePresets(paper, font, s, theme);
                                 break;
                             case "colors":  DrawThemeColors(paper, s, theme); break;
@@ -411,8 +406,8 @@ public class PreferencesPanel : DockPanel
             width: w, rowHeight: 34f,
             footer: () =>
             {
-                using (paper.Row("pref_thr_note").Height(UnitValue.Auto).Margin(0, 0, 10, 0)
-                    .Rounded(Origami.Current.Metrics.ContainerRounding).Padding(10, 10, 9, 9)
+                using (paper.Row("pref_thr_note").Height(UnitValue.Auto).MarginTop(10)
+                    .Rounded(Origami.Current.Metrics.ContainerRounding).Padding(10, 9)
                     .BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).IsNotInteractable().Enter())
                     paper.Box("pref_thr_note_t").Height(UnitValue.Auto).IsNotInteractable()
                         .Text(Loc.Get("pref.theme_note"), font)
@@ -424,7 +419,7 @@ public class PreferencesPanel : DockPanel
     // Footer shown on every category: Reset (left), Import / Export / Apply (right).
     private static void DrawThemeFooter(Paper paper, EditorSettings s, EditorThemeData theme, float h)
     {
-        using (paper.Row("pref_theme_footer").Height(h).Padding(PAD * 2, PAD * 2, 0, 0).Gap(SP * 2).Enter())
+        using (paper.Row("pref_theme_footer").Height(h).Padding(PAD * 2, 0).Gap(SP * 2).Enter())
         {
             EditorGUI.Chip(paper, "pref_ft_reset", $"{EditorIcons.RotateLeft}  {Loc.Get("pref.reset_default")}", () => s.ResetTheme());
 
@@ -515,7 +510,7 @@ public class PreferencesPanel : DockPanel
             PresetCard(paper, font, $"pref_ly_c{i}", l.Name, l.Matches(theme), () => ApplyLayout(s, l), id =>
             {
                 float pillRound = l.Roundness * 0.6f;
-                using (paper.Row(id).Height(34).Rounded(l.Roundness).Padding(l.Padding, l.Padding, l.Padding, l.Padding).Gap(l.Spacing)
+                using (paper.Row(id).Height(34).Rounded(l.Roundness).Padding(l.Padding).Gap(l.Spacing)
                     .BackgroundColor(EditorTheme.Popover).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).IsNotInteractable().Enter())
                 {
                     paper.Box($"{id}_a").Rounded(pillRound)
@@ -538,7 +533,7 @@ public class PreferencesPanel : DockPanel
 
     private static void ThemeSwatch(Paper paper, string id, Color bg, Color accent, Color accent2, Color panel, Color text)
     {
-        using (paper.Row(id).Height(34).Rounded(EditorTheme.Roundness).Padding(6, 6, 6, 6).Gap(4)
+        using (paper.Row(id).Height(34).Rounded(EditorTheme.Roundness).Padding(6).Gap(4)
             .BackgroundColor(bg).IsNotInteractable().Enter())
         {
             paper.Box($"{id}_a").Rounded(Origami.Current.Metrics.SmallRounding)
@@ -591,7 +586,7 @@ public class PreferencesPanel : DockPanel
     {
         for (int r = 0; r * PresetColumns < count; r++)
         {
-            using (paper.Row($"{id}_row{r}").Height(UnitValue.Auto).Margin(0, 0, 0, SP * 2).Gap(SP * 2).Enter())
+            using (paper.Row($"{id}_row{r}").Height(UnitValue.Auto).MarginBottom(SP * 2).Gap(SP * 2).Enter())
             {
                 for (int c = 0; c < PresetColumns; c++)
                 {
@@ -607,7 +602,7 @@ public class PreferencesPanel : DockPanel
         Action? onDelete = null)
     {
         ElementBuilder card = paper.Column(id).Height(UnitValue.Auto).Rounded(Origami.Current.Metrics.ContainerRounding)
-            .Padding(PAD, PAD, PAD, PAD).Gap(SP * 1.5f)
+            .Padding(PAD).Gap(SP * 1.5f)
             .BackgroundColor(on ? EditorTheme.Selected : EditorTheme.Glass)
             .BorderColor(on ? EditorTheme.Accent : EditorTheme.BorderSoft).BorderWidth(on ? 2 : 1)
             .Hovered.BorderColor(on ? EditorTheme.Accent : EditorTheme.BorderStrong).End()
@@ -862,31 +857,31 @@ public class PreferencesPanel : DockPanel
         Color surface = EditorTheme.Neutral300;
         const float CardH = 208f;
 
-        using (paper.Column("pref_pv").Width(w).Padding(PAD * 2, PAD * 2, PAD * 2, PAD * 2)
+        using (paper.Column("pref_pv").Width(w).Padding(PAD * 2)
             .BackgroundColor(Color.FromArgb(36, 0, 0, 0)).Enter())
-        using (paper.Column("pref_pv_center").Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(SP * 2).Enter())
+        using (paper.Column("pref_pv_center").Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Gap(SP * 2).Enter())
         {
             using (paper.Column("pref_pv_card").Height(CardH).Rounded(Origami.Current.Metrics.ContainerRounding).Clip()
                 .DropShadow(0, 10, 26, -6, EditorTheme.Shadow)
                 .BackgroundColor(EditorTheme.Neutral200).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
             {
                 // Titlebar
-                using (paper.Row("pref_pv_title").Height(30).Padding(PAD, PAD, 0, 0).Gap(SP * 1.5f)
+                using (paper.Row("pref_pv_title").Height(30).Padding(PAD, 0).Gap(SP * 1.5f)
                     .BackgroundColor(surface).Enter())
                 {
-                    paper.Box("pref_pv_logo").Width(13).Height(13).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(radius * 0.5f)
+                    paper.Box("pref_pv_logo").Width(13).Height(13).Margin(0, UnitValue.StretchOne).Rounded(radius * 0.5f)
                         .BackgroundColor(EditorTheme.Accent).IsNotInteractable();
-                    paper.Box("pref_pv_name").Margin(SP, 0, 0, 0).IsNotInteractable()
+                    paper.Box("pref_pv_name").MarginLeft(SP).IsNotInteractable()
                         .Text("Prowl", font).TextColor(EditorTheme.Ink500).FontSize(EditorTheme.FontSizeSmall)
                         .Alignment(TextAlignment.MiddleLeft);
                     for (int i = 0; i < 3; i++)
-                        paper.Box($"pref_pv_wdot{i}").Width(7).Height(7).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(4)
+                        paper.Box($"pref_pv_wdot{i}").Width(7).Height(7).Margin(0, UnitValue.StretchOne).Rounded(4)
                             .BackgroundColor(i == 2 ? EditorTheme.Red400 : EditorTheme.Ink200).IsNotInteractable();
                 }
                 EditorGUI.Divider(paper, "pref_pv_td");
 
                 // Toolbar
-                using (paper.Row("pref_pv_tool").Height(28).Padding(PAD, PAD, 0, 0).Gap(PAD * 2)
+                using (paper.Row("pref_pv_tool").Height(28).Padding(PAD, 0).Gap(PAD * 2)
                     .BackgroundColor(EditorTheme.Neutral200).Enter())
                 {
                     paper.Box("pref_pv_file").Width(UnitValue.Auto).IsNotInteractable()
@@ -895,7 +890,7 @@ public class PreferencesPanel : DockPanel
                     paper.Box("pref_pv_edit").IsNotInteractable()
                         .Text(Loc.Get("menu.edit"), font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
                         .Alignment(TextAlignment.MiddleLeft);
-                    paper.Box("pref_pv_play").Width(20).Height(18).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(radius * 0.5f)
+                    paper.Box("pref_pv_play").Width(20).Height(18).Margin(0, UnitValue.StretchOne).Rounded(radius * 0.5f)
                         .Glow(0, 0, 12, 0, Color.FromArgb(170, EditorTheme.Accent))
                         .BackgroundColor(EditorTheme.Accent).IsNotInteractable()
                         .Text(EditorIcons.Play, font).TextColor(Color.White).FontSize(EditorTheme.FontSizeSmall)
@@ -903,12 +898,12 @@ public class PreferencesPanel : DockPanel
                 }
 
                 // Body: mini Hierarchy + Inspector
-                using (paper.Row("pref_pv_body").Padding(EditorTheme.DockPadding, EditorTheme.DockPadding, EditorTheme.DockPadding, EditorTheme.DockPadding).Gap(EditorTheme.DockPadding).Enter())
+                using (paper.Row("pref_pv_body").Padding(EditorTheme.DockPadding).Gap(EditorTheme.DockPadding).Enter())
                 {
                     // Hierarchy
                     using (paper.Column("pref_pv_hier").Rounded(radius).Clip()
                         .BackgroundColor(surface).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
-                        .Padding(PAD, PAD, PAD, PAD).Gap(SP).Enter())
+                        .Padding(PAD).Gap(SP).Enter())
                     {
                         paper.Box("pref_pv_hh").Height(16).IsNotInteractable()
                             .Text(Loc.Get("panel.hierarchy"), font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
@@ -918,12 +913,12 @@ public class PreferencesPanel : DockPanel
                         {
                             bool sel = i == 0;
                             using (paper.Row($"pref_pv_hi{i}").Height(18).Rounded(radius * 0.5f)
-                                .Padding(SP, SP, 0, 0).Gap(SP)
+                                .Padding(SP, 0).Gap(SP)
                                 .BackgroundColor(sel ? EditorTheme.Selected : Color.Transparent).Enter())
                             {
-                                paper.Box($"pref_pv_hd{i}").Width(7).Height(7).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(radius * 0.5f)
+                                paper.Box($"pref_pv_hd{i}").Width(7).Height(7).Margin(0, UnitValue.StretchOne).Rounded(radius * 0.5f)
                                     .BackgroundColor(sel ? EditorTheme.Accent : EditorTheme.Blue400).IsNotInteractable();
-                                paper.Box($"pref_pv_hn{i}").Margin(SP * 0.5f, 0, 0, 0).IsNotInteractable()
+                                paper.Box($"pref_pv_hn{i}").MarginLeft(SP * 0.5f).IsNotInteractable()
                                     .Text(items[i], font).TextColor(sel ? EditorTheme.Ink500 : EditorTheme.Ink400)
                                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
                             }
@@ -933,7 +928,7 @@ public class PreferencesPanel : DockPanel
                     // Inspector
                     using (paper.Column("pref_pv_insp").Rounded(radius).Clip()
                         .BackgroundColor(surface).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
-                        .Padding(PAD, PAD, PAD, PAD).Gap(SP * 1.5f).Enter())
+                        .Padding(PAD).Gap(SP * 1.5f).Enter())
                     {
                         paper.Box("pref_pv_ih").Height(16).IsNotInteractable()
                             .Text(Loc.Get("panel.inspector"), font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
@@ -1037,7 +1032,7 @@ public class PreferencesPanel : DockPanel
                 int changed = ShortcutManager.ShortcutsIn(group.Category).Count(s => s.Override != null);
                 string label = changed > 0 ? $"{group.DisplayName}  {changed}" : group.DisplayName;
                 string category = group.Category;
-                paper.Box("pref_sc_tab", i).Width(UnitValue.Auto).Height(EditorTheme.RowHeight + 2).Padding(12, 12, 0, 0)
+                paper.Box("pref_sc_tab", i).Width(UnitValue.Auto).Height(EditorTheme.RowHeight + 2).Padding(12, 0)
                     .Rounded(EditorTheme.Roundness)
                     .BackgroundColor(active ? EditorTheme.Selected : EditorTheme.Glass)
                     .BorderColor(active ? EditorTheme.Accent : EditorTheme.BorderSoft).BorderWidth(1)
@@ -1051,7 +1046,7 @@ public class PreferencesPanel : DockPanel
         if (ShortcutManager.ShortcutsIn(selected.Category).Any(s => s.Override != null))
         {
             string category = selected.Category;
-            using (paper.Row("pref_sc_grp_actions").Height(EditorTheme.RowHeight + 4).PaddingLeft(m.PaddingLarge).Margin(0, 0, 6, 0).Enter())
+            using (paper.Row("pref_sc_grp_actions").Height(EditorTheme.RowHeight + 4).PaddingLeft(m.PaddingLarge).MarginTop(6).Enter())
                 Origami.Button(paper, "pref_sc_grp_rst", $"{EditorIcons.RotateLeft}  {Loc.Get("inspector.reset")} {selected.DisplayName}", () =>
                 {
                     foreach (ShortcutDefinition s in ShortcutManager.ShortcutsIn(category).ToList())

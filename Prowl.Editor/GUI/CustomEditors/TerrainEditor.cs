@@ -58,6 +58,9 @@ public class TerrainEditor : CustomEditor
     public static int ActiveDetailIndex { get; set; }
     public static int ActiveTreePrototype { get; set; }
 
+    // The heightmap sizes offered, each a power of two plus one.
+    private static readonly int[] s_heightmapResolutions = [33, 65, 129, 257, 513, 1025, 2049, 4097];
+
     // Instance state
     private TerrainComponent? _terrain;
 
@@ -103,7 +106,7 @@ public class TerrainEditor : CustomEditor
             using (paper.Row($"{id}_railwrap").Width(UnitValue.Auto).Height(UnitValue.StretchOne).Enter())
             {
                 using (paper.Column($"{id}_rail").Width(UnitValue.Auto).Height(UnitValue.StretchOne)
-                    .Padding(6, 6, 6, 6).BackgroundColor(SColor.FromArgb(51, 0, 0, 0)).Enter())
+                    .Padding(6).BackgroundColor(SColor.FromArgb(51, 0, 0, 0)).Enter())
                 {
                     Origami.IconToolbar(paper, $"{id}_modes", (int)ActiveTab, v => ActiveTab = (TerrainTab)v)
                         .Vertical().Container(false).ButtonSize(34)
@@ -121,7 +124,7 @@ public class TerrainEditor : CustomEditor
 
             // Content: mode title strip + the active mode's controls.
             using (paper.Column($"{id}_content").Width(UnitValue.StretchOne).Height(UnitValue.Auto)
-                .Padding(0, 0, 8, 8).Enter())
+                .Padding(0, 8).Enter())
             {
                 DrawModeTitle(paper, $"{id}_mt", font);
 
@@ -156,7 +159,7 @@ public class TerrainEditor : CustomEditor
     private static void DrawEmptyState(Paper paper, string id, Prowl.Scribe.FontFile font)
     {
         using (paper.Column(id).Width(UnitValue.StretchOne).Height(UnitValue.Auto)
-            .Margin(8, 8, 8, 8).Padding(20, 20, 26, 24).Rounded(Origami.Current.Metrics.ContainerRounding)
+            .Margin(8).Padding(20, 20, 26, 24).Rounded(Origami.Current.Metrics.ContainerRounding)
             .BorderColor(EditorTheme.BorderStrong).BorderWidth(1).Enter())
         {
             paper.Box($"{id}_ic").Width(58).Height(58).Rounded(Origami.Current.Metrics.Rounding)
@@ -176,12 +179,12 @@ public class TerrainEditor : CustomEditor
         OrigamiMetrics m = Origami.Current.Metrics;
         using (paper.Row(id).Width(UnitValue.StretchOne).Height(UnitValue.Auto).MinHeight(34)
             .Margin(m.PaddingLarge, m.PaddingLarge, m.Spacing, m.SpacingLarge)
-            .Padding(9, 9, 6, 6).Rounded(m.ContainerRounding).Gap(m.SpacingMedium)
+            .Padding(9, 6).Rounded(m.ContainerRounding).Gap(m.SpacingMedium)
             .BackgroundColor(EditorTheme.WithAlpha(EditorTheme.Amber400, 26))
             .BorderColor(EditorTheme.WithAlpha(EditorTheme.Amber400, 71)).BorderWidth(1).Enter())
         {
             paper.Box($"{id}_dot").Width(7).Height(7).Rounded(4)
-                .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                .Margin(0, UnitValue.Stretch())
                 .BackgroundColor(EditorTheme.Amber400)
                 .Glow(0, 0, 7, 0, EditorTheme.WithAlpha(EditorTheme.Amber400, 180)).IsNotInteractable();
             paper.Box($"{id}_t").Width(UnitValue.StretchOne).Height(UnitValue.StretchOne).IsNotInteractable()
@@ -197,7 +200,7 @@ public class TerrainEditor : CustomEditor
     {
         (IOrigamiIcon? icon, string? name) = ModeInfo(ActiveTab);
         Scribe.FontFile semi = EditorTheme.FontSemiBold ?? font;
-        using (paper.Column(id).Width(UnitValue.StretchOne).Height(UnitValue.Auto).Margin(0, 0, 0, 6).Enter())
+        using (paper.Column(id).Width(UnitValue.StretchOne).Height(UnitValue.Auto).MarginBottom(6).Enter())
         {
             using (paper.Row($"{id}_r").Width(UnitValue.StretchOne).Height(24)
                 .Padding(12, 12, 2, 8).Gap(7).IsNotInteractable().Enter())
@@ -255,7 +258,7 @@ public class TerrainEditor : CustomEditor
 
         // Layer list.
         using (paper.Column($"{id}_layers").Width(UnitValue.StretchOne).Height(UnitValue.Auto)
-            .Padding(8, 8, 0, 0).Gap(2).Enter())
+            .Padding(8, 0).Gap(2).Enter())
         {
             for (int i = 0; i < data.LayerCount; i++)
             {
@@ -263,19 +266,19 @@ public class TerrainEditor : CustomEditor
                 bool selected = PaintLayer == i;
                 Texture2D? albedo = data.Layers[i].Albedo;
                 string lname = albedo.IsValid() ? albedo.Name : $"Layer {i}";
-                using (paper.Row($"{id}_l{i}").Width(UnitValue.StretchOne).Height(28).Rounded(m.Rounding).Padding(8, 8, 0, 0).Gap(8)
+                using (paper.Row($"{id}_l{i}").Width(UnitValue.StretchOne).Height(28).Rounded(m.Rounding).Padding(8, 0).Gap(8)
                     .BackgroundColor(selected ? EditorTheme.Selected : SColor.Transparent)
                     .Hovered.BackgroundColor(selected ? EditorTheme.Selected : EditorTheme.Hover).End()
                     .OnClick(_ => PaintLayer = idx).Enter())
                 {
                     if (selected)
                         paper.Box($"{id}_l{i}_bar").Width(2).Height(UnitValue.StretchOne)
-                            .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                            .Margin(0, UnitValue.Stretch())
                             .BackgroundColor(EditorTheme.Accent).IsNotInteractable();
                     Guid albedoId = data.Layers[i].Albedo.IsValid() ? data.Layers[i].Albedo.AssetID : Guid.Empty;
                     Texture2D? albThumb = EditorAssetBackend.Instance?.GetThumbnailTexture(albedoId);
                     ElementBuilder swBox = paper.Box($"{id}_l{i}_sw").Width(16).Height(16).Rounded(m.SmallRounding)
-                        .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                        .Margin(0, UnitValue.Stretch())
                         .BorderColor(EditorTheme.WithAlpha(SColor.White, 38)).BorderWidth(1).IsNotInteractable();
                     if (albThumb.IsValid())
                         swBox.Clip().OnPostLayout((h, rect) => paper.Draw(ref h, (canvas, rr) =>
@@ -496,18 +499,14 @@ public class TerrainEditor : CustomEditor
         EditorGUI.Row(paper, $"{id}_height", "Terrain Height", () =>
             Origami.NumericField<float>(paper, $"{id}_height_v", data.Height, v => { data.Height = MathF.Max(0.1f, v); MarkDataDirty(); }).Min(0.1f).Show());
 
-        string[] hmOptions = ["33", "65", "129", "257", "513", "1025", "2049", "4097"];
-        int hmCurrent = Array.IndexOf(hmOptions, data.HeightmapResolution.ToString());
-        if (hmCurrent < 0) hmCurrent = 4;
         EditorGUI.Row(paper, $"{id}_hmres", "Heightmap", () =>
-            Origami.Dropdown(paper, $"{id}_hmres_v", hmCurrent, v =>
+            EditorGUI.NumericDropdown(paper, $"{id}_hmres_v", data.HeightmapResolution, newRes =>
             {
-                int newRes = int.Parse(hmOptions[v]);
                 if (newRes != data.HeightmapResolution)
                     Origami.Confirm("Resample Terrain?",
                         $"Changing the heightmap to {newRes} samples resamples the heights, paint, holes and details, and clears undo for them.",
                         () => { data.ResizeHeightmap(newRes); MarkDataDirty(); });
-            }, hmOptions).Show());
+            }, s_heightmapResolutions, static v => v.ToString()).Show());
 
         EditorGUI.SectionHeader(paper, $"{id}_lh", "Level of Detail");
         EditorGUI.Row(paper, $"{id}_lodq", "LOD Quality", () =>
@@ -534,7 +533,7 @@ public class TerrainEditor : CustomEditor
         OrigamiMetrics m = Origami.Current.Metrics;
         EditorGUI.SectionHeader(paper, $"{id}_h", title);
         using (paper.Column($"{id}_col").Width(UnitValue.StretchOne).Height(UnitValue.Auto)
-            .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Enter())
+            .Padding(m.PaddingLarge, 0).Enter())
         {
             EditorGUI.Row(paper, $"{id}_size", "Size", () =>
                 Origami.Slider(paper, $"{id}_size_v", BrushSize, v => BrushSize = v, 1f, 500f).Format("F0").Show());
@@ -562,7 +561,7 @@ public class TerrainEditor : CustomEditor
     /// <summary>Small 20x20 glass icon button (design .tr-mini).</summary>
     private static void MiniButton(Paper paper, string id, IOrigamiIcon icon, Action onClick, bool danger = false, bool enabled = true)
     {
-        using (paper.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch()).Enter())
+        using (paper.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.Stretch()).Enter())
         {
             ButtonBuilder b = Origami.IconButton(paper, id, icon, onClick).Small().Width(20).Height(20).Soft().Disabled(!enabled);
             if (danger) b.Danger();
@@ -583,7 +582,7 @@ public class TerrainEditor : CustomEditor
         for (int r = 0; r < rows; r++)
         {
             using (paper.Row($"{id}_r{r}").Width(UnitValue.StretchOne).Height(UnitValue.Auto)
-                .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(6).Enter())
+                .Padding(m.PaddingLarge, 0).Gap(6).Enter())
             {
                 for (int c = 0; c < Cols; c++)
                 {
@@ -594,7 +593,7 @@ public class TerrainEditor : CustomEditor
                         bool sel = selected == idx;
                         SColor tint = SwatchColor(idx);
                         using (paper.Column($"{id}_t{idx}").Width(UnitValue.Stretch()).Height(UnitValue.Auto)
-                            .Padding(3, 3, 6, 6).Gap(5).Rounded(m.ContainerRounding)
+                            .Padding(3, 6).Gap(5).Rounded(m.ContainerRounding)
                             .BackgroundColor(sel ? EditorTheme.Selected : SColor.Transparent)
                             .Hovered.BackgroundColor(sel ? EditorTheme.Selected : EditorTheme.Hover).End()
                             .BorderColor(sel ? EditorTheme.WithAlpha(EditorTheme.Accent, 102) : SColor.Transparent).BorderWidth(1)
@@ -602,7 +601,7 @@ public class TerrainEditor : CustomEditor
                         {
                             Texture2D? thumb = EditorAssetBackend.Instance?.GetThumbnailTexture(getThumbGuid(idx));
                             ElementBuilder thumbBox = paper.Box($"{id}_t{idx}_th").Width(46).Height(46).Rounded(m.Rounding)
-                                .Margin(UnitValue.Stretch(), UnitValue.Stretch(), 0, 0)
+                                .Margin(UnitValue.Stretch(), 0)
                                 .BackgroundColor(EditorTheme.WithAlpha(tint, 34))
                                 .BorderColor(EditorTheme.WithAlpha(tint, 85)).BorderWidth(1)
                                 .IsNotInteractable();

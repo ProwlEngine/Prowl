@@ -379,22 +379,23 @@ internal unsafe partial class VkGraphicsDevice
         return submission;
     }
 
+    [System.ThreadStatic] private static List<PendingSubmission>? s_done;
+
     internal void PollSubmissions()
     {
         ulong completed = GetCompletedSerial();
 
-        List<PendingSubmission>? done = null;
+        List<PendingSubmission> done = s_done ??= [];
+        done.Clear();
         lock (_pendingLock)
         {
             while (_pending.Count > 0 && _pending.Peek().Serial <= completed)
-                (done ??= []).Add(_pending.Dequeue());
+                done.Add(_pending.Dequeue());
         }
 
-        if (done != null)
-        {
-            foreach (PendingSubmission submission in done)
-                CompleteSubmission(in submission);
-        }
+        foreach (PendingSubmission submission in done)
+            CompleteSubmission(in submission);
+        done.Clear();
 
         ResolveCompletedExecutions();
 

@@ -29,7 +29,7 @@ public enum SceneSdfDebugMode
 /// show the image darkened. Draws the image unchanged while the world has no scene SDF, see
 /// <see cref="RenderWorld.SetSceneSdf"/>.
 /// </summary>
-public sealed class SceneSdfDebug : PostEffect
+public sealed class SceneSdfDebug : LibraryEffect
 {
     private static readonly PropertyID s_viewToAnchor = "_ViewToAnchor", s_mode = "_Mode";
 
@@ -45,7 +45,7 @@ public sealed class SceneSdfDebug : PostEffect
     public SceneSdfDebug(Renderer renderer) : base(renderer, RenderSlot.DisplayPost)
     {
         _program = Program("SceneSdfDebug", lit: true);
-        _passThrough = renderer.CreateFullscreenProgram("void main() { outColor = Graphite_SampleSource(vUV); }", "SceneSdfDebug pass through");
+        _passThrough = Resources.Copy(this);
         Order = 1000;
     }
 
@@ -68,7 +68,7 @@ public sealed class SceneSdfDebug : PostEffect
             return;
         }
         Double3 toAnchor = context.View.Position - inputs.Anchor;
-        SceneSdfBindings.Bind(_properties, inputs, LinearClamp, PointClamp);
+        SceneSdfBindings.Bind(_properties, inputs, context.LinearClamp, context.PointClamp);
         _properties.SetFloat4(s_viewToAnchor, new Float4((float)toAnchor.X, (float)toAnchor.Y, (float)toAnchor.Z, 0f));
         _properties.SetInt(s_mode, (int)_mode);
         context.Fullscreen(_program, _properties);

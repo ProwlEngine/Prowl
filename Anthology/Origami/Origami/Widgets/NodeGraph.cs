@@ -1183,12 +1183,12 @@ public sealed class NodeGraphBuilder
             // everything in it is as tall as the header is and centres on it.
             float rowH = folded ? h : headerH;
 
-            using (header.Padding(10f, 10f, 0, 0).Enter())
+            using (header.Padding(10f, 0).Enter())
             {
                 if (node.Icon != null && detail != Detail.Block)
                 {
                     IOrigamiIcon icon = node.Icon; float isz = 14f;
-                    using (_paper.Box("icon").Width(isz).Height(rowH).Margin(0, 7f, 0, 0).IsNotInteractable().Enter())
+                    using (_paper.Box("icon").Width(isz).Height(rowH).MarginRight(7f).IsNotInteractable().Enter())
                         _paper.Draw((canvas, rr) =>
                         {
                             float ix = (float)(rr.Min.X + (rr.Size.X - isz) * 0.5f), iy = (float)(rr.Min.Y + (rr.Size.Y - isz) * 0.5f);
@@ -1201,7 +1201,7 @@ public sealed class NodeGraphBuilder
                         .TextColor(titleCol).Alignment(TextAlignment.MiddleLeft).TextTruncate().IsNotInteractable();
 
                 if (node.HeaderOnly && detail == Detail.Full && font != null && node.Outputs.Count > 0)
-                    _paper.Box("outlabel").Width(UnitValue.Auto).Height(rowH).Margin(6f, 0, 0, 0)
+                    _paper.Box("outlabel").Width(UnitValue.Auto).Height(rowH).MarginLeft(6f)
                         .Text(node.Outputs[0].Label, font).FontSize(_portFont)
                         .TextColor(portLabelCol).Alignment(TextAlignment.MiddleRight).IsNotInteractable();
 
@@ -1235,30 +1235,30 @@ public sealed class NodeGraphBuilder
                                 if (input?.Inline != null && FindWireInto(node.Id, input.Id) == null)
                                 {
                                     using (_paper.Row("in", i).Width(UnitValue.Stretch()).Height(UnitValue.Percentage(100))
-                                        .Margin(PortLabelPadX, 0, 0, 0).AlignItems(LayoutAlignment.Center).Enter())
+                                        .MarginLeft(PortLabelPadX).AlignItems(LayoutAlignment.Center).Enter())
                                     {
                                         _paper.Box("inlabel").Width(UnitValue.Auto).Height(UnitValue.Percentage(100))
                                             .Text(input.Label, font).FontSize(_portFont)
                                             .TextColor(portLabelCol).Alignment(TextAlignment.MiddleLeft);
                                         using (_paper.Row("inline").Width(UnitValue.Stretch()).Height(UnitValue.Percentage(100))
-                                            .Margin(6f, 0, 0, 0).AlignItems(LayoutAlignment.Center).StopDragPropagation().Enter())
+                                            .MarginLeft(6f).AlignItems(LayoutAlignment.Center).StopDragPropagation().Enter())
                                             input.Inline(new NodeBodyContext(_paper, node, zoom, accent, selected));
                                     }
                                 }
                                 else
                                     _paper.Box("in", i).Width(UnitValue.Stretch()).Height(UnitValue.Percentage(100))
-                                        .Margin(PortLabelPadX, 0, 0, 0)
+                                        .MarginLeft(PortLabelPadX)
                                         .Text(input?.Label ?? "", font).FontSize(_portFont)
                                         .TextColor(portLabelCol).Alignment(TextAlignment.MiddleLeft).TextTruncate();
                                 _paper.Box("out", i).Width(UnitValue.Stretch()).Height(UnitValue.Percentage(100))
-                                    .Margin(0, PortLabelPadX, 0, 0)
+                                    .MarginRight(PortLabelPadX)
                                     .Text(i < l.RightCount ? l.Ports[l.LeftCount + i].Port.Label : "", font).FontSize(_portFont)
                                     .TextColor(portLabelCol).Alignment(TextAlignment.MiddleRight).TextTruncate();
                             }
 
                 if (node.HasBody)
                     using (_paper.Box("bodyhost").Width(UnitValue.Percentage(100)).Height(node.BodyExtent)
-                        .Margin(0, 0, 0, BodyPadBottom).Enter())
+                        .MarginBottom(BodyPadBottom).Enter())
                     {
                         var ctx = new NodeBodyContext(_paper, node, zoom, accent, selected);
                         if (node.Rows.Count > 0) DrawRows(node, ctx);
@@ -1282,7 +1282,7 @@ public sealed class NodeGraphBuilder
         {
             for (int i = 0; i < node.Rows.Count; i++)
                 using (_paper.Row("row", i).Width(UnitValue.Stretch()).Height(node.Rows[i].Height)
-                    .Margin(0, 0, 0, GraphNodeRow.Gap).AlignItems(LayoutAlignment.Center).StopDragPropagation().Enter())
+                    .MarginBottom(GraphNodeRow.Gap).AlignItems(LayoutAlignment.Center).StopDragPropagation().Enter())
                 using (Scope("c" + i))
                     node.Rows[i].Draw(ctx);
         }
@@ -1316,7 +1316,7 @@ public sealed class NodeGraphBuilder
         if (badge.Content != null) chip.Tooltip(badge.Content);
         else if (!string.IsNullOrEmpty(badge.Tooltip)) chip.Tooltip(badge.Tooltip!);
 
-        using (chip.Padding(5f, 5f, 0, 0).Enter())
+        using (chip.Padding(5f, 0).Enter())
         {
             if (badge.Icon is { } icon)
             {
@@ -1331,7 +1331,7 @@ public sealed class NodeGraphBuilder
 
             if (badge.Text.Length > 0 && font != null)
                 _paper.Box(id + "text").Height(UnitValue.Percentage(100))
-                    .Margin(badge.Icon != null ? 4f : 0, 0, 0, 0)
+                    .MarginLeft(badge.Icon != null ? 4f : 0)
                     .Text(badge.Text, font).FontSize(_portFont * 0.92f)
                     .TextColor(titleCol).Alignment(TextAlignment.MiddleCenter).IsNotInteractable();
         }
@@ -1343,7 +1343,7 @@ public sealed class NodeGraphBuilder
         float size = 14f;
         bool collapsed = node.Collapsed;
         ElementBuilder toggle = _paper.Box("fold")
-            .Width(size).Height(headerH).Margin(5f, 0, 0, 0)
+            .Width(size).Height(headerH).MarginLeft(5f)
             .Cursor(PaperCursor.Pointer)
             .Tooltip(collapsed ? "Expand" : "Collapse");
         toggle.OnClick(st, (state, e) => _onToggleCollapsed?.Invoke(node));
@@ -1417,7 +1417,7 @@ public sealed class NodeGraphBuilder
             .BackgroundColor(fill)
             .BorderColor(selected ? _theme.Ink.C700 : WithA(textCol, 55)).BorderWidth((selected ? 2f : 1f) * hairline)
             .Cursor(PaperCursor.Grab).CursorDragging(PaperCursor.Grabbing)
-            .Padding(10f, 10f, 8f, 8f)
+            .Padding(10f, 8f)
             .DropShadow(0, 3f, 9f, 0, Color.FromArgb(90, 0, 0, 0));
         note.OnClick(st, (s, e) => ClickSelectSticky(s, sk));
         note.OnDragStart(st, (s, e) =>
@@ -1515,7 +1515,7 @@ public sealed class NodeGraphBuilder
         ElementBuilder title = _paper.Row("title")
             .PositionType(PositionType.SelfDirected).Left(sx).Top(sy).Width(w).Height(titleH)
             .TransformOrigin(0, 0).Scale(zoom)
-            .RoundedTop(rounding).Padding(9f, 9f, 0, 0)
+            .RoundedTop(rounding).Padding(9f, 0)
             .BackgroundColor(WithA(accent, selected ? 85 : 50))
             .Cursor(PaperCursor.Grab).CursorDragging(PaperCursor.Grabbing);
         title.OnClick(st, (s, e) => ClickSelectGroup(s, g));

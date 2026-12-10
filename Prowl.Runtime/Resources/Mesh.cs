@@ -30,15 +30,33 @@ public enum IndexFormat : byte
 /// <summary>A coarser level of a <see cref="Mesh"/>, drawn in its place once the mesh is small on screen.</summary>
 public sealed class MeshLod
 {
-    public Mesh Mesh;
+    /// <summary>The level's own mesh, null for a level drawing its mesh's vertices through <see cref="Indices"/>.</summary>
+    public Mesh? Mesh;
+
+    /// <summary>
+    /// Indices into the vertices of the mesh this is a level of, its triangles split by <see cref="SubMeshes"/>, for a
+    /// level that keeps no vertices of its own. Null when it has a <see cref="Mesh"/>.
+    /// </summary>
+    public uint[]? Indices;
+    public SubMeshDescriptor[] SubMeshes = [];
 
     /// <summary>The mesh's projected diameter over the view height, 0 to 1, below which this level draws.</summary>
     public float ScreenSize;
     public bool CastShadows;
 
+    internal GpuMesh? _gpuIndices;
+
     public MeshLod(Mesh mesh, float screenSize, bool castShadows = true)
     {
         Mesh = mesh;
+        ScreenSize = screenSize;
+        CastShadows = castShadows;
+    }
+
+    public MeshLod(uint[] indices, SubMeshDescriptor[] subMeshes, float screenSize, bool castShadows = true)
+    {
+        Indices = indices;
+        SubMeshes = subMeshes;
         ScreenSize = screenSize;
         CastShadows = castShadows;
     }
@@ -527,8 +545,18 @@ public class Mesh : Asset, ISerializable
     public void SetLods(IEnumerable<MeshLod> lods)
     {
         EnsureLoaded();
+        ReleaseLodIndices();
         _lods = [.. lods];
         _lodsChanged = true;
+    }
+
+    private void ReleaseLodIndices()
+    {
+        foreach (MeshLod lod in _lods)
+        {
+            Graphics.DeferDispose(lod._gpuIndices);
+            lod._gpuIndices = null;
+        }
     }
 
     /// <summary>Simplifies the mesh into coarser levels, replacing any it has. Skinned and blend shape meshes are left without.</summary>
@@ -546,7 +574,9 @@ public class Mesh : Asset, ISerializable
         {
             if (lods.Count > 0 && chain.ScreenSizes[i] >= lods[^1].ScreenSize)
                 break;
-            lods.Add(new MeshLod(FromMeshData(chain.Levels[i], $"{Name}_LOD{i + 1}"), chain.ScreenSizes[i]));
+            lods.Add(chain.SourceIndices[i] is { } indices
+                ? new MeshLod(indices, Array.ConvertAll(chain.Levels[i].SubMeshes, s => new SubMeshDescriptor((int)s.IndexStart, (int)s.IndexCount)), chain.ScreenSizes[i])
+                : new MeshLod(FromMeshData(chain.Levels[i], $"{Name}_LOD{i + 1}"), chain.ScreenSizes[i]));
         }
         SetLods(lods);
     }
@@ -564,25 +594,48 @@ public class Mesh : Asset, ISerializable
             return;
 
         LodLevel[] levels = new LodLevel[Math.Min(_lods.Count, LodSet.MaxLevels)];
-        for (int i = 0; i < levels.Length; i++)
-        {
-            MeshLod lod = _lods[i];
-            lod.Mesh.Upload();
-            if (lod.Mesh._gpuMesh is not { } gpu)
-            {
-                _lodsChanged = true;
-                return;
-            }
-            levels[i] = new LodLevel(gpu, lod.ScreenSize, lod.CastShadows);
-        }
         try
         {
+            for (int i = 0; i < levels.Length; i++)
+            {
+                MeshLod lod = _lods[i];
+                if (LodGpuMesh(lod) is not { } gpu)
+                {
+                    _lodsChanged = true;
+                    return;
+                }
+                levels[i] = new LodLevel(gpu, lod.ScreenSize, lod.CastShadows);
+            }
             _lodSet = new LodSet(levels, Math.Min(_lodCullScreenSize, levels[^1].ScreenSize * 0.5f));
         }
         catch (ArgumentException e)
         {
             Debug.LogWarning($"[Mesh] LODs of {Name ?? "unnamed"} skipped: {e.Message}");
         }
+    }
+
+    // A level's own mesh uploaded, or one drawing this mesh's vertices with the level's indices, null until either can
+    private GpuMesh? LodGpuMesh(MeshLod lod)
+    {
+        if (lod.Mesh is { } own)
+        {
+            own.Upload();
+            return own._gpuMesh;
+        }
+        if (_gpuMesh == null || _vertices == null || lod.Indices == null)
+            return null;
+        if (lod._gpuIndices is { IsDisposed: false } existing)
+            return existing;
+        SubMesh[] subMeshes = Array.ConvertAll(lod.SubMeshes, s => new SubMesh { IndexStart = (uint)s.IndexStart, IndexCount = (uint)s.IndexCount, Topology = Graphite.PrimitiveTopology.TriangleList });
+        lod._gpuIndices = Graphics.Renderer!.CreateMesh(new MeshData
+        {
+            VertexCount = (uint)_vertices.Length,
+            Streams = [new VertexStream { Semantic = GVertexSemantic.Position, Format = Graphite.VertexElementFormat.Float3, Data = MemoryMarshal.AsBytes(_vertices.AsSpan()).ToArray() }],
+            Indices = lod.Indices,
+            SubMeshes = subMeshes,
+            VertexSource = _gpuMesh,
+        });
+        return lod._gpuIndices;
     }
 
     // A mesh from Graphite geometry, one stream an attribute, triangle list submeshes
@@ -647,6 +700,11 @@ public class Mesh : Asset, ISerializable
                 _gpuMesh = Graphics.Renderer.CreateMesh(data);
             else
                 _gpuMesh.SetData(data);
+            if (_lods.Exists(lod => lod.Indices != null))
+            {
+                ReleaseLodIndices();
+                _lodsChanged = true;
+            }
             _gpuMesh.Sdf = GpuSDF;
         }
         catch (Exception e)
@@ -1332,6 +1390,7 @@ public class Mesh : Asset, ISerializable
         if (!IsDisposed) return;
         Graphics.DeferDispose(_gpuMesh);
         _gpuMesh = null;
+        ReleaseLodIndices();
         ReleaseGpuSdf();
     }
 
@@ -1562,9 +1621,17 @@ public class Mesh : Asset, ISerializable
         foreach (MeshLod lod in _lods)
         {
             EchoObject level = EchoObject.NewCompound();
-            EchoObject mesh = EchoObject.NewCompound();
-            lod.Mesh.Serialize(ref mesh, ctx);
-            level.Add("Mesh", mesh);
+            if (lod.Mesh is { } own)
+            {
+                EchoObject mesh = EchoObject.NewCompound();
+                own.Serialize(ref mesh, ctx);
+                level.Add("Mesh", mesh);
+            }
+            else
+            {
+                level.Add("Indices", new EchoObject(MemoryMarshal.AsBytes((lod.Indices ?? []).AsSpan()).ToArray()));
+                level.Add("SubMeshes", new EchoObject(MemoryMarshal.AsBytes(lod.SubMeshes.AsSpan()).ToArray()));
+            }
             level.Add("ScreenSize", new EchoObject(lod.ScreenSize));
             level.Add("CastShadows", new EchoObject(lod.CastShadows));
             list.ListAdd(level);
@@ -1577,12 +1644,24 @@ public class Mesh : Asset, ISerializable
 
     private void DeserializeLods(EchoObject tag, SerializationContext ctx)
     {
+        ReleaseLodIndices();
         _lods = [];
         foreach (EchoObject level in tag["Levels"].List)
         {
-            Mesh mesh = new();
-            mesh.Deserialize(level["Mesh"], ctx);
-            _lods.Add(new MeshLod(mesh, level["ScreenSize"].FloatValue, level.TryGet("CastShadows", out EchoObject? shadows) ? shadows.BoolValue : true));
+            float size = level["ScreenSize"].FloatValue;
+            bool castShadows = level.TryGet("CastShadows", out EchoObject? shadows) ? shadows.BoolValue : true;
+            if (level.TryGet("Mesh", out EchoObject? meshTag))
+            {
+                Mesh mesh = new();
+                mesh.Deserialize(meshTag, ctx);
+                _lods.Add(new MeshLod(mesh, size, castShadows));
+            }
+            else
+            {
+                uint[] indices = MemoryMarshal.Cast<byte, uint>(level["Indices"].ByteArrayValue).ToArray();
+                SubMeshDescriptor[] subMeshes = MemoryMarshal.Cast<byte, SubMeshDescriptor>(level["SubMeshes"].ByteArrayValue).ToArray();
+                _lods.Add(new MeshLod(indices, subMeshes, size, castShadows));
+            }
         }
         _lodCullScreenSize = tag.TryGet("CullScreenSize", out EchoObject? cull) ? cull.FloatValue : 0f;
         _lodsChanged = true;

@@ -16,6 +16,17 @@ public abstract class SimpleAnimator : AnimatorBase
     private AnimationClipBase[] _secondaryClips = [];
     private AnimationClipBase? _secondarySource;
 
+    // Created by the first Inertialize call, so animators that never inertialize pay nothing for it, then fed
+    // every frame so later jumps have the motion shown so far, velocity included.
+    private Inertializer? _inertializer;
+
+    // True once the inertializer has been fed the pose shown now; false after a cut clears its history.
+    private bool _inertializerFed;
+
+    // Whether Pose holds a frame that has been shown, and the time step that produced it.
+    private bool _hasEvaluated;
+    private float _lastDeltaTime;
+
     protected SimpleAnimator(Skeleton skeleton, Avatar? avatar = null) : base(skeleton, avatar)
     {
     }
@@ -41,15 +52,15 @@ public abstract class SimpleAnimator : AnimatorBase
     /// <summary>True while a cross-fade is in progress.</summary>
     public bool IsCrossFading => _layers.Count > 1;
 
-    /// <summary>Plays a clip immediately, cancelling any cross-fade.</summary>
+    /// <summary>Plays a clip immediately, cancelling any cross-fade or inertialization.</summary>
     /// <param name="clip">The clip to play.</param>
     /// <param name="normalizedStartTime">The time (normalized to 0-1) in <paramref name="clip"/> to start playing.</param>
     /// <param name="loop">Indicates whether playback should loop.</param>
     public void Play(AnimationClipBase clip, float normalizedStartTime = 0, bool loop = true)
     {
         ArgumentNullException.ThrowIfNull(clip);
-        ClearLayers();
-        _layers.Add(Rent(clip, normalizedStartTime, loop, fadeDuration: 0f));
+        ResetInertializer();
+        StartClip(clip, normalizedStartTime, loop);
     }
 
     /// <summary>
@@ -71,12 +82,45 @@ public abstract class SimpleAnimator : AnimatorBase
         _layers.Add(Rent(clip, normalizedStartTime, loop, fadeDuration));
     }
 
+    /// <summary>
+    /// Jumps to a new clip and smooths over the jump by inertialization: the gap between the motion shown so far
+    /// and the new clip, in pose, velocity and root motion, decays to zero over <paramref name="blendSeconds"/>.
+    /// Unlike a cross fade, only the new clip is sampled. Cancels any cross fade. Before the first update, or with no
+    /// time to blend over, it plays the clip as <see cref="Play"/> does.
+    /// </summary>
+    /// <param name="clip">The clip to play.</param>
+    /// <param name="normalizedStartTime">The time (normalized to 0-1) in <paramref name="clip"/> to start playing.</param>
+    /// <param name="blendSeconds">How long the gap takes to close, in seconds.</param>
+    /// <param name="loop">Indicates whether playback should loop.</param>
+    public void Inertialize(AnimationClipBase clip, float normalizedStartTime, float blendSeconds, bool loop = true)
+    {
+        ArgumentNullException.ThrowIfNull(clip);
+        if (_layers.Count == 0 || !_hasEvaluated || !(blendSeconds > 0f))
+        {
+            Play(clip, normalizedStartTime, loop);
+            return;
+        }
+
+        _inertializer ??= new Inertializer(Skeleton);
+        if (!_inertializerFed)
+        {
+            // Seed it with the frame shown now, so this jump blends from it and keeps its root speed.
+            _inertializer.Apply(Pose, Pose, 0f);
+            _inertializer.ApplyRootMotion(RootMotionDelta, _lastDeltaTime);
+            _inertializerFed = true;
+        }
+
+        StartClip(clip, normalizedStartTime, loop);
+        _inertializer.Begin(blendSeconds);
+    }
+
     protected override void Evaluate(float scaledDeltaTime, out Transform3D rootMotionDelta)
     {
         if (_layers.Count == 0)
         {
             Pose.SetToReferencePose();
             rootMotionDelta = Transform3D.Identity;
+            ResetInertializer();
             return;
         }
 
@@ -107,6 +151,16 @@ public abstract class SimpleAnimator : AnimatorBase
         for (int i = 0; i < fullyFadedIn; i++)
             _pool.Push(_layers[i]);
         _layers.RemoveRange(0, fullyFadedIn);
+
+        if (_inertializer is not null)
+        {
+            _inertializer.Apply(Pose, Pose, fadeDelta);
+            rootMotionDelta = _inertializer.ApplyRootMotion(rootMotionDelta, fadeDelta);
+            _inertializerFed = true;
+        }
+
+        _hasEvaluated = true;
+        _lastDeltaTime = fadeDelta;
 
         SampleSecondaries();
     }
@@ -167,6 +221,20 @@ public abstract class SimpleAnimator : AnimatorBase
             for (int b = 0; b < skeleton.BoneCount; b++)
                 ApplySecondaryBoneTransform(s, skeleton, b, pose.GetTransform(b));
         }
+    }
+
+    /// <summary>Cancels any running inertialization and forgets the motion it was fed, as after a cut.</summary>
+    private void ResetInertializer()
+    {
+        _inertializer?.Reset();
+        _inertializerFed = false;
+    }
+
+    /// <summary>Replaces every layer with one playing <paramref name="clip"/>.</summary>
+    private void StartClip(AnimationClipBase clip, float normalizedStartTime, bool loop)
+    {
+        ClearLayers();
+        _layers.Add(Rent(clip, normalizedStartTime, loop, fadeDuration: 0f));
     }
 
     private ClipState Rent(AnimationClipBase clip, float normalizedStartTime, bool loop, float fadeDuration)

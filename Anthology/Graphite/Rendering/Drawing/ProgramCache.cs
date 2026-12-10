@@ -53,7 +53,8 @@ internal sealed class KeywordSet
 /// </summary>
 internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compiler, GlobalRegistry globals, DrawPrograms programs, Action<RendererError> report, CompilePolicy policy = CompilePolicy.Async, Action<IDisposable>? retire = null) : IDisposable
 {
-    private readonly record struct BuildKey(PassVariants Variants, int Key, PassState? StateOverride, bool Mirrored);
+    // A compiled variant, the values of its pass's constant axes, a byte each, and the draw's pipeline state
+    private readonly record struct BuildKey(PassVariants Variants, int Key, ulong Constants, PassState? StateOverride, bool Mirrored);
 
     private sealed class Entry
     {
@@ -67,6 +68,7 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
         public bool StandInsFound;
         public Entry? Default;
         public Entry? Declared;
+        public Entry? StandIn;
 
         public PassVariants Variants => Id.Variants;
         public int Key => Id.Key;
@@ -77,6 +79,9 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
     private readonly record struct Use(bool Mirrored, int Keywords, Entry Entry);
 
     private readonly CompilePolicy _policy = compiler == null ? CompilePolicy.BakedOnly : policy;
+
+    // The constants of a variant's program not specialized, which reads its material axes from the material record
+    private const ulong Unspecialized = ulong.MaxValue;
     private readonly Dictionary<BuildKey, Entry> _entries = [];
     private List<Use>?[] _uses = new List<Use>?[256];
 
@@ -195,7 +200,54 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
         }
 
         PassVariants variants = program.Shader.Definition.Passes![program.PassIndex].Variants(compiler, device.BackendType);
-        return Acquire(new BuildKey(variants, variants.KeyOf(combo), program.StateOverride, mirrored), program, priority);
+        return Acquire(new BuildKey(variants, variants.KeyOf(combo), ConstantsOf(variants, combo), program.StateOverride, mirrored), program, priority);
+    }
+
+    // The value each constant axis takes in the combo, its index among the axis's values, packed a byte each
+    private static ulong ConstantsOf(PassVariants variants, ReadOnlySpan<Keyword> combo)
+    {
+        VariantSpace[] axes = variants.ConstantAxes;
+        if (axes.Length > 8)
+            throw new InvalidOperationException($"Pass '{variants.Pass.SourceName}' has {axes.Length} constant axes, more than the 8 a program keys.");
+        ulong packed = 0;
+        for (int i = 0; i < axes.Length; i++)
+        {
+            foreach (Keyword keyword in combo)
+            {
+                if (keyword.Name != axes[i].Name)
+                    continue;
+                int value = Math.Max(0, IndexOf(axes[i].Values, keyword.Value));
+                packed |= (ulong)value << (i * 8);
+                break;
+            }
+        }
+        return packed;
+    }
+
+    private static int IndexOf(IReadOnlyList<string> values, string value)
+    {
+        for (int i = 0; i < values.Count; i++)
+        {
+            if (values[i] == value)
+                return i;
+        }
+        return -1;
+    }
+
+    // The pass's global offsets, then each constant axis's value at its specialization constant id
+    private SpecializationConstant[] Specializations(Entry entry)
+    {
+        SpecializationConstant[] offsets = MaterialLayout.GlobalOffsets(entry.Variants.Globals, globals);
+        VariantSpace[] axes = entry.Variants.ConstantAxes;
+        if (axes.Length == 0)
+            return offsets;
+        bool specialized = entry.Id.Constants != Unspecialized;
+        SpecializationConstant[] all = new SpecializationConstant[offsets.Length + axes.Length + 1];
+        offsets.CopyTo(all, 0);
+        for (int i = 0; i < axes.Length; i++)
+            all[offsets.Length + i] = new SpecializationConstant(VariantSpace.ConstantId(i), specialized ? (uint)((entry.Id.Constants >> (i * 8)) & 0xFF) : 0u);
+        all[^1] = new SpecializationConstant(VariantSpace.SpecializedId, specialized ? 1u : 0u);
+        return all;
     }
 
     private Entry Acquire(BuildKey id, DrawProgram program, CompilePriority priority)
@@ -229,6 +281,8 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
             Release(entry.Default);
         if (entry.Declared != null)
             Release(entry.Declared);
+        if (entry.StandIn != null)
+            Release(entry.StandIn);
     }
 
     public void Dispose()
@@ -297,7 +351,7 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
                 keywords[a] = new Keyword(fallback.MaterialAxes[a].Name, fallback.MaterialAxes[a].Values[0]);
             DrawProgram program = new(fallback, i, 0, wanted.Program.StateOverride, keywords);
             PassVariants variants = passes[i].Variants(compiler, device.BackendType);
-            return Acquire(new BuildKey(variants, 0, wanted.Program.StateOverride, wanted.Mirrored), program, CompilePriority.Fallback);
+            return Acquire(new BuildKey(variants, 0, 0, wanted.Program.StateOverride, wanted.Mirrored), program, CompilePriority.Fallback);
         }
         return null;
     }
@@ -336,17 +390,29 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
         DrawProgram program = entry.Program;
         try
         {
-            compiled.Specializations = MaterialLayout.GlobalOffsets(entry.Variants.Globals, globals);
+            compiled.Specializations = Specializations(entry);
             if (globals.NeedsGrowth)
                 return;
             compiled.ResourceLayouts = MaterialLayout.Layouts(program.Shader.Name, compiled.ResourceLayouts ?? [], FrameLayout, ViewLayout);
             entry.Built = Build(program, compiled, entry.Mirrored);
             Unfinished(entry, -1);
+            AttachStandIn(entry);
         }
         catch (Exception e)
         {
             Fail(entry, e);
         }
+    }
+
+    // Under async compiles a specialized program draws with the variant's program not specialized while its own pipelines
+    // build in the background, as that one reads every material axis from the material record
+    private void AttachStandIn(Entry entry)
+    {
+        if (_policy != CompilePolicy.Async || entry.Id.Constants == Unspecialized || entry.Built == null
+            || !Array.Exists(entry.Variants.ConstantAxes, a => a.Scope == VariantScope.Material))
+            return;
+        entry.StandIn ??= Acquire(entry.Id with { Constants = Unspecialized }, entry.Program, entry.Priority);
+        entry.Built.StandIn = entry.StandIn.Built;
     }
 
     private void Fail(Entry entry, Exception e)

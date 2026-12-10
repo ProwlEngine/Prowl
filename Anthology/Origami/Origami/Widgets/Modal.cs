@@ -164,7 +164,7 @@ public sealed class DialogModal : IModal
         // ── Head (.w2mm-head): glass-in strip, leading icon + title + close X ──
         using (paper.Row($"{idp}_head").Width(UnitValue.Stretch()).Height(headH)
             .BackgroundColor(theme.Glass).RoundedTop(radius)
-            .Padding(11, 11, 0, 0).Gap(8)
+            .Padding(11, 0).Gap(8)
             .Enter())
         {
             if (Icon != null)
@@ -188,7 +188,7 @@ public sealed class DialogModal : IModal
             {
                 Action close = onClose;
                 paper.Box($"{idp}_x").Width(18).Height(18)
-                    .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                    .Margin(0, UnitValue.Stretch())
                     .Rounded(m.SmallRounding)
                     .Hovered.BackgroundColor(theme.Hover).End()
                     .OnClick(0, (_, _) => close())
@@ -214,7 +214,7 @@ public sealed class DialogModal : IModal
         // ── Body (.w2mm-body): t-mid text, padding 11 ──
         using (paper.Column($"{idp}_body")
             .Width(UnitValue.Stretch()).Height(UnitValue.Auto)
-            .Padding(11, 11, 11, 11).Gap(m.SpacingMedium)
+            .Padding(11).Gap(m.SpacingMedium)
             .TextColor(ink.C300).FontSize(m.FontSize)
             .Enter())
         {
@@ -226,7 +226,7 @@ public sealed class DialogModal : IModal
         {
             paper.Box($"{idp}_fdiv").Width(UnitValue.Stretch()).Height(1).BackgroundColor(theme.BorderSoft).IsNotInteractable();
             using (paper.Row($"{idp}_foot").Width(UnitValue.Stretch()).Height(UnitValue.Auto)
-                .Padding(11, 11, 10, 10).Gap(8).JustifyContent(LayoutJustification.End)
+                .Padding(11, 10).Gap(8).JustifyContent(LayoutJustification.End)
                 .Enter())
             {
                 // The last plain button stands in for the primary one only when no button asks for a style itself.

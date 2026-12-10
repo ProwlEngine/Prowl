@@ -261,6 +261,8 @@ public class Camera : Component
     [SerializeIgnore, NonSerialized, NotHeld] private readonly ExtensionSet<RenderFeature> _features = [];
     [SerializeIgnore, NonSerialized, NotHeld] private readonly ExtensionSet<RenderFeature> _previewFeatures = [];
     [SerializeIgnore, NonSerialized, NotHeld] private readonly List<RenderFeature> _activeFeatures = [];
+    [SerializeIgnore, NonSerialized, NotHeld] private readonly HashSet<RenderFeature> _activeLookup = [];
+    [SerializeIgnore, NonSerialized, NotHeld] private readonly List<RenderFeature> _staleFeatures = [];
     [SerializeIgnore, NonSerialized, NotHeld] private VolumeStack? _volumes;
     [SerializeIgnore, NonSerialized, NotHeld] private AntiAliasingFeatures? _antiAliasing;
     [NonSerialized, NotHeld] private readonly Dictionary<Type, object> _renderData = [];
@@ -650,10 +652,12 @@ public class Camera : Component
         if (antiAliasing != null) _activeFeatures.Add(antiAliasing);
         if (extra != null) _activeFeatures.AddRange(extra);
 
-        List<RenderFeature> stale = [];
+        _activeLookup.Clear();
+        foreach (RenderFeature feature in _activeFeatures) _activeLookup.Add(feature);
+        _staleFeatures.Clear();
         foreach (RenderFeature feature in set)
-            if (!_activeFeatures.Contains(feature)) stale.Add(feature);
-        foreach (RenderFeature feature in stale) set.Remove(feature);
+            if (!_activeLookup.Contains(feature)) _staleFeatures.Add(feature);
+        foreach (RenderFeature feature in _staleFeatures) set.Remove(feature);
         foreach (RenderFeature feature in _activeFeatures)
             if (!set.Contains(feature)) set.Add(feature);
         return set;

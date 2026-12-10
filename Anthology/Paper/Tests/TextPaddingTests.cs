@@ -75,7 +75,7 @@ public class TextPaddingTests
     public void CentredTextCentresInsideAsymmetricPadding()
     {
         var (_, r) = Frame(p => p.Box("t", lineID: 1).PositionType(PositionType.SelfDirected).Position(0, 0)
-            .Width(300).Height(40).Padding(100, 0, 0, 0).Alignment(Prowl.PaperUI.TextAlignment.Center).Text("mid", Font).FontSize(20));
+            .Width(300).Height(40).PaddingLeft(100).Alignment(Prowl.PaperUI.TextAlignment.Center).Text("mid", Font).FontSize(20));
 
         // The content area runs from 100 to 300, so its centre is 200 rather than the element's 150.
         float centre = (r.MinX + r.MaxX) * 0.5f;

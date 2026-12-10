@@ -9,7 +9,7 @@ namespace Prowl.Graphite.Rendering;
 /// GBuffer toward the sun, for the small gaps and contact points a shadow map misses. It runs before the lighting and
 /// publishes the result as <see cref="RendererOutputs.SunShadowMask"/>, which the lighting dims the sun by.
 /// </summary>
-public sealed class ContactShadows : PostEffect
+public sealed class ContactShadows : LibraryEffect
 {
     private static readonly PropertyID s_depth = "_Depth", s_normal = "_Normal", s_settings = "_Settings";
 
@@ -55,9 +55,9 @@ public sealed class ContactShadows : PostEffect
     public override void Render(FeatureContext context)
     {
         State state = context.GetViewState<State>();
-        _properties.SetTexture(s_depth, context.Depth!, PointClamp);
-        _properties.SetTexture(s_normal, context.Normals!, PointClamp);
-        state.GBuffer.BindSurface(context, _properties, PointClamp);
+        _properties.SetTexture(s_depth, context.Depth!, context.PointClamp);
+        _properties.SetTexture(s_normal, context.Normals!, context.PointClamp);
+        state.GBuffer.BindSurface(context, _properties, context.PointClamp);
         _properties.SetFloat4(s_settings, _settings);
         context.Fullscreen(_program, context.Get(state.Mask), _properties);
     }

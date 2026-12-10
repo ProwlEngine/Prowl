@@ -93,6 +93,12 @@ public sealed class LodSettings
     /// <summary>The finest level any view draws, so 1 skips every renderable's own mesh where it has coarser levels.</summary>
     public int FinestLevel;
 
+    /// <summary>
+    /// The screen size, as a level's, below which a renderable draws in no view, with or without levels, 0 for none.
+    /// Shadow tiles and voxel views judge it by their texels as <see cref="ReferenceHeight"/> says.
+    /// </summary>
+    public float MinScreenSize;
+
     /// <summary>The share of a level's screen size a renderable must fall under before a view moves it coarser.</summary>
     public float Hysteresis = 0.1f;
 
@@ -187,6 +193,9 @@ internal readonly record struct LodView(Double3 Position, float Scale, bool Orth
 
     public float Hysteresis { get; init; }
 
+    /// <summary>The screen size below which a renderable draws nothing, 0 for none.</summary>
+    public float MinSize { get; init; }
+
     /// <summary>The view's choices, read for hysteresis and kept, or null for none.</summary>
     public LodState? State { get; init; }
 
@@ -206,14 +215,15 @@ internal readonly record struct LodView(Double3 Position, float Scale, bool Orth
     public static LodView Of(in ViewDesc view, LodSettings settings, LodState? state, double now = 0, bool prepass = false)
     {
         ViewLayer layer = view.Layers[0];
-        bool camera = ((ViewKinds)(1 << (int)view.Kind) & ViewKinds.Cameras) != 0;
-        bool capture = ((ViewKinds)(1 << (int)view.Kind) & ViewKinds.Captures) != 0;
+        bool camera = (view.Kind.Flag() & ViewKinds.Cameras) != 0;
+        bool capture = (view.Kind.Flag() & ViewKinds.Captures) != 0;
         return new LodView(layer.Position, MathF.Abs(layer.Projection.C1.Y) * settings.Bias * view.LodBias, layer.Projection.C2.W == 0)
         {
             Offset = capture ? settings.CaptureOffset : 0,
             Forced = view.ForcedLod,
             Finest = settings.FinestLevel,
             Hysteresis = camera ? settings.Hysteresis : 0,
+            MinSize = settings.MinScreenSize,
             State = camera ? state : null,
             FadeSeconds = camera && state != null && prepass && (view.LodTransition ?? settings.Transition) == LodTransition.CrossFade ? settings.FadeSeconds : 0,
             Now = now,
@@ -226,5 +236,6 @@ internal readonly record struct LodView(Double3 Position, float Scale, bool Orth
         {
             Offset = offset,
             Finest = settings.FinestLevel,
+            MinSize = settings.MinScreenSize,
         };
 }

@@ -142,7 +142,7 @@ public sealed class ReloadEngine
 
                 var indexes = new SyntheticIndexes(Metadata);
 
-                Types = new TypeMap(Assemblies, indexes, Report);
+                Types = new TypeMap(Assemblies, indexes, Report, options.RenamedTypes);
                 Members = new MemberMap(Types, Report);
                 Types.UseMembers(Members);
                 Members.UseLambdas(new LambdaMatcher(Types, Members, indexes, Report));

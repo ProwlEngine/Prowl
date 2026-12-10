@@ -57,7 +57,7 @@ public class ProwlActionPropertyEditor : PropertyEditor
         using (paper.Column($"{id}_box").Height(UnitValue.Auto)
             .Rounded(Origami.Current.Metrics.ContainerRounding).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Clip().Enter())
         {
-            using (paper.Row($"{id}_hdr").Height(28).RoundedTop(Origami.Current.Metrics.ContainerRounding).Padding(10, 10, 0, 0)
+            using (paper.Row($"{id}_hdr").Height(28).RoundedTop(Origami.Current.Metrics.ContainerRounding).Padding(10, 0)
                 .BackgroundColor(EditorTheme.Glass).Enter())
             {
                 paper.Box($"{id}_hl").Height(28).IsNotInteractable()
@@ -66,7 +66,7 @@ public class ProwlActionPropertyEditor : PropertyEditor
             }
             EditorGUI.Divider(paper, $"{id}_hd");
 
-            using (paper.Column($"{id}_body").Height(UnitValue.Auto).Padding(6, 6, 6, 6).Gap(6).Enter())
+            using (paper.Column($"{id}_body").Height(UnitValue.Auto).Padding(6).Gap(6).Enter())
             {
                 if (calls.Count == 0)
                     paper.Box($"{id}_empty").Height(24).IsNotInteractable()
@@ -107,13 +107,13 @@ public class ProwlActionPropertyEditor : PropertyEditor
                 paper.Box($"{id}_ct").Height(26).IsNotInteractable()
                     .Text($"Call {index}", mono).TextColor(EditorTheme.InkDim)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
-                using (paper.Box($"{id}_cx_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (paper.Box($"{id}_cx_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
                     Origami.IconButton(paper, $"{id}_cx", EditorIcons.Xmark_I, remove).Small().Width(20).Height(20).Ghost().Show();
             }
             EditorGUI.Divider(paper, $"{id}_cd");
 
             // Card body: target, function, argument.
-            using (paper.Column($"{id}_cb").Height(UnitValue.Auto).Padding(2, 2, 4, 4).Enter())
+            using (paper.Column($"{id}_cb").Height(UnitValue.Auto).Padding(2, 4).Enter())
             {
                 PropertyGridUtils.DrawField(paper, $"{id}_tgt", "Target", typeof(GameObject), owner, v =>
                 {

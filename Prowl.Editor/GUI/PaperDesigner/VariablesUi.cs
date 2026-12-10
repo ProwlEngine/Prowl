@@ -96,7 +96,7 @@ internal sealed partial class Designer
     {
         bool instance = owner?.IsInstance == true;
         var list = owner?.Variables ?? Doc.Variables;
-        using (_ui.Column("var", index).Height(UnitValue.Auto).Gap(6).Padding(10, 10, 8, 8).Rounded(10).BackgroundColor(Th(EditorTheme.Glass)).Enter())
+        using (_ui.Column("var", index).Height(UnitValue.Auto).Gap(6).Padding(10, 8).Rounded(10).BackgroundColor(Th(EditorTheme.Glass)).Enter())
         {
             using (Row("head"))
             {
@@ -232,7 +232,7 @@ internal sealed partial class Designer
             if (ComponentSync.InsideComponent(node)) _docDirty = true;
         }
 
-        using (_ui.Column("bind", index).Height(UnitValue.Auto).Gap(6).Padding(10, 10, 8, 8).Rounded(10).BackgroundColor(Th(EditorTheme.Glass)).Enter())
+        using (_ui.Column("bind", index).Height(UnitValue.Auto).Gap(6).Padding(10, 8).Rounded(10).BackgroundColor(Th(EditorTheme.Glass)).Enter())
         {
             using (Row("prop"))
             {

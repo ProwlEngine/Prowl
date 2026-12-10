@@ -957,6 +957,73 @@ public sealed partial class RenderWorld : IDisposable
         public Double4x4[] Transform = [];
         public uint[] LayerMask = [];
         public RenderableFlags[] Flags = [];
+
+        /// <summary>
+        /// Moving casters still for a while, which shadows keep in their static layer like static ones until they move.
+        /// </summary>
+        public bool[] Settled = [];
+
+        // Frames a moving caster stays still before it settles, doubling for one that soon moves again, up to the cap
+        private const int SettleFrames = 120, SettleCap = SettleFrames * 16;
+        private int[] _settleAfter = [];
+        private long[] _settledAt = [];
+        private readonly Dictionary<int, long> _restless = [];
+        private readonly List<int> _settling = [];
+        private long _extracts;
+
+        /// <summary>Whether the renderable's shadow is kept in the static layer: static, or a moving caster at rest.</summary>
+        public bool CachesShadow(int index) => (Flags[index] & RenderableFlags.Static) != 0 || Settled[index];
+
+        // A non-static caster that moved waits again before settling, and stops being cached when it was
+        private void Stir(int index)
+        {
+            if ((Flags[index] & (RenderableFlags.Static | RenderableFlags.CastShadows)) != RenderableFlags.CastShadows)
+                return;
+            if (Settled[index])
+            {
+                bool soon = _extracts - _settledAt[index] < _settleAfter[index] * 4L;
+                _settleAfter[index] = soon ? Math.Min(_settleAfter[index] * 2, SettleCap) : SettleFrames;
+                SetSettled(index, false);
+            }
+            if (_settleAfter[index] == 0)
+                _settleAfter[index] = SettleFrames;
+            _restless[index] = _extracts;
+        }
+
+        // Settles the casters still long enough, putting their shadow in the static layer
+        private void SettleRestless()
+        {
+            _settling.Clear();
+            foreach ((int index, long moved) in _restless)
+            {
+                if (!Alive[index] || Deformed[index] != null || (Flags[index] & (RenderableFlags.Static | RenderableFlags.CastShadows)) != RenderableFlags.CastShadows)
+                    _settling.Add(~index);
+                else if (_extracts - moved >= _settleAfter[index])
+                    _settling.Add(index);
+            }
+            foreach (int entry in _settling)
+            {
+                int index = entry < 0 ? ~entry : entry;
+                _restless.Remove(index);
+                if (entry < 0)
+                    continue;
+                ShadowChanged(index);
+                SetSettled(index, true);
+                _settledAt[index] = _extracts;
+                ShadowChanged(index);
+            }
+        }
+
+        private void SetSettled(int index, bool settled)
+        {
+            Settled[index] = settled;
+            Span<uint> cull = CullObjects.Edit((uint)index);
+            ushort forcedLod = (ushort)ForcedLod[index];
+            cull[2] = forcedLod | (uint)CullFlags(index) << 16;
+        }
+
+        // The flags the GPU cull reads, a settled caster's as static so shadow views split them as the CPU does
+        private RenderableFlags CullFlags(int index) => Settled[index] ? Flags[index] | RenderableFlags.Static : Flags[index];
         public bool[] Mirrored = [];
         public TransparentOrder[] Sort = [];
         public AABB?[] BoundsOverride = [];
@@ -1002,7 +1069,7 @@ public sealed partial class RenderWorld : IDisposable
         private void ShadowChanged(int index)
         {
             if (Alive[index] && (Flags[index] & RenderableFlags.CastShadows) != 0)
-                ShadowChanges.Add((WorldCenter[index], WorldRadius[index], (Flags[index] & RenderableFlags.Static) != 0));
+                ShadowChanges.Add((WorldCenter[index], WorldRadius[index], CachesShadow(index)));
         }
 
         private uint _transientObjects;
@@ -1091,6 +1158,8 @@ public sealed partial class RenderWorld : IDisposable
             _boundsChangedSet.Clear();
             (_movedLastFrame, _movedThisFrame) = (_movedThisFrame, _movedLastFrame);
             _movedThisFrame.Clear();
+            _extracts++;
+            SettleRestless();
         }
 
         public void Receive(RenderWorld host, int index, Dirt dirt)
@@ -1116,7 +1185,9 @@ public sealed partial class RenderWorld : IDisposable
             Span<uint> cull = CullObjects.Edit((uint)index);
             cull[1] = BitConverter.SingleToUInt32Bits(LodBias[index]);
             ushort forcedLod = (ushort)ForcedLod[index];
-            cull[2] = forcedLod | (uint)Flags[index] << 16;
+            if (added || (Flags[index] & RenderableFlags.Static) != 0)
+                Settled[index] = false;
+            cull[2] = forcedLod | (uint)CullFlags(index) << 16;
             cull[3] = LayerMask[index];
             BoundsOverride[index] = host._hasBoundsOverride[index] ? host._boundsOverride[index] : null;
 
@@ -1182,6 +1253,7 @@ public sealed partial class RenderWorld : IDisposable
                     _moved[index] = true;
                     _movedThisFrame.Add(index);
                 }
+                Stir(index);
             }
 
             if ((dirt & (Dirt.Transform | Dirt.Bounds | Dirt.Draw)) != 0)
@@ -1556,6 +1628,8 @@ public sealed partial class RenderWorld : IDisposable
             ReleaseProbeSlot(index);
             Mirrored[index] = false;
             Alive[index] = false;
+            Settled[index] = false;
+            _settleAfter[index] = 0;
             _attributes[index] = new ObjectAttributes { Flags = (uint)RenderableFlags.Hidden, PreviousTransform = ObjectAttributes.NoPrevious, LightmapTexture = ObjectAttributes.NoLightmap, ProbeIndex = WorldProbes.NoSlot };
             Attributes.Set((uint)index, _attributes[index]);
             ChangedDraw(index);
@@ -1609,6 +1683,9 @@ public sealed partial class RenderWorld : IDisposable
         {
             Capacity = capacity;
             Array.Resize(ref Alive, capacity);
+            Array.Resize(ref Settled, capacity);
+            Array.Resize(ref _settleAfter, capacity);
+            Array.Resize(ref _settledAt, capacity);
             Array.Resize(ref Generation, capacity);
             Array.Resize(ref Name, capacity);
             Array.Resize(ref Mesh, capacity);

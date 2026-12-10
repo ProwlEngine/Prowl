@@ -1195,7 +1195,7 @@ public sealed class ModelMeshTool : SceneTool
     {
         if (!Editing || Last is not { } last) return;
         using (paper.Column($"{id}_last").PositionType(PositionType.SelfDirected).Position(12, viewportSize.Y - 40 - 24 * last.Fields.Length).Width(220).Height(UnitValue.Auto)
-                   .BackgroundColor(EditorTheme.Neutral200).Rounded(6).Padding(8, 8, 6, 6).Gap(2).Enter())
+                   .BackgroundColor(EditorTheme.Neutral200).Rounded(6).Padding(8, 6).Gap(2).Enter())
         {
             Origami.Label(paper, $"{id}_last_name", last.Name).Show();
             for (int i = 0; i < last.Fields.Length; i++)

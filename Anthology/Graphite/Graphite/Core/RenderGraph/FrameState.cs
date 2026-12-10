@@ -11,6 +11,7 @@ internal sealed class FrameResource
     public bool IsTexture;
     public Lifetime Lifetime;
     public bool Imported;
+    public bool KeepsWrites;
     public bool IsTarget;
     public GraphTextureDesc Texture;
     public GraphBufferDesc Buffer;
@@ -42,6 +43,7 @@ internal sealed class FrameResource
         IsTexture = false;
         Lifetime = default;
         Imported = false;
+        KeepsWrites = false;
         IsTarget = false;
         Texture = default;
         Buffer = default;
@@ -81,6 +83,8 @@ internal sealed class FramePass
     public int Group;
     public PassRenderer Render = null!;
     public GpuTimer? Timer;
+    public bool SideEffects;
+    public bool Culled;
 
     public bool Declares(int resource)
     {
@@ -99,5 +103,7 @@ internal sealed class FramePass
         Group = group;
         Render = null!;
         Timer = null;
+        SideEffects = false;
+        Culled = false;
     }
 }

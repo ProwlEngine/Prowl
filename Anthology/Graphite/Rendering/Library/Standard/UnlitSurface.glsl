@@ -20,9 +20,7 @@ uniform sampler2D base_color_map;
 uniform float emission_luminance;
 #endif
 
-#ifdef _SURFACE_CUTOUT
 uniform float alpha_cutoff;
-#endif
 
 // What an Unlit Surface function may change
 struct Unlit_Params

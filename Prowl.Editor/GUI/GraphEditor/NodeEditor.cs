@@ -202,5 +202,5 @@ public class NodeInspector<TRecord, TEditing> where TRecord : class where TEditi
     public void Note(string id, string text) => EditorGUI.Note(Paper, id, text);
 
     public void Button(string id, string label, Action onClick)
-        => EditorGUI.PillButton(Paper, id, label, active: true, onClick).Margin(0, 0, Origami.Current.Metrics.Spacing, Origami.Current.Metrics.Spacing);
+        => EditorGUI.PillButton(Paper, id, label, active: true, onClick).Margin(0, Origami.Current.Metrics.Spacing);
 }

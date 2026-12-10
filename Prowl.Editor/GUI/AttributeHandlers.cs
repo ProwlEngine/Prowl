@@ -249,13 +249,13 @@ public class TextAreaAttributeHandler : OrigamiUI.AttributeHandler
         OrigamiMetrics m = theme.Metrics;
 
         using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight)
-            .Gap(m.SpacingMedium).Margin(0, 0, 0, m.SpacingSmall).Enter())
+            .Gap(m.SpacingMedium).MarginBottom(m.SpacingSmall).Enter())
         {
             FontFile? font = theme.Font;
             OrigamiRamp ink = theme.Ink;
             if (font != null)
                 paper.Box($"{id}_lbl")
-                    .Width(m.LabelColumnWidth).Height(m.RowHeight).Padding(m.PaddingSmall, 0, 0, 0)
+                    .Width(m.LabelColumnWidth).Height(m.RowHeight).PaddingLeft(m.PaddingSmall)
                     .Text(label, font).TextColor(ink.C500)
                     .FontSize(m.FontSize).TextTruncate()
                     .TooltipIfTruncated(label);

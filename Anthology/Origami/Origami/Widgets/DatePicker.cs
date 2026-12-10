@@ -140,7 +140,7 @@ public sealed class DatePickerBuilder
             {
                 _paper.Box("txt")
                     .Width(UnitValue.Stretch()).Height(m.RowHeight)
-                    .Margin(m.Padding, 0, 0, 0)
+                    .MarginLeft(m.Padding)
                     .IsNotInteractable()
                     .Text(displayText, font).TextColor(ink.C500)
                     .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft);
@@ -186,7 +186,7 @@ public sealed class DatePickerBuilder
             .BackgroundColor(_theme.Glass)
             .BorderColor(_theme.BorderSoft).BorderWidth(1)
             .Rounded(m.ContainerRounding)
-            .Padding(11, 11, 11, 11).Gap(m.SpacingMedium)
+            .Padding(11).Gap(m.SpacingMedium)
             .Enter())
         {
             ElementHandle h = _paper.CurrentParent;
@@ -305,7 +305,7 @@ public static class DatePicker
             .BackgroundColor(theme.Glass)
             .BorderColor(theme.BorderSoft).BorderWidth(1)
             .Rounded(m.ContainerRounding)
-            .Padding(11, 11, 11, 11)
+            .Padding(11)
             .Enter())
         {
             int code = paper.GetRootStorage<int>($"{id}_cm");
@@ -383,7 +383,7 @@ internal static class OrigamiCalendar
         {
             // ── Header: ‹  Month Year  › ──
             using (paper.Row("head").Width(UnitValue.Stretch()).Height(m.HeaderHeight)
-                .Margin(0, 0, 0, 9).Enter())
+                .MarginBottom(9).Enter())
             {
                 Chevron(paper, $"{id}_prev", true, m.HeaderHeight, ink.C300, onPrev);
 
@@ -400,7 +400,7 @@ internal static class OrigamiCalendar
 
             // ── Weekday row ──
             using (paper.Row("dow").Width(UnitValue.Stretch()).Height(cell * 0.62f)
-                .Margin(0, 0, 0, 2).Gap(Gap).Enter())
+                .MarginBottom(2).Gap(Gap).Enter())
             {
                 for (int i = 0; i < 7; i++)
                     paper.Box("dow", i).Width(cell).Height(cell * 0.62f)
@@ -614,7 +614,7 @@ internal sealed class DatePickerModal : IModal
             .BorderColor(theme.BorderStrong).BorderWidth(1)    // bd-strong
             .Rounded(m.ContainerRounding)
             .DropShadow(0, 14, 40, 0, theme.Shadow)
-            .Padding(Pad, Pad, Pad, Pad)
+            .Padding(Pad)
             .Gap(m.SpacingMedium)
             .Layer(layer)
             .ClampToScreen()
@@ -738,7 +738,7 @@ internal sealed class DatePickerModal : IModal
     {
         OrigamiRamp ink = theme.Ink;
 
-        paper.Box($"{_id}_tsep").Height(1).Margin(0, 0, m.Spacing, m.Spacing).BackgroundColor(ink.C200);
+        paper.Box($"{_id}_tsep").Height(1).Margin(0, m.Spacing).BackgroundColor(ink.C200);
 
         using (paper.Row($"{_id}_time").Height(m.RowHeight + 4).Gap(m.Spacing)
             .JustifyContent(LayoutJustification.Center).Enter())

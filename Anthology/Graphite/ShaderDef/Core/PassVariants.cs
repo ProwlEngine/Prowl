@@ -60,6 +60,8 @@ internal sealed class PassVariants
     internal PassVariants(ShaderPass pass, VariantSpace[] axes, IShaderCompiler? compiler, GraphicsBackend backend)
     {
         _pass = pass;
+        ConstantAxes = Array.FindAll(axes, a => a.IsConstant);
+        axes = Array.FindAll(axes, a => !a.IsConstant);
         _axes = axes;
         Compiler = compiler;
         Backend = backend;
@@ -89,7 +91,11 @@ internal sealed class PassVariants
 
     public IShaderCompiler? Compiler { get; }
     public GraphicsBackend Backend { get; }
+    /// <summary>The axes variants compile per value of, every axis but the constant ones.</summary>
     public IReadOnlyList<VariantSpace> Axes => _axes;
+
+    /// <summary>The constant axes, compiled once and fixed per pipeline, in the order of their specialization constant ids.</summary>
+    public VariantSpace[] ConstantAxes { get; }
 
     /// <summary>The globals the pass reads, from the compiler.</summary>
     public IReadOnlyList<ShaderGlobal> Globals => Compiler?.GetGlobals(_pass) ?? [];

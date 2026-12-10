@@ -5,7 +5,7 @@
 // nothing where lifting would only alias: on surfaces seen dead edge on, where the lift is smaller than a pixel can
 // show, and toward the screen's edge. The way it lifts is its normal blended across the hard creases near it, so a
 // crease's two sides stay joined as they lift. Depth then puts the grid's depth into the scene's, where the grid drew.
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 #include "Graphite/GBuffer.glsl"
 
 #if defined(DISPLACE_FILL)
@@ -17,12 +17,6 @@ uniform GRAPHITE_SCREEN_TEXTURE _Depth;
 
 // x the pixels over which the direction of the lift blends across a crease, 0 for no blend
 uniform vec4 _Fade;
-
-// How far in front of the camera a reversed Z depth lies, under either kind of projection
-float DisplaceDistance(mat4 projection, float depth)
-{
-    return abs((projection[3][2] - depth * projection[3][3]) / (depth * projection[2][3] - projection[2][2]));
-}
 
 // The way a pixel lifts: its normal blended with those of its surface around it, nearer ones counting more, so the
 // two sides of a hard crease lift the same way where they meet and stay joined. squarely is how squarely the surface
@@ -43,7 +37,7 @@ vec3 DisplaceDirection(Graphite_ViewData view, ivec2 pixel, float distance, vec3
             if (any(lessThan(p, ivec2(0))) || any(greaterThan(p, last)))
                 break;
             float depth = Graphite_Fetch(_Depth, p, 0).r;
-            if (depth <= 0.0 || abs(DisplaceDistance(view.projection, depth) - distance) > pixelSize * float(s) * 3.0 / max(squarely, 0.05) + 0.01)
+            if (depth <= 0.0 || abs(Graphite_ViewLinearDepth(view, depth) - distance) > pixelSize * float(s) * 3.0 / max(squarely, 0.05) + 0.01)
                 break;
             sum += Graphite_OctDecode(Graphite_Fetch(_Normal, p, 0).rg) * (1.0 - float(s) / float(radius + 1));
         }
@@ -72,7 +66,7 @@ void main()
         Graphite_ViewData view = Graphite_PostView();
         vec2 uv = gl_FragCoord.xy * view.screen.zw;
         float depth = Graphite_Fetch(_Depth, pixel, 0).r;
-        float distance = DisplaceDistance(view.projection, max(depth, 1e-7));
+        float distance = Graphite_ViewLinearDepth(view, depth);
         float pixelSize = (Graphite_PostOrthographic(view) ? 1.0 : distance) * 2.0 / (abs(view.projection[1][1]) * view.screen.y);
         vec3 relative = Graphite_RelativeFromDepth(view, uv, depth);
 

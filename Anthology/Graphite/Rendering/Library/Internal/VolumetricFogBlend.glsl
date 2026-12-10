@@ -30,10 +30,9 @@ Compute
         {
             Graphite_ViewData view = Graphite_View();
             vec3 ray = normalize(Graphite_RelativeFromDepth(view, (vec2(id.xy) + 0.5) * 8.0 * view.screen.zw, 1.0));
-            vec3 moved = (view.cameraHigh.xyz - view.previousCameraHigh.xyz) + (view.cameraLow.xyz - view.previousCameraLow.xyz);
-            vec3 previous = ray * Graphite_FogSliceDistance(float(id.z) + 0.5) + moved;
+            vec3 previous = ray * Graphite_FogSliceDistance(float(id.z) + 0.5) + Graphite_CameraMoved(view);
             vec4 clip = view.previousViewProjection * vec4(previous, 1.0);
-            vec2 cell = vec2(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5) * view.screen.xy / 8.0;
+            vec2 cell = Graphite_ClipToUV(clip) * view.screen.xy / 8.0;
             float slice = Graphite_FogSlice(length(previous));
             if (clip.w > 0.0 && slice >= 0.0 && slice < float(slices) && all(greaterThanEqual(cell, vec2(0.0))) && all(lessThan(cell, vec2(cells))))
             {

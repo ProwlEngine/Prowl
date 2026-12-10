@@ -368,7 +368,7 @@ internal static class InputBindingDisplay
     {
         OrigamiMetrics m = Origami.Current.Metrics;
         ElementBuilder box = paper.Box(id).Height(large ? 32 : 22)
-            .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            .Margin(0, UnitValue.StretchOne)
             .Rounded(m.SmallRounding).BackgroundColor(EditorTheme.WithAlpha(EditorTheme.Ink300, 26))
             .BorderColor(EditorTheme.BorderStrong).BorderWidth(1)
             .Text(text, EditorTheme.FontMono ?? EditorTheme.DefaultFont!).TextColor(color)
@@ -376,7 +376,7 @@ internal static class InputBindingDisplay
             .IsNotInteractable();
 
         if (width.HasValue) box.Width(width.Value);
-        else box.Width(UnitValue.Auto).MinWidth(large ? 32 : 22).Padding(large ? 10 : 7, large ? 10 : 7, 0, 0);
+        else box.Width(UnitValue.Auto).MinWidth(large ? 32 : 22).Padding(large ? 10 : 7, 0);
     }
 
     /// <summary>The width a key cap needs for the widest of several labels, so they can share one size.</summary>
@@ -391,7 +391,7 @@ internal static class InputBindingDisplay
     public static void KeyButton(Paper paper, string id, string text, Color color, bool selected, bool enabled, Action onClick, string? tooltip = null)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        ElementBuilder box = paper.Box(id).Width(UnitValue.Auto).MinWidth(30).Height(28).Padding(9, 9, 0, 0)
+        ElementBuilder box = paper.Box(id).Width(UnitValue.Auto).MinWidth(30).Height(28).Padding(9, 0)
             .Rounded(m.SmallRounding)
             .BackgroundColor(selected ? EditorTheme.Accent : EditorTheme.WithAlpha(EditorTheme.Ink300, 26))
             .BorderColor(selected ? EditorTheme.Accent : EditorTheme.BorderStrong).BorderWidth(1)
@@ -411,8 +411,8 @@ internal static class InputBindingDisplay
         bool primary = false, bool disabled = false, string? tooltip = null)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        ElementBuilder box = paper.Box(id).Width(UnitValue.Auto).Height(28).Padding(11, 11, 0, 0)
-            .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(m.Rounding)
+        ElementBuilder box = paper.Box(id).Width(UnitValue.Auto).Height(28).Padding(11, 0)
+            .Margin(0, UnitValue.StretchOne).Rounded(m.Rounding)
             .BackgroundColor(primary ? EditorTheme.Accent : Color.Transparent)
             .BorderColor(primary ? EditorTheme.Accent : EditorTheme.BorderSoft).BorderWidth(1)
             .Text(text, EditorTheme.FontMedium ?? EditorTheme.DefaultFont!)
@@ -432,7 +432,7 @@ internal static class InputBindingDisplay
     public static void IconBox(Paper paper, string id, string glyph, Action onClick, bool disabled = false, string? tooltip = null)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        ElementBuilder box = paper.Box(id).Width(26).Height(26).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+        ElementBuilder box = paper.Box(id).Width(26).Height(26).Margin(0, UnitValue.StretchOne)
             .Rounded(m.SmallRounding)
             .Text(glyph, EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink400)
             .FontSize(LabelSize).Alignment(TextAlignment.MiddleCenter);
@@ -455,7 +455,7 @@ internal static class InputBindingDisplay
         OrigamiMetrics m = Origami.Current.Metrics;
         bool tall = segments.Any(s => s.Subtitle != null);
 
-        using (paper.Row(id).Height(tall ? 50 : 34).Padding(3, 3, 3, 3).Gap(3)
+        using (paper.Row(id).Height(tall ? 50 : 34).Padding(3).Gap(3)
             .Rounded(m.Rounding + 2).BackgroundColor(EditorTheme.Neutral200)
             .BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
         {
@@ -483,7 +483,7 @@ internal static class InputBindingDisplay
                         .IsNotInteractable();
 
                     if (segment.Subtitle != null)
-                        paper.Box($"{id}_{i}_s").Height(UnitValue.Stretch()).Margin(0, 0, 2, 0)
+                        paper.Box($"{id}_{i}_s").Height(UnitValue.Stretch()).MarginTop(2)
                             .Text(segment.Subtitle, EditorTheme.FontMono ?? EditorTheme.DefaultFont!)
                             .TextColor(on ? EditorTheme.AccentText : EditorTheme.Ink300)
                             .FontSize(LabelSize - 2).Alignment(TextAlignment.Center)
@@ -497,8 +497,8 @@ internal static class InputBindingDisplay
     public static ElementBuilder Tag(Paper paper, string id, string text, Color color)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        return paper.Box(id).Width(UnitValue.Auto).Height(22).Padding(8, 8, 0, 0)
-            .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(m.SmallRounding)
+        return paper.Box(id).Width(UnitValue.Auto).Height(22).Padding(8, 0)
+            .Margin(0, UnitValue.StretchOne).Rounded(m.SmallRounding)
             .BackgroundColor(EditorTheme.WithAlpha(color, 36))
             .Text(text, EditorTheme.FontMedium ?? EditorTheme.DefaultFont!).TextColor(color)
             .FontSize(LabelSize).Alignment(TextAlignment.MiddleCenter);
@@ -517,7 +517,7 @@ internal static class InputBindingDisplay
             float cell = KeycapWidth(paper, [up, left, down, right]);
 
             using (paper.Column(id).Width(UnitValue.Auto).Height(UnitValue.Auto).Gap(2)
-                .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable().Enter())
+                .Margin(0, UnitValue.StretchOne).IsNotInteractable().Enter())
             {
                 using (paper.Row($"{id}_top").Width(UnitValue.Auto).Height(UnitValue.Auto).Gap(2).Enter())
                 {
@@ -540,7 +540,7 @@ internal static class InputBindingDisplay
             : ("-", "+", Part(AxisCompositeBinding.NEGATIVE), Part(AxisCompositeBinding.POSITIVE));
 
         using (paper.Row(id).Width(UnitValue.Auto).Height(UnitValue.Auto).Gap(5)
-            .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable().Enter())
+            .Margin(0, UnitValue.StretchOne).IsNotInteractable().Enter())
         {
             Caption(paper, $"{id}_a", a);
             Keycap(paper, $"{id}_ka", la, color);
@@ -552,7 +552,7 @@ internal static class InputBindingDisplay
     /// <summary>A short line of muted text that sizes to its content.</summary>
     public static void Caption(Paper paper, string id, string text)
     {
-        paper.Box(id).Width(UnitValue.Auto).Height(22).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+        paper.Box(id).Width(UnitValue.Auto).Height(22).Margin(0, UnitValue.StretchOne)
             .Text(text, EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink300)
             .FontSize(LabelSize + 1).Alignment(TextAlignment.MiddleCenter).IsNotInteractable();
     }
@@ -560,7 +560,7 @@ internal static class InputBindingDisplay
     /// <summary>An uppercase field heading with an optional hint on the right.</summary>
     public static void FieldHeading(Paper paper, string id, string text, string? hint = null)
     {
-        using (paper.Row(id).Height(20).Gap(6).Margin(0, 0, 4, 0).IsNotInteractable().Enter())
+        using (paper.Row(id).Height(20).Gap(6).MarginTop(4).IsNotInteractable().Enter())
         {
             paper.Box($"{id}_t").Width(UnitValue.Auto).Height(20)
                 .Text(text.ToUpperInvariant(), EditorTheme.FontSemiBold ?? EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink300)

@@ -381,7 +381,7 @@ public class ProjectPanel : DockPanel
             {
                 if (_isTreeView)
                 {
-                    using (paper.Row("proj_search_wrap").Width(UnitValue.StretchOne).Height(25).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                    using (paper.Row("proj_search_wrap").Width(UnitValue.StretchOne).Height(25).Margin(0, UnitValue.StretchOne).Enter())
                         Origami.SearchField(paper, "proj_search", _searchText, v => _searchText = v, Loc.Get("project.search")).Width(UnitValue.StretchOne).Height(25).Show();
 
                     DrawViewModeDropdown(paper, font);
@@ -397,7 +397,7 @@ public class ProjectPanel : DockPanel
 
                     DrawViewModeDropdown(paper, font);
 
-                    using (paper.Row("proj_search_wrap").Width(150).Height(25).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                    using (paper.Row("proj_search_wrap").Width(150).Height(25).Margin(0, UnitValue.StretchOne).Enter())
                         Origami.SearchField(paper, "proj_search", _searchText, v => _searchText = v, Loc.Get("project.search")).Width(150).Height(25).Show();
                 }
 
@@ -411,7 +411,7 @@ public class ProjectPanel : DockPanel
     private void DrawViewModeDropdown(Paper paper, Scribe.FontFile font)
     {
         ViewMode cur = CurrentViewMode;
-        using (paper.Row("proj_view_wrap").Width(42).Height(25).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+        using (paper.Row("proj_view_wrap").Width(42).Height(25).Margin(0, UnitValue.StretchOne)
             .Tooltip(ViewModeLabel(cur)).Enter())
         {
             Origami.Dropdown(paper, "proj_view", cur, SetViewMode, s_viewModes)
@@ -423,7 +423,7 @@ public class ProjectPanel : DockPanel
                 {
                     paper.Box("proj_view_ic")
                         .Width(22).Height(25)
-                        .Margin(3, 0, 0, 0)
+                        .MarginLeft(3)
                         .IsNotInteractable()
                         .Text(ViewModeIcon(cur), font)
                         .TextColor(EditorTheme.Ink400)
@@ -431,7 +431,7 @@ public class ProjectPanel : DockPanel
                         .Alignment(TextAlignment.MiddleCenter);
                     paper.Box("proj_view_chev")
                         .Width(14).Height(25)
-                        .Margin(0, 3, 0, 0)
+                        .MarginRight(3)
                         .IsNotInteractable()
                         .Text(ctx.IsOpen ? EditorIcons.ChevronUp : EditorIcons.ChevronDown, font)
                         .TextColor(EditorTheme.Ink300)
@@ -467,7 +467,7 @@ public class ProjectPanel : DockPanel
 
     private static void NavBtn(Paper p, string id, IOrigamiIcon icon, bool enabled, Action onClick)
     {
-        using (p.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+        using (p.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
             Origami.IconButton(p, id, icon, onClick).Small().Width(24).Height(24).Ghost().Disabled(!enabled).Show();
     }
 
@@ -501,14 +501,14 @@ public class ProjectPanel : DockPanel
         int itemCount = _isTreeView ? _contentTreeItemCount : _topLevelContent.Count;
 
         using (paper.Row("proj_footer").Height(FooterHeight)
-            .Padding(11, 11, 0, 0)
+            .Padding(11, 0)
             .BackgroundColor(Color.FromArgb(36, 0, 0, 0))
             .Enter())
         {
             paper.Box("proj_foot_div").PositionType(PositionType.SelfDirected).Position(0, 0).Size(width, 1)
                 .BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
 
-            paper.Box("proj_foot_count").Width(UnitValue.Auto).Height(FooterHeight).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            paper.Box("proj_foot_count").Width(UnitValue.Auto).Height(FooterHeight).Margin(0, UnitValue.StretchOne)
                 .Text(Loc.Get("project.item_count", new { count = itemCount }), mono).TextColor(EditorTheme.InkDim).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
             if (selCount > 0)
                 paper.Box("proj_foot_sel").Width(UnitValue.Auto).Height(FooterHeight).Margin(6, 0, UnitValue.StretchOne, UnitValue.StretchOne)
@@ -518,7 +518,7 @@ public class ProjectPanel : DockPanel
 
             if (!_isTreeView)
             {
-                paper.Box("proj_foot_ico1").Width(14).Height(FooterHeight).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                paper.Box("proj_foot_ico1").Width(14).Height(FooterHeight).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                     .Text(EditorIcons.Image, font).TextColor(EditorTheme.InkFaint).FontSize(11f).Alignment(TextAlignment.MiddleCenter);
                 using (paper.Row("proj_foot_sld_wrap").Width(90).Height(FooterHeight).AlignItems(LayoutAlignment.Center).Margin(7, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
                     Origami.Slider(paper, "proj_thumb_slider", _thumbnailSize, v => _thumbnailSize = v, MinThumbSize, MaxThumbSize)
@@ -722,14 +722,14 @@ public class ProjectPanel : DockPanel
                     // Name (inline rename or label)
                     if (RenameOverlay.IsRenaming($"proj_folder_{relativePath}"))
                     {
-                        using (p.Box("proj_ft_rename_slot").Width(UnitValue.Stretch()).Height(22).Margin(4, 4, 0, 0).Opacity(opacity).Enter())
+                        using (p.Box("proj_ft_rename_slot").Width(UnitValue.Stretch()).Height(22).Margin(4, 0).Opacity(opacity).Enter())
                             RenameOverlay.Draw(p, $"proj_ft_rename_{node.Id.GetHashCode()}", 20);
                     }
                     else
                     {
                         p.Box("proj_fl")
                             .Height(22)
-                            .Margin(4, 0, 0, 0)
+                            .MarginLeft(4)
                             .Opacity(opacity)
                             .Text(node.Label, font)
                             .TextColor(EditorTheme.Ink500)
@@ -1089,7 +1089,7 @@ public class ProjectPanel : DockPanel
                 Origami.ScrollView(paper, "proj_content", width, height).Body(() =>
                 {
                     using (paper.Column("proj_content_inner")
-                        .Margin(9, 9, 9, 9)
+                        .Margin(9)
                         .Height(UnitValue.Auto)
                         .Enter())
                     {
@@ -1224,7 +1224,7 @@ public class ProjectPanel : DockPanel
             ? FolderStyle(item.RelativePath)
             : AssetTypeStyles.For(Path.GetExtension(item.Name), item.TypeLabel);
 
-        ElementBuilder ic = p.Box($"proj_rico_{idKey}").Width(18).Height(rowH).Margin(2, 0, 0, 0).Opacity(opacity).IsNotInteractable();
+        ElementBuilder ic = p.Box($"proj_rico_{idKey}").Width(18).Height(rowH).MarginLeft(2).Opacity(opacity).IsNotInteractable();
         if (!item.IsFolder && style.Badge != null)
             ic.Text(style.Badge, mono).TextColor(style.Color).FontSize(10f).Alignment(TextAlignment.MiddleCenter);
         else
@@ -1237,7 +1237,7 @@ public class ProjectPanel : DockPanel
         }
         else
         {
-            p.Box($"proj_rlbl_{idKey}").Width(UnitValue.Auto).Height(rowH).Margin(6, 0, 0, 0).Opacity(opacity).Clip().IsNotInteractable()
+            p.Box($"proj_rlbl_{idKey}").Width(UnitValue.Auto).Height(rowH).MarginLeft(6).Opacity(opacity).Clip().IsNotInteractable()
                 .Text(DisplayName(item), font)
                 .TextColor(isSub ? EditorTheme.Ink400 : EditorTheme.Ink500)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
@@ -1246,7 +1246,7 @@ public class ProjectPanel : DockPanel
             {
                 p.Box($"proj_rtag_{idKey}").Width(UnitValue.Auto).Height(17)
                     .Rounded(Origami.Current.Metrics.SmallRounding)
-                    .Padding(6, 6, 0, 0)
+                    .Padding(6, 0)
                     .Margin(7, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                     .Opacity(opacity).IsNotInteractable()
                     .BackgroundColor(EditorTheme.Selected)
@@ -1585,18 +1585,18 @@ public class ProjectPanel : DockPanel
     {
         string pid = parent.Guid.ToString();
         using (paper.Column($"proj_drawer_{pid}").Width(UnitValue.Percentage(100)).Height(UnitValue.Auto)
-            .Margin(0, 0, 3, 7).Padding(11, 11, 10, 10).Rounded(Origami.Current.Metrics.ContainerRounding)
+            .Margin(0, 0, 3, 7).Padding(11, 10).Rounded(Origami.Current.Metrics.ContainerRounding)
             .BackgroundColor(Color.FromArgb(61, 0, 0, 0)).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .Enter())
         {
-            using (paper.Row($"proj_drawerlbl_{pid}").Height(18).Margin(0, 0, 0, 9).Enter())
+            using (paper.Row($"proj_drawerlbl_{pid}").Height(18).MarginBottom(9).Enter())
             {
                 paper.Box($"proj_drawerico_{pid}").Width(14).Height(18).Margin(0, 6, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
                     .Icon(paper, EditorIcons.LayerGroup_I, EditorTheme.AccentText, size: 12f);
                 paper.Box($"proj_drawernm_{pid}").Width(UnitValue.Auto).Height(18).Margin(0, 6, UnitValue.StretchOne, UnitValue.StretchOne)
                     .Text(parent.Name, EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.AccentText)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
-                paper.Box($"proj_drawercnt_{pid}").Width(UnitValue.Auto).Height(18).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                paper.Box($"proj_drawercnt_{pid}").Width(UnitValue.Auto).Height(18).Margin(0, UnitValue.StretchOne)
                     .Text("- " + Loc.Get("project.sub_asset_count", new { count = parent.Subs.Count }), font).TextColor(EditorTheme.InkDim)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
             }
@@ -1615,7 +1615,7 @@ public class ProjectPanel : DockPanel
         bool isSelected = SelectionHelper.IsSelected(sub);
 
         using (paper.Column($"proj_sub_{sub.Guid}").Width(62).Height(UnitValue.Auto).Margin(0, 6, 0, 6)
-            .Padding(3, 3, 5, 5).Rounded(Origami.Current.Metrics.ContainerRounding).Gap(5)
+            .Padding(3, 5).Rounded(Origami.Current.Metrics.ContainerRounding).Gap(5)
             .BackgroundColor(isSelected ? EditorTheme.Selected : Color.Transparent)
             .Hovered.BackgroundColor(isSelected ? EditorTheme.Selected : EditorTheme.Hover).End()
             .HandleMultiSelect(paper, sub, _flattenedContent, globalIndex, ItemContextMenu)
@@ -1633,7 +1633,7 @@ public class ProjectPanel : DockPanel
             float thumbRound = EditorTheme.Roundness;
             if (thumbTex.IsValid())
             {
-                paper.Box($"proj_subth_{sub.Guid}").Width(42).Height(42).Margin(UnitValue.StretchOne, UnitValue.StretchOne, 0, 0)
+                paper.Box($"proj_subth_{sub.Guid}").Width(42).Height(42).Margin(UnitValue.StretchOne, 0)
                     .OnPostLayout((handle, rect) => paper.Draw(ref handle, (canvas, r) =>
                     {
                         float x = (float)r.Min.X, y = (float)r.Min.Y, w = (float)r.Size.X, h = (float)r.Size.Y;
@@ -1650,7 +1650,7 @@ public class ProjectPanel : DockPanel
             }
             else
             {
-                paper.Box($"proj_subth_{sub.Guid}").Width(42).Height(42).Margin(UnitValue.StretchOne, UnitValue.StretchOne, 0, 0).Rounded(thumbRound)
+                paper.Box($"proj_subth_{sub.Guid}").Width(42).Height(42).Margin(UnitValue.StretchOne, 0).Rounded(thumbRound)
                     .BackgroundLinearGradient(0, 0, 1, 1, Color.FromArgb(58, style.Color), Color.FromArgb(16, style.Color))
                     .BorderColor(Color.FromArgb(68, style.Color)).BorderWidth(1)
                     .Icon(paper, style.Icon, style.Color, size: 20f);
@@ -1769,7 +1769,7 @@ public class ProjectPanel : DockPanel
             {
                 bool expanded = s_expandedAssets.Contains(item.Guid);
                 using (paper.Row("sb").PositionType(PositionType.SelfDirected).Position(cellSize - 34, -2)
-                    .Width(UnitValue.Auto).Height(17).Rounded(EditorTheme.Roundness > 0f ? 9 : 0).Padding(6, 6, 0, 0).Gap(3)
+                    .Width(UnitValue.Auto).Height(17).Rounded(EditorTheme.Roundness > 0f ? 9 : 0).Padding(6, 0).Gap(3)
                     .BackgroundColor(EditorTheme.Accent).DropShadow(0, 2, 8, 0, Color.FromArgb(128, 0, 0, 0))
                     .StopEventPropagation()
                     .OnClick(item.Guid, (guid, _) =>
@@ -1779,9 +1779,9 @@ public class ProjectPanel : DockPanel
                     })
                     .Enter())
                 {
-                    paper.Box("sbico").Width(11).Height(17).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                    paper.Box("sbico").Width(11).Height(17).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                         .Icon(paper, expanded ? EditorIcons.ChevronDown_I : EditorIcons.LayerGroup_I, Color.White, size: 10f);
-                    paper.Box("sbn").Width(UnitValue.Auto).Height(17).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                    paper.Box("sbn").Width(UnitValue.Auto).Height(17).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                         .Text(item.Subs.Count.ToString(), EditorTheme.FontBold ?? font).TextColor(Color.White)
                         .FontSize(9.5f).Alignment(TextAlignment.MiddleCenter);
                 }

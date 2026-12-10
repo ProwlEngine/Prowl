@@ -219,7 +219,7 @@ public class AssetDatabasePanel : DockPanel
         {
             using (paper.Row("adb_tb1").Height(33).Padding(10, 8, 6, 0).Gap(6).Enter())
             {
-                using (paper.Row("adb_search_wrap").Width(160).Height(24).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (paper.Row("adb_search_wrap").Width(160).Height(24).Margin(0, UnitValue.StretchOne).Enter())
                     Origami.SearchField(paper, "adb_search", _searchText, v => _searchText = v, "Filter by name/path").Width(160).Height(24).Show();
 
                 EditorGUI.ToolbarIconBtn(paper, "adb_unloaded_f", EditorIcons.Circle, "Show unloaded assets", _showUnloaded, () => _showUnloaded = !_showUnloaded);
@@ -227,13 +227,13 @@ public class AssetDatabasePanel : DockPanel
                 EditorGUI.ToolbarIconBtn(paper, "adb_paths_f", EditorIcons.Crosshairs, "Record reach paths", AssetDatabase.RecordReachPaths,
                     () => AssetDatabase.RecordReachPaths = !AssetDatabase.RecordReachPaths);
 
-                using (paper.Row("adb_type_wrap").Width(120).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (paper.Row("adb_type_wrap").Width(120).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
                     Origami.Dropdown(paper, "adb_type_dd",
                         Math.Max(0, _typeOptions.IndexOf(string.IsNullOrEmpty(_typeFilter) ? "All Types" : _typeFilter)),
                         v => _typeFilter = v == 0 ? "" : _typeOptions[v],
                         _typeOptions.ToArray()).Width(120).Show();
 
-                paper.Box("adb_graph").Width(70).Height(20).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                paper.Box("adb_graph").Width(70).Height(20).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                     .OnPostLayout((handle, rect) => paper.Draw(ref handle, (canvas, r) => DrawSparkline(canvas, r)));
 
                 paper.Box("adb_sp");
@@ -404,12 +404,12 @@ public class AssetDatabasePanel : DockPanel
                 else
                     paper.Box($"adb_sp_{id}").Width(15).Height(RowH).IsNotInteractable();
 
-                paper.Box($"adb_name_{id}").Width(UnitValue.Auto).Height(RowH).Margin(6, 0, 0, 0).Clip()
+                paper.Box($"adb_name_{id}").Width(UnitValue.Auto).Height(RowH).MarginLeft(6).Clip()
                     .Text(row.Name, font).TextColor(isSub ? EditorTheme.Ink400 : EditorTheme.Ink500)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
 
                 if (hasSubs)
-                    paper.Box($"adb_tag_{id}").Width(UnitValue.Auto).Height(17).Rounded(Origami.Current.Metrics.SmallRounding).Padding(6, 6, 0, 0).Margin(7, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                    paper.Box($"adb_tag_{id}").Width(UnitValue.Auto).Height(17).Rounded(Origami.Current.Metrics.SmallRounding).Padding(6, 0).Margin(7, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                         .BackgroundColor(EditorTheme.Selected).BorderColor(Color.FromArgb(77, EditorTheme.Purple400)).BorderWidth(1)
                         .Text(group.Subs.Count.ToString(), EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.AccentText)
                         .FontSize(11f).Alignment(TextAlignment.MiddleCenter);
@@ -485,7 +485,7 @@ public class AssetDatabasePanel : DockPanel
     {
         FontFile mono = EditorTheme.FontMono ?? font;
 
-        using (paper.Column("adb_details").Width(width).Height(DetailsHeight).Padding(10, 10, 6, 6).Enter())
+        using (paper.Column("adb_details").Width(width).Height(DetailsHeight).Padding(10, 6).Enter())
         {
             EditorGUI.Divider(paper, "adb_details_div");
 

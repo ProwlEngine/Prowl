@@ -1,7 +1,7 @@
 // One part of a deferred view's GBuffer as the image, see Graphite/GBuffer.glsl. Colours are written display encoded.
 // Baked light and emission, which are pre-exposed, take a simple tonemap.
 #define GRAPHITE_GBUFFER_READ
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 #include "Graphite/GBuffer.glsl"
 
 uniform int _Mode;

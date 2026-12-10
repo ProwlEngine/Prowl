@@ -184,6 +184,9 @@ public class GraphicsSettings : ProjectSettingsBase
             "The share of a level's screen size a renderable must fall under before moving coarser, so one sitting near a threshold does not flicker between levels.");
         Int("gfx_lod_finest", "Finest Level", Lod.FinestLevel, v => Lod.FinestLevel = Math.Clamp(v, 0, LodSet.MaxLevels),
             "The finest level any camera draws. 1 skips every renderable's own mesh where it has coarser levels, a quality setting for slower hardware.");
+        Float("gfx_lod_min_size", "Min Screen Size", Lod.MinScreenSize, v => Lod.MinScreenSize = Math.Clamp(v, 0f, 1f),
+            "Renderables smaller on screen than this, their diameter over the view height, draw in no camera or shadow, with or without levels. 0 draws everything.\n\n" +
+            "0.005 is about 5 pixels on a 1080p screen. Local light shadows judge it by their texels, so a cached shadow does not depend on the camera.");
         Int("gfx_lod_shadow", "Shadow Offset", Lod.ShadowOffset, v => Lod.ShadowOffset = Math.Clamp(v, 0, LodSet.MaxLevels),
             "How many levels coarser than the camera's choice shadow cascades draw. Shadows rarely show the difference.");
 

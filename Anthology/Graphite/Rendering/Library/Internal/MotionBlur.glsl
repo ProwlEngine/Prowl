@@ -2,7 +2,7 @@
 // interleaved gradient noise, and weighted by how near each sample's depth is to the pixel's so background does not
 // bleed over foreground.
 
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 
 uniform GRAPHITE_SCREEN_TEXTURE _MotionVectorsTex;
 uniform GRAPHITE_SCREEN_TEXTURE _CameraDepthTexture;
@@ -11,15 +11,10 @@ uniform float _Intensity;
 uniform int _Samples;
 uniform float _MaxBlurRadius;
 
-float IGN(vec2 pixel)
-{
-    const vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
-    return fract(magic.z * fract(dot(pixel, magic.xy)));
-}
 
 float LinearDepth(Graphite_ViewData view, vec2 uv)
 {
-    return abs(Graphite_PostViewPosition(view, uv, max(Graphite_Sample(_CameraDepthTexture, uv).r, 1e-7)).z);
+    return Graphite_ViewLinearDepth(view, Graphite_Sample(_CameraDepthTexture, uv).r);
 }
 
 void main()
@@ -39,7 +34,7 @@ void main()
         return;
     }
 
-    float dither = IGN(gl_FragCoord.xy) - 0.5;
+    float dither = Graphite_InterleavedGradientNoise(gl_FragCoord.xy) - 0.5;
     int samples = max(_Samples, 1);
     float centerDepth = LinearDepth(view, vUV);
     vec3 acc = vec3(0.0);

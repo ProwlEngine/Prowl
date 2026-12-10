@@ -171,7 +171,17 @@ internal unsafe partial class VkCommandBuffer
 
         VkPipelineCacheKey key = new(_framebufferOutputs!.Value, srcTopology);
 
-        _currentResolvedPipeline = _currentShaderProgram.GetOrAddPipeline(in key);
+        // A program whose pipeline is still building draws with its stand in's, which shares its layouts
+        VkGraphicsProgram program = _currentShaderProgram;
+        if (program.StandIn is VkGraphicsProgram standIn && !program.TryGetPipeline(in key, out _currentResolvedPipeline))
+        {
+            program.BuildInBackground(key);
+            _currentResolvedPipeline = standIn.GetOrAddPipeline(in key);
+        }
+        else
+        {
+            _currentResolvedPipeline = program.GetOrAddPipeline(in key);
+        }
         _resolvedTopology = srcTopology;
         _hasResolvedPipeline = true;
 

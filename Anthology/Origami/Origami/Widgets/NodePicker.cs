@@ -137,7 +137,7 @@ public static class NodePicker
             .ClampToScreen()
             .BackgroundColor(theme.Popover).Rounded(m.ContainerRounding)
             .BorderColor(theme.BorderStrong).BorderWidth(1)
-            .Padding(m.Padding, m.Padding, m.Padding, m.Padding).Gap(m.Spacing)
+            .Padding(m.Padding).Gap(m.Spacing)
             .DropShadow(0, 14, 40, 0, theme.Shadow)
             .StopEventPropagation().Enter())
         {
@@ -175,7 +175,7 @@ public static class NodePicker
                     y += m.RowHeight;
 
                     ElementBuilder row = paper.Box("npick_item", i).Width(UnitValue.Stretch()).Height(m.RowHeight)
-                        .Padding(m.Padding, m.Padding, 0, 0).Rounded(m.SmallRounding)
+                        .Padding(m.Padding, 0).Rounded(m.SmallRounding)
                         .BackgroundColor(i == s_highlight ? theme.Hover : System.Drawing.Color.Transparent)
                         .Hovered.BackgroundColor(theme.Hover).End()
                         .Text(entry.Label, font).TextColor(theme.Ink.C500)

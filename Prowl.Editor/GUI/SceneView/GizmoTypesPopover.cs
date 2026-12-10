@@ -52,7 +52,7 @@ public static class GizmoTypesPopover
             .BorderColor(EditorTheme.BorderStrong).BorderWidth(1)
             .DropShadow(0, 14, 40, -6, EditorTheme.Shadow)
             .Rounded(Origami.Current.Metrics.ContainerRounding)
-            .Padding(Pad, Pad, Pad, Pad)
+            .Padding(Pad)
             .Gap(4f)
             .HookToParent()
             .Layer(Layer.Topmost)

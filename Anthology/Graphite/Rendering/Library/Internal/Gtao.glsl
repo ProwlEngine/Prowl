@@ -5,7 +5,11 @@
 // depth and last frame's view, as motion is not drawn yet. Positions are in the view matrix's space, the forward axis
 // read from the projection, so either handedness works.
 
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
+
+// GTAO's cosine weighted visibility of a slice through the view direction from that direction out to angle h, either
+// side, the normal projected into the slice at angle n
+float SliceArc(float h, float n) { return 0.25 * (cos(n) + 2.0 * h * sin(n) - cos(2.0 * h - n)); }
 
 
 float Gtao_FastAcos(float x)
@@ -117,7 +121,7 @@ float CalculateGTAO(vec2 coord, vec3 viewPos, vec3 viewDir, vec3 normal, vec2 di
         }
 
         vec2 h = n + clamp(vec2(Gtao_FastAcos(cHorizonCos.x), -Gtao_FastAcos(cHorizonCos.y)) - n, -GRAPHITE_HALF_PI, GRAPHITE_HALF_PI);
-        visibility += lenV * (Graphite_SliceArc(h.x, n) + Graphite_SliceArc(h.y, n));
+        visibility += lenV * (SliceArc(h.x, n) + SliceArc(h.y, n));
     }
     return rSliceCount * visibility;
 }
@@ -149,7 +153,7 @@ void main()
     float current = Graphite_Sample(_MainTex, vUV).r;
     float depth = Graphite_Sample(_CameraDepthTexture, vUV).r;
     Graphite_ViewData view = Graphite_PostView();
-    vec2 prevUV = depth <= 0.0 ? vUV : Graphite_PostPreviousUV(view, Graphite_RelativeFromDepth(view, vUV, depth));
+    vec2 prevUV = depth <= 0.0 ? vUV : Graphite_PreviousUV(view, Graphite_RelativeFromDepth(view, vUV, depth));
 
     // Bound the history to the current 3x3 range so it cannot ghost where occlusion changed
     vec2 texel = 1.0 / vec2(Graphite_Size(_MainTex, 0));
@@ -176,7 +180,7 @@ uniform vec2 _ScreenSize;
 
 float LinearDepth(Graphite_ViewData view, vec2 uv)
 {
-    return abs(Graphite_PostViewPosition(view, uv, max(Graphite_Sample(_CameraDepthTexture, uv).r, 1e-7)).z);
+    return Graphite_ViewLinearDepth(view, Graphite_Sample(_CameraDepthTexture, uv).r);
 }
 
 // Depth aware, its taps a texel of the full resolution apart, the depth difference taken as a fraction

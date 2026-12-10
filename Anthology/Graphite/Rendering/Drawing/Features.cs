@@ -99,12 +99,11 @@ public readonly struct FeatureView
     internal FeatureView AtOutput() => this with { Width = OutputWidth, Height = OutputHeight, RenderScale = 1, Upscaled = true };
 
     /// <summary>The view once it is culled, with what its draws read this frame.</summary>
-    internal FeatureView Culled(bool sceneColor, bool sceneDepth, bool backDepth, bool cascades, bool decals, bool displacement, bool hiZBeforeOpaques, bool hiZAfterOpaques)
+    internal FeatureView Culled(bool sceneColor, bool sceneDepth, bool backDepth, bool cascades, bool decals, bool displacement)
         => this with
         {
-            ReadsSceneColor = sceneColor, ReadsSceneDepth = sceneDepth, ReadsBackDepth = backDepth, HasCascades = cascades, HasDecals = decals,
+            HasSceneColor = sceneColor, HasSceneDepth = sceneDepth, HasBackDepth = backDepth, HasCascades = cascades, HasDecals = decals,
             HasDisplacement = displacement,
-            ReadsHiZBeforeOpaques = hiZBeforeOpaques, ReadsHiZAfterOpaques = hiZAfterOpaques,
         };
 
     public RenderWorld World { get; }
@@ -163,14 +162,10 @@ public readonly struct FeatureView
     /// <summary>Whether the view blends over what its target holds, its scene cleared to transparent black.</summary>
     public bool Overlay { get; }
 
-    /// <summary>Whether the view's transparent renderables sample its scene colour this frame. Known from HasWork on, not in IsActive.</summary>
-    public bool ReadsSceneColor { get; private init; }
-
-    /// <summary>Whether the view's transparent renderables fetch its scene depth this frame. Known from HasWork on, not in IsActive.</summary>
-    public bool ReadsSceneDepth { get; private init; }
-
-    /// <summary>Whether the view's transmissive renderables read its back depth this frame. Known from HasWork on, not in IsActive.</summary>
-    public bool ReadsBackDepth { get; private init; }
+    // Whether the view has its scene colour, scene depth and back depth copies this frame, which their producers fill
+    internal bool HasSceneColor { get; init; }
+    internal bool HasSceneDepth { get; init; }
+    internal bool HasBackDepth { get; init; }
 
     /// <summary>Whether the view has directional cascades this frame. Known from HasWork on, not in IsActive.</summary>
     public bool HasCascades { get; private init; }
@@ -183,13 +178,6 @@ public readonly struct FeatureView
     /// that keeps a height. Known from HasWork on, not in IsActive.
     /// </summary>
     public bool HasDisplacement { get; private init; }
-
-    /// <summary>Whether a feature of the view reads its depth pyramid this frame. Known from HasWork on, not in IsActive.</summary>
-    public bool ReadsHiZ => ReadsHiZBeforeOpaques || ReadsHiZAfterOpaques;
-
-    // Readers before the opaque colour take the pyramid of the prepass depth, later ones that of the opaque depth
-    internal bool ReadsHiZBeforeOpaques { get; private init; }
-    internal bool ReadsHiZAfterOpaques { get; private init; }
 
     /// <summary>Whether the view culls what is hidden this frame, drawing its prepass in an early and a late part.</summary>
     internal bool Occludes { get; init; }
@@ -223,6 +211,16 @@ public enum SceneTargets
     /// <see cref="FeatureContext.Reactive"/>. A view has it only on frames it draws a transmissive surface, else null.
     /// </summary>
     Reactive = 8,
+}
+
+/// <summary>The copies of a view's scene that renderables read: its colour, its depth and its volumes' back depth.</summary>
+[Flags]
+internal enum SceneCopies : byte
+{
+    None = 0,
+    Color = 1,
+    Depth = 2,
+    BackDepth = 4,
 }
 
 /// <summary>
@@ -374,16 +372,6 @@ public abstract class RenderFeature : RenderExtension
 
     /// <summary>The scene targets past colour and depth the feature reads, so its views have them.</summary>
     public SceneTargets SceneReads { get; }
-
-    /// <summary>Whether the view copies its opaque colour every frame for it, read before the copy as last frame's.</summary>
-    public virtual bool KeepsSceneColor => false;
-
-    /// <summary>
-    /// Whether the feature reads the view's depth pyramid, published as <see cref="RendererOutputs.HiZ"/>, which the view
-    /// builds once for every feature reading it: after the prepass for features before the opaque colour, after the
-    /// opaques for the rest. See Graphite/HiZ.glsl.
-    /// </summary>
-    public virtual bool ReadsHiZ => false;
 
     /// <summary>
     /// The pass types the feature draws through <see cref="FeatureContext.DrawPass"/>, the shader passes tagged
@@ -636,14 +624,14 @@ public sealed class FullscreenProgram : IDisposable
     }
 
     // Each "#define NAME 1" line as the keyword it picks: the toggle called NAME, or the value of the axis NAME starts with
-    private static List<Keyword> Keywords(IReadOnlyList<VariantSpace> axes, string variant)
+    private static List<Keyword> Keywords(IReadOnlyList<VariantSpace> axes, string defines)
     {
         List<Keyword> keywords = [];
-        foreach (string line in variant.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (string line in defines.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length < 2 || parts[0] != "#define")
-                throw new ArgumentException($"A variant is #define lines, not '{line}'.", nameof(variant));
+                throw new ArgumentException($"Defines are #define lines, not '{line}'.", nameof(defines));
             string define = parts[1];
             Keyword? found = null;
             foreach (VariantSpace axis in axes)
@@ -653,7 +641,7 @@ public sealed class FullscreenProgram : IDisposable
                 else if (!axis.IsToggle && define.StartsWith(axis.Name + "_", StringComparison.Ordinal) && System.Linq.Enumerable.Contains(axis.Values, define[(axis.Name.Length + 1)..]))
                     found = new Keyword(axis.Name, define[(axis.Name.Length + 1)..]);
             }
-            keywords.Add(found ?? throw new ArgumentException($"No variant axis declares {define}.", nameof(variant)));
+            keywords.Add(found ?? throw new ArgumentException($"No defines axis declares {define}.", nameof(defines)));
         }
         return keywords;
     }
@@ -662,18 +650,18 @@ public sealed class FullscreenProgram : IDisposable
     /// A program whose forms compile under the policy: Async asks for the mono form now at the priority and the layered
     /// one when a layered view first wants it, the other policies build both now.
     /// </summary>
-    internal static FullscreenProgram Create(GraphicsDevice device, IShaderCompiler? compiler, string fragment, string name, bool source = true, BlendStateDescription? blend = null, bool lit = false, bool procedural = false, string variant = "", bool depth = false,
+    internal static FullscreenProgram Create(GraphicsDevice device, IShaderCompiler? compiler, string fragment, string name, bool source = true, BlendStateDescription? blend = null, bool lit = false, bool procedural = false, string defines = "", bool depth = false,
         CompilePolicy policy = CompilePolicy.Sync, CompilePriority priority = CompilePriority.Visible, Action<RendererError>? report = null)
     {
         source &= !procedural;
         PassVariants variants = Pass(fragment, name, lit, procedural).Variants(compiler, device.BackendType);
-        List<Keyword> keywords = Keywords(variants.Axes, variant);
+        List<Keyword> keywords = Keywords(variants.Axes, defines);
         keywords.Add(new Keyword("GRAPHITE_NO_SOURCE", source ? "false" : "true"));
         int[] keys = new int[2];
         for (int form = 0; form < 2; form++)
         {
             if (!variants.TryGetKey([.. keywords, new Keyword("GRAPHITE_LAYERED", form == 1 ? "true" : "false")], out keys[form]))
-                throw new ArgumentException($"{name} has no variant '{variant}'.", nameof(variant));
+                throw new ArgumentException($"{name} has no variant for '{defines}'.", nameof(defines));
         }
 
         FullscreenProgram program = new(device, variants, keys, blend ?? BlendStateDescription.SingleOverrideBlend, name, source, lit, procedural, depth, compiler == null ? CompilePolicy.BakedOnly : policy, priority, report);
@@ -900,7 +888,39 @@ public sealed class FeatureBuilder
             return;
         _pass.Draws = true;
         View.Frame.DeclareDrawReads(View, _graph, View.Camera, View.ScreenVisibilityWritten, View.ScreenIrradianceWritten);
+        View.ReadCopies(_graph, DrawnCopies());
     }
+
+    // The scene copies the lists the feature draws read: those of its passes, and from the Transparent slot on with
+    // Forward the transparent list
+    private SceneCopies DrawnCopies()
+    {
+        SceneCopies copies = SceneCopies.None;
+        foreach (PassType type in _pass.Feature.PassArray)
+        {
+            if (View.Camera.FindList(type) is { } list)
+                copies |= list.Copies;
+            if (type == PassType.Forward && _pass.Feature.Slot >= RenderSlot.Transparent)
+                copies |= View.Camera.Transparent.Copies;
+        }
+        return copies;
+    }
+
+    /// <summary>
+    /// Reads the view's scene colour copy, <see cref="FeatureContext.SceneColorCopy"/>: this frame's from a feature after
+    /// the copy, last frame's from one before it, which keeps the copy made every frame.
+    /// </summary>
+    public void ReadSceneColorCopy()
+    {
+        CameraFrame camera = View.Camera;
+        camera.SceneColorUsed = true;
+        camera.EnsureSceneColor(View.View.Width, View.View.Height, (uint)View.Shape.Layers, camera.Build.ColorFormatOf(View.Shape));
+        View.View = View.View with { HasSceneColor = true };
+        View.ReadCopies(_graph, SceneCopies.Color);
+    }
+
+    /// <summary>Writes one of the view's scene copies, which passes after read, so the copy is culled when none of them runs.</summary>
+    internal void WriteCopy(SceneCopies copy) => View.WriteCopy(_graph, copy);
 
     /// <summary>
     /// Writes the view's screen lighting, which renderables drawn after read through Graphite_IndirectDiffuse and
@@ -927,6 +947,9 @@ public sealed class FeatureBuilder
 
     /// <summary>Measures the GPU time of this feature's pass, every view it runs for, into the timer.</summary>
     public void MeasureGpuTime(GpuTimer timer) => _graph.MeasureGpuTime(timer);
+
+    /// <inheritdoc cref="PassBuilder.HasSideEffects"/>
+    public void HasSideEffects() => _graph.HasSideEffects();
 
     /// <summary>The texel a feature that measures exposure writes the view's next exposure into, as R32 float.</summary>
     public TextureHandle WriteExposure()
@@ -955,13 +978,14 @@ public sealed class FeatureBuilder
 
     /// <summary>
     /// The view's back depth, which passes tagged "BackDepth" = "Read" read, for the BackDepth pass to be drawn into on
-    /// frames <see cref="FeatureView.ReadsBackDepth"/>, as <see cref="TransmissionDepthFeature"/> does.
+    /// frames a transparent pass reads it, as <see cref="TransmissionDepthFeature"/> does.
     /// </summary>
     public TextureHandle WriteBackDepth()
     {
         if (!View.Camera.BackDepthUsed || View.Camera.BackDepth is not { } target)
             throw new InvalidOperationException($"{_pass.Name} draws the view's back depth, which the view does not read this frame.");
-        return _graph.Write(FrameGraph.Import(target), TextureState.Attachment);
+        WriteCopy(SceneCopies.BackDepth);
+        return _graph.Write(FrameGraph.Import(target, keepsWrites: false), TextureState.Attachment);
     }
 
     /// <summary>
@@ -1004,7 +1028,8 @@ public sealed class FeatureBuilder
         List<(ViewShadows.Cascade Cascade, TextureHandle Handle)> targets = _pass.Cascades;
         targets.Clear();
         View.Frame.Buffers.ReadWorld(FrameGraph, _graph, camera.World);
-        List<RenderTexture> written = [];
+        List<RenderTexture> written = _pass.WrittenCascades;
+        written.Clear();
         foreach (ViewShadows.CascadeLight light in camera.Shadows.Lights)
         {
             for (int c = 0; c < light.Count; c++)
@@ -1160,11 +1185,7 @@ public sealed class FeatureContext
             return;
         Command.SetFramebuffer(scene.Framebuffer, new TargetLoadStoreOps(AttachmentOps.Loaded, AttachmentOps.Loaded));
         Command.SetFullViewport();
-        Command.SetShader(_pass.Frame.Resources.CopyBackProgram.For(View.LayerCount));
-        Command.SetVertexSource(VertexSource.None);
-        _properties.SetTexture(s_source, Graph.Get(copy).ColorTextures[0], _pass.Frame.Resources.LinearRepeat);
-        Command.SetProperties(_properties);
-        Command.Draw(3);
+        DrawCopyBack(copy);
     }
 
     /// <summary>A texture the feature declared.</summary>
@@ -1187,6 +1208,15 @@ public sealed class FeatureContext
 
     /// <summary>The renderer's noise: blue noise in red, white noise in green, voronoi in blue, 256 square, mipmapped.</summary>
     public Texture Noise => _pass.Frame.Resources.Noise;
+
+    /// <summary>Point sampling clamped to the edge, for depth, normals and other values that must not blend.</summary>
+    public Sampler PointClamp => _pass.Frame.Resources.PointClamp;
+
+    /// <summary>Bilinear sampling clamped to the edge.</summary>
+    public Sampler LinearClamp => _pass.Frame.Resources.LinearClamp;
+
+    /// <summary>Bilinear sampling that wraps, for tiling textures such as <see cref="Noise"/>.</summary>
+    public Sampler LinearRepeat => _pass.Frame.Resources.LinearRepeat;
 
     /// <summary>The direction the world's sun shines, its chosen sun or else its brightest directional light, or null without one.</summary>
     public Float3? SunDirection
@@ -1255,13 +1285,13 @@ public sealed class FeatureContext
     }
 
     /// <summary>
-    /// The view's scene colour, which passes tagged "SceneColor" = "Read" sample, on frames <see cref="FeatureView.ReadsSceneColor"/>,
+    /// The view's scene colour, which passes tagged "SceneColor" = "Read" sample, on frames one of the view's lists does,
     /// for a feature in the OpaqueColor slot to copy the colour into and fill the mips of, as <see cref="SceneColorFeature"/> does.
     /// </summary>
     public Texture? SceneColorCopy => _pass.Camera.SceneColorUsed ? _pass.Camera.SceneColor : null;
 
     /// <summary>
-    /// The view's scene depth, which passes tagged "SceneDepth" = "Read" fetch, on frames <see cref="FeatureView.ReadsSceneDepth"/>,
+    /// The view's scene depth, which passes tagged "SceneDepth" = "Read" fetch, on frames one of the view's lists does,
     /// for a feature in the OpaqueColor slot to copy the depth into, as <see cref="SceneDepthFeature"/> does.
     /// </summary>
     public Texture? SceneDepthCopy => _pass.Camera.SceneDepthUsed ? _pass.Camera.SceneDepth : null;
@@ -1295,13 +1325,31 @@ public sealed class FeatureContext
         Command.SetFramebuffer(Graph.Get(output).Framebuffer);
         Command.SetFullViewport();
         if (_pass.CopyBack is { } copy)
-        {
-            Command.SetShader(_pass.Frame.Resources.CopyBackProgram.For(View.LayerCount));
-            Command.SetVertexSource(VertexSource.None);
-            _properties.SetTexture(s_source, Graph.Get(copy).ColorTextures[0], _pass.Frame.Resources.LinearRepeat);
-            Command.SetProperties(_properties);
-            Command.Draw(3);
-        }
+            DrawCopyBack(copy);
+    }
+
+    private void DrawCopyBack(TextureHandle copy)
+    {
+        Command.SetShader(_pass.Frame.Resources.CopyBackProgram.For(View.LayerCount));
+        Command.SetVertexSource(VertexSource.None);
+        _properties.SetTexture(s_source, Graph.Get(copy).ColorTextures[0], _pass.Frame.Resources.LinearRepeat);
+        Command.SetProperties(_properties);
+        Command.Draw(3);
+    }
+
+    // Binds a program with the view, lighting, the source colour when given and the properties, then draws
+    private void Draw(GraphicsProgram shader, FullscreenProgram program, Texture? source, PropertySet? properties, uint vertexCount)
+    {
+        Command.SetShader(shader);
+        Command.SetVertexSource(VertexSource.None);
+        BindLighting(program);
+        _properties.SetBuffer(s_postViews, _pass.Camera.ViewBlocks.Buffer);
+        if (source != null)
+            _properties.SetTexture(s_source, source, _pass.Frame.Resources.LinearClamp);
+        Command.SetProperties(_properties);
+        if (properties != null)
+            Command.SetProperties(properties);
+        Command.Draw(vertexCount);
     }
 
     /// <summary>
@@ -1344,14 +1392,7 @@ public sealed class FeatureContext
             return;
         Command.SetFramebuffer(framebuffer, ops);
         Command.SetFullViewport();
-        Command.SetShader(shader);
-        Command.SetVertexSource(VertexSource.None);
-        BindLighting(program);
-        _properties.SetBuffer(s_postViews, _pass.Camera.ViewBlocks.Buffer);
-        Command.SetProperties(_properties);
-        if (properties != null)
-            Command.SetProperties(properties);
-        Command.Draw(vertexCount);
+        Draw(shader, program, null, properties, vertexCount);
     }
 
     private void DrawFullscreen(FullscreenProgram program, Framebuffer framebuffer, PropertySet? properties, int layers, TargetLoadStoreOps ops, (int X, int Y, int Width, int Height)? region)
@@ -1370,16 +1411,7 @@ public sealed class FeatureContext
             int x = Math.Clamp(r.X, 0, width), y = Math.Clamp(r.Y, 0, height);
             Command.SetScissor((uint)x, (uint)y, (uint)Math.Clamp(r.Width, 0, width - x), (uint)Math.Clamp(r.Height, 0, height - y));
         }
-        Command.SetShader(shader);
-        Command.SetVertexSource(VertexSource.None);
-        BindLighting(program);
-        _properties.SetBuffer(s_postViews, _pass.Camera.ViewBlocks.Buffer);
-        if (program.HasSource && Color is { } source)
-            _properties.SetTexture(s_source, source, _pass.Frame.Resources.LinearClamp);
-        Command.SetProperties(_properties);
-        if (properties != null)
-            Command.SetProperties(properties);
-        Command.Draw(3);
+        Draw(shader, program, program.HasSource ? Color : null, properties, 3);
         if (region != null)
             Command.SetScissor(0, 0, framebuffer.Width, framebuffer.Height);
     }
@@ -1395,15 +1427,7 @@ public sealed class FeatureContext
         if (Program(program) is not { } shader)
             return;
         BeginOutput();
-        Command.SetShader(shader);
-        Command.SetVertexSource(VertexSource.None);
-        BindLighting(program);
-        _properties.SetBuffer(s_postViews, _pass.Camera.ViewBlocks.Buffer);
-        _properties.SetTexture(s_source, source, _pass.Frame.Resources.LinearClamp);
-        Command.SetProperties(_properties);
-        if (properties != null)
-            Command.SetProperties(properties);
-        Command.Draw(3);
+        Draw(shader, program, source, properties, 3);
     }
 
     /// <summary>
@@ -1420,14 +1444,7 @@ public sealed class FeatureContext
         if (Program(program) is not { } shader)
             return;
         BeginOutput();
-        Command.SetShader(shader);
-        Command.SetVertexSource(VertexSource.None);
-        BindLighting(program);
-        _properties.SetBuffer(s_postViews, _pass.Camera.ViewBlocks.Buffer);
-        Command.SetProperties(_properties);
-        if (properties != null)
-            Command.SetProperties(properties);
-        Command.Draw(3);
+        Draw(shader, program, null, properties, 3);
     }
 
     // A program the feature draws with, or null once a program it draws with first turned out not ready this frame
@@ -1485,6 +1502,7 @@ internal sealed class FeaturePass
 
     /// <summary>The cascades the feature declared this frame, with their textures.</summary>
     public readonly List<(ViewShadows.Cascade Cascade, TextureHandle Handle)> Cascades = [];
+    public readonly List<RenderTexture> WrittenCascades = [];
     public bool Draws;
     public bool PassedThrough;
     public bool EncodesForDisplay;
@@ -1509,7 +1527,10 @@ internal sealed class FeaturePass
     public void Add()
     {
         if (!Feature.HasWork(View.View))
+        {
+            View.Frame.NoteNoWork(Name);
             return;
+        }
         View.Graph.AddPass(Name, _setup, static (context, pass) => pass.Render(context));
     }
 
@@ -1671,9 +1692,13 @@ public sealed class SceneColorFeature : RenderFeature
 {
     internal SceneColorFeature() : base(RenderSlot.OpaqueColor, group: FeatureGroup.SceneColor, runsOn: ViewKinds.All) { }
 
-    public override bool HasWork(in FeatureView view) => view.ReadsSceneColor;
+    public override bool HasWork(in FeatureView view) => view.HasSceneColor;
 
-    public override void Setup(FeatureBuilder builder, in FeatureView view) => builder.ReadColor();
+    public override void Setup(FeatureBuilder builder, in FeatureView view)
+    {
+        builder.ReadColor();
+        builder.WriteCopy(SceneCopies.Color);
+    }
 
     public override void Render(FeatureContext context)
     {
@@ -1685,8 +1710,8 @@ public sealed class SceneColorFeature : RenderFeature
 }
 
 /// <summary>
-/// Builds the view's nearest depth pyramid and publishes it as <see cref="RendererOutputs.HiZ"/> on frames a feature of
-/// the view reads it. One runs after the prepass for readers before the opaque colour, another at the start of the
+/// Builds the view's nearest depth pyramid and publishes it as <see cref="RendererOutputs.HiZ"/>, culled on frames no
+/// feature of the view reads it. One runs after the prepass for readers before the opaque colour, another at the start of the
 /// opaque colour for the rest, as surfaces without a prepass write their depth in between. See Graphite/HiZ.glsl.
 /// </summary>
 public sealed class HiZFeature : RenderFeature
@@ -1709,8 +1734,6 @@ public sealed class HiZFeature : RenderFeature
         _resources = resources;
         _afterOpaques = afterOpaques;
     }
-
-    public override bool HasWork(in FeatureView view) => _afterOpaques ? view.ReadsHiZAfterOpaques : view.ReadsHiZBeforeOpaques;
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
     {
@@ -1762,9 +1785,13 @@ public sealed class SceneDepthFeature : RenderFeature
 {
     internal SceneDepthFeature() : base(RenderSlot.OpaqueColor, group: FeatureGroup.SceneDepth, runsOn: ViewKinds.All) { }
 
-    public override bool HasWork(in FeatureView view) => view.ReadsSceneDepth;
+    public override bool HasWork(in FeatureView view) => view.HasSceneDepth;
 
-    public override void Setup(FeatureBuilder builder, in FeatureView view) => builder.ReadScene();
+    public override void Setup(FeatureBuilder builder, in FeatureView view)
+    {
+        builder.ReadScene();
+        builder.WriteCopy(SceneCopies.Depth);
+    }
 
     public override void Render(FeatureContext context)
     {
@@ -1789,7 +1816,7 @@ public sealed class TransmissionDepthFeature : RenderFeature
 
     internal TransmissionDepthFeature() : base(RenderSlot.OpaqueColor, 1, FeatureGroup.BackDepth, ViewKinds.All, passes: [PassType.BackDepth]) { }
 
-    public override bool HasWork(in FeatureView view) => view.ReadsBackDepth;
+    public override bool HasWork(in FeatureView view) => view.HasBackDepth;
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
     {
@@ -1906,8 +1933,8 @@ internal static class FeatureSelection
 
     private static void Add(List<RenderFeature> result, RenderFeature[] features, in FeatureView info)
     {
-        ViewKinds kind = (ViewKinds)(1 << (int)info.Kind);
-        RenderPaths path = (RenderPaths)(1 << (int)info.Path);
+        ViewKinds kind = info.Kind.Flag();
+        RenderPaths path = info.Path.Flag();
         foreach (RenderFeature feature in features)
         {
             if (!feature._enabledSnapshot || (feature.RunsOn & kind) == 0 || (feature.Paths & path) == 0 || result.Contains(feature))

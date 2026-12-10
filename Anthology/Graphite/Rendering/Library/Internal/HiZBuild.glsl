@@ -2,7 +2,7 @@
 // Builds the view's nearest depth pyramid for Graphite/HiZ.glsl: each level from the one below, every texel the
 // nearest reversed depth of its 2 x 2, then HIZ_PACK copies a level into its place in the one texture readers sample.
 
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 
 uniform GRAPHITE_SCREEN_TEXTURE _Source;
 

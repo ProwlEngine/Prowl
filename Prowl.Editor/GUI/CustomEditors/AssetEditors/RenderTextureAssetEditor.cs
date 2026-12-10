@@ -107,8 +107,8 @@ public class RenderTextureAssetEditor : AssetImporterEditor
         }
 
         using (paper.Row($"{id}_fmt_btns").Height(UnitValue.Auto)
-            .Padding(Origami.Current.Metrics.PaddingLarge, Origami.Current.Metrics.PaddingLarge, 0, 0).Gap(Origami.Current.Metrics.Padding)
-            .Margin(0, 0, 0, Origami.Current.Metrics.SpacingLarge).Enter())
+            .Padding(Origami.Current.Metrics.PaddingLarge, 0).Gap(Origami.Current.Metrics.Padding)
+            .MarginBottom(Origami.Current.Metrics.SpacingLarge).Enter())
         {
             Origami.Button(paper, $"{id}_fmt_add", $"{EditorIcons.Plus}  Add",
                 () => { Record("Add Color Attachment"); edits.Formats.Add(TextureFormat.RGBA8); }).Width(90).Show();

@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 
 using Prowl.Echo;
 
@@ -20,17 +21,62 @@ public static class RuntimeUtils
     // Reflection caches: each is a ReloadCache so it clears itself through the hot reload walk (its entries
     // reference old types). Filled manually because they skip caching failures / compute recursively.
     private static readonly ReloadCache<Type, int> s_executionOrderCache = new();
-    // Only successful lookups are stored, so a name that isn't resolvable yet stays resolvable once its
-    // assembly finishes loading.
     private static readonly ReloadCache<string, Type> s_resolvedTypeCache = new();
+
+    // Names that failed to resolve, so a name that never will (an asset whose class was deleted, read in a draw
+    // loop) costs a lookup here rather than a search of every loaded assembly. A miss may only mean the assembly
+    // isn't loaded yet, so this empties whenever any assembly loads, when the assembly source changes, through
+    // the hot reload walk, and when the editor makes a new script build live (InvalidateTypeCaches).
+    private static readonly ReloadCache<string, bool> s_unresolvedTypeCache = new();
+
+    // Moves on whenever the misses are cleared, so a lookup that was already running when an assembly loaded
+    // doesn't record a miss the load may have answered.
+    private static int s_unresolvedGeneration;
+
+    // Moves on whenever every cached lookup is dropped, so a lookup that was already running when a new build
+    // went live doesn't store the outgoing build's type after the clear.
+    private static int s_resolvedGeneration;
+
+    static RuntimeUtils()
+    {
+        AppDomain.CurrentDomain.AssemblyLoad += static (_, _) => ClearUnresolvedTypes();
+    }
+
+    /// <summary>Forgets every name that failed to resolve, so each is looked up again on its next use.</summary>
+    private static void ClearUnresolvedTypes()
+    {
+        Interlocked.Increment(ref s_unresolvedGeneration);
+        s_unresolvedTypeCache.Reset();
+    }
+
+    /// <summary>
+    /// Forgets every cached name lookup, hits and misses both. The editor calls this when a new script build
+    /// becomes live: lookups made between the build loading and going live searched the outgoing build, so a hit
+    /// may hold an outgoing type and a miss may be a type only the new build has.
+    /// </summary>
+    internal static void InvalidateTypeCaches()
+    {
+        Interlocked.Increment(ref s_resolvedGeneration);
+        s_resolvedTypeCache.Reset();
+        ClearUnresolvedTypes();
+    }
 
     /// <summary>
     /// Where reflection lookups enumerate assemblies. The editor points this at the live script assemblies,
     /// because after a hot reload both builds are loaded under the same simple name and the domain lists them
     /// in load order, so a name would otherwise always resolve to the outgoing build.
     /// </summary>
-    public static Func<IEnumerable<Assembly>> AssemblySource { get; set; }
-        = static () => AppDomain.CurrentDomain.GetAssemblies();
+    public static Func<IEnumerable<Assembly>> AssemblySource
+    {
+        get => s_assemblySource;
+        set
+        {
+            s_assemblySource = value;
+            ClearUnresolvedTypes(); // names it couldn't find may be in the new source
+        }
+    }
+
+    private static Func<IEnumerable<Assembly>> s_assemblySource = static () => AppDomain.CurrentDomain.GetAssemblies();
 
     public static Type? FindType(string qualifiedTypeName)
     {
@@ -122,7 +168,11 @@ public static class RuntimeUtils
 
         if (s_resolvedTypeCache.TryGetValue(assemblyQualifiedName, out Type? cached))
             return cached;
+        if (s_unresolvedTypeCache.TryGetValue(assemblyQualifiedName, out _))
+            return null;
 
+        int generation = Volatile.Read(ref s_unresolvedGeneration);
+        int resolvedGeneration = Volatile.Read(ref s_resolvedGeneration);
         Type? resolved;
         try
         {
@@ -138,14 +188,65 @@ public static class RuntimeUtils
         {
             // A malformed or unloadable name persisted in the asset database must not tear down the
             // caller - these getters run inside editor draw loops. Treat it as simply unresolved.
+            RecordUnresolved(assemblyQualifiedName, generation);
             return null;
         }
 
-        // Only successful resolutions are cached; a miss may just mean the assembly isn't loaded yet.
+        // A type renamed since the name was saved answers to its old name through [FormerlySerializedAs].
+        resolved ??= ResolveFormerName(assemblyQualifiedName);
+
         if (resolved != null)
+        {
             s_resolvedTypeCache.Set(assemblyQualifiedName, resolved);
 
+            // Cleared since the lookup began: it may have searched the outgoing build, so it must not stay stored.
+            if (Volatile.Read(ref s_resolvedGeneration) != resolvedGeneration)
+                s_resolvedTypeCache.Reset();
+        }
+        else
+            RecordUnresolved(assemblyQualifiedName, generation);
+
         return resolved;
+    }
+
+    /// <summary>Remembers a name that failed to resolve, unless the misses were cleared while it was being looked up.</summary>
+    private static void RecordUnresolved(string assemblyQualifiedName, int generation)
+    {
+        s_unresolvedTypeCache.Set(assemblyQualifiedName, true);
+
+        // Cleared since the lookup began: what it missed may have just loaded, so it must not stay recorded.
+        if (Volatile.Read(ref s_unresolvedGeneration) != generation)
+            s_unresolvedTypeCache.Reset();
+    }
+
+    /// <summary>
+    /// Finds the type that declares <c>[FormerlySerializedAs]</c> with the name's type, in the assembly the name
+    /// records. Only plain type names are matched, not generic, array or nested ones, and only inside that
+    /// assembly, so a rename can't bind to a type somewhere else.
+    /// </summary>
+    private static Type? ResolveFormerName(string assemblyQualifiedName)
+    {
+        int comma = assemblyQualifiedName.IndexOf(',');
+        if (comma < 0) return null;
+
+        string typeName = assemblyQualifiedName[..comma].Trim();
+        if (typeName.IndexOfAny(['[', '`', '+', '*', '&']) >= 0) return null;
+
+        AssemblyName assemblyName;
+        try { assemblyName = new AssemblyName(assemblyQualifiedName[(comma + 1)..].Trim()); }
+        catch (Exception ex) when (ex is ArgumentException or FileLoadException) { return null; }
+
+        if (ResolveLoadedAssembly(assemblyName) is not { } assembly) return null;
+
+        int dot = typeName.LastIndexOf('.');
+        string shortName = dot >= 0 ? typeName[(dot + 1)..] : typeName;
+        foreach (Type candidate in GetLoadableTypes(assembly))
+        {
+            foreach (FormerlySerializedAsAttribute former in candidate.GetCustomAttributes<FormerlySerializedAsAttribute>(inherit: false))
+                if (former.OldName == typeName || former.OldName == shortName)
+                    return candidate;
+        }
+        return null;
     }
 
     private static Assembly? ResolveLoadedAssembly(AssemblyName name)

@@ -19,7 +19,7 @@ namespace Prowl.Editor;
 internal sealed class GridFeature : RenderFeature
 {
     private const string Fragment = """
-        #include "Graphite/Internal/PostView.glsl"
+        #include "Graphite/PostView.glsl"
 
         uniform GRAPHITE_SCREEN_TEXTURE _CameraDepthTexture;
         uniform vec4 _GridColor;

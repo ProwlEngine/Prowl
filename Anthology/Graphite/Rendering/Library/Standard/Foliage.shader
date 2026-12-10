@@ -94,8 +94,8 @@ Shader "Graphite/Foliage"
             #define GRAPHITE_CUSTOM_BRDF
             #define GRAPHITE_STANDARD_INPUTS Foliage_Inputs
             #pragma variant global PBR_TIER FULL LITE MAX
-            #pragma variant PBR_SUBSURFACE
-            #pragma variant PBR_THIN_WALLED
+            #pragma variant constant PBR_SUBSURFACE
+            #pragma variant constant PBR_THIN_WALLED
             #include "Graphite/Standard/PBRSurface.glsl"
             #include "Graphite/Wind.glsl"
         }

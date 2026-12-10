@@ -220,7 +220,7 @@ namespace Shared
             PaperDemo.Gui.CreateStyleFamily("menu-item")
                 .Base(new StyleTemplate()
                     .Height(50)
-                    .Margin(10, 10, 5, 5)
+                    .Margin(10, 5)
                     .Rounded(8)
                     .BorderColor(Color.Transparent)
                     .BorderWidth(0)
@@ -290,7 +290,7 @@ namespace Shared
                     .Width(60)
                     .Height(30)
                     .Rounded(8)
-                    .Margin(5, 5, 0, 0)
+                    .Margin(5, 0)
                     .BackgroundColor(Color.FromArgb(50, 0, 0, 0))
                     .Transition(GuiProp.BackgroundColor, 0.2f))
                 .Hovered(new StyleTemplate()
@@ -309,7 +309,7 @@ namespace Shared
             // Separator style
             PaperDemo.Gui.RegisterStyle("separator", new StyleTemplate()
                 .Height(1)
-                .Margin(15, 15, 0, 0)
+                .Margin(15, 0)
                 .BackgroundColor(Color.FromArgb(30, 0, 0, 0)));
 
             // Container styles

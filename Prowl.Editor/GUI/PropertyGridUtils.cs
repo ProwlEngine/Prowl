@@ -60,12 +60,12 @@ public static class PropertyGridUtils
         bool hasLabel = !string.IsNullOrEmpty(label);
 
         using (paper.Row(id).Height(UnitValue.Auto).MinHeight(rh)
-            .Padding(hasLabel ? m.PaddingLarge : 0, hasLabel ? m.PaddingLarge : 0, 0, 0)
+            .Padding(hasLabel ? m.PaddingLarge : 0, 0)
             .Gap(m.Padding).Enter())
         {
             if (hasLabel)
                 paper.Box($"{id}_lbl")
-                    .Width(m.LabelColumnWidth).Height(rh).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                    .Width(m.LabelColumnWidth).Height(rh).Margin(0, UnitValue.Stretch())
                     .Text(label, font).TextColor(theme.Ink.C300)
                     .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate()
                     .TooltipIfTruncated(label);
@@ -97,7 +97,7 @@ public static class PropertyGridUtils
                     .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft);
 
                 paper.Box($"{id}_pick")
-                    .Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                    .Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, UnitValue.Stretch())
                     .Text(EditorIcons.CircleDot, font).TextColor(theme.Ink.C200)
                     .FontSize(12f).Alignment(TextAlignment.MiddleCenter)
                     .Hovered.BackgroundColor(theme.Hover).End()

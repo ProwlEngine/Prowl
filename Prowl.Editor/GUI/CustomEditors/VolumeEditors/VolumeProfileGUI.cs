@@ -54,7 +54,7 @@ public static class VolumeProfileGUI
         foreach (VolumeComponent component in components)
             DrawCard(paper, $"{id}_{component.GetType().Name}", profile, component, font, record, recordHolder);
 
-        using (paper.Row($"{id}_add_row").Height(28).Padding(Origami.Current.Metrics.PaddingLarge, Origami.Current.Metrics.PaddingLarge, 0, 0)
+        using (paper.Row($"{id}_add_row").Height(28).Padding(Origami.Current.Metrics.PaddingLarge, 0)
             .Margin(0, 0, Origami.Current.Metrics.Spacing, Origami.Current.Metrics.SpacingLarge).Enter())
         {
             Origami.Button(paper, $"{id}_add", $"{EditorIcons.Plus}  Add Override", () =>
@@ -123,7 +123,7 @@ public static class VolumeProfileGUI
 
     private static void HeaderText(Paper paper, string id, string text, Action onClick)
     {
-        using (paper.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+        using (paper.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
             Origami.Button(paper, id, text, onClick).Small().Height(22).Ghost().Show();
     }
 
@@ -142,10 +142,10 @@ public static class VolumeProfileGUI
             Origami.Header(paper, $"{id}_hdr", header.Text).Show();
 
         OrigamiMetrics m = Origami.Current.Metrics;
-        using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight).Padding(m.PaddingLarge, 0, 0, 0).Gap(2).Enter())
+        using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight).PaddingLeft(m.PaddingLarge).Gap(2).Enter())
         {
             using (paper.Box($"{id}_ov_wrap").Width(UnitValue.Auto).Height(m.RowHeight).Enter())
-            using (paper.Box($"{id}_ov_c").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (paper.Box($"{id}_ov_c").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
                 Origami.Checkbox(paper, $"{id}_ov", parameter.Override, v => { record("Toggle Parameter Override"); parameter.Override = v; }).NoLabel().Show();
 
             using (paper.Column($"{id}_v").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Enter())
@@ -186,8 +186,8 @@ public static class VolumeProfileGUI
         OrigamiMetrics m = Origami.Current.Metrics;
         PropertyGridUtils.DrawField(paper, id, label, typeof(VolumeProfile), profile, value => set(value as VolumeProfile));
 
-        using (paper.Row($"{id}_btns").Height(UnitValue.Auto).Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.Padding)
-            .Margin(0, 0, 0, m.SpacingLarge).Enter())
+        using (paper.Row($"{id}_btns").Height(UnitValue.Auto).Padding(m.PaddingLarge, 0).Gap(m.Padding)
+            .MarginBottom(m.SpacingLarge).Enter())
         {
             Origami.Button(paper, $"{id}_new", $"{EditorIcons.Plus}  New", () =>
                 set(new VolumeProfile { Name = $"{ownerName} Profile" })).Small().Show();

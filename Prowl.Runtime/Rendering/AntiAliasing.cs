@@ -72,6 +72,10 @@ public sealed class TaaSettings
 /// <summary>A camera's anti aliasing features, one per mode, made when first used.</summary>
 internal sealed class AntiAliasingFeatures : IDisposable
 {
+    private static readonly FxaaSettings s_fxaa = new();
+    private static readonly SmaaSettings s_smaa = new();
+    private static readonly TaaSettings s_taa = new();
+
     private Renderer? _renderer;
     private Fxaa? _fxaa;
     private Smaa? _smaa;
@@ -89,18 +93,18 @@ internal sealed class AntiAliasingFeatures : IDisposable
         {
             case AntiAliasingMode.FXAA:
                 _fxaa ??= new Fxaa(renderer);
-                fxaa ??= new FxaaSettings();
+                fxaa ??= s_fxaa;
                 _fxaa.EdgeThresholdMax = fxaa.EdgeThresholdMax;
                 _fxaa.EdgeThresholdMin = fxaa.EdgeThresholdMin;
                 _fxaa.SubpixelQuality = fxaa.SubpixelQuality;
                 return _fxaa;
             case AntiAliasingMode.SMAA:
                 _smaa ??= new Smaa(renderer);
-                _smaa.EdgeThreshold = (smaa ?? new SmaaSettings()).EdgeThreshold;
+                _smaa.EdgeThreshold = (smaa ?? s_smaa).EdgeThreshold;
                 return _smaa;
             case AntiAliasingMode.TAA:
                 _taa ??= new TemporalAntiAliasing(renderer);
-                taa ??= new TaaSettings();
+                taa ??= s_taa;
                 _taa.BlendFactor = taa.BlendFactor;
                 _taa.MotionBlendFactor = taa.MotionBlendFactor;
                 _taa.MotionScale = taa.MotionScale;

@@ -17,7 +17,7 @@ namespace Prowl.Graphite.Rendering;
 public sealed class OceanUnderwater : RenderFeature, IDisposable
 {
     private const string Fragment = """
-        #include "Graphite/Internal/PostView.glsl"
+        #include "Graphite/PostView.glsl"
         #include "Graphite/Ocean/OceanCaustics.glsl"
         #include "Graphite/Lights.glsl"
         uniform GRAPHITE_SCREEN_TEXTURE _OceanMask;
@@ -80,7 +80,6 @@ public sealed class OceanUnderwater : RenderFeature, IDisposable
         """;
 
     private readonly FullscreenProgram _program;
-    private readonly Sampler _point, _linear;
     private readonly PropertySet _properties = new();
 
     private sealed class ViewState
@@ -103,8 +102,6 @@ public sealed class OceanUnderwater : RenderFeature, IDisposable
         Surface = surface;
         _below = Below;
         _program = renderer.CreateFullscreenProgram(Fragment, "Graphite/OceanUnderwater", lit: true);
-        _point = renderer.Resources.PointClamp;
-        _linear = renderer.Resources.LinearRepeat;
     }
 
     public OceanSurface Surface { get; }
@@ -189,17 +186,17 @@ public sealed class OceanUnderwater : RenderFeature, IDisposable
         context.Command.SetFullViewport();
         context.DrawPass(MaskPass);
 
-        _properties.SetTexture("_OceanMask", mask.ColorTextures[0], _point);
-        _properties.SetTexture("_OceanMaskDepth", mask.DepthTexture!, _point);
-        _properties.SetTexture("_OceanSceneDepth", context.Depth!, _point);
+        _properties.SetTexture("_OceanMask", mask.ColorTextures[0], context.PointClamp);
+        _properties.SetTexture("_OceanMaskDepth", mask.DepthTexture!, context.PointClamp);
+        _properties.SetTexture("_OceanSceneDepth", context.Depth!, context.PointClamp);
         _properties.SetFloat4("_OceanAbsorption", _absorption);
         _properties.SetFloat3("_OceanScatterSky", _scatterSky);
         _properties.SetFloat3("_OceanScatterSun", _scatterSun);
         _properties.SetFloat4("_OceanLightAbsorption", _lightAbsorption);
         _properties.SetFloat("_OceanAbove", (float)(context.View.Position.Y - _seaLevel));
         _properties.SetFloat4("_OceanToSun", _toSun);
-        _properties.SetTexture("_OceanCaustics", Surface.Caustics, _linear);
-        _properties.SetTexture("_OceanNormals", Surface.Normals, _linear);
+        _properties.SetTexture("_OceanCaustics", Surface.Caustics, context.LinearRepeat);
+        _properties.SetTexture("_OceanNormals", Surface.Normals, context.LinearRepeat);
         Surface.SetCaustics((name, value) => _properties.SetFloat(name, value));
         context.Fullscreen(_program, _properties);
     }

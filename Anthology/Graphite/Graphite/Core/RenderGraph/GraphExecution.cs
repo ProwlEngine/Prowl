@@ -14,6 +14,11 @@ internal sealed partial class GraphExecution
     private readonly HashSet<Texture> _enteredTransients = [];
     private readonly HashSet<Texture> _discardedTextures = [];
     private RenderTexture?[] _textures = [];
+    private RenderTextureDescription[] _descriptions = [];
+
+    // Transient textures whose last pass has run, by description, for later transients of the frame to take
+    private readonly Dictionary<RenderTextureDescription, Stack<RenderTexture>> _reusable = [];
+    private int[] _lastUse = [];
     private DeviceBuffer?[] _buffers = [];
     private BufferAccess _pendingBufferSrc;
     private BufferAccess _pendingBufferDst;
@@ -46,6 +51,8 @@ internal sealed partial class GraphExecution
         {
             _textures = new RenderTexture?[count];
             _buffers = new DeviceBuffer?[count];
+            _descriptions = new RenderTextureDescription[count];
+            _lastUse = new int[count];
         }
     }
 
@@ -66,6 +73,8 @@ internal sealed partial class GraphExecution
         int count = Math.Min(Graph.ResourceCount, _textures.Length);
         Array.Clear(_textures, 0, count);
         Array.Clear(_buffers, 0, count);
+        foreach (Stack<RenderTexture> free in _reusable.Values)
+            free.Clear();
         _pendingBufferSrc = BufferAccess.None;
         _pendingBufferDst = BufferAccess.None;
         _task = null;
@@ -143,7 +152,11 @@ internal sealed partial class GraphExecution
         if (!resource.IsTexture)
             throw new InvalidOperationException($"Resource '{resource.Name}' is not a texture.");
 
-        RenderTexture rented = Device.RentGraphTransientRenderTexture(Task, Allocation(resource));
+        RenderTextureDescription description = Allocation(resource);
+        _descriptions[index] = description;
+        RenderTexture rented = _reusable.TryGetValue(description, out Stack<RenderTexture>? free) && free.Count > 0
+            ? free.Pop()
+            : Device.RentGraphTransientRenderTexture(Task, description);
         _textures[index] = rented;
         if (Validate)
             Bindings.Know(rented);
@@ -164,6 +177,37 @@ internal sealed partial class GraphExecution
         if (Validate)
             Bindings.Known.Add(rented.ResourceId);
         return rented;
+    }
+
+    /// <summary>Notes the last running pass that uses each resource, so its transient texture can be reused after it.</summary>
+    public void PlanReuse()
+    {
+        Array.Fill(_lastUse, -1, 0, Graph.ResourceCount);
+        for (int i = 0; i < Graph.PassCount; i++)
+        {
+            FramePass pass = Graph.PassAt(i);
+            if (pass.Culled)
+                continue;
+            foreach (ResourceAccess access in pass.Accesses)
+                _lastUse[access.Resource] = i;
+        }
+    }
+
+    /// <summary>Hands the transient textures a pass used last to the passes after it.</summary>
+    public void ReleaseAfter(FramePass pass, int index)
+    {
+        foreach (ResourceAccess access in pass.Accesses)
+        {
+            if (!access.IsTexture || _lastUse[access.Resource] != index || _textures[access.Resource] is not { } texture)
+                continue;
+            _lastUse[access.Resource] = -1;
+            if (!Graph.ResourceAt(access.Resource).IsTransient)
+                continue;
+            RenderTextureDescription description = _descriptions[access.Resource];
+            if (!_reusable.TryGetValue(description, out Stack<RenderTexture>? free))
+                _reusable[description] = free = new Stack<RenderTexture>();
+            free.Push(texture);
+        }
     }
 
     public RenderTexture? HistoryTexture(int index, int framesAgo)

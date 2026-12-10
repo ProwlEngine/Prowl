@@ -13,7 +13,7 @@
     #ifndef GRAPHITE_STANDARD_GBUFFER
         #include "Graphite/Decals.glsl"
     #endif
-    #ifdef PBR_TRANSMISSION
+    #ifdef PBR_HAS_TRANSMISSION
         #include "Graphite/PBR/Transmission.glsl"
     #endif
     #ifdef GRAPHITE_STANDARD_GBUFFER
@@ -25,18 +25,6 @@
 #endif
 #include "Graphite/PBR/Params.glsl"
 #include "Graphite/PBR/Microfacet.glsl"
-
-// A lobe's inputs are read while the closure has the lobe, or while a surface model lighting it itself asks with
-// PBR_COAT_INPUTS, PBR_FUZZ_INPUTS or PBR_SUBSURFACE_INPUTS
-#if defined(PBR_COAT) || defined(PBR_COAT_INPUTS)
-    #define PBR_READS_COAT
-#endif
-#if defined(PBR_FUZZ) || defined(PBR_FUZZ_INPUTS)
-    #define PBR_READS_FUZZ
-#endif
-#if defined(PBR_SUBSURFACE) || defined(PBR_SUBSURFACE_INPUTS)
-    #define PBR_READS_SUBSURFACE
-#endif
 
 uniform float base_weight;
 uniform vec4 base_color;
@@ -77,13 +65,13 @@ uniform sampler2D ambient_occlusion_map;
 uniform sampler2D geometry_normal_map;
 
 // A lobe's inputs are properties of the surface models that have it
-#ifdef PBR_ANISOTROPY
+#ifdef PBR_HAS_ANISOTROPY
 uniform float specular_roughness_anisotropy;
 uniform float tangent_rotation;
 uniform sampler2D specular_roughness_anisotropy_map;
 uniform sampler2D geometry_tangent_map;
 #endif
-#ifdef PBR_READS_SUBSURFACE
+#ifdef PBR_HAS_SUBSURFACE
 uniform float subsurface_weight;
 uniform vec4 subsurface_color;
 uniform float subsurface_radius;
@@ -93,7 +81,7 @@ uniform sampler2D subsurface_weight_map;
 uniform sampler2D subsurface_color_map;
 uniform sampler2D subsurface_radius_map;
 #endif
-#ifdef PBR_READS_COAT
+#ifdef PBR_HAS_COAT
 uniform float coat_weight;
 uniform vec4 coat_color;
 uniform float coat_roughness;
@@ -106,7 +94,7 @@ uniform sampler2D coat_roughness_map;
 uniform sampler2D coat_darkening_map;
 uniform sampler2D geometry_coat_normal_map;
 #endif
-#ifdef PBR_READS_FUZZ
+#ifdef PBR_HAS_FUZZ
 uniform float fuzz_weight;
 uniform vec4 fuzz_color;
 uniform float fuzz_roughness;
@@ -114,7 +102,7 @@ uniform sampler2D fuzz_weight_map;
 uniform sampler2D fuzz_color_map;
 uniform sampler2D fuzz_roughness_map;
 #endif
-#if defined(PBR_READS_COAT) && defined(PBR_ANISOTROPY)
+#if defined(PBR_HAS_COAT) && defined(PBR_HAS_ANISOTROPY)
 uniform float coat_roughness_anisotropy;
 uniform sampler2D coat_roughness_anisotropy_map;
 #endif
@@ -150,8 +138,9 @@ PBR_Params PBR_MaterialParams(Graphite_SurfaceData i, bool hasTangents, out floa
     p.specularWeight = specular_weight;
     p.specularColor = specular_color.rgb;
     p.specularRoughness = specular_roughness;
-#ifdef PBR_ANISOTROPY
-    p.specularRoughnessAnisotropy = specular_roughness_anisotropy;
+#ifdef PBR_HAS_ANISOTROPY
+    if (PBR_ANISOTROPY)
+        p.specularRoughnessAnisotropy = specular_roughness_anisotropy;
 #endif
     p.specularIor = specular_ior;
     p.transmissionWeight = transmission_weight;
@@ -161,27 +150,37 @@ PBR_Params PBR_MaterialParams(Graphite_SurfaceData i, bool hasTangents, out floa
     p.transmissionScatterAnisotropy = transmission_scatter_anisotropy;
     p.transmissionDispersionScale = transmission_dispersion_scale;
     p.transmissionDispersionAbbeNumber = transmission_dispersion_abbe_number;
-#ifdef PBR_READS_SUBSURFACE
-    p.subsurfaceWeight = subsurface_weight;
-    p.subsurfaceColor = subsurface_color.rgb;
-    p.subsurfaceRadius = subsurface_radius;
-    p.subsurfaceRadiusScale = subsurface_radius_scale.rgb;
-    p.subsurfaceScatterAnisotropy = subsurface_scatter_anisotropy;
+#ifdef PBR_HAS_SUBSURFACE
+    if (PBR_READS_SUBSURFACE)
+    {
+        p.subsurfaceWeight = subsurface_weight;
+        p.subsurfaceColor = subsurface_color.rgb;
+        p.subsurfaceRadius = subsurface_radius;
+        p.subsurfaceRadiusScale = subsurface_radius_scale.rgb;
+        p.subsurfaceScatterAnisotropy = subsurface_scatter_anisotropy;
+    }
 #endif
-#ifdef PBR_READS_COAT
-    p.coatWeight = coat_weight;
-    p.coatColor = coat_color.rgb;
-    p.coatRoughness = coat_roughness;
-    p.coatIor = coat_ior;
-    p.coatDarkening = coat_darkening;
-#ifdef PBR_ANISOTROPY
-    p.coatRoughnessAnisotropy = coat_roughness_anisotropy;
+#ifdef PBR_HAS_COAT
+    if (PBR_READS_COAT)
+    {
+        p.coatWeight = coat_weight;
+        p.coatColor = coat_color.rgb;
+        p.coatRoughness = coat_roughness;
+        p.coatIor = coat_ior;
+        p.coatDarkening = coat_darkening;
+#ifdef PBR_HAS_ANISOTROPY
+        if (PBR_ANISOTROPY)
+            p.coatRoughnessAnisotropy = coat_roughness_anisotropy;
 #endif
+    }
 #endif
-#ifdef PBR_READS_FUZZ
-    p.fuzzWeight = fuzz_weight;
-    p.fuzzColor = fuzz_color.rgb;
-    p.fuzzRoughness = fuzz_roughness;
+#ifdef PBR_HAS_FUZZ
+    if (PBR_READS_FUZZ)
+    {
+        p.fuzzWeight = fuzz_weight;
+        p.fuzzColor = fuzz_color.rgb;
+        p.fuzzRoughness = fuzz_roughness;
+    }
 #endif
     p.emissionLuminance = emission_luminance;
     p.emissionColor = emission_color.rgb;
@@ -203,44 +202,42 @@ PBR_Params PBR_MaterialParams(Graphite_SurfaceData i, bool hasTangents, out floa
         p.specularColor *= texture(specular_color_map, Graphite_StandardUV(specular_color_map_UV, specular_color_map_ST, specular_color_map_Rotation, i)).rgb;
     if (specular_roughness_map_Present)
         p.specularRoughness *= texture(specular_roughness_map, Graphite_StandardUV(specular_roughness_map_UV, specular_roughness_map_ST, specular_roughness_map_Rotation, i))[specular_roughness_map_Channel];
-#if defined(PBR_ANISOTROPY) && !defined(PBR_TIER_LITE)
-    if (specular_roughness_anisotropy_map_Present)
+#ifdef PBR_HAS_ANISOTROPY
+    if (PBR_ANISOTROPIC && specular_roughness_anisotropy_map_Present)
         p.specularRoughnessAnisotropy *= texture(specular_roughness_anisotropy_map, Graphite_StandardUV(specular_roughness_anisotropy_map_UV, specular_roughness_anisotropy_map_ST, specular_roughness_anisotropy_map_Rotation, i))[specular_roughness_anisotropy_map_Channel];
 #endif
-#ifdef PBR_TRANSMISSION
-    if (transmission_weight_map_Present)
+    if (PBR_TRANSMISSION && transmission_weight_map_Present)
         p.transmissionWeight *= texture(transmission_weight_map, Graphite_StandardUV(transmission_weight_map_UV, transmission_weight_map_ST, transmission_weight_map_Rotation, i))[transmission_weight_map_Channel];
-    if (transmission_color_map_Present)
+    if (PBR_TRANSMISSION && transmission_color_map_Present)
         p.transmissionColor *= texture(transmission_color_map, Graphite_StandardUV(transmission_color_map_UV, transmission_color_map_ST, transmission_color_map_Rotation, i)).rgb;
-#endif
-#ifdef PBR_READS_SUBSURFACE
-    if (subsurface_weight_map_Present)
+#ifdef PBR_HAS_SUBSURFACE
+    if (PBR_READS_SUBSURFACE && subsurface_weight_map_Present)
         p.subsurfaceWeight *= texture(subsurface_weight_map, Graphite_StandardUV(subsurface_weight_map_UV, subsurface_weight_map_ST, subsurface_weight_map_Rotation, i))[subsurface_weight_map_Channel];
-    if (subsurface_color_map_Present)
+    if (PBR_READS_SUBSURFACE && subsurface_color_map_Present)
         p.subsurfaceColor *= texture(subsurface_color_map, Graphite_StandardUV(subsurface_color_map_UV, subsurface_color_map_ST, subsurface_color_map_Rotation, i)).rgb;
-    if (subsurface_radius_map_Present)
+    if (PBR_READS_SUBSURFACE && subsurface_radius_map_Present)
         p.subsurfaceRadius *= texture(subsurface_radius_map, Graphite_StandardUV(subsurface_radius_map_UV, subsurface_radius_map_ST, subsurface_radius_map_Rotation, i))[subsurface_radius_map_Channel];
 #endif
-#ifdef PBR_READS_COAT
-    if (coat_weight_map_Present)
+#ifdef PBR_HAS_COAT
+    if (PBR_READS_COAT && coat_weight_map_Present)
         p.coatWeight *= texture(coat_weight_map, Graphite_StandardUV(coat_weight_map_UV, coat_weight_map_ST, coat_weight_map_Rotation, i))[coat_weight_map_Channel];
-    if (coat_color_map_Present)
+    if (PBR_READS_COAT && coat_color_map_Present)
         p.coatColor *= texture(coat_color_map, Graphite_StandardUV(coat_color_map_UV, coat_color_map_ST, coat_color_map_Rotation, i)).rgb;
-    if (coat_roughness_map_Present)
+    if (PBR_READS_COAT && coat_roughness_map_Present)
         p.coatRoughness *= texture(coat_roughness_map, Graphite_StandardUV(coat_roughness_map_UV, coat_roughness_map_ST, coat_roughness_map_Rotation, i))[coat_roughness_map_Channel];
-    if (coat_darkening_map_Present)
+    if (PBR_READS_COAT && coat_darkening_map_Present)
         p.coatDarkening *= texture(coat_darkening_map, Graphite_StandardUV(coat_darkening_map_UV, coat_darkening_map_ST, coat_darkening_map_Rotation, i))[coat_darkening_map_Channel];
-#if defined(PBR_ANISOTROPY) && !defined(PBR_TIER_LITE)
-    if (coat_roughness_anisotropy_map_Present)
+#ifdef PBR_HAS_ANISOTROPY
+    if (PBR_READS_COAT && PBR_ANISOTROPIC && coat_roughness_anisotropy_map_Present)
         p.coatRoughnessAnisotropy *= texture(coat_roughness_anisotropy_map, Graphite_StandardUV(coat_roughness_anisotropy_map_UV, coat_roughness_anisotropy_map_ST, coat_roughness_anisotropy_map_Rotation, i))[coat_roughness_anisotropy_map_Channel];
 #endif
 #endif
-#ifdef PBR_READS_FUZZ
-    if (fuzz_weight_map_Present)
+#ifdef PBR_HAS_FUZZ
+    if (PBR_READS_FUZZ && fuzz_weight_map_Present)
         p.fuzzWeight *= texture(fuzz_weight_map, Graphite_StandardUV(fuzz_weight_map_UV, fuzz_weight_map_ST, fuzz_weight_map_Rotation, i))[fuzz_weight_map_Channel];
-    if (fuzz_color_map_Present)
+    if (PBR_READS_FUZZ && fuzz_color_map_Present)
         p.fuzzColor *= texture(fuzz_color_map, Graphite_StandardUV(fuzz_color_map_UV, fuzz_color_map_ST, fuzz_color_map_Rotation, i)).rgb;
-    if (fuzz_roughness_map_Present)
+    if (PBR_READS_FUZZ && fuzz_roughness_map_Present)
         p.fuzzRoughness *= texture(fuzz_roughness_map, Graphite_StandardUV(fuzz_roughness_map_UV, fuzz_roughness_map_ST, fuzz_roughness_map_Rotation, i))[fuzz_roughness_map_Channel];
 #endif
     if (emission_luminance_map_Present)
@@ -264,24 +261,24 @@ PBR_Params PBR_MaterialParams(Graphite_SurfaceData i, bool hasTangents, out floa
         mapVariance = PBR_ToksvigVariance(length(texel * 2.0 - 1.0));
         p.geometryNormal = Graphite_SurfaceNormalMap(i, texel, normal_scale);
     }
-#ifdef PBR_READS_COAT
-    if (geometry_coat_normal_map_Present)
+#ifdef PBR_HAS_COAT
+    if (PBR_READS_COAT && geometry_coat_normal_map_Present)
         p.geometryCoatNormal = Graphite_SurfaceNormalMap(i, texture(geometry_coat_normal_map, Graphite_StandardUV(geometry_coat_normal_map_UV, geometry_coat_normal_map_ST, geometry_coat_normal_map_Rotation, i)).rgb, coat_normal_scale);
 #endif
-#if defined(PBR_ANISOTROPY) && !defined(PBR_TIER_LITE)
+#ifdef PBR_HAS_ANISOTROPY
     vec2 direction = vec2(1.0, 0.0);
-    if (geometry_tangent_map_Present)
+    if (PBR_ANISOTROPIC && geometry_tangent_map_Present)
     {
         vec2 mapped = texture(geometry_tangent_map, Graphite_StandardUV(geometry_tangent_map_UV, geometry_tangent_map_ST, geometry_tangent_map_Rotation, i)).rg * 2.0 - 1.0;
         if (dot(mapped, mapped) > 1e-4)
             direction = mapped;
     }
-    if (tangent_rotation != 0.0)
+    if (PBR_ANISOTROPIC && tangent_rotation != 0.0)
     {
         vec2 turn = vec2(cos(tangent_rotation), sin(tangent_rotation));
         direction = vec2(turn.x * direction.x - turn.y * direction.y, turn.y * direction.x + turn.x * direction.y);
     }
-    if (geometry_tangent_map_Present || tangent_rotation != 0.0)
+    if (PBR_ANISOTROPIC && (geometry_tangent_map_Present || tangent_rotation != 0.0))
         p.geometryTangent = normalize(i.tangent * direction.x + i.bitangent * direction.y);
 #endif
     return p;

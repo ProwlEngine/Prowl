@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 using Prowl.Echo;
 using Prowl.Ember;
@@ -29,6 +30,9 @@ public abstract class VolumeParameter
 
     public abstract Type ValueType { get; }
 
+    // An enum value's bits as an int, without boxing
+    internal abstract int EnumBits { get; }
+
     public abstract object? BoxedValue { get; set; }
 
     /// <summary>Moves this value toward <paramref name="to"/>'s by <paramref name="t"/>, 0 to 1.</summary>
@@ -39,7 +43,7 @@ public abstract class VolumeParameter
 }
 
 /// <summary>
-/// A setting of type <typeparamref name="T"/>. Floats, ints, colours and vectors blend linearly, everything else
+/// A setting of type <typeparamref name="T"/>. Floats, ints, uints, colours, vectors and matrices blend linearly, everything else
 /// (bools, enums, textures) switches over at half way.
 /// </summary>
 public class VolumeParameter<T> : VolumeParameter
@@ -57,6 +61,14 @@ public class VolumeParameter<T> : VolumeParameter
     }
 
     public override Type ValueType => typeof(T);
+
+    internal override int EnumBits => Unsafe.SizeOf<T>() switch
+    {
+        1 => Unsafe.As<T, byte>(ref Value),
+        2 => Unsafe.As<T, short>(ref Value),
+        8 => (int)Unsafe.As<T, long>(ref Value),
+        _ => Unsafe.As<T, int>(ref Value),
+    };
 
     public override object? BoxedValue
     {
@@ -96,15 +108,23 @@ internal static class VolumeLerp
         {
             Type t when t == typeof(float) => (Func<float, float, float, float>)((a, b, x) => a + (b - a) * x),
             Type t when t == typeof(double) => (Func<double, double, float, double>)((a, b, x) => a + (b - a) * x),
-            Type t when t == typeof(int) => (Func<int, int, float, int>)((a, b, x) => (int)MathF.Round(a + (b - a) * x)),
+            Type t when t == typeof(int) => (Func<int, int, float, int>)Int,
+            Type t when t == typeof(uint) => (Func<uint, uint, float, uint>)((a, b, x) => (uint)Math.Round(a + ((double)b - a) * x)),
             Type t when t == typeof(Color) => (Func<Color, Color, float, Color>)((a, b, x) => Color.Lerp(a, b, x)),
             Type t when t == typeof(Float2) => (Func<Float2, Float2, float, Float2>)((a, b, x) => Maths.Lerp(a, b, x)),
             Type t when t == typeof(Float3) => (Func<Float3, Float3, float, Float3>)((a, b, x) => Maths.Lerp(a, b, x)),
             Type t when t == typeof(Float4) => (Func<Float4, Float4, float, Float4>)((a, b, x) => Maths.Lerp(a, b, x)),
+            Type t when t == typeof(Int2) => (Func<Int2, Int2, float, Int2>)((a, b, x) => new Int2(Int(a.X, b.X, x), Int(a.Y, b.Y, x))),
+            Type t when t == typeof(Int3) => (Func<Int3, Int3, float, Int3>)((a, b, x) => new Int3(Int(a.X, b.X, x), Int(a.Y, b.Y, x), Int(a.Z, b.Z, x))),
+            Type t when t == typeof(Int4) => (Func<Int4, Int4, float, Int4>)((a, b, x) => new Int4(Int(a.X, b.X, x), Int(a.Y, b.Y, x), Int(a.Z, b.Z, x), Int(a.W, b.W, x))),
+            Type t when t == typeof(Float4x4) => (Func<Float4x4, Float4x4, float, Float4x4>)((a, b, x)
+                => new Float4x4(Maths.Lerp(a.C0, b.C0, x), Maths.Lerp(a.C1, b.C1, x), Maths.Lerp(a.C2, b.C2, x), Maths.Lerp(a.C3, b.C3, x))),
             _ => null,
         };
         return lerp as Func<T, T, float, T>;
     }
+
+    private static int Int(int a, int b, float x) => (int)MathF.Round(a + (b - a) * x);
 }
 
 /// <summary>Where a <see cref="VolumeComponent"/> sits in the editor's Add Override menu, such as "Image/Bloom".</summary>
@@ -404,6 +424,8 @@ public sealed class VolumeStack : IDisposable
     {
         public readonly VolumeComponent Blended = blended;
         public readonly FieldInfo[] Fields = fields;
+        public readonly VolumeParameter[] Targets = [.. fields.Select(f => (VolumeParameter)f.GetValue(blended)!)];
+        public readonly VolumeParameter?[] Defaults = [.. fields.Select(f => f.GetValue(s_defaults[blended.GetType()]) as VolumeParameter)];
         public bool Present;
         public bool Active;
         public int InactiveFrames;
@@ -414,6 +436,7 @@ public sealed class VolumeStack : IDisposable
     private readonly Dictionary<Type, Entry> _entries = [];
     private readonly List<Entry> _order = [];
     private readonly List<(Volume Volume, VolumeProfile Profile, float Weight)> _contributing = [];
+    private static readonly List<Volume> s_noVolumes = [];
 
     /// <summary>The blended component of type <typeparamref name="T"/> from the last resolve, null when no profile has one.</summary>
     public T? Get<T>() where T : VolumeComponent
@@ -457,7 +480,7 @@ public sealed class VolumeStack : IDisposable
             MarkPresent(baseProfile);
 
         _contributing.Clear();
-        List<Volume> volumes = scene.IsValid() ? scene._volumeList : [];
+        List<Volume> volumes = scene.IsValid() ? scene._volumeList : s_noVolumes;
         for (int i = 0; i < volumes.Count; i++)
         {
             Volume volume = volumes[i];
@@ -472,24 +495,22 @@ public sealed class VolumeStack : IDisposable
             _contributing.Add((volume, profile, weight));
             MarkPresent(profile);
         }
-        // Stable, so equal priorities keep the order the volumes were enabled in
-        List<(Volume Volume, VolumeProfile Profile, float Weight)> sorted = [.. _contributing.OrderBy(c => c.Volume.Priority)];
+        SortByPriority(_contributing);
 
         foreach (Entry entry in _order)
         {
             if (!entry.Present && !entry.Active) continue;
-            VolumeComponent defaults = s_defaults[entry.Blended.GetType()];
-            foreach (FieldInfo field in entry.Fields)
+            for (int i = 0; i < entry.Targets.Length; i++)
             {
-                var target = (VolumeParameter)field.GetValue(entry.Blended)!;
-                if (field.GetValue(defaults) is VolumeParameter source) target.CopyValue(source);
+                VolumeParameter target = entry.Targets[i];
+                if (entry.Defaults[i] is { } source) target.CopyValue(source);
                 target.Override = false;
             }
         }
 
         if (baseProfile.IsValid())
             Apply(baseProfile, 1f);
-        foreach ((_, VolumeProfile profile, float weight) in sorted)
+        foreach ((_, VolumeProfile profile, float weight) in _contributing)
             Apply(profile, weight);
 
         foreach (Entry entry in _order)
@@ -504,6 +525,19 @@ public sealed class VolumeStack : IDisposable
                 entry.Active = false;
                 entry.InactiveFrames = 0;
             }
+        }
+    }
+
+    // Stable insertion sort, so equal priorities keep the order the volumes were enabled in
+    private static void SortByPriority(List<(Volume Volume, VolumeProfile Profile, float Weight)> volumes)
+    {
+        for (int i = 1; i < volumes.Count; i++)
+        {
+            var item = volumes[i];
+            int j = i - 1;
+            for (; j >= 0 && volumes[j].Volume.Priority > item.Volume.Priority; j--)
+                volumes[j + 1] = volumes[j];
+            volumes[j + 1] = item;
         }
     }
 
@@ -529,10 +563,10 @@ public sealed class VolumeStack : IDisposable
         {
             if (component == null || !component.Active) continue;
             Entry entry = GetEntry(component.GetType());
-            foreach (FieldInfo field in entry.Fields)
+            for (int i = 0; i < entry.Fields.Length; i++)
             {
-                if (field.GetValue(component) is not VolumeParameter from || !from.Override) continue;
-                var target = (VolumeParameter)field.GetValue(entry.Blended)!;
+                if (entry.Fields[i].GetValue(component) is not VolumeParameter from || !from.Override) continue;
+                VolumeParameter target = entry.Targets[i];
                 target.Interpolate(from, weight);
                 target.Override = true;
             }
@@ -612,11 +646,44 @@ public enum PostEffectStage
     AfterTonemap,
 }
 
+/// <summary>The scene textures a <see cref="PostEffect"/> reads, each bound under its own name.</summary>
+[Flags]
+public enum PostEffectInputs
+{
+    None = 0,
+
+    /// <summary>_CameraDepthTexture, reversed: 1 at the near plane falling toward 0.</summary>
+    Depth = 1,
+
+    /// <summary>_CameraNormalsTexture, octahedral world normals in rg, decoded with Graphite_OctDecode.</summary>
+    Normals = 2,
+
+    /// <summary>_CameraMotionVectorsTexture, how far each opaque surface moved across the screen since last frame, in uv.</summary>
+    Motion = 4,
+
+    /// <summary>_CameraMaterialTexture, specular reflectance in rgb and perceptual roughness in a.</summary>
+    Material = 8,
+
+    /// <summary>
+    /// _CameraReactiveTexture, how much of each pixel shows what transmissive surfaces refract, 0 to 1 in r. Reads 0 on
+    /// frames the view draws no transmissive surface.
+    /// </summary>
+    Reactive = 16,
+
+    /// <summary>_Noise, the renderer's 256 square tiling noise: blue noise in r, white noise in g, voronoi in b.</summary>
+    Noise = 32,
+}
+
 /// <summary>
 /// A post effect written as one fragment shader, the simplest kind there is. Each <see cref="VolumeParameter{T}"/>
-/// field reaches the shader as a uniform named after it with an underscore, Amount as _Amount: floats, ints and
-/// enums as themselves, bools as a float 0 or 1, colours and Float2 to Float4 as vectors, Texture2D as a sampler2D.
-/// The shader reads the colour with Graphite_SampleSource(vUV) and writes outColor.
+/// field reaches the shader as a uniform named after it with an underscore, Amount as _Amount: floats, ints, uints
+/// and enums as themselves, doubles as floats, bools as a float 0 or 1, colours, Float2 to Float4 and Int2 to Int4 as
+/// vectors, Float4x4 as a mat4, and any texture as its sampler, a Texture3D as a sampler3D, a Cubemap as a samplerCube.
+/// A texture not loaded yet reads as empty.
+/// The shader reads the colour with Graphite_SampleSource(vUV) and writes outColor. Scene textures asked for through
+/// <see cref="Reads"/> are declared as GRAPHITE_SCREEN_TEXTURE and read with Graphite_Sample or Graphite_Fetch, so the
+/// effect also runs on layered views. Graphite_PostView() gives the view, and Graphite_ViewLinearDepth turns a depth
+/// into a distance along it.
 /// <code>
 /// [VolumeComponentMenu("Custom/Invert")]
 /// public sealed class Invert : PostEffect
@@ -637,7 +704,7 @@ public enum PostEffectStage
 /// </summary>
 public abstract class PostEffect : VolumeComponent<PostEffectFeature>
 {
-    /// <summary>The fragment shader, after Graphite/Fullscreen.glsl.</summary>
+    /// <summary>The fragment shader, after Graphite/Fullscreen.glsl and Graphite/PostView.glsl.</summary>
     protected abstract string Shader { get; }
 
     /// <summary>When the effect runs.</summary>
@@ -646,8 +713,8 @@ public abstract class PostEffect : VolumeComponent<PostEffectFeature>
     /// <summary>Effects in the same stage run lowest first.</summary>
     protected virtual int Order => 0;
 
-    /// <summary>Binds the scene's depth as _CameraDepthTexture, reversed: 1 at the near plane falling toward 0.</summary>
-    protected virtual bool ReadsDepth => false;
+    /// <summary>The scene textures the shader reads.</summary>
+    protected virtual PostEffectInputs Reads => PostEffectInputs.None;
 
     protected sealed override PostEffectFeature CreateFeature(Renderer renderer)
     {
@@ -659,8 +726,9 @@ public abstract class PostEffect : VolumeComponent<PostEffectFeature>
             _ => RenderSlot.DisplayPost,
         };
         bool tonemap = Stage == PostEffectStage.Tonemap;
-        string shader = tonemap ? TonemapShader(Shader) : Shader;
-        return new PostEffectFeature(renderer.CreateFullscreenProgram(shader, GetType().Name), slot, Order, ReadsDepth, ParameterFields(GetType()), tonemap);
+        string body = "#include \"Graphite/PostView.glsl\"\n" + Shader;
+        string shader = tonemap ? TonemapShader(body) : body;
+        return new PostEffectFeature(renderer.CreateFullscreenProgram(shader, GetType().Name), slot, Order, Reads, ParameterFields(GetType()), tonemap);
     }
 
     // The tonemapper's own main, then its colour clamped and sRGB encoded as the built in tonemapper's is
@@ -683,63 +751,185 @@ public abstract class PostEffect : VolumeComponent<PostEffectFeature>
 public sealed class PostEffectFeature : RenderFeature, IDisposable
 {
     private readonly FullscreenProgram _program;
-    private readonly bool _depth, _tonemap;
-    private readonly FieldInfo[] _fields;
-    private readonly PropertyID[] _names;
-    private readonly object?[] _pending, _values;
+    private static readonly PropertyID s_depth = "_CameraDepthTexture", s_normals = "_CameraNormalsTexture",
+        s_motion = "_CameraMotionVectorsTexture", s_material = "_CameraMaterialTexture", s_reactive = "_CameraReactiveTexture",
+        s_noise = "_Noise";
+    private const PostEffectInputs SceneInputs = PostEffectInputs.Depth | PostEffectInputs.Normals | PostEffectInputs.Motion
+        | PostEffectInputs.Material | PostEffectInputs.Reactive;
+    private readonly PostEffectInputs _reads;
+    private readonly bool _tonemap;
+    private readonly PostEffectParameters _parameters;
     private readonly PropertySet _properties = new();
 
-    internal PostEffectFeature(FullscreenProgram program, RenderSlot slot, int order, bool depth, FieldInfo[] fields, bool tonemap)
-        : base(slot, order, tonemap ? FeatureGroup.Tonemap : null)
+    internal PostEffectFeature(FullscreenProgram program, RenderSlot slot, int order, PostEffectInputs reads, FieldInfo[] fields, bool tonemap)
+        : base(slot, order, tonemap ? FeatureGroup.Tonemap : null, sceneReads: SceneReadsFor(reads))
     {
-        (_program, _depth, _fields, _tonemap) = (program, depth, fields, tonemap);
-        _names = [.. fields.Select(f => (PropertyID)("_" + f.Name))];
-        _pending = new object?[fields.Length];
-        _values = new object?[fields.Length];
+        (_program, _reads, _tonemap) = (program, reads, tonemap);
+        _parameters = new PostEffectParameters(fields);
     }
 
+    internal void Capture(PostEffect effect) => _parameters.Capture(effect);
 
-    internal void Capture(PostEffect effect)
-    {
-        for (int i = 0; i < _fields.Length; i++)
-            _pending[i] = (_fields[i].GetValue(effect) as VolumeParameter)?.BoxedValue switch
-            {
-                Texture2D texture => texture.GpuIfLoaded is { } gpu ? (gpu, Graphics.GetSampler(texture.SamplerUnchecked)) : null,
-                object value => value,
-                null => null,
-            };
-    }
-
-    public override void Extract() => Array.Copy(_pending, _values, _values.Length);
+    public override void Extract() => _parameters.Extract();
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
     {
-        if (_depth) builder.ReadScene();
+        if ((_reads & SceneInputs) != 0) builder.ReadScene();
         builder.WriteColor();
         if (_tonemap) builder.EncodesForDisplay();
     }
 
     public override void Render(FeatureContext context)
     {
-        for (int i = 0; i < _values.Length; i++)
+        _parameters.Apply(_properties);
+        if (_reads != PostEffectInputs.None)
         {
-            PropertyID name = _names[i];
-            switch (_values[i])
-            {
-                case float v: _properties.SetFloat(name, v); break;
-                case int v: _properties.SetInt(name, v); break;
-                case bool v: _properties.SetFloat(name, v ? 1f : 0f); break;
-                case Enum v: _properties.SetInt(name, Convert.ToInt32(v)); break;
-                case Color v: _properties.SetFloat4(name, v.ToFloat4()); break;
-                case Float2 v: _properties.SetFloat2(name, v); break;
-                case Float3 v: _properties.SetFloat3(name, v); break;
-                case Float4 v: _properties.SetFloat4(name, v); break;
-                case ValueTuple<Graphite.Texture, Graphite.Sampler> t: _properties.SetTexture(name, t.Item1, t.Item2); break;
-            }
+            Graphite.Sampler point = context.PointClamp;
+            if ((_reads & PostEffectInputs.Depth) != 0 && context.Depth is { } depth) _properties.SetTexture(s_depth, depth, point);
+            if ((_reads & PostEffectInputs.Normals) != 0 && context.Normals is { } normals) _properties.SetTexture(s_normals, normals, point);
+            if ((_reads & PostEffectInputs.Motion) != 0 && context.Motion is { } motion) _properties.SetTexture(s_motion, motion, point);
+            if ((_reads & PostEffectInputs.Material) != 0 && context.Material is { } material) _properties.SetTexture(s_material, material, point);
+            if ((_reads & PostEffectInputs.Reactive) != 0 && context.Reactive is { } reactive) _properties.SetTexture(s_reactive, reactive, point);
+            if ((_reads & PostEffectInputs.Noise) != 0) _properties.SetTexture(s_noise, context.Noise, context.LinearRepeat);
         }
-        if (_depth) _properties.SetTexture("_CameraDepthTexture", context.Depth!);
         context.Fullscreen(_program, _properties);
     }
 
+    private static SceneTargets SceneReadsFor(PostEffectInputs reads)
+        => ((reads & PostEffectInputs.Normals) != 0 ? SceneTargets.Normals : SceneTargets.None)
+            | ((reads & PostEffectInputs.Motion) != 0 ? SceneTargets.Motion : SceneTargets.None)
+            | ((reads & PostEffectInputs.Material) != 0 ? SceneTargets.Material : SceneTargets.None)
+            | ((reads & PostEffectInputs.Reactive) != 0 ? SceneTargets.Reactive : SceneTargets.None);
+
     public void Dispose() => _program.Dispose();
+}
+
+/// <summary>A post effect's parameter values, captured on the main thread and written as uniforms without boxing.</summary>
+internal sealed class PostEffectParameters
+{
+    private enum Kind : byte { None, Float, Double, Int, UInt, Bool, Enum, Color, Float2, Float3, Float4, Int2, Int3, Int4, Matrix, Texture }
+
+    private struct Slot
+    {
+        public bool Set;
+        public Float4 Vector;
+        public Int4 Ints;
+        public Float4x4 Matrix;
+        public Graphite.Texture? Texture;
+        public Graphite.Sampler? Sampler;
+    }
+
+    private readonly FieldInfo[] _fields;
+    private readonly Kind[] _kinds;
+    private readonly PropertyID[] _names;
+    private readonly Slot[] _pending, _values;
+
+    public PostEffectParameters(FieldInfo[] fields)
+    {
+        _fields = fields;
+        _kinds = new Kind[fields.Length];
+        _names = new PropertyID[fields.Length];
+        for (int i = 0; i < fields.Length; i++)
+        {
+            _names[i] = "_" + fields[i].Name;
+            Type? valueType = ValueTypeOf(fields[i].FieldType);
+            _kinds[i] = valueType is null ? Kind.None : KindOf(valueType);
+            if (_kinds[i] == Kind.None)
+                Debug.LogWarningOnce($"PostEffectParameter:{fields[i].DeclaringType?.FullName}.{fields[i].Name}",
+                    $"{fields[i].DeclaringType?.Name}.{fields[i].Name} holds a {valueType?.Name ?? fields[i].FieldType.Name}, which a PostEffect cannot pass to its shader.");
+        }
+        _pending = new Slot[fields.Length];
+        _values = new Slot[fields.Length];
+    }
+
+    public void Capture(VolumeComponent component)
+    {
+        for (int i = 0; i < _fields.Length; i++)
+        {
+            ref Slot slot = ref _pending[i];
+            slot = default;
+            if (_kinds[i] == Kind.None || _fields[i].GetValue(component) is not VolumeParameter parameter)
+                continue;
+            slot.Set = true;
+            switch (_kinds[i])
+            {
+                case Kind.Float: slot.Vector.X = ((VolumeParameter<float>)parameter).Value; break;
+                case Kind.Double: slot.Vector.X = (float)((VolumeParameter<double>)parameter).Value; break;
+                case Kind.Int: slot.Ints.X = ((VolumeParameter<int>)parameter).Value; break;
+                case Kind.UInt: slot.Ints.X = unchecked((int)((VolumeParameter<uint>)parameter).Value); break;
+                case Kind.Bool: slot.Vector.X = ((VolumeParameter<bool>)parameter).Value ? 1f : 0f; break;
+                case Kind.Enum: slot.Ints.X = parameter.EnumBits; break;
+                case Kind.Color: slot.Vector = ((VolumeParameter<Color>)parameter).Value.ToFloat4(); break;
+                case Kind.Float2: slot.Vector = new Float4(((VolumeParameter<Float2>)parameter).Value, 0f, 0f); break;
+                case Kind.Float3: slot.Vector = new Float4(((VolumeParameter<Float3>)parameter).Value, 0f); break;
+                case Kind.Float4: slot.Vector = ((VolumeParameter<Float4>)parameter).Value; break;
+                case Kind.Int2: slot.Ints = new Int4(((VolumeParameter<Int2>)parameter).Value, 0, 0); break;
+                case Kind.Int3: slot.Ints = new Int4(((VolumeParameter<Int3>)parameter).Value, 0); break;
+                case Kind.Int4: slot.Ints = ((VolumeParameter<Int4>)parameter).Value; break;
+                case Kind.Matrix: slot.Matrix = ((VolumeParameter<Float4x4>)parameter).Value; break;
+                case Kind.Texture:
+                    slot.Set = false;
+                    if (parameter.BoxedValue is Texture texture && texture.IsValid() && !BuiltInAssets.IsPlaceholderTexture(texture.AssetID) && texture.GpuIfLoaded is { } gpu)
+                        (slot.Set, slot.Texture, slot.Sampler) = (true, gpu, Graphics.GetSampler(texture.SamplerUnchecked));
+                    break;
+            }
+        }
+    }
+
+    public void Extract() => Array.Copy(_pending, _values, _values.Length);
+
+    /// <summary>Clears the set and writes every captured value into it.</summary>
+    public void Apply(PropertySet properties)
+    {
+        properties.Clear();
+        for (int i = 0; i < _values.Length; i++)
+        {
+            ref Slot slot = ref _values[i];
+            if (!slot.Set)
+                continue;
+            PropertyID name = _names[i];
+            switch (_kinds[i])
+            {
+                case Kind.Float or Kind.Double or Kind.Bool: properties.SetFloat(name, slot.Vector.X); break;
+                case Kind.Int or Kind.Enum: properties.SetInt(name, slot.Ints.X); break;
+                case Kind.UInt: properties.SetUInt(name, unchecked((uint)slot.Ints.X)); break;
+                case Kind.Color or Kind.Float4: properties.SetFloat4(name, slot.Vector); break;
+                case Kind.Float2: properties.SetFloat2(name, slot.Vector.XY); break;
+                case Kind.Float3: properties.SetFloat3(name, slot.Vector.XYZ); break;
+                case Kind.Int2: properties.SetInt2(name, slot.Ints.XY); break;
+                case Kind.Int3: properties.SetInt3(name, slot.Ints.XYZ); break;
+                case Kind.Int4: properties.SetInt4(name, slot.Ints); break;
+                case Kind.Matrix: properties.SetMatrix(name, slot.Matrix); break;
+                case Kind.Texture: properties.SetTexture(name, slot.Texture!, slot.Sampler); break;
+            }
+        }
+    }
+
+    private static Type? ValueTypeOf(Type fieldType)
+    {
+        for (Type? t = fieldType; t != null; t = t.BaseType)
+            if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(VolumeParameter<>))
+                return t.GetGenericArguments()[0];
+        return null;
+    }
+
+    private static Kind KindOf(Type t)
+    {
+        if (t.IsEnum) return Kind.Enum;
+        if (typeof(Texture).IsAssignableFrom(t)) return Kind.Texture;
+        if (t == typeof(float)) return Kind.Float;
+        if (t == typeof(double)) return Kind.Double;
+        if (t == typeof(int)) return Kind.Int;
+        if (t == typeof(uint)) return Kind.UInt;
+        if (t == typeof(bool)) return Kind.Bool;
+        if (t == typeof(Color)) return Kind.Color;
+        if (t == typeof(Float2)) return Kind.Float2;
+        if (t == typeof(Float3)) return Kind.Float3;
+        if (t == typeof(Float4)) return Kind.Float4;
+        if (t == typeof(Int2)) return Kind.Int2;
+        if (t == typeof(Int3)) return Kind.Int3;
+        if (t == typeof(Int4)) return Kind.Int4;
+        if (t == typeof(Float4x4)) return Kind.Matrix;
+        return Kind.None;
+    }
 }

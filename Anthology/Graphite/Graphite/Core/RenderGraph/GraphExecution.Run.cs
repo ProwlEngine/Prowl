@@ -15,13 +15,17 @@ internal sealed partial class GraphExecution
     public void Run(GraphLayout layout, PassContext context)
     {
         IGraphProfiler? profiler = Task.Profilers.Graph;
+        PlanReuse();
         try
         {
             for (int i = 0; i < Graph.PassCount; i++)
             {
                 FramePass pass = Graph.PassAt(i);
+                if (pass.Culled)
+                    continue;
                 EnterGroups(layout, profiler, pass.Group);
                 RunPass(layout, context, profiler, pass, i);
+                ReleaseAfter(pass, i);
             }
         }
         finally
@@ -205,7 +209,7 @@ internal sealed partial class GraphExecution
         List<int> members = [];
         for (int i = 0; i < Graph.PassCount; i++)
         {
-            if (Graph.PassAt(i).Group == group)
+            if (Graph.PassAt(i).Group == group && !Graph.PassAt(i).Culled)
                 members.Add(i);
         }
 

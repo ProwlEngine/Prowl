@@ -16,6 +16,12 @@ public sealed class PassBuilder
         Pass().Timer = timer;
     }
 
+    /// <summary>
+    /// Keeps the pass even when no later pass reads what it writes, for work seen outside the graph. A pass is kept anyway
+    /// when it writes an imported or retained resource, or declares no writes.
+    /// </summary>
+    public void HasSideEffects() => Pass().SideEffects = true;
+
     /// <summary>Declares a texture read. Returns the handle it was given.</summary>
     public TextureHandle Read(TextureHandle texture, TextureState usage = TextureState.Sampled, TextureState? depthUsage = null)
     {

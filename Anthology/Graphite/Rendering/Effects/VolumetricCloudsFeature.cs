@@ -73,7 +73,6 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
     private readonly FullscreenProgram _maps, _march, _composite, _temporal, _shadow, _shadowBlur;
     private readonly GraphicsDevice _device;
     private readonly CloudNoise _noise;
-    private readonly Sampler _linearClamp, _pointClamp, _linearRepeat;
     private readonly PropertySet _properties = new();
     private readonly CloudSettings _settings = new();
     private int _scale = 1;
@@ -90,15 +89,12 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
         BlendStateDescription two = new(default, BlendAttachmentDescription.OverrideBlend, BlendAttachmentDescription.OverrideBlend);
         _maps = Program(renderer, "MAPS");
         _march = Program(renderer, "MARCH", two, lit: true);
-        _composite = renderer.SharedPrograms.Fullscreen(this, "Graphite/Internal/Clouds.glsl");
+        _composite = renderer.SharedPrograms.Fullscreen(this, "Internal/Clouds.glsl");
         _temporal = Program(renderer, "TEMPORAL");
         _shadow = Program(renderer, "SHADOW");
         _shadowBlur = Program(renderer, "SHADOWBLUR");
         _device = renderer.Device;
         _noise = renderer.GetShared(r => new CloudNoise(r.Device));
-        _linearClamp = renderer.Shared.LinearClamp;
-        _pointClamp = renderer.Shared.PointClamp;
-        _linearRepeat = renderer.Shared.LinearRepeat;
         ShadowPass = new ShadowFeature(this);
     }
 
@@ -118,7 +114,7 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
     }
 
     private FullscreenProgram Program(Renderer renderer, string pass, BlendStateDescription? blend = null, bool lit = false)
-        => renderer.SharedPrograms.Fullscreen(this, "Graphite/Internal/Clouds.glsl", $"#define CLOUD_{pass} 1\n", source: false, blend: blend, lit: lit);
+        => renderer.SharedPrograms.Fullscreen(this, "Internal/Clouds.glsl", $"#define CLOUD_{pass} 1\n", source: false, blend: blend, lit: lit);
 
     /// <summary>Height of the cloud layer's floor above zero, in meters.</summary>
     public float Altitude { get; set; } = 1500f;
@@ -399,20 +395,20 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
         if (!state.UsesShadows || _shadows is not { } shadows)
             return;
         Double3 camera = context.View.Position;
-        SetShape();
+        SetShape(context);
         DrawMaps(context, state, camera);
         _properties.SetFloat3("_CloudCamera", new Float3((float)camera.X, (float)camera.Y, (float)camera.Z));
         DrawShadows(context, state, camera, shadows);
     }
 
-    private void SetShape()
+    private void SetShape(FeatureContext context)
     {
         CloudSettings s = _settings;
-        _properties.SetTexture("_CloudNoise2D", s.Noise2D!, _linearRepeat);
-        _properties.SetTexture("_CloudEdges", _noise.Edges, _linearRepeat);
-        _properties.SetTexture("_CloudSlow", _noise.Slow, _linearRepeat);
-        _properties.SetTexture("_CloudLobeNoise", _noise.Lobes, _linearRepeat);
-        _properties.SetTexture("_CloudCurl", _noise.Curl, _linearRepeat);
+        _properties.SetTexture("_CloudNoise2D", s.Noise2D!, context.LinearRepeat);
+        _properties.SetTexture("_CloudEdges", _noise.Edges, context.LinearRepeat);
+        _properties.SetTexture("_CloudSlow", _noise.Slow, context.LinearRepeat);
+        _properties.SetTexture("_CloudLobeNoise", _noise.Lobes, context.LinearRepeat);
+        _properties.SetTexture("_CloudCurl", _noise.Curl, context.LinearRepeat);
         _properties.SetFloat3("_CloudWisps", s.Wisps);
         _properties.SetFloat("_CloudErosionSize", CloudNoise.VolumeSize);
         _properties.SetFloat4("_CloudShape", s.Shape);
@@ -433,13 +429,13 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
         CloudSettings s = _settings;
         Double3 camera = context.View.Position;
 
-        SetShape();
+        SetShape(context);
         DrawMaps(context, state, camera);
         SetLighting(s);
 
         RenderTexture target = context.Get(state.Target);
         Float2 low = new(target.ColorTextures[0].Width, target.ColorTextures[0].Height);
-        _properties.SetTexture("_CameraDepthTexture", context.Depth!, _pointClamp);
+        _properties.SetTexture("_CameraDepthTexture", context.Depth!, context.PointClamp);
         _properties.SetFloat2("_CloudFullResolution", new Float2(context.View.Width, context.View.Height));
         _properties.SetFloat2("_CloudLowResolution", low);
 
@@ -447,14 +443,14 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
         BindShadows(context, state);
         _properties.SetFloat("_CloudStepScale", state.Temporal ? TemporalFrames : 1f);
         _properties.SetFloat("_CloudFrame", state.Temporal ? state.Frame++ % 64 : 0f);
-        _properties.SetTexture("_CloudBlueNoise", context.Noise, _pointClamp);
+        _properties.SetTexture("_CloudBlueNoise", context.Noise, context.PointClamp);
         context.Fullscreen(_march, target, _properties);
 
         Texture clouds = target.ColorTextures[0];
         if (state.Temporal)
             clouds = Accumulate(context, state, target);
-        _properties.SetTexture("_CloudTex", clouds, _pointClamp);
-        _properties.SetTexture("_CloudTexDistance", target.ColorTextures[1], _pointClamp);
+        _properties.SetTexture("_CloudTex", clouds, context.PointClamp);
+        _properties.SetTexture("_CloudTexDistance", target.ColorTextures[1], context.PointClamp);
         context.Fullscreen(_composite, _properties);
     }
 
@@ -512,7 +508,7 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
             for (int c = 0; c < ShadowCascades; c++)
                 _properties.SetFloat4(s_shadowCascade[c], Float4.Zero);
             _properties.SetFloat4("_CloudShadowHeights", Float4.One);
-            _properties.SetTexture("_CloudShadowMap", s.Noise2D!, _linearClamp);
+            _properties.SetTexture("_CloudShadowMap", s.Noise2D!, context.LinearClamp);
             return;
         }
         _properties.SetFloat("_CloudShadowResolution", shadows.Resolution);
@@ -527,16 +523,16 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
         Float2 w0 = s.Wind - shadows.Winds[0], w1 = s.Wind - shadows.Winds[1], w2 = s.Wind - shadows.Winds[2], w3 = s.Wind - shadows.Winds[3];
         _properties.SetFloat4("_CloudShadowWindA", new Float4(w0.X, w0.Y, w1.X, w1.Y));
         _properties.SetFloat4("_CloudShadowWindB", new Float4(w2.X, w2.Y, w3.X, w3.Y));
-        _properties.SetTexture("_CloudShadowMap", context.Get(state.ShadowMap).ColorTextures[0], _linearClamp);
+        _properties.SetTexture("_CloudShadowMap", context.Get(state.ShadowMap).ColorTextures[0], context.LinearClamp);
     }
 
     // Blurs a cascade across into the scratch texture, then down back into its place
     private void BlurCascade(FeatureContext context, RenderTexture map, RenderTexture blur, int c, int resolution)
     {
-        _properties.SetTexture("_CloudBlurSource", map.ColorTextures[0], _pointClamp);
+        _properties.SetTexture("_CloudBlurSource", map.ColorTextures[0], context.PointClamp);
         _properties.SetFloat4("_CloudBlurArea", new Float4(c * resolution, 0f, 1f, 0f));
         context.Fullscreen(_shadowBlur, blur, _properties, shared: true);
-        _properties.SetTexture("_CloudBlurSource", blur.ColorTextures[0], _pointClamp);
+        _properties.SetTexture("_CloudBlurSource", blur.ColorTextures[0], context.PointClamp);
         _properties.SetFloat4("_CloudBlurArea", new Float4(0f, c * resolution, 0f, 1f));
         context.Fullscreen(_shadowBlur, map, c * resolution, 0, resolution, resolution, _properties, shared: true);
     }
@@ -566,9 +562,9 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
         RenderTexture? previous = context.History(state.Accumulated);
         bool held = previous != null && context.HasPreviousFrame && state.Epoch == s.Epoch
             && previous.ColorTextures[0].Width == accumulated.ColorTextures[0].Width && previous.ColorTextures[0].Height == accumulated.ColorTextures[0].Height;
-        _properties.SetTexture("_CloudCurrent", target.ColorTextures[0], _pointClamp);
-        _properties.SetTexture("_CloudCurrentDistance", target.ColorTextures[1], _pointClamp);
-        _properties.SetTexture("_CloudHistory", previous?.ColorTextures[0] ?? target.ColorTextures[0], _linearClamp);
+        _properties.SetTexture("_CloudCurrent", target.ColorTextures[0], context.PointClamp);
+        _properties.SetTexture("_CloudCurrentDistance", target.ColorTextures[1], context.PointClamp);
+        _properties.SetTexture("_CloudHistory", previous?.ColorTextures[0] ?? target.ColorTextures[0], context.LinearClamp);
         _properties.SetFloat("_CloudHistoryValid", held ? 1f : 0f);
         _properties.SetFloat2("_CloudWindMoved", held ? s.Wind - state.Wind : Float2.Zero);
         context.Fullscreen(_temporal, accumulated, _properties);
@@ -605,14 +601,14 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
         RenderTexture maps = context.Get(state.Maps);
         RenderTexture? previous = context.History(state.Maps);
         bool held = previous != null && context.HasPreviousFrame && state.MapEpoch == s.Epoch && state.MapTexel == texel && state.MapFormation == s.Heights.X;
-        _properties.SetTexture("_CloudMapsPrevious", previous?.ColorTextures[0] ?? s.Noise2D!, _pointClamp);
+        _properties.SetTexture("_CloudMapsPrevious", previous?.ColorTextures[0] ?? s.Noise2D!, context.PointClamp);
         _properties.SetFloat4("_CloudMapWindow", new Float4(firstX, firstZ, state.MapFirstX, state.MapFirstZ));
         _properties.SetFloat2("_CloudMapState", new Float2(held ? 1f : 0f, texel));
         _properties.SetFloat("_CloudMapSize", MapResolution);
         context.Fullscreen(_maps, maps, _properties, shared: true);
         (state.MapFirstX, state.MapFirstZ, state.MapEpoch, state.MapTexel, state.MapFormation) = (firstX, firstZ, s.Epoch, texel, s.Heights.X);
 
-        _properties.SetTexture("_CloudCoverage", maps.ColorTextures[0], _linearRepeat);
+        _properties.SetTexture("_CloudCoverage", maps.ColorTextures[0], context.LinearRepeat);
     }
 
     private void DisposeShadows()

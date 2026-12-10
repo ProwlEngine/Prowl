@@ -882,12 +882,23 @@ internal sealed class WorldShadows(TableHost tables, int worldId)
     /// <summary>The world's keywords the cached shadows were drawn with.</summary>
     public IReadOnlyDictionary<string, string>? Keywords;
 
-    public IEnumerable<ShadowPage> AllPages()
+    /// <summary>The live pages then the static ones, enumerated without allocating.</summary>
+    public PageList AllPages() => new(Pages, StaticPages);
+
+    public bool HasPages => Pages.Count + StaticPages.Count > 0;
+
+    public readonly struct PageList(List<ShadowPage> first, List<ShadowPage> second)
     {
-        foreach (ShadowPage page in Pages)
-            yield return page;
-        foreach (ShadowPage page in StaticPages)
-            yield return page;
+        public Enumerator GetEnumerator() => new(first, second);
+
+        public struct Enumerator(List<ShadowPage> first, List<ShadowPage> second)
+        {
+            private int _index = -1;
+
+            public readonly ShadowPage Current => _index < first.Count ? first[_index] : second[_index - first.Count];
+
+            public bool MoveNext() => ++_index < first.Count + second.Count;
+        }
     }
 
     public RenderResourceID NewPageId(bool isStatic)
@@ -1168,7 +1179,7 @@ internal sealed partial class FramePipeline
     }
 
     // Views people look at fit cascades to what they see
-    private static bool Casts(in ViewDesc view) => ((ViewKinds)(1 << (int)view.Kind) & ViewKinds.Cameras) != 0;
+    private static bool Casts(in ViewDesc view) => (view.Kind.Flag() & ViewKinds.Cameras) != 0;
 
     private void PrepareLocalShadows(WorldFrame world)
     {
@@ -1527,7 +1538,7 @@ internal sealed partial class FramePipeline
             foreach (int index in world.Buckets.UsersOf(material))
             {
                 if (index < render.Capacity && render.Alive[index] && (render.Flags[index] & RenderableFlags.CastShadows) != 0)
-                    Touch(render.WorldCenter[index], render.WorldRadius[index], (render.Flags[index] & RenderableFlags.Static) != 0);
+                    Touch(render.WorldCenter[index], render.WorldRadius[index], render.CachesShadow(index));
             }
         }
     }

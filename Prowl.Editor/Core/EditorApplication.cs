@@ -916,19 +916,19 @@ public partial class EditorApplication : Game
             // FPS chip: [status dot + count] left-anchored, [FPS + X.Xms] right-anchored, spacer between.
             // Auto width with a 120px floor lets the count grow into the spacer without moving anything.
             using (paper.Row("hs_fps").Width(UnitValue.Auto).MinWidth(UnitValue.Pixels(120)).Height(clH).Rounded(Origami.Current.Metrics.ContainerRounding)
-                .Padding(rectPadX, rectPadX, 0, 0).BackdropBlur(blur)
+                .Padding(rectPadX, 0).BackdropBlur(blur)
                 .BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
             {
                 paper.Box("hs_fps_dot").Width(dot).Height(dot).Margin(0, 7, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(dot / 2f)
                     .BackgroundColor(dotColor).IsNotInteractable();
-                paper.Box("hs_fps_num").Width(UnitValue.Auto).Height(clH).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                paper.Box("hs_fps_num").Width(UnitValue.Auto).Height(clH).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                     .Text(fpsNum, font).TextColor(EditorTheme.Ink500).FontSize(EditorTheme.FontSize)
                     .Alignment(TextAlignment.MiddleLeft);
                 paper.Box("hs_fps_sp").Height(1).IsNotInteractable();
                 paper.Box("hs_fps_lbl").Width(UnitValue.Auto).Height(clH).Margin(0, 4, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
                     .Text("FPS", font).TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall)
                     .Alignment(TextAlignment.MiddleRight);
-                paper.Box("hs_fps_ms").Width(UnitValue.Auto).MinWidth(UnitValue.Pixels(33)).Height(clH).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                paper.Box("hs_fps_ms").Width(UnitValue.Auto).MinWidth(UnitValue.Pixels(33)).Height(clH).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                     .Text(msText, font).TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall)
                     .Alignment(TextAlignment.MiddleRight);
             }
@@ -944,12 +944,12 @@ public partial class EditorApplication : Game
     // A themed glass chip that auto-sizes to its text (horizontal padding + Auto width, no MeasureText).
     private static void StatusChip(Paper paper, string id, float hRect, string text, Prowl.Scribe.FontFile font)
     {
-        using (paper.Row(id).Width(UnitValue.Auto).Height(hRect).Padding(10, 10, 0, 0).Rounded(Origami.Current.Metrics.ContainerRounding)
+        using (paper.Row(id).Width(UnitValue.Auto).Height(hRect).Padding(10, 0).Rounded(Origami.Current.Metrics.ContainerRounding)
             .BackdropBlur(EditorTheme.DockedBlur)
             .BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .IsNotInteractable().Enter())
         {
-            paper.Box(id + "_t").Width(UnitValue.Auto).Height(hRect).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+            paper.Box(id + "_t").Width(UnitValue.Auto).Height(hRect).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                 .Text(text, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
                 .Alignment(TextAlignment.MiddleCenter);
         }
@@ -1040,7 +1040,7 @@ public partial class EditorApplication : Game
 
             // Quick-access to Preferences > Theme (theming is a big part of the editor now).
             paper.Box("hdr_theme_btn").Width(barH).Height(barH)
-                .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch()).Rounded(EditorTheme.Roundness)
+                .Margin(0, UnitValue.Stretch()).Rounded(EditorTheme.Roundness)
                 .Hovered.BackgroundColor(EditorTheme.Hover).End()
                 .Text(EditorIcons.Palette, font).TextColor(EditorTheme.Ink400)
                 .Hovered.TextColor(EditorTheme.Ink500).End()
@@ -1127,7 +1127,7 @@ public partial class EditorApplication : Game
             }
         }
 
-        void Divider(string id) => paper.Box(id).Width(1).Height(sh).Margin(0, 0, 5, 5)
+        void Divider(string id) => paper.Box(id).Width(1).Height(sh).Margin(0, 5)
             .BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
 
         // Uniform edge padding: the footer's left/right edges and both sides of every divider
@@ -1139,7 +1139,7 @@ public partial class EditorApplication : Game
             .BackgroundColor(EditorTheme.Neutral200).Enter())
         {
             // ---------- Column 1: console (last log on the left, counters on the right) ----------
-            using (paper.Row("sb_console").Width(UnitValue.StretchOne).Height(sh).Padding(pad, pad, 0, 0).Enter())
+            using (paper.Row("sb_console").Width(UnitValue.StretchOne).Height(sh).Padding(pad, 0).Enter())
             {
                 (LogSeverity severity, string message, string? source, int count)? last = ConsolePanel.LastLog();
                 if (last.HasValue)
@@ -1175,13 +1175,13 @@ public partial class EditorApplication : Game
             string sceneName = EditorSceneManager.OpenScenes.Count == 0
                 ? Loc.Get("hierarchy.no_scene_loaded")
                 : string.Join(", ", EditorSceneManager.OpenScenes.Where(o => o.IsLoaded).Select(o => o.IsDirty ? o.Name + "*" : o.Name));
-            using (paper.Row("sb_scene").Width(UnitValue.Auto).Height(sh).Padding(pad, pad, 0, 0).Enter())
+            using (paper.Row("sb_scene").Width(UnitValue.Auto).Height(sh).Padding(pad, 0).Enter())
                 GlyphCell("sb_scene_cell", EditorIcons.Shapes, EditorTheme.Ink300, sceneName, EditorTheme.Ink400);
 
             Divider("sb_div2");
 
             // ---------- Column 3: editor stats on the left, graphics backend + Git on the right ----------
-            using (paper.Row("sb_stats").Height(sh).Padding(pad, pad, 0, 0).Enter())
+            using (paper.Row("sb_stats").Height(sh).Padding(pad, 0).Enter())
             {
                 long memMb = s_dispMemMb;
                 GlyphCell("sb_sel", EditorIcons.ArrowPointer, EditorTheme.Ink300, Selection.Count.ToString(), dim, Loc.Get("editor.stat_selected"));

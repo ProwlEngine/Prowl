@@ -166,7 +166,7 @@ public class SceneViewPanel : DockPanel
                 HeaderToggle(paper, font, "sv_hdr_gizmos", EditorIcons.CompassDrafting, Loc.Get("scene.show_gizmos"), ShowGizmos,
                     () => { if (_editorCamera != null) _editorCamera.ShowGizmos = !_editorCamera.ShowGizmos; });
                 paper.Box("sv_hdr_gizmo_menu").Width(12).Height(ToggleSize).Rounded(EditorTheme.Roundness)
-                    .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                    .Margin(0, UnitValue.StretchOne)
                     .Hovered.BackgroundColor(EditorTheme.Hover).End()
                     .Text(EditorIcons.CaretDown, font).TextColor(EditorTheme.Ink300).FontSize(10f).Alignment(TextAlignment.MiddleCenter)
                     .Tooltip(Loc.Get("scene.gizmos"))
@@ -222,8 +222,8 @@ public class SceneViewPanel : DockPanel
 
     // A pill holding a toggle and the controls that go with it.
     private static IDisposable HeaderGroup(Paper paper, string id)
-        => paper.Row(id).Width(UnitValue.Auto).Height(ToggleSize + 4).Gap(2).Padding(2, 2, 2, 2)
-            .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+        => paper.Row(id).Width(UnitValue.Auto).Height(ToggleSize + 4).Gap(2).Padding(2)
+            .Margin(0, UnitValue.StretchOne)
             .Rounded(EditorTheme.Roundness + 2)
             .BackgroundColor(EditorTheme.Neutral200)
             .Enter();
@@ -233,7 +233,7 @@ public class SceneViewPanel : DockPanel
     private static void HeaderToggle(Paper paper, Scribe.FontFile font, string id, string glyph, string tooltip, bool on, Action onClick)
     {
         paper.Box(id).Size(ToggleSize, ToggleSize).Rounded(EditorTheme.Roundness)
-            .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            .Margin(0, UnitValue.StretchOne)
             .BackgroundColor(on ? EditorTheme.Accent : Color.Transparent)
             .Hovered.BackgroundColor(on ? EditorTheme.AccentBright : EditorTheme.Hover).End()
             .Text(glyph, font).TextColor(on ? Color.White : EditorTheme.Ink300)
@@ -248,7 +248,7 @@ public class SceneViewPanel : DockPanel
     {
         PivotMode mode = SceneTools.Pivot;
         paper.Box("sv_hdr_pivot").Size(ToggleSize, ToggleSize).Rounded(EditorTheme.Roundness)
-            .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            .Margin(0, UnitValue.StretchOne)
             .Hovered.BackgroundColor(EditorTheme.Hover).End()
             .Text(PivotIcon(mode), font).TextColor(EditorTheme.Ink300)
             .FontSize(12f).Alignment(TextAlignment.MiddleCenter)
@@ -300,7 +300,7 @@ public class SceneViewPanel : DockPanel
     // adding a fixed amount, so the grid doubles and halves.
     private static void HeaderStepper(Paper paper, Scribe.FontFile font, string id, Action<int> step)
     {
-        using (paper.Column(id).Width(12).Height(ToggleSize).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+        using (paper.Column(id).Width(12).Height(ToggleSize).Margin(0, UnitValue.StretchOne).Enter())
         {
             StepperArrow(paper, font, $"{id}_up", EditorIcons.CaretUp, () => step(1));
             StepperArrow(paper, font, $"{id}_down", EditorIcons.CaretDown, () => step(-1));
@@ -340,7 +340,7 @@ public class SceneViewPanel : DockPanel
             s_headerFieldWidths[(id, fontSize)] = width;
         }
 
-        using (paper.Row(id).Width(width).Height(ToggleSize).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+        using (paper.Row(id).Width(width).Height(ToggleSize).Margin(0, UnitValue.StretchOne).Enter())
             drawField();
     }
 

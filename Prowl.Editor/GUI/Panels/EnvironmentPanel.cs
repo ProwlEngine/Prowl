@@ -304,7 +304,7 @@ public class EnvironmentPanel : DockPanel
     }
 
     private static void Hint(Paper paper, string id, Scribe.FontFile font, string text)
-        => paper.Box(id).Height(20).Margin(Origami.Current.Metrics.PaddingLarge, 0, 0, 0)
+        => paper.Box(id).Height(20).MarginLeft(Origami.Current.Metrics.PaddingLarge)
             .Text(text, font).TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
 
     private static void SmallButton(Paper paper, string id, string label, Action onClick)
@@ -358,7 +358,7 @@ public class EnvironmentPanel : DockPanel
         bool hasBaked = LightmapBakeService.HasBakedData(scene);
 
         using (paper.Column($"{id}_card").Height(UnitValue.Auto).Margin(m.PaddingLarge, m.PaddingLarge, 16, 0)
-            .Padding(12, 12, 12, 12).Rounded(m.ContainerRounding).BackgroundColor(EditorTheme.Glass)
+            .Padding(12).Rounded(m.ContainerRounding).BackgroundColor(EditorTheme.Glass)
             .BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Gap(10).Enter())
         {
             if (baking)
@@ -373,7 +373,7 @@ public class EnvironmentPanel : DockPanel
             {
                 using (paper.Row($"{id}_info").Height(UnitValue.Auto).MinHeight(18).Gap(8).Enter())
                 {
-                    paper.Box($"{id}_info_i").Width(14).Height(18).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                    paper.Box($"{id}_info_i").Width(14).Height(18).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                         .Text(hasBaked ? EditorIcons.Check : EditorIcons.Sun, font)
                         .TextColor(hasBaked ? EditorTheme.Green400 : EditorTheme.Ink300)
                         .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);

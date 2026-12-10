@@ -721,6 +721,16 @@ public sealed class Renderer : IDisposable
     /// <summary>The counts of the last frame recorded. Any thread.</summary>
     public FrameStats LastFrameStats => _frame.LastStats;
 
+    /// <summary>Whether each frame keeps its plan in <see cref="LastFramePlan"/>, for a tool showing why passes did not run.</summary>
+    public bool RecordsFramePlan
+    {
+        get => _frame.RecordsPlan;
+        set => _frame.RecordsPlan = value;
+    }
+
+    /// <summary>The last frame's plan while <see cref="RecordsFramePlan"/> is on, else null. Any thread.</summary>
+    public FramePlan? LastFramePlan => _frame.LastPlan;
+
     /// <summary>
     /// Whether camera views cull what is hidden: renderables in view last frame draw their depth first, the rest are
     /// tested against it on the GPU and only those in view draw. Applies to mono camera views that cull on the GPU and
@@ -863,13 +873,13 @@ public sealed class Renderer : IDisposable
     /// A program with depth tests and writes the scene's depth through gl_FragDepth, drawn by
     /// <see cref="FeatureContext.FullscreenScene"/>.
     /// </remarks>
-    public FullscreenProgram CreateFullscreenProgram(string fragment, string name = "Fullscreen", bool source = true, BlendStateDescription? blend = null, bool lit = false, string variant = "", bool depth = false)
-        => FullscreenProgram.Create(Device, _compiler, fragment, name, source, blend, lit, variant: variant, depth: depth, policy: _options.Compile, report: Report);
+    public FullscreenProgram CreateFullscreenProgram(string fragment, string name = "Fullscreen", bool source = true, BlendStateDescription? blend = null, bool lit = false, string defines = "", bool depth = false)
+        => FullscreenProgram.Create(Device, _compiler, fragment, name, source, blend, lit, defines: defines, depth: depth, policy: _options.Compile, report: Report);
 
     /// <summary>
     /// Creates a program making its own geometry from gl_VertexIndex, drawn by features through
     /// <see cref="FeatureContext.DrawProcedural(FullscreenProgram, RenderTexture, uint, PropertySet?, bool)"/>. Its code holds both stages, the vertex one under GRAPHITE_VERTEX, and
-    /// reads the view through Graphite/Internal/PostView.glsl as fullscreen programs do.
+    /// reads the view through Graphite/PostView.glsl as fullscreen programs do.
     /// </summary>
     public FullscreenProgram CreateProceduralProgram(string code, string name = "Procedural", BlendStateDescription? blend = null, bool lit = false, bool depth = false)
         => FullscreenProgram.Create(Device, _compiler, code, name, false, blend, lit, procedural: true, depth: depth, policy: _options.Compile, report: Report);

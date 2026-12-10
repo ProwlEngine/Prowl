@@ -2,7 +2,7 @@
 // view's own depth shows on the way, for the small gaps a shadow map misses. A short march from the pixel toward the
 // sun, started at a different place each pixel and frame so temporal anti aliasing smooths it. 1 where the sun casts
 // no shadow, the pixel takes none or faces away. See ContactShadows.
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 #include "Graphite/Directional.glsl"
 #include "Graphite/GBuffer.glsl"
 
@@ -16,31 +16,25 @@ uniform float Graphite_GBufferDisplaced;
 // shows is taken to be, as a part of that distance
 uniform vec4 _Settings;
 
-// How far in front of the camera a reversed Z depth lies, under either kind of projection
-float ContactDistance(mat4 projection, float depth)
-{
-    return abs((projection[3][2] - depth * projection[3][3]) / (depth * projection[2][3] - projection[2][2]));
-}
-
 // 0 where something the depth shows stands between a point and the light, else 1
 float ContactMarch(Graphite_ViewData view, vec3 position, vec3 toLight)
 {
     vec4 from = view.viewProjection * vec4(position, 1.0);
-    float depth = ContactDistance(view.projection, from.z / from.w);
+    float depth = Graphite_ViewLinearDepth(view, from.z / from.w);
     float thickness = _Settings.z * depth;
     vec4 to = view.viewProjection * vec4(position + toLight * (_Settings.x * depth), 1.0);
     if (to.w <= 0.0)
         return 1.0;
     float steps = max(_Settings.y, 1.0);
-    float start = fract(52.9829189 * fract(dot(gl_FragCoord.xy + view.time.z * 5.588238, vec2(0.06711056, 0.00583715))));
+    float start = Graphite_InterleavedGradientNoise(gl_FragCoord.xy + view.time.z * 5.588238);
     for (float i = 0.0; i < steps; i++)
     {
         vec4 clip = mix(from, to, (i + start) / steps);
         vec3 ndc = clip.xyz / clip.w;
-        vec2 uv = vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+        vec2 uv = Graphite_NdcToUV(ndc.xy);
         if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
             return 1.0;
-        float behind = ContactDistance(view.projection, ndc.z) - ContactDistance(view.projection, Graphite_Fetch(_Depth, ivec2(uv * view.screen.xy), 0).r);
+        float behind = Graphite_ViewLinearDepth(view, ndc.z) - Graphite_ViewLinearDepth(view, Graphite_Fetch(_Depth, ivec2(uv * view.screen.xy), 0).r);
         if (behind > thickness * 0.1 && behind < thickness)
             return 0.0;
     }

@@ -211,7 +211,7 @@ internal sealed class TransientDraws : RenderProvider
     public override void Cull(in ProviderView view, DrawItemSink sink)
     {
         Span<Draw> draws = CollectionsMarshal.AsSpan(_render);
-        ViewKinds kind = (ViewKinds)(1 << (int)view.View.Kind);
+        ViewKinds kind = view.View.Kind.Flag();
         for (int d = 0; d < draws.Length; d++)
         {
             ref Draw draw = ref draws[d];

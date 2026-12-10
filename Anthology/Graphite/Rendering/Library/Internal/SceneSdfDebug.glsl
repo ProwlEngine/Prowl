@@ -1,7 +1,7 @@
 // The world's scene SDF traced from the camera for each pixel: the normal at the hit, the albedo of the renderable hit
 // shaded by its face, a colour per renderable, the steps the trace took, the distance it went, or the cascade it hit
 // in. Pixels whose ray misses show the scene darkened.
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 #include "Graphite/Textures.glsl"
 #include "Graphite/SceneSdf.glsl"
 
@@ -10,8 +10,7 @@ uniform int _Mode;
 
 vec3 hashColor(uint id)
 {
-    uint h = id * 747796405u + 2891336453u;
-    h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+    uint h = Graphite_Hash(id);
     return vec3(h & 255u, (h >> 8u) & 255u, (h >> 16u) & 255u) / 255.0;
 }
 

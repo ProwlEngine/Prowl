@@ -6,7 +6,6 @@
 
 #ifdef GRAPHITE_FRAGMENT
 
-#if defined(GRAPHITE_STANDARD_FORWARD) || defined(GRAPHITE_STANDARD_SHADOW_DITHER) || defined(_SURFACE_CUTOUT) || defined(GRAPHITE_STANDARD_IMPOSTOR)
 // The inputs from the varyings, the frame flipped on back faces. Depth passes keep the frame at its defaults.
 Graphite_SurfaceData graphite_StandardInputs()
 {
@@ -30,7 +29,6 @@ Graphite_SurfaceData graphite_StandardInputs()
 #endif
     return i;
 }
-#endif
 
 #ifdef GRAPHITE_STANDARD_FORWARD
 
@@ -50,10 +48,8 @@ void Graphite_StandardFragment()
 #ifdef GRAPHITE_SURFACE_FUNCTION
     Surface(p, i);
 #endif
-#ifdef _SURFACE_CUTOUT
-    if (p.alpha < alpha_cutoff)
+    if (GRAPHITE_SURFACE_CUTOUT && p.alpha < alpha_cutoff)
         discard;
-#endif
 
     vec3 emission = p.baseColor * p.emissionLuminance;
 #ifdef GRAPHITE_STANDARD_GBUFFER
@@ -64,12 +60,15 @@ void Graphite_StandardFragment()
     Graphite_WriteMotion(graphite_MotionPrevious);
 #else
     vec3 color = Graphite_SaturateHalf(Graphite_ApplyFog(emission * Graphite_Exposure(), vRelativePos));
-#ifdef _SURFACE_TRANSPARENT
-    fragColor = vec4(color, p.alpha);
-#else
-    Graphite_WriteGBuffer(vec3(0.0, 1.0, 0.0), vec3(0.0), 1.0);
-    fragColor = vec4(color, 1.0);
-#endif
+    if (GRAPHITE_SURFACE_TRANSPARENT)
+    {
+        fragColor = vec4(color, p.alpha);
+    }
+    else
+    {
+        Graphite_WriteGBuffer(vec3(0.0, 1.0, 0.0), vec3(0.0), 1.0);
+        fragColor = vec4(color, 1.0);
+    }
 #endif
 }
 
@@ -95,10 +94,8 @@ void Graphite_StandardFragment()
 #ifdef GRAPHITE_STANDARD_FINISH
     GRAPHITE_STANDARD_FINISH(p, i);
 #endif
-#ifdef _SURFACE_CUTOUT
-    if (p.geometryOpacity < alpha_cutoff)
+    if (GRAPHITE_SURFACE_CUTOUT && p.geometryOpacity < alpha_cutoff)
         discard;
-#endif
 
 #ifdef GRAPHITE_STANDARD_MODEL_CUSTOM
     graphite_ModelCustom = Model_Pack(p);
@@ -144,10 +141,8 @@ void Graphite_StandardFragment()
     GRAPHITE_STANDARD_FINISH(p, i);
 #endif
     Graphite_ApplyDecals(vRelativePos, i.geometryNormal, p.baseColor, p.geometryNormal, p.specularRoughness, p.baseMetalness, p.occlusion);
-#ifdef _SURFACE_CUTOUT
-    if (p.geometryOpacity < alpha_cutoff)
+    if (GRAPHITE_SURFACE_CUTOUT && p.geometryOpacity < alpha_cutoff)
         discard;
-#endif
 
     Graphite_LightIterator lights = Graphite_BeginLights(vRelativePos);
     Graphite_ShadowLights(lights, vRelativePos, i.geometryNormal);
@@ -163,23 +158,30 @@ void Graphite_StandardFragment()
     PBR_Indirect indirect = PBR_GatherIndirect(c, vLightmapUV, probes, vAmbient);
     vec3 ambient = Graphite_AmbientBRDF(c, indirect);
     vec3 transmitted = vec3(0.0);
-#ifdef PBR_TRANSMISSION
-    transmitted = PBR_Transmittance(c) * PBR_GatherTransmitted(c, p, probes).light;
+#ifdef PBR_HAS_TRANSMISSION
+    if (PBR_TRANSMISSION)
+        transmitted = PBR_Transmittance(c) * PBR_GatherTransmitted(c, p, probes).light;
 #endif
     vec3 color = Graphite_SaturateHalf(Graphite_ApplyFog(direct + ambient + transmitted + c.emission * Graphite_Exposure(), vRelativePos));
-#if defined(_SURFACE_TRANSPARENT) || defined(PBR_TRANSMISSION)
-    fragColor = vec4(color * c.opacity, c.opacity);
-#ifdef PBR_TRANSMISSION
-    Graphite_WriteMotion(graphite_MotionPrevious);
-    Graphite_WriteReactive(PBR_ReactiveCoverage(c, p));
+    if (GRAPHITE_SURFACE_TRANSPARENT || PBR_TRANSMISSION)
+    {
+        fragColor = vec4(color * c.opacity, c.opacity);
+#ifdef PBR_HAS_TRANSMISSION
+        if (PBR_TRANSMISSION)
+        {
+            Graphite_WriteMotion(graphite_MotionPrevious);
+            Graphite_WriteReactive(PBR_ReactiveCoverage(c, p));
+        }
 #endif
-#else
-    vec3 topNormal;
-    float topRoughness;
-    vec3 topReflectance = PBR_TopReflectance(c, topNormal, topRoughness);
-    Graphite_WriteGBuffer(topNormal, topReflectance, topRoughness);
-    fragColor = vec4(color, 1.0);
-#endif
+    }
+    else
+    {
+        vec3 topNormal;
+        float topRoughness;
+        vec3 topReflectance = PBR_TopReflectance(c, topNormal, topRoughness);
+        Graphite_WriteGBuffer(topNormal, topReflectance, topRoughness);
+        fragColor = vec4(color, 1.0);
+    }
 }
 
 #endif
@@ -201,10 +203,8 @@ void Graphite_StandardFragment()
 #ifdef GRAPHITE_SURFACE_FUNCTION
     Surface(p, i);
 #endif
-#ifdef GRAPHITE_STANDARD_ALPHA
-    if (p.geometryOpacity < alpha_cutoff)
+    if ((GRAPHITE_SURFACE_CUTOUT || GRAPHITE_SURFACE_TRANSPARENT) && p.geometryOpacity < alpha_cutoff)
         discard;
-#endif
     impostorAlbedo = vec4(p.baseColor * p.baseWeight, 1.0);
     impostorNormalDepth = vec4(Graphite_OctEncode(normalize(p.geometryNormal)) * 0.5 + 0.5, gl_FragCoord.z, p.occlusion);
     impostorMaterial = vec4(p.specularRoughness, p.baseMetalness, 1.0 - p.specularWeight, 1.0);
@@ -217,16 +217,17 @@ layout(location = 0) out float fragDistance;
 // Back depth: the far side's distance along the pixel's view ray, cut out where the alpha test fails
 void Graphite_StandardFragment()
 {
-#ifdef _SURFACE_CUTOUT
-    Graphite_SurfaceData i = graphite_StandardInputs();
-    float mapVariance;
-    PBR_Params p = PBR_MaterialParams(i, false, mapVariance);
+    if (GRAPHITE_SURFACE_CUTOUT)
+    {
+        Graphite_SurfaceData i = graphite_StandardInputs();
+        float mapVariance;
+        PBR_Params p = PBR_MaterialParams(i, false, mapVariance);
 #ifdef GRAPHITE_SURFACE_FUNCTION
-    Surface(p, i);
+        Surface(p, i);
 #endif
-    if (p.geometryOpacity < alpha_cutoff)
-        discard;
-#endif
+        if (p.geometryOpacity < alpha_cutoff)
+            discard;
+    }
     fragDistance = dot(vRelativePos, Graphite_PixelRay());
 }
 
@@ -276,19 +277,23 @@ void Graphite_StandardFragment()
 #ifdef GRAPHITE_LOD_FADE
     Graphite_LodFadeDiscard();
 #endif
-#if defined(_SURFACE_CUTOUT) || defined(GRAPHITE_STANDARD_SHADOW_DITHER)
+#ifdef GRAPHITE_STANDARD_SHADOW_DITHER
+    bool dithers = GRAPHITE_STANDARD_DITHERS;
+#else
+    bool dithers = false;
+#endif
+    if (!GRAPHITE_SURFACE_CUTOUT && !dithers)
+        return;
     Graphite_SurfaceData i = graphite_StandardInputs();
 #ifdef GRAPHITE_STANDARD_UNLIT
     Unlit_Params p = Unlit_MaterialParams(i);
 #ifdef GRAPHITE_SURFACE_FUNCTION
     Surface(p, i);
 #endif
-#ifdef _SURFACE_CUTOUT
-    if (p.alpha < alpha_cutoff)
+    if (GRAPHITE_SURFACE_CUTOUT && p.alpha < alpha_cutoff)
         discard;
-#endif
 #ifdef GRAPHITE_STANDARD_SHADOW_DITHER
-    if (graphite_ShadowDiscards(1.0 - p.alpha))
+    if (dithers && graphite_ShadowDiscards(1.0 - p.alpha))
         discard;
 #endif
 #else
@@ -300,19 +305,12 @@ void Graphite_StandardFragment()
 #ifdef GRAPHITE_SURFACE_FUNCTION
     Surface(p, i);
 #endif
-#ifdef _SURFACE_CUTOUT
-    if (p.geometryOpacity < alpha_cutoff)
+    if (GRAPHITE_SURFACE_CUTOUT && p.geometryOpacity < alpha_cutoff)
         discard;
-#endif
 #ifdef GRAPHITE_STANDARD_SHADOW_DITHER
-#if defined(_SURFACE_TRANSPARENT) || defined(PBR_TRANSMISSION)
-    float coverage = p.geometryOpacity;
-#else
-    float coverage = 1.0;
-#endif
-    if (graphite_ShadowDiscards(PBR_ShadowTransmittance(p, coverage, cosine)))
+    float coverage = GRAPHITE_SURFACE_TRANSPARENT || PBR_TRANSMISSION ? p.geometryOpacity : 1.0;
+    if (dithers && graphite_ShadowDiscards(PBR_ShadowTransmittance(p, coverage, cosine)))
         discard;
-#endif
 #endif
 #endif
 }

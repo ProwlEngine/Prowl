@@ -722,6 +722,9 @@ internal sealed class GpuSegment
 /// <summary>What one pass of one view draws this frame: the instance list, the indirect commands, their draw records and the calls over them.</summary>
 internal sealed class DrawList
 {
+    /// <summary>The copies of the view's scene its renderables read this frame.</summary>
+    public SceneCopies Copies;
+
     /// <summary>The bits of an instance word holding its object, the rest carrying a cross fade.</summary>
     public const uint ObjectMask = 0xFFFFFF;
 
@@ -1462,7 +1465,7 @@ internal sealed class BucketSet
         {
             if (_world.Alive[index]
                 && (_world.Flags[index] & hidden) == 0
-                && (filter == CasterFilter.All || ((_world.Flags[index] & RenderableFlags.Static) != 0) == (filter == CasterFilter.StaticOnly))
+                && (filter == CasterFilter.All || _world.CachesShadow(index) == (filter == CasterFilter.StaticOnly))
                 && (_world.LayerMask[index] & cullingMask) != 0
                 && frustum.Sphere(_world.WorldCenter[index], _world.WorldRadius[index]))
             {
@@ -1482,6 +1485,8 @@ internal sealed class BucketSet
     private int Level(int index, in LodView lod)
     {
         int levels = _world.LevelCount(index);
+        if (lod.MinSize > 0 && ScreenSize(index, lod) < lod.MinSize)
+            return -1;
         if (levels == 1)
             return 0;
 
@@ -1516,12 +1521,7 @@ internal sealed class BucketSet
     // A level coarser than the one the view last drew waits until the size falls the hysteresis share under its own
     private int SizeLevel(int index, in LodView lod, int levels)
     {
-        float size = _world.WorldRadius[index] * lod.Scale * _world.LodBias[index];
-        if (!lod.Orthographic)
-        {
-            Double3 offset = _world.WorldCenter[index] - lod.Position;
-            size /= (float)Math.Max(Math.Sqrt(offset.X * offset.X + offset.Y * offset.Y + offset.Z * offset.Z), 1e-6);
-        }
+        float size = ScreenSize(index, lod);
 
         int previous = lod.State?.Previous(index) ?? -1;
         if (previous < 0)
@@ -1540,6 +1540,18 @@ internal sealed class BucketSet
         return level == levels ? -1 : level;
     }
 
+    // A renderable's projected diameter over the view height, its LOD bias applied
+    private float ScreenSize(int index, in LodView lod)
+    {
+        float size = _world.WorldRadius[index] * lod.Scale * _world.LodBias[index];
+        if (!lod.Orthographic)
+        {
+            Double3 offset = _world.WorldCenter[index] - lod.Position;
+            size /= (float)Math.Max(Math.Sqrt(offset.X * offset.X + offset.Y * offset.Y + offset.Z * offset.Z), 1e-6);
+        }
+        return size;
+    }
+
     /// <summary>The static and the moving shadow casters a frustum holds, culling the world for it.</summary>
     public (int Static, int Moving) CountCasters(in CullFrustum frustum, uint cullingMask)
     {
@@ -1550,7 +1562,7 @@ internal sealed class BucketSet
         {
             if (!InPass(index, pass))
                 continue;
-            if ((_world.Flags[index] & RenderableFlags.Static) != 0)
+            if (_world.CachesShadow(index))
                 statics++;
             else
                 moving++;

@@ -183,7 +183,7 @@ internal sealed class GradientEditorModal : IModal
             .BorderColor(ink.C200).BorderWidth(1)
             .Rounded(m.ContainerRounding)
             .DropShadow(0, 4, 24, 0, theme.Shadow)
-            .Padding(m.PaddingLarge, m.PaddingLarge, m.PaddingLarge, m.PaddingLarge)
+            .Padding(m.PaddingLarge)
             .Gap(m.SpacingMedium)
             .Layer(layer)
             .ClampToScreen()

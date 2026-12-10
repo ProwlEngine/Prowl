@@ -33,6 +33,35 @@ public sealed class LodChain
     public IReadOnlyList<float> Errors { get; init; } = [];
     public IReadOnlyList<float> ScreenSizes { get; init; } = [];
 
+    /// <summary>
+    /// Each level's indices into the source's vertices, its submeshes as the level's. A corner whose streams no one
+    /// source vertex holds together takes the source vertex at its position nearest in the rest. Null for a level with
+    /// a corner at a position the source lacks.
+    /// </summary>
+    public IReadOnlyList<uint[]?> SourceIndices { get; init; } = [];
+
+    /// <summary>The source's vertex count and positions, which a level drawing its vertices keeps for its bounds.</summary>
+    public uint SourceVertexCount { get; init; }
+    public VertexStream SourcePositions { get; init; }
+
+    /// <summary>
+    /// The level drawing the source's vertices with its own indices, for <see cref="MeshData.VertexSource"/>, or null
+    /// when a corner of it is not one of the source's.
+    /// </summary>
+    public MeshData? SharedLevel(int level, GpuMesh source)
+        => SourceIndices[level] is { } indices
+            ? new MeshData { VertexCount = SourceVertexCount, Streams = [SourcePositions], Indices = indices, SubMeshes = Levels[level].SubMeshes, VertexSource = source }
+            : null;
+
+    /// <summary>A LOD set of the levels, each drawing the source's vertices where it can, the rest made into meshes by create.</summary>
+    public LodSet CreateSet(GpuMesh source, Func<MeshData, GpuMesh> create, float cullScreenSize = 0)
+    {
+        LodLevel[] levels = new LodLevel[Levels.Count];
+        for (int i = 0; i < levels.Length; i++)
+            levels[i] = new LodLevel(create(SharedLevel(i, source) ?? Levels[i]), ScreenSizes[i]);
+        return new LodSet(levels, cullScreenSize);
+    }
+
     /// <summary>A LOD set of the levels, each made into a mesh by create.</summary>
     public LodSet CreateSet(Func<MeshData, GpuMesh> create, float cullScreenSize = 0)
     {
@@ -90,6 +119,8 @@ public static class LodBuilder
         }
 
         List<MeshData> levels = new();
+        List<uint[]?> sourceIndices = new();
+        Dictionary<VertexKey, uint> sourceVertices = SourceVertices(layout, carried);
         List<float> errors = new(), sizes = new();
         float error = 0, size = 1 / SizeStep;
         foreach (float ratio in options.Ratios)
@@ -97,6 +128,7 @@ public static class LodBuilder
             simplify.TargetTriangleCount = Math.Max(1, (int)(sourceTriangles * ratio));
             error += GeometryOperators.Simplify(mesh, simplify).Error;
             levels.Add(MeshOptimizer.Optimize(ToMeshData(mesh, carried, layout.SubMeshes.Length)));
+            sourceIndices.Add(SourceIndicesOf(levels[^1], carried, sourceVertices, layout));
             errors.Add(error);
 
             // The size at which the error projects to PixelError pixels, as the screen metric measures size
@@ -104,7 +136,106 @@ public static class LodBuilder
             size = MathF.Min(projected, size * SizeStep);
             sizes.Add(size);
         }
-        return new LodChain { Levels = levels, Errors = errors, ScreenSizes = sizes };
+        VertexStream positions = Array.Find(source.Streams, s => s.Semantic == VertexSemantic.Position);
+        return new LodChain { Levels = levels, Errors = errors, ScreenSizes = sizes, SourceIndices = sourceIndices, SourceVertexCount = layout.VertexCount, SourcePositions = positions };
+    }
+
+    // Every source vertex by the words of its position and carried streams, the first of equal ones
+    private static Dictionary<VertexKey, uint> SourceVertices(MeshLayout layout, List<VertexSemantic> carried)
+    {
+        Dictionary<VertexKey, uint> vertices = new();
+        for (uint v = 0; v < layout.VertexCount; v++)
+            vertices.TryAdd(KeyOf(layout, carried, v), v);
+        return vertices;
+    }
+
+    // A level's indices renumbered to the source's vertices, null when one of its corners sits where no source vertex does
+    private static uint[]? SourceIndicesOf(MeshData level, List<VertexSemantic> carried, Dictionary<VertexKey, uint> sourceVertices, MeshLayout source)
+    {
+        MeshLayout layout = new(level);
+        uint[] map = new uint[layout.VertexCount];
+        Dictionary<VertexKey, List<uint>>? byPosition = null;
+        for (uint v = 0; v < layout.VertexCount; v++)
+        {
+            VertexKey key = KeyOf(layout, carried, v);
+            if (sourceVertices.TryGetValue(key, out map[v]))
+                continue;
+            byPosition ??= ByPosition(source);
+            if (!byPosition.TryGetValue(new VertexKey(key.Words[..3]), out List<uint>? candidates))
+                return null;
+            map[v] = Nearest(source, carried, key, candidates);
+        }
+        uint[] indices = new uint[layout.Indices.Length];
+        for (int i = 0; i < indices.Length; i++)
+            indices[i] = map[layout.Indices[i]];
+        return indices;
+    }
+
+    private static Dictionary<VertexKey, List<uint>> ByPosition(MeshLayout source)
+    {
+        Dictionary<VertexKey, List<uint>> byPosition = new();
+        uint[] positions = source.Streams[(int)VertexSemantic.Position]!;
+        for (uint v = 0; v < source.VertexCount; v++)
+        {
+            VertexKey key = new(positions[(int)(v * 3)..(int)(v * 3 + 3)]);
+            if (!byPosition.TryGetValue(key, out List<uint>? list))
+                byPosition[key] = list = new List<uint>();
+            list.Add(v);
+        }
+        return byPosition;
+    }
+
+    // The candidate whose carried streams, read as floats, lie nearest the corner's
+    private static uint Nearest(MeshLayout source, List<VertexSemantic> carried, VertexKey corner, List<uint> candidates)
+    {
+        uint best = candidates[0];
+        float bestDistance = float.PositiveInfinity;
+        foreach (uint candidate in candidates)
+        {
+            uint[] words = KeyOf(source, carried, candidate).Words;
+            float distance = 0;
+            for (int w = 3; w < words.Length; w++)
+            {
+                float d = BitConverter.UInt32BitsToSingle(words[w]) - BitConverter.UInt32BitsToSingle(corner.Words[w]);
+                distance += float.IsFinite(d) ? d * d : 0;
+            }
+            if (distance < bestDistance)
+                (best, bestDistance) = (candidate, distance);
+        }
+        return best;
+    }
+
+    private static VertexKey KeyOf(MeshLayout layout, List<VertexSemantic> carried, uint vertex)
+    {
+        List<uint> words = new(16);
+        Add(VertexSemantic.Position);
+        foreach (VertexSemantic semantic in carried)
+            Add(semantic);
+        return new VertexKey([.. words]);
+
+        void Add(VertexSemantic semantic)
+        {
+            uint per = MeshLayout.WordsPerVertex(semantic);
+            words.AddRange(layout.Streams[(int)semantic].AsSpan((int)(vertex * per), (int)per));
+        }
+    }
+
+    private readonly struct VertexKey(uint[] words) : IEquatable<VertexKey>
+    {
+        private readonly uint[] _words = words;
+
+        public uint[] Words => _words;
+
+        public bool Equals(VertexKey other) => _words.AsSpan().SequenceEqual(other._words);
+
+        public override bool Equals(object? obj) => obj is VertexKey other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            HashCode hash = new();
+            hash.AddBytes(MemoryMarshal.AsBytes(_words.AsSpan()));
+            return hash.ToHashCode();
+        }
     }
 
     private static float Radius(AABB bounds)

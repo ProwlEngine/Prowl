@@ -192,7 +192,7 @@ public class UVEditorPanel : DockPanel
 
     private void DrawToolbar(Paper paper, ModelMeshTool tool, List<Shown> faces)
     {
-        using (paper.Row("uv_bar").Height(26).Gap(4).Padding(4, 4, 2, 2).Enter())
+        using (paper.Row("uv_bar").Height(26).Gap(4).Padding(4, 2).Enter())
         {
             Origami.Dropdown(paper, "uv_backdrop", (int)_backdrop, i => _backdrop = (Backdrop)i,
                 [Loc.Get("uv.backdrop_texture"), Loc.Get("uv.backdrop_checker"), Loc.Get("uv.backdrop_none")]).Width(110).Show();
@@ -203,7 +203,7 @@ public class UVEditorPanel : DockPanel
             Origami.Button(paper, "uv_frame", Loc.Get("uv.frame"), Frame).Show();
             Origami.Button(paper, "uv_export", Loc.Get("uv.export_layout"), () => ExportLayout(tool, faces)).Show();
         }
-        using (paper.Row("uv_ops").Height(26).Gap(4).Padding(4, 4, 2, 2).Enter())
+        using (paper.Row("uv_ops").Height(26).Gap(4).Padding(4, 2).Enter())
         {
             void Button(string id, string label, Action run) => Origami.Button(paper, id, Loc.Get(label), run).Show();
 

@@ -42,7 +42,6 @@ internal sealed partial class FramePipeline : IDisposable
         public uint Layers;
     }
 
-    private static readonly List<RenderResourceID> s_bufferIds = [];
 
     private readonly GraphicsDevice _device;
     private readonly IShaderCompiler? _compiler;
@@ -120,7 +119,7 @@ internal sealed partial class FramePipeline : IDisposable
         _counts = new ProviderCountsPass(this);
         _upload = new UploadPass(uploader, store);
         _probes = new ProbePass(InternalShaders.Compute(device, compiler, "Internal/Probes.glsl", policy));
-        _deform = new DeformPass(InternalShaders.Compute(device, compiler, "Internal/Deform.glsl", policy), geometry);
+        _deform = new DeformPass(device, InternalShaders.Compute(device, compiler, "Internal/Deform.glsl", policy), geometry);
         _gpuCull = new GpuCullPass(InternalShaders.Compute(device, compiler, "Internal/Cull.glsl", policy), InternalShaders.Compute(device, compiler, "Internal/CullLate.glsl", policy), geometry);
         SpatialBins = new SpatialBinPass(InternalShaders.Compute(device, compiler, "Internal/SpatialBins.glsl", policy, lit: true));
         _readback = new ReadbackStaging(device, report);
@@ -224,7 +223,7 @@ internal sealed partial class FramePipeline : IDisposable
         int id = camera.View.ViewId;
         _exports.Require(RendererOutputs.DeformedVertices, world, id);
         _exports.Require(RendererOutputs.ObjectProbes, world, id);
-        if (camera.World.Shadows is { } shadows && shadows.AllPages().Any())
+        if (camera.World.Shadows is { } shadows && shadows.HasPages)
         {
             _exports.Require(RendererOutputs.ShadowPages, world, id);
             _exports.Require(RendererOutputs.ShadowFaces, world, id);
@@ -257,6 +256,21 @@ internal sealed partial class FramePipeline : IDisposable
     /// <summary>The counts of the last frame recorded. Any thread.</summary>
     public FrameStats LastStats { get; private set; } = new(0, 0, 0, 0, 0);
 
+    /// <summary>Whether each frame keeps its plan in <see cref="LastPlan"/>.</summary>
+    public bool RecordsPlan { get; set; }
+
+    /// <summary>The last frame's plan while <see cref="RecordsPlan"/> is on. Any thread.</summary>
+    public FramePlan? LastPlan => _lastPlan;
+    private volatile FramePlan? _lastPlan;
+    private readonly List<(int Before, int Group, string Name)> _noWork = [];
+
+    /// <summary>Notes a feature that added no pass this frame, for the plan.</summary>
+    internal void NoteNoWork(string name)
+    {
+        if (RecordsPlan)
+            _noWork.Add((_graph.PassCount, _graph.CurrentGroup, name));
+    }
+
     // Render thread, while the frame records
     internal void CountDraw(bool shadow, int commands)
     {
@@ -269,6 +283,7 @@ internal sealed partial class FramePipeline : IDisposable
     {
         _drawCalls = _drawCommands = _shadowDrawCalls = _shadowDrawCommands = 0;
         _frame++;
+        _noWork.Clear();
         ReleaseViews(released, lastDispatched);
         _currentTime = time;
         _planned.Clear();
@@ -361,6 +376,7 @@ internal sealed partial class FramePipeline : IDisposable
         }
         ExecutionTask task = _graph.Execute(profilers ?? []);
         LastStats = Stats(views);
+        _lastPlan = RecordsPlan && _graph.LastLayout is { } layout ? FramePlan.Of(layout, _noWork) : null;
         _store.RetireAll(task);
         ReturnShadowCameras();
         foreach (IDisposable retired in _shadowRetired)
@@ -418,9 +434,7 @@ internal sealed partial class FramePipeline : IDisposable
         ResolveScreenLighting(camera, shape, width, height);
         camera.ListSelectedPasses();
         Prepare(camera, view, world, time, width, height);
-        UpdateSceneColor(camera, shape, width, height);
-        UpdateSceneDepth(camera, shape, width, height);
-        UpdateBackDepth(camera, shape, width, height);
+        UpdateSceneCopies(camera, shape, width, height);
         camera.FogWritten = false;
         if ((shape.Targets & SceneTargets.Reactive) != 0 && !DrawsTransmission(camera))
             camera.ShapeKey = shape with { Targets = shape.Targets & ~SceneTargets.Reactive };
@@ -584,48 +598,46 @@ internal sealed partial class FramePipeline : IDisposable
         }
     }
 
-    // Whether the view's transparent list or a feature's pass list reads the scene colour this frame, or a feature keeps
-    // it. Returns whether its
-    // copy was just made, which adds the copy to the view's graph; the lists keep their order through that rebuild, so
-    // what Prepare uploaded holds.
-    private void UpdateSceneColor(CameraFrame camera, CameraShape shape, uint width, uint height)
+    // The copies each of the view's lists reads this frame, then the copies made for any of them. A copy's pass runs
+    // only when a feature drawing a list that reads it runs after it.
+    private void UpdateSceneCopies(CameraFrame camera, CameraShape shape, uint width, uint height)
     {
-        bool used = ListsRead(camera, static (shader, pass) => shader.PassReadsSceneColor(pass)) || camera.Selected.Exists(static feature => feature.KeepsSceneColor);
-        camera.SceneColorUsed = used;
-        if (used)
-            camera.EnsureSceneColor(width, height, (uint)shape.Layers, camera.Build.ColorFormatOf(shape));
-    }
-
-    // Whether the view's transparent list or a feature's pass list reads the scene depth this frame, which makes the copy
-    private void UpdateSceneDepth(CameraFrame camera, CameraShape shape, uint width, uint height)
-    {
-        bool used = ListsRead(camera, static (shader, pass) => shader.PassReadsSceneDepth(pass));
-        camera.SceneDepthUsed = used;
-        if (used)
-            camera.EnsureSceneDepth(width, height, (uint)shape.Layers, camera.Build.SceneDepthFormat);
-    }
-
-    private bool ListsRead(CameraFrame camera, Func<Shader, int, bool> reads)
-    {
-        if (ListReads(camera, camera.Transparent, reads))
-            return true;
+        SceneCopies all = MarkCopies(camera, camera.Transparent);
         foreach ((PassType _, DrawList list) in camera.PassLists)
-        {
-            if (ListReads(camera, list, reads))
-                return true;
-        }
-        return false;
+            all |= MarkCopies(camera, list);
+        if (camera.FindList(PassType.BackDepth) is not { Calls.Count: > 0 })
+            all &= ~SceneCopies.BackDepth;
+
+        camera.SceneColorUsed = (all & SceneCopies.Color) != 0;
+        if (camera.SceneColorUsed)
+            camera.EnsureSceneColor(width, height, (uint)shape.Layers, camera.Build.ColorFormatOf(shape));
+        camera.SceneDepthUsed = (all & SceneCopies.Depth) != 0;
+        if (camera.SceneDepthUsed)
+            camera.EnsureSceneDepth(width, height, (uint)shape.Layers, camera.Build.SceneDepthFormat);
+        camera.BackDepthUsed = (all & SceneCopies.BackDepth) != 0;
+        if (camera.BackDepthUsed)
+            camera.EnsureBackDepth(width, height, (uint)shape.Layers, camera.Build.SceneDepthFormat);
     }
 
-    private bool ListReads(CameraFrame camera, DrawList list, Func<Shader, int, bool> reads)
+    private SceneCopies MarkCopies(CameraFrame camera, DrawList list)
     {
+        SceneCopies copies = SceneCopies.None;
         foreach (DrawCall call in list.Calls)
         {
             DrawProgram program = DrawPrograms[call.Program];
-            if (reads(program.Shader, program.PassIndex) && program.Shader.PassReadsIn(program.PassIndex, camera.Keywords))
-                return true;
+            Shader shader = program.Shader;
+            int pass = program.PassIndex;
+            if (!shader.PassReadsIn(pass, camera.Keywords))
+                continue;
+            if (shader.PassReadsSceneColor(pass))
+                copies |= SceneCopies.Color;
+            if (shader.PassReadsSceneDepth(pass))
+                copies |= SceneCopies.Depth;
+            if (shader.PassReadsBackDepth(pass))
+                copies |= SceneCopies.BackDepth;
         }
-        return false;
+        list.Copies = copies;
+        return copies;
     }
 
     // Whether the view's transparent list holds a Transmission pass, the only writer of the reactive mask
@@ -638,29 +650,6 @@ internal sealed partial class FramePipeline : IDisposable
                 return true;
         }
         return false;
-    }
-
-    // Whether the view's transparent list reads the back depth of its volumes this frame and any volume draws it
-    private void UpdateBackDepth(CameraFrame camera, CameraShape shape, uint width, uint height)
-    {
-        bool used = false;
-        if (camera.FindList(PassType.BackDepth) is not { Calls.Count: > 0 })
-        {
-            camera.BackDepthUsed = false;
-            return;
-        }
-        foreach (DrawCall call in camera.Transparent.Calls)
-        {
-            DrawProgram program = DrawPrograms[call.Program];
-            if (program.Shader.PassReadsBackDepth(program.PassIndex) && program.Shader.PassReadsIn(program.PassIndex, camera.Keywords))
-            {
-                used = true;
-                break;
-            }
-        }
-        camera.BackDepthUsed = used;
-        if (used)
-            camera.EnsureBackDepth(width, height, (uint)shape.Layers, camera.Build.SceneDepthFormat);
     }
 
     internal FrameTime CurrentTime => _currentTime;
@@ -792,7 +781,7 @@ internal sealed partial class FramePipeline : IDisposable
     private void CullProviders(CameraFrame camera, in ViewDesc view, WorldFrame world, in CullFrustum frustum)
     {
         camera.Sink.Begin(camera, world, frustum, view.CullingMask, camera.IsShadowView);
-        ViewKinds kind = (ViewKinds)(1 << (int)view.Kind);
+        ViewKinds kind = view.Kind.Flag();
         ProviderView providerView = new(camera.Info, frustum);
         world.World.Transients.Cull(providerView, camera.Sink);
         foreach (RenderProvider provider in world.World._providerSnapshot)
@@ -1083,7 +1072,7 @@ internal sealed partial class FramePipeline : IDisposable
         if (phases > 0 && !camera.IsShadowView)
         {
             int phase = camera.JitterPhase++ % phases + 1;
-            camera.Jitter = new Float2((Halton(phase, 2) - 0.5f) * 2f / width, (Halton(phase, 3) - 0.5f) * 2f / height);
+            camera.Jitter = new Float2((Halton.Of(phase, 2) - 0.5f) * 2f / width, (Halton.Of(phase, 3) - 0.5f) * 2f / height);
         }
         _textures.SetViewBias(camera.ViewTable, phases > 0 ? mipBias : 0);
         float exposure = RenderView.ExposureOf(view.EV100);
@@ -1130,17 +1119,6 @@ internal sealed partial class FramePipeline : IDisposable
 
     /// <summary>A host view's frame state, for tests.</summary>
     internal CameraFrame? Camera(RenderView view) => _cameras.GetValueOrDefault(view.Id);
-
-    private static float Halton(int index, int radix)
-    {
-        float result = 0, fraction = 1f / radix;
-        for (int i = index; i > 0; i /= radix)
-        {
-            result += i % radix * fraction;
-            fraction /= radix;
-        }
-        return result;
-    }
 
     // Refreshes the frame's active views and captures once after shadows and voxels are ready
     private void RefreshActive()
@@ -1245,3 +1223,67 @@ public sealed record FrameStats(int Views, int DrawCalls, int DrawCommands, int 
 /// and the sub pixel offset its projection was shifted by in clip space, zero when no feature asks for one.
 /// </summary>
 public sealed record ViewStats(RenderView View, bool SceneColorUsed, bool SceneDepthUsed, bool BackDepthUsed, Float2 Jitter);
+
+/// <summary>What became of a pass in a frame's plan.</summary>
+public enum PlannedState
+{
+    /// <summary>It ran.</summary>
+    Ran,
+
+    /// <summary>The graph dropped it: nothing that ran after it used what it writes.</summary>
+    Culled,
+
+    /// <summary>Its feature said it had nothing to do, so it added no pass.</summary>
+    NoWork,
+}
+
+/// <summary>A pass of a frame's plan: its group path, its name, what became of it and the resources it reads and writes.</summary>
+public readonly record struct PlannedPass(string Group, string Name, PlannedState State, string Reads, string Writes);
+
+/// <summary>
+/// The passes of one frame in the order they were added, with the ones culled or never added for lack of work, so a
+/// tool can tell why a pass did not run. Kept while <see cref="Renderer.RecordsFramePlan"/> is on.
+/// </summary>
+public sealed class FramePlan
+{
+    private FramePlan(PlannedPass[] passes) => Passes = passes;
+
+    public IReadOnlyList<PlannedPass> Passes { get; }
+
+    internal static FramePlan Of(GraphLayout layout, List<(int Before, int Group, string Name)> noWork)
+    {
+        List<PlannedPass> passes = new(layout.Passes.Count + noWork.Count);
+        int next = 0;
+        for (int i = 0; i <= layout.Passes.Count; i++)
+        {
+            for (; next < noWork.Count && noWork[next].Before == i; next++)
+                passes.Add(new PlannedPass(GroupPath(layout, noWork[next].Group), noWork[next].Name, PlannedState.NoWork, "", ""));
+            if (i == layout.Passes.Count)
+                break;
+            PassLayout pass = layout.Passes[i];
+            passes.Add(new PlannedPass(GroupPath(layout, pass.GroupIndex), pass.Name, pass.Culled ? PlannedState.Culled : PlannedState.Ran,
+                Names(pass.Accesses, output: false), Names(pass.Accesses, output: true)));
+        }
+        return new FramePlan([.. passes]);
+    }
+
+    private static string GroupPath(GraphLayout layout, int group)
+    {
+        string path = "";
+        for (int g = group; g >= 0; g = layout.Groups[g].ParentIndex)
+            path = path.Length == 0 ? layout.Groups[g].Name : layout.Groups[g].Name + " / " + path;
+        return path;
+    }
+
+    private static string Names(PassResourceAccess[] accesses, bool output)
+    {
+        List<string> names = [];
+        foreach (PassResourceAccess access in accesses)
+        {
+            string name = RenderResourceID.ToString(access.Id) ?? access.Id.ToString();
+            if (access.IsOutput == output && !names.Contains(name))
+                names.Add(name);
+        }
+        return string.Join(", ", names);
+    }
+}

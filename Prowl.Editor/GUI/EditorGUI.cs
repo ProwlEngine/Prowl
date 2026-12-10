@@ -71,7 +71,7 @@ public static class EditorGUI
         }
 
         // A Spacing-driven gap after the divider, so between-setting spacing tracks the theme's Spacing.
-        using (paper.Column(id).Height(UnitValue.Auto).Margin(0, 0, 0, m.Spacing).Enter())
+        using (paper.Column(id).Height(UnitValue.Auto).MarginBottom(m.Spacing).Enter())
         {
             DrawRowLine(paper, $"{id}_r", label, drawControl, m, compact, minHeight,
                 vpad: m.PaddingSmall, bottomMargin: 0, tooltip);
@@ -90,15 +90,15 @@ public static class EditorGUI
         Color labelColor = compact ? EditorTheme.Ink500 : Origami.Current.Ink.C300;
         float labelSize = compact ? EditorTheme.FontSizeSmall : m.FontSize;
         using (paper.Row(id).Height(UnitValue.Auto).MinHeight(rh)
-            .Padding(hpad, hpad, vpad, vpad).Gap(m.Padding)
-            .Margin(0, 0, 0, bottomMargin).Enter())
+            .Padding(hpad, vpad).Gap(m.Padding)
+            .MarginBottom(bottomMargin).Enter())
         {
             if (!string.IsNullOrEmpty(label) && font != null)
             {
                 // The label and control split the space left after the gap by the theme's
                 // LabelWidthPercent (40/60 by default).
                 paper.Box($"{id}_l").Width(m.LabelColumnWidth).Height(rh)
-                    .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                    .Margin(0, UnitValue.StretchOne)
                     .Text(label, font).TextColor(labelColor).FontSize(labelSize)
                     .Alignment(TextAlignment.MiddleLeft).TextTruncate()
                     .TooltipIfTruncated(label, tooltip);
@@ -106,7 +106,7 @@ public static class EditorGUI
 
             // The control sizes to its widget and centers via stretch margins. (A forced MinHeight here
             // used to top-align the widget while the label stayed centered, so they didn't line up.)
-            using (paper.Box($"{id}_c").Width(m.ControlColumnWidth).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (paper.Box($"{id}_c").Width(m.ControlColumnWidth).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
                 drawControl();
         }
     }
@@ -119,13 +119,13 @@ public static class EditorGUI
         OrigamiMetrics m = theme.Metrics;
         Scribe.FontFile? font = EditorTheme.DefaultFont;
 
-        using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight).Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.Padding).Enter())
+        using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight).Padding(m.PaddingLarge, 0).Gap(m.Padding).Enter())
         {
             if (font != null && !string.IsNullOrEmpty(label))
             {
                 // Label/control split by the theme's LabelWidthPercent, matching Row().
                 paper.Box($"{id}_lbl")
-                    .Width(m.LabelColumnWidth).Height(m.RowHeight).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                    .Width(m.LabelColumnWidth).Height(m.RowHeight).Margin(0, UnitValue.Stretch())
                     .Text(label, font).TextColor(theme.Ink.C300)
                     .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate()
                     .TooltipIfTruncated(label);
@@ -147,7 +147,7 @@ public static class EditorGUI
         => SettingsRow(paper, id, label, () =>
         {
             using (paper.Row($"{id}_tw").Height(Origami.Current.Metrics.RowHeight)
-                .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                .Margin(0, UnitValue.StretchOne).Enter())
                 Origami.Switch(paper, $"{id}_sw", value, setter).NoLabel().Show();
         }, separator, compact: compact, tooltip: tooltip);
 
@@ -285,13 +285,13 @@ public static class EditorGUI
         if (font == null) return width;
 
         using (paper.Column(id).Width(width).BackgroundColor(Color.FromArgb(36, 0, 0, 0)).Enter())
-        using (paper.Column($"{id}_grp").Height(UnitValue.Auto).Margin(0, 0, 0, UnitValue.StretchOne)
-            .Padding(8, 8, 10, 10).Gap(2).BackgroundColor(Color.FromArgb(36, 0, 0, 0)).Enter())
+        using (paper.Column($"{id}_grp").Height(UnitValue.Auto).MarginBottom(UnitValue.StretchOne)
+            .Padding(8, 10).Gap(2).BackgroundColor(Color.FromArgb(36, 0, 0, 0)).Enter())
         {
             foreach ((string? cid, string? label, string? icon) in cats)
             {
                 bool on = cid == active;
-                using (paper.Row($"{id}_{cid}").Height(rowHeight).Rounded(EditorTheme.Roundness).Padding(10, 10, 0, 0)
+                using (paper.Row($"{id}_{cid}").Height(rowHeight).Rounded(EditorTheme.Roundness).Padding(10, 0)
                     .BackgroundColor(on ? EditorTheme.Selected : Color.Transparent)
                     .Hovered.BackgroundColor(on ? EditorTheme.Selected : EditorTheme.Hover).End()
                     .OnClick(cid, (c, _) => onSelect(c))
@@ -300,7 +300,7 @@ public static class EditorGUI
                     paper.Box($"{id}_{cid}_i").Width(16).Height(rowHeight).IsNotInteractable()
                         .Text(icon, font).TextColor(on ? EditorTheme.Ink500 : EditorTheme.Ink300)
                         .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
-                    paper.Box($"{id}_{cid}_l").Height(rowHeight).Margin(9, 0, 0, 0).IsNotInteractable()
+                    paper.Box($"{id}_{cid}_l").Height(rowHeight).MarginLeft(9).IsNotInteractable()
                         .Text(label, font).TextColor(on ? EditorTheme.Ink500 : EditorTheme.Ink300)
                         .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
                 }
@@ -332,7 +332,7 @@ public static class EditorGUI
     {
         if (RowFilter != null) return;
         ElementBuilder b = paper.Box(id).Height(1).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
-        if (verticalMargin > 0f) b.Margin(0, 0, verticalMargin, verticalMargin);
+        if (verticalMargin > 0f) b.Margin(0, verticalMargin);
     }
 
     /// <summary>
@@ -350,14 +350,14 @@ public static class EditorGUI
             Scribe.FontFile? font = EditorTheme.FontSemiBold ?? EditorTheme.DefaultFont;
             if (!string.IsNullOrEmpty(title) && font != null)
             {
-                using (paper.Row($"{id}_gh").Height(32).Padding(m.PaddingLarge, m.PaddingLarge, 0, 0)
+                using (paper.Row($"{id}_gh").Height(32).Padding(m.PaddingLarge, 0)
                     .Gap(m.SpacingMedium).IsNotInteractable().Enter())
                 {
                     if (!string.IsNullOrEmpty(icon))
-                        paper.Box($"{id}_gi").Width(16).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                        paper.Box($"{id}_gi").Width(16).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                             .Text(icon, EditorTheme.DefaultFont).TextColor(EditorTheme.AccentText)
                             .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
-                    paper.Box($"{id}_gt").Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                    paper.Box($"{id}_gt").Margin(0, UnitValue.StretchOne).IsNotInteractable()
                         .Text(title, font).TextColor(EditorTheme.Ink500).FontSize(EditorTheme.FontSizeSmall)
                         .Alignment(TextAlignment.MiddleLeft);
                 }
@@ -365,7 +365,7 @@ public static class EditorGUI
             }
 
             using (paper.Column($"{id}_gb").Height(UnitValue.Auto)
-                .Padding(m.SpacingSmall, m.SpacingSmall, m.SpacingMedium, m.SpacingMedium).Enter())
+                .Padding(m.SpacingSmall, m.SpacingMedium).Enter())
                 body();
         }
     }
@@ -375,7 +375,7 @@ public static class EditorGUI
     public static void Chip(Paper paper, string id, string label, Action onClick, float leftGap = 0f)
     {
         Scribe.FontFile? font = EditorTheme.DefaultFont;
-        paper.Box(id).Width(UnitValue.Auto).Height(28).Margin(leftGap, 0, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(EditorTheme.Roundness).Padding(11, 11, 0, 0)
+        paper.Box(id).Width(UnitValue.Auto).Height(28).Margin(leftGap, 0, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(EditorTheme.Roundness).Padding(11, 0)
             .BackgroundColor(EditorTheme.Neutral400).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .Hovered.BorderColor(EditorTheme.BorderStrong).End()
             .Text(label, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
@@ -390,7 +390,7 @@ public static class EditorGUI
         if (font == null) return;
 
         OrigamiMetrics m = Origami.Current.Metrics;
-        paper.Box(id).Width(UnitValue.Auto).Height(height).Margin(0, 6, 0, 0).Padding(8, 8, 0, 0)
+        paper.Box(id).Width(UnitValue.Auto).Height(height).MarginRight(6).Padding(8, 0)
             .Rounded(m.SmallRounding)
             .BackgroundColor(on ? EditorTheme.WithAlpha(EditorTheme.Accent, 60) : EditorTheme.WithAlpha(EditorTheme.Ink300, 22))
             .Hovered.BackgroundColor(on ? EditorTheme.WithAlpha(EditorTheme.Accent, 90) : EditorTheme.WithAlpha(EditorTheme.Ink300, 40)).End()
@@ -404,7 +404,7 @@ public static class EditorGUI
     public static ElementBuilder PillButton(Paper paper, string id, string label, bool active, Action onClick)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        return paper.Box(id).Width(UnitValue.Auto).Height(26).Padding(12, 12, 0, 0).Rounded(m.SmallRounding)
+        return paper.Box(id).Width(UnitValue.Auto).Height(26).Padding(12, 0).Rounded(m.SmallRounding)
             .BackgroundColor(active ? EditorTheme.Accent : EditorTheme.Neutral300)
             .BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .Hovered.BackgroundColor(active ? EditorTheme.AccentBright : EditorTheme.Neutral400).End()
@@ -418,8 +418,8 @@ public static class EditorGUI
     {
         OrigamiMetrics m = Origami.Current.Metrics;
         using (paper.Row(id).Width(UnitValue.StretchOne).Height(UnitValue.Auto).MinHeight(32)
-            .Margin(m.PaddingLarge, m.PaddingLarge, m.Spacing, m.Spacing)
-            .Padding(10, 10, 8, 8).Rounded(m.ContainerRounding).Gap(7)
+            .Margin(m.PaddingLarge, m.Spacing)
+            .Padding(10, 8).Rounded(m.ContainerRounding).Gap(7)
             .BackgroundColor(EditorTheme.WithAlpha(EditorTheme.Blue400, 20))
             .BorderColor(EditorTheme.WithAlpha(EditorTheme.Blue400, 51)).BorderWidth(1).IsNotInteractable().Enter())
         {
@@ -436,7 +436,7 @@ public static class EditorGUI
     public static void CtaButton(Paper paper, string id, string label, Color bg, Action onClick, bool grow = false, float height = 28f)
     {
         Scribe.FontFile? font = EditorTheme.FontSemiBold ?? EditorTheme.DefaultFont;
-        paper.Box(id).Width(grow ? UnitValue.StretchOne : UnitValue.Auto).Height(height).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(EditorTheme.Roundness).Padding(16, 16, 0, 0)
+        paper.Box(id).Width(grow ? UnitValue.StretchOne : UnitValue.Auto).Height(height).Margin(0, UnitValue.StretchOne).Rounded(EditorTheme.Roundness).Padding(16, 0)
             .BackgroundColor(bg)
             .Hovered.BackgroundColor(Color.FromArgb(230, bg.R, bg.G, bg.B)).End()
             .Text(label, font).TextColor(Color.White).FontSize(EditorTheme.FontSizeSmall)
@@ -449,7 +449,7 @@ public static class EditorGUI
     {
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         if (font == null) return;
-        paper.Box(id).Width(24).Height(24).Rounded(EditorTheme.Roundness).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+        paper.Box(id).Width(24).Height(24).Rounded(EditorTheme.Roundness).Margin(0, UnitValue.StretchOne)
             .Hovered.BackgroundColor(EditorTheme.Hover).End()
             .Text(icon, font).TextColor(EditorTheme.Ink300).FontSize(13f).Alignment(TextAlignment.MiddleCenter)
             .Tooltip(label)
@@ -461,7 +461,7 @@ public static class EditorGUI
     {
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         if (font == null) return;
-        paper.Box(id).Width(26).Height(26).Rounded(EditorTheme.Roundness).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+        paper.Box(id).Width(26).Height(26).Rounded(EditorTheme.Roundness).Margin(0, UnitValue.StretchOne)
             .BackgroundColor(active ? EditorTheme.Selected : Color.Transparent)
             .Transition(GuiProp.BackgroundColor, 0.15f)
             .Hovered.BackgroundColor(active ? EditorTheme.Selected : EditorTheme.Hover).End()
@@ -526,7 +526,7 @@ public static class EditorGUI
     /// <param name="tooltip">What the chip means, shown when it is hovered; <c>null</c> for none.</param>
     public static void StatChip(Paper paper, string id, string text, Scribe.FontFile font, string? tooltip = null)
     {
-        ElementBuilder chip = paper.Box(id).Width(UnitValue.Auto).Height(22).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(EditorTheme.Roundness).Padding(9, 9, 0, 0)
+        ElementBuilder chip = paper.Box(id).Width(UnitValue.Auto).Height(22).Margin(0, UnitValue.StretchOne).Rounded(EditorTheme.Roundness).Padding(9, 0)
             .BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .Text(text, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
             .Alignment(TextAlignment.MiddleCenter);
@@ -623,13 +623,13 @@ public static class EditorGUI
                 {
                     using (paper.Box($"{id}_cb").Width(130).Height(28).Margin(0, pad * 2, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
                         ColorBox();
-                    using (paper.Row($"{id}_pal").Height(28).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                    using (paper.Row($"{id}_pal").Height(28).Margin(0, UnitValue.StretchOne).Enter())
                         Palette();
                 }
             else
                 using (paper.Column($"{id}_r").Height(UnitValue.Auto).Enter())
                 {
-                    using (paper.Box($"{id}_cb").Width(130).Height(28).Margin(0, 0, 0, sp * 2).Enter())
+                    using (paper.Box($"{id}_cb").Width(130).Height(28).MarginBottom(sp * 2).Enter())
                         ColorBox();
                     using (paper.Row($"{id}_pal").Height(28).Enter())
                         Palette();
@@ -651,6 +651,41 @@ public static class EditorGUI
         int g = Math.Clamp((int)(c.G * 255), 0, 255);
         int b = Math.Clamp((int)(c.B * 255), 0, 255);
         return $"#{r:X2}{g:X2}{b:X2}";
+    }
+
+    // =====================================================================
+    //  Numeric dropdowns — a fixed set of numbers, plus the current one
+    // =====================================================================
+
+    /// <summary>
+    /// Begins a dropdown that picks from a set of numbers. When <paramref name="value"/> isn't one of
+    /// <paramref name="choices"/> (a custom value from a settings file, say) it is added to the list in numeric
+    /// order, so it shows as is rather than as an empty box.
+    /// </summary>
+    /// <typeparam name="T">The numeric type.</typeparam>
+    /// <param name="paper">The paper to draw into.</param>
+    /// <param name="id">The element id.</param>
+    /// <param name="value">The current value.</param>
+    /// <param name="setter">Called with the newly picked value.</param>
+    /// <param name="choices">The standard values, in ascending order. Shown as is when it holds <paramref name="value"/>, so nothing is allocated for it.</param>
+    /// <param name="label">Gives the text shown for a value.</param>
+    /// <returns>The dropdown builder; call <c>Show()</c> to render it.</returns>
+    public static DropdownBuilder<T> NumericDropdown<T>(Paper paper, string id, T value, Action<T> setter, T[] choices,
+        Func<T, string> label) where T : struct, System.Numerics.INumber<T>
+        => Origami.Dropdown(paper, id, value, setter, WithValue(choices, value)).Display(label);
+
+    /// <summary>Returns <paramref name="choices"/>, or a copy with <paramref name="value"/> slotted in numerically if it's missing.</summary>
+    private static T[] WithValue<T>(T[] choices, T value) where T : struct, System.Numerics.INumber<T>
+    {
+        if (Array.IndexOf(choices, value) >= 0) return choices;
+
+        int at = 0;
+        while (at < choices.Length && choices[at] < value) at++;
+        var merged = new T[choices.Length + 1];
+        Array.Copy(choices, merged, at);
+        merged[at] = value;
+        Array.Copy(choices, at, merged, at + 1, choices.Length - at);
+        return merged;
     }
 
     // =====================================================================

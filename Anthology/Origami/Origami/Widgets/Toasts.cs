@@ -218,7 +218,7 @@ public sealed class Toasts
             .DropShadow(0, 14, 40, 0, shadow)
             .Layer(ToastLayer)
             .IsNotInteractable()
-            .Padding(PadX, PadX, PadY, PadY).Gap(Gap)
+            .Padding(PadX, PadY).Gap(Gap)
             .Enter())
         {
             using (paper.Box($"toast_ico_{i}")
@@ -293,12 +293,12 @@ public sealed class Toasts
             .Rounded(CardRadius)
             .DropShadow(0, 14, 40, 0, shadow)
             .IsNotInteractable()
-            .Padding(PadX, PadX, PadY, PadY).Gap(Gap)
+            .Padding(PadX, PadY).Gap(Gap)
             .Enter())
         {
             using (paper.Box("ico")
                 .Width(BadgeSize).Height(BadgeSize)
-                .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                .Margin(0, UnitValue.Stretch())
                 .Rounded(BadgeRadius)
                 .BackgroundColor(badgeBg)
                 .IsNotInteractable()
@@ -309,7 +309,7 @@ public sealed class Toasts
 
             using (paper.Column("txt")
                 .Width(UnitValue.Stretch()).Height(UnitValue.Auto)
-                .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                .Margin(0, UnitValue.Stretch())
                 .Gap(2)
                 .Enter())
             {

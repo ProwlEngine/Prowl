@@ -54,7 +54,7 @@ public class Inertializer_Tests
         Pose jumped = Turned(skeleton, -20f);
         (Inertializer blender, Pose result) = Settled(skeleton, old);
 
-        blender.Begin(jumped, 0.3f);
+        blender.Begin(0.3f);
         blender.Apply(jumped, result, 0f);
 
         Assert.Equal(40f, AngleDeg(Quaternion.Identity, result.GetTransform(1).Rotation), 1);
@@ -68,7 +68,7 @@ public class Inertializer_Tests
         Pose jumped = Turned(skeleton, -20f);
         (Inertializer blender, Pose result) = Settled(skeleton, old);
 
-        blender.Begin(jumped, 0.25f);
+        blender.Begin(0.25f);
         for (int i = 0; i < 16; i++)
             blender.Apply(jumped, result, Step);
 
@@ -86,7 +86,7 @@ public class Inertializer_Tests
         Pose jumped = Turned(skeleton, -20f);
         (Inertializer blender, Pose result) = Settled(skeleton, old);
 
-        blender.Begin(jumped, 0.3f);
+        blender.Begin(0.3f);
         var offsets = new List<float>();
         for (int i = 0; i < 20; i++)
         {
@@ -119,12 +119,116 @@ public class Inertializer_Tests
             blender.Apply(Turned(skeleton, 30f - i * 5f), result, Step);
 
         Pose target = Turned(skeleton, 0f);
-        blender.Begin(target, 0.4f);
+        blender.Begin(0.4f);
         float first = AngleDeg(Quaternion.Identity, result.GetTransform(1).Rotation);
         blender.Apply(target, result, Step);
         float second = AngleDeg(Quaternion.Identity, result.GetTransform(1).Rotation);
 
         Assert.True(second < first, $"the gap grew from {first:N2} to {second:N2}");
+    }
+
+    // The new pose moves as well: across the jump the output keeps close to the old velocity rather than adding
+    // the new one to it.
+    [Fact]
+    public void TheNewPosesVelocityIsNotAddedToTheOldOne()
+    {
+        var skeleton = OneBone();
+        var blender = new Inertializer(skeleton);
+        var result = new Pose(skeleton);
+
+        // Moving at 1 m/s, then jumping to a pose that starts where the old motion arrives but moves at 3 m/s.
+        float z = 0f;
+        for (int i = 0; i < 6; i++, z += Step)
+            blender.Apply(At(skeleton, z), result, Step);
+        float before = result.GetTransform(0).Position.Z;
+
+        blender.Begin(0.3f);
+        for (int i = 0; i < 2; i++, z += 3f * Step)
+        {
+            blender.Apply(At(skeleton, z), result, Step);
+            float now = result.GetTransform(0).Position.Z;
+            Assert.InRange((now - before) / Step, 0.9f, 1.6f);
+            before = now;
+        }
+    }
+
+    // Velocity moving away from the new pose is kept, not dropped to zero at the jump.
+    [Fact]
+    public void VelocityAwayFromTheNewPose_CarriesThrough()
+    {
+        var skeleton = OneBone();
+        var blender = new Inertializer(skeleton);
+        var result = new Pose(skeleton);
+
+        // Moving at 2 m/s, then jumping to a still pose just behind where the old motion arrives.
+        float z = 0f;
+        for (int i = 0; i < 6; i++, z += 2f * Step)
+            blender.Apply(At(skeleton, z), result, Step);
+
+        Pose behind = At(skeleton, z - 0.01f);
+        blender.Begin(0.3f);
+        blender.Apply(behind, result, Step);
+        float before = result.GetTransform(0).Position.Z;
+        blender.Apply(behind, result, Step);
+        float speed = (result.GetTransform(0).Position.Z - before) / Step;
+
+        Assert.InRange(speed, 1.2f, 2.1f);
+    }
+
+    // With no gap in position, a gap in velocity still blends, rather than the motion stopping dead.
+    [Fact]
+    public void VelocityWithNoGapInPosition_CarriesThrough()
+    {
+        var skeleton = OneBone();
+        var blender = new Inertializer(skeleton);
+        var result = new Pose(skeleton);
+
+        for (int i = 0; i < 6; i++)
+            blender.Apply(At(skeleton, i * Step), result, Step);
+        float before = result.GetTransform(0).Position.Z;
+
+        // The new pose stands still exactly where the old motion arrives.
+        Pose still = At(skeleton, 6 * Step);
+        blender.Begin(0.3f);
+        blender.Apply(still, result, Step);
+        blender.Apply(still, result, Step);
+        float speed = (result.GetTransform(0).Position.Z - before) / (2f * Step);
+
+        Assert.InRange(speed, 0.7f, 1.1f);
+    }
+
+    // Root motion keeps the old speed through a jump and eases to the new one.
+    [Fact]
+    public void RootMotionSpeedEasesAcrossTheJump()
+    {
+        var blender = new Inertializer(OneBone());
+        Transform3D Move(float speed) => new(new Float3(0f, 0f, speed * Step), Quaternion.Identity, Float3.One);
+
+        for (int i = 0; i < 4; i++)
+            blender.ApplyRootMotion(Move(1f), Step);
+
+        blender.Begin(0.3f);
+        var speeds = new List<float>();
+        for (int i = 0; i < 30; i++)
+            speeds.Add(blender.ApplyRootMotion(Move(3f), Step).Position.Z / Step);
+
+        Assert.InRange(speeds[0], 0.99f, 1.01f);
+        Assert.InRange(speeds[1], 0.99f, 1.3f);
+        for (int i = 1; i < speeds.Count; i++)
+            Assert.True(speeds[i] >= speeds[i - 1] - 1e-4f && speeds[i] - speeds[i - 1] < 0.4f, $"speed jumped at step {i}");
+        Assert.Equal(3f, speeds[^1], 3);
+    }
+
+    private static Skeleton OneBone() => new(
+        new[] { new StringID("Root") },
+        new[] { Skeleton.InvalidIndex },
+        new[] { Transform3D.Identity });
+
+    private static Pose At(Skeleton skeleton, float z)
+    {
+        var pose = new Pose(skeleton);
+        pose.SetTransform(0, new Transform3D(new Float3(0f, 0f, z), Quaternion.Identity, Float3.One));
+        return pose;
     }
 
     [Theory]
@@ -140,7 +244,7 @@ public class Inertializer_Tests
         for (int i = 0; i < 4; i++)
             blender.Apply(old, result, step);
 
-        blender.Begin(jumped, 0.25f);
+        blender.Begin(0.25f);
         float elapsed = 0f;
         while (blender.IsBlending && elapsed < 1f)
         {
@@ -148,7 +252,8 @@ public class Inertializer_Tests
             elapsed += step;
         }
 
-        Assert.InRange(elapsed, 0.25f - step * 1.5f, 0.25f + step * 1.5f);
+        // Plus the frame after the jump, over which the new pose's velocity is measured.
+        Assert.InRange(elapsed, 0.25f - step * 0.5f, 0.25f + step * 2.5f);
     }
 
     [Fact]
@@ -176,7 +281,7 @@ public class Inertializer_Tests
             blender.Apply(old, result, Step);
 
         Pose jumped = Frame(0f, 0f);
-        blender.Begin(jumped, 0.25f);
+        blender.Begin(0.25f);
         blender.Apply(jumped, result, Step);
 
         Assert.InRange(result.GetTransform(0).Position.Z, 1.5f, 2f);
@@ -197,7 +302,7 @@ public class Inertializer_Tests
         var result = new Pose(skeleton);
         Pose target = Turned(skeleton, 25f);
 
-        blender.Begin(target, 0.3f);
+        blender.Begin(0.3f);
         blender.Apply(target, result, Step);
 
         Assert.Equal(25f, AngleDeg(Quaternion.Identity, result.GetTransform(1).Rotation), 2);
@@ -210,7 +315,7 @@ public class Inertializer_Tests
         Pose old = Turned(skeleton, 40f);
         Pose jumped = Turned(skeleton, 0f);
         (Inertializer blender, Pose result) = Settled(skeleton, old);
-        blender.Begin(jumped, 0.3f);
+        blender.Begin(0.3f);
 
         blender.Reset();
         blender.Apply(jumped, result, Step);
@@ -226,7 +331,7 @@ public class Inertializer_Tests
         Pose old = Turned(skeleton, 40f);
         Pose jumped = Turned(skeleton, 0f);
         (Inertializer blender, Pose result) = Settled(skeleton, old);
-        blender.Begin(jumped, 10f);
+        blender.Begin(10f);
         blender.Apply(jumped, result, Step);
 
         // The lowest of several rounds, so the runtime warming up in the background does not count.
@@ -256,7 +361,7 @@ public class Inertializer_Tests
             if (inertializer.DetectJump(target, 0.1f, 0.1f))
             {
                 fired++;
-                inertializer.Begin(target, 0.5f);
+                inertializer.Begin(0.5f);
             }
             inertializer.Apply(target, output, 1f / 60f);
         }

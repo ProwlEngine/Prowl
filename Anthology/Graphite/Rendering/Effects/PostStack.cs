@@ -6,24 +6,21 @@ using Prowl.Vector;
 namespace Prowl.Graphite.Rendering;
 
 /// <summary>
-/// A stock effect: its programs built from the library's Graphite/Internal files
+/// An effect of the library: its programs built from its Graphite/Internal files
 /// and its settings copied at Extract. Effects of one renderer share their programs, which the renderer owns. An effect
 /// sits out of its views until its programs are compiled, so the colour passes through unchanged meanwhile.
 /// </summary>
-public abstract class PostEffect(Renderer renderer, RenderSlot slot, FeatureGroup? group = null, SceneTargets sceneReads = SceneTargets.None)
+public abstract class LibraryEffect(Renderer renderer, RenderSlot slot, FeatureGroup? group = null, SceneTargets sceneReads = SceneTargets.None)
     : RenderFeature(slot, group: group, sceneReads: sceneReads)
 {
     private protected SharedPrograms Resources { get; } = renderer.SharedPrograms;
     private readonly SharedResources _shared = renderer.Shared;
 
-    protected Sampler LinearClamp => _shared.LinearClamp;
-    protected Sampler PointClamp => _shared.PointClamp;
-    protected Sampler LinearRepeat => _shared.LinearRepeat;
     private protected Texture NoSceneColor => _shared.NoSceneColor;
 
     /// <summary>The program of a library file under a set of defines, each line ending in a newline, made the first time. Host thread.</summary>
     protected FullscreenProgram Program(string file, string defines = "", bool source = true, BlendStateDescription? blend = null, bool lit = false)
-        => Resources.Fullscreen(this, $"Graphite/Internal/{file}.glsl", defines, source, blend, lit);
+        => Resources.Fullscreen(this, $"Internal/{file}.glsl", defines, source, blend, lit);
 
     protected static PixelFormat Hdr => PixelFormat.R16_G16_B16_A16_Float;
 
@@ -50,11 +47,6 @@ internal static class EffectResolutionScale
 }
 
 /// <summary>The Halton sequence term of an index in a radix, 0 to 1.</summary>
-internal sealed class FrameCounter
-{
-    public int Index;
-}
-
 internal static class Halton
 {
     public static float Of(int index, int radix)
@@ -89,7 +81,7 @@ public enum TonemapOperator
 /// The tonemapper, the Tonemap slot's exclusive feature: an operator into 0 to 1, then the sRGB encode. Later slots
 /// read display encoded colour, which the present decodes for sRGB targets.
 /// </summary>
-public sealed class Tonemapper : PostEffect
+public sealed class Tonemapper : LibraryEffect
 {
     private static readonly PropertyID s_operator = "_TonemapOperator";
 
@@ -123,7 +115,7 @@ public sealed class Tonemapper : PostEffect
 /// from the next frame on, in place of their <see cref="RenderView.EV100"/>. It changes no colour itself. A
 /// layered view measures its first layer and its layers share one exposure.
 /// </summary>
-public sealed class AutoExposure : PostEffect
+public sealed class AutoExposure : LibraryEffect
 {
     private static readonly PropertyID s_mainTex = "_MainTex", s_logMin = "_LogMin", s_logMax = "_LogMax", s_adaptedTex = "_AdaptedTex",
         s_lowPercent = "_LowPercent", s_highPercent = "_HighPercent", s_adaptSpeedUp = "_AdaptSpeedUp", s_adaptSpeedDown = "_AdaptSpeedDown",
@@ -203,25 +195,25 @@ public sealed class AutoExposure : PostEffect
     public override void Render(FeatureContext context)
     {
         ViewState state = context.GetViewState<ViewState>();
-        _properties.SetTexture(s_mainTex, context.Color!, LinearClamp);
+        _properties.SetTexture(s_mainTex, context.Color!, context.LinearClamp);
         context.Fullscreen(_extract, context.Get(state.Levels[0]), _properties, shared: true);
         for (int i = 1; i < state.Levels.Count; i++)
         {
-            _properties.SetTexture(s_mainTex, context.Get(state.Levels[i - 1]).ColorTextures[0], LinearClamp);
+            _properties.SetTexture(s_mainTex, context.Get(state.Levels[i - 1]).ColorTextures[0], context.LinearClamp);
             context.Fullscreen(_downsample, context.Get(state.Levels[i]), _properties, shared: true);
         }
 
         // The bins span the metered range and a few stops past it, in the natural log luminance the levels hold
         RenderTexture histogram = context.Get(state.Histogram);
-        _properties.SetTexture(s_mainTex, context.Get(state.Levels[^1]).ColorTextures[0], LinearClamp);
+        _properties.SetTexture(s_mainTex, context.Get(state.Levels[^1]).ColorTextures[0], context.LinearClamp);
         _properties.SetFloat(s_logMin, (_settings.Min - 5) * MathF.Log(2));
         _properties.SetFloat(s_logMax, (_settings.Max - 1) * MathF.Log(2));
         context.Fullscreen(_histogram, histogram, _properties, shared: true);
 
         RenderTexture adapted = context.Get(state.Adapted);
         RenderTexture? previous = context.History(state.Adapted);
-        _properties.SetTexture(s_mainTex, histogram.ColorTextures[0], LinearClamp);
-        _properties.SetTexture(s_adaptedTex, (previous ?? histogram).ColorTextures[0], LinearClamp);
+        _properties.SetTexture(s_mainTex, histogram.ColorTextures[0], context.LinearClamp);
+        _properties.SetTexture(s_adaptedTex, (previous ?? histogram).ColorTextures[0], context.LinearClamp);
         _properties.SetFloat(s_lowPercent, _settings.Low);
         _properties.SetFloat(s_highPercent, _settings.High);
         _properties.SetFloat(s_adaptSpeedUp, _settings.Up);
@@ -230,7 +222,7 @@ public sealed class AutoExposure : PostEffect
         _properties.SetFloat(s_deltaTime, context.Time.RealDeltaTime);
         context.Fullscreen(_adapt, adapted, _properties, shared: true);
 
-        _properties.SetTexture(s_adaptedTex, adapted.ColorTextures[0], LinearClamp);
+        _properties.SetTexture(s_adaptedTex, adapted.ColorTextures[0], context.LinearClamp);
         _properties.SetFloat(s_exposureComp, _settings.Compensation);
         _properties.SetFloat(s_minEV100, _settings.Min);
         _properties.SetFloat(s_maxEV100, _settings.Max);
@@ -242,7 +234,7 @@ public sealed class AutoExposure : PostEffect
 /// Dual filter bloom: bright colour past a soft knee threshold at half resolution, a chain of downsamples,
 /// upsamples mixing each level with the blurred one below by scatter, added back to the colour.
 /// </summary>
-public sealed class Bloom : PostEffect
+public sealed class Bloom : LibraryEffect
 {
     private static readonly PropertyID s_threshold = "_Threshold", s_softKnee = "_SoftKnee", s_clamp = "_Clamp", s_antiFlicker = "_AntiFlicker",
         s_mainTex = "_MainTex", s_scatter = "_Scatter", s_highTex = "_HighTex", s_bloomTex = "_BloomTex", s_intensity = "_Intensity";
@@ -321,7 +313,7 @@ public sealed class Bloom : PostEffect
         context.Fullscreen(_prefilter, context.Get(state.Down[0]), _properties);
         for (int i = 1; i < state.Down.Count; i++)
         {
-            _properties.SetTexture(s_mainTex, context.Get(state.Down[i - 1]).ColorTextures[0], LinearClamp);
+            _properties.SetTexture(s_mainTex, context.Get(state.Down[i - 1]).ColorTextures[0], context.LinearClamp);
             context.Fullscreen(_downsample, context.Get(state.Down[i]), _properties);
         }
 
@@ -330,13 +322,13 @@ public sealed class Bloom : PostEffect
         for (int i = 0; i < state.Up.Count; i++)
         {
             RenderTexture up = context.Get(state.Up[i]);
-            _properties.SetTexture(s_mainTex, lower, LinearClamp);
-            _properties.SetTexture(s_highTex, context.Get(state.Down[state.Down.Count - 2 - i]).ColorTextures[0], LinearClamp);
+            _properties.SetTexture(s_mainTex, lower, context.LinearClamp);
+            _properties.SetTexture(s_highTex, context.Get(state.Down[state.Down.Count - 2 - i]).ColorTextures[0], context.LinearClamp);
             context.Fullscreen(_upsample, up, _properties);
             lower = up.ColorTextures[0];
         }
 
-        _properties.SetTexture(s_bloomTex, lower, LinearClamp);
+        _properties.SetTexture(s_bloomTex, lower, context.LinearClamp);
         _properties.SetFloat(s_intensity, _settings.Intensity);
         context.Fullscreen(_composite, _properties);
     }
@@ -356,7 +348,6 @@ public sealed class Gtao : ScreenLightingFeature
         s_blurRadius = "_BlurRadius", s_screenSize = "_ScreenSize", s_blurDirection = "_BlurDirection";
 
     private readonly SharedPrograms _resources;
-    private readonly SharedResources _shared;
     private readonly FullscreenProgram _depth, _ao, _temporal, _blur, _copy;
     private readonly PropertySet _properties = new();
     private Settings _settings;
@@ -372,12 +363,11 @@ public sealed class Gtao : ScreenLightingFeature
     public Gtao(Renderer renderer)
     {
         _resources = renderer.SharedPrograms;
-        _shared = renderer.Shared;
-        _depth = _resources.Fullscreen(this, "Graphite/Internal/Gtao.glsl", "#define GTAO_DEPTH 1\n", source: false);
-        _ao = _resources.Fullscreen(this, "Graphite/Internal/Gtao.glsl", "#define GTAO_AO 1\n", source: false);
-        _temporal = _resources.Fullscreen(this, "Graphite/Internal/Gtao.glsl", "#define GTAO_TEMPORAL 1\n", source: false);
-        _blur = _resources.Fullscreen(this, "Graphite/Internal/Gtao.glsl", "#define GTAO_BLUR 1\n", source: false);
-        _copy = _resources.Fullscreen(this, "Graphite/Internal/Gtao.glsl", "", source: false);
+        _depth = _resources.Fullscreen(this, "Internal/Gtao.glsl", "#define GTAO_DEPTH 1\n", source: false);
+        _ao = _resources.Fullscreen(this, "Internal/Gtao.glsl", "#define GTAO_AO 1\n", source: false);
+        _temporal = _resources.Fullscreen(this, "Internal/Gtao.glsl", "#define GTAO_TEMPORAL 1\n", source: false);
+        _blur = _resources.Fullscreen(this, "Internal/Gtao.glsl", "#define GTAO_BLUR 1\n", source: false);
+        _copy = _resources.Fullscreen(this, "Internal/Gtao.glsl", "", source: false);
     }
 
     /// <summary>Slices around each pixel.</summary>
@@ -407,11 +397,7 @@ public sealed class Gtao : ScreenLightingFeature
     public override void Extract()
     {
         _settings = new Settings(Math.Max(1, Slices), Math.Max(1, DirectionSamples), Math.Max(0, Radius), Intensity, Math.Max(0, BlurRadius), UseTemporal, Math.Clamp(TemporalResponse, 0, 1));
-        (bool, bool) declared = (UseTemporal, BlurRadius > 0.01f);
-        if (declared != _declared)
-        {
-            _declared = declared;
-        }
+        _declared = (UseTemporal, BlurRadius > 0.01f);
     }
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
@@ -430,22 +416,21 @@ public sealed class Gtao : ScreenLightingFeature
     public override void Render(FeatureContext context)
     {
         ViewState state = context.GetViewState<ViewState>();
-        FrameCounter counter = context.GetViewState<FrameCounter>();
-        counter.Index = (counter.Index + 1) % 64;
+        int frame = (int)(context.Time.FrameIndex % 64);
         RenderTexture depth = context.Get(state.Depth), ao = context.Get(state.Ao);
 
-        _properties.SetTexture(s_cameraDepthTexture, context.Depth!, _shared.PointClamp);
+        _properties.SetTexture(s_cameraDepthTexture, context.Depth!, context.PointClamp);
         context.Fullscreen(_depth, depth, _properties);
 
         Float2 size = new(depth.ColorTextures[0].Width, depth.ColorTextures[0].Height);
-        _properties.SetTexture(s_cameraDepthTexture, depth.ColorTextures[0], _shared.PointClamp);
-        _properties.SetTexture(s_noise, context.Noise, _shared.LinearRepeat);
+        _properties.SetTexture(s_cameraDepthTexture, depth.ColorTextures[0], context.PointClamp);
+        _properties.SetTexture(s_noise, context.Noise, context.LinearRepeat);
         _properties.SetInt(s_slices, _settings.Slices);
         _properties.SetInt(s_directionSamples, _settings.DirectionSamples);
         _properties.SetFloat(s_radius, _settings.Radius);
         _properties.SetFloat(s_intensity, _settings.Intensity);
-        _properties.SetFloat2(s_noiseScale, size / 256f);
-        _properties.SetFloat2(s_jitterOffset, new Float2(Halton.Of(counter.Index, 2), Halton.Of(counter.Index, 3)));
+        _properties.SetFloat2(s_noiseScale, size / new Float2(context.Noise.Width, context.Noise.Height));
+        _properties.SetFloat2(s_jitterOffset, new Float2(Halton.Of(frame, 2), Halton.Of(frame, 3)));
         context.Fullscreen(_ao, ao, _properties);
 
         RenderTexture result = ao;
@@ -453,10 +438,10 @@ public sealed class Gtao : ScreenLightingFeature
         {
             RenderTexture history = context.Get(state.History);
             RenderTexture? previous = context.History(state.History);
-            _properties.SetTexture(s_mainTex, ao.ColorTextures[0], _shared.LinearClamp);
+            _properties.SetTexture(s_mainTex, ao.ColorTextures[0], context.LinearClamp);
             if (previous != null && context.HasPreviousFrame)
             {
-                _properties.SetTexture(s_previousBuffer, previous.ColorTextures[0], _shared.LinearClamp);
+                _properties.SetTexture(s_previousBuffer, previous.ColorTextures[0], context.LinearClamp);
                 _properties.SetFloat(s_tResponse, _settings.TemporalResponse);
                 context.Fullscreen(_temporal, history, _properties);
             }
@@ -473,15 +458,15 @@ public sealed class Gtao : ScreenLightingFeature
             RenderTexture blur = context.Get(state.Blur);
             _properties.SetFloat(s_blurRadius, _settings.BlurRadius);
             _properties.SetFloat2(s_screenSize, new Float2(context.View.Width, context.View.Height));
-            _properties.SetTexture(s_mainTex, result.ColorTextures[0], _shared.LinearClamp);
+            _properties.SetTexture(s_mainTex, result.ColorTextures[0], context.LinearClamp);
             _properties.SetFloat2(s_blurDirection, new Float2(1, 0));
             context.Fullscreen(_blur, blur, _properties);
-            _properties.SetTexture(s_mainTex, blur.ColorTextures[0], _shared.LinearClamp);
+            _properties.SetTexture(s_mainTex, blur.ColorTextures[0], context.LinearClamp);
             _properties.SetFloat2(s_blurDirection, new Float2(0, 1));
             context.Fullscreen(_blur, visibility, _properties);
             return;
         }
-        _properties.SetTexture(s_mainTex, result.ColorTextures[0], _shared.LinearClamp);
+        _properties.SetTexture(s_mainTex, result.ColorTextures[0], context.LinearClamp);
         context.Fullscreen(_copy, visibility, _properties);
     }
 }
@@ -494,7 +479,7 @@ public sealed class Gtao : ScreenLightingFeature
 /// <see cref="RendererOutputs.Reflections"/>, which the lighting takes in place of the reflection probes in the top
 /// specular lobe.
 /// </summary>
-public sealed class ScreenSpaceReflections : PostEffect
+public sealed class ScreenSpaceReflections : LibraryEffect
 {
     private static readonly PropertyID s_hiZ = "_HiZ";
     private static readonly PropertyID s_cameraDepthTexture = "_CameraDepthTexture", s_cameraNormalsTexture = "_CameraNormalsTexture",
@@ -512,7 +497,7 @@ public sealed class ScreenSpaceReflections : PostEffect
     private Settings _settings;
     private (bool MipMap, bool Temporal, float Scale) _declared = (true, true, 0.5f);
 
-    private readonly record struct Settings(float RayDistance, float BrdfBias, bool RayReuse, bool Normalization, bool Fireflies, float TemporalScale, float TemporalResponse, bool ReflectionVelocity, float ScreenFade);
+    private readonly record struct Settings(int MaxSteps, float BrdfBias, bool RayReuse, bool Normalization, bool Fireflies, float TemporalScale, float TemporalResponse, bool ReflectionVelocity, float ScreenFade);
 
     private sealed class ViewState
     {
@@ -533,15 +518,11 @@ public sealed class ScreenSpaceReflections : PostEffect
         _reproject = Program("Ssr", "#define SSR_REPROJECT 1\n", source: false);
     }
 
-    public override bool ReadsHiZ => true;
-
-    public override bool KeepsSceneColor => true;
-
     /// <summary>The resolution rays are traced at.</summary>
     public EffectResolution RayResolution { get; set; } = EffectResolution.Half;
 
     /// <summary>Most ray march steps, 1 to 100.</summary>
-    public float RayDistance { get; set; } = 70;
+    public int MaxSteps { get; set; } = 70;
 
     /// <summary>Pulls rays toward the mirror direction, 0 the whole GGX lobe to 1 a mirror.</summary>
     public float BrdfBias { get; set; } = 0.7f;
@@ -575,18 +556,15 @@ public sealed class ScreenSpaceReflections : PostEffect
 
     public override void Extract()
     {
-        _settings = new Settings(Math.Clamp(RayDistance, 1, 100), Math.Clamp(BrdfBias, 0, 1), RayReuse, Normalization, ReduceFireflies, TemporalScale, Math.Clamp(TemporalResponse, 0, 1), ReflectionVelocity, Math.Clamp(ScreenFadeSize, 0, 1));
-        (bool, bool, float) declared = (UseMipMap, UseTemporal, RayResolution.Scale());
-        if (declared != _declared)
-        {
-            _declared = declared;
-        }
+        _settings = new Settings(Math.Clamp(MaxSteps, 1, 100), Math.Clamp(BrdfBias, 0, 1), RayReuse, Normalization, ReduceFireflies, TemporalScale, Math.Clamp(TemporalResponse, 0, 1), ReflectionVelocity, Math.Clamp(ScreenFadeSize, 0, 1));
+        _declared = (UseMipMap, UseTemporal, RayResolution.Scale());
     }
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
     {
         builder.ReadScene();
         builder.DrawsRenderables();
+        builder.ReadSceneColorCopy();
         ViewState state = builder.GetViewState<ViewState>();
         state.GBuffer = GBufferRead.Declare(builder);
         state.Source = builder.Temporary("Source", view.Texture(Hdr));
@@ -609,24 +587,24 @@ public sealed class ScreenSpaceReflections : PostEffect
     public override void Render(FeatureContext context)
     {
         ViewState state = context.GetViewState<ViewState>();
-        FrameCounter counter = context.GetViewState<FrameCounter>();
-        counter.Index = (counter.Index + 1) % 64;
-        Float2 jitter = new(Halton.Of(counter.Index, 2), Halton.Of(counter.Index, 3));
+        int frame = (int)(context.Time.FrameIndex % 64);
+        Float2 jitter = new(Halton.Of(frame, 2), Halton.Of(frame, 3));
         Float2 screen = new(context.View.Width, context.View.Height);
         RenderTexture rays = context.Get(state.RayData);
         Float2 raySize = new(rays.ColorTextures[0].Width, rays.ColorTextures[0].Height);
 
-        _properties.SetTexture(s_cameraDepthTexture, context.Depth!, PointClamp);
-        _properties.SetTexture(s_hiZ, context.Get(state.HiZ).ColorTextures[0], PointClamp);
-        _properties.SetTexture(s_cameraNormalsTexture, context.Normals!, PointClamp);
-        state.GBuffer.BindSurface(context, _properties, PointClamp);
-        _properties.SetTexture(s_cameraMotionVectorsTexture, context.Motion!, PointClamp);
-        _properties.SetTexture(s_noise, context.Noise, LinearRepeat);
-        _properties.SetFloat2(s_noiseSize, new Float2(256, 256));
-        _properties.SetFloat4(s_jitterSizeAndOffset, new Float4(raySize.X / 256f, raySize.Y / 256f, jitter.X, jitter.Y));
+        _properties.SetTexture(s_cameraDepthTexture, context.Depth!, context.PointClamp);
+        _properties.SetTexture(s_hiZ, context.Get(state.HiZ).ColorTextures[0], context.PointClamp);
+        _properties.SetTexture(s_cameraNormalsTexture, context.Normals!, context.PointClamp);
+        state.GBuffer.BindSurface(context, _properties, context.PointClamp);
+        _properties.SetTexture(s_cameraMotionVectorsTexture, context.Motion!, context.PointClamp);
+        _properties.SetTexture(s_noise, context.Noise, context.LinearRepeat);
+        Float2 noiseSize = new(context.Noise.Width, context.Noise.Height);
+        _properties.SetFloat2(s_noiseSize, noiseSize);
+        _properties.SetFloat4(s_jitterSizeAndOffset, new Float4(raySize.X / noiseSize.X, raySize.Y / noiseSize.Y, jitter.X, jitter.Y));
         _properties.SetFloat2(s_resolveSize, screen);
         _properties.SetFloat2(s_screenSize, screen);
-        _properties.SetFloat(s_numSteps, _settings.RayDistance);
+        _properties.SetFloat(s_numSteps, _settings.MaxSteps);
         _properties.SetFloat(s_brdfBias, _settings.BrdfBias);
         _properties.SetFloat(s_edgeFactor, _settings.ScreenFade);
         _properties.SetFloat(s_maxMipMap, MaxMip);
@@ -640,31 +618,31 @@ public sealed class ScreenSpaceReflections : PostEffect
         bool kept = copy != null && copy == state.Copied && context.HasPreviousFrame;
         state.Copied = copy;
         RenderTexture reprojected = context.Get(state.Source);
-        _properties.SetTexture(s_mainTex, copy ?? NoSceneColor, LinearClamp);
+        _properties.SetTexture(s_mainTex, copy ?? NoSceneColor, context.LinearClamp);
         _properties.SetFloat(s_sourceValid, kept ? 1 : 0);
         context.Fullscreen(_reproject, reprojected, _properties);
         Texture source = reprojected.ColorTextures[0];
 
-        _properties.SetTexture(s_scenes[0], source, LinearClamp);
+        _properties.SetTexture(s_scenes[0], source, context.LinearClamp);
         Texture level = source;
         for (int i = 0; i < 4; i++)
         {
             if (_declared.MipMap)
             {
                 RenderTexture scratch = context.Get(state.Scratch[i]), next = context.Get(state.Pyramid[i]);
-                _properties.SetTexture(s_mainTex, level, LinearClamp);
+                _properties.SetTexture(s_mainTex, level, context.LinearClamp);
                 _properties.SetFloat2(s_blurDir, new Float2(1, 0));
                 context.Fullscreen(_blur, scratch, _properties);
-                _properties.SetTexture(s_mainTex, scratch.ColorTextures[0], LinearClamp);
+                _properties.SetTexture(s_mainTex, scratch.ColorTextures[0], context.LinearClamp);
                 _properties.SetFloat2(s_blurDir, new Float2(0, 1));
                 context.Fullscreen(_blur, next, _properties);
                 level = next.ColorTextures[0];
             }
-            _properties.SetTexture(s_scenes[i + 1], level, LinearClamp);
+            _properties.SetTexture(s_scenes[i + 1], level, context.LinearClamp);
         }
 
         context.Fullscreen(_rayCast, rays, _properties);
-        _properties.SetTexture(s_rayCast, rays.ColorTextures[0], PointClamp);
+        _properties.SetTexture(s_rayCast, rays.ColorTextures[0], context.PointClamp);
         RenderTexture reflection = context.Get(state.Reflection);
         context.Fullscreen(_resolve, reflection, _properties);
 
@@ -672,9 +650,9 @@ public sealed class ScreenSpaceReflections : PostEffect
         {
             RenderTexture history = context.Get(state.ReflectionHistory);
             RenderTexture? previous = context.History(state.ReflectionHistory);
-            _properties.SetTexture(s_mainTex, reflection.ColorTextures[0], LinearClamp);
+            _properties.SetTexture(s_mainTex, reflection.ColorTextures[0], context.LinearClamp);
             bool valid = previous != null && context.HasPreviousFrame;
-            _properties.SetTexture(s_previousBuffer, (previous ?? reflection).ColorTextures[0], LinearClamp);
+            _properties.SetTexture(s_previousBuffer, (previous ?? reflection).ColorTextures[0], context.LinearClamp);
             _properties.SetFloat(s_tScale, _settings.TemporalScale);
             _properties.SetFloat(s_tResponse, valid ? _settings.TemporalResponse : 0);
             context.Fullscreen(_temporal, history, _properties);
@@ -686,7 +664,7 @@ public sealed class ScreenSpaceReflections : PostEffect
 /// Motion blur: the colour sampled along each pixel's motion, at most a largest radius in pixels, weighted by how
 /// close each sample's depth is so background does not bleed over foreground.
 /// </summary>
-public sealed class MotionBlur : PostEffect
+public sealed class MotionBlur : LibraryEffect
 {
     private static readonly PropertyID s_motionVectorsTex = "_MotionVectorsTex", s_cameraDepthTexture = "_CameraDepthTexture",
         s_resolution = "_Resolution", s_intensity = "_Intensity", s_samples = "_Samples", s_maxBlurRadius = "_MaxBlurRadius";
@@ -716,8 +694,8 @@ public sealed class MotionBlur : PostEffect
 
     public override void Render(FeatureContext context)
     {
-        _properties.SetTexture(s_motionVectorsTex, context.Motion!, PointClamp);
-        _properties.SetTexture(s_cameraDepthTexture, context.Depth!, PointClamp);
+        _properties.SetTexture(s_motionVectorsTex, context.Motion!, context.PointClamp);
+        _properties.SetTexture(s_cameraDepthTexture, context.Depth!, context.PointClamp);
         _properties.SetFloat2(s_resolution, new Float2(context.View.Width, context.View.Height));
         _properties.SetFloat(s_intensity, _settings.Intensity);
         _properties.SetInt(s_samples, _settings.Samples);
@@ -747,7 +725,7 @@ public enum DepthOfFieldQuality
 /// foreground spreads over what is behind it. The focus distance eases toward its target on the GPU, from the first
 /// layer's center when automatic, so a layered view's layers share it.
 /// </summary>
-public sealed class DepthOfField : PostEffect
+public sealed class DepthOfField : LibraryEffect
 {
     private static readonly PropertyID s_cameraDepthTexture = "_CameraDepthTexture", s_prevFocusTex = "_PrevFocusTex",
         s_useAutoFocus = "_UseAutoFocus", s_manualFocusPoint = "_ManualFocusPoint", s_focusBlend = "_FocusBlend",
@@ -831,15 +809,15 @@ public sealed class DepthOfField : PostEffect
         RenderTexture focus = context.Get(state.Focus);
         RenderTexture? previous = context.History(state.Focus);
         bool valid = previous != null && context.HasPreviousFrame;
-        _properties.SetTexture(s_cameraDepthTexture, context.Depth!, PointClamp);
-        _properties.SetTexture(s_prevFocusTex, previous?.ColorTextures[0] ?? context.Noise, PointClamp);
+        _properties.SetTexture(s_cameraDepthTexture, context.Depth!, context.PointClamp);
+        _properties.SetTexture(s_prevFocusTex, previous?.ColorTextures[0] ?? context.Noise, context.PointClamp);
         _properties.SetFloat(s_useAutoFocus, _settings.AutoFocus ? 1 : 0);
         _properties.SetFloat(s_manualFocusPoint, _settings.ManualFocus);
         _properties.SetFloat(s_focusBlend, _settings.Speed > 0 ? 1 - MathF.Exp(-_settings.Speed * context.Time.RealDeltaTime) : 1);
         _properties.SetFloat(s_focusHistoryValid, valid ? 1 : 0);
         context.Fullscreen(_focus, focus, _properties, shared: true);
 
-        _properties.SetTexture(s_focusTex, focus.ColorTextures[0], PointClamp);
+        _properties.SetTexture(s_focusTex, focus.ColorTextures[0], context.PointClamp);
         _properties.SetFloat(s_focusStrength, _settings.Strength);
         _properties.SetFloat(s_maxBlurRadius, _settings.MaxBlur);
         _properties.SetFloat2(s_resolution, new Float2(width, height));
@@ -849,31 +827,31 @@ public sealed class DepthOfField : PostEffect
         RenderTexture coc = context.Get(state.CoC);
         context.Fullscreen(_coc, coc, _properties);
 
-        _properties.SetTexture(s_cocTex, coc.ColorTextures[0], PointClamp);
+        _properties.SetTexture(s_cocTex, coc.ColorTextures[0], context.PointClamp);
         context.Fullscreen(_prefilter, prefiltered, _properties);
 
         // The near CoC dilated over the largest blur, across then down
         RenderTexture nearMaxX = context.Get(state.NearMaxX), nearMax = context.Get(state.NearMax);
         Float2 texel = new(1f / prefiltered.ColorTextures[0].Width, 1f / prefiltered.ColorTextures[0].Height);
-        _properties.SetTexture(s_mainTex, prefiltered.ColorTextures[0], PointClamp);
+        _properties.SetTexture(s_mainTex, prefiltered.ColorTextures[0], context.PointClamp);
         _properties.SetFloat2(s_direction, new Float2(texel.X, 0));
         _properties.SetFloat(s_fromCoc, 1);
         context.Fullscreen(_nearMax, nearMaxX, _properties);
-        _properties.SetTexture(s_mainTex, nearMaxX.ColorTextures[0], PointClamp);
+        _properties.SetTexture(s_mainTex, nearMaxX.ColorTextures[0], context.PointClamp);
         _properties.SetFloat2(s_direction, new Float2(0, texel.Y));
         _properties.SetFloat(s_fromCoc, 0);
         context.Fullscreen(_nearMax, nearMax, _properties);
 
-        _properties.SetTexture(s_mainTex, prefiltered.ColorTextures[0], LinearClamp);
-        _properties.SetTexture(s_nearMaxTex, nearMax.ColorTextures[0], LinearClamp);
+        _properties.SetTexture(s_mainTex, prefiltered.ColorTextures[0], context.LinearClamp);
+        _properties.SetTexture(s_nearMaxTex, nearMax.ColorTextures[0], context.LinearClamp);
         context.Fullscreen(_bokeh, bokeh, _properties);
-        _properties.SetTexture(s_farTex, bokeh.ColorTextures[0], LinearClamp);
-        _properties.SetTexture(s_nearTex, bokeh.ColorTextures[1], LinearClamp);
+        _properties.SetTexture(s_farTex, bokeh.ColorTextures[0], context.LinearClamp);
+        _properties.SetTexture(s_nearTex, bokeh.ColorTextures[1], context.LinearClamp);
         context.Fullscreen(_postfilter, smoothed, _properties);
 
-        _properties.SetTexture(s_farTex, smoothed.ColorTextures[0], LinearClamp);
-        _properties.SetTexture(s_nearTex, smoothed.ColorTextures[1], LinearClamp);
-        _properties.SetTexture(s_cocTex, coc.ColorTextures[0], LinearClamp);
+        _properties.SetTexture(s_farTex, smoothed.ColorTextures[0], context.LinearClamp);
+        _properties.SetTexture(s_nearTex, smoothed.ColorTextures[1], context.LinearClamp);
+        _properties.SetTexture(s_cocTex, coc.ColorTextures[0], context.LinearClamp);
         context.Fullscreen(_combine, _properties);
     }
 }
@@ -882,7 +860,7 @@ public sealed class DepthOfField : PostEffect
 /// God rays as an HDR effect: bright sky along the line to the sun on screen, decaying each step, added as warm
 /// shafts. The sun is the world's, so a world without a directional light draws none.
 /// </summary>
-public sealed class GodRays : PostEffect
+public sealed class GodRays : LibraryEffect
 {
     private static readonly PropertyID s_cameraDepthTexture = "_CameraDepthTexture", s_sunDirection = "_SunDirection",
         s_godRayIntensity = "_GodRayIntensity", s_godRayDecay = "_GodRayDecay", s_godRayDensity = "_GodRayDensity", s_godRayWeight = "_GodRayWeight",
@@ -925,7 +903,7 @@ public sealed class GodRays : PostEffect
 
     public override void Render(FeatureContext context)
     {
-        _properties.SetTexture(s_cameraDepthTexture, context.Depth!, PointClamp);
+        _properties.SetTexture(s_cameraDepthTexture, context.Depth!, context.PointClamp);
         _properties.SetFloat3(s_sunDirection, context.SunDirection ?? new Float3(0, -1, 0));
         _properties.SetFloat(s_godRayIntensity, context.SunDirection == null ? 0 : _settings.Intensity);
         _properties.SetFloat(s_godRayDecay, _settings.Decay);
@@ -942,7 +920,7 @@ public sealed class GodRays : PostEffect
 /// this order: pixelation, chromatic aberration, sharpening, edges, grading and the LUT, then anti aliasing, then film
 /// grain and vignette so grain is not smoothed away.
 /// </summary>
-public abstract class DisplayEffect : PostEffect
+public abstract class DisplayEffect : LibraryEffect
 {
     private static readonly PropertyID s_resolution = "_Resolution";
 
@@ -1110,7 +1088,7 @@ public sealed class ColorLookup(Renderer renderer) : DisplayEffect(renderer, "LU
 
     private protected override void SetProperties(FeatureContext context, PropertySet properties)
     {
-        properties.SetTexture(s_lutTex, _settings.Texture!, LinearClamp);
+        properties.SetTexture(s_lutTex, _settings.Texture!, context.LinearClamp);
         properties.SetFloat(s_lutContribution, _settings.Contribution);
         properties.SetFloat(s_lutSize, _settings.Texture!.Height);
     }
@@ -1163,7 +1141,7 @@ public sealed class Vignette(Renderer renderer) : DisplayEffect(renderer, "VIGNE
 }
 
 /// <summary>FXAA 3.11 on display referred colour, in the AntiAliasing group with TAA and SMAA, before film grain and vignette.</summary>
-public sealed class Fxaa : PostEffect
+public sealed class Fxaa : LibraryEffect
 {
     private static readonly PropertyID s_resolution = "_Resolution", s_edgeThresholdMax = "_EdgeThresholdMax",
         s_edgeThresholdMin = "_EdgeThresholdMin", s_subpixelQuality = "_SubpixelQuality";
@@ -1205,7 +1183,7 @@ public sealed class Fxaa : PostEffect
 /// SMAA 1x with luma edges on display referred colour: edges, blend weights from the reference's area and search
 /// tables, then neighbourhood blending. In the AntiAliasing group with TAA and FXAA.
 /// </summary>
-public sealed class Smaa : PostEffect
+public sealed class Smaa : LibraryEffect
 {
     private static readonly PropertyID s_resolution = "_Resolution", s_edgeThreshold = "_EdgeThreshold", s_mainTex = "_MainTex",
         s_areaTex = "_AreaTex", s_searchTex = "_SearchTex", s_blendTex = "_BlendTex";
@@ -1279,13 +1257,13 @@ public sealed class Smaa : PostEffect
         (TextureView area, TextureView search) = context.View.LayerCount > 1 ? (_tables.AreaLayered, _tables.SearchLayered) : (_tables.Area, _tables.Search);
         _properties.SetFloat2(s_resolution, new Float2(context.View.Width, context.View.Height));
         _properties.SetFloat(s_edgeThreshold, _threshold);
-        _properties.SetTexture(s_mainTex, context.Color!, LinearClamp);
+        _properties.SetTexture(s_mainTex, context.Color!, context.LinearClamp);
         context.Fullscreen(_edges, edges, _properties, clear: true);
-        _properties.SetTexture(s_mainTex, edges.ColorTextures[0], LinearClamp);
-        _properties.SetTexture(s_areaTex, area, LinearClamp);
-        _properties.SetTexture(s_searchTex, search, LinearClamp);
+        _properties.SetTexture(s_mainTex, edges.ColorTextures[0], context.LinearClamp);
+        _properties.SetTexture(s_areaTex, area, context.LinearClamp);
+        _properties.SetTexture(s_searchTex, search, context.LinearClamp);
         context.Fullscreen(_weights, weights, _properties, clear: true);
-        _properties.SetTexture(s_blendTex, weights.ColorTextures[0], LinearClamp);
+        _properties.SetTexture(s_blendTex, weights.ColorTextures[0], context.LinearClamp);
         context.Fullscreen(_blend, _properties);
     }
 }

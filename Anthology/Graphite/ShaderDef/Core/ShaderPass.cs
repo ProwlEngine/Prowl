@@ -17,12 +17,14 @@ public readonly record struct ShaderGlobal(string Name, string Type);
 /// </summary>
 public sealed class MaterialAbi
 {
-    public MaterialAbi(IReadOnlyList<(string Name, string Text)> declarations, (string Name, string FragmentDeclaration) slot, IReadOnlyDictionary<string, (string Type, string Read, string With)> properties, uint resourceSet)
+    public MaterialAbi(IReadOnlyList<(string Name, string Text)> declarations, (string Name, string FragmentDeclaration) slot, IReadOnlyDictionary<string, (string Type, string Read, string With)> properties, uint resourceSet,
+        IReadOnlyDictionary<string, int>? constantShifts = null)
     {
         Declarations = declarations;
         Slot = slot;
         Properties = properties;
         ResourceSet = resourceSet;
+        ConstantShifts = constantShifts ?? new Dictionary<string, int>();
         System.Text.StringBuilder text = new();
         text.Append(resourceSet).Append('\n');
         foreach ((string name, string declaration) in declarations)
@@ -32,8 +34,21 @@ public sealed class MaterialAbi
         names.Sort(StringComparer.Ordinal);
         foreach (string name in names)
             text.Append(name).Append(' ').Append(properties[name].Type).Append(' ').Append(properties[name].Read).Append('\n').Append(properties[name].With);
+        List<string> constants = [.. ConstantShifts.Keys];
+        constants.Sort(StringComparer.Ordinal);
+        foreach (string name in constants)
+            text.Append(name).Append(' ').Append(ConstantShifts[name]).Append('\n');
         Signature = text.ToString();
     }
+
+    /// <summary>
+    /// The bit each constant material axis's value starts at in <see cref="ConstantsProperty"/>, four bits an axis, which a
+    /// program not specialized yet reads in place of the axis's constant.
+    /// </summary>
+    public IReadOnlyDictionary<string, int> ConstantShifts { get; }
+
+    /// <summary>The property holding every constant material axis's value, see <see cref="ConstantShifts"/>.</summary>
+    public const string ConstantsProperty = "graphite_MaterialConstants";
 
     /// <summary>Declarations and macros a stage reading a property or global starts with, each skipped when the stage declares its name.</summary>
     public IReadOnlyList<(string Name, string Text)> Declarations { get; }

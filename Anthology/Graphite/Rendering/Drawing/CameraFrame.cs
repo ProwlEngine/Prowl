@@ -286,7 +286,7 @@ internal sealed class CameraFrame : IDisposable
     public uint CullObjects;
     private uint[] _cullWords = new uint[CullViewWords];
     private uint[] _maps = [];
-    private const int CullViewWords = OcclusionWords + 24, OcclusionWords = 184 + 8 * MaxCullLists, MaxCullLists = 16;
+    private const int CullViewWords = OcclusionWords + 28, OcclusionWords = 184 + 8 * MaxCullLists, MaxCullLists = 16;
 
     /// <summary>The buffers the view and its draws read, collected each frame.</summary>
     public readonly BufferSet Buffers = new();
@@ -741,6 +741,7 @@ internal sealed class CameraFrame : IDisposable
         uint objects = Math.Min((uint)world.Capacity, world.CullObjects.Count);
         bool keeps = view.Lod.State != null;
         (_cullWords[180], _cullWords[181], _cullWords[182], _cullWords[183]) = (objects, (uint)lists, CullStamp, keeps ? 1u : 0);
+        floats[OcclusionWords + 24] = view.Lod.MinSize;
         CullObjects = objects;
 
         if (CullFrozen && _frozen)

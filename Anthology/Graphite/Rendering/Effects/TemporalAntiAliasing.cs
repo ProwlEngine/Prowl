@@ -18,7 +18,6 @@ public sealed class TemporalAntiAliasing : RenderFeature
         s_reactiveBlendFactor = "_ReactiveBlendFactor", s_motionScale = "_MotionScale", s_resolved = "_Resolved", s_sharpness = "_Sharpness";
 
     private readonly SharedPrograms _resources;
-    private readonly SharedResources _shared;
     private readonly FullscreenProgram _resolve, _reactiveResolve, _sharpen;
     private readonly PropertySet _properties = new(), _sharpening = new();
     private Settings _settings;
@@ -34,10 +33,9 @@ public sealed class TemporalAntiAliasing : RenderFeature
     public TemporalAntiAliasing(Renderer renderer) : base(RenderSlot.Upscale, group: FeatureGroup.AntiAliasing, sceneReads: SceneTargets.Motion | SceneTargets.Reactive)
     {
         _resources = renderer.SharedPrograms;
-        _shared = renderer.Shared;
-        _resolve = _resources.Fullscreen(this, "Graphite/Internal/Taa.glsl");
-        _reactiveResolve = _resources.Fullscreen(this, "Graphite/Internal/Taa.glsl", "#define TAA_REACTIVE 1\n");
-        _sharpen = _resources.Fullscreen(this, "Graphite/Internal/Taa.glsl", "#define TAA_SHARPEN 1\n");
+        _resolve = _resources.Fullscreen(this, "Internal/Taa.glsl");
+        _reactiveResolve = _resources.Fullscreen(this, "Internal/Taa.glsl", "#define TAA_REACTIVE 1\n");
+        _sharpen = _resources.Fullscreen(this, "Internal/Taa.glsl", "#define TAA_SHARPEN 1\n");
     }
 
     /// <summary>How much history is kept, 0 to 0.99. Higher is smoother and ghosts more.</summary>
@@ -81,11 +79,11 @@ public sealed class TemporalAntiAliasing : RenderFeature
         RenderTexture? previous = context.History(handle);
         Float2 resolution = new(context.View.Width, context.View.Height);
 
-        _properties.SetTexture(s_history, previous?.ColorTextures[0] ?? context.Color!, _shared.LinearClamp);
-        _properties.SetTexture(s_motion, context.Motion!, _shared.PointClamp);
+        _properties.SetTexture(s_history, previous?.ColorTextures[0] ?? context.Color!, context.LinearClamp);
+        _properties.SetTexture(s_motion, context.Motion!, context.PointClamp);
         if (context.Reactive is { } reactive)
-            _properties.SetTexture(s_reactive, reactive, _shared.PointClamp);
-        _properties.SetTexture(s_depth, context.Depth!, _shared.PointClamp);
+            _properties.SetTexture(s_reactive, reactive, context.PointClamp);
+        _properties.SetTexture(s_depth, context.Depth!, context.PointClamp);
         _properties.SetFloat2(s_resolution, resolution);
         _properties.SetFloat(s_historyValid, previous != null && context.HasPreviousFrame ? 1 : 0);
         _properties.SetFloat(s_blendFactor, _settings.BlendFactor);
@@ -95,7 +93,7 @@ public sealed class TemporalAntiAliasing : RenderFeature
         context.Fullscreen(context.Reactive != null ? _reactiveResolve : _resolve, history, _properties);
 
         // Sharpened on the way out, after the history took the resolve, so sharpening never feeds back
-        _sharpening.SetTexture(s_resolved, history.ColorTextures[0], _shared.PointClamp);
+        _sharpening.SetTexture(s_resolved, history.ColorTextures[0], context.PointClamp);
         _sharpening.SetFloat2(s_resolution, resolution);
         _sharpening.SetFloat(s_sharpness, _settings.Sharpness);
         context.Fullscreen(_sharpen, _sharpening);

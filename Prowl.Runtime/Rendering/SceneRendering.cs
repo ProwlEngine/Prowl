@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 using Prowl.Graphite.Rendering;
 using Prowl.Runtime.Resources;
@@ -146,6 +147,7 @@ public sealed class SceneRendering : IDisposable
         worldLod.FadeSeconds = lod.FadeSeconds;
         worldLod.Bias = lod.Bias;
         worldLod.FinestLevel = lod.FinestLevel;
+        worldLod.MinScreenSize = lod.MinScreenSize;
         worldLod.Hysteresis = lod.Hysteresis;
         worldLod.ShadowOffset = lod.ShadowOffset;
         worldLod.CaptureOffset = lod.CaptureOffset;
@@ -336,6 +338,7 @@ public sealed class SceneRendering : IDisposable
     }
 
     private readonly List<FogVolumeDesc> _fogVolumes = [];
+    private FogVolumeDesc[] _fogSent = [];
 
     // The scene's enabled fog volumes, their density a multiple of the volumetric fog's
     private readonly List<FogVolume> _fogVolumeComponents = [];
@@ -352,12 +355,13 @@ public sealed class SceneRendering : IDisposable
 
     private FogVolumeDesc[] FogVolumes(float density)
     {
-        if (_fogVolumeComponents.Count == 0) return [];
         _fogVolumes.Clear();
         foreach (FogVolume volume in _fogVolumeComponents)
             if (volume.IsValid() && _fogVolumes.Count < EnvironmentDesc.MaxFogVolumes)
                 _fogVolumes.Add(volume.Describe(density));
-        return [.. _fogVolumes];
+        if (!CollectionsMarshal.AsSpan(_fogVolumes).SequenceEqual(_fogSent))
+            _fogSent = [.. _fogVolumes];
+        return _fogSent;
     }
 
     private Graphite.Rendering.VolumetricCloudsFeature? _clouds;

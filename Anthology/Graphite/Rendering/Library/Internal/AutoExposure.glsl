@@ -3,7 +3,7 @@
 // undone, box downsampled to about 64 texels across, binned, averaged between a low and a high percentile so a dark sky
 // or a few highlights do not pull it, adapted over time with separate speeds up and down, then metered into the
 // exposure the view takes next frame. Measuring reads the first layer only, so a layered view's layers share one exposure.
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 
 #define AE_BINS 64
 

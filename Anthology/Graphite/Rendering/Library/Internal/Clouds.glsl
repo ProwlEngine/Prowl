@@ -17,7 +17,7 @@
 // The map rides the wind: a texel holds one point of the pattern for as long as it is in the square, wrapped around the
 // map by its place on the wind's lattice, so the map is read with repeat at the position relative to the wind.
 
-#include "Graphite/Internal/PostView.glsl"
+#include "Graphite/PostView.glsl"
 
 uniform sampler2D _CloudCoverage;    // the weather: how far the cloud rises from the floor and hangs from the ceiling, 0 to 1
 uniform sampler2D _CloudNoise2D;
@@ -351,7 +351,7 @@ void main()
     int steps = int(clamp((from - to) / max(texel * 4.0, 150.0), 32.0, 160.0));
     float step = (from - to) / float(steps);
     float lod = max(log2(texel * _CloudPattern.z * _CloudErosionSize), 0.0);
-    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float jitter = Graphite_InterleavedGradientNoise(gl_FragCoord.xy);
     float front = to, back = to, optical = 0.0, shell = 0.0;
     bool found = false;
     for (int i = 0; i < steps; i++)
@@ -753,12 +753,11 @@ void main()
     }
 
     vec3 ray = normalize(Graphite_RelativeFromDepth(view, gl_FragCoord.xy / _CloudLowResolution, 1.0));
-    vec3 shift = (view.cameraHigh.xyz - view.previousCameraHigh.xyz) + (view.cameraLow.xyz - view.previousCameraLow.xyz);
-    vec3 point = ray * (distance > 0.0 ? distance : 1e6) + shift - vec3(_CloudWindMoved.x, 0.0, _CloudWindMoved.y);
+    vec3 point = ray * (distance > 0.0 ? distance : 1e6) + Graphite_CameraMoved(view) - vec3(_CloudWindMoved.x, 0.0, _CloudWindMoved.y);
     vec4 previous = view.previousViewProjection * vec4(point, 1.0);
     if (previous.w <= 0.0)
         return;
-    vec2 uv = vec2(previous.x / previous.w * 0.5 + 0.5, 0.5 - previous.y / previous.w * 0.5);
+    vec2 uv = Graphite_ClipToUV(previous);
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
         return;
 

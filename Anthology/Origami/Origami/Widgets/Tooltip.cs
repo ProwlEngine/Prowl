@@ -225,7 +225,7 @@ public static class TooltipSystem
             .BackgroundColor(bgColor)
             .Rounded(m.ContainerRounding)
             .DropShadow(0, 6, 20, 0, Color.FromArgb(128, 0, 0, 0))
-            .Padding(PadX, PadX, PadY, PadY)
+            .Padding(PadX, PadY)
             .Gap(m.SpacingSmall)
             .Layer(Layer.Topmost + 1000)
             .IsNotInteractable()
@@ -250,7 +250,7 @@ public static class TooltipSystem
             if (hasTitle || hasIcon)
             {
                 using (paper.Row("tt_hdr").Height(UnitValue.Auto).Gap(m.Spacing)
-                    .Margin(0, 0, 0, bottom: hasTitle && hasText ? fontSize * 0.3f : 0f).Enter())
+                    .MarginBottom(hasTitle && hasText ? fontSize * 0.3f : 0f).Enter())
                 {
                     if (hasIcon)
                         paper.Box("tt_ico").Width(m.IconWidth).Height(18)

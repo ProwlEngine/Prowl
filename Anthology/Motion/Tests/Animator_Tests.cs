@@ -50,6 +50,74 @@ public class Animator_Tests
     }
 
     [Fact]
+    public void SimpleAnimator_InertializeEasesToTheNewClipWithoutPopping()
+    {
+        Skeleton skeleton = TestSkeletons.MakeChain();
+        var animator = new RecordingSimpleAnimator(skeleton);
+        animator.Play(TestClips.Const(skeleton, 0f));
+        for (int i = 0; i < 3; i++)
+            animator.Update(1f / 60f);
+
+        animator.Inertialize(TestClips.Const(skeleton, 10f), normalizedStartTime: 0f, blendSeconds: 0.25f);
+        float last = 0f;
+        for (int i = 0; i < 20; i++)
+        {
+            animator.Update(1f / 60f);
+            float z = animator.Bones[0].Position.Z;
+            Assert.True(z - last < 2f, $"bone 0 jumped from {last:N2} to {z:N2}");
+            last = z;
+        }
+
+        Assert.Equal(10f, last, 3);
+    }
+
+    [Fact]
+    public void SimpleAnimator_FirstInertializeCarriesTheOldRootSpeedOn()
+    {
+        Skeleton skeleton = TestSkeletons.MakeChain();
+        var animator = new Player(skeleton);
+        animator.Play(TestClips.Ramp(skeleton, rootTravel: 1f));
+        for (int i = 0; i < 3; i++)
+            animator.Update(0.05f);
+
+        animator.Inertialize(TestClips.Ramp(skeleton, rootTravel: 4f), normalizedStartTime: 0f, blendSeconds: 0.5f);
+        animator.Update(0.05f);
+
+        Assert.Equal(0.05, (double)animator.RootMotionDelta.Position.Z, 3);
+    }
+
+    [Fact]
+    public void SimpleAnimator_PlayCutsAnInertialBlendShort()
+    {
+        Skeleton skeleton = TestSkeletons.MakeChain();
+        var animator = new RecordingSimpleAnimator(skeleton);
+        animator.Play(TestClips.Const(skeleton, 0f));
+        for (int i = 0; i < 3; i++)
+            animator.Update(1f / 60f);
+        animator.Inertialize(TestClips.Const(skeleton, 10f), normalizedStartTime: 0f, blendSeconds: 1f);
+        for (int i = 0; i < 3; i++)
+            animator.Update(1f / 60f);
+
+        animator.Play(TestClips.Const(skeleton, 5f));
+        animator.Update(1f / 60f);
+
+        Assert.Equal(5f, animator.Bones[0].Position.Z, 3);
+    }
+
+    [Fact]
+    public void SimpleAnimator_InertializeBeforeTheFirstUpdate_ShowsTheNewClip()
+    {
+        Skeleton skeleton = TestSkeletons.MakeChain();
+        var animator = new RecordingSimpleAnimator(skeleton);
+        animator.Play(TestClips.Const(skeleton, 0f));
+        animator.Inertialize(TestClips.Const(skeleton, 10f), normalizedStartTime: 0f, blendSeconds: 0.5f);
+
+        animator.Update(1f / 60f);
+
+        Assert.Equal(10f, animator.Bones[0].Position.Z, 3);
+    }
+
+    [Fact]
     public void CrossFade_DuringACrossFade_BlendsFromTheCurrentMix()
     {
         Skeleton skeleton = TestSkeletons.MakeChain();

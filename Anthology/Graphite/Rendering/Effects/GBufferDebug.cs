@@ -24,7 +24,7 @@ public enum GBufferDebugMode
 /// Its image is display encoded: colours are encoded and other values shown as they are stored, so 0.5 is mid grey.
 /// Runs on deferred views only.
 /// </summary>
-public sealed class GBufferDebug : PostEffect
+public sealed class GBufferDebug : LibraryEffect
 {
     private static readonly PropertyID s_mode = "_Mode";
 
@@ -58,7 +58,7 @@ public sealed class GBufferDebug : PostEffect
 
     public override void Render(FeatureContext context)
     {
-        context.GetViewState<State>().GBuffer.Bind(context, _properties, PointClamp, context.SceneRead!);
+        context.GetViewState<State>().GBuffer.Bind(context, _properties, context.PointClamp, context.SceneRead!);
         _properties.SetInt(s_mode, (int)_mode);
         context.Fullscreen(_program, _properties);
     }

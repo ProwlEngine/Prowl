@@ -4,9 +4,15 @@ using Prowl.Vector.Spatial;
 namespace Prowl.Motion;
 
 /// <summary>
-/// Smooths over a pose discontinuity: the gap between the old and new pose, and its velocity, decay to
-/// zero over the blend time. Feed it every frame through <see cref="Apply"/>.
+/// Smooths over a pose discontinuity: the gap between the old and new pose, and the gap in their velocities, decay
+/// to zero over the blend time. Feed it every frame through <see cref="Apply"/>, and call <see cref="Begin"/> on the
+/// frame the pose jumps.
 /// </summary>
+/// <remarks>
+/// The new pose's velocity is only known once it has been seen twice, so on the frame of a jump the output carries
+/// on with the old motion, and the gap starts decaying from the frame after. Each axis of a bone's position, scale
+/// and rotation (as a rotation vector) decays on its own, so motion in any direction carries through the jump.
+/// </remarks>
 public sealed class Inertializer
 {
     /// <summary>One decaying offset: the quintic that takes it from its starting value and rate to zero.</summary>
@@ -14,42 +20,31 @@ public sealed class Inertializer
     {
         private float _x0, _v0, _a0, _a, _b, _c, _t1, _t;
 
-        public bool Active => _t1 > 0f && _t < _t1;
+        public readonly bool Active => _t1 > 0f && _t < _t1;
 
         public void Clear() => _t1 = 0f;
 
-        /// <summary>Sets up the decay from an offset and its rate of change (negative means already closing).</summary>
+        /// <summary>Sets up the decay from an offset and its rate of change.</summary>
         public void Begin(float x0, float v0, float duration)
         {
             _t = 0f;
-            if (!float.IsFinite(x0) || MathF.Abs(x0) < 1e-7f || !(duration > 0f))
+            if (!float.IsFinite(x0)) x0 = 0f;
+            if (!float.IsFinite(v0)) v0 = 0f;
+            if (!(duration > 0f) || (MathF.Abs(x0) < 1e-7f && MathF.Abs(v0) < 1e-6f))
             {
                 _t1 = 0f;
                 return;
             }
 
-            // Work with a positive offset so the "already closing" case is always a negative rate.
-            float sign = MathF.Sign(x0);
-            x0 *= sign;
-            v0 = float.IsFinite(v0) ? v0 * sign : 0f;
-            v0 = MathF.Min(v0, 0f);
-
             float t1 = duration;
-            if (v0 < 0f)
-                t1 = MathF.Min(t1, -5f * x0 / v0);
-
-            float a0 = (-8f * v0 * t1 - 20f * x0) / (t1 * t1);
             float t1_2 = t1 * t1;
+            float a0 = (-8f * v0 * t1 - 20f * x0) / t1_2;
             _a = -(a0 * t1_2 + 6f * v0 * t1 + 12f * x0) / (2f * t1_2 * t1_2 * t1);
             _b = (3f * a0 * t1_2 + 16f * v0 * t1 + 30f * x0) / (2f * t1_2 * t1_2);
             _c = -(3f * a0 * t1_2 + 12f * v0 * t1 + 20f * x0) / (2f * t1_2 * t1);
             _a0 = a0;
-            _x0 = x0 * sign;
-            _v0 = v0 * sign;
-            _a *= sign;
-            _b *= sign;
-            _c *= sign;
-            _a0 *= sign;
+            _x0 = x0;
+            _v0 = v0;
             _t1 = t1;
         }
 
@@ -73,48 +68,108 @@ public sealed class Inertializer
         }
     }
 
+    /// <summary>Three channels, one per axis of a vector offset.</summary>
+    private struct VectorChannel
+    {
+        private Channel _x, _y, _z;
+
+        public readonly bool Active => _x.Active || _y.Active || _z.Active;
+
+        public void Clear()
+        {
+            _x.Clear();
+            _y.Clear();
+            _z.Clear();
+        }
+
+        public void Begin(Float3 x0, Float3 v0, float duration)
+        {
+            _x.Begin(x0.X, v0.X, duration);
+            _y.Begin(x0.Y, v0.Y, duration);
+            _z.Begin(x0.Z, v0.Z, duration);
+        }
+
+        public Float3 Advance(float deltaTime) => new(_x.Advance(deltaTime), _y.Advance(deltaTime), _z.Advance(deltaTime));
+    }
+
     private struct BoneState
     {
-        public Float3 RotationAxis;
-        public Float3 PositionDirection;
-        public Float3 ScaleDirection;
-        public Channel Rotation;
-        public Channel Position;
-        public Channel Scale;
+        public VectorChannel Position;
+        public VectorChannel Rotation;
+        public VectorChannel Scale;
+
+        // The output's velocity going into the jump, held while the new pose's velocity is measured.
+        public Float3 SourceVelocity;
+        public Float3 SourceAngularVelocity;
+        public Float3 SourceScaleVelocity;
+    }
+
+    // Where a jump is between Begin and its gap starting to decay.
+    private enum Stage : byte
+    {
+        None,
+
+        // Begin was called; the next frame is the jump.
+        Requested,
+
+        // The jump frame was shown; the next frame measures the new velocity and starts the decay.
+        Measuring,
     }
 
     private readonly BoneState[] _bones;
     private readonly Channel[] _floats;
+    private readonly float[] _sourceFloatVelocities;
+
+    // The poses shown, after any offset.
     private readonly Transform3D[] _previous;
     private readonly Transform3D[] _beforePrevious;
+    private readonly float[] _previousFloats;
+    private readonly float[] _beforePreviousFloats;
 
     // The poses asked for, before any offset. A jump is judged on these: judged on the output, the
     // offset still decaying from the last jump looks like a new one every frame.
     private readonly Transform3D[] _previousTarget;
     private readonly Transform3D[] _beforePreviousTarget;
-    private readonly float[] _previousFloats;
-    private readonly float[] _beforePreviousFloats;
+    private readonly float[] _previousTargetFloats;
+
     private float _lastDeltaTime;
     private int _history;
+    private Stage _stage;
+    private float _blendSeconds;
 
+    // Root motion: the offsets are in speed and turn rate, so the blend eases between them without catching up
+    // on the distance the old speed covered.
+    private VectorChannel _rootPosition;
+    private VectorChannel _rootRotation;
+    private Float3 _rootVelocity;
+    private Float3 _rootAngularVelocity;
+    private bool _rootHasHistory;
+    private Stage _rootStage;
+
+    /// <summary>Creates an inertializer for poses of a skeleton.</summary>
+    /// <param name="skeleton">The skeleton of the poses it will be given.</param>
     public Inertializer(Skeleton skeleton)
     {
         ArgumentNullException.ThrowIfNull(skeleton);
         _bones = new BoneState[skeleton.BoneCount];
         _floats = new Channel[skeleton.FloatChannelCount];
+        _sourceFloatVelocities = new float[skeleton.FloatChannelCount];
         _previous = new Transform3D[skeleton.BoneCount];
         _beforePrevious = new Transform3D[skeleton.BoneCount];
         _previousTarget = new Transform3D[skeleton.BoneCount];
         _beforePreviousTarget = new Transform3D[skeleton.BoneCount];
         _previousFloats = new float[skeleton.FloatChannelCount];
         _beforePreviousFloats = new float[skeleton.FloatChannelCount];
+        _previousTargetFloats = new float[skeleton.FloatChannelCount];
     }
 
-    /// <summary>True while an offset is still decaying.</summary>
+    /// <summary>True from <see cref="Begin"/> until the gap it started has decayed.</summary>
     public bool IsBlending
     {
         get
         {
+            if (_stage != Stage.None || _rootStage != Stage.None || _rootPosition.Active || _rootRotation.Active)
+                return true;
             foreach (BoneState bone in _bones)
                 if (bone.Rotation.Active || bone.Position.Active || bone.Scale.Active)
                     return true;
@@ -134,12 +189,21 @@ public sealed class Inertializer
             _floats[c].Clear();
         _history = 0;
         _lastDeltaTime = 0f;
+        _stage = Stage.None;
+        _rootPosition.Clear();
+        _rootRotation.Clear();
+        _rootHasHistory = false;
+        _rootStage = Stage.None;
     }
 
     /// <summary>
     /// True if a bone steps further than the threshold and several times further than the frame before,
     /// which reads as a discontinuity rather than motion.
     /// </summary>
+    /// <param name="target">The pose about to be passed to <see cref="Apply"/>.</param>
+    /// <param name="radians">The smallest turn in one step that counts as a jump.</param>
+    /// <param name="distance">The smallest move in one step that counts as a jump, or 0 to ignore moves.</param>
+    /// <returns><c>true</c> if <paramref name="target"/> jumps from the poses before it.</returns>
     public bool DetectJump(Pose target, float radians, float distance)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -173,54 +237,30 @@ public sealed class Inertializer
         => 2f * MathF.Acos(Math.Clamp(MathF.Abs(Quaternion.Dot(Quaternion.Normalize(a), Quaternion.Normalize(b))), 0f, 1f));
 
     /// <summary>
-    /// Starts a blend: the gap between the last output and <paramref name="target"/> decays to zero over
-    /// <paramref name="blendSeconds"/>. Needs two frames of history.
+    /// Starts a blend: the next pose passed to <see cref="Apply"/> is a jump, and the gap between the motion shown so
+    /// far and the new motion decays to zero over <paramref name="blendSeconds"/>. A blend still running is carried
+    /// into the new one. With no history yet, the next pose is shown as it is.
     /// </summary>
-    public void Begin(Pose target, float blendSeconds)
+    /// <param name="blendSeconds">How long the gap takes to close, in seconds.</param>
+    public void Begin(float blendSeconds)
     {
-        ArgumentNullException.ThrowIfNull(target);
-        if (_history == 0 || !(blendSeconds > 0f))
+        if (!(blendSeconds > 0f))
             return;
 
-        float dt = _lastDeltaTime > 1e-6f ? _lastDeltaTime : 1f / 60f;
-        bool haveVelocity = _history > 1;
-
-        for (int b = 0; b < _bones.Length; b++)
-        {
-            Transform3D targetTransform = target.GetTransform(b);
-            ref BoneState state = ref _bones[b];
-
-            // Rotation: the offset as a turn about one axis, held fixed for the whole blend.
-            Quaternion offset = Quaternion.Normalize(_previous[b].Rotation * Quaternion.Inverse(targetTransform.Rotation));
-            ToAxisAngle(offset, out state.RotationAxis, out float angle);
-            float previousAngle = haveVelocity
-                ? AngleAbout(Quaternion.Normalize(_beforePrevious[b].Rotation * Quaternion.Inverse(targetTransform.Rotation)), state.RotationAxis)
-                : angle;
-            state.Rotation.Begin(angle, (angle - previousAngle) / dt, blendSeconds);
-
-            state.PositionDirection = BeginVector(
-                _previous[b].Position - targetTransform.Position,
-                haveVelocity ? _beforePrevious[b].Position - targetTransform.Position : _previous[b].Position - targetTransform.Position,
-                dt, blendSeconds, ref state.Position);
-
-            state.ScaleDirection = BeginVector(
-                _previous[b].Scale - targetTransform.Scale,
-                haveVelocity ? _beforePrevious[b].Scale - targetTransform.Scale : _previous[b].Scale - targetTransform.Scale,
-                dt, blendSeconds, ref state.Scale);
-        }
-
-        for (int c = 0; c < _floats.Length && c < target.FloatChannelCount; c++)
-        {
-            float offset = _previousFloats[c] - target.GetFloat(c);
-            float before = haveVelocity ? _beforePreviousFloats[c] - target.GetFloat(c) : offset;
-            _floats[c].Begin(offset, (offset - before) / dt, blendSeconds);
-        }
+        _blendSeconds = blendSeconds;
+        if (_history > 0)
+            _stage = Stage.Requested;
+        if (_rootHasHistory)
+            _rootStage = Stage.Requested;
     }
 
     /// <summary>
     /// Writes <paramref name="target"/> into <paramref name="result"/> with any running offset added,
     /// and records the frame as history. The two poses may be the same object.
     /// </summary>
+    /// <param name="target">This frame's pose, before inertialization.</param>
+    /// <param name="result">Receives the inertialized pose.</param>
+    /// <param name="deltaTime">The time since the last call, in seconds.</param>
     public void Apply(Pose target, Pose result, float deltaTime)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -230,21 +270,55 @@ public sealed class Inertializer
 
         float step = float.IsFinite(deltaTime) && deltaTime > 0f ? deltaTime : 0f;
 
+        // The frame after a jump measures the new pose's velocity, so it needs time to have passed.
+        Stage stage = _stage == Stage.Measuring && step <= 0f ? Stage.Requested : _stage;
+        if (stage == Stage.Requested && _stage == Stage.Requested)
+            CaptureSourceVelocities();
+
         for (int b = 0; b < _bones.Length; b++)
         {
             ref BoneState state = ref _bones[b];
             Transform3D transform = target.GetTransform(b);
-            _beforePreviousTarget[b] = _previousTarget[b];
+            Transform3D previousTarget = _previousTarget[b];
+            _beforePreviousTarget[b] = previousTarget;
             _previousTarget[b] = transform;
 
-            float angle = state.Rotation.Advance(step);
-            if (angle != 0f)
-                transform = new Transform3D(transform.Position, Quaternion.Normalize(Quaternion.AxisAngle(state.RotationAxis, angle) * transform.Rotation), transform.Scale);
+            if (stage == Stage.Requested)
+            {
+                // The jump frame: carry the old motion on.
+                Transform3D last = _previous[b];
+                transform = new Transform3D(
+                    last.Position + state.SourceVelocity * step,
+                    Quaternion.Normalize(Quaternion.FromRotationVector(state.SourceAngularVelocity * step) * last.Rotation),
+                    last.Scale + state.SourceScaleVelocity * step);
+            }
+            else
+            {
+                if (stage == Stage.Measuring)
+                {
+                    // The gap as of the jump frame, between what was shown and the new pose, and between their
+                    // velocities. Advancing by this step then brings it to now.
+                    Transform3D shown = _previous[b];
+                    Float3 velocity = (transform.Position - previousTarget.Position) / step;
+                    Float3 angularVelocity = Quaternion.ToRotationVector(transform.Rotation * Quaternion.Inverse(previousTarget.Rotation)) / step;
+                    Float3 scaleVelocity = (transform.Scale - previousTarget.Scale) / step;
 
-            float position = state.Position.Advance(step);
-            float scale = state.Scale.Advance(step);
-            if (position != 0f || scale != 0f)
-                transform = new Transform3D(transform.Position + state.PositionDirection * position, transform.Rotation, transform.Scale + state.ScaleDirection * scale);
+                    state.Position.Begin(shown.Position - previousTarget.Position, state.SourceVelocity - velocity, _blendSeconds);
+                    state.Rotation.Begin(
+                        Quaternion.ToRotationVector(shown.Rotation * Quaternion.Inverse(previousTarget.Rotation)),
+                        state.SourceAngularVelocity - angularVelocity, _blendSeconds);
+                    state.Scale.Begin(shown.Scale - previousTarget.Scale, state.SourceScaleVelocity - scaleVelocity, _blendSeconds);
+                }
+
+                Float3 rotation = state.Rotation.Advance(step);
+                Float3 position = state.Position.Advance(step);
+                Float3 scale = state.Scale.Advance(step);
+                if (rotation != Float3.Zero || position != Float3.Zero || scale != Float3.Zero)
+                    transform = new Transform3D(
+                        transform.Position + position,
+                        Quaternion.Normalize(Quaternion.FromRotationVector(rotation) * transform.Rotation),
+                        transform.Scale + scale);
+            }
 
             _beforePrevious[b] = _previous[b];
             _previous[b] = transform;
@@ -253,55 +327,107 @@ public sealed class Inertializer
 
         for (int c = 0; c < _floats.Length && c < target.FloatChannelCount; c++)
         {
-            float value = target.GetFloat(c) + _floats[c].Advance(step);
+            float value = target.GetFloat(c);
+            float previousTarget = _previousTargetFloats[c];
+            _previousTargetFloats[c] = value;
+
+            if (stage == Stage.Requested)
+            {
+                value = _previousFloats[c] + _sourceFloatVelocities[c] * step;
+            }
+            else
+            {
+                if (stage == Stage.Measuring)
+                    _floats[c].Begin(_previousFloats[c] - previousTarget,
+                        _sourceFloatVelocities[c] - (value - previousTarget) / step, _blendSeconds);
+                value += _floats[c].Advance(step);
+            }
+
             _beforePreviousFloats[c] = _previousFloats[c];
             _previousFloats[c] = value;
             result.WriteFloat(c, value);
         }
 
         result.FinishWrite(target.State == PoseState.Unset ? PoseState.Pose : target.State);
+        _stage = stage switch
+        {
+            Stage.Requested => Stage.Measuring,
+            _ => Stage.None,
+        };
         _lastDeltaTime = step;
         _history = _history < 2 ? _history + 1 : 2;
     }
 
-    private static Float3 BeginVector(Float3 offset, Float3 before, float dt, float blendSeconds, ref Channel channel)
+    /// <summary>
+    /// Returns a frame's root motion with any running offset in speed and turn rate added. Call it once a frame,
+    /// alongside <see cref="Apply"/>; <see cref="Begin"/> starts its blend too. The speed and turn rate ease from the
+    /// old ones to the new; the distance the old speed covered is not made up afterwards.
+    /// </summary>
+    /// <param name="delta">This frame's root motion, before inertialization.</param>
+    /// <param name="deltaTime">The time since the last call, in seconds.</param>
+    /// <returns>The inertialized root motion.</returns>
+    public Transform3D ApplyRootMotion(in Transform3D delta, float deltaTime)
     {
-        float length = Float3.Length(offset);
-        if (length < 1e-7f)
+        if (!(deltaTime > 0f) || !float.IsFinite(deltaTime))
+            return delta;
+
+        Float3 move = delta.Position;
+        Float3 turn = Quaternion.ToRotationVector(delta.Rotation);
+        if (_rootStage == Stage.None && !_rootPosition.Active && !_rootRotation.Active)
         {
-            channel.Begin(0f, 0f, blendSeconds);
-            return Float3.Zero;
+            // Nothing to blend: pass the delta through as it is, and only record its speed and turn rate.
+            _rootVelocity = move / deltaTime;
+            _rootAngularVelocity = turn / deltaTime;
+            _rootHasHistory = true;
+            return delta;
         }
 
-        Float3 direction = offset / length;
-        channel.Begin(length, (length - Float3.Dot(before, direction)) / dt, blendSeconds);
-        return direction;
-    }
-
-    private static void ToAxisAngle(Quaternion q, out Float3 axis, out float angle)
-    {
-        if (q.W < 0f)
-            q = new Quaternion(-q.X, -q.Y, -q.Z, -q.W);
-
-        var vector = new Float3(q.X, q.Y, q.Z);
-        float length = Float3.Length(vector);
-        if (length < 1e-7f)
+        if (_rootStage == Stage.Requested)
         {
-            axis = new Float3(0f, 1f, 0f);
-            angle = 0f;
-            return;
+            // The jump frame: carry the old speed and turn rate on.
+            move = _rootVelocity * deltaTime;
+            turn = _rootAngularVelocity * deltaTime;
+            _rootStage = Stage.Measuring;
+        }
+        else
+        {
+            if (_rootStage == Stage.Measuring)
+            {
+                _rootPosition.Begin(_rootVelocity - move / deltaTime, Float3.Zero, _blendSeconds);
+                _rootRotation.Begin(_rootAngularVelocity - turn / deltaTime, Float3.Zero, _blendSeconds);
+                _rootStage = Stage.None;
+            }
+
+            move += _rootPosition.Advance(deltaTime) * deltaTime;
+            turn += _rootRotation.Advance(deltaTime) * deltaTime;
         }
 
-        axis = vector / length;
-        angle = 2f * MathF.Atan2(length, Math.Clamp(q.W, -1f, 1f));
+        _rootVelocity = move / deltaTime;
+        _rootAngularVelocity = turn / deltaTime;
+        _rootHasHistory = true;
+        return new Transform3D(move, Quaternion.FromRotationVector(turn), delta.Scale);
     }
 
-    /// <summary>The turn of a rotation measured about one axis, which may be negative.</summary>
-    private static float AngleAbout(Quaternion q, Float3 axis)
+    /// <summary>Records the output's velocities going into a jump, from the last two poses shown.</summary>
+    private void CaptureSourceVelocities()
     {
-        if (q.W < 0f)
-            q = new Quaternion(-q.X, -q.Y, -q.Z, -q.W);
-        float along = Float3.Dot(new Float3(q.X, q.Y, q.Z), axis);
-        return 2f * MathF.Atan2(along, Math.Clamp(q.W, -1f, 1f));
+        bool haveVelocity = _history > 1 && _lastDeltaTime > 1e-6f;
+        float inverse = haveVelocity ? 1f / _lastDeltaTime : 0f;
+        for (int b = 0; b < _bones.Length; b++)
+        {
+            ref BoneState state = ref _bones[b];
+            if (!haveVelocity)
+            {
+                state.SourceVelocity = state.SourceAngularVelocity = state.SourceScaleVelocity = Float3.Zero;
+                continue;
+            }
+
+            state.SourceVelocity = (_previous[b].Position - _beforePrevious[b].Position) * inverse;
+            state.SourceAngularVelocity = Quaternion.ToRotationVector(_previous[b].Rotation * Quaternion.Inverse(_beforePrevious[b].Rotation)) * inverse;
+            state.SourceScaleVelocity = (_previous[b].Scale - _beforePrevious[b].Scale) * inverse;
+        }
+
+        for (int c = 0; c < _floats.Length; c++)
+            _sourceFloatVelocities[c] = haveVelocity ? (_previousFloats[c] - _beforePreviousFloats[c]) * inverse : 0f;
     }
 }

@@ -152,6 +152,15 @@ public enum RenderPaths : byte
     All = Forward | Deferred,
 }
 
+public static class ViewFlagExtensions
+{
+    /// <summary>The flag of a view kind.</summary>
+    public static ViewKinds Flag(this ViewKind kind) => (ViewKinds)(1 << (int)kind);
+
+    /// <summary>The flag of a render path.</summary>
+    public static RenderPaths Flag(this RenderPath path) => (RenderPaths)(1 << (int)path);
+}
+
 public sealed class RenderView : IDisposable
 {
     /// <summary>How the view lights its opaque surfaces, deferred unless set.</summary>
@@ -277,8 +286,8 @@ public sealed class RenderView : IDisposable
     public List<RenderFeature> SkippedFeatures()
     {
         List<RenderFeature> skipped = [];
-        RenderPaths path = (RenderPaths)(1 << (int)Path);
-        ViewKinds kind = (ViewKinds)(1 << (int)Kind);
+        RenderPaths path = Path.Flag();
+        ViewKinds kind = Kind.Flag();
         foreach (RenderFeature feature in World.Features)
         {
             if (feature.Enabled && (feature.RunsOn & kind) != 0 && (feature.Paths & path) == 0)

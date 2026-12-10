@@ -214,6 +214,14 @@ internal static class MaterialLayout
         }
         if (schema.MapMaskOffset >= 0)
             Member("uint", "graphite_MapMask", (uint)schema.MapMaskOffset, 4);
+        Dictionary<string, int> constantShifts = [with(StringComparer.Ordinal)];
+        if (schema.ConstantsOffset >= 0)
+        {
+            Member("uint", "graphite_Constants", (uint)schema.ConstantsOffset, 4);
+            properties[MaterialAbi.ConstantsProperty] = ("uint", $"({Record}.graphite_Constants)", "");
+            for (int i = 0; i < schema.ConstantAxes.Length; i++)
+                constantShifts[schema.ConstantAxes[i]] = i * 4;
+        }
         for (; offset < schema.StrideWords * 4; offset += 4)
             record.Append("    uint pad").Append(padding++).Append(";\n");
         record.Append("};");
@@ -248,7 +256,7 @@ internal static class MaterialLayout
             declarations.Add(($"Graphite_Global_{sampler}", $"#define Graphite_Global_{sampler}(o) {sampler}({table}[graphite_GlobalWords[o]], Graphite_Samplers[graphite_GlobalWords[(o) + 1u]])"));
         }
 
-        return new MaterialAbi(declarations, ("graphite_MaterialSlot", $"layout(location = {GraphiteBindings.MaterialSlotLocation}, component = {GraphiteBindings.MaterialSlotComponent}) flat in uint graphite_MaterialSlot;"), properties, GraphiteBindings.UserSet);
+        return new MaterialAbi(declarations, ("graphite_MaterialSlot", $"layout(location = {GraphiteBindings.MaterialSlotLocation}, component = {GraphiteBindings.MaterialSlotComponent}) flat in uint graphite_MaterialSlot;"), properties, GraphiteBindings.UserSet, constantShifts);
     }
 
     /// <summary>Declares a pass's globals, giving each one's word offset as the specialization constant its reads go through.</summary>

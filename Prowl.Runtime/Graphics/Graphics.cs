@@ -167,6 +167,41 @@ public static class Graphics
     /// </summary>
     public static string? ShaderCacheDirectory { get; set; } = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Prowl", "ShaderCache");
 
+    /// <summary>
+    /// Where the driver's pipeline cache is kept between runs, so pipelines built once load fast after. Set before the
+    /// device opens; null builds them fresh each run.
+    /// </summary>
+    public static string? PipelineCachePath { get; set; } = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Prowl", "PipelineCache.bin");
+
+    private static byte[]? LoadPipelineCache()
+    {
+        if (PipelineCachePath == null || !System.IO.File.Exists(PipelineCachePath)) return null;
+        try { return System.IO.File.ReadAllBytes(PipelineCachePath); }
+        catch (System.IO.IOException e)
+        {
+            Debug.LogWarning($"The pipeline cache could not be read, so pipelines build fresh: {e.Message}");
+            return null;
+        }
+    }
+
+    private static void SavePipelineCache()
+    {
+        if (PipelineCachePath == null || Device == null) return;
+        byte[] data = Device.GetPipelineCacheData();
+        if (data.Length == 0) return;
+        string temporary = PipelineCachePath + ".tmp";
+        try
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(PipelineCachePath)!);
+            System.IO.File.WriteAllBytes(temporary, data);
+            System.IO.File.Move(temporary, PipelineCachePath, overwrite: true);
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Debug.LogWarning($"The pipeline cache could not be saved: {e.Message}");
+        }
+    }
+
     private static GlslShaderCompiler CreateCompiler()
         => new(new GlslCompilerOptions { ResolveInclude = Resolve, CacheDirectory = ShaderCacheDirectory });
 
@@ -223,7 +258,7 @@ public static class Graphics
         if (window.VkSurface == null)
             throw new InvalidOperationException("The window has no Vulkan surface.");
 
-        GraphicsDeviceOptions options = new() { MaxFramesInFlight = 2 };
+        GraphicsDeviceOptions options = new() { MaxFramesInFlight = 2, PipelineCacheData = LoadPipelineCache() };
 #if DEBUG
         options.VulkanValidationLayers = Environment.GetEnvironmentVariable("PROWL_VULKAN_VALIDATION") == "1";
 #endif
@@ -583,6 +618,7 @@ public static class Graphics
         Debug.DisposeGizmoFeature();
         Renderer.Dispose();
         Renderer = null;
+        SavePipelineCache();
         Device.Dispose();
         Device = null;
     }

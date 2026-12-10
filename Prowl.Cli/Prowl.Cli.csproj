@@ -8,6 +8,8 @@
     <AssemblyName>Prowl.Cli</AssemblyName>
     <RootNamespace>Prowl.Cli</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 
   <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">

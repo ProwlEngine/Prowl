@@ -23,7 +23,6 @@ public sealed class VolumetricFogFeature : RenderFeature
     }
 
     private readonly LazyCompute _light, _blend, _integrate;
-    private readonly Sampler _linearClamp;
     private readonly PropertySet _properties = new();
 
     internal VolumetricFogFeature(Renderer renderer) : base(RenderSlot.AfterPrepass, 0, FeatureGroup.VolumetricFog, ViewKinds.Cameras)
@@ -31,7 +30,6 @@ public sealed class VolumetricFogFeature : RenderFeature
         _light = renderer.SharedPrograms.Compute("Internal/VolumetricFogLight.glsl", lit: true);
         _blend = renderer.SharedPrograms.Compute("Internal/VolumetricFogBlend.glsl", lit: true);
         _integrate = renderer.SharedPrograms.Compute("Internal/VolumetricFogIntegrate.glsl", lit: true);
-        _linearClamp = renderer.Shared.LinearClamp;
     }
 
     public override bool IsActive(in FeatureView view) => view.World != null && view.Environment.VolumetricFog.Enabled;
@@ -52,8 +50,8 @@ public sealed class VolumetricFogFeature : RenderFeature
         VolumetricFogDesc fog = context.View.Environment.VolumetricFog;
         Texture light = context.Get(state.Light).ColorTextures[0], history = context.Get(state.History).ColorTextures[0], volume = context.Get(state.Volume).ColorTextures[0];
         CommandBuffer cmd = context.Command;
-        int frame = state.Frame++;
-        Float4 jitter = new(Halton(frame, 2), Halton(frame, 3), Halton(frame, 5), 0f);
+        int frame = state.Frame++ % 64 + 1;
+        Float4 jitter = new(Halton.Of(frame, 2), Halton.Of(frame, 3), Halton.Of(frame, 5), 0f);
         float keep = state.Fresh ? 0f : Math.Clamp(fog.TemporalBlend, 0f, 0.98f);
         uint groupsX = (state.Cells + 3) / 4, groupsY = (state.Rows + 3) / 4, groupsZ = (state.Slices + 3) / 4;
 
@@ -75,7 +73,7 @@ public sealed class VolumetricFogFeature : RenderFeature
             _properties.Clear();
             _properties.SetTexture("Fog_Raw", volume);
             _properties.SetTexture("Fog_Light", light);
-            _properties.SetTexture("Fog_History", history, _linearClamp);
+            _properties.SetTexture("Fog_History", history, context.LinearClamp);
             _properties.SetFloat4("Fog_Grid", new Float4(state.Cells, state.Rows, first, keep));
             cmd.SetProperties(_properties);
             cmd.Dispatch(groupsX, groupsY, groupsZ);
@@ -92,18 +90,6 @@ public sealed class VolumetricFogFeature : RenderFeature
             cmd.ComputeBarrier();
         }
     }
-
-    // The Halton sequence's value at an index, its base a prime, skipping the first which is 0
-    private static float Halton(int index, int radix)
-    {
-        float result = 0f, fraction = 1f;
-        for (int i = index % 64 + 1; i > 0; i /= radix)
-        {
-            fraction /= radix;
-            result += fraction * (i % radix);
-        }
-        return result;
-    }
 }
 
 /// <summary>
@@ -114,13 +100,11 @@ public sealed class VolumetricFogFeature : RenderFeature
 public sealed class VolumetricFogSkyFeature : RenderFeature
 {
     private readonly FullscreenProgram _program;
-    private readonly Sampler _pointClamp;
     private readonly PropertySet _properties = new();
 
     internal VolumetricFogSkyFeature(Renderer renderer) : base(RenderSlot.AfterTransparents, -1000, FeatureGroup.VolumetricFogSky, ViewKinds.Cameras)
     {
-        _program = renderer.SharedPrograms.Fullscreen(this, "Graphite/Internal/VolumetricFogSky.glsl", lit: true);
-        _pointClamp = renderer.Shared.PointClamp;
+        _program = renderer.SharedPrograms.Fullscreen(this, "Internal/VolumetricFogSky.glsl", lit: true);
     }
 
     public override bool IsActive(in FeatureView view) => view.World != null && view.Environment.VolumetricFog.Enabled;
@@ -134,7 +118,7 @@ public sealed class VolumetricFogSkyFeature : RenderFeature
 
     public override void Render(FeatureContext context)
     {
-        _properties.SetTexture("_FogSceneDepth", context.Depth!, _pointClamp);
+        _properties.SetTexture("_FogSceneDepth", context.Depth!, context.PointClamp);
         context.Fullscreen(_program, _properties);
     }
 }

@@ -21,6 +21,10 @@ public sealed partial class FrameGraph : IDisposable
     private int _resourceCount;
     private int _passCount;
     private GraphLayout? _layout;
+    private readonly Dictionary<ulong, (GraphLayout Layout, long Used)> _layouts = [];
+    private readonly List<ulong> _staleLayouts = [];
+    private long _executions;
+    private bool[] _used = [];
     private bool _disposed;
 
     public FrameGraph(GraphicsDevice device, string name = "")
@@ -37,7 +41,7 @@ public sealed partial class FrameGraph : IDisposable
 
     public string Name { get; }
 
-    /// <summary>The layout of the last executed frame. The same object while its hash is unchanged.</summary>
+    /// <summary>The layout of the last executed frame. The same object for the same hash while that layout stays in use.</summary>
     public GraphLayout? LastLayout => _layout;
 
     internal FramePass? Building { get; private set; }
@@ -53,6 +57,9 @@ public sealed partial class FrameGraph : IDisposable
     internal FramePass PassAt(int index) => _passes[index];
 
     internal IReadOnlyList<GroupInfo> Groups => _groups;
+
+    /// <summary>The group passes added now go into, -1 for none.</summary>
+    internal int CurrentGroup => _groupStack.Count > 0 ? _groupStack[^1] : -1;
 
     /// <summary>How many colour targets a texture of this frame's graph has.</summary>
     public int ColorTargetCount(TextureHandle texture)
@@ -85,18 +92,23 @@ public sealed partial class FrameGraph : IDisposable
         return new BufferHandle(id, index, 0);
     }
 
-    public TextureHandle Import(RenderTexture texture)
+    /// <summary>
+    /// Imports a texture. Its writes keep their passes unless <paramref name="keepsWrites"/> is false, for a texture only
+    /// passes later in the frame read, so a pass writing it is culled when none of them runs.
+    /// </summary>
+    public TextureHandle Import(RenderTexture texture, bool keepsWrites = true)
     {
         ArgumentNullException.ThrowIfNull(texture);
-        return ImportTexture(texture, texture);
+        return ImportTexture(texture, texture, keepsWrites);
     }
 
-    public TextureHandle Import(Texture texture)
+    /// <inheritdoc cref="Import(RenderTexture, bool)"/>
+    public TextureHandle Import(Texture texture, bool keepsWrites = true)
     {
         ArgumentNullException.ThrowIfNull(texture);
         if (_imported.TryGetValue(texture, out int existing))
             return TextureHandleOf(existing);
-        return ImportTexture(texture, new RenderTexture(texture));
+        return ImportTexture(texture, new RenderTexture(texture), keepsWrites);
     }
 
     public BufferHandle Import(DeviceBuffer buffer)
@@ -218,13 +230,14 @@ public sealed partial class FrameGraph : IDisposable
         return new TextureHandle(resource.Id, index, resource.Version);
     }
 
-    private TextureHandle ImportTexture(object key, RenderTexture texture)
+    private TextureHandle ImportTexture(object key, RenderTexture texture, bool keepsWrites)
     {
         if (_imported.TryGetValue(key, out int existing))
             return TextureHandleOf(existing);
 
         int index = NewImport(key, isTexture: true, texture.Name, out FrameResource resource);
         resource.ImportedTexture = texture;
+        resource.KeepsWrites = keepsWrites;
         return new TextureHandle(resource.Id, index, 0);
     }
 
@@ -236,6 +249,7 @@ public sealed partial class FrameGraph : IDisposable
         resource.Scope = index;
         resource.IsTexture = isTexture;
         resource.Imported = true;
+        resource.KeepsWrites = true;
         _imported.Add(key, index);
         return index;
     }
