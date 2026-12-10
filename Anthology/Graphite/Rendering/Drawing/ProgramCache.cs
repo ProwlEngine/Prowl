@@ -140,12 +140,18 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
     /// </summary>
     public void Advance()
     {
-        foreach (Entry entry in _entries.Values)
+        // Completing a program can acquire its stand in, so the entries are walked as they were
+        _advancing.Clear();
+        _advancing.AddRange(_entries.Values);
+        foreach (Entry entry in _advancing)
         {
             if (entry.Waiting || entry.Variants.Revision != entry.Revision)
                 Complete(entry);
         }
+        _advancing.Clear();
     }
+
+    private readonly List<Entry> _advancing = [];
 
     private readonly Dictionary<GraphicsProgram, PropertyID[]> _userBuffers = [];
 
