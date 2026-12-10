@@ -27,6 +27,7 @@ public sealed class EditorPackageHost : IPackageHost
     // The restore waits for the first frame, so the asset database's first scan never meets a folder mid-move.
     public static PackageManager AttachTo(Project project)
     {
+        BundledPackages.Current?.OfferDefaults(project);
         PackageManager manager = PackageManager.Attach(project, Instance);
         s_restorePending = true;
         s_openRestore = null;
@@ -195,6 +196,7 @@ public sealed class EditorPackageHost : IPackageHost
     /// <summary>For a command line build. False when the package files can't be read or a package can't be restored.</summary>
     public static bool RestoreForBuild(Project project)
     {
+        BundledPackages.Current?.OfferDefaults(project);
         PackageManager manager = PackageManager.Attach(project, Instance);
         if (manager.LoadError != null)
         {

@@ -2,10 +2,12 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
 
+using Prowl.Editor.Projects;
 using Prowl.Runtime;
 
 namespace Prowl.Editor.Packages;
@@ -66,4 +68,38 @@ public sealed class BundledPackages
     public (string Name, PackageDependency Dependency)[] NewProjectDependencies()
         => [.. Index.Packages.Where(p => p.NewProjects && SupportsEngine(p.Engine))
             .Select(p => (p.Name, new PackageDependency("prowl:" + p.Name, null, "^" + p.Version)))];
+
+    /// <summary>
+    /// Adds the defaults this project has not been offered yet, such as a feature that has since moved out of the engine.
+    /// Those that new projects don't get are added too, as an existing project had them built in.
+    /// </summary>
+    public void OfferDefaults(Project project)
+    {
+        string path = Path.Combine(project.PackagesPath, "manifest.json");
+        try
+        {
+            ProjectManifest manifest = ProjectManifest.Load(path);
+            bool changed = false;
+            var added = new List<string>();
+            foreach (BundleEntry entry in Index.Packages)
+            {
+                if (!SupportsEngine(entry.Engine) || !manifest.OfferedDefaults.Add(entry.Name)) continue;
+                changed = true;
+                // A folder of that name is the project's own package, which stays.
+                if (manifest.RemovedDefaults.Contains(entry.Name) || manifest.Dependencies.ContainsKey(entry.Name)
+                    || Directory.Exists(Path.Combine(project.PackagesPath, entry.Name))) continue;
+                manifest.Dependencies[entry.Name] = new PackageDependency(ProwlSource.Prefix + entry.Name, null, "^" + entry.Version);
+                added.Add(entry.Name);
+            }
+
+            if (!changed) return;
+            manifest.Save(path);
+            if (added.Count > 0) Debug.Log($"[Packages] Added default packages to the project: {string.Join(", ", added)}");
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            // The package manager reports a manifest it can't read.
+            Debug.LogWarning($"[Packages] Could not add the default packages: {ex.Message}");
+        }
+    }
 }

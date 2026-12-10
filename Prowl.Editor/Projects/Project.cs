@@ -258,6 +258,7 @@ public class Project
         var manifest = new Packages.ProjectManifest();
         foreach ((string name, Packages.PackageDependency dependency) in bundle.NewProjectDependencies())
             manifest.Dependencies[name] = dependency;
+        manifest.OfferedDefaults.UnionWith(bundle.Index.Packages.Select(p => p.Name));
         manifest.Save(Path.Combine(PackagesPath, "manifest.json"));
     }
 

@@ -23,6 +23,9 @@ public sealed class ProjectManifest
     /// <summary>Default packages the user removed, which an engine update does not add back.</summary>
     public SortedSet<string> RemovedDefaults { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Default packages this project has been given or already had, so only newer ones are added.</summary>
+    public SortedSet<string> OfferedDefaults { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     private JsonObject _extra = [];
 
     internal static readonly JsonDocumentOptions s_readOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
@@ -59,11 +62,13 @@ public sealed class ProjectManifest
         ReadNames(root["editable"], manifest.Editable, "editable");
         ReadNames(root["editorOnly"], manifest.EditorOnly, "editorOnly");
         ReadNames(root["removedDefaults"], manifest.RemovedDefaults, "removedDefaults");
+        ReadNames(root["offeredDefaults"], manifest.OfferedDefaults, "offeredDefaults");
 
         root.Remove("dependencies");
         root.Remove("editable");
         root.Remove("editorOnly");
         root.Remove("removedDefaults");
+        root.Remove("offeredDefaults");
         manifest._extra = root;
         return manifest;
     }
@@ -111,6 +116,7 @@ public sealed class ProjectManifest
         if (EditorOnly.Count > 0) root["editorOnly"] = new JsonArray([.. EditorOnly.Select(n => (JsonNode?)JsonValue.Create(n))]);
 
         if (RemovedDefaults.Count > 0) root["removedDefaults"] = new JsonArray([.. RemovedDefaults.Select(n => (JsonNode?)JsonValue.Create(n))]);
+        if (OfferedDefaults.Count > 0) root["offeredDefaults"] = new JsonArray([.. OfferedDefaults.Select(n => (JsonNode?)JsonValue.Create(n))]);
 
         foreach ((string key, JsonNode? value) in _extra)
             root[key] = value?.DeepClone();

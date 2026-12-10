@@ -1,8 +1,6 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using Prowl.Editor.Migration.Releases;
-using Prowl.Editor.Migration;
 using Prowl.Editor.Packages;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
@@ -92,8 +90,24 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         Assert.Equal("1.1.0", manager.Find("prowl.ocean")!.Version);
 
         PackageTestBed.Run(manager.Remove("prowl.ocean"));
-        Release_1_0.AddDefaultPackages(new MigrationContext(project));
+        BundledPackages.Current!.OfferDefaults(project);
         Assert.DoesNotContain("prowl.ocean", ProjectManifest.Load(manifestPath).Dependencies.Keys);
         Assert.Contains("prowl.ocean", ProjectManifest.Load(manifestPath).RemovedDefaults);
+    }
+
+    [Fact]
+    public void OfferDefaults_AddsOnlyWhatTheProjectWasNeverOffered()
+    {
+        (Project project, _) = NewProject(HttpStub.ByUrl(_ => null));
+        string manifestPath = Path.Combine(project.PackagesPath, "manifest.json");
+        ProjectManifest manifest = ProjectManifest.Load(manifestPath);
+        // As a project made before Ocean became a package, which had also dropped the input editor by hand.
+        manifest.OfferedDefaults.Remove("prowl.ocean");
+        manifest.Dependencies.Clear();
+        manifest.Save(manifestPath);
+
+        BundledPackages.Current!.OfferDefaults(project);
+
+        Assert.Equal(["prowl.ocean"], ProjectManifest.Load(manifestPath).Dependencies.Keys);
     }
 }
