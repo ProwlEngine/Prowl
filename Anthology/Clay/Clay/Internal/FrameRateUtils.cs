@@ -26,6 +26,8 @@ internal static class FrameRateUtils
     private const float SnapTolerance = 0.0005f;
 
     /// <summary>Rounds a rate derived from the file to the standard rate it is within rounding of, if any.</summary>
+    /// <param name="rate">The rate the file states, in frames per second.</param>
+    /// <returns>The standard rate within <see cref="SnapTolerance"/> of <paramref name="rate"/>, or <paramref name="rate"/> itself if there is none.</returns>
     public static float Snap(float rate)
     {
         foreach (float standard in s_standard)
@@ -41,6 +43,8 @@ internal static class FrameRateUtils
     /// lies on. Returns <c>null</c> when the keys fit none of them, or the clip has fewer than two
     /// distinct key times, which leaves nothing to measure.
     /// </summary>
+    /// <param name="anim">The clip whose key times are measured.</param>
+    /// <returns>The first standard rate every key fits, in order of preference, or <c>null</c> if none fits.</returns>
     public static float? Infer(IntermediateAnimation anim)
     {
         // Key times run in increasing order, so each binding's first key is its earliest and its

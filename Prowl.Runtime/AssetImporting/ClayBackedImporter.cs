@@ -734,7 +734,7 @@ internal static class ClayBackedImporter
         return Avatar.CreateHumanoid(skeleton, description, name);
     }
 
-    private static PAnim BuildClip(ClayAnim source,Clay.Model clayModel, ModelRigBuilder.Rig rig, Avatar avatar, ModelImporterSettings settings)
+    private static PAnim BuildClip(ClayAnim source, Clay.Model clayModel, ModelRigBuilder.Rig rig, Avatar avatar, ModelImporterSettings settings)
     {
         string sourceName = string.IsNullOrEmpty(source.Name) ? "Animation" : source.Name;
         ModelClipSettings overrides = default;

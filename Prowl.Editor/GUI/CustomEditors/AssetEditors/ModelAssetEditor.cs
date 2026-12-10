@@ -433,10 +433,12 @@ public class ModelAssetEditor : ImportSettingsEditor
 
             // Any rate of zero or less keeps the original, so show them all as that.
             float sampleRate = MathF.Max(Float(settings, "animationSampleRate", 0f), 0f);
-            static string GetSampleRateLabel(float r) => r <= 0f ? "Keep Original" : $"{r:0.###} fps";
+            static string GetSampleRateLabel(float r) => r <= 0f ? "Automatic" : $"{r:0.###} fps";
             EditorGUI.Row(paper, $"{id}_sampleRate", "Sample Rate", () =>
                 EditorGUI.NumericDropdown(paper, $"{id}_sampleRate_v", sampleRate,
-                    v => settings["animationSampleRate"] = new EchoObject(v), s_sampleRates, GetSampleRateLabel).Show());
+                    v => settings["animationSampleRate"] = new EchoObject(v), s_sampleRates, GetSampleRateLabel).Show(),
+                tooltip: "Resamples each clip at the given rate.\n\n" +
+                "Automatic: samples each clip at the rate it was authored at, or 30 fps if the source rate is not available.");
         }
 
         EditorGUI.SectionHeader(paper, $"{id}_h_clips", "Clips");

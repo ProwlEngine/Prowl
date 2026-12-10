@@ -89,7 +89,6 @@ public class AudioClipAssetEditor : ImportSettingsEditor
 
         DrawApplyRevertBar(paper, id, entry, asset);
     }
- 
 
     // ---- preview ------------------------------------------------------------------------------
 

@@ -72,7 +72,10 @@ public sealed class FrameRateTests
     {
         Model model = LoadGltf(Frames(rate, 0, 300));
 
-        Assert.Equal((float)rate, Assert.Single(model.AnimationClips).FrameRate);
+        float? inferred = Assert.Single(model.AnimationClips).FrameRate;
+
+        Assert.NotNull(inferred);
+        Assert.Equal(rate, inferred!.Value, 4);
     }
 
     [Fact]
@@ -114,6 +117,7 @@ public sealed class FrameRateTests
 
     // ---- BVH ----------------------------------------------------------------------------------
 
+    /// <summary>Loads a two-frame BVH of a single joint with the given frame time, written as it appears in the file.</summary>
     private static Model LoadBvh(string frameTime)
     {
         string bvh = $$"""
