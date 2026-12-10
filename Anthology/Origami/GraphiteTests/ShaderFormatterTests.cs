@@ -1,6 +1,8 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Runtime.CompilerServices;
+
 using Prowl.OrigamiUI;
 using Prowl.OrigamiUI.Graphite;
 
@@ -24,6 +26,19 @@ public class ShaderFormatterTests
     private static string Format(string text, bool shader = true) => Apply(text, ShaderFormatter.Format(text, shader));
 
     private static string Visible(string text) => new(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
+
+    /// <summary>
+    /// Finds the folder holding Anthology.slnx by walking up from this source file.
+    /// </summary>
+    private static string FindAnthologyRoot([CallerFilePath] string sourceFile = "")
+    {
+        for (string? dir = Path.GetDirectoryName(sourceFile); dir != null; dir = Path.GetDirectoryName(dir))
+        {
+            if (File.Exists(Path.Combine(dir, "Anthology.slnx")))
+                return dir;
+        }
+        throw new InvalidOperationException($"Could not find Anthology.slnx in any folder above '{sourceFile}'.");
+    }
 
     [Fact]
     public void IndentsWrapperAndGlslByBraces()
@@ -173,8 +188,7 @@ public class ShaderFormatterTests
     [Fact]
     public void RepositoryShadersFormatSafely()
     {
-        string root = AppContext.BaseDirectory;
-        while (!File.Exists(Path.Combine(root, "Anthology.slnx"))) root = Path.GetDirectoryName(root)!;
+        string root = FindAnthologyRoot();
 
         var files = Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories)
             .Where(f => f.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".glsl", StringComparison.OrdinalIgnoreCase))
