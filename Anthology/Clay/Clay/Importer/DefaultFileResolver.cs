@@ -15,7 +15,6 @@ public sealed class DefaultFileResolver : FileResolver
     public DefaultFileResolver(IEnumerable<string> additionalSearchDirectories) : base(additionalSearchDirectories) { }
 }
 
-
 /// <summary>
 /// Default <see cref="IFileResolver"/>: resolves relative paths against the directory of the
 /// source model, optionally searching additional fallback directories.

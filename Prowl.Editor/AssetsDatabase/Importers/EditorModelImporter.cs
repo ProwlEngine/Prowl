@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.IO;
 
-//using Prowl.Clay.Importer;
 using Prowl.Echo;
 using Prowl.Editor.Projects;
 using Prowl.Runtime;
@@ -251,7 +250,9 @@ internal sealed class EditorModelTextureResolver : IModelTextureResolver
     }
 }
 
-
+/// <summary>
+/// Resolves model-related file paths within the editor asset and package hierarchy.
+/// </summary>
 internal sealed class EditorModelFileResolver : ClayFileResolver
 {
     private readonly string _modelDirectory;
