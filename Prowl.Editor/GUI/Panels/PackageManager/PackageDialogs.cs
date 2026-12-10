@@ -255,10 +255,7 @@ internal static class AddFromAddressDialog
             else started(manager.Add(spec));
         }
 
-        void Action(string label)
-        {
-            if (dialog!.Buttons.Count > 0) dialog.Buttons[0] = (label, Submit, OrigamiVariant.Primary, Valid);
-        }
+        void Action(string label) => dialog!.Buttons[0].Label = label;
 
         dialog = Origami.Dialog(Loc.Get("pkg.add_github_title"), paper =>
         {
@@ -359,10 +356,12 @@ internal static class AddFromAddressDialog
                 if (trimmed.Length == 0) PackageDialogs.Hint(paper, "pkd_gh_ex", Loc.Get("pkg.github_examples"));
             }
 
+            // Last, so it sees any change the fields above made this frame.
+            dialog!.Buttons[0].Enabled = Valid();
             if (enter.Pressed(paper, dialog) && !clickOnly) Submit();
         }, 500);
 
-        dialog.Button(Loc.Get("pkg.add"), Submit, OrigamiVariant.Primary, enabled: Valid);
+        dialog.Button(Loc.Get("pkg.add"), Submit, OrigamiVariant.Primary);
         dialog.Button(Loc.Get("common.cancel"), Close);
         dialog.OnDismissed = _ => StopLookups();
         dialog.CloseOnEscape = true;
@@ -440,10 +439,11 @@ internal static class CreatePackageDialog
                         assemblies ? "package.json, README.md, Runtime/, Editor/" : "package.json, README.md", mono: true);
                 }
 
+            dialog!.Buttons[0].Enabled = Valid();
             if (enter.Pressed(paper, dialog)) Submit();
         }, 500);
 
-        dialog.Button(Loc.Get("pkg.create"), Submit, OrigamiVariant.Primary, enabled: Valid);
+        dialog.Button(Loc.Get("pkg.create"), Submit, OrigamiVariant.Primary);
         dialog.Button(Loc.Get("common.cancel"), () => Modal.Remove(dialog));
         dialog.CloseOnEscape = true;
         dialog.Icon = EditorIcons.FolderPlus_I;
@@ -476,10 +476,11 @@ internal static class TextPromptDialog
             Origami.TextField(paper, "pkd_tp_v", text, v => text = v)
                 .Placeholder(placeholder).Mono().AutoFocus().SelectAllOnFocus().Width(UnitValue.Stretch()).Error(problem).Show();
 
+            dialog!.Buttons[0].Enabled = Valid();
             if (enter.Pressed(paper, dialog)) Submit();
         }, 420);
 
-        dialog.Button(confirmLabel, Submit, OrigamiVariant.Primary, enabled: Valid);
+        dialog.Button(confirmLabel, Submit, OrigamiVariant.Primary);
         dialog.Button(Loc.Get("common.cancel"), () => Modal.Remove(dialog));
         dialog.CloseOnEscape = true;
     }

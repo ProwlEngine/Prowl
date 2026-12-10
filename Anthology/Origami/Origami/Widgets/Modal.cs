@@ -73,6 +73,28 @@ public interface IModal
 }
 
 /// <summary>
+/// A footer button of a <see cref="DialogModal"/>. Its members are read every frame, so a change shows on the next one.
+/// </summary>
+/// <param name="label">The text on the button.</param>
+/// <param name="onClick">Runs when the button is pressed.</param>
+/// <param name="variant">The button's style.</param>
+/// <param name="enabled">Whether the button can be pressed; <c>false</c> greys it out.</param>
+public sealed class DialogButton(string label, Action onClick, OrigamiVariant variant = OrigamiVariant.Default, bool enabled = true)
+{
+    /// <summary>The text on the button.</summary>
+    public string Label { get; set; } = label;
+
+    /// <summary>Runs when the button is pressed.</summary>
+    public Action OnClick { get; set; } = onClick;
+
+    /// <summary>The button's style.</summary>
+    public OrigamiVariant Variant { get; set; } = variant;
+
+    /// <summary>Whether the button can be pressed; <c>false</c> greys it out.</summary>
+    public bool Enabled { get; set; } = enabled;
+}
+
+/// <summary>
 /// Built-in dialog modal with title, content callback, and buttons.
 /// Covers the common "confirm / message / custom dialog" use cases.
 /// </summary>
@@ -88,7 +110,7 @@ public sealed class DialogModal : IModal
     public Action<Paper>? DrawContent;
 
     /// <summary>The footer buttons, in the order they are drawn. Add to it with <see cref="Button"/>.</summary>
-    public List<(string Label, Action OnClick, OrigamiVariant Variant, Func<bool>? Enabled)> Buttons = [];
+    public List<DialogButton> Buttons { get; } = [];
 
     /// <summary>The dialog's width in pixels.</summary>
     public float Width = 344f;
@@ -111,10 +133,15 @@ public sealed class DialogModal : IModal
     /// <summary>Optional leading vector icon in the title bar (host paints into the slot rect).</summary>
     public IOrigamiIcon? Icon;
 
-    /// <summary>Adds a footer button. <paramref name="enabled"/>, when given, is asked every frame; a false answer greys the button out.</summary>
-    public DialogModal Button(string label, Action onClick, OrigamiVariant variant = OrigamiVariant.Default, Func<bool>? enabled = null)
+    /// <summary>Adds a footer button.</summary>
+    /// <param name="label">The text on the button.</param>
+    /// <param name="onClick">Runs when the button is pressed.</param>
+    /// <param name="variant">The button's style.</param>
+    /// <param name="enabled">Whether the button can be pressed; <c>false</c> greys it out.</param>
+    /// <returns>This dialog, so calls can be chained.</returns>
+    public DialogModal Button(string label, Action onClick, OrigamiVariant variant = OrigamiVariant.Default, bool enabled = true)
     {
-        Buttons.Add((label, onClick, variant, enabled));
+        Buttons.Add(new DialogButton(label, onClick, variant, enabled));
         return this;
     }
 
@@ -252,17 +279,17 @@ public sealed class DialogModal : IModal
                 bool styled = Buttons.Exists(x => x.Variant != OrigamiVariant.Default);
                 for (int b = 0; b < Buttons.Count; b++)
                 {
-                    (string? label, Action? onClick, OrigamiVariant variant, Func<bool>? enabled) = Buttons[b];
-                    ButtonBuilder btn = Origami.Button(paper, $"{idp}_btn_{b}", label, onClick);
+                    DialogButton button = Buttons[b];
+                    ButtonBuilder btn = Origami.Button(paper, $"{idp}_btn_{b}", button.Label, button.OnClick);
                     if (embedded) btn.Small();
-                    if (enabled != null && !enabled()) btn.Disabled();
-                    bool primaryDefault = variant == OrigamiVariant.Primary
-                        || (!styled && variant == OrigamiVariant.Default && b == Buttons.Count - 1);
+                    if (!button.Enabled) btn.Disabled();
+                    bool primaryDefault = button.Variant == OrigamiVariant.Primary
+                        || (!styled && button.Variant == OrigamiVariant.Default && b == Buttons.Count - 1);
                     if (primaryDefault) btn.Primary().WithHandle(h => focusTarget = h);
-                    else if (variant == OrigamiVariant.Danger) btn.Danger().Soft();
-                    else if (variant == OrigamiVariant.Success) btn.Success();
-                    else if (variant == OrigamiVariant.Warning) btn.Warning();
-                    else if (variant == OrigamiVariant.Info) btn.Info();
+                    else if (button.Variant == OrigamiVariant.Danger) btn.Danger().Soft();
+                    else if (button.Variant == OrigamiVariant.Success) btn.Success();
+                    else if (button.Variant == OrigamiVariant.Warning) btn.Warning();
+                    else if (button.Variant == OrigamiVariant.Info) btn.Info();
                     btn.Show();
                     if (b == 0 && LeadingFirstButton && Buttons.Count > 1)
                         paper.Box($"{idp}_lead").Width(UnitValue.Stretch()).Height(1).IsNotInteractable();
