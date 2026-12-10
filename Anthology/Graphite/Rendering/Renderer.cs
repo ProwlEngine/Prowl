@@ -81,6 +81,9 @@ public sealed class RendererOptions
     /// </summary>
     public bool Meshlets = true;
 
+    /// <summary>Whether shadow views also cull their casters by meshlet, when <see cref="Meshlets"/> is on.</summary>
+    public bool ShadowMeshlets = true;
+
     /// <summary>
     /// When shader variants compile. Sync with Inline threading never draws a stand in, for golden images and tests.
     /// Players shipping only baked shaders pass a <see cref="BakedVariants"/> without a compiler as the compiler and use BakedOnly.
@@ -308,7 +311,7 @@ public sealed class Renderer : IDisposable
         _materials = new MaterialSystem(device, _store, Textures) { Reporter = Report };
         _globals = new GlobalRegistry(device, _store, Textures) { Reporter = Report };
         _programs.Reporter = Report;
-        _frame = new FramePipeline(device, _store, compiler, _uploader, _geometry, _materials, _globals, _programs, Resources, this, Report, _options.Compile) { OcclusionCulling = _options.OcclusionCulling, Meshlets = _options.Meshlets };
+        _frame = new FramePipeline(device, _store, compiler, _uploader, _geometry, _materials, _globals, _programs, Resources, this, Report, _options.Compile) { OcclusionCulling = _options.OcclusionCulling, Meshlets = _options.Meshlets, ShadowMeshlets = _options.ShadowMeshlets };
         ColorPrecision = _options.ColorPrecision;
         ShadowPrecision = _options.ShadowPrecision;
         ReflectionPrecision = _options.ReflectionPrecision;
@@ -756,6 +759,16 @@ public sealed class Renderer : IDisposable
     {
         get => _frame.Meshlets;
         set => _frame.Meshlets = value;
+    }
+
+    /// <summary>
+    /// Whether shadow views cull their casters by meshlet too, when <see cref="Meshlets"/> is on. Starts at
+    /// <see cref="RendererOptions.ShadowMeshlets"/>.
+    /// </summary>
+    public bool ShadowMeshlets
+    {
+        get => _frame.ShadowMeshlets;
+        set => _frame.ShadowMeshlets = value;
     }
 
     /// <summary>

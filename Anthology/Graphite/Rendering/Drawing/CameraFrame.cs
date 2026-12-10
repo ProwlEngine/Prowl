@@ -347,13 +347,16 @@ internal sealed class CameraFrame : IDisposable
     public readonly GpuArray Commands;
 
     /// <summary>
-    /// The prepass's meshlet culling, see Graphite/Internal/MeshletCull.glsl: chunks the cull handed on, each draw call's
+    /// The meshlet culling of <see cref="MeshletList"/>, see Graphite/Internal/MeshletCull.glsl: chunks the cull handed on, each draw call's
     /// region of run commands and their records, the region of each command, and the dispatch size and region counts.
     /// </summary>
     public readonly GpuArray MeshletWork, MeshletRegions, CommandRegions, MeshletState;
 
-    /// <summary>The prepass calls drawing runs of meshlets after their own commands: the call, its region's first command and room.</summary>
+    /// <summary>The calls of <see cref="MeshletList"/> drawing runs of meshlets after their own commands: the call, its region's first command and room.</summary>
     public readonly List<(int Call, int FirstCommand, int Capacity)> MeshletCalls = [];
+
+    /// <summary>The list the view culls by meshlet: its prepass, or a shadow view's casters.</summary>
+    public DrawList? MeshletList { get; private set; }
 
     /// <summary>Run commands each chunk handed on may write, a run being consecutive meshlets in view.</summary>
     public const int MeshletRuns = 4;
@@ -713,29 +716,43 @@ internal sealed class CameraFrame : IDisposable
         PrepareCull(uploader);
     }
 
-    // Each prepass call the GPU culls whose program keeps its vertices gets a region: room for a record and an instance
-    // per instance word of its commands, which the run commands of one chunk share, and MeshletRuns run commands per word.
-    // Run commands follow every list's commands, records and instances the records and instances of the lists
+    // The list a view culls by meshlet: its prepass, else a shadow view's casters when shadows cull by meshlet
+    private DrawList? MeshletListOf()
+    {
+        if (!_frame.Meshlets || !_device.Features.DrawIndirectCount || !_device.Features.MultiDrawIndirect)
+            return null;
+        if (Prepass.Gpu != null)
+            return Prepass;
+        if (Desc.Kind == ViewKind.Shadow && _frame.ShadowMeshlets && FindList(PassType.ShadowCaster) is { Gpu: not null } casters)
+            return casters;
+        return null;
+    }
+
+    // Each call of the meshlet list the GPU culls whose program keeps its vertices gets a region: room for a record and
+    // an instance per instance word of its commands, which the run commands of one chunk share, and MeshletRuns run
+    // commands per word. Run commands follow every list's commands, records and instances the records and instances of
+    // the lists
     private (int Runs, int Entries) PlanMeshlets(int commands, uint instanceEnd)
     {
         MeshletCalls.Clear();
-        if (!_frame.Meshlets || !_device.Features.DrawIndirectCount || !_device.Features.MultiDrawIndirect || Prepass.Gpu is not { } segment)
+        MeshletList = MeshletListOf();
+        if (MeshletList is not { Gpu: { } segment } list)
             return (0, 0);
 
         if (_commandRegions.Length < commands)
             _commandRegions = new uint[commands * 2];
         Array.Clear(_commandRegions, 0, commands);
-        int listBase = CommandBases[0], segmentEnd = segment.FirstCommand + segment.CommandCount, runs = 0, entries = 0;
-        for (int c = 0; c < Prepass.Calls.Count; c++)
+        int listBase = CommandBases[Lists.IndexOf(list)], segmentEnd = segment.FirstCommand + segment.CommandCount, runs = 0, entries = 0;
+        for (int c = 0; c < list.Calls.Count; c++)
         {
-            DrawCall call = Prepass.Calls[c];
+            DrawCall call = list.Calls[c];
             if (call.FirstCommand < segment.FirstCommand || call.FirstCommand >= segmentEnd || !_frame.DrawPrograms.KeepsVertices(call.Program))
                 continue;
             int room = 0;
             for (int i = call.FirstCommand; i < call.FirstCommand + call.CommandCount; i++)
             {
-                uint next = i + 1 < segmentEnd ? Prepass.Records[i + 1].FirstInstance : segment.Words;
-                room += (int)(next - Prepass.Records[i].FirstInstance);
+                uint next = i + 1 < segmentEnd ? list.Records[i + 1].FirstInstance : segment.Words;
+                room += (int)(next - list.Records[i].FirstInstance);
             }
             if (room == 0)
                 continue;
@@ -826,7 +843,8 @@ internal sealed class CameraFrame : IDisposable
         uint objects = Math.Min((uint)world.Capacity, world.CullObjects.Count);
         bool keeps = view.Lod.State != null;
         (_cullWords[180], _cullWords[181], _cullWords[182], _cullWords[183]) = (objects, (uint)lists, CullStamp, keeps ? 1u : 0);
-        floats[OcclusionWords + 24] = view.Lod.MinSize;
+        Float4x4 projection = Desc.Layers[0].Projection;
+        (floats[OcclusionWords + 24], floats[OcclusionWords + 25], floats[OcclusionWords + 26]) = (view.Lod.MinSize, MathF.Abs(projection.C1.Y), projection.C2.W == 0 ? 1f : 0f);
         if (view.Receivers is { } receivers)
         {
             (floats[OcclusionWords + 28], floats[OcclusionWords + 29], floats[OcclusionWords + 30], floats[OcclusionWords + 31]) = (receivers.Center.X, receivers.Center.Y, receivers.Center.Z, receivers.Radius);
@@ -857,7 +875,7 @@ internal sealed class CameraFrame : IDisposable
             int at = 184 + slot * 8;
             uint role = !Occludes ? 0u : Lists[l] == Prepass ? 1u : Lists[l] == PrepassLate ? 2u : 0u;
             (_cullWords[at], _cullWords[at + 1], _cullWords[at + 2]) = ((uint)segment.Pass, (uint)(CommandBases[l] + segment.FirstCommand), role);
-            _cullWords[at + 3] = Lists[l] == Prepass && MeshletCalls.Count > 0 ? 1u : 0;
+            _cullWords[at + 3] = Lists[l] == MeshletList && MeshletCalls.Count > 0 ? 1u : 0;
             (_cullWords[at + 4], _cullWords[at + 5], _cullWords[at + 6]) = ((uint)mapBase, segment.Fades ? 1u : 0, segment.Fades ? (uint)(segment.MapLength / 2) : 0);
             Array.Copy(segment.Map, 0, _maps, mapBase, segment.MapLength);
             mapBase += segment.MapLength;

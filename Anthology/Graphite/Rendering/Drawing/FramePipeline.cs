@@ -137,6 +137,9 @@ internal sealed partial class FramePipeline : IDisposable
     /// <summary>Whether views that cull on the GPU cull their prepass by meshlet.</summary>
     public bool Meshlets { get; set; } = true;
 
+    /// <summary>Whether shadow views that cull on the GPU also cull their casters by meshlet, when <see cref="Meshlets"/> is on.</summary>
+    public bool ShadowMeshlets { get; set; } = true;
+
     /// <summary>
     /// Whether camera views keep drawing what the GPU cull found when this was turned on, as their cameras move on, to see
     /// what culling leaves out from elsewhere. Renderables the CPU culls are not frozen.

@@ -151,7 +151,7 @@ internal sealed class SceneDrawer(FramePipeline frame, CameraFrame camera)
         uint stride = (uint)Marshal.SizeOf<IndirectDrawIndexedArguments>();
         bool multiDraw = frame.Device.Features.MultiDrawIndirect;
         bool shadow = camera.Desc.Kind == ViewKind.Shadow;
-        bool meshlets = list == camera.Prepass && camera.MeshletCalls.Count > 0;
+        bool meshlets = list == camera.MeshletList && camera.MeshletCalls.Count > 0;
         int region = 0;
         for (int c = 0; c < list.Calls.Count; c++)
         {

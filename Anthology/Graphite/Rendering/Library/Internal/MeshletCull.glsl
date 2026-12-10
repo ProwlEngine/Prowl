@@ -1,4 +1,4 @@
-// The meshlet cull of one view's prepass, after Graphite/Internal/Cull.glsl handed it the chunks with meshlets of the
+// The meshlet cull of one view's prepass or shadow casters, after Graphite/Internal/Cull.glsl handed it the chunks with meshlets of the
 // calls that may cull them. A group a chunk tests its meshlets' boxes against the view. A chunk keeping most of its
 // triangles, or more meshlets than a group tests, draws whole through its bucket's command as the cull would have.
 // Otherwise every run of consecutive meshlets in view becomes a command of its call's region, drawing that run of the
@@ -21,7 +21,8 @@ Compute
     shared uint sKept[MaxMeshlets / 32u];
     shared uint sTriangles;
 
-    // A meshlet's box under the renderable's transform, relative to the camera
+    // Whether a meshlet's box under the renderable's transform, relative to the camera, is in view and its shadow can
+    // reach where a cascade is read
     bool MeshletVisible(uint index, uint meshlet)
     {
         uint at = meshlet * MeshletWords;
@@ -30,7 +31,7 @@ Compute
         vec4 r0 = transforms[index * 4u], r1 = transforms[index * 4u + 1u], r2 = transforms[index * 4u + 2u], rest = transforms[index * 4u + 3u];
         vec3 center = vec3(dot(r0.xyz, c), dot(r1.xyz, c), dot(r2.xyz, c)) + (vec3(r0.w, r1.w, r2.w) - view.cameraHigh.xyz) + (rest.xyz - view.cameraLow.xyz);
         vec3 extents = vec3(dot(abs(r0.xyz), e), dot(abs(r1.xyz), e), dot(abs(r2.xyz), e));
-        return Box(center, extents);
+        return Box(center, extents) && ReachesReceivers(center, length(extents));
     }
 
     bool Kept(uint m) { return (sKept[m >> 5u] & (1u << (m & 31u))) != 0u; }

@@ -37,6 +37,7 @@ internal sealed class DemoWindow
     private int _startScene;
     private bool _freeze;
     private bool _noMeshlets;
+    private bool _noShadowMeshlets;
     private float? _hour;
     private bool _noBloom;
     private bool _noTonemap;
@@ -110,6 +111,8 @@ internal sealed class DemoWindow
                 _freeze = true;
             else if (args[i] == "--nomeshlets")
                 _noMeshlets = true;
+            else if (args[i] == "--noshadowmeshlets")
+                _noShadowMeshlets = true;
             else if (args[i] == "--frames" && i + 1 < args.Length)
                 _shotFrames = int.Parse(args[++i]);
             else if (args[i] == "--size" && i + 1 < args.Length)
@@ -161,6 +164,7 @@ internal sealed class DemoWindow
         _demo.Bloom.Enabled = !_noBloom;
         _demo.Tonemap.Enabled = !_noTonemap;
         _demo.Renderer.Meshlets = !_noMeshlets;
+        _demo.Renderer.ShadowMeshlets = !_noShadowMeshlets;
         SelectScene(Math.Clamp(_startScene, 0, 8));
         if (_decal)
             _scene.World.AddDecal(new DecalDesc { Transform = Double4x4.CreateTranslation(new Double3(0, 0, 0)) * Double4x4.CreateScale(6, 6, 6) * Double4x4.RotateX(Math.PI / 2), Color = new Float4(1f, 0.25f, 0.1f, 0.8f) });

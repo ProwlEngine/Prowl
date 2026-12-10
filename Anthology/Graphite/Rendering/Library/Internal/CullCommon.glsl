@@ -36,7 +36,8 @@ layout(set = 0, binding = 6, std430) readonly buffer Cull_View
                            // that draws everything in its frustum as the words hold nothing yet
     vec4 screen;           // width, height and their reciprocals, in pixels
     mat4 viewProjection;   // camera relative and without jitter
-    vec4 cull;             // the screen size below which nothing draws, 0 for none, then unused
+    vec4 cull;             // the screen size below which nothing draws, 0 for none, the projection's height scale and 1 when
+                           // orthographic, for the meshlet cull's sizes, then unused
     vec4 receiverSphere;   // a cascade's sphere relative to the camera, radius 0 for a view without receivers
     vec4 receiverLight;    // the way the light travels, then how many receiver planes there are as uint bits
     vec4 receiverPlanes[6];
@@ -77,6 +78,13 @@ const uint CullEarlyRole = 1u, CullLateRole = 2u;
 const uint VisibleBit = 0x80000000u, CandidateBit = 0x40000000u, EarlyBit = 0x20000000u;
 
 uint LayerPlanes(uint layer) { return view.layerPlanes[layer / 4u][layer % 4u]; }
+
+// A span at a point relative to the camera, as a share of the view's height
+float ScreenShare(vec3 center, float span)
+{
+    float size = span * view.cull.y;
+    return view.cull.z != 0.0 ? size : size / max(length(center), 1e-6);
+}
 
 // Whether a sphere relative to the camera lies wholly inside one layer
 bool SphereInside(vec3 center, float radius)
@@ -263,10 +271,7 @@ bool HandOn(uint word, uint command)
         return false;
     vec3 center, extents;
     ChunkBox(word & 0xFFFFFFu, chunk, center, extents);
-    float size = 2.0 * length(extents) * view.lod.x;
-    if (view.levels.w == 0)
-        size /= max(length(center), 1e-6);
-    if (size < MinMeshletScreen || BoxShare(center, extents) > MaxMeshletShare)
+    if (ScreenShare(center, 2.0 * length(extents)) < MinMeshletScreen || BoxShare(center, extents) > MaxMeshletShare)
         return false;
     uint at = atomicAdd(meshletState[MeshletWorkCount], 1u);
     if (at >= meshletState[3])
@@ -344,7 +349,7 @@ uint Cull(uint index)
         size /= max(length((centerHigh.xyz - view.lodHigh.xyz) + (centerLow.xyz - view.lodLow.xyz)), 1e-6);
     if (size < view.cull.x)
         return 0u;
-    uint meshlets = size >= MinMeshletScreen && !SphereInside(relative, centerHigh.w) ? MeshletBit : 0u;
+    uint meshlets = ScreenShare(relative, centerHigh.w) >= MinMeshletScreen && !SphereInside(relative, centerHigh.w) ? MeshletBit : 0u;
 
     uint levels = shapes[shape] & 0xFFu;
     bool keeps = view.counts.w != 0u, kept = false;
