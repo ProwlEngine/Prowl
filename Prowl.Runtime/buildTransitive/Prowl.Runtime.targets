@@ -1,0 +1,24 @@
+<Project>
+
+  <!-- References each enabled ProwlPackage from the package's prowl/ folder.
+       A direct PackageReference to a package's NuGet id replaces the bundled copy. -->
+  <Target Name="ProwlReferencePackages" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <_ProwlUnknown Include="@(ProwlPackage)" Exclude="@(_ProwlBundled)" />
+      <_ProwlDisabled Include="@(_ProwlBundled)" Exclude="@(ProwlPackage)" />
+      <_ProwlEnabled Include="@(_ProwlBundled)" />
+      <_ProwlEnabled Remove="@(_ProwlDisabled)" />
+      <_ProwlById Include="@(_ProwlEnabled->'%(NuGetId)')" />
+      <_ProwlById Remove="@(PackageReference)" />
+    </ItemGroup>
+
+    <Error Condition="'@(_ProwlUnknown)' != ''"
+           Text="Prowl.Runtime does not bundle the ProwlPackage @(_ProwlUnknown, ', '). It bundles: @(_ProwlBundled, ', ')." />
+
+    <ItemGroup>
+      <_ProwlAssembly Include="$(MSBuildThisFileDirectory)../prowl/%(_ProwlById.Package)/lib/*.dll" Condition="'@(_ProwlById)' != ''" />
+      <Reference Include="@(_ProwlAssembly->'%(Filename)')" HintPath="%(FullPath)" />
+    </ItemGroup>
+  </Target>
+
+</Project>
