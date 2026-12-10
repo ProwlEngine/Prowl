@@ -29,6 +29,6 @@ Compute
         if (hidden || (word & CandidateBit) == 0u)
             return;
         uint result = word & 0xFFFFFFu;
-        EmitLists(index, objects[index].x - 1u, result & 0xFFu, int((result >> 8) & 0xFFu) - 1, (result >> 16) & 0xFFu, CullEarlyRole);
+        EmitLists(index, objects[index].x - 1u, result & 0xFFu, int((result >> 8) & 0xFFu) - 1, (result >> 16) & 0xFFu, CullEarlyRole, false);
     }
 }

@@ -229,13 +229,29 @@ internal sealed class DrawPrograms
 
     private readonly Dictionary<ushort, (bool Draws, bool Cutout)> _earlyDepth = [];
     private readonly Dictionary<ushort, bool> _fragmentDepth = [];
+    private readonly Dictionary<ushort, bool> _keepsVertices = [];
 
     public DrawPrograms() => Freed += _ =>
     {
         _prepassed.Clear();
         _earlyDepth.Clear();
         _fragmentDepth.Clear();
+        _keepsVertices.Clear();
     };
+
+    /// <summary>Whether a program draws its mesh's vertices where they are, through the standard vertex stage with no vertex function, so its meshlets' boxes hold them.</summary>
+    public bool KeepsVertices(ushort id)
+    {
+        if (!_keepsVertices.TryGetValue(id, out bool keeps))
+        {
+            DrawProgram program = _programs[id];
+            string source = program.Shader.Definition.Passes![program.PassIndex].Source;
+            keeps = source.Contains("Graphite/Standard/StandardVertex.glsl", StringComparison.Ordinal)
+                && !source.Contains("GRAPHITE_SURFACE_VERTEX_FUNCTION", StringComparison.Ordinal);
+            _keepsVertices[id] = keeps;
+        }
+        return keeps;
+    }
 
     /// <summary>Whether a program's pass sets its fragments' depth itself rather than taking its geometry's.</summary>
     public bool WritesFragmentDepth(ushort id)

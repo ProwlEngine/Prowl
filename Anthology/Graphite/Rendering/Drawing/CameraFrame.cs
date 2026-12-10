@@ -345,6 +345,23 @@ internal sealed class CameraFrame : IDisposable
     public readonly GpuArray Instances;
     public readonly GpuArray Records;
     public readonly GpuArray Commands;
+
+    /// <summary>
+    /// The prepass's meshlet culling, see Graphite/Internal/MeshletCull.glsl: chunks the cull handed on, each draw call's
+    /// region of run commands and their records, the region of each command, and the dispatch size and region counts.
+    /// </summary>
+    public readonly GpuArray MeshletWork, MeshletRegions, CommandRegions, MeshletState;
+
+    /// <summary>The prepass calls drawing runs of meshlets after their own commands: the call, its region's first command and room.</summary>
+    public readonly List<(int Call, int FirstCommand, int Capacity)> MeshletCalls = [];
+
+    /// <summary>Run commands each chunk handed on may write, a run being consecutive meshlets in view.</summary>
+    public const int MeshletRuns = 4;
+
+    /// <summary>Words of <see cref="MeshletState"/> before the region counts: the dispatch size, the work capacity and count.</summary>
+    public const int MeshletStateHeader = 8;
+
+    private uint[] _meshletRegions = [], _commandRegions = [], _meshletState = [];
     public readonly GpuArray ViewBlocks;
 
     /// <summary>What the view builds each spatial set's trees into, by the set's slot, made the first time it sees one.</summary>
@@ -433,6 +450,10 @@ internal sealed class CameraFrame : IDisposable
         Instances = _tables.Array("Instances");
         Records = _tables.Array("Records");
         Commands = _tables.Array("Commands", BufferUsage.IndirectBuffer);
+        MeshletWork = _tables.Array("MeshletWork");
+        MeshletRegions = _tables.Array("MeshletRegions");
+        CommandRegions = _tables.Array("CommandRegions");
+        MeshletState = _tables.Array("MeshletState", BufferUsage.IndirectBuffer);
         ViewBlocks = _tables.Array("ViewBlocks");
         SpatialRoots = _tables.Array("SpatialRoots");
         Cascades = _tables.Array("Cascades");
@@ -556,6 +577,10 @@ internal sealed class CameraFrame : IDisposable
         Buffers.Add(Instances.Persistent);
         Buffers.Add(Records.Persistent);
         Buffers.Add(Commands.Persistent);
+        Buffers.Add(MeshletState.Persistent);
+        Buffers.Add(MeshletWork.Persistent);
+        Buffers.Add(MeshletRegions.Persistent);
+        Buffers.Add(CommandRegions.Persistent);
         Buffers.Add(ViewBlocks.Persistent);
         Buffers.Add(SpatialRoots.Persistent);
         Buffers.Add(Cascades.Persistent);
@@ -671,12 +696,69 @@ internal sealed class CameraFrame : IDisposable
             gpuBase += list.Gpu?.Words ?? 0;
         }
         uint gpuWords = gpuBase - (uint)instances;
+        (int runs, int entries) = PlanMeshlets(commands, (uint)instances + gpuWords);
+        uint stride = (uint)Marshal.SizeOf<IndirectDrawIndexedArguments>();
 
-        Commands.Write<IndirectDrawIndexedArguments>(uploader, _commands.AsSpan(0, commands));
-        Records.Write<DrawRecord>(uploader, _records.AsSpan(0, commands));
-        Instances.Write<uint>(uploader, _instances.AsSpan(0, instances), ((uint)instances + gpuWords) * 4);
+        Commands.Write<IndirectDrawIndexedArguments>(uploader, _commands.AsSpan(0, commands), (uint)(commands + runs) * stride);
+        Records.Write<DrawRecord>(uploader, _records.AsSpan(0, commands), (uint)(commands + entries) * (uint)Marshal.SizeOf<DrawRecord>());
+        Instances.Write<uint>(uploader, _instances.AsSpan(0, instances), ((uint)instances + gpuWords + (uint)entries) * 4);
+        if (MeshletCalls.Count > 0)
+        {
+            MeshletRegions.Write<uint>(uploader, _meshletRegions.AsSpan(0, MeshletCalls.Count * 8));
+            CommandRegions.Write<uint>(uploader, _commandRegions.AsSpan(0, commands));
+            MeshletState.Write<uint>(uploader, _meshletState.AsSpan(0, MeshletStateHeader + MeshletCalls.Count * 2));
+            MeshletWork.Reserve((uint)entries * 8);
+        }
         ViewBlocks.Write<ViewBlock>(uploader, blocks);
         PrepareCull(uploader);
+    }
+
+    // Each prepass call the GPU culls whose program keeps its vertices gets a region: room for a record and an instance
+    // per instance word of its commands, which the run commands of one chunk share, and MeshletRuns run commands per word.
+    // Run commands follow every list's commands, records and instances the records and instances of the lists
+    private (int Runs, int Entries) PlanMeshlets(int commands, uint instanceEnd)
+    {
+        MeshletCalls.Clear();
+        if (!_frame.Meshlets || !_device.Features.DrawIndirectCount || !_device.Features.MultiDrawIndirect || Prepass.Gpu is not { } segment)
+            return (0, 0);
+
+        if (_commandRegions.Length < commands)
+            _commandRegions = new uint[commands * 2];
+        Array.Clear(_commandRegions, 0, commands);
+        int listBase = CommandBases[0], segmentEnd = segment.FirstCommand + segment.CommandCount, runs = 0, entries = 0;
+        for (int c = 0; c < Prepass.Calls.Count; c++)
+        {
+            DrawCall call = Prepass.Calls[c];
+            if (call.FirstCommand < segment.FirstCommand || call.FirstCommand >= segmentEnd || !_frame.DrawPrograms.KeepsVertices(call.Program))
+                continue;
+            int room = 0;
+            for (int i = call.FirstCommand; i < call.FirstCommand + call.CommandCount; i++)
+            {
+                uint next = i + 1 < segmentEnd ? Prepass.Records[i + 1].FirstInstance : segment.Words;
+                room += (int)(next - Prepass.Records[i].FirstInstance);
+            }
+            if (room == 0)
+                continue;
+            for (int i = call.FirstCommand; i < call.FirstCommand + call.CommandCount; i++)
+                _commandRegions[listBase + i] = (uint)MeshletCalls.Count + 1;
+
+            int region = MeshletCalls.Count;
+            if (_meshletRegions.Length < (region + 1) * 8)
+                Array.Resize(ref _meshletRegions, Math.Max(64, (region + 1) * 16));
+            int at = region * 8;
+            (_meshletRegions[at], _meshletRegions[at + 1]) = ((uint)(commands + runs), (uint)(room * MeshletRuns));
+            (_meshletRegions[at + 2], _meshletRegions[at + 3], _meshletRegions[at + 4]) = ((uint)(commands + entries), (uint)room, instanceEnd + (uint)entries);
+            MeshletCalls.Add((c, commands + runs, room * MeshletRuns));
+            runs += room * MeshletRuns;
+            entries += room;
+        }
+
+        int words = MeshletStateHeader + MeshletCalls.Count * 2;
+        if (_meshletState.Length < words)
+            _meshletState = new uint[words * 2];
+        Array.Clear(_meshletState, 0, words);
+        (_meshletState[1], _meshletState[2], _meshletState[3]) = (1, 1, (uint)entries);
+        return (runs, entries);
     }
 
     // The view as the GPU cull reads it, see Graphite/Internal/Cull.glsl
@@ -775,6 +857,7 @@ internal sealed class CameraFrame : IDisposable
             int at = 184 + slot * 8;
             uint role = !Occludes ? 0u : Lists[l] == Prepass ? 1u : Lists[l] == PrepassLate ? 2u : 0u;
             (_cullWords[at], _cullWords[at + 1], _cullWords[at + 2]) = ((uint)segment.Pass, (uint)(CommandBases[l] + segment.FirstCommand), role);
+            _cullWords[at + 3] = Lists[l] == Prepass && MeshletCalls.Count > 0 ? 1u : 0;
             (_cullWords[at + 4], _cullWords[at + 5], _cullWords[at + 6]) = ((uint)mapBase, segment.Fades ? 1u : 0, segment.Fades ? (uint)(segment.MapLength / 2) : 0);
             Array.Copy(segment.Map, 0, _maps, mapBase, segment.MapLength);
             mapBase += segment.MapLength;
@@ -821,7 +904,7 @@ internal sealed class CameraFrame : IDisposable
             (state as IDisposable)?.Dispose();
         ViewTable.Dispose();
         Shadows.Dispose();
-        foreach (GpuArray array in new[] { Instances, Records, Commands, ViewBlocks, SpatialRoots, Cascades, CullView, CullMaps, BinSpheres })
+        foreach (GpuArray array in new[] { Instances, Records, Commands, ViewBlocks, SpatialRoots, Cascades, CullView, CullMaps, BinSpheres, MeshletWork, MeshletRegions, CommandRegions, MeshletState })
             array.Release();
         _cullState.Release(_frame.Store);
         _occlusion.Release(_frame.Store);

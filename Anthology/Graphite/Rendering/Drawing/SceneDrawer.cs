@@ -151,8 +151,11 @@ internal sealed class SceneDrawer(FramePipeline frame, CameraFrame camera)
         uint stride = (uint)Marshal.SizeOf<IndirectDrawIndexedArguments>();
         bool multiDraw = frame.Device.Features.MultiDrawIndirect;
         bool shadow = camera.Desc.Kind == ViewKind.Shadow;
-        foreach (DrawCall call in list.Calls)
+        bool meshlets = list == camera.Prepass && camera.MeshletCalls.Count > 0;
+        int region = 0;
+        for (int c = 0; c < list.Calls.Count; c++)
         {
+            DrawCall call = list.Calls[c];
             frame.CountDraw(shadow, call.CommandCount);
             GraphicsProgram? program = frame.Programs.Get(call.Program, call.Mirrored != camera.Mirrored, camera.KeywordSet);
             if (program == null)
@@ -179,8 +182,18 @@ internal sealed class SceneDrawer(FramePipeline frame, CameraFrame camera)
                 cmd.DrawIndexedIndirect(camera.Commands.Buffer, offset, (uint)call.CommandCount, stride);
             else
             {
-                for (int c = 0; c < call.CommandCount; c++)
-                    cmd.DrawIndexedIndirect(camera.Commands.Buffer, offset + (uint)c * stride, 1, stride);
+                for (int i = 0; i < call.CommandCount; i++)
+                    cmd.DrawIndexedIndirect(camera.Commands.Buffer, offset + (uint)i * stride, 1, stride);
+            }
+
+            // The runs of meshlets the meshlet cull wrote for the call, up to their count
+            while (meshlets && region < camera.MeshletCalls.Count && camera.MeshletCalls[region].Call < c)
+                region++;
+            if (meshlets && region < camera.MeshletCalls.Count && camera.MeshletCalls[region].Call == c)
+            {
+                (_, int firstCommand, int capacity) = camera.MeshletCalls[region];
+                cmd.DrawIndexedIndirectCount(camera.Commands.Buffer, (uint)firstCommand * stride, camera.MeshletState.Buffer,
+                    (uint)(CameraFrame.MeshletStateHeader + region * 2) * 4, (uint)capacity, stride);
             }
             if (group)
                 cmd.PopDebugGroup();

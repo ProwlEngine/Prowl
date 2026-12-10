@@ -9,17 +9,21 @@ namespace Prowl.Graphite.Rendering;
 /// Fills the commands the GPU cull owns in every view culled this frame, one dispatch a view that culls, counts each
 /// command's instances and writes them where its record starts them, see Graphite/Internal/Cull.glsl. After the upload
 /// and before the views. A view that culls what is hidden fills the rest from its own graph once its early depth is
-/// drawn, see <see cref="RecordLate"/>.
+/// drawn, see <see cref="RecordLate"/>. Views culling their prepass by meshlet then test the chunks the cull handed on,
+/// see Graphite/Internal/MeshletCull.glsl.
 /// </summary>
-internal sealed class GpuCullPass(LazyCompute program, LazyCompute late, GeometryPool geometry) : IDisposable
+internal sealed class GpuCullPass(LazyCompute program, LazyCompute late, LazyCompute meshlets, GeometryPool geometry) : IDisposable
 {
     private static readonly PropertyID s_objects = "Cull_Objects", s_shapes = "Cull_Shapes", s_bounds = "Cull_Bounds",
         s_transforms = "Cull_Transforms", s_chunks = "Cull_Chunks", s_view = "Cull_View", s_maps = "Cull_Maps", s_commands = "Cull_Commands",
-        s_records = "Cull_Records", s_instances = "Cull_Instances", s_state = "Cull_State", s_occlusion = "Cull_Occlusion", s_hiZ = "Cull_HiZ";
+        s_records = "Cull_Records", s_instances = "Cull_Instances", s_state = "Cull_State", s_occlusion = "Cull_Occlusion", s_hiZ = "Cull_HiZ",
+        s_commandRegions = "Cull_CommandRegions", s_meshletWork = "Cull_MeshletWork", s_meshletState = "Cull_MeshletState",
+        s_meshlets = "Cull_Meshlets", s_meshletRegions = "Cull_MeshletRegions";
+
 
     private const uint MaxGroups = 65535;
 
-    private readonly PropertySet _properties = new(), _lateProperties = new();
+    private readonly PropertySet _properties = new(), _lateProperties = new(), _meshletProperties = new();
     private readonly HashSet<DeviceBuffer> _declared = [];
 
     /// <summary>The views whose lists the GPU cull fills this frame.</summary>
@@ -44,6 +48,7 @@ internal sealed class GpuCullPass(LazyCompute program, LazyCompute late, Geometr
             }
 
             Read(geometry.Chunks.Buffer);
+            Read(geometry.Meshlets.Buffer);
             foreach (CameraFrame camera in Cameras)
             {
                 RenderWorld.RenderSide world = camera.World.World.Render;
@@ -53,7 +58,11 @@ internal sealed class GpuCullPass(LazyCompute program, LazyCompute late, Geometr
                 Read(world.Transforms.Buffer);
                 Read(camera.CullView.Buffer);
                 Read(camera.CullMaps.Buffer);
-                Read(camera.Records.Buffer);
+                Read(camera.CommandRegions.Buffer);
+                Read(camera.MeshletRegions.Buffer);
+                Write(camera.MeshletWork.Buffer);
+                Write(camera.MeshletState.Buffer);
+                Write(camera.Records.Buffer);
                 Write(camera.Commands.Buffer);
                 Write(camera.Instances.Buffer);
                 if (camera.CullState != null)
@@ -68,8 +77,27 @@ internal sealed class GpuCullPass(LazyCompute program, LazyCompute late, Geometr
     {
         CommandBuffer cmd = context.Command;
         cmd.SetComputeShader(program.Program);
+        bool anyMeshlets = false;
         foreach (CameraFrame camera in Cameras)
+        {
             Dispatch(cmd, camera, _properties);
+            anyMeshlets |= camera.MeshletCalls.Count > 0;
+        }
+        if (!anyMeshlets)
+            return;
+
+        cmd.ComputeBarrier();
+        cmd.SetComputeShader(meshlets.Program);
+        foreach (CameraFrame camera in Cameras)
+        {
+            if (camera.MeshletCalls.Count == 0)
+                continue;
+            _meshletProperties.SetBuffer(s_meshlets, geometry.Meshlets.Buffer);
+            _meshletProperties.SetBuffer(s_meshletRegions, camera.MeshletRegions.Buffer);
+            Bind(camera, _meshletProperties);
+            cmd.SetProperties(_meshletProperties);
+            cmd.DispatchIndirect(camera.MeshletState.Buffer, 0);
+        }
     }
 
     /// <summary>
@@ -85,6 +113,13 @@ internal sealed class GpuCullPass(LazyCompute program, LazyCompute late, Geometr
 
     private void Dispatch(CommandBuffer cmd, CameraFrame camera, PropertySet properties)
     {
+        Bind(camera, properties);
+        cmd.SetProperties(properties);
+        cmd.Dispatch(Math.Clamp((camera.CullObjects + 63) / 64, 1, MaxGroups), 1, 1);
+    }
+
+    private void Bind(CameraFrame camera, PropertySet properties)
+    {
         RenderWorld.RenderSide world = camera.World.World.Render;
         properties.SetBuffer(s_objects, world.CullObjects.Buffer);
         properties.SetBuffer(s_shapes, world.CullShapes.Buffer);
@@ -99,13 +134,15 @@ internal sealed class GpuCullPass(LazyCompute program, LazyCompute late, Geometr
         // A view keeping no LOD state or culling nothing hidden never touches those bindings, which still need a buffer they may write
         properties.SetBuffer(s_state, camera.CullState ?? camera.Instances.Buffer);
         properties.SetBuffer(s_occlusion, camera.Occlusion ?? camera.Instances.Buffer);
-        cmd.SetProperties(properties);
-        cmd.Dispatch(Math.Clamp((camera.CullObjects + 63) / 64, 1, MaxGroups), 1, 1);
+        properties.SetBuffer(s_commandRegions, camera.CommandRegions.Buffer);
+        properties.SetBuffer(s_meshletWork, camera.MeshletWork.Buffer);
+        properties.SetBuffer(s_meshletState, camera.MeshletState.Buffer);
     }
 
     public void Dispose()
     {
         program.Dispose();
         late.Dispose();
+        meshlets.Dispose();
     }
 }

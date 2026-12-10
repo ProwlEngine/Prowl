@@ -29,6 +29,6 @@ Compute
                 return;
         }
         if (result != 0u)
-            EmitLists(index, objects[index].x - 1u, result & 0xFFu, int((result >> 8) & 0xFFu) - 1, (result >> 16) & 0xFFu, CullLateRole);
+            EmitLists(index, objects[index].x - 1u, result & 0xFFu, int((result >> 8) & 0xFFu) - 1, (result >> 16) & 0xFFu, CullLateRole, (result & MeshletBit) != 0u);
     }
 }

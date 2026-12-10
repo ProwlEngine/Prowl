@@ -120,7 +120,8 @@ internal sealed partial class FramePipeline : IDisposable
         _upload = new UploadPass(uploader, store);
         _probes = new ProbePass(InternalShaders.Compute(device, compiler, "Internal/Probes.glsl", policy));
         _deform = new DeformPass(device, InternalShaders.Compute(device, compiler, "Internal/Deform.glsl", policy), geometry);
-        _gpuCull = new GpuCullPass(InternalShaders.Compute(device, compiler, "Internal/Cull.glsl", policy), InternalShaders.Compute(device, compiler, "Internal/CullLate.glsl", policy), geometry);
+        _gpuCull = new GpuCullPass(InternalShaders.Compute(device, compiler, "Internal/Cull.glsl", policy), InternalShaders.Compute(device, compiler, "Internal/CullLate.glsl", policy),
+            InternalShaders.Compute(device, compiler, "Internal/MeshletCull.glsl", policy), geometry);
         SpatialBins = new SpatialBinPass(InternalShaders.Compute(device, compiler, "Internal/SpatialBins.glsl", policy, lit: true));
         _readback = new ReadbackStaging(device, report);
     }
@@ -132,6 +133,9 @@ internal sealed partial class FramePipeline : IDisposable
     /// first, and the rest are tested against it before they draw.
     /// </summary>
     public bool OcclusionCulling { get; set; } = true;
+
+    /// <summary>Whether views that cull on the GPU cull their prepass by meshlet.</summary>
+    public bool Meshlets { get; set; } = true;
 
     /// <summary>
     /// Whether camera views keep drawing what the GPU cull found when this was turned on, as their cameras move on, to see

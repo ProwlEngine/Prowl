@@ -1,4 +1,5 @@
-// The GPU cull of one view, shared by its early and late phases: Graphite/Internal/Cull.glsl and CullLate.glsl.
+// The GPU cull of one view, shared by its early and late phases, Graphite/Internal/Cull.glsl and CullLate.glsl, and its
+// meshlet cull, Graphite/Internal/MeshletCull.glsl.
 #pragma once
 
 struct CullList
@@ -6,7 +7,7 @@ struct CullList
     uint pass;
     uint commandBase;      // the list's first GPU command in the view's commands
     uint role;             // which phase fills the list: 0 both, CullEarlyRole the early alone, CullLateRole the late alone
-    uint pad1;
+    uint meshlets;         // whether chunks with meshlets the list draws go on to the meshlet cull
     uint mapBase;         // where the list's bucket to command map starts
     uint fades;            // whether the list draws cross fades
     uint fadeMap;          // where the map's half of fade commands starts, after the bucket's own commands
@@ -42,7 +43,11 @@ layout(set = 0, binding = 6, std430) readonly buffer Cull_View
 } view;
 layout(set = 0, binding = 7, std430) readonly buffer Cull_Maps { uint maps[]; };
 layout(set = 0, binding = 8, std430) buffer Cull_Commands { uint commands[]; };
+#ifdef CULL_MESHLETS
+layout(set = 0, binding = 9, std430) buffer Cull_Records { uint records[]; };
+#else
 layout(set = 0, binding = 9, std430) readonly buffer Cull_Records { uint records[]; };
+#endif
 layout(set = 0, binding = 10, std430) buffer Cull_Instances { uint instances[]; };
 layout(set = 0, binding = 12, std430) buffer Cull_State { uvec4 states[]; };
 
@@ -50,12 +55,45 @@ layout(set = 0, binding = 12, std430) buffer Cull_State { uvec4 states[]; };
 // late one, and in the low 24 bits what Cull picked for it
 layout(set = 0, binding = 13, std430) buffer Cull_Occlusion { uint occlusion[]; };
 
+// The meshlet cull's input: each command's region plus one, 0 for none, the chunks handed on as their instance word and
+// command, and its dispatch size, work capacity, work count, then each region's run and entry counts
+layout(set = 0, binding = 14, std430) readonly buffer Cull_CommandRegions { uint commandRegions[]; };
+layout(set = 0, binding = 15, std430) buffer Cull_MeshletWork { uvec2 meshletWork[]; };
+layout(set = 0, binding = 16, std430) buffer Cull_MeshletState { uint meshletState[]; };
+
 const uint CommandWords = 5u, RecordWords = 5u, ChunkWords = 28u, Runs = 10u, LevelsPerPass = 8u;
+const uint ChunkIndexCount = 21u, ChunkFirstMeshlet = 24u, ChunkMeshletCount = 25u, MeshletStateHeader = 8u;
+const uint MeshletWorkCount = 4u, MeshletGroups = 4096u, MinMeshlets = 8u;
+
+// The share of the view's height below which a chunk's box draws whole, as culling its meshlets would save too little
+const float MinMeshletScreen = 0.25;
+
+// The share of a chunk's box in view above which it draws whole, as most of its meshlets would be kept
+const float MaxMeshletShare = 0.5;
+const uint MeshletBit = 1u << 24;
+
 const uint StaticFlag = 1u, StaticOnly = 1u, None = 0xFFu;
 const uint CullEarlyRole = 1u, CullLateRole = 2u;
 const uint VisibleBit = 0x80000000u, CandidateBit = 0x40000000u, EarlyBit = 0x20000000u;
 
 uint LayerPlanes(uint layer) { return view.layerPlanes[layer / 4u][layer % 4u]; }
+
+// Whether a sphere relative to the camera lies wholly inside one layer
+bool SphereInside(vec3 center, float radius)
+{
+    for (uint l = 0u; l < view.masks.w; l++)
+    {
+        bool inside = true;
+        for (uint i = 0u; i < LayerPlanes(l) && inside; i++)
+        {
+            vec4 p = view.planes[l * 6u + i];
+            inside = dot(p.xyz, center) + p.w >= radius;
+        }
+        if (inside)
+            return true;
+    }
+    return false;
+}
 
 bool Sphere(vec3 center, float radius)
 {
@@ -114,16 +152,40 @@ bool Box(vec3 center, vec3 extents)
 }
 
 // A chunk's box under the renderable's transform, relative to the camera
-bool ChunkVisible(uint index, uint chunk)
+void ChunkBox(uint index, uint chunk, out vec3 center, out vec3 extents)
 {
     uint at = chunk * ChunkWords;
     vec3 low = uintBitsToFloat(uvec3(chunks[at + 12u], chunks[at + 13u], chunks[at + 14u]));
     vec3 high = uintBitsToFloat(uvec3(chunks[at + 16u], chunks[at + 17u], chunks[at + 18u]));
     vec3 c = (low + high) * 0.5, e = (high - low) * 0.5;
     vec4 r0 = transforms[index * 4u], r1 = transforms[index * 4u + 1u], r2 = transforms[index * 4u + 2u], rest = transforms[index * 4u + 3u];
-    vec3 center = vec3(dot(r0.xyz, c), dot(r1.xyz, c), dot(r2.xyz, c)) + (vec3(r0.w, r1.w, r2.w) - view.cameraHigh.xyz) + (rest.xyz - view.cameraLow.xyz);
-    vec3 extents = vec3(dot(abs(r0.xyz), e), dot(abs(r1.xyz), e), dot(abs(r2.xyz), e));
+    center = vec3(dot(r0.xyz, c), dot(r1.xyz, c), dot(r2.xyz, c)) + (vec3(r0.w, r1.w, r2.w) - view.cameraHigh.xyz) + (rest.xyz - view.cameraLow.xyz);
+    extents = vec3(dot(abs(r0.xyz), e), dot(abs(r1.xyz), e), dot(abs(r2.xyz), e));
+}
+
+bool ChunkVisible(uint index, uint chunk)
+{
+    vec3 center, extents;
+    ChunkBox(index, chunk, center, extents);
     return Box(center, extents);
+}
+
+// About how much of a box relative to the camera the most of any layer holds, from how far inside each plane it reaches
+float BoxShare(vec3 center, vec3 extents)
+{
+    float best = 0.0;
+    for (uint l = 0u; l < view.masks.w; l++)
+    {
+        float share = 1.0;
+        for (uint i = 0u; i < LayerPlanes(l); i++)
+        {
+            vec4 p = view.planes[l * 6u + i];
+            float reach = max(dot(abs(p.xyz), extents), 1e-6);
+            share *= clamp((dot(p.xyz, center) + p.w + reach) / (2.0 * reach), 0.0, 1.0);
+        }
+        best = max(best, share);
+    }
+    return best;
 }
 
 #ifdef CULL_LATE
@@ -192,8 +254,31 @@ uint Add(uint command)
 
 uint Placed(uint shape, uint level) { return (shapes[shape + 9u] >> (level * 4u)) & 0xFu; }
 
+// Hands a chunk of enough meshlets in a region, big on screen and mostly out of view, on to the meshlet cull, which
+// draws it
+bool HandOn(uint word, uint command)
+{
+    uint chunk = records[command * RecordWords];
+    if (commandRegions[command] == 0u || chunks[chunk * ChunkWords + ChunkMeshletCount] < MinMeshlets)
+        return false;
+    vec3 center, extents;
+    ChunkBox(word & 0xFFFFFFu, chunk, center, extents);
+    float size = 2.0 * length(extents) * view.lod.x;
+    if (view.levels.w == 0)
+        size /= max(length(center), 1e-6);
+    if (size < MinMeshletScreen || BoxShare(center, extents) > MaxMeshletShare)
+        return false;
+    uint at = atomicAdd(meshletState[MeshletWorkCount], 1u);
+    if (at >= meshletState[3])
+        return false;
+    if (at < MeshletGroups)
+        atomicAdd(meshletState[0], 1u);
+    meshletWork[at] = uvec2(word, command);
+    return true;
+}
+
 // Every bucket a level draws in a list's pass, outgoing levels of a cross fade untested by chunk as on the CPU
-void Emit(CullList list, uint shape, uint passes, uint level, uint index, bool fading, bool outgoing, uint fade)
+void Emit(CullList list, uint shape, uint passes, uint level, uint index, bool fading, bool outgoing, uint fade, bool meshlets)
 {
     if (list.pass >= passes)
         return;
@@ -212,12 +297,14 @@ void Emit(CullList list, uint shape, uint passes, uint level, uint index, bool f
         if (outgoing && !faded)
             continue;
         uint command = list.commandBase + (faded ? maps[list.mapBase + list.fadeMap + bucket] : mapped & 0x7FFFFFFFu);
+        if (meshlets && list.meshlets != 0u && !faded && HandOn(index, command))
+            continue;
         uint slot = records[command * RecordWords + 4u] + Add(command);
         instances[slot] = index | (faded ? fade << 24 | (outgoing ? 0x80000000u : 0u) : 0u);
     }
 }
 
-void EmitLists(uint index, uint shape, uint level, int outgoing, uint fade, uint skipRole)
+void EmitLists(uint index, uint shape, uint level, int outgoing, uint fade, uint skipRole, bool meshlets)
 {
     uint passes = (shapes[shape] >> 8) & 0xFFu;
     for (uint l = 0u; l < view.counts.y; l++)
@@ -226,14 +313,14 @@ void EmitLists(uint index, uint shape, uint level, int outgoing, uint fade, uint
         if (list.role == skipRole)
             continue;
         bool fading = outgoing >= 0 && list.fades != 0u;
-        Emit(list, shape, passes, level, index, fading, false, fade);
+        Emit(list, shape, passes, level, index, fading, false, fade, meshlets);
         if (fading)
-            Emit(list, shape, passes, uint(outgoing), index, true, true, fade);
+            Emit(list, shape, passes, uint(outgoing), index, true, true, fade, false);
     }
 }
 
-// What a renderable draws as its level, its outgoing level plus one and its fade from bit 8 and 16, the top bit
-// set when it draws at all, keeping the view's LOD state
+// What a renderable draws as its level, its outgoing level plus one and its fade from bit 8 and 16, MeshletBit when its
+// chunks may go on to the meshlet cull, the top bit set when it draws at all, keeping the view's LOD state
 uint Cull(uint index)
 {
     uvec4 object = objects[index];
@@ -257,6 +344,7 @@ uint Cull(uint index)
         size /= max(length((centerHigh.xyz - view.lodHigh.xyz) + (centerLow.xyz - view.lodLow.xyz)), 1e-6);
     if (size < view.cull.x)
         return 0u;
+    uint meshlets = size >= MinMeshletScreen && !SphereInside(relative, centerHigh.w) ? MeshletBit : 0u;
 
     uint levels = shapes[shape] & 0xFFu;
     bool keeps = view.counts.w != 0u, kept = false;
@@ -332,5 +420,5 @@ uint Cull(uint index)
             state = uvec4((state.x & 0xFFu) | drawn << 8 | from << 16, state.y, drawnStamp, floatBitsToUint(start));
         states[index] = state;
     }
-    return 0x80000000u | level | uint(outgoing + 1) << 8 | fade << 16;
+    return 0x80000000u | level | uint(outgoing + 1) << 8 | fade << 16 | meshlets;
 }

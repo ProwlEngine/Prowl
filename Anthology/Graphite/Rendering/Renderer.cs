@@ -76,6 +76,12 @@ public sealed class RendererOptions
     public bool OcclusionCulling = true;
 
     /// <summary>
+    /// Whether views that cull on the GPU also cull the meshlets of their prepass, drawing only the runs of a chunk's
+    /// triangles in view. Needs <see cref="GpuCulling"/> and a device with draw indirect count.
+    /// </summary>
+    public bool Meshlets = true;
+
+    /// <summary>
     /// When shader variants compile. Sync with Inline threading never draws a stand in, for golden images and tests.
     /// Players shipping only baked shaders pass a <see cref="BakedVariants"/> without a compiler as the compiler and use BakedOnly.
     /// </summary>
@@ -302,7 +308,7 @@ public sealed class Renderer : IDisposable
         _materials = new MaterialSystem(device, _store, Textures) { Reporter = Report };
         _globals = new GlobalRegistry(device, _store, Textures) { Reporter = Report };
         _programs.Reporter = Report;
-        _frame = new FramePipeline(device, _store, compiler, _uploader, _geometry, _materials, _globals, _programs, Resources, this, Report, _options.Compile) { OcclusionCulling = _options.OcclusionCulling };
+        _frame = new FramePipeline(device, _store, compiler, _uploader, _geometry, _materials, _globals, _programs, Resources, this, Report, _options.Compile) { OcclusionCulling = _options.OcclusionCulling, Meshlets = _options.Meshlets };
         ColorPrecision = _options.ColorPrecision;
         ShadowPrecision = _options.ShadowPrecision;
         ReflectionPrecision = _options.ReflectionPrecision;
@@ -740,6 +746,16 @@ public sealed class Renderer : IDisposable
     {
         get => _frame.OcclusionCulling;
         set => _frame.OcclusionCulling = value;
+    }
+
+    /// <summary>
+    /// Whether views that cull on the GPU cull their prepass by meshlet, drawing only the runs of a chunk's triangles in
+    /// view. Starts at <see cref="RendererOptions.Meshlets"/>.
+    /// </summary>
+    public bool Meshlets
+    {
+        get => _frame.Meshlets;
+        set => _frame.Meshlets = value;
     }
 
     /// <summary>

@@ -81,6 +81,7 @@ internal static class MeshletBuilder
             while (members.Count < MaxTriangles)
             {
                 int best = -1, bestNew = int.MaxValue;
+                bool blocked = false;
                 float bestDistance = float.MaxValue;
                 Float3 centre = members.Count > 0 ? sum / members.Count : Float3.Zero;
                 for (int i = candidates.Count - 1; i >= 0; i--)
@@ -94,14 +95,19 @@ internal static class MeshletBuilder
                     }
                     int added = New(corners, inMeshlet, t, meshlet);
                     if (vertexCount + added > MaxVertices)
+                    {
+                        blocked = true;
                         continue;
+                    }
                     Float3 d = centroids[t] - centre;
                     float distance = d.X * d.X + d.Y * d.Y + d.Z * d.Z;
                     if (added < bestNew || (added == bestNew && distance < bestDistance) || (added == bestNew && distance == bestDistance && t < best))
                         (best, bestNew, bestDistance) = (t, added, distance);
                 }
 
-                // Nothing next to the meshlet fits: start again from the next triangle in index order
+                // Neighbours left that do not fit end the meshlet, an island used up goes on from the next triangle in index order
+                if (best < 0 && blocked)
+                    break;
                 if (best < 0)
                 {
                     while (seed < triangles && used[seed])
@@ -133,7 +139,7 @@ internal static class MeshletBuilder
                 }
             }
 
-            AABB bounds = new(new Float3(float.MaxValue), new Float3(float.MinValue));
+            AABB bounds = new() { Min = new Float3(float.MaxValue), Max = new Float3(float.MinValue) };
             uint first = (uint)written * 3;
             foreach (int t in members)
             {
