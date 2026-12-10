@@ -312,6 +312,111 @@ public class HotReloadSceneTests : EditorTestHarness
         Assert.Same(keeperV2, comps[0].GetType()); // the surviving one migrated to the new type
     }
 
+    /// <summary>
+    /// A component class renamed with [FormerlySerializedAs] carries over, keeping its state, instead of being dropped.
+    /// </summary>
+    [Fact]
+    public void Migrate_Scene_RenamedComponentType_CarriesOver()
+    {
+        Assembly v1 = CompileGameAssembly("Renamed.cs",
+            "using Prowl.Runtime; public class Lamp : Component { public int Watts; }");
+        var scene = new Scene(SceneMode.Edit);
+        var go = new GameObject("G");
+        Component lamp = go.AddComponent(v1.GetType("Lamp")!);
+        v1.GetType("Lamp")!.GetField("Watts")!.SetValue(lamp, 60);
+        scene.Add(go);
+
+        Assembly v2 = CompileGameAssembly("Renamed.cs",
+            "using Prowl.Runtime; [Prowl.Echo.FormerlySerializedAs(\"Lamp\")] public class Light2 : Component { public int Watts; }");
+        SceneHotReload.Migrate(scene, v1, v2);
+
+        Component migrated = Assert.Single(go.GetComponents());
+        Assert.Same(v2.GetType("Light2"), migrated.GetType());
+        Assert.Equal(60, v2.GetType("Light2")!.GetField("Watts")!.GetValue(migrated));
+    }
+
+    /// <summary>
+    /// Deleting a class doesn't move its components into a class that already existed and still carries an old
+    /// <c>[FormerlySerializedAs]</c> naming it.
+    /// </summary>
+    [Fact]
+    public void Migrate_Scene_DeletedTypeNamedByAnExistingTypesFormerName_IsRemoved()
+    {
+        const string LightSource = "[Prowl.Echo.FormerlySerializedAs(\"Lamp\")] public class Light : Component { public int Watts; } ";
+        Assembly v1 = CompileGameAssembly("Stale.cs",
+            "using Prowl.Runtime; public class Lamp : Component { public int Watts; } " + LightSource);
+        var scene = new Scene(SceneMode.Edit);
+        var go = new GameObject("G");
+        go.AddComponent(v1.GetType("Lamp")!);
+        scene.Add(go);
+
+        Assembly v2 = CompileGameAssembly("Stale.cs", "using Prowl.Runtime; " + LightSource);
+        SceneHotReload.Migrate(scene, v1, v2);
+
+        Assert.Empty(go.GetComponents());
+    }
+
+    /// <summary>A registered asset of a renamed user type keeps its registration and every reference to it.</summary>
+    [Fact]
+    public void Migrate_RenamedAssetType_KeepsRegistrationAndReferences()
+    {
+        Assembly v1 = CompileGameAssembly("Data.cs",
+            "using Prowl.Runtime; public class Data : Asset { public int Value; } public class Holder : Component { public Data Ref; }");
+        Guid guid = Guid.NewGuid();
+        var asset = (Asset)Activator.CreateInstance(v1.GetType("Data")!)!;
+        v1.GetType("Data")!.GetField("Value")!.SetValue(asset, 5);
+        AssetDatabase.Register(asset, guid, "Data.asset");
+
+        var scene = new Scene(SceneMode.Edit);
+        var go = new GameObject("G");
+        Component holder = go.AddComponent(v1.GetType("Holder")!);
+        v1.GetType("Holder")!.GetField("Ref")!.SetValue(holder, asset);
+        scene.Add(go);
+
+        Assembly v2 = CompileGameAssembly("Data.cs",
+            "using Prowl.Runtime; [Prowl.Echo.FormerlySerializedAs(\"Data\")] public class Renamed : Asset { public int Value; } " +
+            "public class Holder : Component { public Renamed Ref; }");
+        SceneHotReload.Migrate(scene, v1, v2);
+
+        Component newHolder = Assert.Single(go.GetComponents());
+        object? reference = v2.GetType("Holder")!.GetField("Ref")!.GetValue(newHolder);
+        Assert.NotNull(reference);
+        Assert.Same(v2.GetType("Renamed"), reference.GetType());
+        Assert.Equal(5, v2.GetType("Renamed")!.GetField("Value")!.GetValue(reference));
+        Assert.True(AssetDatabase.TryGetExisting(guid, out Asset registered));
+        Assert.Same(reference, registered);
+    }
+
+    /// <summary>
+    /// A registered asset whose type is removed leaves no null behind in the registry, which made the sweep and
+    /// every later lookup of its GUID throw.
+    /// </summary>
+    [Fact]
+    public void Migrate_RemovedAssetType_IsForgottenByTheRegistry()
+    {
+        Assembly v1 = CompileGameAssembly("Gone.cs",
+            "using Prowl.Runtime; public class Gone : Asset { public int Value; } public class Holder : Component { public Asset Ref; }");
+        Guid guid = Guid.NewGuid();
+        var asset = (Asset)Activator.CreateInstance(v1.GetType("Gone")!)!;
+        AssetDatabase.Register(asset, guid, "Gone.asset");
+
+        var scene = new Scene(SceneMode.Edit);
+        var go = new GameObject("G");
+        Component holder = go.AddComponent(v1.GetType("Holder")!);
+        v1.GetType("Holder")!.GetField("Ref")!.SetValue(holder, asset);
+        scene.Add(go);
+
+        Assembly v2 = CompileGameAssembly("Gone.cs",
+            "using Prowl.Runtime; public class Holder : Component { public Asset Ref; }");
+        SceneHotReload.Migrate(scene, v1, v2);
+
+        Component newHolder = Assert.Single(go.GetComponents());
+        Assert.Null(v2.GetType("Holder")!.GetField("Ref")!.GetValue(newHolder));
+        Assert.False(AssetDatabase.TryGetExisting(guid, out _));
+        Assert.DoesNotContain(null, AssetDatabase.All);
+        Assert.Null(AssetDatabase.Get<Asset>(guid));
+    }
+
     // A user handler subscribed to an engine STATIC event (Scene.MainChanged) must be repointed to the
     // migrated component after a scene hot reload.
     [Fact]

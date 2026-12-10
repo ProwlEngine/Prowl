@@ -162,6 +162,7 @@ var serialized = Serializer.Serialize(parent);
 ### Using Attributes
 
 ```csharp
+[FormerlySerializedAs("MyOldClass")]
 public class MyClass
 {
     [FormerlySerializedAs("oldName")]
@@ -222,7 +223,7 @@ Echo is safe to use from several threads at once, as long as concurrent calls do
 
 **Global settings and your own code**
 
-- `Serializer.Logger`, `Serializer.ReferenceRule` and `TypeNameRegistry.TypeResolver` can be set from any thread, but set them once at startup. If one is changed while another thread is mid-operation, that operation can use the old value for part of its graph and the new one for the rest.
+- `Serializer.Logger`, `Serializer.ReferenceRule`, `TypeNameRegistry.TypeResolver` and `TypeNameRegistry.AssemblySource` can be set from any thread, but set them once at startup. If one is changed while another thread is mid-operation, that operation can use the old value for part of its graph and the new one for the rest.
 - Echo calls your code from whatever thread is serializing, and may call it from several threads at once. Make it thread-safe if you serialize from more than one thread.
 
 ## License

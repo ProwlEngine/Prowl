@@ -55,6 +55,14 @@ public sealed class ReloadOptions
 
     public IDiagnosticSink? Diagnostics { get; set; }
 
+    /// <summary>
+    /// Finds what a type was renamed to, when the assembly replacing its own has no type of the same name. It is
+    /// given the previous type and the replacement assembly, and returns the renamed type from that assembly, or
+    /// null when the type was removed. Ember has no rename convention of its own, so with no resolver a type whose
+    /// name is gone is removed, and every reference to its instances becomes null.
+    /// </summary>
+    public Func<Type, Assembly, Type?>? RenamedTypes { get; set; }
+
     public NewFieldPolicy NewFields { get; set; } = NewFieldPolicy.DeclaredInitializer;
     public BrokenDelegatePolicy BrokenDelegates { get; set; } = BrokenDelegatePolicy.Drop;
     public InertAnalysisMode InertAnalysis { get; set; } = InertAnalysisMode.Full;

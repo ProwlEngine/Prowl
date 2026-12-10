@@ -47,6 +47,13 @@ public static class TypeNameRegistry
     /// </summary>
     public static Func<string, Type?>? TypeResolver { get; set; }
 
+    /// <summary>
+    /// The assemblies Echo searches when it looks a type up by name, by its former name, or by its short name.
+    /// Defaults to every assembly in the domain. A host that reloads code can leave superseded builds loaded under
+    /// the same names, and should point this at the live ones so a name never resolves to an outgoing type.
+    /// </summary>
+    public static Func<IEnumerable<Assembly>> AssemblySource { get; set; } = static () => AppDomain.CurrentDomain.GetAssemblies();
+
     static TypeNameRegistry()
     {
         s_predefinedTypeLookup = s_predefinedCompactNames.ToDictionary(kvp => kvp.Value, kvp => kvp.Key);
@@ -181,7 +188,7 @@ public static class TypeNameRegistry
         int dot = typeName.LastIndexOf('.');
         string simpleName = dot >= 0 ? typeName[(dot + 1)..] : typeName;
 
-        foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
+        foreach (Assembly asm in AssemblySource())
         {
             Type?[] types;
             try
@@ -306,7 +313,7 @@ public static class TypeNameRegistry
     {
         string fullName = $"{name}`{arity}";
 
-        return AppDomain.CurrentDomain.GetAssemblies()
+        return AssemblySource()
             .SelectMany(a => a.GetTypes())
             .FirstOrDefault(t => t.IsGenericTypeDefinition && t.Name == fullName);
     }

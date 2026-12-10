@@ -68,6 +68,7 @@ Primitives, `string`, `decimal`, enums (saved as numbers, so renaming a member i
 
 - Renaming a field drops its saved value unless you add `[FormerlySerializedAs("OldName")]` (repeat it for several old names). Field names also match case insensitively, so a change of case alone is safe.
 - Renaming a class needs `[FormerlySerializedAs("OldName")]` on the class (the old short name or the old namespace qualified name both work), or saved components of it become missing.
+- The same attribute lets a renamed class survive a script hot reload. Live components and assets of it move to the new class with their fields and references kept. Without it, the hot reload treats the class as deleted: its components are removed from their GameObjects and every field that referenced one of its objects becomes null in memory.
 
 ## Attributes (Prowl.Echo)
 
