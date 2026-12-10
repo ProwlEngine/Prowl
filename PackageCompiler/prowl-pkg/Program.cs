@@ -15,6 +15,7 @@ const string Usage = """
     prowl-pkg verify [--strict] [<package>...]
     prowl-pkg pack <package> --out <dir>
     prowl-pkg bundle --out <dir> [--require-released]
+    prowl-pkg runtime-bundle --out <dir> [--require-released]
     prowl-pkg index --rebuild --out <file> [--repository owner/name]
     All take --repo <path>; the default is found from the working directory.
     """;
@@ -52,6 +53,10 @@ try
         case "bundle":
             BundleIndex bundle = Bundler.Bundle(repo, options["--out"], flags.Contains("--require-released"));
             Console.WriteLine($"Bundled {bundle.Packages.Count} packages into {options["--out"]}");
+            return 0;
+
+        case "runtime-bundle":
+            Bundler.RuntimeBundle(repo, options["--out"], flags.Contains("--require-released"));
             return 0;
 
         case "index" when flags.Contains("--rebuild"):

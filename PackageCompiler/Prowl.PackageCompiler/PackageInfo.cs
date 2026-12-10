@@ -9,7 +9,7 @@ using System.Text.Json.Nodes;
 namespace Prowl.Editor.Packages;
 
 /// <summary>The parts of a package.json the package tools need.</summary>
-public sealed record PackageInfo(string Name, string Version, string Kind, string? Engine, IReadOnlyDictionary<string, string> Dependencies)
+public sealed record PackageInfo(string Name, string Version, string Kind, string? Engine, IReadOnlyDictionary<string, string> Dependencies, string? NuGetId = null)
 {
     public const string RuntimeKind = "runtime";
     public const string EditorKind = "editor";
@@ -30,7 +30,7 @@ public sealed record PackageInfo(string Name, string Version, string Kind, strin
                 dependencies[name] = Text(node?["source"]) ?? "";
 
         return new PackageInfo(Text(root["name"]) ?? "", Text(root["version"]) ?? "",
-            Text(root["prowl"]?["kind"]) ?? RuntimeKind, Text(root["prowl"]?["engine"]), dependencies);
+            Text(root["prowl"]?["kind"]) ?? RuntimeKind, Text(root["prowl"]?["engine"]), dependencies, Text(root["prowl"]?["nuget"]));
     }
 
     private static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue(out string? s) ? s.Trim() : null;
