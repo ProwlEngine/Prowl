@@ -199,9 +199,9 @@ public class TextureAssetEditor : ImportSettingsEditor
 
         Origami.Header(paper, $"{id}_platform_hdr", "Default Platform").Show();
         EditorGUI.Row(paper, $"{id}_maxsize", "Max Size", () =>
-            Origami.Dropdown(paper, $"{id}_maxsize_v", current.MaxSize,
-                    v => { settings[TextureImportSettings.Keys.MaxSize] = new EchoObject(v); }, TextureImportSettings.MaxSizes)
-                .Display(v => v.ToString()).Show());
+            EditorGUI.NumericDropdown(paper, $"{id}_maxsize_v", current.MaxSize,
+                v => { settings[TextureImportSettings.Keys.MaxSize] = new EchoObject(v); }, TextureImportSettings.MaxSizes,
+                static v => v.ToString()).Show());
         EnumRow(paper, $"{id}_compression", "Compression", settings, TextureImportSettings.Keys.Compression, current.Compression);
         if (current.Compression != TextureCompression.None)
             EnumRow(paper, $"{id}_format", "Format", settings, TextureImportSettings.Keys.Format, current.Format);

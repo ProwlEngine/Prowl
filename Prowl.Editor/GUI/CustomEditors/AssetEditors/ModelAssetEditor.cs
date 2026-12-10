@@ -36,6 +36,9 @@ public class ModelAssetEditor : ImportSettingsEditor
 
     private static readonly Dictionary<Guid, ViewState> s_views = [];
 
+    // The list of frame rates. 0 = keep the original rate.
+    private static readonly float[] s_sampleRates = [0f, 15f, 24f, 25f, 30f, 48f, 50f, 60f, 120f];
+
     private static ViewState View(Guid guid, ModelStats stats)
     {
         if (!s_views.TryGetValue(guid, out ViewState? state))
@@ -428,9 +431,12 @@ public class ModelAssetEditor : ImportSettingsEditor
             EditorGUI.SettingsToggle(paper, $"{id}_loopAnims", "Loop Animations", Bool(settings, "loopAnimations", true),
                 v => settings["loopAnimations"] = new EchoObject(v), separator: false);
 
-            EditorGUI.Row(paper, $"{id}_sampleRate", "Sample Rate (fps)", () =>
-                Origami.NumericField<float>(paper, $"{id}_sampleRate_v", Float(settings, "animationSampleRate", 30f),
-                    v => settings["animationSampleRate"] = new EchoObject(v)).Min(1).Max(240).Show());
+            // Any rate of zero or less keeps the original, so show them all as that.
+            float sampleRate = MathF.Max(Float(settings, "animationSampleRate", 0f), 0f);
+            static string GetSampleRateLabel(float r) => r <= 0f ? "Keep Original" : $"{r:0.###} fps";
+            EditorGUI.Row(paper, $"{id}_sampleRate", "Sample Rate", () =>
+                EditorGUI.NumericDropdown(paper, $"{id}_sampleRate_v", sampleRate,
+                    v => settings["animationSampleRate"] = new EchoObject(v), s_sampleRates, GetSampleRateLabel).Show());
         }
 
         EditorGUI.SectionHeader(paper, $"{id}_h_clips", "Clips");

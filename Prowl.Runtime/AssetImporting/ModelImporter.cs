@@ -98,9 +98,10 @@ public struct ModelImporterSettings
 
     /// <summary>
     /// Frames per second clips are sampled at. Curves are resampled on import because a shipped game
-    /// only ever samples, and frames compress and blend where curves do neither.
+    /// only ever samples, and frames compress and blend where curves do neither. Zero or less samples
+    /// each clip at the rate it was authored at, or 30 if the file doesn't say.
     /// </summary>
-    public float AnimationSampleRate = 30f;
+    public float AnimationSampleRate = 0f;
 
     /// <summary>Generate a lightmap UV set (UV2) for every mesh via Prowl.Unwrapper. Off by default
     /// (it's slow and some models ship their own UV2); the built-in default models force it on.</summary>

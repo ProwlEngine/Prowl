@@ -10,7 +10,13 @@ namespace Prowl.Clay.Intermediate;
 /// </summary>
 public sealed class IntermediateAnimation
 {
+    /// <summary>Clip name.</summary>
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>The rate the source states, as written, or <c>null</c> if it states none. Snapped or inferred at bake.</summary>
+    public float? FrameRate { get; set; }
+
+    /// <summary>Curves the clip drives, one per node property.</summary>
     public List<IntermediateAnimationBinding> Bindings { get; } = [];
 }
 
@@ -21,11 +27,28 @@ public sealed class IntermediateAnimation
 /// </summary>
 public sealed class IntermediateAnimationBinding
 {
+    /// <summary>
+    /// The node whose property this curve drives. <c>null</c>, or a node that is no longer in the
+    /// scene, leaves the binding without a target at bake, which is logged as a warning.
+    /// </summary>
     public IntermediateNode? TargetNode { get; set; }
+
+    /// <summary>Which property of <see cref="TargetNode"/> is animated.</summary>
     public AnimatedProperty Property { get; set; }
+
+    /// <summary>
+    /// Which blend shape is animated when <see cref="Property"/> is
+    /// <see cref="AnimatedProperty.BlendShapeWeight"/>; zero otherwise.
+    /// </summary>
     public int SubIndex { get; set; }
+
+    /// <summary>How values are interpolated between keys.</summary>
     public CurveInterpolation Interpolation { get; set; } = CurveInterpolation.Linear;
+
+    /// <summary>Components per value: 1 for a blend-shape weight, 3 for position and scale, 4 for a rotation.</summary>
     public int Dimension { get; set; }
+
+    /// <summary>Key times in seconds, in increasing order.</summary>
     public List<float> Times { get; } = [];
 
     /// <summary>

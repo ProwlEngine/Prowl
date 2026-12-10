@@ -28,6 +28,10 @@ namespace Prowl.Editor.Inspector;
 [CustomAssetEditor(typeof(AudioClip))]
 public class AudioClipAssetEditor : ImportSettingsEditor
 {
+    // The rates offered for resampling, 0 meaning the file's own rate. Nothing above 48 kHz: clips
+    // are mixed at the output device's rate, which is rarely higher, so a higher one only adds size.
+    private static readonly int[] s_rates = [0, 8000, 11025, 16000, 22050, 32000, 44100, 48000];
+
     /// <summary>Draws the waveform preview, the clip's facts, the audition button and the import settings.</summary>
     /// <param name="paper">The Paper instance to draw into.</param>
     /// <param name="id">The element id prefix for this inspector.</param>
@@ -71,11 +75,11 @@ public class AudioClipAssetEditor : ImportSettingsEditor
             v => settings[AudioImportKeys.ForceMono] = new EchoObject(v), separator: false,
             tooltip: "Mix all channels down to one, halving the size of a stereo clip.");
 
-        int rate = Int(settings, AudioImportKeys.SampleRateOverride);
+        // Any rate of zero or less keeps the source rate, so show them all as that.
+        int rate = Math.Max(Int(settings, AudioImportKeys.SampleRateOverride), 0);
         EditorGUI.Row(paper, $"{id}_rate", "Sample Rate", () =>
-            Origami.Dropdown(paper, $"{id}_rate_v", rate,
-                    v => settings[AudioImportKeys.SampleRateOverride] = new EchoObject(v), RateChoices(rate))
-                .Display(s_rateLabel).Show(),
+            EditorGUI.NumericDropdown(paper, $"{id}_rate_v", rate,
+                v => settings[AudioImportKeys.SampleRateOverride] = new EchoObject(v), s_rates, static r => r > 0 ? $"{r:N0} Hz" : "Keep Source Rate").Show(),
             tooltip: "Resample the clip on import. Lower rates make smaller assets but lose high frequencies.");
 
         // Either conversion forces a decode, and there is no encoder to put the result back into the
@@ -85,28 +89,7 @@ public class AudioClipAssetEditor : ImportSettingsEditor
 
         DrawApplyRevertBar(paper, id, entry, asset);
     }
-
-    // ---- sample rate --------------------------------------------------------------------------
-
-    // The rates offered for resampling, 0 meaning the file's own rate. Nothing above 48 kHz: clips
-    // are mixed at the output device's rate, which is rarely higher, so a higher one only adds size.
-    private static readonly int[] s_rates = [0, 8000, 11025, 16000, 22050, 32000, 44100, 48000];
-
-    private static readonly Func<int, string> s_rateLabel = r => r > 0 ? $"{r:N0} Hz" : "Keep Source Rate";
-
-    /// <summary>
-    /// The dropdown's items: the standard rates, plus the current one if a meta file holds a rate
-    /// that isn't among them, so it shows as is rather than being replaced without the user asking.
-    /// </summary>
-    private static int[] RateChoices(int current)
-    {
-        if (current <= 0 || Array.IndexOf(s_rates, current) >= 0)
-            return s_rates;
-
-        int[] choices = [.. s_rates, current];
-        Array.Sort(choices);
-        return choices;
-    }
+ 
 
     // ---- preview ------------------------------------------------------------------------------
 
