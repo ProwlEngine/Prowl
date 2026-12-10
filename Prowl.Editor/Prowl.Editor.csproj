@@ -73,7 +73,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Build\PackageCompiler\Prowl.PackageCompiler\Prowl.PackageCompiler.csproj" />
+    <ProjectReference Include="..\PackageCompiler\Prowl.PackageCompiler\Prowl.PackageCompiler.csproj" />
   </ItemGroup>
 
   <!-- The prowl CLI ships next to the editor, and its wire types are shared from it. -->
@@ -84,6 +84,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Players\Desktop\Prowl.Player.Desktop.csproj" />
   </ItemGroup>
-  <Import Project="..\Build\Packages\Prowl.Bundle.targets" />
+  <Import Project="..\Packages\Prowl.Bundle.targets" />
 
 </Project>

@@ -33,7 +33,7 @@ jobs:
           manifest=$(git ls-files "Packages/$NAME/package.json" "Packages/*/$NAME/package.json" | head -n 1)
           test -n "$manifest" || { echo "No package named $NAME."; exit 1; }
           test "$(jq -r .version "$manifest")" = "$VERSION" || { echo "$manifest is not at $VERSION."; exit 1; }
-          dotnet build Build/PackageCompiler/prowl-pkg/prowl-pkg.csproj -c Release
+          dotnet build PackageCompiler/prowl-pkg/prowl-pkg.csproj -c Release
           for project in "$(dirname "$manifest")"/.build/*.csproj; do dotnet build "$project" -c Release; done
           dotnet Build/PackageTool/prowl-pkg.dll verify --strict "$NAME"
           dotnet Build/PackageTool/prowl-pkg.dll pack "$NAME" --out release

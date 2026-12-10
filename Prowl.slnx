@@ -10,8 +10,8 @@
     <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.csproj" />
   </Folder>
   <Folder Name="/Packages/Tools/">
-    <Project Path="Build/PackageCompiler/prowl-pkg/prowl-pkg.csproj" />
-    <Project Path="Build/PackageCompiler/Prowl.PackageCompiler/Prowl.PackageCompiler.csproj" />
+    <Project Path="PackageCompiler/prowl-pkg/prowl-pkg.csproj" />
+    <Project Path="PackageCompiler/Prowl.PackageCompiler/Prowl.PackageCompiler.csproj" />
   </Folder>
   <Folder Name="/Players/" />
   <Folder Name="/Players/Desktop/">

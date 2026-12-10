@@ -2,13 +2,13 @@
 
   <!-- Puts the default packages beside the editor, so a new project restores with no network. -->
   <PropertyGroup>
-    <ProwlRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..'))</ProwlRoot>
+    <ProwlRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</ProwlRoot>
     <ProwlPkg>dotnet "$(ProwlRoot)Build/PackageTool/prowl-pkg.dll"</ProwlPkg>
     <ProwlBundleArgs Condition="'$(ProwlRequireReleasedPackages)' == 'true'">--require-released</ProwlBundleArgs>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="$(ProwlRoot)Build/PackageCompiler/prowl-pkg/prowl-pkg.csproj" ReferenceOutputAssembly="false" Private="false"
+    <ProjectReference Include="$(ProwlRoot)PackageCompiler/prowl-pkg/prowl-pkg.csproj" ReferenceOutputAssembly="false" Private="false"
                       GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 

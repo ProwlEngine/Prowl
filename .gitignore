@@ -355,12 +355,6 @@ Design/
 .claude/
 Wulferis_Local/
 
-# The package sources and tooling live beside the build output
-!/Build/
-/Build/*
-!/Build/Packages/
-!/Build/PackageCompiler/
+# Keep the package sources, which **/packages/* would ignore
 !/Packages/
 !/Packages/**
-/Build/PackageCompiler/**/bin/
-/Build/PackageCompiler/**/obj/

@@ -3,7 +3,7 @@
   <!-- Compiles one asmdef folder of a package. The shim project sets ProwlAssemblyFolder, and
        ProwlEditorOnly for a folder whose asmdef is editor only. Its name is the asmdef's name. -->
   <PropertyGroup>
-    <ProwlRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..'))</ProwlRoot>
+    <ProwlRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</ProwlRoot>
     <ProwlAssemblyDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '$(ProwlAssemblyFolder)'))</ProwlAssemblyDir>
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>

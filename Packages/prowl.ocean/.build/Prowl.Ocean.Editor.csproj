@@ -6,5 +6,5 @@
   <ItemGroup>
     <ProjectReference Include="Prowl.Ocean.csproj" />
   </ItemGroup>
-  <Import Project="../../../Build/Packages/Prowl.Package.targets" />
+  <Import Project="../../Prowl.Package.targets" />
 </Project>

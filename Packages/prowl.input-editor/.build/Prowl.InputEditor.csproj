@@ -3,5 +3,5 @@
     <ProwlAssemblyFolder>Editor</ProwlAssemblyFolder>
     <ProwlEditorOnly>true</ProwlEditorOnly>
   </PropertyGroup>
-  <Import Project="../../../Build/Packages/Prowl.Package.targets" />
+  <Import Project="../../Prowl.Package.targets" />
 </Project>
