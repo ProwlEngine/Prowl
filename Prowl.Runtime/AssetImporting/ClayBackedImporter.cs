@@ -35,14 +35,14 @@ internal static class ClayBackedImporter
     public static ModelImportResult Import(FileInfo assetPath, ModelImporterSettings settings)
     {
         string ext = assetPath.Extension.ToLowerInvariant();
-        Model clayModel = Clay.Importer.ModelImporter.Load(assetPath.FullName, settings: MapSettings(settings, ext));
+        Model clayModel = Clay.Importer.ModelImporter.Load(assetPath.FullName, settings: MapSettings(settings, ext), resolver: settings.FileResolver);
         return Bake(clayModel, Path.GetFileNameWithoutExtension(assetPath.Name), settings);
     }
 
     public static ModelImportResult Import(Stream stream, string virtualPath, ModelImporterSettings settings)
     {
         string ext = Path.GetExtension(virtualPath).ToLowerInvariant();
-        Model clayModel = Clay.Importer.ModelImporter.Load(stream, formatHint: virtualPath, settings: MapSettings(settings, ext));
+        Model clayModel = Clay.Importer.ModelImporter.Load(stream, formatHint: virtualPath, settings: MapSettings(settings, ext), resolver: settings.FileResolver);
         return Bake(clayModel, Path.GetFileNameWithoutExtension(virtualPath), settings);
     }
 

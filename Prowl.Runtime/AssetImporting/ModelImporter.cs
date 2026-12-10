@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
+using Prowl.Clay.Importer;
 using Prowl.Runtime.Resources;
 
 namespace Prowl.Runtime.AssetImporting;
@@ -150,6 +151,12 @@ public struct ModelImporterSettings
     /// its own resolver that only ever produces database textures, with no decode of its own.</summary>
     public IModelTextureResolver? TextureResolver;
 
+    /// <summary>
+    /// File resolver to be used for external file references or streams.
+    /// </summary>
+    public IFileResolver? FileResolver;
+
+
     public ModelImporterSettings() { }
 }
 
@@ -256,6 +263,10 @@ public static class ModelImporter
 
     private static ModelImportResult PostProcess(ModelImportResult result, ModelImporterSettings settings)
     {
+        // Edge case for mixamo animations
+        if (result.Animations.Count == 1 && String.CompareOrdinal(result.Animations[0].Name, "mixamo.com") == 0)
+            result.Animations[0].Name = result.RootGO.Name;
+
         // Lightmap UV2 generation lives in the runtime import path so the built-in default models
         // (parsed via this importer at runtime) get it too, not just editor-imported models.
         if (settings.GenerateLightmapUVs)
