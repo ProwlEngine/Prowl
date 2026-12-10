@@ -26,28 +26,17 @@ internal static class PackageDialogs
     public static void Confirm(string title, string body, string confirmLabel, bool danger, Action onConfirm,
         (string Label, Action Run)? alternative = null, IReadOnlyList<string>? info = null)
     {
-        DialogModal? dialog = null;
-        DialogEnter enter = new();
-
-        void Accept()
-        {
-            Modal.Remove(dialog!);
-            onConfirm();
-        }
-
-        dialog = Origami.Dialog(title, paper =>
+        DialogModal dialog = Origami.Dialog(title, paper =>
         {
             Paragraph(paper, "pkd_c_body", body, EditorTheme.Ink500);
             for (int i = 0; i < (info?.Count ?? 0); i++)
                 Note(paper, $"pkd_c_info{i}", EditorIcons.CircleInfo, EditorTheme.Ink400, info![i]);
-
-            // Enter accepts a harmless confirmation; one that destroys work takes a click.
-            if (enter.Pressed(paper, dialog) && !danger) Accept();
         }, 460);
 
         if (alternative is { } other)
             dialog.Button(other.Label, () => { Modal.Remove(dialog); other.Run(); });
-        dialog.Button(confirmLabel, Accept, danger ? OrigamiVariant.Danger : OrigamiVariant.Primary);
+        // The dialog focuses a primary button, so Enter accepts a harmless confirmation; a danger one takes a click.
+        dialog.Button(confirmLabel, () => { Modal.Remove(dialog); onConfirm(); }, danger ? OrigamiVariant.Danger : OrigamiVariant.Primary);
         dialog.Button(Loc.Get("common.cancel"), () => Modal.Remove(dialog));
         dialog.LeadingFirstButton = alternative != null;
         if (danger) dialog.Icon = EditorIcons.TriangleExclamation_I;
@@ -111,8 +100,9 @@ internal static class PackageDialogs
             .BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter();
 }
 
-// Enter answers a frame late, so a focused footer button acts on the same press first and closes the dialog. The
-// press that opened the dialog is ignored, so the Enter that confirmed one dialog never also accepts the next.
+// Lets Enter submit a dialog while one of its text fields has the focus, which the dialog's own focus on its primary
+// button cannot do. Enter answers a frame late, so a focused footer button acts on the same press first and closes the
+// dialog. The press that opened the dialog is ignored, so the Enter that confirmed one dialog never also accepts the next.
 internal sealed class DialogEnter
 {
     private readonly long _opened = Environment.TickCount64;
