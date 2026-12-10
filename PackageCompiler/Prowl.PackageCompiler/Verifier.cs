@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 
 using Prowl.Editor.Projects.Scripting;
 
@@ -76,6 +77,13 @@ public static class Verifier
             foreach (string dependency in byName[name].Info.Dependencies.Where(d => d.Value.StartsWith("prowl:", StringComparison.Ordinal)).Select(d => d.Key))
                 if (!defaults.ContainsKey(dependency))
                     errors.Add($"defaults.json lists {name} but not {dependency}, which it depends on.");
+
+        // Source and NuGet runtime builds take their package list from this file.
+        var listed = XDocument.Load(Path.Combine(repo.PackagesPath, "Prowl.Packages.props"))
+            .Descendants("ProwlPackage").Select(e => (string?)e.Attribute("Include") ?? "");
+        var runtime = defaults.Keys.Where(n => byName.TryGetValue(n, out RepoPackage? p) && !p.Info.IsEditorOnly);
+        if (!listed.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(runtime))
+            errors.Add("Prowl.Packages.props does not list the runtime packages of defaults.json.");
 
         return errors;
     }
