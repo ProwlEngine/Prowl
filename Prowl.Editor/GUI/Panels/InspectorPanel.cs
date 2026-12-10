@@ -144,7 +144,10 @@ public class InspectorPanel : DockPanel
 
         string name = Path.GetFileName(entry.Path);
         DialogModal dialog = Origami.Dialog(Loc.Get("dialog.unapplied_settings"),
-            p => Origami.Label(p, "insp_unapplied_msg", Loc.Get("dialog.unapplied_settings_body", new { name })).Show());
+            p => p.Box("insp_unapplied_msg")
+                  .Size(UnitValue.Auto)
+                  .Wrap(Scribe.TextWrapMode.Wrap)
+                  .Text(Loc.Get("dialog.unapplied_settings_body", new { name }), EditorTheme.Font!));
 
         dialog.CloseOnEscape = true;
         dialog.CloseOnBackdrop = false;
