@@ -16,6 +16,7 @@ namespace Prowl.Runtime.Rendering;
 /// The water is read a few frames late, from the GPU.
 /// </summary>
 [AddComponentMenu("Physics/Ocean Floater")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class OceanFloater : Component
 {
     /// <summary>Points on the body that float, in its local space.</summary>

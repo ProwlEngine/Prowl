@@ -18,6 +18,7 @@ namespace Prowl.Runtime.Rendering;
 /// </summary>
 [ExecuteAlways]
 [AddComponentMenu("Rendering/Ocean")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class Ocean : Component, IRenderSync
 {
     /// <summary>Wind speed in km/h, which cuts off waves too long for it.</summary>

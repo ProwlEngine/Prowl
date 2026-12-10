@@ -12,6 +12,7 @@ namespace Prowl.Runtime.Rendering;
 /// <see cref="Ocean"/>'s waves, foam and ripples downstream.
 /// </summary>
 [AddComponentMenu("Rendering/Ocean Flow")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class OceanFlow : Component
 {
     /// <summary>The rectangle's size along x and z in metres.</summary>
