@@ -17,6 +17,7 @@ internal sealed partial class FramePipeline
         BufferSet shared = Buffers.Shared;
         shared.Clear();
         shared.Add(Geometry.Chunks.Persistent);
+        shared.Add(Geometry.Meshlets.Persistent);
         shared.Add(Geometry.Meshes.Persistent);
         foreach (GeometryPage page in Geometry.Pages)
         {
