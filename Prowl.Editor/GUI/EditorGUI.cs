@@ -654,6 +654,41 @@ public static class EditorGUI
     }
 
     // =====================================================================
+    //  Numeric dropdowns — a fixed set of numbers, plus the current one
+    // =====================================================================
+
+    /// <summary>
+    /// Begins a dropdown that picks from a set of numbers. When <paramref name="value"/> isn't one of
+    /// <paramref name="choices"/> (a custom value from a settings file, say) it is added to the list in numeric
+    /// order, so it shows as is rather than as an empty box.
+    /// </summary>
+    /// <typeparam name="T">The numeric type.</typeparam>
+    /// <param name="paper">The paper to draw into.</param>
+    /// <param name="id">The element id.</param>
+    /// <param name="value">The current value.</param>
+    /// <param name="setter">Called with the newly picked value.</param>
+    /// <param name="choices">The standard values, in ascending order. Shown as is when it holds <paramref name="value"/>, so nothing is allocated for it.</param>
+    /// <param name="label">Gives the text shown for a value.</param>
+    /// <returns>The dropdown builder; call <c>Show()</c> to render it.</returns>
+    public static DropdownBuilder<T> NumericDropdown<T>(Paper paper, string id, T value, Action<T> setter, T[] choices,
+        Func<T, string> label) where T : struct, System.Numerics.INumber<T>
+        => Origami.Dropdown(paper, id, value, setter, WithValue(choices, value)).Display(label);
+
+    /// <summary>Returns <paramref name="choices"/>, or a copy with <paramref name="value"/> slotted in numerically if it's missing.</summary>
+    private static T[] WithValue<T>(T[] choices, T value) where T : struct, System.Numerics.INumber<T>
+    {
+        if (Array.IndexOf(choices, value) >= 0) return choices;
+
+        int at = 0;
+        while (at < choices.Length && choices[at] < value) at++;
+        var merged = new T[choices.Length + 1];
+        Array.Copy(choices, merged, at);
+        merged[at] = value;
+        Array.Copy(choices, at, merged, at + 1, choices.Length - at);
+        return merged;
+    }
+
+    // =====================================================================
     //  Enum dropdowns — declaration-ordered items labelled by [InspectorName]
     // =====================================================================
 

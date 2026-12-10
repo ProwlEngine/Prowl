@@ -11,14 +11,28 @@ namespace Prowl.Clay.Intermediate;
 /// </summary>
 public sealed class IntermediateMesh
 {
+    /// <summary>Mesh name.</summary>
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>Vertex positions in local mesh space. Every other per-vertex stream runs parallel to this one.</summary>
     public List<Float3> Positions { get; set; } = [];
+
+    /// <summary>Vertex normals, or <c>null</c> if the source did not provide them and none have been generated yet.</summary>
     public List<Float3>? Normals { get; set; }
+
+    /// <summary>
+    /// Vertex tangents, or <c>null</c> if absent: xyz is the tangent direction and w the bitangent
+    /// sign (+1 or -1).
+    /// </summary>
     public List<Float4>? Tangents { get; set; }
+
+    /// <summary>Vertex colors for color channel 0, or <c>null</c> when absent.</summary>
     public List<Color>? Colors0 { get; set; }
+
+    /// <summary>Texture coordinate channels (UV0..UV7). Unused slots are <c>null</c>.</summary>
     public List<Float2>?[] UVs { get; } = new List<Float2>?[Mesh.MaxUVChannels];
 
+    /// <summary>The mesh's faces, as runs of indices into the vertex streams.</summary>
     public FaceList Faces { get; set; } = new();
 
     /// <summary>
@@ -47,10 +61,13 @@ public sealed class IntermediateMesh
     public int MaterialIndex { get; set; } = -1;
 
     /// <summary>The material a face actually draws with, resolving the inherit sentinel.</summary>
+    /// <param name="face">A face of this mesh.</param>
+    /// <returns>The face's material index, or -1 if it has no material.</returns>
     public int MaterialForFace(in IntermediateFace face) =>
         face.Material == IntermediateFace.InheritMaterial ? MaterialIndex : face.Material;
 
-    /// <summary>True when the faces do not all resolve to the same material.</summary>
+    /// <summary>Checks whether the faces draw with more than one material.</summary>
+    /// <returns><c>true</c> when the faces do not all resolve to the same material; otherwise <c>false</c>.</returns>
     public bool HasMixedMaterials()
     {
         if (Faces.Count == 0) return false;
@@ -62,7 +79,7 @@ public sealed class IntermediateMesh
         return false;
     }
 
-    /// <summary>True when the mesh contains primitives that aren't triangles.</summary>
+    /// <summary>Which kinds of primitive (points, lines, triangles, larger polygons) the faces include.</summary>
     public PrimitiveKind PrimitiveKinds { get; set; }
 }
 
@@ -100,27 +117,51 @@ public struct IntermediateFace
     public int SmoothingGroup;
 }
 
+/// <summary>Kinds of primitive a mesh's faces can be, combined as flags in <see cref="IntermediateMesh.PrimitiveKinds"/>.</summary>
 [Flags]
 public enum PrimitiveKind
 {
+    /// <summary>No faces.</summary>
     None = 0,
+
+    /// <summary>Single-index faces.</summary>
     Point = 1,
+
+    /// <summary>Two-index faces.</summary>
     Line = 2,
+
+    /// <summary>Three-index faces.</summary>
     Triangle = 4,
+
+    /// <summary>Faces with more than three indices.</summary>
     Polygon = 8,
 }
 
+/// <summary>Mutable counterpart of <see cref="BlendShape"/>.</summary>
 public sealed class IntermediateBlendShape
 {
+    /// <summary>Blend-shape name.</summary>
     public required string Name { get; init; }
+
+    /// <summary>One or more deformed frames; weights interpolate between them.</summary>
     public List<IntermediateBlendShapeFrame> Frames { get; } = [];
+
+    /// <summary>The weight the shape has before anything animates it, on the 0..100 scale of the frames.</summary>
     public float DefaultWeight { get; set; }
 }
 
+/// <summary>Mutable counterpart of <see cref="BlendShapeFrame"/>.</summary>
 public sealed class IntermediateBlendShapeFrame
 {
+    /// <summary>Weight at which this frame is reached, on a 0..100 scale (100 = full activation).</summary>
     public float Weight { get; set; } = 100f;
+
+    /// <summary>Per-vertex position delta to add to the base mesh, parallel to <see cref="IntermediateMesh.Positions"/>.</summary>
     public required Float3[] DeltaPositions { get; init; }
+
+    /// <summary>Per-vertex normal delta, or <c>null</c> if the source did not provide one.</summary>
     public Float3[]? DeltaNormals { get; init; }
+
+    /// <summary>Per-vertex tangent delta, or <c>null</c> if the source did not provide one.</summary>
     public Float3[]? DeltaTangents { get; init; }
 }

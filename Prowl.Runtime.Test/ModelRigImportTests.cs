@@ -126,6 +126,49 @@ public class ModelRigImportTests
     }
 
     [Fact]
+    public void NoSampleRate_SamplesAtTheRateTheClipWasAuthoredAt()
+    {
+        // Keys on frames 0 and 10 of a 24 fps timeline, which 30 fps doesn't fit, so this is 24 fps.
+        Assert.Equal(11, Import(sampleRate: 0f, lastKeyTime: 10f / 24f).Animations[0].FrameCount);
+    }
+
+    [Fact]
+    public void NoSampleRate_AndNoAuthoredRate_SamplesAt30()
+    {
+        // A last key on no standard frame grid leaves the authored rate unknown.
+        Assert.Equal(31, Import(sampleRate: 0f, lastKeyTime: 1.013f).Animations[0].FrameCount);
+    }
+
+    [Fact]
+    public void NoSampleRate_CapsAnAuthoredRateAt240()
+    {
+        // 10 frames at 1000 fps: sampled as authored that would be 11 frames, but capped it's 3.
+        var bvh = new StringBuilder("""
+            HIERARCHY
+            ROOT Hips
+            {
+              OFFSET 0 0 0
+              CHANNELS 3 Xposition Yposition Zposition
+              End Site
+              {
+                OFFSET 0 1 0
+              }
+            }
+            MOTION
+            Frames: 11
+            Frame Time: 0.001
+
+            """);
+        for (int i = 0; i < 11; i++)
+            bvh.Append("0 ").Append(i).Append(" 0\n");
+
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(bvh.ToString()));
+        ModelImportResult result = ClayBackedImporter.Import(stream, "fast.bvh", new ModelImporterSettings { AnimationSampleRate = 0f });
+
+        Assert.Equal(3, Assert.Single(result.Animations).FrameCount);
+    }
+
+    [Fact]
     public void AClipCarriesTheRigItWasAuthoredOn()
     {
         ModelImportResult result = Import();

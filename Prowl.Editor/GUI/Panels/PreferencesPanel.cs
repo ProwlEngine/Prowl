@@ -230,9 +230,8 @@ public class PreferencesPanel : DockPanel
 
     // Only applies outside play mode; the game gets an unpaced loop and sets its own.
     private static readonly int[] s_frameRates = [0, 30, 60, 120, 144, 240];
-    private static readonly string[] s_frameRateNames = ["Unlimited", "30", "60", "120", "144", "240"];
     private static readonly int[] s_unfocusedFrameRates = [0, 5, 10, 15, 30, 60];
-    private static readonly string[] s_unfocusedFrameRateNames = ["Same as Focused", "5", "10", "15", "30", "60"];
+    private static readonly int[] s_thumbnailSizes = [32, 64, 128];
 
     private static void DrawGeneral(Paper paper, EditorSettings s)
     {
@@ -254,41 +253,37 @@ public class PreferencesPanel : DockPanel
             v => { s.ReimportOnFocusOnly = v; s.Save(); });
 
 
-        string[] thumbOptions = ["32x32", "64x64", "128x128"];
-        int thumbIndex = s.ThumbnailSize switch { 64 => 1, 128 => 2, _ => 0 };
         EditorGUI.SettingsRow(paper, "pref_thumb_size", Loc.Get("pref.thumbnail_size"), () =>
-            Origami.Dropdown(paper, "pref_thumb_size_v", thumbIndex,
+            EditorGUI.NumericDropdown(paper, "pref_thumb_size_v", s.ThumbnailSize,
                 v =>
                 {
-                    s.ThumbnailSize = v switch { 1 => 64, 2 => 128, _ => 32 };
+                    s.ThumbnailSize = v;
                     s.Save();
                     EditorAssetBackend.Instance?.RegenerateThumbnails();
-                }, thumbOptions).Show());
+                }, s_thumbnailSizes, static v => $"{v}x{v}").Show());
 
         EditorGUI.SectionHeader(paper, "pref_gen_perf", Loc.Get("pref.performance"));
 
         EditorGUI.SettingsToggle(paper, "pref_vsync", Loc.Get("pref.vsync"), s.VSync,
             v => { s.VSync = v; s.Save(); EditorApplication.ApplyFramePacing(); });
 
-        int fpsIndex = Array.IndexOf(s_frameRates, s.TargetFrameRate);
         EditorGUI.SettingsRow(paper, "pref_fps_limit", Loc.Get("pref.frame_rate_limit"), () =>
-            Origami.Dropdown(paper, "pref_fps_limit_v", fpsIndex < 0 ? 0 : fpsIndex,
+            EditorGUI.NumericDropdown(paper, "pref_fps_limit_v", Math.Max(s.TargetFrameRate, 0),
                 v =>
                 {
-                    s.TargetFrameRate = s_frameRates[v];
+                    s.TargetFrameRate = v;
                     s.Save();
                     EditorApplication.ApplyFramePacing();
-                }, s_frameRateNames).Show());
+                }, s_frameRates, static v => v > 0 ? v.ToString() : "Unlimited").Show());
 
-        int unfocusedIndex = Array.IndexOf(s_unfocusedFrameRates, s.UnfocusedFrameRate);
         EditorGUI.SettingsRow(paper, "pref_unfocused_fps", Loc.Get("pref.unfocused_frame_rate"), () =>
-            Origami.Dropdown(paper, "pref_unfocused_fps_v", unfocusedIndex < 0 ? 0 : unfocusedIndex,
+            EditorGUI.NumericDropdown(paper, "pref_unfocused_fps_v", Math.Max(s.UnfocusedFrameRate, 0),
                 v =>
                 {
-                    s.UnfocusedFrameRate = s_unfocusedFrameRates[v];
+                    s.UnfocusedFrameRate = v;
                     s.Save();
                     EditorApplication.ApplyFramePacing();
-                }, s_unfocusedFrameRateNames).Show());
+                }, s_unfocusedFrameRates, static v => v > 0 ? v.ToString() : "Same as Focused").Show());
 
         EditorGUI.SectionHeader(paper, "pref_gen_cli", Loc.Get("pref.cli"));
         EditorGUI.SettingsToggle(paper, "pref_cli_eval", Loc.Get("pref.cli_allow_eval"), s.AllowCliEval,

@@ -58,6 +58,9 @@ public class TerrainEditor : CustomEditor
     public static int ActiveDetailIndex { get; set; }
     public static int ActiveTreePrototype { get; set; }
 
+    // The heightmap sizes offered, each a power of two plus one.
+    private static readonly int[] s_heightmapResolutions = [33, 65, 129, 257, 513, 1025, 2049, 4097];
+
     // Instance state
     private TerrainComponent? _terrain;
 
@@ -496,18 +499,14 @@ public class TerrainEditor : CustomEditor
         EditorGUI.Row(paper, $"{id}_height", "Terrain Height", () =>
             Origami.NumericField<float>(paper, $"{id}_height_v", data.Height, v => { data.Height = MathF.Max(0.1f, v); MarkDataDirty(); }).Min(0.1f).Show());
 
-        string[] hmOptions = ["33", "65", "129", "257", "513", "1025", "2049", "4097"];
-        int hmCurrent = Array.IndexOf(hmOptions, data.HeightmapResolution.ToString());
-        if (hmCurrent < 0) hmCurrent = 4;
         EditorGUI.Row(paper, $"{id}_hmres", "Heightmap", () =>
-            Origami.Dropdown(paper, $"{id}_hmres_v", hmCurrent, v =>
+            EditorGUI.NumericDropdown(paper, $"{id}_hmres_v", data.HeightmapResolution, newRes =>
             {
-                int newRes = int.Parse(hmOptions[v]);
                 if (newRes != data.HeightmapResolution)
                     Origami.Confirm("Resample Terrain?",
                         $"Changing the heightmap to {newRes} samples resamples the heights, paint, holes and details, and clears undo for them.",
                         () => { data.ResizeHeightmap(newRes); MarkDataDirty(); });
-            }, hmOptions).Show());
+            }, s_heightmapResolutions, static v => v.ToString()).Show());
 
         EditorGUI.SectionHeader(paper, $"{id}_lh", "Level of Detail");
         EditorGUI.Row(paper, $"{id}_lodq", "LOD Quality", () =>
