@@ -50,7 +50,7 @@ layout(set = 0, binding = 12, std430) buffer Cull_State { uvec4 states[]; };
 // late one, and in the low 24 bits what Cull picked for it
 layout(set = 0, binding = 13, std430) buffer Cull_Occlusion { uint occlusion[]; };
 
-const uint CommandWords = 5u, RecordWords = 5u, ChunkWords = 24u, Runs = 10u, LevelsPerPass = 8u;
+const uint CommandWords = 5u, RecordWords = 5u, ChunkWords = 28u, Runs = 10u, LevelsPerPass = 8u;
 const uint StaticFlag = 1u, StaticOnly = 1u, None = 0xFFu;
 const uint CullEarlyRole = 1u, CullLateRole = 2u;
 const uint VisibleBit = 0x80000000u, CandidateBit = 0x40000000u, EarlyBit = 0x20000000u;

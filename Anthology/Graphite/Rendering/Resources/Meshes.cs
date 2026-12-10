@@ -117,7 +117,8 @@ internal readonly record struct BlendFrameLayout(float Weight, uint[] Vertices, 
 }
 
 /// <summary>A part of a submesh drawn and culled as a unit, about <see cref="MeshLayout.ChunkTriangles"/> triangles.</summary>
-internal readonly record struct MeshChunk(int SubMesh, uint IndexStart, uint IndexCount, AABB Bounds);
+/// <summary>A run of a submesh's indices culled and drawn on its own, and its meshlets in the mesh's, none when it draws only whole.</summary>
+internal readonly record struct MeshChunk(int SubMesh, uint IndexStart, uint IndexCount, AABB Bounds, int FirstMeshlet = 0, int MeshletCount = 0);
 
 /// <summary>
 /// A mesh converted to the canonical streams and split into chunks, ready to copy into a geometry page. Each stream
@@ -148,6 +149,9 @@ internal sealed class MeshLayout
     public SubMesh[] SubMeshes { get; }
     public MeshChunk[] Chunks { get; }
     public AABB Bounds { get; }
+
+    /// <summary>Every chunk's meshlets, chunk by chunk, see <see cref="MeshletBuilder"/>.</summary>
+    public Meshlet[] Meshlets { get; } = [];
 
     /// <summary>Total words of vertex data across the present streams.</summary>
     public uint VertexWords { get; }
@@ -206,6 +210,7 @@ internal sealed class MeshLayout
             : [new SubMesh { IndexStart = 0, IndexCount = (uint)Indices.Length, Topology = PrimitiveTopology.TriangleList }];
 
         List<MeshChunk> chunks = [];
+        List<bool> splits = [];
         AABB bounds = Empty;
         for (int s = 0; s < SubMeshes.Length; s++)
         {
@@ -220,11 +225,35 @@ internal sealed class MeshLayout
                 AABB chunkBounds = positions != null ? BoundsOf(positions, Indices.AsSpan((int)(sub.IndexStart + start), (int)count)) : data.Bounds!.Value;
                 chunkBounds = new AABB { Min = chunkBounds.Min - data.Displacement, Max = chunkBounds.Max + data.Displacement };
                 chunks.Add(new MeshChunk(s, sub.IndexStart + start, count, chunkBounds));
+                splits.Add(positions != null && sub.Topology == PrimitiveTopology.TriangleList);
                 bounds.Encapsulate(chunkBounds);
             }
         }
 
+        // Each chunk's meshlets, built side by side as chunks share no indices
+        List<Meshlet>[] perChunk = new List<Meshlet>[chunks.Count];
+        void Split(int c)
+        {
+            perChunk[c] = [];
+            if (splits[c])
+                MeshletBuilder.Build(Indices.AsSpan((int)chunks[c].IndexStart, (int)chunks[c].IndexCount), positions!, data.Displacement, perChunk[c]);
+        }
+        if (chunks.Count > 2)
+            System.Threading.Tasks.Parallel.For(0, chunks.Count, Split);
+        else
+        {
+            for (int c = 0; c < chunks.Count; c++)
+                Split(c);
+        }
+        List<Meshlet> meshlets = [];
+        for (int c = 0; c < chunks.Count; c++)
+        {
+            chunks[c] = chunks[c] with { FirstMeshlet = meshlets.Count, MeshletCount = perChunk[c].Count };
+            meshlets.AddRange(perChunk[c]);
+        }
+
         Chunks = [.. chunks];
+        Meshlets = [.. meshlets];
         Bounds = chunks.Count > 0 ? bounds : new AABB(Float3.Zero, Float3.Zero);
         if (VertexSource != null)
             VertexWords = 0;

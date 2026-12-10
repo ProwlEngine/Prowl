@@ -50,6 +50,8 @@ struct Graphite_Chunk
     uint indexCount;
     uint mesh;
     uint subMesh;
+    uint firstMeshlet;
+    uint meshletCount;
 };
 
 layout(set = 1, binding = 13, std430) readonly buffer Graphite_Chunks { Graphite_Chunk graphite_Chunks[]; };

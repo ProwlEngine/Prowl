@@ -190,6 +190,10 @@ internal sealed class MeshPlacement
 
     /// <summary>Index of the mesh's first chunk in the chunk table.</summary>
     public uint FirstChunk => ChunkRange.Offset;
+
+    /// <summary>The mesh's meshlets and their range in the meshlet table. Copies and transient placements have none.</summary>
+    public Meshlet[] Meshlets = [];
+    public RangeAllocation MeshletRange;
 }
 
 [InlineArray(MeshLayout.StreamCount)]
@@ -198,7 +202,7 @@ internal struct StreamOffsets
     private uint _first;
 }
 
-/// <summary>A chunk table entry as std430 sees it, 96 bytes. Stream offsets are absolute words in the page's vertex buffer.</summary>
+/// <summary>A chunk table entry as std430 sees it, 112 bytes. Stream offsets are absolute words in the page's vertex buffer.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct ChunkRecord
 {
@@ -211,6 +215,9 @@ internal struct ChunkRecord
     public uint IndexCount;
     public uint Mesh;
     public uint SubMesh;
+    public uint FirstMeshlet;
+    public uint MeshletCount;
+    private ulong _pad;
 }
 
 /// <summary>A mesh table entry as std430 sees it, 32 bytes, indexed by mesh id. A freed mesh has no chunks.</summary>
@@ -250,6 +257,7 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
 
     private const uint StreamAlignment = 4;
     private const uint MaxChunks = 1u << 26;
+    private const uint MaxMeshlets = 1u << 27;
 
     private readonly object _lock = new();
     private readonly List<(GpuMesh Mesh, MeshLayout? Layout)> _pending = [];
@@ -258,6 +266,7 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
     private int _nextId;
 
     private readonly RangeAllocator _chunkSpace = new(MaxChunks);
+    private readonly RangeAllocator _meshletSpace = new(MaxMeshlets);
     private readonly List<(ulong Execution, MeshPlacement Placement)> _retiringRanges = [];
     private readonly List<(ulong Execution, int Id)> _retiringIds = [];
 
@@ -270,6 +279,8 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
     public GpuTable Chunks { get; } = GpuTable.Of<ChunkRecord>(device, store, "Graphite.ChunkTable", 1024);
 
     public GpuTable Meshes { get; } = GpuTable.Of<MeshRecord>(device, store, "Graphite.MeshTable", 256);
+
+    public GpuTable Meshlets { get; } = GpuTable.Of<MeshletRecord>(device, store, "Graphite.MeshletTable", 1024);
 
     /// <summary>Creates a mesh and queues its upload. Thread safe.</summary>
     public GpuMesh Create(MeshData data)
@@ -385,6 +396,7 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                     placement = Place(layout.StreamsPresent, layout.VertexCount, (uint)layout.Indices.Length, layout.Chunks, layout.SubMeshes, layout.Bounds, layout.BlendFrames);
                 }
                 placement.BlendShapes = layout.BlendShapes;
+                PlaceMeshlets(placement, layout.Meshlets);
                 Write(uploader, placement, layout);
                 WriteChunks(mesh.Id, placement);
                 WriteMesh(mesh.Id, placement);
@@ -408,7 +420,7 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
             ApplyStreamWrites(uploader, changed);
         }
 
-        bool moved = Chunks.Flush(uploader) | Meshes.Flush(uploader);
+        bool moved = Chunks.Flush(uploader) | Meshes.Flush(uploader) | Meshlets.Flush(uploader);
         return moved || Pages.Count != pagesBefore;
     }
 
@@ -455,6 +467,8 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                 page.VertexWords.Free(placement.Vertices);
             page.IndexSpace.Free(placement.Indices);
             _chunkSpace.Free(placement.ChunkRange);
+            if (placement.Meshlets.Length > 0)
+                _meshletSpace.Free(placement.MeshletRange);
             _retiringRanges.RemoveAt(i);
         }
 
@@ -516,6 +530,27 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
             SubMeshes = layout.SubMeshes,
             SharesVertices = true,
         };
+    }
+
+    private void PlaceMeshlets(MeshPlacement placement, Meshlet[] meshlets)
+    {
+        if (meshlets.Length == 0)
+            return;
+        if (!_meshletSpace.TryAllocate((uint)meshlets.Length, 1, out RangeAllocation range))
+            throw new InvalidOperationException("The meshlet table is full.");
+        placement.Meshlets = meshlets;
+        placement.MeshletRange = range;
+        for (int m = 0; m < meshlets.Length; m++)
+        {
+            Meshlet meshlet = meshlets[m];
+            Meshlets.Set(range.Offset + (uint)m, new MeshletRecord
+            {
+                Center = (meshlet.Bounds.Min + meshlet.Bounds.Max) * 0.5f,
+                FirstIndex = meshlet.FirstIndex,
+                Extents = (meshlet.Bounds.Max - meshlet.Bounds.Min) * 0.5f,
+                TriangleCount = meshlet.TriangleCount,
+            });
+        }
     }
 
     private void Release(GpuMesh mesh, ulong execution)
@@ -668,6 +703,8 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                 IndexCount = chunk.IndexCount,
                 Mesh = (uint)meshId,
                 SubMesh = (uint)chunk.SubMesh,
+                FirstMeshlet = chunk.MeshletCount > 0 && placement.Meshlets.Length > 0 ? placement.MeshletRange.Offset + (uint)chunk.FirstMeshlet : 0,
+                MeshletCount = placement.Meshlets.Length > 0 ? (uint)chunk.MeshletCount : 0,
             });
         }
     }
