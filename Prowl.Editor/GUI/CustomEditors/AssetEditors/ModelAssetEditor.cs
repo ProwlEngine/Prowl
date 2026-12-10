@@ -89,6 +89,9 @@ public class ModelAssetEditor : ImportSettingsEditor
     private static string Str(EchoObject? s, string key, string fallback)
         => s != null && s.TryGet(key, out EchoObject t) ? t.StringValue ?? fallback : fallback;
 
+    /// <summary>Reads the rig type from the settings being edited, which may not have been applied yet.</summary>
+    private static ModelRigType RigType(EchoObject? s) => (ModelRigType)Int(s, "rigType", (int)ModelRigType.Generic);
+
     public override void OnGUI(Paper paper, string id, AssetEntry entry, EngineObject? asset)
     {
         // Include the GUID in element IDs so Paper UI state is unique per asset
@@ -111,7 +114,7 @@ public class ModelAssetEditor : ImportSettingsEditor
 
         if (preview != null)
         {
-            DrawPreview(paper, id, m, preview, view);
+            DrawPreview(paper, id, m, preview, view, RigType(settings) != ModelRigType.None);
             DrawStats(paper, id, m, font, stats);
         }
 
@@ -119,7 +122,7 @@ public class ModelAssetEditor : ImportSettingsEditor
 
         switch (view.Tab)
         {
-            case Tab.Animation: DrawAnimationTab(paper, id, m, font, settings, entry, preview, view); break;
+            case Tab.Animation: DrawAnimationTab(paper, id, m, font, settings, entry, preview, view, stats); break;
             case Tab.Materials: DrawMaterialsTab(paper, id, m, font, settings, entry); break;
             default: DrawModelTab(paper, id, m, settings); break;
         }
@@ -142,9 +145,10 @@ public class ModelAssetEditor : ImportSettingsEditor
 
     // ---- preview ------------------------------------------------------------------------------
 
-    private static void DrawPreview(Paper paper, string id, OrigamiMetrics m, PreviewRenderer preview, ViewState view)
+    /// <summary>Draws the model preview, playing the selected clip on it when <paramref name="animate"/> is set.</summary>
+    private static void DrawPreview(Paper paper, string id, OrigamiMetrics m, PreviewRenderer preview, ViewState view, bool animate)
     {
-        AdvanceClip(paper, preview, view);
+        AdvanceClip(paper, preview, view, animate);
 
         using (paper.Box($"{id}_previewCard").Height(200)
             .Margin(m.PaddingLarge, m.PaddingLarge, m.PaddingLarge, m.Spacing)
@@ -157,8 +161,11 @@ public class ModelAssetEditor : ImportSettingsEditor
         }
     }
 
-    /// <summary>Moves the preview's playhead on the UI clock and poses the model.</summary>
-    private static void AdvanceClip(Paper paper, PreviewRenderer preview, ViewState view)
+    /// <summary>
+    /// Moves the preview's playhead on the UI clock and poses the model. When <paramref name="animate"/>
+    /// is off the playhead holds still, so the model stays frozen on the current frame.
+    /// </summary>
+    private static void AdvanceClip(Paper paper, PreviewRenderer preview, ViewState view, bool animate)
     {
         if (!preview.CanAnimate) return;
 
@@ -167,10 +174,12 @@ public class ModelAssetEditor : ImportSettingsEditor
 
         AnimationClip? clip = view.Clip >= 0 && view.Clip < preview.Clips.Count ? preview.Clips[view.Clip] : null;
         double now = paper.Time;
-        double elapsed = view.LastFrame < 0 ? 0 : now - view.LastFrame;
+        double elapsed = view.LastFrame < 0 || !animate ? 0 : now - view.LastFrame;
         view.LastFrame = now;
 
-        if (view.Playing && clip.IsValid() && clip!.Duration > 0f)
+        // Frozen rather than put in the reference pose: a reference pose is every rotation at zero, which for
+        // many clips (BVH in particular) lays the bones out in a line rather than in any pose a body takes.
+        if (animate && view.Playing && clip.IsValid() && clip!.Duration > 0f)
         {
             view.Time += (float)elapsed / clip.Duration;
             view.Time -= MathF.Floor(view.Time);
@@ -331,11 +340,10 @@ public class ModelAssetEditor : ImportSettingsEditor
 
     private static void DrawRigSection(Paper paper, string id, OrigamiMetrics m, Scribe.FontFile font, EchoObject settings, AssetEntry entry)
     {
-        var rigType = (ModelRigType)Int(settings, "rigType", (int)ModelRigType.Generic);
-
         EditorGUI.SectionHeader(paper, $"{id}_h_rig", "Rig", first: true);
 
         // Humanoid maps the bones to the human body, which is what lets a clip play on another rig.
+        ModelRigType rigType = RigType(settings);
         EditorGUI.EnumRow(paper, $"{id}_rigType", "Rig Type", rigType,
             v => settings["rigType"] = new EchoObject((int)v));
 
@@ -348,7 +356,8 @@ public class ModelAssetEditor : ImportSettingsEditor
         Avatar? avatar = FindAvatar(entry);
         if (avatar.IsNotValid())
         {
-            EditorGUI.Note(paper, $"{id}_rigNoAvatar", "No rig has been built yet. Reimport to build one.");
+            EditorGUI.Note(paper, $"{id}_rigNoAvatar",
+                "No rig has been built. Apply to build one; a rig is only built for models with skinned meshes or animation clips.");
             return;
         }
 
@@ -415,13 +424,26 @@ public class ModelAssetEditor : ImportSettingsEditor
     // ---- animation ----------------------------------------------------------------------------
 
     private static void DrawAnimationTab(Paper paper, string id, OrigamiMetrics m, Scribe.FontFile font,
-        EchoObject settings, AssetEntry entry, PreviewRenderer? preview, ViewState view)
+        EchoObject settings, AssetEntry entry, PreviewRenderer? preview, ViewState view, ModelStats stats)
     {
+        // The rig section is always shown: the clip count comes from the last import, which may have had no rig.
         DrawRigSection(paper, id, m, font, settings, entry);
+
+        // Without a rig the import has nothing to play clips on, so it skips them and there is nothing more to set.
+        if (RigType(settings) == ModelRigType.None) return;
+
+        // With nothing imported there is nothing to configure, unless clips were turned off: then the toggle
+        // has to stay, or there would be no way to turn them back on.
+        bool importAnimations = Bool(settings, "importAnimations", true);
+        if (stats.AnimationCount == 0 && importAnimations)
+        {
+            EditorGUI.SectionHeader(paper, $"{id}_h_clips", "Clips");
+            EditorGUI.Note(paper, $"{id}_noClips", "This model has no animation clips.");
+            return;
+        }
 
         EditorGUI.SectionHeader(paper, $"{id}_h_animSettings", "Import");
 
-        bool importAnimations = Bool(settings, "importAnimations", true);
         EditorGUI.SettingsToggle(paper, $"{id}_impAnimations", "Import Animations", importAnimations,
             v => settings["importAnimations"] = new EchoObject(v), separator: false);
 
@@ -442,7 +464,7 @@ public class ModelAssetEditor : ImportSettingsEditor
 
             // Compression quantizes bone rotations, translations and scales to 16 bits; off keeps full precision.
             // Humanoid clips are baked to full precision muscle values, so the import never compresses them.
-            if ((ModelRigType)Int(settings, "rigType", (int)ModelRigType.Generic) != ModelRigType.Humanoid)
+            if (RigType(settings) != ModelRigType.Humanoid)
                 EditorGUI.SettingsToggle(paper, $"{id}_compressAnims", "Compress Animations", Bool(settings, "compressAnimations", true),
                     v => settings["compressAnimations"] = new EchoObject(v), separator: false);
         }
