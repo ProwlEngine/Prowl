@@ -80,7 +80,7 @@ public static class Verifier
 
         // Source and NuGet runtime builds take their package list from this file.
         var listed = XDocument.Load(Path.Combine(repo.PackagesPath, "Prowl.Packages.props"))
-            .Descendants("ProwlPackage").Select(e => (string?)e.Attribute("Include") ?? "");
+            .Descendants("_ProwlSource").Select(e => (string?)e.Attribute("Include") ?? "");
         var runtime = defaults.Keys.Where(n => byName.TryGetValue(n, out RepoPackage? p) && !p.Info.IsEditorOnly);
         if (!listed.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(runtime))
             errors.Add("Prowl.Packages.props does not list the runtime packages of defaults.json.");

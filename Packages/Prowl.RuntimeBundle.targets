@@ -16,13 +16,14 @@
 
   <ItemGroup>
     <None Include="$(MSBuildProjectDirectory)/buildTransitive/Prowl.Runtime.targets" Pack="true" PackagePath="buildTransitive" Visible="false" />
+    <None Include="$(MSBuildProjectDirectory)/buildTransitive/Prowl.Registration.targets" Pack="true" PackagePath="buildTransitive" Visible="false" />
   </ItemGroup>
 
   <!-- Batched, so each assembly lands in its own package's folder. -->
-  <Target Name="ProwlBuildRuntimePackages" Outputs="%(ProwlPackage.Identity)">
+  <Target Name="ProwlBuildRuntimePackages" Outputs="%(_ProwlSource.Identity)">
     <PropertyGroup>
-      <_ProwlName>%(ProwlPackage.Identity)</_ProwlName>
-      <_ProwlShim>$(MSBuildThisFileDirectory)%(ProwlPackage.ShimProject)</_ProwlShim>
+      <_ProwlName>%(_ProwlSource.Identity)</_ProwlName>
+      <_ProwlShim>$(MSBuildThisFileDirectory)%(_ProwlSource.ShimProject)</_ProwlShim>
     </PropertyGroup>
 
     <MSBuild Projects="$(_ProwlShim)" Targets="Restore" Properties="Configuration=$(Configuration);_ProwlRestore=true"

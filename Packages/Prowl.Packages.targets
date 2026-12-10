@@ -1,9 +1,16 @@
 <Project>
 
   <!-- For projects that reference Prowl.Runtime from source. Drop one with <ProwlPackage Remove="..." />,
-       or all of them with ProwlDefaultPackages=false. -->
-  <ItemGroup Condition="'$(ProwlDefaultPackages)' != 'false'">
-    <ProjectReference Include="@(ProwlPackage->'$(MSBuildThisFileDirectory)%(ShimProject)')" />
+       or all of them with ProwlDefaultPackages=false and Include the ones to keep. -->
+  <Import Project="$(MSBuildThisFileDirectory)../Prowl.Runtime/buildTransitive/Prowl.Registration.targets" />
+
+  <ItemGroup>
+    <_ProwlSkipped Include="@(_ProwlSource)" Exclude="@(ProwlPackage)" />
+    <_ProwlEnabled Include="@(_ProwlSource)" />
+    <_ProwlEnabled Remove="@(_ProwlSkipped)" />
+    <_ProwlShim Include="@(_ProwlEnabled->'%(ShimProject)')" />
+    <_ProwlLoad Include="@(_ProwlShim->'%(Filename)')" />
+    <ProjectReference Include="@(_ProwlShim->'$(MSBuildThisFileDirectory)%(Identity)')" />
   </ItemGroup>
 
 </Project>
