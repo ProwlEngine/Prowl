@@ -1324,7 +1324,7 @@ public static partial class GameObjectInspector
             string className = System.IO.Path.GetFileNameWithoutExtension(relPath);
 
             // Only the project's own scripts, so a "Light" script can't resolve to the engine's Light.
-            IEnumerable<Type> Candidates() => EditorUtils.GetAllTypes().Where(t => t.Name == className &&
+            IEnumerable<Type> Candidates() => EditorUtils.GetEngineTypes().Where(t => t.Name == className &&
                 ScriptAssemblyManager.IsScriptAssembly(t.Assembly) && typeof(Component).IsAssignableFrom(t) && !t.IsAbstract);
             // Same-named components that already exist (other namespaces or assemblies), so the new one is the type
             // not in here. Keyed by assembly name and full name, which both stay the same across rebuilds.
@@ -1409,7 +1409,7 @@ public static partial class GameObjectInspector
     {
         var result = new List<MenuTreeEntry>();
 
-        foreach (Type type in EditorUtils.GetAllTypes())
+        foreach (Type type in EditorUtils.GetEngineTypes())
         {
             if (!typeof(Component).IsAssignableFrom(type) || type.IsAbstract) continue;
             if (type == typeof(Component)) continue;

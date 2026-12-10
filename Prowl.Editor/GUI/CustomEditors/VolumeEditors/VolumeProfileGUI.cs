@@ -32,7 +32,7 @@ namespace Prowl.Editor.Inspector;
 /// </summary>
 public static class VolumeProfileGUI
 {
-    private static readonly ReloadCache<int, List<Type>> s_types = new(_ => [.. EditorUtils.GetAllTypes()
+    private static readonly ReloadCache<int, List<Type>> s_types = new(_ => [.. EditorUtils.GetEngineTypes()
         .Where(t => typeof(VolumeComponent).IsAssignableFrom(t) && !t.IsAbstract && t.GetConstructor(Type.EmptyTypes) != null)
         .OrderBy(VolumeComponent.MenuPath, StringComparer.OrdinalIgnoreCase)]);
 

@@ -52,21 +52,67 @@ public static class EditorUtils
         }
     }
 
-    public static bool IsFrameworkAssembly(Assembly assembly)
+    /// <summary>
+    /// The types of <see cref="GetAllTypes"/> that are in assemblies built against the engine: Prowl.Runtime, Prowl.Editor,
+    /// and every assembly that references either of them, directly or through other assemblies. Only these can declare
+    /// editor extensions, such as custom editors, importers and menu items, which derive from or are marked with engine
+    /// types.
+    /// </summary>
+    /// <returns>The types, in assembly order.</returns>
+    public static IEnumerable<Type> GetEngineTypes()
     {
-        string? name = assembly.GetName().Name;
-        if (string.IsNullOrEmpty(name)) return true;
-        return name.StartsWith("System", StringComparison.Ordinal)
-            || name.StartsWith("Microsoft", StringComparison.Ordinal)
-            || name == "mscorlib" || name == "netstandard" || name == "WindowsBase";
+        // This method is faster than GetAllTypes() as it skips libraries such as Silk.NET.
+        Assembly[] assemblies = [.. RuntimeUtils.AssemblySource()];
+
+        // Looked up by name, as references are. Built for each call, since a hot reload replaces assemblies.
+        Dictionary<string, Assembly> byName = [];
+        foreach (Assembly assembly in assemblies)
+            if (assembly.GetName().Name is { } name)
+                byName.TryAdd(name, assembly);
+        Dictionary<string, bool> builtAgainstEngine = [];
+
+        foreach (Assembly assembly in assemblies)
+        {
+            if (IsFrameworkAssembly(assembly) || !IsBuiltAgainstEngine(assembly, byName, builtAgainstEngine)) continue;
+            foreach (Type type in RuntimeUtils.GetLoadableTypes(assembly))
+                yield return type;
+        }
     }
 
-    public static IEnumerable<MethodInfo> GetAllMethods(BindingFlags flags)
+    /// <summary>Whether the assembly is the runtime or the editor, or references either of them through any chain of references.</summary>
+    private static bool IsBuiltAgainstEngine(Assembly assembly, Dictionary<string, Assembly> byName, Dictionary<string, bool> known)
     {
-        foreach (Type type in GetAllTypes())
-            foreach (MethodInfo method in type.GetMethods(flags))
-                yield return method;
+        string? name = assembly.GetName().Name;
+        if (name == null || assembly.IsDynamic) return true; // References unknown, so kept, as before
+        if (known.TryGetValue(name, out bool result)) return result;
+        if (name == typeof(Game).Assembly.GetName().Name || name == typeof(EditorUtils).Assembly.GetName().Name)
+            return known[name] = true;
+
+        known[name] = false; // Settles reference cycles
+        foreach (AssemblyName reference in assembly.GetReferencedAssemblies())
+        {
+            if (reference.Name == null || IsFrameworkName(reference.Name)) continue;
+            // A reference that hasn't loaded can't be followed, so it might lead to the engine.
+            if (!byName.TryGetValue(reference.Name, out Assembly? referenced) || IsBuiltAgainstEngine(referenced, byName, known))
+                return known[name] = true;
+        }
+        return false;
     }
+
+    /// <summary>Whether an assembly is part of .NET itself, rather than the engine, a library or a project.</summary>
+    /// <param name="assembly">The assembly to check.</param>
+    /// <returns><c>true</c> if the assembly belongs to .NET; otherwise <c>false</c>.</returns>
+    private static bool IsFrameworkAssembly(Assembly assembly)
+    {
+        string? name = assembly.GetName().Name;
+        return string.IsNullOrEmpty(name) || IsFrameworkName(name);
+    }
+
+    /// <summary>Whether an assembly name belongs to .NET itself.</summary>
+    private static bool IsFrameworkName(string name)
+        => name.StartsWith("System.", StringComparison.Ordinal) ||
+           name.StartsWith("Microsoft.", StringComparison.Ordinal) ||
+           name == "mscorlib" || name == "netstandard" || name == "WindowsBase";
 
     public static string GetHierarchyPath(GameObject go)
     {

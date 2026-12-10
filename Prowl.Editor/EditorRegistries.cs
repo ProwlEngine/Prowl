@@ -167,7 +167,7 @@ public static class EditorRegistries
         BindingFlags methodFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 
         Preferences.BeginScan();
-        foreach (Type type in EditorUtils.GetAllTypes())
+        foreach (Type type in EditorUtils.GetEngineTypes())
         {
             // A single type/method with unresolvable reflection metadata (e.g. an attribute referencing
             // a mismatched assembly version - seen from test-host assemblies like

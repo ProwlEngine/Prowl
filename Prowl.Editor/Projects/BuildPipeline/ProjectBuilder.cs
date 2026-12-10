@@ -241,7 +241,7 @@ public static class ProjectBuilder
     {
         var found = new List<BuildPipeline>();
 
-        foreach (Type type in EditorUtils.GetAllTypes())
+        foreach (Type type in EditorUtils.GetEngineTypes())
         {
             if (type.IsAbstract || !type.IsSubclassOf(typeof(BuildPipeline))) continue;
 
