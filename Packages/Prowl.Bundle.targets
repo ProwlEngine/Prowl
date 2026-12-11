@@ -1,0 +1,19 @@
+<Project>
+
+  <!-- Puts the default packages beside the editor, so a new project restores with no network. -->
+  <PropertyGroup>
+    <ProwlVerifyArgs>--editor</ProwlVerifyArgs>
+    <ProwlBundleArgs Condition="'$(ProwlRequireReleasedPackages)' == 'true'">--require-released</ProwlBundleArgs>
+  </PropertyGroup>
+
+  <Import Project="Prowl.Verify.targets" />
+
+  <Target Name="ProwlBundlePackages" AfterTargets="Build" DependsOnTargets="ProwlVerifyPackages">
+    <Exec Command="$(ProwlPkg) bundle --repo &quot;$(ProwlRoot).&quot; --out &quot;$(OutDir)Packages&quot; $(ProwlBundleArgs)" />
+  </Target>
+
+  <Target Name="ProwlPublishPackages" AfterTargets="Publish">
+    <Exec Command="$(ProwlPkg) bundle --repo &quot;$(ProwlRoot).&quot; --out &quot;$(PublishDir)Packages&quot; $(ProwlBundleArgs)" />
+  </Target>
+
+</Project>

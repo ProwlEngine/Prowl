@@ -1,0 +1,122 @@
+# Releases packages, then rewrites the package index that editors read. A tag named pkg/<name>/<version> releases
+# that package. The engine release workflows call this to release every package that has no tag yet.
+
+name: Package Release
+
+"on":
+  push:
+    tags:
+      - 'pkg/*/*'
+  workflow_call:
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Choose packages
+        run: |
+          set -euo pipefail
+          dotnet build PackageCompiler/prowl-pkg/prowl-pkg.csproj -c Release
+          pkg="dotnet Build/PackageTool/prowl-pkg.dll"
+          if [[ $GITHUB_REF == refs/tags/pkg/* ]]; then
+            IFS=/ read -r _ NAME VERSION <<< "$GITHUB_REF_NAME"
+            test "$($pkg version "$NAME")" = "$VERSION" || { echo "::error::$NAME is not at $VERSION."; exit 1; }
+            engine=$($pkg engine)
+            # A hotfix compiles against the engine it is for, so that engine is all it may be built from.
+            if [[ $VERSION != "$engine" ]] && ! git diff --quiet "refs/tags/engine/$engine" HEAD -- . ':!Packages' ':!.github'; then
+              echo "::error::A hotfix must be tagged on a branch from engine/$engine that only changes Packages."
+              exit 1
+            fi
+            names=$NAME
+            $pkg verify --strict "$NAME"
+          else
+            names=$($pkg list | tr '\n' ' ')
+            $pkg verify --strict
+          fi
+          echo "NAMES=$names" >> "$GITHUB_ENV"
+
+      # An engine version stands for one runtime and, as editor packages need, one editor. Verification covers packages.
+      - name: Tag the engine version
+        if: ${{ !startsWith(github.ref, 'refs/tags/pkg/') }}
+        run: |
+          set -euo pipefail
+          engine=$(dotnet Build/PackageTool/prowl-pkg.dll engine)
+          tag=refs/tags/engine/$engine
+          # Another release may push it first, which the fetch settles.
+          if ! git ls-remote --exit-code origin "$tag" > /dev/null; then git push origin "HEAD:$tag" || true; fi
+          git fetch origin "+$tag:$tag"
+          paths=(Prowl.Runtime Prowl.Analyzers Libraries Anthology 'Directory.Build.*')
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then paths+=(Prowl.Editor Prowl.Cli Players PackageCompiler); fi
+          changed=$(git diff --name-only "$tag" HEAD -- "${paths[@]}" \
+            | grep -vE '^Anthology/.*(Tests?|Samples?)/|\.md$' || true)
+          if [[ -n $changed ]]; then
+            echo "::error::These files changed since engine $engine was released. Bump the version in Directory.Build.props."
+            echo "$changed"
+            exit 1
+          fi
+
+      # Not marked latest, which stays the newest engine release.
+      - name: Create releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pkg="dotnet Build/PackageTool/prowl-pkg.dll"
+          released() { [[ $(gh release view "$1" --json isDraft --jq .isDraft 2> /dev/null) == false ]]; }
+          for NAME in $NAMES; do
+            VERSION=$($pkg version "$NAME")
+            if released "pkg/$NAME/$VERSION"; then
+              echo "$NAME $VERSION is already released."
+              continue
+            fi
+            manifest=$(git ls-files "Packages/$NAME/package.json" "Packages/*/$NAME/package.json" | head -n 1)
+            for project in "$(dirname "$manifest")"/.build/*.csproj; do dotnet build "$project" -c Release; done
+            $pkg pack "$NAME" --out release
+            # GitHub refuses to be given a commit whose workflows differ from main's, as a hotfix's may. Its tag is there already.
+            target="--target $GITHUB_SHA"
+            if git rev-parse --quiet --verify "refs/tags/pkg/$NAME/$VERSION" > /dev/null; then target=""; fi
+            preview=""
+            if [[ $VERSION == *-* ]]; then preview="--prerelease"; fi
+            # The editor and NuGet releases can run at once, and then only one of them gets to create it.
+            for attempt in 1 2 3 4 5 6; do
+              gh release create "pkg/$NAME/$VERSION" "release/$NAME-$VERSION.zip" $target \
+                --title "$NAME $VERSION" --generate-notes --latest=false $preview && break
+              if released "pkg/$NAME/$VERSION"; then break; fi
+              sleep 10
+            done
+            released "pkg/$NAME/$VERSION"
+          done
+
+      # Runs when nothing was released too, so running it again repairs the index. Two runs at once can race to push.
+      - name: Publish index
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            # An annotated tag was checked out as its commit, which the fetch must be let replace.
+            git fetch --tags --force origin
+            dotnet Build/PackageTool/prowl-pkg.dll index --rebuild --repository "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/index.json"
+            index="$RUNNER_TEMP/index-$attempt"
+            if git fetch origin package-index; then
+              git worktree add --detach "$index" FETCH_HEAD
+            else
+              git worktree add --orphan -b "new-index-$attempt" "$index"
+            fi
+            cp "$RUNNER_TEMP/index.json" "$index/index.json"
+            git -C "$index" add index.json
+            if git -C "$index" diff --cached --quiet; then exit 0; fi
+            git -C "$index" -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Release $NAMES"
+            if git -C "$index" push origin HEAD:refs/heads/package-index; then exit 0; fi
+            sleep 5
+          done
+          exit 1

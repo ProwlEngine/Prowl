@@ -1,0 +1,32 @@
+# Removes package hotfixes once the engine version in Directory.Build.props has moved past them.
+
+name: Clear Package Hotfixes
+
+"on":
+  push:
+    branches: [ main ]
+    paths:
+      - 'Directory.Build.props'
+      - 'Packages/**/package.json'
+
+jobs:
+  clear:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Clear hotfixes
+        run: |
+          set -euo pipefail
+          dotnet build PackageCompiler/prowl-pkg/prowl-pkg.csproj -c Release
+          dotnet Build/PackageTool/prowl-pkg.dll clear-hotfixes
+          git diff --quiet -- Packages && exit 0
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Clear outdated package hotfixes" -- Packages
+          git push

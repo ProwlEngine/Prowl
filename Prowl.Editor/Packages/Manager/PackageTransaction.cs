@@ -64,7 +64,10 @@ internal sealed class PackageTransaction
             SetAside(_aside, p.Name);
             _placed.Add((p.Name, p.Staged.Folder));
             _installs.Add(p);
-            Lock.Packages[p.Name] = new PackageLockEntry
+            // The lock keeps what everyone else installs.
+            bool standIn = Lock.Packages.TryGetValue(p.Name, out PackageLockEntry? locked) && locked.Resolved != p.Staged.Resolved.Resolved
+                && BundledPackages.StandInFor(p.Name, locked)?.Version == p.Staged.Resolved.Resolved;
+            if (!standIn) Lock.Packages[p.Name] = new PackageLockEntry
             {
                 Spec = p.Spec,
                 Pin = p.Pin,
@@ -78,12 +81,18 @@ internal sealed class PackageTransaction
             // An existing manifest entry keeps its spelling and range, only its version moved, while the range admits it.
             if (listed && p.AddedFor.Count == 0)
                 Manifest.Dependencies[p.Name] = Manifest.Dependencies.TryGetValue(p.Name, out PackageDependency? had) && SameSource(had.Source, p.Spec)
-                    && (had.Range == null || PackageSources.For(p.Spec).Satisfies(p.Staged.Resolved.Resolved, had.Range))
+                    && (had.Range == null ? had.Version == null || p.Pin != null : PackageSources.For(p.Spec).Satisfies(p.Staged.Resolved.Resolved, had.Range))
                     ? had with { Version = p.Pin }
-                    : new PackageDependency(p.Spec, p.Pin);
+                    : Added(p);
         }
+        if (listed)
+            foreach (PlannedPackage p in plan) Manifest.RemovedDefaults.Remove(p.Name);
         WritesManifest |= listed;
     }
+
+    // A package of Prowl's own added at no particular version follows the one it got.
+    private static PackageDependency Added(PlannedPackage p)
+        => new(p.Spec, p.Pin, p.Pin == null && p.Spec.StartsWith(ProwlSource.Prefix, StringComparison.Ordinal) ? BundledPackages.RangeFrom(p.Staged.Resolved.Resolved) : null);
 
     private static bool SameSource(string listed, string spec)
     {
@@ -124,6 +133,8 @@ internal sealed class PackageTransaction
 
     private void Forget(string name)
     {
+        if (Manifest.Dependencies.TryGetValue(name, out PackageDependency? listed) && listed.Source.StartsWith(ProwlSource.Prefix, StringComparison.Ordinal))
+            Manifest.RemovedDefaults.Add(name);
         Manifest.Dependencies.Remove(name);
         Manifest.Editable.Remove(name);
         Manifest.EditorOnly.Remove(name);

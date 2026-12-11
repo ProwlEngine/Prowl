@@ -21,6 +21,9 @@ public sealed class RuntimeUtilsRenamed { }
 [CollectionDefinition(nameof(RuntimeUtilsTests), DisableParallelization = true)]
 public sealed class RuntimeUtilsCollection { }
 
+[MovedFrom("Prowl.Runtime")]
+internal sealed class MovedProbe;
+
 /// <summary>Tests for <see cref="RuntimeUtils.ResolveType"/> assembly-qualified name binding.</summary>
 [Collection(nameof(RuntimeUtilsTests))]
 public class RuntimeUtilsTests
@@ -229,6 +232,10 @@ public class RuntimeUtilsTests
             RuntimeUtils.AssemblySource = previous;
         }
     }
+
+    [Fact]
+    public void ResolveType_MovedType_ResolvesByItsOldAssembly()
+        => Assert.Equal(typeof(MovedProbe), RuntimeUtils.ResolveType($"{typeof(MovedProbe).FullName}, Prowl.Runtime"));
 
     private static Type DefineNamedType(string assemblyName, string typeName)
     {

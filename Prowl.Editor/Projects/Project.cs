@@ -236,6 +236,7 @@ public class Project
         var project = new Project(rootPath, projectName);
         project.EnsureDirectories();
         project.WriteProwlFile();
+        project.WriteDefaultManifest();
 
         // Create a default .gitignore
         string gitignore = Path.Combine(rootPath, ".gitignore");
@@ -249,6 +250,16 @@ public class Project
             File.WriteAllText(buildProps, DirectoryBuildPropsTemplate);
 
         return project;
+    }
+
+    private void WriteDefaultManifest()
+    {
+        if (Packages.BundledPackages.Current is not { } bundle) return;
+        var manifest = new Packages.ProjectManifest();
+        foreach ((string name, Packages.PackageDependency dependency) in bundle.NewProjectDependencies())
+            manifest.Dependencies[name] = dependency;
+        manifest.OfferedDefaults.UnionWith(bundle.Index.Packages.Select(p => p.Name));
+        manifest.Save(Path.Combine(PackagesPath, "manifest.json"));
     }
 
     /// <summary>

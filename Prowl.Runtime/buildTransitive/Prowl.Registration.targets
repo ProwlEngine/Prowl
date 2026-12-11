@@ -1,0 +1,38 @@
+<Project>
+
+  <!-- Nothing else may name a package's types, so the app loads each _ProwlLoad assembly
+       before Main, and trimming keeps it whole. -->
+  <Target Name="ProwlRegisterPackages" BeforeTargets="CoreCompile"
+          Condition="'$(Language)' == 'C#' And ('$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe')">
+    <PropertyGroup>
+      <_ProwlGenerated>$(IntermediateOutputPath)ProwlPackages.g.cs</_ProwlGenerated>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <_ProwlSourceLine Include="// Loads the enabled Prowl packages, so their types resolve in saved data." />
+      <_ProwlSourceLine Include="internal static class ProwlPackages" />
+      <_ProwlSourceLine Include="{" />
+      <_ProwlSourceLine Include="    [global::System.Runtime.CompilerServices.ModuleInitializer]" />
+      <_ProwlSourceLine Include="    internal static void Load()" />
+      <_ProwlSourceLine Include="    {" />
+      <_ProwlSourceLine Include="@(_ProwlLoad->'        global::System.Reflection.Assembly.Load(&quot;%(Identity)&quot;)%3B')" />
+      <_ProwlSourceLine Include="    }" />
+      <_ProwlSourceLine Include="}" />
+    </ItemGroup>
+
+    <WriteLinesToFile File="$(_ProwlGenerated)" Lines="@(_ProwlSourceLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+
+    <ItemGroup>
+      <Compile Include="$(_ProwlGenerated)" />
+      <FileWrites Include="$(_ProwlGenerated)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Before CoreCompile or, when publishing without a build, before the trimmer. -->
+  <Target Name="ProwlRootPackages" BeforeTargets="CoreCompile;PrepareForILLink">
+    <ItemGroup>
+      <TrimmerRootAssembly Include="@(_ProwlLoad)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

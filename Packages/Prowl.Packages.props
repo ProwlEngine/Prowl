@@ -1,0 +1,11 @@
+<Project>
+
+  <!-- The default runtime packages, matching defaults.json. -->
+  <ItemGroup>
+    <_ProwlSource Include="prowl.ocean" ShimProject="prowl.ocean/.build/Prowl.Ocean.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(ProwlDefaultPackages)' != 'false'">
+    <ProwlPackage Include="@(_ProwlSource)" />
+  </ItemGroup>
+
+</Project>

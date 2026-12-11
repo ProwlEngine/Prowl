@@ -25,6 +25,9 @@ public interface IPackageSource
 
     Task<ResolvedPackage> ResolveAsync(string spec, string? pin, CancellationToken cancel);
 
+    /// <summary>As above, for a source that picks a version by the ranges asked of it.</summary>
+    Task<ResolvedPackage> ResolveAsync(string spec, string? pin, IReadOnlyList<string> ranges, CancellationToken cancel) => ResolveAsync(spec, pin, cancel);
+
     Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel);
 
     PackageDescriptor ReadManifest(string stagedFolder, ResolvedPackage package);
@@ -71,7 +74,7 @@ public static class PackageSources
 {
     public static PackageProviderSettings Providers { get; } = new();
 
-    private static readonly string[] s_alwaysOn = ["folder", "zip"];
+    private static readonly string[] s_alwaysOn = ["folder", "zip", "prowl"];
 
     private static readonly AsyncLocal<bool> s_unattended = new();
 
@@ -173,6 +176,7 @@ public static class PackageSources
         RegisterScanned(typeof(NuGetSourceSettings));
         lock (s_lock)
         {
+            if (!s_sources.ContainsKey("prowl")) s_sources["prowl"] = new ProwlSource();
             if (!s_sources.ContainsKey("folder")) s_sources["folder"] = new FolderSource();
             if (!s_sources.ContainsKey("zip")) s_sources["zip"] = new ZipSource();
         }

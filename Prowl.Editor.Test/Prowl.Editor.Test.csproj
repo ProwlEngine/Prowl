@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <Import Project="..\Packages\Prowl.Packages.props" />
+
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
@@ -27,5 +29,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Prowl.Editor\Prowl.Editor.csproj" />
   </ItemGroup>
+
+  <Import Project="..\Packages\Prowl.Packages.targets" />
 
 </Project>

@@ -108,4 +108,6 @@
     </None>
   </ItemGroup>
 
+  <Import Project="..\Packages\Prowl.RuntimeBundle.targets" />
+
 </Project>

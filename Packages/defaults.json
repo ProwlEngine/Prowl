@@ -1,0 +1,6 @@
+{
+  "packages": {
+    "prowl.ocean":        {},
+    "prowl.input-editor": { "core": true }
+  }
+}

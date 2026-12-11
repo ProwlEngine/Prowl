@@ -12,6 +12,7 @@ namespace Prowl.Runtime.Rendering;
 /// Only the surface is cut, not the underwater fog.
 /// </summary>
 [AddComponentMenu("Rendering/Ocean Clip")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class OceanClip : Component
 {
     public G.OceanClipShape Shape = G.OceanClipShape.Box;

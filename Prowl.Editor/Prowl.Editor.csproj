@@ -72,6 +72,10 @@
     <EmbeddedResource Update="Resources\Agent\**" LogicalName="$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\PackageCompiler\Prowl.PackageCompiler\Prowl.PackageCompiler.csproj" />
+  </ItemGroup>
+
   <!-- The prowl CLI ships next to the editor, and its wire types are shared from it. -->
   <ItemGroup>
     <ProjectReference Include="..\Prowl.Cli\Prowl.Cli.csproj" />
@@ -80,5 +84,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Players\Desktop\Prowl.Player.Desktop.csproj" />
   </ItemGroup>
+  <Import Project="..\Packages\Prowl.Bundle.targets" />
 
 </Project>

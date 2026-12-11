@@ -94,13 +94,6 @@ internal static class DefaultGameObjectCreators
         }
     }
 
-    [MenuItem("GameObject/3D Object/Ocean", priority: 26, Icon = EditorIcons.Water)]
-    static void CreateOcean()
-    {
-        GameObject go = HierarchyPanel.CreateGameObject("Ocean", MenuContext.ActiveGameObject);
-        go.AddComponent<Ocean>();
-    }
-
     [MenuItem("GameObject/2D Object/Sprite", priority: 30, Icon = EditorIcons.Image)]
     static void CreateSprite()
     {
