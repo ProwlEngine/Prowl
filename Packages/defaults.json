@@ -8,6 +8,7 @@
     "prowl.animation.editor": { "core": true },
     "prowl.navigation":       {},
     "prowl.particles":        {},
-    "prowl.xr":               { "newProjects": false }
+    "prowl.xr":               { "newProjects": false },
+    "prowl.audio":            { "core": true }
   }
 }

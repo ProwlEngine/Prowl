@@ -7,6 +7,8 @@
   <Folder Name="/Packages/">
     <Project Path="Packages/prowl.csg.editor/.build/Prowl.CSG.Editor.csproj" />
     <Project Path="Packages/prowl.animation.editor/.build/Prowl.Animation.Editor.csproj" />
+    <Project Path="Packages/prowl.audio/.build/Prowl.Audio.Editor.csproj" />
+    <Project Path="Packages/prowl.audio/.build/Prowl.Audio.csproj" />
     <Project Path="Packages/prowl.input-editor/.build/Prowl.InputEditor.csproj" />
     <Project Path="Packages/prowl.sprite-editor/.build/Prowl.SpriteEditor.csproj" />
     <Project Path="Packages/prowl.lightmapper/.build/Prowl.Lightmapper.csproj" />
