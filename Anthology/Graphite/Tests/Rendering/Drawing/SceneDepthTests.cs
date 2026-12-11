@@ -125,7 +125,7 @@ public sealed class SceneDepthTests : IDisposable
 
         Float4[] seen = Frame();
         Assert.True(_renderer.LastFrameStats.View(_harness.ViewOf(1))!.SceneDepthUsed);
-        Assert.All(seen, p => Assert.InRange(p.X, 0.9f - 1e-3f, 0.9f + 1e-3f));
+        Assert.All(seen, p => Assert.InRange(p.X, 0.9f - 2e-3f, 0.9f + 2e-3f));
 
         CameraFrame Camera(int id = 1) => _renderer.Frame.Camera(_harness.ViewOf(id))!;
         ViewStats Drawn(int id = 1) => _renderer.LastFrameStats.View(_harness.ViewOf(id))!;

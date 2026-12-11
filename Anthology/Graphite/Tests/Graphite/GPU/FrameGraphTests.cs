@@ -156,7 +156,7 @@ public abstract class FrameGraphTests<T> : GraphicsDeviceTestBase<T> where T : I
         sink = new SinkRecorder();
         using FrameGraph unread = NewGraph();
         TextureHandle target = unread.Create(ColorId, SmallColor);
-        unread.AddPass("Only", pass => pass.Write(target), _ => { });
+        unread.AddPass("Only", pass => { pass.Write(target); pass.HasSideEffects(); }, _ => { });
         Run(unread, GD, sink);
         Assert.Equal(StoreAction.DontCare, sink.Ops.Single().Color.Store);
     }

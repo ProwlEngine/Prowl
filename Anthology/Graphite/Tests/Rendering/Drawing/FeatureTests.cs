@@ -322,6 +322,42 @@ public sealed class FeatureTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Skinning_OfSeveralRenderablesInOneDispatch_MatchesACpuSkin()
+    {
+        Random random = new(11);
+        int[] counts = [3, 70, 130, 6, 200];
+        List<(RenderableHandle Handle, Float3[] Positions, ushort[] Indices, ushort[] Weights, Float4x4[] Bones)> skinned = new();
+        foreach (int count in counts)
+        {
+            Float3[] positions = new Float3[count];
+            ushort[] indices = new ushort[count * 4], weights = new ushort[count * 4];
+            for (int v = 0; v < count; v++)
+            {
+                positions[v] = new Float3(random.NextSingle() * 4 - 2, random.NextSingle() * 4 - 2, random.NextSingle());
+                for (int i = 0; i < 4; i++)
+                    (indices[v * 4 + i], weights[v * 4 + i]) = ((ushort)random.Next(0, 4), (ushort)random.Next(0, 65536 / 4));
+            }
+            Float4x4[] bones = [Translation(random.NextSingle(), 1, 0), Translation(0, random.NextSingle(), 2), Translation(-1, 0, random.NextSingle())];
+            RenderableHandle handle = _world.Add(new RenderableDesc { Mesh = SkinnedMesh(positions, indices, weights), Transform = Double4x4.CreateTranslation(new Double3(0, 0, 10)) }, [Unlit(new Float3(1, 1, 1))]);
+            _world.SetBounds(handle, new AABB(new Float3(-8), new Float3(8)));
+            _world.SetBones(handle, bones);
+            skinned.Add((handle, positions, indices, weights, bones));
+        }
+        Frame(View());
+
+        foreach ((RenderableHandle handle, Float3[] positions, ushort[] indices, ushort[] weights, Float4x4[] bones) in skinned)
+        {
+            float[] result = DeformedStream(handle, VertexSemantic.Position);
+            for (int v = 0; v < positions.Length; v++)
+            {
+                Float3 expected = CpuSkin(positions[v], 1, indices.AsSpan(v * 4, 4), weights.AsSpan(v * 4, 4), bones);
+                for (int c = 0; c < 3; c++)
+                    Assert.True(MathF.Abs(result[v * 3 + c] - expected[c]) < 1e-4f, $"mesh of {positions.Length} vertex {v} axis {c}: {result[v * 3 + c]} against {expected[c]}");
+            }
+        }
+    }
+
     // Prowl's frame pick: one frame scales by weight over its weight, several interpolate between the two around the
     // weight, clamped to the last, with near zero weights and pairs left out
     private static List<(BlendShapeFrame Frame, float Weight)> CpuActiveFrames(BlendShapeData[] shapes, float[] weights)
@@ -947,6 +983,7 @@ public sealed class FeatureTests : IDisposable
             builder.Graph.HasSideEffects();
             if (provides is { } id)
                 builder.Export(builder.Buffer(id, GraphBufferDesc.Structured(4, 4)));
+            builder.Graph.HasSideEffects();
         }
         public override void Render(FrameContext context) => Runs++;
     }

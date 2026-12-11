@@ -178,6 +178,8 @@ public sealed class UploadTests : IDisposable
                     uint indexCount;
                     uint mesh;
                     uint subMesh;
+                    uint firstMeshlet;
+                    uint meshletCount;
                 };
 
                 struct Graphite_Mesh { vec3 boundsMin; uint firstChunk; vec3 boundsMax; uint chunkCount; };
@@ -225,7 +227,7 @@ public sealed class UploadTests : IDisposable
             placement.IndexBase + 6144, 6, mesh.Id, 0,
         }, values);
 
-        Assert.Equal(96, Marshal.SizeOf<ChunkRecord>());
+        Assert.Equal(112, Marshal.SizeOf<ChunkRecord>());
         Assert.Equal(32, Marshal.SizeOf<MeshRecord>());
     }
 
