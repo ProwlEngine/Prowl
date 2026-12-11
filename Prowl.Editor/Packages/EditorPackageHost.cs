@@ -248,7 +248,7 @@ public sealed class EditorPackageHost : IPackageHost
         => Dispatch(() => EditorAssetBackend.Instance?.Reconcile(assetPathPrefix), cancel);
 
     public bool HasUnsavedEdits(string folder)
-        => EditorApplication.Instance != null && GUI.ScriptEditor.ScriptEditorWindow.UnsavedFilesIn(folder).Count > 0;
+        => EditorApplication.Instance != null && ScriptEditors.Current?.UnsavedFilesIn(folder).Count > 0;
 
     // A plain table for the worker thread, since the registries are not thread safe.
     public Func<string, (string Importer, int Version)> ImporterLookup()

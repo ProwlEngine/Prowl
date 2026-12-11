@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
+using Prowl.Editor.Core;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.OrigamiUI.CSharp;
@@ -43,8 +44,7 @@ internal static class ScriptWorkspaces
     public static CSharpWorkspace Get(string scriptPath, out bool isFallback)
     {
         Hook();
-        if (!ScriptAssemblyManager.IsCompiling && Project.Current is { } project
-            && RoslynScriptBackend.TryGetScriptContext(project.RootPath, scriptPath, out RoslynScriptBackend.ScriptContext? context) && context != null)
+        if (!ScriptAssemblyManager.IsCompiling && ScriptEditors.ContextOf(scriptPath) is { } context)
         {
             isFallback = false;
             return Sync(context).Workspace;
@@ -53,7 +53,7 @@ internal static class ScriptWorkspaces
         isFallback = true;
         if (!s_entries.TryGetValue(FallbackKey, out Entry? fallback))
         {
-            fallback = new Entry { Workspace = new CSharpWorkspace(assemblyName: "Scripts") { Analyzers = RoslynScriptBackend.s_scriptAnalyzers } };
+            fallback = new Entry { Workspace = new CSharpWorkspace(assemblyName: "Scripts") { Analyzers = ScriptEditors.Analyzers } };
             if (s_style != null) fallback.Workspace.SetOptions(s_style);
             fallback.Workspace.SetPreprocessorSymbols(ScriptCompiler.EditorDefines);
             s_entries[FallbackKey] = fallback;
@@ -70,23 +70,23 @@ internal static class ScriptWorkspaces
 
     private static void Refresh()
     {
-        if (Project.Current is not { } project) return;
+        if (Project.Current == null) return;
 
         foreach ((string? key, Entry? entry) in s_entries.ToArray())
         {
             if (key == FallbackKey) continue;
             string? any = entry.Scripts.FirstOrDefault(File.Exists);
-            if (any != null && RoslynScriptBackend.TryGetScriptContext(project.RootPath, any, out RoslynScriptBackend.ScriptContext? context) && context != null)
+            if (any != null && ScriptEditors.ContextOf(any) is { } context)
                 Sync(context);
         }
         Refreshed?.Invoke();
     }
 
-    private static Entry Sync(RoslynScriptBackend.ScriptContext context)
+    private static Entry Sync(ScriptContext context)
     {
         if (!s_entries.TryGetValue(context.UnitName, out Entry? entry))
         {
-            entry = new Entry { Workspace = new CSharpWorkspace(context.References, context.UnitName) { Analyzers = RoslynScriptBackend.s_scriptAnalyzers } };
+            entry = new Entry { Workspace = new CSharpWorkspace(context.References, context.UnitName) { Analyzers = ScriptEditors.Analyzers } };
             if (s_style != null) entry.Workspace.SetOptions(s_style);
             s_entries[context.UnitName] = entry;
         }

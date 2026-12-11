@@ -12,8 +12,8 @@ using Microsoft.CodeAnalysis.CSharp.Formatting;
 using Microsoft.CodeAnalysis.Formatting;
 using Microsoft.CodeAnalysis.Options;
 
+using Prowl.Editor.Core;
 using Prowl.Editor.GUI;
-using Prowl.Editor.GUI.ScriptEditor;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Theming;
 using Prowl.PaperUI;
@@ -70,7 +70,7 @@ public class CodeStyleSettings : ProjectSettingsBase
     public override void Apply()
     {
         RoslynScriptBackend.DiagnosticOverrides = [.. DiagnosticOptions()];
-        ScriptWorkspaces.SetStyle(ApplyTo);
+        ScriptEditors.Current?.OnCodeStyleChanged(this);
         if (WriteEditorConfig && Project.Current is { } project) WriteEditorConfigFile(project.RootPath);
     }
 

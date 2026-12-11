@@ -389,17 +389,6 @@ public class ScriptEditorWindow : DockPanel
         ScriptWorkspaces.Refreshed += OnWorkspacesRefreshed;
     }
 
-    [AssetDoubleClickHandler(".cs", ".shader", ".glsl", ".compute")]
-    private static bool OnDoubleClick(string relativePath, Guid guid)
-    {
-        if (Project.Current is not { } project) return false;
-        string path = project.GetAbsolutePath(relativePath);
-        if (Preferences.Get<ScriptEditorPreferences>().OpenScriptsIn != ScriptEditorMode.BuiltIn)
-            return ExternalTools.OpenScript(path);
-        OpenFor(path);
-        return true;
-    }
-
     /// <summary>
     /// Opens a script as a tab of the script window, or switches to its tab, optionally at a 1 based line and column.
     /// A shader library name such as Graphite/Core.glsl, or a file outside the project's Assets, opens read only.

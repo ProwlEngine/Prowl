@@ -5,7 +5,6 @@ using System;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI.Panels;
-using Prowl.Editor.GUI.ScriptEditor;
 using Prowl.Editor.Theming;
 using Prowl.Editor.Utils;
 using Prowl.OrigamiUI;
@@ -94,13 +93,7 @@ public static class EditorSetup
                             }, height: 24f);
                 });
 
-                ScriptEditorPreferences script = Preferences.Get<ScriptEditorPreferences>();
-                EditorGUI.SettingsRow(paper, "setup_script", Loc.Get("setup.script_editor"), () =>
-                    EditorGUI.EnumDropdown(paper, "setup_script_v", script.OpenScriptsIn, v =>
-                    {
-                        script.OpenScriptsIn = v;
-                        Preferences.Changed(Preferences.SectionOf(script));
-                    }).Show());
+                ScriptEditors.Current?.DrawSetup(paper);
 
                 PreferencesPanel.DrawThemePresets(paper, font, s, s.Theme, saveButtons: false);
             }
