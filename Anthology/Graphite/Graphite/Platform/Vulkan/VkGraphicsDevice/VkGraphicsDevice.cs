@@ -213,6 +213,14 @@ internal unsafe partial class VkGraphicsDevice : GraphicsDevice
         return _mainSwapchain = new VkSwapchain(this, in description);
     }
 
+    /// <summary>Makes the source's Vulkan surface on this device's instance, for the next swapchain made from it to take.</summary>
+    private protected override SwapchainSource CreateSurfaceCore(SwapchainSource source)
+    {
+        if (!_surfaceExtensionEnabled)
+            throw new InvalidOperationException("The device was created without a swapchain and not made presentable, so it cannot create a surface.");
+        return new SwapchainSource(source.VkSurface, _instance, source.GetSurface(_instance));
+    }
+
     internal VkShaderCache ShaderCache => System.Threading.LazyInitializer.EnsureInitialized(ref _shaderCache, () => new VkShaderCache(this));
 
     protected override void PlatformDispose()

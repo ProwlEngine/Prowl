@@ -80,6 +80,27 @@ public abstract partial class GraphicsDevice : IDisposable
     private protected abstract Swapchain CreateMainSwapchainCore(in SwapchainDescription description);
 
     /// <summary>
+    /// Creates the window system's surface for a swapchain now, on the calling thread, so the swapchain can then be
+    /// created on another thread. Some window systems only let the surface be made on the thread that owns the window,
+    /// such as AppKit on macOS, which wants the main thread, while creating the swapchain itself can be done anywhere.
+    /// </summary>
+    /// <param name="source">The window to present to.</param>
+    /// <returns>
+    /// A source for the same window whose next swapchain on this device, such as one made by
+    /// <see cref="CreateMainSwapchain"/>, takes the surface made here. Any swapchain after that makes its own, as
+    /// <paramref name="source"/> does.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">The device was not created able to present.</exception>
+    public SwapchainSource CreateSurface(SwapchainSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return CreateSurfaceCore(source);
+    }
+
+    /// <summary>Creates the surface once <see cref="CreateSurface"/> has checked its argument.</summary>
+    private protected abstract SwapchainSource CreateSurfaceCore(SwapchainSource source);
+
+    /// <summary>
     /// Optional features this device supports.
     /// </summary>
     public abstract GraphicsDeviceFeatures Features { get; }

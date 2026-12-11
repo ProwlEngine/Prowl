@@ -300,8 +300,8 @@ public static class Graphics
     /// <remarks>
     /// Creating the swapchain and presenting to it the first time can take a few hundred milliseconds between them, while
     /// the driver and the window system set up presenting, so both happen on a worker thread during the rest of
-    /// start-up. Everything that uses the swapchain waits for them first: <see cref="Swapchain"/>,
-    /// <see cref="WindowTarget"/>, <see cref="VSync"/>, resizing and <see cref="SubmitFrame"/>.
+    /// start-up. Only the window's surface is made on this thread. Everything that uses the swapchain waits for them first:
+    /// <see cref="Swapchain"/>, <see cref="WindowTarget"/>, <see cref="VSync"/>, resizing and <see cref="SubmitFrame"/>.
     /// </remarks>
     internal static void Initialize(Silk.NET.Windowing.IWindow window, Int2 framebufferSize, VSyncMode vsync)
     {
@@ -324,7 +324,9 @@ public static class Graphics
 
         BeginWindowSetup(new SwapchainDescription
         {
-            Source = SwapchainSource.CreateVulkan(window.VkSurface),
+            // The surface is made here, as the window system may want the thread that owns the window (AppKit on macOS
+            // does). It takes about a millisecond, while the swapchain made from it on the worker takes far longer.
+            Source = Device.CreateSurface(SwapchainSource.CreateVulkan(window.VkSurface)),
             Width = (uint)Math.Max(1, framebufferSize.X),
             Height = (uint)Math.Max(1, framebufferSize.Y),
             VSync = (Graphite.VSyncMode)vsync,

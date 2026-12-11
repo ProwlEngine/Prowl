@@ -66,6 +66,42 @@ public class PresentableDeviceTests
     }
 
     [Fact]
+    public void CreateSurface_ThenCreateMainSwapchainOnAWorker_Presents()
+    {
+        using GraphicsDevice gd = CreatePresentableDevice();
+        using IWindow window = TestUtils.CreateWindow(GraphicsBackend.Vulkan);
+        try
+        {
+            // As Prowl does: the surface on the thread that owns the window, the swapchain and first present on a worker.
+            SwapchainDescription description = DescribeSwapchain(window);
+            description.Source = gd.CreateSurface(description.Source);
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                Swapchain swapchain = gd.CreateMainSwapchain(description);
+                using FrameGraph graph = new(gd, "Present");
+                TextureHandle target = graph.ImportTarget(swapchain.Framebuffer);
+                graph.AddPass("Clear", pass => pass.Write(target, firstWrite: new TargetLoadStoreOps(AttachmentOps.Clear(new Prowl.Vector.Color(0f, 0f, 0f, 1f)), AttachmentOps.Discard)), _ => { });
+                graph.Execute();
+            }).GetAwaiter().GetResult();
+            gd.WaitForIdle();
+        }
+        finally
+        {
+            gd.WaitForIdle();
+            gd.MainSwapchain?.DetachSurface();
+        }
+    }
+
+    [Fact]
+    public void CreateSurface_OnADeviceNotMadePresentable_Throws()
+    {
+        using GraphicsDevice gd = GraphicsDevice.CreateVulkan(new GraphicsDeviceOptions(true));
+        using IWindow window = TestUtils.CreateWindow(GraphicsBackend.Vulkan);
+
+        Assert.Throws<InvalidOperationException>(() => gd.CreateSurface(SwapchainSource.CreateVulkan(window.VkSurface!)));
+    }
+
+    [Fact]
     public void CreateMainSwapchain_OnADeviceNotMadePresentable_Throws()
     {
         using GraphicsDevice gd = GraphicsDevice.CreateVulkan(new GraphicsDeviceOptions(true));
