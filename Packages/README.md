@@ -19,6 +19,9 @@ Engine features that live in their own package. `prowl.ocean` (runtime) and `pro
 - Opening a project restores its packages before scripts compile or a scene loads. A version the editor
   doesn't carry has to be downloaded, so without a connection it reports an error.
 - Older versions can be installed, and are marked deprecated. Command line builds never check for updates.
+- Updating a package also updates the default packages that can't stay at their version beside it.
+- **Stay on this version** in the Package Manager stops updates being offered. Choosing a version turns it
+  on; turning it off follows updates again, moving to this engine's version if the kept one doesn't support it.
 - An editor built from source uses this folder over the version in a project's lock, without
   changing the lock, unless the project pinned the package or updated past it.
 - Unreleased packages are versioned `4.1.0+dev.<hash>`. A released editor replaces those with its own.
