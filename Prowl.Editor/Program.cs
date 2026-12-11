@@ -36,6 +36,11 @@ public static class Program
     public static PlatformOverrides? Overrides { get; private set; } = null;
 
 
+    private static bool s_xr;
+
+    /// <summary>Whether --xr loaded the project's assemblies before the graphics device opened.</summary>
+    internal static bool LoadedEarly { get; private set; }
+
     private static void LogCommands(List<string> args)
     {
         foreach ((string[] aliases, Action<List<string>> a, int m, string desc) in s_commands)
@@ -72,8 +77,8 @@ public static class Program
         (["--output", "-output", "-o"], (args) => BuildOutputPath = args[0], 1,
             "Specifies the build output path when the editor builds a project"),
 
-        (["--xr", "-xr"], (args) => Runtime.XR.InitializeOnStartup = true, 0,
-            "Makes the graphics device for a connected headset, so XR can start in play mode"),
+        (["--xr", "-xr"], (args) => s_xr = true, 0,
+            "Makes the graphics device for a connected headset, so XR can start in play mode. Needs --project or --play"),
     ];
 
 
@@ -169,8 +174,33 @@ public static class Program
         Runtime.Window.AppId = DesktopEntry.AppId;
         DesktopEntry.Install();
 
+        if (s_xr) LoadEarly();
+
         var editor = new EditorApplication();
         editor.Run("Prowl Editor", 1920, 1080);
+    }
+
+    // Packages configure the graphics device only if they load before it opens.
+    private static void LoadEarly()
+    {
+        if (StartupProjectPath == null)
+        {
+            Runtime.Debug.LogWarning("--xr needs the project's path too: --xr --project <path>.");
+            return;
+        }
+
+        try
+        {
+            var project = Project.Open(StartupProjectPath);
+            if (project.NeedsMigration || project.IsFromNewerEngine) return;
+            Runtime.Application.IsEditor = true;
+            ScriptAssemblyManager.LoadAssemblies(project);
+            LoadedEarly = true;
+        }
+        catch (Exception ex)
+        {
+            Runtime.Debug.LogError($"[Editor] Could not load the project for --xr: {ex.Message}");
+        }
     }
 
     /// <summary>
