@@ -65,6 +65,18 @@ public sealed class BundledPackages
 
     public BundleEntry? Find(string name) => Index.Find(name);
 
+    /// <summary>The NuGet packages carried for the default packages, by version.</summary>
+    public IEnumerable<(PackageVersion Version, string File)> NuGet(string id)
+    {
+        string folder = Path.Combine(Root, BundleIndex.NuGetFolder);
+        if (!Directory.Exists(folder)) yield break;
+        string prefix = id.ToLowerInvariant() + ".";
+        foreach (string file in Directory.EnumerateFiles(folder, prefix + "*.nupkg"))
+            // "a.b.1.0" is also a match for "a", whose version it isn't.
+            if (PackageVersion.TryParse(Path.GetFileNameWithoutExtension(file)[prefix.Length..], out PackageVersion version))
+                yield return (version, file);
+    }
+
     /// <summary>The range a package that follows updates is given.</summary>
     public static string RangeFrom(string version) => "^" + version.Split('+')[0];
 

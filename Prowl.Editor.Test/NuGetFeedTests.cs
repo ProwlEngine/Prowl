@@ -1,6 +1,7 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.IO.Compression;
 using System.Text;
 
 using Prowl.Editor.Packages;
@@ -43,6 +44,28 @@ public sealed class NuGetFeedTests : IDisposable
         Assert.Equal("private", File.ReadAllText(_bed.FileOf("acme.lib", "Plugins/Lib.dll")));
         Assert.Equal("public", File.ReadAllText(_bed.FileOf("acme.pub", "Plugins/Lib.dll")));
         Assert.Equal(0, pub.SignedRequests);
+    }
+
+    [Fact]
+    public void APackageTheEditorCarries_InstallsWithoutAFeed()
+    {
+        string bundle = Path.Combine(_bed.Root, "bundle"), nuget = Path.Combine(bundle, BundleIndex.NuGetFolder);
+        Directory.CreateDirectory(nuget);
+        File.WriteAllText(Path.Combine(bundle, BundleIndex.FileName), "{}");
+        using (ZipArchive nupkg = ZipFile.Open(Path.Combine(nuget, "acme.lib.1.0.0.nupkg"), ZipArchiveMode.Create))
+            foreach ((string name, byte[] data) in Lib("acme.lib", "bundled"))
+                using (Stream entry = nupkg.CreateEntry(name).Open()) entry.Write(data);
+        var feed = Feed("pkgs.corp.test");
+        var source = new NuGetSource();
+        source.UseFeeds([Client(feed)]);
+        PackageSources.Register(source);
+
+        BundledPackages.Use(BundledPackages.Load(bundle));
+        try { PackageTestBed.Run(_bed.Manager.Add("nuget:acme.lib", "1.0.0")); }
+        finally { BundledPackages.Use(null); }
+
+        Assert.Equal("bundled", File.ReadAllText(_bed.FileOf("acme.lib", "Plugins/Lib.dll")));
+        Assert.Empty(feed.Seen);
     }
 
     [Fact]
