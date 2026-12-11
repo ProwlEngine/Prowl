@@ -476,7 +476,8 @@ internal sealed partial class Designer
     {
         _sharedDirty = false;
         Settings.Apply();
-        EditorRegistries.SaveSettings(typeof(UISettings));
+        foreach (EditorRegistries.SettingsEntry entry in EditorRegistries.SettingsEntries)
+            if (entry.Type == typeof(UISettings)) EditorRegistries.SaveSettings(entry);
         Preferences.Changed(Preferences.SectionOf(Prefs));
     }
 
