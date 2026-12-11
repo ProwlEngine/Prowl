@@ -564,7 +564,7 @@ public readonly struct NavMeshConnection(Float3 start, Float3 end, float radius,
     }
 
     /// <summary>One of a tile's vertices, which are stored as loose floats.</summary>
-    internal static Float3 VertexAt(DtMeshTile tile, int vertexIndex)
+    public static Float3 VertexAt(DtMeshTile tile, int vertexIndex)
     {
         int i = vertexIndex * 3;
         return new Float3(tile.data.verts[i], tile.data.verts[i + 1], tile.data.verts[i + 2]);

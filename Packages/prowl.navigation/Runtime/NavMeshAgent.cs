@@ -151,7 +151,7 @@ public class NavMeshAgent : Component
 
     /// <summary>Whether obstacle avoidance is currently switched on for this agent. Starts on, so
     /// a freshly added agent avoids until a crowd step proves there is nothing in range.</summary>
-    internal bool _avoidanceEngaged = true;
+    public bool AvoidanceEngaged = true;
 
     // Corner-window distance below which a path counts as arrived when StoppingDistance is 0.
     private const float ArrivalEpsilon = 0.05f;
@@ -422,7 +422,7 @@ public class NavMeshAgent : Component
             | DtCrowdAgentUpdateFlags.DT_CROWD_OPTIMIZE_TOPO;
         if (Separation)
             updateFlags |= DtCrowdAgentUpdateFlags.DT_CROWD_SEPARATION;
-        if (ObstacleAvoidanceQuality != ObstacleAvoidanceType.NoObstacleAvoidance && _avoidanceEngaged)
+        if (ObstacleAvoidanceQuality != ObstacleAvoidanceType.NoObstacleAvoidance && AvoidanceEngaged)
             updateFlags |= DtCrowdAgentUpdateFlags.DT_CROWD_OBSTACLE_AVOIDANCE;
 
         float radius = Math.Max(0.01f, Radius);
@@ -797,9 +797,9 @@ public class NavMeshAgent : Component
             bool steering = _agent.targetState == DtMoveRequestState.DT_CROWDAGENT_TARGET_VELOCITY
                 || (_agent.targetState != DtMoveRequestState.DT_CROWDAGENT_TARGET_NONE && _agent.option.maxSpeed > 0);
             bool engage = steering && (_agent.nneis > 0 || _agent.boundary.GetSegmentCount() > 0);
-            if (engage != _avoidanceEngaged)
+            if (engage != AvoidanceEngaged)
             {
-                _avoidanceEngaged = engage;
+                AvoidanceEngaged = engage;
                 _crowdEntry!.Crowd.UpdateAgentParameters(_agent, BuildAgentParams());
             }
         }

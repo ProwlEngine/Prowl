@@ -22,7 +22,7 @@ public static class NavMeshAgentTypes
     // reader walking one mid-rebuild could index past its own end.
     private static volatile NavMeshAgentType[] s_types = [CreateHumanoid()];
 
-    internal static NavMeshAgentType CreateHumanoid() => new() { Id = Humanoid, Name = "Humanoid" };
+    public static NavMeshAgentType CreateHumanoid() => new() { Id = Humanoid, Name = "Humanoid" };
 
     /// <summary>All defined agent types, in table order. Do not mutate the entries — use
     /// <see cref="ApplyTable"/> (settings) to change the table.</summary>

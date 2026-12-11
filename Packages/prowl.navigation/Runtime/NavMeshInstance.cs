@@ -22,14 +22,14 @@ namespace Prowl.Runtime;
 public sealed class NavMeshInstance
 {
     // Recursive, so a query made while holding a lease on the same thread does not throw.
-    internal readonly ReaderWriterLockSlim _lock = new(LockRecursionPolicy.SupportsRecursion);
+    public readonly ReaderWriterLockSlim Lock = new(LockRecursionPolicy.SupportsRecursion);
     internal readonly ConcurrentBag<DtNavMeshQuery> _queryPool = [];
 
     // Set when work is queued into the cache (an obstacle request, a tile swap), cleared once
     // the pump drains it. Only flagged instances are pumped, so a freshly registered instance
     // (every tile seeded synchronously) starts clean, and a surface nothing ever carves costs
     // nothing per frame. Main-thread only, like registration itself.
-    internal bool _cachePending;
+    public bool CachePending;
 
     internal NavMeshInstance(NavMeshData data, DtTileCache tileCache, NavMeshTileBuilder.ProwlTileCacheMeshProcess tileCacheLinks)
     {
@@ -45,7 +45,7 @@ public sealed class NavMeshInstance
     internal NavMeshTileBuilder.ProwlTileCacheMeshProcess TileCacheLinks { get; }
 
     /// <summary>The TileCache backing this instance. The pump only drains instances flagged
-    /// <see cref="_cachePending"/>, so anything that queues work on it must set that flag. Carve
+    /// <see cref="CachePending"/>, so anything that queues work on it must set that flag. Carve
     /// through <see cref="AddBoxObstacle"/> and friends, or mutate through <see cref="NavMeshWorld.MutateTileCache"/>.</summary>
     internal DtTileCache TileCache { get; }
 
@@ -57,7 +57,7 @@ public sealed class NavMeshInstance
     public long AddCylinderObstacle(Float3 basePosition, float radius, float height)
     {
         long obstacleRef = TileCache.AddObstacle(basePosition.ToRc(), radius, height);
-        if (obstacleRef != 0) _cachePending = true;
+        if (obstacleRef != 0) CachePending = true;
         return obstacleRef;
     }
 
@@ -66,7 +66,7 @@ public sealed class NavMeshInstance
     public long AddBoxObstacle(Float3 center, Float3 halfExtents, float yawRadians)
     {
         long obstacleRef = TileCache.AddBoxObstacle(center.ToRc(), halfExtents.ToRc(), yawRadians);
-        if (obstacleRef != 0) _cachePending = true;
+        if (obstacleRef != 0) CachePending = true;
         return obstacleRef;
     }
 
@@ -75,7 +75,7 @@ public sealed class NavMeshInstance
     {
         if (obstacleRef == 0) return;
         TileCache.RemoveObstacle(obstacleRef);
-        _cachePending = true;
+        CachePending = true;
     }
 
     /// <summary>The agent type this navmesh was built for.</summary>
@@ -109,7 +109,7 @@ public sealed class NavMeshInstance
     /// <summary>Unregistered: nothing queued against this instance can still land.</summary>
     internal bool Retired => _retired;
 
-    internal bool TryAcquire()
+    public bool TryAcquire()
     {
         if (_retired) return false;
         int users = Volatile.Read(ref _users);
@@ -122,10 +122,10 @@ public sealed class NavMeshInstance
         return false;
     }
 
-    internal void Release()
+    public void Release()
     {
         if (Interlocked.Decrement(ref _users) == 0)
-            _lock.Dispose();
+            Lock.Dispose();
     }
 
     /// <summary>Acquire and take the read lock, or false once retired. Pair with <see cref="ExitRead"/>.
@@ -135,7 +135,7 @@ public sealed class NavMeshInstance
         if (!TryAcquire()) return false;
         try
         {
-            _lock.EnterReadLock();
+            Lock.EnterReadLock();
         }
         catch
         {
@@ -147,7 +147,7 @@ public sealed class NavMeshInstance
 
     internal void ExitRead()
     {
-        _lock.ExitReadLock();
+        Lock.ExitReadLock();
         Release();
     }
 
@@ -157,7 +157,7 @@ public sealed class NavMeshInstance
         if (!TryAcquire()) return false;
         try
         {
-            _lock.EnterWriteLock();
+            Lock.EnterWriteLock();
         }
         catch
         {
@@ -169,7 +169,7 @@ public sealed class NavMeshInstance
 
     internal void ExitWrite()
     {
-        _lock.ExitWriteLock();
+        Lock.ExitWriteLock();
         Release();
     }
 
@@ -181,9 +181,9 @@ public sealed class NavMeshInstance
 
         try
         {
-            _lock.EnterWriteLock();
+            Lock.EnterWriteLock();
             _queryPool.Clear();
-            _lock.ExitWriteLock();
+            Lock.ExitWriteLock();
         }
         finally
         {

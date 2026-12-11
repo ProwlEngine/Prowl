@@ -21,6 +21,7 @@ namespace Prowl.Runtime;
 /// <see cref="NavMeshBuilder"/> and registered through <see cref="NavMeshWorld.AddNavMeshData"/>.
 /// Independent of any scene, so a procedural world can build one at runtime.
 /// </summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class NavMeshData : Asset
 {
     /// <summary>One serialized Detour tile.</summary>

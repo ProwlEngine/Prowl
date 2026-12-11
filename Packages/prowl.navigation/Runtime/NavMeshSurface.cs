@@ -455,7 +455,7 @@ public class NavMeshSurface : Component
         if (world == null || instance == null || _runtimeData.IsNotValid() || rebuilt.Count == 0)
             return false;
 
-        if (!instance._cachePending)
+        if (!instance.CachePending)
             return ApplyRebuiltTilesImmediately(rebuilt);
 
         DeferSwap(world, instance, rebuilt);
