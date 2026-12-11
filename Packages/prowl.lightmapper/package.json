@@ -1,0 +1,12 @@
+{
+  "name": "prowl.lightmapper",
+  "displayName": "Lightmapper",
+  "description": "Bakes lightmaps and light probes with the Photonic path tracer.",
+  "license": "MIT",
+  "dependencies": {
+    "prowl.photonic": { "source": "nuget:Prowl.Photonic" }
+  },
+  "prowl": {
+    "kind": "editor"
+  }
+}
