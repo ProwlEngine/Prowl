@@ -16,6 +16,9 @@ const string Usage = """
     prowl-pkg pack <package> --out <dir>
     prowl-pkg bundle --out <dir> [--require-released]
     prowl-pkg runtime-bundle --out <dir> [--require-released]
+    prowl-pkg version <package>
+    prowl-pkg unreleased
+    prowl-pkg clear-hotfixes
     prowl-pkg index --rebuild --out <file> [--repository owner/name]
     All take --repo <path>; the default is found from the working directory.
     """;
@@ -43,11 +46,23 @@ try
 
         case "pack":
             RepoPackage package = repo.Packages().First(p => p.Info.Name == names[0]);
-            PackedPackage packed = Packer.Pack(package.Folder);
+            PackedPackage packed = Packer.Pack(package);
             string zip = Path.Combine(options["--out"], $"{package.Info.Name}-{package.Info.Version}.zip");
             Directory.CreateDirectory(options["--out"]);
             File.WriteAllBytes(zip, packed.Archive);
             Console.WriteLine($"{zip} {packed.ArchiveHash}");
+            return 0;
+
+        case "version":
+            Console.WriteLine(repo.Packages().First(p => p.Info.Name == names[0]).Info.Version);
+            return 0;
+
+        case "unreleased":
+            foreach (RepoPackage unreleased in repo.Unreleased()) Console.WriteLine(unreleased.Info.Name);
+            return 0;
+
+        case "clear-hotfixes":
+            foreach (string name in repo.ClearHotfixes()) Console.WriteLine(name);
             return 0;
 
         case "bundle":
@@ -99,7 +114,7 @@ static async Task<ReleaseIndex> RebuildAsync(PackageRepo repo, string repository
         string? manifest = (repo.Git("ls-tree", "-r", "--name-only", tag, "--", PackageRepo.FolderName) ?? "")
             .Split('\n').FirstOrDefault(f => f.EndsWith($"/{name}/package.json", StringComparison.Ordinal));
         if (manifest == null) continue;
-        PackageInfo info = PackageInfo.Parse(repo.Git("show", $"{tag}:{manifest}")!);
+        PackageInfo info = PackageInfo.Parse(repo.Git("show", $"{tag}:{manifest}")!, repo.EngineVersion(tag));
 
         string releases = $"https://github.com/{repository}/releases";
         using HttpResponseMessage response = await http.GetAsync($"{releases}/download/{Uri.EscapeDataString(tag)}/{name}-{version}.zip");
