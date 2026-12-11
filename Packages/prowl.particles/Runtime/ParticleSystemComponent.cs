@@ -298,8 +298,6 @@ public class ParticleSystemComponent : Component, IRenderSync
     /// <summary>Seconds simulated since the system was last cleared.</summary>
     public float TotalTime => (float)_simTime;
 
-    private bool IsInPlayingWorld => IsInWorld && Scene.IsPlaying;
-
     internal double SimulationTime => _simTime;
     internal int Capacity => _particles.Length;
 
