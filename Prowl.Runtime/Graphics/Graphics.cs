@@ -485,7 +485,7 @@ public static class Graphics
     /// once its command buffers are on the graphics queue, false when it failed. For work such as OpenXR's frame calls that
     /// has to wrap the frame's submission. Main thread.
     /// </summary>
-    internal static void AddFrameCallbacks(Action started, Action<bool> submitted)
+    public static void AddFrameCallbacks(Action started, Action<bool> submitted)
     {
         if (Renderer == null) return;
         s_frameStarted += started;
