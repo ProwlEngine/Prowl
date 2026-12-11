@@ -27,12 +27,12 @@ namespace Prowl.Editor.Inspector;
 [NodeEditor(typeof(ParameterNode))]
 internal sealed class ParameterNodeEditor : AnimationNodeEditor
 {
-    public override string AutoName(GraphNodeRecord record) => record.Get(ParameterNode.s_nameSetting);
+    public override string AutoName(GraphNodeRecord record) => record.Get(ParameterNode.NameSetting);
 
     // Read straight from the parameter, since the node reports nothing until the graph ticks after a change.
     public override string LiveText(AnimationGraphEditing editing, GraphNodeRecord record, string reported)
     {
-        string live = editing.LiveParameter(record.Get(ParameterNode.s_nameSetting));
+        string live = editing.LiveParameter(record.Get(ParameterNode.NameSetting));
         return live.Length > 0 ? live : reported;
     }
 
@@ -48,7 +48,7 @@ internal sealed class ParameterNodeEditor : AnimationNodeEditor
     {
         if (editing.Graph is not { } graph) return;
 
-        string name = record.Get(ParameterNode.s_nameSetting);
+        string name = record.Get(ParameterNode.NameSetting);
         if (name.Length == 0) problems.Blocking("This reads a parameter but has no name.");
         else if (!graph.Parameters.Exists(p => p.Name == name) && !AnimationGraphDomain.VirtualParameters(graph).Contains(name))
             problems.Blocking($"No parameter called '{name}' is declared.");
@@ -57,7 +57,7 @@ internal sealed class ParameterNodeEditor : AnimationNodeEditor
     public override void DrawInspector(AnimationNodeInspector inspector, GraphNodeRecord record)
     {
         inspector.Description();
-        inspector.Editing.DrawParameterPicker(inspector.Paper, "ag_p_Name", record.Get(ParameterNode.s_nameSetting));
+        inspector.Editing.DrawParameterPicker(inspector.Paper, "ag_p_Name", record.Get(ParameterNode.NameSetting));
     }
 }
 
@@ -65,14 +65,14 @@ internal sealed class ParameterNodeEditor : AnimationNodeEditor
 [NodeEditor(typeof(ExternalPoseNode))]
 internal sealed class ExternalPoseNodeEditor : AnimationNodeEditor
 {
-    public override string AutoName(GraphNodeRecord record) => record.Get(ExternalPoseNode.s_nameSetting);
+    public override string AutoName(GraphNodeRecord record) => record.Get(ExternalPoseNode.NameSetting);
 }
 
 /// <summary>A slot is known by the name the game fills it by.</summary>
 [NodeEditor(typeof(ExternalGraphSlotNode))]
 internal sealed class ExternalGraphSlotNodeEditor : AnimationNodeEditor
 {
-    public override string AutoName(GraphNodeRecord record) => record.Get(ExternalGraphSlotNode.s_slot);
+    public override string AutoName(GraphNodeRecord record) => record.Get(ExternalGraphSlotNode.SlotSetting);
 }
 
 /// <summary>What an embedded sub graph plays. It feeds its owner rather than another node.</summary>
@@ -287,11 +287,11 @@ internal sealed class SubGraphNodeEditor : AnimationNodeEditor
     public override void AddMenuItems(AnimationGraphEditing editing, GraphNodeRecord record, ContextBuilder menu)
     {
         menu.Item("Open Sub Graph", () => editing.OpenSubGraph(record));
-        if (record.Get(SubGraphNode.s_embedded))
+        if (record.Get(SubGraphNode.EmbeddedSetting))
             menu.Item("Extract To Asset", () => editing.ExtractToAsset(record.Id, "Sub Graph", asset =>
             {
-                record.Properties[SubGraphNode.s_embedded.Key] = NodeValue.FromFlag(false);
-                record.Properties[SubGraphNode.s_graphAssetSetting.Key] = NodeValue.FromGraph(asset);
+                record.Properties[SubGraphNode.EmbeddedSetting.Key] = NodeValue.FromFlag(false);
+                record.Properties[SubGraphNode.GraphAssetSetting.Key] = NodeValue.FromGraph(asset);
             }));
     }
 
@@ -299,7 +299,7 @@ internal sealed class SubGraphNodeEditor : AnimationNodeEditor
     {
         if (editing.Graph is not { } graph) return;
 
-        if (record.Get(SubGraphNode.s_embedded))
+        if (record.Get(SubGraphNode.EmbeddedSetting))
         {
             GraphNodeRecord? output = graph.OwnedNode(record.Id, AnimationNodeIds.GraphOutput);
             if (output == null || output.Inputs.Count == 0 || output.Inputs[0].Node.Length == 0)
@@ -307,7 +307,7 @@ internal sealed class SubGraphNodeEditor : AnimationNodeEditor
             return;
         }
 
-        if (record.Get(SubGraphNode.s_graphAssetSetting) is not { } value || value.Graph.AssetID == Guid.Empty)
+        if (record.Get(SubGraphNode.GraphAssetSetting) is not { } value || value.Graph.AssetID == Guid.Empty)
             problems.Unfinished("No graph is set, so this plays the reference pose.");
         else if (value.Graph is { } inner && inner.IsValid() && AnimationGraphDomain.LeadsBack(graph, inner))
             problems.Blocking($"'{inner.Name}' leads back to this graph, so it would never end.");
@@ -317,7 +317,7 @@ internal sealed class SubGraphNodeEditor : AnimationNodeEditor
     {
         card.Width = 232f;
         card.Add(24f, (paper, id) => DrawSource(card.Editing, paper, id, record));
-        if (!record.Get(SubGraphNode.s_embedded))
+        if (!record.Get(SubGraphNode.EmbeddedSetting))
             foreach (NodeSetting property in Node.Properties)
                 if (property.Kind == NodeValueKind.Graph) card.AddSetting(property);
         card.Add(88f, (paper, id) => DrawPlan(card.Editing, paper, id, record));
@@ -327,7 +327,7 @@ internal sealed class SubGraphNodeEditor : AnimationNodeEditor
     /// <summary>Whether a sub graph is its own nodes or plays a graph asset.</summary>
     private static void DrawSource(AnimationGraphEditing editing, Paper paper, string id, GraphNodeRecord record)
     {
-        bool embedded = record.Get(SubGraphNode.s_embedded);
+        bool embedded = record.Get(SubGraphNode.EmbeddedSetting);
         Origami.ButtonGroup(paper, id, embedded ? 0 : 1, v =>
         {
             if ((v == 0) == embedded || editing.Animation is not { } domain) return;
@@ -342,16 +342,16 @@ internal sealed class SubGraphNodeEditor : AnimationNodeEditor
     // Its embedded nodes are kept either way.
     private static void SetEmbedded(AnimationGraphDomain domain, GraphNodeRecord record, bool embedded)
     {
-        record.Properties[SubGraphNode.s_embedded.Key] = NodeValue.FromFlag(embedded);
+        record.Properties[SubGraphNode.EmbeddedSetting.Key] = NodeValue.FromFlag(embedded);
         if (embedded) domain.EnsureOutput(record.Id, AnimationNodeIds.GraphOutput);
     }
 
     /// <summary>A plan of the graph a sub graph node runs, so the card shows what is inside it.</summary>
     private static void DrawPlan(AnimationGraphEditing editing, Paper paper, string id, GraphNodeRecord record)
     {
-        bool embedded = record.Get(SubGraphNode.s_embedded);
+        bool embedded = record.Get(SubGraphNode.EmbeddedSetting);
         AnimationGraph? inner = embedded ? editing.Graph
-            : record.Get(SubGraphNode.s_graphAssetSetting)?.Graph;
+            : record.Get(SubGraphNode.GraphAssetSetting)?.Graph;
 
         using (paper.Box(id).Width(UnitValue.Stretch()).Height(UnitValue.Stretch()).Rounded(8)
             .BackgroundColor(EditorTheme.Neutral300).IsNotInteractable().Enter())

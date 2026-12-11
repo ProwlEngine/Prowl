@@ -207,13 +207,13 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
     /// <summary>Opens the graph a sub graph node runs, with the way back on the breadcrumb.</summary>
     private void OpenSubGraph(GraphNodeRecord record)
     {
-        if (record.Get(SubGraphNode.s_embedded))
+        if (record.Get(SubGraphNode.EmbeddedSetting))
         {
             GoTo(new Place(record.Id, null));
             return;
         }
 
-        if (record.Get(SubGraphNode.s_graphAssetSetting) is { } value) OpenAsset(value.Graph.AssetID);
+        if (record.Get(SubGraphNode.GraphAssetSetting) is { } value) OpenAsset(value.Graph.AssetID);
     }
 
     // Selection
@@ -366,8 +366,8 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
                     AnimationGraph? graph = AssetDatabase.Load<AnimationGraph>(drag.AssetGuid);
                     if (graph.IsValid() == false) return;
 
-                    record.Properties[SubGraphNode.s_graphAssetSetting.Key] = NodeValue.FromGraph(graph);
-                    record.Properties[SubGraphNode.s_embedded.Key] = NodeValue.FromFlag(false);
+                    record.Properties[SubGraphNode.GraphAssetSetting.Key] = NodeValue.FromGraph(graph);
+                    record.Properties[SubGraphNode.EmbeddedSetting.Key] = NodeValue.FromFlag(false);
                 });
             }
 
@@ -383,7 +383,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
             Edit($"Add {drag.Name}", () =>
             {
                 record = _view.Add(AnimationNodeIds.Parameter, at);
-                if (record != null) record.Properties[ParameterNode.s_nameSetting.Key] = NodeValue.FromText(drag.Name);
+                if (record != null) record.Properties[ParameterNode.NameSetting.Key] = NodeValue.FromText(drag.Name);
             });
             if (record != null) Controller.SelectNodes([record.Id]);
 
@@ -758,7 +758,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
             var readers = new List<GraphNode>();
             foreach (GraphNode node in _view.Nodes)
                 if (_view.RecordOf(node.Id) is { Type: AnimationNodeIds.Parameter } record
-                    && record.Get(ParameterNode.s_nameSetting) == parameter.Name)
+                    && record.Get(ParameterNode.NameSetting) == parameter.Name)
                     readers.Add(node);
 
             _view.Delete(readers, []);
