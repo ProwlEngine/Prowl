@@ -17,7 +17,7 @@ editor, and the runtime ones inside `Prowl.Runtime.nupkg` too. `prowl.ocean` (ru
 |---|---|---|
 | A released editor | Zips beside the editor, in `Packages/` | Offered from the package index |
 | An editor built from source | This folder | Newer releases are still offered |
-| `Prowl.Runtime` from NuGet | DLLs inside `Prowl.Runtime.nupkg` | A newer `Prowl.Runtime`, or the package's own NuGet id |
+| `Prowl.Runtime` from NuGet | DLLs inside `Prowl.Runtime.nupkg` | A newer `Prowl.Runtime` |
 | `Prowl.Runtime` from source | This folder, as project references | Pull the repository |
 
 ### Released editor
@@ -63,15 +63,8 @@ Referencing `Prowl.Runtime` references every runtime default and loads it at sta
 </ItemGroup>
 ```
 
-```xml
-<!-- Take a hotfix. This replaces the bundled copy. -->
-<ItemGroup>
-  <PackageReference Include="Prowl.Ocean" Version="4.1.0.1" />
-</ItemGroup>
-```
-
-A library that references a package's NuGet id replaces the bundled copy for the apps using it too.
-Only C# apps load packages at startup. In F# or VB, load the assembly yourself.
+Packages are never NuGet packages of their own, so a changed one arrives with the next
+`Prowl.Runtime`. Only C# apps load packages at startup. In F# or VB, load the assembly yourself.
 
 ### Runtime from source
 
@@ -93,7 +86,7 @@ Referencing `Prowl.Runtime.csproj` alone gives no packages. Import both files, a
 ```
 Packages/prowl.foo/
   package.json
-  README.md                 required for runtime packages, NuGet packs it
+  README.md                 optional
   Runtime/                  sources and Prowl.Foo.asmdef
   Editor/                   sources and Prowl.Foo.Editor.asmdef (includePlatforms: Editor)
   .build/Prowl.Foo.csproj   one shim project per asmdef
@@ -108,14 +101,14 @@ Packages/prowl.foo/
   "description": "...",
   "license": "MIT",
   "dependencies": {},
-  "prowl": { "kind": "runtime", "nuget": "Prowl.Foo" }
+  "prowl": { "kind": "runtime" }
 }
 ```
 
 - Leave out `version`; see [Versions](#versions). `prowl.engine` is optional; see [Engine compatibility](#engine-compatibility).
 - The folder name matches `name`.
-- The runtime asmdef and its shim are named exactly like `nuget`.
-- An editor-only package has `"kind": "editor"`, no `nuget`, and only `Editor/`.
+- A shim is named exactly like its asmdef.
+- An editor-only package has `"kind": "editor"` and only `Editor/`.
 
 A shim only names its folder:
 
@@ -192,13 +185,13 @@ By default a package works with its engine's minor version, from the version it 
 `4.1.0` works with every `4.1.x`. When that is wrong, say so with `prowl.engine`:
 
 ```json
-"prowl": { "kind": "runtime", "nuget": "Prowl.Foo", "engine": ">=4.1.0 <4.2.0 !=4.1.2" }
+"prowl": { "kind": "runtime", "engine": ">=4.1.0 <4.2.0 !=4.1.2" }
 ```
 
 - Parts are separated by spaces and must all hold. `>=`, `>`, `<=`, `<`, `!=`, `^` and exact versions work.
 - It must include the engine it is released with, or the build fails.
 - The editor doesn't list, offer or install a version outside it. One already in a project's lock still restores.
-- NuGet does not check it.
+- NuGet apps always get the packages their `Prowl.Runtime` was built with, so it does not apply.
 
 ## Releasing
 
@@ -207,7 +200,7 @@ Tag a commit. The tag must match `<Version>`, and nothing is published unless th
 | Tag | Releases |
 |---|---|
 | `v4.1.0` | The editor on GitHub, with all packages bundled |
-| `nuget-v4.1.0` | Every library, `Prowl.Runtime` with its packages bundled, and each runtime package under its own id |
+| `nuget-v4.1.0` | `Prowl.Runtime`, with its packages bundled, and every Anthology library |
 | `pkg/prowl.foo/4.1.0.1` | One package |
 
 The first two also release every package not yet released at that version. Each package release is a
@@ -245,10 +238,8 @@ A hotfix updates one package for an engine that is already out.
    git push origin pkg/prowl.foo/4.1.0.1
    ```
 
-4. For a runtime package, push the branch and run the `Publish` workflow on it by hand to put the
-   hotfix on NuGet. The bundled copy in `Prowl.Runtime` stays as it was until the next engine release.
-
-5. Cherry-pick the fix to `main`. Leave out the `hotfix` line if `main` has a newer version. CI
+4. Cherry-pick the fix to `main`. Leave out the `hotfix` line if `main` has a newer version. CI
    removes a stale one.
 
 Editors the hotfix works with offer it as an update. Nobody is moved to it on their own.
+NuGet apps get the fix with the next `Prowl.Runtime` release.
