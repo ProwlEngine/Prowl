@@ -846,6 +846,9 @@ public class Scene : EngineObject, ISerializable
     [SerializeIgnore, NotHeld]
     internal readonly List<Camera> _cameras = [];
 
+    /// <summary>The enabled cameras in this scene.</summary>
+    public IReadOnlyList<Camera> Cameras => _cameras;
+
     [SerializeIgnore, NotHeld]
     internal readonly List<WindZone> _windZoneList = [];
 
