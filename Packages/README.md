@@ -27,7 +27,7 @@ Packages/prowl.foo/
 }
 ```
 
-- Leave out `version` and `engine`. Both follow `<Version>` in the root `Directory.Build.props`.
+- Leave out `version`, which follows `<Version>` in the root `Directory.Build.props`.
 - The folder name matches `name`.
 - The runtime asmdef and its shim are named exactly like `nuget`.
 - An editor-only package has `"kind": "editor"`, no `nuget`, and only `Editor/`.
@@ -85,24 +85,39 @@ The editor build bundles into `Build/Editor/Debug/net11.0/Packages/`, and the ru
 
 ## Versions and releases
 
-A package's version is the engine's, such as `4.0.0`. An engine (`v*`) or NuGet (`nuget-v*`) release
-publishes every package that has no `pkg/<name>/<version>` tag yet, so a version bump needs no edits.
+A package's version is the engine's, such as `4.1.0`. An engine (`v*`) or NuGet (`nuget-v*`) release
+publishes every package not yet released at that version, so a version bump needs no edits. The tag
+must match `<Version>`.
 
-To hotfix one package, add the full version to its `package.json`, commit, and push the matching tag:
+A package works with its own engine's minor version, 4.1.x here, from the version it was released
+with. To narrow or widen that, set `prowl.engine`. The editor never installs or offers a version
+outside it:
 
 ```json
-"hotfix": "4.0.0.1"
+"prowl": { "kind": "runtime", "nuget": "Prowl.Foo", "engine": ">=4.1.0 <4.2.0 !=4.1.2" }
+```
+
+To hotfix one package, branch from the engine's release tag and change only `Packages/`:
+
+```bash
+git checkout -b hotfix/prowl.foo v4.1.0
+```
+
+Add the engine's version with one more number to its `package.json` and commit:
+
+```json
+"hotfix": "4.1.0.1"
 ```
 
 ```bash
-git tag pkg/prowl.foo/4.0.0.1
+git tag pkg/prowl.foo/4.1.0.1
 ```
 
 ```bash
-git push origin pkg/prowl.foo/4.0.0.1
+git push origin pkg/prowl.foo/4.1.0.1
 ```
 
-- A change to a released package needs a new hotfix, or the next engine or NuGet release fails.
-- A hotfix only counts while the engine is at its version. CI removes it from `main` after a bump.
-- For an older engine, branch from its release and tag from that branch.
-- NuGet gets a hotfix on the next `Publish` run (a `nuget-v*` tag, or started by hand).
+- Hotfixes of a preview look like `4.1.0-preview.1.1`.
+- Cherry-pick the fix to `main`, without the `hotfix` line once `main` has a newer version. CI removes a stale one.
+- Once a version is released, changing a package on `main` needs the engine's version bumped.
+- NuGet gets a hotfix when `Publish` is run by hand on the hotfix branch.
