@@ -114,6 +114,8 @@ public sealed class SceneDepthTests : IDisposable
     [Fact]
     public void ATransparentPass_FetchesTheOpaqueDepthBehindIt_AndOnlyViewsReadingItCopyIt()
     {
+        // Compact colour is too coarse to hold the depth the glass writes
+        _renderer.ColorPrecision = ColorPrecision.Full;
         Frame();
         Assert.Null(_renderer.Frame.Camera(_harness.ViewOf(1))!.SceneDepth);
 
