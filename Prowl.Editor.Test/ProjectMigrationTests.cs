@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 
 using Prowl.Echo;
 using Prowl.Editor.Migration;
+using Prowl.Editor.Migration.CSG;
 using Prowl.Editor.Migration.Releases;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Settings;
@@ -1149,7 +1150,7 @@ public class ProjectMigrationTests : IDisposable
             ("planes", ArrayEcho(planes)),
             ("surfaces", ArrayEcho(Enumerable.Range(0, 7).Select(i => SurfaceEcho(i)))))), "SceneImporter");
 
-        ProjectMigration.Migrate(Project.Open(_root));
+        CSGBrushMigration.Run(new MigrationContext(Project.Open(_root)));
 
         EchoObject brush = Item(scene)[0];
         Assert.False(brush.TryGet("planes", out _));
@@ -1181,7 +1182,7 @@ public class ProjectMigrationTests : IDisposable
             ("planes", ArrayEcho([PlaneEcho(1, 0, 0, 1)])),
             ("controlMesh", mesh))), "SceneImporter");
 
-        ProjectMigration.Migrate(Project.Open(_root));
+        CSGBrushMigration.Run(new MigrationContext(Project.Open(_root)));
 
         EchoObject brush = Item(scene)[0];
         Assert.False(brush.TryGet("planes", out _));
