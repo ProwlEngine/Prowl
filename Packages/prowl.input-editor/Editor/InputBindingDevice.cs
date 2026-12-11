@@ -4,6 +4,8 @@
 using System;
 using System.Collections.Generic;
 
+using Prowl.Editor.Core;
+using Prowl.Editor.Utils;
 using Prowl.PaperUI;
 using Prowl.Runtime;
 
@@ -20,9 +22,9 @@ public sealed record InputControlOption(string Label, bool GivesVector, Action<I
 /// </summary>
 public abstract class InputBindingDevice
 {
-    private static readonly List<InputBindingDevice> s_all = [];
+    private static List<InputBindingDevice>? s_all;
 
-    public static IReadOnlyList<InputBindingDevice> All => s_all;
+    public static IReadOnlyList<InputBindingDevice> All => s_all ??= Find();
 
     public abstract string Name { get; }
     public abstract string Icon { get; }
@@ -45,11 +47,18 @@ public abstract class InputBindingDevice
     /// <summary>Draws beside the options, for a binding being edited, or null when one is being added.</summary>
     public virtual void OnGUI(Paper paper, string id, InputBinding? binding) { }
 
-    internal static void Clear() => s_all.Clear();
+    [InitializeOnLoad]
+    private static void Refresh() => s_all = null;
 
-    internal static void Scan(Type type)
+    private static List<InputBindingDevice> Find()
     {
-        if (!type.IsAbstract && typeof(InputBindingDevice).IsAssignableFrom(type))
-            s_all.Add((InputBindingDevice)Activator.CreateInstance(type)!);
+        List<InputBindingDevice> found = [];
+        foreach (Type type in EditorUtils.GetEngineTypes())
+        {
+            if (type.IsAbstract || !typeof(InputBindingDevice).IsAssignableFrom(type)) continue;
+            try { found.Add((InputBindingDevice)Activator.CreateInstance(type)!); }
+            catch (Exception ex) { Debug.LogError($"[Input] Binding device '{type.Name}' could not be created: {ex.Message}"); }
+        }
+        return found;
     }
 }
