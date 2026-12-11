@@ -8,7 +8,6 @@ using System.Threading;
 using Prowl.Echo;
 using Prowl.Editor.Importers;
 using Prowl.Editor.Prefabs;
-using Prowl.Editor.Core;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Thumbnails;
@@ -58,8 +57,8 @@ public class EditorAssetBackend : AssetBackend
     public event Action<string[]>? OnAssetsImported;
     /// <summary> Raised after one or more assets have been deleted. The string array contains the relative paths of the deleted assets. </summary>
     public event Action<string[]>? OnAssetsDeleted;
-    /// <summary> Raised after an asset is moved or renamed. Provides the old and new relative paths. </summary>
-    public event Action<string, string>? OnAssetMoved;
+    /// <summary> Raised after an asset is moved or renamed, by any backend. Provides the old and new relative paths. </summary>
+    public static event Action<string, string>? OnAssetMoved;
 
     public EditorAssetBackend(Project project)
     {
@@ -98,10 +97,6 @@ public class EditorAssetBackend : AssetBackend
         // an instance keeps recording overrides against contents that no longer exist anywhere.
         OnAssetsDeleted -= PrefabUtility.OnAssetsDeleted;
         OnAssetsDeleted += PrefabUtility.OnAssetsDeleted;
-
-        // Open scripts follow their file through a rename, and a renamed script can take its class along.
-        OnAssetMoved -= ScriptEditors.OnAssetMoved;
-        OnAssetMoved += ScriptEditors.OnAssetMoved;
 
         // The notification above only reaches the scene that was open when the import happened, so a
         // scene opened afterwards has to catch up on whatever changed while it was closed.
