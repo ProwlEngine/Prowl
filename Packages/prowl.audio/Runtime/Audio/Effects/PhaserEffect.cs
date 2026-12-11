@@ -8,6 +8,7 @@ using Prowl.Echo;
 namespace Prowl.Runtime.Audio.Effects;
 
 /// <summary>Six stage phase shifter with a swept notch.</summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class PhaserEffect : AudioEffect
 {
     [SerializeField, Tooltip("How much of the shifted signal is mixed back in.")]

@@ -21,6 +21,7 @@ namespace Prowl.Runtime.Audio;
 /// to its parent's, so a volume set on a parent scales every descendant. The native side is built on
 /// demand and thrown away when the device closes, so the asset stays pure data.
 /// </remarks>
+[MovedFrom("Prowl.Runtime")]
 public sealed class AudioMixerGroup : Asset
 {
     /// <summary>Quietest volume, treated as silence rather than a very small gain.</summary>
@@ -526,6 +527,7 @@ public sealed class AudioMixerGroup : Asset
 /// that sources feed into, so volumes can be set per category rather than per source.
 /// </summary>
 [CreateAssetMenu("Audio Mixer", Extension = ".audiomixer", Order = 1100)]
+[MovedFrom("Prowl.Runtime")]
 public sealed class AudioMixer : Asset, ISerializationCallbackReceiver
 {
     [SerializeField, HideInInspector]

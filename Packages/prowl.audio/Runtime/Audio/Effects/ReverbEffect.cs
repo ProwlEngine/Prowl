@@ -14,6 +14,7 @@ namespace Prowl.Runtime.Audio.Effects;
 /// reverb and hearing back only the tail is what a send bus is for, and this chain is not one: with
 /// no dry signal, as this used to default, dropping a reverb on a source removed the sound.
 /// </remarks>
+[MovedFrom("Prowl.Runtime")]
 public sealed class ReverbEffect : AudioEffect
 {
     [SerializeField, Range(0f, 1f), Tooltip("Apparent size of the space.")]
