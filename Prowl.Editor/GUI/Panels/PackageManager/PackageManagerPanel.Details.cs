@@ -692,6 +692,12 @@ public sealed partial class PackageManagerPanel
 
         // Unchanged, the notes are those of the exact version installed, not of a range the pin may be.
         string? exact = package.Resolved is { Length: > 0 } resolved ? resolved : package.Version.Length > 0 ? package.Version : null;
+        // Every listed version works with this editor, so an older one is only advised against.
+        string? shown = changed ? picked : exact;
+        if (package.SourceScheme == "prowl" && available.Count > 0 && PackageVersion.ParseOrNull(shown) is { } chosen
+            && PackageVersion.ParseOrNull(available[0]) is { } newest && chosen < newest)
+            EditorGUI.Note(paper, "pm_d_ver_old", Loc.Get("pkg.deprecated_version", new { version = shown, latest = available[0] }));
+
         DrawReleaseNotes(paper, "pm_d_rel", releases, !changed && !repo && exact != null ? exact : picked, releaseProblem);
 
         if (loading)

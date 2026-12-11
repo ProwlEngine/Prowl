@@ -1595,6 +1595,7 @@
   "pkg.reload": "Reload",
   "pkg.remove": "Remove",
   "pkg.restore_defaults": "Restore Default Packages",
+  "pkg.deprecated_version": "{{version}} is deprecated. {{latest}} is the newest version for this editor.",
   "pkg.core_title": "Package Updates",
   "pkg.core_body": "Newer versions of core packages are available.",
   "pkg.core_update": "Update",
