@@ -125,8 +125,6 @@ public static class Program
         // window with nothing to show for it.
         CrashReporter.Install();
 
-        RegisterMiniAudioExResolver();
-
         ReadArguments(args);
 
         Runtime.EngineModules.Register(typeof(Program).Assembly);
@@ -203,46 +201,5 @@ public static class Program
         {
             Runtime.Debug.LogError($"[Editor] Could not load the project for --xr: {ex.Message}");
         }
-    }
-
-    /// <summary>
-    /// "miniaudioex" is manually vendored (not a real NuGet native-asset package), so a self-contained
-    /// Editor publish never flattens it to the app root and needs explicit resolving. Registered here
-    /// (Editor-only), not in Prowl.Runtime.dll: exported Player builds already register their own
-    /// resolver for that assembly, and only one resolver per assembly is allowed.
-    /// </summary>
-    private static void RegisterMiniAudioExResolver()
-    {
-        NativeLibrary.SetDllImportResolver(typeof(Prowl.Runtime.Game).Assembly, (libraryName, _, _) =>
-        {
-            if (libraryName != "miniaudioex")
-                return IntPtr.Zero;
-
-            string? os = OperatingSystem.IsWindows() ? "win"
-                       : OperatingSystem.IsMacOS() ? "osx"
-                       : OperatingSystem.IsLinux() ? "linux"
-                       : null;
-
-            // ProcessArchitecture (not OSArchitecture): a 32-bit process on a 64-bit Windows OS must
-            // load the x86 native lib, not x64 - Libraries/win-x86 exists precisely for that case.
-            string? arch = RuntimeInformation.ProcessArchitecture switch
-            {
-                Architecture.X64 => "x64",
-                Architecture.X86 => "x86",
-                Architecture.Arm64 => "arm64",
-                Architecture.Arm => "arm",
-                _ => null,
-            };
-
-            if (os == null || arch == null)
-                return IntPtr.Zero;
-
-            string fileName = OperatingSystem.IsWindows() ? "miniaudioex.dll"
-                             : OperatingSystem.IsMacOS() ? "libminiaudioex.dylib"
-                             : "libminiaudioex.so";
-
-            string path = Path.Combine(AppContext.BaseDirectory, "runtimes", $"{os}-{arch}", "native", fileName);
-            return File.Exists(path) ? NativeLibrary.Load(path) : IntPtr.Zero;
-        });
     }
 }
