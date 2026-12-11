@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -166,8 +165,7 @@ public static class AudioContext
     /// Suspends the device for as long as play mode is paused. Driven by the game loop, which is why
     /// this is not the one game code sets: that is <see cref="Suspended"/>.
     /// </summary>
-    [EditorBrowsable(EditorBrowsableState.Advanced)]
-    public static bool SuspendedByPause
+    internal static bool SuspendedByPause
     {
         get => s_suspendedByPause;
         set
@@ -584,8 +582,7 @@ public static class AudioContext
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="data"/> is empty.</exception>
     /// <exception cref="OutOfMemoryException">The buffer could not be allocated.</exception>
-    [EditorBrowsable(EditorBrowsableState.Advanced)]
-    public static unsafe IntPtr AcquireUniqueClipHandle(ReadOnlySpan<byte> data, out ulong key)
+    internal static unsafe IntPtr AcquireUniqueClipHandle(ReadOnlySpan<byte> data, out ulong key)
     {
         key = 0;
         int length = data.Length;
@@ -623,8 +620,7 @@ public static class AudioContext
     /// </remarks>
     /// <exception cref="ArgumentException"><paramref name="data"/> is empty.</exception>
     /// <exception cref="OutOfMemoryException">The buffer could not be allocated.</exception>
-    [EditorBrowsable(EditorBrowsableState.Advanced)]
-    public static unsafe IntPtr AcquireClipHandle(ulong hash, ReadOnlySpan<byte> data)
+    internal static unsafe IntPtr AcquireClipHandle(ulong hash, ReadOnlySpan<byte> data)
     {
         int length = data.Length;
 
@@ -658,8 +654,7 @@ public static class AudioContext
     /// exactly that, and so does a clip nothing kept a reference to being collected. Freeing the
     /// buffer while a voice is reading it is a use after free with no useful stack.
     /// </remarks>
-    [EditorBrowsable(EditorBrowsableState.Advanced)]
-    public static bool RetainClipHandle(ulong hash)
+    internal static bool RetainClipHandle(ulong hash)
     {
         if (hash == 0)
             return false;
@@ -676,16 +671,14 @@ public static class AudioContext
     }
 
     /// <summary>How many clips currently hold the shared buffer for this hash, 0 if it is not cached.</summary>
-    [EditorBrowsable(EditorBrowsableState.Advanced)]
-    public static int GetClipRefCount(ulong hash)
+    internal static int GetClipRefCount(ulong hash)
     {
         lock (s_clipTableLock)
             return s_clipBuffers.TryGetValue(hash, out (IntPtr Handle, int RefCount) entry) ? entry.RefCount : 0;
     }
 
     /// <summary>Drops one reference on a shared buffer, freeing it once the last holder lets go.</summary>
-    [EditorBrowsable(EditorBrowsableState.Advanced)]
-    public static unsafe void ReleaseClipHandle(ulong hash)
+    internal static unsafe void ReleaseClipHandle(ulong hash)
     {
         if (hash == 0)
             return;

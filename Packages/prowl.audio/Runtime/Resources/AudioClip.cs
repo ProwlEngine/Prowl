@@ -307,7 +307,7 @@ public sealed class AudioClip : Asset, ISerializable
     /// of that stream meant three copies of a decoded clip alive at once during an import, which for
     /// a long track is hundreds of megabytes, most of it on the large object heap.
     /// </remarks>
-    public static byte[] WriteWave(ReadOnlySpan<float> samples, int channels, int sampleRate, bool sixteenBit = false)
+    internal static byte[] WriteWave(ReadOnlySpan<float> samples, int channels, int sampleRate, bool sixteenBit = false)
     {
         const int HeaderBytes = 44;
         const short FormatPcm = 1;
