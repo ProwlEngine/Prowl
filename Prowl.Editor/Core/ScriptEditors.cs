@@ -32,6 +32,15 @@ public interface IScriptEditorService
 
     void OnCodeStyleChanged(CodeStyleSettings style) { }
 
+    /// <summary>Scripts compiled, so what was built from them can be refreshed.</summary>
+    void OnScriptsCompiled() { }
+
+    /// <summary>A save was requested. Saves the open scripts with changes, and returns a label for the toast, or null if none were.</summary>
+    string? Save(bool isAutoSave) => null;
+
+    /// <summary>Adds a label for each open script with unsaved changes.</summary>
+    void CollectUnsaved(List<string> unsaved) { }
+
     /// <summary>Draws this editor's rows in the first run setup.</summary>
     void DrawSetup(Paper paper) { }
 }
@@ -40,6 +49,14 @@ public interface IScriptEditorService
 public static class ScriptEditors
 {
     internal static IScriptEditorService? Current { get; private set; }
+
+    // Hooked here, in the engine, as a package's own subscription would outlive its assembly on a reload.
+    static ScriptEditors()
+    {
+        SaveManager.OnSave += () => Current?.Save(SaveManager.IsAutoSave);
+        SaveManager.CollectUnsaved += unsaved => Current?.CollectUnsaved(unsaved);
+        ScriptAssemblyManager.CompileFinished += _ => Current?.OnScriptsCompiled();
+    }
 
     /// <summary>Sets the script editor. Call from [InitializeOnLoad], since a script reload clears it.</summary>
     public static void Register(IScriptEditorService service) => Current = service;
