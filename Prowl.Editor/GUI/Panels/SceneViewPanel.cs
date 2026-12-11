@@ -1274,7 +1274,7 @@ public class SceneViewPanel : DockPanel
         }
 
         // Per object, not just the root: picking and drop raycasts test each object's own flags. Everything but
-        // renderers is disabled before the copy enters the scene, so lights, colliders, audio and [ExecuteAlways]
+        // renderers is disabled before the copy enters the scene, so lights, colliders, sound and [ExecuteAlways]
         // scripts never wake up.
         static void HideGhost(GameObject go)
         {
