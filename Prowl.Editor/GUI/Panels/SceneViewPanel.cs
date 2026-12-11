@@ -1107,6 +1107,7 @@ public class SceneViewPanel : DockPanel
         state["gridSize"] = SceneTools.MoveSnap;
         state["rotationSnap"] = SceneTools.RotationSnap;
         state["rotationStep"] = SceneTools.RotateSnap;
+        SceneViewState.Save(state);
         return true;
     }
 
@@ -1134,6 +1135,7 @@ public class SceneViewPanel : DockPanel
         _pendingGizmos = state["gizmos"]?.GetValue<bool>();
         _pendingPost = state["post"]?.GetValue<bool>();
         _pendingDebugView = Enum.TryParse(state["debugView"]?.GetValue<string>(), out DebugViewMode debugView) ? debugView : null;
+        SceneViewState.Restore(state);
 
         NavMeshDebugDisplay.AlwaysShow = state["navAlwaysShow"]?.GetValue<bool>() ?? false;
         NavMeshDebugDisplay.ShowDetail = state["navShowDetail"]?.GetValue<bool>() ?? false;

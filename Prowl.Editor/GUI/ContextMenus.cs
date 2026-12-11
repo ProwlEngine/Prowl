@@ -27,6 +27,17 @@ public sealed record ProjectMenuTarget(Guid Asset);
 /// <summary>The target of the scene view's settings menu.</summary>
 public sealed record SceneViewSettingsTarget;
 
+/// <summary>Lets a scene view setting persist in the panel's layout state. Subscribe from [InitializeOnLoad].</summary>
+public static class SceneViewState
+{
+    public static event Action<System.Text.Json.Nodes.JsonObject>? Saving;
+    public static event Action<System.Text.Json.Nodes.JsonObject>? Restoring;
+
+    internal static void Save(System.Text.Json.Nodes.JsonObject state) => Saving?.Invoke(state);
+    internal static void Restore(System.Text.Json.Nodes.JsonObject state) => Restoring?.Invoke(state);
+    internal static void Clear() { Saving = null; Restoring = null; }
+}
+
 /// <summary>The items registered with <see cref="ContextMenuItemsAttribute"/>, by the type of target they take.</summary>
 public static class ContextMenus
 {

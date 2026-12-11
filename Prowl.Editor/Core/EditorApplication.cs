@@ -51,6 +51,7 @@ public partial class EditorApplication : Game
     internal static void ClearHooks()
     {
         Update = null;
+        GUI.SceneViewState.Clear();
         s_panelFactories.Clear();
     }
 
