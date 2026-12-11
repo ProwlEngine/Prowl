@@ -3,6 +3,7 @@
     "prowl.ocean":         {},
     "prowl.input-editor":  { "core": true },
     "prowl.sprite-editor": {},
-    "prowl.lightmapper":   {}
+    "prowl.lightmapper":   {},
+    "prowl.csg.editor":    {}
   }
 }

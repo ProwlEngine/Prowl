@@ -206,8 +206,8 @@ public sealed class CSGOverlayTool : SceneTool
 
         menu.Submenu(Loc.Get("model.menu.tools"), sub =>
         {
-            Command(sub, "csg.loop_cut", mesh.LoopCut, "MeshEdit/LoopCut");
-            Command(sub, "csg.knife", mesh.Knife, "MeshEdit/Knife");
+            Command(sub, "model.loop_cut", mesh.LoopCut, "MeshEdit/LoopCut");
+            Command(sub, "model.knife", mesh.Knife, "MeshEdit/Knife");
         });
         menu.Submenu(Loc.Get("csg.menu.pivot"), sub =>
         {
@@ -217,9 +217,9 @@ public sealed class CSGOverlayTool : SceneTool
         });
         menu.Submenu(Loc.Get("csg.menu.clean_up"), sub =>
         {
-            Command(sub, "csg.merge_by_distance", mesh.MergeByDistanceSelected, "MeshEdit/MergeByDistance");
-            Command(sub, "csg.limited_dissolve", mesh.LimitedDissolveSelected, "MeshEdit/LimitedDissolve");
-            Command(sub, "csg.tris_to_quads", mesh.TrisToQuadsSelected, "MeshEdit/TrisToQuads");
+            Command(sub, "model.merge_by_distance", mesh.MergeByDistanceSelected, "MeshEdit/MergeByDistance");
+            Command(sub, "model.limited_dissolve", mesh.LimitedDissolveSelected, "MeshEdit/LimitedDissolve");
+            Command(sub, "model.tris_to_quads", mesh.TrisToQuadsSelected, "MeshEdit/TrisToQuads");
         });
         menu.Submenu(Loc.Get("csg.symmetrize"), sub =>
         {
@@ -227,14 +227,14 @@ public sealed class CSGOverlayTool : SceneTool
             {
                 int chosen = axis;
                 string name = axis == 0 ? "X" : axis == 1 ? "Y" : "Z";
-                sub.Item(Loc.Get("csg.symmetrize_side", new { from = "+" + name, to = "-" + name }), () => mesh.Symmetrize(chosen, true));
+                sub.Item(Loc.Get("model.symmetrize_side", new { from = "+" + name, to = "-" + name }), () => mesh.Symmetrize(chosen, true));
             }
         });
         menu.Submenu(Loc.Get("model.menu.view"), sub =>
         {
-            sub.Toggle(Loc.Get("csg.xray"), () => mesh.XRay = !mesh.XRay, () => mesh.XRay);
+            sub.Toggle(Loc.Get("model.xray"), () => mesh.XRay = !mesh.XRay, () => mesh.XRay);
             sub.Toggle(Loc.Get("csg.snap_brushes"), () => mesh.SnapToBrushes = !mesh.SnapToBrushes, () => mesh.SnapToBrushes);
-            sub.Toggle(Loc.Get("csg.proportional"), () => mesh.Proportional = !mesh.Proportional, () => mesh.Proportional);
+            sub.Toggle(Loc.Get("model.proportional"), () => mesh.Proportional = !mesh.Proportional, () => mesh.Proportional);
         });
     }
 
@@ -243,38 +243,38 @@ public sealed class CSGOverlayTool : SceneTool
 
     private static void PointCommands(ContextBuilder menu, CSGMeshTool mesh)
     {
-        if (mesh.CanBevel) Command(menu, "csg.bevel", mesh.BevelSelected, "MeshEdit/Bevel");
-        if (mesh.CanConnect) Command(menu, "csg.connect", mesh.ConnectSelected, "MeshEdit/Connect");
+        if (mesh.CanBevel) Command(menu, "model.bevel", mesh.BevelSelected, "MeshEdit/Bevel");
+        if (mesh.CanConnect) Command(menu, "model.connect", mesh.ConnectSelected, "MeshEdit/Connect");
         MergeCommands(menu, mesh);
         if (mesh.CanSmooth)
         {
-            Command(menu, "csg.smooth", mesh.SmoothSelected, "MeshEdit/Smooth");
-            Command(menu, "csg.relax", mesh.RelaxSelected);
+            Command(menu, "model.smooth", mesh.SmoothSelected, "MeshEdit/Smooth");
+            Command(menu, "model.relax", mesh.RelaxSelected);
         }
-        if (mesh.CanFlatten) Command(menu, "csg.flatten", mesh.FlattenSelected, "MeshEdit/Flatten");
+        if (mesh.CanFlatten) Command(menu, "model.flatten", mesh.FlattenSelected, "MeshEdit/Flatten");
         if (mesh.CanSnap) Command(menu, "csg.snap", mesh.SnapSelectedToGrid, "CSG/SnapToGrid");
         if (mesh.CanDissolve)
         {
             menu.Separator();
-            Command(menu, "csg.dissolve", mesh.DissolveSelected, "MeshEdit/Dissolve");
+            Command(menu, "model.dissolve", mesh.DissolveSelected, "MeshEdit/Dissolve");
         }
     }
 
     private static void EdgeCommands(ContextBuilder menu, CSGMeshTool mesh)
     {
-        if (mesh.CanBevel) Command(menu, "csg.bevel", mesh.BevelSelected, "MeshEdit/Bevel");
+        if (mesh.CanBevel) Command(menu, "model.bevel", mesh.BevelSelected, "MeshEdit/Bevel");
         if (mesh.CanSubdivide)
         {
-            Command(menu, "csg.subdivide", mesh.SubdivideSelected);
+            Command(menu, "model.subdivide", mesh.SubdivideSelected);
             Command(menu, "csg.collapse", mesh.CollapseSelected);
         }
         MergeCommands(menu, mesh);
-        if (mesh.CanFlatten) Command(menu, "csg.flatten", mesh.FlattenSelected, "MeshEdit/Flatten");
+        if (mesh.CanFlatten) Command(menu, "model.flatten", mesh.FlattenSelected, "MeshEdit/Flatten");
         if (mesh.CanSnap) Command(menu, "csg.snap", mesh.SnapSelectedToGrid, "CSG/SnapToGrid");
         if (mesh.CanDissolve)
         {
             menu.Separator();
-            Command(menu, "csg.dissolve", mesh.DissolveSelected, "MeshEdit/Dissolve");
+            Command(menu, "model.dissolve", mesh.DissolveSelected, "MeshEdit/Dissolve");
         }
     }
 
@@ -282,16 +282,16 @@ public sealed class CSGOverlayTool : SceneTool
     {
         if (mesh.CanExtrudeRegion) Command(menu, "csg.extrude_region", mesh.ExtrudeRegionSelected, "MeshEdit/Extrude");
         if (mesh.CanExtrude) Command(menu, "csg.extrude", mesh.ExtrudeSelected);
-        if (mesh.CanInset) Command(menu, "csg.inset", mesh.InsetSelected, "MeshEdit/Inset");
-        if (mesh.CanBevel) Command(menu, "csg.bevel", mesh.BevelSelected, "MeshEdit/Bevel");
-        if (mesh.CanSubdivide) Command(menu, "csg.subdivide", mesh.SubdivideSelected);
-        if (mesh.CanBridge) Command(menu, "csg.bridge", mesh.BridgeSelected, "MeshEdit/Bridge");
-        if (mesh.CanTriangulate) Command(menu, "csg.triangulate", mesh.TriangulateSelected, "MeshEdit/Triangulate");
-        if (mesh.CanFlatten) Command(menu, "csg.flatten", mesh.FlattenSelected, "MeshEdit/Flatten");
+        if (mesh.CanInset) Command(menu, "model.inset", mesh.InsetSelected, "MeshEdit/Inset");
+        if (mesh.CanBevel) Command(menu, "model.bevel", mesh.BevelSelected, "MeshEdit/Bevel");
+        if (mesh.CanSubdivide) Command(menu, "model.subdivide", mesh.SubdivideSelected);
+        if (mesh.CanBridge) Command(menu, "model.bridge", mesh.BridgeSelected, "MeshEdit/Bridge");
+        if (mesh.CanTriangulate) Command(menu, "model.triangulate", mesh.TriangulateSelected, "MeshEdit/Triangulate");
+        if (mesh.CanFlatten) Command(menu, "model.flatten", mesh.FlattenSelected, "MeshEdit/Flatten");
         if (mesh.CanSnap) Command(menu, "csg.snap", mesh.SnapSelectedToGrid, "CSG/SnapToGrid");
         if (mesh.CanSeparate) Command(menu, "csg.separate", mesh.SeparateSelected, "MeshEdit/Separate");
         menu.Separator();
-        if (mesh.CanDissolve) Command(menu, "csg.dissolve", mesh.DissolveSelected, "MeshEdit/Dissolve");
+        if (mesh.CanDissolve) Command(menu, "model.dissolve", mesh.DissolveSelected, "MeshEdit/Dissolve");
         menu.Item(Loc.Get("csg.delete_face"), mesh.DeleteSelectedFaces, enabled: mesh.CanDeleteFaces, shortcut: Keys("Scene/Delete"), danger: true);
     }
 
@@ -300,10 +300,10 @@ public sealed class CSGOverlayTool : SceneTool
         if (!mesh.CanMerge) return;
         menu.Submenu(Loc.Get("csg.menu.merge"), sub =>
         {
-            Command(sub, "csg.merge_centre", mesh.MergeAtCentre);
+            Command(sub, "model.merge_centre", mesh.MergeAtCentre);
             if (mesh.CanMergeAtFirst) Command(sub, "csg.merge_first", mesh.MergeAtFirst);
             if (mesh.CanMergeAtActive) Command(sub, "csg.merge_active", mesh.MergeAtActive);
-            Command(sub, "csg.merge_by_distance", mesh.MergeByDistanceSelected, "MeshEdit/MergeByDistance");
+            Command(sub, "model.merge_by_distance", mesh.MergeByDistanceSelected, "MeshEdit/MergeByDistance");
         });
     }
 

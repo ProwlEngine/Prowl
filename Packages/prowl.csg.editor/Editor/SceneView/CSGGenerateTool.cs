@@ -548,7 +548,7 @@ public sealed class CSGGenerateTool : SceneTool
     /// into the faces they read as, or left as triangles where joining them is not clean. Null when neither is a clean
     /// solid of the mesh's own volume.
     /// </summary>
-    internal static CSGControlMesh? ShapeOf(Mesh mesh)
+    public static CSGControlMesh? ShapeOf(Mesh mesh)
     {
         GeometryData geometry = MeshGeometry.ToGeometryData(mesh);
         float volume = geometry.Volume();
