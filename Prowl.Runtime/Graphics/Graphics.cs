@@ -276,7 +276,7 @@ public static class Graphics
     {
         if (Device != null || s_openingDevice != null) return;
 
-        // Read here rather than on the worker: connecting to an XR runtime and logging stay on the main thread.
+        // Read here rather than on the worker: what modules do to the options, and logging, stay on the main thread.
         (GraphicsDeviceOptions options, VulkanDeviceOptions vkOptions) = CreateDeviceOptions();
         s_openingDevice = System.Threading.Tasks.Task.Run(() => GraphicsDevice.CreateVulkan(options, null, vkOptions));
     }
@@ -288,8 +288,7 @@ public static class Graphics
 #if DEBUG
         options.VulkanValidationLayers = Environment.GetEnvironmentVariable("PROWL_VULKAN_VALIDATION") == "1";
 #endif
-        VulkanDeviceOptions vkOptions = XR.VulkanOptions();
-        vkOptions.Presentable = true;
+        VulkanDeviceOptions vkOptions = new([], []) { Presentable = true };
         EngineModules.ConfigureGraphics(ref options, ref vkOptions);
         return (options, vkOptions);
     }

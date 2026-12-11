@@ -13,6 +13,7 @@ namespace Prowl.Runtime.GUI;
 /// </summary>
 [AddComponentMenu("XR/XR Paper Pointer Input")]
 [ExecutionOrder(-1100)]
+[MovedFrom("Prowl.Runtime")]
 public sealed class XRPaperPointerInput : Component
 {
     public XRHand Hand = XRHand.Right;
@@ -47,6 +48,7 @@ public sealed class XRPaperPointerInput : Component
 
 /// <summary>Pulses a controller as a <see cref="PaperPointer"/> moves onto a widget, presses and lets go.</summary>
 [AddComponentMenu("XR/Paper Pointer Haptics")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class PaperPointerHaptics : Component
 {
     public XRHand Hand = XRHand.Right;
@@ -104,6 +106,7 @@ public sealed class PaperPointerHaptics : Component
 /// the pointer is on a surface, or pressing when <see cref="MissLength"/> is above zero.
 /// </summary>
 [AddComponentMenu("UI/Paper Laser")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class PaperLaser : Component
 {
     public Color StartColor = new(0.4f, 0.8f, 1f, 0.2f);

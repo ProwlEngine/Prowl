@@ -15,12 +15,14 @@ using XrApi = Silk.NET.OpenXR.XR;
 
 namespace Prowl.Runtime;
 
+[MovedFrom("Prowl.Runtime")]
 public enum XRHand
 {
     Left,
     Right,
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum XRButton
 {
     Trigger,
@@ -34,6 +36,7 @@ public enum XRButton
     Thumbstick,
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum XRAxis
 {
     Trigger,
@@ -41,6 +44,7 @@ public enum XRAxis
 }
 
 /// <summary>A sensor that feels a finger resting on a control without pressing it. Controllers without one read as untouched.</summary>
+[MovedFrom("Prowl.Runtime")]
 public enum XRTouch
 {
     Trigger,
@@ -55,6 +59,7 @@ public enum XRTouch
 }
 
 /// <summary>The joints of a tracked hand, in the order OpenXR reports them.</summary>
+[MovedFrom("Prowl.Runtime")]
 public enum XRHandJoint
 {
     Palm,
@@ -89,6 +94,7 @@ public enum XRHandJoint
 /// A joint of a tracked hand in tracking space. The joint's +Z runs from the wrist toward the fingertips and +Y out
 /// of the back of the hand, and <see cref="Radius"/> is how thick the hand is there.
 /// </summary>
+[MovedFrom("Prowl.Runtime")]
 public struct XRHandJointPose
 {
     public XRPose Pose;

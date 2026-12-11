@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Linq;
 
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
@@ -10,6 +11,7 @@ using Prowl.Vector;
 namespace Prowl.Runtime;
 
 /// <summary>Where tracked poses are measured from.</summary>
+[MovedFrom("Prowl.Runtime")]
 public enum XRTrackingOrigin
 {
     /// <summary>The floor, so a pose's height is the device's height above it.</summary>
@@ -18,6 +20,7 @@ public enum XRTrackingOrigin
     Seated,
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum XRNode
 {
     Head,
@@ -34,6 +37,7 @@ public enum XRNode
 }
 
 /// <summary>A tracked pose in tracking space, measured from the <see cref="XRTrackingOrigin"/>.</summary>
+[MovedFrom("Prowl.Runtime")]
 public struct XRPose
 {
     public Float3 Position;
@@ -62,6 +66,7 @@ public struct XRPose
 }
 
 /// <summary>An eye's pose relative to the head, and the tangents of its frustum's half angles (left and down negative).</summary>
+[MovedFrom("Prowl.Runtime")]
 public struct XRView
 {
     public Float3 Position;
@@ -101,7 +106,6 @@ public static class XR
     private static string[] s_instanceExtensions = [];
     private static string[] s_deviceExtensions = [];
     private static bool s_eyesOnly;
-    private static bool s_hooked;
     private static string? s_unavailable;
 
     /// <summary>
@@ -197,7 +201,7 @@ public static class XR
         {
             Debug.LogError(s_unavailable != null
                 ? $"XR could not start: the graphics device could not be made for a headset when the application started: {s_unavailable}"
-                : "XR could not start: the graphics device was not made for a headset. Set XR.InitializeOnStartup before the game runs, or start the editor with --xr, with the headset connected.");
+                : "XR could not start: the graphics device was not made for a headset. Set XR.InitializeOnStartup before the game runs, or start the editor with --xr --project <path>, with the headset connected.");
             return false;
         }
 
@@ -214,6 +218,15 @@ public static class XR
         Disconnect();
         s_prepared?.Dispose();
         s_prepared = null;
+    }
+
+    /// <summary>Lets go of the runtime for a hot reload. The next <see cref="BeginFrame"/> connects again.</summary>
+    internal static void Suspend()
+    {
+        Disconnect();
+        s_prepared?.Dispose();
+        s_prepared = null;
+        s_reconnectAt = 0;
     }
 
     private static bool Connect(XRTrackingOrigin origin, bool quiet)
@@ -233,12 +246,6 @@ public static class XR
         }
 
         Session = session;
-        if (!s_hooked)
-        {
-            // Ends the frame even when the frame loop threw before it did, since a waited frame left open stalls the runtime
-            Graphics.BeforeSubmit += EndFrame;
-            s_hooked = true;
-        }
         Started?.Invoke();
         return true;
     }
@@ -255,7 +262,7 @@ public static class XR
     }
 
     /// <summary>Drops every handler on the XR and XR input events, for when the code that added them is gone, like at the end of play mode.</summary>
-    internal static void ForgetHandlers()
+    public static void ForgetHandlers()
     {
         Started = null;
         Stopped = null;
@@ -333,7 +340,7 @@ public static class XR
         s_eyesOnly = true;
         try
         {
-            foreach (Camera camera in scene.GatherActiveCameras())
+            foreach (Camera camera in scene.Cameras.Where(IsGameCamera).OrderBy(c => c.Depth))
             {
                 if (!ShouldRenderStereo(camera)) continue;
                 try { camera.Render(); }
@@ -346,6 +353,10 @@ public static class XR
             s_eyesOnly = false;
         }
     }
+
+    // HideAndDontSave cameras are editor helpers that draw into their own targets.
+    private static bool IsGameCamera(Camera camera)
+        => camera.EnabledInHierarchy && (camera.GameObject.HideFlags & HideFlags.HideAndDontSave) == 0;
 
     /// <summary>Whether <paramref name="camera"/> already drew its eyes into the headset this frame.</summary>
     public static bool HasRenderedStereo(Camera camera) => Session?.HasRenderedStereo(camera) ?? false;
@@ -401,12 +412,13 @@ public static class XR
     }
 
     /// <summary>
-    /// The Vulkan instance and device extensions and the GPU the device needs for the headset when
-    /// <see cref="InitializeOnStartup"/> is set, none otherwise. Connects to the runtime to ask. Called as the device is made.
+    /// Adds the Vulkan instance and device extensions and the GPU the headset needs when
+    /// <see cref="InitializeOnStartup"/> is set. Connects to the runtime to ask. Called as the device is made.
     /// </summary>
-    internal static Graphite.VulkanDeviceOptions VulkanOptions()
+    internal static void ConfigureGraphics(ref Graphite.VulkanDeviceOptions vulkan)
     {
-        if (!InitializeOnStartup) return new([], []);
+        // The editor asks modules only when it was started with --xr
+        if (!InitializeOnStartup && !Application.IsEditor) return;
 
         OpenXRSession prepared;
         try
@@ -417,18 +429,21 @@ public static class XR
         {
             s_unavailable = e.Message;
             Debug.LogWarning($"XR is unavailable until the application restarts: {e.Message}");
-            return new([], []);
+            return;
         }
 
         s_prepared = prepared;
         s_instanceExtensions = prepared.VulkanInstanceExtensions;
         s_deviceExtensions = prepared.VulkanDeviceExtensions;
         s_deviceReady = true;
-        return new(prepared.VulkanInstanceExtensions, prepared.VulkanDeviceExtensions) { PickPhysicalDevice = prepared.PickPhysicalDevice };
+        vulkan.InstanceExtensions = [.. vulkan.InstanceExtensions ?? [], .. prepared.VulkanInstanceExtensions];
+        vulkan.DeviceExtensions = [.. vulkan.DeviceExtensions ?? [], .. prepared.VulkanDeviceExtensions];
+        vulkan.PickPhysicalDevice = prepared.PickPhysicalDevice;
     }
 }
 
 /// <summary>A headset eye.</summary>
+[MovedFrom("Prowl.Runtime")]
 public enum StereoEye
 {
     Mono,
@@ -438,6 +453,7 @@ public enum StereoEye
 
 /// <summary>Moves the transform to follow a tracked device, relative to its parent, which stands for the play area.</summary>
 [AddComponentMenu("XR/Tracked Pose Driver")]
+[MovedFrom("Prowl.Runtime")]
 public class TrackedPoseDriver : Component
 {
     public XRNode Node = XRNode.Head;

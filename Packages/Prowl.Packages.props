@@ -5,6 +5,7 @@
     <_ProwlSource Include="prowl.navigation" ShimProject="prowl.navigation/.build/Prowl.Navigation.csproj" />
     <_ProwlSource Include="prowl.ocean" ShimProject="prowl.ocean/.build/Prowl.Ocean.csproj" />
     <_ProwlSource Include="prowl.particles" ShimProject="prowl.particles/.build/Prowl.Particles.csproj" />
+    <_ProwlSource Include="prowl.xr" ShimProject="prowl.xr/.build/Prowl.XR.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(ProwlDefaultPackages)' != 'false'">
     <ProwlPackage Include="@(_ProwlSource)" />
