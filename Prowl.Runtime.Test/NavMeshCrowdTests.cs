@@ -214,7 +214,7 @@ public class NavMeshCrowdTests : RuntimeTestBase
 
         Assert.Equal(0, agent.NativeAgent!.nneis);
         Assert.True(agent.NativeAgent.boundary.GetSegmentCount() > 0, "The edge should be in range.");
-        Assert.True(agent._avoidanceEngaged,
+        Assert.True(agent.AvoidanceEngaged,
             "A lone agent within range of the navmesh boundary must keep avoiding it.");
     }
 
