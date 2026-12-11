@@ -862,7 +862,8 @@ internal sealed class CameraFrame : IDisposable
         bool keeps = view.Lod.State != null;
         (_cullWords[180], _cullWords[181], _cullWords[182], _cullWords[183]) = (objects, (uint)lists, CullStamp, keeps ? 1u : 0);
         Float4x4 projection = Desc.Layers[0].Projection;
-        (floats[OcclusionWords + 24], floats[OcclusionWords + 25], floats[OcclusionWords + 26]) = (view.Lod.MinSize, MathF.Abs(projection.C1.Y), projection.C2.W == 0 ? 1f : 0f);
+        (floats[OcclusionWords + 24], floats[OcclusionWords + 25], floats[OcclusionWords + 26], floats[OcclusionWords + 27]) =
+            (view.Lod.MinSize, MathF.Abs(projection.C1.Y), projection.C2.W == 0 ? 1f : 0f, view.Lod.TexelScale);
         if (view.Receivers is { } receivers)
         {
             (floats[OcclusionWords + 28], floats[OcclusionWords + 29], floats[OcclusionWords + 30], floats[OcclusionWords + 31]) = (receivers.Center.X, receivers.Center.Y, receivers.Center.Z, receivers.Radius);
