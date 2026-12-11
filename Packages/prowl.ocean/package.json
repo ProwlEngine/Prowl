@@ -1,0 +1,10 @@
+{
+  "name": "prowl.ocean",
+  "displayName": "Ocean",
+  "description": "An FFT ocean with wakes, currents, floating objects and clipping.",
+  "license": "MIT",
+  "dependencies": {},
+  "prowl": {
+    "kind": "runtime"
+  }
+}

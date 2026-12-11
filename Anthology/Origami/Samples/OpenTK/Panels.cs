@@ -679,7 +679,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
                 P.Box("tipg1").Width(8);
                 Origami.Button(P, "tipb2", "Rebuild").Tooltip("Regenerate the planet mesh").OnClick(() => { }).Show();
                 P.Box("tipg2").Width(8);
-                Origami.Button(P, "tipb3", "").IconOnly().LeadingIcon(IconDraw(OrigamiIconSet.Gear, Palette.THi)).Tooltip("Settings").Show();
+                Origami.IconButton(P, "tipb3", IconDraw(OrigamiIconSet.Gear, Palette.THi)).Tooltip("Settings").Show();
             }
         }
     }
@@ -1143,7 +1143,8 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             {
                 Btn(P, "bcre", "Create", b => b.Primary().LeadingIcon(IconDraw(OrigamiIconSet.Plus, Palette.White)));
                 Btn(P, "bopn", "Open", b => b.LeadingIcon(IconDraw(OrigamiIconSet.FolderOpen, Palette.THi)));
-                Btn(P, "bgear", "", b => b.IconOnly().LeadingIcon(IconDraw(OrigamiIconSet.Gear, Palette.THi)));
+                Origami.IconButton(P, "bgear", IconDraw(OrigamiIconSet.Gear, Palette.THi)).Show();
+                P.Box("bgear_sp").Width(8).Height(1); // horizontal gap
                 Btn(P, "bdis", "Disabled", b => b.Primary().Disabled());
             }
 

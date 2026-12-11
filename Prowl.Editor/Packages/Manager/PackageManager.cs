@@ -419,6 +419,7 @@ public sealed class PackageManager : IDisposable
         bool readable = PackageDescriptor.IsValidName(name) && Directory.Exists(folder);
         PackageDescriptor? descriptor = readable ? PackageDescriptor.TryRead(folder, out _) : null;
         PackageMarker? marker = readable ? PackageMarker.Read(folder) : null;
+        BundleEntry? standIn = entry != null && pin == null ? BundledPackages.StandInFor(name, entry) : null;
 
         InstalledPackage Make(FolderState state, string? problem = null) => Described(name, PackageSource.Remote, folder, descriptor, entry?.Version) with
         {
@@ -426,7 +427,7 @@ public sealed class PackageManager : IDisposable
             SourceScheme = scheme,
             Spec = source,
             Pin = pin,
-            Resolved = entry?.Resolved,
+            Resolved = standIn?.Version ?? entry?.Resolved,
             Editable = manifest.Editable.Contains(name),
             EditorOnly = manifest.EditorOnly.Contains(name),
             Problem = problem,
@@ -451,8 +452,11 @@ public sealed class PackageManager : IDisposable
         if (descriptor == null)
             return File.Exists(Path.Combine(folder, PackageDescriptor.FileName)) ? Make(FolderState.Invalid, "Its package.json could not be read.") : Make(FolderState.NeedsRestore);
 
+        if (marker != null && standIn != null && marker.Spec == normalized && marker.Pin == pin && marker.Resolved == standIn.Version)
+            return Make(StatusOf(name).Modified == true ? FolderState.Modified : FolderState.Ok);
+
         bool lockMatchesManifest = entry != null && entry.Spec == normalized && entry.Pin == pin;
-        if (marker == null || entry == null || !lockMatchesManifest || !marker.Matches(entry, impl.ConverterVersion))
+        if (marker == null || entry == null || standIn != null || BundledPackages.IsForeignBuild(name, entry) || !lockMatchesManifest || !marker.Matches(entry, impl.ConverterVersion))
             return Make(FolderState.NeedsRestore);
 
         return Make(StatusOf(name).Modified == true ? FolderState.Modified : FolderState.Ok);
@@ -707,36 +711,94 @@ public sealed class PackageManager : IDisposable
         catch (PackageException) { return null; }
     }
 
+    /// <summary>Moves to a newer version. One of Prowl's that follows a range goes on following it, rather than being pinned.</summary>
+    public PackageOperation Update(string name, string version, bool overwriteChanges = false)
+        => Find(name) is { SourceScheme: "prowl", Pin: null }
+            ? ChangeVersion(name, null, overwriteChanges, take: version)
+            : ChangeVersion(name, version, overwriteChanges);
+
     public PackageOperation ChangeVersion(string name, string? reference, bool overwriteChanges = false)
+        => ChangeVersion(name, reference, overwriteChanges, take: null);
+
+    private PackageOperation ChangeVersion(string name, string? reference, bool overwriteChanges, string? take, bool fresh = false)
     {
         reference = Blank(reference);
         if (Find(name) is not { Source: PackageSource.Remote } package || package.Spec.Length == 0) return NotRemote($"Change {name}", name);
         if (package.State == FolderState.Modified && !overwriteChanges)
             return Failed($"Change {name}", name, $"'{name}' has changes of its own. Review them first.");
 
-        return Enqueue($"Change {package.Title} to {reference ?? "the default"}", package.Name, async (op, cancel) =>
+        return Enqueue($"Change {package.Title} to {reference ?? take ?? "the default"}", package.Name, async (op, cancel) =>
         {
-            await InstallAsync(op, package.Name, PackageSources.For(package.Spec).Normalize(package.Spec), reference, writeManifest: true, cancel);
+            await InstallAsync(op, package.Name, PackageSources.For(package.Spec).Normalize(package.Spec), reference, writeManifest: true, cancel, take, fresh);
         });
     }
 
-    private async Task InstallAsync(PackageOperation op, string name, string spec, string? pin, bool writeManifest, CancellationToken cancel)
+    private async Task InstallAsync(PackageOperation op, string name, string spec, string? pin, bool writeManifest, CancellationToken cancel, string? take = null, bool fresh = false)
     {
         var tx = new PackageTransaction(this, _installer);
         op.Report($"Resolving {name}...");
-        IReadOnlyList<PlannedPackage> plan = await ResolveAsync(name, spec, pin, tx.Lock, cancel);
+        string? range = pin != null || fresh ? null : take != null ? "=" + take : tx.Manifest.Dependencies.GetValueOrDefault(name)?.Range;
+        var roots = new Dictionary<string, PackageDependency>(StringComparer.OrdinalIgnoreCase) { [name] = new(spec, pin, range) };
+        IReadOnlyList<PlannedPackage> plan = await ResolveAsync(roots, tx.Lock, cancel);
+        while (spec.StartsWith(ProwlSource.Prefix, StringComparison.Ordinal) && AddLinked(tx, plan, roots, op))
+            plan = await ResolveAsync(roots, tx.Lock, cancel);
+
+        string[] linked = [.. roots.Keys.Where(n => !n.Equals(name, StringComparison.OrdinalIgnoreCase))];
+        plan = [.. plan.Select(p => linked.Contains(p.Name, StringComparer.OrdinalIgnoreCase) && !tx.Manifest.Dependencies.ContainsKey(p.Name)
+            ? p with { AddedFor = tx.Before.NeededBy(p.Name) } : p)];
         op.Report($"Installing {name}...");
-        InstallAndCommit(op, tx, plan, writeManifest, cancel, merge: true, listsPlan: writeManifest, dropUnneeded: true);
+        InstallAndCommit(op, tx, plan, writeManifest, cancel, merge: true, listsPlan: writeManifest, dropUnneeded: true, linked: linked);
+    }
+
+    // Adds Prowl's packages that can't stay as they are beside the planned ones. If any, the plan is discarded.
+    private bool AddLinked(PackageTransaction tx, IReadOnlyList<PlannedPackage> plan, Dictionary<string, PackageDependency> roots, PackageOperation op)
+    {
+        var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string name, string? range)
+        {
+            if (roots.ContainsKey(name) || !tx.Lock.Packages.TryGetValue(name, out PackageLockEntry? entry) || entry.Pin != null
+                || !entry.Spec.StartsWith(ProwlSource.Prefix, StringComparison.Ordinal)
+                || tx.Manifest.Dependencies.GetValueOrDefault(name)?.Version != null) return;
+            if (Find(name)?.State == FolderState.Modified)
+                throw new PackageException($"'{name}' has to change along with this, but has changes of its own. Review them first.");
+            found.TryAdd(name, range ?? ">=" + entry.Resolved.Split('+')[0]);
+        }
+
+        bool done = false;
+        try
+        {
+            foreach (PlannedPackage p in plan)
+            {
+                foreach ((string dependency, PackageDependency declared) in p.Staged.Metadata.Dependencies)
+                    if (declared.Range != null && tx.Lock.Packages.TryGetValue(dependency, out PackageLockEntry? have) && have.Spec.Length > 0
+                        && !PackageSources.For(have.Spec).Satisfies(have.Resolved, declared.Range))
+                        Add(dependency, declared.Range);
+                foreach ((string parent, PackageDependency declared) in tx.Before.Requests(p.Name))
+                    if (declared.Range != null && !PackageSources.For(p.Spec).Satisfies(p.Staged.Resolved.Resolved, declared.Range))
+                        Add(parent, null);
+            }
+            done = found.Count == 0;
+        }
+        finally
+        {
+            if (!done) foreach (PlannedPackage p in plan) _installer.Discard(p.Staged);
+        }
+        foreach ((string name, string range) in found)
+        {
+            roots[name] = new PackageDependency(tx.Lock.Packages[name].Spec, null, range);
+            op.Note($"{name} changes along with it.");
+        }
+        return !done;
     }
 
     // The staged folders are discarded either way.
     private void InstallAndCommit(PackageOperation op, PackageTransaction tx, IReadOnlyList<PlannedPackage> plan, bool listed, CancellationToken cancel,
-        bool merge = false, bool listsPlan = false, bool? dropUnneeded = null)
+        bool merge = false, bool listsPlan = false, bool? dropUnneeded = null, IReadOnlyCollection<string>? linked = null)
     {
         IReadOnlyList<PlannedPackage> staging = plan;
         try
         {
-            if (merge && MergeWithInstalled(ref plan, tx.Manifest, tx.Lock, listsPlan)) listed = true;
+            if (merge && MergeWithInstalled(ref plan, tx.Manifest, tx.Lock, listsPlan, linked ?? [])) listed = true;
             tx.Install(plan, listed, cancel);
             if (dropUnneeded is { } remove) DropUnneeded(op, tx, remove);
             Commit(op, tx);
@@ -797,8 +859,11 @@ public sealed class PackageManager : IDisposable
         }
     }
 
-    private Task<IReadOnlyList<PlannedPackage>> ResolveAsync(string name, string spec, string? pin, PackageLock lockFile, CancellationToken cancel)
-        => new PackageResolver(_installer).ResolveAsync(new Dictionary<string, PackageDependency> { [name] = new(spec, pin) }, cancel, lockFile.Packages);
+    private Task<IReadOnlyList<PlannedPackage>> ResolveAsync(string name, string spec, string? pin, PackageLock lockFile, CancellationToken cancel, string? range = null)
+        => ResolveAsync(new Dictionary<string, PackageDependency> { [name] = new(spec, pin, range) }, lockFile, cancel);
+
+    private Task<IReadOnlyList<PlannedPackage>> ResolveAsync(Dictionary<string, PackageDependency> roots, PackageLock lockFile, CancellationToken cancel)
+        => new PackageResolver(_installer).ResolveAsync(roots, cancel, lockFile.Packages);
 
     private void Commit(PackageOperation op, PackageTransaction tx)
     {
@@ -815,6 +880,7 @@ public sealed class PackageManager : IDisposable
                 Interlocked.Increment(ref status._generation);
                 status.Modified = null;
                 status._hashedFingerprint = null;
+                status.UpdateAvailable = IsNewer(status.LatestVersion, p.Pin ?? p.Staged.Resolved.Resolved);
             }
         Reconcile(tx.Changed);
         if (tx.Installed.Count == 0) return;
@@ -840,7 +906,7 @@ public sealed class PackageManager : IDisposable
     }
 
     // Drops what is already installed at an equal pin and refuses another name for the same repository. Returns whether the manifest changed.
-    private bool MergeWithInstalled(ref IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile, bool listsPlan)
+    private bool MergeWithInstalled(ref IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile, bool listsPlan, IReadOnlyCollection<string> linked)
     {
         var result = new List<PlannedPackage>();
         var versions = new List<(PlannedPackage P, string Resolved, PackageDependency? Listed)>();
@@ -871,7 +937,7 @@ public sealed class PackageManager : IDisposable
             if (p.AddedFor.Count > 0 && lockFile.Packages.TryGetValue(p.Name, out PackageLockEntry? have) && have.Spec == p.Spec)
             {
                 // Missing from disk, it is installed again as what it was.
-                if (p.Pin == have.Pin && Directory.Exists(Layout.FolderOf(p.Name)))
+                if (p.Pin == have.Pin && Directory.Exists(Layout.FolderOf(p.Name)) && !linked.Contains(p.Name, StringComparer.OrdinalIgnoreCase))
                 {
                     versions.Add((p, have.Resolved, manifestPin));
                     continue;
@@ -951,21 +1017,29 @@ public sealed class PackageManager : IDisposable
         }
 
         IReadOnlyList<PlannedPackage> plan;
-        bool fromLock = tx.Lock.Packages.TryGetValue(name, out PackageLockEntry? entry) && entry.Spec == spec && entry.Pin == target.Pin;
+        bool fromLock = tx.Lock.Packages.TryGetValue(name, out PackageLockEntry? entry) && entry.Spec == spec && entry.Pin == target.Pin
+            && !BundledPackages.IsForeignBuild(name, entry);
+        BundleEntry? standIn = entry != null && target.Pin == null ? BundledPackages.StandInFor(name, entry) : null;
         IReadOnlyList<string> neededBy = tx.Manifest.Dependencies.ContainsKey(name) ? [] : tx.Before.NeededBy(name);
-        if (fromLock)
+        if (standIn != null)
+        {
+            StagedPackage staged = await _installer.StageAsync(name, spec, null, cancel);
+            plan = [new PlannedPackage(name, spec, null, staged, [.. neededBy])];
+        }
+        else if (fromLock)
         {
             StagedPackage staged = await _installer.StageLockedAsync(name, entry!, cancel);
             plan = [new PlannedPackage(name, spec, entry!.Pin, staged, [.. neededBy])];
         }
         else
         {
-            plan = await ResolveAsync(name, spec, target.Pin, tx.Lock, cancel);
+            string? range = target.Pin == null ? tx.Manifest.Dependencies.GetValueOrDefault(name)?.Range : null;
+            plan = await ResolveAsync(name, spec, target.Pin, tx.Lock, cancel, range);
             if (neededBy.Count > 0)
                 plan = [.. plan.Select(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ? p with { AddedFor = [.. neededBy] } : p)];
         }
 
-        InstallAndCommit(op, tx, plan, false, cancel, merge: !fromLock, dropUnneeded: fromLock ? null : !op.Unattended);
+        InstallAndCommit(op, tx, plan, false, cancel, merge: !fromLock && standIn == null, dropUnneeded: fromLock || standIn != null ? null : !op.Unattended);
     }
 
     public PackageOperation DiscardChanges(string name)
@@ -1104,29 +1178,46 @@ public sealed class PackageManager : IDisposable
         finally { Interlocked.Decrement(ref _updateChecks); }
     }
 
+    private static bool IsNewer(string? latest, string? have)
+        => PackageVersion.ParseOrNull(latest) is { } newest && PackageVersion.ParseOrNull(have) is { } current && newest > current;
+
     private async Task CheckEachForUpdatesAsync(IEnumerable<string>? names, CancellationToken cancel)
     {
         HashSet<string>? wanted = names == null ? null : new(names, StringComparer.OrdinalIgnoreCase);
+        ProjectManifest manifest = ReadState().Manifest;
         foreach (InstalledPackage p in _packages.Where(p => p.Source == PackageSource.Remote && p.Spec.Length > 0 && (wanted == null || wanted.Contains(p.Name))))
         {
             cancel.ThrowIfCancellationRequested();
             string? scheme = PackageSources.SchemeOf(p.Spec);
             if (scheme == null || !PackageSources.IsEnabled(scheme)) continue;
             PackageStatus status = _status.GetOrAdd(p.Name, _ => new PackageStatus());
+            int generation = Volatile.Read(ref status._generation);
             try
             {
                 IPackageSource impl = PackageSources.For(p.Spec);
                 string spec = impl.Normalize(p.Spec);
                 IReadOnlyList<string> versions = await impl.ListVersionsAsync(spec, cancel);
                 status.AvailableVersions = [.. PackageVersion.NewestFirst(versions)];
-                status.LatestVersion = PackageVersion.Latest(await impl.UpdateCandidatesAsync(spec, versions, cancel));
-                if (PackageVersion.ParseOrNull(p.Pin) is { } current && PackageVersion.ParseOrNull(status.LatestVersion) is { } latest)
-                    status.UpdateAvailable = latest > current;
+                string? latest = PackageVersion.Latest(await impl.UpdateCandidatesAsync(spec, versions, cancel));
+                bool available;
+                // Prowl's own follow the manifest's range, which the bundled version may be behind.
+                if (scheme == "prowl" && p.Pin == null)
+                {
+                    string? range = manifest.Dependencies.GetValueOrDefault(p.Name)?.Range;
+                    latest = versions.FirstOrDefault(v => range == null || impl.Satisfies(v, range));
+                    available = IsNewer(latest, p.Resolved);
+                }
+                else if (PackageVersion.ParseOrNull(p.Pin) != null && PackageVersion.ParseOrNull(latest) != null)
+                    available = IsNewer(latest, p.Pin);
                 else
                 {
                     ResolvedPackage resolved = await impl.ResolveAsync(spec, p.Pin, cancel);
-                    status.UpdateAvailable = p.Resolved != null && resolved.Resolved != p.Resolved;
+                    available = p.Resolved != null && resolved.Resolved != p.Resolved;
                 }
+                status.LatestVersion = latest;
+                // A version installed meanwhile is not the one this compared.
+                status.UpdateAvailable = Volatile.Read(ref status._generation) == generation ? available
+                    : IsNewer(latest, Find(p.Name)?.Pin ?? Find(p.Name)?.Resolved);
                 status.UpdateCheckError = null;
             }
             catch (PackageRateLimitException ex)
@@ -1141,6 +1232,20 @@ public sealed class PackageManager : IDisposable
             }
             status.LastChecked = DateTime.Now;
         }
+
+        new CoreUpdates(Layout.LibraryFolder).Record(_packages
+            .Where(p => p.Pin == null && StatusOf(p.Name) is { UpdateAvailable: true, LatestVersion: not null } && BundledPackages.Current?.Find(p.Name) is { Core: true })
+            .Select(p => new CoreUpdate(p.Name, p.Version, StatusOf(p.Name).LatestVersion!)));
+    }
+
+    /// <summary>Adds back the default packages the project had removed.</summary>
+    public IReadOnlyList<PackageOperation> RestoreDefaults()
+        => [.. RemovedDefaults().Select(name => Add(ProwlSource.Prefix + name))];
+
+    public IReadOnlyList<string> RemovedDefaults()
+    {
+        try { return [.. ReadState().Manifest.RemovedDefaults.Where(n => BundledPackages.Current?.Find(n) != null)]; }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException) { return []; }
     }
 
     private int _updateChecks;
@@ -1160,11 +1265,51 @@ public sealed class PackageManager : IDisposable
             : throw new PackageException($"The '{scheme}' source has no catalog to search.");
 
     public PackageOperation? RestoreOnOpen()
+        => RestoresOnOpen ? RestoreMissing(origin: OperationOrigin.OnOpen) : null;
+
+    public bool RestoresOnOpen => RestoreMode != RestoreOnOpenMode.Manual
+        && _packages.Any(p => p.Source == PackageSource.Remote && p.State is FolderState.Missing or FolderState.NeedsRestore);
+
+    /// <summary>Whether one of Prowl's packages can be kept at the version installed, or let follow updates again.</summary>
+    public static bool CanPin(InstalledPackage package)
+        => package is { Source: PackageSource.Remote, SourceScheme: "prowl", State: FolderState.Ok or FolderState.Modified }
+            && (package.Pin != null || package.Resolved is { } version && !BundledPackages.IsSourceBuild(version));
+
+    public PackageOperation SetPinned(string name, bool pinned)
     {
-        if (RestoreMode == RestoreOnOpenMode.Manual) return null;
-        return _packages.Any(p => p.Source == PackageSource.Remote && p.State is FolderState.Missing or FolderState.NeedsRestore)
-            ? RestoreMissing(origin: OperationOrigin.OnOpen)
-            : null;
+        if (Find(name) is not { } package || !CanPin(package))
+            return Failed($"Change {name}", name, $"'{name}' has no released version installed to stay on.");
+        // Its version can only stay when this editor would also choose it.
+        if (!pinned && !KeepsVersion(package)) return ChangeVersion(package.Name, null, false, take: null, fresh: true);
+
+        return Enqueue(pinned ? $"Keep {package.Title} at {package.Version}" : $"Let {package.Title} update", package.Name, (op, _) =>
+        {
+            SetPinnedNow(op, package.Name, pinned);
+            op.Quiet = true;
+            return Task.CompletedTask;
+        });
+    }
+
+    private bool KeepsVersion(InstalledPackage package)
+    {
+        BundleEntry? own = BundledPackages.StandInFor(package.Name, new PackageLockEntry { Spec = package.Spec, Resolved = package.Resolved! });
+        return (own == null || own.Version == package.Resolved)
+            && PackageDescriptor.TryRead(Layout.FolderOf(package.Name), out _) is { } descriptor && BundledPackages.SupportsEngine(descriptor.Engine);
+    }
+
+    private void SetPinnedNow(PackageOperation op, string name, bool pinned)
+    {
+        var tx = new PackageTransaction(this, _installer) { WritesManifest = true };
+        string folder = Layout.FolderOf(name);
+        if (!tx.Lock.Packages.TryGetValue(name, out PackageLockEntry? entry) || PackageMarker.Read(folder)?.Resolved != entry.Resolved)
+            throw new PackageException($"'{name}' isn't installed as the lock file has it. Restore it first.");
+
+        PackageDependency listed = tx.Manifest.Dependencies.GetValueOrDefault(name) ?? new(entry.Spec, null);
+        bool inRange = listed.Range != null && PackageSources.For(entry.Spec).Satisfies(entry.Resolved, listed.Range);
+        entry.Pin = pinned ? entry.Resolved : null;
+        tx.Manifest.Dependencies[name] = listed with { Version = entry.Pin, Range = inRange ? listed.Range : BundledPackages.RangeFrom(entry.Resolved) };
+        Commit(op, tx);
+        PackageMarker.SetPin(folder, entry.Pin);
     }
 
     public PackageOperation SetEditable(string name, bool editable)

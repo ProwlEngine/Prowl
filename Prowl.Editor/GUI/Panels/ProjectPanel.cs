@@ -388,8 +388,8 @@ public class ProjectPanel : DockPanel
                 }
                 else
                 {
-                    NavBtn(paper, "proj_back", EditorIcons.ChevronLeft_I, _navBack.Count > 0, NavBack);
-                    NavBtn(paper, "proj_fwd", EditorIcons.ChevronRight_I, _navForward.Count > 0, NavForward);
+                    ToolbarIconBtn(paper, "proj_back", EditorIcons.ChevronLeft, Loc.Get("project.nav_back"), NavBack, enabled: _navBack.Count > 0);
+                    ToolbarIconBtn(paper, "proj_fwd", EditorIcons.ChevronRight, Loc.Get("project.nav_forward"), NavForward, enabled: _navForward.Count > 0);
 
                     DrawCrumbs(paper, font);
 
@@ -401,7 +401,7 @@ public class ProjectPanel : DockPanel
                         Origami.SearchField(paper, "proj_search", _searchText, v => _searchText = v, Loc.Get("project.search")).Width(150).Height(25).Show();
                 }
 
-                ToolbarIconBtn(paper, "proj_opts", EditorIcons.EllipsisVertical, Loc.Get("project.options"), false,
+                ToolbarIconBtn(paper, "proj_opts", EditorIcons.EllipsisVertical, Loc.Get("project.options"),
                     () => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, BuildOptionsMenu));
             }
             EditorGUI.Divider(paper, "proj_tb_div");
@@ -463,12 +463,6 @@ public class ProjectPanel : DockPanel
         b.Header(Loc.Get("project.filter"));
         b.Toggle(Loc.Get("project.show_hidden"), () => _showHidden = !_showHidden, () => _showHidden);
         b.Toggle(Loc.Get("project.group_by_type"), () => _groupByType = !_groupByType, () => _groupByType);
-    }
-
-    private static void NavBtn(Paper p, string id, IOrigamiIcon icon, bool enabled, Action onClick)
-    {
-        using (p.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
-            Origami.IconButton(p, id, icon, onClick).Small().Width(24).Height(24).Ghost().Disabled(!enabled).Show();
     }
 
     // Breadcrumb trail (Origami widget); the Assets root carries a folder icon, deeper segments are labels.

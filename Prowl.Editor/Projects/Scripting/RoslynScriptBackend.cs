@@ -470,6 +470,9 @@ internal static class RoslynScriptBackend
             string name = Path.GetFileNameWithoutExtension(path);
             if (unit.NoEngineReferences && !ScriptCompiler.IsFrameworkAssembly(name) && IsUnderDirectory(path, engineDir))
                 continue;
+            // The project's own assemblies win over one of that name the editor carries, as a test host does.
+            if (name == unit.Name || peerRefs.ContainsKey(name))
+                continue;
             AddFileReference(refs, seen, name, path);
         }
 

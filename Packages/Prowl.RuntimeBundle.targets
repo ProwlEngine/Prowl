@@ -1,0 +1,50 @@
+<Project>
+
+  <!-- Puts the runtime default packages inside Prowl.Runtime.nupkg. Imported by Prowl.Runtime.csproj. -->
+  <Import Project="Prowl.Packages.props" />
+  <Import Project="Prowl.Verify.targets" />
+
+  <PropertyGroup>
+    <_ProwlBundleDir>$(ProwlRoot)Build/PackageShims/runtime-bundle/</_ProwlBundleDir>
+    <_ProwlShimTarget>Build</_ProwlShimTarget>
+    <_ProwlShimTarget Condition="'$(NoBuild)' == 'true'">GetTargetPath</_ProwlShimTarget>
+    <_ProwlBundleArgs Condition="'$(ProwlRequireReleasedPackages)' == 'true'">--require-released</_ProwlBundleArgs>
+    <!-- NU5100: the assemblies sit outside lib/ on purpose, buildTransitive references them. -->
+    <NoWarn>$(NoWarn);NU5100</NoWarn>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);ProwlPackRuntimeBundle</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildProjectDirectory)/buildTransitive/Prowl.Runtime.targets" Pack="true" PackagePath="buildTransitive" Visible="false" />
+    <None Include="$(MSBuildProjectDirectory)/buildTransitive/Prowl.Registration.targets" Pack="true" PackagePath="buildTransitive" Visible="false" />
+  </ItemGroup>
+
+  <!-- Batched, so each assembly lands in its own package's folder. -->
+  <Target Name="ProwlBuildRuntimePackages" Outputs="%(_ProwlSource.Identity)">
+    <PropertyGroup>
+      <_ProwlName>%(_ProwlSource.Identity)</_ProwlName>
+      <_ProwlShim>$(MSBuildThisFileDirectory)%(_ProwlSource.ShimProject)</_ProwlShim>
+    </PropertyGroup>
+
+    <MSBuild Projects="$(_ProwlShim)" Targets="Restore" Properties="Configuration=$(Configuration);_ProwlRestore=true"
+             RemoveProperties="TargetFramework" Condition="'$(NoBuild)' != 'true'" />
+    <MSBuild Projects="$(_ProwlShim)" Targets="$(_ProwlShimTarget)" Properties="Configuration=$(Configuration)" RemoveProperties="TargetFramework">
+      <Output TaskParameter="TargetOutputs" PropertyName="_ProwlDll" />
+    </MSBuild>
+
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(_ProwlDll);$([System.IO.Path]::ChangeExtension('$(_ProwlDll)', '.pdb'));$([System.IO.Path]::ChangeExtension('$(_ProwlDll)', '.xml'))"
+                              PackagePath="prowl/$(_ProwlName)/lib/" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="ProwlPackRuntimeBundle" DependsOnTargets="ProwlBuildRuntimePackages">
+    <Exec Command="$(ProwlPkg) runtime-bundle --repo &quot;$(ProwlRoot).&quot; --out &quot;$(_ProwlBundleDir).&quot; $(_ProwlBundleArgs)" />
+
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(_ProwlBundleDir)index.json" PackagePath="prowl/" />
+      <TfmSpecificPackageFile Include="$(_ProwlBundleDir)Prowl.Runtime.props" PackagePath="buildTransitive/" />
+    </ItemGroup>
+  </Target>
+
+</Project>

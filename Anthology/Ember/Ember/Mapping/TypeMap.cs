@@ -38,16 +38,19 @@ public sealed class TypeMap
     private readonly AssemblyMap _assemblies;
     private readonly SyntheticIndexes _indexes;
     private readonly ReportBuilder _report;
+    private readonly Func<Type, Assembly, Type?>? _renamedTypes;
     private readonly Dictionary<Type, TypeResolution> _cache = [];
     private readonly HashSet<Type> _resolving = [];
 
     private MemberMap _members = null!;
 
-    internal TypeMap(AssemblyMap assemblies, SyntheticIndexes indexes, ReportBuilder report)
+    internal TypeMap(AssemblyMap assemblies, SyntheticIndexes indexes, ReportBuilder report,
+        Func<Type, Assembly, Type?>? renamedTypes = null)
     {
         _assemblies = assemblies;
         _indexes = indexes;
         _report = report;
+        _renamedTypes = renamedTypes;
     }
 
     internal void UseMembers(MemberMap members) => _members = members;
@@ -160,10 +163,63 @@ public sealed class TypeMap
         if (type.FullName == null)
             return SubstituteUnnamed(type);
 
-        Type? candidate = target.GetType(type.FullName);
+        Type? candidate = target.GetType(type.FullName) ?? FindRenamed(type, target);
         if (candidate == null) return Removed(type);
 
         return Validate(candidate) ? TypeResolution.Substituted(candidate) : TypeResolution.s_removed;
+    }
+
+    /// <summary>
+    /// The type a vanished name became: a nested type keeps its own name inside a renamed declaring type, and
+    /// anything else is left to the <see cref="ReloadOptions.RenamedTypes"/> resolver.
+    /// </summary>
+    private Type? FindRenamed(Type type, Assembly target)
+    {
+        // A declaring type kept under its name already had its nested types looked up by full name, so only a
+        // renamed one can hold this type under its own name.
+        if (type.DeclaringType != null
+            && Resolve(type.DeclaringType).Target is { } newDeclaring
+            && newDeclaring.FullName != type.DeclaringType.FullName
+            && newDeclaring.GetNestedType(type.Name, AnyNested) is { } nested)
+            return nested;
+
+        if (_renamedTypes == null) return null;
+
+        Type? renamed;
+        try
+        {
+            renamed = _renamedTypes(type, target);
+        }
+        catch (Exception ex)
+        {
+            _report.Report(ReloadCode.RenamedTypesThrew, ReloadSeverity.Warning,
+                $"The renamed type resolver threw ({ex.GetType().Name}: {ex.Message}), so the type is treated as removed.",
+                type.FullName ?? type.Name);
+            return null;
+        }
+
+        if (renamed == null) return null;
+        if (renamed.Assembly != target)
+        {
+            _report.Report(ReloadCode.TypeSubstitutionRejected, ReloadSeverity.Warning,
+                $"The renamed type resolver returned {renamed.FullName}, which is not in the replacement assembly {target.GetName().Name}.",
+                type.FullName ?? type.Name);
+            return null;
+        }
+
+        // A type the previous build already had under this name is that type's successor, not a rename of this
+        // one. Taking it would merge two unrelated types' instances into one.
+        if (renamed.FullName != null && type.Assembly.GetType(renamed.FullName) != null)
+        {
+            _report.Report(ReloadCode.TypeSubstitutionRejected, ReloadSeverity.Warning,
+                $"The renamed type resolver returned {renamed.FullName}, which the previous build already had under that name.",
+                type.FullName ?? type.Name);
+            return null;
+        }
+
+        _report.Report(ReloadCode.TypeRenamed, ReloadSeverity.Info,
+            $"Renamed to {renamed.FullName}.", type.FullName ?? type.Name);
+        return renamed;
     }
 
     private TypeResolution SubstituteSynthetic(Type type, Assembly target, in SyntheticName name)

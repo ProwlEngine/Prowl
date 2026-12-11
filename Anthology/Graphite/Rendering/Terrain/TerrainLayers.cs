@@ -52,6 +52,8 @@ public sealed class TerrainLayers : IDisposable
         Albedo = device.ResourceFactory.CreateTexture(TextureDescription.Texture2D((uint)size, (uint)size, mips, count, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.Sampled));
         Surface = device.ResourceFactory.CreateTexture(TextureDescription.Texture2D((uint)size, (uint)size, mips, count, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
         Data = device.ResourceFactory.CreateTexture(TextureDescription.Texture2D(MaxLayers, 1, 1, 1, PixelFormat.R32_G32_B32_A32_Float, TextureUsage.Sampled));
+        AlbedoArray = device.ResourceFactory.CreateTextureView(new TextureViewDescription(Albedo) { Arrayed = true });
+        SurfaceArray = device.ResourceFactory.CreateTextureView(new TextureViewDescription(Surface) { Arrayed = true });
         Albedo.Name = "Graphite Terrain Albedo";
         Surface.Name = "Graphite Terrain Surface";
 
@@ -75,6 +77,10 @@ public sealed class TerrainLayers : IDisposable
     public Texture Albedo { get; }
     public Texture Surface { get; }
     public Texture Data { get; }
+
+    // Compute shaders sample these as arrays, which a texture of one layer is not by itself
+    internal TextureView AlbedoArray { get; }
+    internal TextureView SurfaceArray { get; }
 
     // Uploads a layer and its mips, each a box filter of the one above, colour averaged in linear light
     internal static void Upload(GraphicsDevice device, Texture texture, uint layer, byte[] pixels, int size, bool srgb)
@@ -115,6 +121,8 @@ public sealed class TerrainLayers : IDisposable
 
     public void Dispose()
     {
+        AlbedoArray.Dispose();
+        SurfaceArray.Dispose();
         Albedo.Dispose();
         Surface.Dispose();
         Data.Dispose();

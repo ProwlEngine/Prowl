@@ -32,13 +32,49 @@ internal static class FbxAnimationMapper
     public static void MapAll(FbxDocument doc, FbxModelMapper.ModelMapping modelMapping, IntermediateScene scene, ImportContext ctx,
         Dictionary<long, FbxBlendShapeMapper.ChannelTarget> blendShapeChannels)
     {
+        // The rate is a scene setting, so every stack shares it.
+        float? frameRate = ReadFrameRate(doc.GlobalSettings);
+
         // Walk every AnimationStack. Each becomes one IntermediateAnimation.
         foreach (FbxObject stack in doc.Objects.Values)
         {
             if (stack.ObjectType != "AnimationStack") continue;
             IntermediateAnimation? anim = BuildClip(stack, doc, modelMapping, blendShapeChannels, ctx);
             if (anim is null || anim.Bindings.Count == 0) continue;
+            anim.FrameRate = frameRate;
             scene.Animations.Add(anim);
+        }
+    }
+
+    /// <summary>Reads the scene's frame rate from GlobalSettings' TimeMode, or <c>null</c> if it isn't set.</summary>
+    private static float? ReadFrameRate(FbxPropertyTable globalSettings)
+    {
+        if (!globalSettings.TryGetInt("TimeMode", out int mode)) return null;
+
+        // FbxTime::EMode. 0 (eDefaultMode) means no rate was chosen.
+        switch (mode)
+        {
+            case 1: return 120f;
+            case 2: return 100f;
+            case 3: return 60f;
+            case 4: return 50f;
+            case 5: return 48f;
+            case 6: return 30f;
+            case 7: return 30f;                 // eFrames30Drop: 30 with drop-frame timecode
+            case 8: return 30000f / 1001f;      // eNTSCDropFrame
+            case 9: return 30000f / 1001f;      // eNTSCFullFrame
+            case 10: return 25f;                // ePAL
+            case 11: return 24f;
+            case 12: return 1000f;
+            case 13: return 24000f / 1001f;     // eFilmFullFrame
+            case 14:                            // eCustom
+                double custom = globalSettings.GetDoubleOr("CustomFrameRate", 0d);
+                return custom > 0d && double.IsFinite(custom) ? (float)custom : null;
+            case 15: return 96f;
+            case 16: return 72f;
+            case 17: return 60000f / 1001f;     // eFrames59dot94
+            case 18: return 120000f / 1001f;    // eFrames119dot88
+            default: return null;
         }
     }
 

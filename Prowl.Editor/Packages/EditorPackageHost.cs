@@ -27,6 +27,7 @@ public sealed class EditorPackageHost : IPackageHost
     // The restore waits for the first frame, so the asset database's first scan never meets a folder mid-move.
     public static PackageManager AttachTo(Project project)
     {
+        BundledPackages.Current?.OfferDefaults(project);
         PackageManager manager = PackageManager.Attach(project, Instance);
         s_restorePending = true;
         s_openRestore = null;
@@ -37,10 +38,47 @@ public sealed class EditorPackageHost : IPackageHost
         s_lastBlock = PackageBlock.None;
         s_nextCheck = DateTime.UtcNow;
         s_check = null;
+        s_coreUpdatesOffered = false;
+        s_updateCheck = null;
         s_askedAbout.Clear();
         s_chainRestores.Clear();
         lock (s_failuresTold) s_failuresTold.Clear();
         return manager;
+    }
+
+    private static bool s_coreUpdatesOffered;
+    private static Task? s_updateCheck;
+
+    private static void OfferCoreUpdates(PackageManager manager, Project project)
+    {
+        var pending = new CoreUpdates(project.LibraryPath);
+        IReadOnlyList<CoreUpdate> updates = pending.Pending(manager.Packages);
+        if (updates.Count == 0) return;
+
+        DialogModal? dialog = null;
+        dialog = Origami.Dialog(Loc.Get("pkg.core_title"), paper =>
+        {
+            GUI.Panels.PackageDialogs.Paragraph(paper, "pkd_core_body", Loc.Get("pkg.core_body"), Theming.EditorTheme.Ink500);
+            for (int i = 0; i < updates.Count; i++)
+                GUI.Panels.PackageDialogs.Note(paper, $"pkd_core{i}", Theming.EditorIcons.CircleArrowUp, Theming.EditorTheme.Ink400,
+                    $"{manager.Find(updates[i].Name)?.Title ?? updates[i].Name}: {updates[i].From} -> {updates[i].To}");
+        }, 460);
+        dialog.Button(Loc.Get("pkg.core_update"), () =>
+        {
+            Modal.Remove(dialog!);
+            foreach (CoreUpdate update in updates) manager.Update(update.Name, update.To);
+        }, OrigamiVariant.Primary);
+        dialog.Button(Loc.Get("pkg.core_notes"), () =>
+        {
+            foreach (CoreUpdate update in updates)
+                Utils.EditorUtils.OpenUrl($"https://github.com/{ProwlSource.Repository}/releases/tag/{Uri.EscapeDataString($"pkg/{update.Name}/{update.To}")}");
+        });
+        dialog.Button(Loc.Get("pkg.core_skip"), () =>
+        {
+            Modal.Remove(dialog!);
+            foreach (CoreUpdate update in updates) pending.Skip(update);
+        });
+        dialog.Button(Loc.Get("pkg.core_later"), () => Modal.Remove(dialog!));
     }
 
     private static readonly HashSet<string> s_chainRestores = new(StringComparer.OrdinalIgnoreCase);
@@ -54,6 +92,11 @@ public sealed class EditorPackageHost : IPackageHost
 
     /// <summary>Until the restore on open has finished or turned out not to be needed.</summary>
     public static bool AwaitingOpenRestore => !s_openRestoreSettled;
+
+    /// <summary>The restore on open while it runs.</summary>
+    public static PackageOperation? OpenRestore => s_openRestore;
+
+    public static bool WillRestore => s_restorePending && PackageManager.Instance is { RestoresOnOpen: true };
 
     private static readonly HashSet<string> s_askedAbout = new(StringComparer.OrdinalIgnoreCase);
 
@@ -79,6 +122,17 @@ public sealed class EditorPackageHost : IPackageHost
             s_openRestoreSettled = true;
             attached.SettleCompileInputs();
             Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: EditorApplication.Instance?.SceneLoadPending == true);
+        }
+
+        if (!s_coreUpdatesOffered && s_openRestoreSettled && !Program.BuildMode && !Program.PlayMode && EditorApplication.Instance != null && !EditorApplication.IsSplashShown
+            && PackageManager.Instance is { IsBusy: false } settled && Project.Current is { } project)
+        {
+            s_updateCheck ??= settled.CheckForUpdatesAsync([.. settled.Packages.Where(p => p.SourceScheme == "prowl").Select(p => p.Name)], unattended: true);
+            if (s_updateCheck.IsCompleted)
+            {
+                s_coreUpdatesOffered = true;
+                OfferCoreUpdates(settled, project);
+            }
         }
 
         if (DateTime.UtcNow < s_nextCheck || PackageManager.Instance is not { } manager) return;
@@ -153,6 +207,7 @@ public sealed class EditorPackageHost : IPackageHost
     /// <summary>For a command line build. False when the package files can't be read or a package can't be restored.</summary>
     public static bool RestoreForBuild(Project project)
     {
+        BundledPackages.Current?.OfferDefaults(project);
         PackageManager manager = PackageManager.Attach(project, Instance);
         if (manager.LoadError != null)
         {

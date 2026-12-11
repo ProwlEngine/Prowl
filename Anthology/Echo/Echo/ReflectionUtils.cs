@@ -167,7 +167,7 @@ public static class ReflectionUtils
                     : typeName.Substring(commaIdx + 1)).Trim();
             }
 
-            Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
+            Assembly[] assemblies = [.. TypeNameRegistry.AssemblySource()];
 
             // Search the assembly the name records before any loose simple-name match, so a short name that
             // also exists in another assembly binds to the right one. Matched on simple name only, since an
@@ -237,7 +237,7 @@ public static class ReflectionUtils
         int dot = typeNameOnly.LastIndexOf('.');
         if (dot >= 0) shortName = typeNameOnly[(dot + 1)..];
 
-        foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
+        foreach (Assembly asm in TypeNameRegistry.AssemblySource())
         {
             Type[] types;
             try { types = asm.GetTypes(); }

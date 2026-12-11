@@ -79,6 +79,7 @@ public sealed class ButtonBuilder
     private float _fontScale = 1f;
     private bool _iconOnly;
     private float? _roundingOverride;
+    private UnitValue _left, _right, _top, _bottom;
 
     private string? _leadingIcon;
     private string? _trailingIcon;
@@ -142,16 +143,44 @@ public sealed class ButtonBuilder
     public ButtonBuilder Medium() { _height = 32; _padX = 14; _fontScale = 1f; return this; }
     public ButtonBuilder Large() { _height = 38; _padX = 18; _fontScale = 1.08f; return this; }
 
-    /// <summary>Square aspect for icon-only buttons. Width/height match, no asymmetric padding.</summary>
-    public ButtonBuilder IconOnly()
+    /// <summary>Square aspect for icon-only buttons.</summary>
+    internal ButtonBuilder IconOnly()
     {
         _iconOnly = true;
-        _padX = 0;
-        if (!_width.HasValue) _width = _height;
         return this;
     }
 
     public ButtonBuilder Rounding(float radius) { _roundingOverride = MathF.Max(0, radius); return this; }
+
+    // ── Margins and padding ────────────────────────────────────────────
+
+    /// <summary>Sets the button's outer spacing on each side.</summary>
+    public ButtonBuilder Margin(in UnitValue all) => Margin(all, all, all, all);
+
+    /// <summary>Sets the horizontal and vertical outer spacing of the button.</summary>
+    public ButtonBuilder Margin(in UnitValue horizontal, in UnitValue vertical) => Margin(horizontal, horizontal, vertical, vertical);
+
+    /// <summary>Sets the outer spacing for each edge of the button.</summary>
+    public ButtonBuilder Margin(in UnitValue left, in UnitValue right, in UnitValue top, in UnitValue bottom)
+    {
+        _left = left;
+        _right = right;
+        _top = top;
+        _bottom = bottom;
+        return this;
+    }
+
+    /// <summary>Sets the left outer spacing of the button.</summary>
+    public ButtonBuilder MarginLeft(in UnitValue left) { _left = left; return this; }
+
+    /// <summary>Sets the right outer spacing of the button.</summary>
+    public ButtonBuilder MarginRight(in UnitValue right) { _right = right; return this; }
+
+    /// <summary>Sets the top outer spacing of the button.</summary>
+    public ButtonBuilder MarginTop(in UnitValue top) { _top = top; return this; }
+
+    /// <summary>Sets the bottom outer spacing of the button.</summary>
+    public ButtonBuilder MarginBottom(in UnitValue bottom) { _bottom = bottom; return this; }
 
     // ── Content ────────────────────────────────────────────────────────
 
@@ -261,7 +290,8 @@ public sealed class ButtonBuilder
 
         ElementBuilder box = _paper.Box(_id)
             .Width(widthValue)
-            .Height(_height);
+            .Height(_height)
+            .Margin(_left, _right, _top, _bottom);
 
         if (interactive)
         {
@@ -341,7 +371,6 @@ public sealed class ButtonBuilder
                 Shadow = _shadow,
                 Pulse = _pulse,
                 Rounding = roundingValue,
-                PadX = _padX,
                 Height = _height,
                 IconOnly = _iconOnly,
                 HoverT = hoverT,
@@ -350,7 +379,7 @@ public sealed class ButtonBuilder
                 IsHovered = isHovered,
                 IsPressed = isPressed,
                 IsFocused = isFocused,
-                Time = (float)_paper.Time,
+                Time = _paper.Time,
             };
 
             // Custom render overrides the entire visual (still inside the button's hit box).
@@ -389,7 +418,7 @@ public sealed class ButtonBuilder
         public OrigamiTheme Theme;
         public OrigamiRamp Ramp;
         public OrigamiRamp Ink;
-        public Prowl.Scribe.FontFile? Font;
+        public FontFile? Font;
         public float FontSize;
         public string Label;
         public string? LeadingIcon;
@@ -401,7 +430,6 @@ public sealed class ButtonBuilder
         public bool Shadow;
         public bool Pulse;
         public float Rounding;
-        public float PadX;
         public float Height;
         public bool IconOnly;
         public float HoverT;
@@ -463,17 +491,17 @@ public sealed class ButtonBuilder
             canvas.RestoreState();
         }
 
-        // Focus ring just outside the button.
+        // Focus ring just outside the button, or just inside its edge for icon-only buttons.
         if (s.FocusT > 0.02f && !s.Disabled)
         {
-            float pad = 2.5f;
+            float pad = s.IconOnly ? -1.5f : 2.5f;
             byte ringA = (byte)Math.Clamp((int)(200 * s.FocusT), 0, 255);
             Color ring = ChooseFocusRingColor(in s);
             canvas.SaveState();
             canvas.SetStrokeColor(Color.FromArgb(ringA, ring.R, ring.G, ring.B));
             canvas.SetStrokeWidth(2f);
             canvas.BeginPath();
-            canvas.RoundedRect(x - pad, y - pad, w + pad * 2f, h + pad * 2f, r > 0f ? r + pad : 0f);
+            canvas.RoundedRect(x - pad, y - pad, w + pad * 2f, h + pad * 2f, r > 0f ? MathF.Max(0f, r + pad) : 0f);
             canvas.Stroke();
             canvas.RestoreState();
         }
@@ -485,7 +513,7 @@ public sealed class ButtonBuilder
         bool drawTrailing = (!string.IsNullOrEmpty(s.TrailingIcon) || s.TrailingIconObj != null) && !s.IconOnly;
         bool drawLabel = !string.IsNullOrEmpty(s.Label) && !s.IconOnly;
 
-        float iconSize = s.FontSize;
+        float iconSize = s.IconOnly && s.Height > 0 ? float.Min(w, h) * 0.7f : s.FontSize;
         const float Gap = 7f;
         Color labelCol = c.Label;
 
@@ -506,8 +534,8 @@ public sealed class ButtonBuilder
             else if (s.LeadingIcon != null)
             {
                 // A glyph is as wide as it is, not as tall as the font: centre what is drawn in an icon-only button.
-                if (s.IconOnly) lx += (iconSize - (float)canvas.MeasureText(s.LeadingIcon, s.FontSize, s.Font).X) * 0.5f;
-                canvas.DrawText(s.LeadingIcon, lx, ly, labelCol, s.FontSize, s.Font);
+                if (s.IconOnly) lx += (iconSize - (float)canvas.MeasureText(s.LeadingIcon, iconSize, s.Font).X) * 0.5f;
+                canvas.DrawText(s.LeadingIcon, lx, ly, labelCol, iconSize, s.Font);
             }
             contentX += iconSize + (drawLabel ? Gap : 0);
         }
@@ -530,7 +558,7 @@ public sealed class ButtonBuilder
             if (s.TrailingIconObj != null)
                 s.TrailingIconObj.Draw(canvas, new Rect(new Float2(contentX, ty), new Float2(contentX + iconSize, ty + iconSize)), labelCol);
             else if (s.TrailingIcon != null)
-                canvas.DrawText(s.TrailingIcon, contentX, ty, labelCol, s.FontSize, s.Font);
+                canvas.DrawText(s.TrailingIcon, contentX, ty, labelCol, iconSize, s.Font);
         }
     }
 

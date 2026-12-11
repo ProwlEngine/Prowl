@@ -905,6 +905,7 @@ public static class CliEdit
     /// </summary>
     public static async Task WaitForEditor()
     {
+        while (EditorApplication.IsOpeningProject) await CliServer.NextFrame();
         if (!await CliServer.WaitUntil(() => !Undo.InteractionActive, s_interactionTimeout))
             throw new CliException("An editor interaction is in progress, such as a drag in the scene view. Try again once it ends.");
     }

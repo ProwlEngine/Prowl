@@ -1,0 +1,66 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Prowl.Editor.Packages;
+
+public sealed record PackedPackage(byte[] Archive, string ArchiveHash, string ContentHash);
+
+/// <summary>Zips a package folder the same way on every machine, so a local bundle matches its release.</summary>
+public static class Packer
+{
+    private static readonly JsonSerializerOptions s_indented = new() { WriteIndented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    public static PackedPackage Pack(RepoPackage package, string? version = null)
+    {
+        var files = new List<(string Name, byte[] Data)>();
+        Collect(new DirectoryInfo(package.Folder), "", files);
+        files.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+        string contentHash = Hash(files.SelectMany(f => Encoding.UTF8.GetBytes(f.Name + "\0").Concat(f.Data)).ToArray());
+
+        int index = files.FindIndex(f => f.Name == "package.json");
+        files[index] = ("package.json", Stamp(files[index].Data, package.Info, version ?? package.Info.Version));
+
+        byte[] archive = StoredZip.Write(files);
+        return new PackedPackage(archive, Hash(archive), contentHash);
+    }
+
+    // The archived package.json carries what the repository's leaves to the engine version.
+    private static byte[] Stamp(byte[] manifest, PackageInfo info, string version)
+    {
+        JsonObject root = PackageInfo.Object(Encoding.UTF8.GetString(manifest));
+        root.Remove("hotfix");
+        root["version"] = version;
+        JsonObject prowl = root["prowl"] as JsonObject ?? (JsonObject)(root["prowl"] = new JsonObject());
+        prowl["engine"] = info.Engine;
+        if (root["dependencies"] is JsonObject dependencies)
+            foreach (JsonObject dependency in dependencies.Select(d => d.Value).OfType<JsonObject>())
+                if (dependency["source"]?.GetValue<string>() == "prowl:" && dependency["range"] == null)
+                    dependency["range"] = info.DefaultRange;
+        return Encoding.UTF8.GetBytes(root.ToJsonString(s_indented) + "\n");
+    }
+
+    public static string Hash(byte[] data) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(data));
+
+    // Dot folders hold the shim projects, which never reach a user's project.
+    private static void Collect(DirectoryInfo folder, string prefix, List<(string, byte[])> into)
+    {
+        foreach (FileInfo file in folder.EnumerateFiles().Where(f => !f.Name.StartsWith('.')))
+            into.Add((prefix + file.Name, Normalized(File.ReadAllBytes(file.FullName))));
+        foreach (DirectoryInfo child in folder.EnumerateDirectories().Where(d => !d.Name.StartsWith('.') && d.Name is not ("bin" or "obj")))
+            Collect(child, prefix + child.Name + "/", into);
+    }
+
+    // Text files lose CR, so a Windows checkout packs the same bytes.
+    private static byte[] Normalized(byte[] data)
+        => data.AsSpan(0, Math.Min(data.Length, 8000)).Contains((byte)0) ? data : [.. data.Where(b => b != '\r')];
+}

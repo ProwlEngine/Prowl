@@ -60,6 +60,9 @@ public abstract class Game
         // Installed on this thread, which is the one the loop runs on, so an await in game code resumes
         // where the scene actually lives. The editor restarts the session when play starts and stops.
         Tasks.MainThreadContext.Install();
+
+        // The device opens while the window is created, as neither needs the other until the swapchain is made.
+        Graphics.BeginOpeningDevice();
         InitializeWindow(title, width, height);
 
         Window.Load += () =>
@@ -80,7 +83,8 @@ public abstract class Game
 
         void Load()
         {
-            AudioContext.Initialize(44100, 2, 2048);
+            // The audio context is initialized asynchronously, as it can take a while.
+            AudioContext.BeginInitialize(sampleRate: 44100, channels: 2, periodSizeInFrames: 2048);
 
             // Renderer projection uses framebuffer (physical) pixels;
             // Paper resolution uses window (logical) size.

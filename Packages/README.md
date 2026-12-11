@@ -1,0 +1,150 @@
+# Default packages
+
+Engine features that live in their own package. `prowl.ocean` (runtime) and `prowl.input-editor`
+(editor only) are working examples.
+
+## Where packages come from
+
+| You use | Packages come from | Updates |
+|---|---|---|
+| Released editor | Zips bundled with the editor | Offered when a project opens and in the Package Manager |
+| Editor from source | This folder | Same |
+| `Prowl.Runtime` from NuGet | DLLs inside `Prowl.Runtime.nupkg` | The next `Prowl.Runtime` |
+| `Prowl.Runtime` from source | This folder | Pull the repository |
+
+### Editor
+
+- New projects get the defaults, with no network needed. Older projects get any they were never
+  offered. Removed ones stay removed until **Restore Default Packages** in the Package Manager.
+- Opening a project restores its packages before scripts compile or a scene loads. The splash screen stays
+  up until then, or until **Skip**. A version the editor doesn't carry has to be downloaded, so without a
+  connection it reports an error.
+- Older versions can be installed, and are marked deprecated. Command line builds never check for updates.
+- Updating a package also updates the default packages that can't stay at their version beside it.
+- **Stay on this version** in the Package Manager stops updates being offered. Choosing a version turns it
+  on; turning it off follows updates again, moving to this engine's version if the kept one doesn't support it.
+- An editor built from source uses this folder over the version in a project's lock, without
+  changing the lock, unless the project pinned the package or updated past it.
+- Unreleased packages are versioned `4.1.0+dev.<hash>`. A released editor replaces those with its own.
+
+### NuGet
+
+`Prowl.Runtime` references and loads every runtime package. To choose:
+
+```xml
+<!-- Leave one out. -->
+<ProwlPackage Remove="prowl.ocean" />
+
+<!-- Or leave all out with <ProwlDefaultPackages>false</ProwlDefaultPackages>, then add some back. -->
+<ProwlPackage Include="prowl.ocean" />
+```
+
+Only C# apps load packages at startup; in F# or VB, load the assemblies yourself. Packages are never
+published to NuGet on their own.
+
+### Runtime from source
+
+Import `Packages/Prowl.Packages.props` at the top of your project and `Packages/Prowl.Packages.targets`
+at the bottom, as `Samples/Runtime` does. The properties above work the same.
+
+## Authoring
+
+```
+Packages/prowl.foo/
+  package.json              its name matches the folder
+  Runtime/                  sources and Prowl.Foo.asmdef
+  Editor/                   sources and Prowl.Foo.Editor.asmdef (includePlatforms: Editor)
+  .build/Prowl.Foo.csproj   one per asmdef, named the same; copy prowl.ocean's
+```
+
+```json
+{
+  "name": "prowl.foo",
+  "displayName": "Foo",
+  "description": "...",
+  "license": "MIT",
+  "dependencies": { "prowl.bar": { "source": "prowl:" } },
+  "prowl": { "kind": "runtime" }
+}
+```
+
+An editor-only package has `"kind": "editor"` and only `Editor/`. A `.build` project doesn't read its
+asmdef, so repeat the asmdef's references there as `ProjectReference`s.
+
+Register it in:
+
+1. `Packages/defaults.json`, to bundle it with the editor. `core` offers its updates in a dialog, and
+   `"newProjects": false` leaves it out of new projects.
+2. `Packages/Prowl.Packages.props`, for a runtime package, to bundle it with `Prowl.Runtime`.
+3. `Prowl.slnx`, under `/Packages/`.
+
+Packages see only public engine API, and the engine can't reference them. When moving a type out of
+the engine, keep its namespace and mark it `[MovedFrom("Prowl.Runtime")]` so saved data still loads.
+Native libraries, NuGet dependencies and embedded resources aren't supported yet.
+
+Building `Prowl.Runtime` or `Prowl.Editor` compiles the packages, and fails if one doesn't compile.
+
+## Versions
+
+A package takes the engine's version from `Directory.Build.props`; only a hotfix adds a number:
+
+| Engine | Package | Hotfix |
+|---|---|---|
+| `4.1.0` | `4.1.0` | `4.1.0.1` |
+| `4.1.0-preview.1` | `4.1.0-preview.1` | `4.1.0-preview.1.1` |
+
+Released versions are final. CI fails if a package changes after its version was released, so bump the
+engine version first.
+
+A package works with the engine it shipped with and later ones of the same minor version, such as
+`4.1.x`. Each editor has one engine version, so this covers editor packages too. To change that, set a range that includes the current engine:
+
+```json
+"prowl": { "kind": "runtime", "engine": ">=4.1.0 <4.2.0 !=4.1.2" }
+```
+
+Editors don't offer or install a version outside its range. One already in a project's lock still restores.
+
+## Releasing
+
+Push a tag. Nothing is published unless the tests pass.
+
+| Tag | Releases |
+|---|---|
+| `v1.0-preview-6` | The editor, under its own version, and any unreleased packages |
+| `nuget-v4.1.0` | `Prowl.Runtime` and the Anthology libraries, and any unreleased packages |
+| `pkg/prowl.foo/4.1.0` | One package |
+
+The engine version is the runtime's, `<Version>` in `Directory.Build.props`. The first editor or NuGet release
+with it tags the commit `engine/4.1.0`. Later ones fail if the runtime or Anthology has changed since, or
+for an editor release the editor, so bump `<Version>` first. NuGet can skip versions that only the editor
+released. A change that breaks packages, in the runtime or the editor, needs a new minor version.
+
+Package releases are listed on the `package-index` branch, which editors read. If a run fails, rerun it.
+
+If the tagged commit's workflows differ from `main`'s, push the `engine/` tag, then the `pkg/` tags,
+yourself first and wait for them to finish.
+
+## Hotfixes
+
+1. Branch from the engine version's tag, and change only `Packages/`:
+
+   ```bash
+   git checkout -b hotfix/prowl.foo engine/4.1.0
+   ```
+
+2. Make the fix, add `"hotfix": "4.1.0.1"` to its `package.json`, and commit.
+
+3. Tag and push:
+
+   ```bash
+   git tag pkg/prowl.foo/4.1.0.1
+   ```
+
+   ```bash
+   git push origin pkg/prowl.foo/4.1.0.1
+   ```
+
+4. Cherry-pick the fix to `main`. CI removes the `hotfix` line once the engine version moves past it.
+
+Editors offer the hotfix as an update. NuGet apps get the fix with the next `Prowl.Runtime`.

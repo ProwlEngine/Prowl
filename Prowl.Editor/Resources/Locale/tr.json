@@ -124,6 +124,8 @@
   "project.compare": "Karsilastir",
   "project.regenerate_project_files": "Proje dosyalarini yeniden olustur",
   "project.options": "Secenekler",
+  "project.nav_back": "Geri",
+  "project.nav_forward": "Ileri",
 
   "toast.cursor_locked": "Imlec Kilitlendi",
   "toast.cursor_locked_msg": "Serbest birakmak icin Escape'e basin.",

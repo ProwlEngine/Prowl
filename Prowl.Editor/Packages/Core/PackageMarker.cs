@@ -33,6 +33,14 @@ internal sealed record PackageMarker(bool Locked, string Spec, string? Pin, stri
     public bool Matches(PackageLockEntry entry, int converter)
         => Spec == entry.Spec && Pin == entry.Pin && Resolved == entry.Resolved && Converter == entry.Converter && entry.Converter == converter;
 
+    public static void SetPin(string folder, string? pin)
+    {
+        string path = Path.Combine(folder, FolderLock.FileName);
+        JsonObject json = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        json["pin"] = pin;
+        PackageJson.WriteAtomic(path, json.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    }
+
     public static void SetLocked(string folder, bool locked, string reason)
     {
         string path = Path.Combine(folder, FolderLock.FileName);

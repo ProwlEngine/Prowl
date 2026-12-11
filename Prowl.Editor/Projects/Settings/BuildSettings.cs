@@ -72,7 +72,7 @@ public sealed class BuildSettings : ProjectSettingsBase
         PlatformBuildProfile? profile = PlatformProfiles.FirstOrDefault(p => p.GetPipelineType() == pipelineType);
         if (profile != null) return profile;
 
-        foreach (Type type in EditorUtils.GetAllTypes())
+        foreach (Type type in EditorUtils.GetEngineTypes())
         {
             if (type.IsAbstract || !type.IsSubclassOf(typeof(PlatformBuildProfile))) continue;
             PlatformBuildProfile candidate = (PlatformBuildProfile)Activator.CreateInstance(type)!;

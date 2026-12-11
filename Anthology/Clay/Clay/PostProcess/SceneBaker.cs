@@ -445,6 +445,8 @@ internal static class SceneBaker
             Name = src.Name,
             StartTime = start,
             EndTime = end,
+            // A stated rate is tidied to the standard one it rounds to; without one, it's read off the keys.
+            FrameRate = src.FrameRate is float stated ? FrameRateUtils.Snap(stated) : FrameRateUtils.Infer(src),
             Bindings = bindings.ToArray(),
         };
     }

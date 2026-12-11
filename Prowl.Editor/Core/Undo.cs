@@ -294,7 +294,7 @@ public static class Undo
     /// <see cref="RecordObject(EngineObject, string)"/> it is not an explicit record, so it never counts as an
     /// interaction, and it is skipped during play so game code never becomes a step.
     /// </summary>
-    internal static void WatchObject(EngineObject obj, string name)
+    public static void WatchObject(EngineObject obj, string name)
     {
         if (Application.IsPlaying || obj.IsNotValid()) return;
         RecordTarget(obj, TargetKey.For(obj), UndoOwner.Of(obj), name, explicitRecord: false);

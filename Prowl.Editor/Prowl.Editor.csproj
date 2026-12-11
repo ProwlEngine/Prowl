@@ -59,7 +59,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Build.Framework" Version="17.14.28" />
     <PackageReference Include="Microsoft.Build.Utilities.Core" Version="17.14.28" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.6.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
     <PackageReference Include="NuGet.Protocol" Version="8.0.0" />
     <PackageReference Include="Octokit" Version="14.0.0" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
@@ -72,6 +72,10 @@
     <EmbeddedResource Update="Resources\Agent\**" LogicalName="$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\PackageCompiler\Prowl.PackageCompiler\Prowl.PackageCompiler.csproj" />
+  </ItemGroup>
+
   <!-- The prowl CLI ships next to the editor, and its wire types are shared from it. -->
   <ItemGroup>
     <ProjectReference Include="..\Prowl.Cli\Prowl.Cli.csproj" />
@@ -80,5 +84,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Players\Desktop\Prowl.Player.Desktop.csproj" />
   </ItemGroup>
+  <Import Project="..\Packages\Prowl.Bundle.targets" />
 
 </Project>

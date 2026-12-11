@@ -12,6 +12,7 @@ namespace Prowl.Runtime.Rendering;
 /// Several make a hull's wake.
 /// </summary>
 [AddComponentMenu("Rendering/Ocean Wake")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class OceanWake : Component
 {
     /// <summary>The sphere's radius in metres.</summary>

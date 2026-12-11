@@ -39,10 +39,10 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
         if (Directory.Exists(layout.StagingFolder)) PackageFiles.DeleteDirectory(layout.StagingFolder);
     }
 
-    public async Task<StagedPackage> StageAsync(string? name, string spec, string? pin, CancellationToken cancel)
+    public async Task<StagedPackage> StageAsync(string? name, string spec, string? pin, CancellationToken cancel, IReadOnlyList<string>? ranges = null)
     {
         IPackageSource source = PackageSources.For(spec);
-        ResolvedPackage resolved = await source.ResolveAsync(spec, pin, cancel);
+        ResolvedPackage resolved = await source.ResolveAsync(spec, pin, ranges ?? [], cancel);
         return await StageResolvedAsync(name, source, resolved, null, null, cancel);
     }
 

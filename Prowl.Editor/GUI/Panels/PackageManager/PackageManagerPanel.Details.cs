@@ -178,7 +178,7 @@ public sealed partial class PackageManagerPanel
         if (ShowsUpdateButton(package, status))
         {
             string target = UpdateTarget(package, status);
-            Origami.Button(paper, "pm_d_update", Loc.Get("pkg.update_to", new { version = target }), () => ConfirmChangeVersion(manager, package, status, FollowsBranch(package) ? package.Pin : status.LatestVersion))
+            Origami.Button(paper, "pm_d_update", Loc.Get("pkg.update_to", new { version = target }), () => ConfirmChangeVersion(manager, package, status, FollowsBranch(package) ? package.Pin : status.LatestVersion, update: !FollowsBranch(package)))
                 .Primary().Small().LeadingIcon(EditorIcons.CircleArrowUp).Disabled(busy).Tooltip(BusyTooltip(manager, package, busy)).Show();
         }
 
@@ -271,9 +271,8 @@ public sealed partial class PackageManagerPanel
                     .Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.MiddleLeft);
                 Origami.ProgressBar(paper, "pm_d_op_bar", Math.Clamp(op.Progress, 0f, 1f)).Thin().Indeterminate(op.Progress < 0f).Show();
             }
-            using (Centered(paper, "pm_d_op_c"))
-                Origami.Button(paper, "pm_d_op_cancel", Loc.Get("common.cancel"), op.Cancel).Small().Ghost().Disabled(!op.CanCancel)
-                    .Tooltip(CancelTooltip(op)).Show();
+            Origami.Button(paper, "pm_d_op_cancel", Loc.Get("common.cancel"), op.Cancel).Small().Margin(0, UnitValue.StretchOne).Ghost().Disabled(!op.CanCancel)
+                .Tooltip(CancelTooltip(op)).Show();
         }
     }
 
@@ -429,11 +428,8 @@ public sealed partial class PackageManagerPanel
                 paper.Box("pm_d_copy_t").Width(UnitValue.StretchOne).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                     .IsNotInteractable().Text(text, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
                     .Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.Left);
-                using (Centered(paper, "pm_d_copy_a"))
-                {
-                    Origami.Button(paper, "pm_d_copy_b", label, act).Small().Outline().LeadingIcon(icon).Disabled(busy)
-                        .Tooltip(busy ? BusyTooltip(manager, package, busy) : "").Show();
-                }
+                Origami.Button(paper, "pm_d_copy_b", label, act).Small().Margin(0, UnitValue.StretchOne).Outline().LeadingIcon(icon).Disabled(busy)
+                    .Tooltip(busy ? BusyTooltip(manager, package, busy) : "").Show();
             }
         }, EditorIcons.CodeFork);
     }
@@ -564,6 +560,14 @@ public sealed partial class PackageManagerPanel
             EditorGUI.Row(paper, "pm_d_ver_latest", Loc.Get("pkg.latest"), () => DrawUpdateStatus(paper, manager, package, status));
 
             if (package.State != FolderState.Missing) DrawVersionPicker(paper, manager, package, status, busy);
+
+            if (package.SourceScheme != "prowl" || package.State == FolderState.Missing) return;
+            string key = package.Name + "#pin";
+            bool pinned = SwitchValue(key, package.Pin != null);
+            bool canPin = PackageManager.CanPin(package);
+            SwitchRow(paper, "pm_d_pin_sw", EditorIcons.Thumbtack, Loc.Get("pkg.stay"), Loc.Get(pinned ? "pkg.stay_on_body" : "pkg.stay_off_body"),
+                pinned, v => FlipSwitch(key, v, manager.SetPinned(package.Name, v)), busy || !canPin, font,
+                disabledTip: busy ? BusyTooltip(manager, package, busy) : Loc.Get("pkg.stay_unavailable"));
         }, EditorIcons.Tag);
     }
 
@@ -614,13 +618,12 @@ public sealed partial class PackageManagerPanel
             {
                 // Asking again before GitHub's limit lifts only fails the same way.
                 bool limited = status.RetryAfter is { } until && until > DateTimeOffset.Now;
-                using (Centered(paper, "pm_d_upd_retry_w"))
-                    Origami.Button(paper, "pm_d_upd_retry", status.UpdateCheckError != null ? Loc.Get("pkg.retry") : Loc.Get("pkg.check_now"),
-                        () => Forget(manager.CheckForUpdatesAsync([package.Name])))
-                        .Small().Ghost().Disabled(manager.IsCheckingForUpdates || limited)
-                        .Tooltip(limited ? Loc.Get("pkg.retry_after", new { time = status.RetryAfter!.Value.ToLocalTime().ToString("t") })
-                            : manager.IsCheckingForUpdates ? Loc.Get("pkg.checking_updates") : Loc.Get("pkg.check_now_tooltip"))
-                        .Show();
+                Origami.Button(paper, "pm_d_upd_retry", status.UpdateCheckError != null ? Loc.Get("pkg.retry") : Loc.Get("pkg.check_now"),
+                    () => Forget(manager.CheckForUpdatesAsync([package.Name])))
+                    .Small().Margin(0, UnitValue.StretchOne).Ghost().Disabled(manager.IsCheckingForUpdates || limited)
+                    .Tooltip(limited ? Loc.Get("pkg.retry_after", new { time = status.RetryAfter!.Value.ToLocalTime().ToString("t") })
+                        : manager.IsCheckingForUpdates ? Loc.Get("pkg.checking_updates") : Loc.Get("pkg.check_now_tooltip"))
+                    .Show();
             }
         }
     }
@@ -674,24 +677,29 @@ public sealed partial class PackageManagerPanel
                     ShowVersionDropdown(dd, choices.Count, busy || loading);
                 }
 
-                using (Centered(paper, "pm_d_ver_go_w"))
-                    Origami.Button(paper, "pm_d_ver_go", changed ? Loc.Get("pkg.switch_to", new { version = ButtonLabel(picked) })
-                        : Loc.Get("pkg.install_version"), () =>
-                    {
-                        string? target = picked == DefaultBranchChoice ? null : picked;
-                        _versionChoice.Remove(package.Spec);
-                        ConfirmChangeVersion(manager, package, status, target);
-                    }).Small().Primary().Disabled(busy || !changed)
-                    .Tooltip(busy ? BusyTooltip(manager, package, busy)
-                        : changed ? Loc.Get("pkg.install_version_tooltip", new { version = ButtonLabel(picked) })
-                        : loading ? Loc.Get("pkg.loading_versions")
-                        : fetchError != null ? Loc.Get("pkg.versions_failed")
-                        : Loc.Get("pkg.pick_a_version")).Show();
+                Origami.Button(paper, "pm_d_ver_go", changed ? Loc.Get("pkg.switch_to", new { version = ButtonLabel(picked) })
+                    : Loc.Get("pkg.install_version"), () =>
+                {
+                    string? target = picked == DefaultBranchChoice ? null : picked;
+                    _versionChoice.Remove(package.Spec);
+                    ConfirmChangeVersion(manager, package, status, target);
+                }).Small().Margin(0, UnitValue.StretchOne).Primary().Disabled(busy || !changed)
+                .Tooltip(busy ? BusyTooltip(manager, package, busy)
+                    : changed ? Loc.Get("pkg.install_version_tooltip", new { version = ButtonLabel(picked) })
+                    : loading ? Loc.Get("pkg.loading_versions")
+                    : fetchError != null ? Loc.Get("pkg.versions_failed")
+                    : Loc.Get("pkg.pick_a_version")).Show();
             }
         });
 
         // Unchanged, the notes are those of the exact version installed, not of a range the pin may be.
         string? exact = package.Resolved is { Length: > 0 } resolved ? resolved : package.Version.Length > 0 ? package.Version : null;
+        // Every listed version works with this editor, so an older one is only advised against.
+        string? shown = changed ? picked : exact;
+        if (package.SourceScheme == "prowl" && available.Count > 0 && PackageVersion.ParseOrNull(shown) is { } chosen
+            && PackageVersion.ParseOrNull(available[0]) is { } newest && chosen < newest)
+            EditorGUI.Note(paper, "pm_d_ver_old", Loc.Get("pkg.deprecated_version", new { version = shown, latest = available[0] }));
+
         DrawReleaseNotes(paper, "pm_d_rel", releases, !changed && !repo && exact != null ? exact : picked, releaseProblem);
 
         if (loading)
@@ -703,8 +711,7 @@ public sealed partial class PackageManagerPanel
                     .Tooltip(fetchError.Length > 0 ? fetchError : Loc.Get("pkg.versions_failed"))
                     .Text($"{CheckFailedIcon}  {Loc.Get("pkg.versions_failed")}", EditorTheme.DefaultFont!).TextColor(CheckFailedColor)
                     .FontSize(EditorTheme.FontSizeSmall).Wrap(TextWrapMode.Wrap).Alignment(TextAlignment.MiddleLeft);
-                using (Centered(paper, "pm_d_ver_err_w"))
-                    Origami.Button(paper, "pm_d_ver_retry", Loc.Get("pkg.retry"), () => _versionFetches.Remove(package.Spec)).Small().Ghost().Show();
+                Origami.Button(paper, "pm_d_ver_retry", Loc.Get("pkg.retry"), () => _versionFetches.Remove(package.Spec)).Small().Margin(0, UnitValue.StretchOne).Ghost().Show();
             }
         else if (available.Count == 0 && repo)
             EditorGUI.Note(paper, "pm_d_ver_notags", Loc.Get("pkg.no_tags"));
@@ -927,12 +934,18 @@ public sealed partial class PackageManagerPanel
         return (Loc.Get("pkg.make_local_copy_instead"), () => WithScriptsSaved(package, () => manager.MakeLocalCopy(package.Name)));
     }
 
-    private static void ConfirmChangeVersion(PackageManager manager, InstalledPackage package, PackageStatus status, string? target)
+    private static void ConfirmChangeVersion(PackageManager manager, InstalledPackage package, PackageStatus status, string? target, bool update = false)
     {
+        void Change(bool overwriteChanges)
+        {
+            if (update && target != null) manager.Update(package.Name, target, overwriteChanges);
+            else manager.ChangeVersion(package.Name, target, overwriteChanges);
+        }
+
         bool unsaved = UnsavedScripts(package).Count > 0;
         if (!MayHaveEdits(package, status, unsaved))
         {
-            manager.ChangeVersion(package.Name, target);
+            Change(overwriteChanges: false);
             return;
         }
 
@@ -940,7 +953,7 @@ public sealed partial class PackageManagerPanel
         (string, Action) alternative = LocalCopyInstead(manager, package, info);
         ConfirmSaving(package, Loc.Get("pkg.update_modified_title", new { name = package.Title }),
             package.State == FolderState.Modified || unsaved ? Loc.Get("pkg.update_modified_body") : Loc.Get("pkg.update_maybe_modified_body"),
-            Loc.Get("pkg.update_anyway"), danger: true, () => manager.ChangeVersion(package.Name, target, overwriteChanges: true), info, alternative);
+            Loc.Get("pkg.update_anyway"), danger: true, () => Change(overwriteChanges: true), info, alternative);
     }
 
     private static void ConfirmRevert(PackageManager manager, InstalledPackage package)

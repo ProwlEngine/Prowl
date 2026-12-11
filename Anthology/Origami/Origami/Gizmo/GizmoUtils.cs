@@ -93,6 +93,13 @@ public static class GizmoUtils
         _ => Float3.Zero,
     };
 
+    /// <summary>
+    /// Gets the colour a transform gizmo handle is drawn in.
+    /// </summary>
+    /// <param name="gizmo">The gizmo the handle belongs to.</param>
+    /// <param name="focused">Whether the handle is hovered or being dragged.</param>
+    /// <param name="direction">The axis the handle acts along, which picks its base colour.</param>
+    /// <returns>The colour to draw the handle in.</returns>
     public static Color32 GizmoColor(TransformGizmo gizmo, bool focused, GizmoDirection direction)
     {
         (int r, int g, int b) = direction switch
@@ -102,8 +109,12 @@ public static class GizmoUtils
             GizmoDirection.Z => (39, 117, 255),
             _ => (255, 255, 255),
         };
-        byte alpha = focused ? (byte)255 : (byte)200;
-        return Color32.FromArgb(alpha, (byte)r, (byte)g, (byte)b);
+        if (!focused)
+            return Color32.FromArgb(200, (byte)r, (byte)g, (byte)b);
+
+        // Lighten the colour by 50% when hovered or dragged.
+        static byte Lighten(int channel) => byte.CreateSaturating(channel * 1.5f); // byte.CreateSaturating(channel + (255 - channel) * 0.5f);
+        return Color32.FromArgb(255, Lighten(r), Lighten(g), Lighten(b));
     }
 
     public static Float3 GizmoLocalNormal(TransformGizmo gizmo, GizmoDirection direction) => direction switch

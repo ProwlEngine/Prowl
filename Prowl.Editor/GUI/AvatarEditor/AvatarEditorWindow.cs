@@ -605,9 +605,8 @@ public class AvatarEditorWindow : DockPanel
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleRight);
 
             if (mapped)
-                using (paper.Box($"{id}_clear_w").Width(UnitValue.Auto).Height(UnitValue.Auto).MarginLeft(m.SpacingMedium).Enter())
-                    Origami.IconButton(paper, $"{id}_clear", EditorIcons.Xmark_I, () => Edit("Unmap Avatar Bone", () => _map.Remove(bone)))
-                        .Small().Width(22).Height(m.RowHeight).Ghost().Show();
+                Origami.IconButton(paper, $"{id}_clear", EditorIcons.Xmark_I, () => Edit("Unmap Avatar Bone", () => _map.Remove(bone)))
+                    .Width(22).Height(m.RowHeight).MarginLeft(m.SpacingMedium).Ghost().Show();
         }
     }
 

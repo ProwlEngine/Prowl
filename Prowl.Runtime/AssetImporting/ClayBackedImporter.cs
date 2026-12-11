@@ -35,14 +35,14 @@ internal static class ClayBackedImporter
     public static ModelImportResult Import(FileInfo assetPath, ModelImporterSettings settings)
     {
         string ext = assetPath.Extension.ToLowerInvariant();
-        Model clayModel = Clay.Importer.ModelImporter.Load(assetPath.FullName, settings: MapSettings(settings, ext));
+        Model clayModel = Clay.Importer.ModelImporter.Load(assetPath.FullName, settings: MapSettings(settings, ext), resolver: settings.FileResolver);
         return Bake(clayModel, Path.GetFileNameWithoutExtension(assetPath.Name), settings);
     }
 
     public static ModelImportResult Import(Stream stream, string virtualPath, ModelImporterSettings settings)
     {
         string ext = Path.GetExtension(virtualPath).ToLowerInvariant();
-        Model clayModel = Clay.Importer.ModelImporter.Load(stream, formatHint: virtualPath, settings: MapSettings(settings, ext));
+        Model clayModel = Clay.Importer.ModelImporter.Load(stream, formatHint: virtualPath, settings: MapSettings(settings, ext), resolver: settings.FileResolver);
         return Bake(clayModel, Path.GetFileNameWithoutExtension(virtualPath), settings);
     }
 
@@ -752,10 +752,17 @@ internal static class ClayBackedImporter
         var root = new ModelRigBuilder.RootExtraction(body,
             overrides.RootTravel ?? true, overrides.RootTurn ?? true, overrides.RootHeight ?? false, feet);
 
-        Motion.CompressedAnimationClip sampled = ModelRigBuilder.BuildClip(
-            source, clayModel, rig, settings.AnimationSampleRate, overrides.TrimStart, overrides.TrimEnd, root);
+        // Sampling at the rate the clip was authored at keeps every authored frame. The cap keeps a
+        // file set to FBX's 1000 fps mode from baking thousands of frames a second.
+        const float DefaultFrameRate = 30f;
+        float sampleRate = settings.AnimationSampleRate > 0f ? settings.AnimationSampleRate
+            : source.FrameRate is float authored && authored > 0f ? MathF.Min(authored, 240)
+            : DefaultFrameRate;
 
-        (float start, float end) = ModelRigBuilder.Trim(source, settings.AnimationSampleRate, overrides.TrimStart, overrides.TrimEnd);
+        Motion.AnimationClipBase sampled = ModelRigBuilder.BuildClip(
+            source, clayModel, rig, sampleRate, overrides.TrimStart, overrides.TrimEnd, root, settings.CompressAnimations);
+
+        (float start, float end) = ModelRigBuilder.Trim(source, sampleRate, overrides.TrimStart, overrides.TrimEnd);
         List<ClipEvent>? events = overrides.Events is { Count: > 0 } onTake ? ModelRigBuilder.PlaceEvents(onTake, start, end) : null;
 
         // A humanoid rig bakes into muscle space, which is what lets the clip play on another rig at all.

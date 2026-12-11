@@ -13,7 +13,7 @@ internal sealed record StagedPackage(string Name, ResolvedPackage Resolved, stri
 
 internal interface IPackageStager
 {
-    Task<StagedPackage> StageAsync(string name, string spec, string? pin, CancellationToken cancel);
+    Task<StagedPackage> StageAsync(string name, string spec, string? pin, CancellationToken cancel, IReadOnlyList<string>? ranges = null);
     void Discard(StagedPackage package);
 }
 
@@ -105,7 +105,13 @@ internal sealed class PackageResolver(IPackageStager stager)
                 node.Requesters.Add(requester);
                 node.Requests.Add((chain, request.Dependency));
                 node.Pin = Pick(node, source, raised, installed);
-                node.Staged = await stager.StageAsync(request.Name, spec, node.Pin, cancel);
+                string[] ranges = request.Dependency.Range is { } range ? [range] : [];
+                node.Staged = await stager.StageAsync(request.Name, spec, node.Pin, cancel, ranges);
+                if (!BundledPackages.SupportsEngine(node.Staged.Metadata.Engine))
+                {
+                    stager.Discard(node.Staged);
+                    throw new PackageException($"'{node.Name}' {node.Staged.Metadata.Version} works with engine {node.Staged.Metadata.Engine}, and this is {BundledPackages.EngineVersion} ({chain}).");
+                }
                 // The package's own spelling names its folder, not the dependent's ("COM.A.LIB" for com.a.lib).
                 node.Name = node.Staged.Name;
                 nodes[request.Name] = node;

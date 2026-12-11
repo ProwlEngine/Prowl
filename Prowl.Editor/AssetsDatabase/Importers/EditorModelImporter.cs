@@ -8,6 +8,8 @@ using Prowl.Runtime;
 using Prowl.Runtime.AssetImporting;
 using Prowl.Runtime.Resources;
 
+using ClayFileResolver = Prowl.Clay.Importer.FileResolver;
+
 namespace Prowl.Editor.Importers;
 
 /// <summary> Imports .gltf, .glb, .obj, .fbx and .bvh model files into the editor asset database. Produces a PrefabAsset with meshes, materials, animations, textures and mesh features as sub-assets. </summary>
@@ -59,7 +61,10 @@ public class EditorModelImporter : AssetImporter
                 importSettings.ImportLights = !s.TryGet("importLights", out EchoObject? il) || il.BoolValue;
                 importSettings.LoopAnimations = !s.TryGet("loopAnimations", out EchoObject? la) || la.BoolValue;
                 importSettings.RigType = (ModelRigType)(s.TryGet("rigType", out EchoObject? rt) ? rt.IntValue : (int)ModelRigType.Generic);
-                importSettings.AnimationSampleRate = s.TryGet("animationSampleRate", out EchoObject? asr) ? asr.FloatValue : 30f;
+                importSettings.AnimationSampleRate = s.TryGet("animationSampleRate", out EchoObject? asr) ? asr.FloatValue : 0f;
+                // Humanoid clips are baked to full precision muscle values, so compressing them first only adds error.
+                importSettings.CompressAnimations = importSettings.RigType != ModelRigType.Humanoid
+                    && (!s.TryGet("compressAnimations", out EchoObject? ca) || ca.BoolValue);
                 importSettings.ClipOverrides = ModelImportOverrides.ReadClips(s);
                 importSettings.MaterialResolver = new ExtractedMaterialResolver(s);
                 importSettings.HumanoidBoneMap = ModelImportOverrides.ReadHumanoidMap(s);
@@ -68,6 +73,7 @@ public class EditorModelImporter : AssetImporter
                 importSettings.GenerateLightmapUVs = s.TryGet("generateLightmapUVs", out EchoObject? glu) && glu.BoolValue;
                 importSettings.GenerateLods = !s.TryGet("generateLods", out EchoObject? gl) || gl.BoolValue;
                 importSettings.LodPixelError = s.TryGet("lodPixelError", out EchoObject? lpe) ? lpe.FloatValue : 4f;
+                importSettings.FileResolver = new EditorModelFileResolver(ctx.AbsolutePath, Project.Current);
             }
 
             // 1. Import creates live meshes, materials, animations, GO hierarchy (+ UV2 if enabled).
@@ -169,7 +175,8 @@ public class EditorModelImporter : AssetImporter
         s["importLights"] = new EchoObject(true);
         s["loopAnimations"] = new EchoObject(true);
         s["rigType"] = new EchoObject((int)ModelRigType.Generic);
-        s["animationSampleRate"] = new EchoObject(30.0f);
+        s["animationSampleRate"] = new EchoObject(0f);
+        s["compressAnimations"] = new EchoObject(true);
         s[ModelImportKeys.Clips] = EchoObject.NewCompound();
         s[ModelImportKeys.MaterialRemap] = EchoObject.NewCompound();
         s["generateLightmapUVs"] = new EchoObject(false);
@@ -241,4 +248,62 @@ internal sealed class EditorModelTextureResolver : IModelTextureResolver
             return null;
         }
     }
+}
+
+/// <summary>
+/// Resolves model-related file paths within the editor asset and package hierarchy.
+/// </summary>
+internal sealed class EditorModelFileResolver : ClayFileResolver
+{
+    private readonly string _modelDirectory;
+    private readonly string _assetRoot;
+
+    public EditorModelFileResolver(string modelPath, Project? project) : base()
+    {
+        string fullModelPath = Path.GetFullPath(modelPath);
+        _modelDirectory = Path.GetDirectoryName(fullModelPath)!;
+        _assetRoot = FindAssetRoot(fullModelPath, _modelDirectory, project);
+    }
+
+    public override string? Resolve(string modelPath, string relativePath)
+    {
+        string? resolved = base.Resolve(modelPath, relativePath);
+        if (resolved != null) return resolved;
+
+        string fileName = Path.GetFileName(relativePath);
+        if (string.IsNullOrEmpty(fileName)) return null;
+
+        string inModelDirectory = Path.Combine(_modelDirectory, fileName);
+        if (File.Exists(inModelDirectory)) return Path.GetFullPath(inModelDirectory);
+
+        string? directory = _modelDirectory;
+        while (directory != null && IsWithinOrEqual(directory, _assetRoot))
+        {
+            string texturePath = Path.Combine(directory, "Textures", fileName);
+            if (File.Exists(texturePath)) return Path.GetFullPath(texturePath);
+            if (directory.Equals(_assetRoot, StringComparison.OrdinalIgnoreCase)) break;
+            directory = Path.GetDirectoryName(directory);
+        }
+
+        return null;
+    }
+
+    private static string FindAssetRoot(string modelPath, string modelDirectory, Project? project)
+    {
+        if (project == null || project.GetAssetPath(modelPath) is not { } assetPath)
+            return modelDirectory;
+
+        if (!Project.IsPackagePath(assetPath))
+            return Path.GetFullPath(project.AssetsPath);
+
+        string? packageName = Project.PackageNameOf(assetPath);
+        if (packageName == null)
+            return Path.GetFullPath(project.PackagesPath);
+
+        string packageRoot = Path.Combine(project.PackagesPath, packageName);
+        return Path.GetFullPath(Project.IsPackageFolder(packageRoot) ? packageRoot : project.PackagesPath);
+    }
+
+    private static bool IsWithinOrEqual(string path, string root)
+        => path.Equals(root, StringComparison.OrdinalIgnoreCase) || Project.IsInside(path, root);
 }

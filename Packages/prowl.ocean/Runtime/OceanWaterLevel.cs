@@ -12,6 +12,7 @@ namespace Prowl.Runtime.Rendering;
 /// or below the sea.
 /// </summary>
 [AddComponentMenu("Rendering/Ocean Water Level")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class OceanWaterLevel : Component
 {
     /// <summary>The rectangle's size along x and z in metres.</summary>

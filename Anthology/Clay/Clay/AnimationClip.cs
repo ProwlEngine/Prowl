@@ -38,6 +38,16 @@ public sealed class AnimationClip
     /// <summary>Length of the clip, <see cref="EndTime"/> minus <see cref="StartTime"/>.</summary>
     public float Duration => EndTime - StartTime;
 
+    /// <summary>
+    /// Frames per second the clip was authored at, or <c>null</c> when the source doesn't say and it
+    /// can't be worked out. FBX and BVH files store one rate for the whole file, which every clip
+    /// reports, rounded to the standard rate it is within rounding of (a BVH frame time of 0.033333
+    /// reads as 30). glTF stores no rate, nor do some FBX files, so it is inferred per clip from the
+    /// spacing of its keys: the first standard rate (30, 24, 25, 60, ...) whose frames every key
+    /// lies on.
+    /// </summary>
+    public float? FrameRate { get; init; }
+
     /// <summary>Curves driving node transforms or blend-shape weights.</summary>
     public required AnimationBinding[] Bindings { get; init; }
 }

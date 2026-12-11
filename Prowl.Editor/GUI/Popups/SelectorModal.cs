@@ -138,8 +138,7 @@ public static class SelectorModal
 
             paper.Box("sel_spacer");
 
-            Origami.IconButton(paper, "sel_close", EditorIcons.Xmark_I, Close)
-                .Width(24).Height(24).Ghost().Show();
+            EditorGUI.HeaderIconButton(paper, "sel_close", EditorIcons.Xmark, Loc.Get("common.close"), Close);
         }
     }
 

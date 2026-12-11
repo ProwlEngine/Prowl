@@ -1,5 +1,6 @@
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
+using Prowl.PaperUI.LayoutEngine;
 using Prowl.Quill;
 using Prowl.Scribe;
 using Prowl.Vector;
@@ -171,6 +172,59 @@ public sealed class PopupStateTests : IDisposable
         Assert.True(Modal.Contains(menu));
     }
 
+    [Fact]
+    public void Dialog_EnterPressesThePrimaryButton()
+    {
+        var pressed = new List<string>();
+        DialogModal dialog = Origami.Dialog("Title", _ => { });
+        dialog.Button("Cancel", () => pressed.Add("cancel"));
+        dialog.Button("OK", () => pressed.Add("ok"), OrigamiVariant.Primary);
+
+        _ui.Frame(null);
+        _ui.PressEnter(null);
+
+        Assert.Equal(["ok"], pressed);
+    }
+
+    [Fact]
+    public void Dialog_EnterThatOpensItDoesNotPressThePrimaryButton()
+    {
+        bool pressed = false;
+        void Opener(Paper p)
+        {
+            if (p.IsKeyPressed(PaperKey.Enter) && !Modal.IsOpen)
+                Origami.Dialog("Title", _ => { }).Button("OK", () => pressed = true, OrigamiVariant.Primary);
+        }
+
+        _ui.Frame(Opener);
+        _ui.PressEnter(Opener);
+
+        Assert.True(Modal.IsOpen);
+        Assert.False(pressed);
+    }
+
+    [Fact]
+    public void Dialog_KeepsTheFocusItsContentSets()
+    {
+        int fieldId = 0;
+        bool pressed = false;
+        Origami.Dialog("Title", p =>
+        {
+            ElementHandle field = p.Box("field").Width(50).Height(20).Handle;
+            if (fieldId != 0) return;
+            fieldId = field.Data.ID;
+            p.SetFocus(field);
+        }).Button("OK", () => pressed = true, OrigamiVariant.Primary);
+
+        _ui.Frame(null);
+        _ui.Frame(null);
+
+        Assert.NotEqual(0, fieldId);
+        Assert.Equal(fieldId, _ui.Paper.FocusedElementId);
+        _ui.PressEnter(null);
+        Assert.False(pressed);
+    }
+
     private sealed class Harness : IDisposable
     {
         private readonly Stream _stream;
@@ -206,6 +260,16 @@ public sealed class PopupStateTests : IDisposable
             Frame(draw);
             Frame(draw);
             _paper.PointerPos = new Float2(-100, -100);
+        }
+
+        public Paper Paper => _paper;
+
+        public void PressEnter(Action<Paper>? draw)
+        {
+            _paper.SetKeyState(PaperKey.Enter, true);
+            Frame(draw);
+            _paper.SetKeyState(PaperKey.Enter, false);
+            Frame(draw);
         }
 
         public void PressEscape(Action<Paper>? draw)

@@ -20,6 +20,8 @@ public enum ReloadCode
     AnonymousTypeUnmatched = 2004,
     ScopeMethodUnmatched = 2005,
     MemberUnmatched = 2006,
+    TypeRenamed = 2007,
+    RenamedTypesThrew = 2008,
 
     // 3xxx, fields
     FieldTypeChanged = 3001,

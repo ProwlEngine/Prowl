@@ -359,7 +359,7 @@ public static partial class NewScriptDialog
         if (name != s_checkedName)
         {
             s_checkedName = name;
-            s_checkedExists = Utils.EditorUtils.GetAllTypes().Any(t =>
+            s_checkedExists = Utils.EditorUtils.GetEngineTypes().Any(t =>
                 t.FullName == name && Projects.Scripting.ScriptAssemblyManager.IsScriptAssembly(t.Assembly));
         }
         return s_checkedExists;

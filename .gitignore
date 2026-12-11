@@ -355,3 +355,6 @@ Design/
 .claude/
 Wulferis_Local/
 
+# Keep the package sources, which **/packages/* would ignore
+!/Packages/
+!/Packages/**

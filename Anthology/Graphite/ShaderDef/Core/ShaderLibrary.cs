@@ -20,7 +20,11 @@ public static class ShaderLibrary
     private static readonly ConcurrentDictionary<Assembly, bool> s_assemblies = new();
 
 
-    /// <summary>Adds every embedded resource of the assembly whose name starts with the prefix. Repeat calls do nothing.</summary>
+    /// <summary>
+    /// Adds every embedded resource of the assembly whose name starts with the prefix, except binary data files. Repeat
+    /// calls do nothing.
+    /// </summary>
+    /// <param name="assembly">The assembly whose embedded resources are added.</param>
     public static void Register(Assembly assembly)
     {
         if (s_assemblies.ContainsKey(assembly))
@@ -28,7 +32,7 @@ public static class ShaderLibrary
 
         foreach (string resource in assembly.GetManifestResourceNames())
         {
-            if (!resource.StartsWith(Prefix, StringComparison.Ordinal))
+            if (!resource.StartsWith(Prefix, StringComparison.Ordinal) || IsBinaryData(resource))
                 continue;
 
             using Stream stream = assembly.GetManifestResourceStream(resource)!;
@@ -37,6 +41,12 @@ public static class ShaderLibrary
         }
         s_assemblies.TryAdd(assembly, true);
     }
+
+
+    /// <summary>
+    /// Whether a resource holds binary data, such as a lookup table, rather than shader source.
+    /// </summary>
+    private static bool IsBinaryData(string resource) => resource.EndsWith(".bin", StringComparison.OrdinalIgnoreCase);
 
 
     /// <summary>Source of a library file, or null when no registered assembly has it.</summary>

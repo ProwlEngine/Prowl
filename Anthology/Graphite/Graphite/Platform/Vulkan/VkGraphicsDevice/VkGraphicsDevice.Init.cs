@@ -15,6 +15,19 @@ internal unsafe partial class VkGraphicsDevice
     private bool _khronosValidationSupported;
     private bool _surfaceExtensionEnabled;
 
+    // The surface extensions of every window system, for a presentable device created before its surface.
+    private static readonly string[] s_windowSurfaceExtensions =
+    [
+        CommonStrings.VK_KHR_SURFACE_EXTENSION_NAME,
+        CommonStrings.VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
+        CommonStrings.VK_KHR_XLIB_SURFACE_EXTENSION_NAME,
+        "VK_KHR_xcb_surface",
+        "VK_KHR_wayland_surface",
+        "VK_EXT_metal_surface",
+        CommonStrings.VK_MVK_MACOS_SURFACE_EXTENSION_NAME,
+        CommonStrings.VK_KHR_ANDROID_SURFACE_EXTENSION_NAME,
+    ];
+
     private void CreateInstance(bool debug, VulkanDeviceOptions options, SwapchainSource? surface)
     {
         HashSet<string> availableInstanceLayers = [.. _vk.EnumerateInstanceLayers((LayerProperties*)0)];
@@ -36,8 +49,10 @@ internal unsafe partial class VkGraphicsDevice
 
         // Capacity = the caller's requested extensions plus the fixed ones added below. The
         // fixed set is at most 8 (portability_enumeration + up to 5 platform surface extensions
-        // + properties2); 16 leaves headroom so adding one can't overflow silently.
-        int maxInstanceExtensions = (options.InstanceExtensions?.Length ?? 0) + 16;
+        // + properties2), or the window surface extensions of a presentable device without a
+        // surface (s_windowSurfaceExtensions) and the few others; 24 leaves headroom so adding
+        // one can't overflow silently.
+        int maxInstanceExtensions = (options.InstanceExtensions?.Length ?? 0) + 24;
         IntPtr* instanceExtensions = stackalloc IntPtr[maxInstanceExtensions];
         uint instanceExtensionCount = 0;
         IntPtr* instanceLayers = stackalloc IntPtr[1];
@@ -86,6 +101,25 @@ internal unsafe partial class VkGraphicsDevice
                 IntPtr utf8Str = Marshal.StringToCoTaskMemUTF8(requiredExt);
                 instanceExtensions[instanceExtensionCount++] = utf8Str;
                 tempStrings.Add(utf8Str);
+            }
+
+            // A device that presents to a surface made later can't ask the surface which extensions it needs, so it
+            // enables every window system's that the loader offers.
+            if (surface == null && options.Presentable)
+            {
+                _surfaceExtensionEnabled = true;
+                foreach (string extension in s_windowSurfaceExtensions)
+                {
+                    if (!availableInstanceExtensions.Contains(extension) || !enabled.Add(extension))
+                        continue;
+
+                    IntPtr utf8Str = Marshal.StringToCoTaskMemUTF8(extension);
+                    instanceExtensions[instanceExtensionCount++] = utf8Str;
+                    tempStrings.Add(utf8Str);
+                }
+
+                if (!enabled.Contains(CommonStrings.VK_KHR_SURFACE_EXTENSION_NAME))
+                    throw new RenderException("The Vulkan loader does not offer VK_KHR_surface, so the device cannot present.");
             }
 
             if (availableInstanceExtensions.Contains(CommonStrings.VK_EXT_DEBUG_UTILS_EXTENSION_NAME))

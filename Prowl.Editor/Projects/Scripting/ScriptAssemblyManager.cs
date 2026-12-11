@@ -36,6 +36,10 @@ public static class ScriptAssemblyManager
     private static AssemblyLoadContext? s_scriptContext;
     private static readonly List<Assembly> s_scriptAssemblies = [];
 
+    // Guards s_scriptAssemblies. Type lookups read it from any thread (Echo deserializing on a worker, for one)
+    // while a reload rewrites it on the main thread, so readers take a snapshot under this lock.
+    private static readonly Lock s_scriptAssembliesLock = new();
+
     // Raw IL bytes of each loaded user assembly, kept so hot reload can read a swapped assembly's IL with
     // Cecil (for lambda/closure migration). Keyed weakly so an unloaded assembly's bytes can be collected.
     [Prowl.Ember.ReloadIgnore]
@@ -57,10 +61,29 @@ public static class ScriptAssemblyManager
         // Echo resolves a persisted $type by scanning the domain, which finds the superseded build first. Its
         // override hook is consulted after the predefined and structural cases, so this only redirects the scan.
         Prowl.Echo.TypeNameRegistry.TypeResolver = RuntimeUtils.FindType;
+
+        // Echo falls back to its own scans when the resolver misses, for loose and former names. Without this they
+        // would search the superseded builds too, and bind a renamed type's old name to the outgoing class.
+        Prowl.Echo.TypeNameRegistry.AssemblySource = LiveAssemblies;
     }
 
     /// <summary> Whether this is one of the project's live script assemblies. </summary>
-    public static bool IsScriptAssembly(Assembly assembly) => s_scriptAssemblies.Contains(assembly);
+    public static bool IsScriptAssembly(Assembly assembly)
+    {
+        lock (s_scriptAssembliesLock)
+        {
+            return s_scriptAssemblies.Contains(assembly);
+        }
+    }
+
+    /// <summary>A copy of the live script assemblies, safe to enumerate while a reload replaces them.</summary>
+    private static Assembly[] ScriptAssemblySnapshot()
+    {
+        lock (s_scriptAssembliesLock)
+        {
+            return [.. s_scriptAssemblies];
+        }
+    }
 
     /// <summary>
     /// Every loaded assembly worth reflecting over, the live script build first and superseded builds left out.
@@ -70,8 +93,9 @@ public static class ScriptAssemblyManager
     public static IEnumerable<Assembly> LiveAssemblies()
     {
         var live = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Assembly[] scripts = ScriptAssemblySnapshot();
 
-        foreach (Assembly asm in s_scriptAssemblies)
+        foreach (Assembly asm in scripts)
         {
             live.Add(asm.GetName().Name ?? string.Empty);
             yield return asm;
@@ -79,7 +103,7 @@ public static class ScriptAssemblyManager
 
         foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
         {
-            if (s_scriptAssemblies.Contains(asm)) continue;
+            if (Array.IndexOf(scripts, asm) >= 0) continue;
 
             // Sharing a name with a live script assembly without being one means it is a previous build.
             if (live.Contains(asm.GetName().Name ?? string.Empty)) continue;
@@ -285,7 +309,7 @@ public static class ScriptAssemblyManager
     /// </summary>
     public static IEnumerable<Assembly> GetAllRelevantAssemblies()
     {
-        foreach (Assembly asm in s_scriptAssemblies)
+        foreach (Assembly asm in ScriptAssemblySnapshot())
             yield return asm;
         foreach (Assembly asm in AssemblyLoadContext.Default.Assemblies)
             yield return asm;
@@ -427,7 +451,10 @@ public static class ScriptAssemblyManager
             using var stream = new MemoryStream(bytes);
             Assembly asm = s_scriptContext.LoadFromStream(stream);
             s_assemblyBytes.AddOrUpdate(asm, bytes);
-            s_scriptAssemblies.Add(asm);
+            lock (s_scriptAssembliesLock) s_scriptAssemblies.Add(asm);
+
+            // The load already cleared the misses, but one recorded before the assembly joined the live set would stick.
+            RuntimeUtils.InvalidateTypeCaches();
 
             // Let this assembly's P/Invokes resolve against the project's native plugins.
             if (s_nativeResolver != null && s_nativePlugins.Count > 0)
@@ -473,7 +500,7 @@ public static class ScriptAssemblyManager
         {
             List<Scene> worlds = [.. Scene.All];
             AssemblyLoadContext oldContext = s_scriptContext!;
-            var oldAssemblies = s_scriptAssemblies.ToList();
+            Assembly[] oldAssemblies = ScriptAssemblySnapshot();
 
             // Load the new assemblies into a fresh collectible context, keeping the old ones loaded.
             RefreshPluginResolution(project);
@@ -511,15 +538,21 @@ public static class ScriptAssemblyManager
 
             // Migration succeeded: the new assemblies become the active set that registries scan.
             s_scriptContext = newContext;
-            s_scriptAssemblies.Clear();
-            s_scriptAssemblies.AddRange(newAssemblies);
+            lock (s_scriptAssembliesLock)
+            {
+                s_scriptAssemblies.Clear();
+                s_scriptAssemblies.AddRange(newAssemblies);
+            }
+
+            // The walk cleared the name lookups, but anything resolved between then and now searched the outgoing
+            // build: a hit there is an outgoing type, and a miss may be a class only the new build has.
+            RuntimeUtils.InvalidateTypeCaches();
             s_debounceDelay = TimeSpan.FromSeconds(1);
 
             // Rebuild the editor registries (custom editors, menu items, ...) against the new assemblies.
             EditorApplication.Instance?.ReinitializeAfterReload();
 
-            // Per-type caches (RuntimeUtils, registries, ...) are ReloadCaches now and clear themselves
-            // through the walk, so nothing to drop explicitly here.
+            // Other per-type caches (registries, ...) are ReloadCaches and clear themselves through the walk.
 
             // A walk spread over frames still holds objects of the old types, which would pin the old context
             AssetDatabase.AbandonWalk();

@@ -58,7 +58,7 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private enum Scope { Project, Gallery }
 
-    private enum Group { Repository, NuGet, Local }
+    private enum Group { Repository, NuGet, Local, Default }
 
     private Scope _scope;
     private string _filter = "";
@@ -204,7 +204,8 @@ public sealed partial class PackageManagerPanel : DockPanel
     // An update is offered only for a package in line with the project: one to restore or keep first would have
     // what the project asks for written over.
     internal static bool OffersUpdate(InstalledPackage package, PackageStatus status)
-        => status.UpdateAvailable && package.State is FolderState.Ok or FolderState.Modified;
+        => status.UpdateAvailable && package.State is FolderState.Ok or FolderState.Modified
+            && package is not { SourceScheme: "prowl", Pin: not null };
 
     // The details' Update button: to the newest release, or for a package following a branch (which a repository
     // without tags has no release for), to that branch's newest commit.
@@ -254,11 +255,10 @@ public sealed partial class PackageManagerPanel : DockPanel
 
         using (paper.Row("pm_tb").Width(width).Height(ToolbarH).Padding(10, 10, 0, 0).Gap(8).Enter())
         {
-            using (Centered(paper, "pm_add_wrap"))
-                Origami.Button(paper, "pm_add", Loc.Get("pkg.add"), () => OpenAddMenu(paper, manager))
-                    .Primary().Small().LeadingIcon(EditorIcons.Plus)
-                    .Disabled(!CanChange(manager))
-                    .Tooltip(CanChange(manager) ? Loc.Get("pkg.add_tooltip") : BlockedTooltip()).Show();
+            Origami.Button(paper, "pm_add", Loc.Get("pkg.add"), () => OpenAddMenu(paper, manager))
+                .Primary().Small().Margin(0, UnitValue.StretchOne).LeadingIcon(EditorIcons.Plus)
+                .Disabled(!CanChange(manager))
+                .Tooltip(CanChange(manager) ? Loc.Get("pkg.add_tooltip") : BlockedTooltip()).Show();
 
             List<string> catalogs = CatalogSchemes();
             if (_scope == Scope.Gallery && catalogs.Count == 0) _scope = Scope.Project;
@@ -308,14 +308,11 @@ public sealed partial class PackageManagerPanel : DockPanel
 
             bool checking = manager.IsCheckingForUpdates;
             string refreshKey = ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/CheckForUpdates"));
-            using (Centered(paper, "pm_refresh_wrap"))
-                Origami.IconButton(paper, "pm_refresh", EditorIcons.ArrowsRotate, () => CheckForUpdatesNow(manager))
-                    .Small().Ghost().Loading(checking).Disabled(checking)
-                    .Tooltip(checking ? Loc.Get("pkg.checking_updates") : $"{Loc.Get("pkg.check_updates")}  ({refreshKey})").Show();
+            Origami.IconButton(paper, "pm_refresh", EditorIcons.ArrowsRotate, () => CheckForUpdatesNow(manager))
+                .Height(26).Margin(0, UnitValue.StretchOne).Ghost().Loading(checking).Disabled(checking)
+                .Tooltip(checking ? Loc.Get("pkg.checking_updates") : $"{Loc.Get("pkg.check_updates")}  ({refreshKey})").Show();
 
-            using (Centered(paper, "pm_more_wrap"))
-                Origami.IconButton(paper, "pm_more", EditorIcons.EllipsisVertical, () => OpenMoreMenu(paper, manager))
-                    .Small().Ghost().Tooltip(Loc.Get("pkg.more_actions")).Show();
+            EditorGUI.ToolbarIconBtn(paper, "pm_more", EditorIcons.EllipsisVertical, Loc.Get("pkg.more_actions"), () => OpenMoreMenu(paper, manager));
         }
     }
 
@@ -360,6 +357,10 @@ public sealed partial class PackageManagerPanel : DockPanel
             bool toRestore = manager.Packages.Any(p => (p.State is FolderState.NeedsRestore or FolderState.Missing) && manager.OperationFor(p.Name) == null);
             MenuItem(menu, Loc.Get("pkg.restore_all"), () => manager.RestoreMissing(null), EditorIcons.Download,
                 !CanChange(manager) ? BlockedTooltip() : !toRestore ? Loc.Get("pkg.nothing_to_restore") : null);
+            IReadOnlyList<string> removed = manager.RemovedDefaults();
+            if (removed.Count > 0)
+                MenuItem(menu, Loc.Get("pkg.restore_defaults"), () => manager.RestoreDefaults(), EditorIcons.CircleArrowUp,
+                    !CanChange(manager) ? BlockedTooltip() : null);
             MenuItem(menu, Loc.Get("pkg.check_updates"), () => CheckForUpdatesNow(manager), EditorIcons.ArrowsRotate,
                 manager.IsCheckingForUpdates ? Loc.Get("pkg.checking_updates") : null,
                 ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/CheckForUpdates")));
@@ -402,11 +403,16 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private volatile string? _pendingSelect;
 
-    private static readonly Group[] s_groupOrder = [Group.Repository, Group.Local, Group.NuGet];
+    private static readonly Group[] s_groupOrder = [Group.Repository, Group.Local, Group.NuGet, Group.Default];
 
     // An unlisted package still has the marker of the source it came from, so it stays in that source's group.
     private static Group GroupOf(InstalledPackage package)
-        => package.Source == PackageSource.Local ? Group.Local : package.SourceScheme == "nuget" ? Group.NuGet : Group.Repository;
+        => package.Source == PackageSource.Local ? Group.Local : package.SourceScheme switch
+        {
+            "nuget" => Group.NuGet,
+            "prowl" => Group.Default,
+            _ => Group.Repository,
+        };
 
     internal static (string Icon, Color Color) ProblemGlyph(InstalledPackage package) => package.ProblemLevel switch
     {
@@ -737,9 +743,8 @@ public sealed partial class PackageManagerPanel : DockPanel
                         .Text(Loc.Get("pkg.queued", new { count = queued.Count }), font).TextColor(EditorTheme.Ink300)
                         .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
 
-                using (Centered(paper, "pm_st_cancel_wrap"))
-                    Origami.Button(paper, "pm_st_cancel", Loc.Get("common.cancel"), active.Cancel).Small().Ghost()
-                        .Disabled(!active.CanCancel).Tooltip(CancelTooltip(active)).Show();
+                Origami.Button(paper, "pm_st_cancel", Loc.Get("common.cancel"), active.Cancel).Small().Margin(0, UnitValue.StretchOne).Ghost()
+                    .Disabled(!active.CanCancel).Tooltip(CancelTooltip(active)).Show();
             }
             else if (unresolved.Count > 0)
             {
@@ -756,9 +761,8 @@ public sealed partial class PackageManagerPanel : DockPanel
                 if (unresolved.Count > 1)
                     StatusButton(paper, "pm_st_more", Loc.Get("pkg.more_problems", new { count = unresolved.Count - 1 }), () => ShowProblems(unresolved));
                 if (failed) StatusButton(paper, "pm_st_det", Loc.Get("pkg.details"), () => ShowOperationDetails(last));
-                using (Centered(paper, "pm_st_x_wrap"))
-                    Origami.IconButton(paper, "pm_st_x", EditorIcons.Xmark, () => { foreach (PackageOperation o in unresolved) o.Dismissed = true; })
-                        .Small().Ghost().Tooltip(unresolved.Count > 1 ? Loc.Get("pkg.dismiss_all") : Loc.Get("pkg.dismiss")).Show();
+                EditorGUI.ToolbarIconBtn(paper, "pm_st_x", EditorIcons.Xmark, unresolved.Count > 1 ? Loc.Get("pkg.dismiss_all") : Loc.Get("pkg.dismiss"),
+                    () => { foreach (PackageOperation o in unresolved) o.Dismissed = true; });
             }
             else
             {
@@ -773,11 +777,10 @@ public sealed partial class PackageManagerPanel : DockPanel
 
                 PackageOperation? told = operations.LastOrDefault(o => o.State == PackageOperationState.Succeeded && (o.Warnings.Count > 0 || o.Notes.Count > 0));
                 if (told is { Dismissed: false })
-                    using (Centered(paper, "pm_st_warn_wrap"))
-                        Origami.Button(paper, "pm_st_warn",
-                                told.Warnings.Count > 0 ? Loc.GetPlural("pkg.warnings", told.Warnings.Count) : Loc.GetPlural("pkg.notes", told.Notes.Count),
-                                () => ShowOperationDetails(told))
-                            .Small().Ghost().LeadingIcon(told.Warnings.Count > 0 ? EditorIcons.TriangleExclamation : EditorIcons.CircleInfo).Show();
+                    Origami.Button(paper, "pm_st_warn",
+                            told.Warnings.Count > 0 ? Loc.GetPlural("pkg.warnings", told.Warnings.Count) : Loc.GetPlural("pkg.notes", told.Notes.Count),
+                            () => ShowOperationDetails(told))
+                        .Small().Margin(0, UnitValue.StretchOne).Ghost().LeadingIcon(told.Warnings.Count > 0 ? EditorIcons.TriangleExclamation : EditorIcons.CircleInfo).Show();
 
                 DrawCheckSummary(paper, manager, mono);
             }
@@ -820,8 +823,7 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private static void StatusButton(Paper paper, string id, string label, Action click)
     {
-        using (Centered(paper, $"{id}_wrap"))
-            Origami.Button(paper, id, label, click).Small().Ghost().Show();
+        Origami.Button(paper, id, label, click).Small().Margin(0, UnitValue.StretchOne).Ghost().Show();
     }
 
     internal static string OperationLine(PackageOperation op)
@@ -912,6 +914,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     {
         Group.Repository => Loc.Get(packages.All(p => p.SourceScheme == "github") ? "pkg.source_github" : "pkg.source_git"),
         Group.Local => Loc.Get("pkg.source_local"),
+        Group.Default => Loc.Get("pkg.group_default"),
         _ => Loc.Get("pkg.source_nuget"),
     };
 
@@ -921,6 +924,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         { State: FolderState.Unlisted } => Loc.Get("pkg.source_orphaned"),
         { Source: PackageSource.Remote, SourceScheme: "nuget" } => Loc.Get("pkg.source_nuget"),
         { Source: PackageSource.Remote, SourceScheme: "github" } => Loc.Get("pkg.source_github"),
+        { Source: PackageSource.Remote, SourceScheme: "prowl" } => Loc.Get("pkg.source_default"),
         { Source: PackageSource.Remote } => Loc.Get("pkg.source_git"),
         { IsLocalCopy: true } => Loc.Get("pkg.source_local_copy"),
         _ => Loc.Get("pkg.source_local"),
@@ -929,6 +933,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     private static (string Icon, Color Color) SourceGlyph(InstalledPackage package) => package switch
     {
         { Source: PackageSource.Remote, SourceScheme: "nuget" } => (EditorIcons.Cube, NuGetColor),
+        { Source: PackageSource.Remote, SourceScheme: "prowl" } => (EditorIcons.Cubes, GitHubColor),
         { Source: PackageSource.Remote } => (EditorIcons.CodeBranch, GitHubColor),
         { IsLocalCopy: true } => (EditorIcons.CodeFork, LocalColor),
         _ => (EditorIcons.HardDrive, LocalColor),

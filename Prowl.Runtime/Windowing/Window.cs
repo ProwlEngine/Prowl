@@ -471,6 +471,10 @@ public static partial class Window
     /// </summary>
     private static void SetSdlHints()
     {
+        // SDL's haptic subsystem searches for force-feedback devices through DirectInput, which takes about a
+        // quarter of a second as SDL starts. Nothing uses it: gamepad rumble goes through the game controller API.
+        SdlProvider.InitFlags &= ~Sdl.InitHaptic;
+
         Sdl sdl = SdlProvider.UninitializedSDL.Value;
 
         // SDL leaves the process DPI-unaware on Windows, so the OS would stretch a low-resolution window on scaled displays.

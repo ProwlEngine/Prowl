@@ -1,0 +1,28 @@
+<Project>
+
+  <!-- Verifies the packages and compiles them against the engine project just built, failing its build. -->
+  <PropertyGroup>
+    <ProwlRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</ProwlRoot>
+    <ProwlPkg>dotnet "$(ProwlRoot)Build/PackageTool/prowl-pkg.dll"</ProwlPkg>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(ProwlRoot)PackageCompiler/prowl-pkg/prowl-pkg.csproj" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishTrimmed;PublishAot;PublishSingleFile;OutputPath;OutDir;_CommandLineDefinedOutputPath" />
+  </ItemGroup>
+
+  <Target Name="ProwlVerifyInputs">
+    <ItemGroup>
+      <_ProwlVerified Include="$(ProwlRoot)Packages/**;$(ProwlRoot)Directory.Build.props;$(ProwlRoot)Build/PackageTool/prowl-pkg.dll;@(IntermediateAssembly->'%(FullPath)')" />
+      <_ProwlCompileReference Include="@(ReferencePath);@(IntermediateAssembly->'%(FullPath)')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="ProwlVerifyPackages" AfterTargets="Build" DependsOnTargets="ProwlVerifyInputs"
+          Inputs="@(_ProwlVerified)" Outputs="$(IntermediateOutputPath)packages.verified">
+    <WriteLinesToFile File="$(IntermediateOutputPath)packages.refs" Lines="@(_ProwlCompileReference)" Overwrite="true" />
+    <Exec Command="$(ProwlPkg) verify --repo &quot;$(ProwlRoot).&quot; --compile &quot;$(MSBuildProjectDirectory)/$(IntermediateOutputPath)packages.refs&quot; $(ProwlVerifyArgs)" />
+    <Touch Files="$(IntermediateOutputPath)packages.verified" AlwaysCreate="true" />
+  </Target>
+
+</Project>

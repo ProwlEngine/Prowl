@@ -9,7 +9,17 @@ name: Release
       - 'v*'
 
 jobs:
+  check:
+    uses: ./.github/workflows/build.yml
+
+  packages:
+    needs: check
+    uses: ./.github/workflows/package-release.yml
+    permissions:
+      contents: write
+
   build:
+    needs: packages
     runs-on: ubuntu-latest
 
     strategy:
@@ -18,7 +28,10 @@ jobs:
         runtime: [win-x64, linux-x64, linux-arm64, osx-x64, osx-arm64]
 
     steps:
+      # Bundled packages are checked against their release tags.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -31,6 +44,7 @@ jobs:
           --configuration Release
           --runtime ${{ matrix.runtime }}
           --self-contained true
+          -p:ProwlRequireReleasedPackages=true
           --output ./publish/${{ matrix.runtime }}/Prowl
 
       # macOS ships as a real Prowl.app bundle, not a bare folder. Not code-signed/notarized:

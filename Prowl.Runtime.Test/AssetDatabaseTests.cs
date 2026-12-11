@@ -487,6 +487,46 @@ public class AssetDatabaseTests : RuntimeTestBase
     }
 
     [Fact]
+    public void AnAnimationClip_LoadsWhenItsSettingsOrSkeletonAreRead()
+    {
+        var skeleton = new Motion.Skeleton(
+            [new Motion.StringID("Root"), new Motion.StringID("Child")],
+            [Motion.Skeleton.InvalidIndex, 0],
+            [Vector.Spatial.Transform3D.Identity, Vector.Spatial.Transform3D.Identity]);
+        Guid avatarId = _backend.Add(Avatar.CreateGeneric(skeleton, 0, "Rig"), "Rig.avatar");
+        Avatar avatar = AssetDatabase.Get<Avatar>(avatarId)!;
+
+        var pose = new Motion.Pose(skeleton);
+        pose.SetToReferencePose();
+        AnimationClip source = AnimationClip.FromSkeletal(new Motion.AnimationClip(skeleton, [pose, pose], 1f), avatar, "Walk");
+        source.Loop = false;
+        source.SourceName = "WalkTake";
+        source.TakeStart = 0.25f;
+        Guid clipId = _backend.Add(source, "Walk.anim");
+
+        // Each read starts from an unloaded clip, whose shell values would otherwise be read as the clip's.
+        AnimationClip clip = AssetDatabase.Get<AnimationClip>(clipId)!;
+        Assert.Equal(AssetState.Unloaded, clip.State);
+        Assert.False(clip.Loop);
+        Assert.True(clip.IsLoaded);
+
+        AssetDatabase.Unload(clip);
+        Assert.Equal(AssetState.Unloaded, clip.State);
+        Assert.Equal("WalkTake", clip.SourceName);
+
+        AssetDatabase.Unload(clip);
+        Assert.Equal(0.25f, clip.TakeStart);
+
+        AssetDatabase.Unload(clip);
+        Assert.Same(avatar, clip.Avatar);
+
+        AssetDatabase.Unload(clip);
+        Motion.Skeleton? read = clip.Skeleton;
+        Assert.NotNull(read);
+        Assert.Equal(2, read!.BoneCount);
+    }
+
+    [Fact]
     public void AFailedAsset_LoadsOnceItsSourceIsFixedAndReimported()
     {
         Guid id = Guid.NewGuid();

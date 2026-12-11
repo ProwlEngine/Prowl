@@ -18,6 +18,7 @@ namespace Prowl.Runtime.Rendering;
 /// </summary>
 [ExecuteAlways]
 [AddComponentMenu("Rendering/Ocean")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class Ocean : Component, IRenderSync
 {
     /// <summary>Wind speed in km/h, which cuts off waves too long for it.</summary>
@@ -294,9 +295,9 @@ public sealed class Ocean : Component, IRenderSync
         surface.ShorelineFoamDepth = ShorelineFoamDepth;
         surface.ShorelineFoamStrength = ShorelineFoamStrength;
         surface.ShorelineFoamMinDepth = ShorelineFoamMinDepth;
-        surface.Absorption = Absorption.ToFloat4();
+        surface.Absorption = ToFloat4(Absorption);
         surface.DepthLightScale = DepthLightScale;
-        surface.ScatterColor = ScatterColor.ToFloat4();
+        surface.ScatterColor = ToFloat4(ScatterColor);
         surface.CausticsScale = CausticsScale;
         surface.CausticsGreyPoint = CausticsGreyPoint;
         surface.CausticsStrength = CausticsStrength;
@@ -320,10 +321,10 @@ public sealed class Ocean : Component, IRenderSync
         material.SetFloat("_NormalsStrength", NormalsStrength);
         material.SetFloat("_ScreenReflections", ScreenReflections ? 1f : 0f);
         material.SetFloat("_RefractionStrength", Refraction);
-        material.SetColor("_SubsurfaceColor", SubsurfaceColor.ToFloat4());
+        material.SetColor("_SubsurfaceColor", ToFloat4(SubsurfaceColor));
         material.SetFloat("_SubsurfaceSun", SubsurfaceSun);
         material.SetFloat("_SubsurfaceFalloff", SubsurfaceFalloff);
-        material.SetColor("_FoamColor", FoamColor.ToFloat4());
+        material.SetColor("_FoamColor", ToFloat4(FoamColor));
         material.SetFloat("_FoamScale", FoamScale);
         material.SetFloat("_FoamFeather", FoamFeather);
         material.SetFloat("_FoamLightScale", FoamLightScale);
@@ -333,13 +334,19 @@ public sealed class Ocean : Component, IRenderSync
         return false;
     }
 
+    private static Float4 ToFloat4(Color c) => new(c.R, c.G, c.B, c.A);
+
     // A texture's GPU copy and sampler once loaded, starting its load when it has not
     private static (Graphite.Texture?, Graphite.SamplerDescription) Gpu(Texture2D? texture)
     {
         if (!texture.IsValid())
             return (null, Graphite.SamplerDescription.Linear);
-        if (texture.GpuIfLoaded == null) texture.RequestLoad();
-        return (texture.GpuIfLoaded, texture.SamplerUnchecked);
+        if (!texture!.IsLoaded)
+        {
+            texture.RequestLoad();
+            return (null, Graphite.SamplerDescription.Linear);
+        }
+        return (texture.GpuTexture, texture.Sampler);
     }
 
     void IRenderSync.Detach(G.RenderWorld world)
