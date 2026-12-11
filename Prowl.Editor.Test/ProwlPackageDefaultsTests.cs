@@ -21,15 +21,24 @@ namespace Prowl.Editor.Test;
 public class ProwlPackageDefaultsTests : EditorTestHarness
 {
     private readonly TempFolder _temp = new();
-    private readonly PackageRepo _repo = new(RepoRoot());
+    private readonly PackageRepo _repo;
     private readonly BundleIndex _bundle;
 
     public ProwlPackageDefaultsTests()
     {
         EditorRegistries.Initialize();
         EditorRegistries.OnProjectOpened();
+        _repo = CopyRepo(_temp["repo"], RepoRoot());
         _bundle = Bundler.Bundle(_repo, _temp["bundle"], requireReleased: false);
         BundledPackages.Use(BundledPackages.Load(_temp["bundle"]));
+    }
+
+    // Outside git no package counts as released, whatever tags this checkout has.
+    private static PackageRepo CopyRepo(string root, string from)
+    {
+        PackageFiles.CopyDirectory(Path.Combine(from, "Packages"), Path.Combine(root, "Packages"), cancel: TestContext.Current.CancellationToken);
+        File.Copy(Path.Combine(from, "Directory.Build.props"), Path.Combine(root, "Directory.Build.props"));
+        return new PackageRepo(root);
     }
 
     private static string RepoRoot()
@@ -103,11 +112,8 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         string ocean = Path.Combine(project.PackagesPath, "prowl.ocean", "Edited.cs");
 
         // As the repository's package looks to the editor rebuilt after an edit.
-        string root = _temp["edited"];
-        PackageFiles.CopyDirectory(_repo.PackagesPath, Path.Combine(root, "Packages"), cancel: TestContext.Current.CancellationToken);
-        File.Copy(Path.Combine(_repo.Root, "Directory.Build.props"), Path.Combine(root, "Directory.Build.props"));
-        File.WriteAllText(Path.Combine(root, "Packages", "prowl.ocean", "Edited.cs"), "// edited");
-        Bundler.Bundle(new PackageRepo(root), _temp["bundle2"], requireReleased: false);
+        File.WriteAllText(Path.Combine(_repo.PackagesPath, "prowl.ocean", "Edited.cs"), "// edited");
+        Bundler.Bundle(_repo, _temp["bundle2"], requireReleased: false);
         BundledPackages.Use(BundledPackages.Load(_temp["bundle2"]));
         PackageManager.Detach();
         // An empty cache, as on a machine that never had the locked build.
