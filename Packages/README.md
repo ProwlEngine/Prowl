@@ -39,7 +39,7 @@ Engine features that live in their own package. `prowl.ocean` (runtime) and `pro
 <ProwlPackage Include="prowl.ocean" />
 ```
 
-Only C# apps load packages at startup; in F# or VB, load the assemblies yourself. Packages are never
+Only C# apps load packages at startup; in F# or VB, pass each assembly to `EngineModules.Register` yourself. Packages are never
 published to NuGet on their own.
 
 ### Runtime from source
@@ -114,6 +114,23 @@ name is its path in that folder, with forward slashes: `Runtime/Embedded/Shaders
 ```csharp
 typeof(Foo).Assembly.GetManifestResourceStream("Shaders/Foo.shader")
 ```
+
+### Modules
+
+A package that needs to run with the engine names an `EngineModule` in its runtime assembly:
+
+```csharp
+[assembly: EngineModule(typeof(FooModule))]
+
+public sealed class FooModule : EngineModule
+{
+    public override void Initialize() => BuiltInAssets.Register<Shader>("Shader", "Foo", typeof(FooModule).Assembly, "Foo.shader");
+    public override SceneModule CreateSceneModule(Scene scene) => new FooWorld();
+}
+```
+
+Editors, players and apps find it as they load the assembly. Scenes get their own `FooWorld`, from
+`scene.GetModule<FooWorld>()`. A hot reload calls `Shutdown` then `Initialize`, and keeps each scene's `FooWorld`.
 
 ## Versions
 
