@@ -392,6 +392,7 @@ public class SceneViewPanel : DockPanel
                 b.Toggle(Loc.Get("scene.navmesh_show_vertices"),
                     () => NavMeshDebugDisplay.ShowVertices = !NavMeshDebugDisplay.ShowVertices,
                     () => NavMeshDebugDisplay.ShowVertices);
+                ContextMenus.AddItems(b, new SceneViewSettingsTarget());
             }));
     }
 

@@ -24,6 +24,9 @@ public sealed record HierarchyMenuTarget(IReadOnlyList<GameObject> Selected, Gam
 /// <summary>The target of the project panel's menu: the asset it was opened on.</summary>
 public sealed record ProjectMenuTarget(Guid Asset);
 
+/// <summary>The target of the scene view's settings menu.</summary>
+public sealed record SceneViewSettingsTarget;
+
 /// <summary>The items registered with <see cref="ContextMenuItemsAttribute"/>, by the type of target they take.</summary>
 public static class ContextMenus
 {
