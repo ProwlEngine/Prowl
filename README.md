@@ -355,40 +355,26 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                 </a>
             </td>
             <td align="center">
+                <a href="https://github.com/BayouBushBaby">
+                    <img src="https://avatars.githubusercontent.com/u/33499280?v=4" width="100;" alt="BayouBushBaby"/>
+                    <br />
+                    <sub><b>BayouBushBaby</b></sub>
+                </a>
+            </td>
+            <td align="center">
                 <a href="https://github.com/IsaacMarovitz">
                     <img src="https://avatars.githubusercontent.com/u/42140194?v=4" width="100;" alt="IsaacMarovitz"/>
                     <br />
                     <sub><b>Isaac Marovitz</b></sub>
                 </a>
             </td>
+		</tr>
+		<tr>
             <td align="center">
                 <a href="https://github.com/mberthaud">
                     <img src="https://avatars.githubusercontent.com/u/26536123?v=4" width="100;" alt="mberthaud"/>
                     <br />
                     <sub><b>Michael Berthaud</b></sub>
-                </a>
-            </td>
-		</tr>
-		<tr>
-            <td align="center">
-                <a href="https://github.com/ZeppelinGames">
-                    <img src="https://avatars.githubusercontent.com/u/31507417?v=4" width="100;" alt="ZeppelinGames"/>
-                    <br />
-                    <sub><b>Mark Saba</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/jaydenbgn">
-                    <img src="https://avatars.githubusercontent.com/u/71205400?v=4" width="100;" alt="jaydenbgn"/>
-                    <br />
-                    <sub><b>jaydenbgn</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/MiniMe453">
-                    <img src="https://avatars.githubusercontent.com/u/25212675?v=4" width="100;" alt="MiniMe453"/>
-                    <br />
-                    <sub><b>MiniMe453</b></sub>
                 </a>
             </td>
             <td align="center">
@@ -399,17 +385,31 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/ArtemkaKun">
-                    <img src="https://avatars.githubusercontent.com/u/36485221?v=4" width="100;" alt="ArtemkaKun"/>
+                <a href="https://github.com/MiniMe453">
+                    <img src="https://avatars.githubusercontent.com/u/25212675?v=4" width="100;" alt="MiniMe453"/>
                     <br />
-                    <sub><b>Artem Yurchenko</b></sub>
+                    <sub><b>MiniMe453</b></sub>
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/BayouBushBaby">
-                    <img src="https://avatars.githubusercontent.com/u/33499280?v=4" width="100;" alt="BayouBushBaby"/>
+                <a href="https://github.com/jaydenbgn">
+                    <img src="https://avatars.githubusercontent.com/u/71205400?v=4" width="100;" alt="jaydenbgn"/>
                     <br />
-                    <sub><b>BayouBushBaby</b></sub>
+                    <sub><b>jaydenbgn</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/ZeppelinGames">
+                    <img src="https://avatars.githubusercontent.com/u/31507417?v=4" width="100;" alt="ZeppelinGames"/>
+                    <br />
+                    <sub><b>Mark Saba</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/mrunion">
+                    <img src="https://avatars.githubusercontent.com/u/5022458?v=4" width="100;" alt="mrunion"/>
+                    <br />
+                    <sub><b>Matt Runion</b></sub>
                 </a>
             </td>
 		</tr>
@@ -422,24 +422,24 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/mrunion">
-                    <img src="https://avatars.githubusercontent.com/u/5022458?v=4" width="100;" alt="mrunion"/>
+                <a href="https://github.com/ArtemkaKun">
+                    <img src="https://avatars.githubusercontent.com/u/36485221?v=4" width="100;" alt="ArtemkaKun"/>
                     <br />
-                    <sub><b>Matt Runion</b></sub>
+                    <sub><b>Artem Yurchenko</b></sub>
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/ctzcs">
-                    <img src="https://avatars.githubusercontent.com/u/47210521?v=4" width="100;" alt="ctzcs"/>
+                <a href="https://github.com/Porphyri0n">
+                    <img src="https://avatars.githubusercontent.com/u/119479540?v=4" width="100;" alt="Porphyri0n"/>
                     <br />
-                    <sub><b>tianwen</b></sub>
+                    <sub><b>Erdoğan Başer</b></sub>
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/peremunoz">
-                    <img src="https://avatars.githubusercontent.com/u/73690199?v=4" width="100;" alt="peremunoz"/>
+                <a href="https://github.com/jihadkhawaja">
+                    <img src="https://avatars.githubusercontent.com/u/47315122?v=4" width="100;" alt="jihadkhawaja"/>
                     <br />
-                    <sub><b>Pere Muñoz</b></sub>
+                    <sub><b>Jay Khawaja</b></sub>
                 </a>
             </td>
             <td align="center">
@@ -450,19 +450,19 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/jihadkhawaja">
-                    <img src="https://avatars.githubusercontent.com/u/47315122?v=4" width="100;" alt="jihadkhawaja"/>
+                <a href="https://github.com/peremunoz">
+                    <img src="https://avatars.githubusercontent.com/u/73690199?v=4" width="100;" alt="peremunoz"/>
                     <br />
-                    <sub><b>Jay Khawaja</b></sub>
+                    <sub><b>Pere Muñoz</b></sub>
                 </a>
             </td>
 		</tr>
 		<tr>
             <td align="center">
-                <a href="https://github.com/Porphyri0n">
-                    <img src="https://avatars.githubusercontent.com/u/119479540?v=4" width="100;" alt="Porphyri0n"/>
+                <a href="https://github.com/ctzcs">
+                    <img src="https://avatars.githubusercontent.com/u/47210521?v=4" width="100;" alt="ctzcs"/>
                     <br />
-                    <sub><b>Erdoğan Başer</b></sub>
+                    <sub><b>tianwen</b></sub>
                 </a>
             </td>
             <td align="center">
