@@ -16,7 +16,6 @@
   "save.cant_play_mode_msg": "Выйдите из режима игры, чтобы сохранить сцену или префаб.",
   "save.graph": "Граф: {{name}}",
   "save.material": "Материал: {{name}}",
-  "save.script": "Скрипт: {{name}}",
   "save.layout": "Макет редактора",
   "save.nothing": "Нечего сохранять",
   "save.nothing_msg": "Все файлы актуальны.",

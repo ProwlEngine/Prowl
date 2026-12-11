@@ -16,7 +16,6 @@
   "save.cant_play_mode_msg": "Sahne veya prefabi kaydetmek icin oyun modundan cikin.",
   "save.graph": "Graf: {{name}}",
   "save.material": "Malzeme: {{name}}",
-  "save.script": "Betik: {{name}}",
   "save.layout": "Editor Duzeni",
   "save.nothing": "Kaydedilecek bir sey yok",
   "save.nothing_msg": "Tum dosyalar guncel.",

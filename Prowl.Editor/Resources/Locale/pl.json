@@ -16,7 +16,6 @@
   "save.cant_play_mode_msg": "Wyjdz z trybu gry, aby zapisac scene lub prefab.",
   "save.graph": "Graf: {{name}}",
   "save.material": "Material: {{name}}",
-  "save.script": "Skrypt: {{name}}",
   "save.layout": "Uklad edytora",
   "save.nothing": "Nic do zapisania",
   "save.nothing_msg": "Wszystkie pliki sa aktualne.",

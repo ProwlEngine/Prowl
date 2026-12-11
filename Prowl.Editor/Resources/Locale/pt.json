@@ -16,7 +16,6 @@
   "save.cant_play_mode_msg": "Saia do modo de jogo para salvar sua cena ou prefab.",
   "save.graph": "Grafo: {{name}}",
   "save.material": "Material: {{name}}",
-  "save.script": "Script: {{name}}",
   "save.layout": "Layout do Editor",
   "save.nothing": "Nada para salvar",
   "save.nothing_msg": "Todos os arquivos estao atualizados.",
