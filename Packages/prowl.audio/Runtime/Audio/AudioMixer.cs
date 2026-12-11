@@ -265,7 +265,8 @@ public sealed class AudioMixerGroup : Asset
         set { EnsureLoaded(); _parentIndex = value; }
     }
 
-    internal void Bind(AudioMixer mixer) => _owningMixer = mixer;
+    /// <summary>Records the mixer this group belongs to, so a group loaded on its own knows what it feeds.</summary>
+    public void Bind(AudioMixer mixer) => _owningMixer = mixer;
 
     /// <summary>
     /// The native node audio should be attached to, built on first use. IntPtr.Zero when there is no
