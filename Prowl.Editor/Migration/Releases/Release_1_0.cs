@@ -35,7 +35,7 @@ internal sealed partial class Release_1_0 : MigrationRelease
         new("The last opened scene remembered as a scene setup of that one scene", ctx => ctx.RewriteProjectSettings(SceneSetupMemory)),
         new("Camera background, depth and target saved behind properties", ctx => RenameSettings(ctx, s_cameraRenames)),
         new("The scene asset renamed to SceneAsset, as Scene now names the live world", ctx => ctx.RewriteEcho(SceneAssetName)),
-        new("Brushes saved as their points and faces, now done by their package", _ => { }),
+        new("CSG brushes saved as their points and faces instead of planes", ctx => ctx.RewriteEchoAssets(BrushesAsPoints)),
         new("Cameras that set their own HDR, rendering path or early depth keep them over the project's Graphics settings", ctx => ctx.RewriteEchoAssets(CameraRenderingOverride)),
         new("A .gitignore left as Prowl wrote it also ignores Builds/ and IDE files, and only the root's generated projects", UpdateDefaultGitIgnore),
     ];
