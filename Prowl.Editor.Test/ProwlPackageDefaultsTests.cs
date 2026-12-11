@@ -175,6 +175,7 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         await manager.CheckForUpdatesAsync(cancel: TestContext.Current.CancellationToken);
         Assert.True(manager.StatusOf("prowl.ocean").UpdateAvailable);
         PackageTestBed.Run(manager.Update("prowl.ocean", hotfix));
+        Assert.False(manager.StatusOf("prowl.ocean").UpdateAvailable);
 
         string manifestPath = Path.Combine(project.PackagesPath, "manifest.json");
         PackageDependency entry = ProjectManifest.Load(manifestPath).Dependencies["prowl.ocean"];

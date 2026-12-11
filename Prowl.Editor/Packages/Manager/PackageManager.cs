@@ -880,6 +880,7 @@ public sealed class PackageManager : IDisposable
                 Interlocked.Increment(ref status._generation);
                 status.Modified = null;
                 status._hashedFingerprint = null;
+                status.UpdateAvailable = IsNewer(status.LatestVersion, p.Pin ?? p.Staged.Resolved.Resolved);
             }
         Reconcile(tx.Changed);
         if (tx.Installed.Count == 0) return;
@@ -1177,6 +1178,9 @@ public sealed class PackageManager : IDisposable
         finally { Interlocked.Decrement(ref _updateChecks); }
     }
 
+    private static bool IsNewer(string? latest, string? have)
+        => PackageVersion.ParseOrNull(latest) is { } newest && PackageVersion.ParseOrNull(have) is { } current && newest > current;
+
     private async Task CheckEachForUpdatesAsync(IEnumerable<string>? names, CancellationToken cancel)
     {
         HashSet<string>? wanted = names == null ? null : new(names, StringComparer.OrdinalIgnoreCase);
@@ -1187,28 +1191,33 @@ public sealed class PackageManager : IDisposable
             string? scheme = PackageSources.SchemeOf(p.Spec);
             if (scheme == null || !PackageSources.IsEnabled(scheme)) continue;
             PackageStatus status = _status.GetOrAdd(p.Name, _ => new PackageStatus());
+            int generation = Volatile.Read(ref status._generation);
             try
             {
                 IPackageSource impl = PackageSources.For(p.Spec);
                 string spec = impl.Normalize(p.Spec);
                 IReadOnlyList<string> versions = await impl.ListVersionsAsync(spec, cancel);
                 status.AvailableVersions = [.. PackageVersion.NewestFirst(versions)];
-                status.LatestVersion = PackageVersion.Latest(await impl.UpdateCandidatesAsync(spec, versions, cancel));
+                string? latest = PackageVersion.Latest(await impl.UpdateCandidatesAsync(spec, versions, cancel));
+                bool available;
                 // Prowl's own follow the manifest's range, which the bundled version may be behind.
-                string? range = scheme == "prowl" && p.Pin == null ? manifest.Dependencies.GetValueOrDefault(p.Name)?.Range : null;
-                if (range != null)
+                if (scheme == "prowl" && p.Pin == null)
                 {
-                    status.LatestVersion = versions.FirstOrDefault(v => impl.Satisfies(v, range));
-                    status.UpdateAvailable = PackageVersion.ParseOrNull(status.LatestVersion) is { } newest
-                        && PackageVersion.ParseOrNull(p.Resolved) is { } have && newest > have;
+                    string? range = manifest.Dependencies.GetValueOrDefault(p.Name)?.Range;
+                    latest = versions.FirstOrDefault(v => range == null || impl.Satisfies(v, range));
+                    available = IsNewer(latest, p.Resolved);
                 }
-                else if (PackageVersion.ParseOrNull(p.Pin) is { } current && PackageVersion.ParseOrNull(status.LatestVersion) is { } latest)
-                    status.UpdateAvailable = latest > current;
+                else if (PackageVersion.ParseOrNull(p.Pin) != null && PackageVersion.ParseOrNull(latest) != null)
+                    available = IsNewer(latest, p.Pin);
                 else
                 {
                     ResolvedPackage resolved = await impl.ResolveAsync(spec, p.Pin, cancel);
-                    status.UpdateAvailable = p.Resolved != null && resolved.Resolved != p.Resolved;
+                    available = p.Resolved != null && resolved.Resolved != p.Resolved;
                 }
+                status.LatestVersion = latest;
+                // A version installed meanwhile is not the one this compared.
+                status.UpdateAvailable = Volatile.Read(ref status._generation) == generation ? available
+                    : IsNewer(latest, Find(p.Name)?.Pin ?? Find(p.Name)?.Resolved);
                 status.UpdateCheckError = null;
             }
             catch (PackageRateLimitException ex)
