@@ -28,17 +28,17 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Prowl.Editor\Prowl.Editor.csproj" />
-    <ProjectReference Include="..\Packages\prowl.lightmapper\.build\Prowl.Lightmapper.csproj" />
-    <ProjectReference Include="..\Packages\prowl.csg.editor\.build\Prowl.CSG.Editor.csproj" />
-    <ProjectReference Include="..\Packages\prowl.animation.editor\.build\Prowl.Animation.Editor.csproj" />
-    <ProjectReference Include="..\Packages\prowl.navigation\.build\Prowl.Navigation.Editor.csproj" />
-    <ProjectReference Include="..\Packages\prowl.audio\.build\Prowl.Audio.Editor.csproj" />
-    <ProjectReference Include="..\Packages\prowl.ui\.build\Prowl.UI.csproj" />
-    <ProjectReference Include="..\Packages\prowl.ui\.build\Prowl.UI.Editor.csproj" />
-    <ProjectReference Include="..\Packages\prowl.script-editor\.build\Prowl.ScriptEditor.csproj" />
-    <ProjectReference Include="..\Packages\prowl.profiler\.build\Prowl.Profiler.csproj" />
   </ItemGroup>
 
   <Import Project="..\Packages\Prowl.Packages.targets" />
+
+  <!-- Every package, editor ones too, loaded before the tests as a project's are. -->
+  <ItemGroup>
+    <PackageShim Include="..\Packages\*\.build\*.csproj" />
+    <ProjectReference Remove="@(PackageShim)" />
+    <ProjectReference Include="@(PackageShim)" />
+    <_ProwlLoad Remove="@(_ProwlLoad)" />
+    <_ProwlLoad Include="@(PackageShim->'%(Filename)')" />
+  </ItemGroup>
 
 </Project>
