@@ -2,6 +2,7 @@
 
   <!-- The default runtime packages, matching defaults.json. -->
   <ItemGroup>
+    <_ProwlSource Include="prowl.navigation" ShimProject="prowl.navigation/.build/Prowl.Navigation.csproj" />
     <_ProwlSource Include="prowl.ocean" ShimProject="prowl.ocean/.build/Prowl.Ocean.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(ProwlDefaultPackages)' != 'false'">
