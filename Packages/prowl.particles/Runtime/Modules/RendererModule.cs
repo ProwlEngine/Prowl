@@ -22,6 +22,7 @@ using Mesh = Prowl.Runtime.Resources.Mesh;
 
 namespace Prowl.Runtime.ParticleSystem.Modules;
 
+[MovedFrom("Prowl.Runtime")]
 public enum ParticleRenderMode
 {
     /// <summary>Quads facing the camera.</summary>
@@ -36,6 +37,7 @@ public enum ParticleRenderMode
     Mesh
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum ParticleRenderAlignment
 {
     /// <summary>Parallel to the camera's view plane.</summary>
@@ -50,6 +52,7 @@ public enum ParticleRenderAlignment
     Velocity
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum ParticleSortMode
 {
     None,
@@ -59,6 +62,7 @@ public enum ParticleSortMode
     YoungestInFront
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum ParticleBlendMode
 {
     Alpha,
@@ -74,6 +78,7 @@ public enum ParticleBlendMode
 /// Switching this module off hides the particles but not their trails.
 /// </summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class RendererModule : ParticleSystemModule
 {
     [Tooltip("Empty uses the built in particle material.")]
@@ -178,7 +183,7 @@ public class RendererModule : ParticleSystemModule
         if (preferred.IsValid()) return preferred;
         if (Material.IsValid()) return Material;
         if (s_defaultMaterial.IsNotValid())
-            s_defaultMaterial = BuiltInAssets.Load<Material>(BuiltInAssets.GuidFor(DefaultMaterial.Particle));
+            s_defaultMaterial = BuiltInAssets.Load<Material>(ParticleDefaults.Material);
         return s_defaultMaterial;
     }
 

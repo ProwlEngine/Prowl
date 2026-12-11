@@ -10,6 +10,7 @@ namespace Prowl.Runtime.ParticleSystem;
 /// simulates or renders. The inspector draws <see cref="Enabled"/> as the section toggle.
 /// </summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public abstract class ParticleSystemModule
 {
     [HideInInspector]
@@ -17,6 +18,7 @@ public abstract class ParticleSystemModule
 }
 
 /// <summary>Which axes a module's vectors are expressed in.</summary>
+[MovedFrom("Prowl.Runtime")]
 public enum ParticleSpace
 {
     /// <summary>The emitter's own axes.</summary>

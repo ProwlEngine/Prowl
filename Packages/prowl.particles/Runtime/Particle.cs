@@ -8,6 +8,7 @@ namespace Prowl.Runtime.ParticleSystem;
 /// <summary>
 /// One live particle. Positions, velocities and rotations are in the system's simulation space.
 /// </summary>
+[MovedFrom("Prowl.Runtime")]
 public struct Particle
 {
     public Float3 Position;

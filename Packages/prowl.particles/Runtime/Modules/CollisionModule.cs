@@ -8,6 +8,7 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime.ParticleSystem.Modules;
 
+[MovedFrom("Prowl.Runtime")]
 public enum ParticleCollisionType
 {
     /// <summary>Collide with the physics world.</summary>
@@ -16,6 +17,7 @@ public enum ParticleCollisionType
     Planes
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum ParticleCollisionQuality
 {
     /// <summary>Every particle sweeps a sphere of its own size every frame.</summary>
@@ -30,6 +32,7 @@ public enum ParticleCollisionQuality
 }
 
 /// <summary>One particle hitting something.</summary>
+[MovedFrom("Prowl.Runtime")]
 public struct ParticleCollisionEvent
 {
     public Float3 Intersection;
@@ -55,6 +58,7 @@ public interface IParticleCollisionHandler
 
 /// <summary>Makes particles bounce off the world or off planes.</summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class CollisionModule : ParticleSystemModule
 {
     public ParticleCollisionType Type = ParticleCollisionType.World;

@@ -13,6 +13,7 @@ namespace Prowl.Runtime.ParticleSystem.Modules;
 /// Always active, the toggle is ignored.
 /// </summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class InitialModule : ParticleSystemModule
 {
     [Tooltip("Seconds each particle lives.")]

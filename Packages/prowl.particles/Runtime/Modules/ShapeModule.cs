@@ -8,6 +8,7 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime.ParticleSystem.Modules;
 
+[MovedFrom("Prowl.Runtime")]
 public enum ParticleShapeType
 {
     Sphere,
@@ -21,12 +22,14 @@ public enum ParticleShapeType
     Mesh
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum ConeEmitFrom
 {
     Base,
     Volume
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum BoxEmitFrom
 {
     Volume,
@@ -34,6 +37,7 @@ public enum BoxEmitFrom
     Edge
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum MeshEmitFrom
 {
     Vertex,
@@ -46,6 +50,7 @@ public enum MeshEmitFrom
 /// With the module off particles are born at the emitter origin moving up.
 /// </summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class ShapeModule : ParticleSystemModule
 {
     public ParticleShapeType Type = ParticleShapeType.Cone;
@@ -119,7 +124,7 @@ public class ShapeModule : ParticleSystemModule
     public Float4x4 ShapeMatrix => Float4x4.CreateTRS(Position, Quaternion.FromEuler(Rotation), Scale);
 
     /// <summary>Picks a spawn point and start direction in emitter space.</summary>
-    internal void Sample(System.Random random, out Float3 position, out Float3 direction)
+    public void Sample(System.Random random, out Float3 position, out Float3 direction)
     {
         if (!Enabled)
         {

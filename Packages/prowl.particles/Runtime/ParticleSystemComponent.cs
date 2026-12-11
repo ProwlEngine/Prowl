@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Prowl.Runtime.ParticleSystem.Modules;
 using Prowl.Runtime.Rendering;
@@ -13,6 +14,7 @@ using RenderWorld = Prowl.Graphite.Rendering.RenderWorld;
 
 namespace Prowl.Runtime.ParticleSystem;
 
+[MovedFrom("Prowl.Runtime")]
 public enum SimulationSpace
 {
     /// <summary>Particles move with the emitter.</summary>
@@ -23,6 +25,7 @@ public enum SimulationSpace
     Custom
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum ParticleScalingMode
 {
     /// <summary>The emitter's world scale scales the shape, the particles and their movement.</summary>
@@ -33,6 +36,7 @@ public enum ParticleScalingMode
     Shape
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum ParticleStopAction
 {
     None,
@@ -44,6 +48,7 @@ public enum ParticleStopAction
     Callback
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum ParticleCullingMode
 {
     AlwaysSimulate,
@@ -53,6 +58,7 @@ public enum ParticleCullingMode
     PauseAndCatchUp
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum ParticleStopBehavior
 {
     /// <summary>No new particles, the live ones play out.</summary>
@@ -61,6 +67,7 @@ public enum ParticleStopBehavior
     StopEmittingAndClear
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum EmitterVelocityMode
 {
     /// <summary>Measured from how far the transform moved.</summary>
@@ -70,6 +77,7 @@ public enum EmitterVelocityMode
 }
 
 /// <summary>Overrides for <see cref="ParticleSystemComponent.Emit(in EmitParams, int)"/>. Unset values come from the modules.</summary>
+[MovedFrom("Prowl.Runtime")]
 public struct EmitParams
 {
     /// <summary>Position in simulation space. Replaces the shape's spawn point.</summary>
@@ -94,6 +102,7 @@ public struct EmitParams
 [AddComponentMenu("Effects/Particle System")]
 [ExecuteAlways]
 [ComponentIcon("")] // WandMagicSparkles
+[MovedFrom("Prowl.Runtime")]
 public class ParticleSystemComponent : Component, IRenderSync
 {
     #region Main
@@ -289,8 +298,10 @@ public class ParticleSystemComponent : Component, IRenderSync
     /// <summary>Seconds simulated since the system was last cleared.</summary>
     public float TotalTime => (float)_simTime;
 
+    private bool IsInPlayingWorld => IsInWorld && Scene.IsPlaying;
+
     internal double SimulationTime => _simTime;
-    internal int Capacity => _particles.Length;
+    public int Capacity => _particles.Length;
 
     /// <summary>Collisions found during the last simulated frame.</summary>
     public IReadOnlyList<ParticleCollisionEvent> CollisionEvents => _collisionEvents;
@@ -604,7 +615,7 @@ public class ParticleSystemComponent : Component, IRenderSync
     }
 
     /// <summary>Records that a camera sees the system this frame, which keeps a culled system simulating.</summary>
-    internal void MarkVisible() => _lastVisibleFrame = Time.FrameCount;
+    public void MarkVisible() => _lastVisibleFrame = Time.FrameCount;
 
     bool IRenderSync.Sync(RenderWorld world)
     {
@@ -1137,7 +1148,7 @@ public class ParticleSystemComponent : Component, IRenderSync
     /// particles never lag a transform that moved late in the frame. Changing the simulation space carries
     /// live particles over so they stay put in the world.
     /// </summary>
-    internal void RefreshSpaces()
+    public void RefreshSpaces()
     {
         Transform t = Transform;
         Float3 position = t.Position;
@@ -1309,10 +1320,8 @@ public class ParticleSystemComponent : Component, IRenderSync
             GameObject? other = hit.Other;
             if (other.IsNotValid()) continue;
 
-            List<Component> components = other._components;
-            for (int c = 0; c < components.Count; c++)
+            foreach (Component component in other.GetComponents<Component>().ToArray())
             {
-                Component component = components[c];
                 if (component is not IParticleCollisionHandler handler || !component.EnabledInHierarchy) continue;
                 try { handler.OnParticleCollision(this, in hit); }
                 catch (Exception ex) { Debug.LogException($"[{component.GetType().Name}] OnParticleCollision threw", ex); }
