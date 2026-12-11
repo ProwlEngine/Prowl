@@ -6,5 +6,8 @@
   <ItemGroup>
     <ProjectReference Include="Prowl.Navigation.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Prowl.Editor.Test" />
+  </ItemGroup>
   <Import Project="../../Prowl.Package.targets" />
 </Project>
