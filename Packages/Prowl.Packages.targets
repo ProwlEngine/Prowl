@@ -10,6 +10,7 @@
     <_ProwlEnabled Remove="@(_ProwlSkipped)" />
     <_ProwlShim Include="@(_ProwlEnabled->'%(ShimProject)')" />
     <_ProwlLoad Include="@(_ProwlShim->'%(Filename)')" />
+    <_ProwlNativeRoot Include="@(_ProwlShim->'$(MSBuildThisFileDirectory)%(RelativeDir)../Plugins/runtimes/')" />
     <ProjectReference Include="@(_ProwlShim->'$(MSBuildThisFileDirectory)%(Identity)')" />
   </ItemGroup>
 

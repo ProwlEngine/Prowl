@@ -1,9 +1,11 @@
 <Project>
 
+  <PropertyGroup>
+    <ProwlEnablePackagesTarget>ProwlEnablePackages</ProwlEnablePackagesTarget>
+  </PropertyGroup>
   <Import Project="Prowl.Registration.targets" />
 
-  <!-- References each enabled ProwlPackage from the package's prowl/ folder. -->
-  <Target Name="ProwlReferencePackages" BeforeTargets="ResolveAssemblyReferences">
+  <Target Name="ProwlEnablePackages">
     <ItemGroup>
       <_ProwlUnknown Include="@(ProwlPackage)" Exclude="@(_ProwlBundled)" />
       <_ProwlDisabled Include="@(_ProwlBundled)" Exclude="@(ProwlPackage)" />
@@ -14,6 +16,13 @@
     <Error Condition="'@(_ProwlUnknown)' != ''"
            Text="Prowl.Runtime does not bundle the ProwlPackage @(_ProwlUnknown, ', '). It bundles: @(_ProwlBundled, ', ')." />
 
+    <ItemGroup>
+      <_ProwlNativeRoot Include="$(MSBuildThisFileDirectory)../prowl/%(_ProwlEnabled.Identity)/runtimes/" Condition="'@(_ProwlEnabled)' != ''" />
+    </ItemGroup>
+  </Target>
+
+  <!-- References each enabled ProwlPackage from the package's prowl/ folder. -->
+  <Target Name="ProwlReferencePackages" BeforeTargets="ResolveAssemblyReferences" DependsOnTargets="ProwlEnablePackages">
     <ItemGroup>
       <_ProwlAssembly Include="$(MSBuildThisFileDirectory)../prowl/%(_ProwlEnabled.Identity)/lib/*.dll" Condition="'@(_ProwlEnabled)' != ''" />
       <_ProwlLoad Include="@(_ProwlAssembly->'%(Filename)')" />

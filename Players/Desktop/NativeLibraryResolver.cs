@@ -110,6 +110,10 @@ public static class NativeLibraryResolver
             rid = dash > 0 ? rid[..dash] : string.Empty;
         }
 
+        // A distribution's own .NET names itself above, as in ubuntu.24.04-x64, while builds use the portable name.
+        string os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux";
+        yield return $"{os}-{RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()}";
+
         yield return "any";
         yield return string.Empty;
     }

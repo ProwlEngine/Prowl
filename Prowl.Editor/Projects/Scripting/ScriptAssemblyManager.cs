@@ -341,6 +341,7 @@ public static class ScriptAssemblyManager
             // Resolve managed plugin dependencies of user assemblies (engine assemblies fall back
             // to the default context automatically; plugins are not in any context yet).
             s_scriptContext.Resolving += ResolveManagedPlugin;
+            s_scriptContext.ResolvingUnmanagedDll += ResolveNativePlugin;
         }
 
         // Load every produced user assembly in dependency order.
@@ -399,6 +400,9 @@ public static class ScriptAssemblyManager
             return null;
         }
     }
+
+    // Plugins' own imports, and NativeLibrary.Load, come here rather than to the script assemblies' resolver.
+    private static IntPtr ResolveNativePlugin(Assembly assembly, string libraryName) => ResolveNativePlugin(libraryName, assembly, null);
 
     private static IntPtr ResolveNativePlugin(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
     {
@@ -506,6 +510,7 @@ public static class ScriptAssemblyManager
             RefreshPluginResolution(project);
             var newContext = new AssemblyLoadContext("ProwlScripts", isCollectible: true);
             newContext.Resolving += ResolveManagedPlugin;
+            newContext.ResolvingUnmanagedDll += ResolveNativePlugin;
 
             List<Assembly> newAssemblies = LoadAssembliesInto(project, newContext);
             if (newAssemblies.Count == 0)

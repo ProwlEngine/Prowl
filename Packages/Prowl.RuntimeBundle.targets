@@ -24,6 +24,7 @@
     <PropertyGroup>
       <_ProwlName>%(_ProwlSource.Identity)</_ProwlName>
       <_ProwlShim>$(MSBuildThisFileDirectory)%(_ProwlSource.ShimProject)</_ProwlShim>
+      <_ProwlNatives>$([MSBuild]::NormalizeDirectory('$(_ProwlShim)', '../../Plugins/runtimes'))</_ProwlNatives>
     </PropertyGroup>
 
     <MSBuild Projects="$(_ProwlShim)" Targets="Restore" Properties="Configuration=$(Configuration);_ProwlRestore=true"
@@ -35,6 +36,9 @@
     <ItemGroup>
       <TfmSpecificPackageFile Include="$(_ProwlDll);$([System.IO.Path]::ChangeExtension('$(_ProwlDll)', '.pdb'));$([System.IO.Path]::ChangeExtension('$(_ProwlDll)', '.xml'))"
                               PackagePath="prowl/$(_ProwlName)/lib/" />
+      <_ProwlNative Remove="@(_ProwlNative)" />
+      <_ProwlNative Include="$(_ProwlNatives)**" Exclude="$(_ProwlNatives)**/*.meta" />
+      <TfmSpecificPackageFile Include="@(_ProwlNative)" PackagePath="prowl/$(_ProwlName)/runtimes/" />
     </ItemGroup>
   </Target>
 
