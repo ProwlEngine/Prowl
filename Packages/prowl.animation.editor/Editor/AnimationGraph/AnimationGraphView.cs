@@ -468,7 +468,7 @@ public sealed class AnimationGraphDomain : GraphDomain<GraphNodeRecord>
 }
 
 /// <summary>One scope of an animation graph as cards: each node's editor fills its card and checks it.</summary>
-internal sealed class AnimationGraphView : GraphView<GraphNodeRecord>
+public sealed class AnimationGraphView : GraphView<GraphNodeRecord>
 {
     /// <summary>A view per graph a sub graph node runs, kept only to draw its thumbnail.</summary>
     private readonly Dictionary<string, AnimationGraphView> _inner = [];
@@ -571,7 +571,7 @@ internal sealed class AnimationGraphView : GraphView<GraphNodeRecord>
 /// The inside of a state machine: a card per state, an arrow per transition. A transition is drawn by
 /// right dragging from one state to another.
 /// </summary>
-internal sealed class AnimationGraphStateView : GraphCanvas
+public sealed class AnimationGraphStateView : GraphCanvas
 {
     private readonly Dictionary<string, GraphStateRecord> _states = [];
 
@@ -861,7 +861,7 @@ internal sealed class AnimationGraphStateView : GraphCanvas
 }
 
 /// <summary>Reads what a running graph is doing for the editor, without changing any of it.</summary>
-internal sealed class AnimationGraphProbe : IGraphProbe
+public sealed class AnimationGraphProbe : IGraphProbe
 {
     private readonly List<Animator> _candidates = [];
     private readonly List<string> _names = [];
