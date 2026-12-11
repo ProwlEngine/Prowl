@@ -4,10 +4,12 @@
 using System;
 using System.Collections.Generic;
 
+using Prowl.Runtime.Diagnostics;
+
 namespace Prowl.Runtime;
 
 /// <summary>Every animator in a scene, advanced in one pass between the Update and LateUpdate phases.</summary>
-public sealed class SceneAnimation
+public sealed class SceneAnimation : SceneModule
 {
     private readonly List<Animator> _animators = [];
     private readonly List<Animator> _scratch = [];
@@ -22,7 +24,15 @@ public sealed class SceneAnimation
 
     internal void Unregister(Animator animator) => _animators.Remove(animator);
 
-    internal void Clear() => _animators.Clear();
+    public override void Dispose() => _animators.Clear();
+
+    // Between the two, so LateUpdate can override a bone with the pose already written. Edit worlds keep their pose.
+    public override void BetweenUpdates()
+    {
+        if (!Scene.IsPlaying) return;
+        using FrameStatScope stats = AnimationModule.s_stat.Scope();
+        Update(Time.DeltaTime);
+    }
 
     /// <summary>Advances every animator. One that throws is reported and skipped, not fatal to the frame.</summary>
     public void Update(float deltaTime)
