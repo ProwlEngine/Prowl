@@ -155,6 +155,8 @@ public sealed class EditorPackageHost : IPackageHost
         {
             s_restorePending = false;
             s_openRestore = manager.RestoreOnOpen();
+            if (s_openRestore != null && !Program.PlayMode && EditorApplication.IsOpeningProject)
+                Modal.Push(new GUI.Popups.PackageRestoreModal(s_openRestore));
         }
         if (s_openRestore == null)
             s_openRestoreSettled = true;

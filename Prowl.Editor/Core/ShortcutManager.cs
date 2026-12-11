@@ -164,7 +164,7 @@ public static class ShortcutManager
     /// </summary>
     public static bool IsPressed(string id)
     {
-        if (IsRebinding) return false;
+        if (IsRebinding || EditorApplication.IsOpeningProject) return false;
 
         // Don't fire shortcuts when Paper has keyboard focus (e.g. text field is active)
         if (EditorApplication.Instance?.PaperInstance?.WantsCaptureKeyboard == true) return false;

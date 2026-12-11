@@ -64,6 +64,9 @@ public partial class EditorApplication : Game
     /// <summary>Whether the project's first scene, or play only start, is still waiting to open.</summary>
     public bool SceneLoadPending => _sceneLoadPending;
 
+    /// <summary>Whether a project is opening, and has no scene to edit or play yet.</summary>
+    public static bool IsOpeningProject => Instance is { _sceneLoadPending: true };
+
     private bool _toldAwaitingRestore;
     private bool _quitRequested;
     private IDisposable? _origamiScope;
@@ -706,16 +709,17 @@ public partial class EditorApplication : Game
         // Check for script recompilation. Not gated behind canProcessAssets while a startup compile is
         // outstanding: the project's first scene load is waiting on that compile, and reimport gating
         // (or an unfocused window) must not be able to strand the editor with no scene open.
-        if (canProcessAssets || ScriptAssemblyManager.AwaitingStartupCompile)
+        // Scripts may use packages, so nothing compiles until those restored on opening are in place.
+        bool awaitingRestore = Packages.EditorPackageHost.AwaitingOpenRestore;
+        if (!awaitingRestore && (canProcessAssets || ScriptAssemblyManager.AwaitingStartupCompile))
         {
             using FrameStatScope scriptStats = EditorFrameStats.Scripts.Scope();
             ScriptAssemblyManager.Update();
         }
 
-        // The project's scene opens only once its scripts have been built, so it is never deserialized
-        // against types that do not exist yet. Play only also waits for the packages restored on opening.
-        bool awaitingRestore = Program.PlayMode && Packages.EditorPackageHost.AwaitingOpenRestore;
-        if (_sceneLoadPending && awaitingRestore && !_toldAwaitingRestore)
+        // The project's scene opens only once its packages are restored and its scripts built, so it is never
+        // deserialized against types that do not exist yet.
+        if (Program.PlayMode && _sceneLoadPending && awaitingRestore && !_toldAwaitingRestore)
         {
             _toldAwaitingRestore = true;
             Runtime.Debug.Log("[Play] Waiting for the project's packages to restore before playing.");
@@ -1977,7 +1981,7 @@ public partial class EditorApplication : Game
     /// <summary>Asks to start play mode. Held if any handler has something outstanding.</summary>
     public static void RequestPlayMode()
     {
-        if (Application.IsPlaying || Instance == null) return;
+        if (Application.IsPlaying || Instance == null || IsOpeningProject) return;
 
         if (Held(entering: true)) return;
 
