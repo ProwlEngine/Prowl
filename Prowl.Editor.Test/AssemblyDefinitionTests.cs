@@ -38,6 +38,20 @@ public class AssemblyDefinitionTests : EditorTestHarness
     }
 
     [Fact]
+    public void MissingReference_NamesTheAssemblyToAdd()
+    {
+        WriteAssemblyDefinition("A", new AssemblyDefinition { Name = "Sea.A" });
+        WriteScript(Path.Combine("A", "a.cs"), "namespace Sea { public class Wave { } }");
+        WriteAssemblyDefinition("B", new AssemblyDefinition { Name = "Sea.B" });
+        WriteScript(Path.Combine("B", "b.cs"), "public class Boat { public Sea.Wave Wave; }");
+
+        ScriptCompiler.CompileResult result = ScriptCompiler.CompileAll(Project);
+
+        Assert.False(result.Success);
+        Assert.Contains("Add it to the references of Sea.B.asmdef", result.Errors);
+    }
+
+    [Fact]
     public void DuplicateAssemblyNames_FailCompileWithClearError()
     {
         WriteAssemblyDefinition("A", new AssemblyDefinition { Name = "Same.Name" });

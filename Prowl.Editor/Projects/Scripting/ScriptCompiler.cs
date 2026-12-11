@@ -220,13 +220,15 @@ public static partial class ScriptCompiler
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {
                 string line = d.ToString();
+                string? hint = MissingReference(d, unit, compileUnits);
+                if (hint != null) line += " " + hint;
                 output.AppendLine(line);
 
                 Microsoft.CodeAnalysis.FileLinePositionSpan span = d.Location.GetMappedLineSpan();
                 diagnostics.Add(new CompileDiagnostic(
                     d.Severity.ToString(), d.Id, span.IsValid ? span.Path : "",
                     span.IsValid ? span.StartLinePosition.Line + 1 : 0, span.IsValid ? span.StartLinePosition.Character + 1 : 0,
-                    d.GetMessage(System.Globalization.CultureInfo.InvariantCulture), unit.Name));
+                    (d.GetMessage(System.Globalization.CultureInfo.InvariantCulture) + " " + hint).TrimEnd(), unit.Name));
                 if (d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
                 {
                     Runtime.Debug.LogError(line);
@@ -259,6 +261,20 @@ public static partial class ScriptCompiler
 
         // Nothing actually rebuilt (a spurious or no-op recompile) means there is nothing to reload.
         return new CompileResult { Success = true, Output = output.ToString(), Errors = errors.ToString(), RequiresReload = anyRecompiled, Diagnostics = diagnostics };
+    }
+
+    // Names the assembly a missing type is in, when the assembly definition only lacks a reference to it.
+    private static string? MissingReference(Microsoft.CodeAnalysis.Diagnostic d, CompilationUnit unit, List<CompilationUnit> units)
+    {
+        if (unit.Source == null || d.Id is not ("CS0103" or "CS0234" or "CS0246") || d.Location.SourceTree is not { } tree) return null;
+        string name = tree.GetText().ToString(d.Location.SourceSpan).Split('.')[^1].Split('<')[0].Trim();
+        if (!Microsoft.CodeAnalysis.CSharp.SyntaxFacts.IsValidIdentifier(name)) return null;
+
+        var declares = new System.Text.RegularExpressions.Regex($@"\b((class|struct|interface|enum|record)\s+|namespace\s+[\w.]*\b){name}\b");
+        CompilationUnit? owner = units.FirstOrDefault(u => u != unit && u.Source != null && (unit.IsEditorOnly || !u.IsEditorOnly)
+            && !unit.AssemblyReferences.Contains(u.Name, StringComparer.OrdinalIgnoreCase)
+            && u.Scripts.Any(s => File.Exists(s) && declares.IsMatch(File.ReadAllText(s))));
+        return owner == null ? null : $"'{name}' is in the assembly {owner.Name}. Add it to the references of {Path.GetFileName(unit.Source.FilePath)}.";
     }
 
     // Every unit a unit references, directly or through others, so a weaver can resolve base types further down.
