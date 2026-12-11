@@ -136,6 +136,7 @@ public static class EditorRegistries
 
         SceneToolManager.Clear();
         s_dropHandlers.Clear();
+        PanelSections.Clear();
 
         s_settingsEntries.Clear();
         Build.TargetRegistry.Shared.ResetToBuiltIns();
@@ -185,6 +186,7 @@ public static class EditorRegistries
                 ScanThumbnailGenerator(type);
                 ScanSceneTool(type);
                 ScanSceneDropHandler(type);
+                PanelSections.Scan(type);
                 ScanProjectSettings(type);
                 Preferences.Scan(type);
                 ScanAssetMenuEntry(type);
