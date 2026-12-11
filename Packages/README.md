@@ -106,25 +106,29 @@ Editors don't offer or install a version outside its range. One already in a pro
 
 ## Releasing
 
-Push a tag that matches `<Version>`. Nothing is published unless the tests pass.
+Push a tag. Nothing is published unless the tests pass.
 
 | Tag | Releases |
 |---|---|
-| `v4.1.0` | The editor, and any unreleased packages |
+| `v1.0-preview-6` | The editor, under its own version, and any unreleased packages |
 | `nuget-v4.1.0` | `Prowl.Runtime` and the Anthology libraries, and any unreleased packages |
 | `pkg/prowl.foo/4.1.0` | One package |
 
+The engine version is the runtime's, `<Version>` in `Directory.Build.props`. The first editor or NuGet release
+with it tags the commit `engine/4.1.0`. Later ones fail if the runtime or Anthology has changed since, so
+bump `<Version>` first. NuGet can skip versions that only the editor released.
+
 Package releases are listed on the `package-index` branch, which editors read. If a run fails, rerun it.
 
-If the tagged commit's workflows differ from `main`'s, push the `pkg/` tags yourself first and wait
-for them to finish.
+If the tagged commit's workflows differ from `main`'s, push the `engine/` tag, then the `pkg/` tags,
+yourself first and wait for them to finish.
 
 ## Hotfixes
 
-1. Branch from the engine's release tag, and change only `Packages/`:
+1. Branch from the engine version's tag, and change only `Packages/`:
 
    ```bash
-   git checkout -b hotfix/prowl.foo v4.1.0
+   git checkout -b hotfix/prowl.foo engine/4.1.0
    ```
 
 2. Make the fix, add `"hotfix": "4.1.0.1"` to its `package.json`, and commit.
