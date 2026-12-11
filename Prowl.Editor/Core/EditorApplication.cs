@@ -2003,7 +2003,7 @@ public partial class EditorApplication : Game
         _dockSpace.Root = root;
     }
 
-    internal void SaveDockLayout()
+    public void SaveDockLayout()
     {
         if (Project.Current == null || Program.PlayMode) return;
         try
