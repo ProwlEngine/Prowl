@@ -13,20 +13,20 @@ using Prowl.Recast.Detour;
 using Prowl.Recast.Detour.Crowd;
 using Prowl.Recast.Detour.TileCache;
 
+using Prowl.Runtime.Diagnostics;
 using Prowl.Vector;
 
 namespace Prowl.Runtime;
 
 /// <summary>
 /// Per-scene navigation state: the registered navmeshes, the query API over them, and (once
-/// agents register) the crowd simulation. Owned by <see cref="Resources.Scene.Navigation"/> the
-/// same way physics state is owned by <see cref="Resources.Scene.Physics"/>.
+/// agents register) the crowd simulation. Each scene has its own.
 /// <para/>
 /// Queries are thread-safe: each takes a pooled Detour query under a read lock, so gameplay
 /// code may path-find from worker threads. Tile mutations take the write lock and invalidate
 /// pooled queries.
 /// </summary>
-public sealed class NavMeshWorld
+public sealed class NavMeshWorld : SceneModule
 {
     private static volatile NavMeshWorldSettings s_defaultSettings = new();
 
@@ -854,6 +854,16 @@ public sealed class NavMeshWorld
     /// critical path). Called by the scene's variable update.
     /// </summary>
     public void Update(float deltaTime) => Update(deltaTime, steer: true);
+
+    // Crowds advance before component Updates, so gameplay code sees fresh agent state.
+    public override void BeforeUpdate()
+    {
+        using FrameStatScope stats = NavigationModule.s_stat.Scope();
+        Update(Time.DeltaTime, steer: Scene.IsPlaying);
+    }
+
+    /// <summary>Waits out in-flight queries.</summary>
+    public override void Dispose() => Clear();
 
     /// <summary>As <see cref="Update(float)"/>, steering crowds only when <paramref name="steer"/>, since steering is gameplay.</summary>
     internal void Update(float deltaTime, bool steer)
