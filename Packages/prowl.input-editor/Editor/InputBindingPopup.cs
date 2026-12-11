@@ -278,8 +278,7 @@ internal sealed class InputBindingPopup
                 AddEntry(action, binding);
             });
 
-        if (_addDevice == InputDevice.XR)
-            InputBindingDisplay.Hint(paper, "ibp_xrhint", "No headset needed. It is added for the right hand, change the hand on the binding after.");
+        _addDevice.Added?.OnGUI(paper, "ibp_added", null);
     }
 
     private void DrawListenArea(Paper paper, InputAction action)
@@ -422,13 +421,7 @@ internal sealed class InputBindingPopup
                 (binding.RequiredDeviceIndex ?? -1) + 1, i => binding.RequiredDeviceIndex = i == 0 ? null : i - 1);
         }
 
-        if (device == InputDevice.XR)
-        {
-            InputBindingDisplay.FieldHeading(paper, "ibp_hand_h", "Hand");
-            InputBindingDisplay.Segmented(paper, "ibp_hand", [new("Left hand"), new("Right hand")],
-                binding.XRHand == XRHand.Left ? 0 : 1, i => binding.XRHand = i == 0 ? XRHand.Left : XRHand.Right);
-            InputBindingDisplay.Hint(paper, "ibp_xrhint", "No headset needed. Pick the hand and the control.");
-        }
+        device.Added?.OnGUI(paper, "ibp_added", binding);
 
         InputBindingDisplay.FieldHeading(paper, "ibp_ctl_h", "Control");
         if (device == InputDevice.Keyboard)
