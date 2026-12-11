@@ -762,7 +762,7 @@ public class DesktopBuildPipeline : BuildPipeline
     {
         DesktopPlan plan = context.GetOutput<DesktopPlan>();
 
-        // Engine-custom natives (e.g. miniaudioex) that NuGet does not provide. The NuGet ones
+        // Engine-custom natives (e.g. openxr_loader) that NuGet does not provide. The NuGet ones
         // (SDL2, soft_oal) are already handled by dotnet publish.
         context.Log("Copying native libraries...");
         CopyEngineNatives(plan.OutputDirectory, plan.Profile.Target, ct);
