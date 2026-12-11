@@ -32,6 +32,7 @@
     <ProjectReference Include="..\Packages\prowl.csg.editor\.build\Prowl.CSG.Editor.csproj" />
     <ProjectReference Include="..\Packages\prowl.animation.editor\.build\Prowl.Animation.Editor.csproj" />
     <ProjectReference Include="..\Packages\prowl.navigation\.build\Prowl.Navigation.Editor.csproj" />
+    <ProjectReference Include="..\Packages\prowl.audio\.build\Prowl.Audio.Editor.csproj" />
   </ItemGroup>
 
   <Import Project="..\Packages\Prowl.Packages.targets" />

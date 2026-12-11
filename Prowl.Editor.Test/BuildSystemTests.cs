@@ -1802,7 +1802,7 @@ public class BuildSystemTests : IDisposable
 
     [Theory]
     [InlineData(PlayerSettingsFiles.Physics)]
-    [InlineData(PlayerSettingsFiles.Audio)]
+    [InlineData("AudioSettings")]
     [InlineData(PlayerSettingsFiles.Time)]
     [InlineData(PlayerSettingsFiles.Assets)]
     [InlineData(PlayerSettingsFiles.TagsAndLayers)]
