@@ -1265,12 +1265,10 @@ public sealed class PackageManager : IDisposable
             : throw new PackageException($"The '{scheme}' source has no catalog to search.");
 
     public PackageOperation? RestoreOnOpen()
-    {
-        if (RestoreMode == RestoreOnOpenMode.Manual) return null;
-        return _packages.Any(p => p.Source == PackageSource.Remote && p.State is FolderState.Missing or FolderState.NeedsRestore)
-            ? RestoreMissing(origin: OperationOrigin.OnOpen)
-            : null;
-    }
+        => RestoresOnOpen ? RestoreMissing(origin: OperationOrigin.OnOpen) : null;
+
+    public bool RestoresOnOpen => RestoreMode != RestoreOnOpenMode.Manual
+        && _packages.Any(p => p.Source == PackageSource.Remote && p.State is FolderState.Missing or FolderState.NeedsRestore);
 
     /// <summary>Whether one of Prowl's packages can be kept at the version installed, or let follow updates again.</summary>
     public static bool CanPin(InstalledPackage package)

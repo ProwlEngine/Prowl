@@ -93,6 +93,11 @@ public sealed class EditorPackageHost : IPackageHost
     /// <summary>Until the restore on open has finished or turned out not to be needed.</summary>
     public static bool AwaitingOpenRestore => !s_openRestoreSettled;
 
+    /// <summary>The restore on open while it runs.</summary>
+    public static PackageOperation? OpenRestore => s_openRestore;
+
+    public static bool WillRestore => s_restorePending && PackageManager.Instance is { RestoresOnOpen: true };
+
     private static readonly HashSet<string> s_askedAbout = new(StringComparer.OrdinalIgnoreCase);
 
     public static int NeedingAttention => PackageManager.Instance == null ? 0 : s_outOfLine;
@@ -119,7 +124,7 @@ public sealed class EditorPackageHost : IPackageHost
             Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: EditorApplication.Instance?.SceneLoadPending == true);
         }
 
-        if (!s_coreUpdatesOffered && s_openRestoreSettled && !Program.BuildMode && !Program.PlayMode && EditorApplication.Instance != null
+        if (!s_coreUpdatesOffered && s_openRestoreSettled && !Program.BuildMode && !Program.PlayMode && EditorApplication.Instance != null && !EditorApplication.IsSplashShown
             && PackageManager.Instance is { IsBusy: false } settled && Project.Current is { } project)
         {
             s_updateCheck ??= settled.CheckForUpdatesAsync([.. settled.Packages.Where(p => p.SourceScheme == "prowl").Select(p => p.Name)], unattended: true);
@@ -155,8 +160,6 @@ public sealed class EditorPackageHost : IPackageHost
         {
             s_restorePending = false;
             s_openRestore = manager.RestoreOnOpen();
-            if (s_openRestore != null && !Program.PlayMode && EditorApplication.IsOpeningProject)
-                Modal.Push(new GUI.Popups.PackageRestoreModal(s_openRestore));
         }
         if (s_openRestore == null)
             s_openRestoreSettled = true;

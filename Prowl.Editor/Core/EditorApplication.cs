@@ -55,6 +55,10 @@ public partial class EditorApplication : Game
     private const double IntroOpenDuration = 1.55; // bars open revealing editor
     private const double IntroDuration = IntroOpenStart + IntroOpenDuration;
     private bool _introClosing; // true = closing phase (bars sliding in)
+    private const double IntroHoldAt = IntroCloseDuration; // waits here, the logo spinning, while the project opens
+    private bool _introHeld;    // the hold is over, or was skipped
+    private bool _introSkipped;
+    private float _introSpin;   // degrees the logo has turned while held
     private bool _launcherWasOpen = true;
     private bool _wasFocused = true;
     private bool _wasCliActive;
@@ -66,6 +70,9 @@ public partial class EditorApplication : Game
 
     /// <summary>Whether a project is opening, and has no scene to edit or play yet.</summary>
     public static bool IsOpeningProject => Instance is { _sceneLoadPending: true };
+
+    /// <summary>Whether the splash is over the editor.</summary>
+    public static bool IsSplashShown => Instance is { } app && app._introTime < IntroDuration;
 
     private bool _toldAwaitingRestore;
     private bool _quitRequested;
@@ -235,7 +242,8 @@ public partial class EditorApplication : Game
             ProjectLauncher.Close();
             _launcherWasOpen = false;
             _introClosing = false;
-            _introTime = IntroDuration + 1; // past the end no animation
+            _introTime = !Program.PlayMode && Packages.EditorPackageHost.WillRestore ? IntroHoldAt // its packages still have to load
+                : IntroDuration + 1; // past the end no animation
         }
         else if (Program.PlayMode)
         {
@@ -632,6 +640,8 @@ public partial class EditorApplication : Game
         if (!ProjectLauncher.IsOpen && !_introClosing && _launcherWasOpen)
         {
             _introTime = 0;
+            _introHeld = _introSkipped = false;
+            _introSpin = 0f;
             _introClosing = true;
             _launcherWasOpen = false;
             if (Project.Current != null)
@@ -983,7 +993,9 @@ public partial class EditorApplication : Game
             // A normal frame is ~16ms; anything above 100ms is a loading stall.
             double introDelta = Math.Min(Time.UnscaledDeltaTime, 0.05);
             _introTime += introDelta;
+            if (!_introHeld && _introTime >= IntroHoldAt) HoldIntro((float)introDelta);
             DrawIntro(paper);
+            if (!_introHeld && _introSpin >= IntroStatusAfter) DrawIntroStatus(paper);
         }
 
         // Cycling tip strip drawn last so it sits on top of both the launcher card
@@ -1370,6 +1382,55 @@ public partial class EditorApplication : Game
         return File.OpenRead(pathToFile);
     }
 
+    // Keeps the splash up until the project's scene opens, then lets the logo finish its turn so it doesn't jump.
+    private void HoldIntro(float delta)
+    {
+        bool waiting = IsOpeningProject && !_introSkipped;
+        float spun = _introSpin + IntroHoldSpeed * delta;
+        bool turned = _introSpin == 0f || MathF.Floor(spun / 360f) > MathF.Floor(_introSpin / 360f);
+        if (!waiting && turned)
+        {
+            _introHeld = true;
+            _introSpin = 0f;
+            return;
+        }
+        _introTime = IntroHoldAt;
+        _introSpin = spun;
+    }
+
+    private void DrawIntroStatus(Paper paper)
+    {
+        Scribe.FontFile? font = EditorTheme.DefaultFont;
+        if (font == null) return;
+
+        const float Width = 360f;
+        float w = paper.ScreenRect.Size.X;
+        float h = paper.ScreenRect.Size.Y;
+        Packages.PackageOperation? restore = Packages.EditorPackageHost.OpenRestore;
+
+        // Takes the clicks that would reach the editor behind.
+        using (paper.Box("intro_hold").PositionType(PositionType.SelfDirected).Position(0, 0).Size(w, h)
+            .Layer(Layer.Overlay + 1).StopEventPropagation().Enter())
+        using (paper.Column("intro_status").PositionType(PositionType.SelfDirected)
+            .Position((w - Width) / 2f, h / 2f + 130f).Width(Width).Height(UnitValue.Auto).Gap(12).Enter())
+        {
+            paper.Box("intro_state").Height(18).IsNotInteractable()
+                .Text(restore?.Status is { Length: > 0 } status ? status
+                    : Loc.Get(Packages.EditorPackageHost.AwaitingOpenRestore ? "pkg.open_title" : "pkg.open_compiling"), font)
+                .TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter).TextTruncate();
+
+            float progress = restore?.Progress ?? 0f;
+            Origami.ProgressBar(paper, "intro_bar", Math.Max(progress, 0f)).Thickness(4).Indeterminate(progress <= 0f).Show();
+
+            using (paper.Row("intro_actions").Height(UnitValue.Auto).JustifyContent(LayoutJustification.Center).Enter())
+                Origami.Button(paper, "intro_skip", Loc.Get("pkg.open_skip"), () =>
+                    {
+                        _introSkipped = true;
+                        Packages.EditorPackageHost.OpenRestore?.Cancel();
+                    }).Small().Outline().Disabled(_introSkipped).Show();
+        }
+    }
+
     private void DrawIntro(Paper paper)
     {
         float w = paper.ScreenRect.Size.X;
@@ -1418,7 +1479,7 @@ public partial class EditorApplication : Game
                 }
 
                 if (time >= IntroBrandStart && brandFade > 0f)
-                    DrawIntroBrand(canvas, w / 2f, h / 2f, (float)(time - IntroBrandStart), brandFade, font);
+                    DrawIntroBrand(canvas, w / 2f, h / 2f, (float)(time - IntroBrandStart), _introSpin, brandFade, font);
             }));
     }
 
@@ -1431,11 +1492,13 @@ public partial class EditorApplication : Game
     private const float TextEnd = 3.2f;
     private const float SpinStartScale = 1.8f; // logo size while spinning, relative to its lockup size
     private const float TextStartBlur = 18f;
+    private const float IntroHoldSpeed = 252f;  // degrees a second, SpinAngle's own speed at the hold
+    private const float IntroStatusAfter = 90f; // degrees turned before saying what is loading
 
     // The intro brand lockup: the Prowl logo to the LEFT of the PROWL wordmark, the pair centered on (cx, cy).
     // The logo spins in about its vertical axis at the screen center, shrinks, then slides aside while the
     // wordmark fades in under a clearing blur that sits between the text and the logo.
-    private static void DrawIntroBrand(Prowl.Quill.Canvas canvas, float cx, float cy, float time, float fade, Scribe.FontFile? font)
+    private static void DrawIntroBrand(Prowl.Quill.Canvas canvas, float cx, float cy, float time, float spin, float fade, Scribe.FontFile? font)
     {
         const string Word = "PROWL";
         const float LetterSpacing = 10f, Gap = 8f;
@@ -1474,7 +1537,7 @@ public partial class EditorApplication : Game
             }
         }
 
-        float angle = SpinAngle(time);
+        float angle = SpinAngle(time) + spin;
         float facing = MathF.Cos(angle * MathF.PI / 180f);
         float width = MathF.Abs(facing);
         if (width < 0.01f) return;
