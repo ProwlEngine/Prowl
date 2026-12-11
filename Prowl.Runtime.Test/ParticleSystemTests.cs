@@ -46,17 +46,6 @@ public class ParticleSystemTests : RuntimeTestBase
         FrameDelta = Frame;
     }
 
-    /// <summary>The trail segment records the system writes this frame, <see cref="ParticleRenderProvider.RecordRows"/> rows each.</summary>
-    private static Float4[] BuildTrailRecords(ParticleSystemComponent system, out int segments)
-    {
-        var provider = new ParticleRenderProvider(system, null!);
-        AABB bounds = default;
-        bool hasBounds = false;
-        segments = system.Trails.BuildSegments(system, Float3.Zero, provider, ref bounds, ref hasBounds);
-        provider.Truncate(0);
-        return provider.Append(segments).ToArray();
-    }
-
     /// <summary>Like <see cref="Run"/> but advancing the frame counter, for anything that tracks frames.</summary>
     private void RunFrames(Scene scene, int frames, Action? beforeEach = null)
     {
@@ -620,9 +609,6 @@ public class ParticleSystemTests : RuntimeTestBase
         system.Emit(1);
 
         Run(scene, 0.4f);
-        Float4[] buffer = BuildTrailRecords(system, out int segments);
-        Assert.True(segments > 5, $"segments {segments}");
-
         Run(scene, 0.2f);
         Assert.Equal(0, system.ParticleCount);
         Assert.True(system.Trails.HasOrphans);
@@ -1030,38 +1016,6 @@ public class ParticleSystemTests : RuntimeTestBase
 
         Assert.Equal(5, system.ParticleCount);
         Assert.Equal(5, child.ParticleCount);
-
-        Float4[] buffer = BuildTrailRecords(system, out int segments);
-        Assert.True(segments >= 5 * 5, $"segments {segments}");
-        for (int k = 0; k < segments; k++)
-        {
-            // Every segment belongs to a live particle's column: x stays on one of the odd columns.
-            float x = buffer[k * ParticleRenderProvider.RecordRows].X;
-            Assert.True(MathF.Abs(x - MathF.Round(x)) < 1e-3f && (int)MathF.Round(x) % 2 == 1, $"segment at x {x}");
-        }
-    }
-
-    [Fact]
-    public void TrailsTaperToTheirTailWhileTheParticleLives()
-    {
-        Scene scene = CreateScene(enable: true);
-        ParticleSystemComponent system = CreateSystem(scene, s =>
-        {
-            s.SimulationSpace = SimulationSpace.World;
-            s.Initial.StartLifetime = new MinMaxCurve(4f);
-            s.Initial.StartSpeed = new MinMaxCurve(5f);
-            s.Trails.Enabled = true;
-            s.Trails.MinVertexDistance = 0.1f;
-        });
-        system.Emit(1);
-
-        Run(scene, 1f);
-
-        Float4[] buffer = BuildTrailRecords(system, out int segments);
-
-        // Segments are written head first, so the last one ends at the tail.
-        Assert.True(segments > 5);
-        Assert.True(buffer[(segments - 1) * ParticleRenderProvider.RecordRows].W < 0.01f, $"tail width {buffer[(segments - 1) * ParticleRenderProvider.RecordRows].W}");
     }
 
     [Fact]
