@@ -75,6 +75,7 @@ public enum P
 }
 
 /// <summary>One overridden value on an instance node: which layer and which property.</summary>
+[MovedFrom("Prowl.Runtime")]
 public record struct OverrideKey
 {
     public string Breakpoint;
@@ -240,6 +241,7 @@ public static class Props
 }
 
 /// <summary>Property values that apply under one breakpoint (null for every size) and one interaction state.</summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class StyleLayer
 {
     public string Breakpoint;
@@ -249,6 +251,7 @@ public sealed class StyleLayer
     public StyleLayer Clone() => new() { Breakpoint = Breakpoint, State = State, Values = new Dictionary<P, object>(Values) };
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class Interaction
 {
     public InteractionTrigger Trigger;
@@ -263,6 +266,7 @@ public sealed class Interaction
 }
 
 /// <summary>A named value the UI reads and interactions change. Declared on a layer it belongs to that layer, so every instance of a component gets its own.</summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class Variable
 {
     public string Name = "value";
@@ -277,6 +281,7 @@ public sealed class Variable
 }
 
 /// <summary>Drives one property from a variable.</summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class Binding
 {
     public P Prop;
@@ -292,6 +297,7 @@ public sealed class Binding
     public Binding Clone() => new() { Prop = Prop, Variable = Variable, Mode = Mode, A = A, B = B, Compare = Compare, InMin = InMin, InMax = InMax };
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class DesignNode
 {
     public string Id = NewId();
@@ -463,6 +469,7 @@ public sealed class DesignNode
 }
 
 /// <summary>A breakpoint. Layers and overrides refer to it by <see cref="Id"/>, so renaming never touches them.</summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class NamedBreakpoint
 {
     public string Id = DesignNode.NewId();
@@ -473,6 +480,7 @@ public sealed class NamedBreakpoint
     public NamedBreakpoint Clone() => new() { Id = Id, Name = Name, Range = Range, Tint = Tint };
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class Device
 {
     public string Name;
@@ -485,6 +493,7 @@ public sealed class Device
     public Device Clone() => new() { Name = Name, Width = Width, Height = Height, Shown = Shown, SafeLeft = SafeLeft, SafeTop = SafeTop, SafeRight = SafeRight, SafeBottom = SafeBottom };
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class DesignScreen
 {
     public string Id = DesignNode.NewId();
@@ -521,6 +530,7 @@ public sealed class DesignScreen
 /// What the designer and the player work on: one screen, the roots of the components its instances copy, the project's
 /// breakpoints and the screen's variables. Built from a <see cref="UIAsset"/>, never saved itself.
 /// </summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class DesignDocument
 {
     public List<DesignScreen> Screens = new();

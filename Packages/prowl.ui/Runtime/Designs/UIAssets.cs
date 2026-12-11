@@ -44,9 +44,11 @@ public static class ScreenBreakpoints
 /// A designed tree of UI layers, with the fonts and images it names and the components its instances copy. A
 /// <see cref="Screen"/> is what a <see cref="PaperSurface"/> plays, a <see cref="UIComponent"/> is a piece screens reuse.
 /// </summary>
+[MovedFrom("Prowl.Runtime")]
 public abstract class UIAsset : Asset
 {
     [Serializable]
+    [MovedFrom("Prowl.Runtime")]
     public class NamedImage
     {
         public string Name = string.Empty;
@@ -54,6 +56,7 @@ public abstract class UIAsset : Asset
     }
 
     [Serializable]
+    [MovedFrom("Prowl.Runtime")]
     public class NamedFont
     {
         public string Name = string.Empty;
@@ -270,6 +273,7 @@ public abstract class UIAsset : Asset
 
 /// <summary>One designed UI screen, the asset a <see cref="PaperSurface"/> plays. Go to screen interactions open other screens.</summary>
 [CreateAssetMenu("Screen", Extension = ".screen", Order = 1250)]
+[MovedFrom("Prowl.Runtime")]
 public sealed class Screen : UIAsset
 {
     public float ReferenceWidth = 1920;
@@ -326,6 +330,7 @@ public sealed class Screen : UIAsset
 
 /// <summary>A reusable piece of UI. Instances placed in screens and other components follow every change made to it.</summary>
 [CreateAssetMenu("UI Component", Extension = ".uicomponent", Order = 1251)]
+[MovedFrom("Prowl.Runtime")]
 public sealed class UIComponent : UIAsset
 {
     public UIComponent() : base("UI Component")
