@@ -75,13 +75,13 @@ public class TextureSheetAnimationModule : ParticleSystemModule
     /// Tiles, frames per cycle and blending, for the shader. Blending is 1 to wrap into the first frame, or
     /// 2 when the animation plays once over the particle's life and must hold its last frame.
     /// </summary>
-    public Float4 ShaderParams => Enabled && Columns * Rows > 1
+    internal Float4 ShaderParams => Enabled && Columns * Rows > 1
         ? new Float4(Columns, Rows, FramesPerCycle, !FrameBlending ? 0f : PlaysOnce ? 2f : 1f)
         : new Float4(1f, 1f, 1f, 0f);
 
     private bool PlaysOnce => IsLifetime && Cycles <= 1;
 
-    public void Apply(ref Particle p, float age, float speed)
+    internal void Apply(ref Particle p, float age, float speed)
     {
         if (Columns * Rows <= 1)
         {

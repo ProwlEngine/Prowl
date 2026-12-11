@@ -301,7 +301,7 @@ public class ParticleSystemComponent : Component, IRenderSync
     private bool IsInPlayingWorld => IsInWorld && Scene.IsPlaying;
 
     internal double SimulationTime => _simTime;
-    public int Capacity => _particles.Length;
+    internal int Capacity => _particles.Length;
 
     /// <summary>Collisions found during the last simulated frame.</summary>
     public IReadOnlyList<ParticleCollisionEvent> CollisionEvents => _collisionEvents;
@@ -615,7 +615,7 @@ public class ParticleSystemComponent : Component, IRenderSync
     }
 
     /// <summary>Records that a camera sees the system this frame, which keeps a culled system simulating.</summary>
-    public void MarkVisible() => _lastVisibleFrame = Time.FrameCount;
+    internal void MarkVisible() => _lastVisibleFrame = Time.FrameCount;
 
     bool IRenderSync.Sync(RenderWorld world)
     {
@@ -1148,7 +1148,7 @@ public class ParticleSystemComponent : Component, IRenderSync
     /// particles never lag a transform that moved late in the frame. Changing the simulation space carries
     /// live particles over so they stay put in the world.
     /// </summary>
-    public void RefreshSpaces()
+    internal void RefreshSpaces()
     {
         Transform t = Transform;
         Float3 position = t.Position;

@@ -90,7 +90,7 @@ public class TrailModule : ParticleSystemModule
     // Scratch for one trail's points, oldest first, while its segments are built.
     private Float3[] _scratchPos = Array.Empty<Float3>();
 
-    public bool HasOrphans => _orphans.Count > 0;
+    internal bool HasOrphans => _orphans.Count > 0;
 
     /// <summary>
     /// Drops every trail when <see cref="MaxPoints"/> changed, since live slots are laid out for the old

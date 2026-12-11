@@ -124,7 +124,7 @@ public class ShapeModule : ParticleSystemModule
     public Float4x4 ShapeMatrix => Float4x4.CreateTRS(Position, Quaternion.FromEuler(Rotation), Scale);
 
     /// <summary>Picks a spawn point and start direction in emitter space.</summary>
-    public void Sample(System.Random random, out Float3 position, out Float3 direction)
+    internal void Sample(System.Random random, out Float3 position, out Float3 direction)
     {
         if (!Enabled)
         {

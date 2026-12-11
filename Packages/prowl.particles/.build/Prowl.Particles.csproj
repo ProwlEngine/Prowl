@@ -2,5 +2,9 @@
   <PropertyGroup>
     <ProwlAssemblyFolder>Runtime</ProwlAssemblyFolder>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Prowl.Runtime.Test" />
+    <InternalsVisibleTo Include="Prowl.Editor.Test" />
+  </ItemGroup>
   <Import Project="../../Prowl.Package.targets" />
 </Project>
