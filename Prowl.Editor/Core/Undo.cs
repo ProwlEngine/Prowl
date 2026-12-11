@@ -40,7 +40,7 @@ public readonly struct UndoOwner : IEquatable<UndoOwner>
 
     /// <summary>The prefab being edited, which keeps its own dirty flag.</summary>
     /// <summary>The isolated session open over the edit world, such as a prefab being edited.</summary>
-    internal static UndoOwner OfSession => new(OwnerKind.Session);
+    public static UndoOwner OfSession => new(OwnerKind.Session);
 
     /// <summary>A file written straight to disk. Keys a step for dropping and marks nothing.</summary>
     public static UndoOwner OfAssetFile(Guid asset) => new(OwnerKind.AssetFile, asset);
