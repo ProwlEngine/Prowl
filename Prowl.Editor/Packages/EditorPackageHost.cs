@@ -39,6 +39,7 @@ public sealed class EditorPackageHost : IPackageHost
         s_nextCheck = DateTime.UtcNow;
         s_check = null;
         s_coreUpdatesOffered = false;
+        s_updateCheck = null;
         s_askedAbout.Clear();
         s_chainRestores.Clear();
         lock (s_failuresTold) s_failuresTold.Clear();
@@ -46,6 +47,7 @@ public sealed class EditorPackageHost : IPackageHost
     }
 
     private static bool s_coreUpdatesOffered;
+    private static Task? s_updateCheck;
 
     private static void OfferCoreUpdates(PackageManager manager, Project project)
     {
@@ -117,11 +119,15 @@ public sealed class EditorPackageHost : IPackageHost
             Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: EditorApplication.Instance?.SceneLoadPending == true);
         }
 
-        if (!s_coreUpdatesOffered && s_openRestoreSettled && !Program.BuildMode && EditorApplication.Instance != null
+        if (!s_coreUpdatesOffered && s_openRestoreSettled && !Program.BuildMode && !Program.PlayMode && EditorApplication.Instance != null
             && PackageManager.Instance is { IsBusy: false } settled && Project.Current is { } project)
         {
-            s_coreUpdatesOffered = true;
-            OfferCoreUpdates(settled, project);
+            s_updateCheck ??= settled.CheckForUpdatesAsync([.. settled.Packages.Where(p => p.SourceScheme == "prowl").Select(p => p.Name)], unattended: true);
+            if (s_updateCheck.IsCompleted)
+            {
+                s_coreUpdatesOffered = true;
+                OfferCoreUpdates(settled, project);
+            }
         }
 
         if (DateTime.UtcNow < s_nextCheck || PackageManager.Instance is not { } manager) return;
