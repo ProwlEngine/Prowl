@@ -364,23 +364,21 @@ public class ScriptEditorWindow : DockPanel
     public override string Title => "Scripts";
     public override string Icon => EditorIcons.Code;
 
-    static ScriptEditorWindow()
+    /// <summary>Saves the open scripts with changes, and returns the toast label. Auto save leaves scripts alone, since every write recompiles.</summary>
+    internal static string? SaveAll()
     {
-        // Auto save leaves scripts alone, since every write recompiles.
-        SaveManager.OnSave += () =>
-        {
-            if (s_window == null || SaveManager.IsAutoSave) return null;
-            var saved = new List<string>();
-            foreach (ScriptTab tab in s_window._tabs)
-                if (tab.Editor.IsDirty && Save(tab)) saved.Add(tab.Name);
-            return saved.Count == 0 ? null : Loc.Get("save.script", new { name = string.Join(", ", saved) });
-        };
-        SaveManager.CollectUnsaved += unsaved =>
-        {
-            if (s_window == null) return;
-            foreach (ScriptTab tab in s_window._tabs)
-                if (tab.Editor.IsDirty) unsaved.Add(Loc.Get("save.script", new { name = tab.Name }));
-        };
+        if (s_window == null || SaveManager.IsAutoSave) return null;
+        var saved = new List<string>();
+        foreach (ScriptTab tab in s_window._tabs)
+            if (tab.Editor.IsDirty && Save(tab)) saved.Add(tab.Name);
+        return saved.Count == 0 ? null : Loc.Get("save.script", new { name = string.Join(", ", saved) });
+    }
+
+    internal static void CollectUnsaved(List<string> unsaved)
+    {
+        if (s_window == null) return;
+        foreach (ScriptTab tab in s_window._tabs)
+            if (tab.Editor.IsDirty) unsaved.Add(Loc.Get("save.script", new { name = tab.Name }));
     }
 
     public ScriptEditorWindow()
@@ -788,17 +786,17 @@ public class ScriptEditorWindow : DockPanel
     }
 
     /// <summary>Names of the open scripts inside <paramref name="folder"/> that have changes not saved yet.</summary>
-    internal static IReadOnlyList<string> UnsavedFilesIn(string folder)
-        => s_window == null ? [] : [.. s_window._tabs.Where(t => t.Editor.IsDirty && IsInside(t.Path, folder)).Select(t => t.Name)];
-
-    /// <summary>Saves the open scripts inside <paramref name="folder"/> that have unsaved changes. Returns the names of any that could not be saved.</summary>
-    internal static IReadOnlyList<string> SaveFilesIn(string folder)
+    internal static void CollectUnsavedIn(string folder, List<string> unsaved)
     {
-        if (s_window == null) return [];
-        var failed = new List<string>();
+        if (s_window != null) unsaved.AddRange(s_window._tabs.Where(t => t.Editor.IsDirty && IsInside(t.Path, folder)).Select(t => t.Name));
+    }
+
+    /// <summary>Saves the open scripts inside <paramref name="folder"/> that have unsaved changes, adding the names of any that could not be saved.</summary>
+    internal static void SaveIn(string folder, List<string> failed)
+    {
+        if (s_window == null) return;
         foreach (ScriptTab tab in s_window._tabs)
             if (tab.Editor.IsDirty && IsInside(tab.Path, folder) && !Save(tab)) failed.Add(tab.Name);
-        return failed;
     }
 
     private static bool IsInside(string path, string folder) => Path.IsPathRooted(path) && Project.IsInside(path, folder);

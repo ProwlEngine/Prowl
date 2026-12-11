@@ -35,7 +35,6 @@ internal static class ScriptWorkspaces
         s_style = style;
         foreach (Entry entry in s_entries.Values) entry.Workspace.SetOptions(style);
     }
-    private static bool s_hooked;
 
     /// <summary>Raised after a compile refreshed the workspaces, so editors on the fallback can move to their real unit.</summary>
     public static event Action? Refreshed;
@@ -43,7 +42,6 @@ internal static class ScriptWorkspaces
     /// <summary>The workspace a script belongs to, and whether it is the real unit or the fallback.</summary>
     public static CSharpWorkspace Get(string scriptPath, out bool isFallback)
     {
-        Hook();
         if (!ScriptAssemblyManager.IsCompiling && ScriptEditors.ContextOf(scriptPath) is { } context)
         {
             isFallback = false;
@@ -61,14 +59,7 @@ internal static class ScriptWorkspaces
         return fallback.Workspace;
     }
 
-    private static void Hook()
-    {
-        if (s_hooked) return;
-        s_hooked = true;
-        ScriptAssemblyManager.CompileFinished += _ => Refresh();
-    }
-
-    private static void Refresh()
+    internal static void Refresh()
     {
         if (Project.Current == null) return;
 

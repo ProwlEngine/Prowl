@@ -25,6 +25,9 @@ public static class EditorSetup
 
     private static DialogModal? s_dialog;
 
+    /// <summary>Draws extra rows after the scale, such as a package's own settings.</summary>
+    public static event Action<Paper>? ExtraRows;
+
     [MenuItem("Window/General/Editor Setup", priority: 8)]
     public static void Show()
     {
@@ -93,7 +96,7 @@ public static class EditorSetup
                             }, height: 24f);
                 });
 
-                ScriptEditors.Current?.DrawSetup(paper);
+                ExtraRows?.Invoke(paper);
 
                 PreferencesPanel.DrawThemePresets(paper, font, s, s.Theme, saveButtons: false);
             }
