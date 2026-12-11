@@ -233,6 +233,9 @@ public class Camera : Component
     /// </summary>
     public float EV100 = 14f;
 
+    /// <summary>Draws cameras somewhere other than the screen, or null.</summary>
+    public static ICameraOutputProvider? OutputProvider { get; set; }
+
     /// <summary>
     /// The headset eyes this camera renders while XR is running. A perspective camera with no <see cref="Target"/>
     /// renders both eyes from its transform, which stands for the head, into the headset.
@@ -478,10 +481,25 @@ public class Camera : Component
             return;
         }
 
+        if (options.Kind == ViewKind.Game && OutputProvider is { } output && output.TryGetTarget(this, out Graphite.Framebuffer? outputTarget))
+        {
+            if (outputTarget != null)
+            {
+                RenderView outputView = BuildView(world, outputTarget, options.Kind);
+                outputView.Features = BuildFeatures(options.Features);
+                outputView.Keywords = options.Keywords;
+                Graphics.AddView(outputView);
+                NoteDrawn(outputView);
+            }
+            if (framebuffer != null) output.Present(this, framebuffer);
+            return;
+        }
+
         if (framebuffer == null) return;
 
         RenderView view = BuildView(world, framebuffer, options.Kind);
         XR.CoverMirror(framebuffer, view.Viewport);
+        OutputProvider?.ScreenViewAdded(framebuffer, view.Viewport);
         if (options.DependsOn != null) view.DependsOn.AddRange(options.DependsOn);
         bool gizmos = options.DisplayGizmos && Debug.GizmosEnabled;
         view.Features = BuildFeatures(gizmos ? WithGizmos(options.Features) : options.Features);
@@ -535,7 +553,9 @@ public class Camera : Component
         // A two layer target is the headset's eyes, each layer drawn from its eye with the camera as the head
         if (stereo)
         {
-            view.Camera = new ViewCamera([EyeLayer(XR.GetEyeView(XR.EyeDrawnInLayer(this, 0))), EyeLayer(XR.GetEyeView(XR.EyeDrawnInLayer(this, 1)))], NearClipPlane, FarClipPlane);
+            view.Camera = OutputProvider is { } provider
+                ? new ViewCamera([provider.GetLayer(this, 0), provider.GetLayer(this, 1)], NearClipPlane, FarClipPlane)
+                : new ViewCamera([EyeLayer(XR.GetEyeView(XR.EyeDrawnInLayer(this, 0))), EyeLayer(XR.GetEyeView(XR.EyeDrawnInLayer(this, 1)))], NearClipPlane, FarClipPlane);
             return view;
         }
         view.Camera = new ViewCamera(new ViewLayer
