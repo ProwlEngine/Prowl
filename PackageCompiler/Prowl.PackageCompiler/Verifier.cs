@@ -36,10 +36,13 @@ public static class Verifier
             void Fail(string message) => errors.Add($"{info.Name}: {message}");
 
             if (info.Name != Path.GetFileName(p.Folder)) Fail($"the folder is named {Path.GetFileName(p.Folder)}.");
-            if (info.Hotfix is { } hotfix && (!PackageVersion.TryParse(hotfix, out PackageVersion h) || h.Revision == 0 || hotfix.Split('.').Length != 4))
-                Fail($"the hotfix '{hotfix}' is not the engine version with a fourth number, as in {engine}.1.");
-            else if (PackageVersion.ParseOrNull(info.Hotfix) is { } ahead && !PackageInfo.IsHotfixOf(info.Hotfix!, engine) && ahead > PackageVersion.ParseOrNull(engine)!.Value)
-                Fail($"the hotfix {info.Hotfix} is for a newer engine than {engine}.");
+            if (info.Hotfix is { } hotfix)
+            {
+                if (PackageInfo.EngineOfHotfix(hotfix) is not { } fixes) Fail($"the hotfix '{hotfix}' is not the engine version and another number, as in {engine}.1.");
+                else if (fixes > PackageVersion.ParseOrNull(engine)!.Value) Fail($"the hotfix {hotfix} is for a newer engine than {engine}.");
+            }
+            if (!SemRange.TryParse(info.Engine, out _)) Fail($"prowl.engine '{info.Engine}' is not a version range.");
+            else if (!SemRange.Allows(info.Engine, engine)) Fail($"prowl.engine '{info.Engine}' leaves out this engine, {engine}.");
             if (info.Kind is not (PackageInfo.RuntimeKind or PackageInfo.EditorKind)) Fail($"unknown prowl.kind '{info.Kind}'.");
 
             foreach (string dependency in info.Dependencies.Where(d => d.Value.StartsWith("prowl:", StringComparison.Ordinal)).Select(d => d.Key))
@@ -69,7 +72,7 @@ public static class Verifier
 
             string tag = PackageRepo.TagOf(info);
             if (strict && repo.Commit(tag) != null && !repo.MatchesTag(p, tag))
-                Fail($"changed since {tag} was released. Set a new hotfix.");
+                Fail($"changed since {tag} was released. Bump the engine version, or set a new hotfix on that release's branch.");
         }
 
         var defaults = repo.Defaults();

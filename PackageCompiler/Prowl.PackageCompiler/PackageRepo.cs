@@ -82,9 +82,6 @@ public sealed class PackageRepo
         }
     }
 
-    /// <summary>The packages whose current version has no release tag yet.</summary>
-    public IEnumerable<RepoPackage> Unreleased() => Packages().Where(p => Commit(TagOf(p.Info)) == null);
-
     /// <summary>Removes the hotfixes of engine versions older than this one, and names their packages.</summary>
     public List<string> ClearHotfixes()
     {
@@ -92,8 +89,7 @@ public sealed class PackageRepo
         var cleared = new List<string>();
         foreach (RepoPackage package in Packages())
         {
-            if (!PackageVersion.TryParse(package.Info.Hotfix, out PackageVersion h)
-                || PackageVersion.ParseOrNull($"{h.Major}.{h.Minor}.{h.Patch}")!.Value.CompareTo(engine) >= 0) continue;
+            if (package.Info.Hotfix is not { } hotfix || PackageInfo.EngineOfHotfix(hotfix) is not { } fixes || fixes.CompareTo(engine) >= 0) continue;
 
             string path = Path.Combine(package.Folder, "package.json");
             File.WriteAllText(path, Regex.Replace(File.ReadAllText(path), """,\s*"hotfix"\s*:\s*"[^"]*"|"hotfix"\s*:\s*"[^"]*"\s*,\s*""", ""));
@@ -110,6 +106,8 @@ public sealed class PackageRepo
         try
         {
             using Process process = Process.Start(start)!;
+            // Git stalls once an unread pipe is full.
+            process.BeginErrorReadLine();
             string output = process.StandardOutput.ReadToEnd();
             process.WaitForExit();
             return process.ExitCode == 0 ? output.Trim() : null;

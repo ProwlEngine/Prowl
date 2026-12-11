@@ -45,7 +45,7 @@ public static class Packer
         if (root["dependencies"] is JsonObject dependencies)
             foreach (JsonObject dependency in dependencies.Select(d => d.Value).OfType<JsonObject>())
                 if (dependency["source"]?.GetValue<string>() == "prowl:" && dependency["range"] == null)
-                    dependency["range"] = info.Engine;
+                    dependency["range"] = info.DefaultRange;
         return Encoding.UTF8.GetBytes(root.ToJsonString(s_indented) + "\n");
     }
 
