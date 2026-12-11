@@ -2064,7 +2064,7 @@ public sealed class SceneSection
     public SceneLighting Lighting
     {
         get => _lighting;
-        internal set
+        set
         {
             // Renderers still on the replaced lighting resolve their placement again.
             _lighting.MarkChanged();
