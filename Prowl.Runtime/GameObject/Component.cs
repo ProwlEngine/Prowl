@@ -383,10 +383,10 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     public virtual void OnDisable() { }
 
     /// <summary>Adds this component to its world's registries as it enables there, before any gameplay gate.</summary>
-    internal virtual void JoinWorld(Scene world) { }
+    protected internal virtual void JoinWorld(Scene world) { }
 
     /// <summary>The other half of <see cref="JoinWorld"/>, as the component disables or leaves the world.</summary>
-    internal virtual void LeaveWorld(Scene world) { }
+    protected internal virtual void LeaveWorld(Scene world) { }
 
     // The world whose registries this component is in, so it joins and leaves each one once.
     internal Scene? _joinedWorld;

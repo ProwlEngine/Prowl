@@ -44,12 +44,12 @@ public sealed class WindZone : Component
     private static readonly string[] s_paramUniforms =
         ["_WindZoneParams0", "_WindZoneParams1", "_WindZoneParams2", "_WindZoneParams3"];
 
-    internal override void JoinWorld(Scene world)
+    protected internal override void JoinWorld(Scene world)
     {
         if (!world._windZoneList.Contains(this)) world._windZoneList.Add(this);
     }
 
-    internal override void LeaveWorld(Scene world) => world._windZoneList.Remove(this);
+    protected internal override void LeaveWorld(Scene world) => world._windZoneList.Remove(this);
 
     /// <summary>Wind velocity this zone applies at a world position, using the current time.</summary>
     public Float3 SampleWind(Float3 worldPosition) => SampleWind(worldPosition, Time.TimeSinceStartup);

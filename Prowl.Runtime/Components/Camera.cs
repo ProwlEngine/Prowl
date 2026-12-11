@@ -286,13 +286,13 @@ public class Camera : Component
             disposable.Dispose();
     }
 
-    internal override void JoinWorld(Scene world)
+    protected internal override void JoinWorld(Scene world)
     {
         if (!world._cameras.Contains(this)) world._cameras.Add(this);
         MainCameraChanged();
     }
 
-    internal override void LeaveWorld(Scene world)
+    protected internal override void LeaveWorld(Scene world)
     {
         world._cameras.Remove(this);
         MainCameraChanged();

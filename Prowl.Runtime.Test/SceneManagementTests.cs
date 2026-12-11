@@ -772,8 +772,8 @@ public class SceneManagementTests : RuntimeTestBase
     private sealed class JoinCounter : Component
     {
         public int Joins, Leaves;
-        internal override void JoinWorld(Scene world) => Joins++;
-        internal override void LeaveWorld(Scene world) => Leaves++;
+        protected internal override void JoinWorld(Scene world) => Joins++;
+        protected internal override void LeaveWorld(Scene world) => Leaves++;
     }
 
     private sealed class DisableOther : Component

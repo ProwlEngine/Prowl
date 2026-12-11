@@ -264,9 +264,9 @@ public class SortingGroup : Component
     [System.NonSerialized] private SortGroupLevel[]? _chain, _outerChain;
     [System.NonSerialized] private SortGroupLevel _level;
 
-    internal override void JoinWorld(Scene world) => world._sortingGroupCount++;
+    protected internal override void JoinWorld(Scene world) => world._sortingGroupCount++;
 
-    internal override void LeaveWorld(Scene world) => world._sortingGroupCount--;
+    protected internal override void LeaveWorld(Scene world) => world._sortingGroupCount--;
 
     public override void OnEnable() => WakeMembers();
 
