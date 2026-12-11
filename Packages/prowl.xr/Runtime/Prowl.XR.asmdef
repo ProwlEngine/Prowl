@@ -1,6 +1,8 @@
 {
   "name": "Prowl.XR",
-  "references": [],
+  "references": [
+    "Prowl.UI"
+  ],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": true,
