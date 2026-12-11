@@ -384,7 +384,7 @@ public sealed class NavMeshWorld : SceneModule
         }
         // A mutation can leave tiles queued (added tiles rebuild lazily, obstacle edits queue
         // requests), so hand the instance to the pump regardless of what the caller did.
-        instance._cachePending = true;
+        instance.CachePending = true;
         instance.InvalidateLinkIds();
         NavMeshChanged?.Invoke();
         return true;
@@ -890,7 +890,7 @@ public sealed class NavMeshWorld : SceneModule
         lock (_instancesLock)
         {
             foreach (NavMeshInstance instance in _instances)
-                if (instance._cachePending)
+                if (instance.CachePending)
                     _cachePumpScratch.Add(instance);
         }
 
@@ -918,7 +918,7 @@ public sealed class NavMeshWorld : SceneModule
             NavMeshChanged?.Invoke();
             if (upToDate)
             {
-                instance._cachePending = false;
+                instance.CachePending = false;
                 NavMeshSettled?.Invoke();
             }
         }
@@ -937,7 +937,7 @@ public sealed class NavMeshWorld : SceneModule
     // on that forever would never apply the swap and would grow the queue with every rebuild, so
     // after this many passes the swap pays the inline drain instead. Sized past a normal carve,
     // which settles in a few frames at MaxTileUpdatesPerFrame.
-    internal const int MaxTileSwapWaits = 8;
+    public const int MaxTileSwapWaits = 8;
 
     // Set while a deferred swap runs. A swap requested from inside one (a NavMeshChanged handler) is
     // queued behind it rather than applied, since the older swaps still queued would revert it.
@@ -980,7 +980,7 @@ public sealed class NavMeshWorld : SceneModule
             (NavMeshInstance instance, Action apply, int waits) = _deferredTileSwaps.Dequeue();
             if (instance.Retired) continue; // its navmesh is gone; the batch has nothing to land on
 
-            if (instance._cachePending && waits < MaxTileSwapWaits)
+            if (instance.CachePending && waits < MaxTileSwapWaits)
                 _deferredTileSwaps.Enqueue((instance, apply, waits + 1));
             else
                 RunTileSwap(apply);

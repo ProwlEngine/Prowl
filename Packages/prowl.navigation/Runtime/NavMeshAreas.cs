@@ -42,7 +42,7 @@ public static class NavMeshAreas
     private static volatile float[] s_costs = CreateDefaultCosts();
     private static readonly Lock s_writeLock = new();
 
-    internal static string[] CreateDefaultNames()
+    public static string[] CreateDefaultNames()
     {
         string[] names = new string[MaxAreas];
         for (int i = 0; i < names.Length; i++) names[i] = string.Empty;
@@ -52,7 +52,7 @@ public static class NavMeshAreas
         return names;
     }
 
-    internal static float[] CreateDefaultCosts()
+    public static float[] CreateDefaultCosts()
     {
         float[] costs = new float[MaxAreas];
         for (int i = 0; i < costs.Length; i++) costs[i] = GetDefaultAreaCost(i);
