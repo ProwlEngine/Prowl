@@ -22,6 +22,7 @@ public sealed class ProwlSource(HttpMessageHandler? handler = null) : IPackageSo
     private readonly HttpClient _http = PackageHttp.Create(handler);
     private ReleaseIndex? _released;
     private DateTime _releasedAt;
+    private bool _offline;
 
     public string Scheme => "prowl";
 
@@ -37,6 +38,15 @@ public sealed class ProwlSource(HttpMessageHandler? handler = null) : IPackageSo
 
     public string? Reconcile(string? a, string? b) => a == null ? b : b == null || a == b ? a : null;
 
+    private static bool IsTimeout(Exception ex, CancellationToken cancel) => ex is OperationCanceledException && !cancel.IsCancellationRequested;
+
+    private static bool NoConnection(Exception ex, CancellationToken cancel) => ex is HttpRequestException { StatusCode: null } || IsTimeout(ex, cancel);
+
+    private static PackageException Offline(string name, string version)
+        => new($"{name} {version} has to be downloaded, and there is no connection. Connect to the internet and try again"
+            + (BundledPackages.Current?.Find(name) is { } bundled && BundledPackages.SupportsEngine(bundled.Engine) && bundled.Version != version
+                ? $", or change it to {bundled.Version} in the Package Manager, which this editor already has." : "."));
+
     // What the index lists, or nothing when it can't be reached: the bundle still serves.
     private async Task<IReadOnlyList<ReleaseEntry>> ReleasedAsync(string name, CancellationToken cancel)
     {
@@ -47,8 +57,9 @@ public sealed class ProwlSource(HttpMessageHandler? handler = null) : IPackageSo
                 using CancellationTokenSource timeout = PackageHttp.Timeout(PackageHttp.ApiTimeout, cancel);
                 _released = IndexJson.Read<ReleaseIndex>(await _http.GetStringAsync(IndexUrl, timeout.Token));
                 _releasedAt = DateTime.UtcNow;
+                _offline = false;
             }
-            catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !cancel.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException || IsTimeout(ex, cancel)) { _offline = NoConnection(ex, cancel); }
         }
         // Released packages may differ in case from how a spec spells them.
         return _released?.Packages.FirstOrDefault(p => p.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value ?? [];
@@ -92,12 +103,13 @@ public sealed class ProwlSource(HttpMessageHandler? handler = null) : IPackageSo
         }
 
         ReleaseEntry released = (await ReleasedAsync(name, cancel)).FirstOrDefault(r => r.Version == package.Resolved)
-            ?? throw new PackageException($"{name} {package.Resolved} is not bundled with this editor, and the package index does not list it.");
+            ?? throw (_offline ? Offline(name, package.Resolved) : new PackageException($"{name} {package.Resolved} is not bundled with this editor, and the package index does not list it."));
 
         string url = $"https://github.com/{Repository}/releases/download/{Uri.EscapeDataString($"pkg/{name}/{package.Resolved}")}/{name}-{package.Resolved}.zip";
         using CancellationTokenSource timeout = PackageHttp.Timeout(PackageHttp.DownloadTimeout, cancel);
         byte[] data;
         try { data = await _http.GetByteArrayAsync(url, timeout.Token); }
+        catch (Exception ex) when (NoConnection(ex, cancel)) { throw Offline(name, package.Resolved); }
         catch (HttpRequestException ex) { throw new PackageException($"{name} {package.Resolved} could not be downloaded: {ex.Message}"); }
         if (released.ArchiveHash != null && Packer.Hash(data) != released.ArchiveHash)
             throw new PackageVerificationException($"The download of {name} {package.Resolved} does not match the package index.");

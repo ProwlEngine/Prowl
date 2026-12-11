@@ -149,6 +149,16 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
     }
 
     [Fact]
+    public async Task VersionThatMustBeDownloaded_SaysWhenThereIsNoConnection()
+    {
+        var source = new ProwlSource(new HttpStub((_, _) => throw new HttpRequestException("no route")));
+        PackageException error = await Assert.ThrowsAsync<PackageException>(() => source.FetchAsync(
+            new ResolvedPackage("prowl", "prowl:prowl.ocean", "4.0.0", "4.0.0"), Stream.Null, null, TestContext.Current.CancellationToken));
+        Assert.Contains("there is no connection", error.Message);
+        Assert.Contains(_bundle.Find("prowl.ocean")!.Version, error.Message);
+    }
+
+    [Fact]
     public async Task ReleasedUpdate_KeepsTheRange_AndRemovalSticks()
     {
         RepoPackage ocean = _repo.Packages().Single(p => p.Info.Name == "prowl.ocean");
