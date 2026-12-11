@@ -201,7 +201,7 @@ public static partial class ScriptCompiler
             var weaverErrors = new List<string>();
             Packages.WeaveSetup weavers = Packages.PackageWeavers.For(project, editorOnly, unit.Name, unit.IsEditorOnly, weaverErrors,
                 unit.Source?.Directory ?? project.RootPath, parseOptions.PreprocessorSymbolNames, stateSuffix.StartsWith("::player", StringComparison.Ordinal), Warn);
-            IReadOnlyList<string> analyzers = Packages.PackageAnalyzers.For(project, editorOnly, unit.IsEditorOnly, Warn);
+            IReadOnlyList<string> analyzers = Packages.PackageAnalyzers.WithBuiltIn(Packages.PackageAnalyzers.For(project, editorOnly, unit.IsEditorOnly, Warn));
             if (weaverErrors.Count > 0)
             {
                 foreach (string message in weaverErrors)

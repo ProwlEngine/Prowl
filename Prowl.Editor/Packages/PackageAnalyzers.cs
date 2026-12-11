@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
@@ -22,6 +23,36 @@ public static class PackageAnalyzers
             .Where(Directory.Exists)
             .SelectMany(d => Directory.EnumerateFiles(d, "*.dll", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal));
         return SameAssembly.FirstOfEach(files, SameAssembly.NameOf, f => f, (kept, dropped) => warn?.Invoke(SameAssembly.Warning(kept, dropped)));
+    }
+
+    private static readonly string s_builtInFolder = Path.Combine(AppContext.BaseDirectory, "Generators");
+
+    // The shared framework's own generators (LibraryImport, GeneratedRegex, ...), which an SDK build would run.
+    public static IReadOnlyList<string> BuiltIn => Directory.Exists(s_builtInFolder)
+        ? [.. Directory.EnumerateFiles(s_builtInFolder, "*.dll", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal)]
+        : [];
+
+    /// <summary>The built in generators plus <paramref name="analyzers"/>; of two with one assembly name the higher version is kept.</summary>
+    public static List<string> WithBuiltIn(IReadOnlyList<string> analyzers)
+    {
+        var result = new List<string>();
+        var dropped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string builtIn in BuiltIn)
+        {
+            string name = SameAssembly.NameOf(builtIn);
+            string? package = analyzers.FirstOrDefault(a => SameAssembly.NameOf(a).Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (package != null && VersionOf(package) > VersionOf(builtIn)) continue;
+            if (package != null) dropped.Add(package);
+            result.Add(builtIn);
+        }
+        result.AddRange(analyzers.Where(a => !dropped.Contains(a)));
+        return result;
+    }
+
+    private static Version VersionOf(string file)
+    {
+        try { return AssemblyName.GetAssemblyName(file).Version ?? new Version(); }
+        catch (Exception ex) when (ex is BadImageFormatException or IOException or UnauthorizedAccessException or ArgumentException) { return new Version(); }
     }
 
     // NuGet libraries only another package asked for. Their analyzers are for building those libraries, not for scripts,
