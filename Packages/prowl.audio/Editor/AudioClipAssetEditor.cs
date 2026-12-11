@@ -14,6 +14,7 @@ using Prowl.PaperUI.Events;
 using Prowl.PaperUI.LayoutEngine;
 using Prowl.Quill;
 using Prowl.Runtime;
+using Prowl.Runtime.Audio;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
@@ -242,7 +243,7 @@ public class AudioClipAssetEditor : ImportSettingsEditor
             Layout = channels switch { 1 => "Mono", 2 => "Stereo", _ => $"{channels} Channels" };
             Rate = $"{clip.SampleRate:N0} Hz";
             Duration = FormatDuration(clip.LengthInSeconds);
-            Encoding = AudioPreview.DescribeEncoding(clip);
+            Encoding = AudioEncoding.DescribeEncoding(clip);
             Stored = FormatBytes(clip.DataSize);
 
             for (int lane = 0; lane < Lanes; lane++)
