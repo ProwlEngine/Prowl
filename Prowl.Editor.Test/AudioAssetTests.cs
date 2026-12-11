@@ -208,10 +208,10 @@ public class AudioAssetTests : EditorTestHarness
     {
         Guid guid = ImportBytes("Encoded.wav", StereoWav());
         var clip = (AudioClip)AssetDatabase.Load<Asset>(guid)!;
-        Assert.Equal("32-bit Float", AudioPreview.DescribeEncoding(clip));
+        Assert.Equal("32-bit Float", AudioEncoding.DescribeEncoding(clip));
 
         Reimport(guid, "Encoded.wav", s => s[AudioImportKeys.Encoding] = new EchoObject((int)AudioAssetEncoding.Pcm16));
-        Assert.Equal("16-bit PCM", AudioPreview.DescribeEncoding(clip));
+        Assert.Equal("16-bit PCM", AudioEncoding.DescribeEncoding(clip));
     }
 
     [Fact]
