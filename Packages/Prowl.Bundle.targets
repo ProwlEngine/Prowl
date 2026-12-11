@@ -8,6 +8,13 @@
 
   <Import Project="Prowl.Verify.targets" />
 
+  <!-- The editor's compiler runs these on scripts and packages, as an SDK build would. -->
+  <Target Name="ProwlShipFrameworkGenerators" BeforeTargets="AssignTargetPaths" DependsOnTargets="ProwlFrameworkGenerators">
+    <ItemGroup>
+      <None Include="@(ProwlFrameworkGenerator)" Link="Generators/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="ProwlBundlePackages" AfterTargets="Build" DependsOnTargets="ProwlVerifyPackages">
     <Exec Command="$(ProwlPkg) bundle --repo &quot;$(ProwlRoot).&quot; --out &quot;$(OutDir)Packages&quot; $(ProwlBundleArgs)" />
   </Target>

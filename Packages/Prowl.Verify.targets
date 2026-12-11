@@ -11,6 +11,13 @@
                       GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishTrimmed;PublishAot;PublishSingleFile;OutputPath;OutDir;_CommandLineDefinedOutputPath" />
   </ItemGroup>
 
+  <!-- The shared framework's own generators from its targeting pack. Microsoft.Extensions ones come with their NuGet packages. -->
+  <Target Name="ProwlFrameworkGenerators" DependsOnTargets="ResolveTargetingPackAssets">
+    <ItemGroup>
+      <ProwlFrameworkGenerator Include="@(Analyzer)" Condition="'%(Analyzer.FrameworkReferenceName)' == 'Microsoft.NETCore.App' and !$([System.String]::Copy('%(Analyzer.Filename)').StartsWith('Microsoft.Extensions.'))" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="ProwlVerifyInputs">
     <ItemGroup>
       <_ProwlVerified Include="$(ProwlRoot)Packages/**;$(ProwlRoot)Directory.Build.props;$(ProwlRoot)Build/PackageTool/prowl-pkg.dll;@(IntermediateAssembly->'%(FullPath)')" />
