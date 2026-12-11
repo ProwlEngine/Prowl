@@ -1039,70 +1039,70 @@ public class FrameStatsPanel : DockPanel
         return text;
     }
 
-    // What each built-in category measures. Categories made by game code get only the hint.
-    private static readonly Dictionary<FrameStat, string> s_descriptionKeys = new()
+    // What each built-in category measures, by path. Categories made by game code get only the hint.
+    private static readonly Dictionary<string, string> s_descriptionKeys = new()
     {
-        [FrameStats.Input] = "frame_stats.desc_input",
-        [FrameStats.Async] = "frame_stats.desc_async",
-        [FrameStats.Assets] = "frame_stats.desc_assets",
-        [FrameStats.Update] = "frame_stats.desc_update",
-        [FrameStats.Physics] = "frame_stats.desc_physics",
-        [FrameStats.Animation] = "frame_stats.desc_animation",
-        [FrameStats.Navigation] = "frame_stats.desc_navigation",
-        [FrameStats.Audio] = "frame_stats.desc_audio",
-        [FrameStats.Render] = "frame_stats.desc_render",
-        [FrameStats.UI] = "frame_stats.desc_ui",
-        [FrameStats.Editor] = "frame_stats.desc_editor",
-        [EditorFrameStats.UI] = "frame_stats.desc_editor_ui",
-        [EditorFrameStats.Gizmos] = "frame_stats.desc_editor_gizmos",
-        [EditorFrameStats.Assets] = "frame_stats.desc_editor_assets",
-        [EditorFrameStats.Scripts] = "frame_stats.desc_editor_scripts",
-        [FrameStats.RenderWait] = "frame_stats.desc_render_wait",
-        [FrameStats.Idle] = "frame_stats.desc_idle",
-        [FrameStats.GC] = "frame_stats.desc_gc",
-        [FrameStats.Other] = "frame_stats.desc_other",
+        [FrameStats.Input.Path] = "frame_stats.desc_input",
+        [FrameStats.Async.Path] = "frame_stats.desc_async",
+        [FrameStats.Assets.Path] = "frame_stats.desc_assets",
+        [FrameStats.Update.Path] = "frame_stats.desc_update",
+        ["Physics"] = "frame_stats.desc_physics",
+        ["Animation"] = "frame_stats.desc_animation",
+        ["Navigation"] = "frame_stats.desc_navigation",
+        ["Audio"] = "frame_stats.desc_audio",
+        [FrameStats.Render.Path] = "frame_stats.desc_render",
+        [FrameStats.UI.Path] = "frame_stats.desc_ui",
+        [FrameStats.Editor.Path] = "frame_stats.desc_editor",
+        [EditorFrameStats.UI.Path] = "frame_stats.desc_editor_ui",
+        [EditorFrameStats.Gizmos.Path] = "frame_stats.desc_editor_gizmos",
+        [EditorFrameStats.Assets.Path] = "frame_stats.desc_editor_assets",
+        [EditorFrameStats.Scripts.Path] = "frame_stats.desc_editor_scripts",
+        [FrameStats.RenderWait.Path] = "frame_stats.desc_render_wait",
+        [FrameStats.Idle.Path] = "frame_stats.desc_idle",
+        [FrameStats.GC.Path] = "frame_stats.desc_gc",
+        [FrameStats.Other.Path] = "frame_stats.desc_other",
     };
 
     // Built-in categories' names in the editor's language. Categories made by game code keep the name they were given.
-    private static readonly Dictionary<FrameStat, string> s_nameKeys = new()
+    private static readonly Dictionary<string, string> s_nameKeys = new()
     {
-        [FrameStats.Input] = "frame_stats.name_input",
-        [FrameStats.Async] = "frame_stats.name_async",
-        [FrameStats.Assets] = "frame_stats.name_assets",
-        [FrameStats.Update] = "frame_stats.name_update",
-        [FrameStats.Physics] = "frame_stats.name_physics",
-        [FrameStats.Animation] = "frame_stats.name_animation",
-        [FrameStats.Navigation] = "frame_stats.name_navigation",
-        [FrameStats.Audio] = "frame_stats.name_audio",
-        [FrameStats.Render] = "frame_stats.name_render",
-        [FrameStats.UI] = "frame_stats.name_ui",
-        [FrameStats.Editor] = "frame_stats.name_editor",
-        [EditorFrameStats.UI] = "frame_stats.name_editor_ui",
-        [EditorFrameStats.Gizmos] = "frame_stats.name_editor_gizmos",
-        [EditorFrameStats.Assets] = "frame_stats.name_editor_assets",
-        [EditorFrameStats.Scripts] = "frame_stats.name_editor_scripts",
-        [FrameStats.RenderWait] = "frame_stats.name_render_wait",
-        [FrameStats.Idle] = "frame_stats.name_idle",
-        [FrameStats.GC] = "frame_stats.name_gc",
-        [FrameStats.Other] = "frame_stats.name_other",
+        [FrameStats.Input.Path] = "frame_stats.name_input",
+        [FrameStats.Async.Path] = "frame_stats.name_async",
+        [FrameStats.Assets.Path] = "frame_stats.name_assets",
+        [FrameStats.Update.Path] = "frame_stats.name_update",
+        ["Physics"] = "frame_stats.name_physics",
+        ["Animation"] = "frame_stats.name_animation",
+        ["Navigation"] = "frame_stats.name_navigation",
+        ["Audio"] = "frame_stats.name_audio",
+        [FrameStats.Render.Path] = "frame_stats.name_render",
+        [FrameStats.UI.Path] = "frame_stats.name_ui",
+        [FrameStats.Editor.Path] = "frame_stats.name_editor",
+        [EditorFrameStats.UI.Path] = "frame_stats.name_editor_ui",
+        [EditorFrameStats.Gizmos.Path] = "frame_stats.name_editor_gizmos",
+        [EditorFrameStats.Assets.Path] = "frame_stats.name_editor_assets",
+        [EditorFrameStats.Scripts.Path] = "frame_stats.name_editor_scripts",
+        [FrameStats.RenderWait.Path] = "frame_stats.name_render_wait",
+        [FrameStats.Idle.Path] = "frame_stats.name_idle",
+        [FrameStats.GC.Path] = "frame_stats.name_gc",
+        [FrameStats.Other.Path] = "frame_stats.name_other",
     };
 
-    private static string DisplayName(FrameStat c) => s_nameKeys.TryGetValue(c, out string? key) ? Loc.Get(key) : c.Name;
+    private static string DisplayName(FrameStat c) => s_nameKeys.TryGetValue(c.Path, out string? key) ? Loc.Get(key) : c.Name;
 
     // The category's path with each part in the editor's language, such as "Editor/Gizmos".
     private static string DisplayPath(FrameStat c) => c.Parent == null ? DisplayName(c) : $"{DisplayPath(c.Parent)}/{DisplayName(c)}";
 
     // What a group's own time is made of, where it is known. Other groups get the general description.
-    private static readonly Dictionary<FrameStat, string> s_otherDescriptionKeys = new()
+    private static readonly Dictionary<string, string> s_otherDescriptionKeys = new()
     {
-        [FrameStats.Editor] = "frame_stats.desc_editor_other",
+        [FrameStats.Editor.Path] = "frame_stats.desc_editor_other",
     };
 
     private static string RowTooltip(FrameStat category, bool other, bool group)
     {
         var parts = new List<string>(3);
-        if (other) parts.Add(Loc.Get(s_otherDescriptionKeys.TryGetValue(category, out string? otherKey) ? otherKey : "frame_stats.group_other_tip"));
-        else if (s_descriptionKeys.TryGetValue(category, out string? key)) parts.Add(Loc.Get(key));
+        if (other) parts.Add(Loc.Get(s_otherDescriptionKeys.TryGetValue(category.Path, out string? otherKey) ? otherKey : "frame_stats.group_other_tip"));
+        else if (s_descriptionKeys.TryGetValue(category.Path, out string? key)) parts.Add(Loc.Get(key));
         if (group) parts.Add(Loc.Get("frame_stats.group_tip"));
         parts.Add(Loc.Get("frame_stats.row_tip"));
         return string.Join("\n\n", parts);

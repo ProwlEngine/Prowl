@@ -12,7 +12,7 @@ namespace Prowl.Runtime.Diagnostics;
 /// <summary>
 /// Where each frame's main-thread time goes, by category, over the last <see cref="HistoryLength"/> frames.
 /// <code>
-/// using FrameStatScope stats = FrameStats.Physics.Scope();  // built-in category, to the end of the method
+/// using FrameStatScope stats = FrameStats.Render.Scope();   // built-in category, to the end of the method
 /// using (FrameStats.Scope("AI")) UpdateAgents();             // your own, created on first use
 /// using (FrameStats.Scope("AI/Paths")) FindPaths();          // grouped under AI in viewers
 /// float avg = FrameStats.Render.GetStats(60).Avg;            // ms per frame, last 60 frames
@@ -44,10 +44,6 @@ public static class FrameStats
     public static readonly FrameStat Async = new("Async", Hex(0xe9, 0xed, 0xc9));
     public static readonly FrameStat Assets = new("Assets", Hex(0xb5, 0x83, 0x8d));
     public static readonly FrameStat Update = new("Update", Hex(0x56, 0xcb, 0xf9));
-    public static readonly FrameStat Physics = new("Physics", Hex(0xf3, 0x77, 0x48));
-    public static readonly FrameStat Animation = new("Animation", Hex(0xff, 0x70, 0xa6));
-    public static readonly FrameStat Navigation = new("Navigation", Hex(0x73, 0x8d, 0x45));
-    public static readonly FrameStat Audio = new("Audio", Hex(0xbd, 0xb2, 0xff));
     public static readonly FrameStat Render = new("Render", Hex(0x8a, 0xc9, 0x26));
     public static readonly FrameStat UI = new("UI", Hex(0xb4, 0x86, 0x9f));
     /// <summary>The editor's own work. Its subcategories are made by the editor.</summary>
@@ -110,6 +106,9 @@ public static class FrameStats
             return new FrameStat(name, color ?? DefaultColor(path), parent);
         }
     }
+
+    /// <summary>Adds a feature's category, so viewers list it before its first scope. Returns the existing one if there is one.</summary>
+    public static FrameStat Register(string path, Color? color = null) => GetCategory(path, color);
 
     /// <summary>Opens a scope on the category at this path. See <see cref="FrameStat.Scope"/>.</summary>
     public static FrameStatScope Scope(string category) => GetCategory(category).Scope();
