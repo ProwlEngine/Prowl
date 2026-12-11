@@ -44,9 +44,6 @@ public partial class EditorApplication : Game
     /// <summary>The dock every panel lives in.</summary>
     public DockSpace DockSpace => _dockSpace;
 
-    /// <summary>Raised once per editor frame. A script reload clears it, so subscribe from [InitializeOnLoad].</summary>
-    public static event Action? Update;
-
     /// <summary>Raised as play mode starts, before its scene loads. Hook it up from [InitializeOnLoad].</summary>
     public static event Action? EnteringPlayMode;
 
@@ -56,7 +53,6 @@ public partial class EditorApplication : Game
     /// <summary>Drops what scripts and packages hooked up, before their assemblies unload.</summary>
     internal static void ClearHooks()
     {
-        Update = null;
         GUI.SceneViewState.Clear();
         EnteringPlayMode = null;
         ExitingPlayMode = null;
@@ -2536,12 +2532,6 @@ public partial class EditorApplication : Game
         // [ExecuteAlways] components run.
         if (Scene.HasMain && EditorSceneManager.EditedWorld is { Mode: SceneMode.Edit, State: SceneState.Running } edited)
             edited.Tick(Runtime.Time.UnscaledDeltaTime);
-
-        foreach (Action update in Delegate.EnumerateInvocationList(Update))
-        {
-            try { update(); }
-            catch (Exception ex) { Debug.LogException($"[Editor] {update.Method.DeclaringType?.Name} threw in EditorApplication.Update", ex); }
-        }
     }
 
     public override void BeginRender()

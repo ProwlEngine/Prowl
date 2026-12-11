@@ -122,6 +122,8 @@ public static class Program
 
         ReadArguments(args);
 
+        Runtime.EngineModules.Register(typeof(Program).Assembly);
+
         if (BuildMode)
         {
             EditorRegistries.Initialize();

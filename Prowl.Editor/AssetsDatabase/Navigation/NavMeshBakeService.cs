@@ -15,7 +15,18 @@ using Prowl.Runtime;
 using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.Resources;
 
+[assembly: EngineModule(typeof(Prowl.Editor.Navigation.NavMeshBakeModule))]
+
 namespace Prowl.Editor.Navigation;
+
+internal sealed class NavMeshBakeModule : EngineModule
+{
+    public override void BeginFrame()
+    {
+        using (FrameStats.Navigation.Scope())
+            NavMeshBakeService.Instance.Poll();
+    }
+}
 
 /// <summary>
 /// Bakes a <see cref="NavMeshSurface"/> in the background and saves the result as a <c>.navmesh</c>
@@ -25,13 +36,6 @@ namespace Prowl.Editor.Navigation;
 public sealed class NavMeshBakeService
 {
     public static NavMeshBakeService Instance { get; } = new();
-
-    [Core.InitializeOnLoad]
-    private static void PollEveryFrame() => Core.EditorApplication.Update += () =>
-    {
-        using (FrameStats.Navigation.Scope())
-            Instance.Poll();
-    };
 
     private NavMeshSurface? _surface;
     private Task<NavMeshData?>? _task;
