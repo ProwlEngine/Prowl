@@ -264,7 +264,6 @@ public static class RuntimeImporters
         Register(new MaterialRuntimeImporter());
         Register(new ShaderRuntimeImporter());
         Register(new ComputeShaderRuntimeImporter());
-        Register(new AudioRuntimeImporter());
     }
 
     /// <summary>Makes <paramref name="importer"/> the one for each of its extensions, in place of any before it.</summary>
@@ -417,16 +416,6 @@ internal sealed class ComputeShaderRuntimeImporter : RuntimeImporter
         string source = Shader.ExpandIncludes(context.ReadAllText(), Include, name);
         context.SetMain(ComputeShader.FromSource(name, source));
     }
-}
-
-/// <summary>Sounds, decoded from the file's bytes.</summary>
-internal sealed class AudioRuntimeImporter : RuntimeImporter
-{
-    public override IReadOnlyList<string> Extensions { get; } = [".wav", ".mp3", ".flac", ".ogg"];
-
-    public override Type AssetType => typeof(AudioClip);
-
-    public override void Import(RuntimeImportContext context) => context.SetMain(new AudioClip(context.ReadAllBytes()));
 }
 
 #endregion

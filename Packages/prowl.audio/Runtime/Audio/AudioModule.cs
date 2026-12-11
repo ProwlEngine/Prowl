@@ -16,10 +16,13 @@ namespace Prowl.Runtime.Audio
     {
         internal static readonly FrameStat s_stat = FrameStats.Register("Audio", Color32.FromArgb(255, 0xbd, 0xb2, 0xff));
 
+        private readonly AudioRuntimeImporter _importer = new();
+
         // Opened on another thread, as it can take a while, in the format the project asks for.
         public override void Initialize()
         {
-            EchoObject? settings = PlayerSettingsLoader.Read(PlayerSettingsFiles.Audio);
+            RuntimeImporters.Register(_importer);
+            EchoObject? settings = PlayerSettingsLoader.Read("AudioSettings");
             if (settings != null) AudioContext.MasterVolume = settings.GetValue<float>("GlobalVolume", 1f);
             if (!Window.IsCreated) return;
 
@@ -41,6 +44,7 @@ namespace Prowl.Runtime.Audio
 
         public override void Shutdown()
         {
+            RuntimeImporters.Unregister(_importer);
             if (Window.IsCreated) AudioContext.Deinitialize();
         }
 
