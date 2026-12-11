@@ -4,7 +4,6 @@ using System.IO;
 
 using Prowl.Echo;
 using Prowl.Graphite.Rendering;
-using Prowl.Runtime.Audio;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
@@ -12,7 +11,7 @@ namespace Prowl.Runtime;
 
 /// <summary>
 /// Loads and applies project settings from Echo YAML files in the built player.
-/// Reads from Content/Settings/ folder and applies physics, audio, time, and tags/layers.
+/// Reads from Content/Settings/ folder and applies them, module settings included.
 /// </summary>
 public static class PlayerSettingsLoader
 {
@@ -30,15 +29,13 @@ public static class PlayerSettingsLoader
         }
 
         Apply(settingsDir, PlayerSettingsFiles.Assets, "asset config", ApplyAssetConfig);
-        Apply(settingsDir, PlayerSettingsFiles.Navigation, "navigation settings", ApplyNavigation);
-        Apply(settingsDir, PlayerSettingsFiles.Audio, "audio", ApplyAudio);
         Apply(settingsDir, PlayerSettingsFiles.Time, "time", ApplyTime);
         Apply(settingsDir, PlayerSettingsFiles.TagsAndLayers, "tags/layers", ApplyTagsAndLayers);
         Apply(settingsDir, PlayerSettingsFiles.Quality, "quality", ApplyQuality);
         Apply(settingsDir, PlayerSettingsFiles.Graphics, "graphics", ApplyGraphics);
-        Apply(settingsDir, PlayerSettingsFiles.UI, "UI settings", ApplyUI);
 
-        Apply(settingsDir, PlayerSettingsFiles.Physics, "physics", ApplyPhysics);
+        foreach (EngineModule module in EngineModules.All)
+            if (module.SettingsFile is { } file) Apply(settingsDir, file, file, module.ApplySettings);
 
         Apply(settingsDir, PlayerSettingsFiles.XR, "XR", ApplyXR);
     }
@@ -57,10 +54,6 @@ public static class PlayerSettingsLoader
         catch (Exception ex) { Debug.LogWarning($"[PlayerSettings] Failed to apply {what}: {ex.Message}"); }
     }
 
-    private static float Float(this EchoObject settings, string key, float fallback) => settings.TryGet(key, out EchoObject? value) ? value.FloatValue : fallback;
-    private static int Int(this EchoObject settings, string key, int fallback) => settings.TryGet(key, out EchoObject? value) ? value.IntValue : fallback;
-    private static bool Bool(this EchoObject settings, string key, bool fallback) => settings.TryGet(key, out EchoObject? value) ? value.BoolValue : fallback;
-
     /// <summary>How long unused assets stay loaded, and how much memory they may use.</summary>
     private static void ApplyAssetConfig(EchoObject settings)
     {
@@ -68,59 +61,6 @@ public static class PlayerSettingsLoader
             AssetDatabase.GracePeriod = TimeSpan.FromSeconds(grace.FloatValue);
         if (settings.TryGet("MemoryBudgetMB", out EchoObject? budget))
             AssetDatabase.MemoryBudget = (long)budget.IntValue * 1024 * 1024;
-    }
-
-    private static void ApplyPhysics(EchoObject settings)
-    {
-        PhysicsWorld.Defaults = new PhysicsWorldSettings
-        {
-            Gravity = new Vector.Float3(settings.Float("GravityX", 0), settings.Float("GravityY", -9.81f), settings.Float("GravityZ", 0)),
-            SolverIterations = settings.Int("SolverIterations", 12),
-            RelaxIterations = settings.Int("RelaxIterations", 4),
-            Substep = settings.Int("SubSteps", 3),
-            AllowSleep = settings.Bool("AllowSleep", true),
-            UseMultithreading = settings.Bool("UseMultithreading", true),
-            AutoSyncTransforms = settings.Bool("AutoSyncTransforms", true),
-            EnhancedDeterminism = settings.Bool("EnhancedDeterminism", false),
-            ThreadModel = settings.TryGet("ThreadModel", out EchoObject? model) && model.IntValue == (int)PhysicsThreadModel.Persistent
-                ? PhysicsThreadModel.Persistent : PhysicsThreadModel.Regular,
-            EnableAuxiliaryContactPoints = settings.Bool("EnableAuxiliaryContactPoints", true),
-            PersistentContactManifold = settings.Bool("PersistentContactManifold", true),
-            SpeculativeRelaxationFactor = settings.Float("SpeculativeRelaxationFactor", 0.9f),
-        };
-
-        // Settings load before the first scene, but worlds already made get them too.
-        foreach (Scene world in Scene.All)
-            world.Physics.ApplySettings(PhysicsWorld.Defaults);
-
-        // Collision matrix (uint[] serializes as a compound holding an "array" list)
-        if (settings.TryGet("CollisionMatrixRows", out EchoObject? cmProp) && cmProp.TryGet("array", out EchoObject? rows)
-            && rows.TagType == EchoType.List)
-        {
-            uint[] packed = new uint[CollisionMatrix.LayerCount];
-            int i = 0;
-            foreach (EchoObject row in rows.List)
-            {
-                if (i >= packed.Length) break;
-                packed[i++] = row.UIntValue;
-            }
-
-            CollisionMatrix.SetRows(packed);
-        }
-    }
-
-    private static void ApplyAudio(EchoObject settings)
-    {
-        AudioContext.MasterVolume = settings.Float("GlobalVolume", 1f);
-
-        // Reopens the device only if the project asked for a format other than the one the game
-        // loop opened it with.
-        int rate = settings.Int("SampleRate", AudioContext.SampleRate);
-        int channels = settings.Int("Channels", AudioContext.Channels);
-        int buffer = settings.Int("BufferSize", AudioContext.PeriodSizeInFrames);
-
-        if (rate > 0 && channels > 0 && buffer > 0)
-            AudioContext.Restart((uint)rate, (uint)channels, (uint)buffer);
     }
 
     /// <summary>Sets the XR render scale and starts XR when the project asks a built player to, which needs the window up.</summary>
@@ -187,31 +127,6 @@ public static class PlayerSettingsLoader
 
         if (settings.TryGet("SortingLayers", out EchoObject? sortingProp) && Serializer.Deserialize<List<SortingLayerInfo>>(sortingProp) is { } sorting)
             TagLayerManager.SetSortingLayers(sorting);
-    }
-
-    /// <summary>The navigation tables and world settings, which a navmesh world reads as its surfaces and agents register.</summary>
-    private static void ApplyNavigation(EchoObject settings)
-    {
-        List<string>? names = settings.TryGet("AreaNames", out EchoObject? namesProp) ? Serializer.Deserialize<List<string>>(namesProp) : null;
-        List<float>? costs = settings.TryGet("AreaCosts", out EchoObject? costsProp) ? Serializer.Deserialize<List<float>>(costsProp) : null;
-        if (names?.Count > 0 || costs?.Count > 0)
-            NavMeshAreas.ApplyTable(names ?? [], costs ?? []);
-
-        if (settings.TryGet("AgentTypes", out EchoObject? typesProp)
-            && Serializer.Deserialize<List<NavMeshAgentType>>(typesProp) is { Count: > 0 } types)
-            NavMeshAgentTypes.ApplyTable(types);
-
-        if (settings.TryGet("World", out EchoObject? worldProp)
-            && Serializer.Deserialize<NavMeshWorldSettings>(worldProp) is { } world)
-            NavMeshWorld.ApplyProjectSettings(world);
-    }
-
-    /// <summary>The breakpoints designed screens style against.</summary>
-    private static void ApplyUI(EchoObject settings)
-    {
-        if (settings.TryGet("Breakpoints", out EchoObject? breakpoints)
-            && Serializer.Deserialize<List<GUI.Designs.NamedBreakpoint>>(breakpoints) is { } list)
-            GUI.Designs.ScreenBreakpoints.All = list;
     }
 
     /// <summary>
