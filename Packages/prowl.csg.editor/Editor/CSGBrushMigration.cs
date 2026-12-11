@@ -5,14 +5,29 @@ using System;
 using System.Collections.Generic;
 
 using Prowl.Echo;
+using Prowl.Editor.Migration;
 using Prowl.Vector;
 using Prowl.Vector.Geometry;
 
-namespace Prowl.Editor.Migration.Releases;
+namespace Prowl.Editor.Migration.CSG;
 
-internal sealed partial class Release_1_0
+public static class CSGBrushMigration
 {
     private const string BrushType = "Prowl.Runtime.CSG.CSGBrush";
+
+    [PackageMigration("prowl.csg.editor", "4.1.0")]
+    public static void Run(MigrationContext context) => context.RewriteEchoAssets(BrushesAsPoints);
+
+    private static string? TypeName(EchoObject tag)
+    {
+        if (!tag.TryGet("$type", out EchoObject? type) || type!.TagType != EchoType.String) return null;
+        string value = type.StringValue;
+        int comma = value.IndexOf(',');
+        return (comma < 0 ? value : value[..comma]).Trim();
+    }
+
+    private static float? Number(EchoObject tag, string name)
+        => tag.TryGet(name, out EchoObject? value) && value!.TagType is >= EchoType.Byte and <= EchoType.Decimal ? value.FloatValue : null;
 
     /// <summary>
     /// CSG brushes were planes, with points only once edited. They are now their points and faces, so a brush saved as
