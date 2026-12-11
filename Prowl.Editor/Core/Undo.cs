@@ -1125,6 +1125,7 @@ public static class Undo
         s_undo.Clear();
         s_redo.Clear();
         s_contexts.Clear();
+        s_groupNames.Clear();
         ClearPending();
         HistoryChanged?.Invoke();
     }
