@@ -60,7 +60,7 @@ public class NavMeshAreaMaskPropertyEditor : PropertyEditor
     /// keeps whatever the mask already said about it, so unticking one area never quietly excludes
     /// every area added afterwards. Everything ticked is <see cref="NavMeshAreaMask.Everything"/>.
     /// </summary>
-    internal static NavMeshAreaMask ApplyPicked(NavMeshAreaMask mask, IReadOnlyList<int> shown, IReadOnlyCollection<int> picked)
+    public static NavMeshAreaMask ApplyPicked(NavMeshAreaMask mask, IReadOnlyList<int> shown, IReadOnlyCollection<int> picked)
     {
         if (picked.Count == shown.Count) return NavMeshAreaMask.Everything;
 
