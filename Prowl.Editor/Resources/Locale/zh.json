@@ -124,6 +124,8 @@
   "project.compare": "比较",
   "project.regenerate_project_files": "重新生成项目文件",
   "project.options": "选项",
+  "project.nav_back": "后退",
+  "project.nav_forward": "前进",
 
   "toast.cursor_locked": "光标已锁定",
   "toast.cursor_locked_msg": "按Escape释放。",

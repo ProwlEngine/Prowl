@@ -124,6 +124,8 @@
   "project.compare": "Confronta",
   "project.regenerate_project_files": "Rigenera file di progetto",
   "project.options": "Opzioni",
+  "project.nav_back": "Indietro",
+  "project.nav_forward": "Avanti",
 
   "toast.cursor_locked": "Cursore bloccato",
   "toast.cursor_locked_msg": "Premi Escape per rilasciare.",

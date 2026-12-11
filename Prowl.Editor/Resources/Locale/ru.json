@@ -124,6 +124,8 @@
   "project.compare": "Сравнить",
   "project.regenerate_project_files": "Пересоздать файлы проекта",
   "project.options": "Параметры",
+  "project.nav_back": "Назад",
+  "project.nav_forward": "Вперёд",
 
   "toast.cursor_locked": "Курсор заблокирован",
   "toast.cursor_locked_msg": "Нажмите Escape для разблокировки.",

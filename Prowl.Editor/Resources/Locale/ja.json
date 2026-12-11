@@ -124,6 +124,8 @@
   "project.compare": "比較",
   "project.regenerate_project_files": "プロジェクトファイルを再生成",
   "project.options": "オプション",
+  "project.nav_back": "戻る",
+  "project.nav_forward": "進む",
 
   "toast.cursor_locked": "カーソルがロックされました",
   "toast.cursor_locked_msg": "Escapeで解除します。",

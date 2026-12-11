@@ -445,32 +445,40 @@ public static class EditorGUI
     }
 
     /// <summary>A small 24x24 icon button used in panel tab-bar headers.</summary>
+    /// <param name="paper">The Paper instance to draw into.</param>
+    /// <param name="id">A unique element id for the button.</param>
+    /// <param name="icon">The icon glyph the button shows.</param>
+    /// <param name="label">What the button does, shown when it is hovered.</param>
+    /// <param name="onClick">Runs when the button is pressed.</param>
     public static void HeaderIconButton(Paper paper, string id, string icon, string label, Action onClick)
     {
-        Scribe.FontFile? font = EditorTheme.DefaultFont;
-        if (font == null) return;
-        paper.Box(id).Width(24).Height(24).Rounded(EditorTheme.Roundness).Margin(0, UnitValue.StretchOne)
-            .Hovered.BackgroundColor(EditorTheme.Hover).End()
-            .Text(icon, font).TextColor(EditorTheme.Ink300).FontSize(13f).Alignment(TextAlignment.MiddleCenter)
+        Origami.IconButton(paper, id, icon, onClick)
+            .Height(24)
+            .Margin(0, UnitValue.StretchOne)
+            .Ghost()
             .Tooltip(label)
-            .OnClick(_ => onClick());
+            .Show();
     }
 
-    /// <summary>A 26x26 icon button used in panel toolbars. Highlights with accent when active.</summary>
-    public static void ToolbarIconBtn(Paper paper, string id, string glyph, string label, bool active, Action onClick)
+    /// <summary>A 26x26 icon button used in panel toolbars. Highlights with the accent while active.</summary>
+    /// <param name="paper">The Paper instance to draw into.</param>
+    /// <param name="id">A unique element id for the button.</param>
+    /// <param name="glyph">The icon glyph the button shows.</param>
+    /// <param name="label">What the button does, shown when it is hovered.</param>
+    /// <param name="onClick">Runs when the button is pressed.</param>
+    /// <param name="active">Whether the option the button toggles is on.</param>
+    /// <param name="enabled">Whether the button can be pressed.</param>
+    public static void ToolbarIconBtn(Paper paper, string id, string glyph, string label, Action onClick, bool active = false, bool enabled = true)
     {
-        Scribe.FontFile? font = EditorTheme.DefaultFont;
-        if (font == null) return;
-        paper.Box(id).Width(26).Height(26).Rounded(EditorTheme.Roundness).Margin(0, UnitValue.StretchOne)
-            .BackgroundColor(active ? EditorTheme.Selected : Color.Transparent)
-            .Transition(GuiProp.BackgroundColor, 0.15f)
-            .Hovered.BackgroundColor(active ? EditorTheme.Selected : EditorTheme.Hover).End()
-            .Text(glyph, font).TextColor(active ? EditorTheme.Accent : EditorTheme.Ink300).FontSize(14f).Alignment(TextAlignment.MiddleCenter)
+        ButtonBuilder b = Origami.IconButton(paper, id, glyph, onClick)
+            .Height(26)
+            .Margin(0, UnitValue.StretchOne)
             .Tooltip(label)
-            .OnClick(_ => onClick());
+            .Disabled(!enabled);
+        if (active) b.Primary().Soft(); else b.Ghost();
+        b.Show();
     }
 
-    /// <summary>A button in the scene view's floating tool strip, filled with the accent while active.</summary>
     /// <summary>One floating box of the scene view tool strip. Each group stands apart from the others, so wrap every set of related buttons in its own.</summary>
     public static IDisposable ToolStripGroup(Paper paper, string id)
         => paper.Column(id)
@@ -501,10 +509,22 @@ public static class EditorGUI
         }
     }
 
+    /// <summary>
+    /// A button in the scene view's floating tool strip, filled with the accent while active. Its focus ring shows
+    /// only for keyboard navigation, inside the button, since the buttons fill the strip edge to edge.
+    /// </summary>
+    /// <param name="paper">The Paper instance to draw into.</param>
+    /// <param name="id">A unique element id for the button.</param>
+    /// <param name="icon">The icon the button shows.</param>
+    /// <param name="tooltip">What the button does, shown when it is hovered.</param>
+    /// <param name="active">Whether the button's tool is the one in use.</param>
+    /// <param name="onClick">Runs when the button is pressed.</param>
     public static void ToolStripButton(Paper paper, string id, IOrigamiIcon icon, string tooltip, bool active, Action onClick)
     {
         ButtonBuilder b = Origami.IconButton(paper, id, icon, onClick)
-            .Small().Width(UnitValue.StretchOne).Height(30).Tooltip(tooltip);
+            .Width(UnitValue.StretchOne)
+            .Height(30)
+            .Tooltip(tooltip);
         if (active) b.Primary(); else b.Ghost();
         b.Show();
     }
