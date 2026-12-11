@@ -149,7 +149,6 @@ public sealed class ButtonBuilder
     internal ButtonBuilder IconOnly()
     {
         _iconOnly = true;
-        _padX = 5;
         return this;
     }
 
@@ -184,9 +183,6 @@ public sealed class ButtonBuilder
 
     /// <summary>Sets the bottom outer spacing of the button.</summary>
     public ButtonBuilder MarginBottom(in UnitValue bottom) { _bottom = bottom; return this; }
-
-    /// <summary>Sets the inner spacing of the button.</summary>
-    public ButtonBuilder Padding(float all) { _padX = all; return this; }
 
     // ── Content ────────────────────────────────────────────────────────
 
@@ -521,7 +517,7 @@ public sealed class ButtonBuilder
         bool drawTrailing = (!string.IsNullOrEmpty(s.TrailingIcon) || s.TrailingIconObj != null) && !s.IconOnly;
         bool drawLabel = !string.IsNullOrEmpty(s.Label) && !s.IconOnly;
 
-        float iconSize = s.IconOnly && s.Height > 0 ? Math.Max(s.Height - s.PadX * 2f, 0) : s.FontSize;
+        float iconSize = s.IconOnly && s.Height > 0 ? Math.Max(float.Min(w, h) * 0.7f, 16) : s.FontSize;
         const float Gap = 7f;
         Color labelCol = c.Label;
 
