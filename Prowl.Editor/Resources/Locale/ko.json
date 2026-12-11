@@ -599,7 +599,6 @@
   "pref.delete_preset": "삭제",
   "setup.title": "Prowl에 오신 것을 환영합니다",
   "setup.intro": "원하는 대로 에디터를 설정하세요. 변경 사항은 선택하는 즉시 적용되며, 여기 있는 모든 항목은 환경설정에서도 찾을 수 있습니다.",
-  "setup.script_editor": "스크립트 열기 프로그램",
   "setup.preferences": "환경설정 열기",
   "setup.done": "시작하기",
   "pref.run_setup": "에디터 설정",

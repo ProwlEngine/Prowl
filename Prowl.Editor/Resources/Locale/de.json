@@ -599,7 +599,6 @@
   "pref.delete_preset": "Entfernen",
   "setup.title": "Willkommen bei Prowl",
   "setup.intro": "Richte den Editor nach deinen Wuenschen ein. Aenderungen werden sofort uebernommen, und alles hier findest du auch in den Einstellungen.",
-  "setup.script_editor": "Skripte oeffnen in",
   "setup.preferences": "Einstellungen oeffnen",
   "setup.done": "Los geht's",
   "pref.run_setup": "Editor-Einrichtung",

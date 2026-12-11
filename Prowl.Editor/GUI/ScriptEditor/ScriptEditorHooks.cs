@@ -6,8 +6,6 @@ using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Projects.Settings;
 using Prowl.Editor.Theming;
-using Prowl.PaperUI;
-using Prowl.Rosetta;
 
 namespace Prowl.Editor.GUI.ScriptEditor;
 
@@ -35,8 +33,6 @@ internal static class ScriptEditorHooks
         ScriptAssemblyManager.CompileFinished += OnCompiled;
         CodeStyleSettings.Applied -= OnCodeStyle;
         CodeStyleSettings.Applied += OnCodeStyle;
-        EditorSetup.ExtraRows -= DrawSetup;
-        EditorSetup.ExtraRows += DrawSetup;
     }
 
     private static bool Open(string path, int line, int column)
@@ -49,15 +45,4 @@ internal static class ScriptEditorHooks
     private static void OnCompiled(ScriptAssemblyManager.CompileReport report) => ScriptWorkspaces.Refresh();
 
     private static void OnCodeStyle(CodeStyleSettings style) => ScriptWorkspaces.SetStyle(style.ApplyTo);
-
-    private static void DrawSetup(Paper paper)
-    {
-        ScriptEditorPreferences script = Preferences.Get<ScriptEditorPreferences>();
-        EditorGUI.SettingsRow(paper, "setup_script", Loc.Get("setup.script_editor"), () =>
-            EditorGUI.EnumDropdown(paper, "setup_script_v", script.OpenScriptsIn, v =>
-            {
-                script.OpenScriptsIn = v;
-                Preferences.Changed(Preferences.SectionOf(script));
-            }).Show());
-    }
 }

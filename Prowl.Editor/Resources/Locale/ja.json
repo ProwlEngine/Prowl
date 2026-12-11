@@ -599,7 +599,6 @@
   "pref.delete_preset": "削除",
   "setup.title": "Prowlへようこそ",
   "setup.intro": "エディターをお好みに設定しましょう。変更は選択するとすぐに適用され、ここにある項目はすべて設定からも変更できます。",
-  "setup.script_editor": "スクリプトを開くアプリ",
   "setup.preferences": "設定を開く",
   "setup.done": "はじめる",
   "pref.run_setup": "エディターのセットアップ",

@@ -599,7 +599,6 @@
   "pref.delete_preset": "Usun",
   "setup.title": "Witaj w Prowl",
   "setup.intro": "Skonfiguruj edytor tak, jak lubisz. Zmiany sa stosowane od razu, a wszystko tutaj znajdziesz tez w Preferencjach.",
-  "setup.script_editor": "Otwieraj skrypty w",
   "setup.preferences": "Otworz Preferencje",
   "setup.done": "Zaczynamy",
   "pref.run_setup": "Konfiguracja edytora",

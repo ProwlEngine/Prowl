@@ -15,7 +15,7 @@ using Prowl.Rosetta;
 namespace Prowl.Editor.GUI;
 
 /// <summary>
-/// The first launch setup: language, scale, script editor, theme and layout density, applied live as they are
+/// The first launch setup: language, scale, theme and layout density, applied live as they are
 /// picked. Shown once, and again from Window > General > Editor Setup.
 /// </summary>
 public static class EditorSetup
@@ -24,9 +24,6 @@ public static class EditorSetup
     private static readonly float[] s_scales = [0.85f, 1f, 1.15f, 1.3f, 1.5f];
 
     private static DialogModal? s_dialog;
-
-    /// <summary>Draws extra rows after the scale, such as a package's own settings.</summary>
-    public static event Action<Paper>? ExtraRows;
 
     [MenuItem("Window/General/Editor Setup", priority: 8)]
     public static void Show()
@@ -95,8 +92,6 @@ public static class EditorSetup
                                 s.Save();
                             }, height: 24f);
                 });
-
-                ExtraRows?.Invoke(paper);
 
                 PreferencesPanel.DrawThemePresets(paper, font, s, s.Theme, saveButtons: false);
             }
