@@ -17,7 +17,6 @@ using Prowl.Editor.Projects.Settings;
 using Prowl.Editor.Theming;
 using Prowl.Editor.Thumbnails;
 using Prowl.Editor.Utils;
-using Prowl.Graphite.Debugger.Viewer;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -42,8 +41,8 @@ public partial class EditorApplication : Game
     private bool _sceneGizmosDrawn;
     private PanelMaximizer _panelMaximizer = null!;
 
-    /// <summary>Feeds the render profiler panels, null headless.</summary>
-    internal RenderProfilerSource? RenderProfiler { get; private set; }
+    /// <summary>The dock every panel lives in.</summary>
+    public DockSpace DockSpace => _dockSpace;
 
     /// <summary>
     /// Raised once per editor frame. Subscribe from [InitializeOnLoad], since a script reload clears it and runs those again.
@@ -51,7 +50,19 @@ public partial class EditorApplication : Game
     public static event Action? Update;
 
     /// <summary>Drops what scripts and packages hooked up, before their assemblies unload.</summary>
-    internal static void ClearHooks() => Update = null;
+    internal static void ClearHooks()
+    {
+        Update = null;
+        s_panelFactories.Clear();
+    }
+
+    private static readonly Dictionary<string, Func<DockPanel?>> s_panelFactories = [];
+
+    /// <summary>
+    /// Sets how a saved layout gets back a panel that has no default constructor. One returning null leaves the panel out.
+    /// Register from [InitializeOnLoad].
+    /// </summary>
+    public static void RegisterPanelFactory(Type panelType, Func<DockPanel?> create) => s_panelFactories[panelType.FullName!] = create;
 
     /// <summary>Maximizes docked panels over the rest of the layout, and brings the layout back.</summary>
     internal PanelMaximizer Maximizer => _panelMaximizer;
@@ -163,11 +174,6 @@ public partial class EditorApplication : Game
 
         _dockSpace = new DockSpace(CreateDefaultLayout());
         _panelMaximizer = new PanelMaximizer(_dockSpace);
-        if (!Graphics.IsHeadless)
-        {
-            RenderProfiler = new RenderProfilerSource();
-            RenderProfiler.Attach(_dockSpace);
-        }
 
         // Open windows and the selection keep what they show loaded, through their fields like a scene's objects.
         AssetDatabase.WalkingRoots += WalkEditorRoots;
@@ -2016,13 +2022,7 @@ public partial class EditorApplication : Game
             string json = System.IO.File.ReadAllText(path);
             return DockSerializer.Deserialize(json, _dockSpace.FloatingWindows, (typeName, state) =>
             {
-                // The profiler's panels hold its views, so they come from it rather than a default constructor.
-                if (RenderProfiler?.Windows is { } profiler)
-                {
-                    if (typeName == typeof(LiveProfilerPanel).FullName) return profiler.Live;
-                    if (typeName == typeof(SnapshotViewerPanel).FullName) return profiler.Snapshots;
-                    if (typeName == typeof(ResourcePreviewPanel).FullName) return null;
-                }
+                if (s_panelFactories.TryGetValue(typeName, out Func<DockPanel?>? create)) return create();
                 Type? type = null;
                 foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
                 {

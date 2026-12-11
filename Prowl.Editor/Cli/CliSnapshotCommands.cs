@@ -28,7 +28,7 @@ public static class CliSnapshotCommands
     private const int DefaultResolution = 2048;
 
     private static RenderProfilerSource Profiler
-        => EditorApplication.Instance?.RenderProfiler ?? throw new CliException("The render profiler is not available in this editor.");
+        => RenderProfilerSource.Current ?? throw new CliException("The render profiler is not available in this editor.");
 
     private static DeepRecording Current
         => Profiler.Snapshot ?? throw new CliException("There is no snapshot. Run 'snapshot --action capture' or 'snapshot --action load --path <file>'.");

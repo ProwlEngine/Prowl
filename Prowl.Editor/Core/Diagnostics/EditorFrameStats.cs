@@ -10,7 +10,7 @@ namespace Prowl.Editor.Core.Diagnostics;
 /// Cached subcategories of <see cref="FrameStats.Editor"/>, registered with the shared frame profiler. Editor work too
 /// small or too rare for its own category is scoped to <see cref="FrameStats.Editor"/> itself.
 /// </summary>
-internal static class EditorFrameStats
+public static class EditorFrameStats
 {
     /// <summary>The editor's Paper frame, excluding work claimed by nested scopes.</summary>
     public static readonly FrameStat UI = FrameStats.GetCategory("Editor/UI", Color32.FromArgb(255, 0x73, 0xb5, 0xc4));
