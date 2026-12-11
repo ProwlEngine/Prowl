@@ -66,6 +66,9 @@ const uint CommandWords = 5u, RecordWords = 5u, ChunkWords = 28u, Runs = 10u, Le
 const uint ChunkIndexCount = 21u, ChunkFirstMeshlet = 24u, ChunkMeshletCount = 25u, MeshletStateHeader = 8u;
 const uint MeshletWorkCount = 4u, MeshletGroups = 4096u, MinMeshlets = 8u;
 
+// The most meshlets a meshlet cull group tests, a chunk of more drawing whole
+const uint MaxMeshlets = 128u;
+
 // The share of the view's height below which a chunk's box draws whole, as culling its meshlets would save too little
 const float MinMeshletScreen = 0.25;
 
@@ -267,7 +270,8 @@ uint Placed(uint shape, uint level) { return (shapes[shape + 9u] >> (level * 4u)
 bool HandOn(uint word, uint command)
 {
     uint chunk = records[command * RecordWords];
-    if (commandRegions[command] == 0u || chunks[chunk * ChunkWords + ChunkMeshletCount] < MinMeshlets)
+    uint count = chunks[chunk * ChunkWords + ChunkMeshletCount];
+    if (commandRegions[command] == 0u || count < MinMeshlets || count > MaxMeshlets)
         return false;
     vec3 center, extents;
     ChunkBox(word & 0xFFFFFFu, chunk, center, extents);

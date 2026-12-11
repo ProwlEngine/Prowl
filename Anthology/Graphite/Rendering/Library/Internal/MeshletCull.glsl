@@ -1,8 +1,8 @@
-// The meshlet cull of one view's prepass or shadow casters, after Graphite/Internal/Cull.glsl handed it the chunks with meshlets of the
-// calls that may cull them. A group a chunk tests its meshlets' boxes against the view. A chunk keeping most of its
-// triangles, or more meshlets than a group tests, draws whole through its bucket's command as the cull would have.
-// Otherwise every run of consecutive meshlets in view becomes a command of its call's region, drawing that run of the
-// chunk's indices, and the runs share one record and one instance.
+// The meshlet cull of one view's meshlet lists, after Graphite/Internal/Cull.glsl handed it the chunks with meshlets of
+// the calls that may cull them, none of more meshlets than a group tests. A group a chunk tests its meshlets' boxes
+// against the view. A chunk keeping most of its triangles draws whole through its bucket's command as the cull would
+// have. Otherwise every run of consecutive meshlets in view becomes a command of its call's region, drawing that run of
+// the chunk's indices, and the runs share one record and one instance.
 Compute
 {
     layout(local_size_x = 64) in;
@@ -13,7 +13,7 @@ Compute
     layout(set = 0, binding = 17, std430) readonly buffer Cull_Meshlets { uint meshlets[]; };
     layout(set = 0, binding = 18, std430) readonly buffer Cull_MeshletRegions { uint regions[]; };
 
-    const uint MeshletWords = 8u, MaxMeshlets = 128u, RegionWords = 8u;
+    const uint MeshletWords = 8u, RegionWords = 8u;
 
     // A chunk drawn with at least this share of its triangles kept draws whole, as its runs would save little
     const float KeepWhole = 0.7;
@@ -52,7 +52,7 @@ Compute
         if (lane == 0u)
             sTriangles = 0u;
         barrier();
-        for (uint m = lane; m < min(count, MaxMeshlets); m += 64u)
+        for (uint m = lane; m < count; m += 64u)
         {
             if (MeshletVisible(index, first + m))
             {
@@ -65,7 +65,7 @@ Compute
             return;
 
         uint total = chunks[chunk * ChunkWords + ChunkIndexCount] / 3u;
-        if (count > MaxMeshlets || float(sTriangles) >= KeepWhole * float(total))
+        if (float(sTriangles) >= KeepWhole * float(total))
         {
             DrawWhole(word, command);
             return;
