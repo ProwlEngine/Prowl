@@ -17,7 +17,7 @@ namespace Prowl.Runtime;
 /// A point in 3D space where audio is heard. Only listeners in <see cref="Scene.Main"/> are heard, so spatial
 /// sources in other worlds play relative to Main's listener.
 /// </summary>
-[AddComponentMenu("Audio/Audio Listener")]
+[AddComponentMenu("Audio/Audio Listener", "\uf028")]
 [ComponentIcon("\uf025")] // Headphones
 [MovedFrom("Prowl.Runtime")]
 public sealed class AudioListener : Component

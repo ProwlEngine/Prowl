@@ -32,7 +32,7 @@ public delegate void AudioReadEvent(Span<float> framesOut, ulong frameCount, int
 /// AudioSource component for playing audio in the scene.
 /// Supports spatial audio, effects, procedural generation, and serialization.
 /// </summary>
-[AddComponentMenu("Audio/Audio Source")]
+[AddComponentMenu("Audio/Audio Source", "\uf028")]
 [ComponentIcon("\uf028")] // VolumeHigh
 [MovedFrom("Prowl.Runtime")]
 public sealed class AudioSource : Component

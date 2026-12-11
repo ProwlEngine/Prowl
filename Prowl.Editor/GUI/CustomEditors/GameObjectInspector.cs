@@ -1425,7 +1425,6 @@ public static partial class GameObjectInspector
                 icon = category switch
                 {
                     var c when c.StartsWith("Rendering") => EditorIcons.Cube,
-                    var c when c.StartsWith("Audio") => EditorIcons.VolumeHigh,
                     var c when c.StartsWith("Light") => EditorIcons.Sun,
                     var c when c.Contains("Collider") => EditorIcons.VectorSquare,
                     var c when c.Contains("Constraint") || c.Contains("Joint") => EditorIcons.Link,
