@@ -67,7 +67,7 @@ public static class ProjectMigration
             {
                 MigrationStep step = release.Steps[index];
                 int before = context.ChangedFiles.Count;
-                context.BeginStep(release.Version, index);
+                context.BeginStep($"{release.Version}-{index}");
                 step.Run(context);
                 context.EndStep();
                 project.MarkMigrated(release.Version, index + 1);
@@ -79,9 +79,7 @@ public static class ProjectMigration
             if (File.Exists(project.MetadataDbPath)) File.Delete(project.MetadataDbPath);
         }
 
-        foreach ((string package, HashSet<string> files) in context.HeldPackages.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
-            Debug.LogWarning($"{package} is installed from a source, so its {files.Count} files in a format from before {Project.CurrentVersion} were left as they are. " +
-                $"Update it to a version made for {Project.CurrentVersion}, or ask its author for one.");
+        context.WarnHeldPackages();
 
         project.MarkCurrent();
         Debug.Log($"Migrated '{project.Name}' to {Project.CurrentVersion}, {pending.Count} steps.");
@@ -149,7 +147,17 @@ public sealed class MigrationContext
     /// <summary> Packages installed from a source, by name, with the content files of theirs a step would have changed but left. </summary>
     public Dictionary<string, HashSet<string>> HeldPackages { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary> Runs before each file is written. </summary>
+    internal Action? BeforeWrite { get; set; }
+
     public MigrationContext(Project project) => Project = project;
+
+    internal void WarnHeldPackages()
+    {
+        foreach ((string package, HashSet<string> files) in HeldPackages.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+            Debug.LogWarning($"{package} is installed from a source, so its {files.Count} files in a format from before {Project.CurrentVersion} were left as they are. " +
+                $"Update it to a version made for {Project.CurrentVersion}, or ask its author for one.");
+    }
 
     // Files a step already converted before it failed, so resuming it does not convert them twice.
     // A file is keyed by the pass of the step that wrote it, since one step may rewrite a file in several passes.
@@ -157,9 +165,9 @@ public sealed class MigrationContext
     private HashSet<string> _resumed = [];
     private int _pass;
 
-    internal void BeginStep(EngineVersion version, int index)
+    internal void BeginStep(string key)
     {
-        _journalPath = Path.Combine(Project.LibraryPath, $"migration-{version}-{index}.journal");
+        _journalPath = Path.Combine(Project.LibraryPath, $"migration-{key}.journal");
         _resumed = File.Exists(_journalPath) ? [.. File.ReadAllLines(_journalPath)] : [];
         _pass = 0;
     }
@@ -289,6 +297,7 @@ public sealed class MigrationContext
             files.Add(path);
             return;
         }
+        BeforeWrite?.Invoke();
         write();
         Record(path);
     }

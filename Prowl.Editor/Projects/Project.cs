@@ -402,16 +402,35 @@ public class Project
         Directory.CreateDirectory(ScriptAssemblyPath);
     }
 
+    private const string PackageMigrationsKey = "packageMigrations";
+
+    private JsonObject ReadProwlJson() => (File.Exists(ProwlFilePath) ? TryParse(File.ReadAllText(ProwlFilePath)) : null) ?? [];
+
+    private void SaveProwlJson(JsonObject data)
+        => File.WriteAllText(ProwlFilePath, data.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+
+    /// <summary> The version of a package the project's files were last migrated to, or null when they never were. </summary>
+    internal string? MigratedPackageVersion(string package) => (ReadProwlJson()[PackageMigrationsKey] as JsonObject)?[package]?.ToString();
+
+    /// <summary> Records that the project's files are in a version of a package's format. </summary>
+    internal void MarkPackageMigrated(string package, string version)
+    {
+        JsonObject data = ReadProwlJson();
+        if (data[PackageMigrationsKey] is not JsonObject packages) data[PackageMigrationsKey] = packages = [];
+        packages[package] = version;
+        SaveProwlJson(data);
+    }
+
     private void WriteProwlFile()
     {
-        JsonObject data = (File.Exists(ProwlFilePath) ? TryParse(File.ReadAllText(ProwlFilePath)) : null) ?? [];
+        JsonObject data = ReadProwlJson();
         data["name"] = Name;
         data["engine"] = "Prowl";
         data["version"] = Version.ToString();
         data["appliedSteps"] = AppliedSteps;
         data["created"] ??= DateTime.UtcNow.ToString("o");
 
-        File.WriteAllText(ProwlFilePath, data.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        SaveProwlJson(data);
     }
 
     private static JsonObject? TryParse(string json)
