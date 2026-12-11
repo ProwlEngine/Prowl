@@ -944,6 +944,7 @@ public sealed class FeatureTests : IDisposable
         public int Runs;
         public override void Setup(FrameBuilder builder)
         {
+            builder.Graph.HasSideEffects();
             if (provides is { } id)
                 builder.Export(builder.Buffer(id, GraphBufferDesc.Structured(4, 4)));
         }
