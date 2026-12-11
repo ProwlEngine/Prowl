@@ -720,7 +720,7 @@ public sealed class PackageManager : IDisposable
     public PackageOperation ChangeVersion(string name, string? reference, bool overwriteChanges = false)
         => ChangeVersion(name, reference, overwriteChanges, take: null);
 
-    private PackageOperation ChangeVersion(string name, string? reference, bool overwriteChanges, string? take)
+    private PackageOperation ChangeVersion(string name, string? reference, bool overwriteChanges, string? take, bool fresh = false)
     {
         reference = Blank(reference);
         if (Find(name) is not { Source: PackageSource.Remote } package || package.Spec.Length == 0) return NotRemote($"Change {name}", name);
@@ -729,15 +729,15 @@ public sealed class PackageManager : IDisposable
 
         return Enqueue($"Change {package.Title} to {reference ?? take ?? "the default"}", package.Name, async (op, cancel) =>
         {
-            await InstallAsync(op, package.Name, PackageSources.For(package.Spec).Normalize(package.Spec), reference, writeManifest: true, cancel, take);
+            await InstallAsync(op, package.Name, PackageSources.For(package.Spec).Normalize(package.Spec), reference, writeManifest: true, cancel, take, fresh);
         });
     }
 
-    private async Task InstallAsync(PackageOperation op, string name, string spec, string? pin, bool writeManifest, CancellationToken cancel, string? take = null)
+    private async Task InstallAsync(PackageOperation op, string name, string spec, string? pin, bool writeManifest, CancellationToken cancel, string? take = null, bool fresh = false)
     {
         var tx = new PackageTransaction(this, _installer);
         op.Report($"Resolving {name}...");
-        string? range = pin != null ? null : take != null ? "=" + take : tx.Manifest.Dependencies.GetValueOrDefault(name)?.Range;
+        string? range = pin != null || fresh ? null : take != null ? "=" + take : tx.Manifest.Dependencies.GetValueOrDefault(name)?.Range;
         var roots = new Dictionary<string, PackageDependency>(StringComparer.OrdinalIgnoreCase) { [name] = new(spec, pin, range) };
         IReadOnlyList<PlannedPackage> plan = await ResolveAsync(roots, tx.Lock, cancel);
         while (spec.StartsWith(ProwlSource.Prefix, StringComparison.Ordinal) && AddLinked(tx, plan, roots, op))
@@ -1261,6 +1261,48 @@ public sealed class PackageManager : IDisposable
         return _packages.Any(p => p.Source == PackageSource.Remote && p.State is FolderState.Missing or FolderState.NeedsRestore)
             ? RestoreMissing(origin: OperationOrigin.OnOpen)
             : null;
+    }
+
+    /// <summary>Whether one of Prowl's packages can be kept at the version installed, or let follow updates again.</summary>
+    public static bool CanPin(InstalledPackage package)
+        => package is { Source: PackageSource.Remote, SourceScheme: "prowl", State: FolderState.Ok or FolderState.Modified }
+            && (package.Pin != null || package.Resolved is { } version && !BundledPackages.IsSourceBuild(version));
+
+    public PackageOperation SetPinned(string name, bool pinned)
+    {
+        if (Find(name) is not { } package || !CanPin(package))
+            return Failed($"Change {name}", name, $"'{name}' has no released version installed to stay on.");
+        // Its version can only stay when this editor would also choose it.
+        if (!pinned && !KeepsVersion(package)) return ChangeVersion(package.Name, null, false, take: null, fresh: true);
+
+        return Enqueue(pinned ? $"Keep {package.Title} at {package.Version}" : $"Let {package.Title} update", package.Name, (op, _) =>
+        {
+            SetPinnedNow(op, package.Name, pinned);
+            op.Quiet = true;
+            return Task.CompletedTask;
+        });
+    }
+
+    private bool KeepsVersion(InstalledPackage package)
+    {
+        BundleEntry? own = BundledPackages.StandInFor(package.Name, new PackageLockEntry { Spec = package.Spec, Resolved = package.Resolved! });
+        return (own == null || own.Version == package.Resolved)
+            && PackageDescriptor.TryRead(Layout.FolderOf(package.Name), out _) is { } descriptor && BundledPackages.SupportsEngine(descriptor.Engine);
+    }
+
+    private void SetPinnedNow(PackageOperation op, string name, bool pinned)
+    {
+        var tx = new PackageTransaction(this, _installer) { WritesManifest = true };
+        string folder = Layout.FolderOf(name);
+        if (!tx.Lock.Packages.TryGetValue(name, out PackageLockEntry? entry) || PackageMarker.Read(folder)?.Resolved != entry.Resolved)
+            throw new PackageException($"'{name}' isn't installed as the lock file has it. Restore it first.");
+
+        PackageDependency listed = tx.Manifest.Dependencies.GetValueOrDefault(name) ?? new(entry.Spec, null);
+        bool inRange = listed.Range != null && PackageSources.For(entry.Spec).Satisfies(entry.Resolved, listed.Range);
+        entry.Pin = pinned ? entry.Resolved : null;
+        tx.Manifest.Dependencies[name] = listed with { Version = entry.Pin, Range = inRange ? listed.Range : BundledPackages.RangeFrom(entry.Resolved) };
+        Commit(op, tx);
+        PackageMarker.SetPin(folder, entry.Pin);
     }
 
     public PackageOperation SetEditable(string name, bool editable)

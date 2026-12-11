@@ -68,7 +68,7 @@ public sealed class BundledPackages
     /// <summary>The range a package that follows updates is given.</summary>
     public static string RangeFrom(string version) => "^" + version.Split('+')[0];
 
-    private static bool IsSourceBuild(string version) => version.Contains("+dev.", StringComparison.Ordinal);
+    public static bool IsSourceBuild(string version) => version.Contains("+dev.", StringComparison.Ordinal);
 
     /// <summary>The repository's own package, which an editor built from source uses over the locked one unless that is newer or pinned.</summary>
     public static BundleEntry? StandInFor(string name, PackageLockEntry entry)

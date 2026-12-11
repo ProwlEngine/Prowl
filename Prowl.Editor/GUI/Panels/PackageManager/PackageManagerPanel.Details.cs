@@ -564,6 +564,14 @@ public sealed partial class PackageManagerPanel
             EditorGUI.Row(paper, "pm_d_ver_latest", Loc.Get("pkg.latest"), () => DrawUpdateStatus(paper, manager, package, status));
 
             if (package.State != FolderState.Missing) DrawVersionPicker(paper, manager, package, status, busy);
+
+            if (package.SourceScheme != "prowl" || package.State == FolderState.Missing) return;
+            string key = package.Name + "#pin";
+            bool pinned = SwitchValue(key, package.Pin != null);
+            bool canPin = PackageManager.CanPin(package);
+            SwitchRow(paper, "pm_d_pin_sw", EditorIcons.Thumbtack, Loc.Get("pkg.stay"), Loc.Get(pinned ? "pkg.stay_on_body" : "pkg.stay_off_body"),
+                pinned, v => FlipSwitch(key, v, manager.SetPinned(package.Name, v)), busy || !canPin, font,
+                disabledTip: busy ? BusyTooltip(manager, package, busy) : Loc.Get("pkg.stay_unavailable"));
         }, EditorIcons.Tag);
     }
 

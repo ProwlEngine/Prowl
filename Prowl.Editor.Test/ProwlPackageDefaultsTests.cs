@@ -231,6 +231,44 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
     }
 
     [Fact]
+    public void StayingOnAVersion_KeepsTheRange_AndItsFiles()
+    {
+        BundledPackages.Use(Pair(_bundle.Engine));
+        (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null));
+        PackageTestBed.Run(manager.RestoreMissing());
+        string edited = Path.Combine(project.PackagesPath, "prowl.a", "mine.txt");
+        File.WriteAllText(edited, "kept");
+        (string?, string?, string?, bool) State()
+        {
+            PackageDependency listed = ProjectManifest.Load(Path.Combine(project.PackagesPath, "manifest.json")).Dependencies["prowl.a"];
+            InstalledPackage package = manager.Find("prowl.a")!;
+            return (listed.Version, listed.Range, package.Pin, package.State is FolderState.Ok or FolderState.Modified && File.Exists(edited));
+        }
+
+        PackageTestBed.Run(manager.SetPinned("prowl.a", true));
+        Assert.Equal((_bundle.Engine, "^" + _bundle.Engine, _bundle.Engine, true), State());
+        PackageTestBed.Run(manager.SetPinned("prowl.a", false));
+        Assert.Equal((null, "^" + _bundle.Engine, null, true), State());
+    }
+
+    [Fact]
+    public void NoLongerStayingOnAnOldEnginesVersion_MovesToThisEngines()
+    {
+        BundledPackages.Use(Pair("4.0.0", engine: ">=1.0.0"));
+        (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null));
+        PackageTestBed.Run(manager.RestoreMissing());
+        PackageTestBed.Run(manager.SetPinned("prowl.b", true));
+        string json = Path.Combine(project.PackagesPath, "prowl.b", "package.json");
+        File.WriteAllText(json, File.ReadAllText(json).Replace(">=1.0.0", "=4.0.0"));
+        BundledPackages.Use(Pair(_bundle.Engine));
+        manager.Reload();
+
+        PackageTestBed.Run(manager.SetPinned("prowl.b", false));
+
+        Assert.All(manager.Packages, p => Assert.Equal((FolderState.Ok, _bundle.Engine, null), (p.State, p.Resolved, p.Pin)));
+    }
+
+    [Fact]
     [Trait("Category", "Build")]
     public async Task PlayerBuild_RunsASceneSavedBeforeOceanWasAPackage()
     {

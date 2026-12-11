@@ -81,7 +81,7 @@ internal sealed class PackageTransaction
             // An existing manifest entry keeps its spelling and range, only its version moved, while the range admits it.
             if (listed && p.AddedFor.Count == 0)
                 Manifest.Dependencies[p.Name] = Manifest.Dependencies.TryGetValue(p.Name, out PackageDependency? had) && SameSource(had.Source, p.Spec)
-                    && (had.Range == null || PackageSources.For(p.Spec).Satisfies(p.Staged.Resolved.Resolved, had.Range))
+                    && (had.Range == null ? had.Version == null || p.Pin != null : PackageSources.For(p.Spec).Satisfies(p.Staged.Resolved.Resolved, had.Range))
                     ? had with { Version = p.Pin }
                     : Added(p);
         }
