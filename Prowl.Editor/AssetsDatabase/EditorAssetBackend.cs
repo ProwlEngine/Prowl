@@ -1078,6 +1078,7 @@ public class EditorAssetBackend : AssetBackend
     // they are read once and never invalidated, and crucially they are never subject to the
     // liveness check (they have no asset entry to be live against).
     private readonly Dictionary<Guid, string> _builtInShaderPaths = [];
+    private IReadOnlyDictionary<Guid, Runtime.BuiltInAssets.BuiltInEntry>? _builtInShaderPathsOf;
 
     // Written from the import path and read from the inspector, so this carries its own lock.
     private readonly Dictionary<Guid, string> _projectShaderPaths = [];
@@ -1155,23 +1156,26 @@ public class EditorAssetBackend : AssetBackend
 
     private void SeedBuiltInShaderPaths()
     {
-        if (_builtInShaderPaths.Count > 0) return;
+        // Packages add shaders after start-up, which makes a new list.
+        if (ReferenceEquals(_builtInShaderPathsOf, Runtime.BuiltInAssets.Entries)) return;
+        _builtInShaderPathsOf = Runtime.BuiltInAssets.Entries;
 
-        foreach (Runtime.Resources.DefaultShader shader in Enum.GetValues<Runtime.Resources.DefaultShader>())
+        foreach (Runtime.BuiltInAssets.BuiltInEntry entry in _builtInShaderPathsOf.Values)
         {
+            if (entry._shaderSource == null) continue;
             string path;
             try
             {
-                path = Runtime.Resources.Shader.ReadDeclaredPath(Runtime.Resources.Shader.GetDefaultSource(shader))
-                       ?? shader.ToString();
+                path = Runtime.Resources.Shader.ReadDeclaredPath(entry._shaderSource())
+                       ?? entry.Name;
             }
             catch (Exception ex)
             {
-                Runtime.Debug.LogWarning($"Could not read the declared path of built-in shader '{shader}': {ex.Message}");
-                path = shader.ToString();
+                Runtime.Debug.LogWarning($"Could not read the declared path of built-in shader '{entry.Name}': {ex.Message}");
+                path = entry.Name;
             }
 
-            _builtInShaderPaths[Runtime.BuiltInAssets.GuidFor(shader)] = path;
+            _builtInShaderPaths[entry.Guid] = path;
         }
     }
 
