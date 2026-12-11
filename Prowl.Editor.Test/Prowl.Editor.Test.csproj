@@ -28,6 +28,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Prowl.Editor\Prowl.Editor.csproj" />
+    <ProjectReference Include="..\Packages\prowl.lightmapper\.build\Prowl.Lightmapper.csproj" />
   </ItemGroup>
 
   <Import Project="..\Packages\Prowl.Packages.targets" />

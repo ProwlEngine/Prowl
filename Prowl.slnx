@@ -7,6 +7,7 @@
   <Folder Name="/Packages/">
     <Project Path="Packages/prowl.input-editor/.build/Prowl.InputEditor.csproj" />
     <Project Path="Packages/prowl.sprite-editor/.build/Prowl.SpriteEditor.csproj" />
+    <Project Path="Packages/prowl.lightmapper/.build/Prowl.Lightmapper.csproj" />
     <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.Editor.csproj" />
     <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.csproj" />
   </Folder>
