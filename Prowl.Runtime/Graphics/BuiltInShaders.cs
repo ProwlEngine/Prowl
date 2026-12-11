@@ -34,9 +34,6 @@ public static class BuiltInShaders
         s_roots = [.. Array.FindAll(s_roots, r => r.Prefix != prefix || r.Folder != root.Folder || r.Assembly.GetName().Name != name), root];
     }
 
-    /// <summary>Whether an include is one of these, by its prefix.</summary>
-    public static bool IsBuiltIn(string name) => Array.Exists(s_roots, root => name.StartsWith(root.Prefix, StringComparison.Ordinal));
-
     /// <summary>The source of a built-in include, null for any other name.</summary>
     public static string? Resolve(string name)
     {

@@ -30,8 +30,8 @@ internal static class ShaderWorkspaces
 
     private static ShaderSource? Resolve(string name, string? fromPath)
     {
-        if (BuiltInShaders.IsBuiltIn(name))
-            return BuiltInShaders.Resolve(name) is { } builtIn ? new ShaderSource(name, builtIn) : null;
+        if (BuiltInShaders.Resolve(name) is { } builtIn)
+            return new ShaderSource(name, builtIn);
 
         string? dir = fromPath != null && Path.IsPathRooted(fromPath) ? Path.GetDirectoryName(fromPath) : null;
         return Find(dir, name) ?? (Path.HasExtension(name) ? null : Find(dir, name + ".glsl"));
