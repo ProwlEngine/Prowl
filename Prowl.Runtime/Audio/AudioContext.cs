@@ -346,9 +346,28 @@ public static class AudioContext
     /// The no device case is not an oversight. Project settings are applied from paths that never
     /// wanted audio, headless builds and dedicated servers among them, and reopening had no way to
     /// tell those apart from a real format change.
+    ///
+    /// Returns immediately if the new settings are the same as the old.
     /// </remarks>
     public static void Restart(uint sampleRate, uint channels, uint periodSizeInFrames = 2048, DeviceInfo deviceInfo = null)
     {
+        MainThreadContext.AssertMainThread();
+
+        // The name is compared as well, so asking for the same output after the list has been
+        // renumbered is not read as a request to move to whatever now sits at that index.
+        bool sameSettings =
+            s_sampleRate == sampleRate &&
+            s_channels == channels &&
+            s_periodSizeInFrames == periodSizeInFrames &&
+            s_deviceIndex == (deviceInfo == null ? -1 : deviceInfo.Index) &&
+            s_deviceName == (deviceInfo == null ? string.Empty : deviceInfo.Name);
+
+        // Configure recorded these before the open started, so a match means the device on its way is
+        // already the one being asked for. Update adopts it once it is ready, so there is no reason to
+        // block on it here, which at startup is the whole cost the background open was meant to hide.
+        if (sameSettings && s_openingContext != null)
+            return;
+
         if (!IsInitialized)
         {
             if (s_initializeFailed)
@@ -357,16 +376,7 @@ public static class AudioContext
             return;
         }
 
-        int requestedDevice = deviceInfo == null ? -1 : deviceInfo.Index;
-        string requestedName = deviceInfo == null ? string.Empty : deviceInfo.Name;
-
-        // The name is compared as well, so asking for the same output after the list has been
-        // renumbered is not read as a request to move to whatever now sits at that index.
-        if (s_sampleRate == sampleRate &&
-            s_channels == channels &&
-            s_periodSizeInFrames == periodSizeInFrames &&
-            s_deviceIndex == requestedDevice &&
-            s_deviceName == requestedName)
+        if (sameSettings)
             return;
 
         Deinitialize();
