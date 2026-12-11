@@ -18,7 +18,6 @@ namespace Prowl.Runtime;
 public static class PlayerSettingsFiles
 {
     public const string Physics = "PhysicsSettings";
-    public const string Audio = "AudioSettings";
     public const string Time = "TimeSettings";
     public const string Assets = "AssetSettings";
     public const string TagsAndLayers = "TagsAndLayersSettings";
