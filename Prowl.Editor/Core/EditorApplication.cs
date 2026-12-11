@@ -92,8 +92,13 @@ public partial class EditorApplication : Game
         Application.IsPlaying = false;
 
         EditorSettings instance = EditorSettings.Instance;
-        Window.InitWindow(title, width, height, instance.WindowMaximized ? WindowState.Maximized : WindowState.Normal);
 
+        // Before the window, so the swapchain is created in this mode. ApplyFramePacing setting it later would remake
+        // the swapchain, and with it pay the first present's cost of a few hundred milliseconds a second time.
+        Application.VSync = EditorVSync(instance);
+
+        // Initialize the window.
+        Window.InitWindow(title, width, height, instance.WindowMaximized ? WindowState.Maximized : WindowState.Normal);
         Window.Position = new Int2(
             instance.WindowX > 0 ? instance.WindowX : Window.Position.X,
             instance.WindowY > 0 ? instance.WindowY : Window.Position.Y);
@@ -2040,6 +2045,9 @@ public partial class EditorApplication : Game
         return true;
     }
 
+    // The preference stays a bool so saved settings still load, and on keeps the adaptive vsync it has always meant.
+    private static VSyncMode EditorVSync(EditorSettings settings) => settings.VSync ? VSyncMode.Adaptive : VSyncMode.Mailbox;
+
     /// <summary>
     /// Puts the editor's vsync and frame rate preferences back in charge. Does nothing while the
     /// game is playing, which is what leaves play mode free to pace itself.
@@ -2049,8 +2057,7 @@ public partial class EditorApplication : Game
         if (Application.IsPlaying) return;
 
         EditorSettings settings = EditorSettings.Instance;
-        // The preference stays a bool so saved settings still load, and on keeps the adaptive vsync it has always meant
-        Application.VSync = settings.VSync ? VSyncMode.Adaptive : VSyncMode.Mailbox;
+        Application.VSync = EditorVSync(settings);
 
         int limit = settings.TargetFrameRate;
         int unfocused = settings.UnfocusedFrameRate;

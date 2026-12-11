@@ -22,6 +22,14 @@ public struct VulkanDeviceOptions
     public Func<IntPtr, IntPtr>? PickPhysicalDevice;
 
     /// <summary>
+    /// Whether a device created without a swapchain can still present, through a main swapchain created later with
+    /// <see cref="GraphicsDevice.CreateMainSwapchain"/>. This lets the device be created before the window exists.
+    /// With no surface to ask, it enables every window system's surface extension the Vulkan loader offers, and
+    /// presenting needs the graphics queue to present to the window's surface, as it does on desktop GPUs.
+    /// </summary>
+    public bool Presentable;
+
+    /// <summary>
     /// Makes a VulkanDeviceOptions.
     /// </summary>
     /// <param name="instanceExtensions">Required instance extensions, enabled on the VkInstance.</param>

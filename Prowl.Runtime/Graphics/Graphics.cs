@@ -48,7 +48,14 @@ public static class Graphics
     public static bool IsHeadless => Renderer == null;
 
     /// <summary>The window's swapchain, null when headless.</summary>
-    public static Swapchain? Swapchain => Device?.MainSwapchain;
+    public static Swapchain? Swapchain
+    {
+        get
+        {
+            FinishWindowSetup();
+            return Device?.MainSwapchain;
+        }
+    }
 
     /// <summary>How cameras sort transparent renderers unless they override it. Set from the project's Graphics settings.</summary>
     /// <summary>Whether scenes keep a signed distance field of their renderables around the main camera, for tracing.</summary>
@@ -252,25 +259,115 @@ public static class Graphics
         }
     }
 
-    /// <summary>Opens the device on the window's Vulkan surface and starts the renderer.</summary>
+    // The device being opened on a worker thread by BeginOpeningDevice, until Initialize takes it.
+    private static System.Threading.Tasks.Task<GraphicsDevice>? s_openingDevice;
+
+    // The swapchain being created and first presented on a worker thread, until something that uses it waits for it.
+    private static System.Threading.Tasks.Task? s_windowSetUp;
+
+    // The present mode the swapchain is being created in, while s_windowSetUp runs.
+    private static VSyncMode s_windowSetUpVSync;
+
+    /// <summary>
+    /// Starts opening the device on a worker thread. Only the swapchain needs the window: <see cref="Initialize"/>
+    /// waits for the device and creates it then. Main thread, before the window is created.
+    /// </summary>
+    internal static void BeginOpeningDevice()
+    {
+        if (Device != null || s_openingDevice != null) return;
+
+        // Read here rather than on the worker: connecting to an XR runtime and logging stay on the main thread.
+        GraphicsDeviceOptions options = CreateDeviceOptions();
+        VulkanDeviceOptions vkOptions = XR.VulkanOptions();
+        vkOptions.Presentable = true;
+        s_openingDevice = System.Threading.Tasks.Task.Run(() => GraphicsDevice.CreateVulkan(options, null, vkOptions));
+    }
+
+    /// <summary>The options the device opens with: frames in flight, the pipeline cache from the last run, and validation.</summary>
+    private static GraphicsDeviceOptions CreateDeviceOptions()
+    {
+        GraphicsDeviceOptions options = new() { MaxFramesInFlight = 2, PipelineCacheData = LoadPipelineCache() };
+#if DEBUG
+        options.VulkanValidationLayers = Environment.GetEnvironmentVariable("PROWL_VULKAN_VALIDATION") == "1";
+#endif
+        return options;
+    }
+
+    /// <summary>
+    /// Takes the device <see cref="BeginOpeningDevice"/> opened, or opens one now if it wasn't called, starts creating
+    /// the swapchain on the window's Vulkan surface, and starts the renderer.
+    /// </summary>
+    /// <remarks>
+    /// Creating the swapchain and presenting to it the first time can take a few hundred milliseconds between them, while
+    /// the driver and the window system set up presenting, so both happen on a worker thread during the rest of
+    /// start-up. Everything that uses the swapchain waits for them first: <see cref="Swapchain"/>,
+    /// <see cref="WindowTarget"/>, <see cref="VSync"/>, resizing and <see cref="SubmitFrame"/>.
+    /// </remarks>
     internal static void Initialize(Silk.NET.Windowing.IWindow window, Int2 framebufferSize, VSyncMode vsync)
     {
         if (window.VkSurface == null)
             throw new InvalidOperationException("The window has no Vulkan surface.");
 
-        GraphicsDeviceOptions options = new() { MaxFramesInFlight = 2, PipelineCacheData = LoadPipelineCache() };
-#if DEBUG
-        options.VulkanValidationLayers = Environment.GetEnvironmentVariable("PROWL_VULKAN_VALIDATION") == "1";
-#endif
-        SwapchainDescription swapchain = new()
+        System.Threading.Tasks.Task<GraphicsDevice>? opening = s_openingDevice;
+        s_openingDevice = null;
+        if (opening == null)
+        {
+            VulkanDeviceOptions vkOptions = XR.VulkanOptions();
+            vkOptions.Presentable = true;
+            Device = GraphicsDevice.CreateVulkan(CreateDeviceOptions(), null, vkOptions);
+        }
+        else
+        {
+            // Rethrows a failure to open it here, where it would have been thrown when the device opened here.
+            Device = opening.GetAwaiter().GetResult();
+        }
+
+        BeginWindowSetup(new SwapchainDescription
         {
             Source = SwapchainSource.CreateVulkan(window.VkSurface),
             Width = (uint)Math.Max(1, framebufferSize.X),
             Height = (uint)Math.Max(1, framebufferSize.Y),
             VSync = (Graphite.VSyncMode)vsync,
-        };
-        Device = GraphicsDevice.CreateVulkan(options, swapchain, XR.VulkanOptions());
+        });
         CreateRenderer();
+    }
+
+    /// <summary>
+    /// Creates the main swapchain on a worker thread, then clears the window and presents it, which also shows the clear
+    /// colour in the new window until the first frame.
+    /// </summary>
+    private static void BeginWindowSetup(SwapchainDescription description)
+    {
+        GraphicsDevice device = Device!;
+        s_windowSetUpVSync = (VSyncMode)description.VSync;
+        s_windowSetUp = System.Threading.Tasks.Task.Run(() =>
+        {
+            Swapchain swapchain = device.CreateMainSwapchain(description);
+            try
+            {
+                using FrameGraph graph = new(device, "First present");
+                TextureHandle target = graph.ImportTarget(swapchain.Framebuffer);
+                graph.AddPass("Clear", pass => pass.Write(target, firstWrite: new TargetLoadStoreOps(AttachmentOps.Clear(new Color(0f, 0f, 0f, 1f)), AttachmentOps.Discard)), _ => { });
+                graph.Execute();
+            }
+            catch (Exception e)
+            {
+                // Only reported, as the first frame presents anyway.
+                Debug.LogWarning($"Presenting the window before the first frame failed: {e.Message}");
+            }
+        });
+    }
+
+    /// <summary>
+    /// Waits for <see cref="BeginWindowSetup"/> before anything uses the swapchain, and rethrows a failure to create it.
+    /// Main thread.
+    /// </summary>
+    private static void FinishWindowSetup()
+    {
+        System.Threading.Tasks.Task? setUp = s_windowSetUp;
+        if (setUp == null) return;
+        s_windowSetUp = null;
+        setUp.GetAwaiter().GetResult();
     }
 
     /// <summary>Opens a device without a window, for tools and tests that draw offscreen.</summary>
@@ -317,9 +414,12 @@ public static class Graphics
     /// <summary>How presents wait for the display. Mailbox until a device with a window is open.</summary>
     public static VSyncMode VSync
     {
-        get => (VSyncMode?)Device?.VSync ?? VSyncMode.Mailbox;
+        get => s_windowSetUp != null ? s_windowSetUpVSync : (VSyncMode?)Device?.VSync ?? VSyncMode.Mailbox;
         set
         {
+            // The swapchain being created already uses it, which is the usual case: the window opens in the mode set.
+            if (s_windowSetUp != null && value == s_windowSetUpVSync) return;
+            FinishWindowSetup();
             if (Device?.MainSwapchain == null || Renderer == null || VSync == value) return;
 
             // Left to the render thread's next acquire, the swapchain is remade for the new present
@@ -336,6 +436,7 @@ public static class Graphics
     internal static void Resize(int width, int height)
     {
         if (Device == null || width <= 0 || height <= 0) return;
+        FinishWindowSetup();
         Renderer!.Resize((uint)width, (uint)height);
     }
 
@@ -400,6 +501,7 @@ public static class Graphics
     {
         get
         {
+            FinishWindowSetup();
             if (Device?.MainSwapchain is not { } swapchain) return null;
             int width = (int)Math.Max(1, swapchain.Framebuffer.Width), height = (int)Math.Max(1, swapchain.Framebuffer.Height);
             if (s_windowTarget.IsNotValid())
@@ -423,6 +525,8 @@ public static class Graphics
             return;
         }
 
+        // The renderer presents this frame, so the swapchain must exist and its first present be out of the way.
+        FinishWindowSetup();
         BeforeSubmit?.Invoke();
         Material.SyncAll();
 
@@ -594,6 +698,7 @@ public static class Graphics
     internal static void Dispose()
     {
         if (Renderer == null) return;
+        FinishWindowSetup();
         Renderer.WaitForRenderThread();
         Device!.WaitForIdle();
         foreach ((_, IDisposable resource) in s_retiring) resource.Dispose();

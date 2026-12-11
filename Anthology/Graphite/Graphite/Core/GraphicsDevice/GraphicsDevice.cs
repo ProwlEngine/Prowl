@@ -61,6 +61,24 @@ public abstract partial class GraphicsDevice : IDisposable
     public abstract Swapchain? MainSwapchain { get; }
 
     /// <summary>
+    /// Creates the main swapchain of a device that was created without one, so the device can be created before the
+    /// window it presents to. The device must have been created able to present, which for Vulkan means
+    /// <see cref="VulkanDeviceOptions.Presentable"/>.
+    /// </summary>
+    /// <param name="description">The swapchain to create.</param>
+    /// <returns>The new main swapchain, which <see cref="MainSwapchain"/> returns from then on.</returns>
+    /// <exception cref="InvalidOperationException">The device already has a main swapchain, or was not created able to present.</exception>
+    /// <exception cref="RenderException">The device's queues cannot present to the surface.</exception>
+    public Swapchain CreateMainSwapchain(in SwapchainDescription description)
+    {
+        if (MainSwapchain != null)
+            throw new InvalidOperationException("The device already has a main swapchain.");
+        return CreateMainSwapchainCore(description);
+    }
+
+    private protected abstract Swapchain CreateMainSwapchainCore(in SwapchainDescription description);
+
+    /// <summary>
     /// Optional features this device supports.
     /// </summary>
     public abstract GraphicsDeviceFeatures Features { get; }

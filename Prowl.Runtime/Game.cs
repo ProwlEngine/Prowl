@@ -60,6 +60,9 @@ public abstract class Game
         // Installed on this thread, which is the one the loop runs on, so an await in game code resumes
         // where the scene actually lives. The editor restarts the session when play starts and stops.
         Tasks.MainThreadContext.Install();
+
+        // The device opens while the window is created, as neither needs the other until the swapchain is made.
+        Graphics.BeginOpeningDevice();
         InitializeWindow(title, width, height);
 
         Window.Load += () =>
