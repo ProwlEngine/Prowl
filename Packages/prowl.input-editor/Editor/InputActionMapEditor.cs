@@ -372,7 +372,7 @@ public class InputActionMapEditor : AssetImporterEditor
     }
 
     private static string ControlKey(InputBinding b)
-        => $"{b.BindingType}:{b.Key}:{b.MouseButton}:{b.GamepadButton}:{b.AxisIndex}:{b.XRHand}:{b.XRButton}:{b.XRAxis}:{b.XRTouch}";
+        => $"{b.BindingType}:{b.Key}:{b.MouseButton}:{b.GamepadButton}:{b.AxisIndex}:{string.Join(",", b.Values.OrderBy(v => v.Key))}";
 
     private static Dictionary<string, List<string>> BuildUsage(InputActionMap map)
     {
