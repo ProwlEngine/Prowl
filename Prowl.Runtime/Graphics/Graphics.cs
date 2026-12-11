@@ -395,22 +395,7 @@ public static class Graphics
             else Debug.LogError($"[Graphite] {error.Message}");
         };
         BuiltInShaders.RegisterDefaults(Renderer);
-        RegisterFallbackBuffers();
         QualitySettings.ApplyGlobals();
-    }
-
-    private static readonly List<DeviceBuffer> s_fallbackBuffers = [];
-
-    // Globals shaders read through storage blocks, bound to small buffers so a world without their owner still draws
-    private static void RegisterFallbackBuffers()
-    {
-        foreach ((string name, uint size) in (ReadOnlySpan<(string, uint)>)[("ProwlParticleRecords", 96u), ("ProwlParticleOrder", 16u)])
-        {
-            DeviceBuffer buffer = Device!.ResourceFactory.CreateBuffer(new BufferDescription(size, BufferUsage.StructuredBufferReadOnly));
-            buffer.Name = name;
-            Renderer!.Globals.SetBuffer(name, buffer);
-            s_fallbackBuffers.Add(buffer);
-        }
     }
 
     /// <summary>How presents wait for the display. Mailbox until a device with a window is open.</summary>
@@ -726,8 +711,6 @@ public static class Graphics
         if (s_windowTarget.IsValid()) s_windowTarget.Dispose();
         s_windowTarget = null;
         BuiltInShaders.Release();
-        foreach (DeviceBuffer buffer in s_fallbackBuffers) buffer.Dispose();
-        s_fallbackBuffers.Clear();
         lock (s_libraryShaders) s_libraryShaders.Clear();
         s_views.Clear();
         Debug.DisposeGizmoFeature();

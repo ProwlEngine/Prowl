@@ -24,7 +24,6 @@ public enum DefaultShader
     Sprite,
     Line,
     Invalid,
-    Particle,
     Refraction,
     DefaultTextMesh,
 
@@ -54,7 +53,6 @@ public enum DefaultModel
 public enum DefaultMaterial
 {
     Standard,
-    Particle,
     Line,
     /// <summary>Lit with the grid texture, what CSG surfaces show until given a material.</summary>
     Grid,
