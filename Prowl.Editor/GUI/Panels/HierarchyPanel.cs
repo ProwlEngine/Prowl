@@ -772,11 +772,9 @@ public class HierarchyPanel : DockPanel
                 Origami.SearchField(paper, "hier_search", _searchText, v => _searchText = v)
                     .Width(UnitValue.StretchOne).Height(25).Show();
 
-            using (paper.Box("hier_search_mode_w").Width(UnitValue.Auto).Height(UnitValue.Auto)
-                .Margin(4, 0, UnitValue.StretchOne, UnitValue.StretchOne)
-                .Tooltip(_flatSearch ? "Search results: flat list" : "Search results: hierarchy").Enter())
-                Origami.IconButton(paper, "hier_search_mode", _flatSearch ? EditorIcons.List_I : EditorIcons.Sitemap_I, ToggleFlatSearch)
-                    .Small().Width(24).Height(24).Ghost().Show();
+            Origami.IconButton(paper, "hier_search_mode", _flatSearch ? EditorIcons.List_I : EditorIcons.Sitemap_I, ToggleFlatSearch)
+                .Height(24).Margin(4, 0, UnitValue.StretchOne, UnitValue.StretchOne).Ghost()
+                .Tooltip(_flatSearch ? "Search results: flat list" : "Search results: hierarchy").Show();
         }
     }
 

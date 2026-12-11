@@ -376,6 +376,8 @@
   "project.compare": "Compare",
   "project.regenerate_project_files": "Regenerate Project Files",
   "project.options": "Options",
+  "project.nav_back": "Back",
+  "project.nav_forward": "Forward",
 
   "toast.cursor_locked": "Cursor Locked",
   "toast.cursor_locked_msg": "Press Escape to release.",

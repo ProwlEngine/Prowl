@@ -561,12 +561,10 @@ public class TerrainEditor : CustomEditor
     /// <summary>Small 20x20 glass icon button (design .tr-mini).</summary>
     private static void MiniButton(Paper paper, string id, IOrigamiIcon icon, Action onClick, bool danger = false, bool enabled = true)
     {
-        using (paper.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.Stretch()).Enter())
-        {
-            ButtonBuilder b = Origami.IconButton(paper, id, icon, onClick).Small().Width(20).Height(20).Soft().Disabled(!enabled);
-            if (danger) b.Danger();
-            b.Show();
-        }
+        ButtonBuilder b = Origami.IconButton(paper, id, icon, onClick)
+            .Width(20).Height(20).Margin(0, UnitValue.Stretch()).Soft().Disabled(!enabled);
+        if (danger) b.Danger();
+        b.Show();
     }
 
     /// <summary>Auto-fill thumbnail grid of prototypes with a trailing "+" add tile (design .tr-protogrid).

@@ -124,6 +124,8 @@
   "project.compare": "비교",
   "project.regenerate_project_files": "프로젝트 파일 다시 생성",
   "project.options": "옵션",
+  "project.nav_back": "뒤로",
+  "project.nav_forward": "앞으로",
 
   "toast.cursor_locked": "커서 잠김",
   "toast.cursor_locked_msg": "Escape를 눌러 해제하세요.",
