@@ -58,7 +58,7 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private enum Scope { Project, Gallery }
 
-    private enum Group { Repository, NuGet, Local }
+    private enum Group { Repository, NuGet, Local, Default }
 
     private Scope _scope;
     private string _filter = "";
@@ -406,11 +406,16 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private volatile string? _pendingSelect;
 
-    private static readonly Group[] s_groupOrder = [Group.Repository, Group.Local, Group.NuGet];
+    private static readonly Group[] s_groupOrder = [Group.Repository, Group.Local, Group.NuGet, Group.Default];
 
     // An unlisted package still has the marker of the source it came from, so it stays in that source's group.
     private static Group GroupOf(InstalledPackage package)
-        => package.Source == PackageSource.Local ? Group.Local : package.SourceScheme == "nuget" ? Group.NuGet : Group.Repository;
+        => package.Source == PackageSource.Local ? Group.Local : package.SourceScheme switch
+        {
+            "nuget" => Group.NuGet,
+            "prowl" => Group.Default,
+            _ => Group.Repository,
+        };
 
     internal static (string Icon, Color Color) ProblemGlyph(InstalledPackage package) => package.ProblemLevel switch
     {
@@ -916,6 +921,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     {
         Group.Repository => Loc.Get(packages.All(p => p.SourceScheme == "github") ? "pkg.source_github" : "pkg.source_git"),
         Group.Local => Loc.Get("pkg.source_local"),
+        Group.Default => Loc.Get("pkg.group_default"),
         _ => Loc.Get("pkg.source_nuget"),
     };
 
@@ -925,6 +931,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         { State: FolderState.Unlisted } => Loc.Get("pkg.source_orphaned"),
         { Source: PackageSource.Remote, SourceScheme: "nuget" } => Loc.Get("pkg.source_nuget"),
         { Source: PackageSource.Remote, SourceScheme: "github" } => Loc.Get("pkg.source_github"),
+        { Source: PackageSource.Remote, SourceScheme: "prowl" } => Loc.Get("pkg.source_default"),
         { Source: PackageSource.Remote } => Loc.Get("pkg.source_git"),
         { IsLocalCopy: true } => Loc.Get("pkg.source_local_copy"),
         _ => Loc.Get("pkg.source_local"),
@@ -933,6 +940,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     private static (string Icon, Color Color) SourceGlyph(InstalledPackage package) => package switch
     {
         { Source: PackageSource.Remote, SourceScheme: "nuget" } => (EditorIcons.Cube, NuGetColor),
+        { Source: PackageSource.Remote, SourceScheme: "prowl" } => (EditorIcons.Cubes, GitHubColor),
         { Source: PackageSource.Remote } => (EditorIcons.CodeBranch, GitHubColor),
         { IsLocalCopy: true } => (EditorIcons.CodeFork, LocalColor),
         _ => (EditorIcons.HardDrive, LocalColor),
