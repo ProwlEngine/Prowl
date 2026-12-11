@@ -64,7 +64,10 @@ internal sealed class PackageTransaction
             SetAside(_aside, p.Name);
             _placed.Add((p.Name, p.Staged.Folder));
             _installs.Add(p);
-            Lock.Packages[p.Name] = new PackageLockEntry
+            // The lock keeps what everyone else installs.
+            bool standIn = Lock.Packages.TryGetValue(p.Name, out PackageLockEntry? locked) && locked.Resolved != p.Staged.Resolved.Resolved
+                && BundledPackages.StandInFor(p.Name, locked)?.Version == p.Staged.Resolved.Resolved;
+            if (!standIn) Lock.Packages[p.Name] = new PackageLockEntry
             {
                 Spec = p.Spec,
                 Pin = p.Pin,
@@ -89,7 +92,7 @@ internal sealed class PackageTransaction
 
     // A package of Prowl's own added at no particular version follows the one it got.
     private static PackageDependency Added(PlannedPackage p)
-        => new(p.Spec, p.Pin, p.Pin == null && p.Spec.StartsWith(ProwlSource.Prefix, StringComparison.Ordinal) ? "^" + p.Staged.Resolved.Resolved : null);
+        => new(p.Spec, p.Pin, p.Pin == null && p.Spec.StartsWith(ProwlSource.Prefix, StringComparison.Ordinal) ? BundledPackages.RangeFrom(p.Staged.Resolved.Resolved) : null);
 
     private static bool SameSource(string listed, string spec)
     {

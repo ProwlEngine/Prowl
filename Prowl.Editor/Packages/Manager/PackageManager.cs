@@ -419,6 +419,7 @@ public sealed class PackageManager : IDisposable
         bool readable = PackageDescriptor.IsValidName(name) && Directory.Exists(folder);
         PackageDescriptor? descriptor = readable ? PackageDescriptor.TryRead(folder, out _) : null;
         PackageMarker? marker = readable ? PackageMarker.Read(folder) : null;
+        BundleEntry? standIn = entry != null && pin == null ? BundledPackages.StandInFor(name, entry) : null;
 
         InstalledPackage Make(FolderState state, string? problem = null) => Described(name, PackageSource.Remote, folder, descriptor, entry?.Version) with
         {
@@ -426,7 +427,7 @@ public sealed class PackageManager : IDisposable
             SourceScheme = scheme,
             Spec = source,
             Pin = pin,
-            Resolved = entry?.Resolved,
+            Resolved = standIn?.Version ?? entry?.Resolved,
             Editable = manifest.Editable.Contains(name),
             EditorOnly = manifest.EditorOnly.Contains(name),
             Problem = problem,
@@ -451,8 +452,11 @@ public sealed class PackageManager : IDisposable
         if (descriptor == null)
             return File.Exists(Path.Combine(folder, PackageDescriptor.FileName)) ? Make(FolderState.Invalid, "Its package.json could not be read.") : Make(FolderState.NeedsRestore);
 
+        if (marker != null && standIn != null && marker.Spec == normalized && marker.Pin == pin && marker.Resolved == standIn.Version)
+            return Make(StatusOf(name).Modified == true ? FolderState.Modified : FolderState.Ok);
+
         bool lockMatchesManifest = entry != null && entry.Spec == normalized && entry.Pin == pin;
-        if (marker == null || entry == null || !lockMatchesManifest || !marker.Matches(entry, impl.ConverterVersion))
+        if (marker == null || entry == null || standIn != null || BundledPackages.IsForeignBuild(name, entry) || !lockMatchesManifest || !marker.Matches(entry, impl.ConverterVersion))
             return Make(FolderState.NeedsRestore);
 
         return Make(StatusOf(name).Modified == true ? FolderState.Modified : FolderState.Ok);
@@ -961,9 +965,16 @@ public sealed class PackageManager : IDisposable
         }
 
         IReadOnlyList<PlannedPackage> plan;
-        bool fromLock = tx.Lock.Packages.TryGetValue(name, out PackageLockEntry? entry) && entry.Spec == spec && entry.Pin == target.Pin;
+        bool fromLock = tx.Lock.Packages.TryGetValue(name, out PackageLockEntry? entry) && entry.Spec == spec && entry.Pin == target.Pin
+            && !BundledPackages.IsForeignBuild(name, entry);
+        BundleEntry? standIn = entry != null && target.Pin == null ? BundledPackages.StandInFor(name, entry) : null;
         IReadOnlyList<string> neededBy = tx.Manifest.Dependencies.ContainsKey(name) ? [] : tx.Before.NeededBy(name);
-        if (fromLock)
+        if (standIn != null)
+        {
+            StagedPackage staged = await _installer.StageAsync(name, spec, null, cancel);
+            plan = [new PlannedPackage(name, spec, null, staged, [.. neededBy])];
+        }
+        else if (fromLock)
         {
             StagedPackage staged = await _installer.StageLockedAsync(name, entry!, cancel);
             plan = [new PlannedPackage(name, spec, entry!.Pin, staged, [.. neededBy])];
@@ -976,7 +987,7 @@ public sealed class PackageManager : IDisposable
                 plan = [.. plan.Select(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ? p with { AddedFor = [.. neededBy] } : p)];
         }
 
-        InstallAndCommit(op, tx, plan, false, cancel, merge: !fromLock, dropUnneeded: fromLock ? null : !op.Unattended);
+        InstallAndCommit(op, tx, plan, false, cancel, merge: !fromLock && standIn == null, dropUnneeded: fromLock || standIn != null ? null : !op.Unattended);
     }
 
     public PackageOperation DiscardChanges(string name)
