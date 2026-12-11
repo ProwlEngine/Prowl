@@ -13,7 +13,13 @@ permissions:
   contents: read
 
 jobs:
+  packages:
+    uses: ./.github/workflows/package-release.yml
+    permissions:
+      contents: write
+
   publish:
+    needs: packages
     runs-on: ubuntu-latest
     steps:
       # Bundled packages are checked against their release tags.

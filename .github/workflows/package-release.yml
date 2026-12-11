@@ -1,5 +1,5 @@
-# Releases one package, triggered by pushing a tag named pkg/<name>/<version>, then rewrites the package index
-# that editors read.
+# Releases packages, then rewrites the package index that editors read. A tag named pkg/<name>/<version> releases
+# that package. The engine release workflows call this to release every package that has no tag yet.
 
 name: Package Release
 
@@ -7,15 +7,15 @@ name: Package Release
   push:
     tags:
       - 'pkg/*/*'
-
-concurrency:
-  group: package-index
+  workflow_call:
 
 jobs:
   release:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: package-index
 
     steps:
       - uses: actions/checkout@v4
@@ -26,29 +26,43 @@ jobs:
         with:
           dotnet-version: '11.0.x'
 
-      - name: Build and verify
+      - name: Choose packages
         run: |
           set -euo pipefail
-          IFS=/ read -r _ NAME VERSION <<< "$GITHUB_REF_NAME"
-          manifest=$(git ls-files "Packages/$NAME/package.json" "Packages/*/$NAME/package.json" | head -n 1)
-          test -n "$manifest" || { echo "No package named $NAME."; exit 1; }
-          test "$(jq -r .version "$manifest")" = "$VERSION" || { echo "$manifest is not at $VERSION."; exit 1; }
           dotnet build PackageCompiler/prowl-pkg/prowl-pkg.csproj -c Release
-          for project in "$(dirname "$manifest")"/.build/*.csproj; do dotnet build "$project" -c Release; done
-          dotnet Build/PackageTool/prowl-pkg.dll verify --strict "$NAME"
-          dotnet Build/PackageTool/prowl-pkg.dll pack "$NAME" --out release
-          echo "NAME=$NAME" >> "$GITHUB_ENV"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          pkg="dotnet Build/PackageTool/prowl-pkg.dll"
+          if [[ $GITHUB_REF == refs/tags/pkg/* ]]; then
+            IFS=/ read -r _ NAME VERSION <<< "$GITHUB_REF_NAME"
+            test "$($pkg version "$NAME")" = "$VERSION" || { echo "$NAME is not at $VERSION."; exit 1; }
+            names=$NAME
+            $pkg verify --strict "$NAME"
+          else
+            names=$($pkg unreleased | tr '\n' ' ')
+            $pkg verify --strict
+          fi
+          echo "NAMES=$names" >> "$GITHUB_ENV"
 
       # Not marked latest, which stays the newest engine release.
-      - name: Create release
+      - name: Create releases
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "release/$NAME-$VERSION.zip" --title "$NAME $VERSION" --generate-notes --latest=false
-
-      - name: Publish index
         run: |
           set -euo pipefail
+          pkg="dotnet Build/PackageTool/prowl-pkg.dll"
+          for NAME in $NAMES; do
+            VERSION=$($pkg version "$NAME")
+            manifest=$(git ls-files "Packages/$NAME/package.json" "Packages/*/$NAME/package.json" | head -n 1)
+            for project in "$(dirname "$manifest")"/.build/*.csproj; do dotnet build "$project" -c Release; done
+            $pkg pack "$NAME" --out release
+            gh release create "pkg/$NAME/$VERSION" "release/$NAME-$VERSION.zip" --target "$GITHUB_SHA" \
+              --title "$NAME $VERSION" --generate-notes --latest=false
+          done
+
+      - name: Publish index
+        if: env.NAMES != ''
+        run: |
+          set -euo pipefail
+          git fetch --tags origin
           dotnet Build/PackageTool/prowl-pkg.dll index --rebuild --repository "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/index.json"
           if git fetch origin package-index; then
             git worktree add "$RUNNER_TEMP/index" origin/package-index
@@ -58,5 +72,5 @@ jobs:
           cd "$RUNNER_TEMP/index"
           cp "$RUNNER_TEMP/index.json" index.json
           git add index.json
-          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Release $NAME $VERSION"
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Release $NAMES"
           git push origin HEAD:package-index

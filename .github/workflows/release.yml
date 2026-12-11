@@ -9,7 +9,13 @@ name: Release
       - 'v*'
 
 jobs:
+  packages:
+    uses: ./.github/workflows/package-release.yml
+    permissions:
+      contents: write
+
   build:
+    needs: packages
     runs-on: ubuntu-latest
 
     strategy:
