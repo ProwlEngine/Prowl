@@ -7,7 +7,7 @@ using System.Linq;
 
 namespace Prowl.Editor.Packages;
 
-/// <summary>A version range: "^1.2.0", ">=4.0.0 &lt;4.1.0", or one exact version.</summary>
+/// <summary>A version range: "^1.2.0", ">=4.0.0 &lt;4.1.0 !=4.0.2", or one exact version.</summary>
 public sealed class SemRange
 {
     private readonly List<(string Op, PackageVersion Version)> _bounds;
@@ -20,16 +20,16 @@ public sealed class SemRange
         range = new SemRange(bounds);
         foreach (string part in (text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
         {
-            string op = new([.. part.TakeWhile(c => c is '^' or '>' or '<' or '=')]);
+            string op = new([.. part.TakeWhile(c => c is '^' or '>' or '<' or '=' or '!')]);
             if (!PackageVersion.TryParse(part[op.Length..], out PackageVersion v)) return false;
             if (op == "^")
             {
                 // As npm reads it: the leftmost non-zero number is the one that may not change.
-                string next = v.Major > 0 ? $"{v.Major + 1}.0.0" : v.Minor > 0 ? $"0.{v.Minor + 1}.0" : $"0.0.{v.Patch + 1}";
+                string next = v.Major > 0 ? $"{v.Major + 1}.0.0-0" : v.Minor > 0 ? $"0.{v.Minor + 1}.0-0" : $"0.0.{v.Patch + 1}-0";
                 bounds.Add((">=", v));
                 bounds.Add(("<", PackageVersion.ParseOrNull(next)!.Value));
             }
-            else if (op is "" or "=" or ">=" or ">" or "<=" or "<") bounds.Add((op, v));
+            else if (op is "" or "=" or ">=" or ">" or "<=" or "<" or "!=") bounds.Add((op, v));
             else return false;
         }
         return bounds.Count > 0;
@@ -41,6 +41,7 @@ public sealed class SemRange
         ">" => version.CompareTo(b.Version) > 0,
         "<=" => version.CompareTo(b.Version) <= 0,
         "<" => version.CompareTo(b.Version) < 0,
+        "!=" => version.CompareTo(b.Version) != 0,
         _ => version.CompareTo(b.Version) == 0,
     });
 
