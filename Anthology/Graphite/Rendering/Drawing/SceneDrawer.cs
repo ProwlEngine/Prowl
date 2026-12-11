@@ -151,8 +151,9 @@ internal sealed class SceneDrawer(FramePipeline frame, CameraFrame camera)
         uint stride = (uint)Marshal.SizeOf<IndirectDrawIndexedArguments>();
         bool multiDraw = frame.Device.Features.MultiDrawIndirect;
         bool shadow = camera.Desc.Kind == ViewKind.Shadow;
-        bool meshlets = list == camera.MeshletList && camera.MeshletCalls.Count > 0;
         int region = 0;
+        while (region < camera.MeshletCalls.Count && camera.MeshletCalls[region].List != list)
+            region++;
         for (int c = 0; c < list.Calls.Count; c++)
         {
             DrawCall call = list.Calls[c];
@@ -187,11 +188,11 @@ internal sealed class SceneDrawer(FramePipeline frame, CameraFrame camera)
             }
 
             // The runs of meshlets the meshlet cull wrote for the call, up to their count
-            while (meshlets && region < camera.MeshletCalls.Count && camera.MeshletCalls[region].Call < c)
+            while (region < camera.MeshletCalls.Count && camera.MeshletCalls[region].List == list && camera.MeshletCalls[region].Call < c)
                 region++;
-            if (meshlets && region < camera.MeshletCalls.Count && camera.MeshletCalls[region].Call == c)
+            if (region < camera.MeshletCalls.Count && camera.MeshletCalls[region].List == list && camera.MeshletCalls[region].Call == c)
             {
-                (_, int firstCommand, int capacity) = camera.MeshletCalls[region];
+                (_, _, int firstCommand, int capacity) = camera.MeshletCalls[region];
                 cmd.DrawIndexedIndirectCount(camera.Commands.Buffer, (uint)firstCommand * stride, camera.MeshletState.Buffer,
                     (uint)(CameraFrame.MeshletStateHeader + region * 2) * 4, (uint)capacity, stride);
             }

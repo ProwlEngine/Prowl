@@ -347,16 +347,19 @@ internal sealed class CameraFrame : IDisposable
     public readonly GpuArray Commands;
 
     /// <summary>
-    /// The meshlet culling of <see cref="MeshletList"/>, see Graphite/Internal/MeshletCull.glsl: chunks the cull handed on, each draw call's
+    /// The meshlet culling of <see cref="MeshletLists"/>, see Graphite/Internal/MeshletCull.glsl: chunks the cull handed on, each draw call's
     /// region of run commands and their records, the region of each command, and the dispatch size and region counts.
     /// </summary>
     public readonly GpuArray MeshletWork, MeshletRegions, CommandRegions, MeshletState;
 
-    /// <summary>The calls of <see cref="MeshletList"/> drawing runs of meshlets after their own commands: the call, its region's first command and room.</summary>
-    public readonly List<(int Call, int FirstCommand, int Capacity)> MeshletCalls = [];
+    /// <summary>
+    /// The calls drawing runs of meshlets after their own commands, each list's together: the list, the call, its region's
+    /// first command and room. A call's region is its index here.
+    /// </summary>
+    public readonly List<(DrawList List, int Call, int FirstCommand, int Capacity)> MeshletCalls = [];
 
-    /// <summary>The list the view culls by meshlet: its prepass, or a shadow view's casters.</summary>
-    public DrawList? MeshletList { get; private set; }
+    /// <summary>The lists the view culls by meshlet: its prepass and opaque colour lists, or a shadow view's casters.</summary>
+    public readonly List<DrawList> MeshletLists = [];
 
     /// <summary>Run commands each chunk handed on may write, a run being consecutive meshlets in view.</summary>
     public const int MeshletRuns = 4;
@@ -716,33 +719,55 @@ internal sealed class CameraFrame : IDisposable
         PrepareCull(uploader);
     }
 
-    // The list a view culls by meshlet: its prepass, else a shadow view's casters when shadows cull by meshlet
-    private DrawList? MeshletListOf()
+    // The lists a view culls by meshlet: its prepass and the opaque lists drawn over it, or a shadow view's casters when
+    // shadows cull by meshlet
+    private void FindMeshletLists()
     {
+        MeshletLists.Clear();
         if (!_frame.Meshlets || !_device.Features.DrawIndirectCount || !_device.Features.MultiDrawIndirect)
-            return null;
-        if (Prepass.Gpu != null)
-            return Prepass;
-        if (Desc.Kind == ViewKind.Shadow && _frame.ShadowMeshlets && FindList(PassType.ShadowCaster) is { Gpu: not null } casters)
-            return casters;
-        return null;
+            return;
+        if (Desc.Kind == ViewKind.Shadow)
+        {
+            if (_frame.ShadowMeshlets && FindList(PassType.ShadowCaster) is { Gpu: not null } casters)
+                MeshletLists.Add(casters);
+            return;
+        }
+        foreach (DrawList? list in (ReadOnlySpan<DrawList?>)[Prepass, FindList(PassType.GBuffer), Forward])
+        {
+            if (list is { Gpu: not null })
+                MeshletLists.Add(list);
+        }
     }
 
-    // Each call of the meshlet list the GPU culls whose program keeps its vertices gets a region: room for a record and
-    // an instance per instance word of its commands, which the run commands of one chunk share, and MeshletRuns run
-    // commands per word. Run commands follow every list's commands, records and instances the records and instances of
-    // the lists
+    // Each call of a meshlet list the GPU culls whose program keeps its vertices gets a region: room for a record and an
+    // instance per instance word of its commands, which the run commands of one chunk share, and MeshletRuns run commands
+    // per word. Run commands follow every list's commands, records and instances the records and instances of the lists
     private (int Runs, int Entries) PlanMeshlets(int commands, uint instanceEnd)
     {
         MeshletCalls.Clear();
-        MeshletList = MeshletListOf();
-        if (MeshletList is not { Gpu: { } segment } list)
+        FindMeshletLists();
+        if (MeshletLists.Count == 0)
             return (0, 0);
 
         if (_commandRegions.Length < commands)
             _commandRegions = new uint[commands * 2];
         Array.Clear(_commandRegions, 0, commands);
-        int listBase = CommandBases[Lists.IndexOf(list)], segmentEnd = segment.FirstCommand + segment.CommandCount, runs = 0, entries = 0;
+        int runs = 0, entries = 0;
+        foreach (DrawList list in MeshletLists)
+            PlanMeshletList(list, commands, instanceEnd, ref runs, ref entries);
+
+        int words = MeshletStateHeader + MeshletCalls.Count * 2;
+        if (_meshletState.Length < words)
+            _meshletState = new uint[words * 2];
+        Array.Clear(_meshletState, 0, words);
+        (_meshletState[1], _meshletState[2], _meshletState[3]) = (1, 1, (uint)entries);
+        return (runs, entries);
+    }
+
+    private void PlanMeshletList(DrawList list, int commands, uint instanceEnd, ref int runs, ref int entries)
+    {
+        GpuSegment segment = list.Gpu!;
+        int listBase = CommandBases[Lists.IndexOf(list)], segmentEnd = segment.FirstCommand + segment.CommandCount;
         for (int c = 0; c < list.Calls.Count; c++)
         {
             DrawCall call = list.Calls[c];
@@ -765,17 +790,10 @@ internal sealed class CameraFrame : IDisposable
             int at = region * 8;
             (_meshletRegions[at], _meshletRegions[at + 1]) = ((uint)(commands + runs), (uint)(room * MeshletRuns));
             (_meshletRegions[at + 2], _meshletRegions[at + 3], _meshletRegions[at + 4]) = ((uint)(commands + entries), (uint)room, instanceEnd + (uint)entries);
-            MeshletCalls.Add((c, commands + runs, room * MeshletRuns));
+            MeshletCalls.Add((list, c, commands + runs, room * MeshletRuns));
             runs += room * MeshletRuns;
             entries += room;
         }
-
-        int words = MeshletStateHeader + MeshletCalls.Count * 2;
-        if (_meshletState.Length < words)
-            _meshletState = new uint[words * 2];
-        Array.Clear(_meshletState, 0, words);
-        (_meshletState[1], _meshletState[2], _meshletState[3]) = (1, 1, (uint)entries);
-        return (runs, entries);
     }
 
     // The view as the GPU cull reads it, see Graphite/Internal/Cull.glsl
@@ -875,7 +893,7 @@ internal sealed class CameraFrame : IDisposable
             int at = 184 + slot * 8;
             uint role = !Occludes ? 0u : Lists[l] == Prepass ? 1u : Lists[l] == PrepassLate ? 2u : 0u;
             (_cullWords[at], _cullWords[at + 1], _cullWords[at + 2]) = ((uint)segment.Pass, (uint)(CommandBases[l] + segment.FirstCommand), role);
-            _cullWords[at + 3] = Lists[l] == MeshletList && MeshletCalls.Count > 0 ? 1u : 0;
+            _cullWords[at + 3] = MeshletCalls.Count > 0 && MeshletLists.Contains(Lists[l]) ? 1u : 0;
             (_cullWords[at + 4], _cullWords[at + 5], _cullWords[at + 6]) = ((uint)mapBase, segment.Fades ? 1u : 0, segment.Fades ? (uint)(segment.MapLength / 2) : 0);
             Array.Copy(segment.Map, 0, _maps, mapBase, segment.MapLength);
             mapBase += segment.MapLength;
