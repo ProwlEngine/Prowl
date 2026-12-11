@@ -69,11 +69,7 @@
     <EmbeddedResource Include="Assets\Defaults\**" />
   </ItemGroup>
 
-  <ItemGroup>
-    <LibraryFiles Include="..\Libraries\**\*.*" />
-  </ItemGroup>
-
-  <!-- Stamp each PackageReference and engine native library as AssemblyMetadata so the build pipeline
+  <!-- Stamp each PackageReference as AssemblyMetadata so the build pipeline
        can read dependencies from the compiled DLL without needing the .csproj file. -->
   <Target Name="EmbedPackageReferences" BeforeTargets="GetAssemblyAttributes">
     <ItemGroup>
@@ -81,28 +77,8 @@
         <_Parameter1>PackageReference:%(PackageReference.Identity)</_Parameter1>
         <_Parameter2>%(PackageReference.Version)</_Parameter2>
       </AssemblyAttribute>
-      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
-        <_Parameter1>NativeLibrary:%(LibraryFiles.RecursiveDir)%(LibraryFiles.Filename)%(LibraryFiles.Extension)</_Parameter1>
-        <_Parameter2>runtimes</_Parameter2>
-      </AssemblyAttribute>
     </ItemGroup>
   </Target>
-
-  <!-- Copy native libraries to output -->
-  <Target Name="CopyLibraries" AfterTargets="Build">
-    <Copy SourceFiles="@(LibraryFiles)" DestinationFiles="@(LibraryFiles->'$(OutputPath)runtimes\%(RecursiveDir)%(Filename)%(Extension)')" />
-  </Target>
-
-  <!-- Collect runtime files for referencing projects -->
-  <ItemGroup>
-    <None Include="..\Libraries\**\*.*">
-      <Link>runtimes\%(RecursiveDir)%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <Visible>false</Visible>
-      <Pack>true</Pack>
-      <PackagePath>runtimes</PackagePath>
-    </None>
-  </ItemGroup>
 
   <Import Project="..\Packages\Prowl.RuntimeBundle.targets" />
 
