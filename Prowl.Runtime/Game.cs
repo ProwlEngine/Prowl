@@ -106,10 +106,6 @@ public abstract class Game
         {
             try
             {
-                // First, so the wait for the headset's frame lands before this frame's time is measured and
-                // everything that updates sees the poses for when the frame is displayed.
-                XR.BeginFrame();
-
                 UpdatePaperInput();
 
                 EngineModules.BeginFrame();
@@ -134,8 +130,6 @@ public abstract class Game
         {
             try
             {
-                Scene? main = Scene.HasMain ? Scene.Main : null;
-
                 BeginRender();
 
                 if (PresentsWorlds) RenderPresentedWorlds();
@@ -154,9 +148,6 @@ public abstract class Game
                     _paper.EndFrame();
                 }
 
-                // After the GUI, since the editor renders its Game View, and with it the eyes, from there.
-                XR.RenderMissedEyes(main);
-                XR.EndFrame();
                 EngineModules.EndFrame();
 
                 // A point after every view and the GUI joined the frame, before it is submitted.
@@ -189,7 +180,7 @@ public abstract class Game
         // Paper's resolution is resynced from PreparePaperFrame each render frame.
         Window.Resize += (size) => Resize(size.X, size.Y);
         Window.FramebufferResize += (size) => _paperRenderer?.UpdateProjection(size.X, size.Y);
-        Window.Closing += () => Shutdown(windowed: true);
+        Window.Closing += () => Shutdown();
 
         Debug.LogSuccess("Initialization complete");
         Window.Start();
@@ -231,11 +222,9 @@ public abstract class Game
         AssetDatabase.EndFrame();
     }
 
-    private void Shutdown(bool windowed)
+    private void Shutdown()
     {
         Closing();
-
-        if (windowed) XR.Stop();
 
         EngineModules.Closing();
 
@@ -317,7 +306,7 @@ public abstract class Game
         finally
         {
             try { Console.CancelKeyPress -= CancelHandler; } catch { }
-            Shutdown(windowed: false);
+            Shutdown();
             Application.TargetFrameRate = 0; // and with it the finer system timer a limit holds
             Application.IsHeadless = false;
             Application.HeadlessQuit = null;

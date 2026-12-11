@@ -17,7 +17,7 @@ public abstract class EngineModule
 {
     internal bool _started;
 
-    /// <summary>Before the graphics device is created. Modules of packages the editor loads come too late for this.</summary>
+    /// <summary>Before the graphics device is created. In the editor, only when started with --xr and a project it has compiled before.</summary>
     public virtual void ConfigureGraphics(ref GraphicsDeviceOptions options, ref VulkanDeviceOptions vulkan) { }
 
     /// <summary>Before the first scene loads, with no window in headless runs and builds. Called again after a hot reload.</summary>
