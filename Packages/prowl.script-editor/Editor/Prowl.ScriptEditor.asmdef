@@ -1,0 +1,22 @@
+{
+  "name": "Prowl.ScriptEditor",
+  "references": [
+
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [
+
+  ],
+  "allowUnsafeCode": false,
+  "autoReferenced": true,
+  "overrideReferences": false,
+  "precompiledReferences": [
+
+  ],
+  "defineConstraints": [
+
+  ],
+  "noEngineReferences": false
+}

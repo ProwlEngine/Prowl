@@ -6,6 +6,7 @@ using System.Linq;
 using Prowl.Editor.Core;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
+using Prowl.Ember;
 using Prowl.OrigamiUI.CSharp;
 
 namespace Prowl.Editor.GUI.ScriptEditor;
@@ -21,12 +22,13 @@ internal static class ScriptWorkspaces
     private sealed class Entry
     {
         public required CSharpWorkspace Workspace;
-        public HashSet<string> Scripts = [with(StringComparer.OrdinalIgnoreCase)];
+        public HashSet<string> Scripts = new(StringComparer.OrdinalIgnoreCase);
     }
 
     private const string FallbackKey = "";
 
-    private static readonly Dictionary<string, Entry> s_entries = [with(StringComparer.OrdinalIgnoreCase)];
+    [ReloadIgnore]
+    private static readonly Dictionary<string, Entry> s_entries = new(StringComparer.OrdinalIgnoreCase);
     private static Func<Microsoft.CodeAnalysis.Options.OptionSet, Microsoft.CodeAnalysis.Options.OptionSet>? s_style;
 
     /// <summary>Sets the formatting style every workspace formats with, now and when created later.</summary>
@@ -35,9 +37,6 @@ internal static class ScriptWorkspaces
         s_style = style;
         foreach (Entry entry in s_entries.Values) entry.Workspace.SetOptions(style);
     }
-
-    /// <summary>Raised after a compile refreshed the workspaces, so editors on the fallback can move to their real unit.</summary>
-    public static event Action? Refreshed;
 
     /// <summary>The workspace a script belongs to, and whether it is the real unit or the fallback.</summary>
     public static CSharpWorkspace Get(string scriptPath, out bool isFallback)
@@ -70,7 +69,7 @@ internal static class ScriptWorkspaces
             if (any != null && ScriptContext.Of(any) is { } context)
                 Sync(context);
         }
-        Refreshed?.Invoke();
+        ScriptEditorWindow.OnWorkspacesRefreshed();
     }
 
     private static Entry Sync(ScriptContext context)

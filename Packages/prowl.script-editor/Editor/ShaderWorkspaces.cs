@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 
 using Prowl.Editor.Projects;
+using Prowl.Ember;
 using Prowl.Graphite.Rendering;
 using Prowl.Graphite.ShaderDef;
 using Prowl.OrigamiUI.Graphite;
@@ -16,6 +17,7 @@ namespace Prowl.Editor.GUI.ScriptEditor;
 /// </summary>
 internal static class ShaderWorkspaces
 {
+    [ReloadIgnore]
     private static ShaderWorkspace? s_shared;
 
     public static ShaderWorkspace Shared
