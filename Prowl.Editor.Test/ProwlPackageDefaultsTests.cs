@@ -79,28 +79,92 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
     public void Hotfix_CountsOnlyForItsOwnEngine(string engine, string expected)
         => Assert.Equal(expected, PackageInfo.Parse("""{ "name": "prowl.x", "hotfix": "4.0.0.2" }""", engine).Version);
 
+    [Theory]
+    [InlineData("4.1.3", true)]
+    [InlineData("4.2.0-preview.1", false)]
+    public void UndeclaredEngine_IsThePackagesOwnMinorVersion(string engine, bool supported)
+        => Assert.Equal(supported, SemRange.Allows(PackageInfo.Parse("""{ "name": "prowl.x" }""", "4.1.0-preview.1").Engine, engine));
+
+    [Fact]
+    public void DeclaredEngine_CanLeaveOutAVersion()
+    {
+        string range = PackageInfo.Parse("""{ "name": "prowl.x", "prowl": { "engine": ">=4.0.0 <4.2.0 !=4.1.0" } }""", "4.1.1").Engine;
+        Assert.False(SemRange.Allows(range, "4.1.0"));
+        Assert.True(SemRange.Allows(range, "4.1.1"));
+    }
+
+    [Fact]
+    public void SourceEditor_UsesItsOwnPackages_AndLeavesTheLock()
+    {
+        (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null));
+        PackageTestBed.Run(manager.RestoreMissing());
+        string lockPath = Path.Combine(project.PackagesPath, "packages-lock.json");
+        string locked = File.ReadAllText(lockPath);
+        string ocean = Path.Combine(project.PackagesPath, "prowl.ocean", "Edited.cs");
+
+        // As the repository's package looks to the editor rebuilt after an edit.
+        string root = _temp["edited"];
+        PackageFiles.CopyDirectory(_repo.PackagesPath, Path.Combine(root, "Packages"), cancel: TestContext.Current.CancellationToken);
+        File.Copy(Path.Combine(_repo.Root, "Directory.Build.props"), Path.Combine(root, "Directory.Build.props"));
+        File.WriteAllText(Path.Combine(root, "Packages", "prowl.ocean", "Edited.cs"), "// edited");
+        Bundler.Bundle(new PackageRepo(root), _temp["bundle2"], requireReleased: false);
+        BundledPackages.Use(BundledPackages.Load(_temp["bundle2"]));
+        PackageManager.Detach();
+        // An empty cache, as on a machine that never had the locked build.
+        manager = PackageManager.Attach(project, new TestPackageHost(), _temp["cache2"]);
+        PackageTestBed.Run(manager.RestoreOnOpen()!);
+
+        Assert.True(File.Exists(ocean));
+        Assert.Equal(FolderState.Ok, manager.Find("prowl.ocean")!.State);
+        Assert.Equal(locked, File.ReadAllText(lockPath));
+    }
+
+    [Fact]
+    public void ReleasedEditor_ReplacesASourceBuild()
+    {
+        (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null));
+        PackageTestBed.Run(manager.RestoreMissing());
+
+        BundleIndex released = _bundle;
+        released.FromSource = false;
+        foreach (BundleEntry entry in released.Packages)
+        {
+            RepoPackage package = _repo.Packages().Single(p => p.Info.Name == entry.Name);
+            entry.Version = package.Info.Version;
+            File.WriteAllBytes(Path.Combine(_temp["bundle"], entry.Archive), Packer.Pack(package).Archive);
+        }
+        File.WriteAllText(Path.Combine(_temp["bundle"], BundleIndex.FileName), IndexJson.Write(released));
+        BundledPackages.Use(BundledPackages.Load(_temp["bundle"]));
+        PackageManager.Detach();
+        manager = PackageManager.Attach(project, new TestPackageHost(), _temp["cache"]);
+        PackageTestBed.Run(manager.RestoreOnOpen()!);
+
+        Assert.All(manager.Packages, p => Assert.Equal((FolderState.Ok, _bundle.Engine), (p.State, p.Resolved)));
+    }
+
     [Fact]
     public async Task ReleasedUpdate_KeepsTheRange_AndRemovalSticks()
     {
         RepoPackage ocean = _repo.Packages().Single(p => p.Info.Name == "prowl.ocean");
-        byte[] release = Packer.Pack(ocean, "4.0.0.1").Archive;
+        string hotfix = _bundle.Engine + ".1";
+        byte[] release = Packer.Pack(ocean, hotfix).Archive;
         string index = IndexJson.Write(new ReleaseIndex
         {
-            Packages = new() { ["prowl.ocean"] = [new ReleaseEntry { Version = "4.0.0.1", ArchiveHash = Packer.Hash(release) }] },
+            Packages = new() { ["prowl.ocean"] = [new ReleaseEntry { Version = hotfix, ArchiveHash = Packer.Hash(release) }] },
         });
         (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(url =>
-            url.EndsWith("index.json") ? HttpStub.Json(index) : url.EndsWith("prowl.ocean-4.0.0.1.zip") ? HttpStub.Bytes(release) : null));
+            url.EndsWith("index.json") ? HttpStub.Json(index) : url.EndsWith($"prowl.ocean-{hotfix}.zip") ? HttpStub.Bytes(release) : null));
         PackageTestBed.Run(manager.RestoreMissing());
 
         await manager.CheckForUpdatesAsync(cancel: TestContext.Current.CancellationToken);
         Assert.True(manager.StatusOf("prowl.ocean").UpdateAvailable);
-        PackageTestBed.Run(manager.Update("prowl.ocean", "4.0.0.1"));
+        PackageTestBed.Run(manager.Update("prowl.ocean", hotfix));
 
         string manifestPath = Path.Combine(project.PackagesPath, "manifest.json");
         PackageDependency entry = ProjectManifest.Load(manifestPath).Dependencies["prowl.ocean"];
         Assert.Null(entry.Version);
-        Assert.StartsWith("^4.0.0", entry.Range);
-        Assert.Equal("4.0.0.1", manager.Find("prowl.ocean")!.Version);
+        Assert.Equal("^" + _bundle.Engine, entry.Range);
+        Assert.Equal(hotfix, manager.Find("prowl.ocean")!.Version);
 
         PackageTestBed.Run(manager.Remove("prowl.ocean"));
         BundledPackages.Current!.OfferDefaults(project);
