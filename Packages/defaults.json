@@ -9,6 +9,7 @@
     "prowl.navigation":       {},
     "prowl.particles":        {},
     "prowl.xr":               { "newProjects": false },
-    "prowl.audio":            { "core": true }
+    "prowl.audio":            { "core": true },
+    "prowl.ui":               {}
   }
 }
