@@ -66,6 +66,39 @@ public class PackageCompileTests : EditorTestHarness
     }
 
     [Fact]
+    public void PackageUsingDotNetGeneratorsCompiles()
+    {
+        File.WriteAllText(Path.Combine(Package("com.acme.native"), "Native.cs"), """
+            using System.Runtime.InteropServices;
+            using System.Text.RegularExpressions;
+            public static partial class Native
+            {
+                [LibraryImport("libc", EntryPoint = "abs")]
+                public static partial int Abs(int value);
+                [GeneratedRegex("a+")]
+                public static partial Regex As();
+            }
+            """);
+
+        ScriptCompiler.CompileResult result = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(result.Success, $"Compile failed: {result.Errors}\n{result.Output}");
+    }
+
+    [Fact]
+    public void NewerGeneratorFromAPackageReplacesTheBuiltInOne()
+    {
+        string builtIn = PackageAnalyzers.BuiltIn.Single(f => Path.GetFileName(f) == "System.Text.Json.SourceGeneration.dll");
+        string newer = Path.Combine(Project.TempPath, "System.Text.Json.SourceGeneration.dll");
+        Emit(newer, "System.Text.Json.SourceGeneration", """[assembly: System.Reflection.AssemblyVersion("99.0.0.0")]""");
+
+        List<string> used = PackageAnalyzers.WithBuiltIn([newer]);
+
+        Assert.Contains(newer, used);
+        Assert.DoesNotContain(builtIn, used);
+    }
+
+    [Fact]
     public void GeneratorReplacedInPlaceIsPickedUp()
     {
         string package = Package("com.acme.gen");
