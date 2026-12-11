@@ -157,7 +157,7 @@ public class AvatarEditorWindow : DockPanel
         }
 
         ReadMapping(entry);
-        _saved = [with(_map)];
+        _saved = new(_map);
     }
 
     /// <summary>Starts from the rig's current mapping.</summary>
@@ -290,7 +290,7 @@ public class AvatarEditorWindow : DockPanel
         var before = new Dictionary<HumanBodyBone, string>(_map);
         change();
         if (SameMap(before, _map)) return;
-        Undo.RegisterOperation(new MapEdit(name, _modelGuid, before, [with(_map)]));
+        Undo.RegisterOperation(new MapEdit(name, _modelGuid, before, new(_map)));
     }
 
     private static bool SameMap(Dictionary<HumanBodyBone, string> a, Dictionary<HumanBodyBone, string> b)
@@ -339,7 +339,7 @@ public class AvatarEditorWindow : DockPanel
         ModelImportOverrides.WriteHumanoidMap(settings, map);
         if (!SaveSettings(entry, settings)) return false;
 
-        _saved = [with(_map)];
+        _saved = new(_map);
         // The map is on disk now: the inspector's pending settings and clean baseline take it, other unapplied edits stay.
         ImportSettingsEditor.Edit(_modelGuid, s => ModelImportOverrides.WriteHumanoidMap(s, map));
         EditorAssetBackend.Instance?.Reimport(_modelGuid);
