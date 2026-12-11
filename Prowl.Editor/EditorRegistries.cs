@@ -136,7 +136,9 @@ public static class EditorRegistries
         s_thumbnailGenerators.Clear();
 
         SceneToolManager.Clear();
-        s_dropHandlers.Clear();
+        s_dropHandlers.Clear(); GUI.SceneView.SceneDrop.ClearPlan();
+        SceneEditingModes.Clear();
+        ContextMenus.Clear();
         PanelSections.Clear();
 
         s_settingsEntries.Clear();
@@ -187,6 +189,7 @@ public static class EditorRegistries
                 ScanThumbnailGenerator(type);
                 ScanSceneTool(type);
                 ScanSceneDropHandler(type);
+                SceneEditingModes.Scan(type);
                 PanelSections.Scan(type);
                 ScanProjectSettings(type);
                 Preferences.Scan(type);
@@ -204,6 +207,7 @@ public static class EditorRegistries
                     ScanEditorCallback(method);
                     ScanInitializeOnLoad(method);
                     AssetEditorExtensionAttribute.Scan(method);
+                    ContextMenus.Scan(method);
                 }
             }
             catch (Exception ex)
@@ -631,28 +635,12 @@ public static class EditorRegistries
     /// (Model from PrefabAsset) is not captured by the handler for its base just because that one was
     /// registered with a lower Order. Order still breaks ties between equally specific handlers.
     /// </summary>
-    public static ISceneDropHandler? FindSceneDropHandler(Type? assetType)
-    {
-        if (assetType == null) return null;
+    public static ISceneDropHandler? FindSceneDropHandler(Type? assetType) => FindSceneDropHandlers(assetType).FirstOrDefault();
 
-        ISceneDropHandler? best = null;
-        int bestDistance = int.MaxValue;
-
-        // _dropHandlers is sorted by Order, so a strict improvement keeps the first of equal matches.
-        foreach (DropHandlerEntry entry in s_dropHandlers)
-        {
-            if (!entry.AssetType.IsAssignableFrom(assetType)) continue;
-
-            int distance = InheritanceDistance(assetType, entry.AssetType);
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                best = entry.Handler;
-            }
-        }
-
-        return best;
-    }
+    /// <summary>Every handler that takes <paramref name="assetType"/>, the closest first, then by Order.</summary>
+    internal static IEnumerable<ISceneDropHandler> FindSceneDropHandlers(Type? assetType)
+        => assetType == null ? [] : s_dropHandlers.Where(e => e.AssetType.IsAssignableFrom(assetType))
+            .OrderBy(e => InheritanceDistance(assetType, e.AssetType)).Select(e => e.Handler);
 
     /// <summary>Steps from a type up to an ancestor. Interfaces rank below every class match.</summary>
     private static int InheritanceDistance(Type type, Type ancestor)

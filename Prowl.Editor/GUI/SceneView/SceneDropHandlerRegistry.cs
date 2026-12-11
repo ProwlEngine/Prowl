@@ -1,12 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI.Panels;
-using Prowl.Editor.GUI.SceneView.Editors;
 using Prowl.Editor.Theming;
 using Prowl.Runtime;
-using Prowl.Runtime.CSG;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
@@ -62,6 +61,8 @@ public struct SceneDropContext
 public interface ISceneDropHandler
 {
     string DropHint { get; }
+    /// <summary>Whether this handles a drop at <paramref name="context"/>. Otherwise the next handler for the asset type gets it.</summary>
+    bool CanHandle(AssetDragPayload payload, SceneDropContext context) => true;
     void Handle(AssetDragPayload payload, SceneDropContext context);
 }
 
@@ -88,12 +89,20 @@ public static class SceneDrop
         // One non-spawning item per handler: each would hit the same target, so a second material would just replace the first.
         var used = new HashSet<ISceneDropHandler>();
         List<(AssetDragPayload Item, ISceneDropHandler Handler, Float3? Offset)> plan = Plan(payload);
-        foreach ((AssetDragPayload item, ISceneDropHandler handler, Float3? offset) in plan)
+        foreach ((AssetDragPayload item, _, Float3? offset) in plan)
         {
-            if (offset is { } o) handler.Handle(item, ctx.At(drop + o));
-            else if (used.Add(handler)) handler.Handle(item, ctx);
+            SceneDropContext at = offset is { } o ? ctx.At(drop + o) : ctx;
+            if (EditorRegistries.FindSceneDropHandlers(item.AssetType).FirstOrDefault(h => h.CanHandle(item, at)) is not { } handler) continue;
+            if (offset != null || used.Add(handler)) handler.Handle(item, at);
         }
         return plan.Count > 0;
+    }
+
+    /// <summary>Drops the cached handlers, before the assemblies they come from unload.</summary>
+    internal static void ClearPlan()
+    {
+        s_planKey = null;
+        s_plan = [];
     }
 
     /// <summary>The handler a drop of <paramref name="payload"/> uses, spawning first, for the drop hint; null when none applies.</summary>
@@ -206,14 +215,6 @@ internal class MaterialDropHandler : ISceneDropHandler
         if (hitGO.IsNotValid()) return;
         var mat = Runtime.AssetDatabase.Get(payload.AssetGuid) as Material;
         if (mat.IsNotValid()) return;
-
-        // A CSG model regenerates its renderer, so the material goes on the surface under the cursor
-        CSGModel? model = hitGO.GetComponent<CSGModel>();
-        if (model.IsValid())
-        {
-            CSGSurfaceSelection.AssignMaterial(model!, context.Camera.ScreenPointToRay(context.MouseLocal, context.PanelSize), mat!);
-            return;
-        }
 
         MeshRenderer? meshRenderer = hitGO.GetComponent<MeshRenderer>();
         if (meshRenderer.IsNotValid()) return;
