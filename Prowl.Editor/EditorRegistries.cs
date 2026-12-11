@@ -159,6 +159,8 @@ public static class EditorRegistries
 
         s_initOnLoadMethods.Clear();
         EditorApplication.ClearHooks();
+        PackageLocales.Instance.Clear();
+        ShortcutManager.ClearRegistrations();
     }
 
     /// <summary> Scans all loaded assemblies for editor extensions (custom editors, importers, scene tools, project settings, file icons, script templates, etc.) and populates the registries. Safe to call multiple times; subsequent calls are no-ops. </summary>
@@ -167,6 +169,7 @@ public static class EditorRegistries
         if (s_initialized) return;
         s_initialized = true;
 
+        PackageLocales.Instance.Refresh();
         RegisterBuiltInFileIcons();
 
         BindingFlags methodFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;

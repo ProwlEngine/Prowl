@@ -212,6 +212,7 @@ public partial class EditorApplication : Game
             .SetFallbackLocale("en")
             .AddProvider(new EmbeddedResourceProvider(
                 System.Reflection.Assembly.GetExecutingAssembly(), "Prowl.Editor.Resources.Locale"))
+            .AddProvider(PackageLocales.Instance)
             .SetLocale(EditorSettings.Instance.Locale)
             .OnMissingKey(Prowl.Rosetta.MissingKeyBehavior.ReturnKey)
         );
