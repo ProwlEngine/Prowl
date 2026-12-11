@@ -596,7 +596,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     private protected override void AssertCanDispose() => MainThreadContext.AssertOwner(_go, nameof(Dispose));
 
     /// <summary>Throws when this component's live object is touched from a thread other than the main one.</summary>
-    private protected void AssertOwner([System.Runtime.CompilerServices.CallerMemberName] string member = "")
+    protected void AssertOwner([System.Runtime.CompilerServices.CallerMemberName] string member = "")
         => MainThreadContext.AssertOwner(_go, member);
 
     private protected override void OnDisposed()
