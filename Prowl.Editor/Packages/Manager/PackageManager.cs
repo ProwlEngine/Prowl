@@ -738,19 +738,67 @@ public sealed class PackageManager : IDisposable
         var tx = new PackageTransaction(this, _installer);
         op.Report($"Resolving {name}...");
         string? range = pin != null ? null : take != null ? "=" + take : tx.Manifest.Dependencies.GetValueOrDefault(name)?.Range;
-        IReadOnlyList<PlannedPackage> plan = await ResolveAsync(name, spec, pin, tx.Lock, cancel, range);
+        var roots = new Dictionary<string, PackageDependency>(StringComparer.OrdinalIgnoreCase) { [name] = new(spec, pin, range) };
+        IReadOnlyList<PlannedPackage> plan = await ResolveAsync(roots, tx.Lock, cancel);
+        while (spec.StartsWith(ProwlSource.Prefix, StringComparison.Ordinal) && AddLinked(tx, plan, roots, op))
+            plan = await ResolveAsync(roots, tx.Lock, cancel);
+
+        string[] linked = [.. roots.Keys.Where(n => !n.Equals(name, StringComparison.OrdinalIgnoreCase))];
+        plan = [.. plan.Select(p => linked.Contains(p.Name, StringComparer.OrdinalIgnoreCase) && !tx.Manifest.Dependencies.ContainsKey(p.Name)
+            ? p with { AddedFor = tx.Before.NeededBy(p.Name) } : p)];
         op.Report($"Installing {name}...");
-        InstallAndCommit(op, tx, plan, writeManifest, cancel, merge: true, listsPlan: writeManifest, dropUnneeded: true);
+        InstallAndCommit(op, tx, plan, writeManifest, cancel, merge: true, listsPlan: writeManifest, dropUnneeded: true, linked: linked);
+    }
+
+    // Adds Prowl's packages that can't stay as they are beside the planned ones. If any, the plan is discarded.
+    private bool AddLinked(PackageTransaction tx, IReadOnlyList<PlannedPackage> plan, Dictionary<string, PackageDependency> roots, PackageOperation op)
+    {
+        var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string name, string? range)
+        {
+            if (roots.ContainsKey(name) || !tx.Lock.Packages.TryGetValue(name, out PackageLockEntry? entry) || entry.Pin != null
+                || !entry.Spec.StartsWith(ProwlSource.Prefix, StringComparison.Ordinal)
+                || tx.Manifest.Dependencies.GetValueOrDefault(name)?.Version != null) return;
+            if (Find(name)?.State == FolderState.Modified)
+                throw new PackageException($"'{name}' has to change along with this, but has changes of its own. Review them first.");
+            found.TryAdd(name, range ?? ">=" + entry.Resolved.Split('+')[0]);
+        }
+
+        bool done = false;
+        try
+        {
+            foreach (PlannedPackage p in plan)
+            {
+                foreach ((string dependency, PackageDependency declared) in p.Staged.Metadata.Dependencies)
+                    if (declared.Range != null && tx.Lock.Packages.TryGetValue(dependency, out PackageLockEntry? have) && have.Spec.Length > 0
+                        && !PackageSources.For(have.Spec).Satisfies(have.Resolved, declared.Range))
+                        Add(dependency, declared.Range);
+                foreach ((string parent, PackageDependency declared) in tx.Before.Requests(p.Name))
+                    if (declared.Range != null && !PackageSources.For(p.Spec).Satisfies(p.Staged.Resolved.Resolved, declared.Range))
+                        Add(parent, null);
+            }
+            done = found.Count == 0;
+        }
+        finally
+        {
+            if (!done) foreach (PlannedPackage p in plan) _installer.Discard(p.Staged);
+        }
+        foreach ((string name, string range) in found)
+        {
+            roots[name] = new PackageDependency(tx.Lock.Packages[name].Spec, null, range);
+            op.Note($"{name} changes along with it.");
+        }
+        return !done;
     }
 
     // The staged folders are discarded either way.
     private void InstallAndCommit(PackageOperation op, PackageTransaction tx, IReadOnlyList<PlannedPackage> plan, bool listed, CancellationToken cancel,
-        bool merge = false, bool listsPlan = false, bool? dropUnneeded = null)
+        bool merge = false, bool listsPlan = false, bool? dropUnneeded = null, IReadOnlyCollection<string>? linked = null)
     {
         IReadOnlyList<PlannedPackage> staging = plan;
         try
         {
-            if (merge && MergeWithInstalled(ref plan, tx.Manifest, tx.Lock, listsPlan)) listed = true;
+            if (merge && MergeWithInstalled(ref plan, tx.Manifest, tx.Lock, listsPlan, linked ?? [])) listed = true;
             tx.Install(plan, listed, cancel);
             if (dropUnneeded is { } remove) DropUnneeded(op, tx, remove);
             Commit(op, tx);
@@ -812,7 +860,10 @@ public sealed class PackageManager : IDisposable
     }
 
     private Task<IReadOnlyList<PlannedPackage>> ResolveAsync(string name, string spec, string? pin, PackageLock lockFile, CancellationToken cancel, string? range = null)
-        => new PackageResolver(_installer).ResolveAsync(new Dictionary<string, PackageDependency> { [name] = new(spec, pin, range) }, cancel, lockFile.Packages);
+        => ResolveAsync(new Dictionary<string, PackageDependency> { [name] = new(spec, pin, range) }, lockFile, cancel);
+
+    private Task<IReadOnlyList<PlannedPackage>> ResolveAsync(Dictionary<string, PackageDependency> roots, PackageLock lockFile, CancellationToken cancel)
+        => new PackageResolver(_installer).ResolveAsync(roots, cancel, lockFile.Packages);
 
     private void Commit(PackageOperation op, PackageTransaction tx)
     {
@@ -854,7 +905,7 @@ public sealed class PackageManager : IDisposable
     }
 
     // Drops what is already installed at an equal pin and refuses another name for the same repository. Returns whether the manifest changed.
-    private bool MergeWithInstalled(ref IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile, bool listsPlan)
+    private bool MergeWithInstalled(ref IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, PackageLock lockFile, bool listsPlan, IReadOnlyCollection<string> linked)
     {
         var result = new List<PlannedPackage>();
         var versions = new List<(PlannedPackage P, string Resolved, PackageDependency? Listed)>();
@@ -885,7 +936,7 @@ public sealed class PackageManager : IDisposable
             if (p.AddedFor.Count > 0 && lockFile.Packages.TryGetValue(p.Name, out PackageLockEntry? have) && have.Spec == p.Spec)
             {
                 // Missing from disk, it is installed again as what it was.
-                if (p.Pin == have.Pin && Directory.Exists(Layout.FolderOf(p.Name)))
+                if (p.Pin == have.Pin && Directory.Exists(Layout.FolderOf(p.Name)) && !linked.Contains(p.Name, StringComparer.OrdinalIgnoreCase))
                 {
                     versions.Add((p, have.Resolved, manifestPin));
                     continue;

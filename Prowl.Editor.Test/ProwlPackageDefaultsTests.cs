@@ -188,6 +188,48 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         Assert.Contains("prowl.ocean", ProjectManifest.Load(manifestPath).RemovedDefaults);
     }
 
+    // prowl.a needs prowl.b, and each version of either works only with the other of its own minor version.
+    private BundledPackages Pair(string version, string? engine = null)
+    {
+        string root = _temp["pair-" + version];
+        var index = new BundleIndex { Engine = version };
+        foreach (string name in (string[])["prowl.a", "prowl.b"])
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
+            string needs = name == "prowl.a" ? "\"prowl.b\": { \"source\": \"prowl:\" }" : "";
+            string json = $"{{ \"name\": \"{name}\", \"dependencies\": {{ {needs} }}, \"prowl\": {{ \"kind\": \"runtime\" }} }}";
+            File.WriteAllText(Path.Combine(folder, "package.json"), json);
+            PackageInfo info = PackageInfo.Parse(json, version);
+            if (engine != null) info = info with { Engine = engine };
+            File.WriteAllBytes(Path.Combine(root, name + ".zip"), Packer.Pack(new RepoPackage(folder, name, info)).Archive);
+            index.Packages.Add(new BundleEntry { Name = name, Version = version, Engine = info.Engine, Archive = name + ".zip" });
+        }
+        File.WriteAllText(Path.Combine(root, BundleIndex.FileName), IndexJson.Write(index));
+        return BundledPackages.Load(root)!;
+    }
+
+    [Theory]
+    [InlineData("prowl.a", true)]
+    [InlineData("prowl.b", true)]
+    [InlineData("prowl.a", false)]
+    public void PackagesThatNeedEachOther_UpdateTogether(string updated, bool bothListed)
+    {
+        BundledPackages.Use(Pair("4.0.0", engine: ">=1.0.0"));
+        (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null));
+        if (!bothListed) PackageTestBed.Run(manager.Remove("prowl.b"));
+        if (!bothListed) PackageTestBed.Run(manager.RestoreMissing());
+        PackageTestBed.Run(manager.RestoreMissing());
+
+        BundledPackages.Use(Pair(_bundle.Engine));
+        manager.Reload();
+        PackageTestBed.Run(manager.Update(updated, _bundle.Engine));
+
+        Assert.All(manager.Packages, p => Assert.Equal((FolderState.Ok, _bundle.Engine, null), (p.State, p.Resolved, p.Pin)));
+        Assert.Equal(2, manager.Packages.Count);
+        var listed = ProjectManifest.Load(Path.Combine(project.PackagesPath, "manifest.json")).Dependencies;
+        Assert.Equal(bothListed, listed.ContainsKey("prowl.b"));
+    }
+
     [Fact]
     [Trait("Category", "Build")]
     public async Task PlayerBuild_RunsASceneSavedBeforeOceanWasAPackage()
