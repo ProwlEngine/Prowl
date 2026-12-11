@@ -1,0 +1,6 @@
+{
+  "scene.navigation": "导航",
+  "scene.navmesh_always_show": "始终显示 NavMesh",
+  "scene.navmesh_show_detail": "显示 NavMesh 高度细节",
+  "scene.navmesh_show_vertices": "显示 NavMesh 顶点"
+}
