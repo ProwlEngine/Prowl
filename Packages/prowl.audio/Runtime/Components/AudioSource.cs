@@ -34,6 +34,7 @@ public delegate void AudioReadEvent(Span<float> framesOut, ulong frameCount, int
 /// </summary>
 [AddComponentMenu("Audio/Audio Source")]
 [ComponentIcon("\uf028")] // VolumeHigh
+[MovedFrom("Prowl.Runtime")]
 public sealed class AudioSource : Component
 {
     private class SourceInfo

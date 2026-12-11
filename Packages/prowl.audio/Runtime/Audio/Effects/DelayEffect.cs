@@ -14,6 +14,7 @@ namespace Prowl.Runtime.Audio.Effects;
 /// replace the input with the contents of the delay line instead, which meant dropping a delay on a
 /// source removed the sound and left only a copy of it arriving a quarter of a second later.
 /// </remarks>
+[MovedFrom("Prowl.Runtime")]
 public sealed class DelayEffect : AudioEffect
 {
     [SerializeField, Tooltip("Delay length in seconds.")]

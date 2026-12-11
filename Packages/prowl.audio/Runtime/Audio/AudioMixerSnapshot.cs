@@ -16,6 +16,7 @@ namespace Prowl.Runtime.Audio;
 /// The path names the bus by its identity rather than its position or its name, so a snapshot keeps
 /// pointing at the same bus after a rename or a reorder, the same way a source's output reference does.
 /// </remarks>
+[MovedFrom("Prowl.Runtime")]
 public sealed class AudioMixerSnapshotValue
 {
     /// <summary>Identifies the parameter, by the identity of the bus or effect that owns it.</summary>
@@ -33,6 +34,7 @@ public sealed class AudioMixerSnapshotValue
 /// alternative is a script that knows every bus and every effect parameter it might want to move and
 /// eases each one by hand, which has to be revisited every time the mixer gains anything.
 /// </remarks>
+[MovedFrom("Prowl.Runtime")]
 public sealed class AudioMixerSnapshot
 {
     [SerializeField]

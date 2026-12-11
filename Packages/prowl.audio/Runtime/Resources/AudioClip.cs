@@ -16,6 +16,7 @@ namespace Prowl.Runtime.Resources;
 /// <summary>
 /// Represents audio data that can be played back or streamed by an AudioSource. Supported file types are WAV/MP3/FlAC/OGG.
 /// </summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class AudioClip : Asset, ISerializable
 {
     private string _filePath;
@@ -549,12 +550,12 @@ public sealed class AudioClip : Asset, ISerializable
     }
 
     /// <inheritdoc/>
-    protected internal override long EstimateBytes() => (long)DataSize;
+    protected override long EstimateBytes() => (long)DataSize;
 
     /// <summary>Releases the clip's native buffer if it was not disposed.</summary>
     ~AudioClip()
     {
-        if (!_registered) Dispose();
+        if (!IsRegistered) Dispose();
     }
 
     /// <summary>

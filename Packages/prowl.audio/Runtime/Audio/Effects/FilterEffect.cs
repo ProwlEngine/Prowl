@@ -8,6 +8,7 @@ using Prowl.Echo;
 namespace Prowl.Runtime.Audio.Effects;
 
 /// <summary>Biquad filter: lowpass, highpass, bandpass, shelves, peak and notch.</summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class FilterEffect : AudioEffect
 {
     [SerializeField]

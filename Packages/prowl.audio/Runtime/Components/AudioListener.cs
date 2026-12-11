@@ -19,6 +19,7 @@ namespace Prowl.Runtime;
 /// </summary>
 [AddComponentMenu("Audio/Audio Listener")]
 [ComponentIcon("\uf025")] // Headphones
+[MovedFrom("Prowl.Runtime")]
 public sealed class AudioListener : Component
 {
     private IntPtr _handle;
@@ -29,7 +30,7 @@ public sealed class AudioListener : Component
     public IntPtr Handle => _handle;
 
     // Spatial audio is only defined for one listener, so a second enabled in the same world is an authoring mistake.
-    protected internal override void JoinWorld(Scene world)
+    protected override void JoinWorld(Scene world)
     {
         if (!world.TryGetModule(out SceneAudio? audio)) return;
         if (!audio._listeners.Contains(this)) audio._listeners.Add(this);
@@ -38,7 +39,7 @@ public sealed class AudioListener : Component
                              "Spatial audio is only defined for one, so which of them sources are heard from is arbitrary.");
     }
 
-    protected internal override void LeaveWorld(Scene world)
+    protected override void LeaveWorld(Scene world)
     {
         if (world.TryGetModule(out SceneAudio? audio)) audio._listeners.Remove(this);
     }

@@ -10,6 +10,7 @@ using Prowl.Vector;
 namespace Prowl.Runtime.Audio.Effects;
 
 /// <summary>Soft clipping waveshaper, blended against the untouched signal.</summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class DistortionEffect : AudioEffect
 {
     [SerializeField, Tooltip("How hard the signal is pushed into the shaper.")]
