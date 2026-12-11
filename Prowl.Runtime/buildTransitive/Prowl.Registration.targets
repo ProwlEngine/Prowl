@@ -9,7 +9,6 @@
     </PropertyGroup>
 
     <ItemGroup>
-      <TrimmerRootAssembly Include="@(_ProwlLoad)" />
       <_ProwlSourceLine Include="// Loads the enabled Prowl packages, so their types resolve in saved data." />
       <_ProwlSourceLine Include="internal static class ProwlPackages" />
       <_ProwlSourceLine Include="{" />
@@ -26,6 +25,13 @@
     <ItemGroup>
       <Compile Include="$(_ProwlGenerated)" />
       <FileWrites Include="$(_ProwlGenerated)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Before CoreCompile or, when publishing without a build, before the trimmer. -->
+  <Target Name="ProwlRootPackages" BeforeTargets="CoreCompile;PrepareForILLink">
+    <ItemGroup>
+      <TrimmerRootAssembly Include="@(_ProwlLoad)" />
     </ItemGroup>
   </Target>
 

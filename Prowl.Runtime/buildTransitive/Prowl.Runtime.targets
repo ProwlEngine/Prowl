@@ -3,15 +3,16 @@
   <Import Project="Prowl.Registration.targets" />
 
   <!-- References each enabled ProwlPackage from the package's prowl/ folder.
-       A direct PackageReference to a package's NuGet id replaces the bundled copy. -->
-  <Target Name="ProwlReferencePackages" BeforeTargets="ResolveAssemblyReferences">
+       A package restored from NuGet by its own id, directly or through another, replaces the bundled copy. -->
+  <Target Name="ProwlReferencePackages" BeforeTargets="ResolveAssemblyReferences" DependsOnTargets="ResolvePackageAssets">
     <ItemGroup>
+      <_ProwlFromNuGet Include="@(PackageReference);@(RuntimeCopyLocalItems->'%(NuGetPackageId)')" />
       <_ProwlUnknown Include="@(ProwlPackage)" Exclude="@(_ProwlBundled)" />
       <_ProwlDisabled Include="@(_ProwlBundled)" Exclude="@(ProwlPackage)" />
       <_ProwlEnabled Include="@(_ProwlBundled)" />
       <_ProwlEnabled Remove="@(_ProwlDisabled)" />
       <_ProwlById Include="@(_ProwlEnabled->'%(NuGetId)')" />
-      <_ProwlById Remove="@(PackageReference)" />
+      <_ProwlById Remove="@(_ProwlFromNuGet)" />
     </ItemGroup>
 
     <Error Condition="'@(_ProwlUnknown)' != ''"
@@ -20,7 +21,7 @@
     <!-- Bundled and NuGet copies alike are assemblies named after the NuGet id. -->
     <ItemGroup>
       <_ProwlNotReferenced Include="@(_ProwlBundled->'%(NuGetId)')" />
-      <_ProwlNotReferenced Remove="@(PackageReference)" />
+      <_ProwlNotReferenced Remove="@(_ProwlFromNuGet)" />
       <_ProwlLoad Include="@(_ProwlBundled->'%(NuGetId)')" />
       <_ProwlLoad Remove="@(_ProwlNotReferenced)" />
       <_ProwlLoad Include="@(_ProwlById)" />
