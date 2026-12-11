@@ -34,8 +34,9 @@ public sealed class EditorOnlyPackages
     {
         try
         {
-            var names = new HashSet<string>(ProjectManifest.Load(manifestPath).EditorOnly, StringComparer.OrdinalIgnoreCase);
-            names.UnionWith(EditorKind(Path.GetDirectoryName(Path.GetFullPath(manifestPath))!));
+            ProjectManifest manifest = ProjectManifest.Load(manifestPath);
+            var names = new HashSet<string>(manifest.EditorOnly, StringComparer.OrdinalIgnoreCase);
+            AddEditorKind(names, Path.GetDirectoryName(Path.GetFullPath(manifestPath))!, manifest);
             return new(names, null, false);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
@@ -45,11 +46,31 @@ public sealed class EditorOnlyPackages
         }
     }
 
-    // Packages whose own package.json says they are editor only.
-    private static IEnumerable<string> EditorKind(string packages)
-        => !Directory.Exists(packages) ? [] : Directory.EnumerateDirectories(packages)
-            .Where(d => PackageDescriptor.TryRead(d, out _)?.Kind == PackageInfo.EditorKind)
-            .Select(d => Path.GetFileName(d));
+    // Packages whose own package.json says they are editor only, and the NuGet libraries only those bring in.
+    private static void AddEditorKind(HashSet<string> names, string packages, ProjectManifest manifest)
+    {
+        if (!Directory.Exists(packages)) return;
+        var installed = new Dictionary<string, PackageDescriptor>(StringComparer.OrdinalIgnoreCase);
+        foreach (string folder in Directory.EnumerateDirectories(packages))
+            if (PackageDescriptor.TryRead(folder, out _) is { } descriptor) installed[Path.GetFileName(folder)] = descriptor;
+
+        string[] editorKind = [.. installed.Where(p => p.Value.Kind == PackageInfo.EditorKind).Select(p => p.Key)];
+        names.UnionWith(editorKind);
+
+        var libraries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void AddLibraries(string package)
+        {
+            if (!installed.TryGetValue(package, out PackageDescriptor? descriptor)) return;
+            foreach ((string name, PackageDependency dependency) in descriptor.Dependencies)
+                if (dependency.Source.StartsWith("nuget:", StringComparison.Ordinal) && !manifest.Dependencies.ContainsKey(name) && libraries.Add(name))
+                    AddLibraries(name);
+        }
+        foreach (string package in editorKind) AddLibraries(package);
+
+        // One that something in the game also uses has to ship, as do its own libraries.
+        while (libraries.RemoveWhere(l => installed.Any(p => !names.Contains(p.Key) && !libraries.Contains(p.Key) && p.Value.Dependencies.ContainsKey(l))) > 0) { }
+        names.UnionWith(libraries);
+    }
 
     public bool Contains(string package) => _names.Contains(package);
 
