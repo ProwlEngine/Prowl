@@ -137,6 +137,9 @@ internal sealed unsafe partial class OpenXRSession : IDisposable
     /// </summary>
     public static OpenXRSession Prepare()
     {
+        // Silk only looks beside the app, so the copy in the package is loaded first for it to find
+        NativeLibrary.TryLoad("openxr_loader", typeof(OpenXRSession).Assembly, null, out _);
+
         XrApi xr;
         try { xr = XrApi.GetApi(); }
         catch (Exception e) { throw new InvalidOperationException($"Could not load the OpenXR loader (openxr_loader). {e.Message}", e); }
@@ -487,7 +490,7 @@ internal sealed unsafe partial class OpenXRSession : IDisposable
         var spaces = new ReferenceSpaceType[count];
         fixed (ReferenceSpaceType* ptr = spaces)
             Check(_xr.EnumerateReferenceSpaces(_session, count, &count, ptr), "xrEnumerateReferenceSpaces");
-        return [with(spaces)];
+        return [.. spaces];
     }
 
     private Space CreateReferenceSpace(ReferenceSpaceType type, Posef pose)
@@ -980,7 +983,7 @@ internal sealed unsafe partial class OpenXRSession : IDisposable
         {
             if (_shader == null)
             {
-                ShaderDefinition definition = ShaderParser.Parse(EmbeddedResources.ReadAllText("Assets/Defaults/Shaders/XREyes.shader"));
+                ShaderDefinition definition = ShaderParser.Parse(ReadShader("XREyes.shader"));
                 definition.Create(Graphics.Device!, Graphics.ShaderCompiler);
                 _shader = definition.Passes![0];
             }
@@ -1022,7 +1025,7 @@ internal sealed unsafe partial class OpenXRSession : IDisposable
         {
             if (_shader == null)
             {
-                ShaderDefinition definition = ShaderParser.Parse(EmbeddedResources.ReadAllText("Assets/Defaults/Shaders/XRMirror.shader"));
+                ShaderDefinition definition = ShaderParser.Parse(ReadShader("XRMirror.shader"));
                 definition.Create(Graphics.Device!, Graphics.ShaderCompiler);
                 _shader = definition.Passes![0];
             }
@@ -1115,6 +1118,12 @@ internal sealed unsafe partial class OpenXRSession : IDisposable
             HasRotation = (flags & SpaceLocationFlags.OrientationValidBit) != 0,
             IsTracked = (flags & SpaceLocationFlags.OrientationTrackedBit) != 0 && (flags & SpaceLocationFlags.PositionTrackedBit) != 0,
         };
+    }
+
+    private static string ReadShader(string name)
+    {
+        using var reader = new System.IO.StreamReader(typeof(OpenXRSession).Assembly.GetManifestResourceStream(name)!);
+        return reader.ReadToEnd();
     }
 
     internal static void Check(Result result, string call)

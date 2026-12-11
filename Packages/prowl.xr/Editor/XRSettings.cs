@@ -7,6 +7,7 @@ using Prowl.Runtime;
 namespace Prowl.Editor.Projects.Settings;
 
 /// <summary> Project settings for headset support: whether play mode and built players start XR on their own, and how. </summary>
+[MovedFrom("Prowl.Editor")]
 [ProjectSettings("XR", EditorIcons.Headset, order: 30)]
 public class XRSettings : ProjectSettingsBase
 {
@@ -45,6 +46,6 @@ public class XRSettings : ProjectSettingsBase
             v => { RenderScale = v; Apply(); });
 
         Origami.Label(paper, "xr_info",
-            "  Needs an OpenXR runtime with Vulkan support, such as SteamVR or the Meta app, and the editor started with --xr and the headset connected. Render scale applies the next time XR starts.").Show();
+            "  Needs an OpenXR runtime with Vulkan support, such as SteamVR or the Meta app, and the editor started with --xr --project <path> and the headset connected. Render scale applies the next time XR starts.").Show();
     }
 }

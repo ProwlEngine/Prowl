@@ -16,6 +16,8 @@
     <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.csproj" />
     <Project Path="Packages/prowl.particles/.build/Prowl.Particles.Editor.csproj" />
     <Project Path="Packages/prowl.particles/.build/Prowl.Particles.csproj" />
+    <Project Path="Packages/prowl.xr/.build/Prowl.XR.Editor.csproj" />
+    <Project Path="Packages/prowl.xr/.build/Prowl.XR.csproj" />
   </Folder>
   <Folder Name="/Packages/Tools/">
     <Project Path="PackageCompiler/prowl-pkg/prowl-pkg.csproj" />
