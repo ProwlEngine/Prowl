@@ -1,0 +1,10 @@
+{
+  "name": "prowl.particles",
+  "displayName": "Particles",
+  "description": "GPU particle systems with emission, shapes, collision, trails, lights and sub emitters.",
+  "license": "MIT",
+  "dependencies": {},
+  "prowl": {
+    "kind": "runtime"
+  }
+}

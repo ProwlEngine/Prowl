@@ -6,6 +6,7 @@ using System.Collections.Generic;
 
 namespace Prowl.Runtime.ParticleSystem.Modules;
 
+[MovedFrom("Prowl.Runtime")]
 public enum SubEmitterType
 {
     /// <summary>Emits continuously from every live particle, at the child's emission rates.</summary>
@@ -20,6 +21,7 @@ public enum SubEmitterType
 
 /// <summary>One child system and when it fires.</summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class SubEmitter
 {
     [Tooltip("The system that emits. Its own emission is switched off while it is driven from here.")]
@@ -41,6 +43,7 @@ public class SubEmitter
 /// Burst type sub emitters emit the total of the child's bursts, Birth emits at the child's rates.
 /// </summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class SubEmittersModule : ParticleSystemModule
 {
     public List<SubEmitter> Emitters = [];

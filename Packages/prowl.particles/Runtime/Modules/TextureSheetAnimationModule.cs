@@ -7,6 +7,7 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime.ParticleSystem.Modules;
 
+[MovedFrom("Prowl.Runtime")]
 public enum TextureSheetAnimation
 {
     /// <summary>Plays every frame, left to right, top to bottom.</summary>
@@ -15,6 +16,7 @@ public enum TextureSheetAnimation
     SingleRow
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum TextureSheetTimeMode
 {
     /// <summary>Frame follows <see cref="TextureSheetAnimationModule.FrameOverTime"/> across the particle's life.</summary>
@@ -30,6 +32,7 @@ public enum TextureSheetTimeMode
 /// shader, which also blends toward the next frame when <see cref="FrameBlending"/> is on.
 /// </summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class TextureSheetAnimationModule : ParticleSystemModule
 {
     public int TilesX = 1;
@@ -72,13 +75,13 @@ public class TextureSheetAnimationModule : ParticleSystemModule
     /// Tiles, frames per cycle and blending, for the shader. Blending is 1 to wrap into the first frame, or
     /// 2 when the animation plays once over the particle's life and must hold its last frame.
     /// </summary>
-    internal Float4 ShaderParams => Enabled && Columns * Rows > 1
+    public Float4 ShaderParams => Enabled && Columns * Rows > 1
         ? new Float4(Columns, Rows, FramesPerCycle, !FrameBlending ? 0f : PlaysOnce ? 2f : 1f)
         : new Float4(1f, 1f, 1f, 0f);
 
     private bool PlaysOnce => IsLifetime && Cycles <= 1;
 
-    internal void Apply(ref Particle p, float age, float speed)
+    public void Apply(ref Particle p, float age, float speed)
     {
         if (Columns * Rows <= 1)
         {

@@ -6,6 +6,7 @@
     "prowl.lightmapper":      {},
     "prowl.csg.editor":       {},
     "prowl.animation.editor": { "core": true },
-    "prowl.navigation":       {}
+    "prowl.navigation":       {},
+    "prowl.particles":        {}
   }
 }

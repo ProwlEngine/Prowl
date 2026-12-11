@@ -8,6 +8,7 @@ namespace Prowl.Runtime.ParticleSystem.Modules;
 
 /// <summary>A group of particles emitted at once, at a time in seconds into each loop.</summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public struct ParticleBurst
 {
     [Tooltip("Seconds into the loop.")]
@@ -52,6 +53,7 @@ public struct ParticleBurst
 /// Rate curves are sampled at the system's normalized time.
 /// </summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class EmissionModule : ParticleSystemModule
 {
     [Tooltip("Particles per second.")]

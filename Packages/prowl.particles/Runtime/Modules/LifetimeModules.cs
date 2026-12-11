@@ -13,6 +13,7 @@ namespace Prowl.Runtime.ParticleSystem.Modules;
 /// particle's normalized age and any random pick stays fixed for that particle.
 /// </summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class VelocityOverLifetimeModule : ParticleSystemModule
 {
     public ParticleSpace Space = ParticleSpace.Local;
@@ -67,6 +68,7 @@ public class VelocityOverLifetimeModule : ParticleSystemModule
 /// a limit, and applies drag to it. Velocity over Lifetime is added on top and is not limited.
 /// </summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class LimitVelocityOverLifetimeModule : ParticleSystemModule
 {
     [Tooltip("Speed particles are pulled back to.")]
@@ -106,6 +108,7 @@ public class LimitVelocityOverLifetimeModule : ParticleSystemModule
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public enum InheritVelocityMode
 {
     /// <summary>Particles pick up the emitter's velocity once, when born.</summary>
@@ -120,6 +123,7 @@ public enum InheritVelocityMode
 /// emitter inherit the velocity of the parent particle instead.
 /// </summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class InheritVelocityModule : ParticleSystemModule
 {
     public InheritVelocityMode Mode = InheritVelocityMode.Initial;
@@ -141,6 +145,7 @@ public class InheritVelocityModule : ParticleSystemModule
 
 /// <summary>A constant push, an acceleration over each particle's life.</summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class ForceOverLifetimeModule : ParticleSystemModule
 {
     public ParticleSpace Space = ParticleSpace.Local;
@@ -162,6 +167,7 @@ public class ForceOverLifetimeModule : ParticleSystemModule
 
 /// <summary>Tints particles over their life. Multiplies the start color.</summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class ColorOverLifetimeModule : ParticleSystemModule
 {
     public MinMaxGradient Color = new(new Gradient());
@@ -171,6 +177,7 @@ public class ColorOverLifetimeModule : ParticleSystemModule
 
 /// <summary>Tints particles by how fast they move. Multiplies the start color.</summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class ColorBySpeedModule : ParticleSystemModule
 {
     public MinMaxGradient Color = new(new Gradient());
@@ -185,6 +192,7 @@ public class ColorBySpeedModule : ParticleSystemModule
 
 /// <summary>Scales particles over their life. Multiplies the start size.</summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class SizeOverLifetimeModule : ParticleSystemModule
 {
     public bool SeparateAxes = false;
@@ -204,6 +212,7 @@ public class SizeOverLifetimeModule : ParticleSystemModule
 
 /// <summary>Scales particles by how fast they move. Multiplies the start size.</summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class SizeBySpeedModule : ParticleSystemModule
 {
     public bool SeparateAxes = false;
@@ -225,6 +234,7 @@ public class SizeBySpeedModule : ParticleSystemModule
 
 /// <summary>Spins particles over their life, in degrees per second.</summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class RotationOverLifetimeModule : ParticleSystemModule
 {
     public bool SeparateAxes = false;
@@ -244,6 +254,7 @@ public class RotationOverLifetimeModule : ParticleSystemModule
 
 /// <summary>Spins particles by how fast they move, in degrees per second.</summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class RotationBySpeedModule : ParticleSystemModule
 {
     public bool SeparateAxes = false;
@@ -268,6 +279,7 @@ public class RotationBySpeedModule : ParticleSystemModule
 /// the Z and W of the per instance custom data.
 /// </summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class CustomDataModule : ParticleSystemModule
 {
     public MinMaxCurve X = new(0f);

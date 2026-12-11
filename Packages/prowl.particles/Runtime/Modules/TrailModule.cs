@@ -8,6 +8,7 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime.ParticleSystem.Modules;
 
+[MovedFrom("Prowl.Runtime")]
 public enum TrailTextureMode
 {
     /// <summary>The texture spans the whole trail once.</summary>
@@ -21,6 +22,7 @@ public enum TrailTextureMode
 /// particle material when that is empty.
 /// </summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class TrailModule : ParticleSystemModule
 {
     [Range(0f, 1f), Tooltip("Share of particles that get a trail.")]
@@ -88,7 +90,7 @@ public class TrailModule : ParticleSystemModule
     // Scratch for one trail's points, oldest first, while its segments are built.
     private Float3[] _scratchPos = Array.Empty<Float3>();
 
-    internal bool HasOrphans => _orphans.Count > 0;
+    public bool HasOrphans => _orphans.Count > 0;
 
     /// <summary>
     /// Drops every trail when <see cref="MaxPoints"/> changed, since live slots are laid out for the old

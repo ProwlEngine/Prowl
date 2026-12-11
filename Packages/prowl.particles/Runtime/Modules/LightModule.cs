@@ -16,6 +16,7 @@ namespace Prowl.Runtime.ParticleSystem.Modules;
 /// Keep <see cref="MaxLights"/> tight, every light costs shading time on every surface it reaches.
 /// </summary>
 [Serializable]
+[MovedFrom("Prowl.Runtime")]
 public class LightModule : ParticleSystemModule
 {
     [Range(0f, 1f), Tooltip("Share of particles that get a light.")]
