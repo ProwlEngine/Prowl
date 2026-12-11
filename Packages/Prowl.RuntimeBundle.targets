@@ -51,4 +51,9 @@
     </ItemGroup>
   </Target>
 
+  <!-- A reference in Prowl.Runtime.csproj would reach every player, so the nuspec is edited instead. -->
+  <Target Name="ProwlPackDependencies" AfterTargets="Pack">
+    <Exec Command="$(ProwlPkg) add-dependencies &quot;%(NuGetPackOutput.FullPath)&quot; --repo &quot;$(ProwlRoot).&quot;" Condition="'%(NuGetPackOutput.Extension)' == '.nupkg'" />
+  </Target>
+
 </Project>

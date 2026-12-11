@@ -16,6 +16,7 @@ const string Usage = """
     prowl-pkg pack <package> --out <dir>
     prowl-pkg bundle --out <dir> [--require-released]
     prowl-pkg runtime-bundle --out <dir> [--require-released]
+    prowl-pkg add-dependencies <Prowl.Runtime.nupkg>
     prowl-pkg version <package>
     prowl-pkg list
     prowl-pkg engine
@@ -43,13 +44,19 @@ try
         case "verify":
             List<string> errors = Verifier.Verify(repo, flags.Contains("--strict"), names.Length > 0 ? names : null);
             if (options.TryGetValue("--compile", out string? references))
-                errors.AddRange(CompileCheck.Run(repo, File.ReadAllLines(references), flags.Contains("--editor")));
+            {
+                // A mismatch already found could stop the libraries from building.
+                string[] engine = File.ReadAllLines(references);
+                var known = engine.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                string[] libraries = errors.Count > 0 ? [] : [.. PackageLibraries.Build(repo)?.Assemblies().Where(l => !known.Contains(Path.GetFileName(l))) ?? []];
+                errors.AddRange(CompileCheck.Run(repo, [.. engine, .. libraries], flags.Contains("--editor")));
+            }
             foreach (string error in errors) Console.Error.WriteLine(error.Contains("): error ") ? error : $"error: {error}");
             return errors.Count == 0 ? 0 : 1;
 
         case "pack":
             RepoPackage package = repo.Packages().First(p => p.Info.Name == names[0]);
-            PackedPackage packed = Packer.Pack(package);
+            PackedPackage packed = Packer.Pack(package, libraries: PackageLibraries.Build(repo));
             string zip = Path.Combine(options["--out"], $"{package.Info.Name}-{package.Info.Version}.zip");
             Directory.CreateDirectory(options["--out"]);
             File.WriteAllBytes(zip, packed.Archive);
@@ -73,12 +80,18 @@ try
             return 0;
 
         case "bundle":
+            PackageLibraries.Build(repo);
             BundleIndex bundle = Bundler.Bundle(repo, options["--out"], flags.Contains("--require-released"));
             Console.WriteLine($"Bundled {bundle.Packages.Count} packages into {options["--out"]}");
             return 0;
 
         case "runtime-bundle":
+            PackageLibraries.Build(repo);
             Bundler.RuntimeBundle(repo, options["--out"], flags.Contains("--require-released"));
+            return 0;
+
+        case "add-dependencies":
+            Bundler.AddDependencies(repo, names[0]);
             return 0;
 
         case "index" when flags.Contains("--rebuild"):

@@ -30,6 +30,7 @@ public static class Verifier
             if (!owners.TryAdd(a.Definition.Name, (a.Package, a.Definition)))
                 errors.Add($"{a.Package.Info.Name}: the assembly name {a.Definition.Name} is used twice.");
 
+        var versions = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (RepoPackage p in packages.Where(p => only == null || only.Contains(p.Info.Name)))
         {
             PackageInfo info = p.Info;
@@ -50,6 +51,22 @@ public static class Verifier
                 if (!byName.TryGetValue(dependency, out RepoPackage? target)) Fail($"depends on {dependency}, which is not in the repository.");
                 else if (!info.IsEditorOnly && target.Info.IsEditorOnly) Fail($"is a runtime package and depends on the editor package {dependency}.");
                 else if (Reaches(byName, dependency, info.Name)) Fail($"depends on {dependency}, which depends back on it.");
+            }
+
+            List<LibraryReference> libraries = [.. PackageLibraries.References(p)];
+            foreach ((string id, string? version) in info.NuGet)
+            {
+                if (!info.Dependencies.ContainsKey(id.ToLowerInvariant())) Fail($"the dependency on nuget:{id} must be named {id.ToLowerInvariant()}.");
+                if (libraries.Find(l => l.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is not { } library) Fail($"depends on nuget:{id}, which no .build project references.");
+                else if (library.Project == null && library.Version != version) Fail($"depends on nuget:{id} {version}, and its .build project references {library.Version}.");
+            }
+            foreach (LibraryReference library in libraries)
+            {
+                if (!info.NuGet.ContainsKey(library.Id)) Fail($"a .build project references {library.Id}, which package.json does not depend on.");
+                if (library.Project != null) continue;
+                if (library.Id.StartsWith("Prowl.", StringComparison.OrdinalIgnoreCase)) Fail($"reference the project of {library.Id} in Anthology/, not its NuGet package.");
+                if (library.Version == null) Fail($"the .build project's reference to {library.Id} needs a version.");
+                if (!versions.TryAdd(library.Id, library.Version!) && versions[library.Id] != library.Version) Fail($"uses {library.Id} {library.Version}, and another package {versions[library.Id]}.");
             }
 
             foreach (var (_, file, definition) in asmdefs.Where(a => a.Package == p))
