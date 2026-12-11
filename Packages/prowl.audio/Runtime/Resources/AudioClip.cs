@@ -307,7 +307,7 @@ public sealed class AudioClip : Asset, ISerializable
     /// of that stream meant three copies of a decoded clip alive at once during an import, which for
     /// a long track is hundreds of megabytes, most of it on the large object heap.
     /// </remarks>
-    internal static byte[] WriteWave(ReadOnlySpan<float> samples, int channels, int sampleRate, bool sixteenBit = false)
+    public static byte[] WriteWave(ReadOnlySpan<float> samples, int channels, int sampleRate, bool sixteenBit = false)
     {
         const int HeaderBytes = 44;
         const short FormatPcm = 1;
@@ -406,7 +406,7 @@ public sealed class AudioClip : Asset, ISerializable
     /// Converted straight out of the decoder's own buffer. Copying it into a managed array first left
     /// the decoded audio alive twice over, and a ten minute track decodes to hundreds of megabytes.
     /// </remarks>
-    internal unsafe byte[] DecodeToWave(uint targetChannels, uint targetSampleRate)
+    public unsafe byte[] DecodeToWave(uint targetChannels, uint targetSampleRate)
     {
         EnsureLoaded();
 
@@ -439,7 +439,7 @@ public sealed class AudioClip : Asset, ISerializable
     /// Works out this clip's format if it is not known yet, so an importer can put it in the asset
     /// and nothing has to decode audio at load time to answer how long a clip is.
     /// </summary>
-    internal void EnsureFormatLoaded()
+    public void EnsureFormatLoaded()
     {
         EnsureLoaded();
         EnsureInfo();

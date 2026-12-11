@@ -23,7 +23,7 @@ namespace Prowl.Runtime.Audio.Effects;
 /// Everything here runs on the audio thread. It allocates only when the block size grows past what it
 /// has already seen, and never blocks.
 /// </remarks>
-internal sealed class AudioEffectChain
+public sealed class AudioEffectChain
 {
     // Swapped as a whole array so the audio thread always walks a consistent set, with no lock.
     private volatile AudioEffect[] _chain = [];
