@@ -463,7 +463,7 @@ public static class Undo
     /// Records the objects now and keeps the records open across frames until <see cref="ReleaseRecords"/>, so a tool
     /// that writes over many frames becomes one record from its first state to its last.
     /// </summary>
-    internal static object HoldRecords(IReadOnlyList<EngineObject> objs, string name)
+    public static object HoldRecords(IReadOnlyList<EngineObject> objs, string name)
     {
         MainThreadContext.AssertMainThread();
         var held = new List<PendingObject>();
@@ -479,7 +479,7 @@ public static class Undo
     }
 
     /// <summary>Closes records opened by <see cref="HoldRecords"/>. They become a step at the next flush, or are reverted and dropped.</summary>
-    internal static void ReleaseRecords(object token, bool revert)
+    public static void ReleaseRecords(object token, bool revert)
     {
         if (token is not List<PendingObject> held) return;
         foreach (PendingObject entry in held) entry.Held = false;

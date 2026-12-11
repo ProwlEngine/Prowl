@@ -66,7 +66,7 @@ public sealed class CSGModel : Component
     [SerializeIgnore] private bool _hidesAll;
 
     /// <summary>Editor only: brushes left out of what the viewport draws. They still shape the model and its saved mesh.</summary>
-    internal static Func<CSGBrush, bool>? s_editorHidden;
+    public static Func<CSGBrush, bool>? EditorHidden;
 
 
     [SerializeIgnore] private double _geometryChangedAt = double.NegativeInfinity;
@@ -336,17 +336,17 @@ public sealed class CSGModel : Component
     private Mesh? BuildPreview(GeometryData geometry, out bool hidesAll)
     {
         hidesAll = false;
-        if (s_editorHidden == null) return null;
+        if (EditorHidden == null) return null;
 
         bool any = false;
         foreach (CSGBrush brush in _brushes.Keys)
-            if (brush.IsValid() && s_editorHidden(brush)) { any = true; break; }
+            if (brush.IsValid() && EditorHidden(brush)) { any = true; break; }
         if (!any) return null;
 
         CSGMeshes preview = CSGMeshBuilder.Build(geometry, (brushId, face) =>
         {
             CSGSurfaceInfo info = ResolveSurface(brushId, face);
-            if (_byBrushId.TryGetValue(brushId, out BrushLink? link) && link.Brush.IsValid() && s_editorHidden(link.Brush)) info.Render = false;
+            if (_byBrushId.TryGetValue(brushId, out BrushLink? link) && link.Brush.IsValid() && EditorHidden(link.Brush)) info.Render = false;
             info.Collide = false;
             return info;
         }, GameObject.Name);
@@ -359,8 +359,8 @@ public sealed class CSGModel : Component
 
     [SerializeIgnore] private readonly List<Material?> _previewMaterials = [];
 
-    /// <summary>Editor only: builds what the viewport draws again after <see cref="s_editorHidden"/> changed. The model itself is not rebuilt.</summary>
-    internal void RefreshHidden()
+    /// <summary>Editor only: builds what the viewport draws again after <see cref="EditorHidden"/> changed. The model itself is not rebuilt.</summary>
+    public void RefreshHidden()
     {
         if (_geometry == null) return;
         Mesh? preview = BuildPreview(_geometry, out bool hidesAll);

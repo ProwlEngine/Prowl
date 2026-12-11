@@ -1553,7 +1553,7 @@ public class Scene : EngineObject, ISerializable
     /// Adds a detached root, or one from another world, with its children. A root goes into <paramref name="section"/>,
     /// else its owner's section, else <see cref="ActiveSection"/>.
     /// </summary>
-    internal void Add(GameObject obj, SceneSection? section = null)
+    public void Add(GameObject obj, SceneSection? section = null)
     {
         EnsureLive();
         MainThreadContext.AssertOwner(this);
@@ -1958,7 +1958,7 @@ public class Scene : EngineObject, ISerializable
     private int _mainCameraVersion = -1;
 
     /// <summary>The lines and shapes <see cref="Debug"/> draw calls made in this scene this frame.</summary>
-    internal GizmoBuilder Gizmos { get; } = new();
+    public GizmoBuilder Gizmos { get; } = new();
 
     private Camera? FindMainCamera()
     {

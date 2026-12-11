@@ -747,7 +747,7 @@ public class HierarchyPanel : DockPanel
     /// <summary>
     /// The section a new object goes into: its parent's, else a scene header menu's, else the selected object's scene, else the active scene.
     /// </summary>
-    internal static SceneSection SectionForNew(Scene world, GameObject? parent)
+    public static SceneSection SectionForNew(Scene world, GameObject? parent)
     {
         if (parent.IsValid() && parent.Section is { } parentSection && ReferenceEquals(parentSection.Instance, world)) return parentSection;
         if (MenuContext.Section is { IsLoaded: true } pinned && ReferenceEquals(pinned.Instance, world)) return pinned;

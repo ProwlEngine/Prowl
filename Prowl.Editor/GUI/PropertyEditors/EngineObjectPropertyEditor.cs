@@ -111,7 +111,7 @@ public class EngineObjectPropertyEditor : PropertyEditor
     [ThreadStatic] private static Type? s_lastFieldType;
     public static void SetFieldType(Type type) => s_lastFieldType = type;
 
-    internal static void OpenAssetSelector(Type type, Action<object?> onChange, OpenScene? holder = null)
+    public static void OpenAssetSelector(Type type, Action<object?> onChange, OpenScene? holder = null)
     {
         // Scene types (GameObject, Component subclasses) -> Scene tab
         // Asset types (Mesh, Material, etc.) -> Assets tab

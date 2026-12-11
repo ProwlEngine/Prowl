@@ -44,7 +44,7 @@ public class SceneViewPanel : DockPanel
     private EditorCamera? _editorCamera;
 
     /// <summary>The camera this view is seen through.</summary>
-    internal EditorCamera? EditorCamera => _editorCamera;
+    public EditorCamera? EditorCamera => _editorCamera;
     /// <summary>Includes restored settings before the camera is created on the first draw.</summary>
     internal bool ShowGizmos => _editorCamera?.ShowGizmos ?? _pendingGizmos ?? true;
     private Gizmo.TransformGizmo? _transformGizmo;
@@ -1457,7 +1457,7 @@ public class SceneViewPanel : DockPanel
     /// grid is the handle's own as in <see cref="SnapToGrid"/>, so a handle turned only by right angles snaps to the
     /// world grid.
     /// </summary>
-    internal static Float3 SnapBoundsToGrid(IReadOnlyList<Float3> points, Float3 movement, float step, Quaternion space, bool everyAxis = false)
+    public static Float3 SnapBoundsToGrid(IReadOnlyList<Float3> points, Float3 movement, float step, Quaternion space, bool everyAxis = false)
     {
         if (step <= 0f || points.Count == 0) return movement;
 
