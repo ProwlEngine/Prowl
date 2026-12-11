@@ -39,8 +39,9 @@ jobs:
           dotnet sln Publish.slnx remove $excluded
           dotnet sln Publish.slnx add ../Prowl.Runtime/Prowl.Runtime.csproj
 
+      # Restore as Release: Debug only targets one framework, so a Debug restore would miss the others.
       - name: Restore
-        run: dotnet restore Anthology/Publish.slnx
+        run: dotnet restore Anthology/Publish.slnx -p:Configuration=Release
 
       - name: Build
         run: dotnet build Anthology/Publish.slnx -c Release --no-restore
