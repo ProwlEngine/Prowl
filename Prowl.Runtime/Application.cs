@@ -84,13 +84,16 @@ public static class Application
     /// <summary>The frame rate a game starts paced to, 0 for unlimited. Set from the project's Graphics settings.</summary>
     public static int GameTargetFrameRate { get; set; }
 
+    /// <summary>Asked each frame, and true skips the frame rate limit, as when a headset paces the loop.</summary>
+    public static System.Func<bool>? FramePacer { get; set; }
+
     /// <summary>Blocks until the next frame is due. The run loops call this, once per frame.</summary>
     internal static void WaitForNextFrame()
     {
         using FrameStatScope stats = FrameStats.Idle.Scope();
 
         // A running XR session paces the loop through the headset's own frame timing.
-        if (XR.IsPacingFrames) return;
+        if (XR.IsPacingFrames || FramePacer?.Invoke() == true) return;
         s_limiter.Wait();
     }
 
