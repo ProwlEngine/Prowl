@@ -184,7 +184,7 @@ public partial class EditorApplication : Game
                     project.SetActive();
 
                     // Load user script assemblies before registry scanning
-                    ScriptAssemblyManager.LoadAssemblies(project);
+                    if (!Program.LoadedEarly) ScriptAssemblyManager.LoadAssemblies(project);
 
                     // RequestStartupCompile skips the debounce time entirely and starts the compile process right away.
                     // This is crucial since without assemblies correctly compiled the scene would load in with broken
