@@ -158,7 +158,7 @@ public sealed class NavMeshBakeService
     /// <summary>Reuses the assigned asset's path, found by guid, so a file the user renamed is rebaked in
     /// place rather than orphaned beside a freshly named one. An asset another surface in the scene
     /// also references (a duplicated surface) is never overwritten: the bake gets a file of its own.</summary>
-    internal static string BakePath(NavMeshSurface surface)
+    public static string BakePath(NavMeshSurface surface)
     {
         EditorAssetBackend? db = EditorAssetBackend.Instance;
         HashSet<Guid> othersAssets = OtherSurfaceAssets(surface);
