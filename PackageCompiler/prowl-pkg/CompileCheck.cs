@@ -46,6 +46,7 @@ internal static class CompileCheck
                 string folder = Path.GetDirectoryName(file)!;
                 var parse = new CSharpParseOptions(LanguageVersion.Latest, preprocessorSymbols: editor && definition.IsEditorOnly ? ["PROWL", "PROWL_EDITOR"] : ["PROWL"]);
                 IEnumerable<SyntaxTree> sources = Files(folder, "*.cs")
+                    .Where(f => !f.StartsWith(Path.Combine(folder, "Embedded") + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                     .Where(f => !folders.Any(o => o.Length > folder.Length && f.StartsWith(o + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
                     .Select(f => CSharpSyntaxTree.ParseText(SourceText.From(File.ReadAllText(f), Encoding.UTF8), parse, f));
                 var compilation = CSharpCompilation.Create(definition.Name, sources,

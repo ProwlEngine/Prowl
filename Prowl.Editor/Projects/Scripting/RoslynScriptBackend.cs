@@ -131,18 +131,18 @@ internal static class RoslynScriptBackend
         parseOptions ??= s_editorParseOptions;
         lock (s_lock)
         {
-            // 1. Read + hash every source file.
+            // 1. Read + hash every source and embedded file.
             var currentHashes = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
             var fileBytes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
             var unreadable = new List<Diagnostic>();
-            foreach (string file in unit.Scripts)
+            foreach (string file in unit.Scripts.Concat(unit.Resources.Select(r => r.File)))
             {
                 byte[] bytes;
                 try { bytes = File.ReadAllBytes(file); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     // Compiled as empty, it would build without its types and call that a success.
-                    unreadable.Add(Diagnostic.Create(new DiagnosticDescriptor("PROWLSRC001", "Script not readable",
+                    unreadable.Add(Diagnostic.Create(new DiagnosticDescriptor("PROWLSRC001", "File not readable",
                         "'{0}' could not be read: {1}", "Compiler", DiagnosticSeverity.Error, true), Location.None, file, ex.Message));
                     continue;
                 }
@@ -235,6 +235,7 @@ internal static class RoslynScriptBackend
             // 6. Emit with an embedded PDB.
             using var peStream = new MemoryStream();
             EmitResult result = emitted.Emit(peStream,
+                manifestResources: unit.Resources.Select(r => new ResourceDescription(r.Name, () => new MemoryStream(fileBytes[r.File]), isPublic: true)),
                 options: new EmitOptions().WithDebugInformationFormat(DebugInformationFormat.Embedded));
 
             var diagnostics = result.Diagnostics

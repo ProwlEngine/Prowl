@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 
 using Prowl.Editor.Migration;
 using Prowl.Editor.Packages;
+using Prowl.Editor.Projects.Scripting;
 
 namespace Prowl.Editor.Projects;
 
@@ -84,7 +85,7 @@ public class Project
     }
 
     public IEnumerable<string> EnumerateContent(string pattern = "*", bool directories = false)
-        => ContentFolders().SelectMany(folder => EnumerateVisible(folder, directories, pattern));
+        => ContentFolders().SelectMany(folder => EnumerateVisible(folder, directories, pattern, skipEmbedded: folder != AssetsPath));
 
     /// <summary> The folders that hold assets, each with the asset path prefix that names it. </summary>
     public IEnumerable<(string Folder, string AssetPath)> AssetRoots()
@@ -99,7 +100,7 @@ public class Project
         if (!IsPackagePath(assetPath) && Path.IsPathRooted(assetPath)) return false;
         // Resolved first, so a ".." anywhere in the path can't lead out of the folder it names.
         string full = Path.GetFullPath(GetAbsolutePath(assetPath));
-        if (GetAssetPath(full) is not { } resolved || IsHidden(resolved)) return false;
+        if (GetAssetPath(full) is not { } resolved || IsHidden(resolved) || IsEmbedded(full)) return false;
         // A name the file system spells another way (trailing dots or spaces on Windows) would be indexed twice.
         if (!resolved.Equals(ResolveDots(NormalizePrefix(assetPath.Replace('\\', '/').TrimEnd('/'))), PackageFiles.PathComparison)) return false;
         return IsInside(full, AssetsPath, PackageFiles.PathComparison) || PackageFolders().Any(f => IsInside(full, f, PackageFiles.PathComparison));
@@ -193,8 +194,13 @@ public class Project
         return false;
     }
 
+    /// <summary> Whether a file is one a package compiles into its assembly, and so not an asset. </summary>
+    public bool IsEmbedded(string absolutePath)
+        => IsInside(absolutePath, PackagesPath, PackageFiles.PathComparison)
+            && AssemblyDefinitionDatabase.IsEmbedded(PackagesPath, Path.GetRelativePath(PackagesPath, absolutePath));
+
     /// <summary> Every file (or folder) under a folder, without walking into hidden folders or folder links (symlinks, junctions). </summary>
-    public static IEnumerable<string> EnumerateVisible(string folder, bool directories = false, string pattern = "*")
+    public static IEnumerable<string> EnumerateVisible(string folder, bool directories = false, string pattern = "*", bool skipEmbedded = false)
     {
         if (!Directory.Exists(folder)) yield break;
         var options = new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = true, AttributesToSkip = 0 };
@@ -206,6 +212,7 @@ public class Project
             foreach (string dir in Directory.EnumerateDirectories(current, "*", options))
             {
                 if (!IsVisibleName(Path.GetFileName(dir)) || new DirectoryInfo(dir).LinkTarget != null) continue;
+                if (skipEmbedded && AssemblyDefinitionDatabase.IsEmbeddedFolder(dir)) continue;
                 stack.Push(dir);
                 if (directories && FileSystemName.MatchesSimpleExpression(pattern, Path.GetFileName(dir))) yield return dir;
             }

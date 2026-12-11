@@ -27,7 +27,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="$(ProwlAssemblyDir)**/*.cs" />
+    <Compile Include="$(ProwlAssemblyDir)**/*.cs" Exclude="$(ProwlAssemblyDir)Embedded/**" />
+    <!-- WithCulture stops a name like strings.fr.json from going to a satellite assembly. -->
+    <EmbeddedResource Include="$(ProwlAssemblyDir)Embedded/**" Exclude="$(ProwlAssemblyDir)Embedded/**/.*;$(ProwlAssemblyDir)Embedded/**/.*/**;$(ProwlAssemblyDir)Embedded/**/*.meta"
+                      LogicalName="$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)" WithCulture="false" Type="Non-Resx" />
   </ItemGroup>
 
   <ItemGroup>

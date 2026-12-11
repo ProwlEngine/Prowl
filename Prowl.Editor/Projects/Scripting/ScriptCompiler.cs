@@ -51,6 +51,7 @@ public static partial class ScriptCompiler
         public bool NoEngineReferences;
         public AsmDefFile? Source;  // null for the default Game/Editor assemblies
         public readonly List<string> Scripts = [];
+        public List<(string Name, string File)> Resources = [];
         public readonly List<string> AssemblyReferences = [];   // other unit names
         public readonly List<string> ManagedPluginPaths = [];   // absolute .dll paths
 
@@ -385,6 +386,7 @@ public static partial class ScriptCompiler
                 AllowUnsafe = file.Definition.AllowUnsafeCode,
                 NoEngineReferences = file.Definition.NoEngineReferences,
                 Source = file,
+                Resources = Project.IsInside(file.FilePath, project.PackagesPath) ? AssemblyDefinitionDatabase.EmbeddedResources(file) : [],
             };
             units.Add(unit);
             asmdefUnits.Add((file, unit));
@@ -634,6 +636,8 @@ public static partial class ScriptCompiler
         sb.AppendLine("  <ItemGroup>");
         foreach (string script in unit.Scripts)
             sb.AppendLine($"    <Compile Include=\"{Xml(Path.GetRelativePath(project.RootPath, script))}\" />");
+        foreach ((string name, string file) in unit.Resources)
+            sb.AppendLine($"    <EmbeddedResource Include=\"{Xml(Path.GetRelativePath(project.RootPath, file))}\" LogicalName=\"{Xml(name)}\" WithCulture=\"false\" Type=\"Non-Resx\" />");
         sb.AppendLine("  </ItemGroup>");
 
         sb.AppendLine("</Project>");

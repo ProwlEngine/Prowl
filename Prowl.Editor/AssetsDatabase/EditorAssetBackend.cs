@@ -2347,6 +2347,12 @@ public class EditorAssetBackend : AssetBackend
         string relativePath = NormalizePath(assetPath);
         if (Project.IsHidden(relativePath) || !IsInsideAssetFolder(evt.Path, relativePath)) return;
 
+        if (_project.IsEmbedded(evt.Path))
+        {
+            ScriptAssemblyManager.RequestRecompile();
+            return;
+        }
+
         // Skip .meta files we manage them
         if (relativePath.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) return;
 
