@@ -12,7 +12,7 @@ using Prowl.Runtime.Resources;
 namespace Prowl.Editor.GUI;
 
 /// <summary>Names how a clip's data is encoded, for the inspector.</summary>
-public static class AudioEncoding
+internal static class AudioEncoding
 {
     // How much of the front of a clip is read. A WAVE file can put metadata chunks ahead of its format.
     private const int EncodingHeaderBytes = 4096;
@@ -20,7 +20,7 @@ public static class AudioEncoding
     /// <summary>Names the encoding of a clip's stored data, such as "16-bit PCM" or "Ogg Vorbis".</summary>
     /// <param name="clip">The clip to look at.</param>
     /// <returns>A short display name, or "Unknown" if the data is not in a format recognised here.</returns>
-    public static string DescribeEncoding(AudioClip clip)
+    internal static string DescribeEncoding(AudioClip clip)
     {
         byte[] header = ReadEncodingHeader(clip);
         return DescribeEncoding(header);
@@ -29,7 +29,7 @@ public static class AudioEncoding
     /// <summary>Names the encoding of audio data from the bytes at its start.</summary>
     /// <param name="data">The start of the encoded data; the first few hundred bytes are enough.</param>
     /// <returns>A short display name, or "Unknown" if the data is not in a format recognised here.</returns>
-    public static string DescribeEncoding(ReadOnlySpan<byte> data)
+    internal static string DescribeEncoding(ReadOnlySpan<byte> data)
     {
         if (StartsWith(data, "RIFF"u8) && data.Length >= 12 && data[8..12].SequenceEqual("WAVE"u8))
             return DescribeWave(data);
