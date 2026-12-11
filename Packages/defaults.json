@@ -11,6 +11,7 @@
     "prowl.xr":               { "newProjects": false },
     "prowl.audio":            { "core": true },
     "prowl.ui":               {},
-    "prowl.script-editor":    {}
+    "prowl.script-editor":    {},
+    "prowl.profiler":         {}
   }
 }

@@ -23,6 +23,7 @@
     <Project Path="Packages/prowl.ui/.build/Prowl.UI.Editor.csproj" />
     <Project Path="Packages/prowl.ui/.build/Prowl.UI.csproj" />
     <Project Path="Packages/prowl.script-editor/.build/Prowl.ScriptEditor.csproj" />
+    <Project Path="Packages/prowl.profiler/.build/Prowl.Profiler.csproj" />
   </Folder>
   <Folder Name="/Packages/Tools/">
     <Project Path="PackageCompiler/prowl-pkg/prowl-pkg.csproj" />
