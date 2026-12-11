@@ -666,7 +666,7 @@ public class NavMeshBuildTests : RuntimeTestBase
     public void RecastLogSink_ForwardsWarningsAndDropsProgress()
     {
         // Reading a const does not trigger a static constructor, so ask for it explicitly.
-        RuntimeHelpers.RunClassConstructor(typeof(NavMeshTileBuilder).TypeHandle);
+        RuntimeHelpers.RunClassConstructor(typeof(NavMeshBuilder).Assembly.GetType("Prowl.Runtime.NavMeshTileBuilder")!.TypeHandle);
 
         Action<RcLogCategory, string>? installed = RcContext.Sink;
         Assert.NotNull(installed);

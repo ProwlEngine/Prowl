@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Prowl.Runtime\Prowl.Runtime.csproj" />
+    <ProjectReference Include="..\Packages\prowl.navigation\.build\Prowl.Navigation.csproj" />
   </ItemGroup>
 
   <Import Project="..\Packages\Prowl.Packages.targets" />

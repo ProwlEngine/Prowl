@@ -313,10 +313,10 @@ public class NavMeshQueryTests
         world.RemoveNavMeshData(instance);
         Assert.False(instance.TryAcquire(), "An unregistered navmesh must not admit new queries.");
 
-        instance._lock.EnterReadLock(); // the in-flight query still has a lock to finish under
-        instance._lock.ExitReadLock();
+        instance.Lock.EnterReadLock(); // the in-flight query still has a lock to finish under
+        instance.Lock.ExitReadLock();
 
         instance.Release();
-        Assert.Throws<ObjectDisposedException>(instance._lock.EnterReadLock);
+        Assert.Throws<ObjectDisposedException>(instance.Lock.EnterReadLock);
     }
 }
