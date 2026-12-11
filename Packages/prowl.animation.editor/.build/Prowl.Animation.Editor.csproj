@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ProwlAssemblyFolder>Editor</ProwlAssemblyFolder>
+    <ProwlEditorOnly>true</ProwlEditorOnly>
+  </PropertyGroup>
+  <Import Project="../../Prowl.Package.targets" />
+</Project>
