@@ -21,4 +21,20 @@
           <None Include="$(MSBuildProjectDirectory)/../README.md" Pack="true" PackagePath="\" Condition="Exists('$(MSBuildProjectDirectory)/../README.md')" />
      </ItemGroup>
 
+     <!-- Debug builds of a multi-targeted library only compile $(ProwlTestTargetFramework), the framework the
+          editor, runtime, tests and samples all use. The other frameworks only matter for the NuGet packages,
+          which are built in Release, where every framework is still compiled. TargetFrameworks itself is left
+          alone so restore stays the same in every configuration; only the outer build's list of inner builds
+          is trimmed. A project that doesn't target that framework still builds everything. Pass
+          -p:ProwlAllTargetFrameworks=true to build every framework in Debug too. -->
+     <Target Name="_ProwlSkipExtraTargetFrameworks"
+             AfterTargets="_ComputeTargetFrameworkItems"
+             Condition="'$(Configuration)' == 'Debug' And '$(ProwlAllTargetFrameworks)' != 'true'">
+          <ItemGroup>
+               <_ProwlDebugInnerBuild Include="@(_InnerBuildProjects)" Condition="'%(AdditionalProperties)' == 'TargetFramework=$(ProwlTestTargetFramework)'" />
+               <_InnerBuildProjects Remove="@(_InnerBuildProjects)" Condition="'@(_ProwlDebugInnerBuild)' != ''" />
+               <_InnerBuildProjects Include="@(_ProwlDebugInnerBuild)" />
+          </ItemGroup>
+     </Target>
+
 </Project>
