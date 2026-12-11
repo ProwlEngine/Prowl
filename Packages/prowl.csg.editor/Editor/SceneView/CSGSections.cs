@@ -135,14 +135,14 @@ internal static class CSGSections
         {
             Segments(paper, font, "csg_edit_mode",
             [
-                new Tile(EditorIcons.CircleDot, Loc.Get("csg.mode_vertex"), Loc.Get("csg.mode_vertex_tip"), () => tool.SetMode(SelectMode.Vertex), tool.Mode == SelectMode.Vertex),
-                new Tile(EditorIcons.Slash, Loc.Get("csg.mode_edge"), Loc.Get("csg.mode_edge_tip"), () => tool.SetMode(SelectMode.Edge), tool.Mode == SelectMode.Edge),
-                new Tile(EditorIcons.Square, Loc.Get("csg.mode_face"), Loc.Get("csg.mode_face_tip"), () => tool.SetMode(SelectMode.Face), tool.Mode == SelectMode.Face),
+                new Tile(EditorIcons.CircleDot, Loc.Get("model.mode_vertex"), Loc.Get("csg.mode_vertex_tip"), () => tool.SetMode(SelectMode.Vertex), tool.Mode == SelectMode.Vertex),
+                new Tile(EditorIcons.Slash, Loc.Get("model.mode_edge"), Loc.Get("csg.mode_edge_tip"), () => tool.SetMode(SelectMode.Edge), tool.Mode == SelectMode.Edge),
+                new Tile(EditorIcons.Square, Loc.Get("model.mode_face"), Loc.Get("csg.mode_face_tip"), () => tool.SetMode(SelectMode.Face), tool.Mode == SelectMode.Face),
             ], iconsOnly: true);
             Chips(paper, font, "csg_edit_toggles",
-                (Loc.Get("csg.xray"), tool.XRay, Loc.Get("csg.xray_tip"), () => tool.XRay = !tool.XRay),
+                (Loc.Get("model.xray"), tool.XRay, Loc.Get("csg.xray_tip"), () => tool.XRay = !tool.XRay),
                 (Loc.Get("csg.snap_brushes"), tool.SnapToBrushes, Loc.Get("csg.snap_brushes_tip"), () => tool.SnapToBrushes = !tool.SnapToBrushes),
-                (Loc.Get("csg.proportional"), tool.Proportional, Loc.Get("csg.proportional_tip"), () => tool.Proportional = !tool.Proportional));
+                (Loc.Get("model.proportional"), tool.Proportional, Loc.Get("csg.proportional_tip"), () => tool.Proportional = !tool.Proportional));
 
             Tile[] operators = OperatorTiles(tool);
             if (operators.Length > 0) IconGrid(paper, font, "csg_edit_ops", 4, operators);
@@ -181,26 +181,26 @@ internal static class CSGSections
         }
 
         Add(tool.CanExtrudeRegion, EditorIcons.ArrowUpFromBracket, "csg.extrude_region", tool.ExtrudeRegionSelected, "MeshEdit/Extrude");
-        Add(tool.CanInset, EditorIcons.SquareMinus, "csg.inset", tool.InsetSelected);
+        Add(tool.CanInset, EditorIcons.SquareMinus, "model.inset", tool.InsetSelected);
         Add(tool.CanExtrude, EditorIcons.ObjectUngroup, "csg.extrude", tool.ExtrudeSelected);
-        Add(tool.CanBevel, EditorIcons.CropSimple, "csg.bevel", tool.BevelSelected, "MeshEdit/Bevel");
-        Add(tool.Active, EditorIcons.GripLines, "csg.loop_cut", tool.LoopCut, "MeshEdit/LoopCut");
-        Add(tool.Active, EditorIcons.Scissors, "csg.knife", tool.Knife, "MeshEdit/Knife");
-        Add(tool.CanDissolve, EditorIcons.Eraser, "csg.dissolve", tool.DissolveSelected, "MeshEdit/Dissolve");
-        Add(tool.Active, EditorIcons.Broom, "csg.limited_dissolve", tool.LimitedDissolveSelected, "MeshEdit/LimitedDissolve");
-        Add(tool.CanMerge && tool.Mode == SelectMode.Vertex, EditorIcons.Compress, "csg.merge_centre", tool.MergeAtCentre, "MeshEdit/Merge");
+        Add(tool.CanBevel, EditorIcons.CropSimple, "model.bevel", tool.BevelSelected, "MeshEdit/Bevel");
+        Add(tool.Active, EditorIcons.GripLines, "model.loop_cut", tool.LoopCut, "MeshEdit/LoopCut");
+        Add(tool.Active, EditorIcons.Scissors, "model.knife", tool.Knife, "MeshEdit/Knife");
+        Add(tool.CanDissolve, EditorIcons.Eraser, "model.dissolve", tool.DissolveSelected, "MeshEdit/Dissolve");
+        Add(tool.Active, EditorIcons.Broom, "model.limited_dissolve", tool.LimitedDissolveSelected, "MeshEdit/LimitedDissolve");
+        Add(tool.CanMerge && tool.Mode == SelectMode.Vertex, EditorIcons.Compress, "model.merge_centre", tool.MergeAtCentre, "MeshEdit/Merge");
         Add(tool.CanMergeAtFirst, EditorIcons.BackwardStep, "csg.merge_first", tool.MergeAtFirst);
         Add(tool.CanMergeAtActive, EditorIcons.ForwardStep, "csg.merge_active", tool.MergeAtActive);
         Add(tool.CanSubdivide, EditorIcons.Minimize, "csg.collapse", tool.CollapseSelected);
-        Add(tool.CanSubdivide, EditorIcons.DrawPolygon, "csg.subdivide", tool.SubdivideSelected);
-        Add(tool.CanConnect, EditorIcons.Link, "csg.connect", tool.ConnectSelected, "MeshEdit/Connect");
-        Add(tool.CanFlatten, EditorIcons.RulerHorizontal, "csg.flatten", tool.FlattenSelected, "MeshEdit/Flatten");
-        Add(tool.CanTriangulate, EditorIcons.CaretUp, "csg.triangulate", tool.TriangulateSelected, "MeshEdit/Triangulate");
-        Add(tool.Active, EditorIcons.BorderAll, "csg.tris_to_quads", tool.TrisToQuadsSelected, "MeshEdit/TrisToQuads");
-        Add(tool.CanBridge, EditorIcons.Bridge, "csg.bridge", tool.BridgeSelected, "MeshEdit/Bridge");
-        Add(tool.Active, EditorIcons.ArrowsToDot, "csg.merge_by_distance", tool.MergeByDistanceSelected, "MeshEdit/MergeByDistance");
-        Add(tool.CanSmooth, EditorIcons.Water, "csg.smooth", tool.SmoothSelected, "MeshEdit/Smooth");
-        Add(tool.CanSmooth, EditorIcons.Shapes, "csg.relax", tool.RelaxSelected);
+        Add(tool.CanSubdivide, EditorIcons.DrawPolygon, "model.subdivide", tool.SubdivideSelected);
+        Add(tool.CanConnect, EditorIcons.Link, "model.connect", tool.ConnectSelected, "MeshEdit/Connect");
+        Add(tool.CanFlatten, EditorIcons.RulerHorizontal, "model.flatten", tool.FlattenSelected, "MeshEdit/Flatten");
+        Add(tool.CanTriangulate, EditorIcons.CaretUp, "model.triangulate", tool.TriangulateSelected, "MeshEdit/Triangulate");
+        Add(tool.Active, EditorIcons.BorderAll, "model.tris_to_quads", tool.TrisToQuadsSelected, "MeshEdit/TrisToQuads");
+        Add(tool.CanBridge, EditorIcons.Bridge, "model.bridge", tool.BridgeSelected, "MeshEdit/Bridge");
+        Add(tool.Active, EditorIcons.ArrowsToDot, "model.merge_by_distance", tool.MergeByDistanceSelected, "MeshEdit/MergeByDistance");
+        Add(tool.CanSmooth, EditorIcons.Water, "model.smooth", tool.SmoothSelected, "MeshEdit/Smooth");
+        Add(tool.CanSmooth, EditorIcons.Shapes, "model.relax", tool.RelaxSelected);
         Add(tool.CanSeparate, EditorIcons.Clone, "csg.separate", tool.SeparateSelected, "MeshEdit/Separate");
         Add(tool.CanSnap, EditorIcons.Magnet, "csg.snap", tool.SnapSelectedToGrid, "CSG/SnapToGrid");
         Add(tool.CanDeleteFaces, EditorIcons.TrashCan, "csg.delete_face", tool.DeleteSelectedFaces, "MeshEdit/DeleteFace");
@@ -421,7 +421,7 @@ internal static class CSGSections
         columns.Add(new Column("csg_surf_flags", Loc.Get("csg.shading_flags"), null, (paper, font) =>
         {
             Segments(paper, font, "csg_surf_smooth",
-                new Tile(EditorIcons.Circle, Loc.Get("csg.smooth"), Loc.Get("csg.smooth_tip"), CSGSurfaceSelection.Smooth, data.SmoothingGroup != 0),
+                new Tile(EditorIcons.Circle, Loc.Get("model.smooth"), Loc.Get("csg.smooth_tip"), CSGSurfaceSelection.Smooth, data.SmoothingGroup != 0),
                 new Tile(EditorIcons.Square, Loc.Get("csg.unsmooth"), Loc.Get("csg.unsmooth_tip"), CSGSurfaceSelection.UnSmooth, data.SmoothingGroup == 0));
             Chips(paper, font, "csg_surf_flag_v",
                 (Loc.Get("csg.texture_lock"), !data.Flags.HasFlag(CSGSurfaceFlags.WorldSpaceTexture), Loc.Get("csg.texture_lock_tip"),

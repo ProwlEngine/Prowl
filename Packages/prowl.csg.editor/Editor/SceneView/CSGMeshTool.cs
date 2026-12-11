@@ -294,8 +294,8 @@ public sealed class CSGMeshTool : SceneTool
             {
                 int chosen = axis;
                 string name = axis == 0 ? "X" : axis == 1 ? "Y" : "Z";
-                menu.Item(Loc.Get("csg.symmetrize_side", new { from = "+" + name, to = "-" + name }), () => Symmetrize(chosen, true));
-                menu.Item(Loc.Get("csg.symmetrize_side", new { from = "-" + name, to = "+" + name }), () => Symmetrize(chosen, false));
+                menu.Item(Loc.Get("model.symmetrize_side", new { from = "+" + name, to = "-" + name }), () => Symmetrize(chosen, true));
+                menu.Item(Loc.Get("model.symmetrize_side", new { from = "-" + name, to = "+" + name }), () => Symmetrize(chosen, false));
             }
         });
     }
@@ -368,7 +368,7 @@ public sealed class CSGMeshTool : SceneTool
         {
             if (Mode == SelectMode.Vertex)
             {
-                menu.Item(Loc.Get("csg.merge_centre"), MergeAtCentre);
+                menu.Item(Loc.Get("model.merge_centre"), MergeAtCentre);
                 if (CanMergeAtFirst) menu.Item(Loc.Get("csg.merge_first"), MergeAtFirst);
                 if (CanMergeAtActive) menu.Item(Loc.Get("csg.merge_active"), MergeAtActive);
             }
@@ -1772,14 +1772,14 @@ public sealed class CSGMeshTool : SceneTool
                     List<int> faces = [.. _actionFaces];
                     PreviewOperator("Subdivide CSG Faces", float.NaN, faceCuts, MaxFaceCuts, false,
                         (_, n) => (target, selected) => Operators.SubdivideFaces(target.Target.Mesh, target.FacesOf(faces), n, selected), SelectMode.Face);
-                    ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.cuts", new { count = faceCuts }), s_pickedColor);
+                    ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("model.cuts", new { count = faceCuts }), s_pickedColor);
                     break;
                 }
                 int cuts = _actionCount;
                 List<(int A, int B)> edges = [.. _actionEdges];
                 PreviewOperator("Subdivide CSG Edges", float.NaN, cuts, 64, false,
                     (_, n) => (target, selected) => Operators.SubdivideEdges(target.Target.Mesh, EdgesOf(target, edges), n, selected), SelectMode.Vertex);
-                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.cuts", new { count = cuts }), s_pickedColor);
+                ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("model.cuts", new { count = cuts }), s_pickedColor);
                 break;
             }
             case Action.LimitedDissolve:
@@ -2142,7 +2142,7 @@ public sealed class CSGMeshTool : SceneTool
             RestoreStart();
             _previewKey = null;
         }
-        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.cuts", new { count = _actionCount }), s_pickedColor);
+        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("model.cuts", new { count = _actionCount }), s_pickedColor);
 
         if (handles.ViewportHovered && Input.GetMouseButtonDown(1))
         {
@@ -2202,7 +2202,7 @@ public sealed class CSGMeshTool : SceneTool
         if (_knife.Count > 0) ctx.Draw.Line(Near(_knife[^1].Pixel), Near(pixel), new Color32(255, 220, 90, 140), 1.5f);
         foreach ((Float2 placed, _) in _knife) ctx.Draw.Dot(Near(placed), colour, 7f);
         ctx.Draw.Dot(Near(pixel), landed.Vertex != null ? new Color32(120, 255, 140, 255) : landed.Edge != null ? new Color32(90, 200, 255, 255) : colour, 9f);
-        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.knife_status", new { count = _knife.Count }), s_pickedColor);
+        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("model.knife_status", new { count = _knife.Count }), s_pickedColor);
 
         if (handles.GetKeyDown(KeyCode.Backspace) && _knife.Count > 0) _knife.RemoveAt(_knife.Count - 1);
         if (handles.GetKeyDown(KeyCode.Enter) || handles.GetKeyDown(KeyCode.KeypadEnter))
