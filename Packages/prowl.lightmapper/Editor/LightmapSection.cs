@@ -116,13 +116,13 @@ internal sealed class LightmapSection : EditorSlot
                         {
                             if (s_bake.IsBaking)
                             {
-                                Toasts.Warning(Loc.Get("env.toasts_bake_busy"), Loc.Get("env.toasts_bake_busy_msg"));
+                                Toasts.Warning(Loc.Get("env.toast_bake_busy"), Loc.Get("env.toast_bake_busy_msg"));
                                 return;
                             }
                             // A scene's pages go beside its file, so an untitled one is saved first.
                             if (LightmapBakeService.UntitledScene(scene) is { } untitled)
                             {
-                                Toasts.Warning(Loc.Get("env.toasts_bake_untitled"), Loc.Get("env.toasts_bake_untitled_msg", new { name = untitled.Name }));
+                                Toasts.Warning(Loc.Get("env.toast_bake_untitled"), Loc.Get("env.toast_bake_untitled_msg", new { name = untitled.Name }));
                                 EditorApplication.PromptSaveAs(untitled, () => s_bake.Start(scene, scene.LightmapBake));
                                 return;
                             }
