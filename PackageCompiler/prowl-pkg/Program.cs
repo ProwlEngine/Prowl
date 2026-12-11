@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 using Prowl.Editor.Packages;
 
 const string Usage = """
-    prowl-pkg verify [--strict] [--compile <file listing references> [--editor]] [<package>...]
+    prowl-pkg verify [--strict] [--compile <file listing references> [--generators <file listing generators>] [--editor]] [<package>...]
     prowl-pkg pack <package> --out <dir>
     prowl-pkg bundle --out <dir> [--require-released]
     prowl-pkg runtime-bundle --out <dir> [--require-released]
@@ -30,7 +30,7 @@ var flags = new HashSet<string>();
 var words = new List<string>();
 for (int i = 0; i < args.Length; i++)
 {
-    if (args[i] is "--out" or "--repo" or "--repository" or "--compile") options[args[i]] = args[++i];
+    if (args[i] is "--out" or "--repo" or "--repository" or "--compile" or "--generators") options[args[i]] = args[++i];
     else if (args[i].StartsWith("--", StringComparison.Ordinal)) flags.Add(args[i]);
     else words.Add(args[i]);
 }
@@ -49,7 +49,8 @@ try
                 string[] engine = File.ReadAllLines(references);
                 var known = engine.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 string[] libraries = errors.Count > 0 ? [] : [.. PackageLibraries.Build(repo)?.Assemblies().Where(l => !known.Contains(Path.GetFileName(l))) ?? []];
-                errors.AddRange(CompileCheck.Run(repo, [.. engine, .. libraries], flags.Contains("--editor")));
+                string[] generators = options.TryGetValue("--generators", out string? listed) ? File.ReadAllLines(listed) : [];
+                errors.AddRange(CompileCheck.Run(repo, [.. engine, .. libraries], generators, flags.Contains("--editor")));
             }
             foreach (string error in errors) Console.Error.WriteLine(error.Contains("): error ") ? error : $"error: {error}");
             return errors.Count == 0 ? 0 : 1;
