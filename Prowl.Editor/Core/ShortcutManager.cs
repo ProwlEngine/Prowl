@@ -428,7 +428,6 @@ internal static class BuiltInShortcuts
         ShortcutManager.RegisterGroup("Hierarchy", "Hierarchy", 12);
         ShortcutManager.RegisterGroup("Project", "Project", 13);
         ShortcutManager.RegisterGroup("GraphEditor", "Graph Editor", 20);
-        ShortcutManager.RegisterGroup("CSG", "CSG", 30);
         ShortcutManager.RegisterGroup("MeshEdit", "Mesh Editor", 31);
         ShortcutManager.RegisterGroup("ModelEdit", "Model Editor", 32);
 
@@ -490,15 +489,6 @@ internal static class BuiltInShortcuts
         ShortcutManager.Register("GraphEditor/Recenter", "Recenter View", KeyCode.Space);
         ShortcutManager.Register("GraphEditor/GroupSelection", "Group Selected", KeyCode.G, ctrl: true);
 
-        ShortcutManager.Register("CSG/ModeSelect", "Select Tool", KeyCode.Number1, alt: true);
-        ShortcutManager.Register("CSG/ModeCreate", "Create Tool", KeyCode.Number2, alt: true);
-        ShortcutManager.Register("CSG/ModeEdit", "Edit Tool", KeyCode.Number3, alt: true);
-        ShortcutManager.Register("CSG/ModeSurface", "Surface Tool", KeyCode.Number4, alt: true);
-        ShortcutManager.Register("CSG/SetAdditive", "Set Additive", KeyCode.Equal);
-        ShortcutManager.Register("CSG/SetSubtractive", "Set Subtractive", KeyCode.Minus);
-        ShortcutManager.Register("CSG/SetIntersecting", "Set Intersecting", KeyCode.BackSlash);
-        ShortcutManager.Register("CSG/SetPassThrough", "Set Pass Through", KeyCode.Slash);
-        ShortcutManager.Register("CSG/SnapToGrid", "Snap Selection To Grid", KeyCode.End, ctrl: true);
         ShortcutManager.Register("MeshEdit/VertexMode", "Vertex Mode", KeyCode.Number1);
         ShortcutManager.Register("MeshEdit/EdgeMode", "Edge Mode", KeyCode.Number2);
         ShortcutManager.Register("MeshEdit/FaceMode", "Face Mode", KeyCode.Number3);
@@ -562,36 +552,5 @@ internal static class BuiltInShortcuts
         ShortcutManager.Register("MeshEdit/Flatten", "Flatten", KeyCode.F, shift: true);
         ShortcutManager.Register("MeshEdit/Rotate", "Rotate", KeyCode.R);
         ShortcutManager.Register("MeshEdit/Scale", "Scale", KeyCode.S);
-        ShortcutManager.Register("CSG/FlipX", "Flip On X", KeyCode.X, ctrl: true, alt: true);
-        ShortcutManager.Register("CSG/FlipY", "Flip On Y", KeyCode.Y, ctrl: true, alt: true);
-        ShortcutManager.Register("CSG/FlipZ", "Flip On Z", KeyCode.Z, ctrl: true, alt: true);
-        ShortcutManager.Register("CSG/RotateLeft", "Rotate Anticlockwise", KeyCode.Comma, ctrl: true);
-        ShortcutManager.Register("CSG/RotateRight", "Rotate Clockwise", KeyCode.Period, ctrl: true);
-        ShortcutManager.Register("CSG/Hide", "Hide Selected", KeyCode.H);
-        ShortcutManager.Register("CSG/HideUnselected", "Hide Unselected", KeyCode.H, ctrl: true);
-        ShortcutManager.Register("CSG/ToggleVisibility", "Toggle Visibility", KeyCode.H, shift: true);
-        ShortcutManager.Register("CSG/UnhideAll", "Unhide All", KeyCode.U);
-        ShortcutManager.Register("CSG/HalveGrid", "Halve Grid", KeyCode.LeftBracket);
-        ShortcutManager.Register("CSG/DoubleGrid", "Double Grid", KeyCode.RightBracket);
-        ShortcutManager.Register("CSG/NudgeLeft", "Nudge Left", KeyCode.Left, ctrl: true, shift: true);
-        ShortcutManager.Register("CSG/NudgeRight", "Nudge Right", KeyCode.Right, ctrl: true, shift: true);
-        ShortcutManager.Register("CSG/NudgeBack", "Nudge Back", KeyCode.Down, ctrl: true, shift: true);
-        ShortcutManager.Register("CSG/NudgeForward", "Nudge Forward", KeyCode.Up, ctrl: true, shift: true);
-        ShortcutManager.Register("CSG/NudgeDown", "Nudge Down", KeyCode.PageDown, ctrl: true, shift: true);
-        ShortcutManager.Register("CSG/NudgeUp", "Nudge Up", KeyCode.PageUp, ctrl: true, shift: true);
-        ShortcutManager.Register("CSG/Smear", "Paint Surface Look (hold)", KeyCode.G);
-        ShortcutManager.Register("CSG/ClipSwapSide", "Swap Kept Side", KeyCode.Tab);
-        ShortcutManager.Register("CSG/Confirm", "Confirm Cut or Shape", KeyCode.Enter);
-        ShortcutManager.Register("CSG/RepeatClone", "Repeat Last Clone", KeyCode.D, ctrl: true, shift: true);
-        ShortcutManager.Register("CSG/GroupSelection", "Group Selection", KeyCode.G, ctrl: true);
-        ShortcutManager.Register("CSG/Earlier", "Move Earlier in CSG Order", KeyCode.LeftBracket, ctrl: true);
-        ShortcutManager.Register("CSG/Later", "Move Later in CSG Order", KeyCode.RightBracket, ctrl: true);
-        ShortcutManager.Register("CSG/ShapeBox", "Draw Box", KeyCode.B);
-        ShortcutManager.Register("CSG/ShapeCylinder", "Draw Cylinder", KeyCode.C);
-        ShortcutManager.Register("CSG/ShapeSphere", "Draw Sphere", KeyCode.K);
-        ShortcutManager.Register("CSG/ShapeLinearStairs", "Draw Stairs", KeyCode.L);
-        ShortcutManager.Register("CSG/ShapeSpiralStairs", "Draw Spiral Stairs", KeyCode.P);
-        ShortcutManager.Register("CSG/ShapeRoom", "Draw Room", KeyCode.O);
-        ShortcutManager.Register("CSG/ShapePolygon", "Draw Polygon", KeyCode.N);
     }
 }
