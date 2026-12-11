@@ -88,6 +88,7 @@ internal sealed class TerrainPool : IDisposable
         (TableX, TableZ) = data.PagesAt(0);
         PageTable = factory.CreateTexture(TextureDescription.Texture2D((uint)TableX, (uint)TableZ, 1, (uint)data.Levels, PixelFormat.R32_Float, TextureUsage.Sampled));
         PageTable.Name = "Graphite Terrain Page Table";
+        PageTableArray = factory.CreateTextureView(new TextureViewDescription(PageTable) { Arrayed = true });
         for (int slice = Capacity - 1; slice >= 0; slice--)
             _free.Push(slice);
 
@@ -116,6 +117,9 @@ internal sealed class TerrainPool : IDisposable
     /// <summary>Per page <see cref="SplatMaps"/> slices from its slice times that, four layers' weights each.</summary>
     public Texture Splat { get; }
     public int SplatMaps { get; }
+
+    /// <summary>The page table as an array even when the terrain has one level.</summary>
+    public TextureView PageTableArray { get; }
 
     /// <summary>Per page a slice, above 0 where the quad whose lowest corner the texel is is cut out.</summary>
     public Texture Holes { get; }
@@ -404,6 +408,7 @@ internal sealed class TerrainPool : IDisposable
         Holes.Dispose();
         DetailTable.Dispose();
         Details?.Dispose();
+        PageTableArray.Dispose();
         PageTable.Dispose();
     }
 }

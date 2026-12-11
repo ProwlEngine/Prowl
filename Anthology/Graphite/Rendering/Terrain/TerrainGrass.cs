@@ -235,7 +235,7 @@ internal sealed class TerrainGrass : IDisposable
         _properties.SetTexture("Terrain_GrassViews", Views, _point);
         _properties.SetTexture("Terrain_GrassTypes", Types, _point);
         _properties.SetBuffer("Terrain_GrassCounts", counts);
-        _properties.SetTexture("Terrain_PageTable", pool.PageTable, _point);
+        _properties.SetTexture("Terrain_PageTable", pool.PageTableArray, _point);
         _properties.SetTexture("_TerrainHeights", pool.Heights, _linear);
         _properties.SetTexture("_TerrainSplat", pool.Splat, _linear);
         _properties.SetTexture("_TerrainHoles", pool.Holes, _point);
@@ -244,8 +244,8 @@ internal sealed class TerrainGrass : IDisposable
         if (layers != null)
         {
             _properties.SetTexture("_TerrainLayerData", layers.Data, _point);
-            _properties.SetTexture("_TerrainAlbedo", layers.Albedo, _linear);
-            _properties.SetTexture("_TerrainSurface", layers.Surface, _linear);
+            _properties.SetTexture("_TerrainAlbedo", layers.AlbedoArray, _linear);
+            _properties.SetTexture("_TerrainSurface", layers.SurfaceArray, _linear);
         }
         _properties.SetFloat4("_TerrainSpacing", new Float4(1f, layers?.Count ?? 0, pool.SplatMaps, 0f));
         cmd.SetComputeShader(_program.Program);

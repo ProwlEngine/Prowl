@@ -220,7 +220,7 @@ internal sealed class TerrainCache : IDisposable
         TerrainHeader header = data.Header;
         _properties.SetTexture("Terrain_CacheAlbedo", Albedo);
         _properties.SetTexture("Terrain_CacheSurface", Surface);
-        _properties.SetTexture("Terrain_PageTable", pool.PageTable, _point);
+        _properties.SetTexture("Terrain_PageTable", pool.PageTableArray, _point);
         _properties.SetTexture("_TerrainHeights", pool.Heights, _linear);
         _properties.SetTexture("_TerrainNormals", pool.Normals, _linear);
         _properties.SetTexture("_TerrainSplat", pool.Splat, _linear);
@@ -229,8 +229,8 @@ internal sealed class TerrainCache : IDisposable
         if (layers != null)
         {
             Sampler sampler = LayerSamplerFor(LayerSampler);
-            _properties.SetTexture("_TerrainAlbedo", layers.Albedo, sampler);
-            _properties.SetTexture("_TerrainSurface", layers.Surface, sampler);
+            _properties.SetTexture("_TerrainAlbedo", layers.AlbedoArray, sampler);
+            _properties.SetTexture("_TerrainSurface", layers.SurfaceArray, sampler);
             _properties.SetTexture("_TerrainLayerData", layers.Data, _point);
         }
         cmd.SetComputeShader(_program.Program);
