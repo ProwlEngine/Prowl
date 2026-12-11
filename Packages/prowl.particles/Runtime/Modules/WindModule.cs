@@ -50,7 +50,7 @@ public class WindModule : ParticleSystemModule
     public WindZone? CurrentZone => _zone;
 
     /// <summary>Picks the zone for this step from the emitter position. Called once per simulation step.</summary>
-    public void BeginStep(ParticleSystemComponent system)
+    internal void BeginStep(ParticleSystemComponent system)
     {
         _time = Time.TimeSinceStartup;
         _turbulenceScale = 1f / MathF.Max(TurbulenceScale, 1e-3f);
@@ -60,7 +60,7 @@ public class WindModule : ParticleSystemModule
         _zone = WindZone.GetNearest(system.GameObject.Scene, system.Transform.Position);
     }
 
-    public void Apply(ParticleSystemComponent system, ref Particle particle, float deltaTime)
+    internal void Apply(ParticleSystemComponent system, ref Particle particle, float deltaTime)
     {
         Float3 worldPosition = system.SimPointToWorld(particle.Position);
 

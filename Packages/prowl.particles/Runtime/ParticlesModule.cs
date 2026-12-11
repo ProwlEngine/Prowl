@@ -29,10 +29,13 @@ public sealed class ParticlesModule : EngineModule
     {
         BuiltInAssets.Register<Shader>("Shader", "Particle", typeof(ParticlesModule).Assembly, "Shaders/Particle.shader");
         BuiltInAssets.Register<Material>("Material", "Particle", typeof(ParticlesModule).Assembly, "Particle.mat");
+        EnsureFallbackBuffers();
     }
 
-    // The renderer opens after Initialize, so the buffers wait for it. They let a world with no particle systems draw the shader.
-    public override void BeginFrame()
+    // The renderer exists before modules start, so Initialize makes them. BeginFrame covers a renderer made after.
+    public override void BeginFrame() => EnsureFallbackBuffers();
+
+    private void EnsureFallbackBuffers()
     {
         if (Graphics.Renderer is not { } renderer || ReferenceEquals(renderer, _fallbackFor)) return;
         ReleaseFallbackBuffers();
