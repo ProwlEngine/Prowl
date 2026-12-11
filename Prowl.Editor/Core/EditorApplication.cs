@@ -768,7 +768,11 @@ public partial class EditorApplication : Game
             _toldAwaitingRestore = true;
             Runtime.Debug.Log("[Play] Waiting for the project's packages to restore before playing.");
         }
-        if (_sceneLoadPending && !ScriptAssemblyManager.AwaitingStartupCompile && !awaitingRestore)
+        bool projectReady = !ScriptAssemblyManager.AwaitingStartupCompile && !awaitingRestore;
+        if (projectReady && !Program.PlayMode && !Application.IsPlaying)
+            Migration.PackageMigrations.RunPending();
+
+        if (_sceneLoadPending && projectReady)
         {
             using FrameStatScope sceneStats = FrameStats.Editor.Scope();
             _sceneLoadPending = false;
