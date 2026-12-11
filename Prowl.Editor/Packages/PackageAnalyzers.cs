@@ -28,12 +28,12 @@ public static class PackageAnalyzers
     private static readonly string s_builtInFolder = Path.Combine(AppContext.BaseDirectory, "Generators");
 
     // The shared framework's own generators (LibraryImport, GeneratedRegex, ...), which an SDK build would run.
-    public static IReadOnlyList<string> BuiltIn => Directory.Exists(s_builtInFolder)
+    internal static IReadOnlyList<string> BuiltIn => Directory.Exists(s_builtInFolder)
         ? [.. Directory.EnumerateFiles(s_builtInFolder, "*.dll", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal)]
         : [];
 
     /// <summary>The built in generators plus <paramref name="analyzers"/>; of two with one assembly name the higher version is kept.</summary>
-    public static List<string> WithBuiltIn(IReadOnlyList<string> analyzers)
+    internal static List<string> WithBuiltIn(IReadOnlyList<string> analyzers)
     {
         var result = new List<string>();
         var dropped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
