@@ -11,6 +11,7 @@ using System.Threading;
 using Prowl.Runtime.Audio.Native;
 using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.Resources;
+using Prowl.Runtime.Tasks;
 using Prowl.Vector;
 
 namespace Prowl.Runtime.Audio;
@@ -23,6 +24,11 @@ public delegate void DeviceDataEvent(Span<float> data, uint frameCount);
 /// <summary>
 /// This class is responsible for managing the audio context.
 /// </summary>
+/// <remarks>
+/// Main thread only, like the components built on it. Opening, closing and querying the device throws
+/// when called from another thread while the game loop is running. The one exception is the clip buffer
+/// table, which is locked because clips are loaded on worker threads and released by finalizers.
+/// </remarks>
 public static class AudioContext
 {
     private static IntPtr s_audioContext;
@@ -249,10 +255,12 @@ public static class AudioContext
 
     /// <summary>
     /// Takes over the device <see cref="BeginInitialize"/> is opening, if it has opened, or, with
-    /// <paramref name="wait"/>, once it has.
+    /// <paramref name="wait"/>, once it has. Main thread only.
     /// </summary>
-    private static void FinishOpening(bool wait)
+    private static void FinishOpening(bool wait, [CallerMemberName] string member = "")
     {
+        MainThreadContext.AssertMainThread(member);
+
         System.Threading.Tasks.Task<IntPtr> opening = s_openingContext;
         if (opening == null || (!wait && !opening.IsCompleted))
             return;
@@ -354,11 +362,11 @@ public static class AudioContext
 
         // The name is compared as well, so asking for the same output after the list has been
         // renumbered is not read as a request to move to whatever now sits at that index.
-        if (AudioContext.s_sampleRate == sampleRate &&
-            AudioContext.s_channels == channels &&
-            AudioContext.s_periodSizeInFrames == periodSizeInFrames &&
-            AudioContext.s_deviceIndex == requestedDevice &&
-            AudioContext.s_deviceName == requestedName)
+        if (s_sampleRate == sampleRate &&
+            s_channels == channels &&
+            s_periodSizeInFrames == periodSizeInFrames &&
+            s_deviceIndex == requestedDevice &&
+            s_deviceName == requestedName)
             return;
 
         Deinitialize();
