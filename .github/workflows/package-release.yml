@@ -46,7 +46,7 @@ jobs:
           fi
           echo "NAMES=$names" >> "$GITHUB_ENV"
 
-      # Editor and NuGet releases share an engine version only while the runtime is the same. Verification covers packages.
+      # An engine version stands for one runtime and, as editor packages need, one editor. Verification covers packages.
       - name: Tag the engine version
         if: ${{ !startsWith(github.ref, 'refs/tags/pkg/') }}
         run: |
@@ -56,10 +56,12 @@ jobs:
           # Another release may push it first, which the fetch settles.
           if ! git ls-remote --exit-code origin "$tag" > /dev/null; then git push origin "HEAD:$tag" || true; fi
           git fetch origin "+$tag:$tag"
-          changed=$(git diff --name-only "$tag" HEAD -- Prowl.Runtime Prowl.Analyzers Libraries Anthology 'Directory.Build.*' \
+          paths=(Prowl.Runtime Prowl.Analyzers Libraries Anthology 'Directory.Build.*')
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then paths+=(Prowl.Editor Prowl.Cli Players PackageCompiler); fi
+          changed=$(git diff --name-only "$tag" HEAD -- "${paths[@]}" \
             | grep -vE '^Anthology/.*(Tests?|Samples?)/|\.md$' || true)
           if [[ -n $changed ]]; then
-            echo "::error::The runtime changed since engine $engine was released. Bump the version in Directory.Build.props."
+            echo "::error::These files changed since engine $engine was released. Bump the version in Directory.Build.props."
             echo "$changed"
             exit 1
           fi
