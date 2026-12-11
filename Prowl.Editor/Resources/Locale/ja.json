@@ -16,7 +16,6 @@
   "save.cant_play_mode_msg": "シーンまたはプレハブを保存するには再生モードを終了してください。",
   "save.graph": "グラフ: {{name}}",
   "save.material": "マテリアル: {{name}}",
-  "save.script": "スクリプト: {{name}}",
   "save.layout": "エディターレイアウト",
   "save.nothing": "保存するものがありません",
   "save.nothing_msg": "すべてのファイルは最新です。",

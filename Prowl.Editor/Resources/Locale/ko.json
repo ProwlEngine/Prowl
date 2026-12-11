@@ -16,7 +16,6 @@
   "save.cant_play_mode_msg": "씬 또는 프리팹을 저장하려면 플레이 모드를 종료하세요.",
   "save.graph": "그래프: {{name}}",
   "save.material": "머티리얼: {{name}}",
-  "save.script": "스크립트: {{name}}",
   "save.layout": "에디터 레이아웃",
   "save.nothing": "저장할 항목 없음",
   "save.nothing_msg": "모든 파일이 최신 상태입니다.",

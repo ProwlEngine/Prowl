@@ -16,7 +16,6 @@
   "save.cant_play_mode_msg": "退出播放模式以保存场景或预制体。",
   "save.graph": "图表: {{name}}",
   "save.material": "材质: {{name}}",
-  "save.script": "脚本: {{name}}",
   "save.layout": "编辑器布局",
   "save.nothing": "没有需要保存的内容",
   "save.nothing_msg": "所有文件均为最新。",
