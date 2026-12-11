@@ -67,14 +67,14 @@ public static class Bundler
         string tag = PackageRepo.TagOf(package.Info);
         bool released = repo.MatchesTag(package, tag);
         if (!released && requireReleased)
-            throw new InvalidOperationException($"{package.Info.Name} {package.Info.Version} is not what the tag {tag} holds. Release it, or bump its version and release that.");
+            throw new InvalidOperationException($"{package.Info.Name} {package.Info.Version} is not what the tag {tag} holds. Release it, or set a new hotfix and release that.");
 
         string version = package.Info.Version;
-        packed = Packer.Pack(package.Folder);
+        packed = Packer.Pack(package);
         if (!released)
         {
             version = $"{version}-dev+{packed.ContentHash["sha256:".Length..][..8]}";
-            packed = Packer.Pack(package.Folder, version);
+            packed = Packer.Pack(package, version);
         }
 
         return new BundleEntry

@@ -1,13 +1,11 @@
 {
   "name": "prowl.ocean",
   "displayName": "Ocean",
-  "version": "1.0.0",
   "description": "An FFT ocean with wakes, currents, floating objects and clipping.",
   "license": "MIT",
   "dependencies": {},
   "prowl": {
     "kind": "runtime",
-    "engine": ">=4.0.0 <4.1.0",
     "nuget": "Prowl.Ocean"
   }
 }

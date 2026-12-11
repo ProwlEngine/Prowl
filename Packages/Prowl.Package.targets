@@ -16,10 +16,11 @@
     <DefineConstants Condition="'$(ProwlEditorOnly)' == 'true'">$(DefineConstants);PROWL_EDITOR</DefineConstants>
   </PropertyGroup>
 
-  <!-- Runtime assemblies also pack on their own, under package.json's nuget id and version. -->
+  <!-- Runtime assemblies also pack on their own, under package.json's nuget id. -->
   <PropertyGroup>
     <_ProwlManifest>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../package.json'))</_ProwlManifest>
-    <Version>$([System.Text.RegularExpressions.Regex]::Match($(_ProwlManifest), '"version"\s*:\s*"([^"]*)"').Groups[1].Value)</Version>
+    <_ProwlHotfix>$([System.Text.RegularExpressions.Regex]::Match($(_ProwlManifest), '"hotfix"\s*:\s*"([^"]*)"').Groups[1].Value)</_ProwlHotfix>
+    <Version Condition="$(_ProwlHotfix.StartsWith('$(Version).'))">$(_ProwlHotfix)</Version>
     <PackageVersion>$(Version)</PackageVersion>
     <PackOnBuild>false</PackOnBuild>
     <IsPackable Condition="'$(ProwlEditorOnly)' == 'true'">false</IsPackable>

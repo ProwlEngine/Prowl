@@ -7,6 +7,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 namespace Prowl.Editor.Packages;
@@ -28,11 +30,14 @@ public sealed class PackageRepo
 
     // A package sits in Packages/, or one level down in a group folder.
     public IReadOnlyList<RepoPackage> Packages()
-        => [.. Directory.EnumerateDirectories(PackagesPath)
+    {
+        string engine = EngineVersion();
+        return [.. Directory.EnumerateDirectories(PackagesPath)
             .SelectMany(d => File.Exists(Path.Combine(d, "package.json")) ? [d] : Directory.EnumerateDirectories(d))
             .Where(d => File.Exists(Path.Combine(d, "package.json")))
-            .Select(d => new RepoPackage(d, Path.GetRelativePath(Root, d).Replace('\\', '/'), PackageInfo.Read(d)))
+            .Select(d => new RepoPackage(d, Path.GetRelativePath(Root, d).Replace('\\', '/'), PackageInfo.Read(d, engine)))
             .OrderBy(p => p.Info.Name, StringComparer.Ordinal)];
+    }
 
     public IReadOnlyDictionary<string, DefaultPackage> Defaults()
     {
@@ -45,8 +50,15 @@ public sealed class PackageRepo
         static bool Flag(JsonElement e, string name, bool fallback) => e.TryGetProperty(name, out JsonElement v) ? v.GetBoolean() : fallback;
     }
 
-    public string EngineVersion()
-        => XDocument.Load(Path.Combine(Root, "Directory.Build.props")).Descendants("Version").First().Value.Trim();
+    /// <summary>The engine's version here, or as it was at a git reference.</summary>
+    public string EngineVersion(string? reference = null)
+    {
+        const string Props = "Directory.Build.props";
+        XDocument props = reference == null
+            ? XDocument.Load(Path.Combine(Root, Props))
+            : XDocument.Parse(Git("show", $"{reference}:{Props}") ?? throw new InvalidOperationException($"{reference} has no {Props}."));
+        return props.Descendants("Version").First().Value.Trim();
+    }
 
     public static string TagOf(PackageInfo info) => $"pkg/{info.Name}/{info.Version}";
 
@@ -54,9 +66,41 @@ public sealed class PackageRepo
 
     /// <summary>Whether the folder's files are what the tag holds, new files included.</summary>
     public bool MatchesTag(RepoPackage package, string tag)
-        => Commit(tag) != null
-            && Git("diff", "--name-only", tag, "--", package.Path) is ""
-            && Git("ls-files", "--others", "--exclude-standard", "--", package.Path) is "";
+    {
+        if (Commit(tag) == null || Git("ls-files", "--others", "--exclude-standard", "--", package.Path) is not "") return false;
+        string manifest = package.Path + "/package.json";
+        string? changed = Git("diff", "--name-only", tag, "--", package.Path);
+        return changed == "" || changed == manifest && Git("show", $"{tag}:{manifest}") is { } tagged
+            && JsonNode.DeepEquals(WithoutHotfix(tagged), WithoutHotfix(File.ReadAllText(Path.Combine(package.Folder, "package.json"))));
+
+        // CI clears a stale hotfix after an engine bump, which changes nothing that ships.
+        static JsonObject WithoutHotfix(string json)
+        {
+            JsonObject root = PackageInfo.Object(json);
+            root.Remove("hotfix");
+            return root;
+        }
+    }
+
+    /// <summary>The packages whose current version has no release tag yet.</summary>
+    public IEnumerable<RepoPackage> Unreleased() => Packages().Where(p => Commit(TagOf(p.Info)) == null);
+
+    /// <summary>Removes the hotfixes of engine versions older than this one, and names their packages.</summary>
+    public List<string> ClearHotfixes()
+    {
+        PackageVersion engine = PackageVersion.ParseOrNull(EngineVersion())!.Value;
+        var cleared = new List<string>();
+        foreach (RepoPackage package in Packages())
+        {
+            if (!PackageVersion.TryParse(package.Info.Hotfix, out PackageVersion h)
+                || PackageVersion.ParseOrNull($"{h.Major}.{h.Minor}.{h.Patch}")!.Value.CompareTo(engine) >= 0) continue;
+
+            string path = Path.Combine(package.Folder, "package.json");
+            File.WriteAllText(path, Regex.Replace(File.ReadAllText(path), """,\s*"hotfix"\s*:\s*"[^"]*"|"hotfix"\s*:\s*"[^"]*"\s*,\s*""", ""));
+            cleared.Add(package.Info.Name);
+        }
+        return cleared;
+    }
 
     /// <summary>Git's output, or null when git is missing or fails.</summary>
     public string? Git(params string[] args)

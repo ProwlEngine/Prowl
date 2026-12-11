@@ -36,9 +36,11 @@ public static class Verifier
             void Fail(string message) => errors.Add($"{info.Name}: {message}");
 
             if (info.Name != Path.GetFileName(p.Folder)) Fail($"the folder is named {Path.GetFileName(p.Folder)}.");
-            if (!PackageVersion.TryParse(info.Version, out _)) Fail($"'{info.Version}' is not a version.");
+            if (info.Hotfix is { } hotfix && (!PackageVersion.TryParse(hotfix, out PackageVersion h) || h.Revision == 0 || hotfix.Split('.').Length != 4))
+                Fail($"the hotfix '{hotfix}' is not the engine version with a fourth number, as in {engine}.1.");
+            else if (PackageVersion.ParseOrNull(info.Hotfix) is { } ahead && !PackageInfo.IsHotfixOf(info.Hotfix!, engine) && ahead > PackageVersion.ParseOrNull(engine)!.Value)
+                Fail($"the hotfix {info.Hotfix} is for a newer engine than {engine}.");
             if (info.Kind is not (PackageInfo.RuntimeKind or PackageInfo.EditorKind)) Fail($"unknown prowl.kind '{info.Kind}'.");
-            if (info.Engine == null || !SemRange.Allows(info.Engine, engine)) Fail($"the engine {engine} is outside its range '{info.Engine}'.");
 
             foreach (string dependency in info.Dependencies.Where(d => d.Value.StartsWith("prowl:", StringComparison.Ordinal)).Select(d => d.Key))
             {
@@ -63,11 +65,11 @@ public static class Verifier
                 }
             }
 
-            if (Packer.Pack(p.Folder).ArchiveHash != Packer.Pack(p.Folder).ArchiveHash) Fail("two packs of it differ.");
+            if (Packer.Pack(p).ArchiveHash != Packer.Pack(p).ArchiveHash) Fail("two packs of it differ.");
 
             string tag = PackageRepo.TagOf(info);
             if (strict && repo.Commit(tag) != null && !repo.MatchesTag(p, tag))
-                Fail($"changed since {tag} was released. Bump its version.");
+                Fail($"changed since {tag} was released. Set a new hotfix.");
         }
 
         var defaults = repo.Defaults();
