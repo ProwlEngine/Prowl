@@ -123,7 +123,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     }
 
     /// <summary>Whether this component is in a world where gameplay runs.</summary>
-    internal bool IsInPlayingWorld => (ReferenceEquals(_go, null) ? null : _go.Scene) is { IsPlaying: true };
+    public bool IsInPlayingWorld => (ReferenceEquals(_go, null) ? null : _go.Scene) is { IsPlaying: true };
 
     /// <summary>
     /// Whether gameplay callbacks run now. A component enabled while gameplay was gated off, such as the edit
@@ -478,7 +478,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     private protected override Scene? OwningScene => ReferenceEquals(_go, null) ? null : _go.Scene;
 
     // Writes the value and returns true when it differs from the field
-    private protected static bool SetIfChanged<T>(ref T field, T value)
+    protected static bool SetIfChanged<T>(ref T field, T value)
     {
         if (EqualityComparer<T>.Default.Equals(field, value)) return false;
         field = value;

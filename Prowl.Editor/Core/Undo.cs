@@ -1063,7 +1063,7 @@ public static class Undo
     /// While open, a plain object the inspector draws as its own root is recorded as part of <paramref name="holder"/>,
     /// so the record is keyed to the component and owned by its scene.
     /// </summary>
-    internal static IDisposable InspectorHolder(EngineObject holder)
+    public static IDisposable InspectorHolder(EngineObject holder)
     {
         EngineObject? previous = s_inspectorHolder;
         s_inspectorHolder = holder;
