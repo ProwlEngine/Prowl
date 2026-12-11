@@ -246,34 +246,6 @@ internal static class DefaultGameObjectCreators
         go.AddComponent<WheelCollider>();
     }
 
-    [MenuItem("GameObject/Navigation/NavMesh Surface", priority: 75, Icon = EditorIcons.Map)]
-    static void CreateNavMeshSurface()
-    {
-        GameObject go = HierarchyPanel.CreateGameObject("NavMesh Surface", MenuContext.ActiveGameObject);
-        go.AddComponent<NavMeshSurface>();
-    }
-
-    [MenuItem("GameObject/Navigation/NavMesh Link", priority: 76, Icon = EditorIcons.Link)]
-    static void CreateNavMeshLink()
-    {
-        GameObject go = HierarchyPanel.CreateGameObject("NavMesh Link", MenuContext.ActiveGameObject);
-        go.AddComponent<NavMeshLink>();
-    }
-
-    [MenuItem("GameObject/Navigation/NavMesh Modifier Volume", priority: 77, Icon = EditorIcons.Cube)]
-    static void CreateNavMeshModifierVolume()
-    {
-        GameObject go = HierarchyPanel.CreateGameObject("NavMesh Modifier Volume", MenuContext.ActiveGameObject);
-        go.AddComponent<NavMeshModifierVolume>();
-    }
-
-    [MenuItem("GameObject/Navigation/NavMesh Obstacle", priority: 78, Icon = EditorIcons.Ban)]
-    static void CreateNavMeshObstacle()
-    {
-        GameObject go = HierarchyPanel.CreateGameObject("NavMesh Obstacle", MenuContext.ActiveGameObject);
-        go.AddComponent<NavMeshObstacle>();
-    }
-
     [MenuItem("GameObject/Audio/Audio Source", priority: 80, Icon = EditorIcons.VolumeHigh)]
     static void CreateAudioSource()
     {
