@@ -1154,16 +1154,7 @@ public class HierarchyPanel : DockPanel
         builder.Item(Loc.Get("hierarchy.create_prefab"), () => CreatePrefabsFrom(selectedGOs),
             icon: EditorIcons.Cubes);
 
-        if (ModelEditingMode.IsEditing)
-        {
-            builder.Item(Loc.Get("model.join"), () => ModelEditingMode.Join(selectedGOs, clickedItem), enabled: selectedGOs.Count > 1,
-                icon: EditorIcons.ObjectGroup);
-            builder.Item(Loc.Get("model.origin_to_geometry"), () => ModelEditingMode.OriginToGeometry(selectedGOs), icon: EditorIcons.Crosshairs);
-            builder.Item(Loc.Get("model.export"), ModelEditingMode.ExportGlb, icon: EditorIcons.FileExport);
-        }
-
-        if (!IsolatedWorld.IsOpen && ModelEditingMode.CanEditAsModel(selectedGOs))
-            builder.Item(Loc.Get("model.edit_as_model"), () => ModelEditingMode.EditAsModel(selectedGOs, clickedItem), icon: EditorIcons.Shapes);
+        ContextMenus.AddItems(builder, new HierarchyMenuTarget(selectedGOs, clickedItem));
 
         // Prefab operations, over every selected instance rather than only the first.
         List<GameObject> prefabRoots = PrefabInstanceRootsOf(selectedGOs);
@@ -1177,8 +1168,8 @@ public class HierarchyPanel : DockPanel
 
                 // Straight into the prefab, rather than pinging the asset and leaving the user to
                 // find it in the project panel and double click it.
-                if (ModelEditingMode.IsModelAsset(assetId))
-                    builder.Item(Loc.Get("model.open_model"), () => ModelEditingMode.Open(assetId), icon: EditorIcons.PenToSquare);
+                if (SceneEditingModes.For(assetId) is { } mode)
+                    builder.Item(mode.OpenLabel, () => mode.Open(assetId), icon: EditorIcons.PenToSquare);
                 else
                     builder.Item(Loc.Get("hierarchy.open_prefab"), () => PrefabEditingMode.Enter(assetId),
                         icon: EditorIcons.PenToSquare, enabled: PrefabUtility.IsEditablePrefab(assetId));
@@ -1230,11 +1221,11 @@ public class HierarchyPanel : DockPanel
     //  Create Menu
     // ================================================================
 
-    /// <summary>What can be created: in the model world only model objects, which is all a model saves, otherwise the GameObject menu.</summary>
+    /// <summary>What can be created: whatever the editing mode in use offers, otherwise the GameObject menu.</summary>
     private static void BuildCreateItems(ContextBuilder builder)
     {
-        if (ModelEditingMode.IsEditing) ModelEditingMode.BuildCreateMenu(builder);
-        else MenuItemAttribute.BuildContextMenu(builder, "GameObject");
+        if (SceneEditingModes.Active?.BuildCreateMenu(builder) != true)
+            MenuItemAttribute.BuildContextMenu(builder, "GameObject");
     }
 
     /// <summary>Create menu for a menu that knows what it was opened over: <paramref name="parent"/>

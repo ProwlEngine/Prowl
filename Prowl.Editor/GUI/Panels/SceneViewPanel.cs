@@ -269,8 +269,7 @@ public class SceneViewPanel : DockPanel
         _ => EditorIcons.CircleDot,
     };
 
-    // The cursor shows while a model is open, where most things use it, or while it is the pivot
-    private static bool ShowsCursor => ModelEditingMode.IsEditing || SceneTools.Pivot == PivotMode.Cursor;
+    private static bool ShowsCursor => SceneEditingModes.Active is { ShowsCursor: true } || SceneTools.Pivot == PivotMode.Cursor;
 
     /// <summary>Shift right click: the 3D cursor goes onto what is under the mouse, or along the view plane it is on.</summary>
     private void PlaceCursor(Ray ray)

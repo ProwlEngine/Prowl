@@ -1298,8 +1298,8 @@ public class ProjectPanel : DockPanel
             builder.Item(Loc.Get("project.copy_path"), () => Paper_SetClipboard(item.RelativePath), icon: EditorIcons.Copy);
             if (!item.IsFolder && item.Guid != Guid.Empty)
                 builder.Item(Loc.Get("project.copy_guid"), () => Paper_SetClipboard(item.Guid.ToString()), icon: EditorIcons.Fingerprint);
-            if (!item.IsFolder && item.Guid != Guid.Empty && ModelEditingMode.CanCreateModelFrom(item.Guid))
-                builder.Item(Loc.Get("project.create_model_from"), () => ModelEditingMode.CreateModelFrom(item.Guid), icon: EditorIcons.Shapes);
+            if (!item.IsFolder && item.Guid != Guid.Empty)
+                ContextMenus.AddItems(builder, new ProjectMenuTarget(item.Guid));
             if (!item.IsFolder)
                 builder.Item(Loc.Get("project.reimport"), () =>
                 {
