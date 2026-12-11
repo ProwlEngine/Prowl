@@ -92,8 +92,7 @@ public static class Application
     {
         using FrameStatScope stats = FrameStats.Idle.Scope();
 
-        // A running XR session paces the loop through the headset's own frame timing.
-        if (XR.IsPacingFrames || FramePacer?.Invoke() == true) return;
+        if (FramePacer?.Invoke() == true) return;
         s_limiter.Wait();
     }
 
