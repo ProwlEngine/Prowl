@@ -52,8 +52,7 @@ public class EnvironmentPanel : DockPanel
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         if (font == null) return;
 
-        IReadOnlyList<(string Id, int Order, PanelSection Section)> sections = PanelSections.For(typeof(EnvironmentPanel));
-        foreach ((_, _, PanelSection section) in sections) section.Update();
+        IReadOnlyList<EditorSlots.Entry> sections = EditorSlots.For(typeof(EnvironmentPanel));
 
         Scene scene = EditorSceneManager.EditedWorld;
         if (scene.IsNotValid())
@@ -66,7 +65,7 @@ public class EnvironmentPanel : DockPanel
 
         using (paper.Row("env_root").Width(width).Height(height).Clip().Enter())
         {
-            (string id, string, string icon)[] cats = [.. s_cats.Select(c => (c.id, Loc.Get(c.label), c.icon)), .. sections.Select(c => (c.Id, c.Section.Title, c.Section.Icon))];
+            (string id, string, string icon)[] cats = [.. s_cats.Select(c => (c.id, Loc.Get(c.label), c.icon)), .. sections.Select(c => (c.Attribute.Slot, Loc.Get(c.Attribute.Title), c.Attribute.Icon))];
             if (!cats.Any(c => c.id == _cat)) _cat = "sky";
             float side = EditorGUI.Sidebar(paper, "env_side", cats, _cat, c => _cat = c);
             paper.Box("env_vdiv").Width(1).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
@@ -80,7 +79,7 @@ public class EnvironmentPanel : DockPanel
                         case "fog":      DrawFogSection(paper, "env_fog", font, scene); DrawVolumetricFogSection(paper, "env_vfog", scene); break;
                         case "ambient":  DrawAmbientSection(paper, "env_amb", font, scene); break;
                         case "sky":      DrawSkySection(paper, "env_sky", font, scene); DrawCloudsSection(paper, "env_clouds", scene); break;
-                        default:         sections.FirstOrDefault(c => c.Id == _cat).Section?.Draw(paper, $"env_{_cat}"); break;
+                        default:         EditorSlots.Draw(typeof(EnvironmentPanel), _cat, paper, $"env_{_cat}", null); break;
                     }
                 }
             });

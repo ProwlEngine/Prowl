@@ -16,20 +16,24 @@ using Prowl.Runtime.Resources;
 
 using Action = System.Action;
 
+[assembly: EngineModule(typeof(Prowl.Editor.Lightmapping.LightmapBakeModule))]
+
 namespace Prowl.Editor.Lightmapping;
 
-[PanelSection(typeof(EnvironmentPanel), "lightmap", Order = 30)]
-internal sealed class LightmapSection : PanelSection
+internal sealed class LightmapBakeModule : EngineModule
+{
+    public override void BeginFrame() => LightmapSection.Poll();
+}
+
+[EditorSlot(typeof(EnvironmentPanel), "lightmap", Order = 30, Title = "env.tab_lightmap", Icon = EditorIcons.TableCellsLarge)]
+internal sealed class LightmapSection : EditorSlot
 {
     // Outlives the section, which a script reload replaces while a bake may be running
     private static readonly LightmapBakeService s_bake = new();
 
-    public override string Title => Loc.Get("env.tab_lightmap");
-    public override string Icon => EditorIcons.TableCellsLarge;
+    internal static void Poll() => s_bake.Poll();
 
-    public override void Update() => s_bake.Poll();
-
-    public override void Draw(Paper paper, string id)
+    public override void Draw(Paper paper, string id, object? context)
     {
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         Scene scene = EditorSceneManager.EditedWorld;

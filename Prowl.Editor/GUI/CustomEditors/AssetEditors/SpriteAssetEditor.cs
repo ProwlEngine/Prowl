@@ -65,7 +65,7 @@ public class SpriteAssetEditor : AssetImporterEditor
             // "Edit Sprites" is navigation, not data editing - keep it enabled even in the read-only sub-asset view.
             bool ro = Origami.IsReadOnly;
             if (ro) Origami.EndReadOnly();
-            AssetEditorExtensions.Draw(typeof(SpriteAssetEditor), SpriteSlot, paper, id, texGuid, sprite);
+            EditorSlots.Draw(typeof(SpriteAssetEditor), SpriteSlot, paper, id, new AssetSlotContext(texGuid, sprite));
             if (ro) Origami.BeginReadOnly();
         }
     }

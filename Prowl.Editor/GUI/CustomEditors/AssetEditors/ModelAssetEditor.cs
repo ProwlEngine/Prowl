@@ -390,7 +390,7 @@ public class ModelAssetEditor : ImportSettingsEditor
                 "The auto mapper could not recognise a humanoid in this skeleton, so the model plays as a generic rig and its clips will not retarget. Map the bones by hand in the Avatar editor.");
         }
 
-        AssetEditorExtensions.Draw(typeof(ModelAssetEditor), HumanoidSlot, paper, id, entry.Guid, avatar);
+        EditorSlots.Draw(typeof(ModelAssetEditor), HumanoidSlot, paper, id, new AssetSlotContext(entry.Guid, avatar));
     }
 
 

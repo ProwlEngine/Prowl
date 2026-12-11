@@ -124,7 +124,6 @@ public static class EditorRegistries
         s_assetEditorTypes.Clear(); s_assetEditorCache.Clear();
         s_nodeEditorTypes.Clear(); NodeEditorCaches.ClearAll();
         s_assetEditorTypesByImporter.Clear(); s_assetEditorByImporterCache.Clear();
-        AssetEditorExtensions.Clear();
 
         s_importersByExt.Clear();
         s_customAssetExtensions.Clear();
@@ -138,7 +137,7 @@ public static class EditorRegistries
         SceneToolManager.Clear();
         s_dropHandlers.Clear(); GUI.SceneView.SceneDrop.ClearPlan();
         ContextMenus.Clear();
-        PanelSections.Clear();
+        EditorSlots.Clear();
 
         s_settingsEntries.Clear();
         Build.TargetRegistry.Shared.ResetToBuiltIns();
@@ -192,7 +191,7 @@ public static class EditorRegistries
                 ScanThumbnailGenerator(type);
                 ScanSceneTool(type);
                 ScanSceneDropHandler(type);
-                PanelSections.Scan(type);
+                EditorSlots.Scan(type);
                 ScanProjectSettings(type);
                 Preferences.Scan(type);
                 ScanAssetMenuEntry(type);
@@ -208,7 +207,6 @@ public static class EditorRegistries
                     ScanDoubleClickHandler(method);
                     ScanEditorCallback(method);
                     ScanInitializeOnLoad(method);
-                    AssetEditorExtensionAttribute.Scan(method);
                     ContextMenus.Scan(method);
                 }
             }

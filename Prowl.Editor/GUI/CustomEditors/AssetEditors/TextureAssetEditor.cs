@@ -248,7 +248,7 @@ public class TextureAssetEditor : ImportSettingsEditor
                     v => EditSprite(guid, sprite, "Extrude Edges", st => st.TightMeshExtrude = MathF.Round(v)), 0f, 32f)
                     .Format("F0").Step(1f).Show());
 
-        AssetEditorExtensions.Draw(typeof(TextureAssetEditor), SpriteSlot, paper, id, entry.Guid, null);
+        EditorSlots.Draw(typeof(TextureAssetEditor), SpriteSlot, paper, id, new AssetSlotContext(entry.Guid, null));
 
         SecondaryTextureRows(paper, id, guid, sprite);
     }

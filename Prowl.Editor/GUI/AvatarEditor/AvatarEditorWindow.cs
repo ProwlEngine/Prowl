@@ -91,17 +91,21 @@ public class AvatarEditorWindow : DockPanel
 
     public AvatarEditorWindow() => s_open.Add(this);
 
-    [AssetEditorExtension(typeof(ModelAssetEditor), ModelAssetEditor.HumanoidSlot)]
-    private static void DrawOpenButton(Paper paper, string id, Guid modelGuid, EngineObject? target)
+    [EditorSlot(typeof(ModelAssetEditor), ModelAssetEditor.HumanoidSlot)]
+    private sealed class OpenButton : EditorSlot
     {
-        OrigamiMetrics m = Origami.Current.Metrics;
-        using (paper.Box($"{id}_openAvatar_w").Width(UnitValue.Auto).Height(UnitValue.Auto)
-            .Margin(m.PaddingLarge, m.PaddingLarge, m.SpacingLarge, 0).Enter())
+        public override void Draw(Paper paper, string id, object? context)
         {
-            ButtonBuilder open = Origami.Button(paper, $"{id}_openAvatar", $"{EditorIcons.Bone}  Open Avatar Editor",
-                () => OpenFor(modelGuid)).Height(30);
-            if (target is Runtime.Avatar { IsHuman: false }) open.Primary();
-            open.Show();
+            if (context is not AssetSlotContext asset) return;
+            OrigamiMetrics m = Origami.Current.Metrics;
+            using (paper.Box($"{id}_openAvatar_w").Width(UnitValue.Auto).Height(UnitValue.Auto)
+                .Margin(m.PaddingLarge, m.PaddingLarge, m.SpacingLarge, 0).Enter())
+            {
+                ButtonBuilder open = Origami.Button(paper, $"{id}_openAvatar", $"{EditorIcons.Bone}  Open Avatar Editor",
+                    () => OpenFor(asset.Asset)).Height(30);
+                if (asset.Target is Runtime.Avatar { IsHuman: false }) open.Primary();
+                open.Show();
+            }
         }
     }
 
