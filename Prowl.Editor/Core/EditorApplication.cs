@@ -47,11 +47,19 @@ public partial class EditorApplication : Game
     /// <summary>Raised once per editor frame. A script reload clears it, so subscribe from [InitializeOnLoad].</summary>
     public static event Action? Update;
 
+    /// <summary>Raised as play mode starts, before its scene loads. Hook it up from [InitializeOnLoad].</summary>
+    public static event Action? EnteringPlayMode;
+
+    /// <summary>Raised as play mode stops, before its scene is destroyed. Hook it up from [InitializeOnLoad].</summary>
+    public static event Action? ExitingPlayMode;
+
     /// <summary>Drops what scripts and packages hooked up, before their assemblies unload.</summary>
     internal static void ClearHooks()
     {
         Update = null;
         GUI.SceneViewState.Clear();
+        EnteringPlayMode = null;
+        ExitingPlayMode = null;
         s_panelFactories.Clear();
     }
 
@@ -2236,6 +2244,7 @@ public partial class EditorApplication : Game
         XRSettings xr = EditorRegistries.GetSettings<XRSettings>();
         xr.Apply();
         if (xr.StartInPlayMode) XR.Start(xr.TrackingOrigin);
+        EnteringPlayMode?.Invoke();
 
         // The edit world goes dormant and the play world starts in a fresh session, with OnEnable and Start.
         EditorSceneManager.EnterPlayWorld(playWorld);
@@ -2245,6 +2254,7 @@ public partial class EditorApplication : Game
     private void AbandonPlayMode(Scene playWorld)
     {
         Application.IsPlaying = false;
+        Guarded("Exiting play mode", () => ExitingPlayMode?.Invoke());
         Guarded("Stopping XR", XR.Stop);
         if (Input.Current is GameViewInputHandler) Input.PopHandler();
         Guarded("Destroying the play world", () => EditorSceneManager.AbandonPlayWorld(playWorld));
@@ -2264,6 +2274,8 @@ public partial class EditorApplication : Game
 
         // Clear flags first
         Application.IsPlaying = false;
+
+        Guarded("Exiting play mode", () => ExitingPlayMode?.Invoke());
 
         // A session the game started belongs to play mode, just like everything else it set up, and so do the
         // handlers its code added, which would otherwise fire into the next play session.
