@@ -53,9 +53,10 @@ jobs:
         run: |
           set -euo pipefail
           pkg="dotnet Build/PackageTool/prowl-pkg.dll"
+          released() { [[ $(gh release view "$1" --json isDraft --jq .isDraft 2> /dev/null) == false ]]; }
           for NAME in $NAMES; do
             VERSION=$($pkg version "$NAME")
-            if gh release view "pkg/$NAME/$VERSION" > /dev/null 2>&1; then
+            if released "pkg/$NAME/$VERSION"; then
               echo "$NAME $VERSION is already released."
               continue
             fi
@@ -67,8 +68,14 @@ jobs:
             if git rev-parse --quiet --verify "refs/tags/pkg/$NAME/$VERSION" > /dev/null; then target=""; fi
             preview=""
             if [[ $VERSION == *-* ]]; then preview="--prerelease"; fi
-            gh release create "pkg/$NAME/$VERSION" "release/$NAME-$VERSION.zip" $target \
-              --title "$NAME $VERSION" --generate-notes --latest=false $preview
+            # The editor and NuGet releases can run at once, and then only one of them gets to create it.
+            for attempt in 1 2 3 4 5 6; do
+              gh release create "pkg/$NAME/$VERSION" "release/$NAME-$VERSION.zip" $target \
+                --title "$NAME $VERSION" --generate-notes --latest=false $preview && break
+              if released "pkg/$NAME/$VERSION"; then break; fi
+              sleep 10
+            done
+            released "pkg/$NAME/$VERSION"
           done
 
       # Runs when nothing was released too, so running it again repairs the index. Two runs at once can race to push.
