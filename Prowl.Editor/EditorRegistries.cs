@@ -159,6 +159,7 @@ public static class EditorRegistries
 
         s_initOnLoadMethods.Clear();
         EditorApplication.ClearHooks();
+        ScriptEditors.Clear();
         PackageLocales.Instance.Clear();
         ShortcutManager.ClearRegistrations();
     }

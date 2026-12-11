@@ -21,6 +21,10 @@ using CompilationUnit = Prowl.Editor.Projects.Scripting.ScriptCompiler.Compilati
 
 namespace Prowl.Editor.Projects.Scripting;
 
+/// <summary>What the last editor compile of one unit used, so the code editor sees the same project.</summary>
+public sealed record ScriptContext(string UnitName, MetadataReference[] References, string[] Scripts,
+    CSharpCompilationOptions Options, CSharpParseOptions ParseOptions);
+
 /// <summary>
 /// Compiles a user assembly in process with Roslyn instead of shelling out to `dotnet build`. Emits to
 /// a byte array with an embedded PDB (so stack traces and breakpoints work) which the caller writes to
@@ -72,10 +76,6 @@ internal static class RoslynScriptBackend
 
     internal static CSharpParseOptions ParseOptions(IEnumerable<string> defines)
         => new CSharpParseOptions(LanguageVersion.Latest).WithPreprocessorSymbols(defines);
-
-    /// <summary>What the last editor compile of one unit used, so the code editor sees the same project.</summary>
-    internal sealed record ScriptContext(string UnitName, MetadataReference[] References, string[] Scripts,
-        CSharpCompilationOptions Options, CSharpParseOptions ParseOptions);
 
     /// <summary>The editor compile context of the unit that owns <paramref name="scriptPath"/>, if it has been compiled.</summary>
     internal static bool TryGetScriptContext(string projectRoot, string scriptPath, out ScriptContext? context)
