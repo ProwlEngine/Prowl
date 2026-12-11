@@ -119,7 +119,7 @@ public class TerrainComponent : Component, IRenderSync
             world.Providers.Add(_surface);
         }
 
-        if (Material.IsValid() && GpuMaterialOf(Material) is { } material && !ReferenceEquals(_surface.Material, material))
+        if (Material.IsValid() && Material.GpuMaterialOf(Material) is { } material && !ReferenceEquals(_surface.Material, material))
             _surface.Material = material;
         _surface.LodQuality = Math.Max(LODQuality, 1.5);
         _surface.Brush = BrushVisible && BrushRadius > 0
@@ -378,19 +378,7 @@ public class TerrainComponent : Component, IRenderSync
         Material? material = submesh < materials.Count ? materials[submesh] : null;
         for (int i = 0; material.IsNotValid() && i < materials.Count; i++)
             material = materials[i];
-        return material.IsValid() ? GpuMaterialOf(material) : RenderableState.DefaultGpuMaterial;
-    }
-
-    /// <summary>The Graphite material of a Prowl material ready to draw, loading it when it is not. Null while it cannot.</summary>
-    internal static GMaterial? GpuMaterialOf(Material? material)
-    {
-        if (material.IsNotValid()) return null;
-        if (!material.IsLoaded)
-        {
-            material.RequestLoad();
-            return null;
-        }
-        return material.GpuMaterial;
+        return material.IsValid() ? Material.GpuMaterialOf(material) : RenderableState.DefaultGpuMaterial;
     }
 
     /// <summary>The Graphite mesh of a Prowl mesh, uploaded and ready to draw, loading it when it is not.</summary>
