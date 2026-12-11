@@ -12,12 +12,12 @@ using System.Threading.Tasks;
 using Prowl.Editor.Packages;
 
 const string Usage = """
-    prowl-pkg verify [--strict] [<package>...]
+    prowl-pkg verify [--strict] [--compile <file listing references> [--editor]] [<package>...]
     prowl-pkg pack <package> --out <dir>
     prowl-pkg bundle --out <dir> [--require-released]
     prowl-pkg runtime-bundle --out <dir> [--require-released]
     prowl-pkg version <package>
-    prowl-pkg unreleased
+    prowl-pkg list
     prowl-pkg clear-hotfixes
     prowl-pkg index --rebuild --out <file> [--repository owner/name]
     All take --repo <path>; the default is found from the working directory.
@@ -28,7 +28,7 @@ var flags = new HashSet<string>();
 var words = new List<string>();
 for (int i = 0; i < args.Length; i++)
 {
-    if (args[i] is "--out" or "--repo" or "--repository") options[args[i]] = args[++i];
+    if (args[i] is "--out" or "--repo" or "--repository" or "--compile") options[args[i]] = args[++i];
     else if (args[i].StartsWith("--", StringComparison.Ordinal)) flags.Add(args[i]);
     else words.Add(args[i]);
 }
@@ -41,7 +41,9 @@ try
     {
         case "verify":
             List<string> errors = Verifier.Verify(repo, flags.Contains("--strict"), names.Length > 0 ? names : null);
-            foreach (string error in errors) Console.Error.WriteLine($"error: {error}");
+            if (options.TryGetValue("--compile", out string? references))
+                errors.AddRange(CompileCheck.Run(repo, File.ReadAllLines(references), flags.Contains("--editor")));
+            foreach (string error in errors) Console.Error.WriteLine(error.Contains("): error ") ? error : $"error: {error}");
             return errors.Count == 0 ? 0 : 1;
 
         case "pack":
@@ -57,8 +59,8 @@ try
             Console.WriteLine(repo.Packages().First(p => p.Info.Name == names[0]).Info.Version);
             return 0;
 
-        case "unreleased":
-            foreach (RepoPackage unreleased in repo.Unreleased()) Console.WriteLine(unreleased.Info.Name);
+        case "list":
+            foreach (RepoPackage listed in repo.Packages()) Console.WriteLine(listed.Info.Name);
             return 0;
 
         case "clear-hotfixes":
