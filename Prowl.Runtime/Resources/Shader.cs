@@ -819,7 +819,7 @@ public sealed partial class Shader : Asset, ISerializable
         {
             included = "";
             guard = "";
-            if (name.StartsWith("Graphite/", StringComparison.Ordinal) || name.StartsWith(BuiltInShaders.Prefix, StringComparison.Ordinal) || depth > 16)
+            if (name.StartsWith("Graphite/", StringComparison.Ordinal) || BuiltInShaders.IsBuiltIn(name) || depth > 16)
                 return false;
 
             if (!_read.TryGetValue(name, out string? raw))
