@@ -204,7 +204,8 @@ public sealed partial class PackageManagerPanel : DockPanel
     // An update is offered only for a package in line with the project: one to restore or keep first would have
     // what the project asks for written over.
     internal static bool OffersUpdate(InstalledPackage package, PackageStatus status)
-        => status.UpdateAvailable && package.State is FolderState.Ok or FolderState.Modified;
+        => status.UpdateAvailable && package.State is FolderState.Ok or FolderState.Modified
+            && package is not { SourceScheme: "prowl", Pin: not null };
 
     // The details' Update button: to the newest release, or for a package following a branch (which a repository
     // without tags has no release for), to that branch's newest commit.
