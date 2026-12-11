@@ -15,7 +15,7 @@ public static class Bundler
         if (Directory.Exists(output)) Directory.Delete(output, recursive: true);
         Directory.CreateDirectory(output);
 
-        var index = new BundleIndex { Engine = repo.EngineVersion() };
+        var index = new BundleIndex { Engine = repo.EngineVersion(), FromSource = !requireReleased };
         var defaults = repo.Defaults();
         foreach (RepoPackage package in repo.Packages())
         {
@@ -73,7 +73,7 @@ public static class Bundler
         packed = Packer.Pack(package);
         if (!released)
         {
-            version = $"{version}-dev+{packed.ContentHash["sha256:".Length..][..8]}";
+            version = $"{version}+dev.{packed.ContentHash["sha256:".Length..][..8]}";
             packed = Packer.Pack(package, version);
         }
 

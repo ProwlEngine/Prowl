@@ -13,6 +13,8 @@ public sealed class BundleIndex
     public const string FileName = "index.json";
 
     public string Engine { get; set; } = "";
+    /// <summary>Built from the repository rather than released, so its packages are what its editor uses.</summary>
+    public bool FromSource { get; set; }
     public List<BundleEntry> Packages { get; set; } = [];
 
     public BundleEntry? Find(string name) => Packages.Find(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
