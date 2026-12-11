@@ -20,6 +20,8 @@
     <Project Path="Packages/prowl.particles/.build/Prowl.Particles.csproj" />
     <Project Path="Packages/prowl.xr/.build/Prowl.XR.Editor.csproj" />
     <Project Path="Packages/prowl.xr/.build/Prowl.XR.csproj" />
+    <Project Path="Packages/prowl.ui/.build/Prowl.UI.Editor.csproj" />
+    <Project Path="Packages/prowl.ui/.build/Prowl.UI.csproj" />
   </Folder>
   <Folder Name="/Packages/Tools/">
     <Project Path="PackageCompiler/prowl-pkg/prowl-pkg.csproj" />

@@ -7,6 +7,7 @@
     <_ProwlSource Include="prowl.particles" ShimProject="prowl.particles/.build/Prowl.Particles.csproj" />
     <_ProwlSource Include="prowl.xr" ShimProject="prowl.xr/.build/Prowl.XR.csproj" />
     <_ProwlSource Include="prowl.audio" ShimProject="prowl.audio/.build/Prowl.Audio.csproj" />
+    <_ProwlSource Include="prowl.ui" ShimProject="prowl.ui/.build/Prowl.UI.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(ProwlDefaultPackages)' != 'false'">
     <ProwlPackage Include="@(_ProwlSource)" />
