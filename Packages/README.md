@@ -80,9 +80,40 @@ Register it in:
 
 Packages see only public engine API, and the engine can't reference them. When moving a type out of
 the engine, keep its namespace and mark it `[MovedFrom("Prowl.Runtime")]` so saved data still loads.
-Native libraries, NuGet dependencies and embedded resources aren't supported yet.
 
 Building `Prowl.Runtime` or `Prowl.Editor` compiles the packages, and fails if one doesn't compile.
+
+### NuGet dependencies
+
+List each in `package.json`, under its id in lowercase, and repeat it in the `.build` project:
+
+```json
+"jitter2": { "source": "nuget:Jitter2", "version": "2.15.0" },
+"prowl.recast": { "source": "nuget:Prowl.Recast" }
+```
+
+```xml
+<PackageReference Include="Jitter2" Version="2.15.0" />
+<ProjectReference Include="$(ProwlRoot)Anthology/Recast/Recast/Prowl.Recast.csproj" />
+```
+
+A library in `Anthology/` takes no version. Its assembly goes into the package's `Plugins/` when packed, unless the
+engine already ships it. The editor carries the others, and what they depend on, to install with no network.
+`Prowl.Runtime.nupkg` depends on those of every runtime package, even ones an app leaves out.
+
+### Native libraries
+
+Put them in `Plugins/runtimes/<rid>/native/`, such as `linux-x64` or `osx-arm64`, and use `[DllImport]`. A library
+that does its own loading needs `NativeLibrary.Load("openxr_loader", assembly, null)` first, with the package's assembly.
+
+### Embedded resources
+
+Files in `Embedded/` beside an asmdef are compiled into that assembly, and aren't assets or scripts. A resource's
+name is its path in that folder, with forward slashes: `Runtime/Embedded/Shaders/Foo.shader` is
+
+```csharp
+typeof(Foo).Assembly.GetManifestResourceStream("Shaders/Foo.shader")
+```
 
 ## Versions
 
