@@ -18,6 +18,7 @@ const string Usage = """
     prowl-pkg runtime-bundle --out <dir> [--require-released]
     prowl-pkg version <package>
     prowl-pkg list
+    prowl-pkg engine
     prowl-pkg clear-hotfixes
     prowl-pkg index --rebuild --out <file> [--repository owner/name]
     All take --repo <path>; the default is found from the working directory.
@@ -57,6 +58,10 @@ try
 
         case "version":
             Console.WriteLine(repo.Packages().First(p => p.Info.Name == names[0]).Info.Version);
+            return 0;
+
+        case "engine":
+            Console.WriteLine(repo.EngineVersion());
             return 0;
 
         case "list":

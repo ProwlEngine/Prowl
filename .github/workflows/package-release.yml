@@ -14,8 +14,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    concurrency:
-      group: package-index
 
     steps:
       - uses: actions/checkout@v4
@@ -33,11 +31,17 @@ jobs:
           pkg="dotnet Build/PackageTool/prowl-pkg.dll"
           if [[ $GITHUB_REF == refs/tags/pkg/* ]]; then
             IFS=/ read -r _ NAME VERSION <<< "$GITHUB_REF_NAME"
-            test "$($pkg version "$NAME")" = "$VERSION" || { echo "$NAME is not at $VERSION."; exit 1; }
+            test "$($pkg version "$NAME")" = "$VERSION" || { echo "::error::$NAME is not at $VERSION."; exit 1; }
+            engine=$($pkg engine)
+            # A hotfix compiles against the engine it is for, so that engine is all it may be built from.
+            if [[ $VERSION != "$engine" ]] && ! git diff --quiet "refs/tags/v$engine" HEAD -- . ':!Packages' ':!.github'; then
+              echo "::error::A hotfix must be tagged on a branch from v$engine that only changes Packages."
+              exit 1
+            fi
             names=$NAME
             $pkg verify --strict "$NAME"
           else
-            names=$($pkg unreleased | tr '\n' ' ')
+            names=$($pkg list | tr '\n' ' ')
             $pkg verify --strict
           fi
           echo "NAMES=$names" >> "$GITHUB_ENV"
@@ -51,26 +55,38 @@ jobs:
           pkg="dotnet Build/PackageTool/prowl-pkg.dll"
           for NAME in $NAMES; do
             VERSION=$($pkg version "$NAME")
+            if gh release view "pkg/$NAME/$VERSION" > /dev/null 2>&1; then
+              echo "$NAME $VERSION is already released."
+              continue
+            fi
             manifest=$(git ls-files "Packages/$NAME/package.json" "Packages/*/$NAME/package.json" | head -n 1)
             for project in "$(dirname "$manifest")"/.build/*.csproj; do dotnet build "$project" -c Release; done
             $pkg pack "$NAME" --out release
+            preview=""
+            if [[ $VERSION == *-* ]]; then preview="--prerelease"; fi
             gh release create "pkg/$NAME/$VERSION" "release/$NAME-$VERSION.zip" --target "$GITHUB_SHA" \
-              --title "$NAME $VERSION" --generate-notes --latest=false
+              --title "$NAME $VERSION" --generate-notes --latest=false $preview
           done
 
+      # Runs when nothing was released too, so running it again repairs the index. Two runs at once can race to push.
       - name: Publish index
-        if: env.NAMES != ''
         run: |
           set -euo pipefail
-          git fetch --tags origin
-          dotnet Build/PackageTool/prowl-pkg.dll index --rebuild --repository "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/index.json"
-          if git fetch origin package-index; then
-            git worktree add "$RUNNER_TEMP/index" origin/package-index
-          else
-            git worktree add --orphan -b package-index "$RUNNER_TEMP/index"
-          fi
-          cd "$RUNNER_TEMP/index"
-          cp "$RUNNER_TEMP/index.json" index.json
-          git add index.json
-          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Release $NAMES"
-          git push origin HEAD:package-index
+          for attempt in 1 2 3 4 5; do
+            # An annotated tag was checked out as its commit, which the fetch must be let replace.
+            git fetch --tags --force origin
+            dotnet Build/PackageTool/prowl-pkg.dll index --rebuild --repository "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/index.json"
+            index="$RUNNER_TEMP/index-$attempt"
+            if git fetch origin package-index; then
+              git worktree add --detach "$index" FETCH_HEAD
+            else
+              git worktree add --orphan -b "new-index-$attempt" "$index"
+            fi
+            cp "$RUNNER_TEMP/index.json" "$index/index.json"
+            git -C "$index" add index.json
+            if git -C "$index" diff --cached --quiet; then exit 0; fi
+            git -C "$index" -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Release $NAMES"
+            if git -C "$index" push origin HEAD:refs/heads/package-index; then exit 0; fi
+            sleep 5
+          done
+          exit 1
