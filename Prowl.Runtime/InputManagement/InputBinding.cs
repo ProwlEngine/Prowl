@@ -105,6 +105,9 @@ public class InputBinding : InputInteractionSettings
     /// <summary>The control a finger rests on for an <see cref="InputBindingType.XRTouch"/> binding.</summary>
     public XRTouch? XRTouch { get; set; }
 
+    /// <summary>What an <see cref="InputBindingSource"/> reads, by the name it is saved under. Kept even while there is no source.</summary>
+    public Dictionary<string, int> Values { get; } = [];
+
     /// <summary>The gamepad this binding reads. Null reads every connected gamepad.</summary>
     public int? RequiredDeviceIndex { get; set; }
 
@@ -119,6 +122,7 @@ public class InputBinding : InputInteractionSettings
         XRButton = null;
         XRAxis = null;
         XRTouch = null;
+        Values.Clear();
     }
 
     /// <summary>Creates a keyboard key binding.</summary>
@@ -169,7 +173,7 @@ public class InputBinding : InputInteractionSettings
         InputBindingType.XRButton => XRButton.HasValue && XRInput.GetButton(XRHand ?? Runtime.XRHand.Right, XRButton.Value),
         InputBindingType.XRAxis => ReadXRAxis() >= PressPoint,
         InputBindingType.XRTouch => XRTouch.HasValue && XRInput.GetTouch(XRHand ?? Runtime.XRHand.Right, XRTouch.Value),
-        _ => false
+        _ => InputBindingSource.For(BindingType)?.IsPressed(this) ?? false
     };
 
     /// <summary>The mouse axis value: 0 is X delta, 1 is Y delta, 2 is the wheel.</summary>

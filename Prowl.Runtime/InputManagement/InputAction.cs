@@ -496,8 +496,16 @@ public class InputAction
             // A button reads a trigger or grip as pressed past its press point, the same point composites use.
             InputBindingType.XRAxis => ActionType == InputActionType.Button ? (binding.IsPressed(inputHandler) ? 1.0f : 0.0f) : binding.ReadXRAxis(),
             InputBindingType.XRStick => XRInput.GetThumbstick(binding.XRHand ?? XRHand.Right),
-            _ => GetDefaultValue()
+            _ => ReadSource(binding, inputHandler)
         };
+    }
+
+    private object ReadSource(InputBinding binding, IInputHandler inputHandler)
+    {
+        if (InputBindingSource.For(binding.BindingType) is not { } source) return GetDefaultValue();
+        object value = source.ReadValue(binding);
+        // A button reads an analog control as pressed past its press point, the same point composites use.
+        return value is float && ActionType == InputActionType.Button ? (binding.IsPressed(inputHandler) ? 1.0f : 0.0f) : value;
     }
 
     private static bool IsValueActuated(object value)
