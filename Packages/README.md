@@ -96,7 +96,7 @@ Released versions are final. CI fails if a package changes after its version was
 engine version first.
 
 A package works with the engine it shipped with and later ones of the same minor version, such as
-`4.1.x`. To change that, set a range that includes the current engine:
+`4.1.x`. Each editor has one engine version, so this covers editor packages too. To change that, set a range that includes the current engine:
 
 ```json
 "prowl": { "kind": "runtime", "engine": ">=4.1.0 <4.2.0 !=4.1.2" }
@@ -115,8 +115,9 @@ Push a tag. Nothing is published unless the tests pass.
 | `pkg/prowl.foo/4.1.0` | One package |
 
 The engine version is the runtime's, `<Version>` in `Directory.Build.props`. The first editor or NuGet release
-with it tags the commit `engine/4.1.0`. Later ones fail if the runtime or Anthology has changed since, so
-bump `<Version>` first. NuGet can skip versions that only the editor released.
+with it tags the commit `engine/4.1.0`. Later ones fail if the runtime or Anthology has changed since, or
+for an editor release the editor, so bump `<Version>` first. NuGet can skip versions that only the editor
+released. A change that breaks packages, in the runtime or the editor, needs a new minor version.
 
 Package releases are listed on the `package-index` branch, which editors read. If a run fails, rerun it.
 
