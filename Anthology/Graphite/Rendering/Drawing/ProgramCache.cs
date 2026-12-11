@@ -83,6 +83,7 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
     // The constants of a variant's program not specialized, which reads its material axes from the material record
     private const ulong Unspecialized = ulong.MaxValue;
     private readonly Dictionary<BuildKey, Entry> _entries = [];
+    private readonly List<Entry> _advancing = [];
     private List<Use>?[] _uses = new List<Use>?[256];
 
     /// <summary>The hardware constant and slope offsets shadow casters draw with.</summary>
@@ -140,11 +141,16 @@ internal sealed class ProgramCache(GraphicsDevice device, IShaderCompiler? compi
     /// </summary>
     public void Advance()
     {
+        // Completing an entry can add its stand-in to _entries, so what needs it is gathered first
+        _advancing.Clear();
         foreach (Entry entry in _entries.Values)
         {
             if (entry.Waiting || entry.Variants.Revision != entry.Revision)
-                Complete(entry);
+                _advancing.Add(entry);
         }
+        foreach (Entry entry in _advancing)
+            Complete(entry);
+        _advancing.Clear();
     }
 
     private readonly Dictionary<GraphicsProgram, PropertyID[]> _userBuffers = [];
