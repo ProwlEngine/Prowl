@@ -62,6 +62,14 @@ internal sealed class RenderProfilerSource : IRenderProfilerSource
         EditorApplication.RegisterPanelFactory(typeof(ResourcePreviewPanel), () => null);
     }
 
+    internal static void Detach()
+    {
+        if (s_current == null) return;
+        Graphics.FrameProfilers = null;
+        s_current.Snapshot?.Dispose();
+        s_current = null;
+    }
+
     /// <summary>The panels and the dock they live in, set by <see cref="Attach"/>.</summary>
     public RenderProfilerWindows? Windows { get; private set; }
 
