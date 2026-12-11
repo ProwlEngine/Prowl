@@ -568,7 +568,7 @@ public class PreferencesPanel : DockPanel
         s.Save();
     }
 
-    internal static void PromptName(string title, string initial, Action<string> onSave)
+    public static void PromptName(string title, string initial, Action<string> onSave)
     {
         string name = initial;
         DialogModal dialog = Origami.Dialog(title, paper =>
@@ -689,7 +689,7 @@ public class PreferencesPanel : DockPanel
         => FontRow(paper, id, label, [(bundled, bundled)], current, v => { set(v); s.ApplyTheme(); s.Save(); });
 
     // A searchable family dropdown led by the given choices (and the chosen file, if one is set), plus a button to pick a font file.
-    internal static void FontRow(Paper paper, string id, string label, (string Value, string Label)[] leading, string current, Action<string> apply, bool compact = true)
+    public static void FontRow(Paper paper, string id, string label, (string Value, string Label)[] leading, string current, Action<string> apply, bool compact = true)
     {
         (string Value, string Label)[] options =
         [

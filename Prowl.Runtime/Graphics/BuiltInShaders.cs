@@ -35,10 +35,10 @@ public static class BuiltInShaders
     }
 
     /// <summary>Whether an include is one of these, by its prefix.</summary>
-    internal static bool IsBuiltIn(string name) => Array.Exists(s_roots, root => name.StartsWith(root.Prefix, StringComparison.Ordinal));
+    public static bool IsBuiltIn(string name) => Array.Exists(s_roots, root => name.StartsWith(root.Prefix, StringComparison.Ordinal));
 
     /// <summary>The source of a built-in include, null for any other name.</summary>
-    internal static string? Resolve(string name)
+    public static string? Resolve(string name)
     {
         foreach (IncludeRoot root in s_roots)
         {
@@ -50,7 +50,7 @@ public static class BuiltInShaders
     }
 
     /// <summary>Every include, as shaders write it.</summary>
-    internal static IEnumerable<string> IncludeNames()
+    public static IEnumerable<string> IncludeNames()
     {
         foreach (IncludeRoot root in s_roots)
         {
