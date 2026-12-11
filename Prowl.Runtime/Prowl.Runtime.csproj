@@ -14,8 +14,8 @@
 
     <PackageId>Prowl.Runtime</PackageId>
     <Title>Prowl.Runtime</Title>
-    <Description>The runtime of the Prowl game engine: scenes, GameObjects and components, rendering, physics, audio, animation, navigation, input and VR, usable from any .NET application without the editor.</Description>
-    <PackageTags>game engine;gamedev;3D;rendering;vulkan;physics;audio;animation;navigation;VR;OpenXR;scene graph;C#;.NET;prowl</PackageTags>
+    <Description>The runtime of the Prowl game engine: scenes, GameObjects and components, rendering, physics, animation, navigation, input and VR, usable from any .NET application without the editor.</Description>
+    <PackageTags>game engine;gamedev;3D;rendering;vulkan;physics;animation;navigation;VR;OpenXR;scene graph;C#;.NET;prowl</PackageTags>
     <!-- Packed by the publish workflow, not on every Release build of the editor. -->
     <PackOnBuild>false</PackOnBuild>
   </PropertyGroup>

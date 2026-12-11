@@ -137,7 +137,7 @@ public sealed class MigrationContext
     private static readonly HashSet<string> s_echoTextImporters =
     [
         "MaterialImporter", "PrefabImporter", "SceneImporter", "CustomAssetImporter", "InputActionMapImporter",
-        "AudioMixerImporter", "TerrainDataImporter", "RenderTextureImporter", "MeshImporter",
+        "TerrainDataImporter", "RenderTextureImporter", "MeshImporter",
     ];
     private static readonly HashSet<string> s_echoBinaryImporters = ["NavMeshDataImporter"];
 
