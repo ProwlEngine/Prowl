@@ -529,7 +529,7 @@ public sealed class LightmapBakeService
     /// Encodes each page as RGBM over the brightest texel of the whole bake, so physical light of any brightness fits,
     /// with the scale Graphite multiplies the decoded texels by to get that light back.
     /// </summary>
-    internal static (byte[][] Pages, float Scale) EncodePages(IReadOnlyList<LightmapTarget> targets)
+    public static (byte[][] Pages, float Scale) EncodePages(IReadOnlyList<LightmapTarget> targets)
     {
         float peak = 0f;
         foreach (LightmapTarget target in targets)
@@ -551,14 +551,14 @@ public sealed class LightmapBakeService
     /// The colour a light bakes with, from lux for a directional light and candela for the rest. Photonic lights a
     /// white surface with it times the cosine, which is what Graphite reads from a lightmap: irradiance over pi.
     /// </summary>
-    internal static Float3 BakeColor(Light light)
+    public static Float3 BakeColor(Light light)
     {
         Color c = light.FinalColor;
         float intensity = light is LocalLight local ? local.AxisCandela : light.Intensity;
         return new Float3((float)c.R, (float)c.G, (float)c.B) * (intensity / Maths.PI);
     }
 
-    internal static void AddLight(BakeScene bake, Light light)
+    public static void AddLight(BakeScene bake, Light light)
     {
         Float3 color = BakeColor(light);
         Float4x4 xform = light.Transform.LocalToWorldMatrix;
