@@ -1,6 +1,6 @@
 name: Publish
 
-# Tag a commit nuget-vX.Y.Z to release every NuGet package at the version in Directory.Build.props.
+# Tag a commit nuget-vX.Y.Z to release Prowl.Runtime and every Anthology library at the version in Directory.Build.props.
 # Editor releases use plain vX tags and are handled by release.yml.
 # Publishes via NuGet Trusted Publishing (OIDC) - no API key secret needed.
 on:
@@ -42,7 +42,7 @@ jobs:
 
       # Releases leave out every sample project and the test projects CI cannot run: Graphite needs a GPU,
       # Clay needs model assets that are not committed and Slang needs native binaries fetched after the tests.
-      # Prowl.Runtime and the runtime packages join the libraries so they are built and packed with them.
+      # Prowl.Runtime joins the libraries. The runtime packages are built for it to bundle, and never packed alone.
       - name: Trim solution
         working-directory: Anthology
         run: |
@@ -51,7 +51,7 @@ jobs:
           echo "Leaving out:"
           echo "$excluded"
           dotnet sln Publish.slnx remove $excluded
-          dotnet sln Publish.slnx add ../Prowl.Runtime/Prowl.Runtime.csproj $(grep -L ProwlEditorOnly ../Packages/*/.build/*.csproj)
+          dotnet sln Publish.slnx add ../Prowl.Runtime/Prowl.Runtime.csproj $(git ls-files '../Packages/*.csproj' | xargs grep -L ProwlEditorOnly)
 
       - name: Restore
         run: dotnet restore Anthology/Publish.slnx

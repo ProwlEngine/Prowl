@@ -11,7 +11,7 @@ using System.Text.Json.Nodes;
 namespace Prowl.Editor.Packages;
 
 /// <summary>The parts of a package.json the package tools need. DefaultRange is what its engine and package ranges are when it names none.</summary>
-public sealed record PackageInfo(string Name, string Version, string Kind, string Engine, string DefaultRange, IReadOnlyDictionary<string, string> Dependencies, string? NuGetId = null, string? Hotfix = null)
+public sealed record PackageInfo(string Name, string Version, string Kind, string Engine, string DefaultRange, IReadOnlyDictionary<string, string> Dependencies, string? Hotfix = null)
 {
     public const string RuntimeKind = "runtime";
     public const string EditorKind = "editor";
@@ -32,7 +32,7 @@ public sealed record PackageInfo(string Name, string Version, string Kind, strin
 
         string? hotfix = Text(root["hotfix"]);
         return new PackageInfo(Text(root["name"]) ?? "", hotfix != null && IsHotfixOf(hotfix, engine) ? hotfix : engine,
-            Text(root["prowl"]?["kind"]) ?? RuntimeKind, Text(root["prowl"]?["engine"]) ?? RangeOf(engine), RangeOf(engine), dependencies, Text(root["prowl"]?["nuget"]), hotfix);
+            Text(root["prowl"]?["kind"]) ?? RuntimeKind, Text(root["prowl"]?["engine"]) ?? RangeOf(engine), RangeOf(engine), dependencies, hotfix);
     }
 
     public static JsonObject Object(string json)

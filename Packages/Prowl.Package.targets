@@ -16,19 +16,12 @@
     <DefineConstants Condition="'$(ProwlEditorOnly)' == 'true'">$(DefineConstants);PROWL_EDITOR</DefineConstants>
   </PropertyGroup>
 
-  <!-- Runtime assemblies also pack on their own, under package.json's nuget id. -->
+  <!-- Never a NuGet package of its own: Prowl.Runtime.nupkg carries the runtime assemblies. -->
   <PropertyGroup>
-    <_ProwlManifest>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../package.json'))</_ProwlManifest>
-    <_ProwlHotfix>$([System.Text.RegularExpressions.Regex]::Match($(_ProwlManifest), '"hotfix"\s*:\s*"([^"]*)"').Groups[1].Value)</_ProwlHotfix>
-    <Version Condition="$(_ProwlHotfix.StartsWith('$(Version).'))">$(_ProwlHotfix)</Version>
-    <PackageVersion>$(Version)</PackageVersion>
-    <PackOnBuild>false</PackOnBuild>
-    <IsPackable Condition="'$(ProwlEditorOnly)' == 'true'">false</IsPackable>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(ProwlEditorOnly)' != 'true'">
-    <PackageId>$([System.Text.RegularExpressions.Regex]::Match($(_ProwlManifest), '"nuget"\s*:\s*"([^"]*)"').Groups[1].Value)</PackageId>
-    <PackageDescription>$([System.Text.RegularExpressions.Regex]::Match($(_ProwlManifest), '"description"\s*:\s*"([^"]*)"').Groups[1].Value)</PackageDescription>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
   </PropertyGroup>

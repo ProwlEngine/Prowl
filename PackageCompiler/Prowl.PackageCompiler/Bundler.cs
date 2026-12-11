@@ -46,11 +46,7 @@ public static class Bundler
             if (package.Info.IsEditorOnly || !defaults.TryGetValue(package.Info.Name, out DefaultPackage? options)) continue;
 
             index.Packages.Add(Entry(repo, package, options, requireReleased, out _));
-            bundled.Add(new XElement("_ProwlBundled",
-                new XAttribute("Include", package.Info.Name),
-                new XAttribute("Package", package.Info.Name),
-                new XAttribute("NuGetId", package.Info.NuGetId
-                    ?? throw new InvalidOperationException($"{package.Info.Name} has no prowl.nuget id."))));
+            bundled.Add(new XElement("_ProwlBundled", new XAttribute("Include", package.Info.Name)));
         }
 
         var enabled = new XElement("ItemGroup",
