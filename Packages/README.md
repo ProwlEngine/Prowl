@@ -20,14 +20,14 @@ Packages/prowl.foo/
 {
   "name": "prowl.foo",
   "displayName": "Foo",
-  "version": "1.0.0",
   "description": "...",
   "license": "MIT",
   "dependencies": {},
-  "prowl": { "kind": "runtime", "engine": ">=4.0.0 <4.1.0", "nuget": "Prowl.Foo" }
+  "prowl": { "kind": "runtime", "nuget": "Prowl.Foo" }
 }
 ```
 
+- Leave out `version` and `engine`. Both follow `<Version>` in the root `Directory.Build.props`.
 - The folder name matches `name`.
 - The runtime asmdef and its shim are named exactly like `nuget`.
 - An editor-only package has `"kind": "editor"`, no `nuget`, and only `Editor/`.
@@ -54,7 +54,7 @@ asmdefs, so repeat every asmdef reference as a `ProjectReference`.
    in `Prowl.Runtime.nupkg` and in source builds.
 3. `Prowl.slnx`: add the shims under `/Packages/`.
 
-To depend on another package, add `"prowl.bar": { "source": "prowl:", "range": "^1.0.0" }` to
+To depend on another package, add `"prowl.bar": { "source": "prowl:" }` to
 `dependencies`, then reference its asmdef. It must be in `defaults.json` too.
 
 ## Moving a feature out of the engine
@@ -83,5 +83,26 @@ dotnet pack Prowl.Runtime/Prowl.Runtime.csproj -c Release -o artifacts
 The editor build bundles into `Build/Editor/Debug/net11.0/Packages/`, and the runtime package holds
 `prowl/prowl.foo/`.
 
-To release, bump `version` for any content change and push the tag `pkg/prowl.foo/<version>`.
-Do this before an engine (`v*`) or NuGet (`nuget-v*`) release, which refuse untagged packages.
+## Versions and releases
+
+A package's version is the engine's, such as `4.0.0`. An engine (`v*`) or NuGet (`nuget-v*`) release
+publishes every package that has no `pkg/<name>/<version>` tag yet, so a version bump needs no edits.
+
+To hotfix one package, add the full version to its `package.json`, commit, and push the matching tag:
+
+```json
+"hotfix": "4.0.0.1"
+```
+
+```bash
+git tag pkg/prowl.foo/4.0.0.1
+```
+
+```bash
+git push origin pkg/prowl.foo/4.0.0.1
+```
+
+- A change to a released package needs a new hotfix, or the next engine or NuGet release fails.
+- A hotfix only counts while the engine is at its version. CI removes it from `main` after a bump.
+- For an older engine, branch from its release and tag from that branch.
+- NuGet gets a hotfix on the next `Publish` run (a `nuget-v*` tag, or started by hand).
