@@ -16,8 +16,9 @@ Engine features that live in their own package. `prowl.ocean` (runtime) and `pro
 
 - New projects get the defaults, with no network needed. Older projects get any they were never
   offered. Removed ones stay removed until **Restore Default Packages** in the Package Manager.
-- Opening a project restores its packages before scripts compile or a scene loads. A version the editor
-  doesn't carry has to be downloaded, so without a connection it reports an error.
+- Opening a project restores its packages before scripts compile or a scene loads. The splash screen stays
+  up until then, or until **Skip**. A version the editor doesn't carry has to be downloaded, so without a
+  connection it reports an error.
 - Older versions can be installed, and are marked deprecated. Command line builds never check for updates.
 - Updating a package also updates the default packages that can't stay at their version beside it.
 - **Stay on this version** in the Package Manager stops updates being offered. Choosing a version turns it
