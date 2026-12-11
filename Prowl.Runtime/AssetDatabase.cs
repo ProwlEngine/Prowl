@@ -444,7 +444,7 @@ public static class AssetDatabase
         AssetLoader.Pump();
     }
 
-    /// <summary>Stops loading and frees every payload while graphics and audio are still up.</summary>
+    /// <summary>Stops loading and frees every payload while graphics and the other engine modules are still up.</summary>
     public static void Shutdown()
     {
         AssetLoader.Stop();

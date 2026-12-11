@@ -247,7 +247,7 @@ public abstract class Game
     private volatile bool _headlessQuitRequested;
 
     /// <summary>
-    /// Runs the game without a window, graphics device or audio - only the simulation loop
+    /// Runs the game without a window or graphics device - only the simulation loop
     /// (gameplay, physics, scripts). Intended for dedicated servers and for headless build
     /// verification. The loop runs until <see cref="RequestHeadlessQuit"/> / Ctrl+C, or until the
     /// frame/time limit in <paramref name="options"/> is reached.
