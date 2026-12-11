@@ -153,7 +153,7 @@ public class NavMeshLinkTests : RuntimeTestBase
             links.Add(AddLink(scene));
 
         Assert.True(surface.BuildNavMesh());
-        Assert.True(TickUntil(scene, () => !scene.Navigation.GetInstance()!.CachePending) >= 0);
+        Assert.True(TickUntil(scene, () => !scene.Navigation.GetInstance()!._cachePending) >= 0);
 
         int changes = 0;
         scene.Navigation.NavMeshChanged += () => changes++;
@@ -184,7 +184,7 @@ public class NavMeshLinkTests : RuntimeTestBase
         NavMeshLink first = AddLink(scene);
         NavMeshLink second = AddLink(scene);
         Assert.True(surface.BuildNavMesh());
-        Assert.True(TickUntil(scene, () => !scene.Navigation.GetInstance()!.CachePending) >= 0);
+        Assert.True(TickUntil(scene, () => !scene.Navigation.GetInstance()!._cachePending) >= 0);
         Assert.NotEmpty(scene.Navigation.CalculateTriangulation().Connections);
 
         bool disabledFromHandler = false;
