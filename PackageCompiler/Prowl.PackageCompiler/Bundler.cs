@@ -13,14 +13,14 @@ namespace Prowl.Editor.Packages;
 /// <summary>Writes the packages an editor carries, and their index.</summary>
 public static class Bundler
 {
-    public static BundleIndex Bundle(PackageRepo repo, string output, bool requireReleased)
+    public static BundleIndex Bundle(PackageRepo repo, string output, bool requireReleased, PackageLibraries? libraries = null)
     {
         if (Directory.Exists(output)) Directory.Delete(output, recursive: true);
         Directory.CreateDirectory(output);
 
         var index = new BundleIndex { Engine = repo.EngineVersion(), FromSource = !requireReleased };
         var defaults = repo.Defaults();
-        PackageLibraries? libraries = PackageLibraries.Load(repo);
+        libraries ??= PackageLibraries.Load(repo);
         foreach (RepoPackage package in repo.Packages())
         {
             if (!defaults.TryGetValue(package.Info.Name, out DefaultPackage? options)) continue;
