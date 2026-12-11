@@ -26,12 +26,6 @@ public enum DefaultShader
     Invalid,
     Refraction,
     DefaultTextMesh,
-
-    /// <summary>Paper canvases placed in the scene, depth tested unless _ZTest is 0.</summary>
-    PaperSurface,
-
-    /// <summary>The frosted glass fills of a Paper canvas placed in the scene, the scene behind blurred under them.</summary>
-    PaperSurfaceBlur,
 }
 
 /// <summary>

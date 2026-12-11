@@ -26,6 +26,7 @@ namespace Prowl.Runtime.GUI;
 /// </remarks>
 [AddComponentMenu("UI/Paper Input")]
 [ExecutionOrder(-1000)]
+[MovedFrom("Prowl.Runtime")]
 public sealed class PaperInput : Component
 {
     private static readonly List<PaperInput> s_active = [];
@@ -226,6 +227,7 @@ public sealed class PaperInput : Component
 /// Something that points at <see cref="PaperSurface"/>s: a mouse through a camera, a laser, a fingertip. A scene's
 /// <see cref="PaperInput"/> reads every enabled one each frame and reports back what it reached.
 /// </summary>
+[MovedFrom("Prowl.Runtime")]
 public abstract class PaperPointer : Component
 {
     private static readonly List<PaperPointer> s_active = [];
@@ -330,6 +332,7 @@ public abstract class PaperPointer : Component
 
 /// <summary>The mouse, cast into the scene through a camera, by default the one on this GameObject or else the scene's main camera.</summary>
 [AddComponentMenu("UI/Mouse Paper Pointer")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class MousePaperPointer : PaperPointer
 {
     /// <summary>The camera the mouse looks through, null for the one on this GameObject or the scene's main camera.</summary>
@@ -401,6 +404,7 @@ public sealed class MousePaperPointer : PaperPointer
 /// still until the tip slides past <see cref="FreezeRadius"/>, so a jab does not become a small drag.
 /// </summary>
 [AddComponentMenu("UI/Poke Paper Pointer")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class PokePaperPointer : PaperPointer
 {
     /// <summary>How far in front of a canvas the tip starts to hover it, in world units.</summary>
@@ -523,6 +527,7 @@ public sealed class PokePaperPointer : PaperPointer
 /// <see cref="ScrollAmount"/> from whatever drives it, a trigger and a thumbstick, before the scene's Update.
 /// </summary>
 [AddComponentMenu("UI/Ray Paper Pointer")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class RayPaperPointer : PaperPointer
 {
     /// <summary>Whether the pointer presses, its left button.</summary>

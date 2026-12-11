@@ -53,6 +53,7 @@ public enum PaperSurfaceSpace
 [AddComponentMenu("UI/Paper Surface")]
 [ExecuteAlways]
 [ExecutionOrder(1000)]
+[MovedFrom("Prowl.Runtime")]
 public class PaperSurface : Component
 {
     /// <summary>Whether the canvas is placed in the scene or over a camera's picture.</summary>
@@ -118,6 +119,7 @@ public class PaperSurface : Component
 
     /// <summary>A design event and the calls it makes when it fires, set up in the inspector.</summary>
     [Serializable]
+    [MovedFrom("Prowl.Runtime")]
     public class EventAction
     {
         public string Event = string.Empty;
@@ -214,7 +216,7 @@ public class PaperSurface : Component
     private bool SeenByAnyCamera(Scene scene)
     {
         bool any = false;
-        foreach (Camera camera in scene._cameras)
+        foreach (Camera camera in scene.Cameras)
         {
             if (camera.IsNotValid() || !camera.EnabledInHierarchy) continue;
             any = true;
@@ -505,6 +507,21 @@ public class PaperSurface : Component
             s_sorted.Insert(at, surface);
         }
         return s_sorted;
+    }
+
+    // Lets the assembly unload: drops the frame hook, the screen features added to worlds and the capture renderer
+    internal static void Unhook()
+    {
+        Graphics.BeforeSubmit -= DrawAll;
+        s_hooked = false;
+        foreach ((RenderWorld world, ScreenFeature feature) in s_screenFeatures)
+        {
+            world.Features.Remove(feature);
+            feature.Release();
+        }
+        s_screenFeatures.Clear();
+        s_capture?.Dispose();
+        s_capture = null;
     }
 
     private static void DrawAll()
@@ -1002,8 +1019,8 @@ public class PaperSurface : Component
             if (_material.IsNotValid() || _blurMaterial.IsNotValid())
             {
                 ReleaseMaterials();
-                _material = Make(DefaultShader.PaperSurface);
-                _blurMaterial = Make(DefaultShader.PaperSurfaceBlur);
+                _material = Make("PaperSurface");
+                _blurMaterial = Make("PaperSurfaceBlur");
                 _depthTest = null;
             }
             Configure(_material);
@@ -1020,7 +1037,7 @@ public class PaperSurface : Component
             return plain != null && frosted != null;
         }
 
-        private static Material Make(DefaultShader shader) => new(Shader.LoadDefault(shader)) { Name = "Paper Surface" };
+        private static Material Make(string shader) => new(BuiltInAssets.Load<Shader>(BuiltInAssets.DeterministicGuid($"$Default:Shader/{shader}"))) { Name = "Paper Surface" };
 
         private void Configure(Material material)
         {
