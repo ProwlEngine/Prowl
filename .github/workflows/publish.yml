@@ -13,7 +13,12 @@ permissions:
   contents: read
 
 jobs:
+  # Tests the libraries as well.
+  check:
+    uses: ./.github/workflows/build.yml
+
   packages:
+    needs: check
     uses: ./.github/workflows/package-release.yml
     permissions:
       contents: write
@@ -53,12 +58,6 @@ jobs:
 
       - name: Build
         run: dotnet build Anthology/Publish.slnx -c Release --no-restore
-
-      # Runs from Anthology so its global.json selects the test runner the library tests are built for.
-      # One assembly at a time, because the networking tests time out when every suite competes for the machine.
-      - name: Test
-        working-directory: Anthology
-        run: dotnet test --solution Publish.slnx -c Release --no-build --max-parallel-test-modules 1
 
       # Slang's native binaries are not committed; fetch them so they pack into runtimes/.
       - name: Fetch Slang native binaries

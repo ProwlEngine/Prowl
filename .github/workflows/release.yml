@@ -9,7 +9,11 @@ name: Release
       - 'v*'
 
 jobs:
+  check:
+    uses: ./.github/workflows/build.yml
+
   packages:
+    needs: check
     uses: ./.github/workflows/package-release.yml
     permissions:
       contents: write

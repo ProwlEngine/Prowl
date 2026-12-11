@@ -2,7 +2,9 @@ name: Build
 
 # Every pull request builds the engine together with the libraries it is made of, so a library
 # change that breaks the engine fails here. Library tests run only when the libraries change.
+# The release workflows run it first, so nothing is published from a commit that fails.
 on:
+  workflow_call:
   pull_request:
   push:
     branches: [ main ]
@@ -15,6 +17,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Match the release tag
+        if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/nuget-v')
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          if [[ $GITHUB_REF_NAME != "v$version" && $GITHUB_REF_NAME != "nuget-v$version" ]]; then
+            echo "::error::$GITHUB_REF_NAME does not match the version in Directory.Build.props, $version."
+            exit 1
+          fi
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -34,6 +45,8 @@ jobs:
         run: dotnet test --project Prowl.Editor.Test/Prowl.Editor.Test.csproj -c Debug --no-build --filter-not-trait "Category=Build"
 
   libraries:
+    # An editor release does not publish the libraries.
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
