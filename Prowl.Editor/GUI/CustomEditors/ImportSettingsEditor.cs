@@ -47,7 +47,7 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
     public static void Forget(Guid guid) => s_settings.Remove(guid);
 
     /// <summary>An asset's pending import settings, read from disk if nothing has edited them yet. Null when the asset is unknown.</summary>
-    internal static EchoObject? Pending(Guid guid)
+    public static EchoObject? Pending(Guid guid)
     {
         if (s_settings.TryGetValue(guid, out EchoObject cached)) return cached;
         if (EditorAssetBackend.Instance?.GetEntry(guid) is not AssetEntry entry) return null;

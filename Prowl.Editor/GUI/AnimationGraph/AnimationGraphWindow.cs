@@ -55,7 +55,7 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
     public AnimationGraphWindow()
     {
         _view.ShowsCards = true;
-        _view.Editing._editHandler = (description, change, rebuild) => Set(description, change, rebuild);
+        _view.Editing.EditHandler = (description, change, rebuild) => Set(description, change, rebuild);
         _view.Editing._enterStatesHandler = EnterMachine;
         _view.Editing._openSubGraphHandler = OpenSubGraph;
         _view.Editing._extractHandler = ExtractToAsset;
