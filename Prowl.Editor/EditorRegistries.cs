@@ -160,7 +160,6 @@ public static class EditorRegistries
         ScriptEditors.Clear();
         PackageLocales.Instance.Clear();
         ShortcutManager.ClearRegistrations();
-        Migration.PackageMigrations.Clear();
     }
 
     /// <summary> Scans all loaded assemblies for editor extensions (custom editors, importers, scene tools, project settings, file icons, script templates, etc.) and populates the registries. Safe to call multiple times; subsequent calls are no-ops. </summary>
@@ -210,7 +209,6 @@ public static class EditorRegistries
                     ScanEditorCallback(method);
                     ScanInitializeOnLoad(method);
                     ContextMenus.Scan(method);
-                    Migration.PackageMigrations.Scan(method);
                 }
             }
             catch (Exception ex)
