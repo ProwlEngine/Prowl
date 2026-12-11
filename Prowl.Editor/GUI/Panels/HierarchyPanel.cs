@@ -1168,8 +1168,8 @@ public class HierarchyPanel : DockPanel
 
                 // Straight into the prefab, rather than pinging the asset and leaving the user to
                 // find it in the project panel and double click it.
-                if (SceneEditingModes.For(assetId) is { } mode)
-                    builder.Item(mode.OpenLabel, () => mode.Open(assetId), icon: EditorIcons.PenToSquare);
+                if (ModelEditingMode.IsModelAsset(assetId))
+                    builder.Item(Loc.Get("model.open_model"), () => ModelEditingMode.Open(assetId), icon: EditorIcons.PenToSquare);
                 else
                     builder.Item(Loc.Get("hierarchy.open_prefab"), () => PrefabEditingMode.Enter(assetId),
                         icon: EditorIcons.PenToSquare, enabled: PrefabUtility.IsEditablePrefab(assetId));
@@ -1221,11 +1221,11 @@ public class HierarchyPanel : DockPanel
     //  Create Menu
     // ================================================================
 
-    /// <summary>What can be created: whatever the editing mode in use offers, otherwise the GameObject menu.</summary>
+    /// <summary>What can be created: in the model world only model objects, which is all a model saves, otherwise the GameObject menu.</summary>
     private static void BuildCreateItems(ContextBuilder builder)
     {
-        if (SceneEditingModes.Active?.BuildCreateMenu(builder) != true)
-            MenuItemAttribute.BuildContextMenu(builder, "GameObject");
+        if (ModelEditingMode.IsEditing) ModelEditingMode.BuildCreateMenu(builder);
+        else MenuItemAttribute.BuildContextMenu(builder, "GameObject");
     }
 
     /// <summary>Create menu for a menu that knows what it was opened over: <paramref name="parent"/>

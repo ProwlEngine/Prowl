@@ -1,8 +1,6 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System;
-
 using Prowl.Editor.Core;
 using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.Modeling;
@@ -12,28 +10,9 @@ using Prowl.Rosetta;
 
 namespace Prowl.Editor.GUI.SceneView;
 
-/// <summary>What the panels offer while a model is open in <see cref="ModelEditingMode"/>, and the menu items that open one.</summary>
-internal sealed class ModelSceneEditingMode : SceneEditingMode
+/// <summary>The menu items that make and edit models in <see cref="ModelEditingMode"/>.</summary>
+internal static class ModelMenuItems
 {
-    public override bool IsActive => ModelEditingMode.IsEditing;
-
-    // A model saves model objects and nothing else
-    public override bool AllowsComponents => false;
-
-    public override bool ShowsCursor => true;
-
-    public override bool BuildCreateMenu(ContextBuilder builder)
-    {
-        ModelEditingMode.BuildCreateMenu(builder);
-        return true;
-    }
-
-    public override bool CanOpen(Guid asset) => ModelEditingMode.IsModelAsset(asset);
-
-    public override string OpenLabel => Loc.Get("model.open_model");
-
-    public override void Open(Guid asset) => ModelEditingMode.Open(asset);
-
     [ContextMenuItems]
     private static void HierarchyItems(ContextBuilder builder, HierarchyMenuTarget target)
     {

@@ -8,12 +8,6 @@ using Prowl.Runtime.Resources;
 
 namespace Prowl.Editor.GUI.SceneView.Editors;
 
-/// <summary>Active while <see cref="CSGEditMode"/> has a model to work on. Its scene tools do the rest, so it changes nothing in the panels.</summary>
-internal sealed class CSGSceneEditingMode : SceneEditingMode
-{
-    public override bool IsActive => CSGSelection.ActiveModel().IsValid();
-}
-
 /// <summary>A CSG model regenerates its renderer, so a material goes on the surface under the cursor.</summary>
 [SceneDropHandler(typeof(Material), Order = 5)]
 internal sealed class CSGMaterialDropHandler : ISceneDropHandler

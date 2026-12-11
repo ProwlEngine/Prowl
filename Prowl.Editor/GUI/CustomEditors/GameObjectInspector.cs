@@ -629,7 +629,7 @@ public static partial class GameObjectInspector
         if (DragDrop.Payload is ComponentDragPayload { Component: var comp }
             && comp.IsValid() && comp.GameObject == go)
             moving = comp;
-        else if (DragDrop.Payload is AssetDragPayload assetPayload && ScriptComponentResolver.IsScriptAsset(assetPayload) && SceneEditingModes.Active is not { AllowsComponents: false })
+        else if (DragDrop.Payload is AssetDragPayload assetPayload && ScriptComponentResolver.IsScriptAsset(assetPayload) && !ModelEditingMode.IsEditing)
             asset = assetPayload;
         else
             return false;
@@ -865,7 +865,8 @@ public static partial class GameObjectInspector
 
     private static void DrawAddComponentButton(Paper paper, Prowl.Scribe.FontFile font, GameObject go)
     {
-        if (SceneEditingModes.Active is { AllowsComponents: false }) return;
+        // A model saves model objects and nothing else, so nothing is added to them
+        if (ModelEditingMode.IsEditing) return;
         using (paper.Row("gi_add_comp_row").Height(28).PaddingLeft(20).PaddingRight(20).Enter())
         {
             ElementBuilder trigger = paper.Box("gi_add_comp")

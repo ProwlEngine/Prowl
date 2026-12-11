@@ -137,7 +137,6 @@ public static class EditorRegistries
 
         SceneToolManager.Clear();
         s_dropHandlers.Clear(); GUI.SceneView.SceneDrop.ClearPlan();
-        SceneEditingModes.Clear();
         ContextMenus.Clear();
         PanelSections.Clear();
         InputBindingDevice.Clear();
@@ -194,7 +193,6 @@ public static class EditorRegistries
                 ScanThumbnailGenerator(type);
                 ScanSceneTool(type);
                 ScanSceneDropHandler(type);
-                SceneEditingModes.Scan(type);
                 PanelSections.Scan(type);
                 InputBindingDevice.Scan(type);
                 ScanProjectSettings(type);
