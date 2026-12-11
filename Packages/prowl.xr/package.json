@@ -4,6 +4,7 @@
   "description": "Headset rendering, tracking and controller input through OpenXR.",
   "license": "MIT",
   "dependencies": {
+    "prowl.ui": { "source": "prowl:" },
     "silk.net.openxr": { "source": "nuget:Silk.NET.OpenXR", "version": "2.23.0" },
     "silk.net.openxr.extensions.khr": { "source": "nuget:Silk.NET.OpenXR.Extensions.KHR", "version": "2.23.0" },
     "silk.net.openxr.extensions.ext": { "source": "nuget:Silk.NET.OpenXR.Extensions.EXT", "version": "2.23.0" }
