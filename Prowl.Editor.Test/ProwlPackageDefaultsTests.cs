@@ -73,28 +73,34 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         Assert.True(EditorOnlyPackages.Read(project).Contains("prowl.input-editor"));
     }
 
+    [Theory]
+    [InlineData("4.0.0", "4.0.0.2")]
+    [InlineData("4.1.0", "4.1.0")]
+    public void Hotfix_CountsOnlyForItsOwnEngine(string engine, string expected)
+        => Assert.Equal(expected, PackageInfo.Parse("""{ "name": "prowl.x", "hotfix": "4.0.0.2" }""", engine).Version);
+
     [Fact]
     public async Task ReleasedUpdate_KeepsTheRange_AndRemovalSticks()
     {
         RepoPackage ocean = _repo.Packages().Single(p => p.Info.Name == "prowl.ocean");
-        byte[] release = Packer.Pack(ocean.Folder, "1.1.0").Archive;
+        byte[] release = Packer.Pack(ocean, "4.0.0.1").Archive;
         string index = IndexJson.Write(new ReleaseIndex
         {
-            Packages = new() { ["prowl.ocean"] = [new ReleaseEntry { Version = "1.1.0", ArchiveHash = Packer.Hash(release) }] },
+            Packages = new() { ["prowl.ocean"] = [new ReleaseEntry { Version = "4.0.0.1", ArchiveHash = Packer.Hash(release) }] },
         });
         (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(url =>
-            url.EndsWith("index.json") ? HttpStub.Json(index) : url.EndsWith("prowl.ocean-1.1.0.zip") ? HttpStub.Bytes(release) : null));
+            url.EndsWith("index.json") ? HttpStub.Json(index) : url.EndsWith("prowl.ocean-4.0.0.1.zip") ? HttpStub.Bytes(release) : null));
         PackageTestBed.Run(manager.RestoreMissing());
 
         await manager.CheckForUpdatesAsync(cancel: TestContext.Current.CancellationToken);
         Assert.True(manager.StatusOf("prowl.ocean").UpdateAvailable);
-        PackageTestBed.Run(manager.Update("prowl.ocean", "1.1.0"));
+        PackageTestBed.Run(manager.Update("prowl.ocean", "4.0.0.1"));
 
         string manifestPath = Path.Combine(project.PackagesPath, "manifest.json");
         PackageDependency entry = ProjectManifest.Load(manifestPath).Dependencies["prowl.ocean"];
         Assert.Null(entry.Version);
-        Assert.StartsWith("^1.0.0", entry.Range);
-        Assert.Equal("1.1.0", manager.Find("prowl.ocean")!.Version);
+        Assert.StartsWith("^4.0.0", entry.Range);
+        Assert.Equal("4.0.0.1", manager.Find("prowl.ocean")!.Version);
 
         PackageTestBed.Run(manager.Remove("prowl.ocean"));
         BundledPackages.Current!.OfferDefaults(project);
