@@ -6,6 +6,7 @@ using Prowl.Editor.Core;
 using Prowl.Editor.Core.Diagnostics;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.SceneView;
+using Prowl.Editor.Navigation;
 using Prowl.Editor.Prefabs;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
@@ -384,13 +385,13 @@ public class SceneViewPanel : DockPanel
 
                 b.Header(Loc.Get("scene.navigation"));
                 b.Toggle(Loc.Get("scene.navmesh_always_show"),
-                    () => NavMeshDebugDisplay.AlwaysShow = !NavMeshDebugDisplay.AlwaysShow,
+                    () => NavigationPreferences.Change(n => n.AlwaysShow = !n.AlwaysShow),
                     () => NavMeshDebugDisplay.AlwaysShow);
                 b.Toggle(Loc.Get("scene.navmesh_show_detail"),
-                    () => NavMeshDebugDisplay.ShowDetail = !NavMeshDebugDisplay.ShowDetail,
+                    () => NavigationPreferences.Change(n => n.ShowDetail = !n.ShowDetail),
                     () => NavMeshDebugDisplay.ShowDetail);
                 b.Toggle(Loc.Get("scene.navmesh_show_vertices"),
-                    () => NavMeshDebugDisplay.ShowVertices = !NavMeshDebugDisplay.ShowVertices,
+                    () => NavigationPreferences.Change(n => n.ShowVertices = !n.ShowVertices),
                     () => NavMeshDebugDisplay.ShowVertices);
                 ContextMenus.AddItems(b, new SceneViewSettingsTarget());
             }));
@@ -1098,16 +1099,12 @@ public class SceneViewPanel : DockPanel
         state["gizmos"] = _editorCamera.ShowGizmos;
         state["post"] = _editorCamera.PostProcessing;
         state["debugView"] = _editorCamera.DebugView.ToString();
-        state["navAlwaysShow"] = NavMeshDebugDisplay.AlwaysShow;
-        state["navShowDetail"] = NavMeshDebugDisplay.ShowDetail;
-        state["navShowVertices"] = NavMeshDebugDisplay.ShowVertices;
         state["orientation"] = SceneTools.Orientation.ToString();
         state["pivot"] = SceneTools.Pivot.ToString();
         state["gridSnap"] = SceneTools.GridSnap;
         state["gridSize"] = SceneTools.MoveSnap;
         state["rotationSnap"] = SceneTools.RotationSnap;
         state["rotationStep"] = SceneTools.RotateSnap;
-        SceneViewState.Save(state);
         return true;
     }
 
@@ -1135,11 +1132,6 @@ public class SceneViewPanel : DockPanel
         _pendingGizmos = state["gizmos"]?.GetValue<bool>();
         _pendingPost = state["post"]?.GetValue<bool>();
         _pendingDebugView = Enum.TryParse(state["debugView"]?.GetValue<string>(), out DebugViewMode debugView) ? debugView : null;
-        SceneViewState.Restore(state);
-
-        NavMeshDebugDisplay.AlwaysShow = state["navAlwaysShow"]?.GetValue<bool>() ?? false;
-        NavMeshDebugDisplay.ShowDetail = state["navShowDetail"]?.GetValue<bool>() ?? false;
-        NavMeshDebugDisplay.ShowVertices = state["navShowVertices"]?.GetValue<bool>() ?? false;
 
         // Tool settings are editor wide; whichever Scene view restores last wins, as they all saved the same values.
         if (Enum.TryParse(state["orientation"]?.GetValue<string>(), out PivotOrientation orientation)) SceneTools.Orientation = orientation;

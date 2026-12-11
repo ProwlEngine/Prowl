@@ -53,7 +53,6 @@ public partial class EditorApplication : Game
     /// <summary>Drops what scripts and packages hooked up, before their assemblies unload.</summary>
     internal static void ClearHooks()
     {
-        GUI.SceneViewState.Clear();
         EnteringPlayMode = null;
         ExitingPlayMode = null;
         s_panelFactories.Clear();
