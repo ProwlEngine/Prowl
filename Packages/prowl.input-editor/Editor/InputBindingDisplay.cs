@@ -18,9 +18,6 @@ internal enum InputDevice { Keyboard, Mouse, Gamepad, XR }
 /// <summary>What an action hands to code. Drives ActionType and ExpectedValueType together.</summary>
 internal enum ActionKind { Button, Axis, Vector2, PassThrough }
 
-/// <summary>A control a binding can point at, as listed in the binding picker.</summary>
-internal sealed record InputControlOption(string Label, bool GivesVector, Action<InputBinding> Apply, Func<InputBinding, bool> Matches);
-
 /// <summary>Names, icons, colors and small drawn pieces shared by the input action editor and its binding popup.</summary>
 internal static class InputBindingDisplay
 {
