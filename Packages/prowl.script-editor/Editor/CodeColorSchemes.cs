@@ -48,8 +48,8 @@ public sealed class CodeColorScheme
     {
         Name = name,
         Base = Base,
-        Colors = [with(Colors)],
-        Styles = [with(Styles)],
+        Colors = new(Colors),
+        Styles = new(Styles),
     };
 }
 

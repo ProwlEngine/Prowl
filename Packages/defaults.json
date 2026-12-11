@@ -10,6 +10,7 @@
     "prowl.particles":        {},
     "prowl.xr":               { "newProjects": false },
     "prowl.audio":            { "core": true },
-    "prowl.ui":               {}
+    "prowl.ui":               {},
+    "prowl.script-editor":    {}
   }
 }

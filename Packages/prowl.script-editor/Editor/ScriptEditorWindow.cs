@@ -14,6 +14,7 @@ using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
 using Prowl.Editor.Utils;
+using Prowl.Ember;
 using Prowl.OrigamiUI;
 using Prowl.OrigamiUI.CSharp;
 using Prowl.OrigamiUI.Graphite;
@@ -346,7 +347,7 @@ public sealed class ScriptEditorPreferences : EditorPreferences
 /// The dock window scripts and shaders are edited in. Every open file is a tab of the one window. Scripts get
 /// completion, diagnostics and navigation from their own compilation unit, shaders from the shared shader workspace.
 /// </summary>
-public class ScriptEditorWindow : DockPanel
+public class ScriptEditorWindow : DockPanel, IReloadAware
 {
     private sealed class ScriptTab
     {
@@ -399,7 +400,6 @@ public class ScriptEditorWindow : DockPanel
     public ScriptEditorWindow()
     {
         s_window = this;
-        ScriptWorkspaces.Refreshed += OnWorkspacesRefreshed;
     }
 
     /// <summary>
@@ -568,18 +568,51 @@ public class ScriptEditorWindow : DockPanel
             Guid = !readOnly && backend != null ? backend.PathToGuid(backend.ToRelativePath(path)) : Guid.Empty,
             OnFallback = onFallback && !readOnly, IsShader = shaderKind != null, HadBom = bom, DiskTime = time, ReadOnly = readOnly,
         };
-        editor.SaveRequested += () => SaveManager.RequestSave();
+        Wire(editor);
+        return tab;
+    }
+
+    private static void RequestSave() => SaveManager.RequestSave();
+
+    private void Wire(OrigamiUI.CodeEditor editor)
+    {
+        editor.SaveRequested += RequestSave;
         editor.NavigateRequested += Navigate;
         editor.ExternalEditsRequested += ApplyExternalEdits;
-        return tab;
+    }
+
+    private void Unwire(OrigamiUI.CodeEditor editor)
+    {
+        editor.SaveRequested -= RequestSave;
+        editor.NavigateRequested -= Navigate;
+        editor.ExternalEditsRequested -= ApplyExternalEdits;
+    }
+
+    // The editors outlive a reload, so their handlers and languages are moved to the new build, or they would keep calling the old one.
+    void IReloadAware.OnReloadDetach(ReloadState state)
+    {
+        foreach (ScriptTab tab in _tabs) Unwire(tab.Editor);
+    }
+
+    void IReloadAware.OnReloadAttach(ReloadState state)
+    {
+        foreach (ScriptTab tab in _tabs)
+        {
+            Wire(tab.Editor);
+            ShaderFileKind? kind = ShaderLanguage.KindFor(Path.GetExtension(tab.Path));
+            tab.Editor.Language = kind is { } shader
+                ? new ShaderLanguage(ShaderWorkspaces.Shared, shader, tab.Path)
+                : new RoslynCSharpLanguage(ScriptWorkspaces.Get(tab.Path, out tab.OnFallback), tab.Path);
+        }
     }
 
     private static bool HasBom(byte[] bytes) => bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
 
     // Scripts opened before their unit compiled start on the fallback workspace and move once a compile has placed them.
-    private void OnWorkspacesRefreshed()
+    internal static void OnWorkspacesRefreshed()
     {
-        foreach (ScriptTab tab in _tabs)
+        if (s_window == null) return;
+        foreach (ScriptTab tab in s_window._tabs)
         {
             if (!tab.OnFallback) continue;
             CSharpWorkspace workspace = ScriptWorkspaces.Get(tab.Path, out tab.OnFallback);
@@ -990,7 +1023,6 @@ public class ScriptEditorWindow : DockPanel
     public override void OnClosed()
     {
         if (s_window == this) s_window = null;
-        ScriptWorkspaces.Refreshed -= OnWorkspacesRefreshed;
         foreach (ScriptTab tab in _tabs)
         {
             if (tab.Editor.IsDirty) Save(tab);
