@@ -45,6 +45,9 @@ public static class PlayerSettingsLoader
     {
         if (Read(settingsDir, PlayerSettingsFiles.XR) is { } settings && settings.Bool("StartInPlayer", false))
             XR.InitializeOnStartup = true;
+
+        foreach (EngineModule module in EngineModules.All)
+            if (module.SettingsFile is { } file) Apply(settingsDir, file, file, module.ApplyStartupSettings);
     }
 
     private static void Apply(string dir, string name, string what, Action<EchoObject> apply)

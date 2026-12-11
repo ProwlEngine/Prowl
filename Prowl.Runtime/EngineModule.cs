@@ -30,6 +30,9 @@ public abstract class EngineModule
     /// <summary>Once per frame, after rendering.</summary>
     public virtual void EndFrame() { }
 
+    /// <summary>As the game closes, while its scenes are still there.</summary>
+    public virtual void Closing() { }
+
     /// <summary>After every scene is gone, and before a hot reload replaces the module's assembly. Release native callbacks here.</summary>
     public virtual void Shutdown() { }
 
@@ -38,6 +41,9 @@ public abstract class EngineModule
 
     /// <summary>The project settings file to pass to <see cref="ApplySettings"/>, without its extension, or null for none.</summary>
     public virtual string? SettingsFile => null;
+
+    /// <summary>Reads the project's settings in a built player, before <see cref="ConfigureGraphics"/>.</summary>
+    public virtual void ApplyStartupSettings(EchoObject settings) { }
 
     /// <summary>Applies the project's settings in a built player, before its first scene loads.</summary>
     public virtual void ApplySettings(EchoObject settings) { }

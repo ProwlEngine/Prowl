@@ -134,6 +134,16 @@ public static class EngineModules
         }
     }
 
+    internal static void Closing()
+    {
+        EngineModule[] modules = s_modules;
+        for (int i = modules.Length - 1; i >= 0; i--)
+        {
+            try { modules[i].Closing(); }
+            catch (Exception ex) { Report(modules[i], nameof(Closing), ex); }
+        }
+    }
+
     internal static void Shutdown()
     {
         s_running = false;

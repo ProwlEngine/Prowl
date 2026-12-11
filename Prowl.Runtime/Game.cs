@@ -237,6 +237,8 @@ public abstract class Game
 
         if (windowed) XR.Stop();
 
+        EngineModules.Closing();
+
         // Before anything shuts down, so work blocked on the main thread runs while it still can and
         // worker loops watching the session token stop. Workers asking for the main thread from here
         // on are refused rather than run alongside the shutdown.
