@@ -115,11 +115,6 @@ public static class AssetTypeStyles
             // Scenes / prefabs.
             [".scene"] = new() { Icon = EditorIcons.Shapes_I, Color = s_amber },
             [".prefab"] = new() { Icon = EditorIcons.Cube_I, Color = s_blue },
-            // Audio.
-            [".mp3"] = new() { Icon = EditorIcons.Music_I, Color = s_cyan },
-            [".wav"] = new() { Icon = EditorIcons.Music_I, Color = s_cyan },
-            [".ogg"] = new() { Icon = EditorIcons.Music_I, Color = s_cyan },
-            [".flac"] = new() { Icon = EditorIcons.Music_I, Color = s_cyan },
             // Fonts.
             [".ttf"] = new() { Icon = EditorIcons.Font_I, Color = s_amber },
             [".otf"] = new() { Icon = EditorIcons.Font_I, Color = s_amber },
@@ -169,9 +164,9 @@ public static class AssetTypeStyles
             if (Has("Shader"))                        return new() { Icon = EditorIcons.Bolt_I, Color = s_pink };
             if (Has("Scene"))                         return new() { Icon = EditorIcons.Shapes_I, Color = s_amber };
             if (Has("Prefab") || Has("GameObject"))   return new() { Icon = EditorIcons.Cube_I, Color = s_blue };
-            // Animation before Audio: "AnimationClip" must not get swallowed by the generic "Clip" rule.
+            // Animation before the generic "Clip" rule, which "AnimationClip" must not be swallowed by.
             if (Has("Animation") || Has("Anim"))      return new() { Icon = EditorIcons.Film_I, Color = s_cyan };
-            if (Has("Audio") || Has("Sound") || Has("Clip")) return new() { Icon = EditorIcons.Music_I, Color = s_cyan };
+            if (Has("Clip"))                          return new() { Icon = EditorIcons.Music_I, Color = s_cyan };
             if (Has("Font"))                          return new() { Icon = EditorIcons.Font_I, Color = s_amber };
             if (Has("Script") || t.Equals("Component", System.StringComparison.OrdinalIgnoreCase)) return new() { Badge = "C#", Color = s_green };
         }
