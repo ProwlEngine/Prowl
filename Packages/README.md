@@ -214,6 +214,9 @@ The first two also release every package not yet released at that version. Each 
 `pkg/<name>/<version>` tag with its zip, and is listed on the `package-index` branch, which editors
 read. If a run fails partway, run it again.
 
+An engine released from a branch whose workflows differ from `main`'s can't create package tags.
+Push each `pkg/<name>/<version>` tag yourself first, let those runs finish, then push the engine tag.
+
 NuGet never replaces a version, so a change to `Prowl.Runtime` or a package needs a new one.
 
 ## Hotfixes

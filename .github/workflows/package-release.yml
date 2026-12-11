@@ -62,9 +62,12 @@ jobs:
             manifest=$(git ls-files "Packages/$NAME/package.json" "Packages/*/$NAME/package.json" | head -n 1)
             for project in "$(dirname "$manifest")"/.build/*.csproj; do dotnet build "$project" -c Release; done
             $pkg pack "$NAME" --out release
+            # GitHub refuses to be given a commit whose workflows differ from main's, as a hotfix's may. Its tag is there already.
+            target="--target $GITHUB_SHA"
+            if git rev-parse --quiet --verify "refs/tags/pkg/$NAME/$VERSION" > /dev/null; then target=""; fi
             preview=""
             if [[ $VERSION == *-* ]]; then preview="--prerelease"; fi
-            gh release create "pkg/$NAME/$VERSION" "release/$NAME-$VERSION.zip" --target "$GITHUB_SHA" \
+            gh release create "pkg/$NAME/$VERSION" "release/$NAME-$VERSION.zip" $target \
               --title "$NAME $VERSION" --generate-notes --latest=false $preview
           done
 
