@@ -1236,7 +1236,7 @@ public class CliGraphCommandTests : EditorTestHarness
         EditorSettings.Instance = new EditorSettings();
         EditorRegistries.Initialize();
         CliCommands.Clear();
-        foreach (Type? type in new[] { typeof(CliCommands), typeof(CliEditorCommands) })
+        foreach (Type? type in new[] { typeof(CliCommands), typeof(CliEditorCommands), typeof(CliAnimationCommands) })
             foreach (MethodInfo method in type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
                 CliCommands.Scan(method);
         Undo.Clear();
