@@ -124,6 +124,7 @@ public static class EditorRegistries
         s_assetEditorTypes.Clear(); s_assetEditorCache.Clear();
         s_nodeEditorTypes.Clear(); NodeEditorCaches.ClearAll();
         s_assetEditorTypesByImporter.Clear(); s_assetEditorByImporterCache.Clear();
+        AssetEditorExtensions.Clear();
 
         s_importersByExt.Clear();
         s_customAssetExtensions.Clear();
@@ -202,6 +203,7 @@ public static class EditorRegistries
                     ScanDoubleClickHandler(method);
                     ScanEditorCallback(method);
                     ScanInitializeOnLoad(method);
+                    AssetEditorExtensionAttribute.Scan(method);
                 }
             }
             catch (Exception ex)

@@ -91,6 +91,20 @@ public class AvatarEditorWindow : DockPanel
 
     public AvatarEditorWindow() => s_open.Add(this);
 
+    [AssetEditorExtension(typeof(ModelAssetEditor), ModelAssetEditor.HumanoidSlot)]
+    private static void DrawOpenButton(Paper paper, string id, Guid modelGuid, EngineObject? target)
+    {
+        OrigamiMetrics m = Origami.Current.Metrics;
+        using (paper.Box($"{id}_openAvatar_w").Width(UnitValue.Auto).Height(UnitValue.Auto)
+            .Margin(m.PaddingLarge, m.PaddingLarge, m.SpacingLarge, 0).Enter())
+        {
+            ButtonBuilder open = Origami.Button(paper, $"{id}_openAvatar", $"{EditorIcons.Bone}  Open Avatar Editor",
+                () => OpenFor(modelGuid)).Height(30);
+            if (target is Runtime.Avatar { IsHuman: false }) open.Primary();
+            open.Show();
+        }
+    }
+
     public static void OpenFor(Guid modelGuid)
     {
         var panel = new AvatarEditorWindow();

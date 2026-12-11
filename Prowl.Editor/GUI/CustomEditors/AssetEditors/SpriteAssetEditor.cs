@@ -23,6 +23,9 @@ namespace Prowl.Editor.Inspector;
 [CustomAssetEditor(typeof(Sprite))]
 public class SpriteAssetEditor : AssetImporterEditor
 {
+    /// <summary>The extension slot under a sprite's details, drawn for the texture it comes from. Its target is the <see cref="Sprite"/>.</summary>
+    public const string SpriteSlot = "sprite";
+
     public override void OnGUI(Paper paper, string id, AssetEntry entry, EngineObject? asset)
     {
         if (asset is Sprite sprite)
@@ -62,8 +65,7 @@ public class SpriteAssetEditor : AssetImporterEditor
             // "Edit Sprites" is navigation, not data editing - keep it enabled even in the read-only sub-asset view.
             bool ro = Origami.IsReadOnly;
             if (ro) Origami.EndReadOnly();
-            Origami.Button(paper, $"{id}_edit", $"{EditorIcons.PenToSquare}  Edit Sprites",
-                () => SpriteEditorWindow.OpenFor(texGuid)).Width(200).Show();
+            AssetEditorExtensions.Draw(typeof(SpriteAssetEditor), SpriteSlot, paper, id, texGuid, sprite);
             if (ro) Origami.BeginReadOnly();
         }
     }

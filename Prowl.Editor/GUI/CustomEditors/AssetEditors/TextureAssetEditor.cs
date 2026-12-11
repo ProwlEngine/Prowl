@@ -23,6 +23,9 @@ namespace Prowl.Editor.Inspector;
 [CustomAssetEditor(typeof(Texture2D))]
 public class TextureAssetEditor : ImportSettingsEditor
 {
+    /// <summary>The extension slot under a sprite texture's settings. It has no target.</summary>
+    public const string SpriteSlot = "sprite";
+
     /// <summary>
     /// Folds the live sprite configuration into the import-settings compound. Sprite edits are authored
     /// on a separate object (shared with the Sprite Editor window), so they have to reach the compound
@@ -245,8 +248,7 @@ public class TextureAssetEditor : ImportSettingsEditor
                     v => EditSprite(guid, sprite, "Extrude Edges", st => st.TightMeshExtrude = MathF.Round(v)), 0f, 32f)
                     .Format("F0").Step(1f).Show());
 
-        Origami.Button(paper, $"{id}_spopen", $"{EditorIcons.PenToSquare}  Open Sprite Editor",
-            () => SpriteEditorWindow.OpenFor(entry.Guid)).Width(200).Show();
+        AssetEditorExtensions.Draw(typeof(TextureAssetEditor), SpriteSlot, paper, id, entry.Guid, null);
 
         SecondaryTextureRows(paper, id, guid, sprite);
     }

@@ -44,9 +44,7 @@ public partial class EditorApplication : Game
     /// <summary>The dock every panel lives in.</summary>
     public DockSpace DockSpace => _dockSpace;
 
-    /// <summary>
-    /// Raised once per editor frame. Subscribe from [InitializeOnLoad], since a script reload clears it and runs those again.
-    /// </summary>
+    /// <summary>Raised once per editor frame. A script reload clears it, so subscribe from [InitializeOnLoad].</summary>
     public static event Action? Update;
 
     /// <summary>Drops what scripts and packages hooked up, before their assemblies unload.</summary>
@@ -58,10 +56,7 @@ public partial class EditorApplication : Game
 
     private static readonly Dictionary<string, Func<DockPanel?>> s_panelFactories = [];
 
-    /// <summary>
-    /// Sets how a saved layout gets back a panel that has no default constructor. One returning null leaves the panel out.
-    /// Register from [InitializeOnLoad].
-    /// </summary>
+    /// <summary>Sets how a saved layout gets back a panel with no default constructor, null to leave it out. Register from [InitializeOnLoad].</summary>
     public static void RegisterPanelFactory(Type panelType, Func<DockPanel?> create) => s_panelFactories[panelType.FullName!] = create;
 
     /// <summary>Maximizes docked panels over the rest of the layout, and brings the layout back.</summary>
