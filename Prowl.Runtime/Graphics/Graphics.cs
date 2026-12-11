@@ -698,7 +698,15 @@ public static class Graphics
     internal static void Dispose()
     {
         if (Renderer == null) return;
-        FinishWindowSetup();
+        try
+        {
+            FinishWindowSetup();
+        }
+        catch (Exception e)
+        {
+            // There is no window to draw to, but everything else the device made still has to go.
+            Debug.LogWarning($"The window's swapchain could not be created: {e.Message}");
+        }
         Renderer.WaitForRenderThread();
         Device!.WaitForIdle();
         foreach ((_, IDisposable resource) in s_retiring) resource.Dispose();

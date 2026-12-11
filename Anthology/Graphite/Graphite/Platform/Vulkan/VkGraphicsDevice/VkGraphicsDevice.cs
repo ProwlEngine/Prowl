@@ -205,6 +205,7 @@ internal unsafe partial class VkGraphicsDevice : GraphicsDevice
         FlushValidationErrors();
     }
 
+    /// <summary>Creates the main swapchain of a presentable device that was created without one.</summary>
     private protected override Swapchain CreateMainSwapchainCore(in SwapchainDescription description)
     {
         if (!_surfaceExtensionEnabled)

@@ -76,6 +76,7 @@ public abstract partial class GraphicsDevice : IDisposable
         return CreateMainSwapchainCore(description);
     }
 
+    /// <summary>Creates the main swapchain once <see cref="CreateMainSwapchain"/> has checked there is none yet.</summary>
     private protected abstract Swapchain CreateMainSwapchainCore(in SwapchainDescription description);
 
     /// <summary>
