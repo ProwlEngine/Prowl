@@ -1087,7 +1087,11 @@ public class FrameStatsPanel : DockPanel
         [FrameStats.Other.Path] = "frame_stats.name_other",
     };
 
-    private static string DisplayName(FrameStat c) => s_nameKeys.TryGetValue(c.Path, out string? key) ? Loc.Get(key) : c.Name;
+    // A feature that ships its own translations names them frame_stats.name_<path> and frame_stats.desc_<path>, in lowercase.
+    private static string DisplayName(FrameStat c)
+        => s_nameKeys.TryGetValue(c.Path, out string? key) || Loc.TryGet(key = FeatureKey("name", c), out _) ? Loc.Get(key) : c.Name;
+
+    private static string FeatureKey(string kind, FrameStat c) => $"frame_stats.{kind}_{c.Path.ToLowerInvariant().Replace('/', '_')}";
 
     // The category's path with each part in the editor's language, such as "Editor/Gizmos".
     private static string DisplayPath(FrameStat c) => c.Parent == null ? DisplayName(c) : $"{DisplayPath(c.Parent)}/{DisplayName(c)}";
@@ -1102,7 +1106,7 @@ public class FrameStatsPanel : DockPanel
     {
         var parts = new List<string>(3);
         if (other) parts.Add(Loc.Get(s_otherDescriptionKeys.TryGetValue(category.Path, out string? otherKey) ? otherKey : "frame_stats.group_other_tip"));
-        else if (s_descriptionKeys.TryGetValue(category.Path, out string? key)) parts.Add(Loc.Get(key));
+        else if (s_descriptionKeys.TryGetValue(category.Path, out string? key) || Loc.TryGet(key = FeatureKey("desc", category), out _)) parts.Add(Loc.Get(key));
         if (group) parts.Add(Loc.Get("frame_stats.group_tip"));
         parts.Add(Loc.Get("frame_stats.row_tip"));
         return string.Join("\n\n", parts);
