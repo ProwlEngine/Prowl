@@ -33,16 +33,9 @@ public enum InputBindingType
     GamepadAxis,
     GamepadTrigger,
     Composite,
-    /// <summary>A button on a headset controller, read through <see cref="XRInput"/>.</summary>
-    XRButton,
-    /// <summary>A headset controller's trigger or grip, from 0 to 1.</summary>
-    XRAxis,
-    /// <summary>A headset controller's thumbstick, or touchpad on controllers without one.</summary>
-    XRStick,
-    /// <summary>A finger resting on a headset controller's control, read through <see cref="XRInput.GetTouch"/>.</summary>
-    XRTouch,
+    // 7 to 10 are prowl.xr's
     /// <summary>Any keyboard key held.</summary>
-    AnyKey,
+    AnyKey = 11,
     /// <summary>Any button held on the gamepad picked by <see cref="InputBinding.RequiredDeviceIndex"/>.</summary>
     AnyGamepadButton,
 }
@@ -93,18 +86,6 @@ public class InputBinding : InputInteractionSettings
     /// <summary>The axis index if this is an axis binding.</summary>
     public int? AxisIndex { get; set; }
 
-    /// <summary>The controller hand for an XR binding.</summary>
-    public XRHand? XRHand { get; set; }
-
-    /// <summary>The controller button for an <see cref="InputBindingType.XRButton"/> binding.</summary>
-    public XRButton? XRButton { get; set; }
-
-    /// <summary>The controller axis for an <see cref="InputBindingType.XRAxis"/> binding.</summary>
-    public XRAxis? XRAxis { get; set; }
-
-    /// <summary>The control a finger rests on for an <see cref="InputBindingType.XRTouch"/> binding.</summary>
-    public XRTouch? XRTouch { get; set; }
-
     /// <summary>What an <see cref="InputBindingSource"/> reads, by the name it is saved under. Kept even while there is no source.</summary>
     public Dictionary<string, int> Values { get; } = [];
 
@@ -118,10 +99,6 @@ public class InputBinding : InputInteractionSettings
         MouseButton = null;
         GamepadButton = null;
         AxisIndex = null;
-        XRHand = null;
-        XRButton = null;
-        XRAxis = null;
-        XRTouch = null;
         Values.Clear();
     }
 
@@ -149,19 +126,7 @@ public class InputBinding : InputInteractionSettings
     public static InputBinding CreateMouseAxisBinding(int axisIndex)
         => new() { BindingType = InputBindingType.MouseAxis, AxisIndex = axisIndex };
 
-    public static InputBinding CreateXRButtonBinding(XRHand hand, XRButton button, InputInteractionType interaction = InputInteractionType.Default)
-        => new() { BindingType = InputBindingType.XRButton, XRHand = hand, XRButton = button, Interaction = interaction };
-
-    public static InputBinding CreateXRAxisBinding(XRHand hand, XRAxis axis)
-        => new() { BindingType = InputBindingType.XRAxis, XRHand = hand, XRAxis = axis };
-
-    public static InputBinding CreateXRTouchBinding(XRHand hand, XRTouch touch, InputInteractionType interaction = InputInteractionType.Default)
-        => new() { BindingType = InputBindingType.XRTouch, XRHand = hand, XRTouch = touch, Interaction = interaction };
-
-    public static InputBinding CreateXRStickBinding(XRHand hand)
-        => new() { BindingType = InputBindingType.XRStick, XRHand = hand };
-
-    /// <summary>Whether this button style binding is held. Triggers and XR axes count once past <see cref="InputInteractionSettings.PressPoint"/>.</summary>
+    /// <summary>Whether this button style binding is held. Analog controls count once past <see cref="InputInteractionSettings.PressPoint"/>.</summary>
     internal bool IsPressed(IInputHandler inputHandler) => BindingType switch
     {
         InputBindingType.Key => Key.HasValue && inputHandler.GetKey(Key.Value),
@@ -170,9 +135,6 @@ public class InputBinding : InputInteractionSettings
         InputBindingType.GamepadButton => GamepadButton.HasValue && GamepadHeld(inputHandler, GamepadButton.Value),
         InputBindingType.AnyGamepadButton => GamepadHeld(inputHandler, null),
         InputBindingType.GamepadTrigger => ReadGamepadTrigger(inputHandler) >= PressPoint,
-        InputBindingType.XRButton => XRButton.HasValue && XRInput.GetButton(XRHand ?? Runtime.XRHand.Right, XRButton.Value),
-        InputBindingType.XRAxis => ReadXRAxis() >= PressPoint,
-        InputBindingType.XRTouch => XRTouch.HasValue && XRInput.GetTouch(XRHand ?? Runtime.XRHand.Right, XRTouch.Value),
         _ => InputBindingSource.For(BindingType)?.IsPressed(this) ?? false
     };
 
@@ -184,8 +146,6 @@ public class InputBinding : InputInteractionSettings
         2 => inputHandler.MouseWheelDelta,
         _ => 0.0f
     };
-
-    internal float ReadXRAxis() => XRInput.GetAxis(XRHand ?? Runtime.XRHand.Right, XRAxis ?? Runtime.XRAxis.Trigger);
 
     /// <summary>The trigger value, the highest across gamepads when no device is required.</summary>
     internal float ReadGamepadTrigger(IInputHandler inputHandler)
