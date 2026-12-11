@@ -6,7 +6,6 @@ using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
 using Prowl.Runtime;
-using Prowl.Runtime.ParticleSystem;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
 using Prowl.Runtime.Terrain;
@@ -196,17 +195,6 @@ internal static class DefaultGameObjectCreators
         go.Transform.LocalScale = new Float3(1, 4, 1);
         FogVolume v = go.AddComponent<FogVolume>();
         v.Shape = FogVolumeShape.Cone;
-    }
-
-    [MenuItem("GameObject/Effects/Particle System", priority: 60, Icon = EditorIcons.SprayCanSparkles)]
-    static void CreateParticleSystem()
-    {
-        GameObject go = HierarchyPanel.CreateGameObject("Particle System", MenuContext.ActiveGameObject);
-        ParticleSystemComponent ps = go.AddComponent<ParticleSystemComponent>();
-        ps.Renderer.Material = AssetDatabase.Get<Material>(BuiltInAssets.GuidFor(DefaultMaterial.Particle));
-        ps.Initial.StartLifetime = new MinMaxCurve(2f);
-        ps.Initial.StartSpeed = new MinMaxCurve(3f);
-        ps.Initial.StartSize = new MinMaxCurve(0.2f);
     }
 
     [MenuItem("GameObject/Effects/Decal", priority: 61, Icon = EditorIcons.Stamp)]
