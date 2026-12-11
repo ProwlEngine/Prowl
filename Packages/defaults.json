@@ -1,6 +1,7 @@
 {
   "packages": {
-    "prowl.ocean":        {},
-    "prowl.input-editor": { "core": true }
+    "prowl.ocean":         {},
+    "prowl.input-editor":  { "core": true },
+    "prowl.sprite-editor": { "core": true }
   }
 }
