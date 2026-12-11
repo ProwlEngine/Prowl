@@ -56,10 +56,10 @@ public class FrameStatsPanel : DockPanel
     private readonly History _history = new(ColumnCapacity);
     // Rows switched on or off by the user, by category path; any other row follows its category's HiddenByDefault.
     // Kept by path, so a saved choice also reaches a category game code makes later.
-    private readonly Dictionary<string, bool> _shown = [with(StringComparer.OrdinalIgnoreCase)];
+    private readonly Dictionary<string, bool> _shown = new(StringComparer.OrdinalIgnoreCase);
     // Groups whose own time, the Other row under them, is switched off.
-    private readonly HashSet<string> _otherHidden = [with(StringComparer.OrdinalIgnoreCase)];
-    private readonly HashSet<string> _expanded = [with(StringComparer.OrdinalIgnoreCase)];
+    private readonly HashSet<string> _otherHidden = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _expanded = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<FrameStat> _effectiveHidden = [];
     private readonly List<Row> _rows = [];
     // The hovered row: a category, or with _hoveredOther the Other row under it.
@@ -527,7 +527,7 @@ public class FrameStatsPanel : DockPanel
     // A collapsed group is one block of everything shown under it; otherwise its own time, then each subcategory.
     private void StackCategory(ref Bar bar, FrameStat c)
     {
-        if (bar.Stack >= bar.ScaleMs || c._index >= bar.Count || RowOff(c)) return;
+        if (bar.Stack >= bar.ScaleMs || c.Index >= bar.Count || RowOff(c)) return;
 
         if (c.Children.Count > 0 && !IsExpanded(c))
         {
@@ -536,7 +536,7 @@ public class FrameStatsPanel : DockPanel
         }
 
         if (c.Children.Count == 0 || !_otherHidden.Contains(c.Path))
-            StackBlock(ref bar, StackedMs(bar.Column, c._index), c.Color, Lit(c, ownTime: true));
+            StackBlock(ref bar, StackedMs(bar.Column, c.Index), c.Color, Lit(c, ownTime: true));
         foreach (FrameStat child in c.Children)
             StackCategory(ref bar, child);
     }
@@ -554,8 +554,8 @@ public class FrameStatsPanel : DockPanel
     // The category's own time and that of everything under it, leaving out what is switched off.
     private float ShownMs(History.Column column, int count, FrameStat c)
     {
-        if (c._index >= count || RowOff(c)) return 0;
-        float ms = c.Children.Count > 0 && _otherHidden.Contains(c.Path) ? 0 : StackedMs(column, c._index);
+        if (c.Index >= count || RowOff(c)) return 0;
+        float ms = c.Children.Count > 0 && _otherHidden.Contains(c.Path) ? 0 : StackedMs(column, c.Index);
         foreach (FrameStat child in c.Children)
             ms += ShownMs(column, count, child);
         return ms;
@@ -883,7 +883,7 @@ public class FrameStatsPanel : DockPanel
             bool other = row.Other;
             // A group row stands for everything under it; its own time alone is the Other row.
             bool group = !other && c.Children.Count > 0;
-            int i = c._index;
+            int i = c.Index;
             bool hidden = other ? IsOtherHidden(c) : IsRowHidden(c);
             Color32 nameInk = hidden ? EditorTheme.InkFaint : EditorTheme.Ink500;
             Color32 valueInk = hidden ? EditorTheme.InkFaint : EditorTheme.Ink400;
@@ -976,13 +976,13 @@ public class FrameStatsPanel : DockPanel
     {
         var level = new List<Row>();
         if (group != null && IsListed(group, other: true))
-            level.Add(new Row(group, true, depth, totals.AvgMs[group._index]));
+            level.Add(new Row(group, true, depth, totals.AvgMs[group.Index]));
         foreach (FrameStat c in group?.Children ?? categories)
         {
             // Registered since this frame's totals were taken, or met again under its parent.
-            if (c._index >= categories.Count || (group == null && c.Parent != null)) continue;
+            if (c.Index >= categories.Count || (group == null && c.Parent != null)) continue;
             if (!IsListed(c)) continue;
-            level.Add(new Row(c, false, depth, c.Children.Count > 0 ? totals.TreeAvgMs[c._index] : totals.AvgMs[c._index]));
+            level.Add(new Row(c, false, depth, c.Children.Count > 0 ? totals.TreeAvgMs[c.Index] : totals.AvgMs[c.Index]));
         }
         level.Sort((a, b) => b.AvgMs.CompareTo(a.AvgMs));
 
@@ -1247,8 +1247,8 @@ public class FrameStatsPanel : DockPanel
                     _sumTreeCalls[i] += _frameTreeCalls[i];
                     if (categories[i].Parent is { } parent)
                     {
-                        _frameTreeMs[parent._index] += _frameTreeMs[i];
-                        _frameTreeCalls[parent._index] += _frameTreeCalls[i];
+                        _frameTreeMs[parent.Index] += _frameTreeMs[i];
+                        _frameTreeCalls[parent.Index] += _frameTreeCalls[i];
                     }
                 }
                 _sumFrameMs += FrameStats.GetFrameMs(ago);
