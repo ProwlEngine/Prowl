@@ -139,11 +139,9 @@ public sealed class ButtonBuilder
     public ButtonBuilder FullWidth() { _width = UnitValue.Stretch(); return this; }
     public ButtonBuilder FitContent() { _width = UnitValue.Auto; return this; }
 
-    // An icon-only button keeps its own padding: the icon is sized to the height less the padding,
-    // so a label button's wider padding would shrink the icon to a few pixels.
-    public ButtonBuilder Small() { _height = 26; if (!_iconOnly) _padX = 10; _fontScale = 0.92f; return this; }
-    public ButtonBuilder Medium() { _height = 32; if (!_iconOnly) _padX = 14; _fontScale = 1f; return this; }
-    public ButtonBuilder Large() { _height = 38; if (!_iconOnly) _padX = 18; _fontScale = 1.08f; return this; }
+    public ButtonBuilder Small() { _height = 26; _padX = 10; _fontScale = 0.92f; return this; }
+    public ButtonBuilder Medium() { _height = 32; _padX = 14; _fontScale = 1f; return this; }
+    public ButtonBuilder Large() { _height = 38; _padX = 18; _fontScale = 1.08f; return this; }
 
     /// <summary>Square aspect for icon-only buttons.</summary>
     internal ButtonBuilder IconOnly()
@@ -373,7 +371,6 @@ public sealed class ButtonBuilder
                 Shadow = _shadow,
                 Pulse = _pulse,
                 Rounding = roundingValue,
-                PadX = _padX,
                 Height = _height,
                 IconOnly = _iconOnly,
                 HoverT = hoverT,
@@ -382,7 +379,7 @@ public sealed class ButtonBuilder
                 IsHovered = isHovered,
                 IsPressed = isPressed,
                 IsFocused = isFocused,
-                Time = (float)_paper.Time,
+                Time = _paper.Time,
             };
 
             // Custom render overrides the entire visual (still inside the button's hit box).
@@ -433,7 +430,6 @@ public sealed class ButtonBuilder
         public bool Shadow;
         public bool Pulse;
         public float Rounding;
-        public float PadX;
         public float Height;
         public bool IconOnly;
         public float HoverT;
@@ -517,7 +513,7 @@ public sealed class ButtonBuilder
         bool drawTrailing = (!string.IsNullOrEmpty(s.TrailingIcon) || s.TrailingIconObj != null) && !s.IconOnly;
         bool drawLabel = !string.IsNullOrEmpty(s.Label) && !s.IconOnly;
 
-        float iconSize = s.IconOnly && s.Height > 0 ? Math.Max(float.Min(w, h) * 0.7f, 16) : s.FontSize;
+        float iconSize = s.IconOnly && s.Height > 0 ? float.Min(w, h) * 0.7f : s.FontSize;
         const float Gap = 7f;
         Color labelCol = c.Label;
 
