@@ -10,6 +10,8 @@
     <Project Path="Packages/prowl.input-editor/.build/Prowl.InputEditor.csproj" />
     <Project Path="Packages/prowl.sprite-editor/.build/Prowl.SpriteEditor.csproj" />
     <Project Path="Packages/prowl.lightmapper/.build/Prowl.Lightmapper.csproj" />
+    <Project Path="Packages/prowl.navigation/.build/Prowl.Navigation.Editor.csproj" />
+    <Project Path="Packages/prowl.navigation/.build/Prowl.Navigation.csproj" />
     <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.Editor.csproj" />
     <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.csproj" />
   </Folder>
