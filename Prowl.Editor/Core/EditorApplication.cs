@@ -45,6 +45,14 @@ public partial class EditorApplication : Game
     /// <summary>Feeds the render profiler panels, null headless.</summary>
     internal RenderProfilerSource? RenderProfiler { get; private set; }
 
+    /// <summary>
+    /// Raised once per editor frame. Subscribe from [InitializeOnLoad], since a script reload clears it and runs those again.
+    /// </summary>
+    public static event Action? Update;
+
+    /// <summary>Drops what scripts and packages hooked up, before their assemblies unload.</summary>
+    internal static void ClearHooks() => Update = null;
+
     /// <summary>Maximizes docked panels over the rest of the layout, and brings the layout back.</summary>
     internal PanelMaximizer Maximizer => _panelMaximizer;
 
@@ -2520,8 +2528,11 @@ public partial class EditorApplication : Game
         if (Scene.HasMain && EditorSceneManager.EditedWorld is { Mode: SceneMode.Edit, State: SceneState.Running } edited)
             edited.Tick(Runtime.Time.UnscaledDeltaTime);
 
-        using (FrameStats.Navigation.Scope())
-            Navigation.NavMeshBakeService.Instance.Poll();
+        foreach (Action update in Delegate.EnumerateInvocationList(Update))
+        {
+            try { update(); }
+            catch (Exception ex) { Debug.LogException($"[Editor] {update.Method.DeclaringType?.Name} threw in EditorApplication.Update", ex); }
+        }
     }
 
     public override void BeginRender()

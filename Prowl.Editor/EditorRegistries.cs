@@ -154,6 +154,7 @@ public static class EditorRegistries
         s_undoRedoCallbacks.Clear();
 
         s_initOnLoadMethods.Clear();
+        EditorApplication.ClearHooks();
     }
 
     /// <summary> Scans all loaded assemblies for editor extensions (custom editors, importers, scene tools, project settings, file icons, script templates, etc.) and populates the registries. Safe to call multiple times; subsequent calls are no-ops. </summary>

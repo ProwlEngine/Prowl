@@ -12,6 +12,7 @@ using Prowl.Echo;
 using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Projects;
 using Prowl.Runtime;
+using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.Resources;
 
 namespace Prowl.Editor.Navigation;
@@ -24,6 +25,13 @@ namespace Prowl.Editor.Navigation;
 public sealed class NavMeshBakeService
 {
     public static NavMeshBakeService Instance { get; } = new();
+
+    [Core.InitializeOnLoad]
+    private static void PollEveryFrame() => Core.EditorApplication.Update += () =>
+    {
+        using (FrameStats.Navigation.Scope())
+            Instance.Poll();
+    };
 
     private NavMeshSurface? _surface;
     private Task<NavMeshData?>? _task;
