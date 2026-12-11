@@ -18,7 +18,7 @@ internal unsafe partial class VkGraphicsDevice : GraphicsDevice
     private static readonly Lazy<bool> s_isSupported = new(CheckIsSupported, isThreadSafe: true);
 
     private readonly BackendInfoVulkan _vulkanInfo;
-    private readonly VkSwapchain? _mainSwapchain;
+    private VkSwapchain? _mainSwapchain;
     private readonly VkDescriptorSetCacheRegistry _descriptorSetCaches = new();
     private VkShaderCache? _shaderCache;
 
@@ -203,6 +203,22 @@ internal unsafe partial class VkGraphicsDevice : GraphicsDevice
 
         PollSubmissions();
         FlushValidationErrors();
+    }
+
+    /// <summary>Creates the main swapchain of a presentable device that was created without one.</summary>
+    private protected override Swapchain CreateMainSwapchainCore(in SwapchainDescription description)
+    {
+        if (!_surfaceExtensionEnabled)
+            throw new InvalidOperationException("The device was created without a swapchain and not made presentable, so it cannot create one.");
+        return _mainSwapchain = new VkSwapchain(this, in description);
+    }
+
+    /// <summary>Makes the source's Vulkan surface on this device's instance, for the next swapchain made from it to take.</summary>
+    private protected override SwapchainSource CreateSurfaceCore(SwapchainSource source)
+    {
+        if (!_surfaceExtensionEnabled)
+            throw new InvalidOperationException("The device was created without a swapchain and not made presentable, so it cannot create a surface.");
+        return new SwapchainSource(source.VkSurface, _instance, source.GetSurface(_instance));
     }
 
     internal VkShaderCache ShaderCache => System.Threading.LazyInitializer.EnsureInitialized(ref _shaderCache, () => new VkShaderCache(this));

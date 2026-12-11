@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 
 using Prowl.Editor.Core.Diagnostics;
 using Prowl.Editor.GUI;
@@ -91,8 +92,13 @@ public partial class EditorApplication : Game
         Application.IsPlaying = false;
 
         EditorSettings instance = EditorSettings.Instance;
-        Window.InitWindow(title, width, height, instance.WindowMaximized ? WindowState.Maximized : WindowState.Normal);
 
+        // Before the window, so the swapchain is created in this mode. ApplyFramePacing setting it later would remake
+        // the swapchain, and with it pay the first present's cost of a few hundred milliseconds a second time.
+        Application.VSync = EditorVSync(instance);
+
+        // Initialize the window.
+        Window.InitWindow(title, width, height, instance.WindowMaximized ? WindowState.Maximized : WindowState.Normal);
         Window.Position = new Int2(
             instance.WindowX > 0 ? instance.WindowX : Window.Position.X,
             instance.WindowY > 0 ? instance.WindowY : Window.Position.Y);
@@ -118,6 +124,9 @@ public partial class EditorApplication : Game
         // Gameplay asking to quit stops play mode. Deferred to the GUI phase so the play scene is not torn down mid Update.
         Application.QuitHandler = () => _quitRequested = true;
 
+        // Read while the rest of the editor starts up. Only a theme that names an installed font waits for them before then.
+        BeginLoadingSystemFonts();
+
         InitializeFont();
 
         Resize(Window.Size.X, Window.Size.Y);
@@ -127,9 +136,6 @@ public partial class EditorApplication : Game
         // fallback resolution order.
         EditorTheme.FontIconOutline = LoadFallbackFont("Prowl.Editor.Resources.fa-regular-400.ttf");
         EditorTheme.FontIconSolid = LoadFallbackFont("Prowl.Editor.Resources.fa-solid-900.ttf");
-
-        // Load CJK/international fallback fonts from system for localization support
-        LoadSystemFallbackFonts();
 
         // Load editor settings (global, persists across projects)
         _ = EditorSettings.Instance; // triggers load + ApplyTheme
@@ -192,6 +198,10 @@ public partial class EditorApplication : Game
         );
 
         EditorRegistries.Initialize();
+
+        // CJK and other international fallback fonts from the system, for localization. After the registry scan, so the
+        // system fonts have been read on a worker thread by now. Nothing has drawn any text yet.
+        LoadSystemFallbackFonts();
 
         // Cursor lock toasts
         Input.OnCursorLocked += () =>
@@ -400,10 +410,20 @@ public partial class EditorApplication : Game
 
     private Scribe.FontFile? _geistRegular, _geistMedium, _geistSemiBold, _geistBold, _jetBrainsMono, _jetBrainsMonoMedium;
     private Scribe.FontFile[]? _systemFonts;
+    private Task<Scribe.FontFile[]>? _systemFontsLoading;
     private readonly Dictionary<string, Scribe.FontFile?> _fileFonts = [with(StringComparer.OrdinalIgnoreCase)];
 
-    /// <summary>Every font installed on this machine, read once on first use.</summary>
-    public IReadOnlyList<Scribe.FontFile> SystemFonts => _systemFonts ??= [.. PaperInstance.EnumerateSystemFonts()];
+    /// <summary>Every font installed on this machine, read once, by a worker thread as the editor starts up.</summary>
+    public IReadOnlyList<Scribe.FontFile> SystemFonts
+        => _systemFonts ??= _systemFontsLoading?.GetAwaiter().GetResult() ?? [.. PaperInstance.EnumerateSystemFonts()];
+
+    /// <summary>Starts reading the installed fonts on a worker thread. This reads every font file, which takes a fifth of a second or so.</summary>
+    private void BeginLoadingSystemFonts()
+    {
+        // The enumeration is lazy, so nothing is read here. It only touches the files, never the Paper instance.
+        IEnumerable<Scribe.FontFile> fonts = PaperInstance.EnumerateSystemFonts();
+        _systemFontsLoading = Task.Run(() => fonts.ToArray());
+    }
 
     /// <summary> Loads the editor fonts and resolves the UI, bold and mono fonts from the theme's font names, then syncs the Origami theme. Does nothing when the names have not changed. </summary>
     public void InitializeFont()
@@ -1527,6 +1547,7 @@ public partial class EditorApplication : Game
         return fontFile;
     }
 
+    /// <summary>Adds the installed fonts that cover CJK and other scripts the bundled fonts lack as fallbacks for text.</summary>
     private void LoadSystemFallbackFonts()
     {
         // CJK and international font fallback chain. Tries common system fonts
@@ -2024,6 +2045,9 @@ public partial class EditorApplication : Game
         return true;
     }
 
+    // The preference stays a bool so saved settings still load, and on keeps the adaptive vsync it has always meant.
+    private static VSyncMode EditorVSync(EditorSettings settings) => settings.VSync ? VSyncMode.Adaptive : VSyncMode.Mailbox;
+
     /// <summary>
     /// Puts the editor's vsync and frame rate preferences back in charge. Does nothing while the
     /// game is playing, which is what leaves play mode free to pace itself.
@@ -2033,8 +2057,7 @@ public partial class EditorApplication : Game
         if (Application.IsPlaying) return;
 
         EditorSettings settings = EditorSettings.Instance;
-        // The preference stays a bool so saved settings still load, and on keeps the adaptive vsync it has always meant
-        Application.VSync = settings.VSync ? VSyncMode.Adaptive : VSyncMode.Mailbox;
+        Application.VSync = EditorVSync(settings);
 
         int limit = settings.TargetFrameRate;
         int unfocused = settings.UnfocusedFrameRate;

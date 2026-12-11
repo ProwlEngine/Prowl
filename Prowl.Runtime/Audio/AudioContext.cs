@@ -11,6 +11,7 @@ using System.Threading;
 using Prowl.Runtime.Audio.Native;
 using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.Resources;
+using Prowl.Runtime.Tasks;
 using Prowl.Vector;
 
 namespace Prowl.Runtime.Audio;
@@ -23,9 +24,16 @@ public delegate void DeviceDataEvent(Span<float> data, uint frameCount);
 /// <summary>
 /// This class is responsible for managing the audio context.
 /// </summary>
+/// <remarks>
+/// Main thread only, like the components built on it. Opening, closing and querying the device throws
+/// when called from another thread while the game loop is running. The one exception is the clip buffer
+/// table, which is locked because clips are loaded on worker threads and released by finalizers.
+/// </remarks>
 public static class AudioContext
 {
     private static IntPtr s_audioContext;
+    // A device being opened on a worker thread by BeginInitialize, until the main thread takes it over.
+    private static System.Threading.Tasks.Task<IntPtr> s_openingContext;
     private static unsafe delegate* unmanaged[Cdecl]<ma_device_ptr, IntPtr, IntPtr, uint, void> s_deviceDataProc;
     // Clips with identical data share one native allocation, counted so it is only freed once the last
     // clip using it is disposed (otherwise: double-free / use-after-free).
@@ -61,7 +69,15 @@ public static class AudioContext
     /// </summary>
     public static event Action DeviceClosing;
 
-    internal static IntPtr NativeContext => s_audioContext;
+    /// <summary>Gets the native audio context.</summary>
+    internal static IntPtr NativeContext
+    {
+        get
+        {
+            FinishOpening(wait: true);
+            return s_audioContext;
+        }
+    }
 
     /// <summary>
     /// Converts a world position, direction or velocity into the space the audio engine works in.
@@ -80,7 +96,18 @@ public static class AudioContext
     /// <see cref="Deinitialize"/>, if the device failed to open, and for the whole of a headless run.
     /// Nothing may be handed to the native layer while this is false.
     /// </summary>
-    public static bool IsInitialized => s_audioContext != IntPtr.Zero;
+    /// <remarks>
+    /// While <see cref="BeginInitialize"/> is still opening the device, this waits for it to finish,
+    /// so anything that asks gets the answer it would have had if the device had opened up front.
+    /// </remarks>
+    public static bool IsInitialized
+    {
+        get
+        {
+            FinishOpening(wait: true);
+            return s_audioContext != IntPtr.Zero;
+        }
+    }
 
     /// <summary>
     /// Bumped every time a device is opened or closed. Anything caching a native object built against
@@ -96,15 +123,16 @@ public static class AudioContext
     public static int Channels => (int)s_channels;
 
     /// <summary>Controls the master volume.</summary>
+    /// <remarks>This can be set before the device is initialized.</remarks>
     public static float MasterVolume
     {
-        get => IsInitialized ? MiniAudioExNative.ma_ex_context_get_master_volume(s_audioContext) : s_masterVolume;
+        get => s_audioContext != IntPtr.Zero ? MiniAudioExNative.ma_ex_context_get_master_volume(s_audioContext) : s_masterVolume;
         set
         {
             // Remembered either way, so a volume set before the device opens (settings load) is not
             // lost, and so the getter still answers in a headless run.
             s_masterVolume = value;
-            if (IsInitialized)
+            if (s_audioContext != IntPtr.Zero)
                 MiniAudioExNative.ma_ex_context_set_master_volume(s_audioContext, value);
         }
     }
@@ -159,7 +187,8 @@ public static class AudioContext
     /// </summary>
     private static void ApplySuspension()
     {
-        if (!IsInitialized)
+        // Not IsInitialized, which would wait for a device still opening. It is applied once that one opens.
+        if (s_audioContext == IntPtr.Zero)
             return;
 
         bool suspend = IsSuspended;
@@ -186,7 +215,8 @@ public static class AudioContext
     public static float DeltaTime => s_deltaTime;
 
     /// <summary>
-    /// Initializes MiniAudioEx. Call this once at the start of your application.
+    /// Initializes MiniAudioEx. Call this once at the start of your application. Consider calling
+    /// <see cref="BeginInitialize"/> instead to initialize the device on a background thread.
     /// </summary>
     /// <param name="sampleRate">The sample rate to use. Typical sampling rates are 44100 and 48000.</param>
     /// <param name="channels">The number of channels to use. For most purposes 2 is the best choice (stereo audio).</param>
@@ -194,9 +224,54 @@ public static class AudioContext
     /// <param name="deviceInfo">If left null, a default device is used.</param>
     public static void Initialize(uint sampleRate, uint channels, uint periodSizeInFrames = 2048, DeviceInfo deviceInfo = null)
     {
+        FinishOpening(wait: true);
         if (s_audioContext != IntPtr.Zero)
             return;
 
+        ma_ex_context_config contextConfig = Configure(sampleRate, channels, periodSizeInFrames, deviceInfo);
+        Adopt(MiniAudioExNative.ma_ex_context_init(ref contextConfig));
+    }
+
+    /// <summary>
+    /// Initializes MiniAudioEx asynchronously. Call this once at the start of your application.
+    /// </summary>
+    /// <remarks>
+    /// Avoid calling any audio methods for as long as possible after calling this method, as the device may not be
+    /// fully initialized.
+    /// </remarks>
+    /// <param name="sampleRate">The sample rate to use. Typical sampling rates are 44100 and 48000.</param>
+    /// <param name="channels">The number of channels to use. For most purposes 2 is the best choice (stereo audio).</param>
+    /// <param name="periodSizeInFrames">Buffer size for audio processing. This value is a 'hint' so in practice it may be different than what you passed.</param>
+    /// <param name="deviceInfo">If left null, a default device is used.</param>
+    public static void BeginInitialize(uint sampleRate, uint channels, uint periodSizeInFrames = 2048, DeviceInfo deviceInfo = null)
+    {
+        FinishOpening(wait: true);
+        if (s_audioContext != IntPtr.Zero)
+            return;
+
+        ma_ex_context_config contextConfig = Configure(sampleRate, channels, periodSizeInFrames, deviceInfo);
+        s_openingContext = System.Threading.Tasks.Task.Run(() => MiniAudioExNative.ma_ex_context_init(ref contextConfig));
+    }
+
+    /// <summary>
+    /// Takes over the device <see cref="BeginInitialize"/> is opening, if it has opened, or, with
+    /// <paramref name="wait"/>, once it has. Main thread only.
+    /// </summary>
+    private static void FinishOpening(bool wait, [CallerMemberName] string member = "")
+    {
+        MainThreadContext.AssertMainThread(member);
+
+        System.Threading.Tasks.Task<IntPtr> opening = s_openingContext;
+        if (opening == null || (!wait && !opening.IsCompleted))
+            return;
+
+        s_openingContext = null;
+        Adopt(opening.GetAwaiter().GetResult());
+    }
+
+    /// <summary>Records the device settings and builds the native configuration that opens a device with them.</summary>
+    private static ma_ex_context_config Configure(uint sampleRate, uint channels, uint periodSizeInFrames, DeviceInfo deviceInfo)
+    {
         ma_ex_device_info pDeviceInfo = new ma_ex_device_info
         {
             index = deviceInfo == null ? -1 : deviceInfo.Index,
@@ -222,7 +297,13 @@ public static class AudioContext
             contextConfig.deviceDataProc = s_deviceDataProc;
         }
 
-        s_audioContext = MiniAudioExNative.ma_ex_context_init(ref contextConfig);
+        return contextConfig;
+    }
+
+    /// <summary>Puts a newly opened device into use, or reports that it failed to open.</summary>
+    private static void Adopt(IntPtr context)
+    {
+        s_audioContext = context;
 
         if (s_audioContext == IntPtr.Zero)
         {
@@ -230,7 +311,7 @@ public static class AudioContext
             // that never asked for audio.
             s_initializeFailed = true;
 
-            Debug.LogError($"Failed to open an audio device at {sampleRate} Hz, {channels} channels. " +
+            Debug.LogError($"Failed to open an audio device at {s_sampleRate} Hz, {s_channels} channels. " +
                            "Audio is disabled for this session.");
             return;
         }
@@ -265,9 +346,28 @@ public static class AudioContext
     /// The no device case is not an oversight. Project settings are applied from paths that never
     /// wanted audio, headless builds and dedicated servers among them, and reopening had no way to
     /// tell those apart from a real format change.
+    ///
+    /// Returns immediately if the new settings are the same as the old.
     /// </remarks>
     public static void Restart(uint sampleRate, uint channels, uint periodSizeInFrames = 2048, DeviceInfo deviceInfo = null)
     {
+        MainThreadContext.AssertMainThread();
+
+        // The name is compared as well, so asking for the same output after the list has been
+        // renumbered is not read as a request to move to whatever now sits at that index.
+        bool sameSettings =
+            s_sampleRate == sampleRate &&
+            s_channels == channels &&
+            s_periodSizeInFrames == periodSizeInFrames &&
+            s_deviceIndex == (deviceInfo == null ? -1 : deviceInfo.Index) &&
+            s_deviceName == (deviceInfo == null ? string.Empty : deviceInfo.Name);
+
+        // Configure recorded these before the open started, so a match means the device on its way is
+        // already the one being asked for. Update adopts it once it is ready, so there is no reason to
+        // block on it here, which at startup is the whole cost the background open was meant to hide.
+        if (sameSettings && s_openingContext != null)
+            return;
+
         if (!IsInitialized)
         {
             if (s_initializeFailed)
@@ -276,16 +376,7 @@ public static class AudioContext
             return;
         }
 
-        int requestedDevice = deviceInfo == null ? -1 : deviceInfo.Index;
-        string requestedName = deviceInfo == null ? string.Empty : deviceInfo.Name;
-
-        // The name is compared as well, so asking for the same output after the list has been
-        // renumbered is not read as a request to move to whatever now sits at that index.
-        if (AudioContext.s_sampleRate == sampleRate &&
-            AudioContext.s_channels == channels &&
-            AudioContext.s_periodSizeInFrames == periodSizeInFrames &&
-            AudioContext.s_deviceIndex == requestedDevice &&
-            AudioContext.s_deviceName == requestedName)
+        if (sameSettings)
             return;
 
         Deinitialize();
@@ -390,6 +481,7 @@ public static class AudioContext
     /// </summary>
     public static void Deinitialize()
     {
+        FinishOpening(wait: true);
         if (s_audioContext == IntPtr.Zero)
             return;
 
@@ -424,6 +516,7 @@ public static class AudioContext
         // for, and it has to run to completion whether or not there is anything to hear it on.
         AudioMixer.TickTransitions();
 
+        FinishOpening(wait: false);
         if (s_audioContext == IntPtr.Zero)
             return;
 

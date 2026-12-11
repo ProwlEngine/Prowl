@@ -61,6 +61,46 @@ public abstract partial class GraphicsDevice : IDisposable
     public abstract Swapchain? MainSwapchain { get; }
 
     /// <summary>
+    /// Creates the main swapchain of a device that was created without one, so the device can be created before the
+    /// window it presents to. The device must have been created able to present, which for Vulkan means
+    /// <see cref="VulkanDeviceOptions.Presentable"/>.
+    /// </summary>
+    /// <param name="description">The swapchain to create.</param>
+    /// <returns>The new main swapchain, which <see cref="MainSwapchain"/> returns from then on.</returns>
+    /// <exception cref="InvalidOperationException">The device already has a main swapchain, or was not created able to present.</exception>
+    /// <exception cref="RenderException">The device's queues cannot present to the surface.</exception>
+    public Swapchain CreateMainSwapchain(in SwapchainDescription description)
+    {
+        if (MainSwapchain != null)
+            throw new InvalidOperationException("The device already has a main swapchain.");
+        return CreateMainSwapchainCore(description);
+    }
+
+    /// <summary>Creates the main swapchain once <see cref="CreateMainSwapchain"/> has checked there is none yet.</summary>
+    private protected abstract Swapchain CreateMainSwapchainCore(in SwapchainDescription description);
+
+    /// <summary>
+    /// Creates the window system's surface for a swapchain now, on the calling thread, so the swapchain can then be
+    /// created on another thread. Some window systems only let the surface be made on the thread that owns the window,
+    /// such as AppKit on macOS, which wants the main thread, while creating the swapchain itself can be done anywhere.
+    /// </summary>
+    /// <param name="source">The window to present to.</param>
+    /// <returns>
+    /// A source for the same window whose next swapchain on this device, such as one made by
+    /// <see cref="CreateMainSwapchain"/>, takes the surface made here. Any swapchain after that makes its own, as
+    /// <paramref name="source"/> does.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">The device was not created able to present.</exception>
+    public SwapchainSource CreateSurface(SwapchainSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return CreateSurfaceCore(source);
+    }
+
+    /// <summary>Creates the surface once <see cref="CreateSurface"/> has checked its argument.</summary>
+    private protected abstract SwapchainSource CreateSurfaceCore(SwapchainSource source);
+
+    /// <summary>
     /// Optional features this device supports.
     /// </summary>
     public abstract GraphicsDeviceFeatures Features { get; }
