@@ -232,6 +232,7 @@ public class ScriptCompilationTests : EditorTestHarness
         ScriptCompiler.CompileResult reopened = ScriptCompiler.CompileAll(Project);
         Assert.True(reopened.Success);
         Assert.False(reopened.RequiresReload);
+        Assert.Equal(2, reopened.CachedAssemblies);
 
         WriteScript("Stable.cs", "public static class Stable { public static int V() => 2; }");
         RoslynScriptBackend.Reset();

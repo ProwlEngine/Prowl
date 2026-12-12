@@ -53,6 +53,7 @@ internal static class RoslynScriptBackend
         public MetadataReference? SelfReference;    // this unit's image as a reference, for dependents
         public bool Recompiled;                     // false when the unit was unchanged and skipped
         public string? Fingerprint;                 // what the build on disk was made from, when it is cached there
+        public bool FromCache;                      // taken from the build on disk instead of compiling
         public byte[]? ReferenceImage;              // the unwoven image dependents compile against, when weaving changed it
     }
 
@@ -179,6 +180,7 @@ internal static class RoslynScriptBackend
             string? fingerprint = cachedImage == null ? null
                 : Fingerprint(unit, optimization, parseOptions, currentHashes, references, analyzerKeys, weavers);
             string[] scripts = [.. unit.Scripts.Select(Path.GetFullPath)];
+            bool fromCache = false;
             if (state == null && fingerprint != null && LoadCache(cachedImage!, fingerprint) is ({ } cachedBytes, var cachedRef))
             {
                 MetadataReference[] refs = [.. references];
@@ -191,6 +193,7 @@ internal static class RoslynScriptBackend
                 };
                 s_refKeys.AddOrUpdate(state.SelfReference, fingerprint);
                 s_states[stateKey] = state;
+                fromCache = true;
             }
 
             // 2. Whole unit skip: unchanged source + references since the last successful compile.
@@ -207,6 +210,7 @@ internal static class RoslynScriptBackend
                     Diagnostics = state.Diagnostics,
                     SelfReference = state.SelfReference,
                     Recompiled = false,
+                    FromCache = fromCache,
                     Fingerprint = fingerprint,
                     ReferenceImage = state.ReferenceImage,
                 };

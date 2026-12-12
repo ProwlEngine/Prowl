@@ -35,6 +35,8 @@ public static partial class ScriptCompiler
         public string Errors;
         /// <summary> Whether at least one assembly was rebuilt and requires a hot-reload. </summary>
         public bool RequiresReload;   // true when script assemblies were rebuilt and need a hot-reload
+        /// <summary> How many assemblies were taken from builds an earlier editor left on disk. </summary>
+        public int CachedAssemblies;
         /// <summary> Every compiler and analyzer error and warning, structured. </summary>
         public List<CompileDiagnostic> Diagnostics;
     }
@@ -186,6 +188,7 @@ public static partial class ScriptCompiler
         var peerRefs = new Dictionary<string, Microsoft.CodeAnalysis.MetadataReference>(StringComparer.OrdinalIgnoreCase);
         var peerPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool anyRecompiled = false;
+        int cached = 0;
         var warned = new HashSet<string>();
         void Warn(string message)
         {
@@ -248,6 +251,8 @@ public static partial class ScriptCompiler
                 return new CompileResult { Success = false, Output = output.ToString(), Errors = errors.ToString(), Diagnostics = diagnostics };
             }
 
+            if (outcome.FromCache) cached++;
+
             // Skip the write when the unit was unchanged, unless the file went missing.
             string dllPath = outputPath(unit);
             if (outcome.Recompiled || !File.Exists(dllPath))
@@ -264,7 +269,7 @@ public static partial class ScriptCompiler
         }
 
         // Nothing actually rebuilt (a spurious or no-op recompile) means there is nothing to reload.
-        return new CompileResult { Success = true, Output = output.ToString(), Errors = errors.ToString(), RequiresReload = anyRecompiled, Diagnostics = diagnostics };
+        return new CompileResult { Success = true, Output = output.ToString(), Errors = errors.ToString(), RequiresReload = anyRecompiled, CachedAssemblies = cached, Diagnostics = diagnostics };
     }
 
     // Names the assembly a missing type is in, when the assembly definition only lacks a reference to it.
