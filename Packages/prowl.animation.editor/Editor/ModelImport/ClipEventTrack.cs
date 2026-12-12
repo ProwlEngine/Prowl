@@ -62,7 +62,7 @@ internal sealed partial class ClipEventTrack
         float start, float duration, float playhead, Action<float> scrub)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
-        List<ClipEvent> events = ModelImportOverrides.ReadEvents(ModelImportOverrides.ReadClipBlock(settings, clipName));
+        List<ClipEvent> events = AnimationImportOverrides.ReadEvents(AnimationImportOverrides.ReadClipBlock(settings, clipName));
         if (_selected >= events.Count) _selected = -1;
 
         duration = MathF.Max(duration, 1e-3f);
@@ -71,7 +71,7 @@ internal sealed partial class ClipEventTrack
         foreach (Placed p in placed) lanes = Math.Max(lanes, p.Lane + 1);
         float height = Pad * 2f + Math.Max(2, lanes) * LaneHeight;
 
-        void Write() => ModelImportOverrides.WriteEvents(settings, clipName, events);
+        void Write() => AnimationImportOverrides.WriteEvents(settings, clipName, events);
         float TimeAt(float x) => start + Math.Clamp(x / _width, 0f, 1f) * duration;
 
         ElementBuilder track = paper.Box($"{id}_track").Height(height)
