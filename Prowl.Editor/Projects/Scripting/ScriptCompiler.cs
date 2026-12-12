@@ -362,6 +362,7 @@ public static partial class ScriptCompiler
             return ([], $"Assembly definition name(s) reserved for the default assemblies: {string.Join(", ", clashing)}");
 
         var activeDefines = new HashSet<string>(defines ?? EditorDefines, StringComparer.OrdinalIgnoreCase);
+        activeDefines.UnionWith(InstalledPackageDefines(project));
 
         var units = new List<CompilationUnit>();
         var byName = new Dictionary<string, CompilationUnit>(StringComparer.OrdinalIgnoreCase);
@@ -376,7 +377,7 @@ public static partial class ScriptCompiler
         var asmdefUnits = new List<(AsmDefFile file, CompilationUnit unit)>();
         foreach (AsmDefFile file in asmdefs)
         {
-            if (!EvaluateDefineConstraints(file.Definition.DefineConstraints, activeDefines))
+            if (!file.Definition.ConstraintsMet(activeDefines))
                 continue;
 
             var unit = new CompilationUnit
@@ -731,24 +732,13 @@ public static partial class ScriptCompiler
             .Any(s => s.Equals("Editor", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Evaluates asmdef define constraints (supports "SYMBOL" and "!SYMBOL").</summary>
-    private static bool EvaluateDefineConstraints(List<string> constraints, HashSet<string> defined)
-    {
-        foreach (string raw in constraints)
-        {
-            string c = raw.Trim();
-            if (c.Length == 0) continue;
-            if (c.StartsWith('!'))
-            {
-                if (defined.Contains(c[1..])) return false;
-            }
-            else if (!defined.Contains(c))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
+    // Only for asmdef defineConstraints, so an assembly can build on a package that may not be installed.
+    private static IEnumerable<string> InstalledPackageDefines(Project project)
+        => Directory.Exists(project.PackagesPath)
+            ? Directory.EnumerateDirectories(project.PackagesPath)
+                .Where(folder => File.Exists(Path.Combine(folder, "package.json")))
+                .Select(folder => Packages.PackageInfo.DefineOf(Path.GetFileName(folder)))
+            : [];
 
     internal static string GetVersionDefine()
     {

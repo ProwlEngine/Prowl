@@ -130,6 +130,28 @@ public class PackageCompileTests : EditorTestHarness
         Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
     }
 
+    // A bridge to an optional package builds only while that package is installed.
+    [Fact]
+    public void AsmdefConstrainedOnAPackageCompilesOnlyWithThatPackage()
+    {
+        string bridge = Package("com.acme.bridge");
+        new AssemblyDefinition { Name = "Acme.Bridge", References = ["Acme.Lib"], DefineConstraints = [PackageInfo.DefineOf("com.acme.lib")] }
+            .WriteToFile(Path.Combine(bridge, "Acme.Bridge.asmdef"));
+        File.WriteAllText(Path.Combine(bridge, "Bridge.cs"), "public static class Bridge { public static int Value => Lib.Value; }");
+
+        ScriptCompiler.CompileResult without = ScriptCompiler.CompileAll(Project);
+        Assert.True(without.Success, $"Compile failed:\n{without.Errors}\n{without.Output}");
+        Assert.DoesNotContain(ScriptCompiler.GetEditorAssemblyPaths(Project), p => p.EndsWith("Acme.Bridge.dll"));
+
+        string lib = Package("com.acme.lib");
+        new AssemblyDefinition { Name = "Acme.Lib" }.WriteToFile(Path.Combine(lib, "Acme.Lib.asmdef"));
+        File.WriteAllText(Path.Combine(lib, "Lib.cs"), "public static class Lib { public const int Value = 3; }");
+
+        ScriptCompiler.CompileResult with = ScriptCompiler.CompileAll(Project);
+        Assert.True(with.Success, $"Compile failed:\n{with.Errors}\n{with.Output}");
+        Assert.Contains(ScriptCompiler.GetEditorAssemblyPaths(Project), p => p.EndsWith("Acme.Bridge.dll"));
+    }
+
     [Fact]
     public void ScriptsInAFolderThatIsNotAPackageAreNotCompiled()
     {
