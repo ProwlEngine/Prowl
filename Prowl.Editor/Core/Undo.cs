@@ -140,7 +140,22 @@ public static class EditorUtility
     internal static void MarkAssetDirty(Guid asset) => s_dirtyAssets.Add(asset);
 
     /// <summary>Marks an asset as no longer having unsaved changes, once it was saved.</summary>
-    public static void ClearAssetDirty(Guid asset) => s_dirtyAssets.Remove(asset);
+    internal static void ClearAssetDirty(Guid asset) => s_dirtyAssets.Remove(asset);
+
+    /// <summary>Writes an asset to its file and clears its dirty mark. False if it could not be saved.</summary>
+    public static bool SaveAsset(Asset asset)
+    {
+        if (EditorAssetBackend.Instance?.SaveAsset(asset) != true) return false;
+        ClearAssetDirty(asset.AssetID);
+        return true;
+    }
+
+    /// <summary>Puts an asset back to its saved version and drops its undo steps, which would put the edits back.</summary>
+    public static void RevertAsset(Asset asset)
+    {
+        EditorAssetBackend.Instance?.RevertToSaved(asset);
+        Undo.DropAsset(asset.AssetID);
+    }
 
     /// <summary>Hooks the dirty asset set into Ctrl+S and the unsaved changes prompt.</summary>
     internal static void RegisterSaveHooks()
@@ -1172,7 +1187,7 @@ public static class Undo
     }
 
     /// <summary>Drops every step with a record owned by the asset, and its dirty mark. For an asset changed outside the editor.</summary>
-    public static void DropAsset(Guid asset)
+    internal static void DropAsset(Guid asset)
     {
         EditorUtility.ClearAssetDirty(asset);
         bool Owned(Record r) => r.Owners.Any(o => o.AssetId == asset && o.Kind is UndoOwner.OwnerKind.Asset or UndoOwner.OwnerKind.AssetFile)
