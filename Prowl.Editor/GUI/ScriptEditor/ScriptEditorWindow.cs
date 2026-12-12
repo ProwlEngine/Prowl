@@ -133,7 +133,7 @@ public sealed class ScriptEditorPreferences : EditorPreferences
 
     public override void OnGUI(Paper paper, float width)
     {
-        PreferencesPanel.FontRow(paper, "se_font", "Font",
+        EditorGUI.FontRow(paper, "se_font", "Font",
             [("", "Editor Mono Font"), (EditorApplication.BundledMonoFontName, EditorApplication.BundledMonoFontName)],
             Font, v =>
             {
@@ -152,7 +152,7 @@ public sealed class ScriptEditorPreferences : EditorPreferences
             {
                 Origami.Dropdown(paper, "se_scheme_v", index, i => SetScheme(names[i]), names).Show();
                 Origami.IconButton(paper, "se_scheme_dup", EditorIcons.Copy_I, () =>
-                        PreferencesPanel.PromptName("Duplicate Colour Scheme", scheme.Name + " Copy", name =>
+                        EditorGUI.PromptName("Duplicate Colour Scheme", scheme.Name + " Copy", name =>
                         {
                             CodeColorSchemes.Save(scheme.Clone(name));
                             SetScheme(name);
