@@ -156,6 +156,10 @@ public struct ModelImporterSettings
     /// </summary>
     public IFileResolver? FileResolver;
 
+    /// <summary>
+    /// Settings per <see cref="IModelImportExtension"/>, by its key. An extension with no entry takes its defaults.
+    /// </summary>
+    public Dictionary<string, object>? Extensions;
 
     public ModelImporterSettings() { }
 }
@@ -229,6 +233,9 @@ public class ModelImportResult
 
     /// <summary>The rig the model's clips play on, or null when it has no bones and no animation.</summary>
     public Avatar? Avatar;
+
+    /// <summary>What the <see cref="IModelImportExtension"/>s added, in order.</summary>
+    public List<ModelSubAsset> SubAssets = [];
 }
 
 /// <summary>How a model's rig is built on import.</summary>

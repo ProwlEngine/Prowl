@@ -282,6 +282,19 @@ public static class RuntimeImporters
 
     public static RuntimeImporter? For(string path)
         => s_byExtension.TryGetValue(Path.GetExtension(path), out RuntimeImporter? importer) ? importer : null;
+
+    private static readonly ConcurrentDictionary<string, IModelImportExtension> s_modelExtensions = new(StringComparer.Ordinal);
+
+    /// <summary>Runs <paramref name="extension"/> on every model import, in place of any before it with its key.</summary>
+    public static void AddModelExtension(IModelImportExtension extension) => s_modelExtensions[extension.Key] = extension;
+
+    /// <summary>Removes <paramref name="extension"/>, if it is still the one for its key.</summary>
+    public static void RemoveModelExtension(IModelImportExtension extension)
+        => s_modelExtensions.TryRemove(new KeyValuePair<string, IModelImportExtension>(extension.Key, extension));
+
+    /// <summary>The model import extensions, in the order they run: by key.</summary>
+    public static IReadOnlyList<IModelImportExtension> ModelExtensions
+        => [.. s_modelExtensions.Values.OrderBy(extension => extension.Key, StringComparer.Ordinal)];
 }
 
 /// <summary>
@@ -345,6 +358,7 @@ internal sealed class ModelRuntimeImporter : RuntimeImporter
         foreach (Material material in result.Materials) context.AddSubAsset(material.Name, material);
         foreach (AnimationClip clip in result.Animations) context.AddSubAsset(clip.Name, clip);
         if (result.Avatar.IsValid()) context.AddSubAsset("Avatar", result.Avatar);
+        foreach (ModelSubAsset sub in result.SubAssets) context.AddSubAsset(sub.Name, sub.Asset);
 
         var prefab = new PrefabAsset { InstanceType = PrefabInstanceType.Model };
         if (result.RootGO.IsValid()) prefab.GameObjectData = Serializer.Serialize(typeof(object), result.RootGO);

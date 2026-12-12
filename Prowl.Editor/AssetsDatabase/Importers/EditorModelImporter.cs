@@ -94,6 +94,9 @@ public class EditorModelImporter : AssetImporter
             for (int i = 0; i < data.Animations.Count; i++)
                 ctx.AddSubAsset(data.Animations[i].Name ?? $"Animation_{i}", data.Animations[i], SubAssetIdentity.Order);
 
+            foreach (ModelSubAsset sub in data.SubAssets)
+                ctx.AddSubAsset(string.IsNullOrWhiteSpace(sub.Asset.Name) ? sub.Name : sub.Asset.Name, sub.Asset, SubAssetIdentity.Order);
+
             // Model-referenced textures are already resolved by this point: an external one is the database's
             // texture, and an embedded one is registered as a sub-asset, both by EditorModelTextureResolver
             // while ModelImporter.Import() ran above.

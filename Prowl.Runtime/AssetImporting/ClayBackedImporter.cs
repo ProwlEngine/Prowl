@@ -277,6 +277,9 @@ internal static class ClayBackedImporter
             animator.Clips = [.. animations];
         }
 
+        var subAssets = new List<ModelSubAsset>();
+        RunExtensions(clayModel, nodeGOs, rootGO, modelName, settings, subAssets);
+
         return new ModelImportResult
         {
             RootGO = rootGO,
@@ -284,7 +287,27 @@ internal static class ClayBackedImporter
             Materials = materials,
             Animations = animations,
             Avatar = avatar,
+            SubAssets = subAssets,
         };
+    }
+
+    private static void RunExtensions(Model model, GameObject[] nodes, GameObject root, string modelName,
+        ModelImporterSettings settings, List<ModelSubAsset> subAssets)
+    {
+        foreach (IModelImportExtension extension in RuntimeImporters.ModelExtensions)
+        {
+            try
+            {
+                object own = settings.Extensions != null && settings.Extensions.TryGetValue(extension.Key, out object? stored) && stored != null
+                    ? stored
+                    : extension.CreateSettings();
+                extension.OnImported(new ModelImportContext(model, nodes, root, modelName, settings, own, subAssets));
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[Model] The '{extension.Key}' import extension failed on '{modelName}': {ex.Message}");
+            }
+        }
     }
 
     private static readonly System.Text.RegularExpressions.Regex s_lodName = new(@"^(.*?)[_\-\s]?LOD(\d+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
