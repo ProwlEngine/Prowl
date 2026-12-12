@@ -42,7 +42,7 @@ internal static class ScriptWorkspaces
     /// <summary>The workspace a script belongs to, and whether it is the real unit or the fallback.</summary>
     public static CSharpWorkspace Get(string scriptPath, out bool isFallback)
     {
-        if (!ScriptAssemblyManager.IsCompiling && ScriptEditors.ContextOf(scriptPath) is { } context)
+        if (!ScriptAssemblyManager.IsCompiling && ScriptContext.Of(scriptPath) is { } context)
         {
             isFallback = false;
             return Sync(context).Workspace;
@@ -51,7 +51,7 @@ internal static class ScriptWorkspaces
         isFallback = true;
         if (!s_entries.TryGetValue(FallbackKey, out Entry? fallback))
         {
-            fallback = new Entry { Workspace = new CSharpWorkspace(assemblyName: "Scripts") { Analyzers = ScriptEditors.Analyzers } };
+            fallback = new Entry { Workspace = new CSharpWorkspace(assemblyName: "Scripts") { Analyzers = ScriptContext.Analyzers } };
             if (s_style != null) fallback.Workspace.SetOptions(s_style);
             fallback.Workspace.SetPreprocessorSymbols(ScriptCompiler.EditorDefines);
             s_entries[FallbackKey] = fallback;
@@ -67,7 +67,7 @@ internal static class ScriptWorkspaces
         {
             if (key == FallbackKey) continue;
             string? any = entry.Scripts.FirstOrDefault(File.Exists);
-            if (any != null && ScriptEditors.ContextOf(any) is { } context)
+            if (any != null && ScriptContext.Of(any) is { } context)
                 Sync(context);
         }
         Refreshed?.Invoke();
@@ -77,7 +77,7 @@ internal static class ScriptWorkspaces
     {
         if (!s_entries.TryGetValue(context.UnitName, out Entry? entry))
         {
-            entry = new Entry { Workspace = new CSharpWorkspace(context.References, context.UnitName) { Analyzers = ScriptEditors.Analyzers } };
+            entry = new Entry { Workspace = new CSharpWorkspace(context.References, context.UnitName) { Analyzers = ScriptContext.Analyzers } };
             if (s_style != null) entry.Workspace.SetOptions(s_style);
             s_entries[context.UnitName] = entry;
         }

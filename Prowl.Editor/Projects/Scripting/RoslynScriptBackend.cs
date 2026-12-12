@@ -23,7 +23,15 @@ namespace Prowl.Editor.Projects.Scripting;
 
 /// <summary>What the last editor compile of one unit used, so the code editor sees the same project.</summary>
 public sealed record ScriptContext(string UnitName, MetadataReference[] References, string[] Scripts,
-    CSharpCompilationOptions Options, CSharpParseOptions ParseOptions);
+    CSharpCompilationOptions Options, CSharpParseOptions ParseOptions)
+{
+    /// <summary>Prowl's script safety analyzers.</summary>
+    public static ImmutableArray<DiagnosticAnalyzer> Analyzers => RoslynScriptBackend.s_scriptAnalyzers;
+
+    /// <summary>What the open project's last compile used for the assembly that owns a script, or null before it has compiled.</summary>
+    public static ScriptContext? Of(string scriptPath)
+        => Project.Current is { } project && RoslynScriptBackend.TryGetScriptContext(project.RootPath, scriptPath, out ScriptContext? context) ? context : null;
+}
 
 /// <summary>
 /// Compiles a user assembly in process with Roslyn instead of shelling out to `dotnet build`. Emits to

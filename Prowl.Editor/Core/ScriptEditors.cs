@@ -2,12 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
-using System.Collections.Immutable;
-
-using Microsoft.CodeAnalysis.Diagnostics;
-
 using Prowl.Editor.Projects;
-using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Utils;
 
 namespace Prowl.Editor.Core;
@@ -35,11 +30,4 @@ public static class ScriptEditors
 
     private static bool TryOpen(string path, int line = 0, int column = 1)
         => Opener?.Invoke(path, line, column) == true || ExternalTools.OpenScript(path, Math.Max(line, 1), column);
-
-    /// <summary>Prowl's script safety analyzers.</summary>
-    public static ImmutableArray<DiagnosticAnalyzer> Analyzers => RoslynScriptBackend.s_scriptAnalyzers;
-
-    /// <summary>What the open project's last compile used for the assembly that owns a script, or null before it has compiled.</summary>
-    public static ScriptContext? ContextOf(string scriptPath)
-        => Project.Current is { } project && RoslynScriptBackend.TryGetScriptContext(project.RootPath, scriptPath, out ScriptContext? context) ? context : null;
 }
