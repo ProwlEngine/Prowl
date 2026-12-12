@@ -1338,6 +1338,42 @@ public static partial class CliEditorCommands
         throw new CliException("Give --search text or --type name.");
     }
 
+    // ================================================================
+    //  Packages
+    // ================================================================
+
+    public enum PackageAction { List, Add, Remove }
+
+    [CliCommand("package", "Lists the project's packages, or adds or removes one and waits for it. Engine packages are added by name, such as prowl.xr")]
+    public static async Task<object> Package(
+        [CliArg("action")] PackageAction action = PackageAction.List,
+        [CliArg("name", "Package name, or a source such as prowl:prowl.xr or a git url, for add")] string name = "",
+        [CliArg("version", "Version to add, the latest by default")] string version = "")
+    {
+        Packages.PackageManager manager = Packages.PackageManager.Instance ?? throw new CliException("No project is open.");
+        if (action == PackageAction.List)
+            return manager.Packages.Select(p => new { name = p.Name, version = p.Version, source = p.Spec, problem = p.Problem }).ToList();
+
+        if (name.Length == 0) throw new CliException("Give --name.");
+        Packages.PackageOperation operation = action == PackageAction.Add
+            ? manager.Add(name.Contains(':') ? name : "prowl:" + name, version.Length > 0 ? version : null)
+            : manager.Remove(name);
+
+        long since = LogHistory.NextSeq;
+        await operation.Completion;
+        if (!await CliServer.WaitUntil(() => !ScriptAssemblyManager.IsCompiling, TimeSpan.FromMinutes(5)))
+            throw new CliException("The package changed but scripts are still compiling.");
+
+        if (operation.State != Packages.PackageOperationState.Succeeded)
+            throw new CliException(operation.Error ?? $"The package operation ended as {operation.State}.");
+        return new
+        {
+            package = operation.InstalledName ?? name,
+            warnings = operation.Warnings,
+            errors = LogHistory.Since(since, s => s is LogSeverity.Error or LogSeverity.Exception, 50).Select(e => e.Message).ToList(),
+        };
+    }
+
     [CliCommand("importer", "Shows an asset's import settings, or merges --values into them and reimports. Nested keys use dots, such as animation.clips.Fire.loop")]
     public static async Task<object> Importer(
         [CliArg("target", "Asset ref")] string target,
