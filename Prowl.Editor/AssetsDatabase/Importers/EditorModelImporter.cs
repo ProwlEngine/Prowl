@@ -21,6 +21,11 @@ public class EditorModelImporter : AssetImporter
     // 12: Clay negates X instead of Z, so models face +Z as authored, and cameras and lights sit on a child.
     // 13: only cameras and spot lights sit on a turned child, directional and point lights stay on the node.
     private const int BaseVersion = 19;
+
+    /// <summary>The settings the model importer stored at the top level before they moved under "animation".</summary>
+    private static readonly string[] s_legacyAnimationKeys =
+        ["importAnimations", "loopAnimations", "rigType", "animationSampleRate", "compressAnimations", "clips", "humanoidMap"];
+    private const string AnimationKey = "animation";
     /// <summary> The importer's own base version plus the SDF settings' version, so changing those reimports every model. </summary>
     public override int Version => BaseVersion + MeshSDFImport.Version;
 
@@ -43,6 +48,7 @@ public class EditorModelImporter : AssetImporter
             if (ctx.Settings != null)
             {
                 EchoObject s = ctx.Settings;
+                UpgradeSettings(s);
                 importSettings.GenerateNormals = !s.TryGet("generateNormals", out EchoObject? gn) || gn.BoolValue;
                 importSettings.GenerateSmoothNormals = !s.TryGet("generateSmoothNormals", out EchoObject? gsn) || gsn.BoolValue;
                 importSettings.SmoothNormalsAngleDeg = s.TryGet("smoothNormalsAngle", out EchoObject? sna) ? sna.FloatValue : 80f;
@@ -50,7 +56,6 @@ public class EditorModelImporter : AssetImporter
                 importSettings.CalculateTangentSpace = !s.TryGet("calculateTangents", out EchoObject? ct) || ct.BoolValue;
                 importSettings.UnitScale = s.TryGet("unitScale", out EchoObject? us) ? us.FloatValue : 1.0f;
                 importSettings.ImportMaterials = !s.TryGet("importMaterials", out EchoObject? im) || im.BoolValue;
-                importSettings.ImportAnimations = !s.TryGet("importAnimations", out EchoObject? ia) || ia.BoolValue;
                 importSettings.ImportBlendShapes = !s.TryGet("importBlendShapes", out EchoObject? ibs) || ibs.BoolValue;
                 importSettings.OptimizeMeshes = s.TryGet("optimizeMeshes", out EchoObject? om) && om.BoolValue;
                 importSettings.OptimizeHierarchy = s.TryGet("optimizeHierarchy", out EchoObject? oh) && oh.BoolValue;
@@ -59,15 +64,8 @@ public class EditorModelImporter : AssetImporter
                 importSettings.SceneIndex = s.TryGet("sceneIndex", out EchoObject? si) ? si.IntValue : -1;
                 importSettings.ImportCameras = !s.TryGet("importCameras", out EchoObject? ic) || ic.BoolValue;
                 importSettings.ImportLights = !s.TryGet("importLights", out EchoObject? il) || il.BoolValue;
-                importSettings.LoopAnimations = !s.TryGet("loopAnimations", out EchoObject? la) || la.BoolValue;
-                importSettings.RigType = (ModelRigType)(s.TryGet("rigType", out EchoObject? rt) ? rt.IntValue : (int)ModelRigType.Generic);
-                importSettings.AnimationSampleRate = s.TryGet("animationSampleRate", out EchoObject? asr) ? asr.FloatValue : 0f;
-                // Humanoid clips are baked to full precision muscle values, so compressing them first only adds error.
-                importSettings.CompressAnimations = importSettings.RigType != ModelRigType.Humanoid
-                    && (!s.TryGet("compressAnimations", out EchoObject? ca) || ca.BoolValue);
-                importSettings.ClipOverrides = ModelImportOverrides.ReadClips(s);
                 importSettings.MaterialResolver = new ExtractedMaterialResolver(s);
-                importSettings.HumanoidBoneMap = ModelImportOverrides.ReadHumanoidMap(s);
+                importSettings.Extensions = ReadExtensionSettings(s);
                 // Off by default (slow; some models ship their own UV2). The importer runs the
                 // unwrap in its post-process so the baked UV2 is captured before serialization.
                 importSettings.GenerateLightmapUVs = s.TryGet("generateLightmapUVs", out EchoObject? glu) && glu.BoolValue;
@@ -87,12 +85,6 @@ public class EditorModelImporter : AssetImporter
 
             for (int i = 0; i < data.Materials.Count; i++)
                 ctx.AddSubAsset(data.Materials[i].Name ?? $"Material_{i}", data.Materials[i], SubAssetIdentity.Order);
-
-            if (data.Avatar.IsValid())
-                ctx.AddSubAsset(data.Avatar.Name ?? "Avatar", data.Avatar, SubAssetIdentity.Order);
-
-            for (int i = 0; i < data.Animations.Count; i++)
-                ctx.AddSubAsset(data.Animations[i].Name ?? $"Animation_{i}", data.Animations[i], SubAssetIdentity.Order);
 
             foreach (ModelSubAsset sub in data.SubAssets)
                 ctx.AddSubAsset(string.IsNullOrWhiteSpace(sub.Asset.Name) ? sub.Name : sub.Asset.Name, sub.Asset, SubAssetIdentity.Order);
@@ -130,6 +122,45 @@ public class EditorModelImporter : AssetImporter
             Debug.LogError($"Failed to import model: {ctx.AbsolutePath}\n{ex.Message}");
             return false;
         }
+    }
+
+    /// <summary>
+    /// Moves the animation settings older metas kept at the top level under "animation". Once that block exists it
+    /// wins, and any top level copy left by an apply that merged over the old meta is dropped.
+    /// </summary>
+    public override void UpgradeSettings(EchoObject settings)
+    {
+        if (settings.TagType != EchoType.Compound) return;
+        bool hasBlock = settings.TryGet(AnimationKey, out EchoObject? block);
+        foreach (string key in s_legacyAnimationKeys)
+        {
+            if (!settings.TryGet(key, out EchoObject? value)) continue;
+            settings.Remove(key);
+            if (hasBlock) continue;
+            if (block == null) settings[AnimationKey] = block = EchoObject.NewCompound();
+            block[key] = value;
+        }
+    }
+
+    /// <summary>The settings of each model import extension, read from the block under its key.</summary>
+    private static Dictionary<string, object>? ReadExtensionSettings(EchoObject settings)
+    {
+        Dictionary<string, object>? result = null;
+        foreach (IModelImportExtension extension in RuntimeImporters.ModelExtensions)
+        {
+            if (!settings.TryGet(extension.Key, out EchoObject? block) || block.TagType != EchoType.Compound) continue;
+            object defaults = extension.CreateSettings();
+            try
+            {
+                if (Serializer.Deserialize(block, defaults.GetType()) is { } read)
+                    (result ??= [])[extension.Key] = read;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[Model] The '{extension.Key}' import settings could not be read, so the defaults are used: {ex.Message}");
+            }
+        }
+        return result;
     }
 
     /// <summary>
@@ -176,11 +207,6 @@ public class EditorModelImporter : AssetImporter
         s["unitScale"] = new EchoObject(1.0f);
         s["importCameras"] = new EchoObject(true);
         s["importLights"] = new EchoObject(true);
-        s["loopAnimations"] = new EchoObject(true);
-        s["rigType"] = new EchoObject((int)ModelRigType.Generic);
-        s["animationSampleRate"] = new EchoObject(0f);
-        s["compressAnimations"] = new EchoObject(true);
-        s[ModelImportKeys.Clips] = EchoObject.NewCompound();
         s[ModelImportKeys.MaterialRemap] = EchoObject.NewCompound();
         s["generateLightmapUVs"] = new EchoObject(false);
         s["generateLods"] = new EchoObject(true);
