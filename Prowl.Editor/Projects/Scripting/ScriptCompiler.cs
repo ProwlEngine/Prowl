@@ -60,6 +60,7 @@ public static partial class ScriptCompiler
 
         public string CsprojPath = "";
         public string OutputDllPath = "";
+        public string? Precompiled;   // the bundled dll used instead of compiling, when everything it references is precompiled too
     }
 
     // ================================================================
@@ -232,10 +233,11 @@ public static partial class ScriptCompiler
                 if (dependencies.Any(d => d.Result is not { Outcome.Image: not null }))
                     return ((RoslynScriptBackend.CompileOutcome, bool)?)null;
 
-                RoslynScriptBackend.CompileOutcome outcome = RoslynScriptBackend.Compile($"{project.RootPath}::{unit.Name}{stateSuffix}", unit, optimization, peerRefs,
-                    nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
-                    analyzers, weavers.Target.Properties, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])],
-                    stateSuffix.Length == 0 ? outputPath(unit) : null, projectAssemblies);
+                RoslynScriptBackend.CompileOutcome outcome = unit.Precompiled != null ? UsePrecompiled(unit, outputPath(unit))
+                    : RoslynScriptBackend.Compile($"{project.RootPath}::{unit.Name}{stateSuffix}", unit, optimization, peerRefs,
+                        nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
+                        analyzers, weavers.Target.Properties, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])],
+                        stateSuffix.Length == 0 ? outputPath(unit) : null, projectAssemblies);
                 if (outcome.Image == null) return (outcome, false);
 
                 // Written before dependents start, since their weavers read it from disk. Skipped when unchanged, unless missing.
@@ -299,6 +301,17 @@ public static partial class ScriptCompiler
 
         // Nothing actually rebuilt (a spurious or no-op recompile) means there is nothing to reload.
         return new CompileResult { Success = true, Output = output.ToString(), Errors = errors.ToString(), RequiresReload = anyRecompiled, CachedAssemblies = cached, Diagnostics = diagnostics };
+    }
+
+    // Taken as is; only a changed file counts as rebuilt, so an unchanged bundle reloads nothing.
+    private static RoslynScriptBackend.CompileOutcome UsePrecompiled(CompilationUnit unit, string dllPath)
+    {
+        byte[] image = File.ReadAllBytes(unit.Precompiled!);
+        bool same = File.Exists(dllPath) && new FileInfo(dllPath).Length == image.Length && File.ReadAllBytes(dllPath).AsSpan().SequenceEqual(image);
+        return new RoslynScriptBackend.CompileOutcome
+        {
+            Image = image, Diagnostics = [], SelfReference = RoslynScriptBackend.FileReference(unit.Precompiled!), Recompiled = !same,
+        };
     }
 
     // Names the assembly a missing type is in, when the assembly definition only lacks a reference to it.
@@ -547,6 +560,13 @@ public static partial class ScriptCompiler
         (List<CompilationUnit>? ordered, string? cycle) = TopologicalSort(units, byName);
         if (cycle != null)
             return ([], $"Cyclic assembly references detected: {cycle}");
+
+        // A package from the editor's bundle carries its dlls. One built against a package since compiled from source compiles too.
+        foreach (CompilationUnit unit in ordered)
+            if (unit.Source != null && Project.IsInside(unit.Source.FilePath, project.PackagesPath)
+                && Path.Combine(unit.Source.Directory, unit.Name + ".dll") is var dll && File.Exists(dll)
+                && unit.AssemblyReferences.All(r => byName[r].Precompiled != null))
+                unit.Precompiled = dll;
 
         return (ordered, null);
     }

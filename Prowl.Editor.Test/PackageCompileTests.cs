@@ -152,6 +152,30 @@ public class PackageCompileTests : EditorTestHarness
         Assert.Contains(ScriptCompiler.GetEditorAssemblyPaths(Project), p => p.EndsWith("Acme.Bridge.dll"));
     }
 
+    // A bundled package's dll is used as is, until a package it references is compiled from source.
+    [Fact]
+    public void BundledDllsAreUsedOnlyWhileTheirReferencesArePrecompiled()
+    {
+        string lib = Package("com.acme.lib");
+        new AssemblyDefinition { Name = "Acme.Lib" }.WriteToFile(Path.Combine(lib, "Acme.Lib.asmdef"));
+        File.WriteAllText(Path.Combine(lib, "Lib.cs"), "public static class Lib { public const int Value = 3; }");
+        Emit(Path.Combine(lib, "Acme.Lib.dll"), "Acme.Lib", "public static class Lib { public const int Value = 3; public const int Bundled = 1; }");
+        string user = Package("com.acme.user");
+        new AssemblyDefinition { Name = "Acme.User", References = ["Acme.Lib"] }.WriteToFile(Path.Combine(user, "Acme.User.asmdef"));
+        File.WriteAllText(Path.Combine(user, "User.cs"), "public static class User { public static int Value => Lib.Value; }");
+        Emit(Path.Combine(user, "Acme.User.dll"), "Acme.User", "public static class User { public static int Value => 3; }");
+
+        ScriptCompiler.CompileResult bundled = ScriptCompiler.CompileAll(Project);
+        Assert.True(bundled.Success, $"Compile failed:\n{bundled.Errors}\n{bundled.Output}");
+        Assert.Equal(File.ReadAllBytes(Path.Combine(lib, "Acme.Lib.dll")), File.ReadAllBytes(Path.Combine(Project.ScriptAssemblyPath, "Acme.Lib.dll")));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(user, "Acme.User.dll")), File.ReadAllBytes(Path.Combine(Project.ScriptAssemblyPath, "Acme.User.dll")));
+
+        File.Delete(Path.Combine(lib, "Acme.Lib.dll"));
+        ScriptCompiler.CompileResult source = ScriptCompiler.CompileAll(Project);
+        Assert.True(source.Success, $"Compile failed:\n{source.Errors}\n{source.Output}");
+        Assert.NotEqual(File.ReadAllBytes(Path.Combine(user, "Acme.User.dll")), File.ReadAllBytes(Path.Combine(Project.ScriptAssemblyPath, "Acme.User.dll")));
+    }
+
     [Fact]
     public void ScriptsInAFolderThatIsNotAPackageAreNotCompiled()
     {

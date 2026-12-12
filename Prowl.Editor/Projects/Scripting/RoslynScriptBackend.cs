@@ -564,6 +564,10 @@ internal static class RoslynScriptBackend
         return refs;
     }
 
+    /// <summary>The one reference to a file as it is now, so units compiled against it see the same reference until it changes.</summary>
+    internal static MetadataReference FileReference(string path)
+        => s_refCache.TryGetValue(FileKey(path), out MetadataReference? known) ? known : s_refCache.GetOrAdd(FileKey(path), MetadataReference.CreateFromFile(path));
+
     private static void AddFileReference(List<MetadataReference> refs, HashSet<string> seen, string name, string path)
     {
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
