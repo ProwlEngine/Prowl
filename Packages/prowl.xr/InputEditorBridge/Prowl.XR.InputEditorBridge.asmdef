@@ -1,0 +1,12 @@
+{
+  "name": "Prowl.XR.InputEditorBridge",
+  "references": ["Prowl.XR", "Prowl.InputEditor"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "defineConstraints": ["PACKAGE_PROWL_INPUT_EDITOR"],
+  "noEngineReferences": false
+}
