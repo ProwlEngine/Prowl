@@ -57,9 +57,11 @@ internal static class CompileCheck
         string builtFolder = Path.Combine(Path.GetTempPath(), "prowl-pkg-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(builtFolder);
         var builtPaths = new List<string>();
+        // Only the assemblies written for a bundle are woven: a plain check runs before the weavers of a package
+        // being changed are rebuilt, so it would weave with the old ones.
         var weaverErrors = new List<string>();
-        List<Ember.Weavers.IWeaver> runtimeWeavers = PackageWeaving.Load(repo, false, weaverErrors);
-        List<Ember.Weavers.IWeaver> editorWeavers = editor ? PackageWeaving.Load(repo, true, weaverErrors) : runtimeWeavers;
+        List<Ember.Weavers.IWeaver> runtimeWeavers = emit != null ? PackageWeaving.Load(repo, false, weaverErrors) : [];
+        List<Ember.Weavers.IWeaver> editorWeavers = emit != null && editor ? PackageWeaving.Load(repo, true, weaverErrors) : runtimeWeavers;
         errors.AddRange(weaverErrors);
         string[] folders = [.. left.Select(a => Path.GetDirectoryName(a.File)!)];
         while (left.Count > 0)
