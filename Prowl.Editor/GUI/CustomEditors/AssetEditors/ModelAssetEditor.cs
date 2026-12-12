@@ -21,37 +21,39 @@ namespace Prowl.Editor.Inspector;
 [CustomAssetEditor(typeof(Importers.EditorModelImporter))]
 public class ModelAssetEditor : ImportSettingsEditor
 {
-    private enum Tab { Model, Animation, Materials }
+    /// <summary>The slot model import tabs register in, each a <see cref="ModelImportTab"/>.</summary>
+    public const string TabSlot = "tab";
 
-    /// <summary>What the inspector is showing for one model, kept per asset: the tab and the preview's playhead.</summary>
+    private const string ModelTab = "model";
+    private const string MaterialsTab = "materials";
+
+    /// <summary>What the inspector is showing for one model, kept per asset.</summary>
     private sealed class ViewState
     {
-        public Tab Tab;
-        public int Clip = -1;
-        public bool Playing = true;
-        public float Time;
-        public double LastFrame = -1;
-        public readonly ClipEventTrack Events = new();
+        public string Tab = ModelTab;
     }
 
     private static readonly Dictionary<Guid, ViewState> s_views = [];
 
-    // The list of frame rates. 0 = keep the original rate.
-    private static readonly float[] s_sampleRates = [0f, 15f, 24f, 25f, 30f, 48f, 50f, 60f, 120f];
-
-    private static ViewState View(Guid guid, ModelStats stats)
+    private static IEnumerable<(EditorSlotAttribute Attribute, ModelImportTab Tab)> ExtensionTabs()
     {
-        if (!s_views.TryGetValue(guid, out ViewState? state))
+        foreach (EditorSlots.Entry entry in EditorSlots.For(typeof(ModelAssetEditor)))
+            if (entry.Attribute.Slot == TabSlot && entry.Slot is ModelImportTab tab)
+                yield return (entry.Attribute, tab);
+    }
+
+    private static string KeyOf(ModelImportTab tab) => tab.GetType().FullName ?? tab.GetType().Name;
+
+    private static ViewState View(AssetEntry entry, ModelStats stats)
+    {
+        if (!s_views.TryGetValue(entry.Guid, out ViewState? state))
         {
-            s_views[guid] = state = new ViewState();
+            s_views[entry.Guid] = state = new ViewState();
 
             // Default to the first tab that has content.
-            if (stats.AvatarCount > 0 || stats.AnimationCount > 0)
-                state.Tab = Tab.Animation;
-            else if (stats.MaterialCount > 0)
-                state.Tab = Tab.Materials;
-            else
-                state.Tab = Tab.Model;
+            foreach ((EditorSlotAttribute _, ModelImportTab tab) in ExtensionTabs())
+                if (tab.OpensFirst(entry)) { state.Tab = KeyOf(tab); return state; }
+            state.Tab = stats.MaterialCount > 0 ? MaterialsTab : ModelTab;
         }
         return state;
     }
@@ -89,9 +91,6 @@ public class ModelAssetEditor : ImportSettingsEditor
     private static string Str(EchoObject? s, string key, string fallback)
         => s != null && s.TryGet(key, out EchoObject t) ? t.StringValue ?? fallback : fallback;
 
-    /// <summary>Reads the rig type from the settings being edited, which may not have been applied yet.</summary>
-    private static ModelRigType RigType(EchoObject? s) => (ModelRigType)Int(s, "rigType", (int)ModelRigType.Generic);
-
     public override void OnGUI(Paper paper, string id, AssetEntry entry, EngineObject? asset)
     {
         // Include the GUID in element IDs so Paper UI state is unique per asset
@@ -102,7 +101,7 @@ public class ModelAssetEditor : ImportSettingsEditor
         OrigamiMetrics m = Origami.Current.Metrics;
 
         ModelStats stats = GetStats(entry);
-        ViewState view = View(entry.Guid, stats);
+        ViewState view = View(entry, stats);
 
         EchoObject settings = Settings(entry);
 
@@ -111,21 +110,23 @@ public class ModelAssetEditor : ImportSettingsEditor
         PreviewRenderer? preview = model.IsValid()
             ? PreviewWidget.For(entry.Guid, showGrid: true).Get(model, p => p.SetupForPrefab(model))
             : null;
+        var context = new ModelSlotContext(entry, settings, preview);
 
         if (preview != null)
         {
-            DrawPreview(paper, id, m, preview, view, RigType(settings) != ModelRigType.None);
+            foreach ((EditorSlotAttribute _, ModelImportTab tab) in ExtensionTabs())
+                tab.BeforePreview(paper, context);
+            DrawPreview(paper, id, m, preview);
             DrawStats(paper, id, m, font, stats);
         }
 
-        DrawTabs(paper, id, view, entry, stats);
+        DrawTabs(paper, id, view, entry);
 
-        switch (view.Tab)
-        {
-            case Tab.Animation: DrawAnimationTab(paper, id, m, font, settings, entry, preview, view, stats); break;
-            case Tab.Materials: DrawMaterialsTab(paper, id, m, font, settings, entry); break;
-            default: DrawModelTab(paper, id, m, settings); break;
-        }
+        if (view.Tab == ModelTab) DrawModelTab(paper, id, m, settings);
+        else if (view.Tab == MaterialsTab) DrawMaterialsTab(paper, id, m, font, settings, entry);
+        else
+            foreach ((EditorSlotAttribute _, ModelImportTab tab) in ExtensionTabs())
+                if (KeyOf(tab) == view.Tab) tab.Draw(paper, $"{id}_tab", context);
 
         DrawApplyRevertBar(paper, id, entry, asset);
 
@@ -145,11 +146,8 @@ public class ModelAssetEditor : ImportSettingsEditor
 
     // ---- preview ------------------------------------------------------------------------------
 
-    /// <summary>Draws the model preview, playing the selected clip on it when <paramref name="animate"/> is set.</summary>
-    private static void DrawPreview(Paper paper, string id, OrigamiMetrics m, PreviewRenderer preview, ViewState view, bool animate)
+    private static void DrawPreview(Paper paper, string id, OrigamiMetrics m, PreviewRenderer preview)
     {
-        AdvanceClip(paper, preview, view, animate);
-
         using (paper.Box($"{id}_previewCard").Height(200)
             .Margin(m.PaddingLarge, m.PaddingLarge, m.PaddingLarge, m.Spacing)
             .Rounded(m.ContainerRounding).Clip()
@@ -161,47 +159,18 @@ public class ModelAssetEditor : ImportSettingsEditor
         }
     }
 
-    /// <summary>
-    /// Moves the preview's playhead on the UI clock and poses the model. When <paramref name="animate"/>
-    /// is off the playhead holds still, so the model stays frozen on the current frame.
-    /// </summary>
-    private static void AdvanceClip(Paper paper, PreviewRenderer preview, ViewState view, bool animate)
-    {
-        if (!preview.CanAnimate) return;
-
-        // The preview starts playing on its own.
-        if (view.Clip < 0 && preview.Clips.Count > 0) view.Clip = 0;
-
-        AnimationClip? clip = view.Clip >= 0 && view.Clip < preview.Clips.Count ? preview.Clips[view.Clip] : null;
-        double now = paper.Time;
-        double elapsed = view.LastFrame < 0 || !animate ? 0 : now - view.LastFrame;
-        view.LastFrame = now;
-
-        // Frozen rather than put in the reference pose: a reference pose is every rotation at zero, which for
-        // many clips (BVH in particular) lays the bones out in a line rather than in any pose a body takes.
-        if (animate && view.Playing && clip.IsValid() && clip!.Duration > 0f)
-        {
-            view.Time += (float)elapsed / clip.Duration;
-            view.Time -= MathF.Floor(view.Time);
-        }
-
-        preview.PoseAt(clip, view.Time);
-    }
-
-    private record struct ModelStats(int SubAssetCount, int MeshCount, int AvatarCount, int AnimationCount, int MaterialCount);
+    private record struct ModelStats(int SubAssetCount, int MeshCount, int MaterialCount);
     private static ModelStats GetStats(AssetEntry entry)
     {
-        int meshCount = 0, matCount = 0, animCount = 0, avatarCount = 0;
+        int meshCount = 0, matCount = 0;
         foreach (SubAssetEntry sub in entry.SubAssets)
         {
             Type? t = sub.Type;
             if (t == null) continue;
             if (typeof(Mesh).IsAssignableFrom(t)) meshCount++;
             else if (typeof(Material).IsAssignableFrom(t)) matCount++;
-            else if (typeof(AnimationClip).IsAssignableFrom(t)) animCount++;
-            else if (typeof(Avatar).IsAssignableFrom(t)) avatarCount++;
         }
-        return new ModelStats(SubAssetCount: entry.SubAssets.Length, MeshCount: meshCount, AvatarCount: avatarCount, AnimationCount: animCount, MaterialCount: matCount);
+        return new ModelStats(SubAssetCount: entry.SubAssets.Length, MeshCount: meshCount, MaterialCount: matCount);
     }
 
     private static void DrawStats(Paper paper, string id, OrigamiMetrics m, Scribe.FontFile font, ModelStats stats)
@@ -211,25 +180,28 @@ public class ModelAssetEditor : ImportSettingsEditor
         {
             EditorGUI.StatChip(paper, $"{id}_st_meshes", $"{stats.MeshCount} {(stats.MeshCount == 1 ? "Mesh" : "Meshes")}", font);
             EditorGUI.StatChip(paper, $"{id}_st_mats", $"{stats.MaterialCount} {(stats.MaterialCount == 1 ? "Material" : "Materials")}", font);
-            if (stats.AnimationCount > 0)
-                EditorGUI.StatChip(paper, $"{id}_st_anims", $"{stats.AnimationCount} {(stats.AnimationCount == 1 ? "Animation" : "Animations")}", font);
             EditorGUI.StatChip(paper, $"{id}_st_subs", $"{stats.SubAssetCount} Sub-Assets", font);
             paper.Box($"{id}_st_pad").Height(1).IsNotInteractable();
         }
     }
 
-    private static void DrawTabs(Paper paper, string id, ViewState view, AssetEntry entry, ModelStats stats)
+    private static void DrawTabs(Paper paper, string id, ViewState view, AssetEntry entry)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
+        var keys = new List<string> { ModelTab };
+        foreach ((EditorSlotAttribute _, ModelImportTab tab) in ExtensionTabs()) keys.Add(KeyOf(tab));
+        keys.Add(MaterialsTab);
+
+        int selected = Math.Max(0, keys.IndexOf(view.Tab));
         using (paper.Box($"{id}_tabsRow").Height(UnitValue.Auto)
             .Margin(m.PaddingLarge, m.PaddingLarge, 0, m.Spacing).Enter())
         {
-            Origami.Tabs(paper, $"{id}_tabs", (int)view.Tab, i => view.Tab = (Tab)i)
+            TabsBuilder tabs = Origami.Tabs(paper, $"{id}_tabs", selected, i => view.Tab = keys[i])
                 .Underline()
-                .Tab("Model")
-                .Tab("Animation", null, stats.AnimationCount > 0 ? stats.AnimationCount.ToString() : null)
-                .Tab("Materials")
-                .Show();
+                .Tab("Model");
+            foreach ((EditorSlotAttribute attribute, ModelImportTab tab) in ExtensionTabs())
+                tabs.Tab(attribute.Title, null, tab.Badge(entry));
+            tabs.Tab("Materials").Show();
         }
     }
 
@@ -334,292 +306,6 @@ public class ModelAssetEditor : ImportSettingsEditor
             Origami.NumericField<int>(paper, $"{id}_sdfMax_v", Int(sdf, MeshSDFImport.MaxResolutionKey, MeshSDFImport.Options.MaxResolution),
                 v => Set(MeshSDFImport.MaxResolutionKey, new EchoObject(Math.Clamp(v, SdfOptions.MinResolution, 256))))
                 .Min(SdfOptions.MinResolution).Max(256).Show());
-    }
-
-    // ---- rig ----------------------------------------------------------------------------------
-
-    private static void DrawRigSection(Paper paper, string id, OrigamiMetrics m, Scribe.FontFile font, EchoObject settings, AssetEntry entry)
-    {
-        EditorGUI.SectionHeader(paper, $"{id}_h_rig", "Rig", first: true);
-
-        // Humanoid maps the bones to the human body, which is what lets a clip play on another rig.
-        ModelRigType rigType = RigType(settings);
-        EditorGUI.EnumRow(paper, $"{id}_rigType", "Rig Type", rigType,
-            v => settings["rigType"] = new EchoObject((int)v));
-
-        if (rigType == ModelRigType.None)
-        {
-            EditorGUI.Note(paper, $"{id}_rigNone", "This model imports as geometry only: no skeleton, and no animation.");
-            return;
-        }
-
-        Avatar? avatar = FindAvatar(entry);
-        if (avatar.IsNotValid())
-        {
-            EditorGUI.Note(paper, $"{id}_rigNoAvatar",
-                "No rig has been built. Apply to build one; a rig is only built for models with skinned meshes or animation clips.");
-            return;
-        }
-
-        EditorGUI.Row(paper, $"{id}_rigBones", "Bones", () =>
-            paper.Box($"{id}_rigBones_v").Height(m.RowHeight).IsNotInteractable()
-                .Text((avatar!.Skeleton?.BoneCount ?? 0).ToString(), font).TextColor(EditorTheme.Ink400)
-                .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft));
-
-        EditorGUI.Row(paper, $"{id}_rigChannels", "Blend Shape Channels", () =>
-            paper.Box($"{id}_rigChannels_v").Height(m.RowHeight).IsNotInteractable()
-                .Text((avatar!.Skeleton?.FloatChannelCount ?? 0).ToString(), font).TextColor(EditorTheme.Ink400)
-                .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft));
-
-        if (rigType != ModelRigType.Humanoid) return;
-
-        EditorGUI.SectionHeader(paper, $"{id}_h_humanoid", "Humanoid");
-
-        if (avatar!.IsHuman)
-        {
-            int mapped = CountMappedBones(avatar);
-            EditorGUI.Note(paper, $"{id}_rigOk",
-                $"Mapped to the human body: {mapped} of {Prowl.Motion.HumanTrait.BoneCount} humanoid bones. Clips from this model retarget onto any humanoid rig.");
-        }
-        else
-        {
-            EditorGUI.Note(paper, $"{id}_rigFail",
-                "The auto mapper could not recognise a humanoid in this skeleton, so the model plays as a generic rig and its clips will not retarget. Map the bones by hand in the Avatar editor.");
-        }
-
-        Guid modelGuid = entry.Guid;
-        using (paper.Box($"{id}_openAvatar_w").Width(UnitValue.Auto).Height(UnitValue.Auto)
-            .Margin(m.PaddingLarge, m.PaddingLarge, m.SpacingLarge, 0).Enter())
-        {
-            ButtonBuilder open = Origami.Button(paper, $"{id}_openAvatar", $"{EditorIcons.Bone}  Open Avatar Editor",
-                () => AvatarEditorWindow.OpenFor(modelGuid)).Height(30);
-            if (!avatar.IsHuman) open.Primary();
-            open.Show();
-        }
-    }
-
-
-    private static Avatar? FindAvatar(AssetEntry entry)
-    {
-        foreach (SubAssetEntry sub in entry.SubAssets)
-        {
-            if (sub.Type == null || !typeof(Avatar).IsAssignableFrom(sub.Type)) continue;
-            Avatar? avatar = AssetDatabase.Get<Avatar>(sub.Guid);
-            if (avatar.IsValid()) return avatar;
-        }
-        return null;
-    }
-
-    private static int CountMappedBones(Avatar avatar)
-    {
-        Prowl.Motion.HumanDescription? description = avatar.Description;
-        if (description == null) return 0;
-
-        int mapped = 0;
-        for (int i = 0; i < Prowl.Motion.HumanTrait.BoneCount; i++)
-            if (description.GetSkeletonBoneIndex((Prowl.Motion.HumanBodyBone)i) >= 0) mapped++;
-        return mapped;
-    }
-
-    // ---- animation ----------------------------------------------------------------------------
-
-    private static void DrawAnimationTab(Paper paper, string id, OrigamiMetrics m, Scribe.FontFile font,
-        EchoObject settings, AssetEntry entry, PreviewRenderer? preview, ViewState view, ModelStats stats)
-    {
-        // The rig section is always shown: the clip count comes from the last import, which may have had no rig.
-        DrawRigSection(paper, id, m, font, settings, entry);
-
-        // Without a rig the import has nothing to play clips on, so it skips them and there is nothing more to set.
-        if (RigType(settings) == ModelRigType.None) return;
-
-        // With nothing imported there is nothing to configure, unless clips were turned off: then the toggle
-        // has to stay, or there would be no way to turn them back on.
-        bool importAnimations = Bool(settings, "importAnimations", true);
-        if (stats.AnimationCount == 0 && importAnimations)
-        {
-            EditorGUI.SectionHeader(paper, $"{id}_h_clips", "Clips");
-            EditorGUI.Note(paper, $"{id}_noClips", "This model has no animation clips.");
-            return;
-        }
-
-        EditorGUI.SectionHeader(paper, $"{id}_h_animSettings", "Import");
-
-        EditorGUI.SettingsToggle(paper, $"{id}_impAnimations", "Import Animations", importAnimations,
-            v => settings["importAnimations"] = new EchoObject(v), separator: false);
-
-        // Model formats carry no looping flag, so the import decides.
-        if (importAnimations)
-        {
-            EditorGUI.SettingsToggle(paper, $"{id}_loopAnims", "Loop Animations", Bool(settings, "loopAnimations", true),
-                v => settings["loopAnimations"] = new EchoObject(v), separator: false);
-
-            // Any rate of zero or less keeps the original, so show them all as that.
-            float sampleRate = MathF.Max(Float(settings, "animationSampleRate", 0f), 0f);
-            static string GetSampleRateLabel(float r) => r <= 0f ? "Automatic" : $"{r:0.###} fps";
-            EditorGUI.Row(paper, $"{id}_sampleRate", "Sample Rate", () =>
-                EditorGUI.NumericDropdown(paper, $"{id}_sampleRate_v", sampleRate,
-                    v => settings["animationSampleRate"] = new EchoObject(v), s_sampleRates, GetSampleRateLabel).Show(),
-                tooltip: "Resamples each clip at the given rate.\n\n" +
-                "Automatic: samples each clip at the rate it was authored at, or 30 fps if the source rate is not available.");
-
-            // Compression quantizes bone rotations, translations and scales to 16 bits; off keeps full precision.
-            // Humanoid clips are baked to full precision muscle values, so the import never compresses them.
-            if (RigType(settings) != ModelRigType.Humanoid)
-                EditorGUI.SettingsToggle(paper, $"{id}_compressAnims", "Compress Animations", Bool(settings, "compressAnimations", true),
-                    v => settings["compressAnimations"] = new EchoObject(v), separator: false);
-        }
-
-        EditorGUI.SectionHeader(paper, $"{id}_h_clips", "Clips");
-
-        if (preview == null || preview.Clips.Count == 0)
-        {
-            EditorGUI.Note(paper, $"{id}_noClips", "This model has no animation clips.");
-            return;
-        }
-
-        DrawClipTable(paper, id, m, preview, view);
-        DrawTransport(paper, id, m, font, preview, view);
-        DrawClipSettings(paper, id, m, font, settings, preview, view);
-    }
-
-    /// <summary>The settings of the selected clip, keyed by its name in the file.</summary>
-    private static void DrawClipSettings(Paper paper, string id, OrigamiMetrics m, Scribe.FontFile font,
-        EchoObject settings, PreviewRenderer preview, ViewState view)
-    {
-        if (view.Clip < 0 || view.Clip >= preview.Clips.Count) return;
-
-        AnimationClip clip = preview.Clips[view.Clip];
-        string sourceName = clip.SourceName.Length > 0 ? clip.SourceName : clip.Name;
-
-        EchoObject? block = Importers.ModelImportOverrides.ReadClipBlock(settings, sourceName);
-        EchoObject Write() => Importers.ModelImportOverrides.ClipBlock(settings, sourceName);
-
-        EditorGUI.SectionHeader(paper, $"{id}_h_clipSettings", $"Clip: {clip.Name}");
-
-        EditorGUI.Row(paper, $"{id}_clipName", "Name", () =>
-            Origami.TextField(paper, $"{id}_clipName_v", Str(block, Importers.ModelImportKeys.ClipName, sourceName),
-                v => Write()[Importers.ModelImportKeys.ClipName] = new EchoObject(v)).CommitOnEnter().Show());
-
-        EditorGUI.SettingsToggle(paper, $"{id}_clipLoop", "Loop",
-            Bool(block, Importers.ModelImportKeys.ClipLoop, Bool(settings, "loopAnimations", true)),
-            v => Write()[Importers.ModelImportKeys.ClipLoop] = new EchoObject(v), separator: false);
-
-        // Trimming is in seconds from the take's start.
-        EditorGUI.Row(paper, $"{id}_clipTrimStart", "Trim Start (s)", () =>
-            Origami.NumericField<float>(paper, $"{id}_clipTrimStart_v", Float(block, Importers.ModelImportKeys.ClipTrimStart, 0f),
-                v => Write()[Importers.ModelImportKeys.ClipTrimStart] = new EchoObject(MathF.Max(0f, v))).Min(0f).Show());
-
-        EditorGUI.Row(paper, $"{id}_clipTrimEnd", "Trim End (s, 0 = full)", () =>
-            Origami.NumericField<float>(paper, $"{id}_clipTrimEnd_v", Float(block, Importers.ModelImportKeys.ClipTrimEnd, 0f),
-                v => Write()[Importers.ModelImportKeys.ClipTrimEnd] = new EchoObject(MathF.Max(0f, v))).Min(0f).Show());
-
-        // What the body does across the clip can move the character instead of staying in the pose.
-        EditorGUI.SectionHeader(paper, $"{id}_h_clipRoot", "Root Motion");
-        EditorGUI.SettingsToggle(paper, $"{id}_clipRootTravel", "Travel",
-            Bool(block, Importers.ModelImportKeys.ClipRootTravel, true),
-            v => Write()[Importers.ModelImportKeys.ClipRootTravel] = new EchoObject(v), separator: false);
-        EditorGUI.SettingsToggle(paper, $"{id}_clipRootTurn", "Turn",
-            Bool(block, Importers.ModelImportKeys.ClipRootTurn, true),
-            v => Write()[Importers.ModelImportKeys.ClipRootTurn] = new EchoObject(v), separator: false);
-        EditorGUI.SettingsToggle(paper, $"{id}_clipRootHeight", "Height",
-            Bool(block, Importers.ModelImportKeys.ClipRootHeight, false),
-            v => Write()[Importers.ModelImportKeys.ClipRootHeight] = new EchoObject(v), separator: false);
-
-        // Markers the graph and gameplay read: footsteps, named moments, windows for warps and transitions.
-        EditorGUI.SectionHeader(paper, $"{id}_h_clipEvents", "Events");
-        view.Events.Draw(paper, $"{id}_clipEvents", font, settings, sourceName,
-            clip.TakeStart, clip.Duration, view.Time, t =>
-            {
-                view.Time = Math.Clamp(t, 0f, 1f);
-                view.Playing = false;
-            });
-
-        EditorGUI.Note(paper, $"{id}_clipTrimNote",
-            $"The imported clip is {clip.Duration:0.00}s at {clip.FrameCount} frames. Trimming, renaming, root motion and events take effect on the next import. Event times are in seconds of the take, before trimming.");
-    }
-
-    private static void DrawClipTable(Paper paper, string id, OrigamiMetrics m, PreviewRenderer preview, ViewState view)
-    {
-        IReadOnlyList<AnimationClip> clips = preview.Clips;
-
-        using (paper.Box($"{id}_clipTableWrap").Height(UnitValue.Auto)
-            .Margin(m.PaddingLarge, m.PaddingLarge, 0, m.Spacing).Enter())
-        {
-            // No internal scroll, the inspector scrolls instead.
-            TableBuilder table = Origami.Table(paper, $"{id}_clipTable", view.Clip, i => Select(view, i))
-                .Bordered(false)
-                .RowHeight(m.RowHeight)
-                .Column("Name", 2.2f)
-                .Column("Length", 0.8f, align: TextAlignment.MiddleRight)
-                .Column("Frames", 0.7f, align: TextAlignment.MiddleRight)
-                .Column("Kind", 0.9f)
-                .IsSelected(i => i == view.Clip)
-                .OnSelectModified((i, _, _) => Select(view, i))
-                .OnRowActivate(i => { Select(view, i); view.Playing = true; });
-
-            foreach (AnimationClip clip in clips)
-            {
-                table.Row()
-                    .Cell(clip.Name, EditorTheme.Ink700)
-                    .CellRight($"{clip.Duration:0.00}s", EditorTheme.Ink400)
-                    .CellRight(clip.FrameCount.ToString(), EditorTheme.Ink400)
-                    .Cell(clip.Kind == AnimationClipKind.Humanoid ? "Humanoid" : "Skeletal", EditorTheme.Ink400);
-            }
-
-            table.Show();
-        }
-    }
-
-    private static void Select(ViewState view, int index)
-    {
-        if (view.Clip == index) return;
-        view.Clip = index;
-        view.Time = 0f;
-        view.Events.Reset();
-    }
-
-    private static void DrawTransport(Paper paper, string id, OrigamiMetrics m, Scribe.FontFile font,
-        PreviewRenderer preview, ViewState view)
-    {
-        if (!preview.CanAnimate)
-        {
-            EditorGUI.Note(paper, $"{id}_noRig", "The preview cannot play these clips: the model has no rig bound to it.");
-            return;
-        }
-
-        AnimationClip? clip = view.Clip >= 0 && view.Clip < preview.Clips.Count ? preview.Clips[view.Clip] : null;
-        if (clip.IsNotValid())
-        {
-            EditorGUI.Note(paper, $"{id}_pickClip", "Pick a clip to play it in the preview.");
-            return;
-        }
-
-        using (paper.Row($"{id}_transport").Height(UnitValue.Auto)
-            .Margin(m.PaddingLarge, m.Spacing).Gap(m.SpacingMedium)
-            .AlignItems(LayoutAlignment.Center).Enter())
-        {
-            bool playing = view.Playing;
-            ButtonBuilder play = Origami.IconButton(paper, $"{id}_playBtn", playing ? EditorIcons.CirclePause_I : EditorIcons.CirclePlay_I,
-                () => view.Playing = !view.Playing).Small().Width(34).Height(26);
-            if (playing) play.Primary();
-            play.Show();
-
-            using (paper.Box($"{id}_scrubWrap").Width(UnitValue.Stretch()).Height(26)
-                .AlignItems(LayoutAlignment.Center).Enter())
-            {
-                // Scrubbing stops playback.
-                Origami.Slider(paper, $"{id}_scrub", view.Time, v =>
-                {
-                    view.Time = Math.Clamp(v, 0f, 1f);
-                    view.Playing = false;
-                }, 0f, 1f).Show();
-            }
-
-            paper.Box($"{id}_timeLabel").Width(78).Height(26).IsNotInteractable()
-                .Text($"{view.Time * clip!.Duration:0.00} / {clip.Duration:0.00}s", font)
-                .TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
-                .Alignment(TextAlignment.MiddleRight);
-        }
     }
 
     // ---- materials and contents ----------------------------------------------------------------

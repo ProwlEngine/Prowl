@@ -8,10 +8,6 @@ using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
 using Canvas = Prowl.Quill.Canvas;
-using MotionAvatar = Prowl.Motion.Avatar;
-using MotionClip = Prowl.Motion.AnimationClipBase;
-using MotionPose = Prowl.Motion.Pose;
-using MotionSkeleton = Prowl.Motion.Skeleton;
 
 namespace Prowl.Editor.GUI;
 
@@ -29,12 +25,6 @@ public sealed class PreviewRenderer : IDisposable
     private GameObject _lightGo;
     private GameObject? _subjectGo;
     private RenderTexture? _rt;
-
-    // The rig of an animated subject, resolved once when it is set up.
-    private AnimatorBinding? _binding;
-    private MotionPose? _pose;
-    private MotionAvatar? _avatar;
-    private readonly List<AnimationClip> _clips = [];
 
     /// <summary>Whether to draw a grid plane in the preview.</summary>
     public bool ShowGrid { get; set; }
@@ -122,59 +112,23 @@ public sealed class PreviewRenderer : IDisposable
         FitToSubject(AABB.FromCenterAndSize(Float3.Zero, Float3.One));
     }
 
-    /// <summary>The clips the subject's animator can play, empty when it has none.</summary>
-    public IReadOnlyList<AnimationClip> Clips => _clips;
-
-    /// <summary>The rig the subject is bound to, or null when it has none.</summary>
-    public MotionSkeleton? Skeleton => _pose?.Skeleton;
+    /// <summary>The object being previewed, or null. Replaced whenever the preview is set up again.</summary>
+    public GameObject? Subject => _subjectGo;
 
     /// <summary>
-    /// Where a bone lands in the preview image, as a fraction across and down it. False when the rig
-    /// does not have that bone, or when it sits behind the camera.
+    /// Where a world position lands in the preview image, as a fraction across and down it. False when it sits
+    /// behind the camera. Valid once the preview has rendered.
     /// </summary>
-    public bool TryProjectBone(int boneIndex, out Float2 normalized)
+    public bool TryProject(Float3 position, out Float2 normalized)
     {
         normalized = default;
-        Transform? bone = _binding?.BoneTransform(boneIndex);
-        if (bone == null) return false;
-
-        // Valid because Render() ran first: the camera's matrices are written when it is set up to
-        // draw, not when it moves.
         Float4x4 viewProjection = _camera.ProjectionMatrix * _camera.ViewMatrix;
-        Float4 clip = viewProjection * new Float4(bone.Position, 1f);
+        Float4 clip = viewProjection * new Float4(position, 1f);
         if (clip.W <= 1e-5f) return false;
 
         float x = clip.X / clip.W, y = clip.Y / clip.W;
         normalized = new Float2(x * 0.5f + 0.5f, 0.5f - y * 0.5f);
         return true;
-    }
-
-    /// <summary>True when the subject carries a rig this preview can pose.</summary>
-    public bool CanAnimate => _binding != null && _pose != null;
-
-    /// <summary>
-    /// Poses the subject at a point through a clip, from 0 at its first frame to 1 at its last. Sampling
-    /// rather than playing is what makes the preview scrub: any time is one call, in any order, and it
-    /// works outside play mode where nothing is ticking.
-    /// </summary>
-    public void PoseAt(AnimationClip? clip, float normalizedTime)
-    {
-        if (_binding == null || _pose == null) return;
-
-        MotionClip? runtime = clip.IsValid() ? clip!.GetClip(_avatar) : null;
-        if (runtime == null)
-        {
-            _pose.SetToReferencePose(false);
-        }
-        else
-        {
-            runtime.GetPose(Math.Clamp(normalizedTime, 0f, 1f), _pose);
-        }
-
-        for (int b = 0; b < _pose.BoneCount; b++)
-            _binding.ApplyBone(b, _pose.GetTransform(b));
-        for (int c = 0; c < _pose.FloatChannelCount; c++)
-            _binding.ApplyChannel(c, _pose.GetFloat(c));
     }
 
     /// <summary>Set up the preview to show a Prefab's serialized GameObject hierarchy.</summary>
@@ -188,44 +142,12 @@ public sealed class PreviewRenderer : IDisposable
         _subjectGo.Name = "PreviewSubject";
         _subjectGo.HideFlags = HideFlags.HideAndDontSave;
 
-        // Bind rig first so that _avatar, _pose and _binding are available.
-        BindRig(_subjectGo);
-
         // Non-visual prefabs (script-only hierarchies with no MeshRenderers) use the skeleton if possible,
         // but if not fall back to a unit-sized default inside the helper, rendering as an empty preview.
         NormalizeSubjectToUnitCube(_subjectGo);
 
         _scene.Add(_subjectGo);
         FitToSubject(AABB.FromCenterAndSize(Float3.Zero, Float3.One));
-    }
-
-    // A subject with an animator can be posed, so the preview reads its rig and binds to the copy it
-    // just instantiated. The animator itself is left alone: outside play mode nothing ticks it, and
-    // sampling by hand is what gives the preview a scrubber.
-    private void BindRig(GameObject root)
-    {
-        Animator? animator = FindAnimator(root);
-        if (animator.IsNotValid()) return;
-
-        Avatar? avatar = animator!.Avatar;
-        if (avatar.IsNotValid() || avatar!.Skeleton == null) return;
-
-        _avatar = avatar.Runtime;
-        _pose = new MotionPose(avatar.Skeleton);
-        _binding = new AnimatorBinding(animator.Transform, avatar.Skeleton);
-
-        foreach (AnimationClip clip in animator.Clips)
-            if (clip.IsValid()) _clips.Add(clip);
-    }
-
-    private static Animator? FindAnimator(GameObject go)
-    {
-        Animator? own = go.GetComponent<Animator>();
-        if (own.IsValid()) return own;
-
-        foreach (GameObject child in go.Children)
-            if (FindAnimator(child) is { } found) return found;
-        return null;
     }
 
     /// <summary>Set up the preview to show a Material on a sphere.</summary>
@@ -399,11 +321,6 @@ public sealed class PreviewRenderer : IDisposable
 
     private void ClearSubject()
     {
-        _binding = null;
-        _pose = null;
-        _avatar = null;
-        _clips.Clear();
-
         if (!ReferenceEquals(_subjectGo, null))
         {
             _scene.Remove(_subjectGo);

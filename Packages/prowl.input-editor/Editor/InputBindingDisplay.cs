@@ -13,19 +13,27 @@ using Color = System.Drawing.Color;
 
 namespace Prowl.Editor.Inspector;
 
-internal enum InputDevice { Keyboard, Mouse, Gamepad, XR }
+internal enum DeviceKind { Keyboard, Mouse, Gamepad, Added }
+
+/// <summary>A device bindings read, one of the engine's or one a package added.</summary>
+internal readonly record struct InputDevice(DeviceKind Kind, InputBindingDevice? Added = null)
+{
+    public static readonly InputDevice Keyboard = new(DeviceKind.Keyboard);
+    public static readonly InputDevice Mouse = new(DeviceKind.Mouse);
+    public static readonly InputDevice Gamepad = new(DeviceKind.Gamepad);
+
+    public static InputDevice For(InputBinding binding)
+        => InputBindingDevice.All.FirstOrDefault(d => d.Owns(binding)) is { } added ? new(DeviceKind.Added, added) : Keyboard;
+}
 
 /// <summary>What an action hands to code. Drives ActionType and ExpectedValueType together.</summary>
 internal enum ActionKind { Button, Axis, Vector2, PassThrough }
-
-/// <summary>A control a binding can point at, as listed in the binding picker.</summary>
-internal sealed record InputControlOption(string Label, bool GivesVector, Action<InputBinding> Apply, Func<InputBinding, bool> Matches);
 
 /// <summary>Names, icons, colors and small drawn pieces shared by the input action editor and its binding popup.</summary>
 internal static class InputBindingDisplay
 {
     public static readonly ActionKind[] Kinds = [ActionKind.Button, ActionKind.Axis, ActionKind.Vector2, ActionKind.PassThrough];
-    public static readonly InputDevice[] Devices = [InputDevice.Keyboard, InputDevice.Mouse, InputDevice.Gamepad, InputDevice.XR];
+    public static InputDevice[] Devices => [InputDevice.Keyboard, InputDevice.Mouse, InputDevice.Gamepad, .. InputBindingDevice.All.Select(d => new InputDevice(DeviceKind.Added, d))];
     public static readonly InputInteractionType[] Interactions = Enum.GetValues<InputInteractionType>();
 
     // ================================================================
@@ -109,42 +117,41 @@ internal static class InputBindingDisplay
         InputBindingType.MouseButton or InputBindingType.MouseAxis => InputDevice.Mouse,
         InputBindingType.GamepadButton or InputBindingType.GamepadAxis or InputBindingType.GamepadTrigger
             or InputBindingType.AnyGamepadButton => InputDevice.Gamepad,
-        InputBindingType.XRButton or InputBindingType.XRAxis or InputBindingType.XRStick or InputBindingType.XRTouch => InputDevice.XR,
-        _ => InputDevice.Keyboard
+        InputBindingType.Key or InputBindingType.AnyKey => InputDevice.Keyboard,
+        _ => InputDevice.For(binding)
     };
 
     public static InputDevice GetDevice(InputCompositeBinding composite)
         => composite.Parts.Count > 0 ? GetDevice(composite.Parts.Values.First()) : InputDevice.Keyboard;
 
-    public static string DeviceLabel(InputDevice device) => device == InputDevice.XR ? "XR" : device.ToString();
+    public static string DeviceLabel(InputDevice device) => device.Added?.Name ?? device.Kind.ToString();
 
-    public static string DeviceIcon(InputDevice device) => device switch
+    public static string DeviceIcon(InputDevice device) => device.Kind switch
     {
-        InputDevice.Mouse => EditorIcons.ComputerMouse,
-        InputDevice.Gamepad => EditorIcons.Gamepad,
-        InputDevice.XR => EditorIcons.VrCardboard,
+        DeviceKind.Mouse => EditorIcons.ComputerMouse,
+        DeviceKind.Gamepad => EditorIcons.Gamepad,
+        DeviceKind.Added => device.Added!.Icon,
         _ => EditorIcons.Keyboard
     };
 
-    public static Color DeviceColor(InputDevice device) => device switch
+    public static Color DeviceColor(InputDevice device) => device.Kind switch
     {
-        InputDevice.Mouse => EditorTheme.Blue600,
-        InputDevice.Gamepad => EditorTheme.Green600,
-        InputDevice.XR => EditorTheme.Red600,
+        DeviceKind.Mouse => EditorTheme.Blue600,
+        DeviceKind.Gamepad => EditorTheme.Green600,
+        DeviceKind.Added => device.Added!.Color,
         _ => EditorTheme.Ink500
     };
 
     public static bool GivesVector(InputBinding binding)
-        => binding.BindingType is InputBindingType.GamepadAxis or InputBindingType.XRStick;
+        => binding.BindingType is InputBindingType.GamepadAxis || GetDevice(binding).Added?.GivesVector(binding) == true;
 
     public static bool GivesVector(InputCompositeBinding composite) => composite is not AxisCompositeBinding;
 
     public static bool IsAnalog(InputBinding binding) => binding.BindingType is InputBindingType.MouseAxis
-        or InputBindingType.GamepadAxis or InputBindingType.GamepadTrigger or InputBindingType.XRAxis or InputBindingType.XRStick;
+        or InputBindingType.GamepadAxis or InputBindingType.GamepadTrigger || GetDevice(binding).Added?.IsAnalog(binding) == true;
 
     public static string ControlName(InputBinding binding)
     {
-        string hand = (binding.XRHand ?? XRHand.Right).ToString();
         return binding.BindingType switch
         {
             InputBindingType.Key => binding.Key.HasValue ? KeyLabel(binding.Key.Value) : "None",
@@ -155,11 +162,7 @@ internal static class InputBindingDisplay
             InputBindingType.AnyGamepadButton => "Any Button",
             InputBindingType.GamepadAxis => binding.AxisIndex == 1 ? "Right Stick" : "Left Stick",
             InputBindingType.GamepadTrigger => binding.AxisIndex == 1 ? "Right Trigger" : "Left Trigger",
-            InputBindingType.XRButton => $"{hand} {binding.XRButton}",
-            InputBindingType.XRAxis => $"{hand} {binding.XRAxis} Axis",
-            InputBindingType.XRStick => $"{hand} Stick",
-            InputBindingType.XRTouch => $"{hand} Touch {binding.XRTouch}",
-            _ => binding.BindingType.ToString()
+            _ => GetDevice(binding).Added?.ControlName(binding) ?? "Unknown"
         };
     }
 
@@ -224,13 +227,11 @@ internal static class InputBindingDisplay
     public static void SetControlType(InputBinding binding, InputBindingType type)
     {
         int? device = binding.RequiredDeviceIndex;
-        XRHand hand = binding.XRHand ?? XRHand.Right;
         binding.ClearControl();
         binding.BindingType = type;
 
         InputDevice kind = GetDevice(binding);
         binding.RequiredDeviceIndex = kind == InputDevice.Gamepad ? device : null;
-        if (kind == InputDevice.XR) binding.XRHand = hand;
     }
 
     /// <summary>Copies another binding's control, leaving interaction and processors alone. Gamepads read from any pad.</summary>
@@ -242,24 +243,19 @@ internal static class InputBindingDisplay
         target.MouseButton = source.MouseButton;
         target.GamepadButton = source.GamepadButton;
         target.AxisIndex = source.AxisIndex;
-        target.XRHand = source.XRHand;
-        target.XRButton = source.XRButton;
-        target.XRAxis = source.XRAxis;
-        target.XRTouch = source.XRTouch;
+        foreach ((string name, int value) in source.Values) target.Values[name] = value;
         target.RequiredDeviceIndex = null;
     }
 
-    public static InputBinding CreateDefault(InputDevice device, bool wantsVector) => device switch
+    public static InputBinding CreateDefault(InputDevice device, bool wantsVector) => device.Kind switch
     {
-        InputDevice.Mouse => wantsVector
+        DeviceKind.Mouse => wantsVector
             ? new InputBinding { BindingType = InputBindingType.MouseAxis, AxisIndex = 0 }
             : InputBinding.CreateMouseButtonBinding(MouseButton.Left),
-        InputDevice.Gamepad => wantsVector
+        DeviceKind.Gamepad => wantsVector
             ? new InputBinding { BindingType = InputBindingType.GamepadAxis, AxisIndex = 0, Processors = [new DeadzoneProcessor(0.2f)] }
             : new InputBinding { BindingType = InputBindingType.GamepadButton, GamepadButton = GamepadButton.A },
-        InputDevice.XR => wantsVector
-            ? InputBinding.CreateXRStickBinding(XRHand.Right)
-            : InputBinding.CreateXRButtonBinding(XRHand.Right, XRButton.Primary),
+        DeviceKind.Added => device.Added!.CreateDefault(wantsVector),
         _ => InputBinding.CreateKeyBinding(KeyCode.Space)
     };
 
@@ -267,13 +263,13 @@ internal static class InputBindingDisplay
     public static List<InputControlOption> Options(InputDevice device)
     {
         var list = new List<InputControlOption>();
-        switch (device)
+        switch (device.Kind)
         {
-            case InputDevice.Keyboard:
+            case DeviceKind.Keyboard:
                 list.Add(new("Any Key", false, b => SetControlType(b, InputBindingType.AnyKey), b => b.BindingType == InputBindingType.AnyKey));
                 break;
 
-            case InputDevice.Mouse:
+            case DeviceKind.Mouse:
                 foreach (MouseButton button in Enum.GetValues<MouseButton>().Where(b => b >= MouseButton.Left && b <= MouseButton.Button5))
                     list.Add(new(button.ToString(), false,
                         b => { SetControlType(b, InputBindingType.MouseButton); b.MouseButton = button; },
@@ -288,7 +284,7 @@ internal static class InputBindingDisplay
                 }
                 break;
 
-            case InputDevice.Gamepad:
+            case DeviceKind.Gamepad:
                 list.Add(new("Any Button", false, b => SetControlType(b, InputBindingType.AnyGamepadButton),
                     b => b.BindingType == InputBindingType.AnyGamepadButton));
                 foreach (GamepadButton button in Enum.GetValues<GamepadButton>().Where(b => b != GamepadButton.Unknown))
@@ -308,20 +304,8 @@ internal static class InputBindingDisplay
                 }
                 break;
 
-            case InputDevice.XR:
-                foreach (XRButton button in Enum.GetValues<XRButton>())
-                    list.Add(new(button.ToString(), false,
-                        b => { SetControlType(b, InputBindingType.XRButton); b.XRButton = button; },
-                        b => b.BindingType == InputBindingType.XRButton && b.XRButton == button));
-                foreach (XRAxis axis in Enum.GetValues<XRAxis>())
-                    list.Add(new($"{axis} Axis", false,
-                        b => { SetControlType(b, InputBindingType.XRAxis); b.XRAxis = axis; },
-                        b => b.BindingType == InputBindingType.XRAxis && b.XRAxis == axis));
-                list.Add(new("Stick", true, b => SetControlType(b, InputBindingType.XRStick), b => b.BindingType == InputBindingType.XRStick));
-                foreach (XRTouch touch in Enum.GetValues<XRTouch>())
-                    list.Add(new($"Touch {touch}", false,
-                        b => { SetControlType(b, InputBindingType.XRTouch); b.XRTouch = touch; },
-                        b => b.BindingType == InputBindingType.XRTouch && b.XRTouch == touch));
+            case DeviceKind.Added:
+                list.AddRange(device.Added!.Options());
                 break;
         }
         return list;

@@ -17,7 +17,6 @@ using Prowl.Editor.Projects.Settings;
 using Prowl.Editor.Theming;
 using Prowl.Editor.Thumbnails;
 using Prowl.Editor.Utils;
-using Prowl.Graphite.Debugger.Viewer;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -42,24 +41,33 @@ public partial class EditorApplication : Game
     private bool _sceneGizmosDrawn;
     private PanelMaximizer _panelMaximizer = null!;
 
-    /// <summary>Feeds the render profiler panels, null headless.</summary>
-    internal RenderProfilerSource? RenderProfiler { get; private set; }
+    /// <summary>The dock every panel lives in.</summary>
+    public DockSpace DockSpace => _dockSpace;
+
+    /// <summary>Raised as play mode starts, before its scene loads. Hook it up from [InitializeOnLoad].</summary>
+    public static event Action? EnteringPlayMode;
+
+    /// <summary>Raised as play mode stops, before its scene is destroyed. Hook it up from [InitializeOnLoad].</summary>
+    public static event Action? ExitingPlayMode;
+
+    /// <summary>Drops what scripts and packages hooked up, before their assemblies unload.</summary>
+    internal static void ClearHooks()
+    {
+        EnteringPlayMode = null;
+        ExitingPlayMode = null;
+        s_panelFactories.Clear();
+    }
+
+    private static readonly Dictionary<string, Func<DockPanel?>> s_panelFactories = [];
+
+    /// <summary>Sets how a saved layout gets back a panel with no default constructor, null to leave it out. Register from [InitializeOnLoad].</summary>
+    public static void RegisterPanelFactory(Type panelType, Func<DockPanel?> create) => s_panelFactories[panelType.FullName!] = create;
 
     /// <summary>Maximizes docked panels over the rest of the layout, and brings the layout back.</summary>
     internal PanelMaximizer Maximizer => _panelMaximizer;
 
     private GUI.NebulaBackground? _nebula;
-    private double _introTime = double.MaxValue;
-    private const double IntroCloseDuration = 1.6; // bars close over launcher
-    private const double IntroBrandStart = 0.4;    // logo starts spinning in while the bars close
-    private const double IntroOpenStart = 3.95;    // bars open once the logo animation has played
-    private const double IntroOpenDuration = 1.55; // bars open revealing editor
-    private const double IntroDuration = IntroOpenStart + IntroOpenDuration;
-    private bool _introClosing; // true = closing phase (bars sliding in)
-    private const double IntroHoldAt = IntroCloseDuration; // waits here, the logo spinning, while the project opens
-    private bool _introHeld;    // the hold is over, or was skipped
-    private bool _introSkipped;
-    private float _introSpin;   // degrees the logo has turned while held
+    private readonly GUI.ProjectIntro _intro = new();
     private bool _launcherWasOpen = true;
     private bool _wasFocused = true;
     private bool _wasCliActive;
@@ -73,7 +81,7 @@ public partial class EditorApplication : Game
     public static bool IsOpeningProject => Instance is { _sceneLoadPending: true };
 
     /// <summary>Whether the splash is over the editor.</summary>
-    public static bool IsSplashShown => Instance is { } app && app._introTime < IntroDuration;
+    public static bool IsSplashShown => Instance is { } app && app._intro.IsPlaying;
 
     private bool _toldAwaitingRestore;
     private bool _quitRequested;
@@ -155,11 +163,6 @@ public partial class EditorApplication : Game
 
         _dockSpace = new DockSpace(CreateDefaultLayout());
         _panelMaximizer = new PanelMaximizer(_dockSpace);
-        if (!Graphics.IsHeadless)
-        {
-            RenderProfiler = new RenderProfilerSource();
-            RenderProfiler.Attach(_dockSpace);
-        }
 
         // Open windows and the selection keep what they show loaded, through their fields like a scene's objects.
         AssetDatabase.WalkingRoots += WalkEditorRoots;
@@ -181,7 +184,7 @@ public partial class EditorApplication : Game
                     project.SetActive();
 
                     // Load user script assemblies before registry scanning
-                    ScriptAssemblyManager.LoadAssemblies(project);
+                    if (!Program.LoadedEarly) ScriptAssemblyManager.LoadAssemblies(project);
 
                     // RequestStartupCompile skips the debounce time entirely and starts the compile process right away.
                     // This is crucial since without assemblies correctly compiled the scene would load in with broken
@@ -203,6 +206,7 @@ public partial class EditorApplication : Game
             .SetFallbackLocale("en")
             .AddProvider(new EmbeddedResourceProvider(
                 System.Reflection.Assembly.GetExecutingAssembly(), "Prowl.Editor.Resources.Locale"))
+            .AddProvider(PackageLocales.Instance)
             .SetLocale(EditorSettings.Instance.Locale)
             .OnMissingKey(Prowl.Rosetta.MissingKeyBehavior.ReturnKey)
         );
@@ -251,9 +255,7 @@ public partial class EditorApplication : Game
             // Skip launcher and intro animation entirely
             ProjectLauncher.Close();
             _launcherWasOpen = false;
-            _introClosing = false;
-            _introTime = !Program.PlayMode && Packages.EditorPackageHost.WillRestore ? IntroHoldAt // its packages still have to load
-                : IntroDuration + 1; // past the end no animation
+            _intro.StartWithoutLauncher(waitForRestore: !Program.PlayMode && Packages.EditorPackageHost.WillRestore); // its packages still have to load
         }
         else if (Program.PlayMode)
         {
@@ -657,12 +659,9 @@ public partial class EditorApplication : Game
         }
 
         // Detect project opened (launcher closed since last frame)
-        if (!ProjectLauncher.IsOpen && !_introClosing && _launcherWasOpen)
+        if (!ProjectLauncher.IsOpen && !_intro.IsClosing && _launcherWasOpen)
         {
-            _introTime = 0;
-            _introHeld = _introSkipped = false;
-            _introSpin = 0f;
-            _introClosing = true;
+            _intro.Start(newProject: ProjectLauncher.ClosedOnNewProject);
             _launcherWasOpen = false;
             if (Project.Current != null)
             {
@@ -765,33 +764,18 @@ public partial class EditorApplication : Game
         // Layout auto-save is handled by SaveManager's auto-save timer.
 
         // Show project launcher or intro close phase
-        if (ProjectLauncher.IsOpen || _introClosing)
+        if (ProjectLauncher.IsOpen || _intro.IsClosing)
         {
             // Always draw the launcher background during close transition
-            ProjectLauncher.Draw(paper, (float)Time.UnscaledDeltaTime, forceDraw: _introClosing);
+            bool closing = _intro.IsClosing;
+            ProjectLauncher.Draw(paper, (float)Time.UnscaledDeltaTime, forceDraw: closing);
 
             if (ProjectLauncher.IsOpen)
                 _launcherWasOpen = true;
 
-            // Block input during close animation
-            if (_introClosing)
-            {
-                paper.Box("intro_blocker")
-                    .PositionType(PositionType.SelfDirected).Position(0, 0)
-                    .Size(w, h)
-                    .Layer(Layer.Overlay)
-                    .OnClick(0, (_, _) => { }); // absorb all clicks
-
-                // Switch to editor once screen is fully covered (hold phase)
-                if (_introTime >= IntroCloseDuration)
-                    _introClosing = false; // next frame draws editor behind open phase
-                else
-                    return;
-            }
-            else
-            {
-                return; // launcher still active, don't draw editor
-            }
+            // The launcher is still active, or the intro hasn't covered it yet: don't draw the editor.
+            if (!closing || _intro.UpdateClose(paper, w, h))
+                return;
         }
 
         if (Program.PlayMode)
@@ -824,7 +808,7 @@ public partial class EditorApplication : Game
 
         DrawStatusBar(paper, w, h);
 
-        if (Project.Current != null && !ProjectLauncher.IsOpen && _introTime >= IntroDuration)
+        if (Project.Current != null && !ProjectLauncher.IsOpen && !_intro.IsPlaying)
             GUI.EditorSetup.ShowOnFirstLaunch();
     }
 
@@ -1007,39 +991,14 @@ public partial class EditorApplication : Game
         Undo.EndFrame(OrigamiUI.TextFieldCommits.AnyFocused);
 
         // Intro animation overlay
-        if (_introTime < IntroDuration)
-        {
-            // Clamp delta to avoid jumping the animation after heavy loading frames.
-            // A normal frame is ~16ms; anything above 100ms is a loading stall.
-            double introDelta = Math.Min(Time.UnscaledDeltaTime, 0.05);
-            _introTime += introDelta;
-            if (!_introHeld && _introTime >= IntroHoldAt) HoldIntro((float)introDelta);
-            DrawIntro(paper);
-            if (!_introHeld && _introSpin >= IntroStatusAfter) DrawIntroStatus(paper);
-        }
+        _intro.Draw(paper, Time.UnscaledDeltaTime);
 
         // Cycling tip strip drawn last so it sits on top of both the launcher card
         // and the intro animation bars, giving the user something to read while the
         // project loads. The strip fades out as the bars slide away to reveal the
         // editor so it never lingers over a loaded project.
-        if (ProjectLauncher.IsOpen || _introTime < IntroDuration)
-        {
-            float tipAlpha = 1f;
-            // Only run the fade while the intro is actually playing. Before any project
-            // is opened _introTime sits at double.MaxValue, which would otherwise read
-            // as "past the open phase" and zero the tip out on the launcher.
-            if (_introTime < IntroDuration)
-            {
-                const double FadeOutDuration = 0.8;
-                if (_introTime >= IntroOpenStart)
-                {
-                    float t = (float)((_introTime - IntroOpenStart) / FadeOutDuration);
-                    tipAlpha = 1f - Math.Clamp(t, 0f, 1f);
-                }
-            }
-
-            ProjectLauncher.DrawTipStrip(paper, (float)Time.UnscaledDeltaTime, tipAlpha);
-        }
+        if (ProjectLauncher.IsOpen || _intro.IsPlaying)
+            ProjectLauncher.DrawTipStrip(paper, (float)Time.UnscaledDeltaTime, _intro.TipAlpha);
 
         // Pop the editor Origami theme now that all rendering (including overlays) is done.
         _origamiScope?.Dispose();
@@ -1354,8 +1313,6 @@ public partial class EditorApplication : Game
         string? startPath = null, string[]? filters = null, string[]? filterLabels = null)
         => OrigamiUI.FileDialog.Open(mode, onComplete, startPath ?? Project.Current?.RootPath, filters, filterLabels, FileDialogConfig);
 
-    private const int BarCount = 10;
-
     /// <summary> Reads an embedded resource file and returns its content as a string. </summary>
     public static string GetEmbeddedResourceText(string resource)
     {
@@ -1401,208 +1358,6 @@ public partial class EditorApplication : Game
         }
         return File.OpenRead(pathToFile);
     }
-
-    // Keeps the splash up until the project's scene opens, then lets the logo finish its turn so it doesn't jump.
-    private void HoldIntro(float delta)
-    {
-        bool waiting = IsOpeningProject && !_introSkipped;
-        float spun = _introSpin + IntroHoldSpeed * delta;
-        bool turned = _introSpin == 0f || MathF.Floor(spun / 360f) > MathF.Floor(_introSpin / 360f);
-        if (!waiting && turned)
-        {
-            _introHeld = true;
-            _introSpin = 0f;
-            return;
-        }
-        _introTime = IntroHoldAt;
-        _introSpin = spun;
-    }
-
-    private void DrawIntroStatus(Paper paper)
-    {
-        Scribe.FontFile? font = EditorTheme.DefaultFont;
-        if (font == null) return;
-
-        const float Width = 360f;
-        float w = paper.ScreenRect.Size.X;
-        float h = paper.ScreenRect.Size.Y;
-        Packages.PackageOperation? restore = Packages.EditorPackageHost.OpenRestore;
-
-        // Takes the clicks that would reach the editor behind.
-        using (paper.Box("intro_hold").PositionType(PositionType.SelfDirected).Position(0, 0).Size(w, h)
-            .Layer(Layer.Overlay + 1).StopEventPropagation().Enter())
-        using (paper.Column("intro_status").PositionType(PositionType.SelfDirected)
-            .Position((w - Width) / 2f, h / 2f + 130f).Width(Width).Height(UnitValue.Auto).Gap(12).Enter())
-        {
-            paper.Box("intro_state").Height(18).IsNotInteractable()
-                .Text(restore?.Status is { Length: > 0 } status ? status
-                    : Loc.Get(Packages.EditorPackageHost.AwaitingOpenRestore ? "pkg.open_title" : "pkg.open_compiling"), font)
-                .TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter).TextTruncate();
-
-            float progress = restore?.Progress ?? 0f;
-            Origami.ProgressBar(paper, "intro_bar", Math.Max(progress, 0f)).Thickness(4).Indeterminate(progress <= 0f).Show();
-
-            using (paper.Row("intro_actions").Height(UnitValue.Auto).JustifyContent(LayoutJustification.Center).Enter())
-                Origami.Button(paper, "intro_skip", Loc.Get("pkg.open_skip"), () =>
-                    {
-                        _introSkipped = true;
-                        Packages.EditorPackageHost.OpenRestore?.Cancel();
-                    }).Small().Outline().Disabled(_introSkipped).Show();
-        }
-    }
-
-    private void DrawIntro(Paper paper)
-    {
-        float w = paper.ScreenRect.Size.X;
-        float h = paper.ScreenRect.Size.Y;
-
-        paper.Box("intro_overlay")
-            .PositionType(PositionType.SelfDirected).Position(0, 0).Size(w, h)
-            .IsNotInteractable()
-            .OnPostLayout((handle, rect) => paper.Draw(ref handle, (canvas, r) =>
-            {
-                Scribe.FontFile? font = EditorTheme.FontLogo ?? EditorTheme.DefaultBoldFont;
-                Vector.Color black = Prowl.Vector.Color32.FromArgb(255, 8, 8, 10);
-                float barH = (float)h / BarCount;
-                double time = _introTime;
-                float brandFade = 1f;
-
-                // -- CLOSE PHASE: Bars slide IN --
-                if (time < IntroCloseDuration)
-                {
-                    float t = (float)(time / IntroCloseDuration);
-                    for (int i = 0; i < BarCount; i++)
-                    {
-                        float barPhase = Math.Clamp((t - i * 0.04f) / 0.5f, 0f, 1f);
-                        float eased = EaseInOutQuart(barPhase);
-                        float slideX = (i % 2 == 0) ? -(1f - eased) * w : (1f - eased) * w;
-                        canvas.RectFilled(slideX, i * barH, w, barH + 1, black);
-                    }
-                }
-                // -- HOLD PHASE: the logo animation plays out --
-                else if (time < IntroOpenStart)
-                {
-                    canvas.RectFilled(0, 0, w, h, black);
-                }
-                // -- OPEN PHASE: Bars slide OUT, brand fades out --
-                else
-                {
-                    float t = Math.Clamp((float)((time - IntroOpenStart) / IntroOpenDuration), 0f, 1f);
-                    for (int i = 0; i < BarCount; i++)
-                    {
-                        float barPhase = Math.Clamp((t - i * 0.05f) / 0.5f, 0f, 1f);
-                        float eased = EaseInOutQuart(barPhase);
-                        float slideX = (i % 2 == 0) ? -eased * w : eased * w;
-                        canvas.RectFilled(slideX, i * barH, w, barH + 1, black);
-                    }
-                    brandFade = EaseOutQuart(1f - Math.Clamp(t / 0.3f, 0f, 1f));
-                }
-
-                if (time >= IntroBrandStart && brandFade > 0f)
-                    DrawIntroBrand(canvas, w / 2f, h / 2f, (float)(time - IntroBrandStart), _introSpin, brandFade, font);
-            }));
-    }
-
-    // Brand animation timeline, in seconds from IntroBrandStart.
-    private const float SpinInEnd = 1.0f;      // edge on to facing, slowing but never stopping
-    private const float SpinOutEnd = 2.25f;    // one more full turn while shrinking, settling facing
-    private const float MoveStart = 1.95f;     // logo slides aside into the lockup
-    private const float MoveEnd = 2.75f;
-    private const float TextStart = 2.2f;      // wordmark fades in and unblurs
-    private const float TextEnd = 3.2f;
-    private const float SpinStartScale = 1.8f; // logo size while spinning, relative to its lockup size
-    private const float TextStartBlur = 18f;
-    private const float IntroHoldSpeed = 252f;  // degrees a second, SpinAngle's own speed at the hold
-    private const float IntroStatusAfter = 90f; // degrees turned before saying what is loading
-
-    // The intro brand lockup: the Prowl logo to the LEFT of the PROWL wordmark, the pair centered on (cx, cy).
-    // The logo spins in about its vertical axis at the screen center, shrinks, then slides aside while the
-    // wordmark fades in under a clearing blur that sits between the text and the logo.
-    private static void DrawIntroBrand(Prowl.Quill.Canvas canvas, float cx, float cy, float time, float spin, float fade, Scribe.FontFile? font)
-    {
-        const string Word = "PROWL";
-        const float LetterSpacing = 10f, Gap = 8f;
-
-        // Size the logo to the wordmark's height and measure the text (with its spacing) so the
-        // [logo | gap | text] lockup can be centered horizontally as a whole.
-        float textW = 0f, lockupH = 88f;
-        if (font != null)
-        {
-            Float2 m = canvas.MeasureText(Word, EditorTheme.FontSizeLogo, font, LetterSpacing);
-            textW = (float)m.X;
-            lockupH = (float)m.Y;
-        }
-        float logoH = lockupH * 1.375f;        // logo drawn ~38% larger than the wordmark height
-        float logoW = logoH * (282f / 264f);   // logo viewBox aspect
-        float totalW = logoW + (textW > 0f ? Gap + textW : 0f);
-        float left = cx - totalW / 2f;
-        float textX = left + logoW + Gap;
-
-        if (font != null && time > TextStart)
-        {
-            float t = EaseOutCubic(Math.Clamp((time - TextStart) / (TextEnd - TextStart), 0f, 1f));
-            float drift = (1f - t) * 16f;
-            Vector.Color textColor = Prowl.Vector.Color32.FromArgb((byte)(t * fade * 255), 230, 230, 230);
-            canvas.DrawText(Word, textX + drift, cy, textColor, EditorTheme.FontSizeLogo, font,
-                LetterSpacing, new Float2(0f, 0.5f), quality: Scribe.FontQuality.Ultra);
-
-            float blur = TextStartBlur * MathF.Pow(1f - t, 1.5f);
-            if (blur > 0.5f)
-            {
-                float pad = blur * 2f + 4f;
-                canvas.SetBackdropBlur(blur);
-                canvas.RectFilled(textX - pad, cy - lockupH / 2f - pad, textW + drift + pad * 2f, lockupH + pad * 2f,
-                    Prowl.Vector.Color32.FromArgb(0, 0, 0, 0));
-                canvas.ClearBackdropBlur();
-            }
-        }
-
-        float angle = SpinAngle(time) + spin;
-        float facing = MathF.Cos(angle * MathF.PI / 180f);
-        float width = MathF.Abs(facing);
-        if (width < 0.01f) return;
-
-        float shrink = SmoothStep(Math.Clamp((time - SpinInEnd) / (SpinOutEnd - SpinInEnd), 0f, 1f));
-        float scale = SpinStartScale + (1f - SpinStartScale) * shrink;
-        float move = EaseInOutCubic(Math.Clamp((time - MoveStart) / (MoveEnd - MoveStart), 0f, 1f));
-        float logoX = cx + (left + logoW / 2f - cx) * move;
-
-        // The back face reads darker, and both faces dim as they turn edge on.
-        float shade = (facing >= 0f ? 230f : 120f) * (0.55f + 0.45f * width);
-        float appear = Math.Clamp(time / 0.2f, 0f, 1f);
-        var tint = System.Drawing.Color.FromArgb((byte)(appear * fade * 255), (byte)shade, (byte)shade, (byte)shade);
-
-        canvas.SaveState();
-        canvas.TransformBy(Prowl.Vector.Spatial.Transform2D.CreateTranslation(logoX, cy));
-        canvas.TransformBy(Prowl.Vector.Spatial.Transform2D.CreateScale(scale * width, scale));
-        EditorIcons.ProwlLogo.Draw(canvas, new Rect(-logoW / 2f, -logoH / 2f, logoW / 2f, logoH / 2f), tint, 1f);
-        canvas.RestoreState();
-    }
-
-    // Degrees about the vertical axis, 90 is edge on and multiples of 360 face the viewer. Two hermite
-    // segments: fast in from edge on and slow through facing, then a faster full turn that settles facing.
-    private static float SpinAngle(float time)
-    {
-        if (time < SpinInEnd)
-            return Hermite(90f, 600f, 360f, 45f, SpinInEnd, time / SpinInEnd);
-        if (time < SpinOutEnd)
-            return Hermite(360f, 45f, 720f, 0f, SpinOutEnd - SpinInEnd, (time - SpinInEnd) / (SpinOutEnd - SpinInEnd));
-        return 720f;
-    }
-
-    // Cubic hermite from p0 to p1 over duration seconds, with start and end speeds m0 and m1 per second.
-    private static float Hermite(float p0, float m0, float p1, float m1, float duration, float s)
-    {
-        float s2 = s * s, s3 = s2 * s;
-        return (2f * s3 - 3f * s2 + 1f) * p0 + (s3 - 2f * s2 + s) * duration * m0
-            + (-2f * s3 + 3f * s2) * p1 + (s3 - s2) * duration * m1;
-    }
-
-    private static float SmoothStep(float x) => x * x * (3f - 2f * x);
-    private static float EaseOutCubic(float x) => 1f - MathF.Pow(1f - x, 3f);
-    private static float EaseInOutCubic(float x) => x < 0.5f ? 4f * x * x * x : 1f - MathF.Pow(-2f * x + 2f, 3f) / 2f;
-    private static float EaseOutQuart(float x) => 1f - MathF.Pow(1f - x, 4f);
-    private static float EaseInOutQuart(float x) => x < 0.5f ? 8f * x * x * x * x : 1f - MathF.Pow(-2f * x + 2f, 4f) / 2f;
 
     private Scribe.FontFile? LoadFallbackFont(string resourceName)
     {
@@ -1920,7 +1675,7 @@ public partial class EditorApplication : Game
     /// <summary>Transient toast shown while a script recompile is in progress.</summary>
     public void NotifyCompiling() => Toasts.Show("Compiling", "Compiling scripts...", ToastType.Info, 2f);
 
-    /// <summary>Toast shown when scripts recompiled and hot reloaded successfully.</summary>
+    /// <summary>Toast shown when scripts compiled successfully, whether rebuilt or taken from the cache.</summary>
     public void NotifyScriptsReloaded(string detail) => Toasts.Success("Scripts Reloaded", detail);
 
     /// <summary>Toast shown when a script recompile failed; the errors are in the console.</summary>
@@ -1934,7 +1689,6 @@ public partial class EditorApplication : Game
         // Scan-based registries and type caches the hot-reload walk can't re-derive: reset them so they
         // re-scan the new assemblies (picking up newly-compiled types and dropping removed ones). Runs on
         // both the migrate and initial-load paths.
-        AnimationNodeRegistry.Reset();
         EditorRegistries.Reinitialize();
         Inspector.GameObjectInspector.ClearAddComponentCache();
         GizmoTypes.ClearCache();
@@ -1984,7 +1738,7 @@ public partial class EditorApplication : Game
         _dockSpace.Root = root;
     }
 
-    internal void SaveDockLayout()
+    public void SaveDockLayout()
     {
         if (Project.Current == null || Program.PlayMode) return;
         try
@@ -2008,13 +1762,7 @@ public partial class EditorApplication : Game
             string json = System.IO.File.ReadAllText(path);
             return DockSerializer.Deserialize(json, _dockSpace.FloatingWindows, (typeName, state) =>
             {
-                // The profiler's panels hold its views, so they come from it rather than a default constructor.
-                if (RenderProfiler?.Windows is { } profiler)
-                {
-                    if (typeName == typeof(LiveProfilerPanel).FullName) return profiler.Live;
-                    if (typeName == typeof(SnapshotViewerPanel).FullName) return profiler.Snapshots;
-                    if (typeName == typeof(ResourcePreviewPanel).FullName) return null;
-                }
+                if (s_panelFactories.TryGetValue(typeName, out Func<DockPanel?>? create)) return create();
                 Type? type = null;
                 foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
                 {
@@ -2227,10 +1975,7 @@ public partial class EditorApplication : Game
         // Push play-mode input handler (only forwards input when Game View focused)
         Input.PushHandler(new GameViewInputHandler(Input.Current));
 
-        // Before the scene loads, so components choosing between a headset and a desktop setup in OnEnable see it running.
-        XRSettings xr = EditorRegistries.GetSettings<XRSettings>();
-        xr.Apply();
-        if (xr.StartInPlayMode) XR.Start(xr.TrackingOrigin);
+        EnteringPlayMode?.Invoke();
 
         // The edit world goes dormant and the play world starts in a fresh session, with OnEnable and Start.
         EditorSceneManager.EnterPlayWorld(playWorld);
@@ -2240,7 +1985,7 @@ public partial class EditorApplication : Game
     private void AbandonPlayMode(Scene playWorld)
     {
         Application.IsPlaying = false;
-        Guarded("Stopping XR", XR.Stop);
+        Guarded("Exiting play mode", () => ExitingPlayMode?.Invoke());
         if (Input.Current is GameViewInputHandler) Input.PopHandler();
         Guarded("Destroying the play world", () => EditorSceneManager.AbandonPlayWorld(playWorld));
         Guarded("Reverting assets play changed", RevertAssetsAfterPlay);
@@ -2260,10 +2005,7 @@ public partial class EditorApplication : Game
         // Clear flags first
         Application.IsPlaying = false;
 
-        // A session the game started belongs to play mode, just like everything else it set up, and so do the
-        // handlers its code added, which would otherwise fire into the next play session.
-        XR.Stop();
-        XR.ForgetHandlers();
+        Guarded("Exiting play mode", () => ExitingPlayMode?.Invoke());
 
         // Play objects go with the play world. The edit selection comes back once the edit world is bound again.
         Selection.Clear();
@@ -2519,9 +2261,6 @@ public partial class EditorApplication : Game
         // [ExecuteAlways] components run.
         if (Scene.HasMain && EditorSceneManager.EditedWorld is { Mode: SceneMode.Edit, State: SceneState.Running } edited)
             edited.Tick(Runtime.Time.UnscaledDeltaTime);
-
-        using (FrameStats.Navigation.Scope())
-            Navigation.NavMeshBakeService.Instance.Poll();
     }
 
     public override void BeginRender()

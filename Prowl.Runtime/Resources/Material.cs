@@ -47,7 +47,6 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
         string fileName = material switch
         {
             Prowl.Runtime.Resources.DefaultMaterial.Standard => "Standard.mat",
-            Prowl.Runtime.Resources.DefaultMaterial.Particle => "Particle.mat",
             _ => throw new ArgumentException($"Unknown default material: {material}")
         };
 
@@ -460,6 +459,18 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
             lock (s_live) s_live.Add(new WeakReference<Material>(this));
             return _gpu;
         }
+    }
+
+    /// <summary>The Graphite material of a Prowl material ready to draw, loading it when it is not. Null while it cannot.</summary>
+    public static GMaterial? GpuMaterialOf(Material? material)
+    {
+        if (material.IsNotValid()) return null;
+        if (!material.IsLoaded)
+        {
+            material.RequestLoad();
+            return null;
+        }
+        return material.GpuMaterial;
     }
 
     // A shader not loaded yet starts loading, and the Invalid shader stands in until SyncShader sees it ready

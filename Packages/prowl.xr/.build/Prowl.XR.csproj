@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ProwlAssemblyFolder>Runtime</ProwlAssemblyFolder>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../prowl.ui/.build/Prowl.UI.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Silk.NET.OpenXR" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.OpenXR.Extensions.KHR" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.OpenXR.Extensions.EXT" Version="2.23.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Prowl.Runtime.Test" />
+  </ItemGroup>
+  <Import Project="../../Prowl.Package.targets" />
+</Project>

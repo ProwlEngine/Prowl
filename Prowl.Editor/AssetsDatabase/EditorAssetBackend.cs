@@ -57,8 +57,8 @@ public class EditorAssetBackend : AssetBackend
     public event Action<string[]>? OnAssetsImported;
     /// <summary> Raised after one or more assets have been deleted. The string array contains the relative paths of the deleted assets. </summary>
     public event Action<string[]>? OnAssetsDeleted;
-    /// <summary> Raised after an asset is moved or renamed. Provides the old and new relative paths. </summary>
-    public event Action<string, string>? OnAssetMoved;
+    /// <summary> Raised after an asset is moved or renamed, by any backend. Provides the old and new relative paths. </summary>
+    public static event Action<string, string>? OnAssetMoved;
 
     public EditorAssetBackend(Project project)
     {
@@ -97,10 +97,6 @@ public class EditorAssetBackend : AssetBackend
         // an instance keeps recording overrides against contents that no longer exist anywhere.
         OnAssetsDeleted -= PrefabUtility.OnAssetsDeleted;
         OnAssetsDeleted += PrefabUtility.OnAssetsDeleted;
-
-        // Open scripts follow their file through a rename, and a renamed script can take its class along.
-        OnAssetMoved -= GUI.ScriptEditor.ScriptRenames.OnAssetMoved;
-        OnAssetMoved += GUI.ScriptEditor.ScriptRenames.OnAssetMoved;
 
         // The notification above only reaches the scene that was open when the import happened, so a
         // scene opened afterwards has to catch up on whatever changed while it was closed.
@@ -1078,6 +1074,7 @@ public class EditorAssetBackend : AssetBackend
     // they are read once and never invalidated, and crucially they are never subject to the
     // liveness check (they have no asset entry to be live against).
     private readonly Dictionary<Guid, string> _builtInShaderPaths = [];
+    private IReadOnlyDictionary<Guid, Runtime.BuiltInAssets.BuiltInEntry>? _builtInShaderPathsOf;
 
     // Written from the import path and read from the inspector, so this carries its own lock.
     private readonly Dictionary<Guid, string> _projectShaderPaths = [];
@@ -1155,23 +1152,26 @@ public class EditorAssetBackend : AssetBackend
 
     private void SeedBuiltInShaderPaths()
     {
-        if (_builtInShaderPaths.Count > 0) return;
+        // Packages add shaders after start-up, which makes a new list.
+        if (ReferenceEquals(_builtInShaderPathsOf, Runtime.BuiltInAssets.Entries)) return;
+        _builtInShaderPathsOf = Runtime.BuiltInAssets.Entries;
 
-        foreach (Runtime.Resources.DefaultShader shader in Enum.GetValues<Runtime.Resources.DefaultShader>())
+        foreach (Runtime.BuiltInAssets.BuiltInEntry entry in _builtInShaderPathsOf.Values)
         {
+            if (entry._shaderSource == null) continue;
             string path;
             try
             {
-                path = Runtime.Resources.Shader.ReadDeclaredPath(Runtime.Resources.Shader.GetDefaultSource(shader))
-                       ?? shader.ToString();
+                path = Runtime.Resources.Shader.ReadDeclaredPath(entry._shaderSource())
+                       ?? entry.Name;
             }
             catch (Exception ex)
             {
-                Runtime.Debug.LogWarning($"Could not read the declared path of built-in shader '{shader}': {ex.Message}");
-                path = shader.ToString();
+                Runtime.Debug.LogWarning($"Could not read the declared path of built-in shader '{entry.Name}': {ex.Message}");
+                path = entry.Name;
             }
 
-            _builtInShaderPaths[Runtime.BuiltInAssets.GuidFor(shader)] = path;
+            _builtInShaderPaths[entry.Guid] = path;
         }
     }
 
@@ -2346,6 +2346,12 @@ public class EditorAssetBackend : AssetBackend
         if (_project.GetAssetPath(evt.Path) is not { } assetPath) return;
         string relativePath = NormalizePath(assetPath);
         if (Project.IsHidden(relativePath) || !IsInsideAssetFolder(evt.Path, relativePath)) return;
+
+        if (_project.IsEmbedded(evt.Path))
+        {
+            ScriptAssemblyManager.RequestRecompile();
+            return;
+        }
 
         // Skip .meta files we manage them
         if (relativePath.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) return;

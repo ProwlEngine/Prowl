@@ -91,9 +91,8 @@ public class DualAxisCompositeBinding : InputCompositeBinding
     private static float ReadAxis(IInputHandler inputHandler, InputBinding binding) => binding.BindingType switch
     {
         InputBindingType.GamepadTrigger => binding.ReadGamepadTrigger(inputHandler),
-        InputBindingType.XRAxis => binding.ReadXRAxis(),
         InputBindingType.MouseAxis => binding.ReadMouseAxis(inputHandler),
-        _ => 0.0f
+        _ => InputBindingSource.For(binding.BindingType)?.ReadValue(binding) is float value ? value : 0.0f
     };
 }
 

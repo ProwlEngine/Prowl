@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ProwlAssemblyFolder>Editor</ProwlAssemblyFolder>
+    <ProwlEditorOnly>true</ProwlEditorOnly>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../prowl.graph-editor/.build/Prowl.GraphEditor.csproj" />
+    <ProjectReference Include="../../prowl.animation/.build/Prowl.Animation.csproj" />
+  </ItemGroup>
+  <Import Project="../../Prowl.Package.targets" />
+</Project>

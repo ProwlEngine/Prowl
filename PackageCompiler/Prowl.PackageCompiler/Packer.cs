@@ -11,6 +11,8 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+using Prowl.Editor.Projects.Scripting;
+
 namespace Prowl.Editor.Packages;
 
 public sealed record PackedPackage(byte[] Archive, string ArchiveHash, string ContentHash);
@@ -20,22 +22,40 @@ public static class Packer
 {
     private static readonly JsonSerializerOptions s_indented = new() { WriteIndented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    public static PackedPackage Pack(RepoPackage package, string? version = null)
+    /// <summary>With <paramref name="assemblies"/>, each asmdef's dll from there goes beside it. Only the editor's bundle has them.</summary>
+    public static PackedPackage Pack(RepoPackage package, string? version = null, PackageLibraries? libraries = null, string? assemblies = null)
     {
         var files = new List<(string Name, byte[] Data)>();
         Collect(new DirectoryInfo(package.Folder), "", files);
+        ResolvedLibraries? resolved = libraries?.Resolve(package);
+        foreach (string assembly in resolved?.Assemblies ?? [])
+            files.Add(($"Plugins/{Path.GetFileName(assembly)}", File.ReadAllBytes(assembly)));
         files.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
         string contentHash = Hash(files.SelectMany(f => Encoding.UTF8.GetBytes(f.Name + "\0").Concat(f.Data)).ToArray());
 
+        // After the hash, which names the sources, so a dev version stays the same whoever compiled it.
+        if (assemblies != null)
+        {
+            foreach ((string name, _) in files.Where(f => f.Name.EndsWith(".asmdef", StringComparison.Ordinal)).ToList())
+            {
+                string assembly = AssemblyDefinition.ReadFromFile(Path.Combine(package.Folder, name)).Name;
+                string dll = Path.Combine(assemblies, assembly + ".dll");
+                if (!File.Exists(dll)) throw new InvalidOperationException($"{package.Info.Name} has no compiled {assembly}.dll in {assemblies}.");
+                string folder = Path.GetDirectoryName(name)!.Replace('\\', '/');
+                files.Add(((folder.Length > 0 ? folder + "/" : "") + assembly + ".dll", File.ReadAllBytes(dll)));
+            }
+            files.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+        }
+
         int index = files.FindIndex(f => f.Name == "package.json");
-        files[index] = ("package.json", Stamp(files[index].Data, package.Info, version ?? package.Info.Version));
+        files[index] = ("package.json", Stamp(files[index].Data, package.Info, version ?? package.Info.Version, resolved));
 
         byte[] archive = StoredZip.Write(files);
         return new PackedPackage(archive, Hash(archive), contentHash);
     }
 
     // The archived package.json carries what the repository's leaves to the engine version.
-    private static byte[] Stamp(byte[] manifest, PackageInfo info, string version)
+    private static byte[] Stamp(byte[] manifest, PackageInfo info, string version, ResolvedLibraries? libraries)
     {
         JsonObject root = PackageInfo.Object(Encoding.UTF8.GetString(manifest));
         root.Remove("hotfix");
@@ -46,6 +66,12 @@ public static class Packer
             foreach (JsonObject dependency in dependencies.Select(d => d.Value).OfType<JsonObject>())
                 if (dependency["source"]?.GetValue<string>() == "prowl:" && dependency["range"] == null)
                     dependency["range"] = info.DefaultRange;
+        if (libraries != null && root["dependencies"] is JsonObject all)
+        {
+            foreach (string id in libraries.Projects) all.Remove(id.ToLowerInvariant());
+            foreach ((string id, string needed) in libraries.Packages)
+                all.TryAdd(id.ToLowerInvariant(), new JsonObject { ["source"] = "nuget:" + id, ["version"] = needed });
+        }
         return Encoding.UTF8.GetBytes(root.ToJsonString(s_indented) + "\n");
     }
 

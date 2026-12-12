@@ -254,14 +254,14 @@ public class InputActionMap : Asset, ISerializable
         if (binding.GamepadButton.HasValue) tag["gamepadButton"] = new EchoObject((int)binding.GamepadButton.Value);
         if (binding.AxisIndex.HasValue) tag["axisIndex"] = new EchoObject(binding.AxisIndex.Value);
         if (binding.RequiredDeviceIndex.HasValue) tag["deviceIndex"] = new EchoObject(binding.RequiredDeviceIndex.Value);
-        if (binding.XRHand.HasValue) tag["xrHand"] = new EchoObject((int)binding.XRHand.Value);
-        if (binding.XRButton.HasValue) tag["xrButton"] = new EchoObject((int)binding.XRButton.Value);
-        if (binding.XRAxis.HasValue) tag["xrAxis"] = new EchoObject((int)binding.XRAxis.Value);
-        if (binding.XRTouch.HasValue) tag["xrTouch"] = new EchoObject((int)binding.XRTouch.Value);
+        foreach ((string name, int value) in binding.Values) tag[name] = new EchoObject(value);
 
         WriteProcessors(tag, binding);
         return tag;
     }
+
+    private static readonly HashSet<string> s_bindingKeys =
+        ["bindingType", "key", "mouseButton", "gamepadButton", "axisIndex", "deviceIndex", "interaction", "holdDuration", "tapCount", "tapWindow", "maxTapDuration", "pressPoint"];
 
     private static InputBinding DeserializeBinding(EchoObject tag)
     {
@@ -273,10 +273,9 @@ public class InputActionMap : Asset, ISerializable
         if (tag.TryGet("gamepadButton", out EchoObject? gb)) binding.GamepadButton = (GamepadButton)gb.IntValue;
         if (tag.TryGet("axisIndex", out EchoObject? ai)) binding.AxisIndex = ai.IntValue;
         if (tag.TryGet("deviceIndex", out EchoObject? di)) binding.RequiredDeviceIndex = di.IntValue;
-        if (tag.TryGet("xrHand", out EchoObject? xh)) binding.XRHand = (XRHand)xh.IntValue;
-        if (tag.TryGet("xrButton", out EchoObject? xb)) binding.XRButton = (XRButton)xb.IntValue;
-        if (tag.TryGet("xrAxis", out EchoObject? xa)) binding.XRAxis = (XRAxis)xa.IntValue;
-        if (tag.TryGet("xrTouch", out EchoObject? xt)) binding.XRTouch = (XRTouch)xt.IntValue;
+        foreach ((string name, EchoObject value) in tag.Tags)
+            if (value.TagType is >= EchoType.Byte and <= EchoType.ULong && !s_bindingKeys.Contains(name))
+                binding.Values[name] = value.IntValue;
 
         ReadProcessors(tag, binding);
         return binding;

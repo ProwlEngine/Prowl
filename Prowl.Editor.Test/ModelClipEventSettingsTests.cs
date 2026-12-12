@@ -14,7 +14,7 @@ public class ModelClipEventSettingsTests
     public void EventsWrittenToTheSettingsReadBackAndReachTheImport()
     {
         EchoObject settings = EchoObject.NewCompound();
-        ModelImportOverrides.WriteEvents(settings, "mixamo.com", new[]
+        AnimationImportOverrides.WriteEvents(settings, "mixamo.com", new[]
         {
             new ClipEvent { Kind = ClipEventKind.Foot, Time = 0.4f, Option = 1 },
             new ClipEvent { Kind = ClipEventKind.RootMotion, Time = 1f, Length = 0.3f, BlendTime = 0.25f },
@@ -23,7 +23,7 @@ public class ModelClipEventSettingsTests
 
         // Through text, as the .meta file holds it.
         EchoObject reloaded = EchoObject.ReadFromString(settings.WriteToString());
-        List<ClipEvent> events = ModelImportOverrides.ReadEvents(ModelImportOverrides.ReadClipBlock(reloaded, "mixamo.com"));
+        List<ClipEvent> events = AnimationImportOverrides.ReadEvents(AnimationImportOverrides.ReadClipBlock(reloaded, "mixamo.com"));
 
         Assert.Equal(3, events.Count);
         Assert.Equal(ClipEventKind.Foot, events[0].Kind);
@@ -32,7 +32,7 @@ public class ModelClipEventSettingsTests
         Assert.Equal("Exit", events[2].Name);
         Assert.Equal(0.5f, events[2].Length, 3);
 
-        Dictionary<string, ModelClipSettings> clips = ModelImportOverrides.ReadClips(reloaded)!;
+        Dictionary<string, ModelClipSettings> clips = AnimationImportOverrides.ReadSettings(AnimationImportOverrides.ReadAnimationBlock(reloaded)!).ClipOverrides!;
         Assert.Equal(3, clips["mixamo.com"].Events!.Count);
     }
 
@@ -41,9 +41,9 @@ public class ModelClipEventSettingsTests
     public void TheKindIsStoredByName()
     {
         EchoObject settings = EchoObject.NewCompound();
-        ModelImportOverrides.WriteEvents(settings, "clip", new[] { new ClipEvent { Kind = ClipEventKind.TargetWarp } });
+        AnimationImportOverrides.WriteEvents(settings, "clip", new[] { new ClipEvent { Kind = ClipEventKind.TargetWarp } });
 
-        EchoObject entry = ModelImportOverrides.ReadClipBlock(settings, "clip")![ModelImportKeys.ClipEvents].List[0];
+        EchoObject entry = AnimationImportOverrides.ReadClipBlock(settings, "clip")![AnimationImportSettings.ClipEvents].List[0];
         Assert.Equal("TargetWarp", entry["kind"].StringValue);
     }
 }

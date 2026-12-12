@@ -146,7 +146,7 @@ public sealed class ParticleShowcaseGame : StationGame
 
     private static Material ParticleMaterial(Texture2D texture)
     {
-        var material = new Material(Shader.LoadDefault(DefaultShader.Particle));
+        var material = new Material(BuiltInAssets.Load<Shader>(ParticleDefaults.Shader));
         material.SetTexture("_MainTex", texture);
         material.SetColor("_MainColor", Color.White);
         return material;

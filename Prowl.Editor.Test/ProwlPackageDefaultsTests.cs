@@ -23,13 +23,14 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
     private readonly TempFolder _temp = new();
     private readonly PackageRepo _repo;
     private readonly BundleIndex _bundle;
+    private readonly PackageLibraries? _libraries = PackageLibraries.Load(new PackageRepo(RepoRoot()));
 
     public ProwlPackageDefaultsTests()
     {
         EditorRegistries.Initialize();
         EditorRegistries.OnProjectOpened();
         _repo = CopyRepo(_temp["repo"], RepoRoot());
-        _bundle = Bundler.Bundle(_repo, _temp["bundle"], requireReleased: false);
+        _bundle = Bundler.Bundle(_repo, _temp["bundle"], requireReleased: false, _libraries);
         BundledPackages.Use(BundledPackages.Load(_temp["bundle"]));
     }
 
@@ -52,6 +53,7 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
     {
         PackageManager.Detach();
         PackageSources.Register(new ProwlSource());
+        PackageSources.Register(new NuGetSource());
         BundledPackages.Use(null);
         _temp.Dispose();
         base.Dispose();
@@ -62,6 +64,7 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         Project project = Project.Create(_temp["projects"], "Defaults");
         PackageManager manager = PackageManager.Attach(project, new TestPackageHost(), _temp["cache"]);
         PackageSources.Register(new ProwlSource(network));
+        PackageSources.Register(new NuGetSource(new NuGetClient(handler: network)));
         return (project, manager);
     }
 
@@ -74,7 +77,7 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         PackageTestBed.Run(manager.RestoreMissing());
 
         Assert.Empty(offline.Asked);
-        Assert.All(_bundle.Packages, p => Assert.True(File.Exists(Path.Combine(project.PackagesPath, p.Name, "package.json")), p.Name));
+        Assert.All(_bundle.Packages.Where(p => p.NewProjects), p => Assert.True(File.Exists(Path.Combine(project.PackagesPath, p.Name, "package.json")), p.Name));
         File.WriteAllText(Path.Combine(project.AssetsPath, "Sail.cs"),
             "public class Sail : Prowl.Runtime.Component { public Prowl.Runtime.Rendering.Ocean Sea; }");
         ScriptCompiler.CompileResult result = ScriptCompiler.CompileAll(project);
@@ -113,7 +116,7 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
 
         // As the repository's package looks to the editor rebuilt after an edit.
         File.WriteAllText(Path.Combine(_repo.PackagesPath, "prowl.ocean", "Edited.cs"), "// edited");
-        Bundler.Bundle(_repo, _temp["bundle2"], requireReleased: false);
+        Bundler.Bundle(_repo, _temp["bundle2"], requireReleased: false, _libraries);
         BundledPackages.Use(BundledPackages.Load(_temp["bundle2"]));
         PackageManager.Detach();
         // An empty cache, as on a machine that never had the locked build.
@@ -137,7 +140,7 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         {
             RepoPackage package = _repo.Packages().Single(p => p.Info.Name == entry.Name);
             entry.Version = package.Info.Version;
-            File.WriteAllBytes(Path.Combine(_temp["bundle"], entry.Archive), Packer.Pack(package).Archive);
+            File.WriteAllBytes(Path.Combine(_temp["bundle"], entry.Archive), Packer.Pack(package, libraries: _libraries).Archive);
         }
         File.WriteAllText(Path.Combine(_temp["bundle"], BundleIndex.FileName), IndexJson.Write(released));
         BundledPackages.Use(BundledPackages.Load(_temp["bundle"]));
@@ -145,7 +148,7 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         manager = PackageManager.Attach(project, new TestPackageHost(), _temp["cache"]);
         PackageTestBed.Run(manager.RestoreOnOpen()!);
 
-        Assert.All(manager.Packages, p => Assert.Equal((FolderState.Ok, _bundle.Engine), (p.State, p.Resolved)));
+        Assert.All(manager.Packages.Where(p => p.SourceScheme == "prowl"), p => Assert.Equal((FolderState.Ok, _bundle.Engine), (p.State, p.Resolved)));
     }
 
     [Fact]

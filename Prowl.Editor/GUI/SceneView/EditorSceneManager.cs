@@ -30,7 +30,7 @@ public static class EditorSceneManager
     /// The world scenes are edited in. Bound as Main outside play mode, and dormant underneath during play and prefab
     /// editing, so it comes back exactly as it was.
     /// </summary>
-    internal static Scene? EditWorldOrNull => s_editWorld.IsValid() ? s_editWorld : null;
+    public static Scene? EditWorldOrNull => s_editWorld.IsValid() ? s_editWorld : null;
 
     public static Scene EditWorld
     {
@@ -300,7 +300,7 @@ public static class EditorSceneManager
     }
 
     /// <summary>Applies the queued scene changes at once, before play or prefab editing sends the edit world dormant.</summary>
-    internal static void ApplyPendingNow()
+    public static void ApplyPendingNow()
     {
         while (s_pending.Count > 0)
         {

@@ -649,6 +649,13 @@ public class CliEditorCommandTests : EditorTestHarness
     }
 
     [Fact]
+    public void StatusSaysTheEditorWasNotStartedFromTheCli()
+    {
+        // The test host never passes --started-from-cli, which only the CLI does when it launches the editor.
+        Assert.False(Ok("status")!["startedFromCli"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void LogsReturnOnlyWhatIsNewSinceTheLastCall()
     {
         long seq = Ok("status")!["logSeq"]!.GetValue<long>();
@@ -1229,7 +1236,7 @@ public class CliGraphCommandTests : EditorTestHarness
         EditorSettings.Instance = new EditorSettings();
         EditorRegistries.Initialize();
         CliCommands.Clear();
-        foreach (Type? type in new[] { typeof(CliCommands), typeof(CliEditorCommands) })
+        foreach (Type? type in new[] { typeof(CliCommands), typeof(CliEditorCommands), typeof(CliAnimationCommands) })
             foreach (MethodInfo method in type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
                 CliCommands.Scan(method);
         Undo.Clear();

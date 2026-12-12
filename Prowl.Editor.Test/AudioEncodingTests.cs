@@ -12,7 +12,7 @@ using Xunit;
 namespace Prowl.Editor.Test;
 
 /// <summary>
-/// The encoding name the audio inspector shows, worked out by <see cref="AudioPreview"/> from the header of a clip's data.
+/// The encoding name the audio inspector shows, worked out by <see cref="AudioEncoding"/> from the header of a clip's data.
 /// </summary>
 public class AudioEncodingTests
 {
@@ -21,12 +21,12 @@ public class AudioEncodingTests
     /// <summary>A 16-bit integer WAVE reads as 16-bit PCM.</summary>
     [Fact]
     public void SixteenBitWave_IsPcm()
-        => Assert.Equal("16-bit PCM", AudioPreview.DescribeEncoding(AudioClip.WriteWave(s_samples, 2, 44100, sixteenBit: true)));
+        => Assert.Equal("16-bit PCM", AudioEncoding.DescribeEncoding(AudioClip.WriteWave(s_samples, 2, 44100, sixteenBit: true)));
 
     /// <summary>A 32-bit float WAVE reads as 32-bit float.</summary>
     [Fact]
     public void FloatWave_IsFloat()
-        => Assert.Equal("32-bit Float", AudioPreview.DescribeEncoding(AudioClip.WriteWave(s_samples, 2, 44100)));
+        => Assert.Equal("32-bit Float", AudioEncoding.DescribeEncoding(AudioClip.WriteWave(s_samples, 2, 44100)));
 
     /// <summary>
     /// The format chunk is found past other chunks: recorders and DAWs often put metadata chunks such
@@ -40,7 +40,7 @@ public class AudioEncodingTests
 
         byte[] withList = [.. wave[..12], .. list, .. wave[12..]];
 
-        Assert.Equal("16-bit PCM", AudioPreview.DescribeEncoding(withList));
+        Assert.Equal("16-bit PCM", AudioEncoding.DescribeEncoding(withList));
     }
 
     /// <summary>
@@ -55,7 +55,7 @@ public class AudioEncodingTests
 
         byte[] withJunk = [.. wave[..12], .. junk, .. wave[12..]];
 
-        Assert.Equal("WAV", AudioPreview.DescribeEncoding(withJunk));
+        Assert.Equal("WAV", AudioEncoding.DescribeEncoding(withJunk));
     }
 
     /// <summary>A WAVE_FORMAT_EXTENSIBLE file is named by the format in its sub-format GUID.</summary>
@@ -67,13 +67,13 @@ public class AudioEncodingTests
         // The sub-format GUID starts 24 bytes into the format chunk's body; PCM is tag 1.
         BinaryPrimitives.WriteUInt16LittleEndian(wave.AsSpan(20 + 24), 1);
 
-        Assert.Equal("24-bit PCM", AudioPreview.DescribeEncoding(wave));
+        Assert.Equal("24-bit PCM", AudioEncoding.DescribeEncoding(wave));
     }
 
     /// <summary>A compressed WAVE codec such as IMA ADPCM is named rather than given a bit depth.</summary>
     [Fact]
     public void AdpcmWave_IsNamed()
-        => Assert.Equal("IMA ADPCM", AudioPreview.DescribeEncoding(Wave(tag: 0x11, bits: 4, fmtSize: 20)));
+        => Assert.Equal("IMA ADPCM", AudioEncoding.DescribeEncoding(Wave(tag: 0x11, bits: 4, fmtSize: 20)));
 
     /// <summary>An Ogg stream is named by the codec its first packet identifies.</summary>
     /// <param name="packet">The start of the first packet, as Latin-1 text.</param>
@@ -94,7 +94,7 @@ public class AudioEncodingTests
         page[27] = (byte)payload.Length;
         payload.CopyTo(page, 28);
 
-        Assert.Equal(expected, AudioPreview.DescribeEncoding(page));
+        Assert.Equal(expected, AudioEncoding.DescribeEncoding(page));
     }
 
     /// <summary>A FLAC file is named with the bit depth from its STREAMINFO block.</summary>
@@ -112,23 +112,23 @@ public class AudioEncodingTests
         flac[8 + 12] = (byte)(packed >> 8);
         flac[8 + 13] = (byte)packed;
 
-        Assert.Equal("FLAC 24-bit", AudioPreview.DescribeEncoding(flac));
+        Assert.Equal("FLAC 24-bit", AudioEncoding.DescribeEncoding(flac));
     }
 
     /// <summary>An MP3 is recognised by its ID3 tag, or by the frame sync when there is no tag.</summary>
     [Fact]
     public void Mp3_IsRecognisedWithOrWithoutATag()
     {
-        Assert.Equal("MP3", AudioPreview.DescribeEncoding([.. "ID3"u8, 4, 0, 0]));
-        Assert.Equal("MP3", AudioPreview.DescribeEncoding([0xFF, 0xFB, 0x90, 0x00]));
+        Assert.Equal("MP3", AudioEncoding.DescribeEncoding([.. "ID3"u8, 4, 0, 0]));
+        Assert.Equal("MP3", AudioEncoding.DescribeEncoding([0xFF, 0xFB, 0x90, 0x00]));
     }
 
     /// <summary>Data in no recognised format, and no data at all, are both unknown.</summary>
     [Fact]
     public void AnythingElse_IsUnknown()
     {
-        Assert.Equal("Unknown", AudioPreview.DescribeEncoding("not audio at all"u8));
-        Assert.Equal("Unknown", AudioPreview.DescribeEncoding([]));
+        Assert.Equal("Unknown", AudioEncoding.DescribeEncoding("not audio at all"u8));
+        Assert.Equal("Unknown", AudioEncoding.DescribeEncoding([]));
     }
 
     /// <summary>A WAVE header with a format chunk of the given tag and size, and an empty data chunk.</summary>

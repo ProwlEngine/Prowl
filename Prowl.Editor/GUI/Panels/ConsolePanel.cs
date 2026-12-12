@@ -439,15 +439,7 @@ public partial class ConsolePanel : DockPanel
     }
 
     private static void OpenSource((string Path, int Line, int Column) location)
-    {
-        if (Preferences.Get<ScriptEditor.ScriptEditorPreferences>().OpenScriptsIn == ScriptEditor.ScriptEditorMode.BuiltIn)
-        {
-            ScriptEditor.ScriptEditorWindow.OpenFor(location.Path, location.Line, location.Column);
-            return;
-        }
-        if (!ExternalTools.OpenScript(location.Path, location.Line, location.Column))
-            ExternalTools.OpenWithSystem(location.Path);
-    }
+        => ScriptEditors.Open(location.Path, location.Line, location.Column);
 
     internal static string CopyText(LogEntry entry, bool withStack)
     {

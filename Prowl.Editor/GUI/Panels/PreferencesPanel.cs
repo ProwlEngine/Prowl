@@ -416,8 +416,8 @@ public class PreferencesPanel : DockPanel
             });
     }
 
-    // Footer shown on every category: Reset (left), Import / Export / Apply (right).
-    private static void DrawThemeFooter(Paper paper, EditorSettings s, EditorThemeData theme, float h)
+    /// <summary>Draws the theme footer: Reset on the left; Import, Export and Apply (which also closes the window) on the right.</summary>
+    private void DrawThemeFooter(Paper paper, EditorSettings s, EditorThemeData theme, float h)
     {
         using (paper.Row("pref_theme_footer").Height(h).Padding(PAD * 2, 0).Gap(SP * 2).Enter())
         {
@@ -443,8 +443,13 @@ public class PreferencesPanel : DockPanel
                 }, filters: ["*.prowltheme"], filterLabels: [Loc.Get("pref.theme_filter")]), leftGap: 8f);
 
             using (paper.Box("pref_ft_apply_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(8, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                Origami.Button(paper, "pref_ft_apply", $"{EditorIcons.Check}  Apply", () => { s.ApplyTheme(); s.Save(); })
-                    .Primary().Height(30).Show();
+                Origami.Button(paper, "pref_ft_apply", $"{EditorIcons.Check}  Apply", () =>
+                {
+                    s.ApplyTheme();
+                    s.Save();
+                    Toasts.Success(Loc.Get("save.saved"), Loc.Get("panel.preferences"));
+                    EditorApplication.Instance?.DockSpace.Close(this);
+                }).Primary().Height(30).Show();
         }
     }
 
@@ -525,9 +530,9 @@ public class PreferencesPanel : DockPanel
         using (paper.Row("pref_save_presets").Height(UnitValue.Auto).Gap(SP * 2).Enter())
         {
             EditorGUI.Chip(paper, "pref_save_theme", $"{EditorIcons.FloppyDisk}  {Loc.Get("pref.save_theme")}", () =>
-                PromptName(Loc.Get("pref.save_theme"), theme.Name, name => SaveTheme(s, name)));
+                EditorGUI.PromptName(Loc.Get("pref.save_theme"), theme.Name, name => SaveTheme(s, name)));
             EditorGUI.Chip(paper, "pref_save_layout", $"{EditorIcons.FloppyDisk}  {Loc.Get("pref.save_layout")}", () =>
-                PromptName(Loc.Get("pref.save_layout"), "", name => SaveLayout(s, name)), leftGap: 8f);
+                EditorGUI.PromptName(Loc.Get("pref.save_layout"), "", name => SaveLayout(s, name)), leftGap: 8f);
         }
     }
 
@@ -566,20 +571,6 @@ public class PreferencesPanel : DockPanel
         s.SavedLayouts.RemoveAll(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
         s.SavedLayouts.Add(LayoutPreset.From(name, s.Theme));
         s.Save();
-    }
-
-    internal static void PromptName(string title, string initial, Action<string> onSave)
-    {
-        string name = initial;
-        DialogModal dialog = Origami.Dialog(title, paper =>
-            Origami.TextField(paper, "pref_name_prompt", name, v => name = v).AutoFocus().Show(), 340);
-        dialog.Button(Loc.Get("dialog.save"), () =>
-            {
-                if (string.IsNullOrWhiteSpace(name)) return;
-                Modal.Remove(dialog);
-                onSave(name.Trim());
-            }, OrigamiVariant.Primary)
-            .Button(Loc.Get("common.cancel"), () => Modal.Remove(dialog));
     }
 
     private static void PresetGrid(Paper paper, string id, int count, Action<int> drawCard)
@@ -673,46 +664,8 @@ public class PreferencesPanel : DockPanel
         }, compact: true);
     }
 
-    private static string[]? s_installedFamilies;
-    private static readonly string[] s_fontFilters = ["*.ttf;*.otf"];
-
-    // Every installed family once, read on first use.
-    private static string[] InstalledFamilies() => s_installedFamilies ??=
-    [
-        .. (EditorApplication.Instance?.SystemFonts.Select(f => f.FamilyName) ?? [])
-            .Where(n => !string.IsNullOrWhiteSpace(n))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Order(StringComparer.OrdinalIgnoreCase),
-    ];
-
     private static void FontRow(Paper paper, EditorSettings s, string id, string label, string bundled, string current, Action<string> set)
-        => FontRow(paper, id, label, [(bundled, bundled)], current, v => { set(v); s.ApplyTheme(); s.Save(); });
-
-    // A searchable family dropdown led by the given choices (and the chosen file, if one is set), plus a button to pick a font file.
-    internal static void FontRow(Paper paper, string id, string label, (string Value, string Label)[] leading, string current, Action<string> apply, bool compact = true)
-    {
-        (string Value, string Label)[] options =
-        [
-            .. leading,
-            .. EditorApplication.IsFontFile(current) ? [(current, System.IO.Path.GetFileName(current))] : Array.Empty<(string, string)>(),
-            .. InstalledFamilies().Where(f => !leading.Any(l => l.Value.Equals(f, StringComparison.OrdinalIgnoreCase))).Select(f => (f, f)),
-        ];
-        int index = Math.Max(0, Array.FindIndex(options, o => o.Value.Equals(current, StringComparison.OrdinalIgnoreCase)));
-        string[] shown = [.. options.Select(o => o.Label)];
-
-        EditorGUI.Row(paper, id, label, () =>
-        {
-            using (paper.Row($"{id}_row").Height(UnitValue.Auto).Gap(4).Enter())
-            {
-                Origami.Dropdown(paper, $"{id}_v", index, i => apply(options[i].Value), shown).Searchable().Show();
-                Origami.IconButton(paper, $"{id}_file", EditorIcons.FolderOpen_I, () =>
-                    EditorApplication.OpenFileDialog(FileDialogMode.Open, path => { if (path != null) apply(path); },
-                        filters: s_fontFilters, filterLabels: [Loc.Get("pref.font_filter")]))
-                    .Small().Width(Origami.Current.Metrics.RowHeight).Height(Origami.Current.Metrics.RowHeight)
-                    .Tooltip(Loc.Get("pref.font_file")).Show();
-            }
-        }, compact: compact);
-    }
+        => EditorGUI.FontRow(paper, id, label, [(bundled, bundled)], current, v => { set(v); s.ApplyTheme(); s.Save(); });
 
     // ---- Typography ----
     private static void DrawThemeType(Paper paper, EditorSettings s, EditorThemeData theme)

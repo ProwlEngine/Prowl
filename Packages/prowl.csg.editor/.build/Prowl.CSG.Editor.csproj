@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ProwlAssemblyFolder>Editor</ProwlAssemblyFolder>
+    <ProwlEditorOnly>true</ProwlEditorOnly>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../prowl.csg/.build/Prowl.CSG.csproj" />
+    <ProjectReference Include="../../prowl.modeling/.build/Prowl.Modeling.csproj" />
+  </ItemGroup>
+  <Import Project="../../Prowl.Package.targets" />
+</Project>

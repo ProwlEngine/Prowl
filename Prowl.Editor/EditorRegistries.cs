@@ -6,7 +6,6 @@ using System.Reflection;
 
 using Prowl.Echo;
 using Prowl.Editor.Core;
-using Prowl.Editor.GraphEditor;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.GUI.Registries;
@@ -73,7 +72,6 @@ public static class EditorRegistries
     private static readonly Dictionary<Type, PropertyEditor> s_propertyEditorCache = [];
     private static readonly Dictionary<Type, Type> s_assetEditorTypes = [];
     private static readonly Dictionary<Type, AssetImporterEditor> s_assetEditorCache = [];
-    private static readonly Dictionary<Type, Type> s_nodeEditorTypes = [];
 
     // Keyed by importer type name, matching AssetEntry.ImporterType.
     private static readonly Dictionary<string, Type> s_assetEditorTypesByImporter = [];
@@ -122,7 +120,6 @@ public static class EditorRegistries
         s_customEditorTypes.Clear(); s_customEditorCache.Clear();
         s_propertyEditorTypes.Clear(); s_propertyEditorCache.Clear();
         s_assetEditorTypes.Clear(); s_assetEditorCache.Clear();
-        s_nodeEditorTypes.Clear(); NodeEditorCaches.ClearAll();
         s_assetEditorTypesByImporter.Clear(); s_assetEditorByImporterCache.Clear();
 
         s_importersByExt.Clear();
@@ -135,7 +132,9 @@ public static class EditorRegistries
         s_thumbnailGenerators.Clear();
 
         SceneToolManager.Clear();
-        s_dropHandlers.Clear();
+        s_dropHandlers.Clear(); GUI.SceneView.SceneDrop.ClearPlan();
+        ContextMenus.Clear();
+        EditorSlots.Clear();
 
         s_settingsEntries.Clear();
         Build.TargetRegistry.Shared.ResetToBuiltIns();
@@ -154,6 +153,10 @@ public static class EditorRegistries
         s_undoRedoCallbacks.Clear();
 
         s_initOnLoadMethods.Clear();
+        EditorApplication.ClearHooks();
+        ScriptEditors.Clear();
+        PackageLocales.Instance.Clear();
+        ShortcutManager.ClearRegistrations();
     }
 
     /// <summary> Scans all loaded assemblies for editor extensions (custom editors, importers, scene tools, project settings, file icons, script templates, etc.) and populates the registries. Safe to call multiple times; subsequent calls are no-ops. </summary>
@@ -162,6 +165,7 @@ public static class EditorRegistries
         if (s_initialized) return;
         s_initialized = true;
 
+        PackageLocales.Instance.Refresh();
         RegisterBuiltInFileIcons();
 
         BindingFlags methodFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
@@ -178,12 +182,12 @@ public static class EditorRegistries
                 ScanCustomEditor(type);
                 ScanPropertyEditor(type);
                 ScanAssetEditor(type);
-                ScanNodeEditor(type);
                 ScanImporter(type);
                 ScanComponentIcon(type);
                 ScanThumbnailGenerator(type);
                 ScanSceneTool(type);
                 ScanSceneDropHandler(type);
+                EditorSlots.Scan(type);
                 ScanProjectSettings(type);
                 Preferences.Scan(type);
                 ScanAssetMenuEntry(type);
@@ -197,8 +201,10 @@ public static class EditorRegistries
                     ScanScriptTemplate(method);
                     ScanFileIconMethod(method);
                     ScanDoubleClickHandler(method);
+                    ScriptEditors.Scan(method);
                     ScanEditorCallback(method);
                     ScanInitializeOnLoad(method);
+                    ContextMenus.Scan(method);
                 }
             }
             catch (Exception ex)
@@ -245,13 +251,6 @@ public static class EditorRegistries
         if (!typeof(CustomEditor).IsAssignableFrom(type) || type.IsAbstract) return;
         Type? target = type.GetCustomAttribute<CustomEditorAttribute>()?.TargetType;
         if (target != null) s_customEditorTypes[target] = type;
-    }
-
-    private static void ScanNodeEditor(Type type)
-    {
-        if (type.IsAbstract) return;
-        foreach (NodeEditorAttribute attr in type.GetCustomAttributes<NodeEditorAttribute>())
-            s_nodeEditorTypes[attr.NodeType] = type;
     }
 
     private static void ScanPropertyEditor(Type type)
@@ -509,15 +508,6 @@ public static class EditorRegistries
     public static PropertyEditor? GetPropertyEditor(Type type) => LookupEditor(type, s_propertyEditorTypes, s_propertyEditorCache, checkInterfaces: true);
     public static AssetImporterEditor? GetAssetEditor(Type type) => LookupEditor(type, s_assetEditorTypes, s_assetEditorCache);
 
-    /// <summary>A new instance of the graph node editor registered for a node type or one it derives from, or null for none.</summary>
-    public static T? CreateNodeEditor<T>(Type nodeType) where T : class
-    {
-        for (Type? t = nodeType; t != null; t = t.BaseType)
-            if (s_nodeEditorTypes.TryGetValue(t, out Type? editorType) && typeof(T).IsAssignableFrom(editorType))
-                return TryCreate(editorType, out T? editor) ? editor : null;
-        return null;
-    }
-
     /// <summary>
     /// Creates a registered editor or importer, containing anything its constructor throws. These are
     /// user types reached while drawing the inspector or importing a file, so letting one escape would
@@ -626,28 +616,12 @@ public static class EditorRegistries
     /// (Model from PrefabAsset) is not captured by the handler for its base just because that one was
     /// registered with a lower Order. Order still breaks ties between equally specific handlers.
     /// </summary>
-    public static ISceneDropHandler? FindSceneDropHandler(Type? assetType)
-    {
-        if (assetType == null) return null;
+    public static ISceneDropHandler? FindSceneDropHandler(Type? assetType) => FindSceneDropHandlers(assetType).FirstOrDefault();
 
-        ISceneDropHandler? best = null;
-        int bestDistance = int.MaxValue;
-
-        // _dropHandlers is sorted by Order, so a strict improvement keeps the first of equal matches.
-        foreach (DropHandlerEntry entry in s_dropHandlers)
-        {
-            if (!entry.AssetType.IsAssignableFrom(assetType)) continue;
-
-            int distance = InheritanceDistance(assetType, entry.AssetType);
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                best = entry.Handler;
-            }
-        }
-
-        return best;
-    }
+    /// <summary>Every handler that takes <paramref name="assetType"/>, the closest first, then by Order.</summary>
+    internal static IEnumerable<ISceneDropHandler> FindSceneDropHandlers(Type? assetType)
+        => assetType == null ? [] : s_dropHandlers.Where(e => e.AssetType.IsAssignableFrom(assetType))
+            .OrderBy(e => InheritanceDistance(assetType, e.AssetType)).Select(e => e.Handler);
 
     /// <summary>Steps from a type up to an ancestor. Interfaces rank below every class match.</summary>
     private static int InheritanceDistance(Type type, Type ancestor)
@@ -795,7 +769,6 @@ public static class EditorRegistries
             ".ico", ".cur",
             ".pnm", ".pbm", ".pgm", ".ppm", ".pam",
             ".dng", ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".orf", ".rw2", ".raf", ".pef", ".srw");
-        RegisterFileIcons(EditorIcons.FileAudio, ".mp3", ".wav", ".ogg", ".flac");
         RegisterFileIcons(EditorIcons.FileVideo, ".mp4", ".avi", ".mkv", ".mov");
         RegisterFileIcons(EditorIcons.VectorSquare, ".fbx", ".obj", ".gltf", ".glb", ".dae", ".mesh");
         RegisterFileIcons(EditorIcons.Cubes, ".scene", ".prefab");
@@ -826,6 +799,13 @@ public static class EditorRegistries
             catch (Exception ex) { Debug.LogError($"EditorRegistries: double-click handler for {ext} threw: {ex.Message}"); }
         }
         return false;
+    }
+
+    /// <summary>Whether an asset that is not a <c>.prefab</c> opens through its own double click handler, as a model does.</summary>
+    public static bool OpensOnItsOwn(Guid guid)
+    {
+        string ext = Path.GetExtension(EditorAssetBackend.Instance?.GetEntry(guid)?.Path ?? "").ToLowerInvariant();
+        return ext != ".prefab" && s_doubleClickHandlers.ContainsKey(ext);
     }
 
     #endregion

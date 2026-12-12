@@ -5,7 +5,6 @@ using System;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI.Panels;
-using Prowl.Editor.GUI.ScriptEditor;
 using Prowl.Editor.Theming;
 using Prowl.Editor.Utils;
 using Prowl.OrigamiUI;
@@ -16,7 +15,7 @@ using Prowl.Rosetta;
 namespace Prowl.Editor.GUI;
 
 /// <summary>
-/// The first launch setup: language, scale, script editor, theme and layout density, applied live as they are
+/// The first launch setup: language, scale, theme and layout density, applied live as they are
 /// picked. Shown once, and again from Window > General > Editor Setup.
 /// </summary>
 public static class EditorSetup
@@ -93,14 +92,6 @@ public static class EditorSetup
                                 s.Save();
                             }, height: 24f);
                 });
-
-                ScriptEditorPreferences script = Preferences.Get<ScriptEditorPreferences>();
-                EditorGUI.SettingsRow(paper, "setup_script", Loc.Get("setup.script_editor"), () =>
-                    EditorGUI.EnumDropdown(paper, "setup_script_v", script.OpenScriptsIn, v =>
-                    {
-                        script.OpenScriptsIn = v;
-                        Preferences.Changed(Preferences.SectionOf(script));
-                    }).Show());
 
                 PreferencesPanel.DrawThemePresets(paper, font, s, s.Theme, saveButtons: false);
             }

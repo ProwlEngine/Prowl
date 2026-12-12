@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -756,22 +757,83 @@ public class Scene : EngineObject, ISerializable
 
     internal void MarkObjectDisposed() => _hasDisposedObjects = true;
 
-    // The worlds below only index the scene's own components, which the walk reaches through _allObj.
-    [NotHeld]
-    private PhysicsWorld _physics = new();
-
-    public PhysicsWorld Physics { get { EnsureLive(); return _physics; } }
-
+    // Modules only index the scene's own components, which the walk reaches through _allObj.
     [SerializeIgnore, NotHeld]
-    private readonly NavMeshWorld _navigation = new();
-    [NotHeld]
-    private readonly SceneAnimation _animation = new();
+    private SceneModule[] _modules = [];
 
-    /// <summary>This scene's navigation state (registered navmeshes, queries, crowd).</summary>
-    public NavMeshWorld Navigation { get { EnsureLive(); return _navigation; } }
+    /// <summary>This scene's module of type T. Throws when the module isn't loaded.</summary>
+    public T GetModule<T>() where T : SceneModule
+    {
+        EnsureLive();
+        return TryGetModule(out T? module) ? module : throw new InvalidOperationException($"'{Name}' has no {typeof(T).Name}. Its package may not be installed.");
+    }
 
-    /// <summary>Every animator in the scene, advanced once per frame in its own phase.</summary>
-    public SceneAnimation Animation { get { EnsureLive(); return _animation; } }
+    /// <summary>This scene's module of type T, if it is loaded.</summary>
+    public bool TryGetModule<T>([NotNullWhen(true)] out T? module) where T : SceneModule
+    {
+        foreach (SceneModule candidate in _modules)
+        {
+            if (candidate is not T found) continue;
+            module = found;
+            return true;
+        }
+        module = null;
+        return false;
+    }
+
+    /// <summary>Matches this scene's modules to the engine modules now loaded.</summary>
+    internal void SyncModules()
+    {
+        IReadOnlyList<EngineModule> owners = EngineModules.All;
+        List<SceneModule> modules = [];
+        foreach (SceneModule? module in _modules)
+        {
+            if (module == null) continue; // its type was removed by a hot reload
+            if (owners.Contains(module._owner)) modules.Add(module);
+            else Guarded(this, $"{module.GetType().Name}.Dispose", module.Dispose);
+        }
+
+        foreach (EngineModule owner in owners)
+        {
+            if (modules.Exists(module => ReferenceEquals(module._owner, owner))) continue;
+            try
+            {
+                if (owner.CreateSceneModule(this) is not { } made) continue;
+                made.Scene = this;
+                made._owner = owner;
+                modules.Add(made);
+            }
+            catch (Exception ex) { Debug.LogException($"[{owner.GetType().Name}] CreateSceneModule threw", ex); }
+        }
+
+        _modules = [.. modules.OrderBy(module => module.Order).ThenBy(module => EngineModules.IndexOf(module._owner))];
+    }
+
+    private enum ModulePhase { BeforeFixedUpdate, AfterFixedUpdate, BeforeUpdate, BetweenUpdates, AfterLateUpdate }
+
+    private void RunModules(ModulePhase phase)
+    {
+        foreach (SceneModule module in _modules)
+        {
+            try
+            {
+                switch (phase)
+                {
+                    case ModulePhase.BeforeFixedUpdate: module.BeforeFixedUpdate(); break;
+                    case ModulePhase.AfterFixedUpdate: module.AfterFixedUpdate(); break;
+                    case ModulePhase.BeforeUpdate: module.BeforeUpdate(); break;
+                    case ModulePhase.BetweenUpdates: module.BetweenUpdates(); break;
+                    case ModulePhase.AfterLateUpdate: module.AfterLateUpdate(); break;
+                }
+            }
+            catch (Exception ex)
+            {
+                // Whatever threw likely does so every frame, so it is reported once.
+                string name = module.GetType().Name;
+                Debug.LogErrorOnce($"{name}.{phase}Threw", $"[{name}] {phase} threw and was skipped this frame: {ex.Message}\n{ex.StackTrace}");
+            }
+        }
+    }
 
     // Rebuilds lazily, so it can still list removed components.
     [SerializeIgnore, NotHeld]
@@ -783,6 +845,9 @@ public class Scene : EngineObject, ISerializable
     /// <summary>The enabled cameras in this world, so finding them each frame doesn't walk every object.</summary>
     [SerializeIgnore, NotHeld]
     internal readonly List<Camera> _cameras = [];
+
+    /// <summary>The enabled cameras in this scene.</summary>
+    public IReadOnlyList<Camera> Cameras => _cameras;
 
     [SerializeIgnore, NotHeld]
     internal readonly List<WindZone> _windZoneList = [];
@@ -796,14 +861,8 @@ public class Scene : EngineObject, ISerializable
     /// <summary>The enabled volumes in this world, which its cameras blend.</summary>
     public IReadOnlyList<Volume> Volumes => _volumeList;
 
-    [SerializeIgnore, NotHeld]
-    internal readonly List<AudioListener> _audioListeners = [];
-
     [SerializeIgnore]
     internal int _sortingGroupCount;
-
-    /// <summary>The first enabled audio listener in this world, or null. Only Main's listeners are heard.</summary>
-    public AudioListener? AudioListener => _audioListeners.Count > 0 ? _audioListeners[0] : null;
 
     /// <summary>Where a host draws this world, which decides where its Paper surfaces read input from.</summary>
     public SceneInput Input { get; } = new();
@@ -814,7 +873,6 @@ public class Scene : EngineObject, ISerializable
         _mainCamera = null;
         _windZoneList.Clear();
         _volumeList.Clear();
-        _audioListeners.Clear();
         _sortingGroupCount = 0;
     }
 
@@ -844,6 +902,7 @@ public class Scene : EngineObject, ISerializable
         // component whose new type gained its first per-frame callback start dispatching at all.
         _dispatcher.Reset();
         ClearRegistries();
+        SyncModules();
         if (!_isActive) return;
 
         List<Component> enabled = [];
@@ -1416,6 +1475,7 @@ public class Scene : EngineObject, ISerializable
         _sections.Add(new SceneSection(this, "Persistent", persistent: true));
         _activeSection = new SceneSection(this, "Untitled", persistent: false);
         _sections.Add(_activeSection);
+        SyncModules();
         lock (s_live) s_live.Add(new WeakReference<Scene>(this));
     }
 
@@ -1496,7 +1556,7 @@ public class Scene : EngineObject, ISerializable
     /// Adds a detached root, or one from another world, with its children. A root goes into <paramref name="section"/>,
     /// else its owner's section, else <see cref="ActiveSection"/>.
     /// </summary>
-    internal void Add(GameObject obj, SceneSection? section = null)
+    public void Add(GameObject obj, SceneSection? section = null)
     {
         EnsureLive();
         MainThreadContext.AssertOwner(this);
@@ -1757,17 +1817,14 @@ public class Scene : EngineObject, ISerializable
 
         CancelProbeRebuild();
 
-        // Every section unloads in the same passes a level unload uses, while physics and navigation still answer.
+        // Every section unloads in the same passes a level unload uses, while its modules still answer.
         TearDownSections([.. _sections], rebuildProbes: false);
         _isActive = false;
         foreach (GameObject g in _allObj.ToArray())
             if (!g.IsDisposed) Guarded(g, "Dispose", g.Dispose);
 
-        _physics.Clear();
-        _physics.Detach();
-        // Waits out in flight queries.
-        _navigation.Clear();
-        _animation.Clear();
+        for (int i = _modules.Length - 1; i >= 0; i--)
+            Guarded(this, $"{_modules[i].GetType().Name}.Dispose", _modules[i].Dispose);
 
         // Clear any remaining references
         _allObj.Clear();
@@ -1801,35 +1858,17 @@ public class Scene : EngineObject, ISerializable
 
         _dispatcher.RunStart();
 
-        // Navigation (crowd steering) advances on the variable update, before component Updates
-        // so gameplay code sees fresh agent state. A crowd that blows up must not crash the frame,
-        // and does so every frame, so it is reported once.
-        using (FrameStats.Navigation.Scope())
-        {
-            try { _navigation.Update(Time.DeltaTime, steer: IsPlaying); }
-            catch (Exception ex) { Debug.LogErrorOnce("Navigation.UpdateThrew", $"[Navigation] Update threw and was skipped this frame: {ex.Message}\n{ex.StackTrace}"); }
-        }
-
-        // Rigidbodies that moved get their Transform written before gameplay code reads it.
-        Physics.WriteTransforms();
-
+        RunModules(ModulePhase.BeforeUpdate);
         _dispatcher.RunUpdate();
-
-        // Animation sits between the two so gameplay code reaching in to override a bone in
-        // LateUpdate finds the pose already written. An animator that blows up must not take the
-        // frame with it, and the manager reports each one rather than rethrowing.
-        // Animation is gameplay, so an edit world shows the pose it was left in.
-        if (IsPlaying)
-            using (FrameStats.Animation.Scope())
-                _animation.Update(Time.DeltaTime);
-
+        RunModules(ModulePhase.BetweenUpdates);
         _dispatcher.RunLateUpdate();
+        RunModules(ModulePhase.AfterLateUpdate);
 
         Flush();
     }
 
     /// <summary>
-    /// Executes physics update on all active GameObjects and their components.
+    /// Runs FixedUpdate and the physics step.
     /// FixedUpdate is gated internally by each component's ShouldExecuteGameplay.
     /// </summary>
     internal void FixedUpdate()
@@ -1842,16 +1881,9 @@ public class Scene : EngineObject, ISerializable
         // Update, so drive Start here too (RunStart is idempotent - it only starts un-started ones).
         _dispatcher.RunStart();
 
+        RunModules(ModulePhase.BeforeFixedUpdate);
         _dispatcher.RunFixedUpdate();
-
-        Physics.TrackCollisions(_dispatcher.CollisionListeners > 0);
-        // A solver blow up (NaN or Inf transforms, degenerate collider) must not crash the frame.
-        using (FrameStats.Physics.Scope())
-        {
-            try { Physics.Update(); }
-            // A solver that blows up does so every frame, so report it once rather than per frame.
-            catch (Exception ex) { Debug.LogErrorOnce("Physics.StepThrew", $"[Physics] Step threw and was skipped this frame: {ex.Message}\n{ex.StackTrace}"); }
-        }
+        RunModules(ModulePhase.AfterFixedUpdate);
 
         Flush();
     }
@@ -1929,7 +1961,7 @@ public class Scene : EngineObject, ISerializable
     private int _mainCameraVersion = -1;
 
     /// <summary>The lines and shapes <see cref="Debug"/> draw calls made in this scene this frame.</summary>
-    internal GizmoBuilder Gizmos { get; } = new();
+    public GizmoBuilder Gizmos { get; } = new();
 
     private Camera? FindMainCamera()
     {
@@ -2035,7 +2067,7 @@ public sealed class SceneSection
     public SceneLighting Lighting
     {
         get => _lighting;
-        internal set
+        set
         {
             // Renderers still on the replaced lighting resolve their placement again.
             _lighting.MarkChanged();

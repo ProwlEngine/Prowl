@@ -11,6 +11,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 
+using Prowl.Editor.Projects.Scripting;
+
 namespace Prowl.Editor.Packages;
 
 public static class PackageFiles
@@ -389,13 +391,14 @@ public static class PackageFiles
         foreach (string dir in Directory.EnumerateDirectories(folder, "*", SearchOption.AllDirectories))
         {
             string relative = Path.GetRelativePath(folder, dir).Replace('\\', '/');
-            if (relative.Split('/').Any(s => s.StartsWith('.'))) continue;
+            if (relative.Split('/').Any(s => s.StartsWith('.')) || AssemblyDefinitionDatabase.IsEmbedded(folder, relative + "/")) continue;
             if (Seed(dir, relative, ("DefaultImporter", 1))) written++;
         }
 
         // The asset database leaves hidden files be, so they get no .meta.
         foreach (string relative in ContentFiles(folder, includeHidden: false).ToList())
         {
+            if (AssemblyDefinitionDatabase.IsEmbedded(folder, relative)) continue;
             string file = Path.Combine(folder, relative);
             if (Seed(file, relative, importerFor(Path.GetExtension(file)))) written++;
         }

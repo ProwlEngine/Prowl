@@ -55,6 +55,9 @@ public abstract class Asset : EngineObject
 
     protected Asset(string name) : base(name) { }
 
+    /// <summary>Whether the asset database holds this asset.</summary>
+    public bool IsRegistered => _registered;
+
     public Guid AssetID => _assetId;
     public string AssetPath => _assetPath;
     public AssetState State => (AssetState)Volatile.Read(ref _state);
@@ -196,7 +199,7 @@ public abstract class Asset : EngineObject
 
 /// <summary>A field of an asset that is not its content, such as a change counter, so loads, unloads and refills leave it alone.</summary>
 [AttributeUsage(AttributeTargets.Field)]
-internal sealed class NotContentAttribute : Attribute { }
+public sealed class NotContentAttribute : Attribute { }
 
 /// <summary>Moves and resets an asset's payload fields: every instance field declared below <see cref="Asset"/>, except events.</summary>
 internal static class AssetContent

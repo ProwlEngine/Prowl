@@ -276,21 +276,21 @@ public static class Graphics
     {
         if (Device != null || s_openingDevice != null) return;
 
-        // Read here rather than on the worker: connecting to an XR runtime and logging stay on the main thread.
-        GraphicsDeviceOptions options = CreateDeviceOptions();
-        VulkanDeviceOptions vkOptions = XR.VulkanOptions();
-        vkOptions.Presentable = true;
+        // Read here rather than on the worker: what modules do to the options, and logging, stay on the main thread.
+        (GraphicsDeviceOptions options, VulkanDeviceOptions vkOptions) = CreateDeviceOptions();
         s_openingDevice = System.Threading.Tasks.Task.Run(() => GraphicsDevice.CreateVulkan(options, null, vkOptions));
     }
 
-    /// <summary>The options the device opens with: frames in flight, the pipeline cache from the last run, and validation.</summary>
-    private static GraphicsDeviceOptions CreateDeviceOptions()
+    /// <summary>The options the device opens with: frames in flight, the pipeline cache from the last run, validation, and what modules need.</summary>
+    private static (GraphicsDeviceOptions, VulkanDeviceOptions) CreateDeviceOptions()
     {
         GraphicsDeviceOptions options = new() { MaxFramesInFlight = 2, PipelineCacheData = LoadPipelineCache() };
 #if DEBUG
         options.VulkanValidationLayers = Environment.GetEnvironmentVariable("PROWL_VULKAN_VALIDATION") == "1";
 #endif
-        return options;
+        VulkanDeviceOptions vkOptions = new([], []) { Presentable = true };
+        EngineModules.ConfigureGraphics(ref options, ref vkOptions);
+        return (options, vkOptions);
     }
 
     /// <summary>
@@ -312,9 +312,8 @@ public static class Graphics
         s_openingDevice = null;
         if (opening == null)
         {
-            VulkanDeviceOptions vkOptions = XR.VulkanOptions();
-            vkOptions.Presentable = true;
-            Device = GraphicsDevice.CreateVulkan(CreateDeviceOptions(), null, vkOptions);
+            (GraphicsDeviceOptions options, VulkanDeviceOptions vkOptions) = CreateDeviceOptions();
+            Device = GraphicsDevice.CreateVulkan(options, null, vkOptions);
         }
         else
         {
@@ -395,22 +394,7 @@ public static class Graphics
             else Debug.LogError($"[Graphite] {error.Message}");
         };
         BuiltInShaders.RegisterDefaults(Renderer);
-        RegisterFallbackBuffers();
         QualitySettings.ApplyGlobals();
-    }
-
-    private static readonly List<DeviceBuffer> s_fallbackBuffers = [];
-
-    // Globals shaders read through storage blocks, bound to small buffers so a world without their owner still draws
-    private static void RegisterFallbackBuffers()
-    {
-        foreach ((string name, uint size) in (ReadOnlySpan<(string, uint)>)[("ProwlParticleRecords", 96u), ("ProwlParticleOrder", 16u)])
-        {
-            DeviceBuffer buffer = Device!.ResourceFactory.CreateBuffer(new BufferDescription(size, BufferUsage.StructuredBufferReadOnly));
-            buffer.Name = name;
-            Renderer!.Globals.SetBuffer(name, buffer);
-            s_fallbackBuffers.Add(buffer);
-        }
     }
 
     /// <summary>How presents wait for the display. Mailbox until a device with a window is open.</summary>
@@ -485,7 +469,7 @@ public static class Graphics
     /// once its command buffers are on the graphics queue, false when it failed. For work such as OpenXR's frame calls that
     /// has to wrap the frame's submission. Main thread.
     /// </summary>
-    internal static void AddFrameCallbacks(Action started, Action<bool> submitted)
+    public static void AddFrameCallbacks(Action started, Action<bool> submitted)
     {
         if (Renderer == null) return;
         s_frameStarted += started;
@@ -726,8 +710,6 @@ public static class Graphics
         if (s_windowTarget.IsValid()) s_windowTarget.Dispose();
         s_windowTarget = null;
         BuiltInShaders.Release();
-        foreach (DeviceBuffer buffer in s_fallbackBuffers) buffer.Dispose();
-        s_fallbackBuffers.Clear();
         lock (s_libraryShaders) s_libraryShaders.Clear();
         s_views.Clear();
         Debug.DisposeGizmoFeature();

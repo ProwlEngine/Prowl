@@ -1,0 +1,20 @@
+{
+  "env.tab_lightmap": "라이트매핑",
+  "env.atlas_size": "아틀라스 크기",
+  "env.texels_unit": "텍셀 / 단위",
+  "env.padding_dilate": "패딩 (팽창)",
+  "env.quality": "품질",
+  "env.bounces": "바운스",
+  "env.indirect_samples": "간접 샘플",
+  "env.probe_samples": "프로브 샘플",
+  "env.backface_cull": "후면 컬링",
+  "env.sparse_stride": "희소 샘플링 간격",
+  "env.bake_sky_gi": "하늘 / 앰비언트를 GI로 베이크",
+  "env.advanced": "고급",
+  "env.ignore_albedo": "알베도 무시 (디버그)",
+  "env.generate_lighting": "조명 생성",
+  "env.toast_bake_busy": "베이크 진행 중",
+  "env.toast_bake_busy_msg": "다른 씬이 이미 베이크 중입니다. 다른 베이크를 시작하기 전에 완료될 때까지 기다리세요.",
+  "env.toast_bake_untitled": "먼저 씬을 저장하세요",
+  "env.toast_bake_untitled_msg": "'{{name}}'에 아직 파일이 없으며, 라이트맵은 그 옆에 기록됩니다."
+}

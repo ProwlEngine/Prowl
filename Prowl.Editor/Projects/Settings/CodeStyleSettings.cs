@@ -8,12 +8,8 @@ using System.Linq;
 using System.Text;
 
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Formatting;
-using Microsoft.CodeAnalysis.Formatting;
-using Microsoft.CodeAnalysis.Options;
 
 using Prowl.Editor.GUI;
-using Prowl.Editor.GUI.ScriptEditor;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Theming;
 using Prowl.PaperUI;
@@ -67,10 +63,9 @@ public class CodeStyleSettings : ProjectSettingsBase
     private const string BlockStart = "# Prowl code style begin";
     private const string BlockEnd = "# Prowl code style end";
 
-    public override void Apply()
+    protected override void OnApply()
     {
         RoslynScriptBackend.DiagnosticOverrides = [.. DiagnosticOptions()];
-        ScriptWorkspaces.SetStyle(ApplyTo);
         if (WriteEditorConfig && Project.Current is { } project) WriteEditorConfigFile(project.RootPath);
     }
 
@@ -82,26 +77,6 @@ public class CodeStyleSettings : ProjectSettingsBase
             Apply();
             EditorRegistries.SaveSettings();
         });
-
-    /// <summary>The formatting part of these settings, as Roslyn options.</summary>
-    public OptionSet ApplyTo(OptionSet options) => options
-        .WithChangedOption(FormattingOptions.UseTabs, LanguageNames.CSharp, IndentWithTabs)
-        .WithChangedOption(FormattingOptions.IndentationSize, LanguageNames.CSharp, IndentSize)
-        .WithChangedOption(FormattingOptions.TabSize, LanguageNames.CSharp, IndentSize)
-        .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInTypes, BracesOnNewLine)
-        .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInMethods, BracesOnNewLine)
-        .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInProperties, BracesOnNewLine)
-        .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInAccessors, BracesOnNewLine)
-        .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInAnonymousMethods, BracesOnNewLine)
-        .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInControlBlocks, BracesOnNewLine)
-        .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInAnonymousTypes, BracesOnNewLine)
-        .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInObjectCollectionArrayInitializers, BracesOnNewLine)
-        .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInLambdaExpressionBody, BracesOnNewLine)
-        .WithChangedOption(CSharpFormattingOptions.NewLineForElse, NewLineBeforeElse)
-        .WithChangedOption(CSharpFormattingOptions.NewLineForCatch, NewLineBeforeCatch)
-        .WithChangedOption(CSharpFormattingOptions.NewLineForFinally, NewLineBeforeFinally)
-        .WithChangedOption(CSharpFormattingOptions.SpaceAfterCast, SpaceAfterCast)
-        .WithChangedOption(CSharpFormattingOptions.SpaceAfterControlFlowStatementKeyword, SpaceAfterControlFlowKeyword);
 
     private IEnumerable<KeyValuePair<string, ReportDiagnostic>> DiagnosticOptions()
     {

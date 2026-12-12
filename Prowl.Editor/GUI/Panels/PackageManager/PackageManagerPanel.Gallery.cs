@@ -475,6 +475,7 @@ public sealed partial class PackageManagerPanel
         _filter = "";
         _selected = name;
         _collapsed.Clear();
+        if (PackageManager.Instance?.Find(name) is { } package) Unhide(PackageManager.Instance, package);
         _revealSelection = true;
     }
 

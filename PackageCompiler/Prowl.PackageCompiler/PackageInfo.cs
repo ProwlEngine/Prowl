@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -16,7 +17,14 @@ public sealed record PackageInfo(string Name, string Version, string Kind, strin
     public const string RuntimeKind = "runtime";
     public const string EditorKind = "editor";
 
+    /// <summary>The NuGet libraries it depends on, by id, with the version of each that names one.</summary>
+    public IReadOnlyDictionary<string, string?> NuGet { get; init; } = new Dictionary<string, string?>();
+
     public bool IsEditorOnly => Kind == EditorKind;
+
+    /// <summary>The symbol an asmdef's defineConstraints name to compile only while this package is installed, as in PACKAGE_PROWL_INPUT_EDITOR.</summary>
+    public static string DefineOf(string name)
+        => "PACKAGE_" + new string([.. name.ToUpperInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_')]);
 
     public static PackageInfo Read(string folder, string engine) => Parse(File.ReadAllText(Path.Combine(folder, "package.json")), engine);
 
@@ -26,13 +34,17 @@ public sealed record PackageInfo(string Name, string Version, string Kind, strin
         JsonObject root = Object(json);
 
         var dependencies = new Dictionary<string, string>();
+        var nuget = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         if (root["dependencies"] is JsonObject deps)
             foreach ((string name, JsonNode? node) in deps)
-                dependencies[name] = Text(node?["source"]) ?? "";
+            {
+                string source = dependencies[name] = Text(node?["source"]) ?? "";
+                if (source.StartsWith("nuget:", StringComparison.Ordinal)) nuget[source["nuget:".Length..]] = Text(node?["version"]);
+            }
 
         string? hotfix = Text(root["hotfix"]);
         return new PackageInfo(Text(root["name"]) ?? "", hotfix != null && IsHotfixOf(hotfix, engine) ? hotfix : engine,
-            Text(root["prowl"]?["kind"]) ?? RuntimeKind, Text(root["prowl"]?["engine"]) ?? RangeOf(engine), RangeOf(engine), dependencies, hotfix);
+            Text(root["prowl"]?["kind"]) ?? RuntimeKind, Text(root["prowl"]?["engine"]) ?? RangeOf(engine), RangeOf(engine), dependencies, hotfix) { NuGet = nuget };
     }
 
     public static JsonObject Object(string json)

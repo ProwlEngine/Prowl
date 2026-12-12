@@ -43,8 +43,10 @@ public sealed class FrameStat
     /// </summary>
     public bool HiddenByDefault { get; }
 
-    /// <summary>Where it sits in <see cref="FrameStats.Categories"/>. Always after its parent.</summary>
     internal int _index;
+
+    /// <summary>Where it sits in <see cref="FrameStats.Categories"/>. Always after its parent.</summary>
+    public int Index => _index;
 
     // Copy-on-write, under the registry lock, so readers on any thread can enumerate without one.
     private FrameStat[] _children = [];

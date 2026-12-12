@@ -40,7 +40,7 @@ public readonly struct UndoOwner : IEquatable<UndoOwner>
 
     /// <summary>The prefab being edited, which keeps its own dirty flag.</summary>
     /// <summary>The isolated session open over the edit world, such as a prefab being edited.</summary>
-    internal static UndoOwner OfSession => new(OwnerKind.Session);
+    public static UndoOwner OfSession => new(OwnerKind.Session);
 
     /// <summary>A file written straight to disk. Keys a step for dropping and marks nothing.</summary>
     public static UndoOwner OfAssetFile(Guid asset) => new(OwnerKind.AssetFile, asset);
@@ -139,7 +139,23 @@ public static class EditorUtility
 
     internal static void MarkAssetDirty(Guid asset) => s_dirtyAssets.Add(asset);
 
-    internal static void ClearAssetDirty(Guid asset) => s_dirtyAssets.Remove(asset);
+    /// <summary>Marks an asset as no longer having unsaved changes, once it was saved.</summary>
+    public static void ClearAssetDirty(Guid asset) => s_dirtyAssets.Remove(asset);
+
+    /// <summary>Writes an asset to its file and clears its dirty mark. False if it could not be saved.</summary>
+    public static bool SaveAsset(Asset asset)
+    {
+        if (EditorAssetBackend.Instance?.SaveAsset(asset) != true) return false;
+        ClearAssetDirty(asset.AssetID);
+        return true;
+    }
+
+    /// <summary>Puts an asset back to its saved version and drops its undo steps, which would put the edits back.</summary>
+    public static void RevertAsset(Asset asset)
+    {
+        EditorAssetBackend.Instance?.RevertToSaved(asset);
+        Undo.DropAsset(asset.AssetID);
+    }
 
     /// <summary>Hooks the dirty asset set into Ctrl+S and the unsaved changes prompt.</summary>
     internal static void RegisterSaveHooks()
@@ -460,10 +476,10 @@ public static class Undo
     }
 
     /// <summary>
-    /// Records the objects now and keeps the records open across frames until <see cref="ReleaseRecords"/>, so a tool
+    /// Records the objects now and keeps the records open across frames until <see cref="Held.Release"/>, so a tool
     /// that writes over many frames becomes one record from its first state to its last.
     /// </summary>
-    internal static object HoldRecords(IReadOnlyList<EngineObject> objs, string name)
+    public static Held Hold(IReadOnlyList<EngineObject> objs, string name)
     {
         MainThreadContext.AssertMainThread();
         var held = new List<PendingObject>();
@@ -475,13 +491,27 @@ public static class Undo
             held.Add(entry);
         }
         NoteRecord();
-        return held;
+        return new Held(revert => ReleaseRecords(held, revert));
     }
 
-    /// <summary>Closes records opened by <see cref="HoldRecords"/>. They become a step at the next flush, or are reverted and dropped.</summary>
-    internal static void ReleaseRecords(object token, bool revert)
+    /// <summary>Records opened by <see cref="Hold"/>.</summary>
+    public sealed class Held
     {
-        if (token is not List<PendingObject> held) return;
+        private Action<bool>? _release;
+
+        internal Held(Action<bool> release) => _release = release;
+
+        /// <summary>Closes the records. They become a step at the next flush, or are reverted and dropped.</summary>
+        public void Release(bool revert)
+        {
+            Action<bool>? release = _release;
+            _release = null;
+            release?.Invoke(revert);
+        }
+    }
+
+    private static void ReleaseRecords(List<PendingObject> held, bool revert)
+    {
         foreach (PendingObject entry in held) entry.Held = false;
         if (!revert) return;
 
@@ -1063,7 +1093,7 @@ public static class Undo
     /// While open, a plain object the inspector draws as its own root is recorded as part of <paramref name="holder"/>,
     /// so the record is keyed to the component and owned by its scene.
     /// </summary>
-    internal static IDisposable InspectorHolder(EngineObject holder)
+    public static IDisposable InspectorHolder(EngineObject holder)
     {
         EngineObject? previous = s_inspectorHolder;
         s_inspectorHolder = holder;
@@ -1124,6 +1154,7 @@ public static class Undo
         s_undo.Clear();
         s_redo.Clear();
         s_contexts.Clear();
+        s_groupNames.Clear();
         ClearPending();
         HistoryChanged?.Invoke();
     }

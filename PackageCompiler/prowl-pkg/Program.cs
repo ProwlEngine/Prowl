@@ -12,10 +12,11 @@ using System.Threading.Tasks;
 using Prowl.Editor.Packages;
 
 const string Usage = """
-    prowl-pkg verify [--strict] [--compile <file listing references> [--editor]] [<package>...]
+    prowl-pkg verify [--strict] [--compile <file listing references> [--generators <file listing generators>] [--editor] [--emit <dir> [--optimize]]] [<package>...]
     prowl-pkg pack <package> --out <dir>
-    prowl-pkg bundle --out <dir> [--require-released]
+    prowl-pkg bundle --out <dir> [--require-released] [--assemblies <dir from verify --emit>]
     prowl-pkg runtime-bundle --out <dir> [--require-released]
+    prowl-pkg add-dependencies <Prowl.Runtime.nupkg>
     prowl-pkg version <package>
     prowl-pkg list
     prowl-pkg engine
@@ -29,7 +30,7 @@ var flags = new HashSet<string>();
 var words = new List<string>();
 for (int i = 0; i < args.Length; i++)
 {
-    if (args[i] is "--out" or "--repo" or "--repository" or "--compile") options[args[i]] = args[++i];
+    if (args[i] is "--out" or "--repo" or "--repository" or "--compile" or "--generators" or "--emit" or "--assemblies") options[args[i]] = args[++i];
     else if (args[i].StartsWith("--", StringComparison.Ordinal)) flags.Add(args[i]);
     else words.Add(args[i]);
 }
@@ -43,13 +44,21 @@ try
         case "verify":
             List<string> errors = Verifier.Verify(repo, flags.Contains("--strict"), names.Length > 0 ? names : null);
             if (options.TryGetValue("--compile", out string? references))
-                errors.AddRange(CompileCheck.Run(repo, File.ReadAllLines(references), flags.Contains("--editor")));
+            {
+                // A mismatch already found could stop the libraries from building.
+                string[] engine = File.ReadAllLines(references);
+                var known = engine.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                string[] libraries = errors.Count > 0 ? [] : [.. PackageLibraries.Build(repo)?.Assemblies().Where(l => !known.Contains(Path.GetFileName(l))) ?? []];
+                string[] generators = options.TryGetValue("--generators", out string? listed) ? File.ReadAllLines(listed) : [];
+                errors.AddRange(CompileCheck.Run(repo, [.. engine, .. libraries], generators, flags.Contains("--editor"),
+                    options.GetValueOrDefault("--emit"), flags.Contains("--optimize")));
+            }
             foreach (string error in errors) Console.Error.WriteLine(error.Contains("): error ") ? error : $"error: {error}");
             return errors.Count == 0 ? 0 : 1;
 
         case "pack":
             RepoPackage package = repo.Packages().First(p => p.Info.Name == names[0]);
-            PackedPackage packed = Packer.Pack(package);
+            PackedPackage packed = Packer.Pack(package, libraries: PackageLibraries.Build(repo));
             string zip = Path.Combine(options["--out"], $"{package.Info.Name}-{package.Info.Version}.zip");
             Directory.CreateDirectory(options["--out"]);
             File.WriteAllBytes(zip, packed.Archive);
@@ -73,12 +82,18 @@ try
             return 0;
 
         case "bundle":
-            BundleIndex bundle = Bundler.Bundle(repo, options["--out"], flags.Contains("--require-released"));
+            PackageLibraries.Build(repo);
+            BundleIndex bundle = Bundler.Bundle(repo, options["--out"], flags.Contains("--require-released"), assemblies: options.GetValueOrDefault("--assemblies"));
             Console.WriteLine($"Bundled {bundle.Packages.Count} packages into {options["--out"]}");
             return 0;
 
         case "runtime-bundle":
+            PackageLibraries.Build(repo);
             Bundler.RuntimeBundle(repo, options["--out"], flags.Contains("--require-released"));
+            return 0;
+
+        case "add-dependencies":
+            Bundler.AddDependencies(repo, names[0]);
             return 0;
 
         case "index" when flags.Contains("--rebuild"):

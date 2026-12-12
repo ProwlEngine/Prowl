@@ -39,6 +39,7 @@ Results describe objects as `{id, path, name}`, plus `scene` when more than one 
 3. Write scripts as `.cs` files under `Assets` (or `script Scripts/Gun --template Component`), then `compile`. It waits for the hot reload and returns errors with file, line and column. Fix them and compile again until `ok` is true.
 4. Build the scene with the commands below, then `scene --action save`, which saves every changed scene (or `scene --action saveas --path Scenes/Level.scene` for the active one).
 5. Check your work: `play --action start`, `input`, `play --action wait --seconds 2`, read state with `get`, `logs --level error`, `screenshot`, then `play --action stop`.
+6. If you launched the editor (`startedFromCli` is true in `status`), close it with `quit` once you are done. Otherwise leave it open.
 
 Scene, component, field, material, import settings (`importer`), prefab and graph edits are one undo step each, and `undo` and `undo --redo` step through them outside play mode. File operations (`asset create`, `copy`, `move`, `delete`, `import`, `script`) and `eval` are not undoable, and `asset delete` is permanent.
 
@@ -66,7 +67,7 @@ Scene, component, field, material, import settings (`importer`), prefab and grap
 - `asset copy --path Materials/Metal.mat --to Materials/Red.mat` copies a file, folder or sub asset (`Models/Gun.fbx#Metal`) under a fresh GUID with the same import settings. Use it rather than copying a file together with its `.meta`, which reuses the original's GUID.
 - `asset move --path A.mat --to B.mat`, `asset delete --path A.mat --confirm`, `asset reimport --path ...`
 - `material Materials/Metal.mat` lists shader properties. `--values '{"base_color": [1, 0, 0, 1], "specular_roughness": 0.3, "base_color_map": "Textures/Metal.png"}'` sets them. `--shader <ref>` swaps the shader.
-- `importer Models/Gun.fbx` shows import settings and sub assets. `--values` merges dotted keys and nested JSON objects into existing settings (preserving sibling keys), validates values against importer defaults when present, and reimports. Values keep their JSON type, so pass numbers as numbers: `--values '{"rigType": 2}'` (0 none, 1 generic, 2 humanoid). Animation import settings are in the prowl-animation skill.
+- `importer Models/Gun.fbx` shows import settings and sub assets. `--values` merges dotted keys and nested JSON objects into existing settings (preserving sibling keys), validates values against importer defaults when present, and reimports. Values keep their JSON type, so pass numbers as numbers: `--values '{"animation.rigType": 2}'` (0 none, 1 generic, 2 humanoid). Animation import settings are in the prowl-animation skill.
 - `prefab create /Gun --path Prefabs/Gun`, then `prefab apply|revert|unpack|overrides --target <instance>`. `overrides` lists changed values and additions (components and objects the instance has and the prefab does not). `apply` writes both into the prefab.
 
 Animation graphs are built with the `graph` command. See the prowl-animation skill.

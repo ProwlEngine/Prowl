@@ -1,16 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 
+using Prowl.Echo;
 using Prowl.Runtime.AssetImporting;
 using Prowl.Runtime.Resources;
 
 namespace Prowl.Runtime;
 
 /// <summary>
-/// Assets embedded in the runtime assembly, with deterministic GUIDs so they are referenced like any other asset.
+/// Assets embedded in the runtime or a package's assembly, with deterministic GUIDs so they are referenced like any other asset.
 /// The asset database asks here before its backend, and never unloads them.
 /// </summary>
 public static class BuiltInAssets
@@ -22,9 +24,11 @@ public static class BuiltInAssets
         public string Path; // e.g. "$Default:Standard"
         public Type AssetType;
         public Func<Asset> Loader;
+        internal Func<string>? _shaderSource;
     }
 
-    private static readonly Dictionary<Guid, BuiltInEntry> s_entries = [];
+    // Copy on write, as loading threads read it while a module registers.
+    private static volatile Dictionary<Guid, BuiltInEntry> s_entries = [];
     private static readonly object s_initLock = new();
     private static volatile bool s_initialized;
 
@@ -59,20 +63,53 @@ public static class BuiltInAssets
         lock (s_initLock)
         {
             if (s_initialized) return;
-            RegisterAll();
+            Dictionary<Guid, BuiltInEntry> entries = new(s_entries);
+            RegisterAll(entries);
+            s_entries = entries;
             s_initialized = true;
         }
     }
 
-    private static void RegisterAll()
+    /// <summary>
+    /// Adds a default asset embedded in an assembly, at "$Default:kind/name", which its GUID comes from. Shaders, PNG
+    /// textures and fonts load from their own formats, anything else from Echo text.
+    /// </summary>
+    public static void Register<T>(string kind, string name, Assembly assembly, string resource) where T : Asset
+    {
+        Initialize();
+        lock (s_initLock)
+        {
+            Dictionary<Guid, BuiltInEntry> entries = new(s_entries);
+            Register(entries, $"$Default:{kind}/{name}", name, typeof(T), () => Read<T>(assembly, resource, name),
+                typeof(T) == typeof(Shader) ? () => EmbeddedResources.ReadAllText(resource, assembly) : null);
+            s_entries = entries;
+        }
+    }
+
+    private static Asset Read<T>(Assembly assembly, string resource, string name) where T : Asset
+    {
+        if (typeof(T) == typeof(Shader)) return Shader.FromSource(EmbeddedResources.ReadAllText(resource, assembly), resource);
+        using Stream stream = EmbeddedResources.GetStream(resource, assembly);
+        if (typeof(T) == typeof(Texture2D)) return Texture2D.FromStream(stream, true, true);
+        if (typeof(T) == typeof(FontAsset))
+        {
+            using MemoryStream font = new();
+            stream.CopyTo(font);
+            return new FontAsset(name, font.ToArray());
+        }
+        using StreamReader reader = new(stream);
+        return Serializer.Deserialize<T>(EchoObject.ReadFromString(reader.ReadToEnd()))!;
+    }
+
+    private static void RegisterAll(Dictionary<Guid, BuiltInEntry> entries)
     {
         // Shaders loader calls the raw parse so LoadDefault can route through the cache
         // without recursing through itself.
         foreach (DefaultShader s in Enum.GetValues<DefaultShader>())
         {
             DefaultShader shader = s;
-            Register($"$Default:Shader/{shader}", shader.ToString(), typeof(Shader),
-                () => Shader.ParseDefault(shader));
+            Register(entries, $"$Default:Shader/{shader}", shader.ToString(), typeof(Shader),
+                () => Shader.ParseDefault(shader), () => Shader.GetDefaultSource(shader));
         }
 
 
@@ -80,15 +117,15 @@ public static class BuiltInAssets
         foreach (DefaultModel m in Enum.GetValues<DefaultModel>())
         {
             DefaultModel model = m;
-            Register($"$Default:Model/{model}", model.ToString(), typeof(PrefabAsset), () => DefaultModels.Load(model));
-            Register($"$Default:Model/{model}/Mesh/0", model.ToString(), typeof(Mesh), () => DefaultModels.Generate(model));
+            Register(entries, $"$Default:Model/{model}", model.ToString(), typeof(PrefabAsset), () => DefaultModels.Load(model));
+            Register(entries, $"$Default:Model/{model}/Mesh/0", model.ToString(), typeof(Mesh), () => DefaultModels.Generate(model));
         }
 
         // Materials register the raw parse so LoadDefault routes through this cache.
         foreach (DefaultMaterial m in Enum.GetValues<DefaultMaterial>())
         {
             DefaultMaterial mat = m;
-            Register($"$Default:Material/{mat}", mat.ToString(), typeof(Material),
+            Register(entries, $"$Default:Material/{mat}", mat.ToString(), typeof(Material),
                 () => Material.ParseDefault(mat));
         }
 
@@ -96,7 +133,7 @@ public static class BuiltInAssets
         foreach (DefaultTexture t in Enum.GetValues<DefaultTexture>())
         {
             DefaultTexture tex = t;
-            Register($"$Default:Texture/{tex}", tex.ToString(), typeof(Texture2D),
+            Register(entries, $"$Default:Texture/{tex}", tex.ToString(), typeof(Texture2D),
                 () => Texture2D.ParseDefault(tex));
         }
 
@@ -104,7 +141,7 @@ public static class BuiltInAssets
         foreach (DefaultSprite sp in Enum.GetValues<DefaultSprite>())
         {
             DefaultSprite sprite = sp;
-            Register($"$Default:Sprite/{sprite}", sprite.ToString(), typeof(Sprite),
+            Register(entries, $"$Default:Sprite/{sprite}", sprite.ToString(), typeof(Sprite),
                 () => Sprite.ParseDefault(sprite));
         }
 
@@ -112,21 +149,22 @@ public static class BuiltInAssets
         foreach (DefaultFont f in Enum.GetValues<DefaultFont>())
         {
             DefaultFont font = f;
-            Register($"$Default:Font/{font}", font.ToString(), typeof(FontAsset),
+            Register(entries, $"$Default:Font/{font}", font.ToString(), typeof(FontAsset),
                 () => FontAsset.ParseDefault(font));
         }
     }
 
-    private static void Register(string path, string name, Type type, Func<Asset> loader)
+    private static void Register(Dictionary<Guid, BuiltInEntry> entries, string path, string name, Type type, Func<Asset> loader, Func<string>? shaderSource = null)
     {
         Guid guid = DeterministicGuid(path);
-        s_entries[guid] = new BuiltInEntry
+        entries[guid] = new BuiltInEntry
         {
             Guid = guid,
             Name = name,
             Path = path,
             AssetType = type,
             Loader = loader,
+            _shaderSource = shaderSource,
         };
     }
 

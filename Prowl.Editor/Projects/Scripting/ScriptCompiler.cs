@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -35,6 +36,8 @@ public static partial class ScriptCompiler
         public string Errors;
         /// <summary> Whether at least one assembly was rebuilt and requires a hot-reload. </summary>
         public bool RequiresReload;   // true when script assemblies were rebuilt and need a hot-reload
+        /// <summary> How many assemblies were taken from builds an earlier editor left on disk. </summary>
+        public int CachedAssemblies;
         /// <summary> Every compiler and analyzer error and warning, structured. </summary>
         public List<CompileDiagnostic> Diagnostics;
     }
@@ -51,11 +54,13 @@ public static partial class ScriptCompiler
         public bool NoEngineReferences;
         public AsmDefFile? Source;  // null for the default Game/Editor assemblies
         public readonly List<string> Scripts = [];
+        public List<(string Name, string File)> Resources = [];
         public readonly List<string> AssemblyReferences = [];   // other unit names
         public readonly List<string> ManagedPluginPaths = [];   // absolute .dll paths
 
         public string CsprojPath = "";
         public string OutputDllPath = "";
+        public string? Precompiled;   // the bundled dll used instead of compiling, when everything it references is precompiled too
     }
 
     // ================================================================
@@ -171,7 +176,7 @@ public static partial class ScriptCompiler
         return new(result, assemblies);
     }
 
-    // Compiles units in dependency order, so each can reference the ones before it.
+    // Compiles each unit once the units it references are done, so independent ones build in parallel.
     private static CompileResult CompileUnits(Project project, Packages.EditorOnlyPackages editorOnly, List<CompilationUnit> compileUnits,
         Microsoft.CodeAnalysis.CSharp.CSharpParseOptions parseOptions, Microsoft.CodeAnalysis.OptimizationLevel optimization,
         string stateSuffix, Func<CompilationUnit, string> outputPath)
@@ -182,9 +187,8 @@ public static partial class ScriptCompiler
         var output = new StringBuilder();
         var errors = new StringBuilder();
         var diagnostics = new List<CompileDiagnostic>();
-        var peerRefs = new Dictionary<string, Microsoft.CodeAnalysis.MetadataReference>(StringComparer.OrdinalIgnoreCase);
-        var peerPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        bool anyRecompiled = false;
+        var peerRefs = new ConcurrentDictionary<string, Microsoft.CodeAnalysis.MetadataReference>(StringComparer.OrdinalIgnoreCase);
+        var peerPaths = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var warned = new HashSet<string>();
         void Warn(string message)
         {
@@ -193,14 +197,17 @@ public static partial class ScriptCompiler
             output.AppendLine(message);
         }
         var unitsByName = compileUnits.ToDictionary(u => u.Name, StringComparer.OrdinalIgnoreCase);
+        var projectAssemblies = new HashSet<string>(unitsByName.Keys, StringComparer.OrdinalIgnoreCase);
+        bool player = stateSuffix.StartsWith("::player", StringComparison.Ordinal);
 
-        foreach (CompilationUnit? unit in compileUnits)
+        // Weavers and analyzers load assemblies, so they are set up here before anything runs in parallel.
+        var setups = new List<(CompilationUnit Unit, Packages.WeaveSetup Weavers, IReadOnlyList<string> Analyzers)>();
+        foreach (CompilationUnit unit in compileUnits)
         {
-            string stateKey = $"{project.RootPath}::{unit.Name}{stateSuffix}";
             var weaverErrors = new List<string>();
             Packages.WeaveSetup weavers = Packages.PackageWeavers.For(project, editorOnly, unit.Name, unit.IsEditorOnly, weaverErrors,
-                unit.Source?.Directory ?? project.RootPath, parseOptions.PreprocessorSymbolNames, stateSuffix.StartsWith("::player", StringComparison.Ordinal), Warn);
-            IReadOnlyList<string> analyzers = Packages.PackageAnalyzers.For(project, editorOnly, unit.IsEditorOnly, Warn);
+                unit.Source?.Directory ?? project.RootPath, parseOptions.PreprocessorSymbolNames, player, Warn);
+            IReadOnlyList<string> analyzers = Packages.PackageAnalyzers.WithBuiltIn(Packages.PackageAnalyzers.For(project, editorOnly, unit.IsEditorOnly, Warn));
             if (weaverErrors.Count > 0)
             {
                 foreach (string message in weaverErrors)
@@ -212,10 +219,52 @@ public static partial class ScriptCompiler
                 }
                 return new CompileResult { Success = false, Output = output.ToString(), Errors = errors.ToString(), Diagnostics = diagnostics };
             }
+            setups.Add((unit, weavers, analyzers));
+        }
 
-            RoslynScriptBackend.CompileOutcome outcome = RoslynScriptBackend.Compile(stateKey, unit, optimization, peerRefs,
-                nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
-                analyzers, weavers.Target.Properties, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])]);
+        // Null when a unit it references failed, which already fails the compile.
+        var tasks = new Dictionary<string, Task<(RoslynScriptBackend.CompileOutcome Outcome, bool Written)?>>(StringComparer.OrdinalIgnoreCase);
+        foreach ((CompilationUnit unit, Packages.WeaveSetup weavers, IReadOnlyList<string> analyzers) in setups)
+        {
+            var dependencies = unit.AssemblyReferences.Where(tasks.ContainsKey).Select(n => tasks[n]).ToArray();
+            tasks[unit.Name] = Task.Run(async () =>
+            {
+                await Task.WhenAll(dependencies);
+                if (dependencies.Any(d => d.Result is not { Outcome.Image: not null }))
+                    return ((RoslynScriptBackend.CompileOutcome, bool)?)null;
+
+                RoslynScriptBackend.CompileOutcome outcome = unit.Precompiled != null ? UsePrecompiled(unit, outputPath(unit))
+                    : RoslynScriptBackend.Compile($"{project.RootPath}::{unit.Name}{stateSuffix}", unit, optimization, peerRefs,
+                        nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
+                        analyzers, weavers.Target.Properties, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])],
+                        stateSuffix.Length == 0 ? outputPath(unit) : null, projectAssemblies);
+                if (outcome.Image == null) return (outcome, false);
+
+                // Written before dependents start, since their weavers read it from disk. Skipped when unchanged, unless missing.
+                string dllPath = outputPath(unit);
+                bool written = outcome.Recompiled || !File.Exists(dllPath);
+                if (written)
+                {
+                    if (stateSuffix.Length == 0) RoslynScriptBackend.ForgetCache(dllPath);
+                    File.WriteAllBytes(dllPath, outcome.Image);
+                    if (stateSuffix.Length == 0) RoslynScriptBackend.SaveCache(dllPath, outcome);
+                }
+                if (outcome.SelfReference != null) peerRefs[unit.Name] = outcome.SelfReference;
+                peerPaths[unit.Name] = dllPath;
+                return (outcome, written);
+            });
+        }
+
+        // Every compile finishes before returning, so none writes after the result is read. Reported in dependency order.
+        try { Task.WaitAll([.. tasks.Values]); }
+        catch (AggregateException) { }
+
+        bool anyRecompiled = false;
+        int cached = 0;
+        foreach ((CompilationUnit unit, _, _) in setups)
+        {
+            if (tasks[unit.Name].GetAwaiter().GetResult() is not { } result) continue;
+            (RoslynScriptBackend.CompileOutcome outcome, bool written) = result;
 
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {
@@ -246,21 +295,23 @@ public static partial class ScriptCompiler
                 return new CompileResult { Success = false, Output = output.ToString(), Errors = errors.ToString(), Diagnostics = diagnostics };
             }
 
-            // Skip the write when the unit was unchanged, unless the file went missing.
-            string dllPath = outputPath(unit);
-            if (outcome.Recompiled || !File.Exists(dllPath))
-            {
-                File.WriteAllBytes(dllPath, outcome.Image);
-                anyRecompiled = true;
-            }
-
-            if (outcome.SelfReference != null)
-                peerRefs[unit.Name] = outcome.SelfReference;
-            peerPaths[unit.Name] = dllPath;
+            if (outcome.FromCache) cached++;
+            anyRecompiled |= written;
         }
 
         // Nothing actually rebuilt (a spurious or no-op recompile) means there is nothing to reload.
-        return new CompileResult { Success = true, Output = output.ToString(), Errors = errors.ToString(), RequiresReload = anyRecompiled, Diagnostics = diagnostics };
+        return new CompileResult { Success = true, Output = output.ToString(), Errors = errors.ToString(), RequiresReload = anyRecompiled, CachedAssemblies = cached, Diagnostics = diagnostics };
+    }
+
+    // Taken as is; only a changed file counts as rebuilt, so an unchanged bundle reloads nothing.
+    private static RoslynScriptBackend.CompileOutcome UsePrecompiled(CompilationUnit unit, string dllPath)
+    {
+        byte[] image = File.ReadAllBytes(unit.Precompiled!);
+        bool same = File.Exists(dllPath) && new FileInfo(dllPath).Length == image.Length && File.ReadAllBytes(dllPath).AsSpan().SequenceEqual(image);
+        return new RoslynScriptBackend.CompileOutcome
+        {
+            Image = image, Diagnostics = [], SelfReference = RoslynScriptBackend.FileReference(unit.Precompiled!), Recompiled = !same,
+        };
     }
 
     // Names the assembly a missing type is in, when the assembly definition only lacks a reference to it.
@@ -360,7 +411,9 @@ public static partial class ScriptCompiler
         if (clashing.Count > 0)
             return ([], $"Assembly definition name(s) reserved for the default assemblies: {string.Join(", ", clashing)}");
 
+        HashSet<string> installed = InstalledPackages(project);
         var activeDefines = new HashSet<string>(defines ?? EditorDefines, StringComparer.OrdinalIgnoreCase);
+        activeDefines.UnionWith(installed.Select(Packages.PackageInfo.DefineOf));
 
         var units = new List<CompilationUnit>();
         var byName = new Dictionary<string, CompilationUnit>(StringComparer.OrdinalIgnoreCase);
@@ -371,11 +424,11 @@ public static partial class ScriptCompiler
         units.Add(defaultGame);
         units.Add(defaultEditor);
 
-        // Asmdef-defined assemblies (only those whose define constraints are satisfied).
+        // Asmdef-defined assemblies (only those whose define constraints and required packages are satisfied).
         var asmdefUnits = new List<(AsmDefFile file, CompilationUnit unit)>();
         foreach (AsmDefFile file in asmdefs)
         {
-            if (!EvaluateDefineConstraints(file.Definition.DefineConstraints, activeDefines))
+            if (!file.Definition.ConstraintsMet(activeDefines) || !file.Definition.RequiresMet(installed))
                 continue;
 
             var unit = new CompilationUnit
@@ -385,6 +438,7 @@ public static partial class ScriptCompiler
                 AllowUnsafe = file.Definition.AllowUnsafeCode,
                 NoEngineReferences = file.Definition.NoEngineReferences,
                 Source = file,
+                Resources = Project.IsInside(file.FilePath, project.PackagesPath) ? AssemblyDefinitionDatabase.EmbeddedResources(file) : [],
             };
             units.Add(unit);
             asmdefUnits.Add((file, unit));
@@ -506,6 +560,13 @@ public static partial class ScriptCompiler
         (List<CompilationUnit>? ordered, string? cycle) = TopologicalSort(units, byName);
         if (cycle != null)
             return ([], $"Cyclic assembly references detected: {cycle}");
+
+        // A package from the editor's bundle carries its dlls. One built against a package since compiled from source compiles too.
+        foreach (CompilationUnit unit in ordered)
+            if (unit.Source != null && Project.IsInside(unit.Source.FilePath, project.PackagesPath)
+                && Path.Combine(unit.Source.Directory, unit.Name + ".dll") is var dll && File.Exists(dll)
+                && unit.AssemblyReferences.All(r => byName[r].Precompiled != null))
+                unit.Precompiled = dll;
 
         return (ordered, null);
     }
@@ -634,6 +695,8 @@ public static partial class ScriptCompiler
         sb.AppendLine("  <ItemGroup>");
         foreach (string script in unit.Scripts)
             sb.AppendLine($"    <Compile Include=\"{Xml(Path.GetRelativePath(project.RootPath, script))}\" />");
+        foreach ((string name, string file) in unit.Resources)
+            sb.AppendLine($"    <EmbeddedResource Include=\"{Xml(Path.GetRelativePath(project.RootPath, file))}\" LogicalName=\"{Xml(name)}\" WithCulture=\"false\" Type=\"Non-Resx\" />");
         sb.AppendLine("  </ItemGroup>");
 
         sb.AppendLine("</Project>");
@@ -727,24 +790,13 @@ public static partial class ScriptCompiler
             .Any(s => s.Equals("Editor", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Evaluates asmdef define constraints (supports "SYMBOL" and "!SYMBOL").</summary>
-    private static bool EvaluateDefineConstraints(List<string> constraints, HashSet<string> defined)
-    {
-        foreach (string raw in constraints)
-        {
-            string c = raw.Trim();
-            if (c.Length == 0) continue;
-            if (c.StartsWith('!'))
-            {
-                if (defined.Contains(c[1..])) return false;
-            }
-            else if (!defined.Contains(c))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
+    // For asmdef requires and defineConstraints, so an assembly can build on a package that may not be installed.
+    private static HashSet<string> InstalledPackages(Project project)
+        => Directory.Exists(project.PackagesPath)
+            ? Directory.EnumerateDirectories(project.PackagesPath)
+                .Where(folder => File.Exists(Path.Combine(folder, "package.json")))
+                .Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase)!
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     internal static string GetVersionDefine()
     {

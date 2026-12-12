@@ -66,6 +66,39 @@ public class PackageCompileTests : EditorTestHarness
     }
 
     [Fact]
+    public void PackageUsingDotNetGeneratorsCompiles()
+    {
+        File.WriteAllText(Path.Combine(Package("com.acme.native"), "Native.cs"), """
+            using System.Runtime.InteropServices;
+            using System.Text.RegularExpressions;
+            public static partial class Native
+            {
+                [LibraryImport("libc", EntryPoint = "abs")]
+                public static partial int Abs(int value);
+                [GeneratedRegex("a+")]
+                public static partial Regex As();
+            }
+            """);
+
+        ScriptCompiler.CompileResult result = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(result.Success, $"Compile failed: {result.Errors}\n{result.Output}");
+    }
+
+    [Fact]
+    public void NewerGeneratorFromAPackageReplacesTheBuiltInOne()
+    {
+        string builtIn = PackageAnalyzers.BuiltIn.Single(f => Path.GetFileName(f) == "System.Text.Json.SourceGeneration.dll");
+        string newer = Path.Combine(Project.TempPath, "System.Text.Json.SourceGeneration.dll");
+        Emit(newer, "System.Text.Json.SourceGeneration", """[assembly: System.Reflection.AssemblyVersion("99.0.0.0")]""");
+
+        List<string> used = PackageAnalyzers.WithBuiltIn([newer]);
+
+        Assert.Contains(newer, used);
+        Assert.DoesNotContain(builtIn, used);
+    }
+
+    [Fact]
     public void GeneratorReplacedInPlaceIsPickedUp()
     {
         string package = Package("com.acme.gen");
@@ -95,6 +128,52 @@ public class PackageCompileTests : EditorTestHarness
         ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
 
         Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
+    }
+
+    // A bridge to an optional package builds only while that package is installed.
+    [Fact]
+    public void AsmdefRequiringAPackageCompilesOnlyWithThatPackage()
+    {
+        string bridge = Package("com.acme.bridge");
+        new AssemblyDefinition { Name = "Acme.Bridge", References = ["Acme.Lib"], Requires = ["com.acme.lib"] }
+            .WriteToFile(Path.Combine(bridge, "Acme.Bridge.asmdef"));
+        File.WriteAllText(Path.Combine(bridge, "Bridge.cs"), "public static class Bridge { public static int Value => Lib.Value; }");
+
+        ScriptCompiler.CompileResult without = ScriptCompiler.CompileAll(Project);
+        Assert.True(without.Success, $"Compile failed:\n{without.Errors}\n{without.Output}");
+        Assert.DoesNotContain(ScriptCompiler.GetEditorAssemblyPaths(Project), p => p.EndsWith("Acme.Bridge.dll"));
+
+        string lib = Package("com.acme.lib");
+        new AssemblyDefinition { Name = "Acme.Lib" }.WriteToFile(Path.Combine(lib, "Acme.Lib.asmdef"));
+        File.WriteAllText(Path.Combine(lib, "Lib.cs"), "public static class Lib { public const int Value = 3; }");
+
+        ScriptCompiler.CompileResult with = ScriptCompiler.CompileAll(Project);
+        Assert.True(with.Success, $"Compile failed:\n{with.Errors}\n{with.Output}");
+        Assert.Contains(ScriptCompiler.GetEditorAssemblyPaths(Project), p => p.EndsWith("Acme.Bridge.dll"));
+    }
+
+    // A bundled package's dll is used as is, until a package it references is compiled from source.
+    [Fact]
+    public void BundledDllsAreUsedOnlyWhileTheirReferencesArePrecompiled()
+    {
+        string lib = Package("com.acme.lib");
+        new AssemblyDefinition { Name = "Acme.Lib" }.WriteToFile(Path.Combine(lib, "Acme.Lib.asmdef"));
+        File.WriteAllText(Path.Combine(lib, "Lib.cs"), "public static class Lib { public const int Value = 3; }");
+        Emit(Path.Combine(lib, "Acme.Lib.dll"), "Acme.Lib", "public static class Lib { public const int Value = 3; public const int Bundled = 1; }");
+        string user = Package("com.acme.user");
+        new AssemblyDefinition { Name = "Acme.User", References = ["Acme.Lib"] }.WriteToFile(Path.Combine(user, "Acme.User.asmdef"));
+        File.WriteAllText(Path.Combine(user, "User.cs"), "public static class User { public static int Value => Lib.Value; }");
+        Emit(Path.Combine(user, "Acme.User.dll"), "Acme.User", "public static class User { public static int Value => 3; }");
+
+        ScriptCompiler.CompileResult bundled = ScriptCompiler.CompileAll(Project);
+        Assert.True(bundled.Success, $"Compile failed:\n{bundled.Errors}\n{bundled.Output}");
+        Assert.Equal(File.ReadAllBytes(Path.Combine(lib, "Acme.Lib.dll")), File.ReadAllBytes(Path.Combine(Project.ScriptAssemblyPath, "Acme.Lib.dll")));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(user, "Acme.User.dll")), File.ReadAllBytes(Path.Combine(Project.ScriptAssemblyPath, "Acme.User.dll")));
+
+        File.Delete(Path.Combine(lib, "Acme.Lib.dll"));
+        ScriptCompiler.CompileResult source = ScriptCompiler.CompileAll(Project);
+        Assert.True(source.Success, $"Compile failed:\n{source.Errors}\n{source.Output}");
+        Assert.NotEqual(File.ReadAllBytes(Path.Combine(user, "Acme.User.dll")), File.ReadAllBytes(Path.Combine(Project.ScriptAssemblyPath, "Acme.User.dll")));
     }
 
     [Fact]

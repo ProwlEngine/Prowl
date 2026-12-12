@@ -1,0 +1,22 @@
+{
+  "name": "Prowl.Particles.Editor",
+  "references": [
+    "Prowl.Particles"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [
+
+  ],
+  "allowUnsafeCode": false,
+  "autoReferenced": true,
+  "overrideReferences": false,
+  "precompiledReferences": [
+
+  ],
+  "defineConstraints": [
+
+  ],
+  "noEngineReferences": false
+}

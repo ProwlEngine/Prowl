@@ -140,7 +140,7 @@ public static class PluginScanner
         foreach (string root in project.ContentFolders())
         {
             string relativeBase = root == project.AssetsPath ? root : project.PackagesPath;
-            foreach (string file in Project.EnumerateVisible(root))
+            foreach (string file in Project.EnumerateVisible(root, skipEmbedded: root != project.AssetsPath))
             {
                 string ext = Path.GetExtension(file);
                 if (!s_extensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
@@ -151,7 +151,7 @@ public static class PluginScanner
                 if (!segments.Any(s => s.Equals("Plugins", StringComparison.OrdinalIgnoreCase)))
                     continue; // only files inside a Plugins/ folder are plugins
 
-                PluginInfo plugin = Build(file, segments, ext);
+                if (Build(file, segments, ext) is not { } plugin) continue;
                 if (root != project.AssetsPath && editorOnly.Contains(segments[0]) && !plugin.EditorOnly)
                     plugin = plugin.WithEditorOnly();
                 result.Add(plugin);
@@ -191,7 +191,8 @@ public static class PluginScanner
         return (chosen, error, warnings);
     }
 
-    private static PluginInfo Build(string file, string[] segments, string ext)
+    // Null for a native of a platform Prowl has no player for, such as runtimes/android-arm64/native.
+    private static PluginInfo? Build(string file, string[] segments, string ext)
     {
         bool underEditor = segments.Any(s => s.Equals("Editor", StringComparison.OrdinalIgnoreCase));
         bool isNative = !ext.Equals(".dll", StringComparison.OrdinalIgnoreCase) || !IsManagedAssembly(file);
@@ -229,8 +230,9 @@ public static class PluginScanner
         // A NuGet package lays natives out as runtimes/<rid>/native, which names their platform and CPU unless the meta
         // was changed from its defaults.
         bool platformDefaults = !platformChosen && anyPlatform && platforms.Count == 0 && cpu.Equals("x64", StringComparison.OrdinalIgnoreCase);
-        if (isNative && platformDefaults && RuntimeFolder(segments) is ({ } platform, { } arch))
+        if (isNative && platformDefaults && InRuntimeFolder(segments, out int at))
         {
+            if (RuntimeFolder(segments[at]) is not ({ } platform, { } arch)) return null;
             anyPlatform = false;
             platforms.Add(platform);
             cpu = arch;
@@ -250,12 +252,16 @@ public static class PluginScanner
         };
     }
 
-    // The platform and CPU of a runtimes/<os>-<arch>/native or runtimes/<os>/native folder, or nulls when the file isn't in one.
-    private static (string? Platform, string? Cpu) RuntimeFolder(string[] segments)
+    private static bool InRuntimeFolder(string[] segments, out int rid)
     {
-        int at = Array.FindLastIndex(segments, s => s.Equals("runtimes", StringComparison.OrdinalIgnoreCase));
-        if (at < 0 || at + 2 >= segments.Length || !segments[at + 2].Equals("native", StringComparison.OrdinalIgnoreCase)) return (null, null);
-        string[] rid = segments[at + 1].ToLowerInvariant().Split('-');
+        rid = Array.FindLastIndex(segments, s => s.Equals("runtimes", StringComparison.OrdinalIgnoreCase)) + 1;
+        return rid > 0 && rid + 1 < segments.Length && segments[rid + 1].Equals("native", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The platform and CPU of a runtimes/<os>-<arch>/native or runtimes/<os>/native folder, or nulls for one Prowl has no player for.
+    private static (string? Platform, string? Cpu) RuntimeFolder(string name)
+    {
+        string[] rid = name.ToLowerInvariant().Split('-');
         string? platform = rid[0] switch
         {
             "win" => BuildPlatforms.Windows,

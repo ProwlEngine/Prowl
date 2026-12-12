@@ -21,7 +21,7 @@ public class QualitySettings : ProjectSettingsBase
 
     private static readonly string[] s_tiers = ["Full", "Lite", "Max"];
 
-    public override void Apply() => Runtime.QualitySettings.Set(Levels, Active);
+    protected override void OnApply() => Runtime.QualitySettings.Set(Levels, Active);
 
     public override void ResetToDefaults()
     {

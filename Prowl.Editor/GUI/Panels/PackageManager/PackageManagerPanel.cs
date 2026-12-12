@@ -36,6 +36,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     private const float GroupH = 28f;
     private const float GroupGap = 4f;
     private const float ListPad = 6f;
+    private const float ListOptionsH = 26f + 2 * ListPad;
 
     // Below this the detail pane puts its buttons under the title instead of beside it.
     private const float NarrowDetail = 560f;
@@ -43,6 +44,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     // An update check talks to GitHub once or twice per package, and GitHub allows 60 anonymous calls an hour.
     private static readonly TimeSpan s_updateCheckInterval = TimeSpan.FromMinutes(30);
     private static DateTime s_lastUpdateCheck = DateTime.MinValue;
+    private static Task? s_updateCheck;
 
     // GitHub is neutral so it reads as neither the accent (updates) nor NuGet's violet. Local is teal, between green
     // and blue, so it never reads as "fine" (green) or "warning" (amber).
@@ -58,13 +60,14 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private enum Scope { Project, Gallery }
 
-    private enum Group { Repository, NuGet, Local, Default }
+    private enum Group { Repository, NuGet, Local, Default, DefaultNuGet }
 
     private Scope _scope;
     private string _filter = "";
     private string? _selected;
     private string? _removeRefused;
     private readonly HashSet<Group> _collapsed = [];
+    private bool _showDependencies, _showDefaults;
 
     private bool _keyboard, _pointerOver, _searchFocused, _listFocused, _focusSearch, _revealSelection;
 
@@ -148,8 +151,9 @@ public sealed partial class PackageManagerPanel : DockPanel
         if (now - s_lastUpdateCheck > s_updateCheckInterval && !manager.IsCheckingForUpdates && manager.LoadError == null)
         {
             s_lastUpdateCheck = now;
-            Forget(manager.CheckForUpdatesAsync(unattended: true));
+            Forget(s_updateCheck = manager.CheckForUpdatesAsync(unattended: true));
         }
+        if (s_updateCheck is null or { IsCompleted: true }) EditorPackageHost.OfferCoreUpdates(manager);
 
         if (_pendingSelect is { } installed)
         {
@@ -159,7 +163,11 @@ public sealed partial class PackageManagerPanel : DockPanel
             {
                 InstalledPackage? package = manager.Find(installed);
                 if (!Matches(package, _filter)) _filter = "";
-                if (package != null) _collapsed.Remove(GroupOf(package));
+                if (package != null)
+                {
+                    _collapsed.Remove(GroupOf(manager, package));
+                    Unhide(manager, package);
+                }
                 _selected = installed;
                 _revealSelection = true;
             }
@@ -220,7 +228,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         if (ShortcutManager.IsPressed("PackageManager/CheckForUpdates") && !manager.IsCheckingForUpdates) CheckForUpdatesNow(manager);
 
         // As the header does, a local package (the project's own work) is not removed from a key press.
-        if (_scope == Scope.Project && _pointerOver && _selected != null && manager.Find(_selected) is { } package && IsShown(package)
+        if (_scope == Scope.Project && _pointerOver && _selected != null && manager.Find(_selected) is { } package && IsShown(manager, package)
             && manager.OperationFor(package.Name) == null
             && !(package.Source == PackageSource.Local && !package.IsLocalCopy)
             && CanChange(manager) && ShortcutManager.IsPressed("PackageManager/Remove"))
@@ -403,16 +411,20 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private volatile string? _pendingSelect;
 
-    private static readonly Group[] s_groupOrder = [Group.Repository, Group.Local, Group.NuGet, Group.Default];
+    private static readonly Group[] s_groupOrder = [Group.Repository, Group.Local, Group.NuGet, Group.Default, Group.DefaultNuGet];
 
     // An unlisted package still has the marker of the source it came from, so it stays in that source's group.
-    private static Group GroupOf(InstalledPackage package)
+    private static Group GroupOf(PackageManager manager, InstalledPackage package)
         => package.Source == PackageSource.Local ? Group.Local : package.SourceScheme switch
         {
-            "nuget" => Group.NuGet,
+            "nuget" => OnlyForDefaults(manager, package, 0) ? Group.DefaultNuGet : Group.NuGet,
             "prowl" => Group.Default,
             _ => Group.Repository,
         };
+
+    private static bool OnlyForDefaults(PackageManager manager, InstalledPackage package, int depth)
+        => package.AddedFor.Count > 0 && depth < 16 && package.AddedFor.All(n => manager.Find(n) is { Source: PackageSource.Remote } by
+            && (by.SourceScheme == "prowl" || by.SourceScheme == "nuget" && OnlyForDefaults(manager, by, depth + 1)));
 
     internal static (string Icon, Color Color) ProblemGlyph(InstalledPackage package) => package.ProblemLevel switch
     {
@@ -435,11 +447,25 @@ public sealed partial class PackageManagerPanel : DockPanel
             || package.Author.Contains(q, StringComparison.OrdinalIgnoreCase);
     }
 
-    private bool IsShown(InstalledPackage package) => Matches(package, _filter) && !_collapsed.Contains(GroupOf(package));
+    private bool IsShown(PackageManager manager, InstalledPackage package)
+        => Matches(package, _filter) && !IsHidden(manager, package) && !_collapsed.Contains(GroupOf(manager, package));
+
+    private static bool IsDefault(PackageManager manager, InstalledPackage package) => GroupOf(manager, package) is Group.Default or Group.DefaultNuGet;
+
+    // A broken package is never hidden, so a missing dependency can't break the build out of sight.
+    private bool IsHidden(PackageManager manager, InstalledPackage package)
+        => !(package.Problem != null && package.ProblemLevel == ProblemLevel.Error)
+            && (!_showDependencies && package.AddedFor.Count > 0 || !_showDefaults && IsDefault(manager, package));
+
+    private void Unhide(PackageManager manager, InstalledPackage package)
+    {
+        if (package.AddedFor.Count > 0) _showDependencies = true;
+        if (IsDefault(manager, package)) _showDefaults = true;
+    }
 
     private List<InstalledPackage> VisiblePackages(PackageManager manager)
-        => [.. manager.Packages.Where(p => Matches(p, _filter))
-            .OrderBy(p => Array.IndexOf(s_groupOrder, GroupOf(p))).ThenBy(p => p.Title, StringComparer.OrdinalIgnoreCase)];
+        => [.. manager.Packages.Where(p => Matches(p, _filter) && !IsHidden(manager, p))
+            .OrderBy(p => Array.IndexOf(s_groupOrder, GroupOf(manager, p))).ThenBy(p => p.Title, StringComparer.OrdinalIgnoreCase)];
 
     private void DrawInstalledList(Paper paper, FontFile font, PackageManager manager, float width, float height)
     {
@@ -482,6 +508,23 @@ public sealed partial class PackageManagerPanel : DockPanel
             return;
         }
 
+        using (paper.Row("pm_list_opts").Height(ListOptionsH).Padding(ListPad, ListPad, ListPad, ListPad).Gap(6).Enter())
+        {
+            EditorGUI.ToolbarIconBtn(paper, "pm_show_deps", EditorIcons.Sitemap, Loc.Get("pkg.hide_dependencies"),
+                () => _showDependencies = !_showDependencies, _showDependencies);
+            EditorGUI.ToolbarIconBtn(paper, "pm_show_defaults", EditorIcons.Cubes, Loc.Get("pkg.hide_defaults"),
+                () => _showDefaults = !_showDefaults, _showDefaults);
+        }
+        EditorGUI.Divider(paper, "pm_list_opts_div");
+        height = Math.Max(0f, height - ListOptionsH - 1f);
+
+        if (visible.Count == 0 && string.IsNullOrWhiteSpace(_filter))
+        {
+            DrawCenteredMessage(paper, "pm_allhidden", EditorIcons.EyeSlash, Loc.Get("pkg.all_hidden_title"), Loc.Get("pkg.all_hidden_body"), height,
+                () => Origami.Button(paper, "pm_allhidden_show", Loc.Get("pkg.show_all"), () => _showDependencies = _showDefaults = true).Small().Outline().Show());
+            return;
+        }
+
         if (visible.Count == 0)
         {
             DrawCenteredMessage(paper, "pm_nomatch", EditorIcons.MagnifyingGlass, Loc.Get("pkg.no_match_title"),
@@ -495,11 +538,11 @@ public sealed partial class PackageManagerPanel : DockPanel
         float y = ListPad;
         foreach (Group source in s_groupOrder)
         {
-            int count = visible.Count(p => GroupOf(p) == source);
+            int count = visible.Count(p => GroupOf(manager, p) == source);
             if (count == 0) continue;
             y += GroupH + GroupGap;
             if (_collapsed.Contains(source)) continue;
-            foreach (InstalledPackage package in visible.Where(p => GroupOf(p) == source))
+            foreach (InstalledPackage package in visible.Where(p => GroupOf(manager, p) == source))
             {
                 rows.Add((package.Name, y));
                 y += RowH + RowGap;
@@ -521,7 +564,7 @@ public sealed partial class PackageManagerPanel : DockPanel
             {
                 foreach (Group source in s_groupOrder)
                 {
-                    List<InstalledPackage> group = [.. visible.Where(p => GroupOf(p) == source)];
+                    List<InstalledPackage> group = [.. visible.Where(p => GroupOf(manager, p) == source)];
                     if (group.Count == 0) continue;
 
                     DrawGroupHeader(paper, font, manager, source, group);
@@ -915,6 +958,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         Group.Repository => Loc.Get(packages.All(p => p.SourceScheme == "github") ? "pkg.source_github" : "pkg.source_git"),
         Group.Local => Loc.Get("pkg.source_local"),
         Group.Default => Loc.Get("pkg.group_default"),
+        Group.DefaultNuGet => Loc.Get("pkg.group_default_nuget"),
         _ => Loc.Get("pkg.source_nuget"),
     };
 

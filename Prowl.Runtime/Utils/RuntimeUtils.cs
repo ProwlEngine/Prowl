@@ -115,6 +115,10 @@ public static class RuntimeUtils
                 if (t != null)
                     return t;
             }
+
+            t = FindMovedType(assemblyName, typeNameOnly, ignoreCase: false);
+            if (t != null)
+                return t;
         }
 
         foreach (Assembly asm in AssemblySource())

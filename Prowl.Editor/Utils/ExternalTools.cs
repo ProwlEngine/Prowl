@@ -8,14 +8,16 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 
+using Prowl.Editor.GUI;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
+using Prowl.PaperUI;
 using Prowl.Runtime;
 
 namespace Prowl.Editor.Utils;
 
-/// <summary>The external script editor used when scripts open outside the built in one.</summary>
+/// <summary>The external script editor setting saved before <see cref="Core.ScriptEditors"/>, read to carry it over.</summary>
 public enum ExternalScriptEditor { SystemDefault, VisualStudioCode, Rider, VisualStudio, Custom }
 
 /// <summary>A program the Project panel can open files with.</summary>
@@ -43,14 +45,17 @@ public class ExternalTool
 [EditorPreferences("External Tools", EditorIcons.ScrewdriverWrench, order: 15)]
 public sealed class ExternalToolsPreferences : EditorPreferences
 {
-    [Header("Script Editor")]
-    [Tooltip("Used when Script Editor > Open Scripts In is External. System Default opens the file with the system's app for it.")]
-    public ExternalScriptEditor ScriptEditor = ExternalScriptEditor.SystemDefault;
+    /// <summary>The <see cref="Core.ScriptEditors"/> entry scripts open in. Empty until picked, which carries the old settings over.</summary>
+    [HideInInspector] public string OpenScriptsIn = "";
 
-    [Tooltip("Overrides the program, as a full path or a name on PATH. Leave empty to use the preset's.")]
+    // Saved before OpenScriptsIn existed; only read to carry the old choice over.
+    [HideInInspector] public ExternalScriptEditor ScriptEditor = ExternalScriptEditor.SystemDefault;
+
+    [Header("Script Editor")]
+    [Tooltip("The program for Custom Command, or an override for the Visual Studio Code, Rider and Visual Studio presets, as a full path or a name on PATH.")]
     public string ScriptEditorPath = "";
 
-    [Tooltip("Arguments for Custom. Placeholders: {file}, {line}, {column}, {project}, {solution}.")]
+    [Tooltip("Arguments for Custom Command. Placeholders: {file}, {line}, {column}, {project}, {solution}.")]
     public string ScriptEditorArguments = "\"{file}\"";
 
     [Header("Tools")]
@@ -67,6 +72,20 @@ public sealed class ExternalToolsPreferences : EditorPreferences
     public string TerminalPath = "";
     [Tooltip("Placeholders: {dir}.")]
     public string TerminalArguments = "";
+
+    /// <summary>The editor scripts open in, from <see cref="OpenScriptsIn"/> or the settings saved before it.</summary>
+    public string ResolvedScriptEditor => OpenScriptsIn.Length > 0 ? OpenScriptsIn : ExternalTools.LegacyScriptEditorName();
+
+    public override void OnGUI(Paper paper, float width)
+    {
+        string[] editors = [.. Core.ScriptEditors.All.Select(e => e.Name)];
+        EditorGUI.SettingsRow(paper, "et_script_editor", "Open Scripts In", () =>
+            Origami.Dropdown(paper, "et_script_editor_v", Math.Max(0, Array.IndexOf(editors, ResolvedScriptEditor)), i =>
+            {
+                OpenScriptsIn = editors[i];
+                Preferences.Changed(Preferences.SectionOf(this));
+            }, editors).Show());
+    }
 }
 
 /// <summary>Runs the programs set in <see cref="ExternalToolsPreferences"/>.</summary>
@@ -74,23 +93,44 @@ public static class ExternalTools
 {
     private static ExternalToolsPreferences Prefs => Preferences.Get<ExternalToolsPreferences>();
 
-    /// <summary>Opens a script in the external script editor at a 1 based line and column. False when it is set to the system default, which the caller handles.</summary>
-    public static bool OpenScript(string path, int line = 1, int column = 1)
+    /// <summary>
+    /// Opens a script with a program, for a <see cref="Core.ScriptEditorAttribute"/> method. Arguments are a template:
+    /// {file}, {line}, {column}, {dir}, {project} and {solution} are filled in.
+    /// </summary>
+    public static void OpenScriptWith(string program, string arguments, string path, int line, int column)
+        => Run(program, arguments, Values(path, line, column));
+
+    [Core.ScriptEditor("Visual Studio Code", Order = 10)]
+    private static void OpenInVsCode(string path, int line, int column)
+        => OpenWithPreset("code", "\"{project}\" -g \"{file}:{line}:{column}\"", path, line, column);
+
+    [Core.ScriptEditor("Rider", Order = 20)]
+    private static void OpenInRider(string path, int line, int column)
+        => OpenWithPreset("rider", "\"{solution}\" --line {line} --column {column} \"{file}\"", path, line, column);
+
+    [Core.ScriptEditor("Visual Studio", Order = 30)]
+    private static void OpenInVisualStudio(string path, int line, int column)
+        => OpenWithPreset("devenv", "/Edit \"{file}\"", path, line, column);
+
+    [Core.ScriptEditor("Custom Command", Order = 90)]
+    private static void OpenWithCustomCommand(string path, int line, int column)
+        => OpenScriptWith(Prefs.ScriptEditorPath, Prefs.ScriptEditorArguments, path, line, column);
+
+    private static void OpenWithPreset(string program, string arguments, string path, int line, int column)
+        => OpenScriptWith(Prefs.ScriptEditorPath.Length > 0 ? Prefs.ScriptEditorPath : program, arguments, path, line, column);
+
+    /// <summary>The script editor the old External Tools setting names.</summary>
+    internal static string LegacyScriptEditorName()
     {
         ExternalToolsPreferences prefs = Prefs;
-        if (prefs.ScriptEditor == ExternalScriptEditor.SystemDefault && prefs.ScriptEditorPath.Length == 0) return false;
-
-        (string program, string arguments) = prefs.ScriptEditor switch
+        return prefs.ScriptEditor switch
         {
-            ExternalScriptEditor.VisualStudioCode => ("code", "\"{project}\" -g \"{file}:{line}:{column}\""),
-            ExternalScriptEditor.Rider => ("rider", "\"{solution}\" --line {line} --column {column} \"{file}\""),
-            ExternalScriptEditor.VisualStudio => ("devenv", "/Edit \"{file}\""),
-            _ => ("", prefs.ScriptEditorArguments),
+            ExternalScriptEditor.VisualStudioCode => "Visual Studio Code",
+            ExternalScriptEditor.Rider => "Rider",
+            ExternalScriptEditor.VisualStudio => "Visual Studio",
+            _ when prefs.ScriptEditor == ExternalScriptEditor.Custom || prefs.ScriptEditorPath.Length > 0 => "Custom Command",
+            _ => Core.ScriptEditors.SystemDefault,
         };
-        if (prefs.ScriptEditorPath.Length > 0) program = prefs.ScriptEditorPath;
-
-        Run(program, arguments, Values(path, line, column));
-        return true;
     }
 
     /// <summary>Opens a file with the system's app for it.</summary>

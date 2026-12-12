@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Globalization;
 
 using Prowl.PaperUI;
-using Prowl.Runtime.Audio;
 using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.GUI;
 using Prowl.Runtime.Resources;
@@ -83,8 +82,7 @@ public abstract class Game
 
         void Load()
         {
-            // The audio context is initialized asynchronously, as it can take a while.
-            AudioContext.BeginInitialize(sampleRate: 44100, channels: 2, periodSizeInFrames: 2048);
+            EngineModules.Initialize();
 
             // Renderer projection uses framebuffer (physical) pixels;
             // Paper resolution uses window (logical) size.
@@ -108,13 +106,9 @@ public abstract class Game
         {
             try
             {
-                // First, so the wait for the headset's frame lands before this frame's time is measured and
-                // everything that updates sees the poses for when the frame is displayed.
-                XR.BeginFrame();
-
                 UpdatePaperInput();
 
-                AudioContext.Update();
+                EngineModules.BeginFrame();
 
                 UpdateFrame();
 
@@ -136,8 +130,6 @@ public abstract class Game
         {
             try
             {
-                Scene? main = Scene.HasMain ? Scene.Main : null;
-
                 BeginRender();
 
                 if (PresentsWorlds) RenderPresentedWorlds();
@@ -156,9 +148,7 @@ public abstract class Game
                     _paper.EndFrame();
                 }
 
-                // After the GUI, since the editor renders its Game View, and with it the eyes, from there.
-                XR.RenderMissedEyes(main);
-                XR.EndFrame();
+                EngineModules.EndFrame();
 
                 // A point after every view and the GUI joined the frame, before it is submitted.
                 AfterGui();
@@ -190,7 +180,7 @@ public abstract class Game
         // Paper's resolution is resynced from PreparePaperFrame each render frame.
         Window.Resize += (size) => Resize(size.X, size.Y);
         Window.FramebufferResize += (size) => _paperRenderer?.UpdateProjection(size.X, size.Y);
-        Window.Closing += () => Shutdown(windowed: true);
+        Window.Closing += () => Shutdown();
 
         Debug.LogSuccess("Initialization complete");
         Window.Start();
@@ -232,11 +222,11 @@ public abstract class Game
         AssetDatabase.EndFrame();
     }
 
-    private void Shutdown(bool windowed)
+    private void Shutdown()
     {
         Closing();
 
-        if (windowed) XR.Stop();
+        EngineModules.Closing();
 
         // Before anything shuts down, so work blocked on the main thread runs while it still can and
         // worker loops watching the session token stop. Workers asking for the main thread from here
@@ -246,10 +236,10 @@ public abstract class Game
         // Dispose every world so everything in them runs its teardown callbacks.
         Scene.Shutdown(everyWorld: true);
 
-        // Asset payloads go while the audio and graphics they belong to are still up.
+        // Asset payloads go while the modules and graphics they belong to are still up.
         AssetDatabase.Shutdown();
 
-        if (windowed) AudioContext.Deinitialize();
+        EngineModules.Shutdown();
 
         Tasks.MainThreadContext.Uninstall();
     }
@@ -257,7 +247,7 @@ public abstract class Game
     private volatile bool _headlessQuitRequested;
 
     /// <summary>
-    /// Runs the game without a window, graphics device or audio - only the simulation loop
+    /// Runs the game without a window or graphics device - only the simulation loop
     /// (gameplay, physics, scripts). Intended for dedicated servers and for headless build
     /// verification. The loop runs until <see cref="RequestHeadlessQuit"/> / Ctrl+C, or until the
     /// frame/time limit in <paramref name="options"/> is reached.
@@ -273,6 +263,7 @@ public abstract class Game
         Application.HeadlessQuit = RequestHeadlessQuit;
 
         Tasks.MainThreadContext.Install();
+        EngineModules.Initialize();
         StartWorlds();
 
         Debug.LogSuccess("Headless initialization complete");
@@ -291,7 +282,9 @@ public abstract class Game
         {
             while (!_headlessQuitRequested)
             {
+                EngineModules.BeginFrame();
                 UpdateFrame();
+                EngineModules.EndFrame();
 
                 // No render phase here, so the end of the simulation step is the end of the frame.
                 EndFrame();
@@ -313,7 +306,7 @@ public abstract class Game
         finally
         {
             try { Console.CancelKeyPress -= CancelHandler; } catch { }
-            Shutdown(windowed: false);
+            Shutdown();
             Application.TargetFrameRate = 0; // and with it the finer system timer a limit holds
             Application.IsHeadless = false;
             Application.HeadlessQuit = null;
@@ -351,12 +344,6 @@ public abstract class Game
 
         // Assets that finished loading in the background join at the start of the frame, all at once.
         AssetDatabase.Pump();
-
-        // Pausing play mode has to stop the sound as well as the simulation, or the music carries on
-        // over a frozen game. Only in the editor: pausing there is a debugging tool that freezes
-        // everything, while a shipped game pausing itself is a design decision, and that one reaches
-        // for AudioContext.Suspended when it wants the audio to stop too.
-        AudioContext.SuspendedByPause = Application.IsEditor && Application.IsPlaying && Scene.HasMain && Scene.Main.Paused;
 
         foreach (Scene world in Scene.All)
         {

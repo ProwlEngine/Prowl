@@ -121,7 +121,7 @@ public sealed class PaperRenderer : ICanvasRenderer
     /// </summary>
     /// <param name="texture">The texture a draw samples, or <c>null</c> for none.</param>
     /// <returns><c>true</c> if the texture contains premultiplied colour; otherwise <c>false</c>.</returns>
-    internal static bool IsPremultiplied(object? texture) => texture switch
+    public static bool IsPremultiplied(object? texture) => texture switch
     {
         Texture2D tex => tex.IsPremultiplied,
         GTexture raw => (raw.Usage & TextureUsage.RenderTarget) != 0,
@@ -130,8 +130,8 @@ public sealed class PaperRenderer : ICanvasRenderer
 
     private static Float4 ToFloat4(Color32 color) => new(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
 
-    // One draw call's values, worked out on the main thread so the render thread reads nothing of Paper's
-    internal struct Call
+    /// <summary>One draw call's values, worked out on the main thread so the render thread reads nothing of Paper's.</summary>
+    public struct Call
     {
         public int ElementCount;
         public GTexture? Texture, Font;
@@ -149,7 +149,7 @@ public sealed class PaperRenderer : ICanvasRenderer
     }
 
     /// <summary>A frame of UI as copied from Paper, and the target it draws into.</summary>
-    internal sealed class UiView
+    public sealed class UiView
     {
         public required Framebuffer? Framebuffer;
         public required uint Width, Height;
@@ -203,7 +203,7 @@ public sealed class PaperRenderer : ICanvasRenderer
     }
 
     /// <summary>A frame of Paper's draw calls copied for a feature to draw into any number of views, sized to the canvas.</summary>
-    internal UiView? Capture(Canvas canvas, IReadOnlyList<DrawCall> drawCalls)
+    public UiView? Capture(Canvas canvas, IReadOnlyList<DrawCall> drawCalls)
     {
         if (Graphics.Device == null) return null;
         uint width = (uint)Math.Max(1, (int)MathF.Round(canvas.Width * canvas.FramebufferScale));
@@ -318,8 +318,8 @@ public sealed class PaperRenderer : ICanvasRenderer
         offset = BlurOffsetMin + (col - 1 + t) * BlurOffsetStep;
     }
 
-    // Draws a frame of UI into its target. Render thread.
-    internal sealed class UiPass(Graphite.RenderTexture? target) : IDisposable
+    /// <summary>Draws captured frames of UI into a target, keeping the blur chain frosted shapes need. Render thread only.</summary>
+    public sealed class UiPass(Graphite.RenderTexture? target) : IDisposable
     {
         // One compiled canvas program for every pass on the device. Render thread only.
         private static GraphicsDevice? s_device;
@@ -387,7 +387,7 @@ public sealed class PaperRenderer : ICanvasRenderer
         /// Draws a frame onto <paramref name="target"/>, already bound, frosted shapes blurring <paramref name="backdrop"/>.
         /// The frame stays as it was, so other views can draw it too.
         /// </summary>
-        internal void Draw(PassContext context, UiView view, Framebuffer target, GTexture? backdrop, bool linear)
+        public void Draw(PassContext context, UiView view, Framebuffer target, GTexture? backdrop, bool linear)
             => Render(context, view, new DrawTarget(target, backdrop, linear, true));
 
         private void Render(PassContext context, UiView view, DrawTarget draw)

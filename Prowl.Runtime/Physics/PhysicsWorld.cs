@@ -13,6 +13,7 @@ using Jitter2.DataStructures;
 using Jitter2.Dynamics;
 using Jitter2.LinearMath;
 
+using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
@@ -36,7 +37,7 @@ public enum PhysicsThreadModel
 /// a query first pushes pending Transform edits into their bodies. Breaking either rule is reported
 /// rather than silently returning wrong results. If you need a query from a job, marshal it back.
 /// </summary>
-public class PhysicsWorld
+public class PhysicsWorld : SceneModule
 {
     /// <summary>Enabled character controllers in this world. They have no body, so trigger volumes test them directly.</summary>
     internal readonly List<CharacterController> _characters = [];
@@ -941,6 +942,25 @@ public class PhysicsWorld
     /// Writes the simulated pose of every body that moved in the last step onto its Transform. Runs once
     /// per frame before component Updates, so sleeping bodies cost nothing.
     /// </summary>
+    // After navigation, so its agents are placed before bodies write their Transforms.
+    public override int Order => 100;
+
+    // Rigidbodies that moved get their Transform written before gameplay code reads it.
+    public override void BeforeUpdate() => WriteTransforms();
+
+    public override void AfterFixedUpdate()
+    {
+        TrackCollisions(Scene.Dispatcher.CollisionListeners > 0);
+        using FrameStatScope stats = PhysicsModule.s_stat.Scope();
+        Update();
+    }
+
+    public override void Dispose()
+    {
+        Clear();
+        Detach();
+    }
+
     internal void WriteTransforms()
     {
         foreach (Rigidbody3D body in _movedBodies)

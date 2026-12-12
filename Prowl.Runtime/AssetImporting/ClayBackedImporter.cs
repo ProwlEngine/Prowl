@@ -11,12 +11,10 @@ using Prowl.Clay.Importer;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
-using ClayAnim = Prowl.Clay.AnimationClip;
 using ClayMaterial = Prowl.Clay.Material;
 using ClayMesh = Prowl.Clay.Mesh;
 using ClaySettings = Prowl.Clay.Importer.ModelImporterSettings;
 using ClayTexture = Prowl.Clay.Texture;
-using PAnim = Prowl.Runtime.AnimationClip;
 using PBlendShape = Prowl.Runtime.Resources.BlendShape;
 using PBlendShapeFrame = Prowl.Runtime.Resources.BlendShapeFrame;
 using PMaterial = Prowl.Runtime.Resources.Material;
@@ -27,8 +25,8 @@ namespace Prowl.Runtime.AssetImporting;
 /// <summary>
 /// Bakes a <see cref="Prowl.Clay.Model"/> into a Prowl <see cref="ModelImportResult"/>:
 /// runtime <see cref="PMesh"/>es, <see cref="PMaterial"/>s wired to the Standard shader, a
-/// <see cref="GameObject"/> hierarchy with MeshRenderer / SkinnedMeshRenderer components, and
-/// <see cref="PAnim"/>s with per-axis curves.
+/// <see cref="GameObject"/> hierarchy with MeshRenderer / SkinnedMeshRenderer components. Anything else, such as
+/// clips, comes from the <see cref="IModelImportExtension"/>s.
 /// </summary>
 internal static class ClayBackedImporter
 {
@@ -258,33 +256,35 @@ internal static class ClayBackedImporter
                     BuildLight(light, light.Type != Clay.LightType.Point ? ForwardChild(nodeGOs[i], "Light") : nodeGOs[i]);
                 }
 
-        // 6. The rig, then the clips that play on it.
-        bool wantsRig = settings.RigType != ModelRigType.None
-            && (clayModel.Skins.Count > 0 || (settings.ImportAnimations && clayModel.AnimationClips.Count > 0));
-
-        Avatar? avatar = null;
-        var animations = new List<PAnim>();
-        if (wantsRig)
-        {
-            ModelRigBuilder.Rig rig = ModelRigBuilder.BuildRig(clayModel, nodeGOs, rootGO);
-            avatar = BuildAvatar(rig, settings, modelName);
-            if (settings.ImportAnimations)
-                foreach (ClayAnim clip in clayModel.AnimationClips)
-                    animations.Add(BuildClip(clip, clayModel, rig, avatar, settings));
-
-            Animator animator = rootGO.AddComponent<Animator>();
-            animator.Avatar = avatar;
-            animator.Clips = [.. animations];
-        }
+        var subAssets = new List<ModelSubAsset>();
+        RunExtensions(clayModel, nodeGOs, rootGO, modelName, settings, subAssets);
 
         return new ModelImportResult
         {
             RootGO = rootGO,
             Meshes = meshes,
             Materials = materials,
-            Animations = animations,
-            Avatar = avatar,
+            SubAssets = subAssets,
         };
+    }
+
+    private static void RunExtensions(Model model, GameObject[] nodes, GameObject root, string modelName,
+        ModelImporterSettings settings, List<ModelSubAsset> subAssets)
+    {
+        foreach (IModelImportExtension extension in RuntimeImporters.ModelExtensions)
+        {
+            try
+            {
+                object own = settings.Extensions != null && settings.Extensions.TryGetValue(extension.Key, out object? stored) && stored != null
+                    ? stored
+                    : extension.CreateSettings();
+                extension.OnImported(new ModelImportContext(model, nodes, root, modelName, settings, own, subAssets));
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[Model] The '{extension.Key}' import extension failed on '{modelName}': {ex.Message}");
+            }
+        }
     }
 
     private static readonly System.Text.RegularExpressions.Regex s_lodName = new(@"^(.*?)[_\-\s]?LOD(\d+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -689,90 +689,5 @@ internal static class ClayBackedImporter
             Debug.LogWarning($"[Clay] Failed to resolve texture '{src.Name ?? src.SourcePath ?? "(embedded)"}': {ex.Message}");
         }
         return default;
-    }
-
-    // ----------------------------------------------------------------------------------------
-    // Animation bake
-    // ----------------------------------------------------------------------------------------
-
-    private static Avatar BuildAvatar(ModelRigBuilder.Rig rig, ModelImporterSettings settings, string modelName)
-    {
-        string name = $"{modelName} Avatar";
-        if (settings.RigType != ModelRigType.Humanoid)
-            return Avatar.CreateGeneric(rig.Skeleton, 0, name);
-
-        Avatar avatar = Avatar.CreateAutomatic(rig.Skeleton, out Motion.HumanoidMapResult report, name);
-        avatar = ApplyBoneMap(avatar, rig.Skeleton, settings.HumanoidBoneMap, name);
-
-        if (!avatar.IsHuman)
-            Debug.LogWarning($"[Model] '{modelName}' was imported as humanoid but could not be mapped. Missing: {string.Join(", ", report.UnmappedBones)}. It plays as a generic rig until the mapping is fixed.");
-        else if (!report.IsRestPoseTPose)
-            Debug.LogWarning($"[Model] '{modelName}' does not rest in a T-pose. It retargets, but reach and hand orientation will be offset.");
-        return avatar;
-    }
-
-    /// <summary>
-    /// Lays the hand made mapping over the one the auto mapper found. Fixing the two bones it got wrong
-    /// is two entries rather than a whole rig, and a bone the mapper should not have claimed is cleared
-    /// by mapping it to nothing.
-    /// </summary>
-    private static Avatar ApplyBoneMap(Avatar avatar, Motion.Skeleton skeleton, Dictionary<string, string>? map, string name)
-    {
-        if (map is not { Count: > 0 }) return avatar;
-
-        Motion.HumanDescription description = avatar.Description?.Clone() ?? new Motion.HumanDescription();
-        foreach (KeyValuePair<string, string> entry in map)
-        {
-            if (!Enum.TryParse(entry.Key, ignoreCase: true, out Motion.HumanBodyBone humanBone)) continue;
-
-            int bone = string.IsNullOrEmpty(entry.Value)
-                ? Motion.Skeleton.InvalidIndex
-                : skeleton.GetBoneIndex(new Motion.StringID(entry.Value));
-            description.SetSkeletonBoneIndex(humanBone, bone);
-        }
-
-        return Avatar.CreateHumanoid(skeleton, description, name);
-    }
-
-    private static PAnim BuildClip(ClayAnim source, Clay.Model clayModel, ModelRigBuilder.Rig rig, Avatar avatar, ModelImporterSettings settings)
-    {
-        string sourceName = string.IsNullOrEmpty(source.Name) ? "Animation" : source.Name;
-        ModelClipSettings overrides = default;
-        settings.ClipOverrides?.TryGetValue(sourceName, out overrides);
-
-        string name = string.IsNullOrWhiteSpace(overrides.Name) ? sourceName : overrides.Name!;
-
-        // A humanoid moves by its hips; any other rig by the highest bone the clip moves.
-        int body = avatar.Runtime is { IsHuman: true } && avatar.Description is { } description
-            ? description.GetSkeletonBoneIndex(Motion.HumanBodyBone.Hips)
-            : ModelRigBuilder.AnimatedRootBone(source, rig.Skeleton);
-        int[]? feet = avatar.Runtime is { IsHuman: true } && avatar.Description is { } bodyMap
-            ? [bodyMap.GetSkeletonBoneIndex(Motion.HumanBodyBone.LeftFoot), bodyMap.GetSkeletonBoneIndex(Motion.HumanBodyBone.RightFoot)]
-            : null;
-        var root = new ModelRigBuilder.RootExtraction(body,
-            overrides.RootTravel ?? true, overrides.RootTurn ?? true, overrides.RootHeight ?? false, feet);
-
-        // Sampling at the rate the clip was authored at keeps every authored frame. The cap keeps a
-        // file set to FBX's 1000 fps mode from baking thousands of frames a second.
-        const float DefaultFrameRate = 30f;
-        float sampleRate = settings.AnimationSampleRate > 0f ? settings.AnimationSampleRate
-            : source.FrameRate is float authored && authored > 0f ? MathF.Min(authored, 240)
-            : DefaultFrameRate;
-
-        Motion.AnimationClipBase sampled = ModelRigBuilder.BuildClip(
-            source, clayModel, rig, sampleRate, overrides.TrimStart, overrides.TrimEnd, root, settings.CompressAnimations);
-
-        (float start, float end) = ModelRigBuilder.Trim(source, sampleRate, overrides.TrimStart, overrides.TrimEnd);
-        List<ClipEvent>? events = overrides.Events is { Count: > 0 } onTake ? ModelRigBuilder.PlaceEvents(onTake, start, end) : null;
-
-        // A humanoid rig bakes into muscle space, which is what lets the clip play on another rig at all.
-        PAnim clip = settings.RigType == ModelRigType.Humanoid && avatar.Runtime is { IsHuman: true } human
-            ? PAnim.FromHumanoid(Motion.HumanoidClip.Bake(human, sampled), avatar, name, events)
-            : PAnim.FromSkeletal(sampled, avatar, name, events);
-
-        clip.Loop = overrides.Loop ?? settings.LoopAnimations;
-        clip.SourceName = sourceName;
-        clip.TakeStart = start;
-        return clip;
     }
 }

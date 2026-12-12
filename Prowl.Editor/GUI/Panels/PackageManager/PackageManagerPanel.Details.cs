@@ -9,7 +9,6 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using Prowl.Editor.Core;
-using Prowl.Editor.GUI.ScriptEditor;
 using Prowl.Editor.Packages;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
@@ -474,12 +473,12 @@ public sealed partial class PackageManagerPanel
     }
 
     private static IReadOnlyList<string> UnsavedScripts(InstalledPackage package)
-        => package.Folder != null ? ScriptEditorWindow.UnsavedFilesIn(package.Folder) : [];
+        => package.Folder != null ? SaveManager.UnsavedIn(package.Folder) : [];
 
     // A script that can't be saved stops the change, so nothing locks or replaces edits that were never written.
     private static void WithScriptsSaved(InstalledPackage package, Action then)
     {
-        List<string> failed = package.Folder != null ? [.. ScriptEditorWindow.SaveFilesIn(package.Folder)] : [];
+        List<string> failed = package.Folder != null ? SaveManager.SaveIn(package.Folder) : [];
         if (failed.Count > 0)
         {
             Toasts.Show(Loc.Get("pkg.scripts_not_saved_title"), Loc.Get("pkg.scripts_not_saved_body", new { list = string.Join(", ", failed) }), ToastType.Warning, 8f);

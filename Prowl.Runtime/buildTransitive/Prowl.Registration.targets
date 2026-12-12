@@ -9,13 +9,13 @@
     </PropertyGroup>
 
     <ItemGroup>
-      <_ProwlSourceLine Include="// Loads the enabled Prowl packages, so their types resolve in saved data." />
+      <_ProwlSourceLine Include="// Loads the enabled Prowl packages, so their types resolve in saved data and their modules run." />
       <_ProwlSourceLine Include="internal static class ProwlPackages" />
       <_ProwlSourceLine Include="{" />
       <_ProwlSourceLine Include="    [global::System.Runtime.CompilerServices.ModuleInitializer]" />
       <_ProwlSourceLine Include="    internal static void Load()" />
       <_ProwlSourceLine Include="    {" />
-      <_ProwlSourceLine Include="@(_ProwlLoad->'        global::System.Reflection.Assembly.Load(&quot;%(Identity)&quot;)%3B')" />
+      <_ProwlSourceLine Include="@(_ProwlLoad->'        global::Prowl.Runtime.EngineModules.Register(global::System.Reflection.Assembly.Load(&quot;%(Identity)&quot;))%3B')" />
       <_ProwlSourceLine Include="    }" />
       <_ProwlSourceLine Include="}" />
     </ItemGroup>
@@ -25,6 +25,24 @@
     <ItemGroup>
       <Compile Include="$(_ProwlGenerated)" />
       <FileWrites Include="$(_ProwlGenerated)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- _ProwlNativeRoot holds each enabled package's runtimes/ folder. A build for one runtime takes its natives
+       beside the app, as the runtime looks nowhere else for a file NuGet didn't resolve. -->
+  <Target Name="ProwlCopyNatives" BeforeTargets="AssignTargetPaths" DependsOnTargets="$(ProwlEnablePackagesTarget)">
+    <ItemGroup Condition="'@(_ProwlNativeRoot)' != '' And '$(TargetPlatformIdentifier)' == 'android'">
+      <AndroidNativeLibrary Include="%(_ProwlNativeRoot.FullPath)android-arm64/native/*.so" Abi="arm64-v8a" />
+      <AndroidNativeLibrary Include="%(_ProwlNativeRoot.FullPath)android-arm/native/*.so" Abi="armeabi-v7a" />
+      <AndroidNativeLibrary Include="%(_ProwlNativeRoot.FullPath)android-x64/native/*.so" Abi="x86_64" />
+    </ItemGroup>
+    <ItemGroup Condition="'@(_ProwlNativeRoot)' != '' And '$(TargetPlatformIdentifier)' != 'android' And '$(RuntimeIdentifier)' == ''">
+      <_ProwlNative Include="%(_ProwlNativeRoot.FullPath)**/native/**" Exclude="%(_ProwlNativeRoot.FullPath)**/*.meta" />
+      <None Include="@(_ProwlNative)" Link="runtimes/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    </ItemGroup>
+    <ItemGroup Condition="'@(_ProwlNativeRoot)' != '' And '$(TargetPlatformIdentifier)' != 'android' And '$(RuntimeIdentifier)' != ''">
+      <_ProwlNative Include="%(_ProwlNativeRoot.FullPath)$(RuntimeIdentifier)/native/**" Exclude="%(_ProwlNativeRoot.FullPath)**/*.meta" />
+      <None Include="@(_ProwlNative)" Link="%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     </ItemGroup>
   </Target>
 

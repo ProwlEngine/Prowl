@@ -24,15 +24,8 @@ public enum DefaultShader
     Sprite,
     Line,
     Invalid,
-    Particle,
     Refraction,
     DefaultTextMesh,
-
-    /// <summary>Paper canvases placed in the scene, depth tested unless _ZTest is 0.</summary>
-    PaperSurface,
-
-    /// <summary>The frosted glass fills of a Paper canvas placed in the scene, the scene behind blurred under them.</summary>
-    PaperSurfaceBlur,
 }
 
 /// <summary>
@@ -54,7 +47,6 @@ public enum DefaultModel
 public enum DefaultMaterial
 {
     Standard,
-    Particle,
     Line,
     /// <summary>Lit with the grid texture, what CSG surfaces show until given a material.</summary>
     Grid,

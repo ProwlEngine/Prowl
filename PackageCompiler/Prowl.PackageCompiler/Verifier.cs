@@ -30,6 +30,7 @@ public static class Verifier
             if (!owners.TryAdd(a.Definition.Name, (a.Package, a.Definition)))
                 errors.Add($"{a.Package.Info.Name}: the assembly name {a.Definition.Name} is used twice.");
 
+        var versions = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (RepoPackage p in packages.Where(p => only == null || only.Contains(p.Info.Name)))
         {
             PackageInfo info = p.Info;
@@ -52,21 +53,45 @@ public static class Verifier
                 else if (Reaches(byName, dependency, info.Name)) Fail($"depends on {dependency}, which depends back on it.");
             }
 
+            List<LibraryReference> libraries = [.. PackageLibraries.References(p)];
+            foreach ((string id, string? version) in info.NuGet)
+            {
+                if (!info.Dependencies.ContainsKey(id.ToLowerInvariant())) Fail($"the dependency on nuget:{id} must be named {id.ToLowerInvariant()}.");
+                if (libraries.Find(l => l.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is not { } library) Fail($"depends on nuget:{id}, which no .build project references.");
+                else if (library.Project == null && library.Version != version) Fail($"depends on nuget:{id} {version}, and its .build project references {library.Version}.");
+            }
+            foreach (LibraryReference library in libraries)
+            {
+                if (!info.NuGet.ContainsKey(library.Id)) Fail($"a .build project references {library.Id}, which package.json does not depend on.");
+                if (library.Project != null) continue;
+                if (library.Id.StartsWith("Prowl.", StringComparison.OrdinalIgnoreCase)) Fail($"reference the project of {library.Id} in Anthology/, not its NuGet package.");
+                if (library.Version == null) Fail($"the .build project's reference to {library.Id} needs a version.");
+                if (!versions.TryAdd(library.Id, library.Version!) && versions[library.Id] != library.Version) Fail($"uses {library.Id} {library.Version}, and another package {versions[library.Id]}.");
+            }
+
             foreach (var (_, file, definition) in asmdefs.Where(a => a.Package == p))
             {
                 string relative = Path.GetRelativePath(p.Folder, file).Replace('\\', '/');
                 if (relative.StartsWith("Editor/", StringComparison.Ordinal) && !definition.IsEditorOnly)
                     Fail($"{relative} must set IncludePlatforms: [Editor].");
+                foreach (string required in definition.Requires.Where(r => !byName.ContainsKey(r)))
+                    Fail($"{relative} requires {required}, which is not in the repository.");
+                foreach (string define in definition.DefineConstraints.Where(d => d.TrimStart('!').StartsWith("PACKAGE_", StringComparison.Ordinal)))
+                    Fail($"{relative} names {define} in defineConstraints. List the package in requires instead.");
 
                 foreach (string reference in definition.References)
                 {
                     if (!owners.TryGetValue(reference, out var owner)) { Fail($"{relative} references {reference}, which no package holds."); continue; }
-                    if (owner.Package != p && !info.Dependencies.ContainsKey(owner.Package.Info.Name))
-                        Fail($"{relative} references {reference} without depending on {owner.Package.Info.Name}.");
+                    if (owner.Package != p && !info.Dependencies.ContainsKey(owner.Package.Info.Name)
+                        && !definition.Requires.Contains(owner.Package.Info.Name, StringComparer.OrdinalIgnoreCase))
+                        Fail($"{relative} references {reference} without depending on {owner.Package.Info.Name} or listing it in requires.");
                     if (!definition.IsEditorOnly && !info.IsEditorOnly && owner.Definition.IsEditorOnly)
                         Fail($"{relative} is a runtime assembly and references the editor assembly {reference}.");
                 }
             }
+
+            foreach ((string file, int line, string symbol) in ConditionalSymbols(p))
+                Fail($"{file}:{line} tests {symbol}. {Instead(symbol)}");
 
             if (Packer.Pack(p).ArchiveHash != Packer.Pack(p).ArchiveHash) Fail("two packs of it differ.");
 
@@ -92,6 +117,31 @@ public static class Verifier
 
         return errors;
     }
+
+    // The editor's bundle compiles a package once for the editor and every player, so its code can't test what differs between them.
+    private static IEnumerable<(string File, int Line, string Symbol)> ConditionalSymbols(RepoPackage package)
+    {
+        foreach (string file in Directory.EnumerateFiles(package.Folder, "*.cs", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            string relative = Path.GetRelativePath(package.Folder, file).Replace('\\', '/');
+            if (relative.Split('/').Any(s => s.StartsWith('.'))) continue;
+            string[] lines = File.ReadAllLines(file);
+            for (int i = 0; i < lines.Length; i++)
+                if (s_conditional.Match(lines[i]) is { Success: true } directive)
+                    foreach (System.Text.RegularExpressions.Match symbol in s_symbol.Matches(directive.Groups[1].Value))
+                        yield return (relative, i + 1, symbol.Value);
+        }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex s_conditional = new(@"^\s*#\s*(?:if|elif)\b(.*)$");
+    private static readonly System.Text.RegularExpressions.Regex s_symbol = new(@"\b(?:PROWL|PACKAGE)_[A-Za-z0-9_]+\b");
+
+    private static string Instead(string symbol) => symbol switch
+    {
+        "PROWL_EDITOR" => "Put editor-only code in its own asmdef under Editor/, with includePlatforms: [Editor].",
+        _ when symbol.StartsWith("PACKAGE_", StringComparison.Ordinal) => "Put code that needs another package in a bridge asmdef that lists it in requires.",
+        _ => "Packages are compiled once for every platform. Check at run time instead, such as with OperatingSystem.IsWindows().",
+    };
 
     private static IEnumerable<(string File, AssemblyDefinition Definition)> Asmdefs(RepoPackage package)
         => Directory.EnumerateFiles(package.Folder, "*.asmdef", SearchOption.AllDirectories)

@@ -54,6 +54,13 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
         return s_settings[guid] = ReadFromDisk(entry);
     }
 
+    /// <summary>Applies a change already written to disk to the pending settings and the clean baseline. Other unapplied edits stay.</summary>
+    public static void Edit(Guid guid, Action<EchoObject> patch)
+    {
+        if (s_settings.TryGetValue(guid, out EchoObject pending)) patch(pending);
+        PatchBaseline(guid, patch);
+    }
+
     /// <summary>Replaces an asset's pending import settings, as undo does. Nothing is written or reimported.</summary>
     internal static void SetPending(Guid guid, EchoObject settings) => s_settings[guid] = settings;
 
@@ -73,7 +80,9 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
             settings = MetaFile.Read(metaPath).Settings ?? EchoObject.NewCompound();
 
         // Top up with any key the importer has gained since this meta was written.
-        EchoObject? defaults = EditorRegistries.CreateImporterByName(entry.ImporterType)?.DefaultSettings();
+        Importers.AssetImporter? importer = EditorRegistries.CreateImporterByName(entry.ImporterType);
+        importer?.UpgradeSettings(settings);
+        EchoObject? defaults = importer?.DefaultSettings();
         if (defaults != null)
             MetaFile.MergeMissingDefaults(settings, defaults);
 

@@ -1,0 +1,20 @@
+{
+  "env.tab_lightmap": "Lightmapping",
+  "env.atlas_size": "Rozmiar atlasu",
+  "env.texels_unit": "Teksele / jednostka",
+  "env.padding_dilate": "Wypelnienie (dylatacja)",
+  "env.quality": "Jakosc",
+  "env.bounces": "Odbicia",
+  "env.indirect_samples": "Probki posrednie",
+  "env.probe_samples": "Probki sond",
+  "env.backface_cull": "Usuwanie tylnych scian",
+  "env.sparse_stride": "Krok probkowania rzadkiego",
+  "env.bake_sky_gi": "Wypiecz niebo / otoczenie jako GI",
+  "env.advanced": "Zaawansowane",
+  "env.ignore_albedo": "Ignoruj albedo (debug)",
+  "env.generate_lighting": "Generuj oswietlenie",
+  "env.toast_bake_busy": "Trwa wypiekanie",
+  "env.toast_bake_busy_msg": "Inna scena jest juz wypiekana. Poczekaj, az sie zakonczy, zanim rozpoczniesz kolejne.",
+  "env.toast_bake_untitled": "Najpierw zapisz scene",
+  "env.toast_bake_untitled_msg": "'{{name}}' nie ma jeszcze pliku, a jej lightmapy zapisuja sie obok niego."
+}

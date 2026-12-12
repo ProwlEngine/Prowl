@@ -10,7 +10,7 @@ description: Materials, shaders, cameras, lights and effects in Prowl. Use for m
 - **Linear colour** (`value ^ 2.2`; sRGB 0.5 grey is ~0.21 linear). Textures decode from sRGB, typed colours do not.
 - `DefaultShader.Lit` (OpenPBR; `material <ref>` lists any shader's properties): `base_color`, `base_color_map`, `base_metalness`, `specular_roughness` (0.3), `specular_ior` (1.5), `geometry_normal_map`, `ambient_occlusion_map`, `emission_luminance` (nits), `emission_color`, `geometry_opacity`, `geometry_thin_walled`, `alpha_cutoff`, `transmission_weight`. Scalar/colour maps default to white (`base_metalness` and `emission_luminance` work untextured).
 - CLI: `material Materials/Metal.mat --values '{"base_color": [0.8, 0.8, 0.8, 1], "emission_color": [1, 0.5, 0, 1], "emission_luminance": 200}'`.
-- Shaders: `Shader.LoadDefault(DefaultShader.Lit)` (also `Unlit`, sky shaders, `Sprite`, `Line`, `Particle`, `Refraction`; no `Shader.Find`). `.shader` files use Prowl's GLSL format, not ShaderLab.
+- Shaders: `Shader.LoadDefault(DefaultShader.Lit)` (also `Unlit`, sky shaders, `Sprite`, `Line`, `Refraction`; no `Shader.Find`). `.shader` files use Prowl's GLSL format, not ShaderLab.
 - Transparency/culling: `material.Surface = new SurfaceSettings(SurfaceType.Transparent, SurfaceBlend.Alpha, SurfaceCull.Off)` (`Prowl.Runtime`), or `geometry_thin_walled = 1` for two-sided Lit.
 - **No MaterialPropertyBlock.** Use `material.Clone()` per object and dispose clones when done.
 

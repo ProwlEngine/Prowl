@@ -257,6 +257,12 @@ public static class ScriptAssemblyManager
         else SettleStartupCompile();
 
         int elapsedMs = (int)(DateTime.UtcNow - s_compileStartedUtc).TotalMilliseconds;
+        string cached = result.CachedAssemblies switch
+        {
+            0 => "",
+            1 => " (loaded 1 cached assembly)",
+            int n => $" (loaded {n} cached assemblies)",
+        };
 
         if (!result.Success)
         {
@@ -264,6 +270,13 @@ public static class ScriptAssemblyManager
             Runtime.Debug.LogError("[Scripts] Compilation failed. See the errors above.");
             EditorApplication.Instance?.NotifyCompileFailed();
             Finish(false, false, elapsedMs, result.Diagnostics);
+            return true;
+        }
+        if (!result.RequiresReload && result.CachedAssemblies > 0)
+        {
+            Runtime.Debug.LogSuccess($"[Scripts] Compiled scripts in {elapsedMs}ms{cached}.");
+            EditorApplication.Instance?.NotifyScriptsReloaded($"Compiled scripts in {elapsedMs}ms{cached}.");
+            Finish(true, false, elapsedMs, result.Diagnostics);
             return true;
         }
         if (!result.RequiresReload)
@@ -280,8 +293,8 @@ public static class ScriptAssemblyManager
             {
                 // Continuations still queued would run the old code, so the async session ends with it.
                 Runtime.Tasks.MainThreadContext.Restart();
-                Runtime.Debug.LogSuccess($"[Scripts] Recompiled and hot reloaded in {elapsedMs}ms.");
-                EditorApplication.Instance?.NotifyScriptsReloaded($"Recompiled and reloaded in {elapsedMs}ms.");
+                Runtime.Debug.LogSuccess($"[Scripts] Recompiled and hot reloaded in {elapsedMs}ms{cached}.");
+                EditorApplication.Instance?.NotifyScriptsReloaded($"Recompiled and reloaded in {elapsedMs}ms{cached}.");
                 Finish(true, true, elapsedMs, result.Diagnostics);
                 return true;
             }
@@ -341,11 +354,15 @@ public static class ScriptAssemblyManager
             // Resolve managed plugin dependencies of user assemblies (engine assemblies fall back
             // to the default context automatically; plugins are not in any context yet).
             s_scriptContext.Resolving += ResolveManagedPlugin;
+            s_scriptContext.ResolvingUnmanagedDll += ResolveNativePlugin;
         }
 
         // Load every produced user assembly in dependency order.
         foreach (string dll in ScriptCompiler.GetEditorAssemblyPaths(project))
             LoadAssembly(dll, Path.GetFileNameWithoutExtension(dll));
+
+        foreach (Assembly assembly in ScriptAssemblySnapshot())
+            EngineModules.Register(assembly);
     }
 
     /// <summary>Snapshot the project's plugins so the resolvers can satisfy user-assembly imports.</summary>
@@ -399,6 +416,9 @@ public static class ScriptAssemblyManager
             return null;
         }
     }
+
+    // Plugins' own imports, and NativeLibrary.Load, come here rather than to the script assemblies' resolver.
+    private static IntPtr ResolveNativePlugin(Assembly assembly, string libraryName) => ResolveNativePlugin(libraryName, assembly, null);
 
     private static IntPtr ResolveNativePlugin(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
     {
@@ -506,6 +526,7 @@ public static class ScriptAssemblyManager
             RefreshPluginResolution(project);
             var newContext = new AssemblyLoadContext("ProwlScripts", isCollectible: true);
             newContext.Resolving += ResolveManagedPlugin;
+            newContext.ResolvingUnmanagedDll += ResolveNativePlugin;
 
             List<Assembly> newAssemblies = LoadAssembliesInto(project, newContext);
             if (newAssemblies.Count == 0)
@@ -517,6 +538,10 @@ public static class ScriptAssemblyManager
             // Undo history holds closures + references captured against the old code; a recompile is a natural
             // boundary, so drop it. Do this before the walk so watching the editor doesn't migrate it needlessly.
             try { Undo.ClearAll(); } catch { }
+
+            // The walk carries modules over too, so only ones it won't reach are dropped.
+            EngineModules.StopForReload(oldAssemblies, type => worlds.Count > 0
+                && newAssemblies.Find(a => a.GetName().Name == type.Assembly.GetName().Name)?.GetType(type.FullName!) != null);
 
             // Migrate every live world onto the new types (both assemblies loaded, no unload needed). Do this
             // BEFORE committing the new context as active, so a mid-migration throw leaves the old assemblies
@@ -549,6 +574,9 @@ public static class ScriptAssemblyManager
             RuntimeUtils.InvalidateTypeCaches();
             s_debounceDelay = TimeSpan.FromSeconds(1);
 
+            foreach (Assembly assembly in newAssemblies)
+                EngineModules.Register(assembly);
+
             // Rebuild the editor registries (custom editors, menu items, ...) against the new assemblies.
             EditorApplication.Instance?.ReinitializeAfterReload();
 
@@ -565,6 +593,8 @@ public static class ScriptAssemblyManager
         catch (Exception ex)
         {
             Debug.LogException($"[ScriptAssemblyManager] Migration hot-reload failed", ex);
+            foreach (Assembly assembly in ScriptAssemblySnapshot())
+                EngineModules.Register(assembly);
             return false;
         }
     }

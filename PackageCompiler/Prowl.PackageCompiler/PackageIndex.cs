@@ -11,6 +11,7 @@ namespace Prowl.Editor.Packages;
 public sealed class BundleIndex
 {
     public const string FileName = "index.json";
+    public const string NuGetFolder = "NuGet";
 
     public string Engine { get; set; } = "";
     /// <summary>Built from the repository rather than released, so its packages are what its editor uses.</summary>

@@ -3,8 +3,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 
+using Prowl.Editor.Core;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
@@ -802,5 +804,62 @@ public static class EditorGUI
                 if (seen.Add(entry.Value)) values.Add(entry.Value);
             return values;
         }
+    }
+
+    // =====================================================================
+    //  Prompts and fonts
+    // =====================================================================
+
+    /// <summary>Asks for a name in a dialog, and passes it on trimmed unless it is blank or cancelled.</summary>
+    public static void PromptName(string title, string initial, Action<string> onSave)
+    {
+        string name = initial;
+        DialogModal dialog = Origami.Dialog(title, paper =>
+            Origami.TextField(paper, "pref_name_prompt", name, v => name = v).AutoFocus().Show(), 340);
+        dialog.Button(Loc.Get("dialog.save"), () =>
+            {
+                if (string.IsNullOrWhiteSpace(name)) return;
+                Modal.Remove(dialog);
+                onSave(name.Trim());
+            }, OrigamiVariant.Primary)
+            .Button(Loc.Get("common.cancel"), () => Modal.Remove(dialog));
+    }
+
+    private static string[]? s_installedFamilies;
+    private static readonly string[] s_fontFilters = ["*.ttf;*.otf"];
+
+    // Every installed family once, read on first use.
+    private static string[] InstalledFamilies() => s_installedFamilies ??=
+    [
+        .. (EditorApplication.Instance?.SystemFonts.Select(f => f.FamilyName) ?? [])
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase),
+    ];
+
+    // A searchable family dropdown led by the given choices (and the chosen file, if one is set), plus a button to pick a font file.
+    public static void FontRow(Paper paper, string id, string label, (string Value, string Label)[] leading, string current, Action<string> apply, bool compact = true)
+    {
+        (string Value, string Label)[] options =
+        [
+            .. leading,
+            .. EditorApplication.IsFontFile(current) ? [(current, System.IO.Path.GetFileName(current))] : Array.Empty<(string, string)>(),
+            .. InstalledFamilies().Where(f => !leading.Any(l => l.Value.Equals(f, StringComparison.OrdinalIgnoreCase))).Select(f => (f, f)),
+        ];
+        int index = Math.Max(0, Array.FindIndex(options, o => o.Value.Equals(current, StringComparison.OrdinalIgnoreCase)));
+        string[] shown = [.. options.Select(o => o.Label)];
+
+        Row(paper, id, label, () =>
+        {
+            using (paper.Row($"{id}_row").Height(UnitValue.Auto).Gap(4).Enter())
+            {
+                Origami.Dropdown(paper, $"{id}_v", index, i => apply(options[i].Value), shown).Searchable().Show();
+                Origami.IconButton(paper, $"{id}_file", EditorIcons.FolderOpen_I, () =>
+                    EditorApplication.OpenFileDialog(FileDialogMode.Open, path => { if (path != null) apply(path); },
+                        filters: s_fontFilters, filterLabels: [Loc.Get("pref.font_filter")]))
+                    .Small().Width(Origami.Current.Metrics.RowHeight).Height(Origami.Current.Metrics.RowHeight)
+                    .Tooltip(Loc.Get("pref.font_file")).Show();
+            }
+        }, compact: compact);
     }
 }

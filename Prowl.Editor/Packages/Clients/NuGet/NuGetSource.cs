@@ -128,6 +128,24 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     {
         string normalized = Normalize(spec);
         string id = IdOf(normalized);
+        if (Bundled(id, pin) is { } bundled) return new ResolvedPackage(Scheme, normalized, bundled, bundled);
+        try { return await ResolveOnlineAsync(normalized, id, pin, cancel); }
+        catch (Exception ex) when (ex is PackageException or System.Net.Http.HttpRequestException && Bundled(id, pin, anyInRange: !PackageVersion.TryParse(pin, out _)) is { } fallback)
+        {
+            return new ResolvedPackage(Scheme, normalized, fallback, fallback);
+        }
+    }
+
+    // A version the editor carries, when a feed would give that one too: an exact pin, or the minimum of a range.
+    private static string? Bundled(string id, string? pin, bool anyInRange = false)
+    {
+        if (BundledPackages.Current is not { } bundle || !VersionRange.TryParse(pin, out VersionRange? range) || range.IsFloating) return null;
+        return bundle.NuGet(id).Select(b => NuGetVersion.Parse(b.Version.ToString())).Order()
+            .FirstOrDefault(v => range.Satisfies(v) && (anyInRange || v == range.MinVersion))?.ToNormalizedString();
+    }
+
+    private async Task<ResolvedPackage> ResolveOnlineAsync(string normalized, string id, string? pin, CancellationToken cancel)
+    {
         (NuGetClient feed, IReadOnlyList<string> known) = await OwnerAsync(id, cancel) ?? throw new PackageException($"NuGet has no package {id}.");
         string version;
         if (string.IsNullOrWhiteSpace(pin))
@@ -208,6 +226,12 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     public async Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
     {
         string id = IdOf(package.Spec);
+        if (BundledPackages.Current?.NuGet(id).FirstOrDefault(b => NuGetClient.NormalizeVersion(b.Version.ToString()) == NuGetClient.NormalizeVersion(package.Resolved)).File is { } bundled)
+        {
+            await using FileStream file = File.OpenRead(bundled);
+            await file.CopyToAsync(archive, cancel);
+            return;
+        }
         if (await OwnerAsync(id, cancel) is not { } owner || !owner.Versions.Any(v => NuGetClient.NormalizeVersion(v) == NuGetClient.NormalizeVersion(package.Resolved)))
             throw new PackageException($"NuGet has no {id} {package.Resolved}.");
         await owner.Feed.DownloadPackageAsync(id, package.Resolved, archive, cancel);
