@@ -118,10 +118,14 @@ public static class ProjectLauncher
         s_tipTimer = 0;
     }
 
+    /// <summary> Whether the launcher last closed on a project it had just created, rather than one that already existed. </summary>
+    public static bool ClosedOnNewProject { get; private set; }
+
     /// <summary> Closes the project launcher. </summary>
     public static void Close()
     {
         IsOpen = false;
+        ClosedOnNewProject = false;
     }
 
     /// <summary> Draws the project launcher window and its contents. Has no effect if IsOpen is false and forceDraw is false. </summary>
@@ -710,6 +714,7 @@ public static class ProjectLauncher
             var project = Project.Create(s_newProjectPath, name);
             project.SetActive();
             Close();
+            ClosedOnNewProject = true;
         }
         catch (Exception ex)
         {

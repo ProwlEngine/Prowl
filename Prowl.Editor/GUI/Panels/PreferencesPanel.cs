@@ -416,8 +416,8 @@ public class PreferencesPanel : DockPanel
             });
     }
 
-    // Footer shown on every category: Reset (left), Import / Export / Apply (right).
-    private static void DrawThemeFooter(Paper paper, EditorSettings s, EditorThemeData theme, float h)
+    /// <summary>Draws the theme footer: Reset on the left; Import, Export and Apply (which also closes the window) on the right.</summary>
+    private void DrawThemeFooter(Paper paper, EditorSettings s, EditorThemeData theme, float h)
     {
         using (paper.Row("pref_theme_footer").Height(h).Padding(PAD * 2, 0).Gap(SP * 2).Enter())
         {
@@ -443,8 +443,13 @@ public class PreferencesPanel : DockPanel
                 }, filters: ["*.prowltheme"], filterLabels: [Loc.Get("pref.theme_filter")]), leftGap: 8f);
 
             using (paper.Box("pref_ft_apply_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(8, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                Origami.Button(paper, "pref_ft_apply", $"{EditorIcons.Check}  Apply", () => { s.ApplyTheme(); s.Save(); })
-                    .Primary().Height(30).Show();
+                Origami.Button(paper, "pref_ft_apply", $"{EditorIcons.Check}  Apply", () =>
+                {
+                    s.ApplyTheme();
+                    s.Save();
+                    Toasts.Success(Loc.Get("save.saved"), Loc.Get("panel.preferences"));
+                    EditorApplication.Instance?.DockSpace.Close(this);
+                }).Primary().Height(30).Show();
         }
     }
 
