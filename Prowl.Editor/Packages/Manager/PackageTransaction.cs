@@ -173,9 +173,47 @@ internal sealed class PackageTransaction
         }
         _installer.Finish(journal, Notes);
 
-        foreach (PlannedPackage p in _installs.Where(p => p.AddedFor.Count > 0))
-            Notes.Add($"Also installed {p.Name} {p.Staged.Metadata.Version}, which {string.Join(", ", p.AddedFor)} needs.");
+        Notes.AddRange(AlsoInstalledNotes());
         Notes.AddRange(_dropNotes);
+    }
+
+    private const int ListedNames = 3;
+
+    // One note per set of packages that pulled the extras in, naming only those, not the extras between.
+    private List<string> AlsoInstalledNotes()
+    {
+        Dictionary<string, PlannedPackage> added = _installs.Where(p => p.AddedFor.Count > 0)
+            .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        SortedSet<string> RootsOf(string name)
+        {
+            var roots = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
+            var queue = new Queue<string>(added[name].AddedFor);
+            while (queue.TryDequeue(out string? by))
+            {
+                if (!seen.Add(by)) continue;
+                if (added.TryGetValue(by, out PlannedPackage? between)) foreach (string up in between.AddedFor) queue.Enqueue(up);
+                else roots.Add(by);
+            }
+            return roots;
+        }
+
+        var notes = new List<string>();
+        foreach (var group in added.Values.GroupBy(p => string.Join(", ", RootsOf(p.Name)), StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            string needs = group.Key.Length > 0 ? group.Key : string.Join(", ", group.First().AddedFor);
+            PlannedPackage[] packages = [.. group.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)];
+            if (packages.Length == 1)
+            {
+                notes.Add($"Also installed {packages[0].Name} {packages[0].Staged.Metadata.Version}, which {needs} needs.");
+                continue;
+            }
+            string names = string.Join(", ", packages.Take(ListedNames).Select(p => p.Name));
+            string more = packages.Length > ListedNames ? $" and {packages.Length - ListedNames} more" : "";
+            notes.Add($"Also installed {packages.Length} packages, which {needs} needs: {names}{more}.");
+        }
+        return notes;
     }
 
     private void DropOrKeep(PackageInstaller.Journal journal)
