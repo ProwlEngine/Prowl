@@ -1,15 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
-using System.Reflection;
 using System.Runtime.InteropServices;
 
 using Prowl.Editor.Build;
 using Prowl.Editor.Core;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
-using Prowl.Editor.Theming;
 
 
 namespace Prowl.Editor;
@@ -34,6 +31,9 @@ public static class Program
 
     /// <summary>If set via --platform arg, it selects a predefined build profile to use when built through the --build arg.</summary>
     public static PlatformOverrides? Overrides { get; private set; } = null;
+
+    /// <summary>Set by the --started-from-cli arg, which the prowl CLI passes when it starts the editor itself.</summary>
+    public static bool StartedFromCli { get; private set; }
 
 
     private static void LogCommands(List<string> args)
@@ -71,6 +71,9 @@ public static class Program
 
         (["--output", "-output", "-o"], (args) => BuildOutputPath = args[0], 1,
             "Specifies the build output path when the editor builds a project"),
+
+        (["--started-from-cli"], (args) => StartedFromCli = true, 0,
+            "Indicates the editor was started by the Prowl CLI tool, which the CLI's status reports back"),
 
         (["--xr", "-xr"], (args) => Runtime.XR.InitializeOnStartup = true, 0,
             "Makes the graphics device for a connected headset, so XR can start in play mode"),

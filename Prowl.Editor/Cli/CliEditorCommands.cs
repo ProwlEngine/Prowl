@@ -121,6 +121,7 @@ public static partial class CliEditorCommands
         selection = Selection.Selected.OfType<GameObject>().Where(g => g.IsValid()).Select(CliRefs.Summary).ToList(),
         focused = Window.IsFocused,
         logSeq = LogHistory.NextSeq,
+        startedFromCli = Program.StartedFromCli,
     };
 
     /// <summary>
