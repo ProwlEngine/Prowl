@@ -91,21 +91,17 @@ public class AvatarEditorWindow : DockPanel
 
     public AvatarEditorWindow() => s_open.Add(this);
 
-    [EditorSlot(typeof(ModelAssetEditor), ModelAssetEditor.HumanoidSlot)]
-    private sealed class OpenButton : EditorSlot
+    /// <summary>The button the model inspector's rig section opens this window with.</summary>
+    public static void DrawOpenButton(Paper paper, string id, Guid modelGuid, Runtime.Avatar? avatar)
     {
-        public override void Draw(Paper paper, string id, object? context)
+        OrigamiMetrics m = Origami.Current.Metrics;
+        using (paper.Box($"{id}_openAvatar_w").Width(UnitValue.Auto).Height(UnitValue.Auto)
+            .Margin(m.PaddingLarge, m.PaddingLarge, m.SpacingLarge, 0).Enter())
         {
-            if (context is not AssetSlotContext asset) return;
-            OrigamiMetrics m = Origami.Current.Metrics;
-            using (paper.Box($"{id}_openAvatar_w").Width(UnitValue.Auto).Height(UnitValue.Auto)
-                .Margin(m.PaddingLarge, m.PaddingLarge, m.SpacingLarge, 0).Enter())
-            {
-                ButtonBuilder open = Origami.Button(paper, $"{id}_openAvatar", $"{EditorIcons.Bone}  Open Avatar Editor",
-                    () => OpenFor(asset.Asset)).Height(30);
-                if (asset.Target is Runtime.Avatar { IsHuman: false }) open.Primary();
-                open.Show();
-            }
+            ButtonBuilder open = Origami.Button(paper, $"{id}_openAvatar", $"{EditorIcons.Bone}  Open Avatar Editor",
+                () => OpenFor(modelGuid)).Height(30);
+            if (avatar is { IsHuman: false }) open.Primary();
+            open.Show();
         }
     }
 
@@ -152,8 +148,9 @@ public class AvatarEditorWindow : DockPanel
         {
             _preview = new PreviewRenderer(512, 512) { ShowGrid = true };
             _preview.SetupForPrefab(model!);
-            _preview.PoseAt(null, 0f);
-            _skeleton = _preview.Skeleton;
+            PreviewRig rig = PreviewRig.For(_preview);
+            rig.PoseAt(null, 0f);
+            _skeleton = rig.Skeleton;
         }
 
         ReadMapping(entry);
@@ -178,7 +175,7 @@ public class AvatarEditorWindow : DockPanel
 
         // Anything already written by hand wins over it.
         EchoObject settings = ReadSettings(entry);
-        if (ModelImportOverrides.ReadHumanoidMap(settings) is { } stored)
+        if (AnimationImportOverrides.ReadHumanoidMap(settings) is { } stored)
             foreach (KeyValuePair<string, string> pair in stored)
                 if (Enum.TryParse(pair.Key, ignoreCase: true, out HumanBodyBone bone))
                 {
@@ -336,12 +333,12 @@ public class AvatarEditorWindow : DockPanel
         }
 
         EchoObject settings = ReadSettings(entry);
-        ModelImportOverrides.WriteHumanoidMap(settings, map);
+        AnimationImportOverrides.WriteHumanoidMap(settings, map);
         if (!SaveSettings(entry, settings)) return false;
 
         _saved = new(_map);
         // The map is on disk now: the inspector's pending settings and clean baseline take it, other unapplied edits stay.
-        ImportSettingsEditor.Edit(_modelGuid, s => ModelImportOverrides.WriteHumanoidMap(s, map));
+        ImportSettingsEditor.Edit(_modelGuid, s => AnimationImportOverrides.WriteHumanoidMap(s, map));
         EditorAssetBackend.Instance?.Reimport(_modelGuid);
         return true;
     }
@@ -425,7 +422,7 @@ public class AvatarEditorWindow : DockPanel
     private bool TryScreen(int bone, out Float2 point)
     {
         point = default;
-        if (_preview == null || !_preview.TryProjectBone(bone, out Float2 normalized)) return false;
+        if (_preview == null || !PreviewRig.For(_preview).TryProjectBone(bone, out Float2 normalized)) return false;
         if (normalized.X < -0.2f || normalized.X > 1.2f || normalized.Y < -0.2f || normalized.Y > 1.2f) return false;
 
         point = new Float2(_viewX + normalized.X * _viewW, _viewY + normalized.Y * _viewH);
@@ -695,7 +692,9 @@ public class AvatarEditorWindow : DockPanel
     {
         string? metaPath = MetaPath(entry);
         if (metaPath == null || !File.Exists(metaPath)) return EchoObject.NewCompound();
-        return MetaFile.Read(metaPath).Settings ?? EchoObject.NewCompound();
+        EchoObject settings = MetaFile.Read(metaPath).Settings ?? EchoObject.NewCompound();
+        new EditorModelImporter().UpgradeSettings(settings);
+        return settings;
     }
 
     private static bool SaveSettings(AssetEntry entry, EchoObject settings)
