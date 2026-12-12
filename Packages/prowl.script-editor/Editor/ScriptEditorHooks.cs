@@ -6,6 +6,7 @@ using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Projects.Settings;
 using Prowl.Editor.Theming;
+using Prowl.Editor.Utils;
 
 namespace Prowl.Editor.GUI.ScriptEditor;
 
@@ -31,6 +32,16 @@ internal static class ScriptEditorHooks
         ScriptAssemblyManager.CompileFinished += OnCompiled;
         ProjectSettingsBase.Applied -= OnSettingsApplied;
         ProjectSettingsBase.Applied += OnSettingsApplied;
+        CarryOverOpenScriptsIn();
+    }
+
+    // Kept in memory only: it is saved with the next change to External Tools.
+    internal static void CarryOverOpenScriptsIn()
+    {
+        var tools = Preferences.Get<ExternalToolsPreferences>();
+        if (tools.OpenScriptsIn.Length > 0) return;
+        if (Preferences.Get<ScriptEditorPreferences>().OpenScriptsIn == ScriptEditorMode.BuiltIn)
+            tools.OpenScriptsIn = ScriptEditors.BuiltIn;
     }
 
     [ScriptEditor(ScriptEditors.BuiltIn, Order = 0)]
