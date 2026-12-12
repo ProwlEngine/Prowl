@@ -180,6 +180,7 @@ public sealed class AnimationGraphInstance
     public void SetVector(string name, Float3 value) => SetParameter(IndexOf(name), ParameterValue.FromVector(value));
     public void SetTarget(string name, Target value) => SetParameter(IndexOf(name), ParameterValue.FromTarget(value));
     public void SetId(string name, StringID value) => SetParameter(IndexOf(name), ParameterValue.FromId(value));
+    public void SetObject(string name, object? value) => SetParameter(IndexOf(name), ParameterValue.FromObject(value));
 
     public void SetFloat(int index, float value) => SetParameter(index, ParameterValue.FromFloat(value));
     public void SetBool(int index, bool value) => SetParameter(index, ParameterValue.FromBool(value));
