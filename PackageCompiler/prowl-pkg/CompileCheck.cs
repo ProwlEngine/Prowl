@@ -34,12 +34,13 @@ internal static class CompileCheck
 
         // Every package of the repository is there, so each one's symbol is defined.
         var defines = new HashSet<string>(editor ? ["PROWL", "PROWL_EDITOR"] : ["PROWL"], StringComparer.OrdinalIgnoreCase);
-        defines.UnionWith(repo.Packages().Select(p => PackageInfo.DefineOf(p.Info.Name)));
+        var installed = repo.Packages().Select(p => p.Info.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        defines.UnionWith(installed.Select(PackageInfo.DefineOf));
 
         var left = new List<(string File, AssemblyDefinition Definition)>();
         foreach (RepoPackage package in repo.Packages())
             foreach (string file in Files(package.Folder, "*.asmdef"))
-                if (AssemblyDefinition.ReadFromFile(file) is var definition && (editor || !definition.IsEditorOnly) && definition.ConstraintsMet(defines))
+                if (AssemblyDefinition.ReadFromFile(file) is var definition && (editor || !definition.IsEditorOnly) && definition.ConstraintsMet(defines) && definition.RequiresMet(installed))
                     left.Add((file, definition));
 
         var built = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
