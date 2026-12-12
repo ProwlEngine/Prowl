@@ -341,8 +341,7 @@ public class AvatarEditorWindow : DockPanel
 
         _saved = [with(_map)];
         // The map is on disk now: the inspector's pending settings and clean baseline take it, other unapplied edits stay.
-        if (ImportSettingsEditor.Pending(_modelGuid) is EchoObject pending) ModelImportOverrides.WriteHumanoidMap(pending, map);
-        AssetImporterEditor.PatchBaseline(_modelGuid, baseline => ModelImportOverrides.WriteHumanoidMap(baseline, map));
+        ImportSettingsEditor.Edit(_modelGuid, s => ModelImportOverrides.WriteHumanoidMap(s, map));
         EditorAssetBackend.Instance?.Reimport(_modelGuid);
         return true;
     }

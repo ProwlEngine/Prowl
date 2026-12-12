@@ -56,7 +56,7 @@ public abstract class AssetImporterEditor
 
     /// <summary>Drops an asset's clean baseline after its state was written elsewhere, so the next draw takes it again.</summary>
     /// <summary>Applies a change that was written to disk to the clean baseline too, so it does not show as pending.</summary>
-    public static void PatchBaseline(Guid guid, Action<EchoObject> patch)
+    internal static void PatchBaseline(Guid guid, Action<EchoObject> patch)
     {
         if (s_baselines.TryGetValue(guid, out EchoObject baseline)) patch(baseline);
     }
