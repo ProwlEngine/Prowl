@@ -4,6 +4,7 @@
     "prowl.input-editor":     { "core": true },
     "prowl.sprite-editor":    {},
     "prowl.lightmapper":      {},
+    "prowl.csg":              {},
     "prowl.csg.editor":       {},
     "prowl.animation.editor": { "core": true },
     "prowl.navigation":       {},
