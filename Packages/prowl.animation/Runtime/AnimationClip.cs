@@ -226,7 +226,7 @@ public sealed class AnimationClip : Asset, ISerializable
         _bound = null;
     }
 
-    protected internal override long EstimateBytes() => (_payload?.Length ?? 0) * 3L;
+    protected override long EstimateBytes() => (_payload?.Length ?? 0) * 3L;
 
     public void Serialize(ref EchoObject value, SerializationContext ctx)
     {
