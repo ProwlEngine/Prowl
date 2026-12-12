@@ -48,15 +48,8 @@ public enum ScriptAutoSave { Off, AfterDelay, OnFocusLoss }
 [EditorPreferences("Script Editor", EditorIcons.Code, order: 10, ProjectOverridable = true)]
 public sealed class ScriptEditorPreferences : EditorPreferences
 {
-    /// <summary>The <see cref="ScriptEditors"/> entry scripts open in. Empty until picked, which carries the old settings over.</summary>
-    [HideInInspector] public string Editor = "";
-
-    // Saved before Editor existed; only read to carry the old choice over.
+    // Saved before External Tools > Open Scripts In existed; only read to carry the old choice over.
     [HideInInspector] public ScriptEditorMode OpenScriptsIn = ScriptEditorMode.BuiltIn;
-
-    /// <summary>The editor scripts open in, from <see cref="Editor"/> or the settings saved before it.</summary>
-    public string ResolvedEditor => Editor.Length > 0 ? Editor
-        : OpenScriptsIn == ScriptEditorMode.BuiltIn ? ScriptEditors.BuiltIn : ExternalTools.LegacyScriptEditorName();
 
     /// <summary>Font family or font file for code. Empty follows the editor's mono font. Picked above the other settings.</summary>
     [HideInInspector] public string Font = "";
@@ -141,14 +134,6 @@ public sealed class ScriptEditorPreferences : EditorPreferences
 
     public override void OnGUI(Paper paper, float width)
     {
-        string[] editors = [.. ScriptEditors.All.Select(e => e.Name)];
-        EditorGUI.SettingsRow(paper, "se_editor", "Open Scripts In", () =>
-            Origami.Dropdown(paper, "se_editor_v", Math.Max(0, Array.IndexOf(editors, ResolvedEditor)), i =>
-            {
-                Editor = editors[i];
-                Preferences.Changed(Preferences.SectionOf(this));
-            }, editors).Show());
-
         EditorGUI.FontRow(paper, "se_font", "Font",
             [("", "Editor Mono Font"), (EditorApplication.BundledMonoFontName, EditorApplication.BundledMonoFontName)],
             Font, v =>
