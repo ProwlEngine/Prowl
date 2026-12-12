@@ -32,6 +32,7 @@ internal static class ScriptEditorHooks
         ScriptAssemblyManager.CompileFinished += OnCompiled;
         ProjectSettingsBase.Applied -= OnSettingsApplied;
         ProjectSettingsBase.Applied += OnSettingsApplied;
+        ScriptWorkspaces.SetStyle(EditorRegistries.GetSettings<CodeStyleSettings>().ApplyTo);
         CarryOverOpenScriptsIn();
     }
 

@@ -29,6 +29,8 @@ internal static class ScriptWorkspaces
 
     [ReloadIgnore]
     private static readonly Dictionary<string, Entry> s_entries = new(StringComparer.OrdinalIgnoreCase);
+    // Its Roslyn types come from this package's own copy, which a reload replaces; the hooks set it again.
+    [ReloadIgnore]
     private static Func<Microsoft.CodeAnalysis.Options.OptionSet, Microsoft.CodeAnalysis.Options.OptionSet>? s_style;
 
     /// <summary>Sets the formatting style every workspace formats with, now and when created later.</summary>
