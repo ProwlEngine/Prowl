@@ -620,7 +620,9 @@ public class ScriptEditorWindow : DockPanel
                     .Text(shown, EditorTheme.FontMono ?? Origami.Current.Font!).TextColor(EditorTheme.Ink400)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
-                if (!active.IsLibrary) EditorGUI.PillButton(paper, "se_ext", "Open Externally", false, () => OpenExternally(active));
+                if (!active.IsLibrary)
+                    EditorGUI.PillButton(paper, "se_ext", "Open In", false, () => { })
+                        .OnClick(e => ContextMenu.Show((float)e.ElementRect.Min.X, (float)e.ElementRect.Max.Y + 4f, b => OpenInMenu(b, active)));
                 if (active.ReadOnly) EditorGUI.PillButton(paper, "se_ro", "Read Only", false, () => { });
                 else EditorGUI.PillButton(paper, "se_save", active.Editor.IsDirty ? "Save" : "Saved", active.Editor.IsDirty, () => Save(active));
             }
@@ -924,12 +926,13 @@ public class ScriptEditorWindow : DockPanel
         backend.ImportFile(backend.ToRelativePath(path));
     }
 
-    // At the caret, in the external script editor when one is set, otherwise with the system's app.
-    private static void OpenExternally(ScriptTab tab)
+    // Every other script editor, opened at the caret.
+    private static void OpenInMenu(ContextBuilder menu, ScriptTab tab)
     {
         TextPosition caret = tab.Editor.Caret;
-        if (!ExternalTools.OpenScript(tab.Path, caret.Line + 1, caret.Column + 1))
-            ExternalTools.OpenWithSystem(tab.Path);
+        foreach (ScriptEditorEntry editor in ScriptEditors.All)
+            if (editor.Name != ScriptEditors.BuiltIn)
+                menu.Item(editor.Name, () => ScriptEditors.OpenWith(editor.Name, tab.Path, caret.Line + 1, caret.Column + 1));
     }
 
     // Into scripts, shader library files and, through an assembly's PDB, engine sources on this machine. Nothing is decompiled.
