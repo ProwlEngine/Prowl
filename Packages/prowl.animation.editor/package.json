@@ -3,7 +3,9 @@
   "displayName": "Animation Editor",
   "description": "The animation graph, avatar and ragdoll editors.",
   "license": "MIT",
-  "dependencies": {},
+  "dependencies": {
+    "prowl.graph-editor": { "source": "prowl:" }
+  },
   "prowl": {
     "kind": "editor"
   }

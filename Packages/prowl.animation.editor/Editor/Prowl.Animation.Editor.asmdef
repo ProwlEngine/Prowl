@@ -1,7 +1,7 @@
 {
   "name": "Prowl.Animation.Editor",
   "references": [
-
+    "Prowl.GraphEditor"
   ],
   "includePlatforms": [
     "Editor"
