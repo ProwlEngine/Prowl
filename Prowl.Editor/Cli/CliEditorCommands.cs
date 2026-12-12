@@ -16,7 +16,6 @@ using System.Xml.Linq;
 using Prowl.Echo;
 using Prowl.Editor.Build;
 using Prowl.Editor.Core;
-using Prowl.Editor.GraphEditor;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.GUI.SceneView;

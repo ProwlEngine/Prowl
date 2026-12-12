@@ -3,12 +3,16 @@
 
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 
+using Prowl.Editor.Core;
 using Prowl.Editor.GUI;
 using Prowl.Editor.Theming;
+using Prowl.Editor.Utils;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
+using Prowl.Runtime;
 
 namespace Prowl.Editor.GraphEditor;
 
@@ -30,31 +34,74 @@ public sealed class NodeEditorCache<TNode, TEditor> where TNode : class where TE
     {
         _fallback = fallback;
         _bind = bind;
-        NodeEditorCaches.Register(_editors.Clear);
+        NodeEditors.RegisterCache(_editors.Clear);
     }
 
     public TEditor For(TNode node)
     {
         if (_editors.TryGetValue(node, out TEditor? editor)) return editor;
 
-        editor = EditorRegistries.CreateNodeEditor<TEditor>(node.GetType()) ?? _fallback();
+        editor = NodeEditors.Create<TEditor>(node.GetType()) ?? _fallback();
         _bind(editor, node);
         _editors[node] = editor;
         return editor;
     }
 }
 
-/// <summary>Every tool's node editor cache, emptied together so editors from a reloaded assembly are created fresh.</summary>
-internal static class NodeEditorCaches
+/// <summary>
+/// The node editor registered for each node type, from every editor assembly. Rescanned on every reload,
+/// emptying each tool's cache so editors from a reloaded assembly are created fresh.
+/// </summary>
+public static class NodeEditors
 {
+    private static readonly Dictionary<Type, Type> s_types = [];
     private static readonly List<Action> s_clears = [];
 
-    internal static void Register(Action clear) { lock (s_clears) s_clears.Add(clear); }
-
-    internal static void ClearAll()
+    [InitializeOnLoad]
+    private static void Scan()
     {
+        lock (s_types)
+        {
+            s_types.Clear();
+            foreach (Type type in EditorUtils.GetEngineTypes())
+            {
+                if (type.IsAbstract) continue;
+                try
+                {
+                    foreach (NodeEditorAttribute attr in type.GetCustomAttributes<NodeEditorAttribute>())
+                        s_types[attr.NodeType] = type;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning($"NodeEditors: skipped scanning '{type.FullName}': {ex.Message}");
+                }
+            }
+        }
+
         lock (s_clears)
             foreach (Action clear in s_clears) clear();
+    }
+
+    internal static void RegisterCache(Action clear) { lock (s_clears) s_clears.Add(clear); }
+
+    /// <summary>A new instance of the node editor registered for a node type or one it derives from, or null for none.</summary>
+    public static T? Create<T>(Type nodeType) where T : class
+    {
+        Type? editorType = null;
+        lock (s_types)
+            for (Type? t = nodeType; t != null && editorType == null; t = t.BaseType)
+                if (s_types.TryGetValue(t, out Type? found) && typeof(T).IsAssignableFrom(found))
+                    editorType = found;
+        if (editorType == null) return null;
+
+        // A user type reached while drawing, so a throwing constructor must not take the editor down.
+        try { return Activator.CreateInstance(editorType) as T; }
+        catch (Exception ex)
+        {
+            Exception cause = ex is TargetInvocationException { InnerException: not null } wrapped ? wrapped.InnerException! : ex;
+            Debug.LogError($"[Editor] '{editorType.Name}' threw while being created, so it was ignored. {cause.GetType().Name}: {cause.Message}");
+            return null;
+        }
     }
 }
 
