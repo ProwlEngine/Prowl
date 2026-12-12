@@ -5,6 +5,8 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
+using Prowl.Ember;
+
 namespace Prowl.Runtime.Audio.Native;
 
 [StructLayout(LayoutKind.Sequential)]
@@ -33,7 +35,7 @@ internal struct ma_ex_context_config
     internal UInt32 sampleRate;
     internal byte channels;
     internal UInt32 periodSizeInFrames;
-    internal unsafe delegate* unmanaged[Cdecl]<ma_device_ptr, IntPtr, IntPtr, uint, void> deviceDataProc;
+    [ReloadIgnore] internal unsafe delegate* unmanaged[Cdecl]<ma_device_ptr, IntPtr, IntPtr, uint, void> deviceDataProc;
 }
 
 internal static partial class MiniAudioExNative

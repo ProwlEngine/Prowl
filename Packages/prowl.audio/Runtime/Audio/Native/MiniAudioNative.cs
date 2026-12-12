@@ -5,6 +5,8 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
+using Prowl.Ember;
+
 using ma_bool32 = System.UInt32;
 using ma_bool8 = System.Byte;
 // ma_typedefs
@@ -2160,7 +2162,7 @@ internal unsafe struct ma_device_descriptor
     internal ma_format format;
     internal ma_uint32 channels;
     internal ma_uint32 sampleRate;
-    private fixed ma_channel channelMap[MiniAudioNative.MA_MAX_CHANNELS];
+    [ReloadIgnore] private fixed ma_channel channelMap[MiniAudioNative.MA_MAX_CHANNELS];
     internal ma_uint32 periodSizeInFrames;
     internal ma_uint32 periodSizeInMilliseconds;
     internal ma_uint32 periodCount;
@@ -2620,7 +2622,7 @@ internal unsafe struct ma_sound
     We're declaring a resource manager data source object here to save us a malloc when loading a
     sound via the resource manager, which I *think* will be the most common scenario.
     */
-    internal ma_resource_manager_data_source_ptr* pResourceManagerDataSource;
+    [ReloadIgnore] internal ma_resource_manager_data_source_ptr* pResourceManagerDataSource;
 
     internal void SetEndCallback(ma_sound_end_proc callback)
     {
@@ -2680,7 +2682,7 @@ internal unsafe struct ma_device_info
 {
     /* Basic info. This is the only information guaranteed to be filled in during device enumeration. */
     internal ma_device_id id;
-    internal fixed byte name[MiniAudioNative.MA_MAX_DEVICE_NAME_LENGTH + 1];
+    [ReloadIgnore] internal fixed byte name[MiniAudioNative.MA_MAX_DEVICE_NAME_LENGTH + 1];
     internal ma_bool32 isDefault;
     internal ma_uint32 nativeDataFormatCount;
     internal ma_native_data_format_array nativeDataFormats;
@@ -2938,35 +2940,35 @@ internal unsafe struct ma_device_config
 internal unsafe struct ma_device_id
 {
     [FieldOffset(0)]
-    internal fixed ma_uint16 wasapi[64];
+    [ReloadIgnore] internal fixed ma_uint16 wasapi[64];
     [FieldOffset(0)]
-    internal fixed byte dsound[16];
+    [ReloadIgnore] internal fixed byte dsound[16];
     [FieldOffset(0)]
     internal ma_uint32 winmm;
     [FieldOffset(0)]
-    internal fixed byte alsa[256];
+    [ReloadIgnore] internal fixed byte alsa[256];
     [FieldOffset(0)]
-    internal fixed byte pulse[256];
+    [ReloadIgnore] internal fixed byte pulse[256];
     [FieldOffset(0)]
     internal int jack;
     [FieldOffset(0)]
-    internal fixed byte coreaudio[256];
+    [ReloadIgnore] internal fixed byte coreaudio[256];
     [FieldOffset(0)]
-    internal fixed byte sndio[256];
+    [ReloadIgnore] internal fixed byte sndio[256];
     [FieldOffset(0)]
-    internal fixed byte audio4[256];
+    [ReloadIgnore] internal fixed byte audio4[256];
     [FieldOffset(0)]
-    internal fixed byte oss[64];
+    [ReloadIgnore] internal fixed byte oss[64];
     [FieldOffset(0)]
     internal int aaudio;
     [FieldOffset(0)]
     internal uint opensl;
     [FieldOffset(0)]
-    internal fixed byte webaudio[32];
+    [ReloadIgnore] internal fixed byte webaudio[32];
     [FieldOffset(0)]
     internal int custom_i;
     [FieldOffset(0)]
-    internal fixed byte custom_s[256];
+    [ReloadIgnore] internal fixed byte custom_s[256];
     [FieldOffset(0)]
     internal IntPtr custom_p;
     [FieldOffset(0)]
@@ -3488,7 +3490,7 @@ internal unsafe struct ma_stack
 {
     internal size_t offset;
     internal size_t sizeInBytes;
-    internal fixed byte _data[1];
+    [ReloadIgnore] internal fixed byte _data[1];
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -3607,7 +3609,7 @@ internal unsafe struct ma_node_base
 
     /* These variables are read and written between different threads. */
     internal ma_node_state state;          /* When set to stopped, nothing will be read, regardless of the times in stateTimes. */
-    internal fixed ma_uint64 stateTimes[2];      /* Indexed by ma_node_state. Specifies the time based on the global clock that a node should be considered to be in the relevant state. */
+    [ReloadIgnore] internal fixed ma_uint64 stateTimes[2];      /* Indexed by ma_node_state. Specifies the time based on the global clock that a node should be considered to be in the relevant state. */
     internal ma_uint64 localTime;          /* The node's local clock. This is just a running sum of the number of output frames that have been processed. Can be modified by any thread with `ma_node_set_time()`. */
 
     /* Memory management. */
