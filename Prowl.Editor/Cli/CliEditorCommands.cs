@@ -1352,7 +1352,9 @@ public static partial class CliEditorCommands
         MetaFileData meta = MetaFile.Read(metaPath);
         EchoObject? before = meta.Settings?.Clone();
         EchoObject settings = meta.Settings ?? Echo.EchoObject.NewCompound();
-        EchoObject? defaults = EditorRegistries.CreateImporterByName(entry.ImporterType)?.DefaultSettings();
+        Importers.AssetImporter? importer = EditorRegistries.CreateImporterByName(entry.ImporterType);
+        importer?.UpgradeSettings(settings);
+        EchoObject? defaults = importer?.DefaultSettings();
         if (defaults != null) MetaFile.MergeMissingDefaults(settings, defaults);
 
         List<(string Path, string Json)> changes = ParseValues(values);

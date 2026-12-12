@@ -80,7 +80,9 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
             settings = MetaFile.Read(metaPath).Settings ?? EchoObject.NewCompound();
 
         // Top up with any key the importer has gained since this meta was written.
-        EchoObject? defaults = EditorRegistries.CreateImporterByName(entry.ImporterType)?.DefaultSettings();
+        Importers.AssetImporter? importer = EditorRegistries.CreateImporterByName(entry.ImporterType);
+        importer?.UpgradeSettings(settings);
+        EchoObject? defaults = importer?.DefaultSettings();
         if (defaults != null)
             MetaFile.MergeMissingDefaults(settings, defaults);
 
