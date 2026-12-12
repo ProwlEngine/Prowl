@@ -25,19 +25,19 @@ internal sealed class PhysicsModule : EngineModule
     {
         PhysicsWorld.Defaults = new PhysicsWorldSettings
         {
-            Gravity = new Float3(settings.Float("GravityX", 0), settings.Float("GravityY", -9.81f), settings.Float("GravityZ", 0)),
-            SolverIterations = settings.Int("SolverIterations", 12),
-            RelaxIterations = settings.Int("RelaxIterations", 4),
-            Substep = settings.Int("SubSteps", 3),
-            AllowSleep = settings.Bool("AllowSleep", true),
-            UseMultithreading = settings.Bool("UseMultithreading", true),
-            AutoSyncTransforms = settings.Bool("AutoSyncTransforms", true),
-            EnhancedDeterminism = settings.Bool("EnhancedDeterminism", false),
+            Gravity = new Float3(settings.GetValue<float>("GravityX", 0), settings.GetValue<float>("GravityY", -9.81f), settings.GetValue<float>("GravityZ", 0)),
+            SolverIterations = settings.GetValue<int>("SolverIterations", 12),
+            RelaxIterations = settings.GetValue<int>("RelaxIterations", 4),
+            Substep = settings.GetValue<int>("SubSteps", 3),
+            AllowSleep = settings.GetValue<bool>("AllowSleep", true),
+            UseMultithreading = settings.GetValue<bool>("UseMultithreading", true),
+            AutoSyncTransforms = settings.GetValue<bool>("AutoSyncTransforms", true),
+            EnhancedDeterminism = settings.GetValue<bool>("EnhancedDeterminism", false),
             ThreadModel = settings.TryGet("ThreadModel", out EchoObject? model) && model.IntValue == (int)PhysicsThreadModel.Persistent
                 ? PhysicsThreadModel.Persistent : PhysicsThreadModel.Regular,
-            EnableAuxiliaryContactPoints = settings.Bool("EnableAuxiliaryContactPoints", true),
-            PersistentContactManifold = settings.Bool("PersistentContactManifold", true),
-            SpeculativeRelaxationFactor = settings.Float("SpeculativeRelaxationFactor", 0.9f),
+            EnableAuxiliaryContactPoints = settings.GetValue<bool>("EnableAuxiliaryContactPoints", true),
+            PersistentContactManifold = settings.GetValue<bool>("PersistentContactManifold", true),
+            SpeculativeRelaxationFactor = settings.GetValue<float>("SpeculativeRelaxationFactor", 0.9f),
         };
 
         // Settings load before the first scene, but worlds already made get them too.

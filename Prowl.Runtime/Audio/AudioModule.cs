@@ -42,13 +42,13 @@ namespace Prowl.Runtime.Audio
 
         public override void ApplySettings(EchoObject settings)
         {
-            AudioContext.MasterVolume = settings.Float("GlobalVolume", 1f);
+            AudioContext.MasterVolume = settings.GetValue<float>("GlobalVolume", 1f);
 
             // Reopens the device only if the project asked for a format other than the one the game
             // loop opened it with.
-            int rate = settings.Int("SampleRate", AudioContext.SampleRate);
-            int channels = settings.Int("Channels", AudioContext.Channels);
-            int buffer = settings.Int("BufferSize", AudioContext.PeriodSizeInFrames);
+            int rate = settings.GetValue<int>("SampleRate", AudioContext.SampleRate);
+            int channels = settings.GetValue<int>("Channels", AudioContext.Channels);
+            int buffer = settings.GetValue<int>("BufferSize", AudioContext.PeriodSizeInFrames);
 
             if (rate > 0 && channels > 0 && buffer > 0)
                 AudioContext.Restart((uint)rate, (uint)channels, (uint)buffer);

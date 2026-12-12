@@ -43,7 +43,7 @@ public static class PlayerSettingsLoader
     /// <summary>Makes the graphics device for the headset when the project starts XR in the player. Runs before the window opens.</summary>
     public static void ApplyBeforeWindow(string settingsDir)
     {
-        if (Read(settingsDir, PlayerSettingsFiles.XR) is { } settings && settings.Bool("StartInPlayer", false))
+        if (Read(settingsDir, PlayerSettingsFiles.XR) is { } settings && settings.GetValue<bool>("StartInPlayer", false))
             XR.InitializeOnStartup = true;
 
         foreach (EngineModule module in EngineModules.All)
@@ -70,16 +70,16 @@ public static class PlayerSettingsLoader
     private static void ApplyXR(EchoObject settings)
     {
         if (settings.TryGet("RenderScale", out EchoObject? scale)) XR.RenderScale = scale.FloatValue;
-        bool start = settings.Bool("StartInPlayer", false);
+        bool start = settings.GetValue<bool>("StartInPlayer", false);
         XRTrackingOrigin origin = settings.TryGet("TrackingOrigin", out EchoObject? to) ? (XRTrackingOrigin)to.LongValue : XRTrackingOrigin.Floor;
         if (start) XR.Start(origin);
     }
 
     private static void ApplyTime(EchoObject settings)
     {
-        float fixedDt = settings.Float("FixedTimestep", 1f / 60f);
-        float timeScale = settings.Float("DefaultTimeScale", 1f);
-        int maxIter = settings.Int("MaxFixedIterations", 3);
+        float fixedDt = settings.GetValue<float>("FixedTimestep", 1f / 60f);
+        float timeScale = settings.GetValue<float>("DefaultTimeScale", 1f);
+        int maxIter = settings.GetValue<int>("MaxFixedIterations", 3);
 
         Time.FixedDeltaTime = fixedDt;
         Time.MaxFixedIterations = maxIter;
@@ -92,7 +92,7 @@ public static class PlayerSettingsLoader
     private static void ApplyQuality(EchoObject settings)
     {
         List<QualityLevel> levels = settings.TryGet("Levels", out EchoObject? levelsProp) ? Serializer.Deserialize<List<QualityLevel>>(levelsProp) ?? [] : [];
-        QualitySettings.Set(levels, settings.Int("Active", 0));
+        QualitySettings.Set(levels, settings.GetValue<int>("Active", 0));
     }
 
     private static void ApplyGraphics(EchoObject settings)
@@ -100,7 +100,7 @@ public static class PlayerSettingsLoader
         TransparencySortMode mode = settings.TryGet("TransparencySortMode", out EchoObject? modeProp) ? Serializer.Deserialize<TransparencySortMode>(modeProp) : TransparencySortMode.Default;
         Float3 axis = settings.TryGet("TransparencySortAxis", out EchoObject? axisProp) ? Serializer.Deserialize<Float3>(axisProp) : new Float3(0, 1, 0);
         Graphics.TransparencySort = new TransparencySort(mode, axis);
-        Graphics.OcclusionCulling = settings.Bool("OcclusionCulling", true);
+        Graphics.OcclusionCulling = settings.GetValue<bool>("OcclusionCulling", true);
 
         if (settings.TryGet("RenderingPath", out EchoObject? path)) Graphics.RenderingPath = Serializer.Deserialize<RenderPath>(path);
         if (settings.TryGet("EarlyDepth", out EchoObject? early)) Graphics.EarlyDepth = Serializer.Deserialize<EarlyDepth>(early);
