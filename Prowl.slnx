@@ -18,6 +18,8 @@
     <Project Path="Packages/prowl.navigation/.build/Prowl.Navigation.csproj" />
     <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.Editor.csproj" />
     <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.csproj" />
+    <Project Path="Packages/prowl.terrain/.build/Prowl.Terrain.Editor.csproj" />
+    <Project Path="Packages/prowl.terrain/.build/Prowl.Terrain.csproj" />
     <Project Path="Packages/prowl.particles/.build/Prowl.Particles.Editor.csproj" />
     <Project Path="Packages/prowl.particles/.build/Prowl.Particles.csproj" />
     <Project Path="Packages/prowl.xr/.build/Prowl.XR.Editor.csproj" />

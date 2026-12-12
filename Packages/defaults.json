@@ -9,6 +9,7 @@
     "prowl.csg.editor":       {},
     "prowl.animation.editor": { "core": true },
     "prowl.navigation":       {},
+    "prowl.terrain":          { "core": true },
     "prowl.particles":        {},
     "prowl.xr":               { "newProjects": false },
     "prowl.audio":            { "core": true },
