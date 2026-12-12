@@ -801,5 +801,12 @@ public static class EditorRegistries
         return false;
     }
 
+    /// <summary>Whether an asset that is not a <c>.prefab</c> opens through its own double click handler, as a model does.</summary>
+    public static bool OpensOnItsOwn(Guid guid)
+    {
+        string ext = Path.GetExtension(EditorAssetBackend.Instance?.GetEntry(guid)?.Path ?? "").ToLowerInvariant();
+        return ext != ".prefab" && s_doubleClickHandlers.ContainsKey(ext);
+    }
+
     #endregion
 }
