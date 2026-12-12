@@ -128,6 +128,7 @@ public class TreePrototype
 /// Changing the resolution, size, height, layer count or detail count builds it again from its finest samples.
 /// </summary>
 [CreateAssetMenu("Terrain Data", Extension = ".terraindata", Order = 3)]
+[MovedFrom("Prowl.Runtime")]
 public sealed class TerrainData : Asset, ISerializable
 {
     private const int FormatVersion = 2;
@@ -685,7 +686,7 @@ public sealed class TerrainData : Asset, ISerializable
         _terrain = null;
     }
 
-    protected internal override long EstimateBytes() => _bytes;
+    protected override long EstimateBytes() => _bytes;
 
     #region Serialization
 

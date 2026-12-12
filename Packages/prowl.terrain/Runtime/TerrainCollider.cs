@@ -18,6 +18,7 @@ namespace Prowl.Runtime;
 [RequireComponent(typeof(TerrainComponent))]
 [AddComponentMenu("Physics/Colliders/Terrain Collider")]
 [ComponentIcon("\uf6fc")] // Mountain
+[MovedFrom("Prowl.Runtime")]
 public class TerrainCollider : Component, ITerrainHeightProvider
 {
     private TerrainComponent _terrain;
@@ -89,8 +90,8 @@ public class TerrainCollider : Component, ITerrainHeightProvider
         // Local bounds spanning the full possible height range (sculpting can never leave them), moved to
         // where the terrain sits.
         _worldBounds = new JBoundingBox(
-            (new Float3(0, -data.Height * 0.1f, 0) + position).ToJitter(),
-            (new Float3(data.Size, data.Height, data.Size) + position).ToJitter());
+            new JVector(position.X, position.Y - data.Height * 0.1f, position.Z),
+            new JVector(position.X + data.Size, position.Y + data.Height, position.Z + data.Size));
     }
 
     /// <summary>Height in terrain-local units. Placement and scale come from <see cref="LocalToWorld"/>.</summary>

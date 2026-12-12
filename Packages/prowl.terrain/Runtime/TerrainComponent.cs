@@ -25,6 +25,7 @@ namespace Prowl.Runtime.Terrain;
 [ExecuteAlways]
 [AddComponentMenu("Terrain/Terrain")]
 [ComponentIcon("")] // Mountain
+[MovedFrom("Prowl.Runtime")]
 public class TerrainComponent : Component, IRenderSync
 {
     public TerrainData? Data;
@@ -273,8 +274,8 @@ public class TerrainComponent : Component, IRenderSync
                 MinHeight = p.MinHeight,
                 MaxHeight = p.MaxHeight,
                 NoiseSize = p.NoiseSize,
-                HealthyColor = p.HealthyColor.ToFloat4(),
-                DryColor = p.DryColor.ToFloat4(),
+                HealthyColor = new Float4(p.HealthyColor.R, p.HealthyColor.G, p.HealthyColor.B, p.HealthyColor.A),
+                DryColor = new Float4(p.DryColor.R, p.DryColor.G, p.DryColor.B, p.DryColor.A),
                 RootColor = new Float3(p.RootColor.R, p.RootColor.G, p.RootColor.B),
                 TipColor = new Float3(p.TipColor.R, p.TipColor.G, p.TipColor.B),
                 GroundTint = p.GroundTint,
@@ -391,7 +392,7 @@ public class TerrainComponent : Component, IRenderSync
             return null;
         }
         mesh.Upload();
-        return mesh.GpuIfLoaded;
+        return mesh.GpuMesh;
     }
 
     #endregion

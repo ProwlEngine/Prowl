@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ProwlAssemblyFolder>Runtime</ProwlAssemblyFolder>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Prowl.Runtime.Test" />
+  </ItemGroup>
+  <Import Project="../../Prowl.Package.targets" />
+</Project>
