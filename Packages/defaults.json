@@ -5,6 +5,7 @@
     "prowl.graph-editor":     { "core": true },
     "prowl.sprite-editor":    {},
     "prowl.lightmapper":      {},
+    "prowl.modeling":         {},
     "prowl.csg":              {},
     "prowl.csg.editor":       {},
     "prowl.animation.editor": { "core": true },

@@ -14,6 +14,7 @@
     <Project Path="Packages/prowl.graph-editor/.build/Prowl.GraphEditor.csproj" />
     <Project Path="Packages/prowl.sprite-editor/.build/Prowl.SpriteEditor.csproj" />
     <Project Path="Packages/prowl.lightmapper/.build/Prowl.Lightmapper.csproj" />
+    <Project Path="Packages/prowl.modeling/.build/Prowl.Modeling.csproj" />
     <Project Path="Packages/prowl.navigation/.build/Prowl.Navigation.Editor.csproj" />
     <Project Path="Packages/prowl.navigation/.build/Prowl.Navigation.csproj" />
     <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.Editor.csproj" />
