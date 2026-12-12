@@ -122,6 +122,19 @@ public class PackageManagerFacadeTests : IDisposable
     }
 
     [Fact]
+    public void ExtrasPulledInThroughEachOtherGetOneNoteNamingWhatAskedForThem()
+    {
+        Publish("com.b.base", "1.0.0");
+        Publish("com.b.mid", "1.0.0", Dep("com.b.base", "1.0.0"));
+        Publish("com.b.top", "1.0.0", Dep("com.b.mid", "1.0.0") + "," + Dep("com.b.base", "1.0.0"));
+        Publish("com.b.app", "1.0.0", Dep("com.b.top", "1.0.0"));
+
+        PackageOperation add = Run(_manager.Add("fake:com.b.app", "1.0.0"));
+
+        Assert.Equal(["Also installed 3 packages, which com.b.app needs: com.b.base, com.b.mid, com.b.top."], add.Notes);
+    }
+
+    [Fact]
     public void RestoreAfterAPulledVersionBumpInstallsTheNewVersionWithoutAsking()
     {
         PullLibBump();
