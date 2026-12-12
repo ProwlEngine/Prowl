@@ -19,6 +19,7 @@
     <Project Path="Packages/prowl.particles/.build/Prowl.Particles.Editor.csproj" />
     <Project Path="Packages/prowl.particles/.build/Prowl.Particles.csproj" />
     <Project Path="Packages/prowl.xr/.build/Prowl.XR.Editor.csproj" />
+    <Project Path="Packages/prowl.xr/.build/Prowl.XR.InputEditorBridge.csproj" />
     <Project Path="Packages/prowl.xr/.build/Prowl.XR.csproj" />
     <Project Path="Packages/prowl.ui/.build/Prowl.UI.Editor.csproj" />
     <Project Path="Packages/prowl.ui/.build/Prowl.UI.csproj" />
