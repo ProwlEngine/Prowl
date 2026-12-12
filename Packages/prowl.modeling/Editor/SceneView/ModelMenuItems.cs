@@ -1,12 +1,18 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
 using Prowl.Editor.Core;
 using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.Modeling;
+using Prowl.Editor.Prefabs;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.Rosetta;
+using Prowl.Runtime;
 
 namespace Prowl.Editor.GUI.SceneView;
 
@@ -26,6 +32,14 @@ internal static class ModelMenuItems
 
         if (!IsolatedWorld.IsOpen && ModelEditingMode.CanEditAsModel(target.Selected))
             builder.Item(Loc.Get("model.edit_as_model"), () => ModelEditingMode.EditAsModel(target.Selected, target.Clicked), icon: EditorIcons.Shapes);
+
+        List<GameObject> roots = [.. target.Selected.Where(g => g.IsValid() && g.IsPrefabInstance)
+            .Select(g => PrefabUtility.GetPrefabInstanceRoot(g) is { } root && root.IsValid() ? root : g).Distinct()];
+        if (roots.Count == 1 && ModelEditingMode.IsModelAsset(roots[0].PrefabAssetId))
+        {
+            Guid asset = roots[0].PrefabAssetId;
+            builder.Item(Loc.Get("model.open_model"), () => ModelEditingMode.Open(asset), icon: EditorIcons.PenToSquare);
+        }
     }
 
     [ContextMenuItems]

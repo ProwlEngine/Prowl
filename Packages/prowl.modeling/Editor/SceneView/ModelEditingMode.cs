@@ -583,6 +583,17 @@ public static class ModelEditingMode
         public override (string Title, string Body) UnsavedQuestion
             => (Loc.Get("dialog.unsaved_model"), Loc.Get("dialog.unsaved_model_body", new { name = Name }));
 
+        // A model saves model objects and nothing else
+        public override bool AllowsComponents => false;
+
+        public override bool ShowsCursor => true;
+
+        public override bool BuildCreateMenu(OrigamiUI.ContextBuilder builder)
+        {
+            ModelEditingMode.BuildCreateMenu(builder);
+            return true;
+        }
+
         // What the file held when last read or written, to tell its own saves from changes made outside
         private byte[]? _known;
 
