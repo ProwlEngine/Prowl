@@ -3,12 +3,10 @@ using System.Linq;
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.GUI.SceneView;
-using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
 using Prowl.Runtime;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
-using Prowl.Runtime.Terrain;
 using Prowl.Vector;
 
 namespace Prowl.Editor.GUI;
@@ -73,24 +71,6 @@ internal static class DefaultGameObjectCreators
         LineRenderer line = go.AddComponent<LineRenderer>();
         line.Material = AssetDatabase.Get<Material>(BuiltInAssets.GuidFor(DefaultMaterial.Line));
         line.Points = [Float3.Zero, new Float3(0, 0, 1)];
-    }
-
-    [MenuItem("GameObject/3D Object/Terrain", priority: 25, Icon = EditorIcons.Mountain, Separator = true)]
-    static void CreateTerrain()
-    {
-        GameObject go = HierarchyPanel.CreateGameObject("Terrain", MenuContext.ActiveGameObject);
-        TerrainComponent terrain = go.AddComponent<TerrainComponent>();
-        go.AddComponent<TerrainCollider>();
-
-        var terrainData = new TerrainData();
-        terrain.Data = terrainData;
-
-        EditorAssetBackend? db = EditorAssetBackend.Instance;
-        if (db != null)
-        {
-            string name = AssetCreateMenu.FindUniqueName(Project.Current.AssetsPath, "New Terrain Data", ".terraindata");
-            db.CreateAsset(terrainData, name);
-        }
     }
 
     [MenuItem("GameObject/2D Object/Sprite", priority: 30, Icon = EditorIcons.Image)]
