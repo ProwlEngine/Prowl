@@ -74,13 +74,17 @@ public static class Verifier
                 string relative = Path.GetRelativePath(p.Folder, file).Replace('\\', '/');
                 if (relative.StartsWith("Editor/", StringComparison.Ordinal) && !definition.IsEditorOnly)
                     Fail($"{relative} must set IncludePlatforms: [Editor].");
+                foreach (string required in definition.Requires.Where(r => !byName.ContainsKey(r)))
+                    Fail($"{relative} requires {required}, which is not in the repository.");
+                foreach (string define in definition.DefineConstraints.Where(d => d.TrimStart('!').StartsWith("PACKAGE_", StringComparison.Ordinal)))
+                    Fail($"{relative} names {define} in defineConstraints. List the package in requires instead.");
 
                 foreach (string reference in definition.References)
                 {
                     if (!owners.TryGetValue(reference, out var owner)) { Fail($"{relative} references {reference}, which no package holds."); continue; }
                     if (owner.Package != p && !info.Dependencies.ContainsKey(owner.Package.Info.Name)
-                        && !definition.DefineConstraints.Contains(PackageInfo.DefineOf(owner.Package.Info.Name)))
-                        Fail($"{relative} references {reference} without depending on {owner.Package.Info.Name} or naming {PackageInfo.DefineOf(owner.Package.Info.Name)} in defineConstraints.");
+                        && !definition.Requires.Contains(owner.Package.Info.Name, StringComparer.OrdinalIgnoreCase))
+                        Fail($"{relative} references {reference} without depending on {owner.Package.Info.Name} or listing it in requires.");
                     if (!definition.IsEditorOnly && !info.IsEditorOnly && owner.Definition.IsEditorOnly)
                         Fail($"{relative} is a runtime assembly and references the editor assembly {reference}.");
                 }
