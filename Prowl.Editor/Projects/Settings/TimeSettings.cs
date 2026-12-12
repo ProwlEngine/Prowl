@@ -18,7 +18,7 @@ public class TimeSettings : ProjectSettingsBase
     /// <summary> The default time scale applied on startup. Range 0 to 10. A value of 1 represents normal speed. </summary>
     public float DefaultTimeScale = 1f;
 
-    public override void Apply()
+    protected override void OnApply()
     {
         Runtime.Time.FixedDeltaTime = FixedTimestep;
         Runtime.Time.MaxFixedIterations = MaxFixedIterations;

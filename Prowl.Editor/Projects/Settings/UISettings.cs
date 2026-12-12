@@ -15,7 +15,7 @@ public class UISettings : ProjectSettingsBase
     /// <summary>Screen shapes layers can style differently for, by aspect ratio or size. Layers refer to them by id.</summary>
     public List<NamedBreakpoint> Breakpoints = ScreenBreakpoints.Defaults();
 
-    public override void Apply() => ScreenBreakpoints.All = Breakpoints;
+    protected override void OnApply() => ScreenBreakpoints.All = Breakpoints;
 
     public override void ResetToDefaults() => Breakpoints = ScreenBreakpoints.Defaults();
 

@@ -23,7 +23,18 @@ public enum SerializerType { Standard, Echo }
 public abstract class ProjectSettingsBase
 {
     public virtual bool DrawInProjectSettingsPanel => true;
-    public virtual void Apply() { }
+
+    /// <summary>Raised after any settings object is applied, at load and after each change.</summary>
+    public static event System.Action<ProjectSettingsBase>? Applied;
+
+    /// <summary>Pushes the values into the engine and editor, then raises <see cref="Applied"/>.</summary>
+    public void Apply()
+    {
+        OnApply();
+        Applied?.Invoke(this);
+    }
+
+    protected virtual void OnApply() { }
     public virtual void ResetToDefaults() { }
     /// <summary> Draws the settings UI inside the Project Settings panel. paper is the Origami Paper to draw into, width is the available content width. </summary>
     public abstract void OnGUI(Paper paper, float width);

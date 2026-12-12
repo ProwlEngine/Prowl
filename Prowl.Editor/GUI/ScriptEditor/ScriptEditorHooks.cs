@@ -31,8 +31,8 @@ internal static class ScriptEditorHooks
         EditorAssetBackend.OnAssetMoved += ScriptRenames.OnAssetMoved;
         ScriptAssemblyManager.CompileFinished -= OnCompiled;
         ScriptAssemblyManager.CompileFinished += OnCompiled;
-        CodeStyleSettings.Applied -= OnCodeStyle;
-        CodeStyleSettings.Applied += OnCodeStyle;
+        ProjectSettingsBase.Applied -= OnSettingsApplied;
+        ProjectSettingsBase.Applied += OnSettingsApplied;
     }
 
     private static bool Open(string path, int line, int column)
@@ -44,5 +44,8 @@ internal static class ScriptEditorHooks
 
     private static void OnCompiled(ScriptAssemblyManager.CompileReport report) => ScriptWorkspaces.Refresh();
 
-    private static void OnCodeStyle(CodeStyleSettings style) => ScriptWorkspaces.SetStyle(style.ApplyTo);
+    private static void OnSettingsApplied(ProjectSettingsBase settings)
+    {
+        if (settings is CodeStyleSettings style) ScriptWorkspaces.SetStyle(style.ApplyTo);
+    }
 }

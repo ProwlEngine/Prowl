@@ -66,13 +66,9 @@ public class CodeStyleSettings : ProjectSettingsBase
     private const string BlockStart = "# Prowl code style begin";
     private const string BlockEnd = "# Prowl code style end";
 
-    /// <summary>Raised when these settings are applied, at load and after each change.</summary>
-    public static event Action<CodeStyleSettings>? Applied;
-
-    public override void Apply()
+    protected override void OnApply()
     {
         RoslynScriptBackend.DiagnosticOverrides = [.. DiagnosticOptions()];
-        Applied?.Invoke(this);
         if (WriteEditorConfig && Project.Current is { } project) WriteEditorConfigFile(project.RootPath);
     }
 

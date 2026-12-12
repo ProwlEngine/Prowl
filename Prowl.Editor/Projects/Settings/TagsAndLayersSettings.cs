@@ -22,7 +22,7 @@ public class TagsAndLayersSettings : ProjectSettingsBase
     public List<SortingLayerInfo> SortingLayers = CopyOf(TagLayerManager.SortingLayers);
 
     /// <summary> Applies the current tag and layer settings to TagLayerManager. </summary>
-    public override void Apply()
+    protected override void OnApply()
     {
         TagLayerManager.Tags = [with(Tags)];
         Array.Copy(Layers, TagLayerManager.Layers, Math.Min(Layers.Length, TagLayerManager.Layers.Length));

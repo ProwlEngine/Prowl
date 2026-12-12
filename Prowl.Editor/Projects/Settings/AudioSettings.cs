@@ -30,7 +30,7 @@ public class AudioSettings : ProjectSettingsBase
     private static readonly int[] s_bufferSizes = [256, 512, 1024, 2048, 4096];
 
     /// <summary> Applies the current settings to the audio context, updating the master volume and reopening the device if parameters changed. </summary>
-    public override void Apply()
+    protected override void OnApply()
     {
         AudioContext.MasterVolume = GlobalVolume;
 
