@@ -1957,7 +1957,7 @@ public class ProjectPanel : DockPanel
         if (type == null) return EditorIcons.File;
         if (typeof(Runtime.Resources.Mesh).IsAssignableFrom(type)) return EditorIcons.VectorSquare;
         if (typeof(Runtime.Resources.Material).IsAssignableFrom(type)) return EditorIcons.Palette;
-        if (typeof(AnimationClip).IsAssignableFrom(type)) return EditorIcons.Film;
+        if (type.Name == "AnimationClip") return EditorIcons.Film;
         if (typeof(Runtime.Resources.Texture2D).IsAssignableFrom(type)) return EditorIcons.FileImage;
         return EditorIcons.File;
     }
