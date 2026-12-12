@@ -22,7 +22,7 @@ public abstract class IsolatedSession
     public Scene? World { get; internal set; }
 
     /// <summary>Whether the session has unsaved changes. Its own flag, so the scene's is left as it was.</summary>
-    public bool IsDirty { get; internal set; }
+    public bool IsDirty { get; set; }
 
     /// <summary>What is being edited, for the hierarchy, the undo history and messages.</summary>
     public abstract string Name { get; }
@@ -65,7 +65,7 @@ public static class IsolatedWorld
 
     internal static event Action<IsolatedSession>? SessionSaved;
 
-    internal static void MarkSaved(IsolatedSession session)
+    public static void MarkSaved(IsolatedSession session)
     {
         session.IsDirty = false;
         SessionSaved?.Invoke(session);
@@ -126,7 +126,7 @@ public static class IsolatedWorld
     /// Makes a session current over a world already built and active, the edit world asleep under it. Its own undo history
     /// starts empty, the edit world's parked until it ends.
     /// </summary>
-    internal static void Begin(IsolatedSession session, Scene world, Scene editWorld)
+    public static void Begin(IsolatedSession session, Scene world, Scene editWorld)
     {
         session.World = world;
         session.IsDirty = false;
@@ -136,7 +136,7 @@ public static class IsolatedWorld
     }
 
     /// <summary>Destroys the session's world and wakes the edit world underneath, refreshing instances of prefabs imported meanwhile.</summary>
-    internal static void CloseWorld(IsolatedSession session)
+    public static void CloseWorld(IsolatedSession session)
     {
         Scene? world = session.World;
         session.World = null;
@@ -146,7 +146,7 @@ public static class IsolatedWorld
     }
 
     /// <summary>Ends the session: the edit world's undo history comes back, which still resolves as it never changed.</summary>
-    internal static void End(IsolatedSession session)
+    public static void End(IsolatedSession session)
     {
         if (!ReferenceEquals(Current, session)) return;
         Current = null;
@@ -160,7 +160,7 @@ public static class IsolatedWorld
     /// Adds the editor only camera and light a session's world is seen with: hidden, never saved, and the camera backed
     /// off along its tilt far enough to take in what is framed.
     /// </summary>
-    internal static void AddViewingRig(Scene world, GameObject? framed, string prefix)
+    public static void AddViewingRig(Scene world, GameObject? framed, string prefix)
     {
         var camGo = new GameObject($"{prefix} Camera")
         {
