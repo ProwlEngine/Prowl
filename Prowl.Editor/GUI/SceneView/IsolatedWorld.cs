@@ -36,6 +36,15 @@ public abstract class IsolatedSession
     /// <summary>The title and body of the question asked before unsaved changes are left.</summary>
     public abstract (string Title, string Body) UnsavedQuestion { get; }
 
+    /// <summary>Whether components can be added to objects while the session runs.</summary>
+    public virtual bool AllowsComponents => true;
+
+    /// <summary>Whether the scene view shows the 3D cursor even when it is not the pivot.</summary>
+    public virtual bool ShowsCursor => false;
+
+    /// <summary>Fills the create menu in place of the GameObject menu. False leaves that in place.</summary>
+    public virtual bool BuildCreateMenu(ContextBuilder builder) => false;
+
     /// <summary>Writes what is being edited. True when it was written.</summary>
     public abstract bool Save();
 

@@ -341,7 +341,7 @@ public class InspectorPanel : DockPanel
     {
         if (!DragDrop.IsDragging && !DragDrop.IsDropFrame) return;
         if (DragDrop.Payload is not AssetDragPayload payload) return;
-        if (!ScriptComponentResolver.IsScriptAsset(payload) || ModelEditingMode.IsEditing) return;
+        if (!ScriptComponentResolver.IsScriptAsset(payload) || IsolatedWorld.Current is { AllowsComponents: false }) return;
         if (Selection.ActiveObject is not GameObject) return;
 
         var gos = Selection.GetSelected<GameObject>().Where(g => g.IsValid()).ToList();
