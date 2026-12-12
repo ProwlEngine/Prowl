@@ -138,7 +138,7 @@ public abstract class Collider : Component
     /// rewrites the body's own Transform every step, so including it would rebuild the shapes of every
     /// moving body every frame, while the offset between collider and body has not changed at all.
     /// </summary>
-    internal static uint ComputeTransformVersion(Transform from, Transform stopAt)
+    public static uint ComputeTransformVersion(Transform from, Transform stopAt)
     {
         uint v = 17;
         for (Transform t = from; t != null && t != stopAt; t = t.Parent)
