@@ -3,6 +3,8 @@
   <!-- Puts the default packages beside the editor, so a new project restores with no network. -->
   <PropertyGroup>
     <ProwlVerifyArgs>--editor</ProwlVerifyArgs>
+    <!-- Verify compiles every package as the editor would, and keeps the dlls for the bundle. -->
+    <ProwlEmitPackageAssemblies>true</ProwlEmitPackageAssemblies>
     <ProwlBundleArgs Condition="'$(ProwlRequireReleasedPackages)' == 'true'">--require-released</ProwlBundleArgs>
   </PropertyGroup>
 
@@ -15,12 +17,20 @@
     </ItemGroup>
   </Target>
 
-  <Target Name="ProwlBundlePackages" AfterTargets="Build" DependsOnTargets="ProwlVerifyPackages">
-    <Exec Command="$(ProwlPkg) bundle --repo &quot;$(ProwlRoot).&quot; --out &quot;$(OutDir)Packages&quot; $(ProwlBundleArgs)" />
+  <Target Name="ProwlPackageAssembliesDir" BeforeTargets="ProwlVerifyPackages">
+    <PropertyGroup>
+      <ProwlPackageAssembliesDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'packages'))</ProwlPackageAssembliesDir>
+    </PropertyGroup>
+    <!-- A verify from before dlls were kept is up to date, and left none. -->
+    <Delete Files="$(IntermediateOutputPath)packages.verified" Condition="!Exists('$(ProwlPackageAssembliesDir)')" />
   </Target>
 
-  <Target Name="ProwlPublishPackages" AfterTargets="Publish">
-    <Exec Command="$(ProwlPkg) bundle --repo &quot;$(ProwlRoot).&quot; --out &quot;$(PublishDir)Packages&quot; $(ProwlBundleArgs)" />
+  <Target Name="ProwlBundlePackages" AfterTargets="Build" DependsOnTargets="ProwlPackageAssembliesDir;ProwlVerifyPackages">
+    <Exec Command="$(ProwlPkg) bundle --repo &quot;$(ProwlRoot).&quot; --out &quot;$(OutDir)Packages&quot; --assemblies &quot;$(ProwlPackageAssembliesDir).&quot; $(ProwlBundleArgs)" />
+  </Target>
+
+  <Target Name="ProwlPublishPackages" AfterTargets="Publish" DependsOnTargets="ProwlPackageAssembliesDir">
+    <Exec Command="$(ProwlPkg) bundle --repo &quot;$(ProwlRoot).&quot; --out &quot;$(PublishDir)Packages&quot; --assemblies &quot;$(ProwlPackageAssembliesDir).&quot; $(ProwlBundleArgs)" />
   </Target>
 
 </Project>
