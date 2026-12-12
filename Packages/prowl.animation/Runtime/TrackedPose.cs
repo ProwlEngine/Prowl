@@ -6,6 +6,7 @@ using Prowl.Vector;
 namespace Prowl.Runtime;
 
 /// <summary>A pose followed from step to step, with how fast it moved over the last step and the one before.</summary>
+[MovedFrom("Prowl.Runtime")]
 internal struct TrackedPose
 {
     public Float3 Position, LastPosition;

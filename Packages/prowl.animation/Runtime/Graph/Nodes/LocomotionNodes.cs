@@ -5,6 +5,7 @@ using Prowl.Motion;
 
 namespace Prowl.Runtime.AnimationNodes;
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class CharacterMotionNode : AnimationGraphNode
 {
     private readonly ChoiceSetting<CharacterMotionValue> _read = Choice("Read", CharacterMotionValue.Speed);
@@ -24,6 +25,7 @@ public sealed class CharacterMotionNode : AnimationGraphNode
         => ctx.Graph.AddCharacterMotion(r.Get(_read), r.Get(_smoothing));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class FootGroundingNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _leftY = NumberInput("Left Y"), _rightY = NumberInput("Right Y"), _weight = NumberInput("Weight");
@@ -59,6 +61,7 @@ public sealed class FootGroundingNode : AnimationGraphNode
         });
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class FootLockNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _locked = FlagInput("Locked", optional: false);
@@ -74,6 +77,7 @@ public sealed class FootLockNode : AnimationGraphNode
         => ctx.Graph.AddFootLock(ctx.Input(r, _pose), ctx.BoneId(r, _upper), ctx.BoneId(r, _mid), ctx.BoneId(r, _end), ctx.Input(r, _locked));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class OrientationWarpNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _direction = VectorInput("Direction"), _degrees = NumberInput("Degrees", optional: false);
@@ -107,6 +111,7 @@ public enum WarpSteering
     Angle,
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class RootMotionFilterNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput();
@@ -134,6 +139,7 @@ public sealed class RootMotionFilterNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class StrideWarpNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _speed = NumberInput("Speed", optional: false);
@@ -155,6 +161,7 @@ public sealed class StrideWarpNode : AnimationGraphNode
         });
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class TargetWarpNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _displacement = VectorInput("Displacement");
@@ -172,6 +179,7 @@ public sealed class TargetWarpNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class TurnWarpNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _degrees = NumberInput("Degrees", optional: false);

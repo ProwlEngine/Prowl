@@ -5,6 +5,7 @@ using Prowl.Motion;
 
 namespace Prowl.Runtime.AnimationNodes;
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class InertialBlendNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _trigger = FlagInput("Trigger");
@@ -20,6 +21,7 @@ public sealed class InertialBlendNode : AnimationGraphNode
         => ctx.Graph.AddInertialBlend(ctx.Input(r, _pose), r.Get(_seconds), ctx.Input(r, _trigger));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class MirrorNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _enabled = FlagInput("Enabled");
@@ -33,6 +35,7 @@ public sealed class MirrorNode : AnimationGraphNode
         => ctx.Graph.AddMirror(ctx.Input(r, _pose), ctx.Input(r, _enabled));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class PassthroughNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput();
@@ -46,6 +49,7 @@ public sealed class PassthroughNode : AnimationGraphNode
         => ctx.Graph.AddPassthrough(ctx.Input(r, _pose));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class PoseSmoothingNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput();
@@ -61,6 +65,7 @@ public sealed class PoseSmoothingNode : AnimationGraphNode
         => ctx.Graph.AddPoseSmoothing(ctx.Input(r, _pose), ctx.Get(r, _halfLife));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class PoseSnapshotNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _hold = FlagInput("Hold", optional: false);
@@ -74,6 +79,7 @@ public sealed class PoseSnapshotNode : AnimationGraphNode
         => ctx.Graph.AddPoseSnapshot(ctx.Input(r, _pose), ctx.Input(r, _hold));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class SpeedScaleNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput();

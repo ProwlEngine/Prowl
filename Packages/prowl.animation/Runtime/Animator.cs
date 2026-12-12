@@ -17,6 +17,7 @@ using MotionSkeleton = Prowl.Motion.Skeleton;
 namespace Prowl.Runtime;
 
 /// <summary>Plays clips with cross fades, or an animation graph, on a rig. Runs between Update and LateUpdate.</summary>
+[MovedFrom("Prowl.Runtime")]
 [AddComponentMenu("Animation/Animator")]
 [ComponentIcon("")] // Film
 public class Animator : Component

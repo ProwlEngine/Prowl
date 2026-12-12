@@ -9,6 +9,7 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime.AnimationNodes;
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class CachedValueNode : AnimationGraphNode
 {
     private readonly InputPin _value = NumberInput("Value", optional: false), _sample = FlagInput("Sample");
@@ -26,6 +27,7 @@ public sealed class CachedValueNode : AnimationGraphNode
         => ctx.Graph.AddCachedValue(ctx.Input(r, _value), ctx.Input(r, _sample), r.Get(_mode));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class ConstBoolNode : AnimationGraphNode
 {
     private readonly FlagSetting _value = Toggle("Value");
@@ -41,6 +43,7 @@ public sealed class ConstBoolNode : AnimationGraphNode
         => ctx.Graph.AddConstBool(r.Get(_value));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class ConstFloatNode : AnimationGraphNode
 {
     private readonly NumberSetting _value = Number("Value");
@@ -56,6 +59,7 @@ public sealed class ConstFloatNode : AnimationGraphNode
         => ctx.Graph.AddConstFloat(r.Get(_value));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class ConstIdNode : AnimationGraphNode
 {
     private readonly TextSetting _value = Name("Value");
@@ -71,6 +75,7 @@ public sealed class ConstIdNode : AnimationGraphNode
         => ctx.Graph.AddConstId(ctx.Id(r, _value));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class ConstIntNode : AnimationGraphNode
 {
     private readonly IntegerSetting _value = Count("Value");
@@ -86,6 +91,7 @@ public sealed class ConstIntNode : AnimationGraphNode
         => ctx.Graph.AddConstInt(r.Get(_value));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class ConstVectorNode : AnimationGraphNode
 {
     private readonly VectorSetting _value = new("Value");
@@ -101,6 +107,7 @@ public sealed class ConstVectorNode : AnimationGraphNode
         => ctx.Graph.AddConstVector(r.Get(_value));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class CurveNode : AnimationGraphNode
 {
     private readonly InputPin _value = NumberInput("Value", optional: false);
@@ -118,6 +125,7 @@ public sealed class CurveNode : AnimationGraphNode
         => ctx.Curve(r, _curve) is { } shape ? ctx.Graph.AddCurve(ctx.Input(r, _value), shape) : ctx.Input(r, _value);
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class FloatAngleNode : AnimationGraphNode
 {
     private readonly InputPin _degrees = NumberInput("Degrees", optional: false);
@@ -135,6 +143,7 @@ public sealed class FloatAngleNode : AnimationGraphNode
         => ctx.Graph.AddFloatAngleMath(ctx.Input(r, _degrees), r.Get(_op));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class FloatCompareNode : AnimationGraphNode
 {
     private readonly InputPin _a = NumberInput("A", optional: false), _b = NumberInput("B", optional: false);
@@ -152,6 +161,7 @@ public sealed class FloatCompareNode : AnimationGraphNode
         => ctx.Graph.AddFloatCompare(ctx.Input(r, _a), ctx.Input(r, _b), r.Get(_op));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class FloatEaseNode : AnimationGraphNode
 {
     private readonly InputPin _value = NumberInput("Value", optional: false);
@@ -171,6 +181,7 @@ public sealed class FloatEaseNode : AnimationGraphNode
         => ctx.Graph.AddFloatEase(ctx.Input(r, _value), r.Get(_seconds), r.Get(_easing), r.Get(_useStart), r.Get(_startValue));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class FloatMathNode : AnimationGraphNode
 {
     private readonly InputPin _a = NumberInput("A", optional: false), _b = NumberInput("B", optional: false);
@@ -193,6 +204,7 @@ public sealed class FloatMathNode : AnimationGraphNode
         : ctx.Graph.AddFloatMath(ctx.Input(r, _a), ctx.Input(r, _b), r.Get(_op));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class FloatRangeNode : AnimationGraphNode
 {
     private readonly InputPin _value = NumberInput("Value", optional: false);
@@ -211,6 +223,7 @@ public sealed class FloatRangeNode : AnimationGraphNode
         => ctx.Graph.AddFloatRangeComparison(ctx.Input(r, _value), r.Get(_min), r.Get(_max), r.Get(_inclusive));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class FloatRemapNode : AnimationGraphNode
 {
     private readonly InputPin _value = NumberInput("Value", optional: false);
@@ -233,6 +246,7 @@ public sealed class FloatRemapNode : AnimationGraphNode
         });
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class FloatSpringNode : AnimationGraphNode
 {
     private readonly InputPin _value = NumberInput("Value", optional: false);
@@ -250,6 +264,7 @@ public sealed class FloatSpringNode : AnimationGraphNode
         => ctx.Graph.AddFloatSpring(ctx.Input(r, _value), r.Get(_frequency), r.Get(_damping));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class IdComparisonNode : AnimationGraphNode
 {
     private readonly InputPin _name = NameInput("Name");
@@ -268,6 +283,7 @@ public sealed class IdComparisonNode : AnimationGraphNode
         => ctx.Graph.AddIdComparison(ctx.Input(r, _name), r.Get(_comparison), ctx.Ids(r, _names));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class IdToFloatNode : AnimationGraphNode
 {
     private readonly InputPin _name = NameInput("Name");
@@ -295,6 +311,7 @@ public sealed class IdToFloatNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class LogicNode : AnimationGraphNode
 {
     private readonly InputPin _a = FlagInput("A", optional: false), _b = FlagInput("B", optional: false);
@@ -320,6 +337,7 @@ public sealed class LogicNode : AnimationGraphNode
         };
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class NoiseNode : AnimationGraphNode
 {
     private readonly NumberSetting _frequency = Number("Frequency", 1f), _amplitude = Number("Amplitude", 1f);
@@ -336,6 +354,7 @@ public sealed class NoiseNode : AnimationGraphNode
         => ctx.Graph.AddNoise(r.Get(_frequency), r.Get(_amplitude), (uint)r.Get(_seed), r.Get(_octaves));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class ParameterNode : AnimationGraphNode
 {
     /// <summary>The parameter read, which a Virtual Parameter names the same way.</summary>
@@ -370,6 +389,7 @@ public sealed class ParameterNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class PickNumberNode : AnimationGraphNode
 {
     private readonly InputPin _condition = FlagInput("Condition", optional: false, variadic: true), _value = NumberInput("Value", variadic: true);
@@ -404,6 +424,7 @@ public sealed class PickNumberNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class TargetInfoNode : AnimationGraphNode
 {
     private readonly InputPin _target = TargetInput();
@@ -461,6 +482,7 @@ public enum TargetField
     DeltaOrientationZ,
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class TargetOffsetNode : AnimationGraphNode
 {
     private readonly InputPin _target = TargetInput();
@@ -478,6 +500,7 @@ public sealed class TargetOffsetNode : AnimationGraphNode
         => ctx.Graph.AddTargetOffset(ctx.Input(r, _target), Quaternion.FromEuler(r.Get(_rotation)), r.Get(_translation));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class TimerNode : AnimationGraphNode
 {
     private readonly InputPin _reset = FlagInput("Reset");
@@ -496,6 +519,7 @@ public sealed class TimerNode : AnimationGraphNode
         => ctx.Graph.AddTimer(r.Get(_loop), r.Get(_normalized), ctx.Input(r, _reset));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class VectorCreateNode : AnimationGraphNode
 {
     private readonly InputPin _x = NumberInput("X", optional: false), _y = NumberInput("Y", optional: false), _z = NumberInput("Z", optional: false);
@@ -511,6 +535,7 @@ public sealed class VectorCreateNode : AnimationGraphNode
         => ctx.Graph.AddVectorCreate(ctx.Input(r, _x), ctx.Input(r, _y), ctx.Input(r, _z));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class VectorInfoNode : AnimationGraphNode
 {
     private readonly InputPin _vector = VectorInput("Vector");
@@ -528,6 +553,7 @@ public sealed class VectorInfoNode : AnimationGraphNode
         => ctx.Graph.AddVectorInfo(ctx.Input(r, _vector), r.Get(_component));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class VectorNegateNode : AnimationGraphNode
 {
     private readonly InputPin _vector = VectorInput("Vector");
@@ -543,6 +569,7 @@ public sealed class VectorNegateNode : AnimationGraphNode
         => ctx.Graph.AddVectorNegate(ctx.Input(r, _vector));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class VirtualParameterNode : AnimationGraphNode
 {
     private readonly InputPin _value = NumberInput("Value", optional: false);

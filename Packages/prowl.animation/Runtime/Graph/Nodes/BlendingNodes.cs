@@ -8,6 +8,7 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime.AnimationNodes;
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class Blend1DNode : AnimationGraphNode
 {
     private readonly InputPin _parameter = NumberInput("Parameter", optional: false), _children = PoseInput("Poses", variadic: true);
@@ -30,6 +31,7 @@ public sealed class Blend1DNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class Blend2DNode : AnimationGraphNode
 {
     private readonly InputPin _x = NumberInput("X", optional: false), _y = NumberInput("Y", optional: false), _children = PoseInput("Poses", variadic: true);
@@ -52,6 +54,7 @@ public sealed class Blend2DNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class CrossfadeNode : AnimationGraphNode
 {
     private readonly InputPin _off = PoseInput("Off"), _on = PoseInput("On"), _active = FlagInput("Active", optional: false);
@@ -72,6 +75,7 @@ public sealed class CrossfadeNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class LayerBlendNode : AnimationGraphNode
 {
     private readonly InputPin _basePose = PoseInput("Base"), _layer = PoseInput("Layer", variadic: true), _weight = NumberInput("Weight", variadic: true), _mask = MaskInput("Mask", variadic: true);
@@ -95,6 +99,7 @@ public sealed class LayerBlendNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class LayerNode : AnimationGraphNode
 {
     private readonly InputPin _basePose = PoseInput("Base"), _layerPose = PoseInput("Layer"), _mask = MaskInput("Mask");
@@ -116,6 +121,7 @@ public sealed class LayerNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class MakeAdditiveNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _reference = PoseInput("Reference");
@@ -129,6 +135,7 @@ public sealed class MakeAdditiveNode : AnimationGraphNode
         => ctx.Graph.AddMakeAdditive(ctx.Input(r, _pose), ctx.Input(r, _reference));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class MuscleLayerNode : AnimationGraphNode
 {
     private readonly InputPin _basePose = PoseInput("Base"), _layerPose = PoseInput("Layer"), _weight = NumberInput("Weight"), _reference = PoseInput("Reference");
@@ -152,6 +159,7 @@ public sealed class MuscleLayerNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class VelocityBlendNode : AnimationGraphNode
 {
     private readonly InputPin _speed = NumberInput("Speed", optional: false), _children = PoseInput("Poses", variadic: true);
@@ -170,6 +178,7 @@ public sealed class VelocityBlendNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class WeightedBlendNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(variadic: true), _weight = NumberInput("Weight", variadic: true);

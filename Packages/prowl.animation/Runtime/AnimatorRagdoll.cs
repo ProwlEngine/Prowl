@@ -26,6 +26,7 @@ namespace Prowl.Runtime;
 /// animated place, both soft constraints solved with the joints and contacts. The character's own bones
 /// show the pose the puppet took, and its controller ignores the puppet.
 /// </summary>
+[MovedFrom("Prowl.Runtime")]
 internal sealed class AnimatorRagdoll
 {
     private struct Part

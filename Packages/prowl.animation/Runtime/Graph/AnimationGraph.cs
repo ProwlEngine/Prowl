@@ -14,6 +14,7 @@ using MotionSkeleton = Prowl.Motion.Skeleton;
 namespace Prowl.Runtime;
 
 /// <summary>A graph of animation nodes, stored as records and compiled into a Motion graph.</summary>
+[MovedFrom("Prowl.Runtime")]
 [CreateAssetMenu("Animation Graph", Extension = ".animgraph", Order = 1150)]
 public sealed class AnimationGraph : Asset
 {

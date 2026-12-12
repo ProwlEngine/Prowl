@@ -31,6 +31,7 @@ public enum NodeValueKind : byte
 }
 
 /// <summary>One property on a node. The kind says which field carries the value.</summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class NodeValue
 {
     public NodeValueKind Kind;
@@ -60,6 +61,7 @@ public sealed class NodeValue
 }
 
 /// <summary>One wire into a node, and what the input carries besides, such as a threshold or a weight.</summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class GraphInputRecord
 {
     /// <summary>The node id feeding this pin. Empty means nothing is wired here.</summary>
@@ -90,6 +92,7 @@ public sealed class GraphInputRecord
 }
 
 /// <summary>A node in a graph asset: what kind it is, what feeds it by id, and how it is configured.</summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class GraphNodeRecord
 {
     public string Id = string.Empty;
@@ -143,6 +146,7 @@ public sealed class GraphNodeRecord
 }
 
 /// <summary>One state of a state machine: its own nodes, owned by its id, or a graph asset.</summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class GraphStateRecord
 {
     /// <summary>Unique within the graph, and what the state's embedded nodes name as their owner.</summary>
@@ -171,6 +175,7 @@ public sealed class GraphStateRecord
 }
 
 /// <summary>A transition, which fires when the state it leaves lets go and the state it leads to wants in.</summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class GraphTransitionRecord
 {
     public string To = string.Empty;
@@ -188,6 +193,7 @@ public sealed class GraphTransitionRecord
 }
 
 /// <summary>A value the game sets on the animator each frame, which nodes read.</summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class GraphParameterRecord
 {
     public string Name = string.Empty;

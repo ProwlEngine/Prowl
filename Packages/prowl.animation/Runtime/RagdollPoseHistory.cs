@@ -13,9 +13,11 @@ namespace Prowl.Runtime;
 /// physics step samples it at any moment it has seen, so the ragdoll follows the animation exactly
 /// rather than guessing where it goes next.
 /// </summary>
+[MovedFrom("Prowl.Runtime")]
 internal sealed class RagdollPoseHistory
 {
     /// <summary>Two recorded frames around a moment, and how far between them it is.</summary>
+    [MovedFrom("Prowl.Runtime")]
     public readonly record struct Moment(int From, int To, float Along);
 
     private readonly double[] _times;

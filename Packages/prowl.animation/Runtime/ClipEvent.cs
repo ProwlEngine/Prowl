@@ -42,6 +42,7 @@ public enum ClipEventKind
 /// from the start of the clip. The kinds that need a choice keep it in <see cref="Option"/>: the foot
 /// phase, the transition rule, the target warp rule or the frame snap mode.
 /// </summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class ClipEvent
 {
     public ClipEventKind Kind;

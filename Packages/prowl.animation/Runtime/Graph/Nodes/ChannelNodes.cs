@@ -7,6 +7,7 @@ using Prowl.Motion;
 
 namespace Prowl.Runtime.AnimationNodes;
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class ChannelLayerNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _value = NumberInput("Value", variadic: true);
@@ -28,6 +29,7 @@ public sealed class ChannelLayerNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class DrivenChannelNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput();
@@ -44,6 +46,7 @@ public sealed class DrivenChannelNode : AnimationGraphNode
         => ctx.Graph.AddDrivenChannel(ctx.Input(r, _pose), ctx.BoneId(r, _bone), ctx.Id(r, _channel), r.Get(_from), r.Get(_to));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class PoseChannelNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput();

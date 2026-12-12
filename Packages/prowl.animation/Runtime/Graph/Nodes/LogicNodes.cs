@@ -7,6 +7,7 @@ using Prowl.Motion;
 
 namespace Prowl.Runtime.AnimationNodes;
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class ConditionSelectorNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(variadic: true), _condition = FlagInput("Condition", variadic: true);
@@ -27,6 +28,7 @@ public sealed class ConditionSelectorNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class RandomSelectorNode : AnimationGraphNode
 {
     private readonly InputPin _children = PoseInput("Poses", variadic: true);
@@ -54,6 +56,7 @@ public sealed class RandomSelectorNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class SelectorNode : AnimationGraphNode
 {
     private readonly InputPin _index = IntegerInput("Index", optional: false), _children = PoseInput("Poses", variadic: true);
@@ -70,6 +73,7 @@ public sealed class SelectorNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class SequenceNode : AnimationGraphNode
 {
     private readonly InputPin _children = PoseInput("Poses", variadic: true);
@@ -88,6 +92,7 @@ public sealed class SequenceNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class StateFinishedNode : AnimationGraphNode
 {
     private readonly InputPin _machine = PoseInput("State Machine");
@@ -124,6 +129,7 @@ public enum StateDoneMeasure
     Seconds,
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class StateMachineNode : AnimationGraphNode
 {
     public StateMachineNode() : base(AnimationNodeIds.StateMachine, "State Machine", "Logic", "States and the transitions between them.") { }
@@ -204,6 +210,7 @@ public sealed class StateMachineNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class StateOutputNode : AnimationGraphNode
 {
     internal static readonly InputPin s_enter = FlagInput("Enter");
@@ -222,6 +229,7 @@ public sealed class StateOutputNode : AnimationGraphNode
         => ctx.Graph.AddPassthrough(ctx.Input(r, _pose));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class StateQueryNode : AnimationGraphNode
 {
     private readonly InputPin _machine = PoseInput("State Machine");

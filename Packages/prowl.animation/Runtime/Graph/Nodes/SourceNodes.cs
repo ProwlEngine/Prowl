@@ -11,6 +11,7 @@ using MotionGraph = Prowl.Motion.AnimationGraph;
 
 namespace Prowl.Runtime.AnimationNodes;
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class AnimationPoseNode : AnimationGraphNode
 {
     private readonly InputPin _time = NumberInput("Time", optional: false);
@@ -26,6 +27,7 @@ public sealed class AnimationPoseNode : AnimationGraphNode
         => ctx.Clip(r, _clip) is { } resolved ? ctx.Graph.AddAnimationPose(resolved, ctx.Input(r, _time)) : ctx.Graph.AddReferencePose();
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class ClipNode : AnimationGraphNode
 {
     private readonly InputPin _reverse = FlagInput("Reverse"), _restart = FlagInput("Restart");
@@ -61,6 +63,7 @@ public sealed class ClipNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class ExternalGraphSlotNode : AnimationGraphNode
 {
     private readonly InputPin _fallback = PoseInput("Fallback");
@@ -80,6 +83,7 @@ public sealed class ExternalGraphSlotNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class ExternalPoseNode : AnimationGraphNode
 {
     /// <summary>What the game finds the node by, through <see cref="Animator.GetExternalPose"/>.</summary>
@@ -105,6 +109,7 @@ public sealed class ExternalPoseNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class GraphOutputNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput();
@@ -120,6 +125,7 @@ public sealed class GraphOutputNode : AnimationGraphNode
         => ctx.Graph.AddPassthrough(ctx.Input(r, _pose));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class ReferencePoseNode : AnimationGraphNode
 {
     public ReferencePoseNode() : base(AnimationNodeIds.ReferencePose, "Reference Pose", "Sources", "The rig as it was authored.") { }
@@ -128,6 +134,7 @@ public sealed class ReferencePoseNode : AnimationGraphNode
         => ctx.Graph.AddReferencePose();
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class SubGraphNode : AnimationGraphNode
 {
     /// <summary>Whether the node plays its own nodes rather than a graph asset.</summary>
@@ -193,6 +200,7 @@ public sealed class SubGraphNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class ZeroPoseNode : AnimationGraphNode
 {
     public ZeroPoseNode() : base(AnimationNodeIds.ZeroPose, "Zero Pose", "Sources", "The additive identity: no rotation, no translation.") { }

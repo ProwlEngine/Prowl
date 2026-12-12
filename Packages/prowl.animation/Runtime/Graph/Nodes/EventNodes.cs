@@ -5,6 +5,7 @@ using Prowl.Motion;
 
 namespace Prowl.Runtime.AnimationNodes;
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class FootEventNode : AnimationGraphNode
 {
     private readonly ChoiceSetting<FootPhaseCondition> _phase = Choice("Phase", FootPhaseCondition.LeftFootDown);
@@ -20,6 +21,7 @@ public sealed class FootEventNode : AnimationGraphNode
         => ctx.Graph.AddFootEventCondition(r.Get(_phase));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class IdEventNode : AnimationGraphNode
 {
     private readonly TextSetting _names = TextList("Names");
@@ -36,6 +38,7 @@ public sealed class IdEventNode : AnimationGraphNode
         => ctx.Graph.AddIdEventCondition(ctx.Ids(r, _names), r.Get(_matchAll));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class TransitionEventNode : AnimationGraphNode
 {
     private readonly ChoiceSetting<TransitionRuleCondition> _rule = Choice("Rule", TransitionRuleCondition.AnyAllowed);

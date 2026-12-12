@@ -14,10 +14,12 @@ namespace Prowl.Runtime;
 /// Which bones, body parts and float channels a layer is allowed to drive, by name so one mask serves
 /// every rig that shares those names.
 /// </summary>
+[MovedFrom("Prowl.Runtime")]
 [CreateAssetMenu("Avatar Mask", Extension = ".mask", Order = 1200)]
 public sealed class AvatarMask : Asset
 {
     /// <summary>One bone and how much of the layer reaches it.</summary>
+    [MovedFrom("Prowl.Runtime")]
     [Serializable]
     public class BoneWeight
     {
@@ -36,6 +38,7 @@ public sealed class AvatarMask : Asset
     public List<HumanBodyPart> HumanBodyParts = [];
 
     /// <summary>One float channel, such as a blend shape, and how much of the layer reaches it.</summary>
+    [MovedFrom("Prowl.Runtime")]
     [Serializable]
     public class ChannelWeight
     {

@@ -9,6 +9,7 @@ using Prowl.Vector;
 
 namespace Prowl.Runtime.AnimationNodes;
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class AimConstraintNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _target = TargetInput();
@@ -25,6 +26,7 @@ public sealed class AimConstraintNode : AnimationGraphNode
         => ctx.Graph.AddAimConstraint(ctx.Input(r, _pose), ctx.BoneId(r, _bone), ctx.Input(r, _target), r.Get(_axis));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class CopyConstraintNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _target = TargetInput();
@@ -57,6 +59,7 @@ public enum CopySource
     Target,
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class IKRigNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _target = TargetInput(variadic: true), _weight = NumberInput("Weight", variadic: true);
@@ -79,6 +82,7 @@ public sealed class IKRigNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class LookAtNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _target = TargetInput();
@@ -95,6 +99,7 @@ public sealed class LookAtNode : AnimationGraphNode
         ctx.Get(r, _weight), ctx.Get(r, _clamp), ctx.Get(r, _body), ctx.Get(r, _head), ctx.Get(r, _eyes)));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class RagdollNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput();
@@ -180,6 +185,7 @@ public enum RagdollPinning
     Hips,
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class SpringBonesNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput();
@@ -203,6 +209,7 @@ public sealed class SpringBonesNode : AnimationGraphNode
         });
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class TwistDistributionNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput();
@@ -224,6 +231,7 @@ public sealed class TwistDistributionNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class TwoBoneIKNode : AnimationGraphNode
 {
     private readonly InputPin _pose = PoseInput(), _target = TargetInput();

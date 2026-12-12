@@ -16,6 +16,7 @@ namespace Prowl.Runtime;
 /// </summary>
 public static class RagdollBuilder
 {
+    [MovedFrom("Prowl.Runtime")]
     public sealed record Settings
     {
         public float TotalMass { get; init; } = 70f;

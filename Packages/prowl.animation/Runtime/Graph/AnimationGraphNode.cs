@@ -7,6 +7,7 @@ using System.Collections.Generic;
 namespace Prowl.Runtime;
 
 /// <summary>A kind of graph node, found by the registry. Declare pins and settings in the constructor, in saved order.</summary>
+[MovedFrom("Prowl.Runtime")]
 public abstract class AnimationGraphNode(string id, string displayName, string category, string description = "")
 {
     private readonly List<InputPin> _pins = [];

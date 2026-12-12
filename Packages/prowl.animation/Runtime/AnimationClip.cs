@@ -24,6 +24,7 @@ public enum AnimationClipKind
 }
 
 /// <summary>An animation clip: the encoded Motion clip, the rig it was authored on, and its settings.</summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class AnimationClip : Asset, ISerializable
 {
     // Serialized for the inspector's read-only field list; the asset writes its own data in Serialize.

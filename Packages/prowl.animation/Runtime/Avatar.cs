@@ -25,6 +25,7 @@ public enum AvatarRigType
 /// A rig: the skeleton a model was authored with, plus an optional humanoid mapping. The Motion avatar
 /// is built from them on first use.
 /// </summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class Avatar : Asset, ISerializable
 {
     private MotionSkeleton? _skeleton;

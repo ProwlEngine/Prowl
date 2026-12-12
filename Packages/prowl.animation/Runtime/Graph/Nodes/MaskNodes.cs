@@ -5,6 +5,7 @@ using Prowl.Motion;
 
 namespace Prowl.Runtime.AnimationNodes;
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class BoneMaskNode : AnimationGraphNode
 {
     private readonly TextSetting _bones = BoneList("Bones");
@@ -26,6 +27,7 @@ public sealed class BoneMaskNode : AnimationGraphNode
     }
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class MaskAssetNode : AnimationGraphNode
 {
     private readonly AssetSetting _mask = Asset("Mask", NodeValueKind.Mask);
@@ -41,6 +43,7 @@ public sealed class MaskAssetNode : AnimationGraphNode
         => ctx.Mask(r, _mask) is { } bones ? ctx.Graph.AddStaticBoneMask(bones) : ctx.Graph.AddFixedWeightBoneMask(1f);
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class MaskBlendNode : AnimationGraphNode
 {
     private readonly InputPin _a = MaskInput("A", optional: false), _b = MaskInput("B", optional: false), _blend = NumberInput("Blend", optional: false);
@@ -56,6 +59,7 @@ public sealed class MaskBlendNode : AnimationGraphNode
         => ctx.Graph.AddBoneMaskBlend(ctx.Input(r, _a), ctx.Input(r, _b), ctx.Input(r, _blend));
 }
 
+[MovedFrom("Prowl.Runtime")]
 public sealed class MaskSelectorNode : AnimationGraphNode
 {
     private readonly InputPin _index = IntegerInput("Index", optional: false), _masks = MaskInput("Masks", variadic: true);
