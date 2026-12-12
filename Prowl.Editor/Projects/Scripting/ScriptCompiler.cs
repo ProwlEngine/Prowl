@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -174,7 +175,7 @@ public static partial class ScriptCompiler
         return new(result, assemblies);
     }
 
-    // Compiles units in dependency order, so each can reference the ones before it.
+    // Compiles each unit once the units it references are done, so independent ones build in parallel.
     private static CompileResult CompileUnits(Project project, Packages.EditorOnlyPackages editorOnly, List<CompilationUnit> compileUnits,
         Microsoft.CodeAnalysis.CSharp.CSharpParseOptions parseOptions, Microsoft.CodeAnalysis.OptimizationLevel optimization,
         string stateSuffix, Func<CompilationUnit, string> outputPath)
@@ -185,10 +186,8 @@ public static partial class ScriptCompiler
         var output = new StringBuilder();
         var errors = new StringBuilder();
         var diagnostics = new List<CompileDiagnostic>();
-        var peerRefs = new Dictionary<string, Microsoft.CodeAnalysis.MetadataReference>(StringComparer.OrdinalIgnoreCase);
-        var peerPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        bool anyRecompiled = false;
-        int cached = 0;
+        var peerRefs = new ConcurrentDictionary<string, Microsoft.CodeAnalysis.MetadataReference>(StringComparer.OrdinalIgnoreCase);
+        var peerPaths = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var warned = new HashSet<string>();
         void Warn(string message)
         {
@@ -197,13 +196,16 @@ public static partial class ScriptCompiler
             output.AppendLine(message);
         }
         var unitsByName = compileUnits.ToDictionary(u => u.Name, StringComparer.OrdinalIgnoreCase);
+        var projectAssemblies = new HashSet<string>(unitsByName.Keys, StringComparer.OrdinalIgnoreCase);
+        bool player = stateSuffix.StartsWith("::player", StringComparison.Ordinal);
 
-        foreach (CompilationUnit? unit in compileUnits)
+        // Weavers and analyzers load assemblies, so they are set up here before anything runs in parallel.
+        var setups = new List<(CompilationUnit Unit, Packages.WeaveSetup Weavers, IReadOnlyList<string> Analyzers)>();
+        foreach (CompilationUnit unit in compileUnits)
         {
-            string stateKey = $"{project.RootPath}::{unit.Name}{stateSuffix}";
             var weaverErrors = new List<string>();
             Packages.WeaveSetup weavers = Packages.PackageWeavers.For(project, editorOnly, unit.Name, unit.IsEditorOnly, weaverErrors,
-                unit.Source?.Directory ?? project.RootPath, parseOptions.PreprocessorSymbolNames, stateSuffix.StartsWith("::player", StringComparison.Ordinal), Warn);
+                unit.Source?.Directory ?? project.RootPath, parseOptions.PreprocessorSymbolNames, player, Warn);
             IReadOnlyList<string> analyzers = Packages.PackageAnalyzers.WithBuiltIn(Packages.PackageAnalyzers.For(project, editorOnly, unit.IsEditorOnly, Warn));
             if (weaverErrors.Count > 0)
             {
@@ -216,11 +218,51 @@ public static partial class ScriptCompiler
                 }
                 return new CompileResult { Success = false, Output = output.ToString(), Errors = errors.ToString(), Diagnostics = diagnostics };
             }
+            setups.Add((unit, weavers, analyzers));
+        }
 
-            RoslynScriptBackend.CompileOutcome outcome = RoslynScriptBackend.Compile(stateKey, unit, optimization, peerRefs,
-                nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
-                analyzers, weavers.Target.Properties, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])],
-                stateSuffix.Length == 0 ? outputPath(unit) : null);
+        // Null when a unit it references failed, which already fails the compile.
+        var tasks = new Dictionary<string, Task<(RoslynScriptBackend.CompileOutcome Outcome, bool Written)?>>(StringComparer.OrdinalIgnoreCase);
+        foreach ((CompilationUnit unit, Packages.WeaveSetup weavers, IReadOnlyList<string> analyzers) in setups)
+        {
+            var dependencies = unit.AssemblyReferences.Where(tasks.ContainsKey).Select(n => tasks[n]).ToArray();
+            tasks[unit.Name] = Task.Run(async () =>
+            {
+                await Task.WhenAll(dependencies);
+                if (dependencies.Any(d => d.Result is not { Outcome.Image: not null }))
+                    return ((RoslynScriptBackend.CompileOutcome, bool)?)null;
+
+                RoslynScriptBackend.CompileOutcome outcome = RoslynScriptBackend.Compile($"{project.RootPath}::{unit.Name}{stateSuffix}", unit, optimization, peerRefs,
+                    nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
+                    analyzers, weavers.Target.Properties, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])],
+                    stateSuffix.Length == 0 ? outputPath(unit) : null, projectAssemblies);
+                if (outcome.Image == null) return (outcome, false);
+
+                // Written before dependents start, since their weavers read it from disk. Skipped when unchanged, unless missing.
+                string dllPath = outputPath(unit);
+                bool written = outcome.Recompiled || !File.Exists(dllPath);
+                if (written)
+                {
+                    if (stateSuffix.Length == 0) RoslynScriptBackend.ForgetCache(dllPath);
+                    File.WriteAllBytes(dllPath, outcome.Image);
+                    if (stateSuffix.Length == 0) RoslynScriptBackend.SaveCache(dllPath, outcome);
+                }
+                if (outcome.SelfReference != null) peerRefs[unit.Name] = outcome.SelfReference;
+                peerPaths[unit.Name] = dllPath;
+                return (outcome, written);
+            });
+        }
+
+        // Every compile finishes before returning, so none writes after the result is read. Reported in dependency order.
+        try { Task.WaitAll([.. tasks.Values]); }
+        catch (AggregateException) { }
+
+        bool anyRecompiled = false;
+        int cached = 0;
+        foreach ((CompilationUnit unit, _, _) in setups)
+        {
+            if (tasks[unit.Name].GetAwaiter().GetResult() is not { } result) continue;
+            (RoslynScriptBackend.CompileOutcome outcome, bool written) = result;
 
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {
@@ -252,20 +294,7 @@ public static partial class ScriptCompiler
             }
 
             if (outcome.FromCache) cached++;
-
-            // Skip the write when the unit was unchanged, unless the file went missing.
-            string dllPath = outputPath(unit);
-            if (outcome.Recompiled || !File.Exists(dllPath))
-            {
-                if (stateSuffix.Length == 0) RoslynScriptBackend.ForgetCache(dllPath);
-                File.WriteAllBytes(dllPath, outcome.Image);
-                if (stateSuffix.Length == 0) RoslynScriptBackend.SaveCache(dllPath, outcome);
-                anyRecompiled = true;
-            }
-
-            if (outcome.SelfReference != null)
-                peerRefs[unit.Name] = outcome.SelfReference;
-            peerPaths[unit.Name] = dllPath;
+            anyRecompiled |= written;
         }
 
         // Nothing actually rebuilt (a spurious or no-op recompile) means there is nothing to reload.
