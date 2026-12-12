@@ -71,6 +71,10 @@ Packages/prowl.foo/
 An editor-only package has `"kind": "editor"` and only `Editor/`. A `.build` project doesn't read its
 asmdef, so repeat the asmdef's references there as `ProjectReference`s.
 
+A small extra that needs another package, without depending on it, goes in a bridge: its own asmdef in the
+package, with `"requires": ["prowl.other"]`. It only compiles while that package is installed. Don't test for
+a package with `#if`.
+
 Register it in:
 
 1. `Packages/defaults.json`, to bundle it with the editor. `core` offers its updates in a dialog, and
