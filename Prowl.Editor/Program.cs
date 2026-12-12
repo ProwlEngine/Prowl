@@ -59,7 +59,10 @@ public static class Program
         (["--project", "-project", "-p"], (args) => StartupProjectPath = args[0], 1,
             "Opens the provided source project path directly (skips launcher)"),
 
-        (["--buildmode", "-build", "-b"], (args) => { BuildMode = true; StartupProjectPath = args[0]; }, 1,
+        (["--create", "-create"], (args) => StartupProjectPath = CreateProject(args[0]), 1,
+            "Creates a new project at the provided path if there is none there yet, then opens it"),
+
+        (["--buildmode", "-build", "-b"],(args) => { BuildMode = true; StartupProjectPath = args[0]; }, 1,
             "Builds a project directly without opening the editor UI"),
 
         (["--play", "-play"], (args) => { PlayMode = true; StartupProjectPath = args[0]; }, 1,
@@ -82,6 +85,14 @@ public static class Program
             "Makes the graphics device for a connected headset, so XR can start in play mode. Needs --project or --play"),
     ];
 
+
+    private static string CreateProject(string path)
+    {
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (!Directory.Exists(Path.Combine(root, "Assets")))
+            Project.Create(Path.GetDirectoryName(root)!, Path.GetFileName(root));
+        return root;
+    }
 
     private static void ReadArguments(string[] args)
     {
