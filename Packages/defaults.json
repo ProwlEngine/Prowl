@@ -8,6 +8,7 @@
     "prowl.modeling":         {},
     "prowl.csg":              {},
     "prowl.csg.editor":       {},
+    "prowl.animation":        { "core": true },
     "prowl.animation.editor": { "core": true },
     "prowl.navigation":       {},
     "prowl.terrain":          { "core": true },
