@@ -257,6 +257,12 @@ public static class ScriptAssemblyManager
         else SettleStartupCompile();
 
         int elapsedMs = (int)(DateTime.UtcNow - s_compileStartedUtc).TotalMilliseconds;
+        string cached = result.CachedAssemblies switch
+        {
+            0 => "",
+            1 => " (loaded 1 cached assembly)",
+            int n => $" (loaded {n} cached assemblies)",
+        };
 
         if (!result.Success)
         {
@@ -264,6 +270,13 @@ public static class ScriptAssemblyManager
             Runtime.Debug.LogError("[Scripts] Compilation failed. See the errors above.");
             EditorApplication.Instance?.NotifyCompileFailed();
             Finish(false, false, elapsedMs, result.Diagnostics);
+            return true;
+        }
+        if (!result.RequiresReload && result.CachedAssemblies > 0)
+        {
+            Runtime.Debug.LogSuccess($"[Scripts] Compiled scripts in {elapsedMs}ms{cached}.");
+            EditorApplication.Instance?.NotifyScriptsReloaded($"Compiled scripts in {elapsedMs}ms{cached}.");
+            Finish(true, false, elapsedMs, result.Diagnostics);
             return true;
         }
         if (!result.RequiresReload)
@@ -280,8 +293,8 @@ public static class ScriptAssemblyManager
             {
                 // Continuations still queued would run the old code, so the async session ends with it.
                 Runtime.Tasks.MainThreadContext.Restart();
-                Runtime.Debug.LogSuccess($"[Scripts] Recompiled and hot reloaded in {elapsedMs}ms.");
-                EditorApplication.Instance?.NotifyScriptsReloaded($"Recompiled and reloaded in {elapsedMs}ms.");
+                Runtime.Debug.LogSuccess($"[Scripts] Recompiled and hot reloaded in {elapsedMs}ms{cached}.");
+                EditorApplication.Instance?.NotifyScriptsReloaded($"Recompiled and reloaded in {elapsedMs}ms{cached}.");
                 Finish(true, true, elapsedMs, result.Diagnostics);
                 return true;
             }
