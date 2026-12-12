@@ -16,8 +16,6 @@ internal static class ScriptEditorHooks
     [InitializeOnLoad]
     private static void Register()
     {
-        ScriptEditors.Opener = Open;
-
         SaveManager.OnSave -= ScriptEditorWindow.SaveAll;
         SaveManager.OnSave += ScriptEditorWindow.SaveAll;
         SaveManager.CollectUnsaved -= ScriptEditorWindow.CollectUnsaved;
@@ -35,12 +33,8 @@ internal static class ScriptEditorHooks
         ProjectSettingsBase.Applied += OnSettingsApplied;
     }
 
-    private static bool Open(string path, int line, int column)
-    {
-        if (Preferences.Get<ScriptEditorPreferences>().OpenScriptsIn != ScriptEditorMode.BuiltIn) return false;
-        ScriptEditorWindow.OpenFor(path, line, column);
-        return true;
-    }
+    [ScriptEditor(ScriptEditors.BuiltIn, Order = 0)]
+    private static void Open(string path, int line, int column) => ScriptEditorWindow.OpenFor(path, line, column);
 
     private static void OnCompiled(ScriptAssemblyManager.CompileReport report) => ScriptWorkspaces.Refresh();
 
