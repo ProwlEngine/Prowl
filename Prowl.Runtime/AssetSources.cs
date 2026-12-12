@@ -356,8 +356,6 @@ internal sealed class ModelRuntimeImporter : RuntimeImporter
 
         foreach (Mesh mesh in result.Meshes) context.AddSubAsset(mesh.Name, mesh);
         foreach (Material material in result.Materials) context.AddSubAsset(material.Name, material);
-        foreach (AnimationClip clip in result.Animations) context.AddSubAsset(clip.Name, clip);
-        if (result.Avatar.IsValid()) context.AddSubAsset("Avatar", result.Avatar);
         foreach (ModelSubAsset sub in result.SubAssets) context.AddSubAsset(sub.Name, sub.Asset);
 
         var prefab = new PrefabAsset { InstanceType = PrefabInstanceType.Model };
