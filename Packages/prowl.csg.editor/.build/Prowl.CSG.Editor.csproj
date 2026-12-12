@@ -3,5 +3,8 @@
     <ProwlAssemblyFolder>Editor</ProwlAssemblyFolder>
     <ProwlEditorOnly>true</ProwlEditorOnly>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../prowl.csg/.build/Prowl.CSG.csproj" />
+  </ItemGroup>
   <Import Project="../../Prowl.Package.targets" />
 </Project>

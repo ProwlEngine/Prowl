@@ -3,7 +3,9 @@
   "displayName": "CSG Editor",
   "description": "The editor for CSG models: brush tools, surface tools and the CSG panel.",
   "license": "MIT",
-  "dependencies": {},
+  "dependencies": {
+    "prowl.csg": { "source": "prowl:" }
+  },
   "prowl": {
     "kind": "editor"
   }

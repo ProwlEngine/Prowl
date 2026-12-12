@@ -1,6 +1,7 @@
 {
   "name": "Prowl.CSG.Editor",
   "references": [
+    "Prowl.CSG"
   ],
   "includePlatforms": [
     "Editor"
