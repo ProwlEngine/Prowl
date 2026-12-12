@@ -132,10 +132,10 @@ public class PackageCompileTests : EditorTestHarness
 
     // A bridge to an optional package builds only while that package is installed.
     [Fact]
-    public void AsmdefConstrainedOnAPackageCompilesOnlyWithThatPackage()
+    public void AsmdefRequiringAPackageCompilesOnlyWithThatPackage()
     {
         string bridge = Package("com.acme.bridge");
-        new AssemblyDefinition { Name = "Acme.Bridge", References = ["Acme.Lib"], DefineConstraints = [PackageInfo.DefineOf("com.acme.lib")] }
+        new AssemblyDefinition { Name = "Acme.Bridge", References = ["Acme.Lib"], Requires = ["com.acme.lib"] }
             .WriteToFile(Path.Combine(bridge, "Acme.Bridge.asmdef"));
         File.WriteAllText(Path.Combine(bridge, "Bridge.cs"), "public static class Bridge { public static int Value => Lib.Value; }");
 
