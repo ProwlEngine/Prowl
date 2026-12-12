@@ -3,9 +3,9 @@
 
 using System;
 
-namespace Prowl.Editor.GUI.SceneView.Editors;
+namespace Prowl.Editor.GUI.SceneView;
 
-/// <summary>A short message the scene tools' status line shows for a moment, such as why an edit was refused.</summary>
+/// <summary>A short message the Scene view shows for a moment, such as why an edit was refused.</summary>
 public static class SceneStatus
 {
     private static string? s_message;
@@ -17,5 +17,5 @@ public static class SceneStatus
         s_until = Environment.TickCount64 + 1500;
     }
 
-    public static string? Current => Environment.TickCount64 < s_until ? s_message : null;
+    internal static string? Current => Environment.TickCount64 < s_until ? s_message : null;
 }

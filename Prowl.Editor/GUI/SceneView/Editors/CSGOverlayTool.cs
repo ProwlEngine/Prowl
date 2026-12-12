@@ -413,7 +413,7 @@ public sealed class CSGOverlayTool : SceneTool
     private static void StepGrid(int direction)
     {
         SceneTools.StepMoveSnap(direction);
-        CSGStatus.Flash(Loc.Get("csg.status_grid", new { size = SceneTools.MoveSnap.ToString(SceneTools.CurrentMoveSnapFormat) }));
+        SceneStatus.Flash(Loc.Get("csg.status_grid", new { size = SceneTools.MoveSnap.ToString(SceneTools.CurrentMoveSnapFormat) }));
     }
 
     /// <summary>Sets the selection's operation, or in Create the operation the next brush gets.</summary>
@@ -521,7 +521,7 @@ public sealed class CSGOverlayTool : SceneTool
         return "csg.title";
     }
 
-    /// <summary>Brushes that no longer enclose a solid, and a moment's word on a refused edit. Nothing while all is well.</summary>
+    /// <summary>Brushes that no longer enclose a solid. Nothing while all is well.</summary>
     private static void DrawWarnings(Paper paper, Scribe.FontFile font, string id)
     {
         CSGModel? model = CSGSelection.ActiveModel();
@@ -541,13 +541,6 @@ public sealed class CSGOverlayTool : SceneTool
                     Selection.Clear();
                     foreach (CSGBrush brush in brushes) Selection.AddToSelection(brush.GameObject);
                 });
-        }
-
-        if (CSGStatus.Current is string flash)
-        {
-            paper.Box($"{id}_warn_flash").Width(UnitValue.Auto).Height(30).Padding(6, 0).IsNotInteractable()
-                .Text(flash, font).TextColor(s_invalidText)
-                .FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleCenter);
         }
     }
 

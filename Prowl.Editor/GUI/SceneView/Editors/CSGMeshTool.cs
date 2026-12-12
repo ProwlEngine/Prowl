@@ -1099,7 +1099,7 @@ public sealed class CSGMeshTool : SceneTool
         string? problem = MeshEdit.Run(_target.Target, (_, _) => edit(selected), new ElementSelection());
         if (problem != null)
         {
-            CSGStatus.Flash(Loc.Get(problem));
+            SceneStatus.Flash(Loc.Get(problem));
             return false;
         }
 
@@ -1132,7 +1132,7 @@ public sealed class CSGMeshTool : SceneTool
     // An edit is always kept, the status line says when the model has to show the last shape that built
     private static void WarnLastGood(CSGBrush brush)
     {
-        if (brush.UsesLastGood) CSGStatus.Flash(Loc.Get("csg.status_last_good"));
+        if (brush.UsesLastGood) SceneStatus.Flash(Loc.Get("csg.status_last_good"));
     }
 
     /// <summary>The surface of a polygon of the points, which is the polygon's own index.</summary>
@@ -1925,7 +1925,7 @@ public sealed class CSGMeshTool : SceneTool
             string? problem = MeshEdit.Run(target.Target, (_, selected) => run(target, selected), after);
             if (problem != null)
             {
-                CSGStatus.Flash(Loc.Get(problem));
+                SceneStatus.Flash(Loc.Get(problem));
                 _previewFailed = true;
                 return false;
             }
@@ -1997,7 +1997,7 @@ public sealed class CSGMeshTool : SceneTool
         string? problem = MeshEdit.Run(target.Target, (_, selected) => run(target, selected), after);
         if (problem != null)
         {
-            CSGStatus.Flash(Loc.Get(problem));
+            SceneStatus.Flash(Loc.Get(problem));
             return;
         }
 

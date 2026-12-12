@@ -802,6 +802,7 @@ public class SceneViewPanel : DockPanel
 
             // Speed indicator (shows briefly when scroll changes fly speed)
             DrawSpeedIndicator(paper, font, width, height);
+            DrawStatus(paper, font, width, height);
 
             // View manipulator (orientation cube) drawn as 2D overlay on top-right, hidden in 2D mode
             if (!_editorCamera!.Is2D) DrawViewManipulator(paper, font, width, height);
@@ -1806,6 +1807,20 @@ public class SceneViewPanel : DockPanel
             .FontSize(18f)
             .Alignment(TextAlignment.MiddleCenter);
     }
+
+    /// <summary>A moment's word from the scene tools, such as why an edit was refused.</summary>
+    private static void DrawStatus(Paper paper, Scribe.FontFile font, float width, float height)
+    {
+        if (SceneStatus.Current is not string flash) return;
+        paper.Box("sv_status")
+            .PositionType(PositionType.SelfDirected)
+            .Position(0, height - 54).Size(width, 30)
+            .IsNotInteractable()
+            .Text(flash, font).TextColor(s_statusText)
+            .FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleCenter);
+    }
+
+    private static readonly Color s_statusText = Color.FromArgb(255, 255, 120, 110);
 
     // The 2D mode switch, under the view cube, or in its place while in 2D
     private void Draw2DToggle(Paper paper, float width)
