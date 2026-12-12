@@ -20,6 +20,7 @@ public sealed class AnimationGraphInstance
     private readonly GraphNodeInstance[] _nodes;
     private readonly ParameterValue[] _parameters;
     private readonly AnimationValueType[] _parameterTypes;
+    private readonly Type?[] _parameterObjectTypes;
     private readonly SampledEventsBuffer _events = [];
     private readonly PoseNodeInstance _root;
     private readonly Pose _previousPose;
@@ -42,10 +43,12 @@ public sealed class AnimationGraphInstance
 
             _parameters = new ParameterValue[graph.Parameters.Count];
             _parameterTypes = new AnimationValueType[graph.Parameters.Count];
+            _parameterObjectTypes = new Type?[graph.Parameters.Count];
             foreach (ControlParameterDefinition p in graph.Parameters)
             {
                 _parameters[p.ParameterIndex] = p.DefaultValue;
                 _parameterTypes[p.ParameterIndex] = p.ValueType;
+                _parameterObjectTypes[p.ParameterIndex] = p.ObjectType;
             }
 
             _nodes = new GraphNodeInstance[graph.NodeCount];
@@ -142,6 +145,35 @@ public sealed class AnimationGraphInstance
     /// <summary>The value type of a control parameter.</summary>
     public AnimationValueType GetParameterType(int index) => _parameterTypes[index];
 
+    /// <summary>
+    /// The CLR type an <see cref="AnimationValueType.Object"/> control parameter's values must be.
+    /// </summary>
+    /// <param name="index">The parameter's index.</param>
+    /// <returns>The CLR type, or <c>null</c> for a parameter of a built in type or one taking any object.</returns>
+    public Type? GetParameterObjectType(int index) => _parameterObjectTypes[index];
+
+    /// <summary>
+    /// Reads a control parameter as its tagged value.
+    /// </summary>
+    /// <param name="name">The parameter's name.</param>
+    /// <returns>The value.</returns>
+    public ParameterValue GetParameterValue(string name) => GetParameter(IndexOf(name));
+
+    /// <summary>
+    /// Reads a control parameter by index as its tagged value.
+    /// </summary>
+    /// <param name="index">The parameter's index.</param>
+    /// <returns>The value.</returns>
+    public ParameterValue GetParameterValue(int index) => GetParameter(index);
+
+    /// <summary>Whether a parameter takes a node's values: its own type, an int for a float, or for an object parameter, values of the CLR type it asks for, an unknown object type counting as <see cref="object"/>.</summary>
+    internal static bool Takes(AnimationValueType parameter, Type? parameterObject, ValueNodeDefinition value)
+    {
+        if (parameter == AnimationValueType.Float && value.ValueType == AnimationValueType.Int) return true;
+        if (parameter != AnimationValueType.Object) return parameter == value.ValueType;
+        return parameterObject == null || parameterObject.IsAssignableFrom(value.ClrType);
+    }
+
     public void SetFloat(string name, float value) => SetParameter(IndexOf(name), ParameterValue.FromFloat(value));
     public void SetBool(string name, bool value) => SetParameter(IndexOf(name), ParameterValue.FromBool(value));
     public void SetInt(string name, int value) => SetParameter(IndexOf(name), ParameterValue.FromInt(value));
@@ -155,6 +187,7 @@ public sealed class AnimationGraphInstance
     public void SetVector(int index, Float3 value) => SetParameter(index, ParameterValue.FromVector(value));
     public void SetTarget(int index, Target value) => SetParameter(index, ParameterValue.FromTarget(value));
     public void SetId(int index, StringID value) => SetParameter(index, ParameterValue.FromId(value));
+    public void SetObject(int index, object? value) => SetParameter(index, ParameterValue.FromObject(value));
 
     public float GetFloat(string name) => GetParameter(IndexOf(name)).AsFloat();
     public bool GetBool(string name) => GetParameter(IndexOf(name)).AsBool();
@@ -162,6 +195,7 @@ public sealed class AnimationGraphInstance
     public Float3 GetVector(string name) => GetParameter(IndexOf(name)).Vector;
     public Target GetTarget(string name) => GetParameter(IndexOf(name)).Target;
     public StringID GetId(string name) => GetParameter(IndexOf(name)).AsId();
+    public object? GetObject(string name) => GetParameter(IndexOf(name)).ToObject();
 
     /// <summary>Sets a control parameter from a raw tagged value (used for sub-graph parameter forwarding).</summary>
     public void SetParameterValue(string name, ParameterValue value) => SetParameter(IndexOf(name), value);
@@ -187,9 +221,17 @@ public sealed class AnimationGraphInstance
         {
             if (expected == AnimationValueType.Float && value.Type == AnimationValueType.Int)
                 value = ParameterValue.FromFloat(value.Int);
+            else if (expected == AnimationValueType.Object)
+                value = ParameterValue.FromObject(value.ToObject());
             else
                 throw new ArgumentException($"Control parameter '{_graph.Parameters[index].Name}' is {expected}, not {value.Type}.");
         }
+
+        // Null fits a class or nullable type; anything else must be an instance of the type.
+        static bool Fits(Type type, object? value)
+            => value == null ? !type.IsValueType || Nullable.GetUnderlyingType(type) != null : type.IsInstanceOfType(value);
+        if (expected == AnimationValueType.Object && _parameterObjectTypes[index] is { } objectType && !Fits(objectType, value.Object))
+            throw new ArgumentException($"Control parameter '{_graph.Parameters[index].Name}' takes a {objectType.Name}, not {value.Object?.GetType().Name ?? "null"}.");
 
         _parameters[index] = value;
         _parametersChanged = true;

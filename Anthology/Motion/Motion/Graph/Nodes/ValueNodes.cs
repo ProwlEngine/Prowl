@@ -142,8 +142,30 @@ public enum StateQuery : byte
 public sealed class ConstValueDefinition : ValueNodeDefinition
 {
     public ConstValueDefinition(ParameterValue value) => Value = value;
+
+    /// <summary>
+    /// Creates a node producing a fixed <see cref="AnimationValueType.Object"/> value.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <param name="objectType">The CLR type inputs see the value as.</param>
+    /// <exception cref="System.ArgumentException">The value is not a <paramref name="objectType"/>, or is <c>null</c> for a type that can not be null.</exception>
+    public ConstValueDefinition(object? value, System.Type objectType)
+    {
+        System.ArgumentNullException.ThrowIfNull(objectType);
+        if (value == null ? objectType.IsValueType && System.Nullable.GetUnderlyingType(objectType) == null : !objectType.IsInstanceOfType(value))
+            throw new System.ArgumentException($"A constant {objectType.Name} can not be {value?.GetType().Name ?? "null"}.", nameof(value));
+
+        Value = ParameterValue.FromObject(value);
+        DeclaredObjectType = objectType;
+    }
+
     public ParameterValue Value { get; }
     public override AnimationValueType ValueType => Value.Type;
+
+    private System.Type? DeclaredObjectType { get; }
+
+    /// <inheritdoc/>
+    public override System.Type? ObjectType => DeclaredObjectType;
     public override GraphNodeInstance CreateInstance() => new Instance(this);
 
     private sealed class Instance : ValueNodeInstance
@@ -672,12 +694,36 @@ public enum CachedValueMode : byte
 public sealed class CachedValueDefinition : ValueNodeDefinition
 {
     public CachedValueDefinition(int input, AnimationValueType valueType, int sampleWhenNodeIndex = -1, CachedValueMode mode = CachedValueMode.OnEntry)
-    { Input = input; ValueTypeField = valueType; SampleWhenNodeIndex = sampleWhenNodeIndex; Mode = mode; }
+    {
+        Input = input;
+        ValueTypeField = valueType;
+        SampleWhenNodeIndex = sampleWhenNodeIndex;
+        Mode = mode;
+    }
+
+    /// <summary>
+    /// Creates a node caching an <see cref="AnimationValueType.Object"/> input of a known CLR type.
+    /// </summary>
+    /// <param name="input">The node index of the value to cache.</param>
+    /// <param name="objectType">The CLR type of the input's values, which inputs reading the cache see.</param>
+    /// <param name="sampleWhenNodeIndex">A bool node to sample and hold on, or -1.</param>
+    /// <param name="mode">When the value is sampled.</param>
+    public CachedValueDefinition(int input, System.Type? objectType, int sampleWhenNodeIndex = -1, CachedValueMode mode = CachedValueMode.OnEntry)
+        : this(input, AnimationValueType.Object, sampleWhenNodeIndex, mode)
+    {
+        ObjectTypeField = objectType;
+    }
     public int Input { get; }
     public int SampleWhenNodeIndex { get; }
     public CachedValueMode Mode { get; }
     private AnimationValueType ValueTypeField { get; }
     public override AnimationValueType ValueType => ValueTypeField;
+
+    private System.Type? ObjectTypeField { get; }
+
+    /// <inheritdoc/>
+    public override System.Type? ObjectType => ObjectTypeField;
+
     public override GraphNodeInstance CreateInstance() => new Instance(this);
 
     private sealed class Instance : ValueNodeInstance

@@ -17,8 +17,25 @@ public sealed class ControlParameterDefinition : ValueNodeDefinition
         DefaultValue = defaultValue;
     }
 
+    /// <summary>
+    /// Creates an <see cref="AnimationValueType.Object"/> parameter whose values must be a CLR type.
+    /// </summary>
+    /// <param name="name">The parameter's name.</param>
+    /// <param name="objectType">The CLR type its values must be.</param>
+    /// <param name="defaultValue">The value it starts at.</param>
+    public ControlParameterDefinition(string name, Type objectType, object? defaultValue)
+        : this(name, AnimationValueType.Object, ParameterValue.FromObject(defaultValue))
+    {
+        ObjectTypeField = objectType;
+    }
+
     private AnimationValueType ValueTypeField { get; }
     public override AnimationValueType ValueType => ValueTypeField;
+
+    private System.Type? ObjectTypeField { get; }
+
+    /// <inheritdoc/>
+    public override System.Type? ObjectType => ObjectTypeField;
 
     public ParameterValue DefaultValue { get; }
 
