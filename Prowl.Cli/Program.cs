@@ -278,6 +278,7 @@ public static class Program
         };
         startInfo.ArgumentList.Add("--project");
         startInfo.ArgumentList.Add(root);
+        startInfo.ArgumentList.Add("--started-from-cli");   // So agents know to close the editor when done.
 
         Process? process;
         try { process = Process.Start(startInfo); }

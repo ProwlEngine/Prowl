@@ -39,6 +39,7 @@ Results describe objects as `{id, path, name}`, plus `scene` when more than one 
 3. Write scripts as `.cs` files under `Assets` (or `script Scripts/Gun --template Component`), then `compile`. It waits for the hot reload and returns errors with file, line and column. Fix them and compile again until `ok` is true.
 4. Build the scene with the commands below, then `scene --action save`, which saves every changed scene (or `scene --action saveas --path Scenes/Level.scene` for the active one).
 5. Check your work: `play --action start`, `input`, `play --action wait --seconds 2`, read state with `get`, `logs --level error`, `screenshot`, then `play --action stop`.
+6. If you launched the editor (`startedFromCli` is true in `status`), close it with `quit` once you are done. Otherwise leave it open.
 
 Scene, component, field, material, import settings (`importer`), prefab and graph edits are one undo step each, and `undo` and `undo --redo` step through them outside play mode. File operations (`asset create`, `copy`, `move`, `delete`, `import`, `script`) and `eval` are not undoable, and `asset delete` is permanent.
 
