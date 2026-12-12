@@ -15,23 +15,11 @@ namespace Prowl.Editor.Importers;
 /// <summary>The import settings blocks the model inspector writes and the importer reads back.</summary>
 public static class ModelImportKeys
 {
-    /// <summary>Per clip settings, keyed by the clip's name in the file.</summary>
-    public const string Clips = "clips";
-
     /// <summary>Material name to the GUID of the asset it was extracted into.</summary>
     public const string MaterialRemap = "materialRemap";
 
-    /// <summary>Humanoid bone name to the skeleton bone playing it, as set in the Avatar editor.</summary>
-    public const string HumanoidMap = "humanoidMap";
-
-    public const string ClipName = "name";
-    public const string ClipLoop = "loop";
-    public const string ClipTrimStart = "trimStart";
-    public const string ClipTrimEnd = "trimEnd";
-    public const string ClipRootTravel = "rootTravel";
-    public const string ClipRootTurn = "rootTurn";
-    public const string ClipRootHeight = "rootHeight";
-    public const string ClipEvents = "events";
+    /// <summary>The <see cref="AnimationImportSettings"/> block, under the animation import extension's key.</summary>
+    public const string Animation = AnimationModelImport.SettingsKey;
 }
 
 /// <summary>
@@ -66,36 +54,27 @@ public sealed class ExtractedMaterialResolver : IModelMaterialResolver
 /// <summary>Reads and writes the per clip and per material blocks of a model's import settings.</summary>
 public static class ModelImportOverrides
 {
-    public static Dictionary<string, ModelClipSettings>? ReadClips(EchoObject settings)
-    {
-        if (!settings.TryGet(ModelImportKeys.Clips, out EchoObject clips) || clips.Tags.Count == 0) return null;
+    /// <summary>The animation block of a model's settings, or null when there is none yet.</summary>
+    public static EchoObject? ReadAnimationBlock(EchoObject settings)
+        => settings.TryGet(ModelImportKeys.Animation, out EchoObject block) && block.TagType == EchoType.Compound ? block : null;
 
-        var result = new Dictionary<string, ModelClipSettings>(clips.Tags.Count);
-        foreach (KeyValuePair<string, EchoObject> entry in clips.Tags)
-        {
-            EchoObject value = entry.Value;
-            result[entry.Key] = new ModelClipSettings
-            {
-                Name = value.TryGet(ModelImportKeys.ClipName, out EchoObject n) && !string.IsNullOrWhiteSpace(n.StringValue) ? n.StringValue : null,
-                Loop = value.TryGet(ModelImportKeys.ClipLoop, out EchoObject l) ? l.BoolValue : null,
-                TrimStart = value.TryGet(ModelImportKeys.ClipTrimStart, out EchoObject ts) ? ts.FloatValue : 0f,
-                TrimEnd = value.TryGet(ModelImportKeys.ClipTrimEnd, out EchoObject te) ? te.FloatValue : 0f,
-                RootTravel = value.TryGet(ModelImportKeys.ClipRootTravel, out EchoObject rt) ? rt.BoolValue : null,
-                RootTurn = value.TryGet(ModelImportKeys.ClipRootTurn, out EchoObject rr) ? rr.BoolValue : null,
-                RootHeight = value.TryGet(ModelImportKeys.ClipRootHeight, out EchoObject rh) ? rh.BoolValue : null,
-                Events = ReadEvents(value) is { Count: > 0 } events ? events : null,
-            };
-        }
-        return result;
+    /// <summary>The animation block of a model's settings, created on first write.</summary>
+    public static EchoObject AnimationBlock(EchoObject settings)
+    {
+        if (ReadAnimationBlock(settings) is { } block) return block;
+        block = EchoObject.NewCompound();
+        settings[ModelImportKeys.Animation] = block;
+        return block;
     }
 
     /// <summary>The block holding one clip's settings, created on first write.</summary>
     public static EchoObject ClipBlock(EchoObject settings, string clipName)
     {
-        if (!settings.TryGet(ModelImportKeys.Clips, out EchoObject clips))
+        EchoObject animation = AnimationBlock(settings);
+        if (!animation.TryGet(AnimationImportSettings.ClipsKey, out EchoObject clips))
         {
             clips = EchoObject.NewCompound();
-            settings[ModelImportKeys.Clips] = clips;
+            animation[AnimationImportSettings.ClipsKey] = clips;
         }
         if (!clips.TryGet(clipName, out EchoObject clip))
         {
@@ -105,58 +84,18 @@ public static class ModelImportOverrides
         return clip;
     }
 
-    /// <summary>A clip's events, timed in seconds of the take. The kind is stored by name.</summary>
-    public static List<ClipEvent> ReadEvents(EchoObject? clipBlock)
-    {
-        var events = new List<ClipEvent>();
-        if (clipBlock == null || !clipBlock.TryGet(ModelImportKeys.ClipEvents, out EchoObject list) || list.TagType != EchoType.List)
-            return events;
+    public static EchoObject? ReadClipBlock(EchoObject settings, string clipName)
+        => ReadAnimationBlock(settings) is { } animation && animation.TryGet(AnimationImportSettings.ClipsKey, out EchoObject clips)
+            && clips.TryGet(clipName, out EchoObject clip) ? clip : null;
 
-        foreach (EchoObject entry in list.List)
-        {
-            if (!entry.TryGet("kind", out EchoObject kind) || !Enum.TryParse(kind.StringValue, out ClipEventKind parsed)) continue;
-            events.Add(new ClipEvent
-            {
-                Kind = parsed,
-                Time = entry.TryGet("time", out EchoObject t) ? t.FloatValue : 0f,
-                Length = entry.TryGet("length", out EchoObject l) ? l.FloatValue : 0f,
-                Name = entry.TryGet("name", out EchoObject n) ? n.StringValue : string.Empty,
-                Option = entry.TryGet("option", out EchoObject o) ? o.IntValue : 0,
-                BlendTime = entry.TryGet("blend", out EchoObject b) ? b.FloatValue : 0.1f,
-            });
-        }
-        return events;
-    }
+    /// <summary>A clip's events, timed in seconds of the take.</summary>
+    public static List<ClipEvent> ReadEvents(EchoObject? clipBlock) => AnimationImportSettings.ReadEvents(clipBlock);
 
     public static void WriteEvents(EchoObject settings, string clipName, IReadOnlyList<ClipEvent> events)
-    {
-        EchoObject list = EchoObject.NewList();
-        foreach (ClipEvent e in events)
-        {
-            EchoObject entry = EchoObject.NewCompound();
-            entry["kind"] = new EchoObject(e.Kind.ToString());
-            entry["time"] = new EchoObject(e.Time);
-            entry["length"] = new EchoObject(e.Length);
-            entry["name"] = new EchoObject(e.Name);
-            entry["option"] = new EchoObject(e.Option);
-            entry["blend"] = new EchoObject(e.BlendTime);
-            list.ListAdd(entry);
-        }
-        ClipBlock(settings, clipName)[ModelImportKeys.ClipEvents] = list;
-    }
-
-    public static EchoObject? ReadClipBlock(EchoObject settings, string clipName)
-        => settings.TryGet(ModelImportKeys.Clips, out EchoObject clips) && clips.TryGet(clipName, out EchoObject clip) ? clip : null;
+        => ClipBlock(settings, clipName)[AnimationImportSettings.ClipEvents] = AnimationImportSettings.WriteEvents(events);
 
     public static Dictionary<string, string>? ReadHumanoidMap(EchoObject settings)
-    {
-        if (!settings.TryGet(ModelImportKeys.HumanoidMap, out EchoObject map) || map.Tags.Count == 0) return null;
-
-        var result = new Dictionary<string, string>(map.Tags.Count);
-        foreach (KeyValuePair<string, EchoObject> entry in map.Tags)
-            result[entry.Key] = entry.Value.StringValue ?? string.Empty;
-        return result;
-    }
+        => ReadAnimationBlock(settings) is { } block ? ReadSettings(block).HumanoidBoneMap : null;
 
     /// <summary>Replaces the stored humanoid map. An empty map goes back to the auto mapper.</summary>
     public static void WriteHumanoidMap(EchoObject settings, IReadOnlyDictionary<string, string> map)
@@ -164,7 +103,15 @@ public static class ModelImportOverrides
         var block = EchoObject.NewCompound();
         foreach (KeyValuePair<string, string> entry in map)
             block[entry.Key] = new EchoObject(entry.Value);
-        settings[ModelImportKeys.HumanoidMap] = block;
+        AnimationBlock(settings)[AnimationImportSettings.HumanoidMapKey] = block;
+    }
+
+    /// <summary>The animation settings a model's settings hold, as the import reads them.</summary>
+    public static AnimationImportSettings ReadSettings(EchoObject animationBlock)
+    {
+        var read = new AnimationImportSettings();
+        read.Deserialize(animationBlock, new SerializationContext());
+        return read;
     }
 
     public static Guid ExtractedMaterial(EchoObject settings, string materialName)

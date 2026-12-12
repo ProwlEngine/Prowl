@@ -1338,7 +1338,7 @@ public static partial class CliEditorCommands
         throw new CliException("Give --search text or --type name.");
     }
 
-    [CliCommand("importer", "Shows an asset's import settings, or merges --values into them and reimports. Nested keys use dots, such as clips.Fire.loop")]
+    [CliCommand("importer", "Shows an asset's import settings, or merges --values into them and reimports. Nested keys use dots, such as animation.clips.Fire.loop")]
     public static async Task<object> Importer(
         [CliArg("target", "Asset ref")] string target,
         [CliArg("values", "JSON object of settings key to value")] string values = "")

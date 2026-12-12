@@ -92,8 +92,10 @@ public class ModelAssetEditor : ImportSettingsEditor
     private static string Str(EchoObject? s, string key, string fallback)
         => s != null && s.TryGet(key, out EchoObject t) ? t.StringValue ?? fallback : fallback;
 
+    private static EchoObject? Anim(EchoObject s) => Importers.ModelImportOverrides.ReadAnimationBlock(s);
+
     /// <summary>Reads the rig type from the settings being edited, which may not have been applied yet.</summary>
-    private static ModelRigType RigType(EchoObject? s) => (ModelRigType)Int(s, "rigType", (int)ModelRigType.Generic);
+    private static ModelRigType RigType(EchoObject? s) => (ModelRigType)Int(Anim(s), "rigType", (int)ModelRigType.Generic);
 
     public override void OnGUI(Paper paper, string id, AssetEntry entry, EngineObject? asset)
     {
@@ -348,7 +350,7 @@ public class ModelAssetEditor : ImportSettingsEditor
         // Humanoid maps the bones to the human body, which is what lets a clip play on another rig.
         ModelRigType rigType = RigType(settings);
         EditorGUI.EnumRow(paper, $"{id}_rigType", "Rig Type", rigType,
-            v => settings["rigType"] = new EchoObject((int)v));
+            v => Importers.ModelImportOverrides.AnimationBlock(settings)["rigType"] = new EchoObject((int)v));
 
         if (rigType == ModelRigType.None)
         {
@@ -429,7 +431,7 @@ public class ModelAssetEditor : ImportSettingsEditor
 
         // With nothing imported there is nothing to configure, unless clips were turned off: then the toggle
         // has to stay, or there would be no way to turn them back on.
-        bool importAnimations = Bool(settings, "importAnimations", true);
+        bool importAnimations = Bool(Anim(settings), "importAnimations", true);
         if (stats.AnimationCount == 0 && importAnimations)
         {
             EditorGUI.SectionHeader(paper, $"{id}_h_clips", "Clips");
@@ -440,28 +442,28 @@ public class ModelAssetEditor : ImportSettingsEditor
         EditorGUI.SectionHeader(paper, $"{id}_h_animSettings", "Import");
 
         EditorGUI.SettingsToggle(paper, $"{id}_impAnimations", "Import Animations", importAnimations,
-            v => settings["importAnimations"] = new EchoObject(v), separator: false);
+            v => Importers.ModelImportOverrides.AnimationBlock(settings)["importAnimations"] = new EchoObject(v), separator: false);
 
         // Model formats carry no looping flag, so the import decides.
         if (importAnimations)
         {
-            EditorGUI.SettingsToggle(paper, $"{id}_loopAnims", "Loop Animations", Bool(settings, "loopAnimations", true),
-                v => settings["loopAnimations"] = new EchoObject(v), separator: false);
+            EditorGUI.SettingsToggle(paper, $"{id}_loopAnims", "Loop Animations", Bool(Anim(settings), "loopAnimations", true),
+                v => Importers.ModelImportOverrides.AnimationBlock(settings)["loopAnimations"] = new EchoObject(v), separator: false);
 
             // Any rate of zero or less keeps the original, so show them all as that.
-            float sampleRate = MathF.Max(Float(settings, "animationSampleRate", 0f), 0f);
+            float sampleRate = MathF.Max(Float(Anim(settings), "animationSampleRate", 0f), 0f);
             static string GetSampleRateLabel(float r) => r <= 0f ? "Automatic" : $"{r:0.###} fps";
             EditorGUI.Row(paper, $"{id}_sampleRate", "Sample Rate", () =>
                 EditorGUI.NumericDropdown(paper, $"{id}_sampleRate_v", sampleRate,
-                    v => settings["animationSampleRate"] = new EchoObject(v), s_sampleRates, GetSampleRateLabel).Show(),
+                    v => Importers.ModelImportOverrides.AnimationBlock(settings)["animationSampleRate"] = new EchoObject(v), s_sampleRates, GetSampleRateLabel).Show(),
                 tooltip: "Resamples each clip at the given rate.\n\n" +
                 "Automatic: samples each clip at the rate it was authored at, or 30 fps if the source rate is not available.");
 
             // Compression quantizes bone rotations, translations and scales to 16 bits; off keeps full precision.
             // Humanoid clips are baked to full precision muscle values, so the import never compresses them.
             if (RigType(settings) != ModelRigType.Humanoid)
-                EditorGUI.SettingsToggle(paper, $"{id}_compressAnims", "Compress Animations", Bool(settings, "compressAnimations", true),
-                    v => settings["compressAnimations"] = new EchoObject(v), separator: false);
+                EditorGUI.SettingsToggle(paper, $"{id}_compressAnims", "Compress Animations", Bool(Anim(settings), "compressAnimations", true),
+                    v => Importers.ModelImportOverrides.AnimationBlock(settings)["compressAnimations"] = new EchoObject(v), separator: false);
         }
 
         EditorGUI.SectionHeader(paper, $"{id}_h_clips", "Clips");
@@ -492,33 +494,33 @@ public class ModelAssetEditor : ImportSettingsEditor
         EditorGUI.SectionHeader(paper, $"{id}_h_clipSettings", $"Clip: {clip.Name}");
 
         EditorGUI.Row(paper, $"{id}_clipName", "Name", () =>
-            Origami.TextField(paper, $"{id}_clipName_v", Str(block, Importers.ModelImportKeys.ClipName, sourceName),
-                v => Write()[Importers.ModelImportKeys.ClipName] = new EchoObject(v)).CommitOnEnter().Show());
+            Origami.TextField(paper, $"{id}_clipName_v", Str(block, AnimationImportSettings.ClipName, sourceName),
+                v => Write()[AnimationImportSettings.ClipName] = new EchoObject(v)).CommitOnEnter().Show());
 
         EditorGUI.SettingsToggle(paper, $"{id}_clipLoop", "Loop",
-            Bool(block, Importers.ModelImportKeys.ClipLoop, Bool(settings, "loopAnimations", true)),
-            v => Write()[Importers.ModelImportKeys.ClipLoop] = new EchoObject(v), separator: false);
+            Bool(block, AnimationImportSettings.ClipLoop, Bool(Anim(settings), "loopAnimations", true)),
+            v => Write()[AnimationImportSettings.ClipLoop] = new EchoObject(v), separator: false);
 
         // Trimming is in seconds from the take's start.
         EditorGUI.Row(paper, $"{id}_clipTrimStart", "Trim Start (s)", () =>
-            Origami.NumericField<float>(paper, $"{id}_clipTrimStart_v", Float(block, Importers.ModelImportKeys.ClipTrimStart, 0f),
-                v => Write()[Importers.ModelImportKeys.ClipTrimStart] = new EchoObject(MathF.Max(0f, v))).Min(0f).Show());
+            Origami.NumericField<float>(paper, $"{id}_clipTrimStart_v", Float(block, AnimationImportSettings.ClipTrimStart, 0f),
+                v => Write()[AnimationImportSettings.ClipTrimStart] = new EchoObject(MathF.Max(0f, v))).Min(0f).Show());
 
         EditorGUI.Row(paper, $"{id}_clipTrimEnd", "Trim End (s, 0 = full)", () =>
-            Origami.NumericField<float>(paper, $"{id}_clipTrimEnd_v", Float(block, Importers.ModelImportKeys.ClipTrimEnd, 0f),
-                v => Write()[Importers.ModelImportKeys.ClipTrimEnd] = new EchoObject(MathF.Max(0f, v))).Min(0f).Show());
+            Origami.NumericField<float>(paper, $"{id}_clipTrimEnd_v", Float(block, AnimationImportSettings.ClipTrimEnd, 0f),
+                v => Write()[AnimationImportSettings.ClipTrimEnd] = new EchoObject(MathF.Max(0f, v))).Min(0f).Show());
 
         // What the body does across the clip can move the character instead of staying in the pose.
         EditorGUI.SectionHeader(paper, $"{id}_h_clipRoot", "Root Motion");
         EditorGUI.SettingsToggle(paper, $"{id}_clipRootTravel", "Travel",
-            Bool(block, Importers.ModelImportKeys.ClipRootTravel, true),
-            v => Write()[Importers.ModelImportKeys.ClipRootTravel] = new EchoObject(v), separator: false);
+            Bool(block, AnimationImportSettings.ClipRootTravel, true),
+            v => Write()[AnimationImportSettings.ClipRootTravel] = new EchoObject(v), separator: false);
         EditorGUI.SettingsToggle(paper, $"{id}_clipRootTurn", "Turn",
-            Bool(block, Importers.ModelImportKeys.ClipRootTurn, true),
-            v => Write()[Importers.ModelImportKeys.ClipRootTurn] = new EchoObject(v), separator: false);
+            Bool(block, AnimationImportSettings.ClipRootTurn, true),
+            v => Write()[AnimationImportSettings.ClipRootTurn] = new EchoObject(v), separator: false);
         EditorGUI.SettingsToggle(paper, $"{id}_clipRootHeight", "Height",
-            Bool(block, Importers.ModelImportKeys.ClipRootHeight, false),
-            v => Write()[Importers.ModelImportKeys.ClipRootHeight] = new EchoObject(v), separator: false);
+            Bool(block, AnimationImportSettings.ClipRootHeight, false),
+            v => Write()[AnimationImportSettings.ClipRootHeight] = new EchoObject(v), separator: false);
 
         // Markers the graph and gameplay read: footsteps, named moments, windows for warps and transitions.
         EditorGUI.SectionHeader(paper, $"{id}_h_clipEvents", "Events");

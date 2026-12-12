@@ -32,7 +32,7 @@ public class ModelClipEventSettingsTests
         Assert.Equal("Exit", events[2].Name);
         Assert.Equal(0.5f, events[2].Length, 3);
 
-        Dictionary<string, ModelClipSettings> clips = ModelImportOverrides.ReadClips(reloaded)!;
+        Dictionary<string, ModelClipSettings> clips = ModelImportOverrides.ReadSettings(ModelImportOverrides.ReadAnimationBlock(reloaded)!).ClipOverrides!;
         Assert.Equal(3, clips["mixamo.com"].Events!.Count);
     }
 
@@ -43,7 +43,7 @@ public class ModelClipEventSettingsTests
         EchoObject settings = EchoObject.NewCompound();
         ModelImportOverrides.WriteEvents(settings, "clip", new[] { new ClipEvent { Kind = ClipEventKind.TargetWarp } });
 
-        EchoObject entry = ModelImportOverrides.ReadClipBlock(settings, "clip")![ModelImportKeys.ClipEvents].List[0];
+        EchoObject entry = ModelImportOverrides.ReadClipBlock(settings, "clip")![AnimationImportSettings.ClipEvents].List[0];
         Assert.Equal("TargetWarp", entry["kind"].StringValue);
     }
 }
