@@ -894,7 +894,7 @@ public class Mesh : Asset, ISerializable
     }
 
     /// <summary>A new mesh holding these arrays as they are, for a builder handing over arrays nothing else holds.</summary>
-    internal static Mesh FromOwned(string name, Float3[] vertices, Float3[] normals, Float2[] uv, Float4[] tangents, uint[] indices)
+    public static Mesh FromOwned(string name, Float3[] vertices, Float3[] normals, Float2[] uv, Float4[] tangents, uint[] indices)
     {
         var mesh = new Mesh
         {
