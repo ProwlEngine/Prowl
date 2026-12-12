@@ -53,6 +53,14 @@ internal static class CompileCheck
                     left.Add((file, definition));
 
         var built = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
+        // Weavers read references from files, so each built assembly is also written where they can find it.
+        string builtFolder = Path.Combine(Path.GetTempPath(), "prowl-pkg-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(builtFolder);
+        var builtPaths = new List<string>();
+        var weaverErrors = new List<string>();
+        List<Ember.Weavers.IWeaver> runtimeWeavers = PackageWeaving.Load(repo, false, weaverErrors);
+        List<Ember.Weavers.IWeaver> editorWeavers = editor ? PackageWeaving.Load(repo, true, weaverErrors) : runtimeWeavers;
+        errors.AddRange(weaverErrors);
         string[] folders = [.. left.Select(a => Path.GetDirectoryName(a.File)!)];
         while (left.Count > 0)
         {
@@ -84,12 +92,35 @@ internal static class CompileCheck
                 EmitResult result = generated.Emit(image, manifestResources: resources,
                     options: new EmitOptions().WithDebugInformationFormat(DebugInformationFormat.Embedded));
                 errors.AddRange(result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()));
-                if (emit != null && result.Success) File.WriteAllBytes(Path.Combine(emit, definition.Name + ".dll"), image.ToArray());
+                byte[]? assembly = image.Length > 0 ? image.ToArray() : null;
+                if (assembly != null && result.Success)
+                {
+                    var target = new Ember.Weavers.WeaveTarget
+                    {
+                        AssemblyName = definition.Name,
+                        ProjectRoot = repo.Root,
+                        UnitFolder = folder,
+                        References = [.. references, .. builtPaths],
+                        Defines = parse.PreprocessorSymbolNames.ToArray(),
+                        IsEditor = editor && definition.IsEditorOnly,
+                    };
+                    assembly = PackageWeaving.Weave(assembly, target, definition.IsEditorOnly ? editorWeavers : runtimeWeavers, errors);
+                }
+                if (emit != null && assembly != null && result.Success) File.WriteAllBytes(Path.Combine(emit, definition.Name + ".dll"), assembly);
                 // A broken one gives its dependents nothing to reference, and its own errors are enough.
-                if (image.Length > 0) built[definition.Name] = MetadataReference.CreateFromImage(image.ToArray());
+                if (assembly != null)
+                {
+                    built[definition.Name] = MetadataReference.CreateFromImage(assembly);
+                    string path = Path.Combine(builtFolder, definition.Name + ".dll");
+                    File.WriteAllBytes(path, assembly);
+                    builtPaths.Add(path);
+                }
             }
             left.RemoveAll(ready.Contains);
         }
+
+        try { Directory.Delete(builtFolder, true); }
+        catch (IOException) { }
         return errors;
     }
 
