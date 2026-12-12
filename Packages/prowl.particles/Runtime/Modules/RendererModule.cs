@@ -8,7 +8,6 @@ using System.Threading;
 
 using Prowl.Graphite.Rendering;
 using Prowl.Runtime.Resources;
-using Prowl.Runtime.Terrain;
 using Prowl.Vector;
 
 using BufferAccess = Prowl.Graphite.BufferAccess;
