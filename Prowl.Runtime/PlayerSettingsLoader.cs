@@ -11,10 +11,18 @@ namespace Prowl.Runtime;
 
 /// <summary>
 /// Loads and applies project settings from Echo YAML files in the built player.
-/// Reads from Content/Settings/ folder and applies them, module settings included.
+/// Reads from Content/Settings/ folder and applies them. Modules read their own with <see cref="Read(string)"/>.
 /// </summary>
 public static class PlayerSettingsLoader
 {
+    private static readonly string s_directory = Path.Combine(AppContext.BaseDirectory, "Content", "Settings");
+
+    /// <summary>
+    /// One of the project's settings files in a built player, by name without its extension, or null in the editor or
+    /// when it is missing. Readable from <see cref="EngineModule.ConfigureGraphics"/> on.
+    /// </summary>
+    public static EchoObject? Read(string file) => Application.IsEditor ? null : Read(s_directory, file);
+
     /// <summary>
     /// Applies every project setting and starts XR if the project asks for it. Runs before the first scene loads, so the
     /// scene wakes up with them: assets resolved in OnEnable see the budget, navmesh worlds read their settings as their
@@ -34,9 +42,6 @@ public static class PlayerSettingsLoader
         Apply(settingsDir, PlayerSettingsFiles.Quality, "quality", ApplyQuality);
         Apply(settingsDir, PlayerSettingsFiles.Graphics, "graphics", ApplyGraphics);
 
-        foreach (EngineModule module in EngineModules.All)
-            if (module.SettingsFile is { } file) Apply(settingsDir, file, file, module.ApplySettings);
-
         Apply(settingsDir, PlayerSettingsFiles.XR, "XR", ApplyXR);
     }
 
@@ -45,9 +50,6 @@ public static class PlayerSettingsLoader
     {
         if (Read(settingsDir, PlayerSettingsFiles.XR) is { } settings && settings.GetValue<bool>("StartInPlayer", false))
             XR.InitializeOnStartup = true;
-
-        foreach (EngineModule module in EngineModules.All)
-            if (module.SettingsFile is { } file) Apply(settingsDir, file, file, module.ApplyStartupSettings);
     }
 
     private static void Apply(string dir, string name, string what, Action<EchoObject> apply)

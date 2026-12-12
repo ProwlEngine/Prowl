@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Prowl.Runtime;
 
@@ -30,8 +29,8 @@ public static class PlayerSettingsFiles
     public const string UI = "UISettings";
 
     /// <summary>
-    /// Every file the player looks for. What the build validates against. General settings are absent
-    /// on purpose: product name, company and version reach the player through its manifest.
+    /// The files the player applies itself, rather than a module. What the build validates against. General settings are
+    /// absent on purpose: product name, company and version reach the player through its manifest.
     /// </summary>
-    public static IReadOnlyList<string> All => [Time, Assets, TagsAndLayers, XR, Quality, Graphics, .. EngineModules.All.Select(module => module.SettingsFile).OfType<string>()];
+    public static IReadOnlyList<string> All => [Time, Assets, TagsAndLayers, XR, Quality, Graphics];
 }

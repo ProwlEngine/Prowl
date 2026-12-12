@@ -19,11 +19,11 @@ internal sealed class NavigationModule : EngineModule
 
     public override SceneModule CreateSceneModule(Scene scene) => new NavMeshWorld();
 
-    public override string SettingsFile => PlayerSettingsFiles.Navigation;
-
     /// <summary>The navigation tables and world settings, which a navmesh world reads as its surfaces and agents register.</summary>
-    public override void ApplySettings(EchoObject settings)
+    public override void Initialize()
     {
+        if (PlayerSettingsLoader.Read(PlayerSettingsFiles.Navigation) is not { } settings) return;
+
         List<string>? names = settings.TryGet("AreaNames", out EchoObject? namesProp) ? Serializer.Deserialize<List<string>>(namesProp) : null;
         List<float>? costs = settings.TryGet("AreaCosts", out EchoObject? costsProp) ? Serializer.Deserialize<List<float>>(costsProp) : null;
         if (names?.Count > 0 || costs?.Count > 0)

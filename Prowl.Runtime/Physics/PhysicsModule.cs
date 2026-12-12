@@ -19,10 +19,10 @@ internal sealed class PhysicsModule : EngineModule
 
     public override SceneModule CreateSceneModule(Scene scene) => new PhysicsWorld();
 
-    public override string SettingsFile => PlayerSettingsFiles.Physics;
-
-    public override void ApplySettings(EchoObject settings)
+    public override void Initialize()
     {
+        if (PlayerSettingsLoader.Read(PlayerSettingsFiles.Physics) is not { } settings) return;
+
         PhysicsWorld.Defaults = new PhysicsWorldSettings
         {
             Gravity = new Float3(settings.GetValue<float>("GravityX", 0), settings.GetValue<float>("GravityY", -9.81f), settings.GetValue<float>("GravityZ", 0)),

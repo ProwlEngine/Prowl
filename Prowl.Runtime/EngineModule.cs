@@ -4,7 +4,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 
-using Prowl.Echo;
 using Prowl.Graphite;
 using Prowl.Runtime.Resources;
 
@@ -38,15 +37,6 @@ public abstract class EngineModule
 
     /// <summary>Makes this module's state for a new scene, or null if it has none.</summary>
     public virtual SceneModule? CreateSceneModule(Scene scene) => null;
-
-    /// <summary>The project settings file to pass to <see cref="ApplySettings"/>, without its extension, or null for none.</summary>
-    public virtual string? SettingsFile => null;
-
-    /// <summary>Reads the project's settings in a built player, before <see cref="ConfigureGraphics"/>.</summary>
-    public virtual void ApplyStartupSettings(EchoObject settings) { }
-
-    /// <summary>Applies the project's settings in a built player, before its first scene loads.</summary>
-    public virtual void ApplySettings(EchoObject settings) { }
 }
 
 /// <summary>Names an <see cref="EngineModule"/> in this assembly, which the engine makes when the assembly is registered.</summary>

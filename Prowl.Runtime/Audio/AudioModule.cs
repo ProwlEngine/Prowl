@@ -16,10 +16,18 @@ namespace Prowl.Runtime.Audio
     {
         internal static readonly FrameStat s_stat = FrameStats.Register("Audio", Color32.FromArgb(255, 0xbd, 0xb2, 0xff));
 
-        // Opened on another thread, as it can take a while.
+        // Opened on another thread, as it can take a while, in the format the project asks for.
         public override void Initialize()
         {
-            if (Window.IsCreated) AudioContext.BeginInitialize(sampleRate: 44100, channels: 2, periodSizeInFrames: 2048);
+            EchoObject? settings = PlayerSettingsLoader.Read(PlayerSettingsFiles.Audio);
+            if (settings != null) AudioContext.MasterVolume = settings.GetValue<float>("GlobalVolume", 1f);
+            if (!Window.IsCreated) return;
+
+            int rate = settings?.GetValue<int>("SampleRate", 44100) ?? 44100;
+            int channels = settings?.GetValue<int>("Channels", 2) ?? 2;
+            int buffer = settings?.GetValue<int>("BufferSize", 2048) ?? 2048;
+            if (rate <= 0 || channels <= 0 || buffer <= 0) (rate, channels, buffer) = (44100, 2, 2048);
+            AudioContext.BeginInitialize((uint)rate, (uint)channels, (uint)buffer);
         }
 
         public override void BeginFrame()
@@ -37,22 +45,6 @@ namespace Prowl.Runtime.Audio
         }
 
         public override SceneModule CreateSceneModule(Scene scene) => new SceneAudio();
-
-        public override string SettingsFile => PlayerSettingsFiles.Audio;
-
-        public override void ApplySettings(EchoObject settings)
-        {
-            AudioContext.MasterVolume = settings.GetValue<float>("GlobalVolume", 1f);
-
-            // Reopens the device only if the project asked for a format other than the one the game
-            // loop opened it with.
-            int rate = settings.GetValue<int>("SampleRate", AudioContext.SampleRate);
-            int channels = settings.GetValue<int>("Channels", AudioContext.Channels);
-            int buffer = settings.GetValue<int>("BufferSize", AudioContext.PeriodSizeInFrames);
-
-            if (rate > 0 && channels > 0 && buffer > 0)
-                AudioContext.Restart((uint)rate, (uint)channels, (uint)buffer);
-        }
     }
 }
 

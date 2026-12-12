@@ -13,12 +13,11 @@ namespace Prowl.Runtime.GUI.Designs;
 
 internal sealed class UIModule : EngineModule
 {
-    public override string SettingsFile => PlayerSettingsFiles.UI;
-
     /// <summary>The breakpoints designed screens style against.</summary>
-    public override void ApplySettings(EchoObject settings)
+    public override void Initialize()
     {
-        if (settings.TryGet("Breakpoints", out EchoObject? breakpoints)
+        if (PlayerSettingsLoader.Read(PlayerSettingsFiles.UI) is { } settings
+            && settings.TryGet("Breakpoints", out EchoObject? breakpoints)
             && Serializer.Deserialize<List<NamedBreakpoint>>(breakpoints) is { } list)
             ScreenBreakpoints.All = list;
     }
