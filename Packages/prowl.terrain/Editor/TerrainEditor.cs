@@ -745,7 +745,7 @@ public class TerrainEditor : CustomEditor
         EditorAssetBackend? db = EditorAssetBackend.Instance;
         if (db != null && data.AssetID != Guid.Empty)
         {
-            if (db.SaveAsset(data)) EditorUtility.ClearAssetDirty(data.AssetID);
+            EditorUtility.SaveAsset(data);
             Debug.Log("[TerrainEditor] Saved terrain data.");
         }
         else
@@ -818,7 +818,7 @@ public class TerrainEditor : CustomEditor
 
             try
             {
-                if (db.SaveAsset(terrainData)) EditorUtility.ClearAssetDirty(terrainData.AssetID);
+                EditorUtility.SaveAsset(terrainData);
             }
             catch (Exception ex)
             {
