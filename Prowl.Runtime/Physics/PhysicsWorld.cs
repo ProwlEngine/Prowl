@@ -1857,6 +1857,17 @@ public class PhysicsWorld : SceneModule
             RefreshSide(ref pair.A);
             RefreshSide(ref pair.B);
 
+            // An arbiter can live on with no contact in it, before its first or after its last, while nothing touches
+            if (!HasContact(pair))
+            {
+                if (pair.Begun)
+                {
+                    pair.Begun = false;
+                    RaiseCollision(pair, SceneCallbacks.CollisionEnd, default, default, 0.0f);
+                }
+                continue;
+            }
+
             SceneCallbacks kind = pair.Begun ? SceneCallbacks.CollisionStay : SceneCallbacks.CollisionBegin;
             pair.Begun = true;
 
@@ -1902,6 +1913,19 @@ public class PhysicsWorld : SceneModule
                 side.RigidbodyObject = data.Rigidbody.GameObject;
                 break;
         }
+    }
+
+    private bool HasContact(ContactPair pair)
+    {
+        foreach ((ArbiterKey key, _) in pair.Arbiters)
+        {
+            if (!World.GetArbiter(key.Key1, key.Key2, out Arbiter arbiter)) continue;
+            uint used = arbiter.Handle.Data.UsageMask;
+            for (int i = 0; i < 4; i++)
+                if ((used & (ContactData.MaskContact0 << i)) != 0) return true;
+        }
+
+        return false;
     }
 
     private bool IsAsleep(ContactPair pair)
