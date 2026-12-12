@@ -15,7 +15,7 @@ namespace Prowl.Runtime;
 /// Ties a skeleton to the hierarchy under it: a Transform per bone, matched by name and then by path,
 /// and the renderers each float channel drives.
 /// </summary>
-internal sealed class AnimatorBinding
+public sealed class AnimatorBinding
 {
     private readonly Transform _root;
     private readonly Transform?[] _bones;
