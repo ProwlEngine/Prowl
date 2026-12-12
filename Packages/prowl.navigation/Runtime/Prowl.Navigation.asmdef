@@ -1,7 +1,7 @@
 {
   "name": "Prowl.Navigation",
   "references": [
-
+    "Prowl.Terrain"
   ],
   "includePlatforms": [
 

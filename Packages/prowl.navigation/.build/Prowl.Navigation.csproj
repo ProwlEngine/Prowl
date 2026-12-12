@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="$(ProwlRoot)Anthology/Recast/Recast/Prowl.Recast.csproj" />
+    <ProjectReference Include="../../prowl.terrain/.build/Prowl.Terrain.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Prowl.Runtime.Test" />
