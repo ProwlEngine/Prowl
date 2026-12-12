@@ -699,8 +699,13 @@ public static class Graphics
         s_retiring.Clear();
         lock (s_deferred)
         {
-            foreach (IDisposable resource in s_deferred) resource.Dispose();
-            s_deferred.Clear();
+            // Disposing a resource can defer others, so drain until nothing new arrives
+            while (s_deferred.Count > 0)
+            {
+                IDisposable[] batch = [.. s_deferred];
+                s_deferred.Clear();
+                foreach (IDisposable resource in batch) resource.Dispose();
+            }
         }
         foreach (Sampler sampler in s_samplers.Values) sampler.Dispose();
         s_samplers.Clear();
