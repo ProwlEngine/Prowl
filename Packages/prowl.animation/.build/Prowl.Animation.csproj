@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ProwlAssemblyFolder>Runtime</ProwlAssemblyFolder>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(ProwlRoot)Anthology/Motion/Motion/Motion.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Prowl.Runtime.Test" />
+    <InternalsVisibleTo Include="Prowl.Editor.Test" />
+  </ItemGroup>
+  <Import Project="../../Prowl.Package.targets" />
+</Project>
