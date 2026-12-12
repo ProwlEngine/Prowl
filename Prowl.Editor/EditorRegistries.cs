@@ -205,6 +205,7 @@ public static class EditorRegistries
                     ScanScriptTemplate(method);
                     ScanFileIconMethod(method);
                     ScanDoubleClickHandler(method);
+                    ScriptEditors.Scan(method);
                     ScanEditorCallback(method);
                     ScanInitializeOnLoad(method);
                     ContextMenus.Scan(method);
