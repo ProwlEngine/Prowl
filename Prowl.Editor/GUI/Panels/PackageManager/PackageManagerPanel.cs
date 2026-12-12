@@ -510,13 +510,13 @@ public sealed partial class PackageManagerPanel : DockPanel
 
         using (paper.Row("pm_list_opts").Height(ListOptionsH).Padding(ListPad, ListPad, ListPad, ListPad).Gap(6).Enter())
         {
-            EditorGUI.ToolbarIconBtn(paper, "pm_show_deps", EditorIcons.Sitemap, Loc.Get("pkg.show_dependencies"),
+            EditorGUI.ToolbarIconBtn(paper, "pm_show_deps", EditorIcons.Sitemap, Loc.Get("pkg.hide_dependencies"),
                 () => _showDependencies = !_showDependencies, _showDependencies);
-            paper.Box("pm_opts_sep").Width(1).Height(14).Margin(0, UnitValue.StretchOne).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
-            EditorGUI.ToolbarIconBtn(paper, "pm_show_defaults", EditorIcons.Cubes, Loc.Get("pkg.show_defaults"),
+            EditorGUI.ToolbarIconBtn(paper, "pm_show_defaults", EditorIcons.Cubes, Loc.Get("pkg.hide_defaults"),
                 () => _showDefaults = !_showDefaults, _showDefaults);
         }
-        height = Math.Max(0f, height - ListOptionsH);
+        EditorGUI.Divider(paper, "pm_list_opts_div");
+        height = Math.Max(0f, height - ListOptionsH - 1f);
 
         if (visible.Count == 0 && string.IsNullOrWhiteSpace(_filter))
         {
