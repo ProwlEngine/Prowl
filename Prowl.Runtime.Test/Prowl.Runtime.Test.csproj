@@ -26,6 +26,7 @@
     <ProjectReference Include="..\Packages\prowl.csg\.build\Prowl.CSG.csproj" />
     <ProjectReference Include="..\Packages\prowl.navigation\.build\Prowl.Navigation.csproj" />
     <ProjectReference Include="..\Packages\prowl.particles\.build\Prowl.Particles.csproj" />
+    <ProjectReference Include="..\Packages\prowl.terrain\.build\Prowl.Terrain.csproj" />
     <ProjectReference Include="..\Packages\prowl.ui\.build\Prowl.UI.csproj" />
   </ItemGroup>
 
