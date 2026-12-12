@@ -1559,7 +1559,7 @@ public class UndoTests : EditorTestHarness
     {
         Scene scene = OpenScene();
         UndoComp comp = Add(scene, "GO").AddComponent<UndoComp>();
-        object held = Undo.HoldRecords([comp], "Tool");
+        Undo.Held held = Undo.Hold([comp], "Tool");
         for (int frame = 1; frame <= 3; frame++)
         {
             int value = frame;
@@ -1569,7 +1569,7 @@ public class UndoTests : EditorTestHarness
                 comp.Value = value;
             });
         }
-        Undo.ReleaseRecords(held, revert: false);
+        held.Release(revert: false);
         Frame();
 
         Assert.Single(Undo.UndoSteps);

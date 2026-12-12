@@ -520,7 +520,7 @@ public sealed class CSGMeshTool : SceneTool
     // started from and the move to run again when it is committed
     private TransformSession? _session;
     private CSGBrush? _sessionBrush;
-    private object? _actionUndo;
+    private Undo.Held? _actionUndo;
     private CSGControlMesh? _sessionStart;
     private SurfaceData[]? _sessionSurfaces;
     private System.Action? _sessionMove;
@@ -2497,13 +2497,13 @@ public sealed class CSGMeshTool : SceneTool
     // Previews of an action write the brush over many frames, so its record stays open until the action ends
     private void HoldActionUndo(string name)
     {
-        _actionUndo ??= Undo.HoldRecords([Target!], name);
+        _actionUndo ??= Undo.Hold([Target!], name);
     }
 
     private void ReleaseActionUndo()
     {
         if (_actionUndo == null) return;
-        Undo.ReleaseRecords(_actionUndo, revert: false);
+        _actionUndo.Release(revert: false);
         _actionUndo = null;
     }
 

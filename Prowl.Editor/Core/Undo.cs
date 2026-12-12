@@ -476,10 +476,10 @@ public static class Undo
     }
 
     /// <summary>
-    /// Records the objects now and keeps the records open across frames until <see cref="ReleaseRecords"/>, so a tool
+    /// Records the objects now and keeps the records open across frames until <see cref="Held.Release"/>, so a tool
     /// that writes over many frames becomes one record from its first state to its last.
     /// </summary>
-    public static object HoldRecords(IReadOnlyList<EngineObject> objs, string name)
+    public static Held Hold(IReadOnlyList<EngineObject> objs, string name)
     {
         MainThreadContext.AssertMainThread();
         var held = new List<PendingObject>();
@@ -491,13 +491,27 @@ public static class Undo
             held.Add(entry);
         }
         NoteRecord();
-        return held;
+        return new Held(revert => ReleaseRecords(held, revert));
     }
 
-    /// <summary>Closes records opened by <see cref="HoldRecords"/>. They become a step at the next flush, or are reverted and dropped.</summary>
-    public static void ReleaseRecords(object token, bool revert)
+    /// <summary>Records opened by <see cref="Hold"/>.</summary>
+    public sealed class Held
     {
-        if (token is not List<PendingObject> held) return;
+        private Action<bool>? _release;
+
+        internal Held(Action<bool> release) => _release = release;
+
+        /// <summary>Closes the records. They become a step at the next flush, or are reverted and dropped.</summary>
+        public void Release(bool revert)
+        {
+            Action<bool>? release = _release;
+            _release = null;
+            release?.Invoke(revert);
+        }
+    }
+
+    private static void ReleaseRecords(List<PendingObject> held, bool revert)
+    {
         foreach (PendingObject entry in held) entry.Held = false;
         if (!revert) return;
 

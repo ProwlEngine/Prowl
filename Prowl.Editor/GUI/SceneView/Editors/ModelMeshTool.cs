@@ -65,7 +65,7 @@ public sealed class ModelMeshTool : SceneTool
     // A grab, rotate or scale of whole objects in object mode, with its undo record held open until it ends
     private TransformModal? _objectModal;
     private ObjectTransformSession? _objectSession;
-    private object? _objectUndo;
+    private Undo.Held? _objectUndo;
     private bool _gizmoDragging;
     private Float3 _gizmoRaw, _gizmoApplied, _gizmoStart;
     private Quaternion _gizmoAxes = Quaternion.Identity, _gizmoTurn = Quaternion.Identity;
@@ -1102,7 +1102,7 @@ public sealed class ModelMeshTool : SceneTool
         if (SceneTools.Pivot == PivotMode.Cursor) _objectSession.Pivot = SceneTools.Cursor;
         Quaternion local = Selection.ActiveObject is GameObject active ? active.Transform.Rotation : Quaternion.Identity;
         _objectModal = new TransformModal(kind, _objectSession, local, null);
-        _objectUndo = Undo.HoldRecords([.. moving], kind switch
+        _objectUndo = Undo.Hold([.. moving], kind switch
         {
             TransformKind.Translate => "Move Objects",
             TransformKind.Rotate => "Rotate Objects",
@@ -1124,7 +1124,7 @@ public sealed class ModelMeshTool : SceneTool
     {
         if (_objectModal == null) return;
         if (cancel) _objectSession!.Restore();
-        Undo.ReleaseRecords(_objectUndo!, revert: false);
+        _objectUndo!.Release(revert: false);
         _objectModal = null;
         _objectSession = null;
         _objectUndo = null;
