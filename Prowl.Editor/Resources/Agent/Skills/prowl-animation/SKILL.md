@@ -11,9 +11,9 @@ Prowl animation graphs are not Unity's Animator Controller. Transitions have no 
 
 - A model file imports as a `PrefabAsset` with sub assets: meshes, materials, an Avatar named `<model> Avatar`, and one `AnimationClip` per take, named after the take. `asset info --path Models/Arms.fbx` lists them.
 - Unless the rig type is None, the importer adds an `Animator` to the model's root with its Avatar and Clips filled in.
-- `importer Models/Arms.fbx --values '{"rigType": 2}'` switches the rig. 0 none, 1 Generic (the default), 2 Humanoid.
+- `importer Models/Arms.fbx --values '{"animation.rigType": 2}'` switches the rig. 0 none, 1 Generic (the default), 2 Humanoid.
 - A Generic clip plays on another model only where bone names match exactly. A Humanoid clip plays on any humanoid. Rigs that are only arms usually fail humanoid mapping, so keep first person arms and their gun animations Generic, with the same bone names.
-- Per clip settings are keyed by the take name: `importer Models/Arms.fbx --values '{"clips.Fire.loop": false, "clips.Fire.name": "Shoot"}'`. Keys are `loop`, `name`, `trimStart`, `trimEnd`, `rootTravel`, `rootTurn`, `rootHeight`. For take names containing a dot, such as `mixamo.com`, pass a nested JSON object (`'{"clips": {"mixamo.com": {"loop": false}}}'`), which merges into `clips` without overwriting other clips.
+- Per clip settings are keyed by the take name: `importer Models/Arms.fbx --values '{"animation.clips.Fire.loop": false, "animation.clips.Fire.name": "Shoot"}'`. Keys are `loop`, `name`, `trimStart`, `trimEnd`, `rootTravel`, `rootTurn`, `rootHeight`. For take names containing a dot, such as `mixamo.com`, pass a nested JSON object (`'{"animation": {"clips": {"mixamo.com": {"loop": false}}}}'`), which merges into `clips` without overwriting other clips.
 - **Root travel and root turn are extracted by default**, so a walk clip plays in place and its movement becomes root motion. Set `rootTravel` to false on clips whose movement should stay in the pose.
 
 ## Animator
