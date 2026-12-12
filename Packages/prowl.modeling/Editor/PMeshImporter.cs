@@ -38,7 +38,7 @@ public class PMeshImporter : AssetImporter
             bool lightmapUVs = settings != null && settings.TryGet(Keys.LightmapUVs, out EchoObject? l) && l!.BoolValue;
 
             var root = new GameObject(ctx.FileName);
-            root.SetIdentifier(BuiltInAssets.DeterministicGuid("$PMesh/$Root"));
+            ImportHelper.SetIdentifier(root, BuiltInAssets.DeterministicGuid("$PMesh/$Root"));
 
             var objects = new Dictionary<Guid, GameObject>();
             var meshes = new List<Mesh>();
@@ -47,7 +47,7 @@ public class PMeshImporter : AssetImporter
             foreach (PMeshObject item in document.Objects)
             {
                 var go = new GameObject(item.Name);
-                go.SetIdentifier(BuiltInAssets.DeterministicGuid($"$PMesh/{item.Id}"));
+                ImportHelper.SetIdentifier(go, BuiltInAssets.DeterministicGuid($"$PMesh/{item.Id}"));
                 objects[item.Id] = go;
 
                 Mesh mesh = BuildMesh(item, document.ContextFor(item));
@@ -58,7 +58,7 @@ public class PMeshImporter : AssetImporter
                 if (item.Bones.Count > 0)
                 {
                     SkinnedMeshRenderer skinned = go.AddComponent<SkinnedMeshRenderer>();
-                    skinned.Identifier = BuiltInAssets.DeterministicGuid($"$PMesh/{item.Id}#Renderer");
+                    ImportHelper.SetIdentifier(skinned, BuiltInAssets.DeterministicGuid($"$PMesh/{item.Id}#Renderer"));
                     skinned.SharedMesh = mesh;
                     skinned.Materials = Materials(item, ctx);
                     skins.Add((skinned, MakeBones(item, go), item));
@@ -66,7 +66,7 @@ public class PMeshImporter : AssetImporter
                 else
                 {
                     MeshRenderer renderer = go.AddComponent<MeshRenderer>();
-                    renderer.Identifier = BuiltInAssets.DeterministicGuid($"$PMesh/{item.Id}#Renderer");
+                    ImportHelper.SetIdentifier(renderer, BuiltInAssets.DeterministicGuid($"$PMesh/{item.Id}#Renderer"));
                     renderer.Mesh = mesh;
                     renderer.Materials = Materials(item, ctx);
                 }
@@ -74,7 +74,7 @@ public class PMeshImporter : AssetImporter
                 if (collider != PMeshCollider.None)
                 {
                     MeshCollider shape = go.AddComponent<MeshCollider>();
-                    shape.Identifier = BuiltInAssets.DeterministicGuid($"$PMesh/{item.Id}#Collider");
+                    ImportHelper.SetIdentifier(shape, BuiltInAssets.DeterministicGuid($"$PMesh/{item.Id}#Collider"));
                     shape.Mesh = mesh;
                     shape.Convex = collider == PMeshCollider.Convex;
                 }
@@ -124,7 +124,7 @@ public class PMeshImporter : AssetImporter
         {
             PMeshBone bone = item.Bones[i];
             var go = new GameObject(bone.Name);
-            go.SetIdentifier(BuiltInAssets.DeterministicGuid($"$PMesh/{item.Id}/Bone/{bone.Name}"));
+            ImportHelper.SetIdentifier(go, BuiltInAssets.DeterministicGuid($"$PMesh/{item.Id}/Bone/{bone.Name}"));
             bones[i] = go.Transform;
         }
         for (int i = 0; i < item.Bones.Count; i++)
