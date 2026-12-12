@@ -1924,7 +1924,7 @@ public class Scene : EngineObject, ISerializable
     /// (scene view, previews) that render themselves into their own targets; letting them into the
     /// game's camera list draws the scene again, and uses shadow atlas space, for nothing.
     /// </remarks>
-    public List<Camera> GatherActiveCameras()
+    internal List<Camera> GatherActiveCameras()
     {
         var cameras = new List<Camera>();
 

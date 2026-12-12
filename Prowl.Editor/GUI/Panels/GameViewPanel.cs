@@ -336,8 +336,9 @@ public class GameViewPanel : DockPanel
             List<Scene> hosted = HostedWorlds();
             foreach (Scene world in hosted)
             {
-                List<Camera> cameras = world.GatherActiveCameras();
-                cameras.RemoveAll(c => c.GameObject.HideFlags.HasFlag(HideFlags.HideAndDontSave));
+                List<Camera> cameras = [.. world.Cameras
+                    .Where(c => c.EnabledInHierarchy && !c.GameObject.HideFlags.HasFlag(HideFlags.HideAndDontSave))
+                    .OrderBy(c => c.Depth)];
                 if (_showGizmos)
                     EditorApplication.Instance?.DrawSceneGizmos(world);
 
