@@ -216,7 +216,8 @@ public static partial class ScriptCompiler
 
             RoslynScriptBackend.CompileOutcome outcome = RoslynScriptBackend.Compile(stateKey, unit, optimization, peerRefs,
                 nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
-                analyzers, weavers.Target.Properties, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])]);
+                analyzers, weavers.Target.Properties, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])],
+                stateSuffix.Length == 0 ? outputPath(unit) : null);
 
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {
@@ -251,7 +252,9 @@ public static partial class ScriptCompiler
             string dllPath = outputPath(unit);
             if (outcome.Recompiled || !File.Exists(dllPath))
             {
+                if (stateSuffix.Length == 0) RoslynScriptBackend.ForgetCache(dllPath);
                 File.WriteAllBytes(dllPath, outcome.Image);
+                if (stateSuffix.Length == 0) RoslynScriptBackend.SaveCache(dllPath, outcome);
                 anyRecompiled = true;
             }
 
