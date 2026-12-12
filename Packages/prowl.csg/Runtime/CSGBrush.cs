@@ -12,6 +12,7 @@ using Prowl.Vector.Geometry;
 namespace Prowl.Runtime.CSG;
 
 [Flags]
+[MovedFrom("Prowl.Runtime")]
 public enum CSGBrushFlags
 {
     None = 0,
@@ -20,6 +21,7 @@ public enum CSGBrushFlags
 }
 
 [Flags]
+[MovedFrom("Prowl.Runtime")]
 public enum CSGSurfaceFlags
 {
     None = 0,
@@ -30,6 +32,7 @@ public enum CSGSurfaceFlags
 }
 
 /// <summary>How one face of a brush is textured and whether it contributes to the output.</summary>
+[MovedFrom("Prowl.Runtime")]
 public struct SurfaceData
 {
     public Material? Material;
@@ -50,6 +53,7 @@ public struct SurfaceData
 /// copy, else from the last shape that built.
 /// </summary>
 [AddComponentMenu("CSG/CSG Brush")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class CSGBrush : Component
 {
     [SerializeField] [FormerlySerializedAs("operation")] private CSGOperation _operation = CSGOperation.Additive;

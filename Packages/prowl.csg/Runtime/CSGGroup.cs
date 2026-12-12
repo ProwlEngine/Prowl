@@ -8,6 +8,7 @@ namespace Prowl.Runtime.CSG;
 
 /// <summary>A CSG group node. Its descendants combine into one solid, which folds into the enclosing group by <see cref="Operation"/>.</summary>
 [AddComponentMenu("CSG/CSG Group")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class CSGGroup : Component
 {
     [SerializeField] [FormerlySerializedAs("operation")] private CSGOperation _operation = CSGOperation.Additive;

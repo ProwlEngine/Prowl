@@ -12,6 +12,7 @@ using Prowl.Vector.Geometry;
 namespace Prowl.Runtime.CSG;
 
 [Flags]
+[MovedFrom("Prowl.Runtime")]
 public enum CSGModelFlags
 {
     None = 0,
@@ -23,6 +24,7 @@ public enum CSGModelFlags
 /// <summary>Root of a CSG model. Mirrors the <see cref="CSGBrush"/> and <see cref="CSGGroup"/> components beneath it into a <see cref="CSGScene"/> and writes the result into a <see cref="MeshRenderer"/> and <see cref="MeshCollider"/>.</summary>
 [ExecuteAlways]
 [AddComponentMenu("CSG/CSG Model")]
+[MovedFrom("Prowl.Runtime")]
 public sealed class CSGModel : Component
 {
     public CSGModelFlags Flags;

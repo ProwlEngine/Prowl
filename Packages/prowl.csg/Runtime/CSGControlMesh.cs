@@ -35,6 +35,7 @@ public enum CSGMeshProblem
 /// A brush's shape as points and polygons: any closed solid, concave or with bent polygons. Each polygon is wound so its
 /// normal points out. Planes are only derived from it, see <see cref="ToPlanes"/>.
 /// </summary>
+[MovedFrom("Prowl.Runtime")]
 public sealed class CSGControlMesh
 {
     [SerializeField] [FormerlySerializedAs("points")] private List<Float3> _points = [];
