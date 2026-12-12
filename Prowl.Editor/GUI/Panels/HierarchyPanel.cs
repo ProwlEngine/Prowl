@@ -1007,7 +1007,7 @@ public class HierarchyPanel : DockPanel
     /// descendants structurally, so re-applying it to a separately-selected descendant corrupts
     /// undo (double-serializes it) or flattens it out of its parent during a reparent.
     /// </summary>
-    internal static List<GameObject> ExcludeNestedSelections(IReadOnlyCollection<GameObject> selection)
+    public static List<GameObject> ExcludeNestedSelections(IReadOnlyCollection<GameObject> selection)
     {
         var result = new List<GameObject>(selection.Count);
         foreach (GameObject go in selection)
@@ -1410,7 +1410,7 @@ public class HierarchyPanel : DockPanel
     /// Delete a set of GameObjects as one action, asking once for the whole set when any of them is
     /// structure a prefab provides.
     /// </summary>
-    internal static void DeleteGameObjects(IReadOnlyList<GameObject> gameObjects)
+    public static void DeleteGameObjects(IReadOnlyList<GameObject> gameObjects)
     {
         if (PrefabUtility.NeedsBreaking(gameObjects))
         {

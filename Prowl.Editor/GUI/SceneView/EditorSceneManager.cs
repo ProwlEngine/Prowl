@@ -300,7 +300,7 @@ public static class EditorSceneManager
     }
 
     /// <summary>Applies the queued scene changes at once, before play or prefab editing sends the edit world dormant.</summary>
-    internal static void ApplyPendingNow()
+    public static void ApplyPendingNow()
     {
         while (s_pending.Count > 0)
         {
