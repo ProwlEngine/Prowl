@@ -26,7 +26,7 @@ public enum CameraBackground
     None,
 }
 
-/// <summary>Which headset eyes a camera renders to while XR is running.</summary>
+/// <summary>Which headset eyes a camera renders to.</summary>
 [Flags]
 public enum StereoTargetEyeMask
 {
@@ -237,7 +237,7 @@ public class Camera : Component
     public static ICameraOutputProvider? OutputProvider { get; set; }
 
     /// <summary>
-    /// The headset eyes this camera renders while XR is running. A perspective camera with no <see cref="Target"/>
+    /// The headset eyes this camera renders while one is in use. A perspective camera with no <see cref="Target"/>
     /// renders both eyes from its transform, which stands for the head, into the headset.
     /// </summary>
     public StereoTargetEyeMask StereoTargetEye = StereoTargetEyeMask.Both;
@@ -467,20 +467,6 @@ public class Camera : Component
         RenderTexture? window = Graphics.WindowTarget;
         Graphite.Framebuffer? framebuffer = target.IsValid() ? target.Framebuffer : window.IsValid() ? window.Framebuffer : null;
 
-        if (options.Kind == ViewKind.Game && XR.ShouldRenderStereo(this))
-        {
-            if (XR.ClaimEyes(this, out Graphite.Framebuffer eyes))
-            {
-                RenderView stereo = BuildView(world, eyes, options.Kind);
-                stereo.Features = BuildFeatures(options.Features);
-                stereo.Keywords = options.Keywords;
-                Graphics.AddView(stereo);
-                NoteDrawn(stereo);
-            }
-            if (framebuffer != null) XR.MirrorEyes(this, framebuffer);
-            return;
-        }
-
         if (options.Kind == ViewKind.Game && OutputProvider is { } output && output.TryGetTarget(this, out Graphite.Framebuffer? outputTarget))
         {
             if (outputTarget != null)
@@ -498,7 +484,6 @@ public class Camera : Component
         if (framebuffer == null) return;
 
         RenderView view = BuildView(world, framebuffer, options.Kind);
-        XR.CoverMirror(framebuffer, view.Viewport);
         OutputProvider?.ScreenViewAdded(framebuffer, view.Viewport);
         if (options.DependsOn != null) view.DependsOn.AddRange(options.DependsOn);
         bool gizmos = options.DisplayGizmos && Debug.GizmosEnabled;
@@ -512,7 +497,7 @@ public class Camera : Component
 
     /// <summary>
     /// The camera's view drawing into <paramref name="framebuffer"/>, set up without effects, for hosts that draw a camera
-    /// their own way, such as XR or a preview. The camera owns it. Each render of the camera in one frame gets a view of
+    /// their own way, such as a headset or a preview. The camera owns it. Each render of the camera in one frame gets a view of
     /// its own, in the order it renders, so each keeps its own history.
     /// </summary>
     public RenderView BuildView(RenderWorld world, Graphite.Framebuffer framebuffer, ViewKind kind = ViewKind.Game)
@@ -521,7 +506,7 @@ public class Camera : Component
     // Into a caller's view (a preview), the view covers the whole target at the given aspect.
     private RenderView BuildViewInto(RenderWorld world, Graphite.Framebuffer framebuffer, ViewKind kind, RenderView? into, float aspect)
     {
-        bool stereo = into == null && framebuffer.ViewCount == 2;
+        bool stereo = into == null && framebuffer.ViewCount == 2 && OutputProvider != null;
         RenderView view = into ?? (stereo ? _stereoView ??= Graphics.Renderer!.CreateView(world, Name) : NextView(world));
         Float3 position = Transform.Position;
         view.World = world;
@@ -550,12 +535,9 @@ public class Camera : Component
         view.Keywords = null;
         view.DependsOn.Clear();
 
-        // A two layer target is the headset's eyes, each layer drawn from its eye with the camera as the head
         if (stereo)
         {
-            view.Camera = OutputProvider is { } provider
-                ? new ViewCamera([provider.GetLayer(this, 0), provider.GetLayer(this, 1)], NearClipPlane, FarClipPlane)
-                : new ViewCamera([EyeLayer(XR.GetEyeView(XR.EyeDrawnInLayer(this, 0))), EyeLayer(XR.GetEyeView(XR.EyeDrawnInLayer(this, 1)))], NearClipPlane, FarClipPlane);
+            view.Camera = new ViewCamera([OutputProvider!.GetLayer(this, 0), OutputProvider.GetLayer(this, 1)], NearClipPlane, FarClipPlane);
             return view;
         }
         view.Camera = new ViewCamera(new ViewLayer
@@ -576,23 +558,6 @@ public class Camera : Component
         }
         if (_viewsUsed == _views.Count) _views.Add(Graphics.Renderer!.CreateView(world, Name));
         return _views[_viewsUsed++];
-    }
-
-    private ViewLayer EyeLayer(in XRView eye)
-    {
-        Float3 position = Transform.TransformPoint(eye.Position);
-        Quaternion rotation = Transform.Rotation * eye.Rotation;
-        float width = eye.TanRight - eye.TanLeft, height = eye.TanUp - eye.TanDown;
-        return new ViewLayer
-        {
-            View = Float4x4.CreateLookTo(Float3.Zero, Quaternion.Forward(rotation), Quaternion.Up(rotation)),
-            Projection = new Float4x4(
-                new Float4(2f / width, 0, 0, 0),
-                new Float4(0, 2f / height, 0, 0),
-                new Float4(-(eye.TanRight + eye.TanLeft) / width, -(eye.TanUp + eye.TanDown) / height, 0, 1),
-                new Float4(0, 0, Maths.Max(NearClipPlane, 0.0001f), 0)),
-            Position = new Double3(position.X, position.Y, position.Z),
-        };
     }
 
     internal static Float4 ClampViewport(Float4 rect)

@@ -34,6 +34,9 @@ public abstract class AssetImporter
     /// </summary>
     public virtual EchoObject? DefaultSettings() => null;
 
+    /// <summary>Brings settings read from an older <c>.meta</c> up to date, before defaults are merged in.</summary>
+    public virtual void UpgradeSettings(EchoObject settings) { }
+
     /// <summary>
     /// When true, files handled by this importer are not real runtime assets and are excluded from
     /// build packaging (e.g. scripts, plugins, assembly definitions). Plugins are still shipped, but

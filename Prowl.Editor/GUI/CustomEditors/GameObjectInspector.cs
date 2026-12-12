@@ -629,7 +629,7 @@ public static partial class GameObjectInspector
         if (DragDrop.Payload is ComponentDragPayload { Component: var comp }
             && comp.IsValid() && comp.GameObject == go)
             moving = comp;
-        else if (DragDrop.Payload is AssetDragPayload assetPayload && ScriptComponentResolver.IsScriptAsset(assetPayload) && !ModelEditingMode.IsEditing)
+        else if (DragDrop.Payload is AssetDragPayload assetPayload && ScriptComponentResolver.IsScriptAsset(assetPayload) && IsolatedWorld.Current is not { AllowsComponents: false })
             asset = assetPayload;
         else
             return false;
@@ -863,8 +863,7 @@ public static partial class GameObjectInspector
 
     private static void DrawAddComponentButton(Paper paper, Prowl.Scribe.FontFile font, GameObject go)
     {
-        // A model saves model objects and nothing else, so nothing is added to them
-        if (ModelEditingMode.IsEditing) return;
+        if (IsolatedWorld.Current is { AllowsComponents: false }) return;
         using (paper.Row("gi_add_comp_row").Height(28).PaddingLeft(20).PaddingRight(20).Enter())
         {
             ElementBuilder trigger = paper.Box("gi_add_comp")
@@ -1425,7 +1424,6 @@ public static partial class GameObjectInspector
                 icon = category switch
                 {
                     var c when c.StartsWith("Rendering") => EditorIcons.Cube,
-                    var c when c.StartsWith("Audio") => EditorIcons.VolumeHigh,
                     var c when c.StartsWith("Light") => EditorIcons.Sun,
                     var c when c.Contains("Collider") => EditorIcons.VectorSquare,
                     var c when c.Contains("Constraint") || c.Contains("Joint") => EditorIcons.Link,

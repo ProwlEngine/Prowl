@@ -6,7 +6,6 @@ using System.Reflection;
 
 using Prowl.Echo;
 using Prowl.Editor.Core;
-using Prowl.Editor.GraphEditor;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.GUI.Registries;
@@ -73,7 +72,6 @@ public static class EditorRegistries
     private static readonly Dictionary<Type, PropertyEditor> s_propertyEditorCache = [];
     private static readonly Dictionary<Type, Type> s_assetEditorTypes = [];
     private static readonly Dictionary<Type, AssetImporterEditor> s_assetEditorCache = [];
-    private static readonly Dictionary<Type, Type> s_nodeEditorTypes = [];
 
     // Keyed by importer type name, matching AssetEntry.ImporterType.
     private static readonly Dictionary<string, Type> s_assetEditorTypesByImporter = [];
@@ -122,7 +120,6 @@ public static class EditorRegistries
         s_customEditorTypes.Clear(); s_customEditorCache.Clear();
         s_propertyEditorTypes.Clear(); s_propertyEditorCache.Clear();
         s_assetEditorTypes.Clear(); s_assetEditorCache.Clear();
-        s_nodeEditorTypes.Clear(); NodeEditorCaches.ClearAll();
         s_assetEditorTypesByImporter.Clear(); s_assetEditorByImporterCache.Clear();
 
         s_importersByExt.Clear();
@@ -185,7 +182,6 @@ public static class EditorRegistries
                 ScanCustomEditor(type);
                 ScanPropertyEditor(type);
                 ScanAssetEditor(type);
-                ScanNodeEditor(type);
                 ScanImporter(type);
                 ScanComponentIcon(type);
                 ScanThumbnailGenerator(type);
@@ -255,13 +251,6 @@ public static class EditorRegistries
         if (!typeof(CustomEditor).IsAssignableFrom(type) || type.IsAbstract) return;
         Type? target = type.GetCustomAttribute<CustomEditorAttribute>()?.TargetType;
         if (target != null) s_customEditorTypes[target] = type;
-    }
-
-    private static void ScanNodeEditor(Type type)
-    {
-        if (type.IsAbstract) return;
-        foreach (NodeEditorAttribute attr in type.GetCustomAttributes<NodeEditorAttribute>())
-            s_nodeEditorTypes[attr.NodeType] = type;
     }
 
     private static void ScanPropertyEditor(Type type)
@@ -518,15 +507,6 @@ public static class EditorRegistries
     public static CustomEditor? GetCustomEditor(Type type) => LookupEditor(type, s_customEditorTypes, s_customEditorCache);
     public static PropertyEditor? GetPropertyEditor(Type type) => LookupEditor(type, s_propertyEditorTypes, s_propertyEditorCache, checkInterfaces: true);
     public static AssetImporterEditor? GetAssetEditor(Type type) => LookupEditor(type, s_assetEditorTypes, s_assetEditorCache);
-
-    /// <summary>A new instance of the graph node editor registered for a node type or one it derives from, or null for none.</summary>
-    public static T? CreateNodeEditor<T>(Type nodeType) where T : class
-    {
-        for (Type? t = nodeType; t != null; t = t.BaseType)
-            if (s_nodeEditorTypes.TryGetValue(t, out Type? editorType) && typeof(T).IsAssignableFrom(editorType))
-                return TryCreate(editorType, out T? editor) ? editor : null;
-        return null;
-    }
 
     /// <summary>
     /// Creates a registered editor or importer, containing anything its constructor throws. These are
@@ -789,7 +769,6 @@ public static class EditorRegistries
             ".ico", ".cur",
             ".pnm", ".pbm", ".pgm", ".ppm", ".pam",
             ".dng", ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".orf", ".rw2", ".raf", ".pef", ".srw");
-        RegisterFileIcons(EditorIcons.FileAudio, ".mp3", ".wav", ".ogg", ".flac");
         RegisterFileIcons(EditorIcons.FileVideo, ".mp4", ".avi", ".mkv", ".mov");
         RegisterFileIcons(EditorIcons.VectorSquare, ".fbx", ".obj", ".gltf", ".glb", ".dae", ".mesh");
         RegisterFileIcons(EditorIcons.Cubes, ".scene", ".prefab");
@@ -820,6 +799,13 @@ public static class EditorRegistries
             catch (Exception ex) { Debug.LogError($"EditorRegistries: double-click handler for {ext} threw: {ex.Message}"); }
         }
         return false;
+    }
+
+    /// <summary>Whether an asset that is not a <c>.prefab</c> opens through its own double click handler, as a model does.</summary>
+    public static bool OpensOnItsOwn(Guid guid)
+    {
+        string ext = Path.GetExtension(EditorAssetBackend.Instance?.GetEntry(guid)?.Path ?? "").ToLowerInvariant();
+        return ext != ".prefab" && s_doubleClickHandlers.ContainsKey(ext);
     }
 
     #endregion

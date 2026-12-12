@@ -92,12 +92,21 @@ public sealed class ProwlSource(HttpMessageHandler? handler = null) : IPackageSo
         return new ResolvedPackage(Scheme, Normalize(spec), version, version);
     }
 
+    // The bundle carries dlls built against this editor, so it wins over a copy of that version from anywhere else.
+    public string? LocalArchive(ResolvedPackage package)
+        => BundledPackages.Current is { } bundle && bundle.Find(NameOf(package.Spec)) is { } bundled && bundled.Version == package.Resolved
+            ? Path.Combine(bundle.Root, bundled.Archive)
+            : null;
+
+    // Each editor's bundle is built by that editor, so the same version's bytes differ between editors.
+    public bool ChecksLockHashes => false;
+
     public async Task FetchAsync(ResolvedPackage package, Stream archive, IProgress<(string Status, double? Fraction)>? progress, CancellationToken cancel)
     {
         string name = NameOf(package.Spec);
-        if (BundledPackages.Current is { } bundle && bundle.Find(name) is { } bundled && bundled.Version == package.Resolved)
+        if (LocalArchive(package) is { } local)
         {
-            await using FileStream file = File.OpenRead(Path.Combine(bundle.Root, bundled.Archive));
+            await using FileStream file = File.OpenRead(local);
             await file.CopyToAsync(archive, cancel);
             return;
         }

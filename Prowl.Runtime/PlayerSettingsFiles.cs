@@ -18,12 +18,10 @@ namespace Prowl.Runtime;
 public static class PlayerSettingsFiles
 {
     public const string Physics = "PhysicsSettings";
-    public const string Audio = "AudioSettings";
     public const string Time = "TimeSettings";
     public const string Assets = "AssetSettings";
     public const string TagsAndLayers = "TagsAndLayersSettings";
     public const string Navigation = "NavigationSettings";
-    public const string XR = "XRSettings";
     public const string Quality = "QualitySettings";
     public const string Graphics = "GraphicsSettings";
     public const string UI = "UISettings";
@@ -32,5 +30,5 @@ public static class PlayerSettingsFiles
     /// The files the player applies itself, rather than a module. What the build validates against. General settings are
     /// absent on purpose: product name, company and version reach the player through its manifest.
     /// </summary>
-    public static IReadOnlyList<string> All => [Time, Assets, TagsAndLayers, XR, Quality, Graphics];
+    public static IReadOnlyList<string> All => [Time, Assets, TagsAndLayers, Quality, Graphics];
 }

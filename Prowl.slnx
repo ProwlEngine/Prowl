@@ -5,9 +5,32 @@
     <Platform Name="x86" />
   </Configurations>
   <Folder Name="/Packages/">
+    <Project Path="Packages/prowl.csg.editor/.build/Prowl.CSG.Editor.csproj" />
+    <Project Path="Packages/prowl.csg/.build/Prowl.CSG.csproj" />
+    <Project Path="Packages/prowl.animation/.build/Prowl.Animation.csproj" />
+    <Project Path="Packages/prowl.animation.editor/.build/Prowl.Animation.Editor.csproj" />
+    <Project Path="Packages/prowl.audio/.build/Prowl.Audio.Editor.csproj" />
+    <Project Path="Packages/prowl.audio/.build/Prowl.Audio.csproj" />
     <Project Path="Packages/prowl.input-editor/.build/Prowl.InputEditor.csproj" />
+    <Project Path="Packages/prowl.graph-editor/.build/Prowl.GraphEditor.csproj" />
+    <Project Path="Packages/prowl.sprite-editor/.build/Prowl.SpriteEditor.csproj" />
+    <Project Path="Packages/prowl.lightmapper/.build/Prowl.Lightmapper.csproj" />
+    <Project Path="Packages/prowl.modeling/.build/Prowl.Modeling.csproj" />
+    <Project Path="Packages/prowl.navigation/.build/Prowl.Navigation.Editor.csproj" />
+    <Project Path="Packages/prowl.navigation/.build/Prowl.Navigation.csproj" />
     <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.Editor.csproj" />
     <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.csproj" />
+    <Project Path="Packages/prowl.terrain/.build/Prowl.Terrain.Editor.csproj" />
+    <Project Path="Packages/prowl.terrain/.build/Prowl.Terrain.csproj" />
+    <Project Path="Packages/prowl.particles/.build/Prowl.Particles.Editor.csproj" />
+    <Project Path="Packages/prowl.particles/.build/Prowl.Particles.csproj" />
+    <Project Path="Packages/prowl.xr/.build/Prowl.XR.Editor.csproj" />
+    <Project Path="Packages/prowl.xr/.build/Prowl.XR.InputEditorBridge.csproj" />
+    <Project Path="Packages/prowl.xr/.build/Prowl.XR.csproj" />
+    <Project Path="Packages/prowl.ui/.build/Prowl.UI.Editor.csproj" />
+    <Project Path="Packages/prowl.ui/.build/Prowl.UI.csproj" />
+    <Project Path="Packages/prowl.script-editor/.build/Prowl.ScriptEditor.csproj" />
+    <Project Path="Packages/prowl.profiler/.build/Prowl.Profiler.csproj" />
   </Folder>
   <Folder Name="/Packages/Tools/">
     <Project Path="PackageCompiler/prowl-pkg/prowl-pkg.csproj" />

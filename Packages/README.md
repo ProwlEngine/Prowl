@@ -7,7 +7,7 @@ Engine features that live in their own package. `prowl.ocean` (runtime) and `pro
 
 | You use | Packages come from | Updates |
 |---|---|---|
-| Released editor | Zips bundled with the editor | Offered when a project opens and in the Package Manager |
+| Released editor | Zips bundled with the editor, already compiled | Offered when a project opens and in the Package Manager |
 | Editor from source | This folder | Same |
 | `Prowl.Runtime` from NuGet | DLLs inside `Prowl.Runtime.nupkg` | The next `Prowl.Runtime` |
 | `Prowl.Runtime` from source | This folder | Pull the repository |
@@ -20,6 +20,9 @@ Engine features that live in their own package. `prowl.ocean` (runtime) and `pro
   up until then, or until **Skip**. A version the editor doesn't carry has to be downloaded, so without a
   connection it reports an error.
 - Older versions can be installed, and are marked deprecated. Command line builds never check for updates.
+- The packages an editor carries hold their dlls, built with that editor, so a new project doesn't compile them.
+  The version it carries always comes from the editor itself. Any other version is downloaded and compiled
+  once, and so is a carried package that references one. To edit a default package, give it another source.
 - Updating a package also updates the default packages that can't stay at their version beside it.
 - **Stay on this version** in the Package Manager stops updates being offered. Choosing a version turns it
   on; turning it off follows updates again, moving to this engine's version if the kept one doesn't support it.
@@ -70,6 +73,12 @@ Packages/prowl.foo/
 
 An editor-only package has `"kind": "editor"` and only `Editor/`. A `.build` project doesn't read its
 asmdef, so repeat the asmdef's references there as `ProjectReference`s.
+
+A small extra that needs another package, without depending on it, goes in a bridge: its own asmdef in the
+package, with `"requires": ["prowl.other"]`. It only compiles while that package is installed.
+
+The editor's bundle compiles each package once for the editor and every player, so package code can't test
+`PROWL_EDITOR`, platform symbols or another package's `PACKAGE_*` with `#if`. Verification fails on it.
 
 Register it in:
 

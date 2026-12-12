@@ -132,11 +132,10 @@ A destroyed engine object is still a live reference, so null checks miss it. Alw
 - Never block with `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in a component: it deadlocks.
 - A live world never equals a scene asset: compare `GameObject.Scene.Source == level`, not `GameObject.Scene == level`.
 
-## Layers, tags and audio defaults
+## Layers and tags defaults
 
 - `LayerMask` defaults to **everything**, not nothing. Build masks from layer names with `LayerMask.NameToLayer`.
 - Setting `go.Layer` or `go.Tag` to a name that is not defined silently stores -1 instead of failing. Define tags and layers first (see the eval recipe in the prowl-cli skill).
-- `AudioSource` defaults to 3D (`Spatial`) with a `MaxDistance` of 10 and linear falloff, so a sound more than 10 units away is silent. A camera does not come with an `AudioListener`, add one to the player camera.
 
 Find any other built in component with `api --search`.
 

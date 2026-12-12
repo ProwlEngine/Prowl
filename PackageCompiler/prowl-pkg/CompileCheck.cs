@@ -11,6 +11,7 @@ using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Emit;
 using Microsoft.CodeAnalysis.Text;
 
 using Prowl.Editor.Projects.Scripting;
@@ -20,8 +21,16 @@ namespace Prowl.Editor.Packages;
 /// <summary>Compiles the packages' assemblies against a build of the engine, as the editor would.</summary>
 internal static class CompileCheck
 {
-    public static List<string> Run(PackageRepo repo, IReadOnlyList<string> references, IReadOnlyList<string> generatorPaths, bool editor)
+    /// <summary>With <paramref name="emit"/>, each assembly built is also written there, for the editor's bundle.</summary>
+    public static List<string> Run(PackageRepo repo, IReadOnlyList<string> references, IReadOnlyList<string> generatorPaths, bool editor,
+        string? emit = null, bool optimize = false)
     {
+        if (emit != null)
+        {
+            Directory.CreateDirectory(emit);
+            foreach (string stale in Directory.EnumerateFiles(emit, "*.dll")) File.Delete(stale);
+        }
+
         var errors = new List<string>();
         var generators = new List<ISourceGenerator>();
         foreach (string path in generatorPaths)
@@ -34,12 +43,13 @@ internal static class CompileCheck
 
         // Every package of the repository is there, so each one's symbol is defined.
         var defines = new HashSet<string>(editor ? ["PROWL", "PROWL_EDITOR"] : ["PROWL"], StringComparer.OrdinalIgnoreCase);
-        defines.UnionWith(repo.Packages().Select(p => PackageInfo.DefineOf(p.Info.Name)));
+        var installed = repo.Packages().Select(p => p.Info.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        defines.UnionWith(installed.Select(PackageInfo.DefineOf));
 
         var left = new List<(string File, AssemblyDefinition Definition)>();
         foreach (RepoPackage package in repo.Packages())
             foreach (string file in Files(package.Folder, "*.asmdef"))
-                if (AssemblyDefinition.ReadFromFile(file) is var definition && (editor || !definition.IsEditorOnly) && definition.ConstraintsMet(defines))
+                if (AssemblyDefinition.ReadFromFile(file) is var definition && (editor || !definition.IsEditorOnly) && definition.ConstraintsMet(defines) && definition.RequiresMet(installed))
                     left.Add((file, definition));
 
         var built = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
@@ -64,10 +74,17 @@ internal static class CompileCheck
                     .Select(f => CSharpSyntaxTree.ParseText(SourceText.From(File.ReadAllText(f), Encoding.UTF8), parse, f));
                 var compilation = CSharpCompilation.Create(definition.Name, sources,
                     [.. engine, .. definition.References.Where(built.ContainsKey).Select(r => built[r])],
-                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: definition.AllowUnsafeCode));
+                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: definition.AllowUnsafeCode)
+                        .WithOptimizationLevel(optimize ? OptimizationLevel.Release : OptimizationLevel.Debug)
+                        .WithNullableContextOptions(NullableContextOptions.Annotations)
+                        .WithDeterministic(true));
                 CSharpGeneratorDriver.Create(generators, parseOptions: parse).RunGeneratorsAndUpdateCompilation(compilation, out Compilation generated, out _);
                 using var image = new MemoryStream();
-                errors.AddRange(generated.Emit(image).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()));
+                var resources = Embedded(folder).Select(r => new ResourceDescription(r.Name, () => File.OpenRead(r.File), isPublic: true));
+                EmitResult result = generated.Emit(image, manifestResources: resources,
+                    options: new EmitOptions().WithDebugInformationFormat(DebugInformationFormat.Embedded));
+                errors.AddRange(result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()));
+                if (emit != null && result.Success) File.WriteAllBytes(Path.Combine(emit, definition.Name + ".dll"), image.ToArray());
                 // A broken one gives its dependents nothing to reference, and its own errors are enough.
                 if (image.Length > 0) built[definition.Name] = MetadataReference.CreateFromImage(image.ToArray());
             }
@@ -81,6 +98,16 @@ internal static class CompileCheck
         public static readonly Loader Instance = new();
         public void AddDependencyLocation(string fullPath) { }
         public Assembly LoadFromPath(string fullPath) => Assembly.LoadFrom(fullPath);
+    }
+
+    // Named by their path in Embedded/, as the editor names them.
+    private static IEnumerable<(string Name, string File)> Embedded(string folder)
+    {
+        string embedded = Path.Combine(folder, "Embedded");
+        return Directory.Exists(embedded)
+            ? Files(embedded, "*").Where(f => !f.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
+                .Select(f => (Path.GetRelativePath(embedded, f).Replace('\\', '/'), f)).OrderBy(r => r.Item1, StringComparer.Ordinal)
+            : [];
     }
 
     private static IEnumerable<string> Files(string folder, string pattern)

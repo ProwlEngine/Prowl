@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
@@ -84,9 +85,11 @@ internal static class RoslynScriptBackend
     // Fingerprints of the units' own images, so a dependent's fingerprint covers what it compiled against.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MetadataReference, string> s_refKeys = [];
 
-    private static readonly Dictionary<string, MetadataReference> s_refCache = [with(StringComparer.OrdinalIgnoreCase)];
+    private static readonly ConcurrentDictionary<string, MetadataReference> s_refCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, UnitState> s_states = [];
     private static readonly Lock s_lock = new();
+    // Units compile in parallel; s_lock only guards s_states and the states' published fields.
+    private static readonly ConcurrentDictionary<string, Lock> s_unitLocks = new();
 
     internal static readonly CSharpParseOptions s_editorParseOptions = ParseOptions(ScriptCompiler.EditorDefines);
 
@@ -140,14 +143,15 @@ internal static class RoslynScriptBackend
         IReadOnlyDictionary<string, string>? buildProperties = null,
         Packages.WeaveSetup? weaving = null,
         IReadOnlyList<string>? peerPaths = null,
-        string? cachedImage = null)
+        string? cachedImage = null,
+        IReadOnlySet<string>? projectAssemblies = null)
     {
         string[] analyzers = [.. analyzerPaths ?? []];
         var properties = new Dictionary<string, string>(buildProperties ?? new Dictionary<string, string>(), AnalyzerConfigOptions.KeyComparer);
         string[] analyzerKeys = [.. analyzers.Select(FolderKey), .. properties.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase).Select(p => $"{p.Key}={p.Value}")];
         string[] weavers = weaving == null ? [] : [.. weaving.Inputs.Select(i => File.Exists(i) ? FileKey(i) : i)];
         parseOptions ??= s_editorParseOptions;
-        lock (s_lock)
+        lock (s_unitLocks.GetOrAdd(stateKey, _ => new Lock()))
         {
             // 1. Read + hash every source and embedded file.
             var currentHashes = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
@@ -169,8 +173,9 @@ internal static class RoslynScriptBackend
             }
             if (unreadable.Count > 0) return new CompileOutcome { Diagnostics = unreadable, Recompiled = true };
 
-            List<MetadataReference> references = BuildReferences(unit, peerRefs, nugetDllPaths);
-            s_states.TryGetValue(stateKey, out UnitState? state);
+            List<MetadataReference> references = BuildReferences(unit, peerRefs, nugetDllPaths, projectAssemblies);
+            UnitState? state;
+            lock (s_lock) s_states.TryGetValue(stateKey, out state);
 
             // The reuse below never compares levels, so a key that switched level would hand back the old build
             if (state != null && state.Optimization != optimization)
@@ -192,7 +197,7 @@ internal static class RoslynScriptBackend
                     SelfReference = MetadataReference.CreateFromImage(cachedRef ?? cachedBytes),
                 };
                 s_refKeys.AddOrUpdate(state.SelfReference, fingerprint);
-                s_states[stateKey] = state;
+                lock (s_lock) s_states[stateKey] = state;
                 fromCache = true;
             }
 
@@ -308,28 +313,31 @@ internal static class RoslynScriptBackend
             //    only advances when the emit actually succeeded (so a repeat of failing source does not
             //    get skipped and silently return the last good image).
             MetadataReference[] refArray = [.. references];
-            state ??= new UnitState();
-            state.Trees = newTrees;
-            state.Scripts = scripts;
-            state.Compilation = compilation;
-            state.References = refArray;
-            state.AllowUnsafe = unit.AllowUnsafe;
-            state.Optimization = optimization;
-            state.Diagnostics = diagnostics;
-            state.AnalyzerKeys = analyzerKeys;
-            state.Driver = driver;
-
-            if (image != null)
+            lock (s_lock)
             {
-                state.SuccessHashes = currentHashes;
-                state.SuccessReferences = refArray;
-                state.SuccessAnalyzerKeys = analyzerKeys;
-                state.SuccessWeavers = weavers;
-                state.Image = image;
-                state.ReferenceImage = ReferenceEquals(unwoven, image) ? null : unwoven;
-                state.SelfReference = selfReference;
+                state ??= new UnitState();
+                state.Trees = newTrees;
+                state.Scripts = scripts;
+                state.Compilation = compilation;
+                state.References = refArray;
+                state.AllowUnsafe = unit.AllowUnsafe;
+                state.Optimization = optimization;
+                state.Diagnostics = diagnostics;
+                state.AnalyzerKeys = analyzerKeys;
+                state.Driver = driver;
+
+                if (image != null)
+                {
+                    state.SuccessHashes = currentHashes;
+                    state.SuccessReferences = refArray;
+                    state.SuccessAnalyzerKeys = analyzerKeys;
+                    state.SuccessWeavers = weavers;
+                    state.Image = image;
+                    state.ReferenceImage = ReferenceEquals(unwoven, image) ? null : unwoven;
+                    state.SelfReference = selfReference;
+                }
+                s_states[stateKey] = state;
             }
-            s_states[stateKey] = state;
 
             return new CompileOutcome
             {
@@ -406,7 +414,7 @@ internal static class RoslynScriptBackend
     }
 
     // One reference per version of an analyzer file: loading an assembly is for good.
-    private static readonly Dictionary<string, AnalyzerFileReference> s_analyzerCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, AnalyzerFileReference> s_analyzerCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly AnalyzerLoader s_analyzerLoader = new();
 
     private static (ImmutableArray<ISourceGenerator> Generators, ImmutableArray<DiagnosticAnalyzer> Analyzers) LoadPackageAnalyzers(
@@ -424,7 +432,7 @@ internal static class RoslynScriptBackend
                 reference = new AnalyzerFileReference(path, s_analyzerLoader);
                 reference.AnalyzerLoadFailed += (_, e) => Runtime.Debug.LogWarning(
                     $"[ScriptCompiler] Could not load the analyzer {Path.GetFileName(path)}: {e.Message}");
-                s_analyzerCache[key] = reference;
+                reference = s_analyzerCache.GetOrAdd(key, reference);
             }
 
             try
@@ -501,7 +509,8 @@ internal static class RoslynScriptBackend
     private static List<MetadataReference> BuildReferences(
         CompilationUnit unit,
         IReadOnlyDictionary<string, MetadataReference> peerRefs,
-        IReadOnlyList<string> nugetDllPaths)
+        IReadOnlyList<string> nugetDllPaths,
+        IReadOnlySet<string>? projectAssemblies)
     {
         string engineDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // by simple assembly name
@@ -518,7 +527,7 @@ internal static class RoslynScriptBackend
             if (unit.NoEngineReferences && !ScriptCompiler.IsFrameworkAssembly(name) && IsUnderDirectory(path, engineDir))
                 continue;
             // The project's own assemblies win over one of that name the editor carries, as a test host does.
-            if (name == unit.Name || peerRefs.ContainsKey(name))
+            if (name == unit.Name || peerRefs.ContainsKey(name) || projectAssemblies?.Contains(name) == true)
                 continue;
             AddFileReference(refs, seen, name, path);
         }
@@ -555,6 +564,10 @@ internal static class RoslynScriptBackend
         return refs;
     }
 
+    /// <summary>The one reference to a file as it is now, so units compiled against it see the same reference until it changes.</summary>
+    internal static MetadataReference FileReference(string path)
+        => s_refCache.TryGetValue(FileKey(path), out MetadataReference? known) ? known : s_refCache.GetOrAdd(FileKey(path), MetadataReference.CreateFromFile(path));
+
     private static void AddFileReference(List<MetadataReference> refs, HashSet<string> seen, string name, string path)
     {
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
@@ -565,7 +578,8 @@ internal static class RoslynScriptBackend
         {
             try { mref = MetadataReference.CreateFromFile(path); }
             catch { return; } // native library or unreadable file
-            s_refCache[key] = mref;
+            // A parallel compile may have added one first, and units compare references by identity.
+            mref = s_refCache.GetOrAdd(key, mref);
         }
         refs.Add(mref);
     }

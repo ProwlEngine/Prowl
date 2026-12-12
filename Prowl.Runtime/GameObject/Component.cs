@@ -160,7 +160,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     public Transform Transform => _go.Transform;
 
     /// <summary>The physics world of this component's scene, or null when it is in no live scene.</summary>
-    internal PhysicsWorld ScenePhysics => _go.IsValid() && _go.Scene.IsValid() ? _go.Scene.Physics : null;
+    public PhysicsWorld ScenePhysics => _go.IsValid() && _go.Scene.IsValid() ? _go.Scene.Physics : null;
 
     /// <summary>
     /// Gets whether the Start method has been called.

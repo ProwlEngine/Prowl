@@ -79,6 +79,9 @@ public sealed class AssemblyDefinition
     /// <summary>Scripting define symbols that must all be set for this assembly to be compiled.</summary>
     public List<string> DefineConstraints = [];
 
+    /// <summary>Package names that must all be installed for this assembly to be compiled, as a bridge to an optional package needs.</summary>
+    public List<string> Requires = [];
+
     /// <summary>When true the assembly does not reference the engine assemblies (Prowl.Runtime/Editor).</summary>
     public bool NoEngineReferences = false;
 
@@ -107,6 +110,8 @@ public sealed class AssemblyDefinition
         return true;
     }
 
+    public bool RequiresMet(IReadOnlySet<string> installedPackages) => Requires.All(installedPackages.Contains);
+
     /// <summary>
     /// True when the assembly is usable in the editor but on no player platform: it should be
     /// available for editor tooling/reflection but must never be shipped in a build.
@@ -131,6 +136,7 @@ public sealed class AssemblyDefinition
         echo["overrideReferences"] = new EchoObject(OverrideReferences);
         echo["precompiledReferences"] = StringList(PrecompiledReferences);
         echo["defineConstraints"] = StringList(DefineConstraints);
+        echo["requires"] = StringList(Requires);
         echo["noEngineReferences"] = new EchoObject(NoEngineReferences);
         return echo;
     }
@@ -149,6 +155,7 @@ public sealed class AssemblyDefinition
         if (echo.TryGet("overrideReferences", out EchoObject? or)) def.OverrideReferences = or.BoolValue;
         ReadStringList(echo, "precompiledReferences", def.PrecompiledReferences);
         ReadStringList(echo, "defineConstraints", def.DefineConstraints);
+        ReadStringList(echo, "requires", def.Requires);
         if (echo.TryGet("noEngineReferences", out EchoObject? ne)) def.NoEngineReferences = ne.BoolValue;
         return def;
     }

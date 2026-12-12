@@ -8,9 +8,11 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 
+using Prowl.Editor.GUI;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
+using Prowl.PaperUI;
 using Prowl.Runtime;
 
 namespace Prowl.Editor.Utils;
@@ -43,7 +45,10 @@ public class ExternalTool
 [EditorPreferences("External Tools", EditorIcons.ScrewdriverWrench, order: 15)]
 public sealed class ExternalToolsPreferences : EditorPreferences
 {
-    // Saved before Script Editor > Editor existed; only read to carry the old choice over.
+    /// <summary>The <see cref="Core.ScriptEditors"/> entry scripts open in. Empty until picked, which carries the old settings over.</summary>
+    [HideInInspector] public string OpenScriptsIn = "";
+
+    // Saved before OpenScriptsIn existed; only read to carry the old choice over.
     [HideInInspector] public ExternalScriptEditor ScriptEditor = ExternalScriptEditor.SystemDefault;
 
     [Header("Script Editor")]
@@ -67,6 +72,20 @@ public sealed class ExternalToolsPreferences : EditorPreferences
     public string TerminalPath = "";
     [Tooltip("Placeholders: {dir}.")]
     public string TerminalArguments = "";
+
+    /// <summary>The editor scripts open in, from <see cref="OpenScriptsIn"/> or the settings saved before it.</summary>
+    public string ResolvedScriptEditor => OpenScriptsIn.Length > 0 ? OpenScriptsIn : ExternalTools.LegacyScriptEditorName();
+
+    public override void OnGUI(Paper paper, float width)
+    {
+        string[] editors = [.. Core.ScriptEditors.All.Select(e => e.Name)];
+        EditorGUI.SettingsRow(paper, "et_script_editor", "Open Scripts In", () =>
+            Origami.Dropdown(paper, "et_script_editor_v", Math.Max(0, Array.IndexOf(editors, ResolvedScriptEditor)), i =>
+            {
+                OpenScriptsIn = editors[i];
+                Preferences.Changed(Preferences.SectionOf(this));
+            }, editors).Show());
+    }
 }
 
 /// <summary>Runs the programs set in <see cref="ExternalToolsPreferences"/>.</summary>

@@ -1,0 +1,6 @@
+{
+  "scene.navigation": "ナビゲーション",
+  "scene.navmesh_always_show": "NavMesh を常に表示",
+  "scene.navmesh_show_detail": "NavMesh の高さの詳細を表示",
+  "scene.navmesh_show_vertices": "NavMesh の頂点を表示"
+}

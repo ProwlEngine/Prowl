@@ -1007,7 +1007,7 @@ public class HierarchyPanel : DockPanel
     /// descendants structurally, so re-applying it to a separately-selected descendant corrupts
     /// undo (double-serializes it) or flattens it out of its parent during a reparent.
     /// </summary>
-    internal static List<GameObject> ExcludeNestedSelections(IReadOnlyCollection<GameObject> selection)
+    public static List<GameObject> ExcludeNestedSelections(IReadOnlyCollection<GameObject> selection)
     {
         var result = new List<GameObject>(selection.Count);
         foreach (GameObject go in selection)
@@ -1167,10 +1167,8 @@ public class HierarchyPanel : DockPanel
                 Guid assetId = prefabRoots[0].PrefabAssetId;
 
                 // Straight into the prefab, rather than pinging the asset and leaving the user to
-                // find it in the project panel and double click it.
-                if (ModelEditingMode.IsModelAsset(assetId))
-                    builder.Item(Loc.Get("model.open_model"), () => ModelEditingMode.Open(assetId), icon: EditorIcons.PenToSquare);
-                else
+                // find it in the project panel and double click it. A model adds its own open item.
+                if (!EditorRegistries.OpensOnItsOwn(assetId))
                     builder.Item(Loc.Get("hierarchy.open_prefab"), () => PrefabEditingMode.Enter(assetId),
                         icon: EditorIcons.PenToSquare, enabled: PrefabUtility.IsEditablePrefab(assetId));
 
@@ -1221,11 +1219,11 @@ public class HierarchyPanel : DockPanel
     //  Create Menu
     // ================================================================
 
-    /// <summary>What can be created: in the model world only model objects, which is all a model saves, otherwise the GameObject menu.</summary>
+    /// <summary>What can be created: whatever the open session offers, otherwise the GameObject menu.</summary>
     private static void BuildCreateItems(ContextBuilder builder)
     {
-        if (ModelEditingMode.IsEditing) ModelEditingMode.BuildCreateMenu(builder);
-        else MenuItemAttribute.BuildContextMenu(builder, "GameObject");
+        if (IsolatedWorld.Current?.BuildCreateMenu(builder) != true)
+            MenuItemAttribute.BuildContextMenu(builder, "GameObject");
     }
 
     /// <summary>Create menu for a menu that knows what it was opened over: <paramref name="parent"/>
@@ -1412,7 +1410,7 @@ public class HierarchyPanel : DockPanel
     /// Delete a set of GameObjects as one action, asking once for the whole set when any of them is
     /// structure a prefab provides.
     /// </summary>
-    internal static void DeleteGameObjects(IReadOnlyList<GameObject> gameObjects)
+    public static void DeleteGameObjects(IReadOnlyList<GameObject> gameObjects)
     {
         if (PrefabUtility.NeedsBreaking(gameObjects))
         {

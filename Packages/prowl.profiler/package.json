@@ -1,0 +1,13 @@
+{
+  "name": "prowl.profiler",
+  "displayName": "Profiler",
+  "description": "The frame stats panel and Graphite's render profiler and snapshot viewer.",
+  "license": "MIT",
+  "dependencies": {
+    "prowl.graphite.debugger": { "source": "nuget:Prowl.Graphite.Debugger" },
+    "prowl.graphite.debugger.viewer": { "source": "nuget:Prowl.Graphite.Debugger.Viewer" }
+  },
+  "prowl": {
+    "kind": "editor"
+  }
+}

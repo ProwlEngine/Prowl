@@ -447,14 +447,14 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     private RigidBody? _body;
 
     /// <summary>The physics engine's body, or null while there is none.</summary>
-    internal RigidBody? Native => _body;
+    public RigidBody? Native => _body;
 
     /// <summary>Whether this rigidbody has a body in the physics world right now.</summary>
     [MemberNotNullWhen(true, nameof(_body), nameof(Native))]
-    internal bool IsSimulated => _body?.IsValid == true;
+    public bool IsSimulated => _body?.IsValid == true;
 
     /// <summary>The body's effective inertia in world space, with zero response on locked axes.</summary>
-    internal JMatrix WorldInertia => IsSimulated
+    public JMatrix WorldInertia => IsSimulated
         ? MathHelper.PseudoInverseSymmetric(_body.Data.InverseInertiaWorld.ToMatrix())
         : default;
 

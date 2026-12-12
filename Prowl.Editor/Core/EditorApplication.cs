@@ -184,7 +184,7 @@ public partial class EditorApplication : Game
                     project.SetActive();
 
                     // Load user script assemblies before registry scanning
-                    ScriptAssemblyManager.LoadAssemblies(project);
+                    if (!Program.LoadedEarly) ScriptAssemblyManager.LoadAssemblies(project);
 
                     // RequestStartupCompile skips the debounce time entirely and starts the compile process right away.
                     // This is crucial since without assemblies correctly compiled the scene would load in with broken
@@ -1689,7 +1689,6 @@ public partial class EditorApplication : Game
         // Scan-based registries and type caches the hot-reload walk can't re-derive: reset them so they
         // re-scan the new assemblies (picking up newly-compiled types and dropping removed ones). Runs on
         // both the migrate and initial-load paths.
-        AnimationNodeRegistry.Reset();
         EditorRegistries.Reinitialize();
         Inspector.GameObjectInspector.ClearAddComponentCache();
         GizmoTypes.ClearCache();
@@ -1976,10 +1975,6 @@ public partial class EditorApplication : Game
         // Push play-mode input handler (only forwards input when Game View focused)
         Input.PushHandler(new GameViewInputHandler(Input.Current));
 
-        // Before the scene loads, so components choosing between a headset and a desktop setup in OnEnable see it running.
-        XRSettings xr = EditorRegistries.GetSettings<XRSettings>();
-        xr.Apply();
-        if (xr.StartInPlayMode) XR.Start(xr.TrackingOrigin);
         EnteringPlayMode?.Invoke();
 
         // The edit world goes dormant and the play world starts in a fresh session, with OnEnable and Start.
@@ -1991,7 +1986,6 @@ public partial class EditorApplication : Game
     {
         Application.IsPlaying = false;
         Guarded("Exiting play mode", () => ExitingPlayMode?.Invoke());
-        Guarded("Stopping XR", XR.Stop);
         if (Input.Current is GameViewInputHandler) Input.PopHandler();
         Guarded("Destroying the play world", () => EditorSceneManager.AbandonPlayWorld(playWorld));
         Guarded("Reverting assets play changed", RevertAssetsAfterPlay);
@@ -2012,11 +2006,6 @@ public partial class EditorApplication : Game
         Application.IsPlaying = false;
 
         Guarded("Exiting play mode", () => ExitingPlayMode?.Invoke());
-
-        // A session the game started belongs to play mode, just like everything else it set up, and so do the
-        // handlers its code added, which would otherwise fire into the next play session.
-        XR.Stop();
-        XR.ForgetHandlers();
 
         // Play objects go with the play world. The edit selection comes back once the edit world is bound again.
         Selection.Clear();

@@ -1,0 +1,9 @@
+{
+  "name": "prowl.terrain",
+  "displayName": "Terrain",
+  "description": "Heightmap terrain with sculpting, painted layers, details, trees and a collider.",
+  "license": "MIT",
+  "prowl": {
+    "kind": "runtime"
+  }
+}

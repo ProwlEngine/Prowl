@@ -140,7 +140,7 @@ public static class EditorUtility
     internal static void MarkAssetDirty(Guid asset) => s_dirtyAssets.Add(asset);
 
     /// <summary>Marks an asset as no longer having unsaved changes, once it was saved.</summary>
-    internal static void ClearAssetDirty(Guid asset) => s_dirtyAssets.Remove(asset);
+    public static void ClearAssetDirty(Guid asset) => s_dirtyAssets.Remove(asset);
 
     /// <summary>Writes an asset to its file and clears its dirty mark. False if it could not be saved.</summary>
     public static bool SaveAsset(Asset asset)

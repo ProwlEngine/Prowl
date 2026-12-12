@@ -120,10 +120,6 @@ public class InputAction
     public InputAction AddBinding(GamepadButton button, int deviceIndex = 0, InputInteractionType interaction = InputInteractionType.Default)
         => AddBinding(InputBinding.CreateGamepadButtonBinding(button, deviceIndex, interaction));
 
-    /// <summary>Adds a headset controller button binding.</summary>
-    public InputAction AddBinding(XRHand hand, XRButton button, InputInteractionType interaction = InputInteractionType.Default)
-        => AddBinding(InputBinding.CreateXRButtonBinding(hand, button, interaction));
-
     /// <summary>Takes what another action was configured with, keeping this one's listeners, for a map read again.</summary>
     internal void TakeConfiguration(InputAction from)
     {
@@ -492,10 +488,6 @@ public class InputAction
             InputBindingType.GamepadAxis => binding.ReadGamepadAxis(inputHandler),
             InputBindingType.GamepadTrigger => binding.ReadGamepadTrigger(inputHandler),
             InputBindingType.MouseAxis => binding.ReadMouseAxis(inputHandler),
-            InputBindingType.XRButton or InputBindingType.XRTouch => binding.IsPressed(inputHandler) ? 1.0f : 0.0f,
-            // A button reads a trigger or grip as pressed past its press point, the same point composites use.
-            InputBindingType.XRAxis => ActionType == InputActionType.Button ? (binding.IsPressed(inputHandler) ? 1.0f : 0.0f) : binding.ReadXRAxis(),
-            InputBindingType.XRStick => XRInput.GetThumbstick(binding.XRHand ?? XRHand.Right),
             _ => ReadSource(binding, inputHandler)
         };
     }

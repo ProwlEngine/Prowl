@@ -8,7 +8,7 @@ using Prowl.Vector;
 namespace Prowl.Runtime;
 
 /// <summary>Converts vectors and rotations between the engine's types and the physics engine's.</summary>
-internal static class JitterConvert
+public static class JitterConvert
 {
     public static JVector ToJitter(this Float3 v) => new(v.X, v.Y, v.Z);
 

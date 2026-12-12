@@ -74,17 +74,24 @@ public static class Verifier
                 string relative = Path.GetRelativePath(p.Folder, file).Replace('\\', '/');
                 if (relative.StartsWith("Editor/", StringComparison.Ordinal) && !definition.IsEditorOnly)
                     Fail($"{relative} must set IncludePlatforms: [Editor].");
+                foreach (string required in definition.Requires.Where(r => !byName.ContainsKey(r)))
+                    Fail($"{relative} requires {required}, which is not in the repository.");
+                foreach (string define in definition.DefineConstraints.Where(d => d.TrimStart('!').StartsWith("PACKAGE_", StringComparison.Ordinal)))
+                    Fail($"{relative} names {define} in defineConstraints. List the package in requires instead.");
 
                 foreach (string reference in definition.References)
                 {
                     if (!owners.TryGetValue(reference, out var owner)) { Fail($"{relative} references {reference}, which no package holds."); continue; }
                     if (owner.Package != p && !info.Dependencies.ContainsKey(owner.Package.Info.Name)
-                        && !definition.DefineConstraints.Contains(PackageInfo.DefineOf(owner.Package.Info.Name)))
-                        Fail($"{relative} references {reference} without depending on {owner.Package.Info.Name} or naming {PackageInfo.DefineOf(owner.Package.Info.Name)} in defineConstraints.");
+                        && !definition.Requires.Contains(owner.Package.Info.Name, StringComparer.OrdinalIgnoreCase))
+                        Fail($"{relative} references {reference} without depending on {owner.Package.Info.Name} or listing it in requires.");
                     if (!definition.IsEditorOnly && !info.IsEditorOnly && owner.Definition.IsEditorOnly)
                         Fail($"{relative} is a runtime assembly and references the editor assembly {reference}.");
                 }
             }
+
+            foreach ((string file, int line, string symbol) in ConditionalSymbols(p))
+                Fail($"{file}:{line} tests {symbol}. {Instead(symbol)}");
 
             if (Packer.Pack(p).ArchiveHash != Packer.Pack(p).ArchiveHash) Fail("two packs of it differ.");
 
@@ -110,6 +117,31 @@ public static class Verifier
 
         return errors;
     }
+
+    // The editor's bundle compiles a package once for the editor and every player, so its code can't test what differs between them.
+    private static IEnumerable<(string File, int Line, string Symbol)> ConditionalSymbols(RepoPackage package)
+    {
+        foreach (string file in Directory.EnumerateFiles(package.Folder, "*.cs", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            string relative = Path.GetRelativePath(package.Folder, file).Replace('\\', '/');
+            if (relative.Split('/').Any(s => s.StartsWith('.'))) continue;
+            string[] lines = File.ReadAllLines(file);
+            for (int i = 0; i < lines.Length; i++)
+                if (s_conditional.Match(lines[i]) is { Success: true } directive)
+                    foreach (System.Text.RegularExpressions.Match symbol in s_symbol.Matches(directive.Groups[1].Value))
+                        yield return (relative, i + 1, symbol.Value);
+        }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex s_conditional = new(@"^\s*#\s*(?:if|elif)\b(.*)$");
+    private static readonly System.Text.RegularExpressions.Regex s_symbol = new(@"\b(?:PROWL|PACKAGE)_[A-Za-z0-9_]+\b");
+
+    private static string Instead(string symbol) => symbol switch
+    {
+        "PROWL_EDITOR" => "Put editor-only code in its own asmdef under Editor/, with includePlatforms: [Editor].",
+        _ when symbol.StartsWith("PACKAGE_", StringComparison.Ordinal) => "Put code that needs another package in a bridge asmdef that lists it in requires.",
+        _ => "Packages are compiled once for every platform. Check at run time instead, such as with OperatingSystem.IsWindows().",
+    };
 
     private static IEnumerable<(string File, AssemblyDefinition Definition)> Asmdefs(RepoPackage package)
         => Directory.EnumerateFiles(package.Folder, "*.asmdef", SearchOption.AllDirectories)

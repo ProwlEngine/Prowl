@@ -90,7 +90,7 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastR
     /// Editor only: draws another mesh in place of <see cref="Mesh"/> without changing what is saved, copied or baked.
     /// Null draws the real one, unless <paramref name="drawNothing"/> leaves the renderer drawing nothing at all.
     /// </summary>
-    internal void SetDrawOverride(Mesh? drawn, IReadOnlyList<Material>? materials, bool drawNothing = false)
+    public void SetDrawOverride(Mesh? drawn, IReadOnlyList<Material>? materials, bool drawNothing = false)
     {
         if (ReferenceEquals(_drawOverride, drawn) && ReferenceEquals(_drawOverrideMaterials, materials) && _drawNothing == drawNothing) return;
         _drawOverride = drawn;

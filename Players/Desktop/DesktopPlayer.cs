@@ -56,7 +56,7 @@ public sealed class DesktopPlayer : Game, IDisposable
 
         string settingsDir = Path.Combine(Application.DataPath, "Content", "Settings");
 
-        // Before anything loads, so the scene wakes up with the project's settings and XR already running. Physics
+        // Before anything loads, so the scene wakes up with the project's settings. Physics
         // settings reach the scene as it loads.
         PlayerSettingsLoader.Apply(settingsDir);
 

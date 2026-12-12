@@ -13,7 +13,8 @@ namespace Prowl.Editor.Packages;
 /// <summary>Writes the packages an editor carries, and their index.</summary>
 public static class Bundler
 {
-    public static BundleIndex Bundle(PackageRepo repo, string output, bool requireReleased, PackageLibraries? libraries = null)
+    /// <summary><paramref name="assemblies"/> holds the packages' compiled dlls, which go beside their sources so a new project skips compiling them.</summary>
+    public static BundleIndex Bundle(PackageRepo repo, string output, bool requireReleased, PackageLibraries? libraries = null, string? assemblies = null)
     {
         if (Directory.Exists(output)) Directory.Delete(output, recursive: true);
         Directory.CreateDirectory(output);
@@ -25,7 +26,7 @@ public static class Bundler
         {
             if (!defaults.TryGetValue(package.Info.Name, out DefaultPackage? options)) continue;
 
-            BundleEntry entry = Entry(repo, package, options, requireReleased, libraries, out PackedPackage packed);
+            BundleEntry entry = Entry(repo, package, options, requireReleased, libraries, assemblies, out PackedPackage packed);
             entry.Archive = $"{(package.Info.IsEditorOnly ? "Editor" : "Runtime")}/{entry.Name}-{entry.Version}.zip";
             string path = Path.Combine(output, entry.Archive);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -56,7 +57,7 @@ public static class Bundler
         {
             if (package.Info.IsEditorOnly || !defaults.TryGetValue(package.Info.Name, out DefaultPackage? options)) continue;
 
-            index.Packages.Add(Entry(repo, package, options, requireReleased, libraries, out _));
+            index.Packages.Add(Entry(repo, package, options, requireReleased, libraries, null, out _));
             bundled.Add(new XElement("_ProwlBundled", new XAttribute("Include", package.Info.Name)));
         }
 
@@ -91,7 +92,8 @@ public static class Bundler
         nuspec.Save(stream);
     }
 
-    private static BundleEntry Entry(PackageRepo repo, RepoPackage package, DefaultPackage options, bool requireReleased, PackageLibraries? libraries, out PackedPackage packed)
+    private static BundleEntry Entry(PackageRepo repo, RepoPackage package, DefaultPackage options, bool requireReleased, PackageLibraries? libraries,
+        string? assemblies, out PackedPackage packed)
     {
         string tag = PackageRepo.TagOf(package.Info);
         bool released = repo.MatchesTag(package, tag);
@@ -99,11 +101,11 @@ public static class Bundler
             throw new InvalidOperationException($"{package.Info.Name} {package.Info.Version} is not what the tag {tag} holds. Release it, or set a new hotfix and release that.");
 
         string version = package.Info.Version;
-        packed = Packer.Pack(package, libraries: libraries);
+        packed = Packer.Pack(package, libraries: libraries, assemblies: assemblies);
         if (!released)
         {
             version = $"{version}+dev.{packed.ContentHash["sha256:".Length..][..8]}";
-            packed = Packer.Pack(package, version, libraries);
+            packed = Packer.Pack(package, version, libraries, assemblies);
         }
 
         return new BundleEntry
