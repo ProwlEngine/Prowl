@@ -180,7 +180,13 @@ public static class SceneHotReload
     // Native and heavy third-party assembly families the walk must not cascade into.
     private static readonly string[] s_excludedAssemblyPrefixes =
     [
-        "Silk.NET", "Jitter2", "Microsoft.CodeAnalysis",
+        "Silk.NET",
+        "Jitter2",
+        "Microsoft.CodeAnalysis",
+
+        // The package manager's NuGet client holds settings objects whose read-only dictionaries Ember cannot
+        // rebuild, and warns about, though they only ever hold strings.
+        "NuGet.",
     ];
 
     // Immediate mode UI: elements and their handlers are rebuilt from scratch every frame, so migrating them is
