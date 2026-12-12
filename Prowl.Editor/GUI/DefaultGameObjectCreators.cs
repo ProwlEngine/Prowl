@@ -6,7 +6,6 @@ using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
 using Prowl.Runtime;
-using Prowl.Runtime.ParticleSystem;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
 using Prowl.Runtime.Terrain;
@@ -198,17 +197,6 @@ internal static class DefaultGameObjectCreators
         v.Shape = FogVolumeShape.Cone;
     }
 
-    [MenuItem("GameObject/Effects/Particle System", priority: 60, Icon = EditorIcons.SprayCanSparkles)]
-    static void CreateParticleSystem()
-    {
-        GameObject go = HierarchyPanel.CreateGameObject("Particle System", MenuContext.ActiveGameObject);
-        ParticleSystemComponent ps = go.AddComponent<ParticleSystemComponent>();
-        ps.Renderer.Material = AssetDatabase.Get<Material>(BuiltInAssets.GuidFor(DefaultMaterial.Particle));
-        ps.Initial.StartLifetime = new MinMaxCurve(2f);
-        ps.Initial.StartSpeed = new MinMaxCurve(3f);
-        ps.Initial.StartSize = new MinMaxCurve(0.2f);
-    }
-
     [MenuItem("GameObject/Effects/Decal", priority: 61, Icon = EditorIcons.Stamp)]
     static void CreateDecal()
     {
@@ -244,48 +232,6 @@ internal static class DefaultGameObjectCreators
     {
         GameObject go = HierarchyPanel.CreateGameObject("Wheel", MenuContext.ActiveGameObject);
         go.AddComponent<WheelCollider>();
-    }
-
-    [MenuItem("GameObject/Navigation/NavMesh Surface", priority: 75, Icon = EditorIcons.Map)]
-    static void CreateNavMeshSurface()
-    {
-        GameObject go = HierarchyPanel.CreateGameObject("NavMesh Surface", MenuContext.ActiveGameObject);
-        go.AddComponent<NavMeshSurface>();
-    }
-
-    [MenuItem("GameObject/Navigation/NavMesh Link", priority: 76, Icon = EditorIcons.Link)]
-    static void CreateNavMeshLink()
-    {
-        GameObject go = HierarchyPanel.CreateGameObject("NavMesh Link", MenuContext.ActiveGameObject);
-        go.AddComponent<NavMeshLink>();
-    }
-
-    [MenuItem("GameObject/Navigation/NavMesh Modifier Volume", priority: 77, Icon = EditorIcons.Cube)]
-    static void CreateNavMeshModifierVolume()
-    {
-        GameObject go = HierarchyPanel.CreateGameObject("NavMesh Modifier Volume", MenuContext.ActiveGameObject);
-        go.AddComponent<NavMeshModifierVolume>();
-    }
-
-    [MenuItem("GameObject/Navigation/NavMesh Obstacle", priority: 78, Icon = EditorIcons.Ban)]
-    static void CreateNavMeshObstacle()
-    {
-        GameObject go = HierarchyPanel.CreateGameObject("NavMesh Obstacle", MenuContext.ActiveGameObject);
-        go.AddComponent<NavMeshObstacle>();
-    }
-
-    [MenuItem("GameObject/Audio/Audio Source", priority: 80, Icon = EditorIcons.VolumeHigh)]
-    static void CreateAudioSource()
-    {
-        GameObject go = HierarchyPanel.CreateGameObject("Audio Source", MenuContext.ActiveGameObject);
-        go.AddComponent<AudioSource>();
-    }
-
-    [MenuItem("GameObject/Audio/Audio Listener", priority: 81, Icon = EditorIcons.Headphones)]
-    static void CreateAudioListener()
-    {
-        GameObject go = HierarchyPanel.CreateGameObject("Audio Listener", MenuContext.ActiveGameObject);
-        go.AddComponent<AudioListener>();
     }
 
     [MenuItem("GameObject/Camera", priority: 130, Icon = EditorIcons.Camera, Separator = true)]

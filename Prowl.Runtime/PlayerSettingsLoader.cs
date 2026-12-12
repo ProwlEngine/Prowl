@@ -24,9 +24,9 @@ public static class PlayerSettingsLoader
     public static EchoObject? Read(string file) => Application.IsEditor ? null : Read(s_directory, file);
 
     /// <summary>
-    /// Applies every project setting and starts XR if the project asks for it. Runs before the first scene loads, so the
+    /// Applies every project setting. Runs before the first scene loads, so the
     /// scene wakes up with them: assets resolved in OnEnable see the budget, navmesh worlds read their settings as their
-    /// surfaces register, and components can see XR running. Physics settings become the defaults every new world copies.
+    /// surfaces register. Physics settings become the defaults every new world copies.
     /// </summary>
     public static void Apply(string settingsDir)
     {
@@ -41,15 +41,6 @@ public static class PlayerSettingsLoader
         Apply(settingsDir, PlayerSettingsFiles.TagsAndLayers, "tags/layers", ApplyTagsAndLayers);
         Apply(settingsDir, PlayerSettingsFiles.Quality, "quality", ApplyQuality);
         Apply(settingsDir, PlayerSettingsFiles.Graphics, "graphics", ApplyGraphics);
-
-        Apply(settingsDir, PlayerSettingsFiles.XR, "XR", ApplyXR);
-    }
-
-    /// <summary>Makes the graphics device for the headset when the project starts XR in the player. Runs before the window opens.</summary>
-    public static void ApplyBeforeWindow(string settingsDir)
-    {
-        if (Read(settingsDir, PlayerSettingsFiles.XR) is { } settings && settings.GetValue<bool>("StartInPlayer", false))
-            XR.InitializeOnStartup = true;
     }
 
     private static void Apply(string dir, string name, string what, Action<EchoObject> apply)
@@ -66,15 +57,6 @@ public static class PlayerSettingsLoader
             AssetDatabase.GracePeriod = TimeSpan.FromSeconds(grace.FloatValue);
         if (settings.TryGet("MemoryBudgetMB", out EchoObject? budget))
             AssetDatabase.MemoryBudget = (long)budget.IntValue * 1024 * 1024;
-    }
-
-    /// <summary>Sets the XR render scale and starts XR when the project asks a built player to, which needs the window up.</summary>
-    private static void ApplyXR(EchoObject settings)
-    {
-        if (settings.TryGet("RenderScale", out EchoObject? scale)) XR.RenderScale = scale.FloatValue;
-        bool start = settings.GetValue<bool>("StartInPlayer", false);
-        XRTrackingOrigin origin = settings.TryGet("TrackingOrigin", out EchoObject? to) ? (XRTrackingOrigin)to.LongValue : XRTrackingOrigin.Floor;
-        if (start) XR.Start(origin);
     }
 
     private static void ApplyTime(EchoObject settings)

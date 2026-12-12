@@ -23,6 +23,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Prowl.Runtime\Prowl.Runtime.csproj" />
+    <ProjectReference Include="..\Packages\prowl.navigation\.build\Prowl.Navigation.csproj" />
+    <ProjectReference Include="..\Packages\prowl.particles\.build\Prowl.Particles.csproj" />
+    <ProjectReference Include="..\Packages\prowl.ui\.build\Prowl.UI.csproj" />
   </ItemGroup>
 
   <Import Project="..\Packages\Prowl.Packages.targets" />

@@ -1,0 +1,22 @@
+{
+  "name": "Prowl.UI",
+  "references": [
+
+  ],
+  "includePlatforms": [
+
+  ],
+  "excludePlatforms": [
+
+  ],
+  "allowUnsafeCode": false,
+  "autoReferenced": true,
+  "overrideReferences": false,
+  "precompiledReferences": [
+
+  ],
+  "defineConstraints": [
+
+  ],
+  "noEngineReferences": false
+}

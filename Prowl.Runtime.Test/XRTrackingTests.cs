@@ -215,7 +215,8 @@ public class XRTrackingTests
     public void WithoutXR_TheDeviceNeedsNothingExtra()
     {
         Assert.False(XR.InitializeOnStartup);
-        Prowl.Graphite.VulkanDeviceOptions options = XR.VulkanOptions();
+        Prowl.Graphite.VulkanDeviceOptions options = new([], []);
+        XR.ConfigureGraphics(ref options);
 
         Assert.Empty(options.InstanceExtensions);
         Assert.Empty(options.DeviceExtensions);

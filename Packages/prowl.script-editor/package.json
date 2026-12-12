@@ -1,0 +1,13 @@
+{
+  "name": "prowl.script-editor",
+  "displayName": "Script Editor",
+  "description": "A built-in code editor for C# scripts and shaders, with completion, diagnostics and refactoring.",
+  "license": "MIT",
+  "dependencies": {
+    "prowl.origami.csharp": { "source": "nuget:Prowl.Origami.CSharp" },
+    "prowl.origami.graphite": { "source": "nuget:Prowl.Origami.Graphite" }
+  },
+  "prowl": {
+    "kind": "editor"
+  }
+}

@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 
-using Prowl.Editor.GUI.ScriptEditor;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
 using Prowl.Editor.Utils;
@@ -18,7 +17,7 @@ namespace Prowl.Editor.Core;
 public delegate void ScriptOpener(string path, int line, int column);
 
 /// <summary>
-/// Registers a <see cref="ScriptOpener"/> method as a script editor, listed in Preferences > Script Editor under
+/// Registers a <see cref="ScriptOpener"/> method as a script editor, listed in Preferences > External Tools under
 /// <paramref name="name"/>. Every way of opening a script goes to the one picked there.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
@@ -44,7 +43,7 @@ public static class ScriptEditors
     public static IReadOnlyList<ScriptEditorEntry> All => s_editors;
 
     /// <summary>The name of the editor scripts open in.</summary>
-    public static string Selected => Preferences.Get<ScriptEditorPreferences>().ResolvedEditor;
+    public static string Selected => Preferences.Get<ExternalToolsPreferences>().ResolvedScriptEditor;
 
     public static void Register(string name, ScriptOpener open, int order = 50)
     {

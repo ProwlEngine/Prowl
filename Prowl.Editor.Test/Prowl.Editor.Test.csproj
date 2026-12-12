@@ -32,4 +32,13 @@
 
   <Import Project="..\Packages\Prowl.Packages.targets" />
 
+  <!-- Every package, editor ones too, loaded before the tests as a project's are. -->
+  <ItemGroup>
+    <PackageShim Include="..\Packages\*\.build\*.csproj" />
+    <ProjectReference Remove="@(PackageShim)" />
+    <ProjectReference Include="@(PackageShim)" />
+    <_ProwlLoad Remove="@(_ProwlLoad)" />
+    <_ProwlLoad Include="@(PackageShim->'%(Filename)')" />
+  </ItemGroup>
+
 </Project>

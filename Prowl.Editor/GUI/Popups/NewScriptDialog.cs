@@ -482,15 +482,6 @@ public static partial class NewScriptDialog
         return EditorApplication.GetEmbeddedResourceText("NewSpawner.cstemplate").Replace("{[className]}", className);
     }
 
-    [ScriptTemplate("Audio One-Shot",
-        "Plays an AudioClip on Start or when Play() is called. Component picks up an AudioSource automatically.",
-        EditorIcons.VolumeHigh, Order = 100)]
-    private static string AudioOneShotTemplate(string className)
-    {
-        return EditorApplication.GetEmbeddedResourceText("NewAudioOneShot.cstemplate")
-            .Replace("{[className]}", className);
-    }
-
     [ScriptTemplate("Singleton Manager",
         "Game manager pattern with a static Instance. Self-registers on enable and clears on disable.",
         EditorIcons.Crown, Order = 110)]

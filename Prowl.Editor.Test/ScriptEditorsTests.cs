@@ -20,16 +20,16 @@ public class ScriptEditorsTests
     [Fact]
     public void ScannedEditorIsListedAndOpensThePickedScript()
     {
-        var prefs = Preferences.Get<ScriptEditorPreferences>();
-        string previous = prefs.Editor;
+        var tools = Preferences.Get<ExternalToolsPreferences>();
+        string previous = tools.OpenScriptsIn;
         try
         {
             Assert.Contains(ScriptEditors.All, e => e.Name == "Test Editor");
-            prefs.Editor = "Test Editor";
+            tools.OpenScriptsIn = "Test Editor";
             ScriptEditors.Open("Foo.cs", 12, 3);
             Assert.Equal("Foo.cs:12:3", s_opened);
         }
-        finally { prefs.Editor = previous; }
+        finally { tools.OpenScriptsIn = previous; }
     }
 
     [Fact]
@@ -37,17 +37,19 @@ public class ScriptEditorsTests
     {
         var prefs = Preferences.Get<ScriptEditorPreferences>();
         var tools = Preferences.Get<ExternalToolsPreferences>();
-        (string editor, ScriptEditorMode mode, ExternalScriptEditor external) = (prefs.Editor, prefs.OpenScriptsIn, tools.ScriptEditor);
+        (string editor, ScriptEditorMode mode, ExternalScriptEditor external) = (tools.OpenScriptsIn, prefs.OpenScriptsIn, tools.ScriptEditor);
         try
         {
-            prefs.Editor = "";
+            tools.OpenScriptsIn = "";
             prefs.OpenScriptsIn = ScriptEditorMode.External;
             tools.ScriptEditor = ExternalScriptEditor.Rider;
-            Assert.Equal("Rider", prefs.ResolvedEditor);
+            ScriptEditorHooks.CarryOverOpenScriptsIn();
+            Assert.Equal("Rider", tools.ResolvedScriptEditor);
 
             prefs.OpenScriptsIn = ScriptEditorMode.BuiltIn;
-            Assert.Equal(ScriptEditors.BuiltIn, prefs.ResolvedEditor);
+            ScriptEditorHooks.CarryOverOpenScriptsIn();
+            Assert.Equal(ScriptEditors.BuiltIn, tools.ResolvedScriptEditor);
         }
-        finally { (prefs.Editor, prefs.OpenScriptsIn, tools.ScriptEditor) = (editor, mode, external); }
+        finally { (tools.OpenScriptsIn, prefs.OpenScriptsIn, tools.ScriptEditor) = (editor, mode, external); }
     }
 }

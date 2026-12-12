@@ -6,7 +6,6 @@ using Prowl.Editor.Core;
 using Prowl.Editor.Core.Diagnostics;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.SceneView;
-using Prowl.Editor.Navigation;
 using Prowl.Editor.Prefabs;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
@@ -384,16 +383,6 @@ public class SceneViewPanel : DockPanel
                     b.Custom(p => DrawCameraSettings(p, cam));
                 }
 
-                b.Header(Loc.Get("scene.navigation"));
-                b.Toggle(Loc.Get("scene.navmesh_always_show"),
-                    () => NavigationPreferences.Change(n => n.AlwaysShow = !n.AlwaysShow),
-                    () => NavMeshDebugDisplay.AlwaysShow);
-                b.Toggle(Loc.Get("scene.navmesh_show_detail"),
-                    () => NavigationPreferences.Change(n => n.ShowDetail = !n.ShowDetail),
-                    () => NavMeshDebugDisplay.ShowDetail);
-                b.Toggle(Loc.Get("scene.navmesh_show_vertices"),
-                    () => NavigationPreferences.Change(n => n.ShowVertices = !n.ShowVertices),
-                    () => NavMeshDebugDisplay.ShowVertices);
                 ContextMenus.AddItems(b, new SceneViewSettingsTarget());
             }));
     }
@@ -1285,7 +1274,7 @@ public class SceneViewPanel : DockPanel
         }
 
         // Per object, not just the root: picking and drop raycasts test each object's own flags. Everything but
-        // renderers is disabled before the copy enters the scene, so lights, colliders, audio and [ExecuteAlways]
+        // renderers is disabled before the copy enters the scene, so lights, colliders, sound and [ExecuteAlways]
         // scripts never wake up.
         static void HideGhost(GameObject go)
         {

@@ -1,0 +1,6 @@
+{
+  "scene.navigation": "Navigasyon",
+  "scene.navmesh_always_show": "NavMesh her zaman goster",
+  "scene.navmesh_show_detail": "NavMesh yukseklik ayrintisini goster",
+  "scene.navmesh_show_vertices": "NavMesh koselerini goster"
+}

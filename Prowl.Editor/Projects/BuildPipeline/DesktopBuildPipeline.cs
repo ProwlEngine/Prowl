@@ -762,11 +762,6 @@ public class DesktopBuildPipeline : BuildPipeline
     {
         DesktopPlan plan = context.GetOutput<DesktopPlan>();
 
-        // Engine-custom natives (e.g. miniaudioex) that NuGet does not provide. The NuGet ones
-        // (SDL2, soft_oal) are already handled by dotnet publish.
-        context.Log("Copying native libraries...");
-        CopyEngineNatives(plan.OutputDirectory, plan.Profile.Target, ct);
-
         // macOS ships as a real .app bundle, not a bare folder of files.
         if (plan.TargetPlatform == BuildPlatforms.MacOS)
         {
@@ -781,51 +776,6 @@ public class DesktopBuildPipeline : BuildPipeline
 
         context.Log("Build complete!");
         return Task.CompletedTask;
-    }
-
-    /// <summary>
-    /// Copies the engine's native libraries for this target's runtime identifiers only.
-    /// </summary>
-    /// <remarks>
-    /// The engine ships natives for every identifier it supports. Copying the lot would put Android and
-    /// macOS binaries inside a Windows build, so the folders are filtered by name against the target.
-    /// Only the files stamped into the runtime are copied. The editor's runtimes folder also holds NuGet
-    /// natives that publish already places, and whatever older builds left behind.
-    /// </remarks>
-    private static void CopyEngineNatives(string outputDirectory, PlatformTarget target, CancellationToken ct)
-    {
-        string engineDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!;
-        string engineRuntimes = Path.Combine(engineDir, "runtimes");
-        string destinationRoot = Path.Combine(outputDirectory, "runtimes");
-
-        foreach (string relative in GetEngineNativeLibraries().OrderBy(f => f, StringComparer.Ordinal))
-        {
-            ct.ThrowIfCancellationRequested();
-
-            // Files at the root belong to no identifier. They are the third party licence texts, and they
-            // ship with every build.
-            int slash = relative.IndexOf('/');
-            if (slash >= 0 && !target.RuntimeIdentifiers.Contains(relative[..slash])) continue;
-
-            string source = Path.Combine(engineRuntimes, relative);
-            if (!File.Exists(source)) continue;
-
-            string dest = relative.Contains("native")
-                ? Path.Combine(destinationRoot, "native", Path.GetFileName(relative))
-                : Path.Combine(destinationRoot, Path.GetFileName(relative));
-            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            File.Copy(source, dest, true);
-        }
-    }
-
-    private static IEnumerable<string> GetEngineNativeLibraries()
-    {
-        const string Prefix = "NativeLibrary:";
-        foreach (AssemblyMetadataAttribute attr in typeof(Prowl.Runtime.EngineObject).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>())
-        {
-            if (attr.Key != null && attr.Key.StartsWith(Prefix, StringComparison.Ordinal))
-                yield return attr.Key[Prefix.Length..].Replace('\\', '/');
-        }
     }
 
     /// <summary>

@@ -789,7 +789,6 @@ public static class EditorRegistries
             ".ico", ".cur",
             ".pnm", ".pbm", ".pgm", ".ppm", ".pam",
             ".dng", ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".orf", ".rw2", ".raf", ".pef", ".srw");
-        RegisterFileIcons(EditorIcons.FileAudio, ".mp3", ".wav", ".ogg", ".flac");
         RegisterFileIcons(EditorIcons.FileVideo, ".mp4", ".avi", ".mkv", ".mov");
         RegisterFileIcons(EditorIcons.VectorSquare, ".fbx", ".obj", ".gltf", ".glb", ".dae", ".mesh");
         RegisterFileIcons(EditorIcons.Cubes, ".scene", ".prefab");

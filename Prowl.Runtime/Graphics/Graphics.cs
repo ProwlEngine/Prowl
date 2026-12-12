@@ -276,7 +276,7 @@ public static class Graphics
     {
         if (Device != null || s_openingDevice != null) return;
 
-        // Read here rather than on the worker: connecting to an XR runtime and logging stay on the main thread.
+        // Read here rather than on the worker: what modules do to the options, and logging, stay on the main thread.
         (GraphicsDeviceOptions options, VulkanDeviceOptions vkOptions) = CreateDeviceOptions();
         s_openingDevice = System.Threading.Tasks.Task.Run(() => GraphicsDevice.CreateVulkan(options, null, vkOptions));
     }
@@ -288,8 +288,7 @@ public static class Graphics
 #if DEBUG
         options.VulkanValidationLayers = Environment.GetEnvironmentVariable("PROWL_VULKAN_VALIDATION") == "1";
 #endif
-        VulkanDeviceOptions vkOptions = XR.VulkanOptions();
-        vkOptions.Presentable = true;
+        VulkanDeviceOptions vkOptions = new([], []) { Presentable = true };
         EngineModules.ConfigureGraphics(ref options, ref vkOptions);
         return (options, vkOptions);
     }
@@ -395,22 +394,7 @@ public static class Graphics
             else Debug.LogError($"[Graphite] {error.Message}");
         };
         BuiltInShaders.RegisterDefaults(Renderer);
-        RegisterFallbackBuffers();
         QualitySettings.ApplyGlobals();
-    }
-
-    private static readonly List<DeviceBuffer> s_fallbackBuffers = [];
-
-    // Globals shaders read through storage blocks, bound to small buffers so a world without their owner still draws
-    private static void RegisterFallbackBuffers()
-    {
-        foreach ((string name, uint size) in (ReadOnlySpan<(string, uint)>)[("ProwlParticleRecords", 96u), ("ProwlParticleOrder", 16u)])
-        {
-            DeviceBuffer buffer = Device!.ResourceFactory.CreateBuffer(new BufferDescription(size, BufferUsage.StructuredBufferReadOnly));
-            buffer.Name = name;
-            Renderer!.Globals.SetBuffer(name, buffer);
-            s_fallbackBuffers.Add(buffer);
-        }
     }
 
     /// <summary>How presents wait for the display. Mailbox until a device with a window is open.</summary>
@@ -726,8 +710,6 @@ public static class Graphics
         if (s_windowTarget.IsValid()) s_windowTarget.Dispose();
         s_windowTarget = null;
         BuiltInShaders.Release();
-        foreach (DeviceBuffer buffer in s_fallbackBuffers) buffer.Dispose();
-        s_fallbackBuffers.Clear();
         lock (s_libraryShaders) s_libraryShaders.Clear();
         s_views.Clear();
         Debug.DisposeGizmoFeature();
