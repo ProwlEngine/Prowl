@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using Prowl.Runtime;
 using Prowl.Vector;
 using Prowl.Vector.Geometry;
 
@@ -70,6 +71,7 @@ public abstract class ModelModifier
     ];
 }
 
+[MovedFrom("Prowl.Editor")]
 public sealed class SubdivideModifier : ModelModifier
 {
     public int Levels = 1;
@@ -89,6 +91,7 @@ public sealed class SubdivideModifier : ModelModifier
     }
 }
 
+[MovedFrom("Prowl.Editor")]
 public sealed class MirrorModifier : ModelModifier
 {
     /// <summary>The axis the mirror plane is across: 0, 1 or 2 for X, Y or Z.</summary>
@@ -109,6 +112,7 @@ public sealed class MirrorModifier : ModelModifier
     }
 }
 
+[MovedFrom("Prowl.Editor")]
 public sealed class SolidifyModifier : ModelModifier
 {
     public float Thickness = 0.1f;
@@ -121,6 +125,7 @@ public sealed class SolidifyModifier : ModelModifier
     public override GeometryData Apply(GeometryData mesh, ModifierContext context) => GeometryOperators.Solidify(mesh, Thickness, Math.Clamp(Offset, -1f, 1f));
 }
 
+[MovedFrom("Prowl.Editor")]
 public sealed class WeldModifier : ModelModifier
 {
     public float Distance = 0.001f;
@@ -134,6 +139,7 @@ public sealed class WeldModifier : ModelModifier
     }
 }
 
+[MovedFrom("Prowl.Editor")]
 public sealed class TriangulateModifier : ModelModifier
 {
     public override string Name => "Triangulate";
@@ -145,6 +151,7 @@ public sealed class TriangulateModifier : ModelModifier
     }
 }
 
+[MovedFrom("Prowl.Editor")]
 public sealed class SimplifyModifier : ModelModifier
 {
     /// <summary>The fraction of triangles kept, from 0 to 1.</summary>
@@ -161,6 +168,7 @@ public sealed class SimplifyModifier : ModelModifier
     }
 }
 
+[MovedFrom("Prowl.Editor")]
 public sealed class ArrayModifier : ModelModifier
 {
     public int Count = 2;
@@ -187,6 +195,7 @@ public sealed class ArrayModifier : ModelModifier
     }
 }
 
+[MovedFrom("Prowl.Editor")]
 public sealed class BevelModifier : ModelModifier
 {
     public float Width = 0.1f;
@@ -219,6 +228,7 @@ public sealed class BevelModifier : ModelModifier
     }
 }
 
+[MovedFrom("Prowl.Editor")]
 public sealed class BooleanModifier : ModelModifier
 {
     /// <summary>The model object whose mesh is added, cut away or kept, by its id.</summary>

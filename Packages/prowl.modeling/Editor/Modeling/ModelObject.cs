@@ -19,6 +19,7 @@ namespace Prowl.Editor.Modeling;
 /// A <see cref="MeshRenderer"/> on the same object shows the mesh, so the hierarchy, selection and tools work as anywhere.
 /// </summary>
 [ExecuteAlways]
+[MovedFrom("Prowl.Editor")]
 public sealed class ModelObject : Component
 {
     /// <summary>Kept through renames and moves. What the imported model keys everything of this object on.</summary>
