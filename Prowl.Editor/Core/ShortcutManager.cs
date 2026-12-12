@@ -427,7 +427,6 @@ internal static class BuiltInShortcuts
         ShortcutManager.RegisterGroup("Game", "Game View", 11);
         ShortcutManager.RegisterGroup("Hierarchy", "Hierarchy", 12);
         ShortcutManager.RegisterGroup("Project", "Project", 13);
-        ShortcutManager.RegisterGroup("GraphEditor", "Graph Editor", 20);
         ShortcutManager.RegisterGroup("MeshEdit", "Mesh Editor", 31);
         ShortcutManager.RegisterGroup("ModelEdit", "Model Editor", 32);
 
@@ -478,16 +477,6 @@ internal static class BuiltInShortcuts
         ShortcutManager.Register("PackageManager/Find", "Find Package", KeyCode.F, ctrl: true);
         ShortcutManager.Register("PackageManager/Remove", "Remove Package", KeyCode.Delete);
         ShortcutManager.Register("PackageManager/CheckForUpdates", "Check for Updates", KeyCode.R, ctrl: true);
-
-        // Graph Editor
-        ShortcutManager.Register("GraphEditor/Delete", "Delete Selected", KeyCode.Delete);
-        ShortcutManager.Register("GraphEditor/Duplicate", "Duplicate Selected", KeyCode.D, ctrl: true);
-        ShortcutManager.Register("GraphEditor/Copy", "Copy Selected", KeyCode.C, ctrl: true);
-        ShortcutManager.Register("GraphEditor/Paste", "Paste", KeyCode.V, ctrl: true);
-        ShortcutManager.Register("GraphEditor/SelectAll", "Select All", KeyCode.A, ctrl: true);
-        ShortcutManager.Register("GraphEditor/FrameSelection", "Frame Selection", KeyCode.F);
-        ShortcutManager.Register("GraphEditor/Recenter", "Recenter View", KeyCode.Space);
-        ShortcutManager.Register("GraphEditor/GroupSelection", "Group Selected", KeyCode.G, ctrl: true);
 
         ShortcutManager.Register("MeshEdit/VertexMode", "Vertex Mode", KeyCode.Number1);
         ShortcutManager.Register("MeshEdit/EdgeMode", "Edge Mode", KeyCode.Number2);
