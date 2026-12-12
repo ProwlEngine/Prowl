@@ -371,6 +371,13 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     public virtual void OnRemovedFromScene() { }
 
     /// <summary>
+    /// Called when the GameObject moves to another section of the same world, by <see cref="GameObject.MoveTo(SceneSection)"/>
+    /// or by being parented into another section. Moving between worlds calls OnRemovedFromScene and OnAddedToScene instead.
+    /// </summary>
+    /// <param name="previous">The section it was in.</param>
+    public virtual void OnSectionChanged(SceneSection previous) { }
+
+    /// <summary>
     /// Called when the object becomes enabled and active.
     /// Only called when the GameObject is in a Scene and enabled.
     /// </summary>
