@@ -50,6 +50,12 @@ public interface IPackageSource
 
     /// <summary>Raising it makes folders extracted by older rules need a restore.</summary>
     int ConverterVersion => 1;
+
+    /// <summary>An archive the editor carries for this package, taken ahead of the cache and never added to it.</summary>
+    string? LocalArchive(ResolvedPackage package) => null;
+
+    /// <summary>False for a source whose archives may differ between editors, so a lock file's hashes would not match.</summary>
+    bool ChecksLockHashes => true;
 }
 
 public sealed record ResolvedPackage(string Scheme, string Spec, string Resolved, string? Version);

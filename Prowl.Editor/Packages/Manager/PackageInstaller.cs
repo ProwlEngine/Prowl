@@ -50,6 +50,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     public async Task<StagedPackage> StageLockedAsync(string name, PackageLockEntry entry, CancellationToken cancel)
     {
         IPackageSource source = PackageSources.For(entry.Spec);
+        if (!source.ChecksLockHashes) return await StageResolvedAsync(name, source, Resolved(source, entry), null, null, cancel);
         string? content = entry.Converter == source.ConverterVersion ? entry.ContentHash : null;
         if (content == null && entry.ArchiveHash == null)
             throw new PackageVerificationException(entry.Converter == source.ConverterVersion
@@ -125,6 +126,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
 
     private async Task<(string Hash, string Path, bool Cached)> AcquireAsync(IPackageSource source, ResolvedPackage resolved, bool fresh, CancellationToken cancel)
     {
+        if (source.LocalArchive(resolved) is { } local && File.Exists(local)) return ("sha256:" + PackageCache.HashFile(local), local, false);
         // An archive cached before downloads were checked may be an error page.
         if (!fresh && TryCached(source, resolved) is { } cached && IsZip(cached)) return ("sha256:" + Path.GetFileNameWithoutExtension(cached), cached, true);
 
