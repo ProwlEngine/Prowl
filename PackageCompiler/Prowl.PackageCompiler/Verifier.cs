@@ -78,8 +78,9 @@ public static class Verifier
                 foreach (string reference in definition.References)
                 {
                     if (!owners.TryGetValue(reference, out var owner)) { Fail($"{relative} references {reference}, which no package holds."); continue; }
-                    if (owner.Package != p && !info.Dependencies.ContainsKey(owner.Package.Info.Name))
-                        Fail($"{relative} references {reference} without depending on {owner.Package.Info.Name}.");
+                    if (owner.Package != p && !info.Dependencies.ContainsKey(owner.Package.Info.Name)
+                        && !definition.DefineConstraints.Contains(PackageInfo.DefineOf(owner.Package.Info.Name)))
+                        Fail($"{relative} references {reference} without depending on {owner.Package.Info.Name} or naming {PackageInfo.DefineOf(owner.Package.Info.Name)} in defineConstraints.");
                     if (!definition.IsEditorOnly && !info.IsEditorOnly && owner.Definition.IsEditorOnly)
                         Fail($"{relative} is a runtime assembly and references the editor assembly {reference}.");
                 }
