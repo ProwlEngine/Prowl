@@ -86,14 +86,12 @@ public sealed class PaperDesignerWindow : DockPanel
         SaveManager.AskToSave([design.Name], null,
             save: () =>
             {
-                if (EditorAssetBackend.Instance?.SaveAsset(design) == true) EditorUtility.ClearAssetDirty(design.AssetID);
+                EditorUtility.SaveAsset(design);
                 close();
             },
             discard: () =>
             {
-                EditorAssetBackend.Instance?.RevertToSaved(design);
-                // Steps for the edits just thrown away would put them back over the saved version
-                Undo.DropAsset(design.AssetID);
+                EditorUtility.RevertAsset(design);
                 close();
             });
         return false;

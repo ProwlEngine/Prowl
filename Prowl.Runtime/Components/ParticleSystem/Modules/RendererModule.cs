@@ -209,7 +209,7 @@ public class RendererModule : ParticleSystemModule
             if (IsMesh && Mesh.IsValid()) Mesh.RequestLoad();
             mesh.Upload();
             GpuMesh? gpuMesh = mesh.GpuMesh;
-            GMaterial? material = TerrainComponent.GpuMaterialOf(ResolveMaterial(null));
+            GMaterial? material = Material.GpuMaterialOf(ResolveMaterial(null));
             if (gpuMesh != null && material != null)
             {
                 AABB bounds = system.WorldBounds;
@@ -243,7 +243,7 @@ public class RendererModule : ParticleSystemModule
         _hasTrailBounds = false;
         if (trails.Enabled || trails.HasOrphans)
         {
-            GMaterial? material = TerrainComponent.GpuMaterialOf(ResolveMaterial(TrailMaterial));
+            GMaterial? material = Material.GpuMaterialOf(ResolveMaterial(TrailMaterial));
             Mesh quad = Quad;
             quad.Upload();
             GpuMesh? gpuMesh = quad.GpuMesh;

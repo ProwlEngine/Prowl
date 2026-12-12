@@ -29,15 +29,19 @@ public sealed class AudioListener : Component
     public IntPtr Handle => _handle;
 
     // Spatial audio is only defined for one listener, so a second enabled in the same world is an authoring mistake.
-    internal override void JoinWorld(Scene world)
+    protected internal override void JoinWorld(Scene world)
     {
-        if (!world._audioListeners.Contains(this)) world._audioListeners.Add(this);
-        if (world._audioListeners.Count > 1)
-            Debug.LogWarning($"[{GameObject.Name}] There are now {world._audioListeners.Count} enabled AudioListeners in '{world.Name}'. " +
+        if (!world.TryGetModule(out SceneAudio? audio)) return;
+        if (!audio._listeners.Contains(this)) audio._listeners.Add(this);
+        if (audio._listeners.Count > 1)
+            Debug.LogWarning($"[{GameObject.Name}] There are now {audio._listeners.Count} enabled AudioListeners in '{world.Name}'. " +
                              "Spatial audio is only defined for one, so which of them sources are heard from is arbitrary.");
     }
 
-    internal override void LeaveWorld(Scene world) => world._audioListeners.Remove(this);
+    protected internal override void LeaveWorld(Scene world)
+    {
+        if (world.TryGetModule(out SceneAudio? audio)) audio._listeners.Remove(this);
+    }
 
     /// <inheritdoc/>
     public override void OnEnable()

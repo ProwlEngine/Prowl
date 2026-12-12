@@ -11,7 +11,14 @@
                       GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishTrimmed;PublishAot;PublishSingleFile;OutputPath;OutDir;_CommandLineDefinedOutputPath" />
   </ItemGroup>
 
-  <Target Name="ProwlVerifyInputs">
+  <!-- The shared framework's own generators from its targeting pack. Microsoft.Extensions ones come with their NuGet packages. -->
+  <Target Name="ProwlFrameworkGenerators" DependsOnTargets="ResolveTargetingPackAssets">
+    <ItemGroup>
+      <ProwlFrameworkGenerator Include="@(Analyzer)" Condition="'%(Analyzer.FrameworkReferenceName)' == 'Microsoft.NETCore.App' and !$([System.String]::Copy('%(Analyzer.Filename)').StartsWith('Microsoft.Extensions.'))" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="ProwlVerifyInputs" DependsOnTargets="ProwlFrameworkGenerators">
     <ItemGroup>
       <_ProwlVerified Include="$(ProwlRoot)Packages/**;$(ProwlRoot)Directory.Build.props;$(ProwlRoot)Build/PackageTool/prowl-pkg.dll;@(IntermediateAssembly->'%(FullPath)')" />
       <_ProwlCompileReference Include="@(ReferencePath);@(IntermediateAssembly->'%(FullPath)')" />
@@ -21,7 +28,8 @@
   <Target Name="ProwlVerifyPackages" AfterTargets="Build" DependsOnTargets="ProwlVerifyInputs"
           Inputs="@(_ProwlVerified)" Outputs="$(IntermediateOutputPath)packages.verified">
     <WriteLinesToFile File="$(IntermediateOutputPath)packages.refs" Lines="@(_ProwlCompileReference)" Overwrite="true" />
-    <Exec Command="$(ProwlPkg) verify --repo &quot;$(ProwlRoot).&quot; --compile &quot;$(MSBuildProjectDirectory)/$(IntermediateOutputPath)packages.refs&quot; $(ProwlVerifyArgs)" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)packages.generators" Lines="@(ProwlFrameworkGenerator->'%(FullPath)')" Overwrite="true" />
+    <Exec Command="$(ProwlPkg) verify --repo &quot;$(ProwlRoot).&quot; --compile &quot;$(MSBuildProjectDirectory)/$(IntermediateOutputPath)packages.refs&quot; --generators &quot;$(MSBuildProjectDirectory)/$(IntermediateOutputPath)packages.generators&quot; $(ProwlVerifyArgs)" />
     <Touch Files="$(IntermediateOutputPath)packages.verified" AlwaysCreate="true" />
   </Target>
 

@@ -122,6 +122,8 @@ public static class Program
 
         ReadArguments(args);
 
+        Runtime.EngineModules.Register(typeof(Program).Assembly);
+
         if (BuildMode)
         {
             EditorRegistries.Initialize();
@@ -146,7 +148,8 @@ public static class Program
             }
             using IDisposable packageHold = hold;
 
-            // Load user script assemblies before registry scanning
+            // Load user script assemblies before registry scanning. Their modules start too, as imports use their defaults.
+            Runtime.EngineModules.Initialize();
             ScriptAssemblyManager.LoadAssemblies(project);
 
             // Request a full recompile of scripts so that any missing API or compiler error can be caught right away

@@ -599,7 +599,6 @@
   "pref.delete_preset": "删除",
   "setup.title": "欢迎使用 Prowl",
   "setup.intro": "按你的喜好设置编辑器。更改在选择后立即生效，这里的所有选项也都可以在偏好设置中找到。",
-  "setup.script_editor": "脚本打开方式",
   "setup.preferences": "打开偏好设置",
   "setup.done": "开始使用",
   "pref.run_setup": "编辑器设置向导",

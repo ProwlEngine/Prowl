@@ -55,6 +55,9 @@ public abstract class Asset : EngineObject
 
     protected Asset(string name) : base(name) { }
 
+    /// <summary>Whether the asset database holds this asset.</summary>
+    public bool IsRegistered => _registered;
+
     public Guid AssetID => _assetId;
     public string AssetPath => _assetPath;
     public AssetState State => (AssetState)Volatile.Read(ref _state);

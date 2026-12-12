@@ -16,8 +16,6 @@ namespace Prowl.Editor.GUI.ScriptEditor;
 /// </summary>
 internal static class ShaderWorkspaces
 {
-    private const string BuiltInFolder = ".Defaults.Shaders.";
-
     private static ShaderWorkspace? s_shared;
 
     public static ShaderWorkspace Shared
@@ -32,8 +30,8 @@ internal static class ShaderWorkspaces
 
     private static ShaderSource? Resolve(string name, string? fromPath)
     {
-        if (name.StartsWith(BuiltInShaders.Prefix, StringComparison.Ordinal))
-            return BuiltInShaders.Resolve(name) is { } builtIn ? new ShaderSource(name, builtIn) : null;
+        if (BuiltInShaders.Resolve(name) is { } builtIn)
+            return new ShaderSource(name, builtIn);
 
         string? dir = fromPath != null && Path.IsPathRooted(fromPath) ? Path.GetDirectoryName(fromPath) : null;
         return Find(dir, name) ?? (Path.HasExtension(name) ? null : Find(dir, name + ".glsl"));
@@ -56,12 +54,7 @@ internal static class ShaderWorkspaces
 
     private static IEnumerable<string> IncludeNames(string? fromPath)
     {
-        foreach (string resource in typeof(BuiltInShaders).Assembly.GetManifestResourceNames())
-        {
-            int at = resource.IndexOf(BuiltInFolder, StringComparison.Ordinal);
-            if (at >= 0 && resource.EndsWith(".glsl", StringComparison.OrdinalIgnoreCase))
-                yield return BuiltInShaders.Prefix + resource[(at + BuiltInFolder.Length)..];
-        }
+        foreach (string name in BuiltInShaders.IncludeNames()) yield return name;
 
         if (Project.Current is not { } project || !Directory.Exists(project.AssetsPath)) yield break;
         string? dir = fromPath != null && Path.IsPathRooted(fromPath) ? Path.GetDirectoryName(fromPath) : null;

@@ -135,7 +135,9 @@ public static class EditorRegistries
         s_thumbnailGenerators.Clear();
 
         SceneToolManager.Clear();
-        s_dropHandlers.Clear();
+        s_dropHandlers.Clear(); GUI.SceneView.SceneDrop.ClearPlan();
+        ContextMenus.Clear();
+        EditorSlots.Clear();
 
         s_settingsEntries.Clear();
         Build.TargetRegistry.Shared.ResetToBuiltIns();
@@ -154,6 +156,10 @@ public static class EditorRegistries
         s_undoRedoCallbacks.Clear();
 
         s_initOnLoadMethods.Clear();
+        EditorApplication.ClearHooks();
+        ScriptEditors.Clear();
+        PackageLocales.Instance.Clear();
+        ShortcutManager.ClearRegistrations();
     }
 
     /// <summary> Scans all loaded assemblies for editor extensions (custom editors, importers, scene tools, project settings, file icons, script templates, etc.) and populates the registries. Safe to call multiple times; subsequent calls are no-ops. </summary>
@@ -162,6 +168,7 @@ public static class EditorRegistries
         if (s_initialized) return;
         s_initialized = true;
 
+        PackageLocales.Instance.Refresh();
         RegisterBuiltInFileIcons();
 
         BindingFlags methodFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
@@ -184,6 +191,7 @@ public static class EditorRegistries
                 ScanThumbnailGenerator(type);
                 ScanSceneTool(type);
                 ScanSceneDropHandler(type);
+                EditorSlots.Scan(type);
                 ScanProjectSettings(type);
                 Preferences.Scan(type);
                 ScanAssetMenuEntry(type);
@@ -197,8 +205,10 @@ public static class EditorRegistries
                     ScanScriptTemplate(method);
                     ScanFileIconMethod(method);
                     ScanDoubleClickHandler(method);
+                    ScriptEditors.Scan(method);
                     ScanEditorCallback(method);
                     ScanInitializeOnLoad(method);
+                    ContextMenus.Scan(method);
                 }
             }
             catch (Exception ex)
@@ -626,28 +636,12 @@ public static class EditorRegistries
     /// (Model from PrefabAsset) is not captured by the handler for its base just because that one was
     /// registered with a lower Order. Order still breaks ties between equally specific handlers.
     /// </summary>
-    public static ISceneDropHandler? FindSceneDropHandler(Type? assetType)
-    {
-        if (assetType == null) return null;
+    public static ISceneDropHandler? FindSceneDropHandler(Type? assetType) => FindSceneDropHandlers(assetType).FirstOrDefault();
 
-        ISceneDropHandler? best = null;
-        int bestDistance = int.MaxValue;
-
-        // _dropHandlers is sorted by Order, so a strict improvement keeps the first of equal matches.
-        foreach (DropHandlerEntry entry in s_dropHandlers)
-        {
-            if (!entry.AssetType.IsAssignableFrom(assetType)) continue;
-
-            int distance = InheritanceDistance(assetType, entry.AssetType);
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                best = entry.Handler;
-            }
-        }
-
-        return best;
-    }
+    /// <summary>Every handler that takes <paramref name="assetType"/>, the closest first, then by Order.</summary>
+    internal static IEnumerable<ISceneDropHandler> FindSceneDropHandlers(Type? assetType)
+        => assetType == null ? [] : s_dropHandlers.Where(e => e.AssetType.IsAssignableFrom(assetType))
+            .OrderBy(e => InheritanceDistance(assetType, e.AssetType)).Select(e => e.Handler);
 
     /// <summary>Steps from a type up to an ancestor. Interfaces rank below every class match.</summary>
     private static int InheritanceDistance(Type type, Type ancestor)

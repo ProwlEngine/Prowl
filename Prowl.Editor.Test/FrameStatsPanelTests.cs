@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 
 using Prowl.Editor.Core.Diagnostics;
 using Prowl.Editor.GUI.Panels;
+using Prowl.Runtime;
 using Prowl.Runtime.Diagnostics;
 
 using Xunit;

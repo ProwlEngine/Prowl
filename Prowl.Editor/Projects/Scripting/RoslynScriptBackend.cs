@@ -21,6 +21,18 @@ using CompilationUnit = Prowl.Editor.Projects.Scripting.ScriptCompiler.Compilati
 
 namespace Prowl.Editor.Projects.Scripting;
 
+/// <summary>What the last editor compile of one unit used, so the code editor sees the same project.</summary>
+public sealed record ScriptContext(string UnitName, MetadataReference[] References, string[] Scripts,
+    CSharpCompilationOptions Options, CSharpParseOptions ParseOptions)
+{
+    /// <summary>Prowl's script safety analyzers.</summary>
+    public static ImmutableArray<DiagnosticAnalyzer> Analyzers => RoslynScriptBackend.s_scriptAnalyzers;
+
+    /// <summary>What the open project's last compile used for the assembly that owns a script, or null before it has compiled.</summary>
+    public static ScriptContext? Of(string scriptPath)
+        => Project.Current is { } project && RoslynScriptBackend.TryGetScriptContext(project.RootPath, scriptPath, out ScriptContext? context) ? context : null;
+}
+
 /// <summary>
 /// Compiles a user assembly in process with Roslyn instead of shelling out to `dotnet build`. Emits to
 /// a byte array with an embedded PDB (so stack traces and breakpoints work) which the caller writes to
@@ -40,11 +52,15 @@ internal static class RoslynScriptBackend
         public IReadOnlyList<Diagnostic> Diagnostics;
         public MetadataReference? SelfReference;    // this unit's image as a reference, for dependents
         public bool Recompiled;                     // false when the unit was unchanged and skipped
+        public string? Fingerprint;                 // what the build on disk was made from, when it is cached there
+        public bool FromCache;                      // taken from the build on disk instead of compiling
+        public byte[]? ReferenceImage;              // the unwoven image dependents compile against, when weaving changed it
     }
 
     private sealed class UnitState
     {
         public Dictionary<string, (ulong Hash, SyntaxTree Tree)> Trees = [with(StringComparer.OrdinalIgnoreCase)];
+        public string[] Scripts = [];
         public CSharpCompilation? Compilation;
         public MetadataReference[] References = Array.Empty<MetadataReference>();
         public bool AllowUnsafe;
@@ -60,9 +76,13 @@ internal static class RoslynScriptBackend
         public string[] SuccessAnalyzerKeys = Array.Empty<string>();
         public string[] SuccessWeavers = Array.Empty<string>();
         public byte[]? Image;
+        public byte[]? ReferenceImage;
         public MetadataReference? SelfReference;
         public IReadOnlyList<Diagnostic> Diagnostics = Array.Empty<Diagnostic>();
     }
+
+    // Fingerprints of the units' own images, so a dependent's fingerprint covers what it compiled against.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MetadataReference, string> s_refKeys = [];
 
     private static readonly Dictionary<string, MetadataReference> s_refCache = [with(StringComparer.OrdinalIgnoreCase)];
     private static readonly Dictionary<string, UnitState> s_states = [];
@@ -72,10 +92,6 @@ internal static class RoslynScriptBackend
 
     internal static CSharpParseOptions ParseOptions(IEnumerable<string> defines)
         => new CSharpParseOptions(LanguageVersion.Latest).WithPreprocessorSymbols(defines);
-
-    /// <summary>What the last editor compile of one unit used, so the code editor sees the same project.</summary>
-    internal sealed record ScriptContext(string UnitName, MetadataReference[] References, string[] Scripts,
-        CSharpCompilationOptions Options, CSharpParseOptions ParseOptions);
 
     /// <summary>The editor compile context of the unit that owns <paramref name="scriptPath"/>, if it has been compiled.</summary>
     internal static bool TryGetScriptContext(string projectRoot, string scriptPath, out ScriptContext? context)
@@ -89,7 +105,7 @@ internal static class RoslynScriptBackend
                 // Player builds share the cache under a "::player:" suffix and are not what the editor runs.
                 if (!key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || key.Contains("::player:", StringComparison.Ordinal))
                     continue;
-                string[] scripts = state.Trees.Keys.Select(Path.GetFullPath).ToArray();
+                string[] scripts = state.Scripts;
                 if (!scripts.Contains(scriptPath, StringComparer.OrdinalIgnoreCase)) continue;
 
                 context = new ScriptContext(key.Substring(prefix.Length), state.References, scripts,
@@ -110,7 +126,8 @@ internal static class RoslynScriptBackend
     /// Compile one unit. <paramref name="stateKey"/> uniquely identifies the unit across projects and
     /// always comes with the same <paramref name="optimization"/>. <paramref name="peerRefs"/> holds
     /// references to units compiled earlier this run, and <paramref name="nugetDllPaths"/> is the
-    /// resolved package set.
+    /// resolved package set. A <paramref name="cachedImage"/> built by an earlier editor from the same inputs is
+    /// taken as is instead of compiling, once its stamp is saved with <see cref="SaveCache"/>.
     /// </summary>
     public static CompileOutcome Compile(
         string stateKey,
@@ -122,7 +139,8 @@ internal static class RoslynScriptBackend
         IReadOnlyList<string>? analyzerPaths = null,
         IReadOnlyDictionary<string, string>? buildProperties = null,
         Packages.WeaveSetup? weaving = null,
-        IReadOnlyList<string>? peerPaths = null)
+        IReadOnlyList<string>? peerPaths = null,
+        string? cachedImage = null)
     {
         string[] analyzers = [.. analyzerPaths ?? []];
         var properties = new Dictionary<string, string>(buildProperties ?? new Dictionary<string, string>(), AnalyzerConfigOptions.KeyComparer);
@@ -159,6 +177,25 @@ internal static class RoslynScriptBackend
                 throw new InvalidOperationException(
                     $"'{stateKey}' was compiled at {state.Optimization} and cannot be recompiled at {optimization}.");
 
+            string? fingerprint = cachedImage == null ? null
+                : Fingerprint(unit, optimization, parseOptions, currentHashes, references, analyzerKeys, weavers);
+            string[] scripts = [.. unit.Scripts.Select(Path.GetFullPath)];
+            bool fromCache = false;
+            if (state == null && fingerprint != null && LoadCache(cachedImage!, fingerprint) is ({ } cachedBytes, var cachedRef))
+            {
+                MetadataReference[] refs = [.. references];
+                state = new UnitState
+                {
+                    Scripts = scripts, References = refs, AllowUnsafe = unit.AllowUnsafe, Optimization = optimization,
+                    AnalyzerKeys = analyzerKeys, SuccessHashes = currentHashes, SuccessReferences = refs,
+                    SuccessAnalyzerKeys = analyzerKeys, SuccessWeavers = weavers, Image = cachedBytes, ReferenceImage = cachedRef,
+                    SelfReference = MetadataReference.CreateFromImage(cachedRef ?? cachedBytes),
+                };
+                s_refKeys.AddOrUpdate(state.SelfReference, fingerprint);
+                s_states[stateKey] = state;
+                fromCache = true;
+            }
+
             // 2. Whole unit skip: unchanged source + references since the last successful compile.
             if (state?.Image != null
                 && state.AllowUnsafe == unit.AllowUnsafe
@@ -172,7 +209,10 @@ internal static class RoslynScriptBackend
                     Image = state.Image,
                     Diagnostics = state.Diagnostics,
                     SelfReference = state.SelfReference,
-                    Recompiled = false
+                    Recompiled = false,
+                    FromCache = fromCache,
+                    Fingerprint = fingerprint,
+                    ReferenceImage = state.ReferenceImage,
                 };
             }
 
@@ -249,7 +289,9 @@ internal static class RoslynScriptBackend
             // would report the problem and then hit it at run time regardless.
             bool blocked = diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error);
             byte[]? image = result.Success && !blocked ? peStream.ToArray() : null;
+            byte[]? unwoven = image;
             MetadataReference? selfReference = image != null ? MetadataReference.CreateFromImage(image) : null;
+            if (selfReference != null && fingerprint != null) s_refKeys.AddOrUpdate(selfReference, fingerprint);
 
             // Weavers rewrite the image after the compiler is done. Dependents keep referencing the unwoven one.
             if (image != null && weaving is { Weavers.Count: > 0 })
@@ -268,6 +310,7 @@ internal static class RoslynScriptBackend
             MetadataReference[] refArray = [.. references];
             state ??= new UnitState();
             state.Trees = newTrees;
+            state.Scripts = scripts;
             state.Compilation = compilation;
             state.References = refArray;
             state.AllowUnsafe = unit.AllowUnsafe;
@@ -283,6 +326,7 @@ internal static class RoslynScriptBackend
                 state.SuccessAnalyzerKeys = analyzerKeys;
                 state.SuccessWeavers = weavers;
                 state.Image = image;
+                state.ReferenceImage = ReferenceEquals(unwoven, image) ? null : unwoven;
                 state.SelfReference = selfReference;
             }
             s_states[stateKey] = state;
@@ -292,7 +336,9 @@ internal static class RoslynScriptBackend
                 Image = image,
                 Diagnostics = diagnostics,
                 SelfReference = image != null ? state.SelfReference : null,
-                Recompiled = true
+                Recompiled = true,
+                Fingerprint = image != null ? fingerprint : null,
+                ReferenceImage = image != null ? state.ReferenceImage : null,
             };
         }
     }
@@ -522,6 +568,63 @@ internal static class RoslynScriptBackend
             s_refCache[key] = mref;
         }
         refs.Add(mref);
+    }
+
+    // Null when a reference has no stable identity, which leaves the unit uncached.
+    private static string? Fingerprint(CompilationUnit unit, OptimizationLevel optimization, CSharpParseOptions parseOptions,
+        Dictionary<string, ulong> hashes, List<MetadataReference> references, string[] analyzerKeys, string[] weavers)
+    {
+        var text = new StringBuilder();
+        text.Append("1|").Append(typeof(CSharpCompilation).Assembly.GetName().Version).Append('|').Append(unit.Name)
+            .Append('|').Append(unit.AllowUnsafe).Append('|').Append(optimization).Append('|').Append(parseOptions.LanguageVersion)
+            .Append('|').AppendJoin(';', parseOptions.PreprocessorSymbolNames.Order(StringComparer.Ordinal)).Append('\n');
+        foreach ((string file, ulong hash) in hashes.OrderBy(h => h.Key, StringComparer.OrdinalIgnoreCase))
+            text.Append(file).Append('=').Append(hash).Append('\n');
+        foreach ((string name, string file) in unit.Resources.Select(r => (r.Name, r.File)))
+            text.Append("res ").Append(name).Append('=').Append(file).Append('\n');
+        foreach (MetadataReference reference in references)
+        {
+            if (s_refKeys.TryGetValue(reference, out string? key)) text.Append("unit ").Append(key);
+            else if (reference is PortableExecutableReference { FilePath: { } path }) text.Append(FileKey(path));
+            else return null;
+            text.Append('\n');
+        }
+        text.AppendJoin('\n', analyzerKeys).Append('\n').AppendJoin('\n', weavers);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
+    }
+
+    private static (byte[]? Image, byte[]? Reference) LoadCache(string imagePath, string fingerprint)
+    {
+        try
+        {
+            if (!File.Exists(imagePath + ".stamp") || File.ReadAllText(imagePath + ".stamp") != fingerprint) return (null, null);
+            byte[] image = File.ReadAllBytes(imagePath);
+            return (image, File.Exists(imagePath + ".ref") ? File.ReadAllBytes(imagePath + ".ref") : null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, null); }
+    }
+
+    /// <summary>Call before overwriting a cached image, so a write cut short never passes for the old build.</summary>
+    internal static void ForgetCache(string imagePath)
+    {
+        try { File.Delete(imagePath + ".stamp"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Marks the image just written to <paramref name="imagePath"/> as built from the inputs of <paramref name="outcome"/>.</summary>
+    internal static void SaveCache(string imagePath, CompileOutcome outcome)
+    {
+        if (outcome.Fingerprint == null) return;
+        try
+        {
+            if (outcome.ReferenceImage != null) File.WriteAllBytes(imagePath + ".ref", outcome.ReferenceImage);
+            else File.Delete(imagePath + ".ref");
+            File.WriteAllText(imagePath + ".stamp", outcome.Fingerprint);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Runtime.Debug.LogWarning($"[ScriptCompiler] Could not save the build cache of {Path.GetFileName(imagePath)}: {ex.Message}");
+        }
     }
 
     private static bool SameHashes(Dictionary<string, ulong> a, Dictionary<string, ulong> b)

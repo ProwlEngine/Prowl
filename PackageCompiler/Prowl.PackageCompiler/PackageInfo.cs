@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -20,6 +21,10 @@ public sealed record PackageInfo(string Name, string Version, string Kind, strin
     public IReadOnlyDictionary<string, string?> NuGet { get; init; } = new Dictionary<string, string?>();
 
     public bool IsEditorOnly => Kind == EditorKind;
+
+    /// <summary>The symbol an asmdef's defineConstraints name to compile only while this package is installed, as in PACKAGE_PROWL_INPUT_EDITOR.</summary>
+    public static string DefineOf(string name)
+        => "PACKAGE_" + new string([.. name.ToUpperInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_')]);
 
     public static PackageInfo Read(string folder, string engine) => Parse(File.ReadAllText(Path.Combine(folder, "package.json")), engine);
 

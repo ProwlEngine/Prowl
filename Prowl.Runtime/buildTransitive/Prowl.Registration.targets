@@ -9,13 +9,13 @@
     </PropertyGroup>
 
     <ItemGroup>
-      <_ProwlSourceLine Include="// Loads the enabled Prowl packages, so their types resolve in saved data." />
+      <_ProwlSourceLine Include="// Loads the enabled Prowl packages, so their types resolve in saved data and their modules run." />
       <_ProwlSourceLine Include="internal static class ProwlPackages" />
       <_ProwlSourceLine Include="{" />
       <_ProwlSourceLine Include="    [global::System.Runtime.CompilerServices.ModuleInitializer]" />
       <_ProwlSourceLine Include="    internal static void Load()" />
       <_ProwlSourceLine Include="    {" />
-      <_ProwlSourceLine Include="@(_ProwlLoad->'        global::System.Reflection.Assembly.Load(&quot;%(Identity)&quot;)%3B')" />
+      <_ProwlSourceLine Include="@(_ProwlLoad->'        global::Prowl.Runtime.EngineModules.Register(global::System.Reflection.Assembly.Load(&quot;%(Identity)&quot;))%3B')" />
       <_ProwlSourceLine Include="    }" />
       <_ProwlSourceLine Include="}" />
     </ItemGroup>

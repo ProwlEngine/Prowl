@@ -22,7 +22,7 @@ public class XRSettings : ProjectSettingsBase
     /// <summary> Scale on the headset's recommended eye resolution. Range 0.25 to 2. </summary>
     public float RenderScale = 1f;
 
-    public override void Apply() => XR.RenderScale = RenderScale;
+    protected override void OnApply() => XR.RenderScale = RenderScale;
 
     public override void ResetToDefaults()
     {

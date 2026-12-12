@@ -747,7 +747,7 @@ public class HierarchyPanel : DockPanel
     /// <summary>
     /// The section a new object goes into: its parent's, else a scene header menu's, else the selected object's scene, else the active scene.
     /// </summary>
-    internal static SceneSection SectionForNew(Scene world, GameObject? parent)
+    public static SceneSection SectionForNew(Scene world, GameObject? parent)
     {
         if (parent.IsValid() && parent.Section is { } parentSection && ReferenceEquals(parentSection.Instance, world)) return parentSection;
         if (MenuContext.Section is { IsLoaded: true } pinned && ReferenceEquals(pinned.Instance, world)) return pinned;
@@ -1154,16 +1154,7 @@ public class HierarchyPanel : DockPanel
         builder.Item(Loc.Get("hierarchy.create_prefab"), () => CreatePrefabsFrom(selectedGOs),
             icon: EditorIcons.Cubes);
 
-        if (ModelEditingMode.IsEditing)
-        {
-            builder.Item(Loc.Get("model.join"), () => ModelEditingMode.Join(selectedGOs, clickedItem), enabled: selectedGOs.Count > 1,
-                icon: EditorIcons.ObjectGroup);
-            builder.Item(Loc.Get("model.origin_to_geometry"), () => ModelEditingMode.OriginToGeometry(selectedGOs), icon: EditorIcons.Crosshairs);
-            builder.Item(Loc.Get("model.export"), ModelEditingMode.ExportGlb, icon: EditorIcons.FileExport);
-        }
-
-        if (!IsolatedWorld.IsOpen && ModelEditingMode.CanEditAsModel(selectedGOs))
-            builder.Item(Loc.Get("model.edit_as_model"), () => ModelEditingMode.EditAsModel(selectedGOs, clickedItem), icon: EditorIcons.Shapes);
+        ContextMenus.AddItems(builder, new HierarchyMenuTarget(selectedGOs, clickedItem));
 
         // Prefab operations, over every selected instance rather than only the first.
         List<GameObject> prefabRoots = PrefabInstanceRootsOf(selectedGOs);

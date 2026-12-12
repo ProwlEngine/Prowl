@@ -17,7 +17,6 @@ using Prowl.Editor.Projects.Settings;
 using Prowl.Editor.Theming;
 using Prowl.Editor.Thumbnails;
 using Prowl.Editor.Utils;
-using Prowl.Graphite.Debugger.Viewer;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -42,8 +41,27 @@ public partial class EditorApplication : Game
     private bool _sceneGizmosDrawn;
     private PanelMaximizer _panelMaximizer = null!;
 
-    /// <summary>Feeds the render profiler panels, null headless.</summary>
-    internal RenderProfilerSource? RenderProfiler { get; private set; }
+    /// <summary>The dock every panel lives in.</summary>
+    public DockSpace DockSpace => _dockSpace;
+
+    /// <summary>Raised as play mode starts, before its scene loads. Hook it up from [InitializeOnLoad].</summary>
+    public static event Action? EnteringPlayMode;
+
+    /// <summary>Raised as play mode stops, before its scene is destroyed. Hook it up from [InitializeOnLoad].</summary>
+    public static event Action? ExitingPlayMode;
+
+    /// <summary>Drops what scripts and packages hooked up, before their assemblies unload.</summary>
+    internal static void ClearHooks()
+    {
+        EnteringPlayMode = null;
+        ExitingPlayMode = null;
+        s_panelFactories.Clear();
+    }
+
+    private static readonly Dictionary<string, Func<DockPanel?>> s_panelFactories = [];
+
+    /// <summary>Sets how a saved layout gets back a panel with no default constructor, null to leave it out. Register from [InitializeOnLoad].</summary>
+    public static void RegisterPanelFactory(Type panelType, Func<DockPanel?> create) => s_panelFactories[panelType.FullName!] = create;
 
     /// <summary>Maximizes docked panels over the rest of the layout, and brings the layout back.</summary>
     internal PanelMaximizer Maximizer => _panelMaximizer;
@@ -155,11 +173,6 @@ public partial class EditorApplication : Game
 
         _dockSpace = new DockSpace(CreateDefaultLayout());
         _panelMaximizer = new PanelMaximizer(_dockSpace);
-        if (!Graphics.IsHeadless)
-        {
-            RenderProfiler = new RenderProfilerSource();
-            RenderProfiler.Attach(_dockSpace);
-        }
 
         // Open windows and the selection keep what they show loaded, through their fields like a scene's objects.
         AssetDatabase.WalkingRoots += WalkEditorRoots;
@@ -203,6 +216,7 @@ public partial class EditorApplication : Game
             .SetFallbackLocale("en")
             .AddProvider(new EmbeddedResourceProvider(
                 System.Reflection.Assembly.GetExecutingAssembly(), "Prowl.Editor.Resources.Locale"))
+            .AddProvider(PackageLocales.Instance)
             .SetLocale(EditorSettings.Instance.Locale)
             .OnMissingKey(Prowl.Rosetta.MissingKeyBehavior.ReturnKey)
         );
@@ -1920,7 +1934,7 @@ public partial class EditorApplication : Game
     /// <summary>Transient toast shown while a script recompile is in progress.</summary>
     public void NotifyCompiling() => Toasts.Show("Compiling", "Compiling scripts...", ToastType.Info, 2f);
 
-    /// <summary>Toast shown when scripts recompiled and hot reloaded successfully.</summary>
+    /// <summary>Toast shown when scripts compiled successfully, whether rebuilt or taken from the cache.</summary>
     public void NotifyScriptsReloaded(string detail) => Toasts.Success("Scripts Reloaded", detail);
 
     /// <summary>Toast shown when a script recompile failed; the errors are in the console.</summary>
@@ -1984,7 +1998,7 @@ public partial class EditorApplication : Game
         _dockSpace.Root = root;
     }
 
-    internal void SaveDockLayout()
+    public void SaveDockLayout()
     {
         if (Project.Current == null || Program.PlayMode) return;
         try
@@ -2008,13 +2022,7 @@ public partial class EditorApplication : Game
             string json = System.IO.File.ReadAllText(path);
             return DockSerializer.Deserialize(json, _dockSpace.FloatingWindows, (typeName, state) =>
             {
-                // The profiler's panels hold its views, so they come from it rather than a default constructor.
-                if (RenderProfiler?.Windows is { } profiler)
-                {
-                    if (typeName == typeof(LiveProfilerPanel).FullName) return profiler.Live;
-                    if (typeName == typeof(SnapshotViewerPanel).FullName) return profiler.Snapshots;
-                    if (typeName == typeof(ResourcePreviewPanel).FullName) return null;
-                }
+                if (s_panelFactories.TryGetValue(typeName, out Func<DockPanel?>? create)) return create();
                 Type? type = null;
                 foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
                 {
@@ -2231,6 +2239,7 @@ public partial class EditorApplication : Game
         XRSettings xr = EditorRegistries.GetSettings<XRSettings>();
         xr.Apply();
         if (xr.StartInPlayMode) XR.Start(xr.TrackingOrigin);
+        EnteringPlayMode?.Invoke();
 
         // The edit world goes dormant and the play world starts in a fresh session, with OnEnable and Start.
         EditorSceneManager.EnterPlayWorld(playWorld);
@@ -2240,6 +2249,7 @@ public partial class EditorApplication : Game
     private void AbandonPlayMode(Scene playWorld)
     {
         Application.IsPlaying = false;
+        Guarded("Exiting play mode", () => ExitingPlayMode?.Invoke());
         Guarded("Stopping XR", XR.Stop);
         if (Input.Current is GameViewInputHandler) Input.PopHandler();
         Guarded("Destroying the play world", () => EditorSceneManager.AbandonPlayWorld(playWorld));
@@ -2259,6 +2269,8 @@ public partial class EditorApplication : Game
 
         // Clear flags first
         Application.IsPlaying = false;
+
+        Guarded("Exiting play mode", () => ExitingPlayMode?.Invoke());
 
         // A session the game started belongs to play mode, just like everything else it set up, and so do the
         // handlers its code added, which would otherwise fire into the next play session.
@@ -2519,9 +2531,6 @@ public partial class EditorApplication : Game
         // [ExecuteAlways] components run.
         if (Scene.HasMain && EditorSceneManager.EditedWorld is { Mode: SceneMode.Edit, State: SceneState.Running } edited)
             edited.Tick(Runtime.Time.UnscaledDeltaTime);
-
-        using (FrameStats.Navigation.Scope())
-            Navigation.NavMeshBakeService.Instance.Poll();
     }
 
     public override void BeginRender()

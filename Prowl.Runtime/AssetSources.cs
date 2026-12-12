@@ -274,6 +274,13 @@ public static class RuntimeImporters
             s_byExtension[extension] = importer;
     }
 
+    /// <summary>Removes <paramref name="importer"/> from each extension it is still the one for.</summary>
+    public static void Unregister(RuntimeImporter importer)
+    {
+        foreach (string extension in importer.Extensions)
+            s_byExtension.TryRemove(new KeyValuePair<string, RuntimeImporter>(extension, importer));
+    }
+
     public static RuntimeImporter? For(string path)
         => s_byExtension.TryGetValue(Path.GetExtension(path), out RuntimeImporter? importer) ? importer : null;
 }

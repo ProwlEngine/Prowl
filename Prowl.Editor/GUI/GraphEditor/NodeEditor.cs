@@ -67,12 +67,12 @@ public class GraphEditing<TRecord> where TRecord : class
 
     public GraphDomain<TRecord>? Domain => View.Records;
 
-    internal Action<string, Action, bool>? _editHandler;
+    public Action<string, Action, bool>? EditHandler;
 
     /// <summary>Makes a change undoable. A rebuild redraws every card after, for a change to what cards show.</summary>
     public void Edit(string description, Action change, bool rebuild = true)
     {
-        if (_editHandler != null) _editHandler(description, change, rebuild);
+        if (EditHandler != null) EditHandler(description, change, rebuild);
         else change();
     }
 

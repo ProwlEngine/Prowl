@@ -143,7 +143,7 @@ public sealed class MeshCollider : Collider
     /// The mesh to build collision from: the assigned one, else a sibling MeshRenderer's. Loaded now, since
     /// the shapes are built once.
     /// </summary>
-    internal Mesh? ResolveMesh()
+    public Mesh? ResolveMesh()
     {
         Mesh? resolved = SourceMesh();
         if (resolved.IsValid()) resolved.Load();

@@ -40,7 +40,7 @@ public class NavigationSettings : ProjectSettingsBase
         while (AreaCosts.Count < NavMeshAreas.MaxAreas) AreaCosts.Add(NavMeshAreas.GetDefaultAreaCost(AreaCosts.Count));
     }
 
-    public override void Apply()
+    protected override void OnApply()
     {
         EnsureSize();
         // Not Walkable is never traversed, so its cost is meaningless; pin it.

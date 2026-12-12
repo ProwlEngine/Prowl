@@ -27,7 +27,7 @@ using TextAlignment = Prowl.PaperUI.TextAlignment;
 
 namespace Prowl.Editor.GUI.ScriptEditor;
 
-/// <summary>Whether a double clicked script opens in the editor's own code editor or the system's default app.</summary>
+/// <summary>The Open Scripts In setting saved before <see cref="ScriptEditors"/>, read to carry it over.</summary>
 public enum ScriptEditorMode
 {
     [InspectorName("Built-in")] BuiltIn,
@@ -47,8 +47,15 @@ public enum ScriptAutoSave { Off, AfterDelay, OnFocusLoss }
 [EditorPreferences("Script Editor", EditorIcons.Code, order: 10, ProjectOverridable = true)]
 public sealed class ScriptEditorPreferences : EditorPreferences
 {
-    [Tooltip("Open double clicked scripts in the built in code editor, or in the system's default app.")]
-    public ScriptEditorMode OpenScriptsIn = ScriptEditorMode.BuiltIn;
+    /// <summary>The <see cref="ScriptEditors"/> entry scripts open in. Empty until picked, which carries the old settings over.</summary>
+    [HideInInspector] public string Editor = "";
+
+    // Saved before Editor existed; only read to carry the old choice over.
+    [HideInInspector] public ScriptEditorMode OpenScriptsIn = ScriptEditorMode.BuiltIn;
+
+    /// <summary>The editor scripts open in, from <see cref="Editor"/> or the settings saved before it.</summary>
+    public string ResolvedEditor => Editor.Length > 0 ? Editor
+        : OpenScriptsIn == ScriptEditorMode.BuiltIn ? ScriptEditors.BuiltIn : ExternalTools.LegacyScriptEditorName();
 
     /// <summary>Font family or font file for code. Empty follows the editor's mono font. Picked above the other settings.</summary>
     [HideInInspector] public string Font = "";
@@ -133,7 +140,15 @@ public sealed class ScriptEditorPreferences : EditorPreferences
 
     public override void OnGUI(Paper paper, float width)
     {
-        PreferencesPanel.FontRow(paper, "se_font", "Font",
+        string[] editors = [.. ScriptEditors.All.Select(e => e.Name)];
+        EditorGUI.SettingsRow(paper, "se_editor", "Open Scripts In", () =>
+            Origami.Dropdown(paper, "se_editor_v", Math.Max(0, Array.IndexOf(editors, ResolvedEditor)), i =>
+            {
+                Editor = editors[i];
+                Preferences.Changed(Preferences.SectionOf(this));
+            }, editors).Show());
+
+        EditorGUI.FontRow(paper, "se_font", "Font",
             [("", "Editor Mono Font"), (EditorApplication.BundledMonoFontName, EditorApplication.BundledMonoFontName)],
             Font, v =>
             {
@@ -152,7 +167,7 @@ public sealed class ScriptEditorPreferences : EditorPreferences
             {
                 Origami.Dropdown(paper, "se_scheme_v", index, i => SetScheme(names[i]), names).Show();
                 Origami.IconButton(paper, "se_scheme_dup", EditorIcons.Copy_I, () =>
-                        PreferencesPanel.PromptName("Duplicate Colour Scheme", scheme.Name + " Copy", name =>
+                        EditorGUI.PromptName("Duplicate Colour Scheme", scheme.Name + " Copy", name =>
                         {
                             CodeColorSchemes.Save(scheme.Clone(name));
                             SetScheme(name);
@@ -364,40 +379,27 @@ public class ScriptEditorWindow : DockPanel
     public override string Title => "Scripts";
     public override string Icon => EditorIcons.Code;
 
-    static ScriptEditorWindow()
+    /// <summary>Saves the open scripts with changes, and returns the toast label. Auto save leaves scripts alone, since every write recompiles.</summary>
+    internal static string? SaveAll()
     {
-        // Auto save leaves scripts alone, since every write recompiles.
-        SaveManager.OnSave += () =>
-        {
-            if (s_window == null || SaveManager.IsAutoSave) return null;
-            var saved = new List<string>();
-            foreach (ScriptTab tab in s_window._tabs)
-                if (tab.Editor.IsDirty && Save(tab)) saved.Add(tab.Name);
-            return saved.Count == 0 ? null : Loc.Get("save.script", new { name = string.Join(", ", saved) });
-        };
-        SaveManager.CollectUnsaved += unsaved =>
-        {
-            if (s_window == null) return;
-            foreach (ScriptTab tab in s_window._tabs)
-                if (tab.Editor.IsDirty) unsaved.Add(Loc.Get("save.script", new { name = tab.Name }));
-        };
+        if (s_window == null || SaveManager.IsAutoSave) return null;
+        var saved = new List<string>();
+        foreach (ScriptTab tab in s_window._tabs)
+            if (tab.Editor.IsDirty && Save(tab)) saved.Add(tab.Name);
+        return saved.Count == 0 ? null : Loc.Get("save.script", new { name = string.Join(", ", saved) });
+    }
+
+    internal static void CollectUnsaved(List<string> unsaved)
+    {
+        if (s_window == null) return;
+        foreach (ScriptTab tab in s_window._tabs)
+            if (tab.Editor.IsDirty) unsaved.Add(Loc.Get("save.script", new { name = tab.Name }));
     }
 
     public ScriptEditorWindow()
     {
         s_window = this;
         ScriptWorkspaces.Refreshed += OnWorkspacesRefreshed;
-    }
-
-    [AssetDoubleClickHandler(".cs", ".shader", ".glsl", ".compute")]
-    private static bool OnDoubleClick(string relativePath, Guid guid)
-    {
-        if (Project.Current is not { } project) return false;
-        string path = project.GetAbsolutePath(relativePath);
-        if (Preferences.Get<ScriptEditorPreferences>().OpenScriptsIn != ScriptEditorMode.BuiltIn)
-            return ExternalTools.OpenScript(path);
-        OpenFor(path);
-        return true;
     }
 
     /// <summary>
@@ -618,7 +620,9 @@ public class ScriptEditorWindow : DockPanel
                     .Text(shown, EditorTheme.FontMono ?? Origami.Current.Font!).TextColor(EditorTheme.Ink400)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
-                if (!active.IsLibrary) EditorGUI.PillButton(paper, "se_ext", "Open Externally", false, () => OpenExternally(active));
+                if (!active.IsLibrary)
+                    EditorGUI.PillButton(paper, "se_ext", "Open In", false, () => { })
+                        .OnClick(e => ContextMenu.Show((float)e.ElementRect.Min.X, (float)e.ElementRect.Max.Y + 4f, b => OpenInMenu(b, active)));
                 if (active.ReadOnly) EditorGUI.PillButton(paper, "se_ro", "Read Only", false, () => { });
                 else EditorGUI.PillButton(paper, "se_save", active.Editor.IsDirty ? "Save" : "Saved", active.Editor.IsDirty, () => Save(active));
             }
@@ -799,17 +803,17 @@ public class ScriptEditorWindow : DockPanel
     }
 
     /// <summary>Names of the open scripts inside <paramref name="folder"/> that have changes not saved yet.</summary>
-    internal static IReadOnlyList<string> UnsavedFilesIn(string folder)
-        => s_window == null ? [] : [.. s_window._tabs.Where(t => t.Editor.IsDirty && IsInside(t.Path, folder)).Select(t => t.Name)];
-
-    /// <summary>Saves the open scripts inside <paramref name="folder"/> that have unsaved changes. Returns the names of any that could not be saved.</summary>
-    internal static IReadOnlyList<string> SaveFilesIn(string folder)
+    internal static void CollectUnsavedIn(string folder, List<string> unsaved)
     {
-        if (s_window == null) return [];
-        var failed = new List<string>();
+        if (s_window != null) unsaved.AddRange(s_window._tabs.Where(t => t.Editor.IsDirty && IsInside(t.Path, folder)).Select(t => t.Name));
+    }
+
+    /// <summary>Saves the open scripts inside <paramref name="folder"/> that have unsaved changes, adding the names of any that could not be saved.</summary>
+    internal static void SaveIn(string folder, List<string> failed)
+    {
+        if (s_window == null) return;
         foreach (ScriptTab tab in s_window._tabs)
             if (tab.Editor.IsDirty && IsInside(tab.Path, folder) && !Save(tab)) failed.Add(tab.Name);
-        return failed;
     }
 
     private static bool IsInside(string path, string folder) => Path.IsPathRooted(path) && Project.IsInside(path, folder);
@@ -922,12 +926,13 @@ public class ScriptEditorWindow : DockPanel
         backend.ImportFile(backend.ToRelativePath(path));
     }
 
-    // At the caret, in the external script editor when one is set, otherwise with the system's app.
-    private static void OpenExternally(ScriptTab tab)
+    // Every other script editor, opened at the caret.
+    private static void OpenInMenu(ContextBuilder menu, ScriptTab tab)
     {
         TextPosition caret = tab.Editor.Caret;
-        if (!ExternalTools.OpenScript(tab.Path, caret.Line + 1, caret.Column + 1))
-            ExternalTools.OpenWithSystem(tab.Path);
+        foreach (ScriptEditorEntry editor in ScriptEditors.All)
+            if (editor.Name != ScriptEditors.BuiltIn)
+                menu.Item(editor.Name, () => ScriptEditors.OpenWith(editor.Name, tab.Path, caret.Line + 1, caret.Column + 1));
     }
 
     // Into scripts, shader library files and, through an assembly's PDB, engine sources on this machine. Nothing is decompiled.

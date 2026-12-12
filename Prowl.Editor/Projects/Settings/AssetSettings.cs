@@ -32,7 +32,7 @@ public class AssetSettings : ProjectSettingsBase
     /// <summary>Most SDF voxels along any axis of a mesh.</summary>
     public int SDFMaxResolution = SdfOptions.Default.MaxResolution;
 
-    public override void Apply()
+    protected override void OnApply()
     {
         AssetDatabase.GracePeriod = TimeSpan.FromSeconds(GracePeriodSeconds);
         MeshSDFImport.Enabled = GenerateMeshSDFs;

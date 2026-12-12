@@ -800,9 +800,7 @@ public static partial class GameObjectInspector
                     Runtime.Debug.LogWarning($"No script in Assets declares {compType.Name}.");
                     return;
                 }
-                if (EditorRegistries.DispatchDoubleClick(script, EditorAssetBackend.Instance?.PathToGuid(script) ?? Guid.Empty)) return;
-                string abs = AssetCreateMenu.GetAbsoluteFolder(script);
-                if (!ExternalTools.OpenOnDoubleClick(abs)) ExternalTools.OpenWithSystem(abs);
+                ScriptEditors.Open(AssetCreateMenu.GetAbsoluteFolder(script));
             }, icon: EditorIcons.FileCode);
 
         }

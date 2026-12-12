@@ -277,20 +277,21 @@ public static class Graphics
         if (Device != null || s_openingDevice != null) return;
 
         // Read here rather than on the worker: connecting to an XR runtime and logging stay on the main thread.
-        GraphicsDeviceOptions options = CreateDeviceOptions();
-        VulkanDeviceOptions vkOptions = XR.VulkanOptions();
-        vkOptions.Presentable = true;
+        (GraphicsDeviceOptions options, VulkanDeviceOptions vkOptions) = CreateDeviceOptions();
         s_openingDevice = System.Threading.Tasks.Task.Run(() => GraphicsDevice.CreateVulkan(options, null, vkOptions));
     }
 
-    /// <summary>The options the device opens with: frames in flight, the pipeline cache from the last run, and validation.</summary>
-    private static GraphicsDeviceOptions CreateDeviceOptions()
+    /// <summary>The options the device opens with: frames in flight, the pipeline cache from the last run, validation, and what modules need.</summary>
+    private static (GraphicsDeviceOptions, VulkanDeviceOptions) CreateDeviceOptions()
     {
         GraphicsDeviceOptions options = new() { MaxFramesInFlight = 2, PipelineCacheData = LoadPipelineCache() };
 #if DEBUG
         options.VulkanValidationLayers = Environment.GetEnvironmentVariable("PROWL_VULKAN_VALIDATION") == "1";
 #endif
-        return options;
+        VulkanDeviceOptions vkOptions = XR.VulkanOptions();
+        vkOptions.Presentable = true;
+        EngineModules.ConfigureGraphics(ref options, ref vkOptions);
+        return (options, vkOptions);
     }
 
     /// <summary>
@@ -312,9 +313,8 @@ public static class Graphics
         s_openingDevice = null;
         if (opening == null)
         {
-            VulkanDeviceOptions vkOptions = XR.VulkanOptions();
-            vkOptions.Presentable = true;
-            Device = GraphicsDevice.CreateVulkan(CreateDeviceOptions(), null, vkOptions);
+            (GraphicsDeviceOptions options, VulkanDeviceOptions vkOptions) = CreateDeviceOptions();
+            Device = GraphicsDevice.CreateVulkan(options, null, vkOptions);
         }
         else
         {
@@ -485,7 +485,7 @@ public static class Graphics
     /// once its command buffers are on the graphics queue, false when it failed. For work such as OpenXR's frame calls that
     /// has to wrap the frame's submission. Main thread.
     /// </summary>
-    internal static void AddFrameCallbacks(Action started, Action<bool> submitted)
+    public static void AddFrameCallbacks(Action started, Action<bool> submitted)
     {
         if (Renderer == null) return;
         s_frameStarted += started;

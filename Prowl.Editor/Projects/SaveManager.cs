@@ -49,6 +49,28 @@ public static class SaveManager
     /// <summary>Fired to list what has unsaved changes. Each subscriber adds one label per unsaved item, worded like its save toast label.</summary>
     public static event Action<List<string>>? CollectUnsaved;
 
+    /// <summary>Fired to list the names of what has unsaved changes inside a folder.</summary>
+    public static event Action<string, List<string>>? CollectUnsavedIn;
+
+    /// <summary>Fired to save what has unsaved changes inside a folder. Each subscriber adds the names of what it could not save.</summary>
+    public static event Action<string, List<string>>? OnSaveIn;
+
+    /// <summary>The names of what has unsaved changes inside a folder.</summary>
+    public static List<string> UnsavedIn(string folder)
+    {
+        var unsaved = new List<string>();
+        CollectUnsavedIn?.Invoke(folder, unsaved);
+        return unsaved;
+    }
+
+    /// <summary>Saves what has unsaved changes inside a folder. Returns the names of what could not be saved.</summary>
+    public static List<string> SaveIn(string folder)
+    {
+        var failed = new List<string>();
+        OnSaveIn?.Invoke(folder, failed);
+        return failed;
+    }
+
     // Set only while handlers run for an unsaved changes prompt, see TakeAfterSaveAs.
     private static Action? s_afterSaveAs;
     private static bool s_saveAsStarted;

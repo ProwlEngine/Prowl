@@ -6,6 +6,7 @@ using Prowl.Editor.Core;
 using Prowl.Editor.Core.Diagnostics;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.SceneView;
+using Prowl.Editor.Navigation;
 using Prowl.Editor.Prefabs;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
@@ -44,7 +45,7 @@ public class SceneViewPanel : DockPanel
     private EditorCamera? _editorCamera;
 
     /// <summary>The camera this view is seen through.</summary>
-    internal EditorCamera? EditorCamera => _editorCamera;
+    public EditorCamera? EditorCamera => _editorCamera;
     /// <summary>Includes restored settings before the camera is created on the first draw.</summary>
     internal bool ShowGizmos => _editorCamera?.ShowGizmos ?? _pendingGizmos ?? true;
     private Gizmo.TransformGizmo? _transformGizmo;
@@ -385,14 +386,15 @@ public class SceneViewPanel : DockPanel
 
                 b.Header(Loc.Get("scene.navigation"));
                 b.Toggle(Loc.Get("scene.navmesh_always_show"),
-                    () => NavMeshDebugDisplay.AlwaysShow = !NavMeshDebugDisplay.AlwaysShow,
+                    () => NavigationPreferences.Change(n => n.AlwaysShow = !n.AlwaysShow),
                     () => NavMeshDebugDisplay.AlwaysShow);
                 b.Toggle(Loc.Get("scene.navmesh_show_detail"),
-                    () => NavMeshDebugDisplay.ShowDetail = !NavMeshDebugDisplay.ShowDetail,
+                    () => NavigationPreferences.Change(n => n.ShowDetail = !n.ShowDetail),
                     () => NavMeshDebugDisplay.ShowDetail);
                 b.Toggle(Loc.Get("scene.navmesh_show_vertices"),
-                    () => NavMeshDebugDisplay.ShowVertices = !NavMeshDebugDisplay.ShowVertices,
+                    () => NavigationPreferences.Change(n => n.ShowVertices = !n.ShowVertices),
                     () => NavMeshDebugDisplay.ShowVertices);
+                ContextMenus.AddItems(b, new SceneViewSettingsTarget());
             }));
     }
 
@@ -800,6 +802,7 @@ public class SceneViewPanel : DockPanel
 
             // Speed indicator (shows briefly when scroll changes fly speed)
             DrawSpeedIndicator(paper, font, width, height);
+            DrawStatus(paper, font, width, height);
 
             // View manipulator (orientation cube) drawn as 2D overlay on top-right, hidden in 2D mode
             if (!_editorCamera!.Is2D) DrawViewManipulator(paper, font, width, height);
@@ -1098,9 +1101,6 @@ public class SceneViewPanel : DockPanel
         state["gizmos"] = _editorCamera.ShowGizmos;
         state["post"] = _editorCamera.PostProcessing;
         state["debugView"] = _editorCamera.DebugView.ToString();
-        state["navAlwaysShow"] = NavMeshDebugDisplay.AlwaysShow;
-        state["navShowDetail"] = NavMeshDebugDisplay.ShowDetail;
-        state["navShowVertices"] = NavMeshDebugDisplay.ShowVertices;
         state["orientation"] = SceneTools.Orientation.ToString();
         state["pivot"] = SceneTools.Pivot.ToString();
         state["gridSnap"] = SceneTools.GridSnap;
@@ -1134,10 +1134,6 @@ public class SceneViewPanel : DockPanel
         _pendingGizmos = state["gizmos"]?.GetValue<bool>();
         _pendingPost = state["post"]?.GetValue<bool>();
         _pendingDebugView = Enum.TryParse(state["debugView"]?.GetValue<string>(), out DebugViewMode debugView) ? debugView : null;
-
-        NavMeshDebugDisplay.AlwaysShow = state["navAlwaysShow"]?.GetValue<bool>() ?? false;
-        NavMeshDebugDisplay.ShowDetail = state["navShowDetail"]?.GetValue<bool>() ?? false;
-        NavMeshDebugDisplay.ShowVertices = state["navShowVertices"]?.GetValue<bool>() ?? false;
 
         // Tool settings are editor wide; whichever Scene view restores last wins, as they all saved the same values.
         if (Enum.TryParse(state["orientation"]?.GetValue<string>(), out PivotOrientation orientation)) SceneTools.Orientation = orientation;
@@ -1458,7 +1454,7 @@ public class SceneViewPanel : DockPanel
     /// grid is the handle's own as in <see cref="SnapToGrid"/>, so a handle turned only by right angles snaps to the
     /// world grid.
     /// </summary>
-    internal static Float3 SnapBoundsToGrid(IReadOnlyList<Float3> points, Float3 movement, float step, Quaternion space, bool everyAxis = false)
+    public static Float3 SnapBoundsToGrid(IReadOnlyList<Float3> points, Float3 movement, float step, Quaternion space, bool everyAxis = false)
     {
         if (step <= 0f || points.Count == 0) return movement;
 
@@ -1811,6 +1807,20 @@ public class SceneViewPanel : DockPanel
             .FontSize(18f)
             .Alignment(TextAlignment.MiddleCenter);
     }
+
+    /// <summary>A moment's word from the scene tools, such as why an edit was refused.</summary>
+    private static void DrawStatus(Paper paper, Scribe.FontFile font, float width, float height)
+    {
+        if (SceneStatus.Current is not string flash) return;
+        paper.Box("sv_status")
+            .PositionType(PositionType.SelfDirected)
+            .Position(0, height - 54).Size(width, 30)
+            .IsNotInteractable()
+            .Text(flash, font).TextColor(s_statusText)
+            .FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleCenter);
+    }
+
+    private static readonly Color s_statusText = Color.FromArgb(255, 255, 120, 110);
 
     // The 2D mode switch, under the view cube, or in its place while in 2D
     private void Draw2DToggle(Paper paper, float width)

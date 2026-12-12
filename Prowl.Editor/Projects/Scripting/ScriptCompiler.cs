@@ -35,6 +35,8 @@ public static partial class ScriptCompiler
         public string Errors;
         /// <summary> Whether at least one assembly was rebuilt and requires a hot-reload. </summary>
         public bool RequiresReload;   // true when script assemblies were rebuilt and need a hot-reload
+        /// <summary> How many assemblies were taken from builds an earlier editor left on disk. </summary>
+        public int CachedAssemblies;
         /// <summary> Every compiler and analyzer error and warning, structured. </summary>
         public List<CompileDiagnostic> Diagnostics;
     }
@@ -186,6 +188,7 @@ public static partial class ScriptCompiler
         var peerRefs = new Dictionary<string, Microsoft.CodeAnalysis.MetadataReference>(StringComparer.OrdinalIgnoreCase);
         var peerPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool anyRecompiled = false;
+        int cached = 0;
         var warned = new HashSet<string>();
         void Warn(string message)
         {
@@ -201,7 +204,7 @@ public static partial class ScriptCompiler
             var weaverErrors = new List<string>();
             Packages.WeaveSetup weavers = Packages.PackageWeavers.For(project, editorOnly, unit.Name, unit.IsEditorOnly, weaverErrors,
                 unit.Source?.Directory ?? project.RootPath, parseOptions.PreprocessorSymbolNames, stateSuffix.StartsWith("::player", StringComparison.Ordinal), Warn);
-            IReadOnlyList<string> analyzers = Packages.PackageAnalyzers.For(project, editorOnly, unit.IsEditorOnly, Warn);
+            IReadOnlyList<string> analyzers = Packages.PackageAnalyzers.WithBuiltIn(Packages.PackageAnalyzers.For(project, editorOnly, unit.IsEditorOnly, Warn));
             if (weaverErrors.Count > 0)
             {
                 foreach (string message in weaverErrors)
@@ -216,7 +219,8 @@ public static partial class ScriptCompiler
 
             RoslynScriptBackend.CompileOutcome outcome = RoslynScriptBackend.Compile(stateKey, unit, optimization, peerRefs,
                 nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
-                analyzers, weavers.Target.Properties, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])]);
+                analyzers, weavers.Target.Properties, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])],
+                stateSuffix.Length == 0 ? outputPath(unit) : null);
 
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {
@@ -247,11 +251,15 @@ public static partial class ScriptCompiler
                 return new CompileResult { Success = false, Output = output.ToString(), Errors = errors.ToString(), Diagnostics = diagnostics };
             }
 
+            if (outcome.FromCache) cached++;
+
             // Skip the write when the unit was unchanged, unless the file went missing.
             string dllPath = outputPath(unit);
             if (outcome.Recompiled || !File.Exists(dllPath))
             {
+                if (stateSuffix.Length == 0) RoslynScriptBackend.ForgetCache(dllPath);
                 File.WriteAllBytes(dllPath, outcome.Image);
+                if (stateSuffix.Length == 0) RoslynScriptBackend.SaveCache(dllPath, outcome);
                 anyRecompiled = true;
             }
 
@@ -261,7 +269,7 @@ public static partial class ScriptCompiler
         }
 
         // Nothing actually rebuilt (a spurious or no-op recompile) means there is nothing to reload.
-        return new CompileResult { Success = true, Output = output.ToString(), Errors = errors.ToString(), RequiresReload = anyRecompiled, Diagnostics = diagnostics };
+        return new CompileResult { Success = true, Output = output.ToString(), Errors = errors.ToString(), RequiresReload = anyRecompiled, CachedAssemblies = cached, Diagnostics = diagnostics };
     }
 
     // Names the assembly a missing type is in, when the assembly definition only lacks a reference to it.
@@ -362,6 +370,7 @@ public static partial class ScriptCompiler
             return ([], $"Assembly definition name(s) reserved for the default assemblies: {string.Join(", ", clashing)}");
 
         var activeDefines = new HashSet<string>(defines ?? EditorDefines, StringComparer.OrdinalIgnoreCase);
+        activeDefines.UnionWith(InstalledPackageDefines(project));
 
         var units = new List<CompilationUnit>();
         var byName = new Dictionary<string, CompilationUnit>(StringComparer.OrdinalIgnoreCase);
@@ -376,7 +385,7 @@ public static partial class ScriptCompiler
         var asmdefUnits = new List<(AsmDefFile file, CompilationUnit unit)>();
         foreach (AsmDefFile file in asmdefs)
         {
-            if (!EvaluateDefineConstraints(file.Definition.DefineConstraints, activeDefines))
+            if (!file.Definition.ConstraintsMet(activeDefines))
                 continue;
 
             var unit = new CompilationUnit
@@ -731,24 +740,13 @@ public static partial class ScriptCompiler
             .Any(s => s.Equals("Editor", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Evaluates asmdef define constraints (supports "SYMBOL" and "!SYMBOL").</summary>
-    private static bool EvaluateDefineConstraints(List<string> constraints, HashSet<string> defined)
-    {
-        foreach (string raw in constraints)
-        {
-            string c = raw.Trim();
-            if (c.Length == 0) continue;
-            if (c.StartsWith('!'))
-            {
-                if (defined.Contains(c[1..])) return false;
-            }
-            else if (!defined.Contains(c))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
+    // Only for asmdef defineConstraints, so an assembly can build on a package that may not be installed.
+    private static IEnumerable<string> InstalledPackageDefines(Project project)
+        => Directory.Exists(project.PackagesPath)
+            ? Directory.EnumerateDirectories(project.PackagesPath)
+                .Where(folder => File.Exists(Path.Combine(folder, "package.json")))
+                .Select(folder => Packages.PackageInfo.DefineOf(Path.GetFileName(folder)))
+            : [];
 
     internal static string GetVersionDefine()
     {

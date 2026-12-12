@@ -43,6 +43,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     // An update check talks to GitHub once or twice per package, and GitHub allows 60 anonymous calls an hour.
     private static readonly TimeSpan s_updateCheckInterval = TimeSpan.FromMinutes(30);
     private static DateTime s_lastUpdateCheck = DateTime.MinValue;
+    private static Task? s_updateCheck;
 
     // GitHub is neutral so it reads as neither the accent (updates) nor NuGet's violet. Local is teal, between green
     // and blue, so it never reads as "fine" (green) or "warning" (amber).
@@ -148,8 +149,9 @@ public sealed partial class PackageManagerPanel : DockPanel
         if (now - s_lastUpdateCheck > s_updateCheckInterval && !manager.IsCheckingForUpdates && manager.LoadError == null)
         {
             s_lastUpdateCheck = now;
-            Forget(manager.CheckForUpdatesAsync(unattended: true));
+            Forget(s_updateCheck = manager.CheckForUpdatesAsync(unattended: true));
         }
+        if (s_updateCheck is null or { IsCompleted: true }) EditorPackageHost.OfferCoreUpdates(manager);
 
         if (_pendingSelect is { } installed)
         {

@@ -91,6 +91,24 @@ public class AvatarEditorWindow : DockPanel
 
     public AvatarEditorWindow() => s_open.Add(this);
 
+    [EditorSlot(typeof(ModelAssetEditor), ModelAssetEditor.HumanoidSlot)]
+    private sealed class OpenButton : EditorSlot
+    {
+        public override void Draw(Paper paper, string id, object? context)
+        {
+            if (context is not AssetSlotContext asset) return;
+            OrigamiMetrics m = Origami.Current.Metrics;
+            using (paper.Box($"{id}_openAvatar_w").Width(UnitValue.Auto).Height(UnitValue.Auto)
+                .Margin(m.PaddingLarge, m.PaddingLarge, m.SpacingLarge, 0).Enter())
+            {
+                ButtonBuilder open = Origami.Button(paper, $"{id}_openAvatar", $"{EditorIcons.Bone}  Open Avatar Editor",
+                    () => OpenFor(asset.Asset)).Height(30);
+                if (asset.Target is Runtime.Avatar { IsHuman: false }) open.Primary();
+                open.Show();
+            }
+        }
+    }
+
     public static void OpenFor(Guid modelGuid)
     {
         var panel = new AvatarEditorWindow();
@@ -323,8 +341,7 @@ public class AvatarEditorWindow : DockPanel
 
         _saved = [with(_map)];
         // The map is on disk now: the inspector's pending settings and clean baseline take it, other unapplied edits stay.
-        if (ImportSettingsEditor.Pending(_modelGuid) is EchoObject pending) ModelImportOverrides.WriteHumanoidMap(pending, map);
-        AssetImporterEditor.PatchBaseline(_modelGuid, baseline => ModelImportOverrides.WriteHumanoidMap(baseline, map));
+        ImportSettingsEditor.Edit(_modelGuid, s => ModelImportOverrides.WriteHumanoidMap(s, map));
         EditorAssetBackend.Instance?.Reimport(_modelGuid);
         return true;
     }

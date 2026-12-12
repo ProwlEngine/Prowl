@@ -145,7 +145,7 @@ public sealed class AnimationGraph : Asset
     {
         foreach (GraphNodeRecord record in Nodes)
         {
-            if (!record.Get(SubGraphNode.s_embedded))
+            if (!record.Get(SubGraphNode.EmbeddedSetting))
                 foreach (NodeValue value in record.Properties.Values)
                     if (value.Kind == NodeValueKind.Graph && value.Graph is { } inner)
                         yield return inner;

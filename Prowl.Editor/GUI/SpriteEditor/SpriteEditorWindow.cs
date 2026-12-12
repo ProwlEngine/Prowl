@@ -79,6 +79,26 @@ public class SpriteEditorWindow : DockPanel
 
     // --- Open / persistence ----------------------------------------------------------
 
+    [EditorSlot(typeof(TextureAssetEditor), TextureAssetEditor.SpriteSlot)]
+    private sealed class TextureButton : EditorSlot
+    {
+        public override void Draw(Paper paper, string id, object? context)
+        {
+            if (context is AssetSlotContext asset)
+                Origami.Button(paper, $"{id}_spopen", $"{EditorIcons.PenToSquare}  Open Sprite Editor", () => OpenFor(asset.Asset)).Width(200).Show();
+        }
+    }
+
+    [EditorSlot(typeof(SpriteAssetEditor), SpriteAssetEditor.SpriteSlot)]
+    private sealed class SpriteButton : EditorSlot
+    {
+        public override void Draw(Paper paper, string id, object? context)
+        {
+            if (context is AssetSlotContext asset)
+                Origami.Button(paper, $"{id}_edit", $"{EditorIcons.PenToSquare}  Edit Sprites", () => OpenFor(asset.Asset)).Width(200).Show();
+        }
+    }
+
     /// <summary> Opens the sprite editor dock panel for the given texture GUID, creating a new window instance and loading the texture's sprite settings. </summary>
     public static void OpenFor(Guid textureGuid)
     {

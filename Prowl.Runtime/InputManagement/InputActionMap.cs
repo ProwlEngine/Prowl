@@ -258,10 +258,15 @@ public class InputActionMap : Asset, ISerializable
         if (binding.XRButton.HasValue) tag["xrButton"] = new EchoObject((int)binding.XRButton.Value);
         if (binding.XRAxis.HasValue) tag["xrAxis"] = new EchoObject((int)binding.XRAxis.Value);
         if (binding.XRTouch.HasValue) tag["xrTouch"] = new EchoObject((int)binding.XRTouch.Value);
+        foreach ((string name, int value) in binding.Values) tag[name] = new EchoObject(value);
 
         WriteProcessors(tag, binding);
         return tag;
     }
+
+    private static readonly HashSet<string> s_bindingKeys =
+        ["bindingType", "key", "mouseButton", "gamepadButton", "axisIndex", "deviceIndex", "xrHand", "xrButton", "xrAxis", "xrTouch",
+         "interaction", "holdDuration", "tapCount", "tapWindow", "maxTapDuration", "pressPoint"];
 
     private static InputBinding DeserializeBinding(EchoObject tag)
     {
@@ -277,6 +282,9 @@ public class InputActionMap : Asset, ISerializable
         if (tag.TryGet("xrButton", out EchoObject? xb)) binding.XRButton = (XRButton)xb.IntValue;
         if (tag.TryGet("xrAxis", out EchoObject? xa)) binding.XRAxis = (XRAxis)xa.IntValue;
         if (tag.TryGet("xrTouch", out EchoObject? xt)) binding.XRTouch = (XRTouch)xt.IntValue;
+        foreach ((string name, EchoObject value) in tag.Tags)
+            if (value.TagType is >= EchoType.Byte and <= EchoType.ULong && !s_bindingKeys.Contains(name))
+                binding.Values[name] = value.IntValue;
 
         ReadProcessors(tag, binding);
         return binding;

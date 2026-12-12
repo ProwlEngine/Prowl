@@ -347,12 +347,12 @@ public sealed class Volume : Component
     /// <summary>The profile blending reads: the instance when one was made, else the shared profile.</summary>
     public VolumeProfile? EffectiveProfile => _instance.IsValid() ? _instance : SharedProfile;
 
-    internal override void JoinWorld(Scene world)
+    protected internal override void JoinWorld(Scene world)
     {
         if (!world._volumeList.Contains(this)) world._volumeList.Add(this);
     }
 
-    internal override void LeaveWorld(Scene world) => world._volumeList.Remove(this);
+    protected internal override void LeaveWorld(Scene world) => world._volumeList.Remove(this);
 
     protected override void OnDispose()
     {

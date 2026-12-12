@@ -13,7 +13,6 @@ using Microsoft.CodeAnalysis.Formatting;
 using Microsoft.CodeAnalysis.Options;
 
 using Prowl.Editor.GUI;
-using Prowl.Editor.GUI.ScriptEditor;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Theming;
 using Prowl.PaperUI;
@@ -67,10 +66,9 @@ public class CodeStyleSettings : ProjectSettingsBase
     private const string BlockStart = "# Prowl code style begin";
     private const string BlockEnd = "# Prowl code style end";
 
-    public override void Apply()
+    protected override void OnApply()
     {
         RoslynScriptBackend.DiagnosticOverrides = [.. DiagnosticOptions()];
-        ScriptWorkspaces.SetStyle(ApplyTo);
         if (WriteEditorConfig && Project.Current is { } project) WriteEditorConfigFile(project.RootPath);
     }
 

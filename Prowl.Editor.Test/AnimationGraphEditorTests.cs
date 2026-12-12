@@ -246,7 +246,7 @@ public class AnimationGraphEditorTests
 
         GraphNodeRecord sub = view.Add(AnimationNodeIds.SubGraph, new Float2(0, 0))!;
 
-        Assert.True(sub.Get(SubGraphNode.s_embedded));
+        Assert.True(sub.Get(SubGraphNode.EmbeddedSetting));
         Assert.NotNull(graph.OwnedNode(sub.Id, AnimationNodeIds.GraphOutput));
     }
 

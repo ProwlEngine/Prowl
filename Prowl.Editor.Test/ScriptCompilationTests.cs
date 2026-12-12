@@ -220,6 +220,27 @@ public class ScriptCompilationTests : EditorTestHarness
         Assert.True(third.RequiresReload);
     }
 
+    // Reopening the editor reuses the builds on disk instead of compiling everything again.
+    [Fact]
+    public void Reopen_Unchanged_ReusesBuildOnDisk()
+    {
+        WriteScript("Stable.cs", "public static class Stable { public static int V() => 1; }");
+        WriteScript(Path.Combine("Editor", "Reader.cs"), "public static class Reader { public static int R() => Stable.V(); }");
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        RoslynScriptBackend.Reset();
+        ScriptCompiler.CompileResult reopened = ScriptCompiler.CompileAll(Project);
+        Assert.True(reopened.Success);
+        Assert.False(reopened.RequiresReload);
+        Assert.Equal(2, reopened.CachedAssemblies);
+
+        WriteScript("Stable.cs", "public static class Stable { public static int V() => 2; }");
+        RoslynScriptBackend.Reset();
+        ScriptCompiler.CompileResult edited = ScriptCompiler.CompileAll(Project);
+        Assert.True(edited.Success);
+        Assert.True(edited.RequiresReload);
+    }
+
     // An editor script can declare a DockPanel with a [MenuItem]-attributed static opener method,
     // discoverable by the engine's scan (the unified menu system replaced the old [EditorWindow] attribute).
     [Fact]

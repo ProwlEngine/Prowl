@@ -56,7 +56,7 @@ public class PhysicsSettings : ProjectSettingsBase
     public uint[] CollisionMatrixRows = CreateDefaultCollisionMatrix();
 
     /// <summary> Makes these settings the defaults every new physics world starts with, and applies them to the open scene. </summary>
-    public override void Apply()
+    protected override void OnApply()
     {
         PhysicsWorld.Defaults = new PhysicsWorldSettings
         {

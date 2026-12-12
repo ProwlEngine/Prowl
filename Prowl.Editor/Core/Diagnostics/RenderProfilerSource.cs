@@ -38,6 +38,30 @@ internal sealed class RenderProfilerSource : IRenderProfilerSource
         DebuggerSerialization.Register();
     }
 
+    private static RenderProfilerSource? s_current;
+
+    /// <summary>The editor's profiler, made when first used. Null headless.</summary>
+    public static RenderProfilerSource? Current
+    {
+        get
+        {
+            if (s_current == null && !Graphics.IsHeadless && EditorApplication.Instance is { } editor)
+            {
+                s_current = new RenderProfilerSource();
+                s_current.Attach(editor.DockSpace);
+            }
+            return s_current;
+        }
+    }
+
+    [InitializeOnLoad]
+    private static void RegisterPanels()
+    {
+        EditorApplication.RegisterPanelFactory(typeof(LiveProfilerPanel), () => Current?.Windows?.Live);
+        EditorApplication.RegisterPanelFactory(typeof(SnapshotViewerPanel), () => Current?.Windows?.Snapshots);
+        EditorApplication.RegisterPanelFactory(typeof(ResourcePreviewPanel), () => null);
+    }
+
     /// <summary>The panels and the dock they live in, set by <see cref="Attach"/>.</summary>
     public RenderProfilerWindows? Windows { get; private set; }
 

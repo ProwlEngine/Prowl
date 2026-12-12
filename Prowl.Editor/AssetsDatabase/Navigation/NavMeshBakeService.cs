@@ -12,9 +12,21 @@ using Prowl.Echo;
 using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Projects;
 using Prowl.Runtime;
+using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.Resources;
 
+[assembly: EngineModule(typeof(Prowl.Editor.Navigation.NavMeshBakeModule))]
+
 namespace Prowl.Editor.Navigation;
+
+internal sealed class NavMeshBakeModule : EngineModule
+{
+    public override void BeginFrame()
+    {
+        using (FrameStats.Navigation.Scope())
+            NavMeshBakeService.Instance.Poll();
+    }
+}
 
 /// <summary>
 /// Bakes a <see cref="NavMeshSurface"/> in the background and saves the result as a <c>.navmesh</c>

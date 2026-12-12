@@ -123,7 +123,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     }
 
     /// <summary>Whether this component is in a world where gameplay runs.</summary>
-    internal bool IsInPlayingWorld => (ReferenceEquals(_go, null) ? null : _go.Scene) is { IsPlaying: true };
+    public bool IsInPlayingWorld => (ReferenceEquals(_go, null) ? null : _go.Scene) is { IsPlaying: true };
 
     /// <summary>
     /// Whether gameplay callbacks run now. A component enabled while gameplay was gated off, such as the edit
@@ -383,10 +383,10 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     public virtual void OnDisable() { }
 
     /// <summary>Adds this component to its world's registries as it enables there, before any gameplay gate.</summary>
-    internal virtual void JoinWorld(Scene world) { }
+    protected internal virtual void JoinWorld(Scene world) { }
 
     /// <summary>The other half of <see cref="JoinWorld"/>, as the component disables or leaves the world.</summary>
-    internal virtual void LeaveWorld(Scene world) { }
+    protected internal virtual void LeaveWorld(Scene world) { }
 
     // The world whose registries this component is in, so it joins and leaves each one once.
     internal Scene? _joinedWorld;
@@ -478,7 +478,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     private protected override Scene? OwningScene => ReferenceEquals(_go, null) ? null : _go.Scene;
 
     // Writes the value and returns true when it differs from the field
-    private protected static bool SetIfChanged<T>(ref T field, T value)
+    protected static bool SetIfChanged<T>(ref T field, T value)
     {
         if (EqualityComparer<T>.Default.Equals(field, value)) return false;
         field = value;
@@ -596,7 +596,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     private protected override void AssertCanDispose() => MainThreadContext.AssertOwner(_go, nameof(Dispose));
 
     /// <summary>Throws when this component's live object is touched from a thread other than the main one.</summary>
-    private protected void AssertOwner([System.Runtime.CompilerServices.CallerMemberName] string member = "")
+    protected void AssertOwner([System.Runtime.CompilerServices.CallerMemberName] string member = "")
         => MainThreadContext.AssertOwner(_go, member);
 
     private protected override void OnDisposed()

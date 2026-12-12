@@ -39,7 +39,6 @@ public sealed class EditorPackageHost : IPackageHost
         s_nextCheck = DateTime.UtcNow;
         s_check = null;
         s_coreUpdatesOffered = false;
-        s_updateCheck = null;
         s_askedAbout.Clear();
         s_chainRestores.Clear();
         lock (s_failuresTold) s_failuresTold.Clear();
@@ -47,10 +46,12 @@ public sealed class EditorPackageHost : IPackageHost
     }
 
     private static bool s_coreUpdatesOffered;
-    private static Task? s_updateCheck;
 
-    private static void OfferCoreUpdates(PackageManager manager, Project project)
+    /// <summary>Offers the core updates found by the Package Manager's checks, once per opened project.</summary>
+    internal static void OfferCoreUpdates(PackageManager manager)
     {
+        if (s_coreUpdatesOffered || manager.IsBusy || Project.Current is not { } project) return;
+        s_coreUpdatesOffered = true;
         var pending = new CoreUpdates(project.LibraryPath);
         IReadOnlyList<CoreUpdate> updates = pending.Pending(manager.Packages);
         if (updates.Count == 0) return;
@@ -122,17 +123,6 @@ public sealed class EditorPackageHost : IPackageHost
             s_openRestoreSettled = true;
             attached.SettleCompileInputs();
             Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: EditorApplication.Instance?.SceneLoadPending == true);
-        }
-
-        if (!s_coreUpdatesOffered && s_openRestoreSettled && !Program.BuildMode && !Program.PlayMode && EditorApplication.Instance != null && !EditorApplication.IsSplashShown
-            && PackageManager.Instance is { IsBusy: false } settled && Project.Current is { } project)
-        {
-            s_updateCheck ??= settled.CheckForUpdatesAsync([.. settled.Packages.Where(p => p.SourceScheme == "prowl").Select(p => p.Name)], unattended: true);
-            if (s_updateCheck.IsCompleted)
-            {
-                s_coreUpdatesOffered = true;
-                OfferCoreUpdates(settled, project);
-            }
         }
 
         if (DateTime.UtcNow < s_nextCheck || PackageManager.Instance is not { } manager) return;
@@ -248,7 +238,7 @@ public sealed class EditorPackageHost : IPackageHost
         => Dispatch(() => EditorAssetBackend.Instance?.Reconcile(assetPathPrefix), cancel);
 
     public bool HasUnsavedEdits(string folder)
-        => EditorApplication.Instance != null && GUI.ScriptEditor.ScriptEditorWindow.UnsavedFilesIn(folder).Count > 0;
+        => EditorApplication.Instance != null && SaveManager.UnsavedIn(folder).Count > 0;
 
     // A plain table for the worker thread, since the registries are not thread safe.
     public Func<string, (string Importer, int Version)> ImporterLookup()

@@ -1160,6 +1160,16 @@ public class DesktopBuildPipeline : BuildPipeline
             else native++;
         }
 
+        // The license texts of a package's natives sit beside their platform folders.
+        foreach (string package in project.PackageFolders().Where(p => !editorOnly.Contains(Path.GetFileName(p))))
+        {
+            string runtimes = Path.Combine(package, "Plugins", "runtimes");
+            if (!Directory.Exists(runtimes)) continue;
+            Directory.CreateDirectory(runtimesDir);
+            foreach (string license in Directory.EnumerateFiles(runtimes).Where(f => !f.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)))
+                File.Copy(license, Path.Combine(runtimesDir, Path.GetFileName(license)), true);
+        }
+
         if (managed + native > 0)
             progress?.Log($"Copied {managed} managed and {native} native plugin(s).");
     }

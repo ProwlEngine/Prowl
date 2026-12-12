@@ -71,21 +71,6 @@ public static class CSGSnap
     }
 }
 
-/// <summary>A short message the CSG status line shows for a moment, such as why an edit was refused.</summary>
-public static class CSGStatus
-{
-    private static string? s_message;
-    private static long s_until;
-
-    public static void Flash(string message)
-    {
-        s_message = message;
-        s_until = Environment.TickCount64 + 1500;
-    }
-
-    public static string? Current => Environment.TickCount64 < s_until ? s_message : null;
-}
-
 /// <summary>
 /// CSG guides drawn as the scene's gizmos, tested against its depth so the parts behind geometry show dashed. Handles
 /// and labels stay on the scene view's overlay.

@@ -124,8 +124,8 @@ public sealed class GraphCompileContext
             _records.TryAdd(node.Id, node);
             string lookup = node.Type switch
             {
-                AnimationNodeIds.ExternalGraphSlot => node.Get(ExternalGraphSlotNode.s_slot),
-                AnimationNodeIds.VirtualParameter => node.Get(ParameterNode.s_nameSetting),
+                AnimationNodeIds.ExternalGraphSlot => node.Get(ExternalGraphSlotNode.SlotSetting),
+                AnimationNodeIds.VirtualParameter => node.Get(ParameterNode.NameSetting),
                 _ => string.Empty,
             };
             if (lookup.Length > 0) _lookupNames.Add(lookup);
@@ -187,7 +187,7 @@ public sealed class GraphCompileContext
     {
         if (name.Length == 0) return null;
         foreach (GraphNodeRecord record in _asset.Nodes)
-            if (record.Type == AnimationNodeIds.VirtualParameter && record.Get(ParameterNode.s_nameSetting) == name) return record;
+            if (record.Type == AnimationNodeIds.VirtualParameter && record.Get(ParameterNode.NameSetting) == name) return record;
         return null;
     }
 

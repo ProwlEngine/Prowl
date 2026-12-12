@@ -128,7 +128,15 @@ public static class ShortcutManager
     //  Registration
     // ================================================================
 
-    /// <summary>Register a shortcut with a default binding.</summary>
+    /// <summary>Drops every shortcut and group. [InitializeOnLoad] methods register them again.</summary>
+    internal static void ClearRegistrations()
+    {
+        s_shortcuts.Clear();
+        s_groups.Clear();
+        Version++;
+    }
+
+    /// <summary>Register a shortcut with a default binding. Call from [InitializeOnLoad].</summary>
     public static void Register(string id, string displayName, KeyCode key,
         bool ctrl = false, bool shift = false, bool alt = false)
     {
@@ -297,6 +305,7 @@ public static class ShortcutManager
     {
         foreach (ShortcutDefinition def in s_shortcuts.Values)
             def.Override = null;
+        EditorSettings.Instance.ShortcutOverrides = [];
         SaveOverrides();
     }
 
@@ -331,14 +340,16 @@ public static class ShortcutManager
         Version++;
     }
 
-    /// <summary>Save current overrides to EditorSettings.</summary>
+    /// <summary>Save current overrides to EditorSettings, keeping those of shortcuts whose package is not loaded.</summary>
     public static void SaveOverrides()
     {
-        var overrides = new Dictionary<string, ShortcutBinding>();
+        var overrides = new Dictionary<string, ShortcutBinding>(EditorSettings.Instance.ShortcutOverrides);
         foreach ((string? id, ShortcutDefinition? def) in s_shortcuts)
         {
             if (def.Override != null)
                 overrides[id] = def.Override;
+            else
+                overrides.Remove(id);
         }
         EditorSettings.Instance.ShortcutOverrides = overrides;
         EditorSettings.Instance.Save();

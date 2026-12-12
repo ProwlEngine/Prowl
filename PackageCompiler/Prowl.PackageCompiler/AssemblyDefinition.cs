@@ -96,6 +96,17 @@ public sealed class AssemblyDefinition
         return true;
     }
 
+    /// <summary>Whether every define constraint holds, each a symbol that must be defined or, with a leading !, must not be.</summary>
+    public bool ConstraintsMet(IReadOnlySet<string> defines)
+    {
+        foreach (string raw in DefineConstraints)
+        {
+            string c = raw.Trim();
+            if (c.Length > 0 && (c[0] == '!' ? defines.Contains(c[1..]) : !defines.Contains(c))) return false;
+        }
+        return true;
+    }
+
     /// <summary>
     /// True when the assembly is usable in the editor but on no player platform: it should be
     /// available for editor tooling/reflection but must never be shipped in a build.

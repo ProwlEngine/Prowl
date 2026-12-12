@@ -65,7 +65,7 @@ public sealed class ModelMeshTool : SceneTool
     // A grab, rotate or scale of whole objects in object mode, with its undo record held open until it ends
     private TransformModal? _objectModal;
     private ObjectTransformSession? _objectSession;
-    private object? _objectUndo;
+    private Undo.Held? _objectUndo;
     private bool _gizmoDragging;
     private Float3 _gizmoRaw, _gizmoApplied, _gizmoStart;
     private Quaternion _gizmoAxes = Quaternion.Identity, _gizmoTurn = Quaternion.Identity;
@@ -536,8 +536,8 @@ public sealed class ModelMeshTool : SceneTool
             menu.Item(Loc.Get("model.menu.delete_edges"), () => Edit("Delete Model Edges", (mesh, s) => DeleteAs(mesh, s, SelectMode.Edge)), danger: true);
             menu.Item(Loc.Get("model.menu.delete_faces"), () => Edit("Delete Model Faces", (mesh, s) => DeleteAs(mesh, s, SelectMode.Face)), danger: true);
             menu.Separator();
-            menu.Item(Loc.Get("csg.dissolve"), Dissolve, shortcut: Chord("MeshEdit/Dissolve"));
-            menu.Item(Loc.Get("csg.limited_dissolve"), () => LimitedDissolve(ctx), shortcut: Chord("MeshEdit/LimitedDissolve"));
+            menu.Item(Loc.Get("model.dissolve"), Dissolve, shortcut: Chord("MeshEdit/Dissolve"));
+            menu.Item(Loc.Get("model.limited_dissolve"), () => LimitedDissolve(ctx), shortcut: Chord("MeshEdit/LimitedDissolve"));
         });
     }
 
@@ -732,7 +732,7 @@ public sealed class ModelMeshTool : SceneTool
             {
                 int chosen = axis;
                 string name = axis == 0 ? "X" : axis == 1 ? "Y" : "Z";
-                m.Item(Loc.Get("csg.symmetrize_side", new { from = "+" + name, to = "-" + name }),
+                m.Item(Loc.Get("model.symmetrize_side", new { from = "+" + name, to = "-" + name }),
                     () => EditMeshes("Symmetrize Model", (model, mesh, s) => { Operators.Symmetrize(mesh, chosen, true, 0f, [.. model.Bones.Select(b => b.Name)]); s.Clear(); }));
             }
         });
@@ -740,8 +740,8 @@ public sealed class ModelMeshTool : SceneTool
         menu.Submenu(Loc.Get("model.menu.select"), m => SelectItems(m));
         menu.Submenu(Loc.Get("model.menu.tools"), m =>
         {
-            m.Item(Loc.Get("csg.loop_cut"), () => StartLoopCut(ctx), shortcut: Chord("MeshEdit/LoopCut"));
-            m.Item(Loc.Get("csg.knife"), () => StartKnife(ctx), shortcut: Chord("MeshEdit/Knife"));
+            m.Item(Loc.Get("model.loop_cut"), () => StartLoopCut(ctx), shortcut: Chord("MeshEdit/LoopCut"));
+            m.Item(Loc.Get("model.knife"), () => StartKnife(ctx), shortcut: Chord("MeshEdit/Knife"));
             m.Item(Loc.Get("model.menu.draw_lines"), () => StartLine(ctx), shortcut: Chord("MeshEdit/DrawLine"));
             m.Item(Loc.Get("model.menu.draw_quads"), () => StartQuads(ctx), shortcut: Chord("MeshEdit/DrawQuads"));
         });
@@ -755,7 +755,7 @@ public sealed class ModelMeshTool : SceneTool
         {
             m.Item(Loc.Get("model.menu.frame"), () => Frame(ctx), shortcut: Chord("MeshEdit/Frame"));
             m.Separator();
-            m.Toggle(Loc.Get("csg.xray"), () => XRay = !XRay, () => XRay);
+            m.Toggle(Loc.Get("model.xray"), () => XRay = !XRay, () => XRay);
             m.Toggle(Loc.Get("model.menu.snap"), () => SnapToObjects = !SnapToObjects, () => SnapToObjects);
             m.Submenu(Loc.Get("model.menu.snap_to"), sub =>
             {
@@ -773,7 +773,7 @@ public sealed class ModelMeshTool : SceneTool
                     sub.Item(Loc.Get($"model.menu.gizmo_{kind.ToString().ToLowerInvariant()}"), () => Gizmo = chosen, on: Gizmo == chosen);
                 }
             });
-            m.Toggle(Loc.Get("csg.proportional"), () => Proportional = !Proportional, () => Proportional);
+            m.Toggle(Loc.Get("model.proportional"), () => Proportional = !Proportional, () => Proportional);
             m.Toggle(Loc.Get("model.menu.mirror_clip"), () => MirrorClip = !MirrorClip, () => MirrorClip);
             m.Toggle(Loc.Get("model.menu.auto_shrinkwrap"), () => AutoShrinkwrap = !AutoShrinkwrap, () => AutoShrinkwrap);
             m.Toggle(Loc.Get("uv.checker_world"), () => ModelEditingMode.SetChecker(!ModelObject.ShowChecker), () => ModelObject.ShowChecker);
@@ -789,20 +789,20 @@ public sealed class ModelMeshTool : SceneTool
     {
         menu.Item(Loc.Get("model.menu.extrude"), () => Extrude(ctx), shortcut: Chord("MeshEdit/Extrude"));
         menu.Item(Loc.Get("model.menu.fill"), Fill, shortcut: Chord("MeshEdit/Fill"));
-        menu.Item(Loc.Get("csg.bevel"), () => BevelPoints(ctx), shortcut: Chord("MeshEdit/BevelPoints"));
+        menu.Item(Loc.Get("model.bevel"), () => BevelPoints(ctx), shortcut: Chord("MeshEdit/BevelPoints"));
         menu.Item(Loc.Get("model.menu.rip"), () => Rip(ctx), shortcut: Chord("MeshEdit/Rip"));
         menu.Item(Loc.Get("model.menu.slide"), () => Slide(ctx), shortcut: Chord("MeshEdit/Slide"));
-        menu.Item(Loc.Get("csg.merge_centre"), () => Edit("Merge Model Points", MergeAtCentre, SelectMode.Vertex), shortcut: Chord("MeshEdit/Merge"));
-        menu.Item(Loc.Get("csg.merge_by_distance"), () => MergeByDistance(ctx), shortcut: Chord("MeshEdit/MergeByDistance"));
-        menu.Item(Loc.Get("csg.connect"), () => Edit("Connect Model Points", (mesh, s) => Operators.Connect(mesh, [.. s.Vertices], ctx.Camera.GameObject.Transform.Forward, s), SelectMode.Edge), shortcut: Chord("MeshEdit/Connect"));
-        menu.Item(Loc.Get("csg.smooth"), () => SmoothPoints(ctx), shortcut: Chord("MeshEdit/Smooth"));
+        menu.Item(Loc.Get("model.merge_centre"), () => Edit("Merge Model Points", MergeAtCentre, SelectMode.Vertex), shortcut: Chord("MeshEdit/Merge"));
+        menu.Item(Loc.Get("model.merge_by_distance"), () => MergeByDistance(ctx), shortcut: Chord("MeshEdit/MergeByDistance"));
+        menu.Item(Loc.Get("model.connect"), () => Edit("Connect Model Points", (mesh, s) => Operators.Connect(mesh, [.. s.Vertices], ctx.Camera.GameObject.Transform.Forward, s), SelectMode.Edge), shortcut: Chord("MeshEdit/Connect"));
+        menu.Item(Loc.Get("model.smooth"), () => SmoothPoints(ctx), shortcut: Chord("MeshEdit/Smooth"));
         menu.Item(Loc.Get("model.menu.shrink_fatten"), () => ShrinkFatten(ctx), shortcut: Chord("MeshEdit/ShrinkFatten"));
         menu.Item(Loc.Get("model.menu.to_sphere"), () => ToSphere(ctx), shortcut: Chord("MeshEdit/ToSphere"));
-        menu.Item(Loc.Get("csg.relax"), () => RelaxPoints(ctx));
-        menu.Item(Loc.Get("csg.flatten"), () => Edit("Flatten Model Points", (mesh, s) => Operators.Flatten(mesh, s)), shortcut: Chord("MeshEdit/Flatten"));
+        menu.Item(Loc.Get("model.relax"), () => RelaxPoints(ctx));
+        menu.Item(Loc.Get("model.flatten"), () => Edit("Flatten Model Points", (mesh, s) => Operators.Flatten(mesh, s)), shortcut: Chord("MeshEdit/Flatten"));
         menu.Item(Loc.Get("model.menu.shrinkwrap"), Shrinkwrap);
         menu.Separator();
-        menu.Item(Loc.Get("csg.dissolve"), () => Edit("Dissolve Model Elements", (mesh, s) => Operators.Dissolve(mesh, s, Mode, s), SelectMode.Face), shortcut: Chord("MeshEdit/Dissolve"));
+        menu.Item(Loc.Get("model.dissolve"), () => Edit("Dissolve Model Elements", (mesh, s) => Operators.Dissolve(mesh, s, Mode, s), SelectMode.Face), shortcut: Chord("MeshEdit/Dissolve"));
         menu.Item(Loc.Get("model.menu.delete_points"), () => Edit("Delete Model Elements", Delete), danger: true);
     }
 
@@ -812,34 +812,34 @@ public sealed class ModelMeshTool : SceneTool
         menu.Item(Loc.Get("model.menu.fill"), Fill, shortcut: Chord("MeshEdit/Fill"));
         menu.Item(Loc.Get("model.menu.bridge_edges"), () => Edit("Bridge Model Edges", Operators.BridgeEdges), shortcut: Chord("MeshEdit/Bridge"));
         menu.Item(Loc.Get("model.menu.grid_fill"), GridFill);
-        menu.Item(Loc.Get("csg.bevel"), () => BevelEdges(ctx), shortcut: Chord("MeshEdit/Bevel"));
+        menu.Item(Loc.Get("model.bevel"), () => BevelEdges(ctx), shortcut: Chord("MeshEdit/Bevel"));
         menu.Item(Loc.Get("model.menu.slide"), () => Slide(ctx), shortcut: Chord("MeshEdit/Slide"));
         menu.Item(Loc.Get("model.menu.crease"), () => Crease(ctx), shortcut: Chord("MeshEdit/Crease"));
         menu.Item(Loc.Get("model.menu.rip"), () => Rip(ctx), shortcut: Chord("MeshEdit/Rip"));
-        menu.Item(Loc.Get("csg.subdivide"), () => Subdivide(ctx));
+        menu.Item(Loc.Get("model.subdivide"), () => Subdivide(ctx));
         menu.Item(Loc.Get("model.menu.subdivide_smooth"), () => SubdivideSmooth(ctx));
         menu.Separator();
         menu.Item(Loc.Get("uv.mark_seam"), () => Edit("Mark Seam", (mesh, s) => GeometryUVs.SetSeams(mesh, s.Edges, true)));
         menu.Item(Loc.Get("uv.clear_seam"), () => Edit("Clear Seam", (mesh, s) => GeometryUVs.SetSeams(mesh, s.Edges, false)));
         menu.Separator();
-        menu.Item(Loc.Get("csg.dissolve"), () => Edit("Dissolve Model Elements", (mesh, s) => Operators.Dissolve(mesh, s, Mode, s), SelectMode.Face), shortcut: Chord("MeshEdit/Dissolve"));
+        menu.Item(Loc.Get("model.dissolve"), () => Edit("Dissolve Model Elements", (mesh, s) => Operators.Dissolve(mesh, s, Mode, s), SelectMode.Face), shortcut: Chord("MeshEdit/Dissolve"));
         menu.Item(Loc.Get("model.menu.delete_edges"), () => Edit("Delete Model Elements", Delete), danger: true);
     }
 
     private void FaceItems(SceneToolContext ctx, OrigamiUI.ContextBuilder menu)
     {
         menu.Item(Loc.Get("model.menu.extrude"), () => Extrude(ctx), shortcut: Chord("MeshEdit/Extrude"));
-        menu.Item(Loc.Get("csg.inset"), () => Inset(ctx), shortcut: Chord("MeshEdit/Inset"));
+        menu.Item(Loc.Get("model.inset"), () => Inset(ctx), shortcut: Chord("MeshEdit/Inset"));
         menu.Item(Loc.Get("model.menu.split"), Split, shortcut: Chord("MeshEdit/Split"));
         menu.Item(Loc.Get("model.menu.shrink_fatten"), () => ShrinkFatten(ctx), shortcut: Chord("MeshEdit/ShrinkFatten"));
-        menu.Item(Loc.Get("csg.bevel"), () => BevelEdges(ctx), shortcut: Chord("MeshEdit/Bevel"));
+        menu.Item(Loc.Get("model.bevel"), () => BevelEdges(ctx), shortcut: Chord("MeshEdit/Bevel"));
         menu.Submenu(Loc.Get("model.menu.extrude_as"), m => ExtrudeItems(ctx, m));
-        menu.Item(Loc.Get("csg.subdivide"), () => Subdivide(ctx));
+        menu.Item(Loc.Get("model.subdivide"), () => Subdivide(ctx));
         menu.Item(Loc.Get("model.menu.subdivide_smooth"), () => SubdivideSmooth(ctx));
-        menu.Item(Loc.Get("csg.triangulate"), () => Edit("Triangulate Model Faces", (mesh, s) => Operators.TriangulateFaces(mesh, [.. s.Faces], s), SelectMode.Face), shortcut: Chord("MeshEdit/Triangulate"));
-        menu.Item(Loc.Get("csg.tris_to_quads"), () => TrisToQuads(ctx), shortcut: Chord("MeshEdit/TrisToQuads"));
-        menu.Item(Loc.Get("csg.bridge"), () => Edit("Bridge Model Faces", Bridge, SelectMode.Face), shortcut: Chord("MeshEdit/Bridge"));
-        menu.Item(Loc.Get("csg.flatten"), () => Edit("Flatten Model Points", (mesh, s) => Operators.Flatten(mesh, s)), shortcut: Chord("MeshEdit/Flatten"));
+        menu.Item(Loc.Get("model.triangulate"), () => Edit("Triangulate Model Faces", (mesh, s) => Operators.TriangulateFaces(mesh, [.. s.Faces], s), SelectMode.Face), shortcut: Chord("MeshEdit/Triangulate"));
+        menu.Item(Loc.Get("model.tris_to_quads"), () => TrisToQuads(ctx), shortcut: Chord("MeshEdit/TrisToQuads"));
+        menu.Item(Loc.Get("model.bridge"), () => Edit("Bridge Model Faces", Bridge, SelectMode.Face), shortcut: Chord("MeshEdit/Bridge"));
+        menu.Item(Loc.Get("model.flatten"), () => Edit("Flatten Model Points", (mesh, s) => Operators.Flatten(mesh, s)), shortcut: Chord("MeshEdit/Flatten"));
         menu.Item(Loc.Get("model.menu.shade_smooth"), () => Edit("Shade Smooth", (mesh, s) => Operators.Shade(mesh, [.. s.Faces], true)));
         menu.Item(Loc.Get("model.menu.shade_flat"), () => Edit("Shade Flat", (mesh, s) => Operators.Shade(mesh, [.. s.Faces], false)));
         menu.Submenu(Loc.Get("model.menu.normals"), m =>
@@ -862,7 +862,7 @@ public sealed class ModelMeshTool : SceneTool
         menu.Item(Loc.Get("uv.unwrap"), () => Edit("Unwrap", (mesh, s) => GeometryUnwrap.Unwrap(mesh, UVFaces(mesh, s))), shortcut: Chord("MeshEdit/Unwrap"));
         menu.Submenu(Loc.Get("model.menu.map_uvs"), m => MapUVItems(ctx, m));
         menu.Separator();
-        menu.Item(Loc.Get("csg.dissolve"), () => Edit("Dissolve Model Elements", (mesh, s) => Operators.Dissolve(mesh, s, Mode, s), SelectMode.Face), shortcut: Chord("MeshEdit/Dissolve"));
+        menu.Item(Loc.Get("model.dissolve"), () => Edit("Dissolve Model Elements", (mesh, s) => Operators.Dissolve(mesh, s, Mode, s), SelectMode.Face), shortcut: Chord("MeshEdit/Dissolve"));
         menu.Item(Loc.Get("model.menu.delete_faces"), () => Edit("Delete Model Elements", Delete), danger: true);
     }
 
@@ -906,9 +906,9 @@ public sealed class ModelMeshTool : SceneTool
         menu.Item(Loc.Get("model.menu.select_rings"), () => SelectAlong(ring: true));
         menu.Item(Loc.Get("model.menu.select_non_quads"), () => Command((mesh, s) => Operators.SelectNonQuads(mesh, s)));
         menu.Separator();
-        menu.Item(Loc.Get("csg.mode_vertex"), () => SetMode(SelectMode.Vertex), shortcut: Chord("MeshEdit/VertexMode"), on: Mode == SelectMode.Vertex);
-        menu.Item(Loc.Get("csg.mode_edge"), () => SetMode(SelectMode.Edge), shortcut: Chord("MeshEdit/EdgeMode"), on: Mode == SelectMode.Edge);
-        menu.Item(Loc.Get("csg.mode_face"), () => SetMode(SelectMode.Face), shortcut: Chord("MeshEdit/FaceMode"), on: Mode == SelectMode.Face);
+        menu.Item(Loc.Get("model.mode_vertex"), () => SetMode(SelectMode.Vertex), shortcut: Chord("MeshEdit/VertexMode"), on: Mode == SelectMode.Vertex);
+        menu.Item(Loc.Get("model.mode_edge"), () => SetMode(SelectMode.Edge), shortcut: Chord("MeshEdit/EdgeMode"), on: Mode == SelectMode.Edge);
+        menu.Item(Loc.Get("model.mode_face"), () => SetMode(SelectMode.Face), shortcut: Chord("MeshEdit/FaceMode"), on: Mode == SelectMode.Face);
     }
 
     /// <summary>Grows the selected edges into their edge loops, or rings.</summary>
@@ -1102,7 +1102,7 @@ public sealed class ModelMeshTool : SceneTool
         if (SceneTools.Pivot == PivotMode.Cursor) _objectSession.Pivot = SceneTools.Cursor;
         Quaternion local = Selection.ActiveObject is GameObject active ? active.Transform.Rotation : Quaternion.Identity;
         _objectModal = new TransformModal(kind, _objectSession, local, null);
-        _objectUndo = Undo.HoldRecords([.. moving], kind switch
+        _objectUndo = Undo.Hold([.. moving], kind switch
         {
             TransformKind.Translate => "Move Objects",
             TransformKind.Rotate => "Rotate Objects",
@@ -1124,7 +1124,7 @@ public sealed class ModelMeshTool : SceneTool
     {
         if (_objectModal == null) return;
         if (cancel) _objectSession!.Restore();
-        Undo.ReleaseRecords(_objectUndo!, revert: false);
+        _objectUndo!.Release(revert: false);
         _objectModal = null;
         _objectSession = null;
         _objectUndo = null;
@@ -1171,11 +1171,11 @@ public sealed class ModelMeshTool : SceneTool
         EditorGUI.ToolStripGroup(paper, $"{id}_modes", () =>
         {
             EditorGUI.ToolStripButton(paper, $"{id}_object", s_objectIcon, ShortcutManager.GetTooltip(Loc.Get("model.menu.object_mode"), "ModelEdit/Toggle"), !Editing, Leave);
-            EditorGUI.ToolStripButton(paper, $"{id}_vertex", s_pointIcon, ShortcutManager.GetTooltip(Loc.Get("csg.mode_vertex"), "MeshEdit/VertexMode"),
+            EditorGUI.ToolStripButton(paper, $"{id}_vertex", s_pointIcon, ShortcutManager.GetTooltip(Loc.Get("model.mode_vertex"), "MeshEdit/VertexMode"),
                 Editing && Mode == SelectMode.Vertex, () => EditIn(SelectMode.Vertex));
-            EditorGUI.ToolStripButton(paper, $"{id}_edge", s_edgeIcon, ShortcutManager.GetTooltip(Loc.Get("csg.mode_edge"), "MeshEdit/EdgeMode"),
+            EditorGUI.ToolStripButton(paper, $"{id}_edge", s_edgeIcon, ShortcutManager.GetTooltip(Loc.Get("model.mode_edge"), "MeshEdit/EdgeMode"),
                 Editing && Mode == SelectMode.Edge, () => EditIn(SelectMode.Edge));
-            EditorGUI.ToolStripButton(paper, $"{id}_face", s_faceIcon, ShortcutManager.GetTooltip(Loc.Get("csg.mode_face"), "MeshEdit/FaceMode"),
+            EditorGUI.ToolStripButton(paper, $"{id}_face", s_faceIcon, ShortcutManager.GetTooltip(Loc.Get("model.mode_face"), "MeshEdit/FaceMode"),
                 Editing && Mode == SelectMode.Face, () => EditIn(SelectMode.Face));
         }, null);
     }
@@ -1627,7 +1627,7 @@ public sealed class ModelMeshTool : SceneTool
             }
             catch (InvalidOperationException e)
             {
-                CSGStatus.Flash(e.Message);
+                SceneStatus.Flash(e.Message);
             }
             if (skinned) Operators.WeightsToSkin(model.Mesh);
             Operators.FinishEdit(model.Mesh, points, faces);
@@ -2070,7 +2070,7 @@ public sealed class ModelMeshTool : SceneTool
         if (wheel != 0f) _loopCuts = Math.Clamp(_loopCuts + (wheel > 0f ? 1 : -1), 1, 64);
         _loopEdge = NearestEdge(ctx, throughSurface: true);
         if (_loopEdge is { } hovered && EdgeOf(hovered) is { } edge) DrawRing(hovered.Model, edge);
-        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.cuts", new { count = _loopCuts }), s_pickedColor);
+        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("model.cuts", new { count = _loopCuts }), s_pickedColor);
 
         if (handles.GetKeyDown(KeyCode.Escape) || handles.ViewportHovered && Input.GetMouseButtonDown(1))
         {
@@ -2233,7 +2233,7 @@ public sealed class ModelMeshTool : SceneTool
         if (_knife.Count > 0) ctx.Draw.Line(Near(_knife[^1].Pixel), Near(pixel), new Color32(255, 220, 90, 140), 1.5f);
         foreach ((Float2 placed, _) in _knife) ctx.Draw.Dot(Near(placed), colour, 7f);
         ctx.Draw.Dot(Near(pixel), landed.Vertex != null ? new Color32(120, 255, 140, 255) : landed.Edge != null ? new Color32(90, 200, 255, 255) : colour, 9f);
-        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("csg.knife_status", new { count = _knife.Count }), s_pickedColor);
+        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, Loc.Get("model.knife_status", new { count = _knife.Count }), s_pickedColor);
 
         if (handles.GetKeyDown(KeyCode.Backspace) && _knife.Count > 0) _knife.RemoveAt(_knife.Count - 1);
         if (handles.GetKeyDown(KeyCode.Escape) || handles.ViewportHovered && Input.GetMouseButtonDown(1))
@@ -2265,7 +2265,7 @@ public sealed class ModelMeshTool : SceneTool
         List<ModelObject> surfaces = OtherModels();
         if (surfaces.Count == 0)
         {
-            CSGStatus.Flash(Loc.Get("model.shrinkwrap_nothing"));
+            SceneStatus.Flash(Loc.Get("model.shrinkwrap_nothing"));
             return;
         }
         RunRemembered("Shrinkwrap", [new(Loc.Get("model.field_offset"), 0.002f), new(Loc.Get("model.field_reach"), 1f)], v => EditMeshes("Shrinkwrap", (model, mesh, s) =>

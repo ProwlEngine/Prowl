@@ -56,7 +56,7 @@ public class GraphicsSettings : ProjectSettingsBase
     /// <summary> Every scene's LOD rules. </summary>
     public LodSettings Lod = new();
 
-    public override void Apply()
+    protected override void OnApply()
     {
         Runtime.Graphics.RenderingPath = RenderingPath;
         Runtime.Graphics.EarlyDepth = EarlyDepth;

@@ -599,7 +599,6 @@
   "pref.delete_preset": "Elimina",
   "setup.title": "Benvenuto in Prowl",
   "setup.intro": "Configura l'editor come preferisci. Le modifiche si applicano appena le scegli, e tutto cio che trovi qui e anche nelle Preferenze.",
-  "setup.script_editor": "Apri script in",
   "setup.preferences": "Apri Preferenze",
   "setup.done": "Inizia",
   "pref.run_setup": "Configurazione editor",

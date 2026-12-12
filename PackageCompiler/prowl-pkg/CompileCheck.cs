@@ -5,10 +5,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 
 using Prowl.Editor.Projects.Scripting;
@@ -18,15 +20,26 @@ namespace Prowl.Editor.Packages;
 /// <summary>Compiles the packages' assemblies against a build of the engine, as the editor would.</summary>
 internal static class CompileCheck
 {
-    public static List<string> Run(PackageRepo repo, IReadOnlyList<string> references, bool editor)
+    public static List<string> Run(PackageRepo repo, IReadOnlyList<string> references, IReadOnlyList<string> generatorPaths, bool editor)
     {
         var errors = new List<string>();
+        var generators = new List<ISourceGenerator>();
+        foreach (string path in generatorPaths)
+        {
+            var reference = new AnalyzerFileReference(path, Loader.Instance);
+            reference.AnalyzerLoadFailed += (_, e) => errors.Add($"Could not load the generator {Path.GetFileName(path)}: {e.ErrorCode} {e.Message}");
+            generators.AddRange(reference.GetGenerators(LanguageNames.CSharp));
+        }
         MetadataReference[] engine = [.. references.Select(r => MetadataReference.CreateFromFile(r))];
+
+        // Every package of the repository is there, so each one's symbol is defined.
+        var defines = new HashSet<string>(editor ? ["PROWL", "PROWL_EDITOR"] : ["PROWL"], StringComparer.OrdinalIgnoreCase);
+        defines.UnionWith(repo.Packages().Select(p => PackageInfo.DefineOf(p.Info.Name)));
 
         var left = new List<(string File, AssemblyDefinition Definition)>();
         foreach (RepoPackage package in repo.Packages())
             foreach (string file in Files(package.Folder, "*.asmdef"))
-                if (AssemblyDefinition.ReadFromFile(file) is var definition && (editor || !definition.IsEditorOnly))
+                if (AssemblyDefinition.ReadFromFile(file) is var definition && (editor || !definition.IsEditorOnly) && definition.ConstraintsMet(defines))
                     left.Add((file, definition));
 
         var built = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
@@ -52,14 +65,22 @@ internal static class CompileCheck
                 var compilation = CSharpCompilation.Create(definition.Name, sources,
                     [.. engine, .. definition.References.Where(built.ContainsKey).Select(r => built[r])],
                     new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: definition.AllowUnsafeCode));
+                CSharpGeneratorDriver.Create(generators, parseOptions: parse).RunGeneratorsAndUpdateCompilation(compilation, out Compilation generated, out _);
                 using var image = new MemoryStream();
-                errors.AddRange(compilation.Emit(image).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()));
+                errors.AddRange(generated.Emit(image).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()));
                 // A broken one gives its dependents nothing to reference, and its own errors are enough.
                 if (image.Length > 0) built[definition.Name] = MetadataReference.CreateFromImage(image.ToArray());
             }
             left.RemoveAll(ready.Contains);
         }
         return errors;
+    }
+
+    private sealed class Loader : IAnalyzerAssemblyLoader
+    {
+        public static readonly Loader Instance = new();
+        public void AddDependencyLocation(string fullPath) { }
+        public Assembly LoadFromPath(string fullPath) => Assembly.LoadFrom(fullPath);
     }
 
     private static IEnumerable<string> Files(string folder, string pattern)

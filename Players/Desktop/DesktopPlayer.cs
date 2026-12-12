@@ -18,7 +18,12 @@ public sealed class DesktopPlayer : Game, IDisposable
     private readonly PlayerManifest _manifest;
     private PlayerAssetBackend? _assets;
 
-    public DesktopPlayer(PlayerManifest manifest) => _manifest = manifest;
+    public DesktopPlayer(PlayerManifest manifest)
+    {
+        _manifest = manifest;
+        // Before the graphics device opens, which modules configure.
+        LoadGameAssemblies();
+    }
 
     public override void InitializeWindow(string title, int width, int height)
     {
@@ -41,8 +46,6 @@ public sealed class DesktopPlayer : Game, IDisposable
         // nothing. Doing it earlier would force the load before the resolver could serve it.
         System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(
             typeof(Game).Assembly, NativeLibraryResolver.ResolveForImport);
-
-        LoadGameAssemblies();
 
         // Built-in assets first: anything loaded after this may reference them.
         BuiltInAssets.Initialize();
@@ -74,7 +77,7 @@ public sealed class DesktopPlayer : Game, IDisposable
         // The game is compiled into the player, so each one is found by name.
         foreach (string name in _manifest.AssemblyLoadOrder)
         {
-            try { Assembly.Load(new AssemblyName(name)); }
+            try { EngineModules.Register(Assembly.Load(new AssemblyName(name))); }
             catch (Exception e) { Debug.LogWarning($"[Player] Game assembly {name} is not in this build: {e.Message}"); }
         }
     }

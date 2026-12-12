@@ -21,6 +21,9 @@ namespace Prowl.Editor.Inspector;
 [CustomAssetEditor(typeof(Importers.EditorModelImporter))]
 public class ModelAssetEditor : ImportSettingsEditor
 {
+    /// <summary>The extension slot under a humanoid rig's settings. Its target is the <see cref="Avatar"/>.</summary>
+    public const string HumanoidSlot = "humanoid";
+
     private enum Tab { Model, Animation, Materials }
 
     /// <summary>What the inspector is showing for one model, kept per asset: the tab and the preview's playhead.</summary>
@@ -387,15 +390,7 @@ public class ModelAssetEditor : ImportSettingsEditor
                 "The auto mapper could not recognise a humanoid in this skeleton, so the model plays as a generic rig and its clips will not retarget. Map the bones by hand in the Avatar editor.");
         }
 
-        Guid modelGuid = entry.Guid;
-        using (paper.Box($"{id}_openAvatar_w").Width(UnitValue.Auto).Height(UnitValue.Auto)
-            .Margin(m.PaddingLarge, m.PaddingLarge, m.SpacingLarge, 0).Enter())
-        {
-            ButtonBuilder open = Origami.Button(paper, $"{id}_openAvatar", $"{EditorIcons.Bone}  Open Avatar Editor",
-                () => AvatarEditorWindow.OpenFor(modelGuid)).Height(30);
-            if (!avatar.IsHuman) open.Primary();
-            open.Show();
-        }
+        EditorSlots.Draw(typeof(ModelAssetEditor), HumanoidSlot, paper, id, new AssetSlotContext(entry.Guid, avatar));
     }
 
 
