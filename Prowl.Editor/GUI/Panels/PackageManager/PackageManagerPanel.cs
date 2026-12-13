@@ -412,7 +412,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                 manager.IsCheckingForUpdates ? Loc.Get("pkg.checking_updates") : null,
                 ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/CheckForUpdates")));
             menu.Separator();
-            MenuItem(menu, Loc.Get("pkg.open_manifest"), () => EditorUtils.OpenFileSystemPath(manager.ManifestPath), EditorIcons.FileCode,
+            MenuItem(menu, Loc.Get("pkg.open_manifest"), () => EditorUtils.OpenFile(manager.ManifestPath), EditorIcons.FileCode,
                 hasManifest ? null : Loc.Get("pkg.no_manifest_yet"));
             MenuItem(menu, Loc.Get("pkg.show_folder"), () => EditorUtils.OpenFileSystemPath(packagesFolder), EditorIcons.FolderOpen,
                 hasFolder ? null : Loc.Get("pkg.no_folder_yet"));

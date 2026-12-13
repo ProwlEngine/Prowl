@@ -145,6 +145,12 @@ public static class EditorUtils
         }
     }
 
+    // Opens the file in its default application, where OpenFileSystemPath only shows it in the file manager.
+    public static void OpenFile(string absPath)
+    {
+        if (File.Exists(absPath)) OpenUrl(Path.GetFullPath(absPath));
+    }
+
     public static void OpenFileSystemPath(string absPath)
     {
         try
