@@ -120,7 +120,26 @@ public sealed partial class PackageManagerPanel
                 .OnClick(package.Name, (n, _) => CopyToClipboard(paper, n));
             Pill(paper, "pm_d_ver", ShortVersion(package), EditorTheme.Ink400, font);
             Pill(paper, "pm_d_src", SourceLabel(package), color, font);
+            if (ShowsLock(package)) DrawLock(paper, font, manager, package, busy);
         }, () => DrawHeaderActions(paper, manager, package, status, busy));
+    }
+
+    private static bool ShowsLock(InstalledPackage package)
+        => package.Source == PackageSource.Remote && package.State is not (FolderState.Missing or FolderState.Unlisted or FolderState.Invalid);
+
+    // The lock beside the name says whether the package's files can be changed, and a click flips it.
+    private void DrawLock(Paper paper, FontFile font, PackageManager manager, InstalledPackage package, bool busy)
+    {
+        bool editable = SwitchValue(package.Name, package.Editable);
+        string tip = Loc.Get(editable ? "pkg.editable_body_github" : "pkg.locked_body") + "\n"
+            + Loc.Get(editable ? "pkg.click_to_lock" : "pkg.click_to_unlock") + "\n" + Loc.Get("pkg.editing_shared_hint");
+        ElementBuilder lockBox = paper.Box("pm_d_lock").Width(18).Height(18).Tooltip(busy ? BusyTooltip(manager, package, busy) : tip)
+            .Text(editable ? EditorIcons.LockOpen : EditorIcons.Lock, font)
+            .TextColor(busy ? EditorTheme.Ink200 : editable ? UnlockedGitHubColor : EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall)
+            .Alignment(TextAlignment.MiddleCenter);
+        if (busy) return;
+        lockBox.Cursor(PaperCursor.Pointer).Hovered.TextColor(EditorTheme.Ink500).End()
+            .OnClick(_ => SetEditable(manager, package, !editable));
     }
 
     // A detail pane's header. Narrow panes put the actions under the title, so a long name is not squeezed to a few letters.
@@ -164,7 +183,7 @@ public sealed partial class PackageManagerPanel
         float PillWidth(string text) => Text(text, EditorTheme.FontSizeSmall - 1.5f, semi) + 12f;
         float ButtonWidth(string text) => Text(text, EditorTheme.FontSize, font) + 44f; // icon and padding
 
-        float names = Text(package.Name, EditorTheme.FontSizeSmall, mono) + 6f + PillWidth(ShortVersion(package)) + 6f + PillWidth(SourceLabel(package));
+        float names = Text(package.Name, EditorTheme.FontSizeSmall, mono) + 6f + PillWidth(ShortVersion(package)) + 6f + PillWidth(SourceLabel(package)) + (ShowsLock(package) ? 24f : 0f);
         float actions = 28f; // the menu button
         if (ShowsUpdateButton(package, status)) actions += 6f + ButtonWidth(Loc.Get("pkg.update_to", new { version = UpdateTarget(package, status) }));
         if (!(package.Source == PackageSource.Local && !package.IsLocalCopy)) actions += 6f + ButtonWidth(Loc.Get("pkg.remove_ellipsis"));
@@ -368,13 +387,6 @@ public sealed partial class PackageManagerPanel
     {
         EditorGUI.Group(paper, "pm_d_edit", Loc.Get("pkg.section_editing"), () =>
         {
-            bool editable = SwitchValue(package.Name, package.Editable);
-            string body = Loc.Get(editable ? "pkg.editable_body_github" : "pkg.locked_body");
-            SwitchRow(paper, "pm_d_edit_sw", editable ? EditorIcons.LockOpen : EditorIcons.Lock, Loc.Get("pkg.allow_editing"), body,
-                editable, v => SetEditable(manager, package, v), busy, font,
-                onColor: UnlockedGitHubColor, disabledTip: BusyTooltip(manager, package, busy));
-            EditorGUI.Note(paper, "pm_d_edit_shared", Loc.Get("pkg.editing_shared_hint"));
-
             // Editing a downloaded package in place is allowed, but the next update or restore puts its files back. The
             // Local Copy section is where to act on that, so this only says it.
             if (package.Editable)
