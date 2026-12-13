@@ -87,6 +87,42 @@ public class FileFormatTests
         }
     }
 
+    // Finnish formats a negative number with U+2212 instead of '-', so a writer that follows the
+    // current culture produces files the invariant reader can't load.
+    [Theory]
+    [InlineData(typeof(EchoTextFormat))]
+    [InlineData(typeof(EchoBinaryFormat))]
+    [InlineData(typeof(JsonFileFormat))]
+    [InlineData(typeof(BsonFileFormat))]
+    [InlineData(typeof(YamlFileFormat))]
+    [InlineData(typeof(XmlFileFormat))]
+    public void AllFormats_RoundtripNumbersUnderCultureWithUnusualNegativeSign(Type formatType)
+    {
+        var format = (IFileFormat)Activator.CreateInstance(formatType)!;
+        var original = EchoObject.NewCompound();
+        original.Add("int", new EchoObject(-42));
+        original.Add("long", new EchoObject(-9876543210L));
+        original.Add("double", new EchoObject(-1.5));
+
+        System.Globalization.CultureInfo before = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("fi-FI");
+        try
+        {
+            using var stream = new MemoryStream();
+            format.WriteTo(original, stream);
+            stream.Position = 0;
+            var result = format.ReadFrom(stream);
+
+            Assert.Equal(-42L, result.Get("int").LongValue);
+            Assert.Equal(-9876543210L, result.Get("long").LongValue);
+            Assert.Equal(-1.5, result.Get("double").DoubleValue);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = before;
+        }
+    }
+
     #endregion
 
     #region EchoText / EchoBinary Format Wrappers

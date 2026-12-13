@@ -57,10 +57,10 @@ public sealed class JsonFileFormat : IFileFormat
             case EchoType.Long:
             case EchoType.UShort:
             case EchoType.UInt:
-                TextFormatting.WriteNumber(writer, tag.IntegerBits, writer.FormatProvider);
+                TextFormatting.WriteNumber(writer, tag.IntegerBits, CultureInfo.InvariantCulture);
                 break;
             case EchoType.ULong:
-                TextFormatting.WriteNumber(writer, tag.ULongValue, writer.FormatProvider);
+                TextFormatting.WriteNumber(writer, tag.ULongValue, CultureInfo.InvariantCulture);
                 break;
             case EchoType.Float:
                 WriteFloat(writer, tag.FloatValue);
