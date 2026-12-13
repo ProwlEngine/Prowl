@@ -608,7 +608,8 @@ public sealed class ButtonBuilder
                 break;
 
             case ButtonStyle.Outline:
-                r.BgTop = r.BgBottom = Alpha(saturated ? ramp.C500 : neutral.C500, 0.16f * s.HoverT);
+                // The neutral fill is the surface's own colour, so it tints with the accent to show on hover.
+                r.BgTop = r.BgBottom = Alpha(saturated ? ramp.C500 : primary.C500, 0.16f * s.HoverT);
                 r.Border = saturated ? ramp.C500 : neutral.C500;
                 r.DrawBorder = true;
                 r.Label = saturated ? ramp.C600 : ink.C500;
