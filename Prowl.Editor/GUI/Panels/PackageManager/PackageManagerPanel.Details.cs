@@ -596,7 +596,7 @@ public sealed partial class PackageManagerPanel
         {
             // Rate limited: the time it lifts is said here, since the Retry button can't be used before then.
             { UpdateCheckError: { } error, RetryAfter: { } until } when until > DateTimeOffset.Now
-                => (CheckFailedIcon, CheckFailedColor, Loc.Get("pkg.check_limited", new { time = until.ToLocalTime().ToString("t") }), error),
+                => (CheckFailedIcon, CheckFailedColor, Loc.Get("pkg.check_limited", new { time = ClockTime(until.UtcDateTime) }), error),
             { UpdateCheckError: { } error } => (CheckFailedIcon, CheckFailedColor, Loc.Get("pkg.update_check_failed"), error),
             { LastChecked: null } when manager.IsCheckingForUpdates => (EditorIcons.Clock, EditorTheme.Ink300, Loc.Get("pkg.checking_updates"), (string?)null),
             { LastChecked: null } => (EditorIcons.Clock, EditorTheme.Ink300, Loc.Get("pkg.not_checked"), null),
@@ -620,7 +620,7 @@ public sealed partial class PackageManagerPanel
                 Origami.Button(paper, "pm_d_upd_retry", status.UpdateCheckError != null ? Loc.Get("pkg.retry") : Loc.Get("pkg.check_now"),
                     () => Forget(manager.CheckForUpdatesAsync([package.Name])))
                     .Small().Margin(0, UnitValue.StretchOne).Ghost().Disabled(manager.IsCheckingForUpdates || limited)
-                    .Tooltip(limited ? Loc.Get("pkg.retry_after", new { time = status.RetryAfter!.Value.ToLocalTime().ToString("t") })
+                    .Tooltip(limited ? Loc.Get("pkg.retry_after", new { time = ClockTime(status.RetryAfter!.Value.UtcDateTime) })
                         : manager.IsCheckingForUpdates ? Loc.Get("pkg.checking_updates") : Loc.Get("pkg.check_now_tooltip"))
                     .Show();
             }

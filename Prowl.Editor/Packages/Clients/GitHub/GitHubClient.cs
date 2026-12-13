@@ -248,7 +248,7 @@ public sealed class GitHubClient
                 {
                     string raise = _token == null ? $" To raise the limit, {TokenHint}." : "";
                     string message = reset is { } r
-                        ? $"GitHub's rate limit is used up until {r.ToLocalTime():t}.{raise}"
+                        ? $"GitHub's rate limit is used up until {r.ToLocalTime():HH:mm:ss}.{raise}"
                         : $"GitHub's rate limit is used up. Try again later.{raise}";
                     lock (_limitLock) _limits[limit] = (reset ?? DateTimeOffset.Now.AddMinutes(1), message);
                     return new PackageRateLimitException(message, reset);
