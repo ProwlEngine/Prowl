@@ -777,6 +777,8 @@
     "pkg.check_now_tooltip": "Look for newer versions of this package",
     "pkg.check_updates": "Check for Updates",
     "pkg.checked_at": "Checked for updates at {{time}}",
+    "pkg.check_title": "Update Check",
+    "pkg.no_update_found": "No update was found",
     "pkg.checking_changes": "Looking for changes...",
     "pkg.checking_updates": "Checking for updates...",
     "pkg.choice_current": "{{label}} (installed)",

@@ -618,7 +618,7 @@ public sealed partial class PackageManagerPanel
                 // Asking again before GitHub's limit lifts only fails the same way.
                 bool limited = status.RetryAfter is { } until && until > DateTimeOffset.Now;
                 Origami.Button(paper, "pm_d_upd_retry", status.UpdateCheckError != null ? Loc.Get("pkg.retry") : Loc.Get("pkg.check_now"),
-                    () => Forget(manager.CheckForUpdatesAsync([package.Name])))
+                    () => CheckAndReport(manager, [package.Name]))
                     .Small().Margin(0, UnitValue.StretchOne).Ghost().Disabled(manager.IsCheckingForUpdates || limited)
                     .Tooltip(limited ? Loc.Get("pkg.retry_after", new { time = ClockTime(status.RetryAfter!.Value.UtcDateTime) })
                         : manager.IsCheckingForUpdates ? Loc.Get("pkg.checking_updates") : Loc.Get("pkg.check_now_tooltip"))

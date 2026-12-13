@@ -180,7 +180,49 @@ public sealed partial class PackageManagerPanel : DockPanel
     private static void CheckForUpdatesNow(PackageManager manager)
     {
         s_lastUpdateCheck = DateTime.UtcNow;
-        Forget(manager.CheckForUpdatesAsync());
+        CheckAndReport(manager, null);
+    }
+
+    // The editor's own clock format, as the console and undo history show it.
+    internal static string ClockTime(DateTime time) => time.ToLocalTime().ToString("HH:mm:ss");
+
+    // A check the user asked for says how it went, since nothing on the window changes when it finds nothing.
+    internal static void CheckAndReport(PackageManager manager, IReadOnlyCollection<string>? names)
+    {
+        Task check = manager.CheckForUpdatesAsync(names);
+        Forget(check);
+        check.ContinueWith(t =>
+        {
+            if (t.IsFaulted || t.IsCanceled) return;
+            var checkedNow = manager.Packages.Where(p => names == null || names.Contains(p.Name, StringComparer.OrdinalIgnoreCase))
+                .Select(p => (Package: p, Status: manager.StatusOf(p.Name))).Where(x => x.Status.LastChecked != null).ToList();
+            List<string> failures = [.. checkedNow.Where(x => x.Status.UpdateCheckError != null).Select(x => $"{x.Package.Title}: {x.Status.UpdateCheckError}")];
+            int updates = checkedNow.Count(x => OffersUpdate(x.Package, x.Status));
+            string time = ClockTime(DateTime.UtcNow);
+
+            string title = Loc.Get("pkg.check_title");
+            string body;
+            ToastType type;
+            if (failures.Count > 0)
+            {
+                body = Loc.GetPlural("pkg.check_failed_count", failures.Count) + "\n" + string.Join("\n", failures.Distinct());
+                type = ToastType.Warning;
+            }
+            else if (updates > 0)
+            {
+                body = Loc.GetPlural("pkg.updates_count", updates);
+                type = ToastType.Info;
+            }
+            else
+            {
+                body = Loc.Get("pkg.no_update_found");
+                type = ToastType.Success;
+            }
+            body += "\n" + Loc.Get("pkg.checked_at", new { time });
+
+            Runtime.Debug.Log($"[Packages] {title}: {body.Replace("\n", " ")}");
+            EditorApplication.RunOnMainThread(() => Toasts.Show(title, body, type, failures.Count > 0 ? 8f : 4f));
+        }, TaskScheduler.Default);
     }
 
     private static readonly TimedCache<bool> s_exists = new(TimeSpan.FromSeconds(1), p => System.IO.File.Exists(p) || System.IO.Directory.Exists(p));
