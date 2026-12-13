@@ -42,20 +42,20 @@ public class PackageGuardTests : EditorTestHarness
     [Fact]
     public void ALockedPackageKeepsItsGuidWhenAnOlderAssetsCopyClaimsIt()
     {
-        File.WriteAllText(AssetAbsolutePath("a.txt"), "copy");
+        File.WriteAllText(AssetAbsolutePath("a.metatest"), "copy");
         Assets.Refresh();
-        Guid guid = Assets.PathToGuid("a.txt");
-        string packageMeta = Path.Combine(MakePackage("com.acme.tool"), "a.txt.meta");
-        File.WriteAllText(Path.Combine(Project.PackagesPath, "com.acme.tool", "a.txt"), "original");
-        File.Copy(AssetAbsolutePath("a.txt.meta"), packageMeta);
+        Guid guid = Assets.PathToGuid("a.metatest");
+        string packageMeta = Path.Combine(MakePackage("com.acme.tool"), "a.metatest.meta");
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "com.acme.tool", "a.metatest"), "original");
+        File.Copy(AssetAbsolutePath("a.metatest.meta"), packageMeta);
         FolderLock.Write(Path.Combine(Project.PackagesPath, "com.acme.tool"), true, "Installed package.");
         string before = File.ReadAllText(packageMeta);
 
         Assets.Refresh();
 
         Assert.Equal(before, File.ReadAllText(packageMeta));
-        Assert.Equal(guid, Assets.PathToGuid("Packages:/com.acme.tool/a.txt"));
-        Assert.NotEqual(guid, Assets.PathToGuid("a.txt"));
+        Assert.Equal(guid, Assets.PathToGuid("Packages:/com.acme.tool/a.metatest"));
+        Assert.NotEqual(guid, Assets.PathToGuid("a.metatest"));
     }
 
     [Fact]

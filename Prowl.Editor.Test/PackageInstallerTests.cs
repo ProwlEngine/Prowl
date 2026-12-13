@@ -20,7 +20,7 @@ public class PackageInstallerTests : IDisposable
         PackageSources.Register(_source);
         _layout = new PackageLayout(Path.Combine(_root, "Packages"), Path.Combine(_root, "Assets"), Path.Combine(_root, "Library"));
         Directory.CreateDirectory(_layout.AssetsFolder);
-        _installer = new PackageInstaller(_layout, new PackageCache(Path.Combine(_root, "cache")), _ => ("DefaultImporter", 1));
+        _installer = new PackageInstaller(_layout, new PackageCache(Path.Combine(_root, "cache")), TestPackageHost.ImporterFor);
     }
 
     public void Dispose()
@@ -54,11 +54,14 @@ public class PackageInstallerTests : IDisposable
     [Fact]
     public async Task InstallWritesFolderMarkerLockAndGuids()
     {
-        Publish("com.a.tool", "1.0.0");
+        Publish("com.a.tool", "1.0.0", new() { ["Runtime/Icon.png"] = "png" });
         Commit(await Plan("com.a.tool", "1.0.0"));
 
         string folder = _layout.FolderOf("com.a.tool");
-        Assert.True(File.Exists(Path.Combine(folder, "Runtime", "Thing.cs.meta")));
+        Assert.True(File.Exists(Path.Combine(folder, "Runtime", "Icon.png.meta")));
+        Assert.False(File.Exists(Path.Combine(folder, "package.json.meta")));
+        Assert.False(File.Exists(Path.Combine(folder, "Runtime.meta")));
+        Assert.False(File.Exists(Path.Combine(folder, "Runtime", "Thing.cs.meta")));
         Assert.True(File.Exists(Path.Combine(folder, FolderLock.FileName)));
         Assert.Equal("1.0.0", PackageLock.Load(_layout.LockPath).Packages["com.a.tool"].Pin);
         Assert.Contains("com.a.tool", ProjectManifest.Load(_layout.ManifestPath).Dependencies.Keys);
@@ -69,9 +72,9 @@ public class PackageInstallerTests : IDisposable
     public async Task GuidSharedWithProjectAssetStopsTheInstallAndWritesNothing()
     {
         Guid shared = Guid.NewGuid();
-        string assetMeta = Path.Combine(_layout.AssetsFolder, "Copy.cs.meta");
+        string assetMeta = Path.Combine(_layout.AssetsFolder, "Copy.txt.meta");
         MetaFile.Write(assetMeta, new MetaFileData { Guid = shared, ImporterType = "DefaultImporter", ImporterVersion = 1 });
-        Publish("com.a.tool", "1.0.0", new() { ["Runtime/Thing.cs.meta"] = File.ReadAllText(assetMeta) });
+        Publish("com.a.tool", "1.0.0", new() { ["Runtime/Thing.txt.meta"] = File.ReadAllText(assetMeta) });
 
         var ex = Assert.Throws<PackageException>(() => Commit(Plan("com.a.tool", "1.0.0").Result));
         Assert.Contains("same GUID", ex.Message);
@@ -91,7 +94,7 @@ public class PackageInstallerTests : IDisposable
         try
         {
             var layout = new PackageLayout(_layout.PackagesFolder, _layout.AssetsFolder, library);
-            var installer = new PackageInstaller(layout, new PackageCache(Path.Combine(library, "cache")), _ => ("DefaultImporter", 1));
+            var installer = new PackageInstaller(layout, new PackageCache(Path.Combine(library, "cache")), TestPackageHost.ImporterFor);
             Publish("com.a.tool", "1.0.0");
             IReadOnlyList<PlannedPackage> plan = await new PackageResolver(installer).ResolveAsync(
                 new Dictionary<string, PackageDependency> { ["com.a.tool"] = new("fake:com.a.tool", "1.0.0") }, TestContext.Current.CancellationToken);

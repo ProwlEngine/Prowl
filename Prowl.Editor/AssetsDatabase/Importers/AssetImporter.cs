@@ -45,6 +45,14 @@ public abstract class AssetImporter
     public virtual bool IsEditorOnlyAsset => false;
 
     /// <summary>
+    /// Whether files this importer handles get a <c>.meta</c> file, to keep their GUID and import settings. False
+    /// only for an importer that has no settings and produces no asset, since nothing can refer to such a file by
+    /// GUID. A file without one is tracked under a GUID derived from its path, and gets a <c>.meta</c> holding that
+    /// GUID if an importer that uses one claims it later. A <c>.meta</c> that already exists is always used.
+    /// </summary>
+    public virtual bool UsesMetaFile => true;
+
+    /// <summary>
     /// How the source file holds the asset when it is the asset itself written by Echo, which is what lets an edit
     /// made in memory be saved back to it. None for a file imported from any other format.
     /// </summary>

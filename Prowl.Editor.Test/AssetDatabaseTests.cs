@@ -33,6 +33,14 @@ public sealed class ThrowingTestImporter : AssetImporter
     public override bool Import(ImportContext ctx) => throw new InvalidOperationException("Simulated importer failure.");
 }
 
+/// <summary>An importer that uses a .meta and produces nothing, for tests of when files get one.</summary>
+[ImporterFor(".metatest")]
+public sealed class MetaTestImporter : AssetImporter
+{
+    public override int Version => 1;
+    public override bool Import(ImportContext ctx) => true;
+}
+
 /// <summary>
 /// The editor asset database: create/import/resolve, GUID stability across re-open, move/delete/rename, queries,
 /// dependency tracking, and what the new model promises about identity: one object per GUID that reimports, saves,
@@ -242,6 +250,235 @@ public class AssetDatabaseTests : EditorTestHarness
 
     #endregion
 
+    #region Scripts Without Meta Files
+
+    [Fact]
+    public void Script_IsTrackedWithoutAMeta_UnderAGuidFromItsPath()
+    {
+        WriteScript("Scripts/Player.cs", "public class Player { }");
+
+        Assets.Refresh();
+
+        Assert.False(File.Exists(AssetAbsolutePath("Scripts/Player.cs.meta")));
+        AssetEntry? entry = Assets.GetEntry("Scripts/Player.cs");
+        Assert.NotNull(entry);
+        Assert.Equal(MetaFile.PathGuid("Scripts/Player.cs"), entry!.Guid);
+        Assert.Equal(nameof(ScriptImporter), entry.ImporterType);
+    }
+
+    [Fact]
+    public void Script_ImportedDirectly_GetsNoMeta()
+    {
+        WriteScript("Direct.cs", "public class Direct { }");
+
+        Guid guid = Assets.ImportFile("Direct.cs");
+
+        Assert.Equal(MetaFile.PathGuid("Direct.cs"), guid);
+        Assert.False(File.Exists(AssetAbsolutePath("Direct.cs.meta")));
+    }
+
+    [Fact]
+    public void Script_KeepsItsGuid_AcrossReopen_AndWithoutTheMetadataCache()
+    {
+        WriteScript("Stable.cs", "public class Stable { }");
+        Assets.Refresh();
+        Guid guid = Assets.PathToGuid("Stable.cs");
+
+        ReopenDatabase();
+        Assert.Equal(guid, Assets.PathToGuid("Stable.cs"));
+
+        File.Delete(Project.MetadataDbPath);
+        ReopenDatabase();
+        Assert.Equal(guid, Assets.PathToGuid("Stable.cs"));
+    }
+
+    [Fact]
+    public void MovedScript_KeepsItsGuid_AndGetsNoMeta()
+    {
+        WriteScript("Mover.cs", "public class Mover { }");
+        Assets.Refresh();
+        Guid guid = Assets.PathToGuid("Mover.cs");
+
+        Assert.True(Assets.MoveAsset("Mover.cs", "Sub/Mover.cs"));
+        Assets.Refresh();
+
+        Assert.Equal(guid, Assets.PathToGuid("Sub/Mover.cs"));
+        Assert.False(File.Exists(AssetAbsolutePath("Sub/Mover.cs.meta")));
+    }
+
+    [Fact]
+    public void NewScript_WhereAMovedScriptWas_GetsItsOwnGuid()
+    {
+        WriteScript("Spot.cs", "public class Spot { }");
+        Assets.Refresh();
+        Guid moved = Assets.PathToGuid("Spot.cs");
+        Assert.True(Assets.MoveAsset("Spot.cs", "Elsewhere.cs"));
+
+        WriteScript("Spot.cs", "public class Spot2 { }");
+        Assets.Refresh();
+
+        Guid fresh = Assets.PathToGuid("Spot.cs");
+        Assert.NotEqual(Guid.Empty, fresh);
+        Assert.NotEqual(moved, fresh);
+        Assert.Equal(moved, Assets.PathToGuid("Elsewhere.cs"));
+        Assert.False(File.Exists(AssetAbsolutePath("Spot.cs.meta")));
+        Assert.False(File.Exists(AssetAbsolutePath("Elsewhere.cs.meta")));
+    }
+
+    [Fact]
+    public void ScriptRenamedToATypeWithAMeta_KeepsItsGuidInIt()
+    {
+        WriteScript("Notes.cs", "// notes");
+        Assets.Refresh();
+        Guid guid = Assets.PathToGuid("Notes.cs");
+
+        Assert.True(Assets.MoveAsset("Notes.cs", "Notes.metatest"));
+        Assets.Refresh();
+
+        Assert.Equal(guid, MetaFile.Read(AssetAbsolutePath("Notes.metatest.meta")).Guid);
+        Assert.Equal(guid, Assets.PathToGuid("Notes.metatest"));
+        Assert.Equal(nameof(MetaTestImporter), Assets.GetEntry("Notes.metatest")!.ImporterType);
+    }
+
+    [Fact]
+    public void CopiedScript_GetsNoMeta_AndItsOwnGuid()
+    {
+        WriteScript("Original.cs", "public class Original { }");
+        Assets.Refresh();
+
+        Assert.True(Assets.CopyAsset("Original.cs", "Copy.cs"));
+        Assets.Refresh();
+
+        Assert.False(File.Exists(AssetAbsolutePath("Copy.cs.meta")));
+        Assert.Equal(MetaFile.PathGuid("Copy.cs"), Assets.PathToGuid("Copy.cs"));
+        Assert.NotEqual(Assets.PathToGuid("Original.cs"), Assets.PathToGuid("Copy.cs"));
+    }
+
+    [Fact]
+    public void AMetaThatExists_IsUsed_EvenByAnImporterThatNeedsNone()
+    {
+        WriteScript("Legacy.cs", "public class Legacy { }");
+        MetaFileData meta = MetaFile.CreateNew(nameof(ScriptImporter));
+        MetaFile.Write(AssetAbsolutePath("Legacy.cs.meta"), meta);
+
+        Assets.Refresh();
+
+        Assert.Equal(meta.Guid, Assets.PathToGuid("Legacy.cs"));
+        Assert.True(File.Exists(AssetAbsolutePath("Legacy.cs.meta")));
+    }
+
+    [Fact]
+    public void FileWithoutAnImporter_GetsNoMeta()
+    {
+        File.WriteAllText(AssetAbsolutePath("Readme.txt"), "hello");
+
+        Assets.Refresh();
+
+        Assert.False(File.Exists(AssetAbsolutePath("Readme.txt.meta")));
+        Assert.Equal(MetaFile.PathGuid("Readme.txt"), Assets.PathToGuid("Readme.txt"));
+        Assert.Equal(nameof(DefaultImporter), Assets.GetEntry("Readme.txt")!.ImporterType);
+    }
+
+    [Fact]
+    public void FileWithAnImporterThatUsesAMeta_GetsOne()
+    {
+        File.WriteAllText(AssetAbsolutePath("Data.metatest"), "data");
+
+        Assets.Refresh();
+
+        Assert.Equal(MetaFile.Read(AssetAbsolutePath("Data.metatest.meta")).Guid, Assets.PathToGuid("Data.metatest"));
+    }
+
+    [Fact]
+    public void Folder_GetsNoMeta()
+    {
+        Directory.CreateDirectory(AssetAbsolutePath("Plain/Nested"));
+        File.WriteAllText(AssetAbsolutePath("Plain/Nested/Data.metatest"), "data");
+
+        Assets.Refresh();
+
+        Assert.False(File.Exists(AssetAbsolutePath("Plain.meta")));
+        Assert.False(File.Exists(AssetAbsolutePath("Plain/Nested.meta")));
+        Assert.NotEqual(Guid.Empty, Assets.PathToGuid("Plain/Nested/Data.metatest"));
+    }
+
+    // A file tracked while no importer claimed its extension moves to the importer a script registers later,
+    // and gets a .meta that keeps the GUID it was tracked under.
+    [Fact]
+    public void FileTrackedWithoutAnImporter_MovesToOneRegisteredLater_KeepingItsGuid()
+    {
+        File.WriteAllText(AssetAbsolutePath("Late.metatest"), "data");
+        Assets.Refresh();
+        AssetEntry entry = Assets.GetEntry("Late.metatest")!;
+        Guid guid = entry.Guid;
+        entry.ImporterType = nameof(DefaultImporter);
+        File.Delete(AssetAbsolutePath("Late.metatest.meta"));
+
+        Assets.Refresh();
+
+        Assert.Equal(nameof(MetaTestImporter), entry.ImporterType);
+        Assert.Equal(guid, MetaFile.Read(AssetAbsolutePath("Late.metatest.meta")).Guid);
+        Assert.Equal(guid, Assets.PathToGuid("Late.metatest"));
+    }
+
+    private string WritePackageFile(string package, string pathInPackage, string content)
+    {
+        string folder = Path.Combine(Project.PackagesPath, package);
+        string file = Path.Combine(folder, pathInPackage);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(Path.Combine(folder, "package.json"), "{}");
+        File.WriteAllText(file, content);
+        return file;
+    }
+
+    // Installing a package gives its files StableGuid, so a file it gave none must get the same from the database.
+    [Fact]
+    public void PackageFileWithoutAnImporter_GetsTheGuidItsPackageWouldGiveIt()
+    {
+        string file = WritePackageFile("com.acme.notes", "Docs/Readme.txt", "hello");
+
+        Assets.Refresh();
+
+        Assert.False(File.Exists(file + ".meta"));
+        Assert.Equal(Packages.PackageFiles.StableGuid("com.acme.notes", "Docs/Readme.txt"), Assets.PathToGuid("Packages:/com.acme.notes/Docs/Readme.txt"));
+    }
+
+    // A package installed before the importer for one of its files was registered gave that file no .meta.
+    [Fact]
+    public void PackageFileGivenNoMetaWhenInstalled_GetsOneWithTheGuidItsPackageWouldGiveIt()
+    {
+        string file = WritePackageFile("com.acme.data", "Runtime/Data.metatest", "data");
+
+        Assets.Refresh();
+
+        Guid expected = Packages.PackageFiles.StableGuid("com.acme.data", "Runtime/Data.metatest");
+        Assert.Equal(expected, MetaFile.Read(file + ".meta").Guid);
+        Assert.Equal(expected, Assets.PathToGuid("Packages:/com.acme.data/Runtime/Data.metatest"));
+    }
+
+    // Before scripts compile, an importer they register is missing, and its files must not be moved off it.
+    [Fact]
+    public void FileUnderAnImporterThatIsMissing_KeepsIt()
+    {
+        File.WriteAllText(AssetAbsolutePath("Kept.metatest"), "data");
+        Assets.Refresh();
+        AssetEntry entry = Assets.GetEntry("Kept.metatest")!;
+        entry.ImporterType = "NotLoadedYetImporter";
+
+        Assets.Refresh();
+
+        Assert.Equal("NotLoadedYetImporter", entry.ImporterType);
+    }
+
+    [Fact]
+    public void PathGuid_IgnoresCaseAndSlashDirection()
+    {
+        Assert.Equal(MetaFile.PathGuid("Scripts/Player.cs"), MetaFile.PathGuid("scripts\\PLAYER.cs"));
+        Assert.NotEqual(MetaFile.PathGuid("Scripts/Player.cs"), MetaFile.PathGuid("Scripts/Enemy.cs"));
+    }
+
+    #endregion
+
     #region Move / Delete / Save / Reimport
 
     [Fact]
@@ -413,6 +650,7 @@ public class AssetDatabaseTests : EditorTestHarness
         string outside = Path.Combine(Path.GetDirectoryName(Project.RootPath)!, "Outside");
         Directory.CreateDirectory(outside);
         File.WriteAllText(Path.Combine(outside, "Outside.cs"), "public class Outside { }");
+        File.WriteAllText(Path.Combine(outside, "Outside.txt"), "outside");
         string package = Path.Combine(Project.PackagesPath, "com.acme.link");
         Directory.CreateDirectory(package);
         File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.link", "version": "1.0.0" }""");
@@ -422,7 +660,7 @@ public class AssetDatabaseTests : EditorTestHarness
 
         Assets.Refresh();
 
-        Assert.False(File.Exists(Path.Combine(outside, "Outside.cs.meta")));
+        Assert.False(File.Exists(Path.Combine(outside, "Outside.txt.meta")));
         Assert.Equal(["Own.cs"], Projects.Scripting.ScriptCompiler.EnumerateScripts(Project).Select(Path.GetFileName));
     }
 
@@ -617,19 +855,22 @@ public class AssetDatabaseTests : EditorTestHarness
         CreateMaterial("F/A.mat");
         CreateMaterial("F/Sub/B.mat");
         Assets.Refresh();
-        string[] sources = ["F", "F/A.mat", "F/Sub", "F/Sub/B.mat"];
+        string[] sources = ["F/A.mat", "F/Sub/B.mat"];
 
         string copy = Assert.Single(Assets.CopyAssets([("F", "")]));
 
         Assert.Equal("F (1)", copy);
-        string[] copies = ["F (1)", "F (1)/A.mat", "F (1)/Sub", "F (1)/Sub/B.mat"];
+        Assert.True(Directory.Exists(AssetAbsolutePath("F (1)/Sub")));
+        Assert.False(File.Exists(AssetAbsolutePath("F (1).meta")));
+        Assert.False(File.Exists(AssetAbsolutePath("F (1)/Sub.meta")));
+        string[] copies = ["F (1)/A.mat", "F (1)/Sub/B.mat"];
         var sourceGuids = sources.Select(MetaGuid).ToHashSet();
         foreach (string path in copies)
         {
             Assert.DoesNotContain(MetaGuid(path), sourceGuids);
-            Assert.True(File.Exists(AssetAbsolutePath(path)) || Directory.Exists(AssetAbsolutePath(path)));
+            Assert.True(File.Exists(AssetAbsolutePath(path)));
         }
-        Assert.Equal(4, copies.Select(MetaGuid).Distinct().Count());
+        Assert.Equal(2, copies.Select(MetaGuid).Distinct().Count());
         Assert.Equal(MetaGuid("F (1)/Sub/B.mat"), Assets.PathToGuid("F (1)/Sub/B.mat"));
     }
 

@@ -224,6 +224,10 @@ public static class EditorRegistries
                 s_importersByExt[ext] = typeof(Importers.CustomAssetImporter);
         s_importersByName[nameof(Importers.CustomAssetImporter)] = typeof(Importers.CustomAssetImporter);
 
+        // The fallback for every extension without an importer. Registered by name, as it claims no extension, so what
+        // it declares (such as using no .meta) can be read like any other importer's.
+        s_importersByName[nameof(Importers.DefaultImporter)] = typeof(Importers.DefaultImporter);
+
         s_scriptTemplates.Sort((a, b) =>
         {
             int c = a.Order.CompareTo(b.Order);
@@ -582,6 +586,15 @@ public static class EditorRegistries
 
     public static string GetImporterTypeName(string extension)
         => s_importersByExt.TryGetValue(NormalizeExt(extension), out Type? type) ? type.Name : "DefaultImporter";
+
+    /// <summary>
+    /// Whether files with the extension get a <c>.meta</c> file, as their importer declares with
+    /// <see cref="AssetImporter.UsesMetaFile"/>. An importer that cannot be created counts as one that uses one.
+    /// </summary>
+    /// <param name="extension">The file extension, with or without its leading dot.</param>
+    /// <returns><c>true</c> if a file with the extension gets a <c>.meta</c> file; otherwise <c>false</c>.</returns>
+    public static bool UsesMetaFile(string extension)
+        => CreateImporterByName(GetImporterTypeName(extension))?.UsesMetaFile ?? true;
 
     public static AssetImporter? CreateImporterByName(string typeName)
     {

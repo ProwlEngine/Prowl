@@ -311,7 +311,7 @@ public interface IPackageHost
     void OperationFinished(PackageOperation operation);
 
     /// <summary>Asked on the main thread, so it may read editor state; the lookup it returns runs on a worker thread, so it must not.</summary>
-    Func<string, (string Importer, int Version)> ImporterLookup();
+    Func<string, (string Importer, int Version)?> ImporterLookup();
 
     Task<ChangedFilesChoice> AskAboutChangedFilesAsync(string package, IReadOnlyList<string> changedFiles, CancellationToken cancel)
         => Task.FromResult(ChangedFilesChoice.Later);

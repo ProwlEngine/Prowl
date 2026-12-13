@@ -815,7 +815,6 @@ public static partial class CliEditorCommands
                     if (type.Equals("Folder", StringComparison.OrdinalIgnoreCase))
                     {
                         Directory.CreateDirectory(absolute);
-                        MetaFile.EnsureMeta(absolute, "DefaultImporter");
                         assets.InvalidateFolderIndex();
                         return new { created = relative, type = "Folder" };
                     }
@@ -1347,7 +1346,11 @@ public static partial class CliEditorCommands
         Guid guid = CliRefs.ResolveAssetGuid(target);
         AssetEntry entry = CliRefs.Assets.GetEntry(guid) ?? throw new CliException($"'{target}' is a sub asset. Import settings belong to the file it came from.");
         string metaPath = MetaFile.GetMetaPath(Project.Current!.GetAbsolutePath(entry.Path));
-        if (!File.Exists(metaPath)) throw new CliException($"'{entry.Path}' has no .meta file yet. Run 'asset --action import' first.");
+        if (!File.Exists(metaPath))
+        {
+            if (!EditorRegistries.UsesMetaFile(Path.GetExtension(entry.Path))) throw new CliException($"'{entry.Path}' has no import settings.");
+            throw new CliException($"'{entry.Path}' has no .meta file yet. Run 'asset --action import' first.");
+        }
 
         MetaFileData meta = MetaFile.Read(metaPath);
         EchoObject? before = meta.Settings?.Clone();
