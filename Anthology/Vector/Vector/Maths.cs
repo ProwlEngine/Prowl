@@ -766,6 +766,11 @@ public static partial class Maths
     public static Double4 Tan(Double4 x) => new Double4(Tan(x.X), Tan(x.Y), Tan(x.Z), Tan(x.W));
 
 
+    /// <summary>Whether two floats are equal within a tolerance scaled to their size.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool Approximately(float a, float b)
+        => Abs(b - a) < Max(1e-6f * Max(Abs(a), Abs(b)), float.Epsilon * 8f);
+
     /// <summary>Calculates the shortest angle between two angles.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float DeltaAngle(float current, float target)

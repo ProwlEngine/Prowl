@@ -292,6 +292,16 @@ public partial struct Float3 : IEquatable<Float3>, IFormattable
         return result * Maths.Lerp(Length(a), Length(b), t);
     }
 
+    /// <summary>Returns the vector shortened to at most <paramref name="maxLength"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Float3 ClampLength(Float3 vector, float maxLength)
+    {
+        float sqr = LengthSquared(vector);
+        if (sqr <= maxLength * maxLength)
+            return vector;
+        return vector * (maxLength / Maths.Sqrt(sqr));
+    }
+
     /// <summary>Moves a vector current towards target.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Float3 MoveTowards(Float3 current, Float3 target, float maxDistanceDelta)
