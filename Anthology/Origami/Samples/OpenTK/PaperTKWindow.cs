@@ -1,6 +1,8 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Globalization;
+
 using OpenTK.Graphics.OpenGL;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Common.Input;
@@ -75,7 +77,7 @@ public class PaperTKWindow : GameWindow
         if (hoverEnv != null)
         {
             var parts = hoverEnv.Split(',');
-            if (parts.Length == 2 && float.TryParse(parts[0], out var hx) && float.TryParse(parts[1], out var hy))
+            if (parts.Length == 2 && float.TryParse(parts[0], CultureInfo.InvariantCulture, out var hx) && float.TryParse(parts[1], out var hy))
                 _paper.SetPointerState(PaperMouseBtn.Unknown, hx, hy, false, true);
         }
 

@@ -137,8 +137,8 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             float scrollH = h - 46f - 34f - 2f;
             float contentW = w - 32f - 6f; // scroll padding + scrollbar
             var scrollEnv = Environment.GetEnvironmentVariable("PROWL_SCROLL");
-            if (scrollEnv != null && float.TryParse(scrollEnv, out var scrollY))
-                Origami.ScrollTo("pgscroll", new Float2(0, scrollY));
+            if (scrollEnv != null && float.TryParse(scrollEnv, CultureInfo.InvariantCulture, out var scrollY))
+                Origami.ScrollTo("pgscroll",  new Float2(0, scrollY));
             Origami.ScrollView(P, "pgscroll", w, scrollH).Padding(16).Body(() =>
             {
                 if (_cat == 0)
