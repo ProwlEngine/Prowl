@@ -30,7 +30,6 @@ public sealed partial class PackageManagerPanel : DockPanel
     public override string Icon => EditorIcons.Cubes;
 
     private const float ToolbarH = 40f;
-    private const float StatusH = 30f;
     private const float RowH = 46f;
     private const float RowGap = 2f;
     private const float GroupH = 28f;
@@ -106,7 +105,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         Tick(manager);
 
         float listW = Math.Clamp(width * 0.36f, 230f, 380f);
-        float bodyH = Math.Max(0f, height - ToolbarH - StatusH - 2f);
+        float bodyH = Math.Max(0f, height - ToolbarH - 1f);
 
         using (paper.Column("pm_root").Size(width, height).Clip().Enter())
         {
@@ -137,8 +136,6 @@ public sealed partial class PackageManagerPanel : DockPanel
                 }
             }
 
-            EditorGUI.Divider(paper, "pm_st_div");
-            DrawStatusBar(paper, font, manager, width);
         }
 
         _popupOpen = Origami.IsPopupOpen;
@@ -379,9 +376,6 @@ public sealed partial class PackageManagerPanel : DockPanel
                 hasFolder ? null : Loc.Get("pkg.no_folder_yet"));
             MenuItem(menu, Loc.Get("pkg.show_backups"), () => EditorUtils.OpenFileSystemPath(manager.BackupRoot), EditorIcons.BoxArchive,
                 hasBackups ? null : Loc.Get("pkg.no_backups_yet"));
-            menu.Separator();
-            MenuItem(menu, Loc.Get("pkg.history"), () => ShowHistory(manager), EditorIcons.ClockRotateLeft,
-                manager.Operations.Any(o => o.IsDone) ? null : Loc.Get("pkg.no_history_yet"));
         });
     }
 
@@ -750,124 +744,8 @@ public sealed partial class PackageManagerPanel : DockPanel
         => manager.Operations.LastOrDefault(o => o.IsDone && o.IsFor(package.Name)) is { State: PackageOperationState.Failed, Dismissed: false } failed
             ? failed : null;
 
-    private static List<PackageOperation> Unresolved(PackageManager manager, IReadOnlyList<PackageOperation> operations)
-        => [.. operations.Where((o, i) => o.State is PackageOperationState.Failed or PackageOperationState.Cancelled && !o.Dismissed
-                && !PutRight(manager, o, operations.Skip(i + 1)))
-            .OrderByDescending(o => o.State == PackageOperationState.Failed)];
-
-    // A change to a package is put right by a later one to the same package that worked. One to the packages as a
-    // whole (restoring them all) by a later one of its kind that worked.
-    private static bool PutRight(PackageManager manager, PackageOperation failed, IEnumerable<PackageOperation> later)
-    {
-        if (failed.PackageName is { } name) return later.Any(l => l.State == PackageOperationState.Succeeded && l.IsFor(name));
-        return later.Any(l => l.State == PackageOperationState.Succeeded && l.PackageName == null && l.Title == failed.Title);
-    }
-
-    private void DrawStatusBar(Paper paper, FontFile font, PackageManager manager, float width)
-    {
-        FontFile mono = EditorTheme.FontMono ?? font;
-        IReadOnlyList<PackageOperation> operations = manager.Operations;
-        PackageOperation? active = manager.ActiveOperation;
-        List<PackageOperation> queued = [.. operations.Where(o => o.State == PackageOperationState.Queued && o != active)];
-        List<PackageOperation> unresolved = Unresolved(manager, operations);
-
-        using (paper.Row("pm_status").Width(width).Height(StatusH).Padding(12, 10, 0, 0).Gap(8).Enter())
-        {
-            if (active != null)
-            {
-                Origami.Spinner(paper, "pm_st_spin").XS().Show();
-                StatusText(paper, "pm_st_t", OperationLine(active), EditorTheme.Ink400, font);
-
-                using (paper.Box("pm_st_pb").Width(140).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                    Origami.ProgressBar(paper, "pm_st_bar", Math.Clamp(active.Progress, 0f, 1f)).Thin().Width(140).Indeterminate(active.Progress < 0f).Show();
-                if (queued.Count > 0)
-                    paper.Box("pm_st_q").Width(UnitValue.Auto).Height(StatusH)
-                        .Tooltip(string.Join("\n", queued.Select(q => q.Title)))
-                        .Text(Loc.Get("pkg.queued", new { count = queued.Count }), font).TextColor(EditorTheme.Ink300)
-                        .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
-
-                Origami.Button(paper, "pm_st_cancel", Loc.Get("common.cancel"), active.Cancel).Small().Margin(0, UnitValue.StretchOne).Ghost()
-                    .Disabled(!active.CanCancel).Tooltip(CancelTooltip(active)).Show();
-            }
-            else if (unresolved.Count > 0)
-            {
-                PackageOperation last = unresolved[0];
-                bool failed = last.State == PackageOperationState.Failed;
-                // A block in force stays in view beside the failure, which otherwise has the bar to itself.
-                PackageBlock blocked = manager.Block;
-                if (blocked != PackageBlock.None)
-                    StatusIcon(paper, "pm_st_blk", BlockIcon(blocked), BlockColor(blocked), font, EditorPackageHost.BlockLabel(blocked));
-                StatusIcon(paper, "pm_st_i", failed ? EditorIcons.CircleXmark : EditorIcons.CircleInfo, failed ? EditorTheme.Red400 : EditorTheme.Ink300, font);
-                string text = failed ? Loc.Get("pkg.op_failed", new { title = last.Title, error = last.Error ?? "" })
-                                     : Loc.Get("pkg.op_cancelled", new { title = last.Title });
-                StatusText(paper, "pm_st_t", text, failed ? EditorTheme.Red300 : EditorTheme.Ink400, font);
-                if (unresolved.Count > 1)
-                    StatusButton(paper, "pm_st_more", Loc.Get("pkg.more_problems", new { count = unresolved.Count - 1 }), () => ShowProblems(unresolved));
-                if (failed) StatusButton(paper, "pm_st_det", Loc.Get("pkg.details"), () => ShowOperationDetails(last));
-                EditorGUI.ToolbarIconBtn(paper, "pm_st_x", EditorIcons.Xmark, unresolved.Count > 1 ? Loc.Get("pkg.dismiss_all") : Loc.Get("pkg.dismiss"),
-                    () => { foreach (PackageOperation o in unresolved) o.Dismissed = true; });
-            }
-            else
-            {
-                int total = manager.Packages.Count;
-                int updates = manager.Packages.Count(p => OffersUpdate(p, manager.StatusOf(p.Name)));
-                string summary = Loc.GetPlural("pkg.count", total);
-                if (updates > 0) summary += "  -  " + Loc.GetPlural("pkg.updates_count", updates);
-                PackageBlock block = manager.Block;
-                if (block != PackageBlock.None) summary = EditorPackageHost.BlockLabel(block);
-                StatusIcon(paper, "pm_st_i", BlockIcon(block), BlockColor(block), font);
-                StatusText(paper, "pm_st_t", summary, EditorTheme.Ink400, font);
-
-                PackageOperation? told = operations.LastOrDefault(o => o.State == PackageOperationState.Succeeded && (o.Warnings.Count > 0 || o.Notes.Count > 0));
-                if (told is { Dismissed: false })
-                    Origami.Button(paper, "pm_st_warn",
-                            told.Warnings.Count > 0 ? Loc.GetPlural("pkg.warnings", told.Warnings.Count) : Loc.GetPlural("pkg.notes", told.Notes.Count),
-                            () => ShowOperationDetails(told))
-                        .Small().Margin(0, UnitValue.StretchOne).Ghost().LeadingIcon(told.Warnings.Count > 0 ? EditorIcons.TriangleExclamation : EditorIcons.CircleInfo).Show();
-
-                DrawCheckSummary(paper, manager, mono);
-            }
-        }
-    }
-
-    private static void DrawCheckSummary(Paper paper, PackageManager manager, FontFile mono)
-    {
-        if (manager.IsCheckingForUpdates)
-        {
-            StatusNote(paper, "pm_st_chk", Loc.Get("pkg.checking_updates"), EditorTheme.Ink300, null, mono);
-            return;
-        }
-
-        List<(InstalledPackage Package, PackageStatus Status)> checkedPackages =
-            [.. manager.Packages.Select(p => (p, manager.StatusOf(p.Name))).Where(x => x.Item2.LastChecked != null)];
-        List<string> failures = [.. checkedPackages.Where(x => x.Status.UpdateCheckError != null).Select(x => $"{x.Package.Title}: {x.Status.UpdateCheckError}")];
-
-        if (failures.Count > 0)
-        {
-            StatusNote(paper, "pm_st_chk", $"{CheckFailedIcon}  {Loc.GetPlural("pkg.check_failed_count", failures.Count)}",
-                CheckFailedColor, string.Join("\n", failures.Distinct()), mono);
-            return;
-        }
-
-        DateTime? when = checkedPackages.Select(x => x.Status.LastChecked).Max();
-        if (when is { } time)
-            StatusNote(paper, "pm_st_chk", Loc.Get("pkg.checked_at", new { time = time.ToLocalTime().ToShortTimeString() }), EditorTheme.Ink300, null, mono);
-    }
-
-    private static void StatusNote(Paper paper, string id, string text, Color color, string? tooltip, FontFile mono)
-    {
-        ElementBuilder box = paper.Box(id).Width(UnitValue.Auto).Height(StatusH).Margin(UnitValue.StretchOne, 0, 0, 0)
-            .Text(text, mono).TextColor(color).FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleRight);
-        if (tooltip != null) box.Tooltip(tooltip); else box.IsNotInteractable();
-    }
-
     private static IDisposable Centered(Paper paper, string id)
         => paper.Box(id).Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter();
-
-    private static void StatusButton(Paper paper, string id, string label, Action click)
-    {
-        Origami.Button(paper, id, label, click).Small().Margin(0, UnitValue.StretchOne).Ghost().Show();
-    }
 
     internal static string OperationLine(PackageOperation op)
         => op.State == PackageOperationState.Queued ? Loc.Get("pkg.op_waiting", new { title = op.Title })
@@ -887,31 +765,6 @@ public sealed partial class PackageManagerPanel : DockPanel
     {
         if (operation.State != PackageOperationState.Failed) operation.Dismissed = true;
         TextReport(operation.Title, Describe(operation));
-    }
-
-    private static void ShowProblems(List<PackageOperation> problems)
-    {
-        TextReport(Loc.Get("pkg.problems_title"), string.Join("\n\n", problems.Select(o =>
-            o.State == PackageOperationState.Failed ? $"{o.Title}\n{o.Error}" : Loc.Get("pkg.op_cancelled", new { title = o.Title }))));
-    }
-
-    private static void ShowHistory(PackageManager manager)
-    {
-        IEnumerable<string> lines = manager.Operations.Where(o => o.IsDone).Reverse().Select(o =>
-        {
-            string state = o.State switch
-            {
-                PackageOperationState.Succeeded => Loc.Get("pkg.history_done"),
-                PackageOperationState.Failed => Loc.Get("pkg.history_failed"),
-                _ => Loc.Get("pkg.history_cancelled"),
-            };
-            string line = $"{o.Started.ToLocalTime().ToShortTimeString()}  {o.Title} ({state})";
-            if (o.Error != null) line += $"\n{o.Error}";
-            foreach (string warning in o.Warnings) line += $"\n- {warning}";
-            foreach (string note in o.Notes) line += $"\n{note}";
-            return line;
-        });
-        TextReport(Loc.Get("pkg.history"), string.Join("\n\n", lines));
     }
 
     private static void TextReport(string title, string text)
@@ -1015,17 +868,6 @@ public sealed partial class PackageManagerPanel : DockPanel
             .Rounded(8.5f).BackgroundColor(EditorTheme.WithAlpha(color, 34)).IsNotInteractable()
             .Text(text, EditorTheme.FontSemiBold ?? font).TextColor(color).FontSize(EditorTheme.FontSizeSmall - 1.5f)
             .Alignment(TextAlignment.MiddleCenter);
-
-    private static void StatusIcon(Paper paper, string id, string icon, Color color, FontFile font, string? tooltip = null)
-    {
-        ElementBuilder box = paper.Box(id).Width(14).Height(StatusH)
-            .Text(icon, font).TextColor(color).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
-        if (tooltip != null) box.Tooltip(tooltip); else box.IsNotInteractable();
-    }
-
-    private static void StatusText(Paper paper, string id, string text, Color color, FontFile font)
-        => paper.Box(id).Width(UnitValue.StretchOne).Height(StatusH).Tooltip(text)
-            .Text(text, font).TextColor(color).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
     private static void DrawCenteredMessage(Paper paper, string id, string icon, string title, string body, float height, Action? actions)
     {
