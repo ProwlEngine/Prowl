@@ -1637,6 +1637,8 @@ internal sealed class BucketSet
             Double3 offset = _world.WorldCenter[index] - lod.Position;
             size /= (float)Math.Max(Math.Sqrt(offset.X * offset.X + offset.Y * offset.Y + offset.Z * offset.Z), 1e-6);
         }
+        if (lod.TexelScale > 0)
+            size = Math.Min(size, _world.WorldRadius[index] * lod.TexelScale * _world.LodBias[index]);
         return size;
     }
 

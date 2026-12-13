@@ -224,6 +224,8 @@ float Graphite_DirectionalShadow(uint directional, vec3 toLight, float depthBias
     uint count = uint(graphite_Cascades[first].params.z);
     if (count == 0u)
         return 1.0;
+    // Cascades are fitted around the view's first layer
+    position += Graphite_View().treeOffset.xyz;
     vec4 fadeAxis = graphite_Cascades[first].fade;
     float viewDepth = dot(position, fadeAxis.xyz);
     float distance = fadeAxis.w;

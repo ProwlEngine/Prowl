@@ -102,15 +102,22 @@ public sealed class LodSettings
     /// <summary>The share of a level's screen size a renderable must fall under before a view moves it coarser.</summary>
     public float Hysteresis = 0.1f;
 
-    /// <summary>Levels coarser than their camera's choice that shadow cascades draw.</summary>
+    /// <summary>Levels coarser than their size picks that shadow tiles and cascades draw.</summary>
     public int ShadowOffset;
+
+    /// <summary>
+    /// The texels across, at its LOD bias, below which a caster draws in no shadow tile or cascade, 0 for none. A caster
+    /// that small only flickers through the shadow filter.
+    /// </summary>
+    public float ShadowMinTexels = 1;
 
     /// <summary>Levels coarser than their size that reflection probe captures draw.</summary>
     public int CaptureOffset = 1;
 
     /// <summary>
-    /// The view height in pixels that local light shadow tiles and voxel views are judged against: a tile this many
-    /// texels high picks the level a camera that many pixels high would, whatever the cameras do.
+    /// The view height in pixels that shadow tiles, cascades and voxel views are judged against: a tile this many texels
+    /// high picks the level a camera that many pixels high would, whatever the cameras do. A cascade draws no finer
+    /// than its camera picks either.
     /// </summary>
     public float ReferenceHeight = 1080;
 
@@ -195,6 +202,12 @@ internal readonly record struct LodView(Double3 Position, float Scale, bool Orth
 
     /// <summary>The screen size below which a renderable draws nothing, 0 for none.</summary>
     public float MinSize { get; init; }
+
+    /// <summary>
+    /// A second, orthographic scale whose size the view takes when smaller than its own, 0 for none: a shadow cascade's
+    /// texels, so a caster draws no finer than its camera or its cascade needs.
+    /// </summary>
+    public float TexelScale { get; init; }
 
     /// <summary>The view's choices, read for hysteresis and kept, or null for none.</summary>
     public LodState? State { get; init; }

@@ -37,7 +37,8 @@ layout(set = 0, binding = 6, std430) readonly buffer Cull_View
     vec4 screen;           // width, height and their reciprocals, in pixels
     mat4 viewProjection;   // camera relative and without jitter
     vec4 cull;             // the screen size below which nothing draws, 0 for none, the projection's height scale and 1 when
-                           // orthographic, for the meshlet cull's sizes, then unused
+                           // orthographic, for the meshlet cull's sizes, then a cascade's texel scale whose size is taken
+                           // when smaller, 0 for none
     vec4 receiverSphere;   // a cascade's sphere relative to the camera, radius 0 for a view without receivers
     vec4 receiverLight;    // the way the light travels, then how many receiver planes there are as uint bits
     vec4 receiverPlanes[6];
@@ -65,6 +66,9 @@ layout(set = 0, binding = 16, std430) buffer Cull_MeshletState { uint meshletSta
 const uint CommandWords = 5u, RecordWords = 5u, ChunkWords = 28u, Runs = 10u, LevelsPerPass = 8u;
 const uint ChunkIndexCount = 21u, ChunkFirstMeshlet = 24u, ChunkMeshletCount = 25u, MeshletStateHeader = 8u;
 const uint MeshletWorkCount = 4u, MeshletGroups = 4096u, MinMeshlets = 8u;
+
+// The most meshlets a meshlet cull group tests, a chunk of more drawing whole
+const uint MaxMeshlets = 128u;
 
 // The share of the view's height below which a chunk's box draws whole, as culling its meshlets would save too little
 const float MinMeshletScreen = 0.25;
@@ -267,7 +271,8 @@ uint Placed(uint shape, uint level) { return (shapes[shape + 9u] >> (level * 4u)
 bool HandOn(uint word, uint command)
 {
     uint chunk = records[command * RecordWords];
-    if (commandRegions[command] == 0u || chunks[chunk * ChunkWords + ChunkMeshletCount] < MinMeshlets)
+    uint count = chunks[chunk * ChunkWords + ChunkMeshletCount];
+    if (commandRegions[command] == 0u || count < MinMeshlets || count > MaxMeshlets)
         return false;
     vec3 center, extents;
     ChunkBox(word & 0xFFFFFFu, chunk, center, extents);
@@ -347,6 +352,8 @@ uint Cull(uint index)
     float size = centerHigh.w * view.lod.x * uintBitsToFloat(object.y);
     if (view.levels.w == 0)
         size /= max(length((centerHigh.xyz - view.lodHigh.xyz) + (centerLow.xyz - view.lodLow.xyz)), 1e-6);
+    if (view.cull.w > 0.0)
+        size = min(size, centerHigh.w * view.cull.w * uintBitsToFloat(object.y));
     if (size < view.cull.x)
         return 0u;
     uint meshlets = ScreenShare(relative, centerHigh.w) >= MinMeshletScreen && !SphereInside(relative, centerHigh.w) ? MeshletBit : 0u;

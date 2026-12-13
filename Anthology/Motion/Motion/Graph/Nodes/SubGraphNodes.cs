@@ -48,10 +48,12 @@ public sealed class ReferencedGraphDefinition : PoseNodeDefinition
                     throw context.Error($"links to a sub graph parameter named '{childParameter}', which does not exist.");
 
                 ValueNodeInstance node = context.ValueNode(parentNode);
-                AnimationValueType parentType = ((ValueNodeDefinition)context.Definitions[parentNode]).ValueType;
+                var parentDefinition = (ValueNodeDefinition)context.Definitions[parentNode];
+                AnimationValueType parentType = parentDefinition.ValueType;
                 AnimationValueType childType = _child.GetParameterType(parameter);
-                if (parentType != childType && !(childType == AnimationValueType.Float && parentType == AnimationValueType.Int))
-                    throw context.Error($"links a {parentType} value to the sub graph parameter '{childParameter}', which is {childType}.");
+                Type? childObject = _child.GetParameterObjectType(parameter);
+                if (!AnimationGraphInstance.Takes(childType, childObject, parentDefinition))
+                    throw context.Error($"links a {Describe(parentType, parentDefinition.ClrType)} value to the sub graph parameter '{childParameter}', which is {Describe(childType, childObject)}.");
                 _links[i] = (node, parameter);
             }
         }
@@ -85,6 +87,10 @@ public sealed class ReferencedGraphDefinition : PoseNodeDefinition
                     parameter.Consume(context);
             }
         }
+
+        // A type for an error message, naming the CLR type of an object.
+        private static string Describe(AnimationValueType type, Type? objectType)
+            => type == AnimationValueType.Object ? objectType?.Name ?? "Object" : type.ToString();
 
         private void ReflectParameters(GraphContext context)
         {

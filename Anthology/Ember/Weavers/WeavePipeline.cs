@@ -100,6 +100,7 @@ internal sealed class WeaveState(byte[] image, WeaveTarget target) : IDisposable
                     ReadSymbols = true,
                     SymbolReaderProvider = new DefaultSymbolReaderProvider(throwIfNoSymbol: false),
                 });
+                _resolver.Self = _module.Assembly;
             }
             return _module;
         }
@@ -174,8 +175,12 @@ internal sealed class ReferenceResolver : BaseAssemblyResolver
             _paths.TryAdd(Path.GetFileNameWithoutExtension(path), path);
     }
 
+    /// <summary>The assembly being woven, which references to its own name resolve to.</summary>
+    public AssemblyDefinition? Self { get; set; }
+
     public override AssemblyDefinition Resolve(AssemblyNameReference name, ReaderParameters parameters)
     {
+        if (Self != null && Self.Name.Name.Equals(name.Name, StringComparison.OrdinalIgnoreCase)) return Self;
         if (_read.TryGetValue(name.Name, out AssemblyDefinition? known)) return known;
         string? path = _paths.GetValueOrDefault(name.Name)
             ?? _paths.Values.FirstOrDefault(p => NameOf(p).Equals(name.Name, StringComparison.OrdinalIgnoreCase));

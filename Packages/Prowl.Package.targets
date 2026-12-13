@@ -40,4 +40,39 @@
     <ProjectReference Include="$(ProwlRoot)Anthology/Ember/Analyzers/Prowl.Ember.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
 
+  <!-- A package with a .weaver project weaves its own assembly as the editor would: the weaver is built against this
+       fresh compile, then prowl-pkg runs the repository's weavers over it before it is copied out. -->
+  <PropertyGroup>
+    <ProwlWeaverProjectDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '.weaver'))</ProwlWeaverProjectDir>
+    <ProwlSelfWeave Condition="'$(ProwlEditorOnly)' != 'true' and Exists('$(ProwlWeaverProjectDir)')">true</ProwlSelfWeave>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(ProwlSelfWeave)' == 'true'">
+    <ProjectReference Include="$(ProwlRoot)PackageCompiler/prowl-pkg/prowl-pkg.csproj" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishTrimmed;PublishAot;PublishSingleFile;OutputPath;OutDir;_CommandLineDefinedOutputPath" />
+    <_ProwlWeaverProject Include="$(ProwlWeaverProjectDir)*.csproj" />
+  </ItemGroup>
+
+  <!-- Weaves a copy, so the compiler's own output stays as it compiled and a changed weaver weaves it again. -->
+  <Target Name="ProwlSelfWeave" AfterTargets="CoreCompile" Condition="'$(ProwlSelfWeave)' == 'true'"
+          Inputs="@(IntermediateAssembly);$(ProwlWeaverProjectDir)**/*.cs;$(ProwlWeaverProjectDir)*.csproj"
+          Outputs="$(IntermediateOutputPath)woven/$(TargetFileName)">
+    <PropertyGroup>
+      <_ProwlCompiledAssembly>@(IntermediateAssembly->'%(FullPath)')</_ProwlCompiledAssembly>
+      <_ProwlWovenAssembly>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)woven', '$(TargetFileName)'))</_ProwlWovenAssembly>
+    </PropertyGroup>
+    <MSBuild Projects="@(_ProwlWeaverProject)" Targets="Build" Properties="WeaverPackageAssembly=$(_ProwlCompiledAssembly)" />
+    <Copy SourceFiles="$(_ProwlCompiledAssembly)" DestinationFiles="$(_ProwlWovenAssembly)" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)weave.refs" Lines="@(ReferencePath->'%(FullPath)')" Overwrite="true" />
+    <Exec Command="dotnet &quot;$(ProwlRoot)Build/PackageTool/prowl-pkg.dll&quot; weave &quot;$(_ProwlWovenAssembly)&quot; --repo &quot;$(ProwlRoot).&quot; --references &quot;$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)weave.refs'))&quot; --unit &quot;$(ProwlAssemblyDir).&quot;" />
+  </Target>
+
+  <!-- What gets copied out and referenced is the woven copy. -->
+  <Target Name="ProwlUseWovenAssembly" AfterTargets="ProwlSelfWeave" BeforeTargets="CopyFilesToOutputDirectory" Condition="'$(ProwlSelfWeave)' == 'true'">
+    <ItemGroup>
+      <IntermediateAssembly Remove="@(IntermediateAssembly)" />
+      <IntermediateAssembly Include="$(IntermediateOutputPath)woven/$(TargetFileName)" />
+    </ItemGroup>
+  </Target>
+
 </Project>

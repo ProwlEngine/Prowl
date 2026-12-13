@@ -17,6 +17,7 @@ const string Usage = """
     prowl-pkg bundle --out <dir> [--require-released] [--assemblies <dir from verify --emit>]
     prowl-pkg runtime-bundle --out <dir> [--require-released]
     prowl-pkg add-dependencies <Prowl.Runtime.nupkg>
+    prowl-pkg weave <assembly> --references <file listing references> [--unit <folder>] [--editor]
     prowl-pkg version <package>
     prowl-pkg list
     prowl-pkg engine
@@ -30,7 +31,7 @@ var flags = new HashSet<string>();
 var words = new List<string>();
 for (int i = 0; i < args.Length; i++)
 {
-    if (args[i] is "--out" or "--repo" or "--repository" or "--compile" or "--generators" or "--emit" or "--assemblies") options[args[i]] = args[++i];
+    if (args[i] is "--out" or "--repo" or "--repository" or "--compile" or "--generators" or "--emit" or "--assemblies" or "--references" or "--unit") options[args[i]] = args[++i];
     else if (args[i].StartsWith("--", StringComparison.Ordinal)) flags.Add(args[i]);
     else words.Add(args[i]);
 }
@@ -64,6 +65,12 @@ try
             File.WriteAllBytes(zip, packed.Archive);
             Console.WriteLine($"{zip} {packed.ArchiveHash}");
             return 0;
+
+        case "weave":
+            List<string> weaveErrors = PackageWeaving.WeaveFile(repo, names[0], File.ReadAllLines(options["--references"]),
+                options.GetValueOrDefault("--unit") ?? repo.Root, flags.Contains("--editor"));
+            foreach (string error in weaveErrors) Console.Error.WriteLine($"error: {error}");
+            return weaveErrors.Count == 0 ? 0 : 1;
 
         case "version":
             Console.WriteLine(repo.Packages().First(p => p.Info.Name == names[0]).Info.Version);
