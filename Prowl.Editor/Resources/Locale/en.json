@@ -932,7 +932,7 @@
     "pkg.out_of_line_body.one": "{{count}} package no longer matches the project (for example, after a pull). The status bar shows it until it's restored, added back or removed.",
     "pkg.out_of_line_body.other": "{{count}} packages no longer match the project (for example, after a pull). The status bar shows them until they're restored, added back or removed.",
     "pkg.out_of_line_title": "Packages changed elsewhere",
-    "pkg.package_name": "Package name",
+    "pkg.package_name": "Package ID",
     "pkg.package_name_help": "Lowercase, like my-package. It names the package's folder and is what the project links the package by.",
     "pkg.pick_a_version": "Pick another version in the list first",
     "pkg.popular_on_nuget": "Top {{count}} on nuget.org",
