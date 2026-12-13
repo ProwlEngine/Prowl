@@ -72,6 +72,11 @@ public class EditorAssetBackend : AssetBackend
     /// <summary> Initialize the asset database: set up the instance, register event hooks, load the metadata cache, scan and import assets, start file watchers, and build the shader menu catalog. Idempotent. </summary>
     public void Initialize()
     {
+        // A different database means a different project, whose GUIDs may repeat the last one's (a file without a
+        // .meta has a GUID derived from its path), so nothing kept about the last one's prefabs can carry over.
+        // Not on a second call for the same database, where a deleted prefab's cached tree is all its instances have.
+        if (!ReferenceEquals(Instance, this)) PrefabUtility.ResetProjectState();
+
         Instance = this;
         AssetDatabase.Backend = this;
         AssetLoader.SetMainThread();
