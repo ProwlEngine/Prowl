@@ -303,7 +303,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         using (paper.Row("pm_tb").Width(width).Height(ToolbarH).Padding(10, 10, 0, 0).Gap(8).Enter())
         {
             Origami.Button(paper, "pm_add", Loc.Get("pkg.add"), () => OpenAddMenu(paper, manager))
-                .Primary().Small().Margin(0, UnitValue.StretchOne).LeadingIcon(EditorIcons.Plus)
+                .Primary().Small().Margin(0, UnitValue.StretchOne).TrailingIcon(EditorIcons.ChevronDown)
                 .Disabled(!CanChange(manager))
                 .Tooltip(CanChange(manager) ? Loc.Get("pkg.add_tooltip") : BlockedTooltip()).Show();
 
