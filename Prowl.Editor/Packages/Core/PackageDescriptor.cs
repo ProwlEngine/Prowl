@@ -47,7 +47,7 @@ public sealed partial class PackageDescriptor
         if (name.Length > MaxNameLength) { error = $"A package name can be at most {MaxNameLength} characters."; return false; }
         if (!NamePattern().IsMatch(name))
         {
-            error = "Use lowercase letters and digits, in parts joined by '.', '-' or '_' (for example com.studio.tool).";
+            error = "Use lowercase letters and digits, in parts joined by '.', '-' or '_' (for example my-package).";
             return false;
         }
         if (PackageFiles.s_reservedNames.Contains(name.Split('.')[0]))

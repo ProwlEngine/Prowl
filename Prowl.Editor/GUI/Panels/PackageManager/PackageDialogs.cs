@@ -373,7 +373,7 @@ internal static class CreatePackageDialog
 {
     public static void Open(PackageManager manager, Action<PackageOperation> started)
     {
-        string display = "", name = "", author = "", description = "";
+        string display = "", name = "my-package", author = "", description = "";
         bool nameEdited = false, assemblies = true;
         DialogModal? dialog = null;
         DialogEnter enter = new();
@@ -381,8 +381,7 @@ internal static class CreatePackageDialog
         void Suggest()
         {
             if (nameEdited) return;
-            string company = author.Trim().Length > 0 ? PackageDescriptor.ToValidName(author, "local") : "local";
-            name = display.Trim().Length > 0 ? $"com.{company}.{PackageDescriptor.ToValidName(display)}" : "";
+            name = display.Trim().Length > 0 ? PackageDescriptor.ToValidName(display, "my-package") : "my-package";
         }
 
         string? Problem()
@@ -414,11 +413,11 @@ internal static class CreatePackageDialog
 
             PackageDialogs.FieldLabel(paper, "pkd_np_nl", Loc.Get("pkg.package_name"));
             Origami.TextField(paper, "pkd_np_name", name, v => { name = v.Trim(); nameEdited = name.Length > 0; })
-                .Placeholder("com.studio.my-tool").Mono().Width(UnitValue.Stretch())
+                .Placeholder("my-package").Mono().Width(UnitValue.Stretch())
                 .Error(problem).HelperText(problem == null ? Loc.Get("pkg.package_name_help") : null).Show();
 
             PackageDialogs.FieldLabel(paper, "pkd_np_al", Loc.Get("pkg.author"));
-            Origami.TextField(paper, "pkd_np_author", author, v => { author = v; Suggest(); })
+            Origami.TextField(paper, "pkd_np_author", author, v => author = v)
                 .Placeholder(Loc.Get("pkg.author_placeholder")).Width(UnitValue.Stretch()).Show();
 
             // One line, as the package list shows it; that also leaves Enter free to create the package.
