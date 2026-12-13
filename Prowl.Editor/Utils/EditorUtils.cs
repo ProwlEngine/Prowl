@@ -24,6 +24,22 @@ public static class EditorUtils
         string.IsNullOrEmpty(search) || text.Contains(search, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Formats a size in bytes for display, such as "512 B", "12.8 KB" or "3.4 GB".
+    /// </summary>
+    /// <param name="bytes">The size in bytes. A negative size is shown as zero.</param>
+    /// <returns>The size in the largest unit that keeps the number at least 1, with one decimal place above bytes.</returns>
+    public static string FormatFileSize(long bytes)
+    {
+        if (bytes < 1024) return $"{Math.Max(bytes, 0)} B";
+        string[] units = ["KB", "MB", "GB", "TB"];
+        double size = bytes / 1024.0;
+        int unit = 0;
+        // Compared after rounding, so 1023.97 KB reads "1.0 MB" rather than "1024.0 KB".
+        while (Math.Round(size, 1) >= 1024 && unit < units.Length - 1) { size /= 1024; unit++; }
+        return $"{size:0.0} {units[unit]}";
+    }
+
+    /// <summary>
     /// Turns arbitrary text into something safe to use as a single path segment.
     /// </summary>
     /// <remarks>

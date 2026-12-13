@@ -395,6 +395,8 @@
   "project.list_view": "リスト / テーブル表示",
   "project.tree_view": "ツリー表示",
   "project.sort_by": "並べ替え",
+  "project.date_modified": "更新日時",
+  "project.file_type": "{{ext}} ファイル",
   "project.filter": "フィルター",
   "project.show_hidden": "隠しファイルを表示",
   "project.group_by_type": "種類でグループ化",

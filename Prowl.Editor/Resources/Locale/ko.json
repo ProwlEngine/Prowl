@@ -395,6 +395,8 @@
   "project.list_view": "목록 / 표 보기",
   "project.tree_view": "트리 보기",
   "project.sort_by": "정렬 기준",
+  "project.date_modified": "수정한 날짜",
+  "project.file_type": "{{ext}} 파일",
   "project.filter": "필터",
   "project.show_hidden": "숨김 파일 표시",
   "project.group_by_type": "유형별 그룹화",
