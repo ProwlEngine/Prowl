@@ -373,7 +373,7 @@ internal static class CreatePackageDialog
 {
     public static void Open(PackageManager manager, Action<PackageOperation> started)
     {
-        string display = "", name = "my-package", author = "", description = "";
+        string display = "", name = "my-package", version = "1.0.0", author = "", description = "";
         bool nameEdited = false, assemblies = true;
         DialogModal? dialog = null;
         DialogEnter enter = new();
@@ -393,14 +393,14 @@ internal static class CreatePackageDialog
             return null;
         }
 
-        bool Valid() => name.Length > 0 && Problem() == null;
+        bool Valid() => name.Length > 0 && Problem() == null && PackageVersion.ParseOrNull(version.Trim()) != null;
 
         void Submit()
         {
             if (!Valid()) return;
             Modal.Remove(dialog!);
             string title = display.Trim().Length > 0 ? display.Trim() : name;
-            started(manager.CreateLocal(new NewPackageOptions(name, title, description.Trim(), author.Trim(), assemblies)));
+            started(manager.CreateLocal(new NewPackageOptions(name, title, description.Trim(), author.Trim(), assemblies, version.Trim())));
         }
 
         dialog = Origami.Dialog(Loc.Get("pkg.create_title"), paper =>
@@ -415,6 +415,11 @@ internal static class CreatePackageDialog
             Origami.TextField(paper, "pkd_np_name", name, v => { name = v.Trim(); nameEdited = name.Length > 0; })
                 .Placeholder("my-package").Mono().Width(UnitValue.Stretch())
                 .Error(problem).HelperText(problem == null ? Loc.Get("pkg.package_name_help") : null).Show();
+
+            PackageDialogs.FieldLabel(paper, "pkd_np_vl", Loc.Get("pkg.version"));
+            Origami.TextField(paper, "pkd_np_version", version, v => version = v.Trim())
+                .Placeholder("1.0.0").Mono().Width(UnitValue.Stretch())
+                .Error(PackageVersion.ParseOrNull(version) == null ? Loc.Get("pkg.version_invalid") : null).Show();
 
             PackageDialogs.FieldLabel(paper, "pkd_np_al", Loc.Get("pkg.author"));
             Origami.TextField(paper, "pkd_np_author", author, v => author = v)

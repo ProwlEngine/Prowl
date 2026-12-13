@@ -1034,6 +1034,7 @@
     "pkg.updates_count.one": "{{count}} update",
     "pkg.updates_count.other": "{{count}} updates",
     "pkg.version": "Version",
+    "pkg.version_invalid": "Use a version like 1.0.0.",
     "pkg.version_restore_first": "Restore it first: the project now asks for another version.",
     "pkg.versions_failed": "Couldn't get the versions from nuget.org.",
     "pkg.view_on_github": "View on GitHub",
