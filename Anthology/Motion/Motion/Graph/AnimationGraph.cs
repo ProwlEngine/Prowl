@@ -81,6 +81,43 @@ public sealed class AnimationGraph
         return AddNode(new ControlParameterDefinition(name, type, defaultValue));
     }
 
+    /// <summary>
+    /// Adds an <see cref="AnimationValueType.Object"/> control parameter, whose values must be a CLR type.
+    /// </summary>
+    /// <param name="name">The parameter's name.</param>
+    /// <param name="objectType">The CLR type its values must be.</param>
+    /// <param name="defaultValue">The value it starts at, or <c>null</c> for the CLR type's default.</param>
+    /// <returns>The parameter's node index.</returns>
+    /// <exception cref="ArgumentException">The default is not of the CLR type.</exception>
+    public int AddObjectParameter(string name, Type objectType, object? defaultValue = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(objectType);
+        defaultValue ??= objectType.IsValueType ? Activator.CreateInstance(objectType) : null;
+        if (defaultValue != null && !objectType.IsInstanceOfType(defaultValue))
+            throw new ArgumentException($"The default for '{name}' is a {defaultValue.GetType().Name}, not a {objectType.Name}.", nameof(defaultValue));
+        return AddNode(new ControlParameterDefinition(name, objectType, defaultValue));
+    }
+
+    /// <summary>
+    /// Adds a node producing a fixed <see cref="AnimationValueType.Object"/> value, which inputs see as a
+    /// <typeparamref name="T"/>.
+    /// </summary>
+    /// <typeparam name="T">The CLR type inputs see the value as.</typeparam>
+    /// <param name="value">The value.</param>
+    /// <returns>The node index.</returns>
+    public int AddConstObject<T>(T value) => AddConstObject(value, typeof(T));
+
+    /// <summary>
+    /// Adds a node producing a fixed <see cref="AnimationValueType.Object"/> value. Prefer
+    /// <see cref="AddConstObject{T}(T)"/> over this method.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <param name="objectType">The CLR type inputs see the value as.</param>
+    /// <returns>The node index.</returns>
+    /// <exception cref="ArgumentException">The value is not a <paramref name="objectType"/>, or is <c>null</c> for a type that can not be null.</exception>
+    public int AddConstObject(object? value, Type objectType) => AddNode(new ConstValueDefinition(value, objectType));
+
     public int AddFloatParameter(string name, float defaultValue = 0f) => AddControlParameter(name, AnimationValueType.Float, ParameterValue.FromFloat(defaultValue));
     public int AddBoolParameter(string name, bool defaultValue = false) => AddControlParameter(name, AnimationValueType.Bool, ParameterValue.FromBool(defaultValue));
 
@@ -343,7 +380,9 @@ public sealed class AnimationGraph
     {
         if (_nodes[input] is not ValueNodeDefinition value)
             throw new ArgumentException($"Node {input} is not a value node.", nameof(input));
-        return AddNode(new CachedValueDefinition(input, value.ValueType, sampleWhenNodeIndex, mode));
+        return AddNode(value.ValueType == AnimationValueType.Object
+            ? new CachedValueDefinition(input, value.ObjectType, sampleWhenNodeIndex, mode)
+            : new CachedValueDefinition(input, value.ValueType, sampleWhenNodeIndex, mode));
     }
 
     public int AddConstFloat(float value) => AddNode(new ConstValueDefinition(ParameterValue.FromFloat(value)));

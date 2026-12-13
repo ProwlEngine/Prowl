@@ -21,6 +21,7 @@ public enum ValueInputKind : byte
     Vector = 2,
     Target = 4,
     Id = 8,
+    Object = 16,
 }
 
 /// <summary>Per-update state passed to every node while evaluating a graph instance.</summary>
@@ -140,8 +141,39 @@ public sealed class GraphBindContext
         AnimationValueType.Vector => ValueInputKind.Vector,
         AnimationValueType.Target => ValueInputKind.Target,
         AnimationValueType.Id => ValueInputKind.Id,
+        AnimationValueType.Object => ValueInputKind.Object,
         _ => ValueInputKind.Number,
     };
+
+    /// <summary>
+    /// Resolves a value node input that must produce values of a CLR type: <see cref="AnimationValueType.Object"/>
+    /// values of it, or a built in type whose values are it, such as a Vector for <see cref="Float3"/>. Read
+    /// the input with <see cref="ParameterValue.As{T}"/> or <see cref="ParameterValue.ToObject"/>, which handle
+    /// both. An object input whose CLR type is not known counts as <see cref="object"/>.
+    /// </summary>
+    /// <param name="index">The node index of the input.</param>
+    /// <param name="objectType">The CLR type its values must be.</param>
+    /// <param name="dependency">Whether the input is initialized and shut down together with the node being bound.</param>
+    /// <returns>The input.</returns>
+    /// <exception cref="GraphValidationException">The input is missing, or produces values that are not <paramref name="objectType"/>.</exception>
+    public ValueNodeInstance ValueNode(int index, System.Type objectType, bool dependency = true)
+    {
+        ValueNodeInstance node = ValueNode(index, ValueInputKind.Any, dependency);
+        if (index < Definitions.Count && Definitions[index] is ValueNodeDefinition definition && !objectType.IsAssignableFrom(definition.ClrType))
+            throw Error($"expects a {objectType.Name} input at node {index}, but that node produces {definition.ClrType.Name}.");
+        return node;
+    }
+
+    /// <summary>
+    /// Resolves an optional value node input (-1 means none) that must produce values of a CLR type, as
+    /// <see cref="ValueNode(int, System.Type, bool)"/> does.
+    /// </summary>
+    /// <param name="index">The node index of the input, or -1 for none.</param>
+    /// <param name="objectType">The CLR type its values must be.</param>
+    /// <param name="dependency">Whether the input is initialized and shut down together with the node being bound.</param>
+    /// <returns>The input, or <c>null</c> for none.</returns>
+    public ValueNodeInstance? OptionalValueNode(int index, System.Type objectType, bool dependency = true)
+        => index < 0 ? null : ValueNode(index, objectType, dependency);
 
     /// <summary>
     /// Resolves a pose node to read without driving it, leaving it to its real parent. Reads whatever
