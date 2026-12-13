@@ -395,6 +395,8 @@
   "project.list_view": "Liste / Tablo gorunumu",
   "project.tree_view": "Agac gorunumu",
   "project.sort_by": "Sirala",
+  "project.date_modified": "Degistirilme tarihi",
+  "project.file_type": "{{ext}} dosyasi",
   "project.filter": "Filtre",
   "project.show_hidden": "Gizli dosyalari goster",
   "project.group_by_type": "Ture gore grupla",

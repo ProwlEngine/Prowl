@@ -410,6 +410,8 @@
     "project.list_view": "List / Table View",
     "project.tree_view": "Tree View",
     "project.sort_by": "Sort By",
+    "project.date_modified": "Date modified",
+    "project.file_type": "{{ext}} file",
     "project.filter": "Filter",
     "project.show_hidden": "Show Hidden Files",
     "project.group_by_type": "Group by Type",

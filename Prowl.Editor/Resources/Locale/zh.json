@@ -395,6 +395,8 @@
   "project.list_view": "列表 / 表格视图",
   "project.tree_view": "树状视图",
   "project.sort_by": "排序方式",
+  "project.date_modified": "修改日期",
+  "project.file_type": "{{ext}} 文件",
   "project.filter": "筛选",
   "project.show_hidden": "显示隐藏文件",
   "project.group_by_type": "按类型分组",

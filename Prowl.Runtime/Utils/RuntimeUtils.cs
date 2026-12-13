@@ -84,6 +84,15 @@ public static class RuntimeUtils
         if (t != null)
             return t;
 
+        // The first comma of a generic or array name sits inside its brackets, so splitting there mangles it and
+        // every scan below misses. Bind each part against the live assemblies instead, as ResolveType does.
+        int bracket = qualifiedTypeName.IndexOf('[');
+        if (bracket >= 0 && bracket < qualifiedTypeName.IndexOf(','))
+        {
+            try { return Type.GetType(qualifiedTypeName, ResolveLoadedAssembly, ResolveTypeInAssembly, throwOnError: false); }
+            catch (Exception ex) when (ex is FileLoadException or BadImageFormatException or ArgumentException or TypeLoadException) { return null; }
+        }
+
         // Strip assembly qualifier to get just the namespace-qualified type name.
         // Assembly-qualified names look like "Namespace.Type, AssemblyName, Version=..."
         // asm.GetType() needs just "Namespace.Type" to search within a specific assembly.
