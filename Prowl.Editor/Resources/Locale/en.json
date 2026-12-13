@@ -838,6 +838,7 @@
     "pkg.follows_tooltip": "What \"update\" means for this package",
     "pkg.gallery_installed": "Version {{version}} is in this project.",
     "pkg.popular_on_source": "Top {{count}} on {{source}}",
+    "pkg.popular_on_github": "Top {{count}} results for 'Prowl' on GitHub",
     "pkg.source_unreachable": "Couldn't reach {{source}}. Check the connection and try again.",
     "pkg.by_stars": "{{authors}}  -  {{stars}} stars",
     "pkg.stars": "{{stars}} stars",
