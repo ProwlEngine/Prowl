@@ -10,6 +10,7 @@ using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.PropertyEditors;
 using Prowl.Editor.Importers;
 using Prowl.Editor.Theming;
+using Prowl.Editor.Utils;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -117,9 +118,7 @@ public class TextureAssetEditor : ImportSettingsEditor
                 }
 
                 long bytes = ImportedSize(tex);
-                string fileSize = bytes >= 1024 * 1024
-                    ? $"{bytes / (1024f * 1024f):F1} MB"
-                    : $"{bytes / 1024f:F0} KB";
+                string fileSize = EditorUtils.FormatFileSize(bytes);
                 EditorGUI.StatChip(paper, $"{id}_st_bytes", fileSize, font);
                 paper.Box($"{id}_st_pad").Height(1).IsNotInteractable();
             }

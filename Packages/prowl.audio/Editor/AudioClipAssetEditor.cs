@@ -8,6 +8,7 @@ using Prowl.Echo;
 using Prowl.Editor.GUI;
 using Prowl.Editor.Importers;
 using Prowl.Editor.Theming;
+using Prowl.Editor.Utils;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.Events;
@@ -244,7 +245,7 @@ public class AudioClipAssetEditor : ImportSettingsEditor
             Rate = $"{clip.SampleRate:N0} Hz";
             Duration = FormatDuration(clip.LengthInSeconds);
             Encoding = AudioEncoding.DescribeEncoding(clip);
-            Stored = FormatBytes(clip.DataSize);
+            Stored = EditorUtils.FormatFileSize((long)clip.DataSize);
 
             for (int lane = 0; lane < Lanes; lane++)
             {
@@ -622,13 +623,6 @@ public class AudioClipAssetEditor : ImportSettingsEditor
 
         int minutes = (int)(seconds / 60.0f);
         return minutes > 0 ? $"{minutes}m {seconds - minutes * 60:F1}s" : $"{seconds:F2} s";
-    }
-
-    private static string FormatBytes(ulong bytes)
-    {
-        if (bytes >= 1024 * 1024) return $"{bytes / (1024.0 * 1024.0):F1} MB";
-        if (bytes >= 1024) return $"{bytes / 1024.0:F1} KB";
-        return $"{bytes} B";
     }
 
     private static int Int(EchoObject settings, string key)
