@@ -234,18 +234,36 @@ public class AssetDatabaseTests : EditorTestHarness
     }
 
     [Fact]
-    public void DeletingMetaFile_MintsNewGuid_OnReopen()
+    public void DeletingMetaFile_KeepsTheGuid_OnReopen()
     {
-        // The .meta is the source of truth for an asset's stable identity. Losing it (e.g. not
-        // committed to version control) means the asset gets a fresh GUID and references break.
+        // The asset index still knows the file, so a .meta deleted by mistake comes back with the same GUID.
         Guid original = CreateScene("S.scene");
         File.Delete(AssetAbsolutePath("S.scene.meta"));
 
         ReopenDatabase();
 
-        Guid regenerated = Assets.PathToGuid("S.scene");
-        Assert.NotEqual(Guid.Empty, regenerated);
-        Assert.NotEqual(original, regenerated);
+        Assert.Equal(original, Assets.PathToGuid("S.scene"));
+        Assert.Equal(original, MetaFile.Read(AssetAbsolutePath("S.scene.meta")).Guid);
+    }
+
+    [Fact]
+    public void DeletingMetaFileAndIndex_GivesTheGuidOfItsPath_OnReopen()
+    {
+        // Losing the .meta where the index doesn't know the file either (e.g. a .meta not committed to version control)
+        // gives the file the GUID of its path. One the scan gave a .meta already had it; one created in the editor didn't.
+        Guid scanned = CreateScene("S.scene");
+        CreateMaterial("M.mat");
+        Guid createdGuid = Assets.PathToGuid("M.mat");
+        File.Delete(AssetAbsolutePath("S.scene.meta"));
+        File.Delete(AssetAbsolutePath("M.mat.meta"));
+        File.Delete(Project.MetadataDbPath);
+
+        ReopenDatabase();
+
+        Assert.Equal(MetaFile.PathGuid("S.scene"), scanned);
+        Assert.Equal(scanned, Assets.PathToGuid("S.scene"));
+        Assert.NotEqual(createdGuid, Assets.PathToGuid("M.mat"));
+        Assert.Equal(MetaFile.PathGuid("M.mat"), Assets.PathToGuid("M.mat"));
     }
 
     #endregion
@@ -419,6 +437,53 @@ public class AssetDatabaseTests : EditorTestHarness
         Assert.Equal(nameof(MetaTestImporter), entry.ImporterType);
         Assert.Equal(guid, MetaFile.Read(AssetAbsolutePath("Late.metatest.meta")).Guid);
         Assert.Equal(guid, Assets.PathToGuid("Late.metatest"));
+    }
+
+    // Each machine that finds a file without its .meta, such as on a fresh clone, must give it the same GUID.
+    [Fact]
+    public void FileFoundWithoutTheMetaItsImporterUses_GetsOneWithTheGuidOfItsPath()
+    {
+        File.WriteAllText(AssetAbsolutePath("Fresh.metatest"), "data");
+
+        Assets.Refresh();
+
+        Assert.Equal(MetaFile.PathGuid("Fresh.metatest"), MetaFile.Read(AssetAbsolutePath("Fresh.metatest.meta")).Guid);
+        Assert.Equal(MetaFile.PathGuid("Fresh.metatest"), Assets.PathToGuid("Fresh.metatest"));
+    }
+
+    // Covers an importer that starts using a .meta, whose files are tracked without one, as well as a deleted .meta.
+    [Fact]
+    public void TrackedFileThatLosesItsMeta_GetsOneKeepingItsGuid()
+    {
+        File.WriteAllText(AssetAbsolutePath("Lost.metatest"), "data");
+        MetaFile.Write(AssetAbsolutePath("Lost.metatest.meta"), MetaFile.CreateNew(nameof(MetaTestImporter)));
+        Assets.Refresh();
+        Guid guid = Assets.PathToGuid("Lost.metatest");
+        File.Delete(AssetAbsolutePath("Lost.metatest.meta"));
+
+        Assets.Refresh();
+
+        Assert.Equal(guid, MetaFile.Read(AssetAbsolutePath("Lost.metatest.meta")).Guid);
+        Assert.Equal(guid, Assets.PathToGuid("Lost.metatest"));
+    }
+
+    // A file copied with its .meta outside the editor shares its GUID; the copy's new one must not depend on the machine.
+    [Fact]
+    public void FileCopiedWithItsMeta_GetsTheGuidOfItsPath()
+    {
+        File.WriteAllText(AssetAbsolutePath("Original.metatest"), "data");
+        MetaFile.Write(AssetAbsolutePath("Original.metatest.meta"), MetaFile.CreateNew(nameof(MetaTestImporter)));
+        Assets.Refresh();
+        Guid original = Assets.PathToGuid("Original.metatest");
+        File.Copy(AssetAbsolutePath("Original.metatest"), AssetAbsolutePath("Copy.metatest"));
+        File.Copy(AssetAbsolutePath("Original.metatest.meta"), AssetAbsolutePath("Copy.metatest.meta"));
+        File.SetCreationTimeUtc(AssetAbsolutePath("Copy.metatest"), DateTime.UtcNow.AddMinutes(1));
+
+        Assets.Refresh();
+
+        Assert.Equal(original, Assets.PathToGuid("Original.metatest"));
+        Assert.Equal(MetaFile.PathGuid("Copy.metatest"), Assets.PathToGuid("Copy.metatest"));
+        Assert.Equal(MetaFile.PathGuid("Copy.metatest"), MetaFile.Read(AssetAbsolutePath("Copy.metatest.meta")).Guid);
     }
 
     private string WritePackageFile(string package, string pathInPackage, string content)

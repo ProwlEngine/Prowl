@@ -600,11 +600,10 @@ public class EditorAssetBackend : AssetBackend
     }
 
     /// <summary>
-    /// Gets an asset file's identity. A .meta that exists is read. A file whose importer uses one gets one created. It
-    /// keeps the GUID the file is tracked under if it had no .meta so far, and a package's file gets the GUID installing
-    /// the package gives it; any other file gets a fresh one. A file whose importer uses no .meta gets one made up and
-    /// not written: the GUID it is tracked under, so a rename keeps it, else the package's GUID for it or one derived from
-    /// its path. Either falls back to a fresh GUID if another entry already holds the one it would get.
+    /// Gets an asset file's identity. A .meta that exists is read. Otherwise the file keeps the GUID it is tracked
+    /// under, so a rename, an importer that starts using a .meta or a .meta deleted by mistake keeps it, and a file not
+    /// tracked yet gets one from <see cref="NewGuidFor"/>, so every machine gives it the same. A .meta is written only
+    /// when the file's importer uses one.
     /// </summary>
     private MetaFileData ResolveMeta(string absolutePath, string relativePath, string importerName, AssetImporter? importer, EchoObject? defaultSettings = null)
     {
@@ -612,27 +611,26 @@ public class EditorAssetBackend : AssetBackend
         if (MetaFile.Exists(absolutePath))
             return MetaFile.EnsureMeta(absolutePath, importerName, version, defaultSettings);
 
-        bool tracked = _pathToGuid.TryGetValue(relativePath, out Guid guid);
+        Guid guid = _pathToGuid.TryGetValue(relativePath, out Guid tracked) ? tracked : NewGuidFor(relativePath);
+        var meta = new MetaFileData { Guid = guid, ImporterType = importerName, ImporterVersion = version };
 
         // An importer that cannot be made is still a real one, so it is not taken to go without a .meta.
         if (importer?.UsesMetaFile != false)
         {
-            // Claimed by an importer that uses a .meta after being tracked without one. Nothing could refer to it before,
-            // but keeping its GUID spares everything keyed by it.
-            bool trackedWithoutMeta = tracked && _guidToEntry.TryGetValue(guid, out AssetEntry? entry) && ImporterOf(entry)?.UsesMetaFile == false;
-            Guid? kept = trackedWithoutMeta ? guid : !tracked && PackageGuid(relativePath) is { } package ? Unused(package) : null;
-            if (kept is not { } keep)
-                return MetaFile.EnsureMeta(absolutePath, importerName, version, defaultSettings);
-
-            var created = new MetaFileData { Guid = keep, ImporterType = importerName, ImporterVersion = version, Settings = defaultSettings };
-            MetaFile.Write(MetaFile.GetMetaPath(absolutePath), created);
-            return created;
+            meta.Settings = defaultSettings;
+            MetaFile.Write(MetaFile.GetMetaPath(absolutePath), meta);
         }
+        return meta;
+    }
 
-        if (!tracked)
-            guid = Unused(PackageGuid(relativePath) ?? MetaFile.PathGuid(relativePath)) ?? Guid.NewGuid();
-
-        return new MetaFileData { Guid = guid, ImporterType = importerName, ImporterVersion = version };
+    /// <summary>
+    /// The GUID for a file that has none yet: the one installing its package gives it, or one derived from its path,
+    /// so machines that each find the file without a .meta agree on it. A fresh GUID if another entry already holds it.
+    /// </summary>
+    private Guid NewGuidFor(string relativePath)
+    {
+        Guid derived = PackageGuid(relativePath) ?? MetaFile.PathGuid(relativePath);
+        return _guidToEntry.ContainsKey(derived) ? Guid.NewGuid() : derived;
     }
 
     /// <summary>
@@ -645,8 +643,6 @@ public class EditorAssetBackend : AssetBackend
         string inPackage = relativePath[Project.PackagesPrefix.Length..].TrimStart('/', '\\');
         return inPackage.Length > package.Length + 1 ? Packages.PackageFiles.StableGuid(package, inPackage[(package.Length + 1)..]) : null;
     }
-
-    private Guid? Unused(Guid guid) => _guidToEntry.ContainsKey(guid) ? null : guid;
 
     /// <summary>
     /// Moves an entry tracked under an importer that uses no .meta onto the importer its extension has now, such as one
@@ -663,10 +659,13 @@ public class EditorAssetBackend : AssetBackend
         return true;
     }
 
-    /// <summary>Move a file onto a brand new GUID, rewriting its .meta and registering it.</summary>
+    /// <summary>
+    /// Move a file onto a GUID of its own, rewriting its .meta and registering it. The GUID is the one
+    /// <see cref="NewGuidFor"/> gives, so machines that find the same committed copy give it the same one.
+    /// </summary>
     private void AssignFreshGuid(string absolutePath, string relativePath, string importerName, MetaFileData meta)
     {
-        var newGuid = Guid.NewGuid();
+        Guid newGuid = NewGuidFor(relativePath);
         meta.Guid = newGuid;
         MetaFile.Write(MetaFile.GetMetaPath(absolutePath), meta);
 
@@ -2504,7 +2503,7 @@ public class EditorAssetBackend : AssetBackend
                             if (!string.Equals(oldExt, newExt, StringComparison.OrdinalIgnoreCase))
                             {
                                 string newImporterName = EditorRegistries.GetImporterTypeName(newExt);
-                                // Before the entry takes the new importer, so a file that had no .meta keeps its GUID in the one it gets.
+                                // A file that had no .meta gets one if its new importer uses one, keeping its GUID.
                                 AssetImporter? newImporter = EditorRegistries.CreateImporterByName(newImporterName);
                                 try { ResolveMeta(evt.Path, relativePath, newImporterName, newImporter, newImporter?.DefaultSettings()); }
                                 catch (Exception ex) { Runtime.Debug.LogError($"Failed to read the .meta of '{relativePath}': {ex.Message}"); }

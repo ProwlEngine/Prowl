@@ -583,7 +583,7 @@ public static class TextureSpriteMeta
 
         MetaFileData meta = File.Exists(metaPath)
             ? MetaFile.Read(metaPath)
-            : MetaFile.CreateNew(nameof(TextureImporter));
+            : new MetaFileData { Guid = textureGuid, ImporterType = nameof(TextureImporter), ImporterVersion = new TextureImporter().Version };
 
         meta.Settings ??= EchoObject.NewCompound();
         WriteInto(meta.Settings, s);
