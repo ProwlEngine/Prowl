@@ -208,6 +208,7 @@ public sealed partial class PackageManagerPanel
             // The caption describes the results on screen, which stay up while the next search runs.
             // A full page means nuget.org has more: the caption says these are the best matches, not all of them.
             string popular = _galleryScheme == "nuget" ? Loc.Get("pkg.popular_on_nuget", new { count = SearchPageSize })
+                : _galleryScheme == "github" ? Loc.Get("pkg.popular_on_github", new { count = SearchPageSize })
                 : Loc.Get("pkg.popular_on_source", new { count = SearchPageSize, source = SchemeLabel(_galleryScheme) });
             string caption = _resultsQuery.Length == 0 ? popular
                 : _results.Count >= SearchPageSize ? Loc.Get("pkg.top_results", new { count = _results.Count })

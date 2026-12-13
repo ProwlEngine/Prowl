@@ -278,6 +278,30 @@ public struct Quaternion : IEquatable<Quaternion>, IFormattable
         return new Quaternion(axis.X * s, axis.Y * s, axis.Z * s, c);
     }
 
+    /// <summary>
+    /// Splits a rotation into a unit axis and an angle in radians, taking the short way round so the angle is in [0, PI].
+    /// The axis is X when the rotation is close to identity.
+    /// </summary>
+    public static void ToAxisAngle(Quaternion rotation, out Float3 axis, out float angle)
+    {
+        rotation = Normalize(rotation);
+        if (rotation.W < 0f)
+            rotation = new Quaternion(-rotation.X, -rotation.Y, -rotation.Z, -rotation.W);
+
+        float sinHalf = Maths.Sqrt(Maths.Max(0f, 1f - rotation.W * rotation.W));
+        angle = 2f * Maths.Acos(Maths.Clamp(rotation.W, -1f, 1f));
+        axis = sinHalf < 1e-6f ? Float3.UnitX : new Float3(rotation.X, rotation.Y, rotation.Z) / sinHalf;
+    }
+
+    /// <summary>Rotates <paramref name="from"/> towards <paramref name="to"/> by at most <paramref name="maxRadiansDelta"/>.</summary>
+    public static Quaternion RotateTowards(Quaternion from, Quaternion to, float maxRadiansDelta)
+    {
+        float angle = Angle(from, to);
+        if (angle <= maxRadiansDelta)
+            return to;
+        return Slerp(from, to, maxRadiansDelta / angle);
+    }
+
     /// <summary>Returns the conjugate of a quaternion.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Quaternion Conjugate(Quaternion q)

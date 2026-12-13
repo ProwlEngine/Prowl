@@ -249,8 +249,10 @@ public partial class GameObject : EngineObject, ISerializable
         }
         if (ReferenceEquals(_section, section)) return;
 
+        SceneSection? previous = _section;
         GiveFreshIdentifiersAgainst(section);
         section.Instance.JoinSection(this, section);
+        if (previous != null) NotifySectionChanged(previous);
 
         foreach (GameObject owned in OwnedRoots())
             owned.MoveTo(section);
@@ -268,6 +270,18 @@ public partial class GameObject : EngineObject, ISerializable
         world.Add(this, section);
         foreach (GameObject root in owned)
             root.MoveTo(section);
+    }
+
+    // Tells every component of this tree that it now lives in another section of the same world.
+    private void NotifySectionChanged(SceneSection previous)
+    {
+        using Scene.SceneScope active = Resources.Scene.Enter(Scene!);
+        foreach (Component comp in GetComponentsInChildren<Component>(includeInactive: true).ToList())
+        {
+            if (comp.IsDisposed) continue;
+            try { comp.OnSectionChanged(previous); }
+            catch (Exception ex) { Debug.LogException($"[{comp.GameObject.Name}/{comp.GetType().Name}] OnSectionChanged() threw", ex); }
+        }
     }
 
     // The helper roots owned by components of this tree, like a ragdoll's puppet. A list, so moving them is safe.
@@ -529,6 +543,7 @@ public partial class GameObject : EngineObject, ISerializable
         // Joining a scene last, so OnEnable sees the parent and the enabled state it has under it.
         HierarchyStateChanged();
         if (joinsScene) newScene!.Add(this);
+        else if (owned != null) NotifySectionChanged(oldSection!);
         if (owned != null)
             foreach (GameObject root in owned)
                 if (root.Parent.IsNotValid() && root.Section is { } section && !ReferenceEquals(section, newSection)) root.MoveTo(newSection!);

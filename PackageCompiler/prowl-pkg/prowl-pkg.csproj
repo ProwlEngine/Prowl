@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Prowl.PackageCompiler\Prowl.PackageCompiler.csproj" />
+    <ProjectReference Include="..\..\Anthology\Ember\Weavers\Prowl.Ember.Weavers.csproj" />
   </ItemGroup>
 
 </Project>

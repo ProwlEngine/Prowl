@@ -19,7 +19,7 @@ public enum RestoreOnOpenMode { Automatic, Manual }
 
 public readonly record struct PackageChanges(bool Reloaded, bool CompileInputs);
 
-public sealed record NewPackageOptions(string Name, string DisplayName, string Description = "", string Author = "", bool WithAssemblies = true);
+public sealed record NewPackageOptions(string Name, string DisplayName, string Description = "", string Author = "", bool WithAssemblies = true, string Version = "1.0.0");
 
 /// <summary>Changes run one at a time on a background thread. The installed list is an immutable snapshot, safe to read from the UI every frame.</summary>
 public sealed class PackageManager : IDisposable
@@ -1454,7 +1454,7 @@ public sealed class PackageManager : IDisposable
             {
                 Name = name,
                 DisplayName = string.IsNullOrWhiteSpace(options.DisplayName) ? name : options.DisplayName.Trim(),
-                Version = "0.1.0",
+                Version = PackageVersion.ParseOrNull(options.Version?.Trim()) != null ? options.Version!.Trim() : "1.0.0",
                 Description = options.Description.Trim(),
                 Author = options.Author.Trim(),
             };

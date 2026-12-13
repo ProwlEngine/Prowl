@@ -70,6 +70,8 @@ Scene, component, field, material, import settings (`importer`), prefab and grap
 - `importer Models/Gun.fbx` shows import settings and sub assets. `--values` merges dotted keys and nested JSON objects into existing settings (preserving sibling keys), validates values against importer defaults when present, and reimports. Values keep their JSON type, so pass numbers as numbers: `--values '{"animation.rigType": 2}'` (0 none, 1 generic, 2 humanoid). Animation import settings are in the prowl-animation skill.
 - `prefab create /Gun --path Prefabs/Gun`, then `prefab apply|revert|unpack|overrides --target <instance>`. `overrides` lists changed values and additions (components and objects the instance has and the prefab does not). `apply` writes both into the prefab.
 
+`package` lists the installed packages. `package --action add --name prowl.xr` adds an engine package by name (or any source, such as a git url), `--action remove` removes one. Both wait for the scripts to compile.
+
 Animation graphs are built with the `graph` command. See the prowl-animation skill.
 
 ## Play mode and testing

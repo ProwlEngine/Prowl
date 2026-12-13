@@ -544,11 +544,33 @@ public sealed class RayPaperPointer : PaperPointer
     }
 #pragma warning restore PROWLCO001
 
+    /// <summary>
+    /// Degrees the ray turns after a press before the point it presses moves. Until then it points where it pressed, so
+    /// the shake of pulling a trigger neither slides off a button nor starts a drag.
+    /// </summary>
+    public float DragAngle = 3f;
+
+    [SerializeIgnore] private bool _wasDown, _frozen;
+    [SerializeIgnore] private Ray _pressRay;
+
     public override PaperPointerKind Kind => PaperPointerKind.Ray;
+
+    protected internal override void Prepare(Scene scene)
+    {
+        if (Down && !_wasDown)
+        {
+            _pressRay = new Ray(Transform.Position, Transform.Forward);
+            _frozen = true;
+        }
+        // Held through the frame it lets go, so the release lands where the press did
+        else if (!Down && !_wasDown) _frozen = false;
+        else if (_frozen && Float3.Dot(Transform.Forward, _pressRay.Direction) < Maths.Cos(DragAngle * Maths.Deg2Rad)) _frozen = false;
+        _wasDown = Down;
+    }
 
     public override bool TryGetRay(out Ray ray)
     {
-        ray = new Ray(Transform.Position, Transform.Forward);
+        ray = _frozen ? new Ray(Transform.Position, _pressRay.Direction) : new Ray(Transform.Position, Transform.Forward);
         return true;
     }
 
