@@ -6,6 +6,7 @@ using System.Linq;
 
 using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
+using Prowl.Editor.Utils;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -497,7 +498,7 @@ public static class PackageImportDialog
             DetailRow(paper, font, "pkgimp_d_type", Loc.Get("inspector.type"), typeName);
 
             DetailRow(paper, font, "pkgimp_d_guid", Loc.Get("inspector.guid"), asset.Guid);
-            DetailRow(paper, font, "pkgimp_d_size", Loc.Get("inspector.size"), FormatSize(asset.FileSize));
+            DetailRow(paper, font, "pkgimp_d_size", Loc.Get("inspector.size"), EditorUtils.FormatFileSize(asset.FileSize));
 
             // Status with color
             string statusText = action switch
@@ -692,11 +693,4 @@ public static class PackageImportDialog
     //  Helpers
     // ================================================================
 
-    private static string FormatSize(long bytes)
-    {
-        if (bytes < 1024) return $"{bytes} B";
-        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
-        if (bytes < 1024 * 1024 * 1024) return $"{bytes / (1024.0 * 1024):F1} MB";
-        return $"{bytes / (1024.0 * 1024 * 1024):F1} GB";
-    }
 }

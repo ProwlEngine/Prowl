@@ -1198,7 +1198,7 @@ public class ProjectPanel : DockPanel
         else
         {
             paper.Box($"proj_tcsize_{id}").Height(TableRowH).Opacity(opacity).IsNotInteractable()
-                .Text(item.IsFolder || isSub ? "-" : FormatSize(item.Size), mono)
+                .Text(item.IsFolder || isSub ? "-" : EditorUtils.FormatFileSize(item.Size), mono)
                 .TextColor(isSub ? EditorTheme.InkFaint : EditorTheme.InkDim).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleRight);
         }
     }
@@ -1614,7 +1614,7 @@ public class ProjectPanel : DockPanel
             .Hovered.BackgroundColor(isSelected ? EditorTheme.Selected : EditorTheme.Hover).End()
             .HandleMultiSelect(paper, sub, _flattenedContent, globalIndex, ItemContextMenu)
             .OnDragStart(sub, (s, _) => StartItemDrag(s))
-            .Tooltip(sub.Name)
+            .OnHover(sub, (it, e) => TooltipSystem.Hover(e.Source, ItemTooltip(it)))
             .OnPostLayout((handle, rect) =>
             {
                 if (sub.Guid == Guid.Empty || sub.Guid != Selection.PingedGuid) return;
@@ -1687,7 +1687,7 @@ public class ProjectPanel : DockPanel
                 if (!it.IsFolder) return;
                 if (DropHoverTrackingActive) _dragHoverFolderNext = it.RelativePath;
             })
-            .Tooltip(item.Name)
+            .OnHover(item, (it, e) => TooltipSystem.Hover(e.Source, ItemTooltip(it)))
             .OnPostLayout((handle, rect) =>
             {
                 if (!isPinged) return;
@@ -1883,7 +1883,7 @@ public class ProjectPanel : DockPanel
             {
                 Name = fileName, RelativePath = relPath, IsFolder = false,
                 Icon = GetFileIcon(ext),
-                TypeLabel = entry?.MainAssetType?.Name ?? ext.TrimStart('.').ToUpperInvariant(),
+                TypeLabel = entry?.MainAssetType?.Name ?? UnknownFileTypeLabel(ext),
                 Guid = entry?.Guid ?? Guid.Empty, HasSubAssets = hasSubAssets,
                 Size = fileRec.Size, Modified = fileRec.Modified,
             };
@@ -1941,13 +1941,26 @@ public class ProjectPanel : DockPanel
     private string DisplayName(ContentItem item) =>
         (_showExtensions || item.IsFolder || item.IsSubAsset) ? item.Name : Path.GetFileNameWithoutExtension(item.Name);
 
-    private static string FormatSize(long bytes)
+    /// <summary>Names the type of a file that no importer recognizes, from its extension, such as "DAT file".</summary>
+    private static string UnknownFileTypeLabel(string ext) =>
+        ext.Length > 1 ? Loc.Get("project.file_type", new { ext = ext.TrimStart('.').ToUpperInvariant() }) : "";
+
+    /// <summary>Builds the hover text for an item: its name, then the type of a file or sub-asset and the size and date modified of a file.</summary>
+    private static TooltipContent ItemTooltip(ContentItem item)
     {
-        if (bytes <= 0) return "-";
-        string[] u = ["B", "KB", "MB", "GB"];
-        double s = bytes; int i = 0;
-        while (s >= 1024 && i < u.Length - 1) { s /= 1024; i++; }
-        return $"{(i == 0 ? s.ToString("0") : s.ToString("0.#"))} {u[i]}";
+        if (item.IsFolder) return new TooltipContent { Text = item.Name };
+
+        var sb = new System.Text.StringBuilder(capacity: 80);
+        if (!string.IsNullOrEmpty(item.TypeLabel))
+            sb.Append(Loc.Get("inspector.type")).Append(": ").Append(item.TypeLabel);
+        if (!item.IsSubAsset)
+        {
+            if (sb.Length > 0) sb.Append('\n');
+            sb.Append(Loc.Get("inspector.size")).Append(": ").Append(EditorUtils.FormatFileSize(item.Size));
+            if (item.Modified != default)
+                sb.Append('\n').Append(Loc.Get("project.date_modified")).Append(": ").Append(item.Modified.ToLocalTime().ToString("g"));
+        }
+        return new TooltipContent { Title = item.Name, Text = sb.ToString() };
     }
 
     private static string GetFileIcon(string ext) => EditorRegistries.GetFileIconForExtension(ext);

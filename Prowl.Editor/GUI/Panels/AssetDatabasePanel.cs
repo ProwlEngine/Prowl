@@ -6,6 +6,7 @@ using System.Text;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.Theming;
+using Prowl.Editor.Utils;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -467,15 +468,8 @@ public class AssetDatabasePanel : DockPanel
         return $"{(int)ts.TotalHours}h ago";
     }
 
-    private static string FormatBytes(long bytes)
-    {
-        if (bytes <= 0) return "-";
-        string[] u = ["B", "KB", "MB", "GB"];
-        double s = bytes;
-        int i = 0;
-        while (s >= 1024 && i < u.Length - 1) { s /= 1024; i++; }
-        return $"{(i == 0 ? s.ToString("0") : s.ToString("0.#"))} {u[i]}";
-    }
+    // Shows "-" for a size that is unknown or not loaded.
+    private static string FormatBytes(long bytes) => bytes > 0 ? EditorUtils.FormatFileSize(bytes) : "-";
 
     #endregion
 

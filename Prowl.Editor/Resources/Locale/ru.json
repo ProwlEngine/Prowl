@@ -395,6 +395,8 @@
   "project.list_view": "Список / Таблица",
   "project.tree_view": "Дерево",
   "project.sort_by": "Сортировать по",
+  "project.date_modified": "Дата изменения",
+  "project.file_type": "Файл {{ext}}",
   "project.filter": "Фильтр",
   "project.show_hidden": "Показать скрытые файлы",
   "project.group_by_type": "Группировать по типу",

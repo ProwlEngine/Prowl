@@ -395,6 +395,8 @@
   "project.list_view": "Vue liste / tableau",
   "project.tree_view": "Vue en arborescence",
   "project.sort_by": "Trier par",
+  "project.date_modified": "Date de modification",
+  "project.file_type": "Fichier {{ext}}",
   "project.filter": "Filtre",
   "project.show_hidden": "Afficher les fichiers caches",
   "project.group_by_type": "Grouper par type",

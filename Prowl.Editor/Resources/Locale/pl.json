@@ -395,6 +395,8 @@
   "project.list_view": "Widok listy / tabeli",
   "project.tree_view": "Widok drzewa",
   "project.sort_by": "Sortuj wedlug",
+  "project.date_modified": "Data modyfikacji",
+  "project.file_type": "Plik {{ext}}",
   "project.filter": "Filtr",
   "project.show_hidden": "Pokaz ukryte pliki",
   "project.group_by_type": "Grupuj wedlug typu",

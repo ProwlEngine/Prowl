@@ -12,6 +12,34 @@ namespace Prowl.Editor.Test;
 
 public class EditorUtilsTests
 {
+    public class FormatFileSizeTests
+    {
+        [Theory]
+        [InlineData(-5L, "0 B")]
+        [InlineData(0L, "0 B")]
+        [InlineData(1023L, "1023 B")]
+        [InlineData(1024L, "1.0 KB")]
+        [InlineData(13107L, "12.8 KB")]
+        [InlineData(1024L * 1024 - 1, "1.0 MB")]
+        [InlineData(1024L * 1024, "1.0 MB")]
+        [InlineData(5L * 1024 * 1024 * 1024 / 2, "2.5 GB")]
+        [InlineData(3L * 1024 * 1024 * 1024 * 1024, "3.0 TB")]
+        [InlineData(2048L * 1024 * 1024 * 1024 * 1024, "2048.0 TB")]
+        public void PicksTheLargestFittingUnit(long bytes, string expected)
+        {
+            System.Globalization.CultureInfo previous = System.Globalization.CultureInfo.CurrentCulture;
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+            try
+            {
+                Assert.Equal(expected, EditorUtils.FormatFileSize(bytes));
+            }
+            finally
+            {
+                System.Globalization.CultureInfo.CurrentCulture = previous;
+            }
+        }
+    }
+
     /// <summary>
     /// Guards every place a name the user typed becomes a folder or a file: creating a project,
     /// renaming an asset, naming a build folder or a macOS bundle, and keying the variant cache.
