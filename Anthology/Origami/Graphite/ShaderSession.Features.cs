@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -548,7 +549,7 @@ public sealed partial class ShaderSession
         {
             any = true;
             string where = m.Groups["file"].Value;
-            int line = m.Groups["line"].Success ? int.Parse(m.Groups["line"].Value) : 0;
+            int line = m.Groups["line"].Success ? int.Parse(m.Groups["line"].Value, CultureInfo.InvariantCulture) : 0;
             CodeDiagnosticSeverity sev = m.Groups["severity"].Value == "warning" ? CodeDiagnosticSeverity.Warning : severity;
             result.Add(Place(text, where == file || where.Length == 0 ? null : where, line, 0, 0, sev, m.Groups["text"].Value.Trim(), fallback));
         }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Graphite.Debugger.Trace;
@@ -144,7 +145,7 @@ internal sealed partial class ProfilerView
                 new("Name", name),
                 t != null ? new("Format", Describe.Format(t.Value.Format)) : null,
                 t != null ? new("Dimensions", $"{t.Value.Width} x {t.Value.Height}{(t.Value.ArrayLayers > 1 ? " x " + t.Value.ArrayLayers : "")}{(t.Value.Type == TextureType.TextureCube ? " (cube)" : "")}") : null,
-                t != null ? new("Mip levels", t.Value.MipLevels.ToString()) : null,
+                t != null ? new("Mip levels", t.Value.MipLevels.ToString(CultureInfo.CurrentCulture)) : null,
                 t != null ? new("Samples", t.Value.SampleCount.ToString()) : null,
                 new("Size", Style.Bytes(SizeBytes(res))),
                 t != null ? new("Usage", t.Value.Usage.ToString()) : null,
@@ -159,7 +160,7 @@ internal sealed partial class ProfilerView
             return data;
         }
 
-        TraceResourceId id = new(uint.Parse(name));
+        TraceResourceId id = new(uint.Parse(name, CultureInfo.InvariantCulture));
         RecordedResource? resource = index.Resource(id);
         data.Resource = resource;
         var contents = index.Contents(id, pass);
@@ -272,7 +273,7 @@ internal sealed partial class ProfilerView
             {
                 int o = i * data.Stride;
                 string Vec(int offset, int n) => string.Join(", ", Enumerable.Range(0, n).Select(k => Style.F(BitConverter.ToSingle(data.Vertices, o + offset + k * 4), "0.0000")));
-                rows.Add(new Row { Cells = new[] { i.ToString(), Vec(data.PositionOffset, 3), Vec(data.NormalOffset, 3), Vec(data.UvOffset, 2) }, Colors = new Color?[] { Style.InkDim } });
+                rows.Add(new Row { Cells = new[] { i.ToString(CultureInfo.CurrentCulture), Vec(data.PositionOffset, 3), Vec(data.NormalOffset, 3), Vec(data.UvOffset, 2) }, Colors = new Color?[] { Style.InkDim } });
             }
             rangeLabel = $"Rows {page * pageRows}-{Math.Min(total, (page + 1) * pageRows) - 1} of {Style.Int(total)}";
         }
@@ -285,27 +286,27 @@ internal sealed partial class ProfilerView
             flex = new[] { 0.6f, 1f, 1f, 1f, 1f };
             uint Index(int i) => data.Index32 ? BitConverter.ToUInt32(data.Indices, i * 4) : BitConverter.ToUInt16(data.Indices, i * 2);
             for (int t = page * pageRows; t < Math.Min(total, (page + 1) * pageRows); t++)
-                rows.Add(new Row { Cells = new[] { t.ToString(), Index(t * 3).ToString(), Index(t * 3 + 1).ToString(), Index(t * 3 + 2).ToString(), Style.Hex32((ulong)(t * 3 * size), 6) }, Colors = new Color?[] { Style.InkDim } });
+                rows.Add(new Row { Cells = new[] { t.ToString(CultureInfo.CurrentCulture), Index(t * 3).ToString(CultureInfo.CurrentCulture), Index(t * 3 + 1).ToString(CultureInfo.CurrentCulture), Index(t * 3 + 2).ToString(CultureInfo.CurrentCulture), Style.Hex32((ulong)(t * 3 * size), 6) }, Colors = new Color?[] { Style.InkDim } });
             rangeLabel = $"Rows {page * pageRows}-{Math.Min(total, (page + 1) * pageRows) - 1} of {Style.Int(total)}";
         }
         else
         {
-            byte[] bytes = (key.StartsWith("vb:") ? data.Vertices : key.StartsWith("ib:") ? data.Indices : data.Bytes) ?? Array.Empty<byte>();
+            byte[] bytes = (key.StartsWith("vb:", StringComparison.Ordinal) ? data.Vertices : key.StartsWith("ib:", StringComparison.Ordinal) ? data.Indices : data.Bytes) ?? Array.Empty<byte>();
             total = (bytes.Length + 15) / 16;
             page = Math.Clamp(page, 0, Math.Max(0, (total - 1) / pageRows));
-            string interp = key.StartsWith("ib:") ? (data.Index32 ? "u32" : "u16") : key.StartsWith("vb:") ? "f32" : "u32";
+            string interp = key.StartsWith("ib:", StringComparison.Ordinal) ? (data.Index32 ? "u32" : "u16") : key.StartsWith("vb:", StringComparison.Ordinal) ? "f32" : "u32";
             head = new[] { "Offset", "Bytes", "As " + interp };
             flex = new[] { 0.6f, 2.4f, 1.6f };
             for (int line = page * pageRows; line < Math.Min(total, (page + 1) * pageRows); line++)
             {
                 int start = line * 16, len = Math.Min(16, bytes.Length - start);
-                string hex = string.Join("  ", Enumerable.Range(0, 4).Select(g => string.Join(" ", Enumerable.Range(g * 4, 4).Where(b => b < len).Select(b => bytes[start + b].ToString("X2")))).Where(s => s.Length > 0));
+                string hex = string.Join("  ", Enumerable.Range(0, 4).Select(g => string.Join(" ", Enumerable.Range(g * 4, 4).Where(b => b < len).Select(b => bytes[start + b].ToString("X2", CultureInfo.CurrentCulture)))).Where(s => s.Length > 0));
                 List<string> values = new();
                 if (interp == "u16")
-                    for (int b = 0; b + 1 < len; b += 2) values.Add(BitConverter.ToUInt16(bytes, start + b).ToString());
+                    for (int b = 0; b + 1 < len; b += 2) values.Add(BitConverter.ToUInt16(bytes, start + b).ToString(CultureInfo.CurrentCulture));
                 else
                     for (int b = 0; b + 3 < len; b += 4)
-                        values.Add(interp == "f32" ? Style.F(BitConverter.ToSingle(bytes, start + b), "G4") : BitConverter.ToUInt32(bytes, start + b).ToString());
+                        values.Add(interp == "f32" ? Style.F(BitConverter.ToSingle(bytes, start + b), "G4") : BitConverter.ToUInt32(bytes, start + b).ToString(CultureInfo.CurrentCulture));
                 rows.Add(new Row { Cells = new[] { Style.Hex32((ulong)start, 6), hex, string.Join("  ", values) }, Colors = new Color?[] { Style.InkDim, Style.Ink, Style.RawValue } });
             }
             rangeLabel = bytes.Length == 0 ? "No captured contents" : $"Bytes {Style.Hex32((ulong)(page * pageRows * 16), 6)}-{Style.Hex32((ulong)Math.Min(bytes.Length, (page + 1) * pageRows * 16) - 1, 6)}";

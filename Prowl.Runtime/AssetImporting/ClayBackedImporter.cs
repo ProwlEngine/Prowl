@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -305,7 +306,7 @@ internal static class ClayBackedImporter
             var key = (renderer.GameObject.Parent, match.Groups[1].Value);
             if (!groups.TryGetValue(key, out var group))
                 groups[key] = group = [];
-            group.Add((int.Parse(match.Groups[2].Value), renderer));
+            group.Add((int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture), renderer));
         }
 
         foreach (((GameObject? _, string name), var group) in groups)

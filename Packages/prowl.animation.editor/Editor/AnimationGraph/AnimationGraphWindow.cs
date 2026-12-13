@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 
 using Prowl.Editor.Core;
@@ -771,11 +772,11 @@ public class AnimationGraphWindow : GraphWindow<AnimationGraphWindow, GraphNodeR
     {
         NodeValueKind.Flag when parameter.Trigger => "trigger",
         NodeValueKind.Flag => parameter.Flag ? "true" : "false",
-        NodeValueKind.Integer => parameter.Integer.ToString(),
+        NodeValueKind.Integer => parameter.Integer.ToString(CultureInfo.CurrentCulture),
         NodeValueKind.Vector => $"{parameter.Vector.X:0.##}, {parameter.Vector.Y:0.##}, {parameter.Vector.Z:0.##}",
         NodeValueKind.Id => parameter.Text,
         NodeValueKind.Target => "",
-        _ => parameter.Number.ToString("0.###"),
+        _ => parameter.Number.ToString("0.###", CultureInfo.CurrentCulture),
     };
 
     /// <summary>A parameter in the inspector. Its name and type are fixed once made; the default is not.</summary>
@@ -1049,8 +1050,8 @@ public class AnimationGraphAssetEditor : AssetImporterEditor
         if (graph.IsNotValid()) return;
 
         EditorGUI.SectionHeader(paper, $"{id}_h", "Summary", first: true);
-        Line(paper, font, m, $"{id}_nodes", "Nodes", graph!.Nodes.Count.ToString());
-        Line(paper, font, m, $"{id}_params", "Parameters", graph.Parameters.Count.ToString());
+        Line(paper, font, m, $"{id}_nodes", "Nodes", graph!.Nodes.Count.ToString(CultureInfo.CurrentCulture));
+        Line(paper, font, m, $"{id}_params", "Parameters", graph.Parameters.Count.ToString(CultureInfo.CurrentCulture));
         Line(paper, font, m, $"{id}_root", "Output", RootName(graph));
 
         if (graph.Parameters.Count == 0) return;

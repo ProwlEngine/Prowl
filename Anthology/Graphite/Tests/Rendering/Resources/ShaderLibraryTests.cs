@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 
 using Prowl.Graphite.ShaderDef;
@@ -15,7 +16,7 @@ public class ShaderLibraryTests
 
         Assert.NotNull(ShaderLibrary.Get($"{ShaderLibrary.Prefix}Fallback.shader"));
         Assert.Null(ShaderLibrary.Get($"{ShaderLibrary.Prefix}Data/Dfg.bin"));
-        Assert.DoesNotContain(ShaderLibrary.Names, name => name.EndsWith(".bin"));
+        Assert.DoesNotContain(ShaderLibrary.Names, name => name.EndsWith(".bin", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -1,6 +1,8 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Globalization;
+
 namespace Prowl.Echo;
 
 public sealed partial class EchoObject
@@ -114,7 +116,7 @@ public sealed partial class EchoObject
         // Compare existing elements
         for (int i = 0; i < minLen; i++)
         {
-            string childPath = string.IsNullOrEmpty(path) ? i.ToString() : $"{path}/{i}";
+            string childPath = string.IsNullOrEmpty(path) ? i.ToString(CultureInfo.InvariantCulture) : $"{path}/{i}";
             CompareRecursive(fromList[i], toList[i], childPath, operations);
         }
 

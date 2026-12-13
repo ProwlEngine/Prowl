@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.Graphite.ShaderDef;
 using Prowl.Vector;
@@ -769,7 +770,7 @@ public sealed partial class Shader
     {
         System.Text.StringBuilder defines = new();
         foreach (string define in shading.Defines)
-            defines.Append($"#define {define}\n");
+            defines.Append(CultureInfo.InvariantCulture, $"#define {define}\n");
         if (shading.LightWraps)
             defines.Append("#define PBR_LIGHT_WRAPS true\n");
         bool packs = shading.DefinesPack;

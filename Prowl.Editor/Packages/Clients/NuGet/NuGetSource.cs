@@ -320,7 +320,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
             {
                 if (name.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase)) return ".nuspec";
                 string stem = name.ToLowerInvariant();
-                bool wanted = stem.StartsWith("readme") || stem.StartsWith("license") || stem.StartsWith("notice");
+                bool wanted = stem.StartsWith("readme", StringComparison.Ordinal) || stem.StartsWith("license", StringComparison.Ordinal) || stem.StartsWith("notice", StringComparison.Ordinal);
                 return wanted && !named.Values.Contains(name, StringComparer.OrdinalIgnoreCase) ? name : null;
             }
 

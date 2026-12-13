@@ -125,7 +125,7 @@ public class AssetRobustnessTests : EditorTestHarness
             for (int i = 0; i < 50 && !seen; i++)
             {
                 Thread.Sleep(50);
-                seen = watcher.DrainEvents(force: true).Any(e => e.Path.EndsWith("a.txt"));
+                seen = watcher.DrainEvents(force: true).Any(e => e.Path.EndsWith("a.txt", StringComparison.Ordinal));
             }
             Assert.True(seen);
         }
@@ -156,7 +156,7 @@ public class AssetRobustnessTests : EditorTestHarness
             for (int i = 0; i < 50 && !seen; i++)
             {
                 Thread.Sleep(50);
-                seen = watcher.DrainEvents(force: true).Any(e => e.Path.EndsWith("b.txt"));
+                seen = watcher.DrainEvents(force: true).Any(e => e.Path.EndsWith("b.txt", StringComparison.Ordinal));
             }
             Assert.True(seen);
         }

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace Prowl.Vector;
@@ -68,5 +69,5 @@ public struct Color32
 
     #endregion
 
-    public override readonly string ToString() => string.Format("RGBA({0}, {1}, {2}, {3})", new object[] { R, G, B, A });
+    public override readonly string ToString() => string.Format(CultureInfo.CurrentCulture, "RGBA({0}, {1}, {2}, {3})", new object[] { R, G, B, A });
 }

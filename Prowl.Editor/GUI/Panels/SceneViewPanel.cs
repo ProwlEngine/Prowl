@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Editor.Core;
@@ -317,10 +318,10 @@ public class SceneViewPanel : DockPanel
 
     // Every value the steppers move between, as the fields show them.
     private static readonly string[] s_rotateSnapLabels =
-        [.. SceneTools.RotateSnapSteps.Select(v => v.ToString(SceneTools.RotateSnapFormat))];
+        [.. SceneTools.RotateSnapSteps.Select(v => v.ToString(SceneTools.RotateSnapFormat, CultureInfo.CurrentCulture))];
     private static readonly string[] s_moveSnapLabels =
         [.. Enumerable.Range(0, 14).Select(i => SceneTools.MinMoveSnap * MathF.Pow(2, i))
-            .Where(v => v <= SceneTools.MaxMoveSnap).Select(v => v.ToString(SceneTools.MoveSnapFormat(v)))];
+            .Where(v => v <= SceneTools.MaxMoveSnap).Select(v => v.ToString(SceneTools.MoveSnapFormat(v), CultureInfo.CurrentCulture))];
 
     // Widths already measured, keyed by field and font size.
     private static readonly Dictionary<(string, float), float> s_headerFieldWidths = [];

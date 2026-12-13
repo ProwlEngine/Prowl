@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.Echo;
 using Prowl.Editor.GraphEditor;
@@ -986,21 +987,21 @@ public sealed class AnimationGraphProbe : IGraphProbe
         return parameter.Kind switch
         {
             NodeValueKind.Flag => instance.GetBool(parameter.Name) ? "true" : "false",
-            NodeValueKind.Integer => instance.GetInt(parameter.Name).ToString(),
+            NodeValueKind.Integer => instance.GetInt(parameter.Name).ToString(CultureInfo.CurrentCulture),
             NodeValueKind.Vector => Format(ParameterValue.FromVector(instance.GetVector(parameter.Name))),
             NodeValueKind.Id => instance.GetId(parameter.Name).ToString(),
             NodeValueKind.Target => "target",
-            _ => instance.GetFloat(parameter.Name).ToString("0.###"),
+            _ => instance.GetFloat(parameter.Name).ToString("0.###", CultureInfo.CurrentCulture),
         };
     }
 
     private static string Format(ParameterValue value) => value.Type switch
     {
         AnimationValueType.Bool => value.Bool ? "true" : "false",
-        AnimationValueType.Int => value.Int.ToString(),
+        AnimationValueType.Int => value.Int.ToString(CultureInfo.CurrentCulture),
         AnimationValueType.Vector => $"{value.Vector.X:0.##}, {value.Vector.Y:0.##}, {value.Vector.Z:0.##}",
         AnimationValueType.Id => value.Id.ToString(),
         AnimationValueType.Target => "target",
-        _ => value.Float.ToString("0.###"),
+        _ => value.Float.ToString("0.###", CultureInfo.CurrentCulture),
     };
 }

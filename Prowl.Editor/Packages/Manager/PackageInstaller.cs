@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -351,9 +352,9 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             return null;
         }
 
-        string backup = Path.Combine(layout.BackupFolder, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}");
+        string backup = Path.Combine(layout.BackupFolder, string.Create(CultureInfo.InvariantCulture, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}"));
         for (int n = 2; Directory.Exists(backup); n++)
-            backup = Path.Combine(layout.BackupFolder, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}-{n}");
+            backup = Path.Combine(layout.BackupFolder, string.Create(CultureInfo.InvariantCulture, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}-{n}"));
         Directory.CreateDirectory(layout.BackupFolder);
         PackageFiles.MoveDirectory(folder, backup);
         return $"Kept the old files of {name} in {backup}.";

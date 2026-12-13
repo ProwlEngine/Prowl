@@ -172,7 +172,7 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
             Packages = new() { ["prowl.ocean"] = [new ReleaseEntry { Version = hotfix, ArchiveHash = Packer.Hash(release) }] },
         });
         (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(url =>
-            url.EndsWith("index.json") ? HttpStub.Json(index) : url.EndsWith($"prowl.ocean-{hotfix}.zip") ? HttpStub.Bytes(release) : null));
+            url.EndsWith("index.json", StringComparison.Ordinal) ? HttpStub.Json(index) : url.EndsWith($"prowl.ocean-{hotfix}.zip", StringComparison.Ordinal) ? HttpStub.Bytes(release) : null));
         PackageTestBed.Run(manager.RestoreMissing());
 
         await manager.CheckForUpdatesAsync(cancel: TestContext.Current.CancellationToken);

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -1245,7 +1246,7 @@ public class ProjectPanel : DockPanel
                     .Opacity(opacity).IsNotInteractable()
                     .BackgroundColor(EditorTheme.Selected)
                     .BorderColor(Color.FromArgb(77, EditorTheme.Purple400)).BorderWidth(1)
-                    .Text(hasSubs ? item.Subs.Count.ToString() : "sub", semi)
+                    .Text(hasSubs ? item.Subs.Count.ToString(CultureInfo.CurrentCulture) : "sub", semi)
                     .TextColor(EditorTheme.AccentText)
                     .FontSize(hasSubs ? 11f : 10f).Alignment(TextAlignment.MiddleCenter);
             }
@@ -1410,7 +1411,7 @@ public class ProjectPanel : DockPanel
                     string absPath = Project.Current!.GetAbsolutePath(sel.RelativePath);
                     if (Directory.Exists(absPath))
                         db.DeleteAssetFolder(sel.RelativePath);
-                    if (_currentFolder == sel.RelativePath || _currentFolder.StartsWith(sel.RelativePath + "/"))
+                    if (_currentFolder == sel.RelativePath || _currentFolder.StartsWith(sel.RelativePath + "/", StringComparison.Ordinal))
                         _currentFolder = "";
                 }
                 else
@@ -1776,7 +1777,7 @@ public class ProjectPanel : DockPanel
                     paper.Box("sbico").Width(11).Height(17).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                         .Icon(paper, expanded ? EditorIcons.ChevronDown_I : EditorIcons.LayerGroup_I, Color.White, size: 10f);
                     paper.Box("sbn").Width(UnitValue.Auto).Height(17).Margin(0, UnitValue.StretchOne).IsNotInteractable()
-                        .Text(item.Subs.Count.ToString(), EditorTheme.FontBold ?? font).TextColor(Color.White)
+                        .Text(item.Subs.Count.ToString(CultureInfo.CurrentCulture), EditorTheme.FontBold ?? font).TextColor(Color.White)
                         .FontSize(9.5f).Alignment(TextAlignment.MiddleCenter);
                 }
             }
@@ -1947,7 +1948,7 @@ public class ProjectPanel : DockPanel
         string[] u = ["B", "KB", "MB", "GB"];
         double s = bytes; int i = 0;
         while (s >= 1024 && i < u.Length - 1) { s /= 1024; i++; }
-        return $"{(i == 0 ? s.ToString("0") : s.ToString("0.#"))} {u[i]}";
+        return $"{(i == 0 ? s.ToString("0", CultureInfo.CurrentCulture) : s.ToString("0.#", CultureInfo.CurrentCulture))} {u[i]}";
     }
 
     private static string GetFileIcon(string ext) => EditorRegistries.GetFileIconForExtension(ext);

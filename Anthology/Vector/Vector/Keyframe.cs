@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Globalization;
 
 namespace Prowl.Vector;
 
@@ -180,5 +181,5 @@ public struct Keyframe : IEquatable<Keyframe>, IComparable<Keyframe>
     public static bool operator !=(Keyframe left, Keyframe right) => !left.Equals(right);
 
     /// <inheritdoc/>
-    public override readonly string ToString() => Time.ToString() + ": " + Value4.ToString() + " (" + Interpolation.ToString() + ")";
+    public override readonly string ToString() => Time.ToString(CultureInfo.CurrentCulture) + ": " + Value4.ToString() + " (" + Interpolation.ToString() + ")";
 }

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
@@ -109,7 +110,7 @@ public abstract class ChartCore<TSelf, T> where TSelf : ChartCore<TSelf, T>
         _paper.SetElementStorage(_containerEl, HiddenKeyPrefix + key, hidden);
     }
 
-    protected string FormatValue(double v) => _valueFormatter != null ? _valueFormatter(v) : v.ToString("0.###");
+    protected string FormatValue(double v) => _valueFormatter != null ? _valueFormatter(v) : v.ToString("0.###", CultureInfo.CurrentCulture);
 
     protected Color RampColor(int ordinal, int depth = 0)
     {

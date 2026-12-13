@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.Echo;
 using Prowl.Editor.GUI;
@@ -43,7 +44,7 @@ internal sealed class AnimationImportTab : ModelImportTab
         return state;
     }
 
-    public override string? Badge(AssetEntry entry) => CountClips(entry) is > 0 and int count ? count.ToString() : null;
+    public override string? Badge(AssetEntry entry) => CountClips(entry) is > 0 and int count ? count.ToString(CultureInfo.CurrentCulture) : null;
 
     public override bool OpensFirst(AssetEntry entry) => CountClips(entry) > 0 || FindAvatar(entry).IsValid();
 
@@ -137,12 +138,12 @@ internal sealed class AnimationImportTab : ModelImportTab
 
         EditorGUI.Row(paper, $"{id}_rigBones", "Bones", () =>
             paper.Box($"{id}_rigBones_v").Height(m.RowHeight).IsNotInteractable()
-                .Text((avatar!.Skeleton?.BoneCount ?? 0).ToString(), font).TextColor(EditorTheme.Ink400)
+                .Text((avatar!.Skeleton?.BoneCount ?? 0).ToString(CultureInfo.CurrentCulture), font).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft));
 
         EditorGUI.Row(paper, $"{id}_rigChannels", "Blend Shape Channels", () =>
             paper.Box($"{id}_rigChannels_v").Height(m.RowHeight).IsNotInteractable()
-                .Text((avatar!.Skeleton?.FloatChannelCount ?? 0).ToString(), font).TextColor(EditorTheme.Ink400)
+                .Text((avatar!.Skeleton?.FloatChannelCount ?? 0).ToString(CultureInfo.CurrentCulture), font).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft));
 
         if (rigType != ModelRigType.Humanoid) return;
@@ -326,7 +327,7 @@ internal sealed class AnimationImportTab : ModelImportTab
                 table.Row()
                     .Cell(clip.Name, EditorTheme.Ink700)
                     .CellRight($"{clip.Duration:0.00}s", EditorTheme.Ink400)
-                    .CellRight(clip.FrameCount.ToString(), EditorTheme.Ink400)
+                    .CellRight(clip.FrameCount.ToString(CultureInfo.CurrentCulture), EditorTheme.Ink400)
                     .Cell(clip.Kind == AnimationClipKind.Humanoid ? "Humanoid" : "Skeletal", EditorTheme.Ink400);
             }
 

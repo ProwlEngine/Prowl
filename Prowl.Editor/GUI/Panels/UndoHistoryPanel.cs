@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI.SceneView;
@@ -73,7 +74,7 @@ public class UndoHistoryPanel : DockPanel
     }
 
     private static string Describe(UndoStepInfo step)
-        => step.OwnerNames.Count == 0 ? step.Time.ToString("HH:mm:ss") : $"{step.Time:HH:mm:ss}  {string.Join(", ", step.OwnerNames)}";
+        => step.OwnerNames.Count == 0 ? step.Time.ToString("T", CultureInfo.CurrentCulture) : $"{step.Time:T}  {string.Join(", ", step.OwnerNames)}";
 
     private static void Row(Paper paper, string id, string name, string detail, Scribe.FontFile font, bool dim, bool current, System.Action? onClick)
     {

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.PaperUI.LayoutEngine;
 using Prowl.Quill;
@@ -116,12 +117,12 @@ public sealed partial class PaperDevTools
         ElementStyle st = d._elementStyle;
         if (st != null)
         {
-            if (Convert.ToSingle(st.GetValue(GuiProp.BackdropBlur)) > 0f) return "blur";
+            if (Convert.ToSingle(st.GetValue(GuiProp.BackdropBlur), CultureInfo.InvariantCulture) > 0f) return "blur";
             if (st.GetValue(GuiProp.BoxShadow) is BoxShadow sh && sh.IsVisible) return "shadow";
             if (st.GetValue(GuiProp.BackgroundGradient) is Gradient g && g.Type != GradientType.None) return "gradient";
             if (st.GetValue(GuiProp.BackgroundImage) != null) return "image";
             if (st.GetValue(GuiProp.BackgroundColor) is Color bg && bg.A > 0f) return "box";
-            if (Convert.ToSingle(st.GetValue(GuiProp.BorderWidth)) > 0f) return "border";
+            if (Convert.ToSingle(st.GetValue(GuiProp.BorderWidth), CultureInfo.InvariantCulture) > 0f) return "border";
         }
         return ""; // pure layout container, ~no render self-cost
     }
@@ -377,20 +378,20 @@ public sealed partial class PaperDevTools
         Node n = _snap[si];
 
         SectionHeader("d_h1", "ELEMENT");
-        KeyVal("d_id", "id", n.Id.ToString(), s_text);
+        KeyVal("d_id", "id", n.Id.ToString(CultureInfo.CurrentCulture), s_text);
         KeyVal("d_kind", "layout", $"{n.Lay} / {n.Pos}", s_text);
-        KeyVal("d_layer", "layer", n.Layer.ToString(), s_text);
+        KeyVal("d_layer", "layer", n.Layer.ToString(CultureInfo.CurrentCulture), s_text);
         KeyVal("d_vis", "visible", n.Visible.ToString(), n.Visible ? s_accent2 : s_danger);
         KeyVal("d_clip", "clip", n.Scissor.ToString(), n.Scissor ? s_accent2 : s_textDim);
-        KeyVal("d_tab", "tabIndex", n.TabIndex.ToString(), s_text);
+        KeyVal("d_tab", "tabIndex", n.TabIndex.ToString(CultureInfo.CurrentCulture), s_text);
         if (!string.IsNullOrEmpty(n.Handlers)) KeyVal("d_hnd", "handlers", n.Handlers, s_accent2);
         if (!string.IsNullOrEmpty(n.Text)) KeyVal("d_txt", "text", n.Text, s_text);
 
         SectionHeader("d_h2", "LAYOUT (px)");
-        KeyVal("d_x", "x", n.X.ToString("0.#"), s_text);
-        KeyVal("d_y", "y", n.Y.ToString("0.#"), s_text);
-        KeyVal("d_w", "width", n.W.ToString("0.#"), s_text);
-        KeyVal("d_hh", "height", n.H.ToString("0.#"), s_text);
+        KeyVal("d_x", "x", n.X.ToString("0.#", CultureInfo.CurrentCulture), s_text);
+        KeyVal("d_y", "y", n.Y.ToString("0.#", CultureInfo.CurrentCulture), s_text);
+        KeyVal("d_w", "width", n.W.ToString("0.#", CultureInfo.CurrentCulture), s_text);
+        KeyVal("d_hh", "height", n.H.ToString("0.#", CultureInfo.CurrentCulture), s_text);
 
         SectionHeader("d_h3", "COMPUTED STYLES");
         for (int i = 0; i < _selStyles.Count; i++)
@@ -866,13 +867,13 @@ public sealed partial class PaperDevTools
         Node? n = inTree ? _snap[si] : null;
 
         Head("ELEMENT");
-        Row("id", _selectedId.ToString(), s_text);
+        Row("id", _selectedId.ToString(CultureInfo.CurrentCulture), s_text);
         if (n != null)
         {
             Row("layout", $"{n.Lay} / {n.Pos}", s_text);
             Row("size", $"{n.W:0} x {n.H:0} px", s_text);
             Row("position", $"{n.X:0}, {n.Y:0}", s_text);
-            Row("layer", n.Layer.ToString(), s_text);
+            Row("layer", n.Layer.ToString(CultureInfo.CurrentCulture), s_text);
             Row("visible", n.Visible.ToString(), n.Visible ? s_accent2 : s_danger);
             if (!string.IsNullOrEmpty(n.Handlers)) Row("handlers", n.Handlers, s_accent2);
         }
@@ -895,8 +896,8 @@ public sealed partial class PaperDevTools
         }
         if (n != null)
         {
-            Row("subtree elems", n.Subtree.ToString(), s_textDim);
-            Row("children", n.Kids.Count.ToString(), s_textDim);
+            Row("subtree elems", n.Subtree.ToString(CultureInfo.CurrentCulture), s_textDim);
+            Row("children", n.Kids.Count.ToString(CultureInfo.CurrentCulture), s_textDim);
         }
 
         // What it renders - an element can paint several of these at once.
@@ -910,11 +911,11 @@ public sealed partial class PaperDevTools
         if (st.GetValue(GuiProp.BackgroundColor) is Color bg && bg.A > 0f) Row("background", FormatStyle(bg), s_text);
         if (st.GetValue(GuiProp.BackgroundGradient) is Gradient g && g.Type != GradientType.None) Row("gradient", g.Type.ToString(), Col(90, 190, 200));
         if (st.GetValue(GuiProp.BackgroundImage) != null) Row("image", "yes", Col(110, 200, 130));
-        float bwid = Convert.ToSingle(st.GetValue(GuiProp.BorderWidth));
+        float bwid = Convert.ToSingle(st.GetValue(GuiProp.BorderWidth), CultureInfo.InvariantCulture);
         if (bwid > 0f) Row("border", $"{bwid:0.#}px {FormatStyle(st.GetValue(GuiProp.BorderColor))}", s_text);
         if (st.GetValue(GuiProp.Rounded) is Float4 rr && (rr.X > 0 || rr.Y > 0 || rr.Z > 0 || rr.W > 0)) Row("rounded", rr.ToString(), s_textDim);
         if (st.GetValue(GuiProp.BoxShadow) is BoxShadow shdw && shdw.IsVisible) Row("box shadow", "yes", s_warn);
-        float blur = Convert.ToSingle(st.GetValue(GuiProp.BackdropBlur));
+        float blur = Convert.ToSingle(st.GetValue(GuiProp.BackdropBlur), CultureInfo.InvariantCulture);
         if (blur > 0f) Row("backdrop blur", $"{blur:0.#}px", s_danger);
         if (h.Data._renderCommands != null) Row("custom draw", h.Data._renderCommands.Count + " cmd", s_accent2);
         if (h.Data._foregroundRenderCommands != null) Row("custom draw (fg)", h.Data._foregroundRenderCommands.Count + " cmd", s_accent2);
@@ -953,7 +954,7 @@ public sealed partial class PaperDevTools
 
             SectionHeader("in_h1", "POINTER");
             KeyVal("in_pos", "position", $"{pos.X:0}, {pos.Y:0}", s_text);
-            KeyVal("in_wheel", "wheel", _p.PointerWheel.ToString("0.##"), s_text);
+            KeyVal("in_wheel", "wheel", _p.PointerWheel.ToString("0.##", CultureInfo.CurrentCulture), s_text);
             KeyVal("in_move", "moving", _p.IsPointerMoving.ToString(), s_text);
             KeyVal("in_lmb", "left", _p.IsPointerDown(PaperMouseBtn.Left).ToString(), _p.IsPointerDown(PaperMouseBtn.Left) ? s_accent2 : s_textDim);
             KeyVal("in_rmb", "right", _p.IsPointerDown(PaperMouseBtn.Right).ToString(), _p.IsPointerDown(PaperMouseBtn.Right) ? s_accent2 : s_textDim);

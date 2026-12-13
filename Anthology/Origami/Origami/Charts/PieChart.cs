@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.OrigamiUI;
@@ -155,7 +156,7 @@ public sealed class PieChart<T> : ChartCore<PieChart<T>, T>
 
     private static float Radius(float w, float h) => MathF.Max(1f, 0.5f * MathF.Min(w, h) - RadiusInset);
 
-    private static string Percent(Slice s) => (s.Fraction * 100d).ToString("0.#") + "%";
+    private static string Percent(Slice s) => (s.Fraction * 100d).ToString("0.#", CultureInfo.CurrentCulture) + "%";
 
     private int HitTest(float cx, float cy, float outer, Float2 pointer)
     {

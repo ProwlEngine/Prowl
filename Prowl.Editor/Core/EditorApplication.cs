@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -913,7 +914,7 @@ public partial class EditorApplication : Game
         float rectPadX = 10f, dot = 8f;
 
         int fps = s_dispFps;
-        string fpsNum = fps.ToString();
+        string fpsNum = fps.ToString(CultureInfo.CurrentCulture);
         string msText = $"{s_dispMs:F1}ms";
         System.Drawing.Color dotColor = fps >= 50 ? EditorTheme.Green400 : (fps >= 25 ? EditorTheme.Amber400 : EditorTheme.Red400);
 
@@ -1118,7 +1119,7 @@ public partial class EditorApplication : Game
                 paper.Box(id + "_i").Width(14).Height(sh).Margin(0, 3, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
                     .Icon(paper, icon, color, size: 12f);
                 paper.Box(id + "_t").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
-                    .Text(n.ToString(), font).TextColor(dim).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleLeft);
+                    .Text(n.ToString(CultureInfo.CurrentCulture), font).TextColor(dim).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleLeft);
             }
         }
 
@@ -1179,7 +1180,7 @@ public partial class EditorApplication : Game
             using (paper.Row("sb_stats").Height(sh).Padding(pad, 0).Enter())
             {
                 long memMb = s_dispMemMb;
-                GlyphCell("sb_sel", EditorIcons.ArrowPointer, EditorTheme.Ink300, Selection.Count.ToString(), dim, Loc.Get("editor.stat_selected"));
+                GlyphCell("sb_sel", EditorIcons.ArrowPointer, EditorTheme.Ink300, Selection.Count.ToString(CultureInfo.CurrentCulture), dim, Loc.Get("editor.stat_selected"));
                 GlyphCell("sb_mem", EditorIcons.Microchip, EditorTheme.Ink300, $"{memMb} MB", dim, Loc.Get("editor.stat_memory"));
 
                 paper.Box("sb_stats_spacer");
@@ -1564,7 +1565,7 @@ public partial class EditorApplication : Game
         {
             if (path == null || EditorAssetBackend.Instance is not { } db) return;
             string rel = db.ToRelativePath(path);
-            if (!rel.EndsWith(".scene")) rel += ".scene";
+            if (!rel.EndsWith(".scene", StringComparison.Ordinal)) rel += ".scene";
 
             if (EditorSceneManager.SaveAs(scene, rel))
             {

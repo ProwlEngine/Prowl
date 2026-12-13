@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 
@@ -274,7 +275,7 @@ public class PreferencesPanel : DockPanel
                     s.TargetFrameRate = v;
                     s.Save();
                     EditorApplication.ApplyFramePacing();
-                }, s_frameRates, static v => v > 0 ? v.ToString() : "Unlimited").Show());
+                }, s_frameRates, static v => v > 0 ? v.ToString(CultureInfo.CurrentCulture) : "Unlimited").Show());
 
         EditorGUI.SettingsRow(paper, "pref_unfocused_fps", Loc.Get("pref.unfocused_frame_rate"), () =>
             EditorGUI.NumericDropdown(paper, "pref_unfocused_fps_v", Math.Max(s.UnfocusedFrameRate, 0),
@@ -283,7 +284,7 @@ public class PreferencesPanel : DockPanel
                     s.UnfocusedFrameRate = v;
                     s.Save();
                     EditorApplication.ApplyFramePacing();
-                }, s_unfocusedFrameRates, static v => v > 0 ? v.ToString() : "Same as Focused").Show());
+                }, s_unfocusedFrameRates, static v => v > 0 ? v.ToString(CultureInfo.CurrentCulture) : "Same as Focused").Show());
 
         EditorGUI.SectionHeader(paper, "pref_gen_cli", Loc.Get("pref.cli"));
         EditorGUI.SettingsToggle(paper, "pref_cli_eval", Loc.Get("pref.cli_allow_eval"), s.AllowCliEval,
@@ -437,7 +438,7 @@ public class PreferencesPanel : DockPanel
                 EditorApplication.OpenFileDialog(FileDialogMode.Save, path =>
                 {
                     if (path == null) return;
-                    if (!path.EndsWith(".prowltheme")) path += ".prowltheme";
+                    if (!path.EndsWith(".prowltheme", StringComparison.Ordinal)) path += ".prowltheme";
                     theme.ExportToFile(path);
                     Toasts.Info(Loc.Get("pref.toast_theme"), Loc.Get("pref.toast_exported", new { file = System.IO.Path.GetFileName(path) }));
                 }, filters: ["*.prowltheme"], filterLabels: [Loc.Get("pref.theme_filter")]), leftGap: 8f);

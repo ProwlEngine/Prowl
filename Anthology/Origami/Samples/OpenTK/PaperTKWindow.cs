@@ -246,7 +246,7 @@ public class PaperTKWindow : GameWindow
         string s = k.ToString();
         if (s.Length == 2 && s[0] == 'D' && s[1] >= '0' && s[1] <= '9')
             s = "Num" + s[1];
-        else if (s.StartsWith("KeyPad")) s = "Keypad" + s.Substring(6);
+        else if (s.StartsWith("KeyPad", StringComparison.Ordinal)) s = "Keypad" + s.Substring(6);
         else if (s == "Equal") s = "Equals";
         else if (s == "GraveAccent") s = "Grave";
         return Enum.TryParse<PaperKey>(s, out var pk) ? pk : PaperKey.Unknown;

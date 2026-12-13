@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.OrigamiUI;
@@ -940,7 +941,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             System.Reflection.FieldInfo field, object target, Action<object?> onChange, int depth)
         {
             var r = (RangeAttribute)attr;
-            float val = Convert.ToSingle(field.GetValue(target) ?? 0f);
+            float val = Convert.ToSingle(field.GetValue(target) ?? 0f, CultureInfo.InvariantCulture);
             var theme = Origami.Current;
             var m = theme.Metrics;
             var font = theme.Font;

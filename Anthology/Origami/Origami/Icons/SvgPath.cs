@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.Quill;
 using Prowl.Vector;
@@ -90,7 +91,7 @@ internal static class SvgPath
             if (char.IsLetter(c)) { cmd = c; i++; }
 
             bool rel = char.IsLower(cmd);
-            switch (char.ToUpper(cmd))
+            switch (char.ToUpperInvariant(cmd))
             {
                 case 'M':
                     {
@@ -187,7 +188,7 @@ internal static class SvgPath
 
             // Smooth curves (S/T) reflect only the immediately preceding curve; any other command
             // clears the reflection state so the next S/T falls back to the current point.
-            char uc = char.ToUpper(cmd);
+            char uc = char.ToUpperInvariant(cmd);
             if (uc != 'C' && uc != 'S' && uc != 'Q' && uc != 'T')
                 lastCurve = '\0';
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.InteropServices;
 
 using Silk.NET.Core;
@@ -220,9 +221,9 @@ internal unsafe partial class VkGraphicsDevice
                 $"Vulkan 1.1 is required, but '{_deviceName}' only supports {deviceApiVersion >> 22}.{(deviceApiVersion >> 12) & 0x3FF}.");
         }
 
-        _vendorName = "id:" + _physicalDeviceProperties.VendorID.ToString("x8");
+        _vendorName = "id:" + _physicalDeviceProperties.VendorID.ToString("x8", CultureInfo.InvariantCulture);
         _apiVersion = GraphicsApiVersion.Unknown;
-        _driverInfo = "version:" + _physicalDeviceProperties.DriverVersion.ToString("x8");
+        _driverInfo = "version:" + _physicalDeviceProperties.DriverVersion.ToString("x8", CultureInfo.InvariantCulture);
 
         _vk.GetPhysicalDeviceFeatures(_physicalDevice, out PhysicalDeviceFeatures supported);
         _physicalDeviceFeatures = new PhysicalDeviceFeatures

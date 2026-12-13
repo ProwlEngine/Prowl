@@ -1004,7 +1004,7 @@ public sealed class Preprocessor
     int ParseInt(string text)
     {
         string t = text.TrimEnd('u', 'U', 'l', 'L');
-        bool hex = t.StartsWith("0x") || t.StartsWith("0X"), octal = !hex && t.Length > 1 && t[0] == '0';
+        bool hex = t.StartsWith("0x", StringComparison.Ordinal) || t.StartsWith("0X", StringComparison.Ordinal), octal = !hex && t.Length > 1 && t[0] == '0';
         ulong v;
         try
         {
@@ -1213,7 +1213,7 @@ public sealed class Preprocessor
         return sb.ToString();
     }
     static bool Adjacent(Token a, Token b) => a.Line == b.Line && b.Column == a.Column + a.Text.Length;
-    static Token Int(long value) => new(TokenKind.IntConst, value.ToString(), 0, 0);
+    static Token Int(long value) => new(TokenKind.IntConst, value.ToString(CultureInfo.InvariantCulture), 0, 0);
 
     // Renders the preprocessed tokens as GLSL that keeps the source's layout, like glslang -E: a token on the same
     // source line keeps the spacing it had, a new line keeps its indentation, and a change of line that is not the

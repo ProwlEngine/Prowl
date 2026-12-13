@@ -1,6 +1,7 @@
 ﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
@@ -662,9 +663,9 @@ public class CliEditorCommandTests : EditorTestHarness
         Debug.Log("cli first");
         Debug.LogError("cli second");
 
-        JsonNode result = Ok("logs", "--since", seq.ToString())!;
+        JsonNode result = Ok("logs", "--since", seq.ToString(CultureInfo.InvariantCulture))!;
         Assert.Equal(["cli first", "cli second"], result["logs"]!.AsArray().Select(l => l!["message"]!.GetValue<string>()));
-        Assert.Single(Ok("logs", "--since", seq.ToString(), "--level", "error")!["logs"]!.AsArray());
+        Assert.Single(Ok("logs", "--since", seq.ToString(CultureInfo.InvariantCulture), "--level", "error")!["logs"]!.AsArray());
         Assert.Empty(Ok("logs", "--since", result["nextSeq"]!.ToJsonString())!["logs"]!.AsArray());
     }
 
@@ -1389,7 +1390,7 @@ public class CliApiCommandTests : EditorTestHarness
         Assert.Contains(type["members"]!.AsArray(), m => m!["signature"]!.GetValue<string>() == "public T LoadImmediate()");
 
         JsonNode member = Ok("--type", "Prowl.Runtime.Debug", "--member", "EnsureMainThread")["members"]![0]!;
-        Assert.Contains(member["parameters"]!.AsArray(), p => p!.GetValue<string>().StartsWith("member: Defaults to the calling member"));
+        Assert.Contains(member["parameters"]!.AsArray(), p => p!.GetValue<string>().StartsWith("member: Defaults to the calling member", StringComparison.Ordinal));
         Assert.Contains("main thread", member["returns"]!.GetValue<string>());
     }
 

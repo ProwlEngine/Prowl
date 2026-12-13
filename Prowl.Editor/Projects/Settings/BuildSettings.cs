@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Editor.Build;
@@ -108,7 +109,7 @@ public sealed class BuildSettings : ProjectSettingsBase
                 // Index
                 paper.Box($"bld_si_{i}")
                     .Width(20).Height(EditorTheme.RowHeight)
-                    .Text(i.ToString(), font).TextColor(EditorTheme.Ink400)
+                    .Text(i.ToString(CultureInfo.CurrentCulture), font).TextColor(EditorTheme.Ink400)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
 
                 // Enable toggle

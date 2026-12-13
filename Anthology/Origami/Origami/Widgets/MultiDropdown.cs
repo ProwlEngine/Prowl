@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 
@@ -300,6 +301,6 @@ public sealed class MultiDropdownBuilder<T>
             return sb.ToString();
         }
 
-        return string.Format(_summaryFormat, _selected.Count);
+        return string.Format(CultureInfo.CurrentCulture, _summaryFormat, _selected.Count);
     }
 }

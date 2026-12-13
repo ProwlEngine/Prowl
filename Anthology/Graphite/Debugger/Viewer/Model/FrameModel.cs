@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -191,7 +192,7 @@ internal sealed class FrameModel
 
     public static string MeshName(string bufferName)
     {
-        if (bufferName.EndsWith("_VB") || bufferName.EndsWith("_IB"))
+        if (bufferName.EndsWith("_VB", StringComparison.Ordinal) || bufferName.EndsWith("_IB", StringComparison.Ordinal))
             return bufferName[..^3];
         return bufferName;
     }

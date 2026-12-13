@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -177,7 +178,7 @@ public static partial class CliEditorCommands
             logs = entries.Select(e => new
             {
                 seq = e.Seq,
-                time = e.TimeUtc.ToString("HH:mm:ss.fff"),
+                time = e.TimeUtc.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture),
                 severity = e.Severity.ToString(),
                 message = e.Message,
                 stack = stack ? e.Stack?.ToString() : null,
@@ -1289,7 +1290,7 @@ public static partial class CliEditorCommands
         string root = Project.Current!.RootPath;
         string path = @out.Length > 0
             ? Path.GetFullPath(Path.IsPathRooted(@out) ? @out : Path.Combine(root, @out))
-            : Path.Combine(root, "Library", "Cli", "Screenshots", $"{view.ToString().ToLowerInvariant()}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
+            : Path.Combine(root, "Library", "Cli", "Screenshots", string.Create(CultureInfo.InvariantCulture, $"{view.ToString().ToLowerInvariant()}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png"));
         if (!path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) path += ".png";
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 

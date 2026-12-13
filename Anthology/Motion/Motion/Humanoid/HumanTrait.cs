@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace Prowl.Motion;
@@ -80,7 +81,7 @@ public static partial class HumanTrait
 
             string f = finger.ToLowerInvariant();
             string s = suffix.ToLowerInvariant();
-            string biped = "finger" + fingerIndex + (num == 1 ? string.Empty : (num - 1).ToString());
+            string biped = "finger" + fingerIndex + (num == 1 ? string.Empty : (num - 1).ToString(CultureInfo.InvariantCulture));
             var aliases = new List<string> { f + s, "hand" + f + num, f + num, f + "0" + num, biped };
 
             if (finger == "Little")

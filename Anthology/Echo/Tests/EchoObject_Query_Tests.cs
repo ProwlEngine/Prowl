@@ -1,6 +1,8 @@
 ﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Globalization;
+
 namespace Prowl.Echo.Test;
 
 public class EchoObject_Query_Tests
@@ -144,7 +146,7 @@ public class EchoObject_Query_Tests
         var result = method.Invoke(echo, new object?[] { "value", null });
 
         Assert.NotNull(result);
-        Assert.Equal(42f, Convert.ChangeType(result, typeof(float)));
+        Assert.Equal(42f, Convert.ChangeType(result, typeof(float), CultureInfo.InvariantCulture));
     }
 
 

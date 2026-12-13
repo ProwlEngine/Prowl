@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -198,8 +199,8 @@ public static class ExternalTools
         return new Dictionary<string, string>
         {
             ["file"] = path,
-            ["line"] = Math.Max(1, line).ToString(),
-            ["column"] = Math.Max(1, column).ToString(),
+            ["line"] = Math.Max(1, line).ToString(CultureInfo.InvariantCulture),
+            ["column"] = Math.Max(1, column).ToString(CultureInfo.InvariantCulture),
             ["dir"] = System.IO.Path.GetDirectoryName(path) ?? "",
             ["project"] = project?.RootPath ?? "",
             ["solution"] = project?.ProjectSolutionPath ?? "",

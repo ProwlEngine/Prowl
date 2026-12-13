@@ -280,7 +280,7 @@ public sealed class ScriptingShowcaseGame : StationGame
 
     private async void Paint()
     {
-        if (_paintStatus.StartsWith("painting")) return;
+        if (_paintStatus.StartsWith("painting", StringComparison.Ordinal)) return;
         _paintStatus = "painting on a worker thread";
         int seed = ++_paintSeed;
         var timer = System.Diagnostics.Stopwatch.StartNew();

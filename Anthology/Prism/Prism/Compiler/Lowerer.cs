@@ -1898,7 +1898,7 @@ public sealed partial class Lowerer
             case BufferReferenceType: sb.Append('1'); break;
             case RayQueryType: sb.Append("rq1"); break;
             case SpirvType: sb.Append("spv-t1"); break;
-            case CoopMatType cm: sb.Append(ScalarMangle(cm.Component)).Append($"1<{cm.Scope}><{cm.Rows}><{cm.Cols}><{cm.Use}>"); break;   // glslang has no letter for a reference, only the size
+            case CoopMatType cm: sb.Append(ScalarMangle(cm.Component)).Append(CultureInfo.InvariantCulture, $"1<{cm.Scope}><{cm.Rows}><{cm.Cols}><{cm.Use}>"); break;   // glslang has no letter for a reference, only the size
             default: throw new GlslParseException($"cannot mangle parameter type '{t}'");
         }
     }
@@ -8047,8 +8047,8 @@ public sealed partial class Lowerer
         var dims = new List<Expr?>();
         for (GlslType cur = t; ; )
         {
-            if (cur is ArrayType a) { dims.Add(new Literal(TokenKind.IntConst, a.Length.ToString())); cur = a.Element; }
-            else if (cur is RuntimeArrayType r) { dims.Add(new Literal(TokenKind.IntConst, outerCount.ToString())); cur = r.Element; }
+            if (cur is ArrayType a) { dims.Add(new Literal(TokenKind.IntConst, a.Length.ToString(CultureInfo.InvariantCulture))); cur = a.Element; }
+            else if (cur is RuntimeArrayType r) { dims.Add(new Literal(TokenKind.IntConst, outerCount.ToString(CultureInfo.InvariantCulture))); cur = r.Element; }
             else break;
             outerCount = 0;
         }
@@ -12179,7 +12179,7 @@ public sealed partial class Lowerer
         try
         {
             return
-                t.StartsWith("0x") || t.StartsWith("0X") ? Convert.ToUInt64(t[2..], 16) :
+                t.StartsWith("0x", StringComparison.Ordinal) || t.StartsWith("0X", StringComparison.Ordinal) ? Convert.ToUInt64(t[2..], 16) :
                 t.Length > 1 && t[0] == '0' ? Convert.ToUInt64(t, 8) :
                 ulong.Parse(t, CultureInfo.InvariantCulture);
         }

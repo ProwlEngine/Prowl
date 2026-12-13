@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -365,8 +366,8 @@ public sealed partial class GlslShaderCompiler : IShaderCompiler, IDisposable
         sb.Append("#extension GL_GOOGLE_cpp_style_line_directive : require\n");
         sb.Append(constants);
         if (shared != null)
-            sb.Append($"#line {shared.Line} \"{file}\"\n").Append(shared.Body).Append('\n');
-        sb.Append($"#line {stage.Line} \"{file}\"\n").Append(stage.Body).Append('\n');
+            sb.Append(CultureInfo.InvariantCulture, $"#line {shared.Line} \"{file}\"\n").Append(shared.Body).Append('\n');
+        sb.Append(CultureInfo.InvariantCulture, $"#line {stage.Line} \"{file}\"\n").Append(stage.Body).Append('\n');
         return sb.ToString();
     }
 

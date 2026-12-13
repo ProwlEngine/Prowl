@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace Prowl.Ember;
 
@@ -42,7 +43,7 @@ public sealed class EnumMigrator : IValueMigrator
         {
             try
             {
-                return Allocation.Replace(Enum.ToObject(_target, Convert.ChangeType(source, _underlying)));
+                return Allocation.Replace(Enum.ToObject(_target, Convert.ChangeType(source, _underlying, CultureInfo.InvariantCulture)));
             }
             catch (Exception e) when (e is OverflowException or InvalidCastException or FormatException)
             {

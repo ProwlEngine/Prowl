@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 
@@ -96,7 +97,7 @@ public class UniformBenchmarks : GraphiteBenchmark
         sb.AppendLine("layout(set = 1) uniform Model {");
         sb.AppendLine("    mat4 MatrixModel;");
         for (int i = 0; i < fields; i++)
-            sb.AppendLine($"    vec4 F{i};");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"    vec4 F{i};");
         sb.AppendLine("};");
         sb.AppendLine("in vec3 POSITION0;");
         sb.AppendLine("in vec2 UV0;");
@@ -104,7 +105,7 @@ public class UniformBenchmarks : GraphiteBenchmark
         sb.AppendLine("void main() {");
         sb.AppendLine("    vec4 sum = vec4(0.0);");
         for (int i = 0; i < fields; i++)
-            sb.AppendLine($"    sum += F{i};");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"    sum += F{i};");
         sb.AppendLine("    gl_Position = MatrixViewProjection * (MatrixModel * vec4(POSITION0, 1.0));");
         sb.AppendLine("    color = sum * ViewTint;");
         sb.AppendLine("}");

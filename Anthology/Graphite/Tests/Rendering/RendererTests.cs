@@ -169,7 +169,7 @@ public sealed class RendererTests : IDisposable
         view.Camera = new ViewCamera(new ViewLayer { View = Float4x4.Identity, Projection = RendererHarness.Projection, Position = camera });
         _renderer.SubmitFrame(new FrameDesc { Views = new[] { view } });
         _renderer.WaitForRenderThread();
-        Assert.DoesNotContain(_errors, e => e.Message.StartsWith("The frame failed"));
+        Assert.DoesNotContain(_errors, e => e.Message.StartsWith("The frame failed", StringComparison.Ordinal));
         _device.WaitForIdle();
         _device.Record(cmd => cmd.CopyTextureToBuffer(_target, _readback, 0, TextureRegion.Whole(_target, 0, 0))).Wait();
         Color32[] pixels = _device.Map<Color32>(_readback).ToArray();

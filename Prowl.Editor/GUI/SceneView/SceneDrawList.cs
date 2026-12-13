@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.Quill;
 using Prowl.Scribe;
@@ -137,7 +138,7 @@ public sealed class SceneDrawList
 
     /// <summary>Label at the midpoint of a segment, showing its length.</summary>
     public void LengthLabel(Float3 a, Float3 b, Color32 color, string format = "0.###")
-        => Label((a + b) * 0.5f, Float3.Distance(a, b).ToString(format), color);
+        => Label((a + b) * 0.5f, Float3.Distance(a, b).ToString(format, CultureInfo.CurrentCulture), color);
 
     /// <summary>A rectangle in viewport-absolute screen pixels. Used for marquee selection.</summary>
     public void ScreenRect(Float2 min, Float2 max, Color32 fill, Color32 outline, float thickness = 1f)

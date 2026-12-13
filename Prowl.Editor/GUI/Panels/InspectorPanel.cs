@@ -506,7 +506,7 @@ public class InspectorPanel : DockPanel
 
             // Last modified
             DateTime lastMod = new DateTime(entry.LastModifiedTicks, DateTimeKind.Utc).ToLocalTime();
-            Origami.Label(paper, "insp_lastmod", $"{Loc.Get("inspector.modified")}: {lastMod:yyyy-MM-dd HH:mm:ss}").Show();
+            Origami.Label(paper, "insp_lastmod", $"{Loc.Get("inspector.modified")}: {lastMod:G}").Show();
 
             // Dependencies
             if (entry.Dependencies.Length > 0)
@@ -663,7 +663,7 @@ public class InspectorPanel : DockPanel
         try
         {
             int files = Directory.GetFiles(absPath, "*", SearchOption.AllDirectories)
-                .Count(f => !f.EndsWith(".meta"));
+                .Count(f => !f.EndsWith(".meta", StringComparison.Ordinal));
             int folders = Directory.GetDirectories(absPath, "*", SearchOption.AllDirectories).Length;
             (int files, int folders) counts = (files, folders);
             s_folderCounts[relativePath] = counts;

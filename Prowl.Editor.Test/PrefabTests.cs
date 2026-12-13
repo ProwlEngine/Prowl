@@ -1866,7 +1866,7 @@ public partial class PrefabTests : EditorTestHarness
         Assert.Equal(0.0, b.Children[0].Transform.LocalPosition.X, 3);
 
         // The move belongs to the instance that made it, and to no other.
-        Assert.Contains(a.PrefabOverrides, o => o.Path.EndsWith("/$/Transform.LocalPosition"));
+        Assert.Contains(a.PrefabOverrides, o => o.Path.EndsWith("/$/Transform.LocalPosition", StringComparison.Ordinal));
         Assert.Empty(b.PrefabOverrides);
     }
 
@@ -1882,7 +1882,7 @@ public partial class PrefabTests : EditorTestHarness
         PrefabUtility.ReconcileInstance(instance);
 
         // One name override, the child's. Naming the instance is placing it, not editing the prefab.
-        Assert.Single(instance.PrefabOverrides, o => o.Path.EndsWith("/$/Name"));
+        Assert.Single(instance.PrefabOverrides, o => o.Path.EndsWith("/$/Name", StringComparison.Ordinal));
 
         PrefabUtility.RefreshAllInstances(g);
         GameObject live = EditorSceneManager.EditedWorld.Roots.First();

@@ -106,7 +106,7 @@ public static class TypeNameRegistry
                 return predefined;
 
             // Handle enum notation
-            if (n.StartsWith("e:"))
+            if (n.StartsWith("e:", StringComparison.Ordinal))
                 return ResolveEnumType(n[2..]);
 
             // Handle array notation

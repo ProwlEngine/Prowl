@@ -50,7 +50,7 @@ public partial struct Float4 : IEquatable<Float4>, IFormattable
             1 => Y,
             2 => Z,
             3 => W,
-            _ => throw new IndexOutOfRangeException(string.Format("Index must be between 0 and 3, but was {0}", index)),
+            _ => throw new IndexOutOfRangeException(string.Format(CultureInfo.CurrentCulture, "Index must be between 0 and 3, but was {0}", index)),
         };
 
         set
@@ -61,7 +61,7 @@ public partial struct Float4 : IEquatable<Float4>, IFormattable
                 case 1: Y = value; break;
                 case 2: Z = value; break;
                 case 3: W = value; break;
-                default: throw new IndexOutOfRangeException(string.Format("Index must be between 0 and 3, but was {0}", index));
+                default: throw new IndexOutOfRangeException(string.Format(CultureInfo.CurrentCulture, "Index must be between 0 and 3, but was {0}", index));
             }
         }
     }

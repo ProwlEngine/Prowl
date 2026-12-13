@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Editor.Build;
@@ -216,7 +217,7 @@ public class BuildSettingsPanel : DockPanel
                 });
 
             paper.Box($"bp_sc_{sk}_idx").Width(20).IsNotInteractable()
-                .Text(buildIndex >= 0 ? buildIndex.ToString() : "-", mono)
+                .Text(buildIndex >= 0 ? buildIndex.ToString(CultureInfo.CurrentCulture) : "-", mono)
                 .TextColor(on ? EditorTheme.Ink400 : EditorTheme.Ink300)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
 

@@ -62,13 +62,13 @@ public static class CombinedSamplerArguments
     {
         string prefix = type.StartsWith('i') || type.StartsWith('u') ? type[..1] : "";
         string rest = type[prefix.Length..];
-        if (!rest.StartsWith("sampler") || rest == "sampler" || rest == "samplerShadow")
+        if (!rest.StartsWith("sampler", StringComparison.Ordinal) || rest == "sampler" || rest == "samplerShadow")
             return null;
         string shape = rest["sampler".Length..];
-        bool shadow = shape.EndsWith("Shadow");
+        bool shadow = shape.EndsWith("Shadow", StringComparison.Ordinal);
         if (shadow)
             shape = shape[..^"Shadow".Length];
-        if (shape.Length == 0 || shape.StartsWith("Buffer"))
+        if (shape.Length == 0 || shape.StartsWith("Buffer", StringComparison.Ordinal))
             return null;
         return (prefix + "texture" + shape, shadow ? "samplerShadow" : "sampler");
     }

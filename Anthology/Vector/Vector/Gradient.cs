@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.Serialization;
 
 namespace Prowl.Vector;
@@ -52,7 +53,7 @@ public struct GradientColorKey : IEquatable<GradientColorKey>, IComparable<Gradi
     public static bool operator !=(GradientColorKey left, GradientColorKey right) => !left.Equals(right);
 
     /// <inheritdoc/>
-    public override readonly string ToString() => Time.ToString() + ": " + Color.ToString();
+    public override readonly string ToString() => Time.ToString(CultureInfo.CurrentCulture) + ": " + Color.ToString();
 }
 
 /// <summary>An opacity key on a <see cref="Gradient"/>.</summary>
@@ -91,7 +92,7 @@ public struct GradientAlphaKey : IEquatable<GradientAlphaKey>, IComparable<Gradi
     public static bool operator !=(GradientAlphaKey left, GradientAlphaKey right) => !left.Equals(right);
 
     /// <inheritdoc/>
-    public override readonly string ToString() => Time.ToString() + ": " + Alpha.ToString();
+    public override readonly string ToString() => Time.ToString(CultureInfo.CurrentCulture) + ": " + Alpha.ToString(CultureInfo.CurrentCulture);
 }
 
 /// <summary>

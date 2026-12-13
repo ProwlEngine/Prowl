@@ -1,4 +1,5 @@
 using Prowl.Prism.Compiler;
+using System.Globalization;
 
 namespace Prowl.Prism.Glsl;
 
@@ -713,7 +714,7 @@ public sealed class Parser
         value = 0;
         try
         {
-            ulong v = text.StartsWith("0x") || text.StartsWith("0X") ? Convert.ToUInt64(text[2..], 16)
+            ulong v = text.StartsWith("0x", StringComparison.Ordinal) || text.StartsWith("0X", StringComparison.Ordinal) ? Convert.ToUInt64(text[2..], 16)
                 : text.Length > 1 && text[0] == '0' ? Convert.ToUInt64(text, 8)
                 : ulong.Parse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture);
             if (v > uint.MaxValue) return false;

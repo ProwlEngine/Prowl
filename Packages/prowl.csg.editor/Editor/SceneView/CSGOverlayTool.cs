@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Editor.Core;
@@ -413,7 +414,7 @@ public sealed class CSGOverlayTool : SceneTool
     private static void StepGrid(int direction)
     {
         SceneTools.StepMoveSnap(direction);
-        SceneStatus.Flash(Loc.Get("csg.status_grid", new { size = SceneTools.MoveSnap.ToString(SceneTools.CurrentMoveSnapFormat) }));
+        SceneStatus.Flash(Loc.Get("csg.status_grid", new { size = SceneTools.MoveSnap.ToString(SceneTools.CurrentMoveSnapFormat, CultureInfo.CurrentCulture) }));
     }
 
     /// <summary>Sets the selection's operation, or in Create the operation the next brush gets.</summary>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 using Prowl.Graphite.ShaderDef;
@@ -48,7 +49,7 @@ public sealed class MobileSupportTests
                 continue;
             checkedFiles++;
             foreach (Match match in Regex.Matches(source, @"location\s*=\s*(\d+)"))
-                Assert.True(uint.Parse(match.Groups[1].Value) <= GraphiteBindings.MaterialSlotLocation, $"{name} uses location {match.Groups[1].Value}, past the {GraphiteBindings.MaterialSlotLocation} a 112 component fragment stage can read.");
+                Assert.True(uint.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) <= GraphiteBindings.MaterialSlotLocation, $"{name} uses location {match.Groups[1].Value}, past the {GraphiteBindings.MaterialSlotLocation} a 112 component fragment stage can read.");
         }
         Assert.True(checkedFiles > 0);
     }

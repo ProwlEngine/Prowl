@@ -185,7 +185,7 @@ namespace Common
 
         private void DrawText(string text, float x, float y, float height, Color32 color)
         {
-            VectorFont.DrawString(_canvas, text.ToUpper(), x, y, height, color, 2f);
+            VectorFont.DrawString(_canvas, text.ToUpperInvariant(), x, y, height, color, 2f);
         }
 
         private void DrawGroupBackground(float x, float y, float width, float height, string title)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.Json;
 
 using Prowl.Editor.Core;
@@ -123,12 +124,12 @@ public class ProjectSettingsPanel : DockPanel
             EditorRegistries.SettingsEntry e = entries[i];
             if (e.Instance == null || !e.Instance.DrawInProjectSettingsPanel) continue;
             string icon = string.IsNullOrEmpty(e.Icon) ? EditorIcons.Gear : e.Icon;
-            cats.Add((i.ToString(), e.Name, icon));
+            cats.Add((i.ToString(CultureInfo.InvariantCulture), e.Name, icon));
         }
 
         using (paper.Row("ps_root").Size(width, height).Clip().Enter())
         {
-            float side = EditorGUI.Sidebar(paper, "ps_side", [.. cats], _selectedIndex.ToString(),
+            float side = EditorGUI.Sidebar(paper, "ps_side", [.. cats], _selectedIndex.ToString(CultureInfo.InvariantCulture),
                 c => { if (int.TryParse(c, out int idx)) _selectedIndex = idx; });
             paper.Box("ps_vdiv").Width(1).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
 

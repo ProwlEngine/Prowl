@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Editor.GUI;
@@ -641,7 +642,7 @@ internal sealed class InputBindingPopup
                 .Rounded(m.Rounding).BackgroundColor(EditorTheme.Neutral200)
                 .BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
             {
-                InputBindingDisplay.Caption(paper, $"{id}_n", (i + 1).ToString());
+                InputBindingDisplay.Caption(paper, $"{id}_n", (i + 1).ToString(CultureInfo.CurrentCulture));
                 paper.Box($"{id}_t").Width(UnitValue.Auto).Height(28).Margin(0, UnitValue.StretchOne)
                     .Text(ProcessorName(proc), EditorTheme.FontSemiBold ?? EditorTheme.DefaultFont!).TextColor(EditorTheme.Ink500)
                     .FontSize(InputBindingDisplay.LabelSize + 1).Alignment(TextAlignment.MiddleLeft).IsNotInteractable();

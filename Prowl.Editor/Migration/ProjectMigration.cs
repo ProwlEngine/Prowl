@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -92,7 +93,7 @@ public static class ProjectMigration
     {
         Directory.CreateDirectory(project.BackupsPath);
         string version = project.Version.IsUnknown ? "unknown" : project.Version.ToString();
-        string zipPath = Path.Combine(project.BackupsPath, $"{project.Name}_{version}_{DateTime.Now:yyyyMMdd_HHmmss_fff}.zip");
+        string zipPath = Path.Combine(project.BackupsPath, string.Create(CultureInfo.InvariantCulture, $"{project.Name}_{version}_{DateTime.Now:yyyyMMdd_HHmmss_fff}.zip"));
 
         using ZipArchive zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
         foreach (string folder in new[] { project.AssetsPath, project.ProjectSettingsPath, project.PackagesPath })
@@ -343,14 +344,14 @@ public readonly partial record struct EngineVersion : IComparable<EngineVersion>
 
         if (LegacyPreview().Match(text) is { Success: true } legacy)
         {
-            version = new EngineVersion(1, 0, "", int.Parse(legacy.Groups[1].Value));
+            version = new EngineVersion(1, 0, "", int.Parse(legacy.Groups[1].Value, CultureInfo.InvariantCulture));
             return true;
         }
 
         Match match = VersionPattern().Match(text);
         if (!match.Success) return false;
-        version = new EngineVersion(int.Parse(match.Groups[1].Value), int.Parse(match.Groups[2].Value), match.Groups[3].Value,
-            match.Groups[4].Success ? int.Parse(match.Groups[4].Value) : 0);
+        version = new EngineVersion(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture), match.Groups[3].Value,
+            match.Groups[4].Success ? int.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture) : 0);
         return true;
     }
 

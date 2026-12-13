@@ -1,6 +1,8 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Globalization;
+
 namespace Prowl.Echo.Formatters;
 
 public sealed class AnyObjectFormat : ISerializationFormat
@@ -292,19 +294,19 @@ public sealed class AnyObjectFormat : ISerializationFormat
             return value.TagType switch
             {
                 EchoType.Null => null,
-                EchoType.Byte => Convert.ChangeType(value.ByteValue, targetType),
-                EchoType.SByte => Convert.ChangeType(value.SByteValue, targetType),
-                EchoType.Short => Convert.ChangeType(value.ShortValue, targetType),
-                EchoType.UShort => Convert.ChangeType(value.UShortValue, targetType),
-                EchoType.Int => Convert.ChangeType(value.IntValue, targetType),
-                EchoType.UInt => Convert.ChangeType(value.UIntValue, targetType),
-                EchoType.Long => Convert.ChangeType(value.LongValue, targetType),
-                EchoType.ULong => Convert.ChangeType(value.ULongValue, targetType),
-                EchoType.Float => Convert.ChangeType(value.FloatValue, targetType),
-                EchoType.Double => Convert.ChangeType(value.DoubleValue, targetType),
-                EchoType.Decimal => Convert.ChangeType(value.DecimalValue, targetType),
-                EchoType.Bool => Convert.ChangeType(value.BoolValue, targetType),
-                EchoType.String => Convert.ChangeType(value.StringValue, targetType),
+                EchoType.Byte => Convert.ChangeType(value.ByteValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.SByte => Convert.ChangeType(value.SByteValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.Short => Convert.ChangeType(value.ShortValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.UShort => Convert.ChangeType(value.UShortValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.Int => Convert.ChangeType(value.IntValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.UInt => Convert.ChangeType(value.UIntValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.Long => Convert.ChangeType(value.LongValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.ULong => Convert.ChangeType(value.ULongValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.Float => Convert.ChangeType(value.FloatValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.Double => Convert.ChangeType(value.DoubleValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.Decimal => Convert.ChangeType(value.DecimalValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.Bool => Convert.ChangeType(value.BoolValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.String => Convert.ChangeType(value.StringValue, targetType, CultureInfo.InvariantCulture),
                 EchoType.ByteArray => targetType == typeof(byte[]) ? value.ByteArrayValue :
                                      throw new InvalidCastException($"Cannot convert byte array to {targetType}"),
                 _ => throw new NotSupportedException($"Cannot deserialize {value.TagType} as {targetType}")

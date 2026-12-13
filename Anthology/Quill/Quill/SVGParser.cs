@@ -580,7 +580,7 @@ public class SvgPathElement : SvgElement
     public override string ToString()
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"<{Tag} Depth={Depth} Attributes='{Attributes.Count}' Children='{Children.Count}'>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"<{Tag} Depth={Depth} Attributes='{Attributes.Count}' Children='{Children.Count}'>");
         foreach (DrawCommand command in DrawCommands)
             sb.AppendLine(command.ToString());
         return sb.ToString();
@@ -608,10 +608,10 @@ public struct DrawCommand
     {
         var sb = new StringBuilder();
         string relativeString = Relative ? " relative" : "";
-        sb.Append($"{Type}{relativeString}:");
+        sb.Append(CultureInfo.InvariantCulture, $"{Type}{relativeString}:");
         if (Param != null)
             foreach (float para in Param)
-                sb.Append($"{para} ");
+                sb.Append(CultureInfo.InvariantCulture, $"{para} ");
 
         return sb.ToString();
     }

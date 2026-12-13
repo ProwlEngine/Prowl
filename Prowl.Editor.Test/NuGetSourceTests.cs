@@ -248,7 +248,7 @@ public sealed class NuGetSourceTests : IDisposable
         await Assert.ThrowsAsync<PackageException>(() => source.ResolveAsync("nuget:acme.lib", null, CancellationToken.None));
         await Assert.ThrowsAsync<PackageException>(() => source.FetchAsync(new ResolvedPackage("nuget", "nuget:acme.lib", "2.0.0", "2.0.0"), new MemoryStream(), null, CancellationToken.None));
 
-        Assert.DoesNotContain(pub.Seen, url => url.EndsWith(".nupkg"));
+        Assert.DoesNotContain(pub.Seen, url => url.EndsWith(".nupkg", StringComparison.Ordinal));
     }
 
     [Fact]
