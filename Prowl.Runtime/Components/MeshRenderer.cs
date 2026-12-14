@@ -154,7 +154,7 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastR
     /// <summary>
     /// Raycast against this renderer's mesh in world space.
     /// </summary>
-    public bool Raycast(Ray worldRay, out float distance) => RaycastMesh(Transform, Mesh, worldRay, out distance);
+    public bool Raycast(Ray worldRay, out float distance) => RaycastMesh(Transform, DrawnMesh, worldRay, out distance);
 
     /// <summary>Casts a world ray at a mesh drawn at a transform, the distance in world units.</summary>
     internal static bool RaycastMesh(Transform transform, Mesh? mesh, Ray worldRay, out float distance)

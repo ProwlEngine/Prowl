@@ -66,9 +66,6 @@ public sealed class CSGBrush : Component
 
     public CSGBrushFlags Flags;
 
-    /// <summary>Hidden in the editor's viewport. It still shapes the model and is never hidden in a game.</summary>
-    public bool HiddenInEditor;
-
     /// <summary>The pivot was placed on purpose. Otherwise the editor keeps it at the centre of the shape.</summary>
     [HideInInspector] public bool CustomPivot;
 
