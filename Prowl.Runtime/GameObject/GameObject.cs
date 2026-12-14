@@ -470,7 +470,8 @@ public partial class GameObject : EngineObject, ISerializable
 
         Scene? newScene = newParent.IsValid() ? newParent.Scene : world;
         bool joinsScene = newScene.IsValid() && !ReferenceEquals(newScene, world);
-        if (joinsScene && newParent!.Section is { } joining) GiveFreshIdentifiersAgainst(joining);
+		// Shouldnt be required? But if collisions occur then this needs to be brought back, issue is that its slow, and scales poorly
+		//if (joinsScene && newParent!.Section is { } joining) GiveFreshIdentifiersAgainst(joining);
 
         // Section follows the root: becoming a child leaves the section's roots, becoming a root keeps the section it was in.
         SceneSection? oldSection = world.IsValid() ? Section : null;
