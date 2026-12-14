@@ -122,6 +122,7 @@ public class TerrainComponent : Component, IRenderSync
 
         if (Material.IsValid() && Material.GpuMaterialOf(Material) is { } material && !ReferenceEquals(_surface.Material, material))
             _surface.Material = material;
+        _surface.ViewFlags = RenderableState.ViewFlagsFor(GameObject);
         _surface.LodQuality = Math.Max(LODQuality, 1.5);
         _surface.Brush = BrushVisible && BrushRadius > 0
             ? new TerrainBrushOverlay(new Double2(terrain.Position.X + BrushPosition.X * data.Size, terrain.Position.Z + BrushPosition.Y * data.Size), BrushRadius * data.Size, BrushFalloff, new Float3(0.2f, 0.8f, 0.6f))

@@ -128,11 +128,11 @@ public sealed class OceanUnderwater : RenderFeature, IDisposable
         _fogless = null;
     }
 
-    // Under the sea this pass fogs the view, so the volumetric fog stands aside there
-    private readonly Func<Double3, bool> _below;
+    // Under the sea this pass fogs the view, so the volumetric fog stands aside there, unless the view leaves the water out
+    private readonly Func<FeatureView, bool> _below;
     private RenderWorld? _fogless;
 
-    private bool Below(Double3 camera) => camera.Y < _seaLevel;
+    private bool Below(FeatureView view) => _enabledSnapshot && view.Position.Y < _seaLevel && (_viewFlagsSnapshot & RenderableFlagsExtensions.HiddenIn(view.Kind)) == 0;
 
     public override void Extract()
     {

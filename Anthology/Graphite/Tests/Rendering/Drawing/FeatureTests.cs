@@ -884,13 +884,43 @@ public sealed class FeatureTests : IDisposable
         AssertAll(new Float3(0, 0, 1), pixels, Inside(2, 2));
     }
 
+    private sealed class OneItem(GpuMesh mesh, Material material) : RenderProvider
+    {
+        public override void Cull(in ProviderView view, DrawItemSink sink)
+            => sink.Add(mesh, 0, material, new DrawItem { Transform = Double4x4.CreateTranslation(new Double3(-2, -2, 10)) * Double4x4.CreateScale(0.25), Custom0 = new Float4(1, 0, 0, 1) });
+    }
+
+    [Fact]
+    public void ASceneViewHiddenProvider_DrawsInGameViewsOnly()
+    {
+        _world.Providers.Add(new OneItem(_quad, ObjectColor()) { ViewFlags = RenderableFlags.SceneViewHidden });
+        AssertAll(new Float3(1, 0, 0), Frame(View()), Inside(-2, -2));
+
+        RenderView scene = View();
+        scene.Kind = ViewKind.SceneView;
+        AssertAll(new Float3(0, 0, 0), Frame(scene), Inside(-2, -2));
+    }
+
+    [Fact]
+    public void ASceneViewHiddenFeature_IsLeftOutOfSceneViewsOnly()
+    {
+        Named feature = new("hidden", RenderSlot.AfterOpaques) { ViewFlags = RenderableFlags.SceneViewHidden };
+        feature.Snapshot();
+        List<RenderFeature> selected = new();
+
+        FeatureSelection.Select(selected, _renderer.Frame.BuiltIns, [feature], [], new FeatureView(new ViewDesc { Kind = ViewKind.Game, World = _world }, 1, 1));
+        Assert.Contains(feature, selected);
+        FeatureSelection.Select(selected, _renderer.Frame.BuiltIns, [feature], [], new FeatureView(new ViewDesc { Kind = ViewKind.SceneView, World = _world }, 1, 1));
+        Assert.DoesNotContain(feature, selected);
+    }
+
     [Fact]
     public void ASuppressedGroup_IsLeftOutWhileItsTestHolds()
     {
         Named sky = new("sky", RenderSlot.Sky, group: FeatureGroup.Sky);
         sky.Snapshot();
         bool under = true;
-        Func<Double3, bool> where = _ => under;
+        Func<FeatureView, bool> where = _ => under;
         _world.Suppress(FeatureGroup.Sky, where);
         List<RenderFeature> selected = new();
         FeatureView view = new(new ViewDesc { Kind = ViewKind.Game, World = _world }, 1, 1);
@@ -906,6 +936,34 @@ public sealed class FeatureTests : IDisposable
         _world.Unsuppress(FeatureGroup.Sky, where);
         FeatureSelection.Select(selected, _renderer.Frame.BuiltIns, [sky], [], view);
         Assert.Contains(sky, selected);
+    }
+
+    [Fact]
+    public void ASceneViewHiddenOcean_LeavesTheFogToSceneViewsUnderIt()
+    {
+        OceanFeature ocean = new(_renderer, 16) { SeaLevel = 5 };
+        OceanSurface surface = new(_renderer, ocean);
+        OceanUnderwater underwater = new(_renderer, surface) { ViewFlags = RenderableFlags.SceneViewHidden };
+        _owned.AddRange([underwater, surface, ocean]);
+        _world.Features.Add(underwater);
+        underwater.Snapshot();
+        underwater.Extract();
+        Named fog = new("fog", RenderSlot.AfterPrepass, group: FeatureGroup.VolumetricFog);
+        fog.Snapshot();
+        List<RenderFeature> selected = new();
+
+        FeatureSelection.Select(selected, _renderer.Frame.BuiltIns, [fog], [], UnderTheSea(ViewKind.Game));
+        Assert.DoesNotContain(fog, selected);
+        FeatureSelection.Select(selected, _renderer.Frame.BuiltIns, [fog], [], UnderTheSea(ViewKind.SceneView));
+        Assert.Contains(fog, selected);
+        _world.Features.Remove(underwater);
+    }
+
+    private FeatureView UnderTheSea(ViewKind kind)
+    {
+        ViewDesc desc = new() { Kind = kind, World = _world };
+        desc.Layers[0].Position = new Double3(0, -10, 0);
+        return new FeatureView(desc, 1, 1);
     }
 
     [Fact]
