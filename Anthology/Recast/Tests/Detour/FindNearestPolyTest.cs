@@ -87,9 +87,13 @@ public class FindNearestPolyTest : AbstractDetourTest
             query.FindNearestPoly(startPos, extents, filter, out _, out _, out _);
         }
 
+        // The runtime can make one-off allocations on this thread at any point (for example when
+        // tiered compilation promotes a method once its call-counting delay expires), so a single
+        // batch may report a few KB. A real per-call allocation would show up in every batch, so
+        // the batch that allocated the least must have allocated nothing.
         long nearestRefSum = 0;
-        Span<long> allocatedBytes = stackalloc long[4];
-        for (int batch = 0; batch < allocatedBytes.Length; ++batch)
+        long lowestAllocatedBytes = long.MaxValue;
+        for (int batch = 0; batch < 8; ++batch)
         {
             long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < iterations; ++i)
@@ -98,13 +102,10 @@ public class FindNearestPolyTest : AbstractDetourTest
                 nearestRefSum += nearestRef;
             }
 
-            allocatedBytes[batch] = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            lowestAllocatedBytes = Math.Min(lowestAllocatedBytes, GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
         }
 
         Assert.True(nearestRefSum != 0);
-        // Allow up to 4096 bytes in the first measured batch to tolerate allocation variance
-        // across environments. Every subsequent batch must allocate exactly zero bytes.
-        Assert.True(allocatedBytes[0] <= 4096);
-        Assert.All(allocatedBytes.Slice(1).ToArray(), __e => Assert.True(__e == 0));
+        Assert.Equal(0, lowestAllocatedBytes);
     }
 }

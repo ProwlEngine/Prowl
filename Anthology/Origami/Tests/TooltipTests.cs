@@ -154,6 +154,41 @@ public class TooltipTests
         Assert.InRange(label.Data.X, bubble.Min.X, bubble.Max.X);
     }
 
+    [Fact]
+    public void LongTitleWithoutSpaces_WrapsInsideTheBubble()
+    {
+        using var stream = typeof(TooltipTests).Assembly.GetManifestResourceStream("TestFont.ttf")!;
+        var theme = OrigamiTheme.CreateDefaults();
+        theme.Font = new FontFile(stream);
+        using var pushed = Origami.PushTheme(theme);
+        var paper = new Paper(new NullRenderer(), 800, 600, new FontAtlasSettings());
+        paper.PointerPos = new Float2(100, 100);
+        var content = new TooltipContent
+        {
+            Title = "Assets/Textures/Environment/Forest/Bark_Oak_Mossy_Weathered_Albedo_4096x4096_Variant02.png",
+            Text = "12 KB",
+            Options = new TooltipOptions { Delay = 0 }
+        };
+        ElementHandle root = default;
+        content.CustomDraw = p => root = p.CurrentParent;
+        paper.BeginFrame(0.1f);
+        TooltipSystem.Hover(123, content);
+        TooltipSystem.Draw(paper);
+        paper.EndFrame();
+
+        Assert.True(root.IsValid);
+        Rect bubble = root.Data.LayoutRect;
+        Assert.Equal(content.MaxWidth, bubble.Size.X);
+
+        // The title has no spaces, so it only gets taller than one line if the name itself is broken.
+        var header = new ElementHandle(paper, root.Data.ChildIndices[0]);
+        var title = new ElementHandle(paper, header.Data.ChildIndices[0]);
+        Assert.Equal(Prowl.Scribe.TextWrapMode.Wrap, title.Data.WrapMode);
+        Assert.True(title.Data.LayoutRect.Size.Y > theme.Metrics.FontSize * 2,
+            $"Title height {title.Data.LayoutRect.Size.Y} is a single line.");
+        Assert.InRange(title.Data.LayoutRect.Max.X, bubble.Min.X, bubble.Max.X);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

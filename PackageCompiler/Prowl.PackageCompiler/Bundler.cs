@@ -119,6 +119,7 @@ public static class Bundler
             Commit = released ? repo.Commit(tag) : null,
             ArchiveHash = packed.ArchiveHash,
             ContentHash = packed.ContentHash,
+            BuildHash = packed.BuildHash,
         };
     }
 }

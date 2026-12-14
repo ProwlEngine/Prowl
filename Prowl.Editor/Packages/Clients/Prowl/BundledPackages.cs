@@ -89,6 +89,15 @@ public sealed class BundledPackages
             && (PackageVersion.ParseOrNull(entry.Resolved) is not { } locked || PackageVersion.ParseOrNull(own.Version) is { } version && version.CompareTo(locked) >= 0)
             ? own : null;
 
+    /// <summary>The hash of the compiled dlls this editor's own build carries for that version, which a package installed from it is marked with.</summary>
+    internal static string? BuildOf(string name, ResolvedPackage resolved)
+        => resolved.Scheme == "prowl" && Current is { Index.FromSource: true } bundle && bundle.Find(name) is { } own && own.Version == resolved.Resolved ? own.BuildHash : null;
+
+    /// <summary>This editor's entry for a package installed from its own build, when built again since from the same sources.</summary>
+    internal static BundleEntry? StaleBuild(string name, PackageMarker marker)
+        => Current is { Index.FromSource: true } bundle && marker.Spec == ProwlSource.Prefix + name.ToLowerInvariant() && bundle.Find(name) is { BuildHash: not null } own
+            && own.Version == marker.Resolved && own.BuildHash != marker.Build ? own : null;
+
     /// <summary>Whether the lock names a build of someone's working copy, which only that editor has.</summary>
     public static bool IsForeignBuild(string name, PackageLockEntry entry)
         => IsSourceBuild(entry.Resolved) && Current?.Find(name)?.Version != entry.Resolved;
