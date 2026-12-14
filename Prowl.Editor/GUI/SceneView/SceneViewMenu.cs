@@ -40,7 +40,7 @@ public static class SceneViewMenu
         if (picking != null) ctx.CurrentTool = picking;
         if (picking == null || !picking.OnSceneContextPick(ctx, camera.ScreenPointToRay(mouseLocal, panelSize)))
         {
-            GameObject? hit = SceneViewPanel.PickObjectAt(scene, camera, mouseLocal, panelSize, pickGizmos: true);
+            GameObject? hit = SceneViewPanel.PickObjectAt(scene, camera, mouseLocal, panelSize, selecting: true);
             if (hit.IsValid() && !Selection.IsSelected(hit!)) Selection.Select(hit!);
         }
         // Scene items act on the selection themselves, and new objects go to the scene root rather than under it

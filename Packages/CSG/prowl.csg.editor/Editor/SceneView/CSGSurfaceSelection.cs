@@ -188,7 +188,7 @@ public static class CSGSurfaceSelection
 
         foreach (CSGModelFace face in model!.Faces())
         {
-            if (!face.Brush.EnabledInHierarchy || CSGVisibility.IsHidden(face.Brush)) continue;
+            if (!face.Brush.EnabledInHierarchy || !CSGSelection.IsPickable(face.Brush)) continue;
             result.Add(new ModelSurface(new CSGSurfaceRef(face.Brush, face.PlaneIndex), face.Normal, face.Corners));
         }
         return result;

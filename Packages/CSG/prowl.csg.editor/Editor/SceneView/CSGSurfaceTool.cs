@@ -120,7 +120,7 @@ public sealed class CSGSurfaceTool : SceneTool
             handles.TryEndDrag(handles.GetControlID(SurfaceControl));
         }
 
-        if (!model.Raycast(handles.MouseRay, out CSGBrush brush, out int plane, out Float3 point, out Float3 normal, b => !CSGVisibility.IsHidden(b))) return;
+        if (!model.Raycast(handles.MouseRay, out CSGBrush brush, out int plane, out Float3 point, out Float3 normal, CSGSelection.IsPickable)) return;
         if (plane < 0) return;
 
         var hit = new CSGSurfaceRef(brush, plane);

@@ -890,6 +890,7 @@ public static partial class PrefabUtility
 
             copy.SetParent(sourceParent, worldPositionStays: false);
             copy.ClearPrefabDataRecursive();
+            ClearNotPickable(copy);
 
             adopt = () => StampAsPrefabInstance(added!, copy, prefabGuid, added!.PrefabAssetId);
             return true;
@@ -2280,7 +2281,25 @@ public static partial class PrefabUtility
 
         // Strip prefab data from the clone
         StripInstanceDataForEditing(clone, source.PrefabAssetId);
+        ClearNotPickable(clone);
         return clone;
+    }
+
+    // NotPickable belongs to one placement, so the asset never carries it to new instances.
+    internal static void ClearNotPickable(GameObject go)
+    {
+        go.HideFlags &= ~HideFlags.NotPickable;
+        foreach (GameObject child in go.Children) ClearNotPickable(child);
+    }
+
+    // Same strip on a serialized GameObject tree, for saves that serialize live objects in place (Prefab Editing Mode).
+    internal static void ClearNotPickable(EchoObject echo)
+    {
+        if (echo.TagType != EchoType.Compound) return;
+        if (echo.TryGet("HideFlags", out EchoObject? flags) && flags.TagType == EchoType.Int)
+            echo["HideFlags"] = new EchoObject(flags.IntValue & ~(int)HideFlags.NotPickable);
+        if (echo.TryGet("Children", out EchoObject? children) && children.TagType == EchoType.List && children.List != null)
+            foreach (EchoObject child in children.List) ClearNotPickable(child);
     }
 
     /// <summary>

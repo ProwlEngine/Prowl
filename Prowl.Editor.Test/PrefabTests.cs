@@ -1413,6 +1413,24 @@ public partial class PrefabTests : EditorTestHarness
         Assert.False(PrefabUtility.HasAnyOverrides(instance)); // overrides cleared after apply
     }
 
+    [Fact]
+    public void ApplyOverrides_LeavesNotPickableOnTheInstanceOnly()
+    {
+        Guid g = MakePrefab(5, 5, "PickableFlags.prefab");
+        GameObject instance = Instantiate(g);
+        instance.HideFlags |= HideFlags.NotPickable;
+        OverrideComp comp = instance.GetComponent<OverrideComp>()!;
+        comp.A = 99;
+        PrefabUtility.RecordComponentOverrides(instance, comp);
+
+        PrefabUtility.ApplyOverrides(instance);
+
+        GameObject fresh = GameObject.InstantiateDetached(((PrefabAsset)AssetDatabase.Get(g)!))!;
+        Assert.Equal(99, fresh.GetComponent<OverrideComp>()!.A);
+        Assert.Equal(HideFlags.None, fresh.HideFlags);
+        Assert.Equal(HideFlags.NotPickable, instance.HideFlags);
+    }
+
     /// <summary>Reverting reads off the shared baseline, so it has to hand the instance a copy.</summary>
     [Fact]
     public void RevertSingleOverride_DoesNotHandTheInstanceThePrefabsOwnList()
@@ -2076,6 +2094,24 @@ public partial class PrefabTests : EditorTestHarness
     }
 
     [Fact]
+    public void ApplyAddition_StripsNotPickableFromAddedObject()
+    {
+        Guid g = MakeNestedPrefab("AddApplyFlags.prefab");
+        GameObject instance = Inst(g);
+        LoadSceneWith(instance);
+
+        var added = new GameObject("Extra") { HideFlags = HideFlags.NotPickable };
+        added.SetParent(instance);
+
+        PrefabUtility.AdditionDescription addition = PrefabUtility.DescribeAdditions(instance).Single(a => a.IsWholeObject);
+        PrefabUtility.ApplyAddition(instance, addition);
+
+        GameObject fresh = Inst(g);
+        GameObject freshChild = fresh.Children.Single(c => c.Name == "Extra");
+        Assert.Equal(HideFlags.None, freshChild.HideFlags);
+    }
+
+    [Fact]
     public void ApplyAddition_WithAnotherAdditionBesideIt_AppliesTheRightOne()
     {
         Guid g = MakeNestedPrefab("AddApplyTwo.prefab");
@@ -2348,6 +2384,31 @@ public partial class PrefabTests : EditorTestHarness
         // The importer drops nested links on the way in, so a file that still carried them would
         // describe something the asset built from it is not.
         Assert.DoesNotContain(inner.ToString(), File.ReadAllText(AssetAbsolutePath("Save_Outer.prefab")));
+    }
+
+    [Fact]
+    public void PrefabEditingMode_SaveStripsNotPickableWithoutClearingTheSession()
+    {
+        Guid g = AuthorLeaf("Save_StripFlags", 1);
+        LoadSceneWith(new GameObject("InTheScene"));
+
+        PrefabEditingMode.Enter(g);
+        Scene.ProcessPendingLoad();
+        GameObject editingRoot = EditorSceneManager.EditedWorld.Roots.First(go => !go.HideFlags.HasFlag(HideFlags.HideAndDontSave));
+        try
+        {
+            editingRoot.HideFlags |= HideFlags.NotPickable;
+            Assert.True(PrefabEditingMode.Save());
+            Assert.Equal(HideFlags.NotPickable, editingRoot.HideFlags);
+        }
+        finally
+        {
+            PrefabEditingMode.Exit();
+            Scene.ProcessPendingLoad();
+        }
+
+        GameObject fresh = Inst(g);
+        Assert.Equal(HideFlags.None, fresh.HideFlags);
     }
 
     [Fact]

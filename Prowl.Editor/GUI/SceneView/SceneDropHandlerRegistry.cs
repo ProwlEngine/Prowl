@@ -36,7 +36,7 @@ public struct SceneDropContext
     public readonly Float3 DropPosition => _frozen ? _frozenPosition : SceneViewPanel.GetDropPosition(Scene, Camera, MouseLocal, PanelSize);
 
     /// <summary>The object under the cursor, gizmos ignored.</summary>
-    public readonly GameObject? PickTarget() => _frozen ? _frozenTarget : SceneViewPanel.PickObjectAt(Scene, Camera, MouseLocal, PanelSize, pickGizmos: false);
+    public readonly GameObject? PickTarget() => _frozen ? _frozenTarget : SceneViewPanel.PickObjectAt(Scene, Camera, MouseLocal, PanelSize, selecting: false);
 
     /// <summary>Resolve the drop now, for a drop handled later (after an import), so later camera moves don't shift it.</summary>
     public readonly SceneDropContext Freeze()

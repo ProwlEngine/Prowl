@@ -133,13 +133,19 @@ public static class CSGSelection
         => GameObjectClipboard.FilterToRoots(Selection.GetSelected<GameObject>()
             .Where(go => go.IsValid() && (go.GetComponent<CSGBrush>().IsValid() || go.GetComponent<CSGGroup>().IsValid())));
 
+    /// <summary>Whether clicks can select the brush: it is not hidden, and neither it nor a parent is marked <see cref="HideFlags.NotPickable"/>.</summary>
+    public static bool IsPickable(CSGBrush brush) => !CSGVisibility.IsHidden(brush) && !brush.GameObject.HasHideFlagsInHierarchy(HideFlags.NotPickable);
+
     /// <summary>
     /// The brush under a ray. Generated surfaces come first, so the walls of a carved room pick their subtractive brush.
-    /// Brushes that produce no visible surface fall back to their own volume. Hidden brushes are seen through.
+    /// Brushes that produce no visible surface fall back to their own volume. Hidden brushes are seen through, and so
+    /// are brushes that are not pickable when <paramref name="selecting"/>.
     /// </summary>
-    public static bool PickBrush(CSGModel model, IEnumerable<CSGBrush> brushes, Ray ray, out CSGBrush brush, out float distance)
+    public static bool PickBrush(CSGModel model, IEnumerable<CSGBrush> brushes, Ray ray, bool selecting, out CSGBrush brush, out float distance)
     {
-        if (model.Raycast(ray, out brush, out _, out Float3 point, b => !CSGVisibility.IsHidden(b)))
+        Func<CSGBrush, bool> accept = selecting ? IsPickable : static b => !CSGVisibility.IsHidden(b);
+
+        if (model.Raycast(ray, out brush, out _, out Float3 point, accept))
         {
             distance = Float3.Distance(ray.Origin, point);
             return true;
@@ -148,7 +154,7 @@ public static class CSGSelection
         distance = float.MaxValue;
         foreach (CSGBrush candidate in brushes)
         {
-            if (CSGVisibility.IsHidden(candidate) || !candidate.IsShapeValid) continue;
+            if (!accept(candidate) || !candidate.IsShapeValid) continue;
 
             Float4x4 toLocal = candidate.Transform.WorldToLocalMatrix;
             Float3 origin = Float4x4.TransformPoint(ray.Origin, toLocal);

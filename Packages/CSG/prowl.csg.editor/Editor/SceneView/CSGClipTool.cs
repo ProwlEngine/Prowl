@@ -146,7 +146,7 @@ public sealed class CSGClipTool : SceneTool
         if (clicked && ctx.Handles.Ctrl)
         {
             CSGModel? model = CSGSelection.ActiveModel();
-            if (model.IsValid() && CSGSelection.PickBrush(model!, CSGSelection.BrushesIn(model!), ctx.Handles.MouseRay, out CSGBrush brush, out _))
+            if (model.IsValid() && CSGSelection.PickBrush(model!, CSGSelection.BrushesIn(model!), ctx.Handles.MouseRay, selecting: true, out CSGBrush brush, out _))
             {
                 if (Selection.IsSelected(brush.GameObject)) Selection.RemoveFromSelection(brush.GameObject);
                 else

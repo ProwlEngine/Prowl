@@ -4,7 +4,9 @@ using System.Linq;
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.GUI.SceneView;
+using Prowl.Editor.GUI.SceneView.Editors;
 using Prowl.Runtime;
+using Prowl.Runtime.CSG;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
@@ -182,6 +184,56 @@ public class GizmoPickingTests : EditorTestHarness
     }
 
     [Fact]
+    public void NotPickableOwnersCannotBeClicked()
+    {
+        using Scene scene = MakeScene();
+        Camera cam = MakeCamera(scene);
+        var group = new GameObject("Group");
+        var light = new GameObject("Light");
+        light.SetParent(group);
+        GizmoHitbox[] hitboxes = [new(light, GizmoHitboxKind.Icon, Float3.Zero, Float3.Zero, 0.25f)];
+        Float2 center = ScreenOf(cam, Float3.Zero);
+
+        Assert.Same(light, SceneViewPanel.PickGizmo(hitboxes, cam, center, s_screen).Owner);
+        group.HideFlags |= HideFlags.NotPickable;
+        Assert.Null(SceneViewPanel.PickGizmo(hitboxes, cam, center, s_screen).Owner);
+    }
+
+    [Fact]
+    public void SelectingClicksPassThroughNotPickableObjectsButDropsDoNot()
+    {
+        using Scene scene = MakeScene();
+        var camera = new EditorCamera();
+        camera.SetPose(new Float3(0, 0, -10), 0f, 0f);
+        Mesh cube = Mesh.CreateCube(new Float3(1f));
+
+        GameObject Cube(string name, float distance)
+        {
+            var go = new GameObject(name);
+            go.Transform.Position = camera.Position + camera.Forward * distance;
+            go.AddComponent<MeshRenderer>().Mesh = cube;
+            scene.Add(go);
+            return go;
+        }
+        GameObject front = Cube("Front", 5f);
+        GameObject back = Cube("Back", 10f);
+        Float2 center = s_screen * 0.5f;
+
+        Assert.Same(front, SceneViewPanel.PickObjectAt(scene, camera, center, s_screen, selecting: true));
+
+        front.HideFlags |= HideFlags.NotPickable;
+        Assert.Same(back, SceneViewPanel.PickObjectAt(scene, camera, center, s_screen, selecting: true));
+        Assert.Same(front, SceneViewPanel.PickObjectAt(scene, camera, center, s_screen, selecting: false));
+
+        // A not pickable parent covers its children.
+        front.HideFlags &= ~HideFlags.NotPickable;
+        var group = new GameObject("Group") { HideFlags = HideFlags.NotPickable };
+        scene.Add(group);
+        front.SetParent(group);
+        Assert.Same(back, SceneViewPanel.PickObjectAt(scene, camera, center, s_screen, selecting: true));
+    }
+
+    [Fact]
     public void ClickSelectsThePrefabRootThenDrillsIn()
     {
         // Outer prefab instance holding a nested instance of another prefab, holding a part.
@@ -317,5 +369,39 @@ public class GizmoPickingTests : EditorTestHarness
         child.SetParent(parent);
 
         Assert.Same(child, SceneViewPanel.SelectionTarget(child));
+    }
+
+    [Fact]
+    public void CSGPickBrush_SkipsNotPickableWhenSelectingButHitsForDrops()
+    {
+        using Scene scene = MakeScene();
+        var modelGo = new GameObject("Model");
+        CSGModel model = modelGo.AddComponent<CSGModel>();
+        scene.Add(modelGo);
+
+        CSGBrush MakeBrush(string name, float z)
+        {
+            var go = new GameObject(name);
+            go.SetParent(modelGo);
+            go.Transform.Position = new Float3(0f, 0f, z);
+            CSGBrush brush = go.AddComponent<CSGBrush>();
+            brush.ResetToBox(Float3.One * 2f);
+            return brush;
+        }
+
+        CSGBrush front = MakeBrush("Front", 5f);
+        CSGBrush back = MakeBrush("Back", 10f);
+        model.Rebuild();
+
+        var ray = new Ray(Float3.Zero, Float3.UnitZ);
+        CSGBrush[] brushes = [front, back];
+        Assert.True(CSGSelection.PickBrush(model, brushes, ray, selecting: true, out CSGBrush hit, out _));
+        Assert.Same(front, hit);
+
+        front.GameObject.HideFlags |= HideFlags.NotPickable;
+        Assert.True(CSGSelection.PickBrush(model, brushes, ray, selecting: true, out hit, out _));
+        Assert.Same(back, hit);
+        Assert.True(CSGSelection.PickBrush(model, brushes, ray, selecting: false, out hit, out _));
+        Assert.Same(front, hit);
     }
 }

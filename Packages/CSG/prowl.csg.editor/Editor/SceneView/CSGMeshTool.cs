@@ -1308,7 +1308,7 @@ public sealed class CSGMeshTool : SceneTool
 
         // Another brush under the cursor becomes the one being edited
         CSGModel? model = CSGSelection.ActiveModel();
-        if (model.IsValid() && CSGSelection.PickBrush(model!, CSGSelection.BrushesIn(model!), handles.MouseRay, out CSGBrush other, out float distance)
+        if (model.IsValid() && CSGSelection.PickBrush(model!, CSGSelection.BrushesIn(model!), handles.MouseRay, selecting: true, out CSGBrush other, out float distance)
             && !ReferenceEquals(other, Target))
         {
             ControlID brushId = handles.GetControlID(BrushControl);
