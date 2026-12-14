@@ -104,7 +104,7 @@ public sealed class CompressedAnimationClip : AnimationClipBase
     /// The bytes the compressed track data takes: the bit stream, the ranges and bit rates of its segments,
     /// and the constants. Object overhead is not counted.
     /// </summary>
-    internal long CompressedSizeBytes => _tracks.SizeBytes;
+    public long CompressedSizeBytes => _tracks.SizeBytes;
 
     /// <summary>
     /// The largest error measured at a key frame when the clip was compressed: how far, in model space

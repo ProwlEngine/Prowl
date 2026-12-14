@@ -49,10 +49,6 @@ var skeleton = new Skeleton(boneIds, parentIndices, referencePose);
 
 // One pose per frame, sampled at a uniform rate.
 var clip = new CompressedAnimationClip(skeleton, frames, durationSeconds);
-
-// By default no point 3 cm from a bone moves more than 0.1 mm (in metres). Loosen it for smaller clips.
-var small = new CompressedAnimationClip(skeleton, frames, durationSeconds,
-    settings: new AnimationCompressionSettings { ErrorThreshold = 0.001f });
 ```
 
 ### Playing clips
