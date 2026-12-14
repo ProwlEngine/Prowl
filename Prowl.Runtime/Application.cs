@@ -39,6 +39,9 @@ public static class Application
     /// </summary>
     public static bool IsHeadless { get; set; }
 
+    /// <summary>True from the moment the game starts shutting down, so teardown code can skip work that only matters while running.</summary>
+    public static bool IsQuitting { get; internal set; }
+
     /// <summary>
     /// True while gameplay code (Update/FixedUpdate) is executing.
     /// Used by the editor's input filtering to distinguish gameplay input from editor input.

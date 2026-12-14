@@ -55,6 +55,7 @@ public abstract class Game
         // physics stepping) runs. The editor overrides this back to false in its own Initialize and
         // drives play/pause itself. Set before Window.Load -> Initialize so that override wins.
         Application.IsPlaying = true;
+        Application.IsQuitting = false;
 
         // Installed on this thread, which is the one the loop runs on, so an await in game code resumes
         // where the scene actually lives. The editor restarts the session when play starts and stops.
@@ -224,6 +225,7 @@ public abstract class Game
 
     private void Shutdown()
     {
+        Application.IsQuitting = true;
         Closing();
 
         EngineModules.Closing();
@@ -259,6 +261,7 @@ public abstract class Game
         UseInvariantCulture();
 
         Application.IsPlaying = true;
+        Application.IsQuitting = false;
         Application.IsHeadless = true;
         Application.HeadlessQuit = RequestHeadlessQuit;
 
