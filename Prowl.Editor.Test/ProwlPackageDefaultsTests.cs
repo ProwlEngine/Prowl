@@ -121,6 +121,41 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         Assert.Equal(locked, File.ReadAllText(lockPath));
     }
 
+    // Stand-ins for the compiled dlls, so a rebuilt editor can be told from the one before it.
+    private string UseBundle(string name, string dlls)
+    {
+        string assemblies = _temp["dlls-" + name];
+        Directory.CreateDirectory(assemblies);
+        foreach (string asmdef in Directory.EnumerateFiles(_repo.PackagesPath, "*.asmdef", SearchOption.AllDirectories))
+            File.WriteAllText(Path.Combine(assemblies, AssemblyDefinition.ReadFromFile(asmdef).Name + ".dll"), dlls);
+        Bundler.Bundle(_repo, _temp[name], requireReleased: false, _libraries, assemblies);
+        BundledPackages.Use(BundledPackages.Load(_temp[name]));
+        return name;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RebuiltEditor_ReplacesTheDllsInPlace_UnlessThePackageWasEdited(bool edited)
+    {
+        UseBundle("first", "one");
+        (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null));
+        PackageTestBed.Run(manager.RestoreMissing());
+        string dll = Path.Combine(project.PackagesPath, "prowl.ocean", "Runtime", "Prowl.Ocean.dll");
+        Assert.Equal("one", File.ReadAllText(dll));
+        if (edited) File.WriteAllText(Path.Combine(project.PackagesPath, "prowl.ocean", "Runtime", "Mine.cs"), "// mine");
+
+        UseBundle("second", "two");
+        PackageManager.Detach();
+        manager = PackageManager.Attach(project, new TestPackageHost(), _temp["cache2"]);
+        PackageTestBed.Run(manager.RefreshBuilds()!);
+        manager.Check();
+
+        Assert.Equal(edited ? "one" : "two", File.ReadAllText(dll));
+        Assert.Equal(edited ? FolderState.Modified : FolderState.Ok, manager.Find("prowl.ocean")!.State);
+        Assert.Null(manager.RefreshBuilds());
+    }
+
     [Fact]
     public void ReleasedEditor_ReplacesASourceBuild()
     {

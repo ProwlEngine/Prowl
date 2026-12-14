@@ -52,6 +52,9 @@ at the bottom, as `Samples/Runtime` does. The properties above work the same.
 
 ## Authoring
 
+A runtime package and its editor package live together in a group folder, such as `Packages/Animation/prowl.animation`
+and `Packages/Animation/prowl.animation.editor`. Group folders go one level down; the layout of each package is:
+
 ```
 Packages/prowl.foo/
   package.json              its name matches the folder
