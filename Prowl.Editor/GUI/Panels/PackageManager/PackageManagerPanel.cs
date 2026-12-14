@@ -507,6 +507,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     {
         List<InstalledPackage> visible = VisiblePackages(manager);
 
+        if (_selected != null && manager.Find(_selected) is { } current && IsHidden(manager, current)) _selected = null;
         if ((_selected == null || manager.Find(_selected) == null) && visible.Count > 0) _selected = visible[0].Name;
 
         // The notes' height is measured, so one that wraps never pushes the last rows out of reach.
