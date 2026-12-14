@@ -25,7 +25,13 @@
     <Delete Files="$(IntermediateOutputPath)packages.verified" Condition="!Exists('$(ProwlPackageAssembliesDir)')" />
   </Target>
 
-  <Target Name="ProwlBundlePackages" AfterTargets="Build" DependsOnTargets="ProwlPackageAssembliesDir;ProwlVerifyPackages">
+  <!-- Bundling again is only needed when verify ran, or its arguments or output folder changed. -->
+  <Target Name="ProwlBundleStamp">
+    <WriteLinesToFile File="$(IntermediateOutputPath)packages.bundle.args" Lines="$(OutDir);$(ProwlBundleArgs)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+
+  <Target Name="ProwlBundlePackages" AfterTargets="Build" DependsOnTargets="ProwlPackageAssembliesDir;ProwlVerifyPackages;ProwlBundleStamp"
+          Inputs="$(IntermediateOutputPath)packages.verified;$(IntermediateOutputPath)packages.bundle.args" Outputs="$(OutDir)Packages/index.json">
     <Exec Command="$(ProwlPkg) bundle --repo &quot;$(ProwlRoot).&quot; --out &quot;$(OutDir)Packages&quot; --assemblies &quot;$(ProwlPackageAssembliesDir).&quot; $(ProwlBundleArgs)" />
   </Target>
 
