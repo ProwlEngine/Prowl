@@ -1414,11 +1414,11 @@ public partial class PrefabTests : EditorTestHarness
     }
 
     [Fact]
-    public void ApplyOverrides_LeavesNotPickableOnTheInstanceOnly()
+    public void ApplyOverrides_LeavesSceneViewFlagsOnTheInstanceOnly()
     {
-        Guid g = MakePrefab(5, 5, "PickableFlags.prefab");
+        Guid g = MakePrefab(5, 5, "SceneViewFlags.prefab");
         GameObject instance = Instantiate(g);
-        instance.HideFlags |= HideFlags.NotPickable;
+        instance.HideFlags |= HideFlags.NotPickable | HideFlags.HiddenInSceneView;
         OverrideComp comp = instance.GetComponent<OverrideComp>()!;
         comp.A = 99;
         PrefabUtility.RecordComponentOverrides(instance, comp);
@@ -1428,7 +1428,7 @@ public partial class PrefabTests : EditorTestHarness
         GameObject fresh = GameObject.InstantiateDetached(((PrefabAsset)AssetDatabase.Get(g)!))!;
         Assert.Equal(99, fresh.GetComponent<OverrideComp>()!.A);
         Assert.Equal(HideFlags.None, fresh.HideFlags);
-        Assert.Equal(HideFlags.NotPickable, instance.HideFlags);
+        Assert.Equal(HideFlags.NotPickable | HideFlags.HiddenInSceneView, instance.HideFlags);
     }
 
     /// <summary>Reverting reads off the shared baseline, so it has to hand the instance a copy.</summary>
@@ -2094,13 +2094,13 @@ public partial class PrefabTests : EditorTestHarness
     }
 
     [Fact]
-    public void ApplyAddition_StripsNotPickableFromAddedObject()
+    public void ApplyAddition_StripsSceneViewFlagsFromAddedObject()
     {
         Guid g = MakeNestedPrefab("AddApplyFlags.prefab");
         GameObject instance = Inst(g);
         LoadSceneWith(instance);
 
-        var added = new GameObject("Extra") { HideFlags = HideFlags.NotPickable };
+        var added = new GameObject("Extra") { HideFlags = HideFlags.NotPickable | HideFlags.HiddenInSceneView };
         added.SetParent(instance);
 
         PrefabUtility.AdditionDescription addition = PrefabUtility.DescribeAdditions(instance).Single(a => a.IsWholeObject);
@@ -2387,7 +2387,7 @@ public partial class PrefabTests : EditorTestHarness
     }
 
     [Fact]
-    public void PrefabEditingMode_SaveStripsNotPickableWithoutClearingTheSession()
+    public void PrefabEditingMode_SaveStripsSceneViewFlagsWithoutClearingTheSession()
     {
         Guid g = AuthorLeaf("Save_StripFlags", 1);
         LoadSceneWith(new GameObject("InTheScene"));
@@ -2397,9 +2397,14 @@ public partial class PrefabTests : EditorTestHarness
         GameObject editingRoot = EditorSceneManager.EditedWorld.Roots.First(go => !go.HideFlags.HasFlag(HideFlags.HideAndDontSave));
         try
         {
-            editingRoot.HideFlags |= HideFlags.NotPickable;
+            var child = new GameObject("ReferencedChild") { HideFlags = HideFlags.NotPickable | HideFlags.HiddenInSceneView };
+            child.SetParent(editingRoot);
+            editingRoot.AddComponent<RefHolderComp>().Target = child;
+            editingRoot.HideFlags |= HideFlags.NotPickable | HideFlags.HiddenInSceneView;
+
             Assert.True(PrefabEditingMode.Save());
-            Assert.Equal(HideFlags.NotPickable, editingRoot.HideFlags);
+            Assert.Equal(HideFlags.NotPickable | HideFlags.HiddenInSceneView, editingRoot.HideFlags);
+            Assert.Equal(HideFlags.NotPickable | HideFlags.HiddenInSceneView, child.HideFlags);
         }
         finally
         {
@@ -2408,7 +2413,10 @@ public partial class PrefabTests : EditorTestHarness
         }
 
         GameObject fresh = Inst(g);
+        GameObject freshChild = fresh.Children.Single(c => c.Name == "ReferencedChild");
         Assert.Equal(HideFlags.None, fresh.HideFlags);
+        Assert.Equal(HideFlags.None, freshChild.HideFlags);
+        Assert.Same(freshChild, fresh.GetComponent<RefHolderComp>()!.Target);
     }
 
     [Fact]

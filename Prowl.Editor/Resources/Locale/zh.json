@@ -255,6 +255,8 @@
   "hierarchy.select_scene_asset": "选择场景资源",
   "hierarchy.hide_in_scene_view": "在场景视图中隐藏",
   "hierarchy.show_in_scene_view": "在场景视图中显示",
+  "hierarchy.shown_in_scene_view": "在场景视图中可见",
+  "hierarchy.hidden_in_scene_view": "在场景视图中隐藏，游戏中仍然显示",
   "hierarchy.scene_refused": "场景未更改",
   "hierarchy.reference_refused": "未设置引用",
   "hierarchy.reference_crosses": "'{{name}}' 位于场景 '{{scene}}' 中，场景之间的引用永远不会被保存。",

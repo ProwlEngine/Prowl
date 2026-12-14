@@ -290,6 +290,8 @@
     "hierarchy.enable_all": "Enable All",
     "hierarchy.disable": "Disable",
     "hierarchy.enable": "Enable",
+    "hierarchy.shown_in_scene_view": "Shown in the Scene View",
+    "hierarchy.hidden_in_scene_view": "Hidden in the Scene View, still shown in the game",
     "hierarchy.pickable": "Clicks in the Scene View select this object",
     "hierarchy.not_pickable": "Clicks in the Scene View pass through this object",
     "hierarchy.make_pickable": "Make Selectable in Scene View",

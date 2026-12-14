@@ -255,6 +255,8 @@
   "hierarchy.select_scene_asset": "Zaznacz zasob sceny",
   "hierarchy.hide_in_scene_view": "Ukryj w widoku sceny",
   "hierarchy.show_in_scene_view": "Pokaz w widoku sceny",
+  "hierarchy.shown_in_scene_view": "Widoczny w widoku sceny",
+  "hierarchy.hidden_in_scene_view": "Ukryty w widoku sceny, nadal widoczny w grze",
   "hierarchy.scene_refused": "Scena bez zmian",
   "hierarchy.reference_refused": "Odwolanie nie ustawione",
   "hierarchy.reference_crosses": "'{{name}}' jest w scenie '{{scene}}', a odwolanie miedzy scenami nigdy nie jest zapisywane.",

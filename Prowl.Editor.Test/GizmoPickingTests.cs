@@ -197,6 +197,9 @@ public class GizmoPickingTests : EditorTestHarness
         Assert.Same(light, SceneViewPanel.PickGizmo(hitboxes, cam, center, s_screen).Owner);
         group.HideFlags |= HideFlags.NotPickable;
         Assert.Null(SceneViewPanel.PickGizmo(hitboxes, cam, center, s_screen).Owner);
+
+        group.HideFlags = HideFlags.HiddenInSceneView;
+        Assert.Null(SceneViewPanel.PickGizmo(hitboxes, cam, center, s_screen).Owner);
     }
 
     [Fact]
@@ -231,6 +234,11 @@ public class GizmoPickingTests : EditorTestHarness
         scene.Add(group);
         front.SetParent(group);
         Assert.Same(back, SceneViewPanel.PickObjectAt(scene, camera, center, s_screen, selecting: true));
+
+        // Hidden in the scene view, it is not there for drops either.
+        group.HideFlags = HideFlags.HiddenInSceneView;
+        Assert.Same(back, SceneViewPanel.PickObjectAt(scene, camera, center, s_screen, selecting: true));
+        Assert.Same(back, SceneViewPanel.PickObjectAt(scene, camera, center, s_screen, selecting: false));
     }
 
     [Fact]

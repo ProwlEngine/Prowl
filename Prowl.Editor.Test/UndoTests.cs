@@ -950,15 +950,15 @@ public class UndoTests : EditorTestHarness
     }
 
     [Fact]
-    public void MakingAChildOfALockedParentPickable_ClearsTheParentsLockInOneUndo()
+    public void ShowingAnObjectHiddenByItsParent_ClearsTheParentsHideInOneUndo()
     {
         Scene scene = OpenScene();
         GameObject group = Add(scene, "Group");
         GameObject child = Add(scene, "Child", group);
         group.HideFlags = HideFlags.NotPickable;
 
-        Assert.Equal((true, false), HierarchyPanel.PickableState(child));
-        HierarchyPanel.SetPickable([child], pickable: true);
+        Assert.Equal((true, false), HierarchyPanel.FlagState(child, HideFlags.NotPickable));
+        HierarchyPanel.SetFlag([child], HierarchyPanel.s_pickToggle, turnOff: false);
         Undo.FlushUndoRecordObjects();
         Assert.Equal(HideFlags.None, group.HideFlags);
         Assert.Equal(HideFlags.None, child.HideFlags);
@@ -968,12 +968,12 @@ public class UndoTests : EditorTestHarness
     }
 
     [Fact]
-    public void SetPickable_IgnoresDuplicateTargets()
+    public void SetFlag_IgnoresDuplicateTargets()
     {
         Scene scene = OpenScene();
         GameObject go = Add(scene, "Floor");
 
-        HierarchyPanel.SetPickable([go, go], pickable: false);
+        HierarchyPanel.SetFlag([go, go], HierarchyPanel.s_pickToggle, turnOff: true);
         Undo.FlushUndoRecordObjects();
         Assert.Equal(HideFlags.NotPickable, go.HideFlags);
     }

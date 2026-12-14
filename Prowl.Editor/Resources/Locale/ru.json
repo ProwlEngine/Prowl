@@ -255,6 +255,8 @@
   "hierarchy.select_scene_asset": "Выбрать ассет сцены",
   "hierarchy.hide_in_scene_view": "Скрыть в окне сцены",
   "hierarchy.show_in_scene_view": "Показать в окне сцены",
+  "hierarchy.shown_in_scene_view": "Показан в окне сцены",
+  "hierarchy.hidden_in_scene_view": "Скрыт в окне сцены, но виден в игре",
   "hierarchy.scene_refused": "Сцена не изменена",
   "hierarchy.reference_refused": "Ссылка не задана",
   "hierarchy.reference_crosses": "'{{name}}' находится в сцене '{{scene}}', а ссылка между сценами никогда не сохраняется.",

@@ -255,6 +255,8 @@
   "hierarchy.select_scene_asset": "Sahne varligini sec",
   "hierarchy.hide_in_scene_view": "Sahne gorunumunde gizle",
   "hierarchy.show_in_scene_view": "Sahne gorunumunde goster",
+  "hierarchy.shown_in_scene_view": "Sahne gorunumunde gorunur",
+  "hierarchy.hidden_in_scene_view": "Sahne gorunumunde gizli, oyunda hala gorunur",
   "hierarchy.scene_refused": "Sahne degismedi",
   "hierarchy.reference_refused": "Referans ayarlanmadi",
   "hierarchy.reference_crosses": "'{{name}}' '{{scene}}' sahnesinde, ve sahneler arasi bir referans asla kaydedilmez.",
