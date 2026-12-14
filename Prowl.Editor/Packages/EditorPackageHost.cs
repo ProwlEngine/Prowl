@@ -329,6 +329,13 @@ public sealed class EditorPackageHost : IPackageHost
                     GUI.Panels.PackageDialogs.Note(paper, $"pkd_changed_file{i}", Theming.EditorIcons.Cube, Theming.EditorTheme.Ink400, changedFiles[i]);
                 if (changedFiles.Count > 8)
                     GUI.Panels.PackageDialogs.Hint(paper, "pkd_changed_more", Loc.Get("pkg.changed_more", new { count = changedFiles.Count - 8 }));
+
+                Origami.Button(paper, "pkd_changed_keep", Loc.Get("pkg.changed_keep"), () => Pick(ChangedFilesChoice.Keep))
+                    .Primary().FullWidth().LeadingIcon(Theming.EditorIcons.PenToSquare).Show();
+                Origami.Button(paper, "pkd_changed_local", Loc.Get("pkg.changed_local"), () => Pick(ChangedFilesChoice.MakeLocalCopy))
+                    .Outline().FullWidth().LeadingIcon(Theming.EditorIcons.CodeFork).Show();
+                Origami.Button(paper, "pkd_changed_discard", Loc.Get("pkg.changed_discard"), () => Pick(ChangedFilesChoice.Discard))
+                    .Danger().Outline().FullWidth().LeadingIcon(Theming.EditorIcons.Trash).Show();
             }, 460);
 
             void Pick(ChangedFilesChoice choice)
@@ -336,9 +343,6 @@ public sealed class EditorPackageHost : IPackageHost
                 Modal.Remove(dialog!);
                 answer.TrySetResult(choice);
             }
-            dialog.Button(Loc.Get("pkg.changed_keep"), () => Pick(ChangedFilesChoice.Keep), OrigamiVariant.Primary);
-            dialog.Button(Loc.Get("pkg.changed_local"), () => Pick(ChangedFilesChoice.MakeLocalCopy));
-            dialog.Button(Loc.Get("pkg.changed_discard"), () => Pick(ChangedFilesChoice.Discard), OrigamiVariant.Danger);
             dialog.Button(Loc.Get("pkg.changed_later"), () => Pick(ChangedFilesChoice.Later));
             dialog.CloseOnEscape = false;
             dialog.OnDismissed = _ => answer.TrySetResult(ChangedFilesChoice.Later);
