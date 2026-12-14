@@ -11,10 +11,10 @@ namespace Prowl.Motion;
 /// <param name="ShellDistance">How far from each bone the error is measured, standing in for the skinned vertices the bone moves.</param>
 /// <param name="FloatChannelPrecision">The largest difference allowed between a float channel's stored value and the source value at any
 /// key frame.</param>
-internal record class AnimationCompressionSettings(float ErrorThreshold, float ShellDistance, float FloatChannelPrecision)
+internal record class AnimationCompressionSettings(float ErrorThreshold = 0.0001f, float ShellDistance = 0.03f, float FloatChannelPrecision = 0.0001f)
 {
     /// <summary>The settings a clip uses when none are given: 0.1 mm of error, measured 3 cm from each bone, in metres.</summary>
-    public static AnimationCompressionSettings Default { get; } = new(ErrorThreshold: 0.0001f, ShellDistance: 0.03f, FloatChannelPrecision: 0.0001f);
+    public static AnimationCompressionSettings Default { get; } = new();
 }
 
 // Builds the CompressedTracks of a clip from its uniformly sampled key frames, after the approach of the

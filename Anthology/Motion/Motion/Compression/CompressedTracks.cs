@@ -1,4 +1,6 @@
 using System.IO;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 using Prowl.Vector;
 using Prowl.Vector.Spatial;
@@ -67,6 +69,16 @@ internal sealed class CompressedTracks
     // [segment * trackCount + track]: where the track's values start within a frame.
     private readonly int[] _trackBitOffset;
 
+    // Per bone, the default and constant parts; the animated parts are overwritten when sampling.
+    private readonly Transform3D[] _basePose;
+
+    // Per channel, the default or constant value; animated channels are overwritten when sampling.
+    private readonly float[] _baseFloats;
+
+    // Per track, what it writes: the bone of a rotation, bone * 2 + (0 for translation, 1 for scale) of a
+    // vector, or the channel of a float.
+    private readonly int[] _trackTargets;
+
     /// <summary>Takes the stored track data, checks it against the skeleton and works out where every sample lies.</summary>
     internal CompressedTracks(
         Skeleton skeleton,
@@ -103,6 +115,7 @@ internal sealed class CompressedTracks
             throw new InvalidDataException("The compressed tracks do not match the skeleton.");
 
         var types = new List<TrackType>();
+        var targets = new List<int>();
         _boneSlots = new int[boneKinds.Length];
         int rotations = 0, vectors = 0;
         for (int i = 0; i < boneKinds.Length; i++)
@@ -119,6 +132,7 @@ internal sealed class CompressedTracks
                 case TrackKind.Animated:
                     _boneSlots[i] = types.Count;
                     types.Add(isRotation ? TrackType.Rotation : TrackType.Vector);
+                    targets.Add(isRotation ? i / 3 : (i / 3) * 2 + (i % 3 - 1));
                     break;
                 default:
                     throw new InvalidDataException("Unknown compressed track kind.");
@@ -140,6 +154,7 @@ internal sealed class CompressedTracks
                 case TrackKind.Animated:
                     _channelSlots[c] = types.Count;
                     types.Add(TrackType.Float);
+                    targets.Add(c);
                     break;
                 default:
                     throw new InvalidDataException("Unknown compressed track kind.");
@@ -150,6 +165,7 @@ internal sealed class CompressedTracks
             throw new InvalidDataException("The compressed constants do not match the track kinds.");
 
         _trackTypes = types.ToArray();
+        _trackTargets = targets.ToArray();
         _trackCount = _trackTypes.Length;
         _trackSlots = new int[_trackCount];
         _clipRangeStart = new int[_trackCount];
@@ -200,6 +216,21 @@ internal sealed class CompressedTracks
         if (data.Length < (bit + 7) >> 3)
             throw new InvalidDataException("The compressed bit stream is shorter than its tracks need.");
 
+        _basePose = new Transform3D[_boneCount];
+        for (int bone = 0; bone < _boneCount; bone++)
+        {
+            Transform3D reference = _reference[bone];
+            int k = bone * 3;
+            _basePose[bone] = new Transform3D(
+                (TrackKind)boneKinds[k + 1] == TrackKind.Constant ? constantVectors[_boneSlots[k + 1]] : isAdditive ? Float3.Zero : reference.Position,
+                (TrackKind)boneKinds[k] == TrackKind.Constant ? constantRotations[_boneSlots[k]] : isAdditive ? Quaternion.Identity : reference.Rotation,
+                (TrackKind)boneKinds[k + 2] == TrackKind.Constant ? constantVectors[_boneSlots[k + 2]] : isAdditive ? Float3.Zero : reference.Scale);
+        }
+
+        _baseFloats = new float[_channelCount];
+        for (int c = 0; c < _channelCount; c++)
+            _baseFloats[c] = (TrackKind)channelKinds[c] == TrackKind.Constant ? constantFloats[_channelSlots[c]] : 0f;
+
         // Padding lets every read fetch 8 bytes, wherever it starts.
         _data = new byte[data.Length + 8];
         Array.Copy(data, _data, data.Length);
@@ -223,6 +254,95 @@ internal sealed class CompressedTracks
     }
 
     /// <summary>
+    /// Samples every bone and float channel between two located frames, blending them by <paramref name="t"/>
+    /// like <see cref="SampleBone"/>, or at the first frame alone when <paramref name="single"/> is set.
+    /// Walks the animated tracks in stream order, so it is much faster than sampling bone by bone.
+    /// </summary>
+    internal void SamplePose(Span<Transform3D> local, Span<float> floats, in Cursor first, in Cursor second, float t, bool single)
+    {
+        // The parts that are default or constant never change, so start from them and overwrite the rest.
+        _basePose.AsSpan().CopyTo(local);
+        if (floats.Length <= _channelCount)
+        {
+            _baseFloats.AsSpan(0, floats.Length).CopyTo(floats);
+        }
+        else
+        {
+            _baseFloats.AsSpan().CopyTo(floats);
+            floats.Slice(_channelCount).Clear();
+        }
+
+        bool sameSegment = single || second.Segment == first.Segment;
+        int levelA = first.Segment * _trackCount;
+        int levelB = second.Segment * _trackCount;
+        int rangeA = first.Segment * _segmentRangeStride;
+        int rangeB = second.Segment * _segmentRangeStride;
+        int bitA = first.FrameBit;
+        int bitB = second.FrameBit;
+        int clip = 0;
+
+        ref byte levels = ref MemoryMarshal.GetArrayDataReference(_segmentLevels);
+        ref int slotCounts = ref MemoryMarshal.GetArrayDataReference(_trackSlots);
+        ref TrackType types = ref MemoryMarshal.GetArrayDataReference(_trackTypes);
+        ref int targets = ref MemoryMarshal.GetArrayDataReference(_trackTargets);
+
+        for (int track = 0; track < _trackCount; track++)
+        {
+            TrackType type = Unsafe.Add(ref types, track);
+            int slots = Unsafe.Add(ref slotCounts, track);
+            byte packedA = Unsafe.Add(ref levels, levelA + track);
+            byte packedB = packedA;
+            Sample a, b = default;
+            if (single)
+            {
+                ReadOne(packedA, type, slots, clip, rangeA, ref bitA, out a);
+            }
+            else if (sameSegment)
+            {
+                ReadTwo(packedA, type, slots, clip, rangeA, ref bitA, ref bitB, out a, out b);
+            }
+            else
+            {
+                packedB = Unsafe.Add(ref levels, levelB + track);
+                ReadOne(packedA, type, slots, clip, rangeA, ref bitA, out a);
+                ReadOne(packedB, type, slots, clip, rangeB, ref bitB, out b);
+            }
+
+            clip += slots * 2;
+            rangeA += slots * 2;
+            rangeB += slots * 2;
+
+            int target = Unsafe.Add(ref targets, track);
+            switch (type)
+            {
+                case TrackType.Rotation:
+                {
+                    Quaternion qa = TrackCodec.RebuildRotation(a.A, a.B, a.C, a.D, TrackCodec.DroppedOf(packedA));
+                    local[target].Rotation = single
+                        ? qa
+                        : Quaternion.Nlerp(qa, TrackCodec.RebuildRotation(b.A, b.B, b.C, b.D, TrackCodec.DroppedOf(packedB)), t);
+                    break;
+                }
+                case TrackType.Vector:
+                {
+                    var va = new Float3(a.A, a.B, a.C);
+                    Float3 v = single ? va : Maths.Lerp(va, new Float3(b.A, b.B, b.C), t);
+                    ref Transform3D transform = ref local[target >> 1];
+                    if ((target & 1) == 0)
+                        transform.Position = v;
+                    else
+                        transform.Scale = v;
+                    break;
+                }
+                default:
+                    if (target < floats.Length)
+                        floats[target] = single ? a.A : a.A + (b.A - a.A) * t;
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
     /// Samples a bone's parent space transform between two located frames, blending them by
     /// <paramref name="t"/> like <see cref="Transform3D.Lerp"/>, or at the first frame alone when
     /// <paramref name="single"/> is set.
@@ -230,78 +350,81 @@ internal sealed class CompressedTracks
     internal Transform3D SampleBone(int bone, in Cursor first, in Cursor second, float t, bool single)
     {
         int k = bone * 3;
+        Transform3D result = _basePose[bone];
 
-        Quaternion rotation = (TrackKind)_boneKinds[k] switch
-        {
-            TrackKind.Default => _isAdditive ? Quaternion.Identity : _reference[bone].Rotation,
-            TrackKind.Constant => _constantRotations[_boneSlots[k]],
-            _ => SampleRotation(_boneSlots[k], first, second, t, single),
-        };
+        if ((TrackKind)_boneKinds[k] == TrackKind.Animated)
+            result.Rotation = SampleRotation(_boneSlots[k], first, second, t, single);
+        if ((TrackKind)_boneKinds[k + 1] == TrackKind.Animated)
+            result.Position = SampleVector(_boneSlots[k + 1], first, second, t, single);
+        if ((TrackKind)_boneKinds[k + 2] == TrackKind.Animated)
+            result.Scale = SampleVector(_boneSlots[k + 2], first, second, t, single);
 
-        Float3 translation = (TrackKind)_boneKinds[k + 1] switch
-        {
-            TrackKind.Default => _isAdditive ? Float3.Zero : _reference[bone].Position,
-            TrackKind.Constant => _constantVectors[_boneSlots[k + 1]],
-            _ => SampleVector(_boneSlots[k + 1], first, second, t, single),
-        };
-
-        Float3 scale = (TrackKind)_boneKinds[k + 2] switch
-        {
-            TrackKind.Default => _isAdditive ? Float3.Zero : _reference[bone].Scale,
-            TrackKind.Constant => _constantVectors[_boneSlots[k + 2]],
-            _ => SampleVector(_boneSlots[k + 2], first, second, t, single),
-        };
-
-        return new Transform3D(translation, rotation, scale);
+        return result;
     }
 
     /// <summary>Samples a float channel between two located frames, or at the first alone when <paramref name="single"/> is set.</summary>
     internal float SampleFloat(int channel, in Cursor first, in Cursor second, float t, bool single)
     {
-        switch ((TrackKind)_channelKinds[channel])
-        {
-            case TrackKind.Default:
-                return 0f;
-            case TrackKind.Constant:
-                return _constantFloats[_channelSlots[channel]];
-        }
+        if ((TrackKind)_channelKinds[channel] != TrackKind.Animated)
+            return _baseFloats[channel];
 
-        SampleLayout layout = Layout(_channelSlots[channel], first.Segment);
-        ReadSample(layout, first.FrameBit, out Sample a);
-        if (single)
-            return a.A;
-        if (second.Segment != first.Segment)
-            layout = Layout(_channelSlots[channel], second.Segment);
-        ReadSample(layout, second.FrameBit, out Sample b);
-        return a.A + (b.A - a.A) * t;
+        ReadTrack(_channelSlots[channel], first, second, single, out Sample a, out Sample b, out _, out _);
+        return single ? a.A : a.A + (b.A - a.A) * t;
     }
 
     /// <summary>Samples a rotation track between two located frames, or at the first alone.</summary>
     private Quaternion SampleRotation(int track, in Cursor first, in Cursor second, float t, bool single)
     {
-        SampleLayout layout = Layout(track, first.Segment);
-        ReadSample(layout, first.FrameBit, out Sample a);
-        Quaternion qa = TrackCodec.RebuildRotation(a.A, a.B, a.C, a.D, layout.Dropped);
+        ReadTrack(track, first, second, single, out Sample a, out Sample b, out byte packedA, out byte packedB);
+        Quaternion qa = TrackCodec.RebuildRotation(a.A, a.B, a.C, a.D, TrackCodec.DroppedOf(packedA));
         if (single)
             return qa;
-        if (second.Segment != first.Segment)
-            layout = Layout(track, second.Segment);
-        ReadSample(layout, second.FrameBit, out Sample b);
-        return Quaternion.Nlerp(qa, TrackCodec.RebuildRotation(b.A, b.B, b.C, b.D, layout.Dropped), t);
+        return Quaternion.Nlerp(qa, TrackCodec.RebuildRotation(b.A, b.B, b.C, b.D, TrackCodec.DroppedOf(packedB)), t);
     }
 
     /// <summary>Samples a translation or scale track between two located frames, or at the first alone.</summary>
     private Float3 SampleVector(int track, in Cursor first, in Cursor second, float t, bool single)
     {
-        SampleLayout layout = Layout(track, first.Segment);
-        ReadSample(layout, first.FrameBit, out Sample a);
+        ReadTrack(track, first, second, single, out Sample a, out Sample b, out _, out _);
         var va = new Float3(a.A, a.B, a.C);
         if (single)
             return va;
-        if (second.Segment != first.Segment)
-            layout = Layout(track, second.Segment);
-        ReadSample(layout, second.FrameBit, out Sample b);
         return Maths.Lerp(va, new Float3(b.A, b.B, b.C), t);
+    }
+
+    /// <summary>Reads one track's samples at two located frames (only the first when <paramref name="single"/> is set).</summary>
+    private void ReadTrack(int track, in Cursor first, in Cursor second, bool single, out Sample a, out Sample b, out byte packedA, out byte packedB)
+    {
+        TrackType type = _trackTypes[track];
+        int slots = _trackSlots[track];
+        int clip = _clipRangeStart[track];
+
+        int keyA = first.Segment * _trackCount + track;
+        packedA = _segmentLevels[keyA];
+        int rangeA = first.Segment * _segmentRangeStride + _segmentRangeStart[track];
+        int bitA = first.FrameBit + _trackBitOffset[keyA];
+        if (single)
+        {
+            packedB = packedA;
+            b = default;
+            ReadOne(packedA, type, slots, clip, rangeA, ref bitA, out a);
+            return;
+        }
+
+        if (second.Segment == first.Segment)
+        {
+            packedB = packedA;
+            int bitB = second.FrameBit + _trackBitOffset[keyA];
+            ReadTwo(packedA, type, slots, clip, rangeA, ref bitA, ref bitB, out a, out b);
+            return;
+        }
+
+        int keyB = second.Segment * _trackCount + track;
+        packedB = _segmentLevels[keyB];
+        int rangeB = second.Segment * _segmentRangeStride + _segmentRangeStart[track];
+        int bitB2 = second.FrameBit + _trackBitOffset[keyB];
+        ReadOne(packedA, type, slots, clip, rangeA, ref bitA, out a);
+        ReadOne(packedB, type, slots, clip, rangeB, ref bitB2, out b);
     }
 
     // The values of one sample; the ones a track does not use are zero.
@@ -313,97 +436,118 @@ internal sealed class CompressedTracks
         public float D;
     }
 
-    // Where and how a track's samples are stored in one segment, shared by every frame of the segment.
-    private struct SampleLayout
+    /// <summary>
+    /// Reads and dequantizes one sample of a track stored with the packed level byte <paramref name="packed"/>,
+    /// with the track's clip ranges at <paramref name="clip"/> and its segment ranges at <paramref name="range"/>,
+    /// and moves <paramref name="bit"/> past it.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void ReadOne(byte packed, TrackType type, int slots, int clip, int range, ref int bit, out Sample sample)
     {
-        public int Level;
-        public int Dropped;
-
-        // The number of values each sample holds, and the bits each takes.
-        public int Count;
-        public int Bits;
-
-        // The bit offset of the track's sample within a frame.
-        public int Offset;
-
-        // Per value, what turns the stored integer back into the value: offset + quantized * scale.
-        public Sample Offsets;
-        public Sample Scales;
-    }
-
-    /// <summary>Gathers how a track's samples are stored in a segment.</summary>
-    private SampleLayout Layout(int track, int segment)
-    {
-        int key = segment * _trackCount + track;
-        byte packed = _segmentLevels[key];
-        var layout = new SampleLayout
-        {
-            Level = TrackCodec.LevelOf(packed),
-            Dropped = TrackCodec.DroppedOf(packed),
-            Offset = _trackBitOffset[key],
-        };
-        layout.Count = TrackCodec.SampleSlots(_trackTypes[track], layout.Dropped);
-        layout.Bits = TrackCodec.BitsOf(layout.Level);
-        if (layout.Level == TrackCodec.RawLevel)
-            return layout;
-
-        int clip = _clipRangeStart[track];
-        int slots = _trackSlots[track];
-        int range = segment * _segmentRangeStride + _segmentRangeStart[track];
-        RangeTransform(layout.Level, clip, slots, range, 0, out layout.Offsets.A, out layout.Scales.A);
-        if (layout.Count > 1)
-        {
-            RangeTransform(layout.Level, clip, slots, range, 1, out layout.Offsets.B, out layout.Scales.B);
-            RangeTransform(layout.Level, clip, slots, range, 2, out layout.Offsets.C, out layout.Scales.C);
-        }
-        if (layout.Count > 3)
-            RangeTransform(layout.Level, clip, slots, range, 3, out layout.Offsets.D, out layout.Scales.D);
-        return layout;
-    }
-
-    /// <summary>Computes the range transform of one value of a track in a segment.</summary>
-    private void RangeTransform(int level, int clip, int slots, int range, int slot, out float offset, out float scale)
-    {
-        int r = range + slot * 2;
-        TrackCodec.RangeTransform(
-            level,
-            _clipRanges[clip + slot],
-            _clipRanges[clip + slots + slot],
-            TrackCodec.RangeFraction(_segmentRanges[r]),
-            TrackCodec.RangeFraction(_segmentRanges[r + 1]),
-            out offset,
-            out scale);
-    }
-
-    /// <summary>Reads and dequantizes the values of one sample of a track at a frame's first bit.</summary>
-    private void ReadSample(in SampleLayout layout, int frameBit, out Sample sample)
-    {
-        int bit = frameBit + layout.Offset;
-        int bits = layout.Bits;
-        int count = layout.Count;
+        int level = TrackCodec.LevelOf(packed);
+        int count = TrackCodec.SampleSlots(type, TrackCodec.DroppedOf(packed));
+        ref byte data = ref MemoryMarshal.GetArrayDataReference(_data);
         sample = default;
 
-        if (layout.Level == TrackCodec.RawLevel)
+        if (level == TrackCodec.RawLevel)
         {
-            sample.A = BitConverter.UInt32BitsToSingle(TrackCodec.ReadBits(_data, bit, 32));
-            if (count > 1)
-            {
-                sample.B = BitConverter.UInt32BitsToSingle(TrackCodec.ReadBits(_data, bit + 32, 32));
-                sample.C = BitConverter.UInt32BitsToSingle(TrackCodec.ReadBits(_data, bit + 64, 32));
-            }
-            if (count > 3)
-                sample.D = BitConverter.UInt32BitsToSingle(TrackCodec.ReadBits(_data, bit + 96, 32));
+            ReadRaw(ref data, bit, count, ref sample);
+            bit += count * 32;
             return;
         }
 
-        sample.A = TrackCodec.Dequantize(TrackCodec.ReadBits(_data, bit, bits), layout.Offsets.A, layout.Scales.A);
+        int bits = TrackCodec.BitsOf(level);
+        RangeTransforms(level, clip, slots, range, count, out Sample offsets, out Sample scales);
+        ReadQuantized(ref data, bit, bits, count, in offsets, in scales, ref sample);
+        bit += count * bits;
+    }
+
+    /// <summary>
+    /// Like <see cref="ReadOne"/>, but reads two samples of the same segment, which share their range transforms.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void ReadTwo(byte packed, TrackType type, int slots, int clip, int range, ref int bitA, ref int bitB, out Sample a, out Sample b)
+    {
+        int level = TrackCodec.LevelOf(packed);
+        int count = TrackCodec.SampleSlots(type, TrackCodec.DroppedOf(packed));
+        ref byte data = ref MemoryMarshal.GetArrayDataReference(_data);
+        a = default;
+        b = default;
+
+        if (level == TrackCodec.RawLevel)
+        {
+            ReadRaw(ref data, bitA, count, ref a);
+            ReadRaw(ref data, bitB, count, ref b);
+            bitA += count * 32;
+            bitB += count * 32;
+            return;
+        }
+
+        int bits = TrackCodec.BitsOf(level);
+        RangeTransforms(level, clip, slots, range, count, out Sample offsets, out Sample scales);
+        ReadQuantized(ref data, bitA, bits, count, in offsets, in scales, ref a);
+        ReadQuantized(ref data, bitB, bits, count, in offsets, in scales, ref b);
+        bitA += count * bits;
+        bitB += count * bits;
+    }
+
+    /// <summary>Computes the range transforms of the first <paramref name="count"/> values of a track in a segment.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void RangeTransforms(int level, int clip, int slots, int range, int count, out Sample offsets, out Sample scales)
+    {
+        // Every index was checked against the array lengths when the tracks were loaded.
+        ref float clipMin = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_clipRanges), clip);
+        ref float clipExtent = ref Unsafe.Add(ref clipMin, slots);
+        ref byte segment = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_segmentRanges), range);
+
+        offsets = default;
+        scales = default;
+        TrackCodec.RangeTransform(level, clipMin, clipExtent,
+            TrackCodec.RangeFraction(segment), TrackCodec.RangeFraction(Unsafe.Add(ref segment, 1)),
+            out offsets.A, out scales.A);
         if (count > 1)
         {
-            sample.B = TrackCodec.Dequantize(TrackCodec.ReadBits(_data, bit + bits, bits), layout.Offsets.B, layout.Scales.B);
-            sample.C = TrackCodec.Dequantize(TrackCodec.ReadBits(_data, bit + bits * 2, bits), layout.Offsets.C, layout.Scales.C);
+            TrackCodec.RangeTransform(level, Unsafe.Add(ref clipMin, 1), Unsafe.Add(ref clipExtent, 1),
+                TrackCodec.RangeFraction(Unsafe.Add(ref segment, 2)), TrackCodec.RangeFraction(Unsafe.Add(ref segment, 3)),
+                out offsets.B, out scales.B);
+            TrackCodec.RangeTransform(level, Unsafe.Add(ref clipMin, 2), Unsafe.Add(ref clipExtent, 2),
+                TrackCodec.RangeFraction(Unsafe.Add(ref segment, 4)), TrackCodec.RangeFraction(Unsafe.Add(ref segment, 5)),
+                out offsets.C, out scales.C);
         }
         if (count > 3)
-            sample.D = TrackCodec.Dequantize(TrackCodec.ReadBits(_data, bit + bits * 3, bits), layout.Offsets.D, layout.Scales.D);
+        {
+            TrackCodec.RangeTransform(level, Unsafe.Add(ref clipMin, 3), Unsafe.Add(ref clipExtent, 3),
+                TrackCodec.RangeFraction(Unsafe.Add(ref segment, 6)), TrackCodec.RangeFraction(Unsafe.Add(ref segment, 7)),
+                out offsets.D, out scales.D);
+        }
+    }
+
+    /// <summary>Reads and dequantizes the <paramref name="count"/> values of a range reduced sample starting at <paramref name="bit"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void ReadQuantized(ref byte data, int bit, int bits, int count, in Sample offsets, in Sample scales, ref Sample sample)
+    {
+        sample.A = TrackCodec.Dequantize(TrackCodec.ReadBits(ref data, bit, bits), offsets.A, scales.A);
+        if (count > 1)
+        {
+            sample.B = TrackCodec.Dequantize(TrackCodec.ReadBits(ref data, bit + bits, bits), offsets.B, scales.B);
+            sample.C = TrackCodec.Dequantize(TrackCodec.ReadBits(ref data, bit + bits * 2, bits), offsets.C, scales.C);
+        }
+        if (count > 3)
+            sample.D = TrackCodec.Dequantize(TrackCodec.ReadBits(ref data, bit + bits * 3, bits), offsets.D, scales.D);
+    }
+
+    /// <summary>Reads the <paramref name="count"/> raw float values of a sample starting at <paramref name="bit"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void ReadRaw(ref byte data, int bit, int count, ref Sample sample)
+    {
+        sample.A = BitConverter.UInt32BitsToSingle(TrackCodec.ReadBits(ref data, bit, 32));
+        if (count > 1)
+        {
+            sample.B = BitConverter.UInt32BitsToSingle(TrackCodec.ReadBits(ref data, bit + 32, 32));
+            sample.C = BitConverter.UInt32BitsToSingle(TrackCodec.ReadBits(ref data, bit + 64, 32));
+        }
+        if (count > 3)
+            sample.D = BitConverter.UInt32BitsToSingle(TrackCodec.ReadBits(ref data, bit + 96, 32));
     }
 
     /// <summary>Writes the track data in the layout <see cref="Read"/> expects.</summary>

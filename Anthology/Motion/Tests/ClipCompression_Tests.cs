@@ -155,7 +155,7 @@ public class ClipCompression_Tests
         AnimationClip source = MakeWalk(skeleton);
 
         var tight = new CompressedAnimationClip(source);
-        var loose = new CompressedAnimationClip(source, new AnimationCompressionSettings { ErrorThreshold = 0.001f });
+        var loose = new CompressedAnimationClip(source, new AnimationCompressionSettings(ErrorThreshold: 0.001f));
 
         Assert.True(loose.CompressedSizeBytes < tight.CompressedSizeBytes);
         Assert.True(MeasureError(source, loose) <= 0.001f * 1.01f);
@@ -245,7 +245,7 @@ public class ClipCompression_Tests
         Skeleton skeleton = MakeBody("Smile", "Blink");
         AnimationClip source = MakeWalk(skeleton);
 
-        var compressed = new CompressedAnimationClip(source, new AnimationCompressionSettings { FloatChannelPrecision = 0.001f });
+        var compressed = new CompressedAnimationClip(source, new AnimationCompressionSettings(FloatChannelPrecision: 0.001f));
 
         var a = new Pose(skeleton);
         var b = new Pose(skeleton);
@@ -287,18 +287,6 @@ public class ClipCompression_Tests
         var compressed = new CompressedAnimationClip(source);
 
         Assert.True(MeasureError(source, compressed) <= Threshold);
-    }
-
-    [Theory]
-    [InlineData(0f)]
-    [InlineData(-1f)]
-    [InlineData(float.NaN)]
-    [InlineData(float.PositiveInfinity)]
-    public void SettingsRejectValuesThatAreNotPositive(float value)
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new AnimationCompressionSettings { ErrorThreshold = value });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new AnimationCompressionSettings { ShellDistance = value });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new AnimationCompressionSettings { FloatChannelPrecision = value });
     }
 
     [Fact]

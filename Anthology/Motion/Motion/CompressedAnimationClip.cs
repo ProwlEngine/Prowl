@@ -58,6 +58,14 @@ public sealed class CompressedAnimationClip : AnimationClipBase
     /// <summary>Compresses an uncompressed clip, keeping its root motion, sync track, events and secondary clips.</summary>
     /// <param name="source">The clip to compress.</param>
     public CompressedAnimationClip(AnimationClip source)
+        : this(source, null)
+    {
+    }
+
+    /// <summary>Compresses an uncompressed clip, keeping its root motion, sync track, events and secondary clips.</summary>
+    /// <param name="source">The clip to compress.</param>
+    /// <param name="settings">Compression settings.</param>
+    internal CompressedAnimationClip(AnimationClip source, AnimationCompressionSettings? settings)
         : base(source.Skeleton, source.FrameCount, source.Duration, source.IsAdditive, source.RootMotion, source.SyncTrack, source.Events, source.SecondaryClips)
     {
         _boneCount = source.Skeleton.BoneCount;
@@ -72,7 +80,7 @@ public sealed class CompressedAnimationClip : AnimationClipBase
                 floats[f * channels + c] = source.GetKeyFrameFloat(f, c);
         }
 
-        _tracks = ClipCompressor.Compress(source.Skeleton, frames, floats, FrameCount, IsAdditive, AnimationCompressionSettings.Default);
+        _tracks = ClipCompressor.Compress(source.Skeleton, frames, floats, FrameCount, IsAdditive, settings ?? AnimationCompressionSettings.Default);
     }
 
     // Reads back a clip written by MotionBinary, keeping the compressed data as it was.
@@ -96,14 +104,14 @@ public sealed class CompressedAnimationClip : AnimationClipBase
     /// The bytes the compressed track data takes: the bit stream, the ranges and bit rates of its segments,
     /// and the constants. Object overhead is not counted.
     /// </summary>
-    public long CompressedSizeBytes => _tracks.SizeBytes;
+    internal long CompressedSizeBytes => _tracks.SizeBytes;
 
     /// <summary>
     /// The largest error measured at a key frame when the clip was compressed: how far, in model space
     /// units, a point <see cref="AnimationCompressionSettings.ShellDistance"/> from a bone moved away from
     /// where the source clip put it.
     /// </summary>
-    public float MaxError => _tracks.MaxError;
+    internal float MaxError => _tracks.MaxError;
 
     /// <summary>Writes the compressed track data in the layout the reading constructor expects.</summary>
     internal void WriteTracks(BinaryWriter writer) => _tracks.Write(writer);
@@ -121,8 +129,7 @@ public sealed class CompressedAnimationClip : AnimationClipBase
 
         if (mapping is null)
         {
-            for (int b = 0; b < _boneCount; b++)
-                result.WriteLocal(b, _tracks.SampleBone(b, first, second, frac, single));
+            _tracks.SamplePose(result._local, result._floats, first, second, frac, single);
         }
         else
         {
@@ -132,13 +139,12 @@ public sealed class CompressedAnimationClip : AnimationClipBase
                 int source = mapping.GetSourceBone(b);
                 result.WriteLocal(b, source == Skeleton.InvalidIndex ? reference[b] : _tracks.SampleBone(source, first, second, frac, single));
             }
-        }
 
-        int channelCount = Skeleton.FloatChannelCount;
-        for (int channel = 0; channel < result.FloatChannelCount; channel++)
-        {
-            int source = mapping is null ? (channel < channelCount ? channel : Skeleton.InvalidIndex) : mapping.GetSourceFloatChannel(channel);
-            result.WriteFloat(channel, source == Skeleton.InvalidIndex ? 0f : _tracks.SampleFloat(source, first, second, frac, single));
+            for (int channel = 0; channel < result.FloatChannelCount; channel++)
+            {
+                int source = mapping.GetSourceFloatChannel(channel);
+                result.WriteFloat(channel, source == Skeleton.InvalidIndex ? 0f : _tracks.SampleFloat(source, first, second, frac, single));
+            }
         }
 
         result.FinishWrite(IsAdditive ? PoseState.AdditivePose : PoseState.Pose);

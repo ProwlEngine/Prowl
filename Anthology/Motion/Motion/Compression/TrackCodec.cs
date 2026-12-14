@@ -104,6 +104,7 @@ internal static class TrackCodec
     /// The offset and scale that turn a range reduced integer stored at a level back into its value:
     /// <c>offset + quantized * scale</c>. Shared by every sample of a track value in a segment.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void RangeTransform(int level, float clipMin, float clipExtent, float segmentMin, float segmentExtent, out float offset, out float scale)
     {
         offset = clipMin + clipExtent * segmentMin;
@@ -122,9 +123,13 @@ internal static class TrackCodec
 
     /// <summary>Turns a stored range reduced integer back into its value, given its range transform.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static float Dequantize(uint quantized, float offset, float scale) => offset + quantized * scale;
+    internal static float Dequantize(uint quantized, float offset, float scale)
+        // A stored integer has at most 23 bits, so the signed conversion (cheaper than the unsigned one on
+        // x64) gives the same exact float.
+        => offset + (int)quantized * scale;
 
     /// <summary>Rebuilds a rotation from its stored values, recomputing the dropped component when there is one.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static Quaternion RebuildRotation(float a, float b, float c, float d, int dropped)
     {
         // Rebuilt from the other three, the dropped component makes the rotation unit length already,
@@ -156,18 +161,21 @@ internal static class TrackCodec
         _ => q.W,
     };
 
-    /// <summary>Reads <paramref name="bits"/> bits (up to 32) starting at a bit offset of a buffer padded by 8 bytes.</summary>
+    /// <summary>
+    /// Reads <paramref name="bits"/> bits (up to 32) starting at a bit offset of a buffer padded by 8 bytes,
+    /// given a reference to its first byte. The caller guarantees the offset lies within the buffer.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static uint ReadBits(byte[] data, int bitOffset, int bits)
+    internal static uint ReadBits(ref byte data, int bitOffset, int bits)
     {
-        // The index is bounds checked; the 7 bytes after it are covered by the padding.
-        ulong word = Unsafe.ReadUnaligned<ulong>(ref data[bitOffset >> 3]);
+        ulong word = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref data, bitOffset >> 3));
         if (!BitConverter.IsLittleEndian)
             word = BinaryPrimitives.ReverseEndianness(word);
         return (uint)((word >> (bitOffset & 7)) & ((1ul << bits) - 1ul));
     }
 
     /// <summary>Converts a segment range byte to the fraction of the clip range it stands for.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static float RangeFraction(byte value) => value * (1f / 255f);
 
     private static float[] BuildInverseMax()
