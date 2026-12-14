@@ -32,11 +32,11 @@
 
   <Target Name="ProwlBundlePackages" AfterTargets="Build" DependsOnTargets="ProwlPackageAssembliesDir;ProwlVerifyPackages;ProwlBundleStamp"
           Inputs="$(IntermediateOutputPath)packages.verified;$(IntermediateOutputPath)packages.bundle.args" Outputs="$(OutDir)Packages/index.json">
-    <Exec Command="$(ProwlPkg) bundle --repo &quot;$(ProwlRoot).&quot; --out &quot;$(OutDir)Packages&quot; --assemblies &quot;$(ProwlPackageAssembliesDir).&quot; $(ProwlBundleArgs)" StandardOutputImportance="High" />
+    <Exec Command="$(ProwlPkg) bundle --configuration $(Configuration) --repo &quot;$(ProwlRoot).&quot; --out &quot;$(OutDir)Packages&quot; --assemblies &quot;$(ProwlPackageAssembliesDir).&quot; $(ProwlBundleArgs)" StandardOutputImportance="High" />
   </Target>
 
   <Target Name="ProwlPublishPackages" AfterTargets="Publish" DependsOnTargets="ProwlPackageAssembliesDir">
-    <Exec Command="$(ProwlPkg) bundle --repo &quot;$(ProwlRoot).&quot; --out &quot;$(PublishDir)Packages&quot; --assemblies &quot;$(ProwlPackageAssembliesDir).&quot; $(ProwlBundleArgs)" StandardOutputImportance="High" />
+    <Exec Command="$(ProwlPkg) bundle --configuration $(Configuration) --repo &quot;$(ProwlRoot).&quot; --out &quot;$(PublishDir)Packages&quot; --assemblies &quot;$(ProwlPackageAssembliesDir).&quot; $(ProwlBundleArgs)" StandardOutputImportance="High" />
   </Target>
 
 </Project>

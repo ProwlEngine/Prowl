@@ -12,9 +12,9 @@ using System.Threading.Tasks;
 using Prowl.Editor.Packages;
 
 const string Usage = """
-    prowl-pkg verify [--strict] [--compile <file listing references> [--generators <file listing generators>] [--editor] [--emit <dir> [--optimize]] [--cache <dir>]] [<package>...]
+    prowl-pkg verify [--strict] [--compile <file listing references> [--generators <file listing generators>] [--editor] [--emit <dir> [--optimize]] [--cache <dir>]] [--configuration <name>] [<package>...]
     prowl-pkg pack <package> --out <dir>
-    prowl-pkg bundle --out <dir> [--require-released] [--assemblies <dir from verify --emit>]
+    prowl-pkg bundle --out <dir> [--configuration <name>] [--require-released] [--assemblies <dir from verify --emit>]
     prowl-pkg runtime-bundle --out <dir> [--require-released]
     prowl-pkg add-dependencies <Prowl.Runtime.nupkg>
     prowl-pkg weave <assembly> --references <file listing references> [--unit <folder>] [--editor]
@@ -31,10 +31,12 @@ var flags = new HashSet<string>();
 var words = new List<string>();
 for (int i = 0; i < args.Length; i++)
 {
-    if (args[i] is "--out" or "--repo" or "--repository" or "--compile" or "--generators" or "--emit" or "--cache" or "--assemblies" or "--references" or "--unit") options[args[i]] = args[++i];
+    if (args[i] is "--out" or "--repo" or "--repository" or "--compile" or "--generators" or "--emit" or "--cache" or "--assemblies" or "--configuration" or "--references" or "--unit") options[args[i]] = args[++i];
     else if (args[i].StartsWith("--", StringComparison.Ordinal)) flags.Add(args[i]);
     else words.Add(args[i]);
 }
+
+if (options.TryGetValue("--configuration", out string? configuration)) PackageLibraries.Configuration = configuration;
 
 try
 {

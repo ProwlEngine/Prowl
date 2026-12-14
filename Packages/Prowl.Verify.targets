@@ -41,7 +41,7 @@
     </PropertyGroup>
     <WriteLinesToFile File="$(IntermediateOutputPath)packages.refs" Lines="@(_ProwlCompileReference)" Overwrite="true" />
     <WriteLinesToFile File="$(IntermediateOutputPath)packages.generators" Lines="@(ProwlFrameworkGenerator->'%(FullPath)')" Overwrite="true" />
-    <Exec Command="$(ProwlPkg) verify --repo &quot;$(ProwlRoot).&quot; --compile &quot;$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)packages.refs'))&quot; --generators &quot;$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)packages.generators'))&quot; $(ProwlVerifyArgs) $(_ProwlEmitArgs) --cache &quot;$(_ProwlCacheDir).&quot;" StandardOutputImportance="High" />
+    <Exec Command="$(ProwlPkg) verify --configuration $(Configuration) --repo &quot;$(ProwlRoot).&quot; --compile &quot;$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)packages.refs'))&quot; --generators &quot;$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)packages.generators'))&quot; $(ProwlVerifyArgs) $(_ProwlEmitArgs) --cache &quot;$(_ProwlCacheDir).&quot;" StandardOutputImportance="High" />
     <Touch Files="$(IntermediateOutputPath)packages.verified" AlwaysCreate="true" />
   </Target>
 
