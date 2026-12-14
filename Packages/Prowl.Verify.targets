@@ -24,8 +24,8 @@
       <_ProwlSurface Include="$(TargetRefPath)" Condition="'$(TargetRefPath)' != ''" />
       <_ProwlSurface Include="@(IntermediateAssembly->'%(FullPath)')" Condition="'$(TargetRefPath)' == ''" />
       <!-- The libraries packages reference are built by the bundle, so a change to one has to reach it. -->
-      <_ProwlVerified Include="$(ProwlRoot)Packages/**;$(ProwlRoot)Directory.Build.props;$(ProwlRoot)Build/PackageTool/*.dll;@(_ProwlSurface)" />
-      <_ProwlVerified Include="$(ProwlRoot)Anthology/**" Exclude="$(ProwlRoot)Anthology/**/bin/**;$(ProwlRoot)Anthology/**/obj/**" />
+      <_ProwlVerified Include="$(ProwlRoot)Packages/**;$(ProwlRoot)Directory.Build.props;$(ProwlRoot)Build/PackageTool/*.dll;@(_ProwlSurface)" Exclude="$(ProwlRoot)Packages/**/*.md" />
+      <_ProwlVerified Include="$(ProwlRoot)Anthology/**" Exclude="$(ProwlRoot)Anthology/**/bin/**;$(ProwlRoot)Anthology/**/obj/**;$(ProwlRoot)Anthology/**/*.md" />
       <_ProwlCompileReference Include="@(ReferencePath);@(_ProwlSurface)" />
     </ItemGroup>
   </Target>
