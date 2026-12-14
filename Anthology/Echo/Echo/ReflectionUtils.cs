@@ -90,18 +90,7 @@ internal readonly struct CachedFieldInfo
             };
         }
 
-        return instance =>
-        {
-            try
-            {
-                return read(instance);
-            }
-            catch (Exception ex)
-            {
-                Serializer.Logger.Error($"Failed to evaluate SerializeIf condition '{conditionMemberName}'", ex);
-                return true;
-            }
-        };
+        return read;
     }
 
     private static string[] CollectFormerNames(IEnumerable<FormerlySerializedAsAttribute> attrs)

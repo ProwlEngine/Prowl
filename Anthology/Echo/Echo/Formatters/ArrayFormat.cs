@@ -115,7 +115,7 @@ internal sealed class ArrayFormat : ISerializationFormat
                     catch (Exception ex)
                     {
                         // One bad element must not abandon the rest of the array; leave this slot at default.
-                        Serializer.Logger.Error($"Failed to deserialize array element {idx}", ex);
+                        context.ReportError(SerializationErrorKind.Element, $"Failed to deserialize array element {idx}", array, ex);
                     }
                 }
                 return array;

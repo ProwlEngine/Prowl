@@ -38,7 +38,7 @@ internal sealed class AnonymousTypeFormat : ISerializationFormat
             }
             catch (Exception ex)
             {
-                Serializer.Logger.Error($"Failed to serialize anonymous type property {property.Name}", ex);
+                context.ReportError(SerializationErrorKind.Field, $"Failed to serialize anonymous type property {property.Name}", value, ex);
                 // Continue with other properties
             }
         }
