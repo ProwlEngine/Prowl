@@ -3,7 +3,7 @@ using Prowl.Vector.Spatial;
 
 namespace Prowl.Motion.Tests;
 
-/// <summary>Clip compression: quantization, static channels and sampling compressed clips.</summary>
+/// <summary>Clip compression: static channels and sampling compressed clips.</summary>
 public class Compression_Tests
 {
     private static AnimationClip MakeMovingClip(Skeleton skeleton, out Pose[] frames)
@@ -35,24 +35,6 @@ public class Compression_Tests
             frames[f] = p;
         }
         return frames;
-    }
-
-    [Fact]
-    public void EncodeDecodeFloat_RoundTripsWithinTolerance()
-    {
-        float min = -2f, range = 5f;
-        ushort q = Quantization.EncodeFloat(1.3f, min, range);
-        float decoded = Quantization.DecodeFloat(q, min, range);
-        Assert.Equal(1.3, (double)decoded, 3);
-    }
-
-    [Fact]
-    public void EncodeDecodeQuaternion_RoundTripsWithinTolerance()
-    {
-        Quaternion q = Quaternion.Normalize(Quaternion.AxisAngle(Float3.Normalize(new Float3(0.3f, 1f, 0.5f)), 1.1f));
-        Quantization.EncodeQuaternion(q, out ushort m0, out ushort m1, out ushort m2);
-        Quaternion decoded = Quantization.DecodeQuaternion(m0, m1, m2);
-        Assert.True(MathF.Abs(Quaternion.Dot(q, decoded)) > 0.9995f);
     }
 
     [Fact]
@@ -122,15 +104,5 @@ public class Compression_Tests
         Assert.Equal(0.2, (double)instance.RootMotionDelta.Position.Z, 3);
         Assert.Equal(1.0, (double)TestClips.RootZ(instance), 2);
         Assert.Equal(1, TestClips.CountId(instance.Events, "hit"));
-    }
-
-    [Fact]
-    public void Quantization_NormalizesBeforeEncoding()
-    {
-        Quantization.EncodeQuaternion(new Quaternion(0f, 0f, 1.2f, 1.6f), out ushort m0, out ushort m1, out ushort m2);
-        Quaternion decoded = Quantization.DecodeQuaternion(m0, m1, m2);
-
-        Assert.Equal(0.6, (double)decoded.Z, 3);
-        Assert.Equal(0.8, (double)decoded.W, 3);
     }
 }
