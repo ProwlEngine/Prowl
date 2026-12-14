@@ -223,6 +223,11 @@ public sealed class EditorPackageHost : IPackageHost
         }
 
         manager.Reload();
+        if (manager.RefreshBuilds(OperationOrigin.OnOpen) is { } refresh)
+        {
+            refresh.Completion.GetAwaiter().GetResult();
+            manager.Reload();
+        }
         manager.Check();
         List<InstalledPackage> stale = [.. manager.Packages.Where(p => p.State is FolderState.Missing or FolderState.NeedsRestore
             || p.State == FolderState.Modified && !p.Editable)];
