@@ -273,6 +273,10 @@
   "hierarchy.enable_all": "Wlacz wszystkie",
   "hierarchy.disable": "Wylacz",
   "hierarchy.enable": "Wlacz",
+  "hierarchy.pickable": "Klikniecia w widoku sceny zaznaczaja ten obiekt",
+  "hierarchy.not_pickable": "Klikniecia w widoku sceny przechodza przez ten obiekt",
+  "hierarchy.make_pickable": "Pozwol zaznaczac w widoku sceny",
+  "hierarchy.make_not_pickable": "Nie pozwalaj zaznaczac w widoku sceny",
 
   "inspector.static": "Statyczny",
   "inspector.tag": "Tag",

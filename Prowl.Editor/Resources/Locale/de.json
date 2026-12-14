@@ -273,6 +273,10 @@
   "hierarchy.enable_all": "Alle aktivieren",
   "hierarchy.disable": "Deaktivieren",
   "hierarchy.enable": "Aktivieren",
+  "hierarchy.pickable": "Klicks in der Szenenansicht waehlen dieses Objekt aus",
+  "hierarchy.not_pickable": "Klicks in der Szenenansicht gehen durch dieses Objekt hindurch",
+  "hierarchy.make_pickable": "In der Szenenansicht auswaehlbar machen",
+  "hierarchy.make_not_pickable": "In der Szenenansicht nicht auswaehlbar machen",
 
   "inspector.static": "Statisch",
   "inspector.tag": "Tag",

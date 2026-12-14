@@ -273,6 +273,10 @@
   "hierarchy.enable_all": "Tumunu etkinlestir",
   "hierarchy.disable": "Devre disi birak",
   "hierarchy.enable": "Etkinlestir",
+  "hierarchy.pickable": "Sahne gorunumundeki tiklamalar bu nesneyi secer",
+  "hierarchy.not_pickable": "Sahne gorunumundeki tiklamalar bu nesneden gecer",
+  "hierarchy.make_pickable": "Sahne gorunumunde secilebilir yap",
+  "hierarchy.make_not_pickable": "Sahne gorunumunde secilemez yap",
 
   "inspector.static": "Statik",
   "inspector.tag": "Etiket",

@@ -273,6 +273,10 @@
   "hierarchy.enable_all": "Вк��ючить все",
   "hierarchy.disable": "Отключить",
   "hierarchy.enable": "Вк��ючить",
+  "hierarchy.pickable": "Щелчки в окне сцены выбирают этот объект",
+  "hierarchy.not_pickable": "Щелчки в окне сцены проходят сквозь этот объект",
+  "hierarchy.make_pickable": "Сделать выбираемым в окне сцены",
+  "hierarchy.make_not_pickable": "Сделать невыбираемым в окне сцены",
 
   "inspector.static": "Статический",
   "inspector.tag": "Тег",

@@ -273,6 +273,10 @@
   "hierarchy.enable_all": "Ativar tudo",
   "hierarchy.disable": "Desativar",
   "hierarchy.enable": "Ativar",
+  "hierarchy.pickable": "Os cliques na vista de cena selecionam este objeto",
+  "hierarchy.not_pickable": "Os cliques na vista de cena atravessam este objeto",
+  "hierarchy.make_pickable": "Tornar selecionavel na vista de cena",
+  "hierarchy.make_not_pickable": "Tornar nao selecionavel na vista de cena",
 
   "inspector.static": "Estatico",
   "inspector.tag": "Tag",
