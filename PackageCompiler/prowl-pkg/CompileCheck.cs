@@ -106,6 +106,7 @@ internal static class CompileCheck
                 if (assembly != null)
                 {
                     FinishUnit(definition, assembly, true);
+                    Console.WriteLine($"  {definition.Name} -> reused");
                     continue;
                 }
 
@@ -140,11 +141,12 @@ internal static class CompileCheck
                 }
                 if (key != null && assembly != null && result.Success && errors.Count == errorsBefore) compileCache!.Put(key, assembly);
                 FinishUnit(definition, assembly, result.Success);
+                if (compileCache != null && result.Success) Console.WriteLine($"  {definition.Name} -> compiled");
             }
             left.RemoveAll(ready.Contains);
         }
         compileCache?.Prune();
-        if (compileCache != null) Console.WriteLine($"Packages: {compileCache.Misses} compiled, {compileCache.Hits} reused.");
+        if (compileCache != null) Console.WriteLine($"Packages ({(editor ? "editor" : "runtime")}): {compileCache.Misses} compiled, {compileCache.Hits} reused.");
 
         try { Directory.Delete(builtFolder, true); }
         catch (IOException) { }
