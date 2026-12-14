@@ -197,6 +197,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
                 ["resolved"] = p.Staged.Resolved.Resolved,
                 ["converter"] = ConverterOf(p),
                 ["contentHash"] = hashes[p.Name],
+                ["build"] = BundledPackages.BuildOf(p.Name, p.Staged.Resolved),
             });
         }
         return hashes;

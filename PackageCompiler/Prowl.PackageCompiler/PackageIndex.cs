@@ -34,6 +34,8 @@ public sealed class BundleEntry
     public string Archive { get; set; } = "";
     public string ArchiveHash { get; set; } = "";
     public string ContentHash { get; set; } = "";
+    /// <summary>Of the compiled dlls the archive carries, which change with the engine and the build while the version does not.</summary>
+    public string? BuildHash { get; set; }
 }
 
 /// <summary>The package-index branch's index.json: every released version of every package.</summary>

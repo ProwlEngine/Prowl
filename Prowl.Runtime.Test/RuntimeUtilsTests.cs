@@ -128,6 +128,20 @@ public class RuntimeUtilsTests
         Assert.Same(outOfContext, resolvedArray.GetElementType());
     }
 
+    // Saved preferences name closed generics like List<UserType>. FindType used to split that at a comma inside
+    // the brackets, miss, and then search the types of every loaded assembly, which is slow with packages loaded.
+    [Fact]
+    public void FindType_GenericOfOutOfContextType_ResolvesWithoutSearchingTypes()
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+            return;
+
+        Type outOfContext = DefineOutOfContextType();
+        Type list = typeof(List<>).MakeGenericType(outOfContext);
+
+        Assert.Same(list, RuntimeUtils.FindType(list.AssemblyQualifiedName!));
+    }
+
     // A hot reload leaves the outgoing script assembly loaded under the same simple name as the incoming one,
     // and the domain lists it first. Resolving a component's persisted $type has to reach the current build,
     // or the scene comes back running the code the user just replaced.
