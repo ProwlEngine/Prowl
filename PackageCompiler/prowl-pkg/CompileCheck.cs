@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading.Tasks;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -58,6 +59,7 @@ internal static class CompileCheck
                 if (AssemblyDefinition.ReadFromFile(file) is var definition && (editor || !definition.IsEditorOnly) && definition.ConstraintsMet(defines) && definition.RequiresMet(installed))
                     left.Add((file, definition));
 
+        object weaving = new();
         var built = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
         // Weavers read references from files, so each built assembly is also written where they can find it.
         string builtFolder = Path.Combine(Path.GetTempPath(), "prowl-pkg-" + Guid.NewGuid().ToString("N"));
@@ -92,8 +94,12 @@ internal static class CompileCheck
                 break;
             }
 
-            foreach (var (file, definition) in ready)
+            // Units of one wave do not reference each other, so they compile together. What they leave is merged in order.
+            string[] builtSoFar = [.. builtPaths];
+            var results = new UnitResult[ready.Count];
+            Parallel.For(0, ready.Count, i =>
             {
+                var (file, definition) = ready[i];
                 string folder = Path.GetDirectoryName(file)!;
                 var parse = new CSharpParseOptions(LanguageVersion.Latest, preprocessorSymbols: editor && definition.IsEditorOnly ? ["PROWL", "PROWL_EDITOR"] : ["PROWL"]);
                 string[] files = [.. Files(folder, "*.cs")
@@ -105,12 +111,11 @@ internal static class CompileCheck
                 byte[]? assembly = key == null ? null : compileCache!.Get(key);
                 if (assembly != null)
                 {
-                    FinishUnit(definition, assembly, true);
-                    Console.WriteLine($"  {definition.Name} -> reused");
-                    continue;
+                    results[i] = new(definition, assembly, true, [], $"  {definition.Name} -> reused");
+                    return;
                 }
 
-                int errorsBefore = errors.Count;
+                var unitErrors = new List<string>();
                 IEnumerable<SyntaxTree> sources = files
                     .Select(f => CSharpSyntaxTree.ParseText(SourceText.From(File.ReadAllText(f), Encoding.UTF8), parse, f));
                 var compilation = CSharpCompilation.Create(definition.Name, sources,
@@ -124,8 +129,9 @@ internal static class CompileCheck
                 var resources = Embedded(folder).Select(r => new ResourceDescription(r.Name, () => File.OpenRead(r.File), isPublic: true));
                 EmitResult result = generated.Emit(image, manifestResources: resources,
                     options: new EmitOptions().WithDebugInformationFormat(DebugInformationFormat.Embedded));
-                errors.AddRange(result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()));
+                unitErrors.AddRange(result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()));
                 assembly = image.Length > 0 ? image.ToArray() : null;
+                var output = new StringBuilder();
                 if (assembly != null && result.Success)
                 {
                     var target = new Ember.Weavers.WeaveTarget
@@ -133,15 +139,29 @@ internal static class CompileCheck
                         AssemblyName = definition.Name,
                         ProjectRoot = repo.Root,
                         UnitFolder = folder,
-                        References = [.. references, .. builtPaths],
+                        References = [.. references, .. builtSoFar],
                         Defines = parse.PreprocessorSymbolNames.ToArray(),
                         IsEditor = editor && definition.IsEditorOnly,
                     };
-                    assembly = PackageWeaving.Weave(assembly, target, unitWeavers, errors);
+                    // Weavers share static state, so one unit is woven at a time.
+                    lock (weaving)
+                    {
+                        var writer = Console.Out;
+                        var captured = new StringWriter(output);
+                        Console.SetOut(captured);
+                        try { assembly = PackageWeaving.Weave(assembly, target, unitWeavers, unitErrors); }
+                        finally { Console.SetOut(writer); }
+                    }
                 }
-                if (key != null && assembly != null && result.Success && errors.Count == errorsBefore) compileCache!.Put(key, assembly);
-                FinishUnit(definition, assembly, result.Success);
-                if (compileCache != null && result.Success) Console.WriteLine($"  {definition.Name} -> compiled");
+                if (key != null && assembly != null && result.Success && unitErrors.Count == 0) compileCache!.Put(key, assembly);
+                if (compileCache != null && result.Success) output.AppendLine($"  {definition.Name} -> compiled");
+                results[i] = new(definition, assembly, result.Success, unitErrors, output.ToString().TrimEnd());
+            });
+            foreach (UnitResult unit in results)
+            {
+                errors.AddRange(unit.Errors);
+                FinishUnit(unit.Definition, unit.Assembly, unit.Succeeded);
+                if (unit.Output.Length > 0) Console.WriteLine(unit.Output);
             }
             left.RemoveAll(ready.Contains);
         }
@@ -178,6 +198,8 @@ internal static class CompileCheck
             key.Add(weaver.GetType().AssemblyQualifiedName ?? weaver.GetType().FullName!).Add(weaver.GetType().Assembly.ManifestModule.ModuleVersionId.ToString("N"));
         return key.Finish();
     }
+
+    private sealed record UnitResult(AssemblyDefinition Definition, byte[]? Assembly, bool Succeeded, List<string> Errors, string Output);
 
     private sealed class Loader : IAnalyzerAssemblyLoader
     {

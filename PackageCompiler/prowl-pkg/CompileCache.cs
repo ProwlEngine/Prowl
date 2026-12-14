@@ -8,6 +8,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 
 namespace Prowl.Editor.Packages;
 
@@ -16,18 +17,21 @@ internal sealed class CompileCache(string folder)
 {
     private readonly HashSet<string> _used = new(StringComparer.Ordinal);
 
-    public int Hits { get; private set; }
-    public int Misses { get; private set; }
+    private readonly object _lock = new();
+    private int _hits, _misses;
+
+    public int Hits => _hits;
+    public int Misses => _misses;
 
     public byte[]? Get(string key)
     {
         string path = Path.Combine(folder, key + ".dll");
-        _used.Add(key);
+        lock (_lock) _used.Add(key);
         try
         {
             if (!File.Exists(path)) return null;
             byte[] image = File.ReadAllBytes(path);
-            Hits++;
+            Interlocked.Increment(ref _hits);
             return image;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
@@ -35,7 +39,7 @@ internal sealed class CompileCache(string folder)
 
     public void Put(string key, byte[] image)
     {
-        Misses++;
+        Interlocked.Increment(ref _misses);
         try
         {
             Directory.CreateDirectory(folder);
