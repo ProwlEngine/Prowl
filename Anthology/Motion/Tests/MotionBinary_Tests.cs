@@ -103,6 +103,104 @@ public class MotionBinary_Tests
         AssertSamplesMatch(original, loaded, skeleton);
     }
 
+    // Version 2 stored every animated channel in 16 bit words. Such a clip is decoded and compressed again.
+    [Fact]
+    public void ACompressedClipFromVersionTwoStillLoads()
+    {
+        Skeleton skeleton = TestSkeletons.MakeChain();
+        AnimationClip original = TestClips.Ramp(skeleton, endZ: 7f);
+        byte[] bytes = WriteVersionTwoCompressedClip(original);
+
+        using var reader = new BinaryReader(new MemoryStream(bytes));
+        AnimationClipBase loaded = MotionBinary.ReadClip(reader, skeleton);
+
+        Assert.IsType<CompressedAnimationClip>(loaded);
+        Assert.Equal(reader.BaseStream.Length, reader.BaseStream.Position);
+        var a = new Pose(skeleton);
+        var b = new Pose(skeleton);
+        for (float t = 0f; t <= 1f; t += 0.125f)
+        {
+            original.GetPose(t, a);
+            loaded.GetPose(t, b);
+            for (int bone = 0; bone < skeleton.BoneCount; bone++)
+            {
+                Assert.Equal(a.GetTransform(bone).Position.Z, b.GetTransform(bone).Position.Z, 3);
+                Assert.True(Quaternion.Dot(a.GetTransform(bone).Rotation, b.GetTransform(bone).Rotation) > 0.9999f);
+            }
+        }
+    }
+
+    // Writes a clip the way version 2 wrote a compressed clip: the shared header, then per bone three
+    // static flags, the static values and ranges, and a 16 bit word array per animated channel.
+    private static byte[] WriteVersionTwoCompressedClip(AnimationClip clip)
+    {
+        int frames = clip.FrameCount;
+        int bones = clip.Skeleton.BoneCount;
+
+        // The header is the same as an uncompressed clip's, up to the kind byte before the frames.
+        byte[] uncompressed = RoundTrip(w => MotionBinary.Write(w, clip), r => ((MemoryStream)r.BaseStream).ToArray());
+        int headerLength = uncompressed.Length - frames * bones * 40 - 1;
+
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(uncompressed, 0, headerLength);
+        writer.Seek(4, SeekOrigin.Begin);
+        writer.Write(2);
+        writer.Seek(0, SeekOrigin.End);
+        writer.Write((byte)1);
+
+        for (int b = 0; b < bones; b++)
+        {
+            Float3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
+            for (int f = 0; f < frames; f++)
+            {
+                Float3 p = clip.GetKeyFrameTransform(f, b).Position;
+                min = new Float3(MathF.Min(min.X, p.X), MathF.Min(min.Y, p.Y), MathF.Min(min.Z, p.Z));
+                max = new Float3(MathF.Max(max.X, p.X), MathF.Max(max.Y, p.Y), MathF.Max(max.Z, p.Z));
+            }
+            Float3 range = max - min;
+
+            writer.Write(false);
+            writer.Write(false);
+            writer.Write(true);
+            WriteFloats(writer, 0f, 0f, 0f, 1f);    // static rotation
+            WriteFloats(writer, 0f, 0f, 0f);        // static translation
+            WriteFloats(writer, 1f, 1f, 1f);        // static scale
+            WriteFloats(writer, min.X, min.Y, min.Z);
+            WriteFloats(writer, range.X, range.Y, range.Z);
+            WriteFloats(writer, 0f, 0f, 0f);        // scale min
+            WriteFloats(writer, 0f, 0f, 0f);        // scale range
+
+            writer.Write(frames * 3);
+            for (int f = 0; f < frames; f++)
+            {
+                Quantization.EncodeQuaternion(clip.GetKeyFrameTransform(f, b).Rotation, out ushort m0, out ushort m1, out ushort m2);
+                writer.Write(m0);
+                writer.Write(m1);
+                writer.Write(m2);
+            }
+
+            writer.Write(frames * 3);
+            for (int f = 0; f < frames; f++)
+            {
+                Float3 p = clip.GetKeyFrameTransform(f, b).Position;
+                writer.Write(Quantization.EncodeFloat(p.X, min.X, range.X));
+                writer.Write(Quantization.EncodeFloat(p.Y, min.Y, range.Y));
+                writer.Write(Quantization.EncodeFloat(p.Z, min.Z, range.Z));
+            }
+
+            writer.Write(-1);
+        }
+
+        return stream.ToArray();
+    }
+
+    private static void WriteFloats(BinaryWriter writer, params float[] values)
+    {
+        foreach (float value in values)
+            writer.Write(value);
+    }
+
     [Fact]
     public void AClipKeepsItsFloatChannels()
     {

@@ -79,9 +79,10 @@ public class Compression_Tests
         // Bone 0 and 2 never move; only bone 1 animates -> compressed data only for bone 1's channels.
         Skeleton skeleton = TestSkeletons.MakeChain();
         var compressed = new CompressedAnimationClip(skeleton, MakeFrames(skeleton), 1f);
-        // 8 frames, one bone with dynamic rot+trans (scale static): 8*3*2 words *2 channels = 96 words = 192 bytes.
+        // 8 frames, one bone with an animated rotation and translation: far less than 16 bits for every
+        // component of every bone.
         Assert.True(compressed.CompressedSizeBytes > 0);
-        Assert.True(compressed.CompressedSizeBytes < 8 * 3 * 3 * 3 * sizeof(ushort)); // far less than all-dynamic-all-bones
+        Assert.True(compressed.CompressedSizeBytes < 8 * 3 * 3 * 3 * sizeof(ushort));
     }
 
     [Fact]

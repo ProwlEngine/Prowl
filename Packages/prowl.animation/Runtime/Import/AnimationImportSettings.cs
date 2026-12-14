@@ -63,9 +63,9 @@ public sealed class AnimationImportSettings : ISerializable
     public float AnimationSampleRate = 0f;
 
     /// <summary>
-    /// Whether animation clips are stored in a compressed format. Compressed clips are several times
-    /// smaller, but the quantization means they can visibly step on bones that travel a long way.
-    /// Off keeps every frame at full precision. Humanoid clips are never compressed.
+    /// Whether animation clips are stored in a compressed format. Compressed clips are many times
+    /// smaller, at the cost of slightly lower precision. A value of <see langword="false"/> keeps every
+    /// frame at full precision. Humanoid clips are never compressed.
     /// </summary>
     public bool CompressAnimations = true;
 

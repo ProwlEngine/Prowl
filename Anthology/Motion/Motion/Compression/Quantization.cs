@@ -4,7 +4,7 @@ namespace Prowl.Motion;
 
 /// <summary>
 /// Track quantization: 16 bit range encoding for translation and scale, and 48 bit smallest three
-/// encoding for rotations.
+/// encoding for rotations. Compressed clips used it up to Motion data version 2, which can still be read.
 /// </summary>
 public static class Quantization
 {

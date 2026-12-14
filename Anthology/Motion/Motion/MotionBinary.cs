@@ -16,8 +16,10 @@ public static class MotionBinary
     private const uint ClipMagic = 0x4D434C50u;      // MCLP
     private const uint HumanoidMagic = 0x4D48434Cu;  // MHCL
     private const uint DescriptionMagic = 0x4D484443u; // MHDC
+
     // 2 added the scalar channels a humanoid clip carries beside its muscles.
-    private const int Version = 2;
+    // 3 stores compressed clips with variable bit rates per segment.
+    private const int Version = 3;
 
     private enum ClipKind : byte { Uncompressed = 0, Compressed = 1 }
 
@@ -118,7 +120,7 @@ public static class MotionBinary
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(skeleton);
-        ReadHeader(reader, ClipMagic);
+        int version = ReadHeader(reader, ClipMagic);
 
         int frameCount = reader.ReadInt32();
         float duration = reader.ReadSingle();
@@ -127,8 +129,15 @@ public static class MotionBinary
         SyncTrack syncTrack = ReadSyncTrack(reader);
         var kind = (ClipKind)reader.ReadByte();
 
-        if (kind == ClipKind.Compressed)
+        if (kind == ClipKind.Compressed && version >= 3)
             return new CompressedAnimationClip(reader, skeleton, frameCount, duration, additive, rootMotion, syncTrack, events, secondaryClips);
+
+        // Older compressed clips are decoded and compressed again in the current layout.
+        if (kind == ClipKind.Compressed)
+        {
+            Pose[] legacyFrames = LegacyCompressedClip.ReadFrames(reader, skeleton, frameCount, additive);
+            return new CompressedAnimationClip(skeleton, legacyFrames, duration, additive, rootMotion, syncTrack, events, secondaryClips);
+        }
 
         int bones = skeleton.BoneCount;
         int channels = skeleton.FloatChannelCount;

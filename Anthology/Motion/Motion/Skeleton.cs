@@ -16,7 +16,7 @@ public sealed class Skeleton
 
     private readonly StringID[] _boneIds;
     private readonly int[] _parentIndices;
-    private readonly Transform3D[] _parentSpaceReferencePose;
+    internal readonly Transform3D[] _parentSpaceReferencePose;
     private readonly Transform3D[] _modelSpaceReferencePose;
     private readonly int[] _firstChild;
     private readonly Dictionary<uint, int> _idToIndex;
