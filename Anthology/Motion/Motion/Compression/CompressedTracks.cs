@@ -1,6 +1,8 @@
+using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 using Prowl.Vector;
 using Prowl.Vector.Spatial;
@@ -10,6 +12,13 @@ namespace Prowl.Motion;
 // The immutable track data of a CompressedAnimationClip: which parts are default, constant or animated,
 // the constants, and the segmented bit stream of the animated tracks. Decoding keeps no state, so one
 // instance serves any number of threads.
+//
+// The data lives in two blocks, stored the same way in memory and in a stream so a clip loads with two
+// bulk reads:
+// - a float block: the clip ranges of every track, then the constant rotations (X, Y, Z, W), the constant
+//   translations and scales (X, Y, Z) and the constant floats;
+// - a byte block: the bone kinds, the channel kinds, the packed level of every segment and track, the
+//   segment ranges and the bit stream, followed in memory by 8 bytes of padding.
 internal sealed class CompressedTracks
 {
     // A frame's place in the bit stream, found once per sampled frame and shared by every track.
@@ -27,47 +36,59 @@ internal sealed class CompressedTracks
         internal int FrameBit { get; }
     }
 
+    // Padding after the bit stream, so every read can fetch 8 bytes wherever it starts.
+    private const int Padding = 8;
+
+    // [type << 8 | packed level]: the bits one sample of a track of that type takes, or 0 when the packed
+    // level is not valid for the type.
+    private static readonly byte[] s_sampleBits = BuildSampleBits();
+
     private readonly int _boneCount;
     private readonly int _channelCount;
     private readonly int _segmentCount;
     private readonly int _trackCount;
-    private readonly bool _isAdditive;
-    private readonly Transform3D[] _reference;
 
-    // [bone * 3 + part]: part 0 is the rotation, 1 the translation, 2 the scale.
-    private readonly byte[] _boneKinds;
+    // The float block, see the class comment.
+    private readonly float[] _floats;
+    private readonly int _clipRangeLength;
+    private readonly int _rotationCount;
+    private readonly int _vectorCount;
+    private readonly int _floatCount;
 
-    // Matches _boneKinds: the index of the constant or of the animated track, unused for a default part.
+    // The byte block, see the class comment. The bone kinds are at 0, [bone * 3 + part]: part 0 is the
+    // rotation, 1 the translation, 2 the scale. The channel kinds follow them.
+    private readonly byte[] _bytes;
+
+    // Where the segment levels start in _bytes, [segment * trackCount + track]: the level and dropped
+    // rotation component, see TrackCodec.PackLevel.
+    private readonly int _levelsStart;
+
+    // Where the segment ranges start in _bytes, [segment * stride + _trackRangeStart[track] + slot * 2]:
+    // the minimum then the extent, in 255ths.
+    private readonly int _rangesStart;
+    private readonly int _segmentRangeStride;
+
+    // Where the bit stream starts in _bytes, and its length without the padding.
+    private readonly int _dataStart;
+    private readonly int _dataLength;
+
+    // Matches the bone kinds: the index of the constant or of the animated track, unused for a default part.
     private readonly int[] _boneSlots;
-
-    private readonly Quaternion[] _constantRotations;
-    private readonly Float3[] _constantVectors;
-    private readonly byte[] _channelKinds;
     private readonly int[] _channelSlots;
-    private readonly float[] _constantFloats;
 
     private readonly TrackType[] _trackTypes;
     private readonly int[] _trackSlots;
 
-    // Per track: SlotCount minimums then SlotCount extents, starting at _clipRangeStart[track].
-    private readonly float[] _clipRanges;
-    private readonly int[] _clipRangeStart;
+    // Per track, where its ranges start: SlotCount minimums then SlotCount extents in the clip ranges, and
+    // the same offset within a segment's ranges.
+    private readonly int[] _trackRangeStart;
 
-    // [segment * trackCount + track]: the level and dropped rotation component, see TrackCodec.PackLevel.
-    private readonly byte[] _segmentLevels;
+    // [segment * 2]: the bit where the segment starts, then the bits each of its frames takes.
+    private readonly int[] _segmentBits;
 
-    // [segment * stride + _segmentRangeStart[track] + slot * 2]: the minimum then the extent, in 255ths.
-    private readonly byte[] _segmentRanges;
-    private readonly int[] _segmentRangeStart;
-    private readonly int _segmentRangeStride;
-
-    private readonly byte[] _data;
-    private readonly int _dataLength;
-    private readonly int[] _segmentBitStart;
-    private readonly int[] _segmentFrameBits;
-
-    // [segment * trackCount + track]: where the track's values start within a frame.
-    private readonly int[] _trackBitOffset;
+    // [segment * trackCount + track]: where the track's values start within a frame. Built on first use, as
+    // only sampling bone by bone needs it.
+    private int[]? _trackBitOffset;
 
     // Per bone, the default and constant parts; the animated parts are overwritten when sampling.
     private readonly Transform3D[] _basePose;
@@ -79,7 +100,7 @@ internal sealed class CompressedTracks
     // vector, or the channel of a float.
     private readonly int[] _trackTargets;
 
-    /// <summary>Takes the stored track data, checks it against the skeleton and works out where every sample lies.</summary>
+    /// <summary>Takes the track data a compressor produced, checks it against the skeleton and works out where every sample lies.</summary>
     internal CompressedTracks(
         Skeleton skeleton,
         int frameCount,
@@ -94,30 +115,68 @@ internal sealed class CompressedTracks
         byte[] segmentRanges,
         byte[] data,
         float maxError)
+        : this(skeleton, frameCount, isAdditive, maxError,
+            PackFloats(clipRanges, constantRotations, constantVectors, constantFloats),
+            clipRanges.Length, constantRotations.Length, constantVectors.Length, constantFloats.Length,
+            PackBytes(boneKinds, channelKinds, segmentLevels, segmentRanges, data),
+            boneKinds.Length, channelKinds.Length, segmentLevels.Length, segmentRanges.Length, data.Length)
+    {
+    }
+
+    /// <summary>Takes the two data blocks, checks them against the skeleton and works out where every sample lies.</summary>
+    private CompressedTracks(
+        Skeleton skeleton,
+        int frameCount,
+        bool isAdditive,
+        float maxError,
+        float[] floats,
+        int clipRangeLength,
+        int rotationCount,
+        int vectorCount,
+        int floatCount,
+        byte[] bytes,
+        int boneKindLength,
+        int channelKindLength,
+        int levelsLength,
+        int rangesLength,
+        int dataLength)
     {
         _boneCount = skeleton.BoneCount;
         _channelCount = skeleton.FloatChannelCount;
         _segmentCount = TrackCodec.SegmentCount(frameCount);
-        _isAdditive = isAdditive;
-        _reference = skeleton._parentSpaceReferencePose;
-        _boneKinds = boneKinds;
-        _constantRotations = constantRotations;
-        _constantVectors = constantVectors;
-        _channelKinds = channelKinds;
-        _constantFloats = constantFloats;
-        _clipRanges = clipRanges;
-        _segmentLevels = segmentLevels;
-        _segmentRanges = segmentRanges;
-        _dataLength = data.Length;
+        _floats = floats;
+        _clipRangeLength = clipRangeLength;
+        _rotationCount = rotationCount;
+        _vectorCount = vectorCount;
+        _floatCount = floatCount;
+        _bytes = bytes;
+        _levelsStart = boneKindLength + channelKindLength;
+        _rangesStart = _levelsStart + levelsLength;
+        _dataStart = _rangesStart + rangesLength;
+        _dataLength = dataLength;
         MaxError = maxError;
 
-        if (boneKinds.Length != _boneCount * 3 || channelKinds.Length != _channelCount)
+        if (boneKindLength != _boneCount * 3 || channelKindLength != _channelCount)
             throw new InvalidDataException("The compressed tracks do not match the skeleton.");
 
-        var types = new List<TrackType>();
-        var targets = new List<int>();
-        _boneSlots = new int[boneKinds.Length];
-        int rotations = 0, vectors = 0;
+        ReadOnlySpan<byte> boneKinds = bytes.AsSpan(0, boneKindLength);
+        ReadOnlySpan<byte> channelKinds = bytes.AsSpan(boneKindLength, channelKindLength);
+
+        // Count the tracks first, so their tables are allocated once at their final size.
+        int trackCount = 0;
+        foreach (byte kind in boneKinds)
+            trackCount += kind == (byte)TrackKind.Animated ? 1 : 0;
+        foreach (byte kind in channelKinds)
+            trackCount += kind == (byte)TrackKind.Animated ? 1 : 0;
+
+        _trackCount = trackCount;
+        _trackTypes = new TrackType[trackCount];
+        _trackTargets = new int[trackCount];
+        _trackSlots = new int[trackCount];
+        _trackRangeStart = new int[trackCount];
+
+        _boneSlots = new int[boneKindLength];
+        int rotations = 0, vectors = 0, track = 0;
         for (int i = 0; i < boneKinds.Length; i++)
         {
             bool isRotation = i % 3 == 0;
@@ -130,17 +189,18 @@ internal sealed class CompressedTracks
                     _boneSlots[i] = isRotation ? rotations++ : vectors++;
                     break;
                 case TrackKind.Animated:
-                    _boneSlots[i] = types.Count;
-                    types.Add(isRotation ? TrackType.Rotation : TrackType.Vector);
-                    targets.Add(isRotation ? i / 3 : (i / 3) * 2 + (i % 3 - 1));
+                    _boneSlots[i] = track;
+                    _trackTypes[track] = isRotation ? TrackType.Rotation : TrackType.Vector;
+                    _trackTargets[track] = isRotation ? i / 3 : (i / 3) * 2 + (i % 3 - 1);
+                    track++;
                     break;
                 default:
                     throw new InvalidDataException("Unknown compressed track kind.");
             }
         }
 
-        _channelSlots = new int[channelKinds.Length];
-        int floats = 0;
+        _channelSlots = new int[channelKindLength];
+        int constantFloats = 0;
         for (int c = 0; c < channelKinds.Length; c++)
         {
             switch ((TrackKind)channelKinds[c])
@@ -149,108 +209,232 @@ internal sealed class CompressedTracks
                     _channelSlots[c] = -1;
                     break;
                 case TrackKind.Constant:
-                    _channelSlots[c] = floats++;
+                    _channelSlots[c] = constantFloats++;
                     break;
                 case TrackKind.Animated:
-                    _channelSlots[c] = types.Count;
-                    types.Add(TrackType.Float);
-                    targets.Add(c);
+                    _channelSlots[c] = track;
+                    _trackTypes[track] = TrackType.Float;
+                    _trackTargets[track] = c;
+                    track++;
                     break;
                 default:
                     throw new InvalidDataException("Unknown compressed track kind.");
             }
         }
 
-        if (rotations != constantRotations.Length || vectors != constantVectors.Length || floats != constantFloats.Length)
+        if (rotations != rotationCount || vectors != vectorCount || constantFloats != floatCount)
             throw new InvalidDataException("The compressed constants do not match the track kinds.");
 
-        _trackTypes = types.ToArray();
-        _trackTargets = targets.ToArray();
-        _trackCount = _trackTypes.Length;
-        _trackSlots = new int[_trackCount];
-        _clipRangeStart = new int[_trackCount];
-        _segmentRangeStart = new int[_trackCount];
-        int clipRangeLength = 0;
-        for (int t = 0; t < _trackCount; t++)
+        int rangeLength = 0;
+        for (int t = 0; t < trackCount; t++)
         {
             int slots = TrackCodec.SlotCount(_trackTypes[t]);
             _trackSlots[t] = slots;
-            _clipRangeStart[t] = clipRangeLength;
-            _segmentRangeStart[t] = _segmentRangeStride;
-            clipRangeLength += slots * 2;
-            _segmentRangeStride += slots * 2;
+            _trackRangeStart[t] = rangeLength;
+            rangeLength += slots * 2;
         }
+        _segmentRangeStride = rangeLength;
 
-        if (clipRanges.Length != clipRangeLength
-            || segmentLevels.Length != _segmentCount * _trackCount
-            || segmentRanges.Length != _segmentCount * _segmentRangeStride)
+        if (clipRangeLength != rangeLength
+            || levelsLength != (long)_segmentCount * trackCount
+            || rangesLength != (long)_segmentCount * _segmentRangeStride)
             throw new InvalidDataException("The compressed segment data does not match the tracks.");
 
-        _segmentBitStart = new int[_segmentCount];
-        _segmentFrameBits = new int[_segmentCount];
-        _trackBitOffset = new int[_segmentCount * _trackCount];
-        long bit = 0;
-        for (int s = 0; s < _segmentCount; s++)
-        {
-            int frameBits = 0;
-            for (int t = 0; t < _trackCount; t++)
-            {
-                byte packed = segmentLevels[s * _trackCount + t];
-                int level = TrackCodec.LevelOf(packed);
-                int dropped = TrackCodec.DroppedOf(packed);
-                bool validDropped = _trackTypes[t] == TrackType.Rotation ? dropped <= TrackCodec.NoDroppedComponent : dropped == 0;
-                if (level >= TrackCodec.LevelCount || !validDropped)
-                    throw new InvalidDataException("A compressed segment has an invalid bit rate.");
-
-                _trackBitOffset[s * _trackCount + t] = frameBits;
-                frameBits += TrackCodec.SampleSlots(_trackTypes[t], dropped) * TrackCodec.BitsOf(level);
-            }
-
-            _segmentBitStart[s] = (int)bit;
-            _segmentFrameBits[s] = frameBits;
-            bit += (long)frameBits * TrackCodec.SegmentFrames(s, _segmentCount, frameCount);
-            if (bit > int.MaxValue)
-                throw new InvalidDataException("The compressed clip is too large.");
-        }
-
-        if (data.Length < (bit + 7) >> 3)
+        _segmentBits = LocateSegments(frameCount, out long totalBits);
+        if (dataLength < (totalBits + 7) >> 3)
             throw new InvalidDataException("The compressed bit stream is shorter than its tracks need.");
 
+        // The constants follow the clip ranges in the float block.
+        ReadOnlySpan<float> constants = floats.AsSpan(clipRangeLength);
+        ReadOnlySpan<float> constantVectors = constants.Slice(rotationCount * 4);
+        ReadOnlySpan<float> constantFloatValues = constantVectors.Slice(vectorCount * 3);
+        Transform3D[] reference = skeleton._parentSpaceReferencePose;
         _basePose = new Transform3D[_boneCount];
         for (int bone = 0; bone < _boneCount; bone++)
         {
-            Transform3D reference = _reference[bone];
+            Transform3D pose = reference[bone];
+            if (isAdditive)
+                pose = new Transform3D(Float3.Zero, Quaternion.Identity, Float3.Zero);
+
             int k = bone * 3;
-            _basePose[bone] = new Transform3D(
-                (TrackKind)boneKinds[k + 1] == TrackKind.Constant ? constantVectors[_boneSlots[k + 1]] : isAdditive ? Float3.Zero : reference.Position,
-                (TrackKind)boneKinds[k] == TrackKind.Constant ? constantRotations[_boneSlots[k]] : isAdditive ? Quaternion.Identity : reference.Rotation,
-                (TrackKind)boneKinds[k + 2] == TrackKind.Constant ? constantVectors[_boneSlots[k + 2]] : isAdditive ? Float3.Zero : reference.Scale);
+            if ((TrackKind)boneKinds[k] == TrackKind.Constant)
+            {
+                ReadOnlySpan<float> q = constants.Slice(_boneSlots[k] * 4, 4);
+                pose.Rotation = new Quaternion(q[0], q[1], q[2], q[3]);
+            }
+            if ((TrackKind)boneKinds[k + 1] == TrackKind.Constant)
+            {
+                ReadOnlySpan<float> v = constantVectors.Slice(_boneSlots[k + 1] * 3, 3);
+                pose.Position = new Float3(v[0], v[1], v[2]);
+            }
+            if ((TrackKind)boneKinds[k + 2] == TrackKind.Constant)
+            {
+                ReadOnlySpan<float> v = constantVectors.Slice(_boneSlots[k + 2] * 3, 3);
+                pose.Scale = new Float3(v[0], v[1], v[2]);
+            }
+            _basePose[bone] = pose;
         }
 
         _baseFloats = new float[_channelCount];
         for (int c = 0; c < _channelCount; c++)
-            _baseFloats[c] = (TrackKind)channelKinds[c] == TrackKind.Constant ? constantFloats[_channelSlots[c]] : 0f;
-
-        // Padding lets every read fetch 8 bytes, wherever it starts.
-        _data = new byte[data.Length + 8];
-        Array.Copy(data, _data, data.Length);
+            _baseFloats[c] = (TrackKind)channelKinds[c] == TrackKind.Constant ? constantFloatValues[_channelSlots[c]] : 0f;
     }
 
     // The largest error measured at a key frame when the clip was compressed, in model space units.
     internal float MaxError { get; }
 
     // The bytes the track data takes: kinds, constants, ranges, bit rates and the bit stream.
-    internal long SizeBytes =>
-        _boneKinds.Length + _channelKinds.Length
-        + _constantRotations.Length * 16L + _constantVectors.Length * 12L + _constantFloats.Length * 4L
-        + _clipRanges.Length * 4L + _segmentLevels.Length + _segmentRanges.Length + _dataLength;
+    internal long SizeBytes => _bytes.Length - Padding + _floats.Length * 4L;
+
+    /// <summary>
+    /// Works out where each segment starts in the bit stream and how many bits each of its frames takes,
+    /// checking every packed level on the way.
+    /// </summary>
+    private int[] LocateSegments(int frameCount, out long totalBits)
+    {
+        var segmentBits = new int[_segmentCount * 2];
+        ref byte row = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_bytes), _levelsStart);
+
+        // A row of levels is read in whole vectors, so a row near the end of the byte block takes the scalar
+        // path not to read past it. Each 16 bit lane of the vector sum gains at most 256 per vector, so rows
+        // of 256 vectors or more take it too.
+        int chunks = (_trackCount + 15) >> 4;
+        byte[]? masks = Vector128.IsHardwareAccelerated && _trackCount >= 16 && chunks < 256 ? BuildLaneMasks(chunks) : null;
+        int vectorRowLimit = _bytes.Length - chunks * 16;
+
+        long bit = 0;
+        for (int s = 0; s < _segmentCount; s++)
+        {
+            bool invalid;
+            int frameBits = masks is not null && _levelsStart + s * _trackCount <= vectorRowLimit
+                ? VectorFrameBits(ref row, masks, chunks, out invalid)
+                : ScalarFrameBits(ref row, out invalid);
+            if (invalid)
+                throw new InvalidDataException("A compressed segment has an invalid bit rate.");
+
+            segmentBits[s * 2] = (int)bit;
+            segmentBits[s * 2 + 1] = frameBits;
+            bit += (long)frameBits * TrackCodec.SegmentFrames(s, _segmentCount, frameCount);
+            if (bit > int.MaxValue)
+                throw new InvalidDataException("The compressed clip is too large.");
+            row = ref Unsafe.Add(ref row, _trackCount);
+        }
+        totalBits = bit;
+        return segmentBits;
+    }
+
+    /// <summary>Sums the bits a frame takes from a row of packed levels, one track at a time.</summary>
+    private int ScalarFrameBits(ref byte row, out bool invalid)
+    {
+        ref byte sampleBits = ref MemoryMarshal.GetArrayDataReference(s_sampleBits);
+        ref TrackType types = ref MemoryMarshal.GetArrayDataReference(_trackTypes);
+        int frameBits = 0;
+        int zero = 0;
+        for (int t = 0; t < _trackCount; t++)
+        {
+            // The index is at most 2 << 8 | 255, within the table.
+            int bits = Unsafe.Add(ref sampleBits, (int)Unsafe.Add(ref types, t) << 8 | Unsafe.Add(ref row, t));
+            frameBits += bits;
+            zero |= bits - 1;
+        }
+        invalid = zero < 0;
+        return frameBits;
+    }
+
+    /// <summary>
+    /// Builds three lane masks of <paramref name="chunks"/> vectors each, for <see cref="VectorFrameBits"/>:
+    /// the lanes of a track, the lanes of a rotation track, and the lanes of a track with 3 or 4 values.
+    /// </summary>
+    private byte[] BuildLaneMasks(int chunks)
+    {
+        int width = chunks * 16;
+        var masks = new byte[width * 3];
+        for (int t = 0; t < _trackCount; t++)
+        {
+            TrackType type = _trackTypes[t];
+            masks[t] = 0xFF;
+            masks[width + t] = type == TrackType.Rotation ? (byte)0xFF : (byte)0;
+            masks[width * 2 + t] = type != TrackType.Float ? (byte)0xFF : (byte)0;
+        }
+        return masks;
+    }
+
+    /// <summary>
+    /// Sums the bits a frame takes from a row of packed levels, 16 tracks at a time, giving the same result
+    /// as <see cref="ScalarFrameBits"/>. The row must be followed by enough bytes to fill its last vector.
+    /// </summary>
+    private static int VectorFrameBits(ref byte row, byte[] masks, int chunks, out bool invalid)
+    {
+        int width = chunks * 16;
+        ref byte track = ref MemoryMarshal.GetArrayDataReference(masks);
+        ref byte rotation = ref Unsafe.Add(ref track, width);
+        ref byte threeOrMore = ref Unsafe.Add(ref track, width * 2);
+
+        Vector128<byte> rawLevel = Vector128.Create((byte)TrackCodec.RawLevel);
+        Vector128<byte> noDropped = Vector128.Create((byte)TrackCodec.NoDroppedComponent);
+        Vector128<ushort> sum = Vector128<ushort>.Zero;
+        Vector128<byte> bad = Vector128<byte>.Zero;
+        for (int c = 0; c < width; c += 16)
+        {
+            Vector128<byte> packed = Vector128.LoadUnsafe(ref row, (nuint)c);
+            Vector128<byte> isTrack = Vector128.LoadUnsafe(ref track, (nuint)c);
+            Vector128<byte> isRotation = Vector128.LoadUnsafe(ref rotation, (nuint)c);
+            Vector128<byte> hasThree = Vector128.LoadUnsafe(ref threeOrMore, (nuint)c);
+
+            Vector128<byte> level = packed & Vector128.Create((byte)31);
+            Vector128<byte> dropped = Vector128.ShiftRightLogical(packed, 5);
+
+            // A level past the raw level, or a dropped component a rotation cannot have or another type
+            // should not have.
+            Vector128<byte> wrongDropped = Vector128.ConditionalSelect(isRotation,
+                Vector128.GreaterThan(dropped, noDropped),
+                ~Vector128.Equals(dropped, Vector128<byte>.Zero));
+            bad |= isTrack & (Vector128.GreaterThan(level, rawLevel) | wrongDropped);
+
+            // TrackCodec.BitsOf, times TrackCodec.SampleSlots: 1 value, 3, or 4 for a rotation that keeps all.
+            Vector128<byte> bits = level + Vector128<byte>.One + (Vector128.Equals(level, rawLevel) & Vector128.Create((byte)8));
+            Vector128<byte> keepsAll = isRotation & Vector128.Equals(dropped, noDropped);
+            Vector128<byte> sample = (bits + ((bits + bits) & hasThree) + (bits & keepsAll)) & isTrack;
+
+            (Vector128<ushort> lower, Vector128<ushort> upper) = Vector128.Widen(sample);
+            sum += lower + upper;
+        }
+
+        invalid = bad != Vector128<byte>.Zero;
+        (Vector128<uint> sumLower, Vector128<uint> sumUpper) = Vector128.Widen(sum);
+        return (int)Vector128.Sum(sumLower + sumUpper);
+    }
+
+    /// <summary>Where each track's values start within a frame of each segment, built on first use.</summary>
+    private int[] TrackBitOffsets
+    {
+        get
+        {
+            int[]? offsets = Volatile.Read(ref _trackBitOffset);
+            if (offsets is not null)
+                return offsets;
+
+            offsets = new int[_segmentCount * _trackCount];
+            for (int s = 0; s < _segmentCount; s++)
+            {
+                int frameBits = 0;
+                for (int t = 0; t < _trackCount; t++)
+                {
+                    int key = s * _trackCount + t;
+                    offsets[key] = frameBits;
+                    frameBits += s_sampleBits[(int)_trackTypes[t] << 8 | _bytes[_levelsStart + key]];
+                }
+            }
+            return Interlocked.CompareExchange(ref _trackBitOffset, offsets, null) ?? offsets;
+        }
+    }
 
     /// <summary>Finds where a frame's samples start in the bit stream.</summary>
     internal Cursor Locate(int frame)
     {
         int segment = TrackCodec.SegmentOf(frame, _segmentCount);
         int inSegment = frame - segment * TrackCodec.SegmentLength;
-        return new Cursor(segment, _segmentBitStart[segment] + inSegment * _segmentFrameBits[segment]);
+        return new Cursor(segment, _segmentBits[segment * 2] + inSegment * _segmentBits[segment * 2 + 1]);
     }
 
     /// <summary>
@@ -281,7 +465,7 @@ internal sealed class CompressedTracks
         int bitB = second.FrameBit;
         int clip = 0;
 
-        ref byte levels = ref MemoryMarshal.GetArrayDataReference(_segmentLevels);
+        ref byte levels = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_bytes), _levelsStart);
         ref int slotCounts = ref MemoryMarshal.GetArrayDataReference(_trackSlots);
         ref TrackType types = ref MemoryMarshal.GetArrayDataReference(_trackTypes);
         ref int targets = ref MemoryMarshal.GetArrayDataReference(_trackTargets);
@@ -352,11 +536,11 @@ internal sealed class CompressedTracks
         int k = bone * 3;
         Transform3D result = _basePose[bone];
 
-        if ((TrackKind)_boneKinds[k] == TrackKind.Animated)
+        if ((TrackKind)_bytes[k] == TrackKind.Animated)
             result.Rotation = SampleRotation(_boneSlots[k], first, second, t, single);
-        if ((TrackKind)_boneKinds[k + 1] == TrackKind.Animated)
+        if ((TrackKind)_bytes[k + 1] == TrackKind.Animated)
             result.Position = SampleVector(_boneSlots[k + 1], first, second, t, single);
-        if ((TrackKind)_boneKinds[k + 2] == TrackKind.Animated)
+        if ((TrackKind)_bytes[k + 2] == TrackKind.Animated)
             result.Scale = SampleVector(_boneSlots[k + 2], first, second, t, single);
 
         return result;
@@ -365,7 +549,7 @@ internal sealed class CompressedTracks
     /// <summary>Samples a float channel between two located frames, or at the first alone when <paramref name="single"/> is set.</summary>
     internal float SampleFloat(int channel, in Cursor first, in Cursor second, float t, bool single)
     {
-        if ((TrackKind)_channelKinds[channel] != TrackKind.Animated)
+        if ((TrackKind)_bytes[_boneCount * 3 + channel] != TrackKind.Animated)
             return _baseFloats[channel];
 
         ReadTrack(_channelSlots[channel], first, second, single, out Sample a, out Sample b, out _, out _);
@@ -397,12 +581,13 @@ internal sealed class CompressedTracks
     {
         TrackType type = _trackTypes[track];
         int slots = _trackSlots[track];
-        int clip = _clipRangeStart[track];
+        int clip = _trackRangeStart[track];
+        int[] bitOffsets = TrackBitOffsets;
 
         int keyA = first.Segment * _trackCount + track;
-        packedA = _segmentLevels[keyA];
-        int rangeA = first.Segment * _segmentRangeStride + _segmentRangeStart[track];
-        int bitA = first.FrameBit + _trackBitOffset[keyA];
+        packedA = _bytes[_levelsStart + keyA];
+        int rangeA = first.Segment * _segmentRangeStride + clip;
+        int bitA = first.FrameBit + bitOffsets[keyA];
         if (single)
         {
             packedB = packedA;
@@ -414,15 +599,15 @@ internal sealed class CompressedTracks
         if (second.Segment == first.Segment)
         {
             packedB = packedA;
-            int bitB = second.FrameBit + _trackBitOffset[keyA];
+            int bitB = second.FrameBit + bitOffsets[keyA];
             ReadTwo(packedA, type, slots, clip, rangeA, ref bitA, ref bitB, out a, out b);
             return;
         }
 
         int keyB = second.Segment * _trackCount + track;
-        packedB = _segmentLevels[keyB];
-        int rangeB = second.Segment * _segmentRangeStride + _segmentRangeStart[track];
-        int bitB2 = second.FrameBit + _trackBitOffset[keyB];
+        packedB = _bytes[_levelsStart + keyB];
+        int rangeB = second.Segment * _segmentRangeStride + clip;
+        int bitB2 = second.FrameBit + bitOffsets[keyB];
         ReadOne(packedA, type, slots, clip, rangeA, ref bitA, out a);
         ReadOne(packedB, type, slots, clip, rangeB, ref bitB2, out b);
     }
@@ -446,7 +631,7 @@ internal sealed class CompressedTracks
     {
         int level = TrackCodec.LevelOf(packed);
         int count = TrackCodec.SampleSlots(type, TrackCodec.DroppedOf(packed));
-        ref byte data = ref MemoryMarshal.GetArrayDataReference(_data);
+        ref byte data = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_bytes), _dataStart);
         sample = default;
 
         if (level == TrackCodec.RawLevel)
@@ -470,7 +655,7 @@ internal sealed class CompressedTracks
     {
         int level = TrackCodec.LevelOf(packed);
         int count = TrackCodec.SampleSlots(type, TrackCodec.DroppedOf(packed));
-        ref byte data = ref MemoryMarshal.GetArrayDataReference(_data);
+        ref byte data = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_bytes), _dataStart);
         a = default;
         b = default;
 
@@ -496,9 +681,9 @@ internal sealed class CompressedTracks
     private void RangeTransforms(int level, int clip, int slots, int range, int count, out Sample offsets, out Sample scales)
     {
         // Every index was checked against the array lengths when the tracks were loaded.
-        ref float clipMin = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_clipRanges), clip);
+        ref float clipMin = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_floats), clip);
         ref float clipExtent = ref Unsafe.Add(ref clipMin, slots);
-        ref byte segment = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_segmentRanges), range);
+        ref byte segment = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_bytes), _rangesStart + range);
 
         offsets = default;
         scales = default;
@@ -550,35 +735,31 @@ internal sealed class CompressedTracks
             sample.D = BitConverter.UInt32BitsToSingle(TrackCodec.ReadBits(ref data, bit + 96, 32));
     }
 
+
     /// <summary>Writes the track data in the layout <see cref="Read"/> expects.</summary>
     internal void Write(BinaryWriter writer)
     {
         writer.Write(MaxError);
         writer.Write(_boneCount);
         writer.Write(_channelCount);
-        writer.Write(_boneKinds);
-        writer.Write(_channelKinds);
-
-        writer.Write(_constantRotations.Length);
-        foreach (Quaternion q in _constantRotations)
-            MotionBinary.Write(writer, q);
-        writer.Write(_constantVectors.Length);
-        foreach (Float3 v in _constantVectors)
-            MotionBinary.Write(writer, v);
-        writer.Write(_constantFloats.Length);
-        foreach (float f in _constantFloats)
-            writer.Write(f);
-
-        writer.Write(_clipRanges.Length);
-        foreach (float f in _clipRanges)
-            writer.Write(f);
-
-        writer.Write(_segmentLevels.Length);
-        writer.Write(_segmentLevels);
-        writer.Write(_segmentRanges.Length);
-        writer.Write(_segmentRanges);
+        writer.Write(_clipRangeLength);
+        writer.Write(_rotationCount);
+        writer.Write(_vectorCount);
+        writer.Write(_floatCount);
+        writer.Write(_rangesStart - _levelsStart);
+        writer.Write(_dataStart - _rangesStart);
         writer.Write(_dataLength);
-        writer.Write(_data, 0, _dataLength);
+
+        if (BitConverter.IsLittleEndian)
+        {
+            writer.Write(MemoryMarshal.AsBytes(_floats.AsSpan()));
+        }
+        else
+        {
+            foreach (float f in _floats)
+                writer.Write(f);
+        }
+        writer.Write(_bytes, 0, _bytes.Length - Padding);
     }
 
     /// <summary>Reads track data written by <see cref="Write"/> for a clip of the given skeleton.</summary>
@@ -591,29 +772,91 @@ internal sealed class CompressedTracks
         if (boneCount != skeleton.BoneCount || channelCount != skeleton.FloatChannelCount)
             throw new InvalidDataException("The compressed clip was written for another skeleton.");
 
-        byte[] boneKinds = ReadExactly(reader, boneCount * 3);
-        byte[] channelKinds = ReadExactly(reader, channelCount);
+        int clipRangeLength = ReadCount(reader);
+        int rotationCount = ReadCount(reader);
+        int vectorCount = ReadCount(reader);
+        int floatCount = ReadCount(reader);
+        int levelsLength = ReadCount(reader);
+        int rangesLength = ReadCount(reader);
+        int dataLength = ReadCount(reader);
 
-        var rotations = new Quaternion[ReadCount(reader)];
-        for (int i = 0; i < rotations.Length; i++)
-            rotations[i] = MotionBinary.ReadQuaternion(reader);
-        var vectors = new Float3[ReadCount(reader)];
-        for (int i = 0; i < vectors.Length; i++)
-            vectors[i] = MotionBinary.ReadFloat3(reader);
-        var floats = new float[ReadCount(reader)];
-        for (int i = 0; i < floats.Length; i++)
-            floats[i] = reader.ReadSingle();
+        long floatLength = clipRangeLength + rotationCount * 4L + vectorCount * 3L + floatCount;
+        long byteLength = boneCount * 3L + channelCount + levelsLength + rangesLength + dataLength + Padding;
+        if (floatLength > Array.MaxLength / sizeof(float) || byteLength > Array.MaxLength)
+            throw new InvalidDataException("The compressed clip is too large.");
 
-        var clipRanges = new float[ReadCount(reader)];
-        for (int i = 0; i < clipRanges.Length; i++)
-            clipRanges[i] = reader.ReadSingle();
+        // Both blocks go straight from the stream into the arrays the clip keeps. Every byte is overwritten,
+        // so they need not be cleared first.
+        float[] floats = GC.AllocateUninitializedArray<float>((int)floatLength);
+        Stream stream = reader.BaseStream;
+        stream.ReadExactly(MemoryMarshal.AsBytes(floats.AsSpan()));
+        if (!BitConverter.IsLittleEndian)
+        {
+            Span<int> words = MemoryMarshal.Cast<float, int>(floats.AsSpan());
+            BinaryPrimitives.ReverseEndianness(words, words);
+        }
 
-        byte[] segmentLevels = ReadExactly(reader, ReadCount(reader));
-        byte[] segmentRanges = ReadExactly(reader, ReadCount(reader));
-        byte[] data = ReadExactly(reader, ReadCount(reader));
+        byte[] bytes = GC.AllocateUninitializedArray<byte>((int)byteLength);
+        stream.ReadExactly(bytes.AsSpan(0, bytes.Length - Padding));
+        bytes.AsSpan(bytes.Length - Padding).Clear();
 
-        return new CompressedTracks(skeleton, frameCount, isAdditive, boneKinds, rotations, vectors, channelKinds, floats,
-            clipRanges, segmentLevels, segmentRanges, data, maxError);
+        return new CompressedTracks(skeleton, frameCount, isAdditive, maxError,
+            floats, clipRangeLength, rotationCount, vectorCount, floatCount,
+            bytes, boneCount * 3, channelCount, levelsLength, rangesLength, dataLength);
+    }
+
+    /// <summary>Lays out the clip ranges and constants as the float block.</summary>
+    private static float[] PackFloats(float[] clipRanges, Quaternion[] rotations, Float3[] vectors, float[] constantFloats)
+    {
+        var floats = new float[clipRanges.Length + rotations.Length * 4 + vectors.Length * 3 + constantFloats.Length];
+        clipRanges.CopyTo(floats, 0);
+        int i = clipRanges.Length;
+        foreach (Quaternion q in rotations)
+        {
+            floats[i++] = q.X;
+            floats[i++] = q.Y;
+            floats[i++] = q.Z;
+            floats[i++] = q.W;
+        }
+        foreach (Float3 v in vectors)
+        {
+            floats[i++] = v.X;
+            floats[i++] = v.Y;
+            floats[i++] = v.Z;
+        }
+        constantFloats.CopyTo(floats, i);
+        return floats;
+    }
+
+    /// <summary>Lays out the kinds, segment data and bit stream as the padded byte block.</summary>
+    private static byte[] PackBytes(byte[] boneKinds, byte[] channelKinds, byte[] segmentLevels, byte[] segmentRanges, byte[] data)
+    {
+        var bytes = new byte[boneKinds.Length + channelKinds.Length + segmentLevels.Length + segmentRanges.Length + data.Length + Padding];
+        int i = 0;
+        foreach (byte[] part in new[] { boneKinds, channelKinds, segmentLevels, segmentRanges, data })
+        {
+            part.CopyTo(bytes, i);
+            i += part.Length;
+        }
+        return bytes;
+    }
+
+    /// <summary>Builds the table of the bits one sample takes for each track type and packed level.</summary>
+    private static byte[] BuildSampleBits()
+    {
+        var table = new byte[3 << 8];
+        for (int type = 0; type < 3; type++)
+        {
+            for (int packed = 0; packed < 256; packed++)
+            {
+                int level = TrackCodec.LevelOf((byte)packed);
+                int dropped = TrackCodec.DroppedOf((byte)packed);
+                bool validDropped = (TrackType)type == TrackType.Rotation ? dropped <= TrackCodec.NoDroppedComponent : dropped == 0;
+                if (level < TrackCodec.LevelCount && validDropped)
+                    table[type << 8 | packed] = (byte)(TrackCodec.SampleSlots((TrackType)type, dropped) * TrackCodec.BitsOf(level));
+            }
+        }
+        return table;
     }
 
     private static int ReadCount(BinaryReader reader)
@@ -622,13 +865,5 @@ internal sealed class CompressedTracks
         if (count < 0)
             throw new InvalidDataException("A compressed clip has a negative length.");
         return count;
-    }
-
-    private static byte[] ReadExactly(BinaryReader reader, int count)
-    {
-        byte[] bytes = reader.ReadBytes(count);
-        if (bytes.Length != count)
-            throw new EndOfStreamException();
-        return bytes;
     }
 }
