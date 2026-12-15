@@ -171,8 +171,7 @@ public class EditorAssetBackend : AssetBackend
         // What FindResource resolves in play mode.
         RefreshResourcesMap();
 
-        // Files held back for an importer a script or package registers are looked at again once a compile says
-        // whether it is there.
+        // Files held back for an importer a script or package registers are looked at again once new code loads.
         ScriptAssemblyManager.CompileFinished -= OnCompileFinished;
         ScriptAssemblyManager.CompileFinished += OnCompileFinished;
 
@@ -180,10 +179,10 @@ public class EditorAssetBackend : AssetBackend
         EditorRegistries.RunPendingInitializeOnLoad();
     }
 
-    /// <summary>Re-scans the files held back for an importer, once a compile has decided whether it is registered.</summary>
+    /// <summary>Re-scans the files held back for an importer once new code has loaded, which may have registered it.</summary>
     private void OnCompileFinished(ScriptAssemblyManager.CompileReport report)
     {
-        if (!_awaitingImporter || Instance != this || AwaitsImporterForCompile()) return;
+        if (!report.Reloaded || !_awaitingImporter || Instance != this) return;
         _awaitingImporter = false;
         Refresh();
     }
@@ -323,7 +322,7 @@ public class EditorAssetBackend : AssetBackend
         AssetEntry? entry = OwningEntry(assetId);
         if (entry == null || string.IsNullOrEmpty(entry.Path)) return false;
         // Nothing can import it until its importer is registered, so there is nothing for the main thread to do.
-        if (AwaitsImporter(entry)) return false;
+        if (HasUnregisteredImporter(entry)) return false;
         if (entry.NeedsReimport || !File.Exists(GetCachePath(assetId))) return true;
 
         AssetImporter? importer = ImporterOf(entry);
@@ -491,23 +490,31 @@ public class EditorAssetBackend : AssetBackend
             // for a recompile.
             bool cacheMissing = entry.MainAssetTypeName != null && !File.Exists(GetCachePath(existingGuid));
 
-            // Reimport if the file changed, its cache is missing, OR the importer's version was
-            // bumped (a new editor build with changed import logic must re-run stale caches).
-            // An entry whose importer a script or package has yet to register waits for it: importing it any
-            // other way now would replace its cache with the wrong asset. A change made meanwhile still reads
-            // as one once the importer is there.
-            if (AwaitsImporter(entry))
+            // An entry whose importer is not registered waits for it: importing it any other way now would replace
+            // its cache with the wrong asset. Its ticks are left alone, so a change made meanwhile still reads as one
+            // once the importer is there.
+            AssetImporter? entryImporter = ImporterOf(entry);
+            if (entryImporter == null && !string.IsNullOrEmpty(entry.ImporterType))
+            {
                 _awaitingImporter = true;
-            else if (entry.LastModifiedTicks != currentTicks
+            }
+            else
+            {
+                // Reimport if the file changed, its cache is missing, OR the version of the importer it was imported
+                // with was bumped (a new editor build or script change with changed import logic must re-run stale
+                // caches). That is the entry's own importer, not its extension's: when nothing changed, an importer
+                // that registers as the editor starts reads as the same one, at the same version.
+                if (entry.LastModifiedTicks != currentTicks
                     || cacheMissing
-                    || (importer != null && entry.ImporterVersion != importer.Version)
+                    || (entryImporter != null && entry.ImporterVersion != entryImporter.Version)
                     || AdoptExtensionImporter(entry))
-                entry.NeedsReimport = true;
+                    entry.NeedsReimport = true;
 
-            // Changed outside the editor, and the watcher hasn't reported it yet (or ever will - it is
-            // best-effort). Zero ticks means a failed import cleared them, not that the file changed.
-            if (entry.LastModifiedTicks != 0 && entry.LastModifiedTicks != currentTicks)
-                entry.SourceChangedOnDisk = true;
+                // Changed outside the editor, and the watcher hasn't reported it yet (or ever will - it is
+                // best-effort). Zero ticks means a failed import cleared them, not that the file changed.
+                if (entry.LastModifiedTicks != 0 && entry.LastModifiedTicks != currentTicks)
+                    entry.SourceChangedOnDisk = true;
+            }
 
             // Update GUID if meta was regenerated with different GUID
             if (meta.Guid != existingGuid)
@@ -691,27 +698,12 @@ public class EditorAssetBackend : AssetBackend
     }
 
     /// <summary>
-    /// Whether an entry's importer is not registered, but may only be missing until the project's scripts and
-    /// packages have compiled and loaded, such as while the editor starts. Such an entry is left as it is rather
-    /// than imported by another importer.
+    /// Whether the importer an entry was last imported with is not registered. It may only be missing until the
+    /// project's scripts and packages load, or it may be gone; nothing here can tell which, so such an entry is left as
+    /// it is until its importer comes back or the user reimports it.
     /// </summary>
-    private static bool AwaitsImporter(AssetEntry entry)
-        => !string.IsNullOrEmpty(entry.ImporterType)
-            && ImporterOf(entry) == null
-            && AwaitsImporterForCompile();
-
-    /// <summary>
-    /// Whether an importer that is not registered may still arrive with the project's scripts: no compile has finished
-    /// yet, or the last one failed with no build of the scripts loaded at all. A failed compile with an earlier build
-    /// loaded leaves that build's importers registered, so one missing then is gone.
-    /// </summary>
-    private static bool AwaitsImporterForCompile()
-        => ScriptAssemblyManager.LastCompile switch
-        {
-            null => true,
-            { Success: false } => !ScriptAssemblyManager.HasLoadedScripts,
-            _ => false,
-        };
+    private static bool HasUnregisteredImporter(AssetEntry entry)
+        => !string.IsNullOrEmpty(entry.ImporterType) && ImporterOf(entry) == null;
 
     /// <summary>
     /// Move a file onto a GUID of its own, rewriting its .meta and registering it. The GUID is the one
@@ -800,11 +792,15 @@ public class EditorAssetBackend : AssetBackend
         GC.Collect();
     }
 
-    // Main thread only. The loader reads cache files from its own thread, which _cacheFileLock keeps apart from the
-    // import replacing them.
-    private bool RunImport(AssetEntry entry)
+    /// <summary>
+    /// Imports an entry. <paramref name="requested"/> marks an import the user asked for, which is the only kind that
+    /// may move an entry whose importer is not registered onto its extension's importer.
+    /// </summary>
+    private bool RunImport(AssetEntry entry, bool requested = false)
     {
-        bool imported = RunImportCore(entry);
+        // Main thread only. The loader reads cache files from its own thread, which _cacheFileLock keeps apart from the
+        // import replacing them.
+        bool imported = RunImportCore(entry, requested);
 
         // Every add and every reimport funnels through here, so this is the one place the shader
         // catalog has to react to a declaration having possibly changed.
@@ -818,7 +814,7 @@ public class EditorAssetBackend : AssetBackend
         return imported;
     }
 
-    private bool RunImportCore(AssetEntry entry)
+    private bool RunImportCore(AssetEntry entry, bool requested)
     {
         string absolutePath = _project.GetAbsolutePath(entry.Path);
         if (!File.Exists(absolutePath))
@@ -827,9 +823,10 @@ public class EditorAssetBackend : AssetBackend
             return false;
         }
 
-        // Keeps the cache it has, and the source's ticks, so the next scan once the importer is there still sees a
-        // change made meanwhile.
-        if (AwaitsImporter(entry))
+        // An importer that is not registered may only be missing until the scripts or packages that register it load,
+        // so nothing decides on its own that it is gone. The entry keeps its cache and the source's ticks, so the next
+        // scan once the importer is there still sees a change made meanwhile.
+        if (!requested && HasUnregisteredImporter(entry))
         {
             _awaitingImporter = true;
             Runtime.Debug.Log($"[AssetDatabase] '{entry.Path}': not imported until {entry.ImporterType} is registered");
@@ -841,8 +838,8 @@ public class EditorAssetBackend : AssetBackend
         {
             AdoptExtensionImporter(entry);
 
-            // If the entry's ImporterType still doesn't resolve once the scripts have compiled, its
-            // importer is gone, so fall back to the extension-based lookup.
+            // A reimport the user asked for, of an entry whose importer is not registered: fall back to the
+            // extension-based lookup.
             AssetImporter? resolved = EditorRegistries.CreateImporterByName(entry.ImporterType);
             if (resolved == null)
             {
@@ -2316,7 +2313,7 @@ public class EditorAssetBackend : AssetBackend
 
             entry.NeedsReimport = true;
             _refillReason = reason;
-            try { RunImport(entry); }
+            try { RunImport(entry, requested: true); }
             finally { _refillReason = ReloadReason.Reimport; }
             MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
             IndexVersion++;

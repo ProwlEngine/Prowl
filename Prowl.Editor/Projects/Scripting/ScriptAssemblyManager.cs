@@ -76,18 +76,6 @@ public static class ScriptAssemblyManager
         }
     }
 
-    /// <summary> Whether any build of the project's scripts is loaded, so the types it registers are available. </summary>
-    public static bool HasLoadedScripts
-    {
-        get
-        {
-            lock (s_scriptAssembliesLock)
-            {
-                return s_scriptAssemblies.Count > 0;
-            }
-        }
-    }
-
     /// <summary>A copy of the live script assemblies, safe to enumerate while a reload replaces them.</summary>
     private static Assembly[] ScriptAssemblySnapshot()
     {
@@ -130,8 +118,8 @@ public static class ScriptAssemblyManager
     /// <summary> How a finished compile went. Reloaded is true when new code is now running. </summary>
     public sealed record CompileReport(bool Success, bool Reloaded, int DurationMs, IReadOnlyList<ScriptCompiler.CompileDiagnostic> Diagnostics, DateTime FinishedUtc);
 
-    /// <summary> The most recent finished compile, or null if none has finished since the open project's assemblies were loaded. </summary>
-    public static CompileReport? LastCompile { get; internal set; }
+    /// <summary> The most recent finished compile, or null if none has finished since the editor started. </summary>
+    public static CompileReport? LastCompile { get; private set; }
 
     /// <summary> Raised on the main thread when a compile has been fully handled, after any hot reload. </summary>
     public static event Action<CompileReport>? CompileFinished;
@@ -358,9 +346,6 @@ public static class ScriptAssemblyManager
     /// <summary>Load all pre-built user assemblies into a collectible AssemblyLoadContext.</summary>
     public static void LoadAssemblies(Project project)
     {
-        // A compile of the project open before says nothing about this one.
-        LastCompile = null;
-
         RefreshPluginResolution(project);
 
         if (s_scriptContext == null)
