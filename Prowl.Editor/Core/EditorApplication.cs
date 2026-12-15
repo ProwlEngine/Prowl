@@ -669,9 +669,14 @@ public partial class EditorApplication : Game
                 using FrameStatScope projectStats = FrameStats.Editor.Scope();
                 Window.Title = $"Prowl Editor - {Project.Current.Name}";
 
-                // Project settings load first, since some decide how assets import
-                EditorRegistries.Initialize();
-                EditorRegistries.OnProjectOpened();
+                // Load user script assemblies before the registries scan them, as the --project path does, so the
+                // importers that scripts and packages register exist when the asset database first imports.
+                ScriptAssemblyManager.LoadAssemblies(Project.Current);
+
+                // Rebuild the scan-based registries (importers, mesh features, menu items) against the loaded
+                // assemblies. This also loads the project settings, which must come first since some decide how
+                // assets import.
+                ReinitializeRegistries();
 
                 // Missing packages are restored in the background from the first frame, not before the project opens.
                 Packages.EditorPackageHost.AttachTo(Project.Current);
@@ -680,14 +685,8 @@ public partial class EditorApplication : Game
                 var db = new EditorAssetBackend(Project.Current);
                 db.Initialize();
 
-                // Load user script assemblies and re-register all types
-                ScriptAssemblyManager.LoadAssemblies(Project.Current);
-
                 // Compile before the scene is read - see the --project path above for why.
                 ScriptAssemblyManager.RequestRecompile(true);
-
-                // Rebuild the scan-based registries (mesh features, menu items) against the loaded assemblies.
-                ReinitializeRegistries();
 
                 // Restore layout from project (or use default)
                 SetDockLayout(LoadDockLayout() ?? CreateDefaultLayout());

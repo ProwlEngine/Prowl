@@ -472,10 +472,14 @@ public class EditorAssetBackend : AssetBackend
 
             // Reimport if the file changed, its cache is missing, OR the importer's version was
             // bumped (a new editor build with changed import logic must re-run stale caches).
-            if (entry.LastModifiedTicks != currentTicks
-                || cacheMissing
-                || (importer != null && entry.ImporterVersion != importer.Version)
-                || AdoptExtensionImporter(entry))
+            // An entry whose importer a script or package has yet to register waits for it: importing it any
+            // other way now would replace its cache with the wrong asset. A change made meanwhile still reads
+            // as one once the importer is there.
+            if (!AwaitsImporter(entry)
+                && (entry.LastModifiedTicks != currentTicks
+                    || cacheMissing
+                    || (importer != null && entry.ImporterVersion != importer.Version)
+                    || AdoptExtensionImporter(entry)))
                 entry.NeedsReimport = true;
 
             // Changed outside the editor, and the watcher hasn't reported it yet (or ever will - it is
@@ -665,6 +669,16 @@ public class EditorAssetBackend : AssetBackend
     }
 
     /// <summary>
+    /// Whether an entry's importer is not registered, but may only be missing until the project's scripts and
+    /// packages have compiled and loaded, such as while the editor starts. Such an entry is left as it is rather
+    /// than imported by another importer.
+    /// </summary>
+    private static bool AwaitsImporter(AssetEntry entry)
+        => !string.IsNullOrEmpty(entry.ImporterType)
+            && ImporterOf(entry) == null
+            && ScriptAssemblyManager.LastCompile is not { Success: true };
+
+    /// <summary>
     /// Move a file onto a GUID of its own, rewriting its .meta and registering it. The GUID is the one
     /// <see cref="NewGuidFor"/> gives, so machines that find the same committed copy give it the same one.
     /// </summary>
@@ -778,13 +792,21 @@ public class EditorAssetBackend : AssetBackend
             return false;
         }
 
+        // Keeps the cache it has, and the source's ticks, so the next scan once the importer is there still sees a
+        // change made meanwhile.
+        if (AwaitsImporter(entry))
+        {
+            Runtime.Debug.Log($"[AssetDatabase] '{entry.Path}': not imported until {entry.ImporterType} is registered");
+            entry.NeedsReimport = false;
+            return false;
+        }
+
         try
         {
             AdoptExtensionImporter(entry);
 
-            // If the entry's ImporterType doesn't resolve (stale entry from before an
-            // importer was registered), retry with the extension-based lookup. Common
-            // case: asset created before its importer existed -> stuck on DefaultImporter.
+            // If the entry's ImporterType still doesn't resolve once the scripts have compiled, its
+            // importer is gone, so fall back to the extension-based lookup.
             AssetImporter? resolved = EditorRegistries.CreateImporterByName(entry.ImporterType);
             if (resolved == null)
             {

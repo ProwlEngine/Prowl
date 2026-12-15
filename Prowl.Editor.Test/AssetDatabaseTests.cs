@@ -5,6 +5,7 @@
 using Prowl.Echo;
 using Prowl.Editor.Importers;
 using Prowl.Editor.Navigation;
+using Prowl.Editor.Projects.Scripting;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
 
@@ -437,6 +438,61 @@ public class AssetDatabaseTests : EditorTestHarness
         Assert.Equal(nameof(MetaTestImporter), entry.ImporterType);
         Assert.Equal(guid, MetaFile.Read(AssetAbsolutePath("Late.metatest.meta")).Guid);
         Assert.Equal(guid, Assets.PathToGuid("Late.metatest"));
+    }
+
+    /// <summary>Tracks a file under an importer that is not registered, as a script or package importer is while the editor starts.</summary>
+    private AssetEntry TrackUnderUnregisteredImporter(string path)
+    {
+        File.WriteAllText(AssetAbsolutePath(path), "data");
+        Assets.Refresh();
+        AssetEntry entry = Assets.GetEntry(path)!;
+        entry.ImporterType = "NotYetRegisteredImporter";
+        entry.ImporterVersion = 4;
+
+        // A change on disk, so the scan has a reason to import it.
+        File.SetLastWriteTimeUtc(AssetAbsolutePath(path), DateTime.UtcNow.AddMinutes(1));
+        return entry;
+    }
+
+    // Before the scripts load, a file whose importer they register must not be moved to another importer.
+    [Fact]
+    public void FileWhoseImporterIsNotRegisteredYet_KeepsItUntilScriptsCompile()
+    {
+        ScriptAssemblyManager.CompileReport? lastCompile = ScriptAssemblyManager.LastCompile;
+        ScriptAssemblyManager.LastCompile = null;
+        try
+        {
+            AssetEntry entry = TrackUnderUnregisteredImporter("Waiting.awaittest");
+
+            Assets.Refresh();
+
+            Assert.Equal("NotYetRegisteredImporter", entry.ImporterType);
+            Assert.Equal(4, entry.ImporterVersion);
+        }
+        finally
+        {
+            ScriptAssemblyManager.LastCompile = lastCompile;
+        }
+    }
+
+    // Once the scripts have compiled, an importer still missing is gone, so the file takes its extension's importer.
+    [Fact]
+    public void FileWhoseImporterIsStillMissingAfterACompile_TakesItsExtensionsImporter()
+    {
+        ScriptAssemblyManager.CompileReport? lastCompile = ScriptAssemblyManager.LastCompile;
+        ScriptAssemblyManager.LastCompile = new ScriptAssemblyManager.CompileReport(true, false, 0, [], DateTime.UtcNow);
+        try
+        {
+            AssetEntry entry = TrackUnderUnregisteredImporter("Gone.awaittest");
+
+            Assets.Refresh();
+
+            Assert.Equal(nameof(DefaultImporter), entry.ImporterType);
+        }
+        finally
+        {
+            ScriptAssemblyManager.LastCompile = lastCompile;
+        }
     }
 
     // Each machine that finds a file without its .meta, such as on a fresh clone, must give it the same GUID.
