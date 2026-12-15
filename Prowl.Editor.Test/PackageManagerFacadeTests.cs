@@ -950,7 +950,7 @@ public class PackageManagerFacadeTests : IDisposable
     // What a commit cut short by a crash leaves: its journal, the old folder set aside, and a new one moved in.
     private void Crash(bool committed)
     {
-        var installer = new PackageInstaller(_layout, new PackageCache(Path.Combine(_root, "cache")), _ => ("DefaultImporter", 1));
+        var installer = new PackageInstaller(_layout, new PackageCache(Path.Combine(_root, "cache")), TestPackageHost.ImporterFor);
         var journal = new PackageInstaller.Journal { Aside = [new("com.a.lib", Keep: true)], Placed = ["com.a.lib"], Files = { ["packages-lock.json"] = File.ReadAllText(_layout.LockPath) } };
         installer.Begin(journal, []);
         installer.MoveAside("com.a.lib");

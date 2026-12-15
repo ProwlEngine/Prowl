@@ -30,7 +30,7 @@ internal sealed record PackageLayout(string PackagesFolder, string AssetsFolder,
 }
 
 /// <summary>A package is built beside the project and renamed into place whole, so a failed install leaves nothing half done.</summary>
-internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache, Func<string, (string Importer, int Version)> importerFor) : IPackageStager
+internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache, Func<string, (string Importer, int Version)?> importerFor) : IPackageStager
 {
     public PackageCache Cache => cache;
 
@@ -169,7 +169,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     }
 
     public PackageLayout Layout => layout;
-    public Func<string, (string Importer, int Version)> ImporterFor => importerFor;
+    public Func<string, (string Importer, int Version)?> ImporterFor => importerFor;
 
     public Dictionary<string, string> Prepare(IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, CancellationToken cancel)
     {

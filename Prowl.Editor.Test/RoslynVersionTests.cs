@@ -11,9 +11,7 @@ public class RoslynVersionTests
 {
     private static string Version(string project, string package)
     {
-        DirectoryInfo folder = new(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(folder.FullName, "Prowl.slnx"))) folder = folder.Parent!;
-        return XDocument.Load(Path.Combine(folder.FullName, project)).Descendants("PackageReference")
+        return XDocument.Load(Path.Combine(RepoPaths.Root, project)).Descendants("PackageReference")
             .Single(r => (string?)r.Attribute("Include") == package).Attribute("Version")!.Value;
     }
 

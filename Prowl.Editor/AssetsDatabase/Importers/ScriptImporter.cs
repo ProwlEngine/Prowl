@@ -13,6 +13,9 @@ public class ScriptImporter : AssetImporter
 
     public override bool IsEditorOnlyAsset => true;
 
+    /// <summary> Gets whether scripts get a .meta file: false, as they have no settings and nothing can refer to them. </summary>
+    public override bool UsesMetaFile => false;
+
     /// <summary> Requests a script recompile when the source file exists. Does not produce an EngineObject. </summary>
     public override bool Import(ImportContext ctx)
     {

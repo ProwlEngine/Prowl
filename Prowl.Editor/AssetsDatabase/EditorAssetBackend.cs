@@ -72,6 +72,11 @@ public class EditorAssetBackend : AssetBackend
     /// <summary> Initialize the asset database: set up the instance, register event hooks, load the metadata cache, scan and import assets, start file watchers, and build the shader menu catalog. Idempotent. </summary>
     public void Initialize()
     {
+        // A different database means a different project, whose GUIDs may repeat the last one's (a file without a
+        // .meta has a GUID derived from its path), so nothing kept about the last one's prefabs can carry over.
+        // Not on a second call for the same database, where a deleted prefab's cached tree is all its instances have.
+        if (!ReferenceEquals(Instance, this)) PrefabUtility.ResetProjectState();
+
         Instance = this;
         AssetDatabase.Backend = this;
         AssetLoader.SetMainThread();
@@ -408,17 +413,6 @@ public class EditorAssetBackend : AssetBackend
             }
         }
 
-        // Also scan for directories (they need .meta files too for folder GUIDs)
-        // A package's own root gets none, so a package named tool.meta stays unambiguous.
-        foreach (string dir in _project.EnumerateContent(directories: true))
-        {
-            if (!IsUnder(_project.GetAssetPath(dir)!, prefix)) continue;
-            // Ensure folder .meta exists (for stable folder GUIDs in version control). One unreadable
-            // folder meta must not abort the rest of the scan, same as the file loop above.
-            try { MetaFile.EnsureMeta(dir, "DefaultImporter"); }
-            catch (Exception ex) { Runtime.Debug.LogError($"Failed to read folder meta for '{dir}': {ex.Message}"); }
-        }
-
         // Remove entries for files that no longer exist
         var toRemove = _guidToEntry.Where(kv => IsUnder(kv.Value.Path, prefix) && !foundPaths.Contains(kv.Value.Path))
             .Select(kv => kv.Key).ToList();
@@ -462,8 +456,8 @@ public class EditorAssetBackend : AssetBackend
         AssetImporter? importer = EditorRegistries.CreateImporterByName(importerName);
         EchoObject? defaultSettings = importer?.DefaultSettings();
 
-        // Ensure .meta exists (with default settings if creating new)
-        MetaFileData meta = MetaFile.EnsureMeta(file, importerName, importer?.Version ?? 1, defaultSettings);
+        // Read the .meta, or create one if the importer uses one
+        MetaFileData meta = ResolveMeta(file, relativePath, importerName, importer, defaultSettings);
 
         if (_pathToGuid.TryGetValue(relativePath, out Guid existingGuid))
         {
@@ -480,7 +474,8 @@ public class EditorAssetBackend : AssetBackend
             // bumped (a new editor build with changed import logic must re-run stale caches).
             if (entry.LastModifiedTicks != currentTicks
                 || cacheMissing
-                || (importer != null && entry.ImporterVersion != importer.Version))
+                || (importer != null && entry.ImporterVersion != importer.Version)
+                || AdoptExtensionImporter(entry))
                 entry.NeedsReimport = true;
 
             // Changed outside the editor, and the watcher hasn't reported it yet (or ever will - it is
@@ -609,10 +604,73 @@ public class EditorAssetBackend : AssetBackend
         return byAge != 0 ? byAge < 0 : string.CompareOrdinal(relativeA, relativeB) < 0;
     }
 
-    /// <summary>Move a file onto a brand new GUID, rewriting its .meta and registering it.</summary>
+    /// <summary>
+    /// Gets an asset file's identity. A .meta that exists is read. Otherwise the file keeps the GUID it is tracked
+    /// under, so a rename, an importer that starts using a .meta or a .meta deleted by mistake keeps it, and a file not
+    /// tracked yet gets one from <see cref="NewGuidFor"/>, so every machine gives it the same. A .meta is written only
+    /// when the file's importer uses one.
+    /// </summary>
+    private MetaFileData ResolveMeta(string absolutePath, string relativePath, string importerName, AssetImporter? importer, EchoObject? defaultSettings = null)
+    {
+        int version = importer?.Version ?? 1;
+        if (MetaFile.Exists(absolutePath))
+            return MetaFile.EnsureMeta(absolutePath, importerName, version, defaultSettings);
+
+        Guid guid = _pathToGuid.TryGetValue(relativePath, out Guid tracked) ? tracked : NewGuidFor(relativePath);
+        var meta = new MetaFileData { Guid = guid, ImporterType = importerName, ImporterVersion = version };
+
+        // An importer that cannot be made is still a real one, so it is not taken to go without a .meta.
+        if (importer?.UsesMetaFile != false)
+        {
+            meta.Settings = defaultSettings;
+            MetaFile.Write(MetaFile.GetMetaPath(absolutePath), meta);
+        }
+        return meta;
+    }
+
+    /// <summary>
+    /// The GUID for a file that has none yet: the one installing its package gives it, or one derived from its path,
+    /// so machines that each find the file without a .meta agree on it. A fresh GUID if another entry already holds it.
+    /// </summary>
+    private Guid NewGuidFor(string relativePath)
+    {
+        Guid derived = PackageGuid(relativePath) ?? MetaFile.PathGuid(relativePath);
+        return _guidToEntry.ContainsKey(derived) ? Guid.NewGuid() : derived;
+    }
+
+    /// <summary>
+    /// The GUID installing a package gives one of its files, which a file installed without a .meta gets when it is given
+    /// one later, so every machine agrees whichever way it got it. Null for a file outside a package.
+    /// </summary>
+    private static Guid? PackageGuid(string relativePath)
+    {
+        if (Project.PackageNameOf(relativePath) is not { } package) return null;
+        string inPackage = relativePath[Project.PackagesPrefix.Length..].TrimStart('/', '\\');
+        return inPackage.Length > package.Length + 1 ? Packages.PackageFiles.StableGuid(package, inPackage[(package.Length + 1)..]) : null;
+    }
+
+    /// <summary>
+    /// Moves an entry tracked under an importer that uses no .meta onto the importer its extension has now, such as one
+    /// a script registered since. An entry under a real importer keeps it, since that importer may only be missing
+    /// until scripts compile. Returns whether the entry moved.
+    /// </summary>
+    private static bool AdoptExtensionImporter(AssetEntry entry)
+    {
+        string current = EditorRegistries.GetImporterTypeName(Path.GetExtension(entry.Path));
+        if (current == entry.ImporterType || ImporterOf(entry) is not { UsesMetaFile: false }) return false;
+
+        Runtime.Debug.Log($"[AssetDatabase] '{entry.Path}': now imported by {current} instead of {entry.ImporterType}");
+        entry.ImporterType = current;
+        return true;
+    }
+
+    /// <summary>
+    /// Move a file onto a GUID of its own, rewriting its .meta and registering it. The GUID is the one
+    /// <see cref="NewGuidFor"/> gives, so machines that find the same committed copy give it the same one.
+    /// </summary>
     private void AssignFreshGuid(string absolutePath, string relativePath, string importerName, MetaFileData meta)
     {
-        var newGuid = Guid.NewGuid();
+        Guid newGuid = NewGuidFor(relativePath);
         meta.Guid = newGuid;
         MetaFile.Write(MetaFile.GetMetaPath(absolutePath), meta);
 
@@ -722,6 +780,8 @@ public class EditorAssetBackend : AssetBackend
 
         try
         {
+            AdoptExtensionImporter(entry);
+
             // If the entry's ImporterType doesn't resolve (stale entry from before an
             // importer was registered), retry with the extension-based lookup. Common
             // case: asset created before its importer existed -> stuck on DefaultImporter.
@@ -1480,7 +1540,7 @@ public class EditorAssetBackend : AssetBackend
         string ext = Path.GetExtension(relativePath);
         string importerName = EditorRegistries.GetImporterTypeName(ext);
         AssetImporter? importer = EditorRegistries.CreateImporterByName(importerName);
-        MetaFileData meta = MetaFile.EnsureMeta(absolutePath, importerName, importer?.Version ?? 1, importer?.DefaultSettings());
+        MetaFileData meta = ResolveMeta(absolutePath, relativePath, importerName, importer, importer?.DefaultSettings());
 
         // If we still track this path under a guid that no longer matches the on-disk .meta, the file
         // was replaced out-of-band (e.g. the lightmapper deletes + rewrites its whole folder via the
@@ -2148,7 +2208,7 @@ public class EditorAssetBackend : AssetBackend
         files.Add(destinationAbsolute);
 
         string sourceMeta = MetaFile.GetMetaPath(sourceAbsolute);
-        if (File.Exists(sourceMeta))
+        if (File.Exists(sourceMeta) && EditorRegistries.UsesMetaFile(Path.GetExtension(destinationAbsolute)))
         {
             MetaFileData meta = MetaFile.Read(sourceMeta);
             meta.Guid = Guid.NewGuid();
@@ -2159,7 +2219,6 @@ public class EditorAssetBackend : AssetBackend
     private void CopyFolder(string sourceAbsolute, string destinationAbsolute, List<string> files)
     {
         Directory.CreateDirectory(destinationAbsolute);
-        MetaFile.EnsureMeta(destinationAbsolute, "DefaultImporter");
 
         foreach (string file in Directory.EnumerateFiles(sourceAbsolute))
         {
@@ -2229,7 +2288,8 @@ public class EditorAssetBackend : AssetBackend
     {
         string ext = Path.GetExtension(absolutePath);
         string importerName = EditorRegistries.GetImporterTypeName(ext);
-        MetaFileData meta = MetaFile.EnsureMeta(absolutePath, importerName);
+        AssetImporter? importer = EditorRegistries.CreateImporterByName(importerName);
+        MetaFileData meta = ResolveMeta(absolutePath, relativePath, importerName, importer, importer?.DefaultSettings());
 
         if (_guidToEntry.TryGetValue(meta.Guid, out AssetEntry? existingEntry))
         {
@@ -2334,7 +2394,7 @@ public class EditorAssetBackend : AssetBackend
         if (!evt.Path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
             InvalidateFolderIndex();
 
-        // Skip directory events - ScanAssets handles directory .meta creation
+        // Skip directory events - folders have no entry or .meta
         if (Directory.Exists(evt.Path))
         {
             // A renamed folder relocates everything under it without any per-file event.
@@ -2448,6 +2508,10 @@ public class EditorAssetBackend : AssetBackend
                             if (!string.Equals(oldExt, newExt, StringComparison.OrdinalIgnoreCase))
                             {
                                 string newImporterName = EditorRegistries.GetImporterTypeName(newExt);
+                                // A file that had no .meta gets one if its new importer uses one, keeping its GUID.
+                                AssetImporter? newImporter = EditorRegistries.CreateImporterByName(newImporterName);
+                                try { ResolveMeta(evt.Path, relativePath, newImporterName, newImporter, newImporter?.DefaultSettings()); }
+                                catch (Exception ex) { Runtime.Debug.LogError($"Failed to read the .meta of '{relativePath}': {ex.Message}"); }
                                 renamedEntry.ImporterType = newImporterName;
                                 renamedEntry.NeedsReimport = true;
 

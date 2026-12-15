@@ -23,13 +23,13 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
     private readonly TempFolder _temp = new();
     private readonly PackageRepo _repo;
     private readonly BundleIndex _bundle;
-    private readonly PackageLibraries? _libraries = PackageLibraries.Load(new PackageRepo(RepoRoot()));
+    private readonly PackageLibraries? _libraries = PackageLibraries.Load(new PackageRepo(RepoPaths.Root));
 
     public ProwlPackageDefaultsTests()
     {
         EditorRegistries.Initialize();
         EditorRegistries.OnProjectOpened();
-        _repo = CopyRepo(_temp["repo"], RepoRoot());
+        _repo = CopyRepo(_temp["repo"], RepoPaths.Root);
         _bundle = Bundler.Bundle(_repo, _temp["bundle"], requireReleased: false, _libraries);
         BundledPackages.Use(BundledPackages.Load(_temp["bundle"]));
     }
@@ -40,13 +40,6 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         PackageFiles.CopyDirectory(Path.Combine(from, "Packages"), Path.Combine(root, "Packages"), cancel: TestContext.Current.CancellationToken);
         File.Copy(Path.Combine(from, "Directory.Build.props"), Path.Combine(root, "Directory.Build.props"));
         return new PackageRepo(root);
-    }
-
-    private static string RepoRoot()
-    {
-        var folder = new DirectoryInfo(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(folder.FullName, "Prowl.slnx"))) folder = folder.Parent!;
-        return folder.FullName;
     }
 
     public override void Dispose()

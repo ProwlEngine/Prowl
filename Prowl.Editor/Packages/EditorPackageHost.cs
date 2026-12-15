@@ -245,23 +245,27 @@ public sealed class EditorPackageHost : IPackageHost
     public bool HasUnsavedEdits(string folder)
         => EditorApplication.Instance != null && SaveManager.UnsavedIn(folder).Count > 0;
 
-    // A plain table for the worker thread, since the registries are not thread safe.
-    public Func<string, (string Importer, int Version)> ImporterLookup()
+    // A plain table for the worker thread, since the registries are not thread safe. Null for an extension whose
+    // importer uses no .meta, which is also every extension without an importer.
+    public Func<string, (string Importer, int Version)?> ImporterLookup()
     {
-        var versions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var table = new Dictionary<string, (string Importer, int Version)>(StringComparer.OrdinalIgnoreCase);
+        var byImporter = new Dictionary<string, (string Importer, int Version)?>(StringComparer.OrdinalIgnoreCase);
+        var table = new Dictionary<string, (string Importer, int Version)?>(StringComparer.OrdinalIgnoreCase);
         foreach (string extension in EditorRegistries.RegisteredImporterExtensions.ToList())
         {
-            string importer = EditorRegistries.GetImporterTypeName(extension);
-            if (!versions.TryGetValue(importer, out int version))
-                versions[importer] = version = EditorRegistries.CreateImporterByName(importer)?.Version ?? 1;
-            table[extension] = (importer, version);
+            string name = EditorRegistries.GetImporterTypeName(extension);
+            if (!byImporter.TryGetValue(name, out (string Importer, int Version)? entry))
+            {
+                Importers.AssetImporter? importer = EditorRegistries.CreateImporterByName(name);
+                byImporter[name] = entry = importer?.UsesMetaFile == false ? null : (name, importer?.Version ?? 1);
+            }
+            table[extension] = entry;
         }
 
         return extension =>
         {
             string key = extension.StartsWith('.') ? extension : "." + extension;
-            return table.TryGetValue(key, out (string Importer, int Version) hit) ? hit : ("DefaultImporter", 1);
+            return table.GetValueOrDefault(key);
         };
     }
 

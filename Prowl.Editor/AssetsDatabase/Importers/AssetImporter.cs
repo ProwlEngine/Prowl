@@ -45,6 +45,18 @@ public abstract class AssetImporter
     public virtual bool IsEditorOnlyAsset => false;
 
     /// <summary>
+    /// Whether files this importer handles get a <c>.meta</c> file, to keep their GUID and import settings. A file
+    /// without one always imports with the default settings, and is tracked under a GUID derived from its path (or, in
+    /// a package, the one installing the package gives it), which every machine works out the same. That GUID follows
+    /// renames the editor sees, but not one made while it is closed or arriving through version control, which breaks
+    /// references to the file. So false suits an importer without per-file settings whose files are found by path or
+    /// rarely move, such as one claiming a common extension like <c>.json</c>, where a <c>.meta</c> beside every file
+    /// would be clutter. Changing this keeps every file's GUID: a file that gets a <c>.meta</c> later gets the one it is
+    /// tracked under, and a <c>.meta</c> that already exists is always used.
+    /// </summary>
+    public virtual bool UsesMetaFile => true;
+
+    /// <summary>
     /// How the source file holds the asset when it is the asset itself written by Echo, which is what lets an edit
     /// made in memory be saved back to it. None for a file imported from any other format.
     /// </summary>

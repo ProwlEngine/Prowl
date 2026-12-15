@@ -1155,6 +1155,17 @@ public static partial class PrefabUtility
 
     internal static void MarkInstancesStale(Guid prefabGuid) => s_staleInstances.Add(prefabGuid);
 
+    /// <summary>
+    /// Forgets everything kept about the previous project's prefabs, for when an asset database for another project
+    /// starts. A file without a .meta gets a GUID derived from its path, so the same path in two projects is the same
+    /// GUID, and a cached tree from the old project would otherwise become the baseline for the new one's instances.
+    /// </summary>
+    internal static void ResetProjectState()
+    {
+        s_sourceCache.Clear();
+        s_staleInstances.Clear();
+    }
+
     /// <summary>Refreshes the edit world instances of every prefab imported while they could not be.</summary>
     internal static void RefreshStaleInstances()
     {

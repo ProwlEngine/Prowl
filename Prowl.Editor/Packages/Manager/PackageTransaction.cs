@@ -116,11 +116,18 @@ internal sealed class PackageTransaction
     // Like Remove, but when a folder can't be moved they all stay installed and the rest goes ahead.
     public void Drop(IEnumerable<string> names, IEnumerable<string> notes)
     {
-        // All or none, as hashing a folder can fail partway.
-        var aside = new List<PackageInstaller.SetAside>();
-        foreach (string name in names) SetAside(aside, name);
-        _dropAside.AddRange(aside);
         _dropped.AddRange(names);
+
+        // All or none, as hashing a folder can fail partway. A folder that can't be read can't be moved either, so a
+        // failure here keeps them all installed, as one while committing does.
+        var aside = new List<PackageInstaller.SetAside>();
+        try { foreach (string name in names) SetAside(aside, name); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            KeepDropped(ex);
+            return;
+        }
+        _dropAside.AddRange(aside);
         _dropNotes.AddRange(notes);
     }
 

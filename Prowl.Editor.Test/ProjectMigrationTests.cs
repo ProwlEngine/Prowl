@@ -1261,4 +1261,29 @@ public class ProjectMigrationTests : IDisposable
         s_gitIgnoreStep.Run(ctx);
         Assert.Empty(ctx.ChangedFiles);
     }
+
+    [Fact]
+    public void ScriptAndFolderMetas_AreDeleted_AndOtherMetasKept()
+    {
+        string script = WriteAsset("Player.cs", "class Player {}", "ScriptImporter");
+        string json = WriteAsset("data.json", "{}", "DefaultImporter");
+        string folder = Path.Combine(_root, "Assets", "Scripts");
+        Directory.CreateDirectory(folder);
+        MetaFile.Write(folder + ".meta", MetaFile.CreateNew("DefaultImporter"));
+        string nested = Path.Combine(folder, "Enemy.cs");
+        File.WriteAllText(nested, "class Enemy {}");
+        MetaFile.Write(nested + ".meta", MetaFile.CreateNew("ScriptImporter"));
+        File.SetAttributes(nested + ".meta", FileAttributes.ReadOnly);
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("Scripts and folders tracked without a .meta"));
+
+        ProjectMigration.Migrate(Project.Open(_root));
+
+        Assert.False(File.Exists(script + ".meta"));
+        Assert.False(File.Exists(nested + ".meta"));
+        Assert.False(File.Exists(folder + ".meta"));
+        Assert.True(File.Exists(script));
+        Assert.True(File.Exists(nested));
+        Assert.True(Directory.Exists(folder));
+        Assert.True(File.Exists(json + ".meta"));
+    }
 }
