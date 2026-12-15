@@ -1639,7 +1639,7 @@ public partial class EditorApplication : Game
             EditorAssetBackend? db = EditorAssetBackend.Instance;
             if (db == null) return;
             foreach (AssetEntry? entry in db.GetAllEntries().ToList())
-                db.Reimport(entry.Guid);
+                db.ForceReimport(entry.Guid);
             Runtime.Debug.Log("[AssetDatabase] Reimported all assets.");
         });
         MenuRegistry.RegisterSeparator(assets);

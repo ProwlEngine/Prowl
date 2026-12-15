@@ -489,13 +489,26 @@ public class AssetDatabaseTests : EditorTestHarness
 
     // A reimport the user asks for decides that the importer is gone, so the file takes its extension's importer.
     [Fact]
-    public void FileWhoseImporterIsNotRegistered_TakesItsExtensionsImporterWhenReimported()
+    public void FileWhoseImporterIsNotRegistered_TakesItsExtensionsImporterWhenTheUserReimportsIt()
     {
         AssetEntry entry = TrackUnderUnregisteredImporter("Gone.awaittest");
 
-        Assets.Reimport(entry.Guid);
+        Assets.ForceReimport(entry.Guid);
 
         Assert.Equal(nameof(DefaultImporter), entry.ImporterType);
+    }
+
+    // A reimport the editor makes by itself, such as after a save or a prefab update, can't tell an importer that
+    // scripts have yet to register from one that is gone either, so it leaves the file be.
+    [Fact]
+    public void FileWhoseImporterIsNotRegistered_KeepsItWhenReimportedOtherwise()
+    {
+        AssetEntry entry = TrackUnderUnregisteredImporter("Saved.awaittest");
+
+        Assets.Reimport(entry.Guid);
+
+        Assert.Equal("NotYetRegisteredImporter", entry.ImporterType);
+        Assert.Equal(4, entry.ImporterVersion);
     }
 
     /// <summary>Tracks a file under <see cref="VersionTestImporter"/> at the given version, though its extension maps to another importer.</summary>

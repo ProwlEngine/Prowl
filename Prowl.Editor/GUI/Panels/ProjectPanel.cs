@@ -1307,7 +1307,7 @@ public class ProjectPanel : DockPanel
                     EditorAssetBackend? db = EditorAssetBackend.Instance;
                     if (db == null) return;
                     foreach (ContentItem sel in Selection.GetSelected<ContentItem>())
-                        if (sel.Guid != Guid.Empty) db.Reimport(sel.Guid);
+                        if (sel.Guid != Guid.Empty) db.ForceReimport(sel.Guid);
                 }, icon: EditorIcons.ArrowsRotate);
 
             builder.Separator();
@@ -1364,7 +1364,7 @@ public class ProjectPanel : DockPanel
                 EditorAssetBackend? db = EditorAssetBackend.Instance;
                 if (db == null) return;
                 foreach (AssetEntry? e in db.GetAllEntries().ToList())
-                    db.Reimport(e.Guid);
+                    db.ForceReimport(e.Guid);
                 Runtime.Debug.Log("[AssetDatabase] Reimported all assets.");
             }, icon: EditorIcons.ArrowsRotate);
 

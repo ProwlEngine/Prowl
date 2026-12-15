@@ -2301,10 +2301,24 @@ public class EditorAssetBackend : AssetBackend
         }
     }
 
-    /// <summary> Reimport an asset by GUID: clear thumbnails, run the importer, which refills every loaded object from it, and regenerate thumbnails. </summary>
-    public void Reimport(Guid guid) => Reimport(guid, ReloadReason.Reimport);
+    /// <summary>
+    /// Reimport an asset by GUID: clear thumbnails, run the importer, which refills every loaded object from it, and
+    /// regenerate thumbnails. An asset whose importer is not registered, such as one a script that has not compiled
+    /// registers, is left as it is.
+    /// </summary>
+    /// <param name="guid">The asset to reimport.</param>
+    public void Reimport(Guid guid) => Reimport(guid, ReloadReason.Reimport, replaceMissingImporter: false);
 
-    private void Reimport(Guid guid, ReloadReason reason)
+    /// <summary>
+    /// Reimport an asset by GUID, as <see cref="Reimport(Guid)"/> does, but always import it: an asset whose importer
+    /// is not registered moves onto the importer its extension maps to. Only a reimport the user asks for should do
+    /// that, since the importer may only be missing until the project's scripts compile.
+    /// </summary>
+    /// <param name="guid">The asset to reimport.</param>
+    public void ForceReimport(Guid guid) => Reimport(guid, ReloadReason.Reimport, replaceMissingImporter: true);
+
+    /// <summary>Reimports an asset, reporting the refill of its loaded objects with the given reason.</summary>
+    private void Reimport(Guid guid, ReloadReason reason, bool replaceMissingImporter = false)
     {
         if (_guidToEntry.TryGetValue(guid, out AssetEntry? entry))
         {
@@ -2320,7 +2334,7 @@ public class EditorAssetBackend : AssetBackend
 
             entry.NeedsReimport = true;
             _refillReason = reason;
-            try { RunImport(entry, requested: true); }
+            try { RunImport(entry, requested: replaceMissingImporter); }
             finally { _refillReason = ReloadReason.Reimport; }
             MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
             IndexVersion++;
