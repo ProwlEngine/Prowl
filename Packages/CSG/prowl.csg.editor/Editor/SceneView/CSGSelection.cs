@@ -134,7 +134,7 @@ public static class CSGSelection
             .Where(go => go.IsValid() && (go.GetComponent<CSGBrush>().IsValid() || go.GetComponent<CSGGroup>().IsValid())));
 
     /// <summary>Whether clicks can select the brush: it is not hidden, and neither it nor a parent is marked <see cref="HideFlags.NotPickable"/>.</summary>
-    public static bool IsPickable(CSGBrush brush) => !CSGVisibility.IsHidden(brush) && !brush.GameObject.HasHideFlagsInHierarchy(HideFlags.NotPickable);
+    public static bool IsPickable(CSGBrush brush) => SceneViewPanel.IsPickable(brush.GameObject);
 
     /// <summary>
     /// The brush under a ray. Generated surfaces come first, so the walls of a carved room pick their subtractive brush.

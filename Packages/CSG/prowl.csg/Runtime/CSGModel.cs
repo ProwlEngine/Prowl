@@ -258,6 +258,7 @@ public sealed class CSGModel : Component
 
         if (!_dirty && !AnyComponentChanged())
         {
+            RefreshHiddenIfChanged();
             if (_colliderStale && Time.UnscaledTotalTime - _colliderChangedAt >= ColliderQuietSeconds) FlushCollider();
             TickLightmapUVs();
             return;
@@ -299,7 +300,11 @@ public sealed class CSGModel : Component
         BrushCount = _scene.Count;
 
         // The scene patches and hands back the same mesh, unchanged when nothing moved
-        if (!force && ReferenceEquals(geometry, _geometry) && geometry.Version == _geometryVersion) return;
+        if (!force && ReferenceEquals(geometry, _geometry) && geometry.Version == _geometryVersion)
+        {
+            RefreshHiddenIfChanged();
+            return;
+        }
         _geometry = geometry;
         _geometryVersion = geometry.Version;
 
@@ -328,6 +333,27 @@ public sealed class CSGModel : Component
         }
     }
 
+    /// <summary>Whether <paramref name="brush"/> is hidden inside this model, by its own flag or a parent below the model.</summary>
+    public bool IsBrushHidden(CSGBrush brush)
+    {
+        for (GameObject? go = brush.GameObject; go.IsValid() && !ReferenceEquals(go, GameObject); go = go.Parent)
+            if ((go.HideFlags & HideFlags.HiddenInSceneView) != 0) return true;
+        return false;
+    }
+
+    private void RefreshHiddenIfChanged()
+    {
+        if (!Application.IsEditor || Application.IsPlaying || _geometry == null) return;
+        foreach ((CSGBrush brush, BrushLink link) in _brushes)
+        {
+            if (brush.IsValid() && IsBrushHidden(brush) != link.Hidden)
+            {
+                RefreshHidden();
+                return;
+            }
+        }
+    }
+
     /// <summary>
     /// The visible mesh without hidden brushes, or null when nothing in this model is hidden. Null with
     /// <paramref name="hidesAll"/> set when the hidden brushes leave nothing to draw.
@@ -335,17 +361,21 @@ public sealed class CSGModel : Component
     private Mesh? BuildPreview(GeometryData geometry, out bool hidesAll)
     {
         hidesAll = false;
-        if (!Application.IsEditor) return null;
+        if (!Application.IsEditor || Application.IsPlaying) return null;
 
         bool any = false;
-        foreach (CSGBrush brush in _brushes.Keys)
-            if (brush.IsValid() && brush.HiddenInEditor) { any = true; break; }
+        foreach ((CSGBrush brush, BrushLink link) in _brushes)
+        {
+            bool hidden = brush.IsValid() && IsBrushHidden(brush);
+            link.Hidden = hidden;
+            if (hidden) any = true;
+        }
         if (!any) return null;
 
         CSGMeshes preview = CSGMeshBuilder.Build(geometry, (brushId, face) =>
         {
             CSGSurfaceInfo info = ResolveSurface(brushId, face);
-            if (_byBrushId.TryGetValue(brushId, out BrushLink? link) && link.Brush.IsValid() && link.Brush.HiddenInEditor) info.Render = false;
+            if (_byBrushId.TryGetValue(brushId, out BrushLink? link) && link.Brush.IsValid() && link.Hidden) info.Render = false;
             info.Collide = false;
             return info;
         }, GameObject.Name);
@@ -358,7 +388,7 @@ public sealed class CSGModel : Component
 
     [SerializeIgnore] private readonly List<Material?> _previewMaterials = [];
 
-    /// <summary>Editor only: builds what the viewport draws again after <see cref="CSGBrush.HiddenInEditor"/> changed. The model itself is not rebuilt.</summary>
+    /// <summary>Editor only: builds what the viewport draws again after a brush's hide state changed. The model itself is not rebuilt.</summary>
     public void RefreshHidden()
     {
         if (_geometry == null) return;
@@ -853,6 +883,7 @@ public sealed class CSGModel : Component
         public int Index = -1;
         public int Version = -1;
         public bool Enabled = true;
+        public bool Hidden;
         public Float4x4 WorldMatrix;
         public Float4x4 LocalMatrix;
     }

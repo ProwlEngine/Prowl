@@ -648,7 +648,8 @@ public enum HideFlags
     NotPickable = 1 << 5,
     /// <summary>
     /// The GameObject and everything under it are left out of the scene view, drawn and picked. Play mode and game views
-    /// are unaffected. Decals, lights and reflection probes still draw and light the scene view; only their gizmos hide.
+    /// are unaffected, except hidden CSG brushes, which an edit mode game view leaves out too. Decals, lights and
+    /// reflection probes still draw and light the scene view; only their gizmos hide.
     /// </summary>
     HiddenInSceneView = 1 << 6
 }

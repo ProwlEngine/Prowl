@@ -12,8 +12,9 @@ using Prowl.Runtime.Resources;
 namespace Prowl.Editor.GUI.SceneView.Editors;
 
 /// <summary>
-/// Which brushes are hidden in the viewport. Each brush keeps its own flag, so hiding is saved with the scene and undoes
-/// like any edit. Hiding never changes the CSG result or the saved mesh.
+/// Which brushes are hidden in the viewport. Brushes hide through <see cref="HideFlags.HiddenInSceneView"/> on
+/// themselves or parent folders/groups, so hiding is saved with the scene and undoes like any edit. Hiding never
+/// changes the CSG result or the saved mesh.
 /// </summary>
 public static class CSGVisibility
 {
@@ -38,9 +39,9 @@ public static class CSGVisibility
         }
     }
 
-    public static int HiddenCount => Models().Sum(model => CSGSelection.BrushesIn(model).Count(IsHidden));
+    public static int HiddenCount => Models().Sum(model => CSGSelection.BrushesIn(model).Count(model.IsBrushHidden));
 
-    public static bool IsHidden(CSGBrush brush) => brush.HiddenInEditor;
+    public static bool IsHidden(CSGBrush brush) => brush.GameObject.IsHiddenInSceneView;
 
     public static void Hide(IEnumerable<CSGBrush> brushes) => Set(brushes, true, "Hide CSG Brushes");
 
@@ -56,10 +57,13 @@ public static class CSGVisibility
     /// <summary>Swaps hidden and shown.</summary>
     public static void ToggleAll()
     {
-        foreach (CSGBrush brush in ActiveBrushes())
+        CSGModel? model = CSGSelection.ActiveModel();
+        if (model.IsNotValid()) return;
+        List<(CSGBrush Brush, bool WasHidden)> snapshot = [.. CSGSelection.BrushesIn(model!).Select(b => (b, model!.IsBrushHidden(b)))];
+        foreach ((CSGBrush brush, bool wasHidden) in snapshot)
         {
-            Undo.RecordObject(brush, "Swap Hidden CSG Brushes");
-            brush.HiddenInEditor = !brush.HiddenInEditor;
+            if (wasHidden) ClearHidden(brush, "Swap Hidden CSG Brushes");
+            else SetHidden(brush, "Swap Hidden CSG Brushes");
         }
         Changed();
     }
@@ -70,11 +74,29 @@ public static class CSGVisibility
     {
         foreach (CSGBrush brush in brushes.ToList())
         {
-            if (brush.HiddenInEditor == hidden) continue;
-            Undo.RecordObject(brush, name);
-            brush.HiddenInEditor = hidden;
+            if (hidden) SetHidden(brush, name);
+            else ClearHidden(brush, name);
         }
         Changed();
+    }
+
+    private static void SetHidden(CSGBrush brush, string name)
+    {
+        if ((brush.GameObject.HideFlags & HideFlags.HiddenInSceneView) != 0) return;
+        Undo.RecordObject(brush.GameObject, name);
+        brush.GameObject.HideFlags |= HideFlags.HiddenInSceneView;
+    }
+
+    private static void ClearHidden(CSGBrush brush, string name)
+    {
+        // Stop at the owning CSGModel so unhiding brushes clears hidden folders/groups inside the model
+        // without disturbing a hide placed on the model itself or an outer scene container.
+        for (GameObject? go = brush.GameObject; go.IsValid() && go.GetComponent<CSGModel>().IsNotValid(); go = go.Parent)
+        {
+            if ((go.HideFlags & HideFlags.HiddenInSceneView) == 0) continue;
+            Undo.RecordObject(go, name);
+            go.HideFlags &= ~HideFlags.HiddenInSceneView;
+        }
     }
 
     private static List<CSGBrush> ActiveBrushes()
