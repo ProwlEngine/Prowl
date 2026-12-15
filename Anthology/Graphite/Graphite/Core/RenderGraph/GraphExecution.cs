@@ -418,8 +418,7 @@ internal sealed partial class GraphExecution
         cb.SinkTicks = 0;
         cb.ResetStats();
         cb.RentalId = (ulong)System.Threading.Interlocked.Increment(ref s_nextCommandBufferRentalId);
-        if (!string.IsNullOrEmpty(name))
-            cb.Name = name;
+        cb.Name = name;
 
         cb.Begin();
         cb.GraphStates = null;
