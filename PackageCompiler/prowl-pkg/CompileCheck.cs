@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -154,7 +155,7 @@ internal static class CompileCheck
                     }
                 }
                 if (key != null && assembly != null && result.Success && unitErrors.Count == 0) compileCache!.Put(key, assembly);
-                if (compileCache != null && result.Success) output.AppendLine($"  {definition.Name} -> compiled");
+                if (compileCache != null && result.Success) output.AppendLine(CultureInfo.CurrentCulture, $"  {definition.Name} -> compiled");
                 results[i] = new(definition, assembly, result.Success, unitErrors, output.ToString().TrimEnd());
             });
             foreach (UnitResult unit in results)
