@@ -684,6 +684,17 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
         return this;
     }
 
+    /// <summary>
+    /// Applies a named style, and the variants of it for the states the element is in, to the element.
+    /// </summary>
+    /// <param name="name">The name the style was registered under.</param>
+    /// <returns>This builder.</returns>
+    public ElementBuilder Style(string name)
+    {
+        _paper.ApplyStyleWithStates(Handle, name);
+        return this;
+    }
+
     /// <summary> Applies one or more named styles to the element. </summary>
     public ElementBuilder Style(params string[] names)
     {
@@ -693,6 +704,25 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
         return this;
     }
 
+    /// <summary>
+    /// Applies a named style, and the variants of it for the states the element is in, when a condition holds.
+    /// </summary>
+    /// <param name="condition">Whether to apply the style.</param>
+    /// <param name="name">The name the style was registered under.</param>
+    /// <returns>This builder.</returns>
+    public ElementBuilder StyleIf(bool condition, string name)
+    {
+        if (condition)
+            _paper.ApplyStyleWithStates(Handle, name);
+        return this;
+    }
+
+    /// <summary>
+    /// Applies one or more named styles, and the variants of them for the states the element is in, when a condition holds.
+    /// </summary>
+    /// <param name="condition">Whether to apply the styles.</param>
+    /// <param name="names">The names the styles were registered under.</param>
+    /// <returns>This builder.</returns>
     public ElementBuilder StyleIf(bool condition, params string[] names)
     {
         if (condition)
@@ -780,7 +810,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary>Sets a callback that runs after layout calculation is complete, with a captured value.</summary>
     public ElementBuilder OnPostLayout<T>(T capturedValue, Action<T, ElementHandle, Rect> handler) =>
-        OnPostLayout((ElementHandle element, Rect rect) => handler(capturedValue, element, rect));
+        OnPostLayout(StateHandler<T, ElementHandle, Rect>.Rent(_paper, capturedValue, handler));
 
     /// <summary>Sets a callback that runs when the element is pressed. Both the left and right mouse button
     /// trigger this event.</summary>
@@ -793,7 +823,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Sets a callback that runs when the element is pressed, with a captured value. Both the left and
     /// right mouse button trigger this event.</summary>
     public ElementBuilder OnPress<T>(T capturedValue, Action<T, ClickEvent> handler) =>
-        OnPress((e) => handler(capturedValue, e));
+        OnPress(StateHandler<T, ClickEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary>Sets a callback that runs when the element is held down.</summary>
     public ElementBuilder OnHeld(Action<ClickEvent> handler)
@@ -804,7 +834,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary>Sets a callback that runs when the element is held down, with a captured value.</summary>
     public ElementBuilder OnHeld<T>(T capturedValue, Action<T, ClickEvent> handler) =>
-        OnHeld((e) => handler(capturedValue, e));
+        OnHeld(StateHandler<T, ClickEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary>Sets a callback that runs when the element is clicked.</summary>
     public ElementBuilder OnClick(Action<ClickEvent> handler)
@@ -815,7 +845,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary>Sets a callback that runs when the element is clicked, with a captured value.</summary>
     public ElementBuilder OnClick<T>(T capturedValue, Action<T, ClickEvent> handler) =>
-        OnClick((e) => handler(capturedValue, e));
+        OnClick(StateHandler<T, ClickEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary> Sets a callback that runs when the user starts dragging the element. </summary>
     public ElementBuilder OnDragStart(Action<DragEvent> handler)
@@ -826,7 +856,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary>Sets a callback that runs when the element is dragged, with a captured value.</summary>
     public ElementBuilder OnDragStart<T>(T capturedValue, Action<T, DragEvent> handler) =>
-        OnDragStart((e) => handler(capturedValue, e));
+        OnDragStart(StateHandler<T, DragEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary> Sets a callback that runs while the element is being dragged. </summary>
     public ElementBuilder OnDragging(Action<DragEvent> handler)
@@ -837,7 +867,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary>Sets a callback that runs when the element is dragged, with a captured value.</summary>
     public ElementBuilder OnDragging<T>(T capturedValue, Action<T, DragEvent> handler) =>
-        OnDragging((e) => handler(capturedValue, e));
+        OnDragging(StateHandler<T, DragEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary>Sets a callback that runs when the element is released after dragging.</summary>
     public ElementBuilder OnDragEnd(Action<DragEvent> handler)
@@ -848,7 +878,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary>Sets a callback that runs when the element is released after dragging, with a captured value.</summary>
     public ElementBuilder OnDragEnd<T>(T capturedValue, Action<T, DragEvent> handler) =>
-        OnDragEnd((e) => handler(capturedValue, e));
+        OnDragEnd(StateHandler<T, DragEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary>Sets a callback that runs when the mouse button is released after clicking this element. Both the
     /// left and right mouse button trigger this event.</summary>
@@ -861,7 +891,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// <summary>Sets a callback that runs when the mouse button is released after clicking this element, with a
     /// captured value. Both the left and right mouse button trigger this event.</summary>
     public ElementBuilder OnRelease<T>(T capturedValue, Action<T, ClickEvent> handler) =>
-        OnRelease((e) => handler(capturedValue, e));
+        OnRelease(StateHandler<T, ClickEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary> Sets a callback that runs when the element is double-clicked. </summary>
     public ElementBuilder OnDoubleClick(Action<ClickEvent> handler)
@@ -872,7 +902,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary> Sets a callback that runs when the element is double-clicked, with a captured value. </summary>
     public ElementBuilder OnDoubleClick<T>(T capturedValue, Action<T, ClickEvent> handler) =>
-        OnDoubleClick((e) => handler(capturedValue, e));
+        OnDoubleClick(StateHandler<T, ClickEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary>Sets a callback that runs when the element is right-clicked.</summary>
     public ElementBuilder OnRightClick(Action<ClickEvent> handler)
@@ -883,7 +913,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary>Sets a callback that runs when the element is right-clicked, with a captured value.</summary>
     public ElementBuilder OnRightClick<T>(T capturedValue, Action<T, ClickEvent> handler) =>
-        OnRightClick((e) => handler(capturedValue, e));
+        OnRightClick(StateHandler<T, ClickEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary>Sets a callback that runs when scrolling occurs over the element.</summary>
     public ElementBuilder OnScroll(Action<ScrollEvent> handler)
@@ -894,7 +924,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary>Sets a callback that runs when scrolling occurs over the element, with a captured value.</summary>
     public ElementBuilder OnScroll<T>(T capturedValue, Action<T, ScrollEvent> handler) =>
-        OnScroll((e) => handler(capturedValue, e));
+        OnScroll(StateHandler<T, ScrollEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary>Sets a callback that runs when a key is pressed while the element is focused.</summary>
     public ElementBuilder OnKeyPressed(Action<KeyEvent> handler)
@@ -905,7 +935,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary>Sets a callback that runs when a key is pressed while the element is focused, with a captured value.</summary>
     public ElementBuilder OnKeyPressed<T>(T capturedValue, Action<T, KeyEvent> handler) =>
-        OnKeyPressed((key) => handler(capturedValue, key));
+        OnKeyPressed(StateHandler<T, KeyEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary>Sets a callback that runs when a character is typed while the element is focused.</summary>
     public ElementBuilder OnTextInput(Action<TextInputEvent> handler)
@@ -916,7 +946,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary>Sets a callback that runs when a character is typed while the element is focused, with a captured value.</summary>
     public ElementBuilder OnTextInput<T>(T capturedValue, Action<T, TextInputEvent> handler) =>
-        OnTextInput((character) => handler(capturedValue, character));
+        OnTextInput(StateHandler<T, TextInputEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary>Sets a callback that runs when the cursor hovers over the element.</summary>
     public ElementBuilder OnHover(Action<ElementEvent> handler)
@@ -927,7 +957,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary>Sets a callback that runs when the cursor hovers over the element, with a captured value.</summary>
     public ElementBuilder OnHover<T>(T capturedValue, Action<T, ElementEvent> handler) =>
-        OnHover((e) => handler(capturedValue, e));
+        OnHover(StateHandler<T, ElementEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary>Sets a callback that runs when the Focused state changes.</summary>
     public ElementBuilder OnFocusChange(Action<FocusEvent> handler)
@@ -938,7 +968,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary>Sets a callback that runs when the Focused state changes, with a captured value.</summary>
     public ElementBuilder OnFocusChange<T>(T capturedValue, Action<T, FocusEvent> handler) =>
-        OnFocusChange((focused) => handler(capturedValue, focused));
+        OnFocusChange(StateHandler<T, FocusEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary>Sets a callback that runs when the cursor enters the element's bounds.</summary>
     public ElementBuilder OnEnter(Action<ElementEvent> handler)
@@ -949,7 +979,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary>Sets a callback that runs when the cursor enters the element's bounds, with a captured value.</summary>
     public ElementBuilder OnEnter<T>(T capturedValue, Action<T, ElementEvent> handler) =>
-        OnEnter((e) => handler(capturedValue, e));
+        OnEnter(StateHandler<T, ElementEvent>.Rent(_paper, capturedValue, handler));
 
     /// <summary>Sets a callback that runs when the cursor leaves the element's bounds.</summary>
     public ElementBuilder OnLeave(Action<ElementEvent> handler)
@@ -960,7 +990,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
     /// <summary>Sets a callback that runs when the cursor leaves the element's bounds, with a captured value.</summary>
     public ElementBuilder OnLeave<T>(T capturedValue, Action<T, ElementEvent> handler) =>
-        OnLeave((e) => handler(capturedValue, e));
+        OnLeave(StateHandler<T, ElementEvent>.Rent(_paper, capturedValue, handler));
 
     #endregion
 

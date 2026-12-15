@@ -841,11 +841,14 @@ public partial class Paper
     {
         // Drop styles for elements that weren't present this frame. Per-frame reset now happens
         // when the element is (re)created (ElementStyle.BeginFrame), not here.
+        // The root is never created through Box, so it is never in createdElements, but it is
+        // recreated every frame and keeps its style for the whole session.
         List<int> elementsToRemove = _styleCleanupScratch;
         elementsToRemove.Clear();
+        int rootID = _rootElementHandle.Data.ID;
         foreach (KeyValuePair<int, ElementStyle> kvp in _activeStyles)
         {
-            if (!createdElements.Contains(kvp.Key))
+            if (kvp.Key != rootID && !createdElements.Contains(kvp.Key))
                 elementsToRemove.Add(kvp.Key);
         }
 
@@ -905,6 +908,17 @@ public partial class Paper
         return _styleTemplates.TryGetValue(name, out template);
     }
 
+    // The names of a style's pseudo-state variants, built once per base name instead of every frame.
+    private sealed class StateStyleNames(string baseName)
+    {
+        public readonly string Hovered = baseName + ":hovered";
+        public readonly string Focused = baseName + ":focused";
+        public readonly string FocusVisible = baseName + ":focus-visible";
+        public readonly string Active = baseName + ":active";
+    }
+
+    private readonly Dictionary<string, StateStyleNames> _stateStyleNames = [];
+
     /// <summary>
     /// Applies a named style and its pseudo-states to an element
     /// </summary>
@@ -926,12 +940,17 @@ public partial class Paper
         }
 
         // Apply pseudo-states in order: hovered, focused, focus-visible, active
-        // The names are only built for states the element is actually in.
         int id = element.Data.ID;
-        if (IsElementHovered(id)) ApplyStyleIfDefined(element, $"{baseName}:hovered");
-        if (IsElementFocused(id)) ApplyStyleIfDefined(element, $"{baseName}:focused");
-        if (IsElementFocusVisible(id)) ApplyStyleIfDefined(element, $"{baseName}:focus-visible");
-        if (IsElementActive(id)) ApplyStyleIfDefined(element, $"{baseName}:active");
+        bool hovered = IsElementHovered(id), focused = IsElementFocused(id);
+        bool focusVisible = IsElementFocusVisible(id), active = IsElementActive(id);
+        if (!hovered && !focused && !focusVisible && !active) return;
+
+        if (!_stateStyleNames.TryGetValue(baseName, out StateStyleNames? names))
+            _stateStyleNames[baseName] = names = new StateStyleNames(baseName);
+        if (hovered) ApplyStyleIfDefined(element, names.Hovered);
+        if (focused) ApplyStyleIfDefined(element, names.Focused);
+        if (focusVisible) ApplyStyleIfDefined(element, names.FocusVisible);
+        if (active) ApplyStyleIfDefined(element, names.Active);
     }
 
     /// <summary>
