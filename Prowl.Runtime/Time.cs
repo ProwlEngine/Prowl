@@ -157,7 +157,9 @@ public static class Time
     private static Stopwatch? s_stopwatch;
 
     public static float UnscaledDeltaTime { get; private set; }
-    public static float UnscaledTotalTime { get; private set; }
+    public static float UnscaledTotalTime => (float)UnscaledTotalTimeDouble;
+    /// <summary>Unscaled time since startup at full precision, for long running timing such as networking.</summary>
+    public static double UnscaledTotalTimeDouble { get; private set; }
     public static float SmoothUnscaledDeltaTime { get; private set; }
     public static long FrameCount { get; private set; }
 
@@ -187,7 +189,7 @@ public static class Time
     {
         FrameCount++;
         UnscaledDeltaTime = dt;
-        UnscaledTotalTime += dt;
+        UnscaledTotalTimeDouble += dt;
         SmoothUnscaledDeltaTime += (dt - SmoothUnscaledDeltaTime) * TimeSmoothFactor;
     }
 
