@@ -140,7 +140,7 @@ internal unsafe partial class VkCommandBuffer : CommandBuffer
 
     private void SetDebugNameIfChanged(string name)
     {
-        if (_cb.Handle == 0 || name.Length == 0 || string.Equals(_lastNamed, name, StringComparison.Ordinal))
+        if (_cb.Handle == 0 || string.Equals(_lastNamed, name, StringComparison.Ordinal))
             return;
 
         _gd.SetResourceName(this, name);

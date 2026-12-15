@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 
+using Prowl.Graphite.Vk;
+
 using Xunit;
 
 namespace Prowl.Graphite.Tests;
@@ -168,31 +170,71 @@ public abstract class TransientAllocationTests<T> : GraphicsDeviceTestBase<T> wh
     }
 
     [Fact]
-    public void UpdateBuffer_AcrossExecutions_PreservesData()
+    public void UpdateBuffer_OverlappingExecutions_PreservesData()
     {
-        using DeviceBuffer target = GD.ResourceFactory.CreateBuffer(
-            new BufferDescription(4096, BufferUsage.VertexBuffer));
+        const uint SlowCopyBytes = 64 * 1024 * 1024;
+        const int PayloadWords = 4096;
+        const uint PayloadBytes = PayloadWords * sizeof(uint);
+        uint frames = GD.MaxExecutingTasks * 8;
+
+        using DeviceBuffer slowSource = GD.ResourceFactory.CreateBuffer(
+            new BufferDescription(SlowCopyBytes, BufferUsage.VertexBuffer));
+        using DeviceBuffer slowTarget = GD.ResourceFactory.CreateBuffer(
+            new BufferDescription(SlowCopyBytes, BufferUsage.VertexBuffer));
         using DeviceBuffer readback = GD.ResourceFactory.CreateBuffer(
-            new BufferDescription(4096, BufferUsage.Staging));
+            new BufferDescription(frames * PayloadBytes, BufferUsage.Staging));
 
-        uint[] payload = new uint[128];
-        for (uint frame = 0; frame < GD.MaxExecutingTasks * 3; frame++)
+        // The large copies hold each upload back on the GPU while the CPU records the next
+        // executions, so a staging buffer reused too early is overwritten before it is read.
+        uint[] payload = new uint[PayloadWords];
+        for (uint frame = 0; frame < frames; frame++)
         {
-            for (int i = 0; i < payload.Length; i++)
-                payload[i] = frame * 1000u + (uint)i;
-
-            ExecutionTask task = GD.RunTestGraph((_, cl) =>
+            Array.Fill(payload, frame + 1);
+            GD.RunTestGraph((_, cl) =>
             {
-                cl.UpdateBuffer(target, 0, payload);
-                cl.CopyBuffer(target, 0, readback, 0, (uint)(payload.Length * sizeof(uint)));
+                for (int i = 0; i < 4; i++)
+                    cl.CopyBuffer(slowSource, 0, slowTarget, 0, SlowCopyBytes);
+                cl.UpdateBuffer(readback, frame * PayloadBytes, payload);
             });
-            GD.WaitForExecution(task);
-
-            Span<uint> map = GD.Map<uint>(readback);
-            for (int i = 0; i < payload.Length; i++)
-                Assert.Equal(payload[i], map[i]);
-            GD.Unmap(readback);
         }
+        GD.WaitForIdle();
+
+        Span<uint> map = GD.Map<uint>(readback);
+        for (int i = 0; i < map.Length; i++)
+            Assert.Equal((uint)(i / PayloadWords) + 1, map[i]);
+        GD.Unmap(readback);
+    }
+
+    [Fact]
+    public void UpdateBuffer_SmallUploadsAfterLargeBurst_ReuseStagingBuffers()
+    {
+        const uint LargeBytes = 4 * 1024 * 1024;
+        using GraphicsDevice device = CreateIsolatedDevice(new GraphicsDeviceOptions(true));
+        VkGraphicsDevice vk = (VkGraphicsDevice)device;
+        using DeviceBuffer target = device.ResourceFactory.CreateBuffer(
+            new BufferDescription(LargeBytes, BufferUsage.VertexBuffer));
+
+        // Eight of the largest pooled buffers fill the staging pool to its byte cap
+        uint[] large = new uint[LargeBytes / sizeof(uint)];
+        device.RunTestGraph((_, cl) =>
+        {
+            for (int i = 0; i < 8; i++)
+                cl.UpdateBuffer(target, 0, large);
+        });
+        device.WaitForIdle();
+
+        uint[] small = new uint[64];
+        void UploadSmall(uint executions)
+        {
+            for (uint i = 0; i < executions; i++)
+                device.WaitForExecution(device.RunTestGraph((_, cl) => cl.UpdateBuffer(target, 0, small)));
+        }
+
+        UploadSmall(device.MaxExecutingTasks * 2);
+        int warm = vk.AllocatedStagingBufferCount;
+        UploadSmall(device.MaxExecutingTasks * 8);
+
+        Assert.Equal(warm, vk.AllocatedStagingBufferCount);
     }
 
     [Fact]

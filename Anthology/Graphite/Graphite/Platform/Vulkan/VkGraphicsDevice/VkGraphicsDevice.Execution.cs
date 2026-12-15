@@ -31,6 +31,10 @@ internal unsafe partial class VkGraphicsDevice
     private readonly List<VkBuffer> _stagingFreePool = [];
     private readonly object _stagingFreePoolLock = new();
     private ulong _stagingPoolBytes;
+    private int _allocatedStagingBufferCount;
+
+    /// <summary>Test hook: total staging buffers ever allocated for uploads.</summary>
+    internal int AllocatedStagingBufferCount => Volatile.Read(ref _allocatedStagingBufferCount);
 
     private void InitializeSlots()
     {
@@ -169,15 +173,14 @@ internal unsafe partial class VkGraphicsDevice
                 if (bestIndex >= 0)
                 {
                     VkBuffer reused = _stagingFreePool[bestIndex];
-                    int last = _stagingFreePool.Count - 1;
-                    _stagingFreePool[bestIndex] = _stagingFreePool[last];
-                    _stagingFreePool.RemoveAt(last);
+                    _stagingFreePool.RemoveAt(bestIndex);
                     _stagingPoolBytes -= reused.SizeInBytes;
                     return reused;
                 }
             }
         }
 
+        Interlocked.Increment(ref _allocatedStagingBufferCount);
         return new VkBuffer(this, new BufferDescription(allocSize, BufferUsage.Staging))
         {
             Name = "Staging Buffer"
@@ -186,22 +189,26 @@ internal unsafe partial class VkGraphicsDevice
 
     internal void ReturnStagingBuffer(VkBuffer buffer)
     {
-        if (!IsDisposed && buffer.SizeInBytes <= MaxPooledStagingBufferSize)
+        lock (_stagingFreePoolLock)
         {
-            lock (_stagingFreePoolLock)
+            if (IsDisposed || buffer.SizeInBytes > MaxPooledStagingBufferSize)
             {
-                if (!IsDisposed &&
-                    _stagingFreePool.Count < MaxStagingPoolEntries &&
-                    _stagingPoolBytes + buffer.SizeInBytes <= MaxStagingPoolBytes)
-                {
-                    _stagingFreePool.Add(buffer);
-                    _stagingPoolBytes += buffer.SizeInBytes;
-                    return;
-                }
+                buffer.Dispose();
+                return;
+            }
+
+            _stagingFreePool.Add(buffer);
+            _stagingPoolBytes += buffer.SizeInBytes;
+
+            // Evicts the longest-unused buffers, so sizes that are no longer uploaded cannot hold the pool full
+            while (_stagingFreePool.Count > MaxStagingPoolEntries || _stagingPoolBytes > MaxStagingPoolBytes)
+            {
+                VkBuffer oldest = _stagingFreePool[0];
+                _stagingFreePool.RemoveAt(0);
+                _stagingPoolBytes -= oldest.SizeInBytes;
+                oldest.Dispose();
             }
         }
-
-        buffer.Dispose();
     }
 
     private void DisposeSlots()
