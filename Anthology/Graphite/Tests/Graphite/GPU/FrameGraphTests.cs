@@ -331,6 +331,61 @@ public abstract class FrameGraphTests<T> : GraphicsDeviceTestBase<T> where T : I
 
         Assert.Equal(new uint[] { 0x11111111, 0x22222222, 0x33333333, 0x44444444 }, regionResult);
     }
+
+    [Fact]
+    public void InPassTransition_AttachmentToSampled_UpdatesStateAcrossFrames()
+    {
+        using GraphicsProgram program = RF.CreateGraphicsProgram(new ShaderDescription(TestShaderLoader.LoadGraphics(GD.BackendType, "FullScreenTriSampleTexture2D.glsl"))
+        {
+            BlendState = BlendStateDescription.SingleOverrideBlend,
+            DepthStencilState = DepthStencilStateDescription.Disabled,
+            RasterizerState = RasterizerStateDescription.CullNone,
+            ResourceLayouts =
+            [
+                new ResourceLayoutDescription(
+                    new ResourceLayoutElementDescription("Tex", ResourceKind.TextureReadOnly, ShaderStages.Fragment, 0),
+                    new ResourceLayoutElementDescription("Smp", ResourceKind.Sampler, ShaderStages.Fragment, 1)),
+            ],
+        });
+        using Sampler sampler = RF.CreateSampler(SamplerDescription.Point);
+        using RenderTexture scratch = RF.CreateRenderTexture(new RenderTextureDescription(4, 4, [PixelFormat.R8_G8_B8_A8_UNorm], depth: false));
+        using RenderTexture output = RF.CreateRenderTexture(new RenderTextureDescription(4, 4, [PixelFormat.R8_G8_B8_A8_UNorm], depth: false));
+
+        (Color Color, uint ExpectedAbgr)[] cases =
+        [
+            (Color.FromBytes(255, 0, 0, 255), 0xFF0000FFu),
+            (Color.FromBytes(0, 255, 0, 255), 0xFF00FF00u),
+            (Color.FromBytes(0, 0, 255, 255), 0xFFFF0000u),
+        ];
+
+        using FrameGraph graph = NewGraph();
+        foreach ((Color color, uint expected) in cases)
+        {
+            TextureHandle scratchHandle = graph.Import(scratch);
+            TextureHandle outputHandle = graph.Import(output);
+            graph.AddPass("PaintAndSample", pass =>
+            {
+                pass.Write(scratchHandle, TextureState.Attachment | TextureState.Sampled);
+                pass.Write(outputHandle);
+            }, context =>
+            {
+                CommandBuffer cmd = context.Command;
+                PropertySet properties = new();
+                properties.SetTexture("Tex", scratch.ColorTextures[0]);
+                properties.SetSampler("Smp", sampler);
+                cmd.SetFramebuffer(scratch.Framebuffer);
+                cmd.ClearColorTarget(0, color);
+                cmd.SetFramebuffer(output.Framebuffer);
+                cmd.SetShader(program);
+                cmd.SetVertexSource(VertexSource.None);
+                cmd.SetProperties(properties);
+                cmd.Draw(3);
+            });
+            Run(graph, GD);
+
+            Assert.All(ReadTexture<uint>(output.ColorTextures[0]).Data, texel => Assert.Equal(expected, texel));
+        }
+    }
 }
 
 #if TEST_VULKAN

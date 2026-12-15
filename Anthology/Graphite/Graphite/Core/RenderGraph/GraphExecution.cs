@@ -7,8 +7,13 @@ namespace Prowl.Graphite;
 internal sealed partial class GraphExecution
 {
     private readonly Dictionary<Texture, TextureState> _textureStates = [];
+    private readonly Dictionary<Texture, TextureState> _allowedScratch = [];
+    // Live views over _textureStates; valid only while no barriers commit (within one pass's recording).
+    private readonly GraphTextureStates _sharedReadStates;
+    private readonly GraphTextureStates _sharedPassStates;
     private GraphTextureStates? _stateSnapshot;
     private GraphTextureStates? _passStates;
+    private uint _passStatesVersion;
     private readonly Dictionary<DeviceBuffer, BufferSync> _bufferSyncs = [];
     private readonly List<TextureBarrier> _barriers = [];
     private readonly HashSet<Texture> _enteredTransients = [];
@@ -30,6 +35,8 @@ internal sealed partial class GraphExecution
     {
         Device = graph.Device;
         Graph = graph;
+        _sharedReadStates = new GraphTextureStates(_textureStates, null, reusable: false);
+        _sharedPassStates = new GraphTextureStates(_textureStates, _allowedScratch, reusable: true);
     }
 
     public GraphicsDevice Device { get; }
@@ -60,8 +67,11 @@ internal sealed partial class GraphExecution
     public void End()
     {
         _textureStates.Clear();
+        _allowedScratch.Clear();
+        _sharedPassStates.Reset();
         _stateSnapshot = null;
         _passStates = null;
+        _passStatesVersion = 0;
         _bufferSyncs.Clear();
         _barriers.Clear();
         _enteredTransients.Clear();
@@ -268,7 +278,17 @@ internal sealed partial class GraphExecution
             : resource.BufferRings!.CurrentSlot(resource.Scope);
     }
 
-    public GraphTextureStates? CurrentTextureStates => _textureStates.Count == 0 ? null : (_stateSnapshot ??= new GraphTextureStates(_textureStates));
+    public GraphTextureStates? CurrentTextureStates
+    {
+        get
+        {
+            if (_textureStates.Count == 0)
+                return null;
+            if (_captures != null)
+                return _stateSnapshot ??= new GraphTextureStates(_textureStates);
+            return _sharedReadStates;
+        }
+    }
 
     public void TransitionForAccesses(ReadOnlySpan<ResourceAccess> accesses)
     {
@@ -443,14 +463,21 @@ internal sealed partial class GraphExecution
 
         cb.GraphStates = PassTextureStates(accesses);
         _passStates = cb.GraphStates;
+        _passStatesVersion = cb.GraphStates?.Version ?? 0;
         return cb;
     }
 
     private GraphTextureStates? PassTextureStates(ReadOnlySpan<ResourceAccess> accesses)
     {
+        bool captureActive = _captures != null;
         Dictionary<Texture, TextureState>? allowed = null;
         if (HasSeveralStates(accesses))
         {
+            if (!captureActive)
+            {
+                _allowedScratch.Clear();
+                allowed = _allowedScratch;
+            }
             foreach (ResourceAccess access in accesses)
             {
                 if (!access.IsTexture)
@@ -473,7 +500,16 @@ internal sealed partial class GraphExecution
                 allowed.Remove(texture);
         }
 
-        return allowed.Count == 0 ? CurrentTextureStates : new GraphTextureStates(_textureStates, allowed);
+        if (allowed.Count == 0)
+            return CurrentTextureStates;
+
+        if (!captureActive)
+        {
+            _sharedPassStates.Reset();
+            return _sharedPassStates;
+        }
+
+        return new GraphTextureStates(_textureStates, allowed);
     }
 
     private static bool HasSeveralStates(ReadOnlySpan<ResourceAccess> accesses)
@@ -505,7 +541,7 @@ internal sealed partial class GraphExecution
         GraphTextureStates? final = cmd.GraphStates;
         GraphTextureStates? begun = _passStates;
         _passStates = null;
-        if (final == null || ReferenceEquals(final, begun))
+        if (final == null || (ReferenceEquals(final, begun) && final.Version == _passStatesVersion))
             return;
 
         final.CopyTo(_textureStates);
