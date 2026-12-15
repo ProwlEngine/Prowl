@@ -102,7 +102,6 @@ public static class EditorRegistries
     private static readonly List<Action> s_undoRedoCallbacks = [];
 
     private static readonly List<MethodInfo> s_initOnLoadMethods = [];
-    private static bool s_initOnLoadPending;
 
     #endregion
 
@@ -154,7 +153,6 @@ public static class EditorRegistries
         s_undoRedoCallbacks.Clear();
 
         s_initOnLoadMethods.Clear();
-        s_initOnLoadPending = false;
         EditorApplication.ClearHooks();
         ScriptEditors.Clear();
         PackageLocales.Instance.Clear();
@@ -240,23 +238,6 @@ public static class EditorRegistries
 
         foreach (Action<OpenScene> del in s_sceneSavedCallbacks) EditorSceneManager.SceneSaved += del;
         foreach (Action del in s_undoRedoCallbacks) Undo.UndoRedoPerformed += del;
-
-        // While a project opens, the registries are scanned before its asset database exists, so that the importers
-        // scripts and packages register are there for its first import. Those methods may use the asset database, so
-        // they wait for it.
-        s_initOnLoadPending = true;
-        if (Project.Current == null || EditorAssetBackend.Instance != null)
-            RunPendingInitializeOnLoad();
-    }
-
-    /// <summary>
-    /// Runs the <c>[InitializeOnLoad]</c> methods the last scan found, if they have not run since. Called by the
-    /// asset database once it has initialized, for a scan made while a project was opening.
-    /// </summary>
-    public static void RunPendingInitializeOnLoad()
-    {
-        if (!s_initOnLoadPending) return;
-        s_initOnLoadPending = false;
 
         foreach (MethodInfo m in s_initOnLoadMethods)
         {

@@ -174,9 +174,6 @@ public class EditorAssetBackend : AssetBackend
         // Files held back for an importer a script or package registers are looked at again once new code loads.
         ScriptAssemblyManager.CompileFinished -= OnCompileFinished;
         ScriptAssemblyManager.CompileFinished += OnCompileFinished;
-
-        // Scanned while the project opened, before this database existed, so they could not use it until now.
-        EditorRegistries.RunPendingInitializeOnLoad();
     }
 
     /// <summary>Re-scans the files held back for an importer once new code has loaded, which may have registered it.</summary>
