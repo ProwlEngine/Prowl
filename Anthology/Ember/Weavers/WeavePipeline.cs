@@ -30,7 +30,7 @@ public static class WeavePipeline
             try { weaver.Execute(new WeaveContext(state, name)); }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                state.Diagnostics.Add(new WeaveDiagnostic(true, $"{name} failed: {(ex is TargetInvocationException { InnerException: { } inner } ? inner : ex).Message}"));
+                state.Diagnostics.Add(new WeaveDiagnostic(true, $"{name} failed: {Describe(ex)}"));
             }
             if (state.Diagnostics.Any(d => d.IsError)) return new WeaveResult(image, state.Diagnostics);
         }
@@ -53,6 +53,14 @@ public static class WeavePipeline
             catch (Exception ex) when (ex is not OutOfMemoryException) { }
         }
         return inputs;
+    }
+
+    /// <summary>What was thrown and the frame it was thrown from, on one line.</summary>
+    private static string Describe(Exception ex)
+    {
+        if (ex is TargetInvocationException { InnerException: { } inner }) ex = inner;
+        string? frame = ex.StackTrace?.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+        return frame == null ? $"{ex.GetType().Name}: {ex.Message}" : $"{ex.GetType().Name}: {ex.Message} {frame}";
     }
 
     private static IEnumerable<IWeaver> Ordered(IEnumerable<IWeaver> weavers)
