@@ -16,8 +16,10 @@ public static class MotionBinary
     private const uint ClipMagic = 0x4D434C50u;      // MCLP
     private const uint HumanoidMagic = 0x4D48434Cu;  // MHCL
     private const uint DescriptionMagic = 0x4D484443u; // MHDC
+
     // 2 added the scalar channels a humanoid clip carries beside its muscles.
-    private const int Version = 2;
+    // 3 stores compressed clips with variable bit rates per segment.
+    private const int Version = 3;
 
     private enum ClipKind : byte { Uncompressed = 0, Compressed = 1 }
 
@@ -110,6 +112,14 @@ public static class MotionBinary
     /// Reads a clip written by <see cref="Write(BinaryWriter, AnimationClipBase)"/> onto
     /// <paramref name="skeleton"/>, which must be the skeleton it was written for.
     /// </summary>
+    /// <param name="reader">The stream to read the clip from.</param>
+    /// <param name="skeleton">The skeleton the clip was written for.</param>
+    /// <param name="events">The events to give the clip, if any.</param>
+    /// <param name="secondaryClips">The secondary clips to give the clip, if any.</param>
+    /// <returns>An <see cref="AnimationClip"/> or a <see cref="CompressedAnimationClip"/>, as the clip was written.</returns>
+    /// <exception cref="InvalidDataException">
+    /// The stream does not hold a clip, was written by a newer build, or holds a compressed clip older than version 3.
+    /// </exception>
     public static AnimationClipBase ReadClip(
         BinaryReader reader,
         Skeleton skeleton,
@@ -118,7 +128,7 @@ public static class MotionBinary
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(skeleton);
-        ReadHeader(reader, ClipMagic);
+        int version = ReadHeader(reader, ClipMagic);
 
         int frameCount = reader.ReadInt32();
         float duration = reader.ReadSingle();
@@ -128,7 +138,12 @@ public static class MotionBinary
         var kind = (ClipKind)reader.ReadByte();
 
         if (kind == ClipKind.Compressed)
+        {
+            // Compressed clips before version 3 used a layout that can no longer be read.
+            if (version < 3)
+                throw new InvalidDataException($"The compressed clip was saved in Motion data version {version}, which can no longer be read. Reimport or rebuild it.");
             return new CompressedAnimationClip(reader, skeleton, frameCount, duration, additive, rootMotion, syncTrack, events, secondaryClips);
+        }
 
         int bones = skeleton.BoneCount;
         int channels = skeleton.FloatChannelCount;

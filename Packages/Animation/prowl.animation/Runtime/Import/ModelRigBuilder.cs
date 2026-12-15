@@ -140,11 +140,7 @@ internal static class ModelRigBuilder
     /// <param name="trimStart">Where the kept slice starts, in seconds of the take.</param>
     /// <param name="trimEnd">Where the kept slice ends, in seconds of the take. Zero or less keeps the rest of the take.</param>
     /// <param name="root">Which parts of the body bone's movement become root motion.</param>
-    /// <param name="compress">
-    /// Whether to quantize the frames into a <see cref="CompressedAnimationClip"/>, which stores each rotation in
-    /// three 16-bit words and each translation and scale component in 16 bits across the bone's range. Off keeps
-    /// every frame at full precision in a plain <see cref="MotionClip"/>, at several times the size.
-    /// </param>
+    /// <param name="compress">Whether to compress the frames into a <see cref="CompressedAnimationClip"/>.</param>
     /// <returns>The sampled clip: compressed when <paramref name="compress"/> is set, otherwise uncompressed.</returns>
     public static AnimationClipBase BuildClip(ClayAnim source, Model model, Rig rig, float sampleRate, float trimStart, float trimEnd, RootExtraction root, bool compress = true)
     {

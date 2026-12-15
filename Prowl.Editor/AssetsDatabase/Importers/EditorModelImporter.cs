@@ -20,7 +20,8 @@ public class EditorModelImporter : AssetImporter
     // 8: normals now come from Clay, which splits vertices on hard edges.
     // 12: Clay negates X instead of Z, so models face +Z as authored, and cameras and lights sit on a child.
     // 13: only cameras and spot lights sit on a turned child, directional and point lights stay on the node.
-    private const int BaseVersion = 19;
+    // 20: compressed animation clips are written in Motion format 3, with variable bit rates per segment.
+    private const int BaseVersion = 20;
 
     /// <summary>The settings the model importer stored at the top level before they moved under "animation".</summary>
     private static readonly string[] s_legacyAnimationKeys =
