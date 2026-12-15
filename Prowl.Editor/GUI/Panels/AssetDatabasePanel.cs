@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 
@@ -289,7 +290,7 @@ public class AssetDatabasePanel : DockPanel
     }
 
     private static void AppendRow(StringBuilder sb, Row row, string path)
-        => sb.AppendLine($"{row.Name}\t{row.TypeName}\t{path}\t{StatusOf(row)}\t{FormatBytes(row.SizeBytes)}\t{FormatSince(row.SinceReached)}\t{row.LoadCount}");
+        => sb.AppendLine(CultureInfo.InvariantCulture, $"{row.Name}\t{row.TypeName}\t{path}\t{StatusOf(row)}\t{FormatBytes(row.SizeBytes)}\t{FormatSince(row.SinceReached)}\t{row.LoadCount}");
 
     #endregion
 
@@ -377,8 +378,8 @@ public class AssetDatabasePanel : DockPanel
         AssetResidency r = AssetDatabase.Explain(asset);
         var sb = new StringBuilder($"{asset.GetType().Name} '{asset.Name}' ({asset.AssetID}): {r.State}, {FormatBytes(r.Bytes)}, loaded {r.LoadCount} times, ");
         sb.Append(r.Reached ? "reached by the last walk" : $"unreached for {FormatSince(r.SinceReached)}");
-        if (r.ReachedBy != null) sb.Append($"\n  Reached by: {r.ReachedBy}");
-        if (r.HeldBy.Count > 0) sb.Append($"\n  Held by: {string.Join(", ", r.HeldBy.Select(h => h.GetType().Name))}");
+        if (r.ReachedBy != null) sb.Append(CultureInfo.InvariantCulture, $"\n  Reached by: {r.ReachedBy}");
+        if (r.HeldBy.Count > 0) sb.Append(CultureInfo.InvariantCulture, $"\n  Held by: {string.Join(", ", r.HeldBy.Select(h => h.GetType().Name))}");
         return sb.ToString();
     }
 
@@ -412,7 +413,7 @@ public class AssetDatabasePanel : DockPanel
                 if (hasSubs)
                     paper.Box($"adb_tag_{id}").Width(UnitValue.Auto).Height(17).Rounded(Origami.Current.Metrics.SmallRounding).Padding(6, 0).Margin(7, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                         .BackgroundColor(EditorTheme.Selected).BorderColor(Color.FromArgb(77, EditorTheme.Purple400)).BorderWidth(1)
-                        .Text(group.Subs.Count.ToString(), EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.AccentText)
+                        .Text(group.Subs.Count.ToString(CultureInfo.CurrentCulture), EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.AccentText)
                         .FontSize(11f).Alignment(TextAlignment.MiddleCenter);
                 break;
 

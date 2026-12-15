@@ -26,9 +26,9 @@ namespace Shared
                 // Filter only unicode character fields (icons)
                 .Where(field =>
                     field.FieldType == typeof(string) &&
-                    !field.Name.StartsWith("FontIcon") &&
-                    !field.Name.StartsWith("IconMin") &&
-                    !field.Name.StartsWith("IconMax"))
+                    !field.Name.StartsWith("FontIcon", StringComparison.Ordinal) &&
+                    !field.Name.StartsWith("IconMin", StringComparison.Ordinal) &&
+                    !field.Name.StartsWith("IconMax", StringComparison.Ordinal))
                 .ToArray();
 
             if (fields.Length == 0)

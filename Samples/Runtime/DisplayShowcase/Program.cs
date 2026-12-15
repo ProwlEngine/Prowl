@@ -30,6 +30,7 @@ using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
 using Prowl.Scribe;
 using Prowl.Vector;
+using System.Globalization;
 
 using TextAlignment = Prowl.PaperUI.TextAlignment;
 
@@ -325,7 +326,7 @@ public sealed class DisplayMonitor : Component
             canvas.RectFilled(X(usable.Min.X), Y(usable.Min.Y), W(usable), H(usable), new Color(0.26f, 0.29f, 0.34f, 1f));
             canvas.RectBorder(X(bounds.Min.X), Y(bounds.Min.Y), W(bounds), H(bounds), i == selected ? 3f : 1f, i == selected ? s_accent : s_dim);
 
-            string label = i == current ? $"{i} (window)" : i.ToString();
+            string label = i == current ? $"{i} (window)" : i.ToString(CultureInfo.CurrentCulture);
             canvas.DrawText(label, X(bounds.Min.X) + 6, Y(bounds.Min.Y) + 4, i == selected ? s_accent : s_bright, 15, font);
         }
 
@@ -377,7 +378,7 @@ public sealed class DisplayMonitor : Component
             Line(paper, font, "Position", $"({Window.Position.X}, {Window.Position.Y})", s_window);
             Line(paper, font, "Size", $"{Window.Size.X}x{Window.Size.Y}", s_window);
             Line(paper, font, "FramebufferSize", $"{Window.FramebufferSize.X}x{Window.FramebufferSize.Y}");
-            Line(paper, font, "ContentScale", Window.ContentScale.ToString("0.###"));
+            Line(paper, font, "ContentScale", Window.ContentScale.ToString("0.###", CultureInfo.CurrentCulture));
             Line(paper, font, "ConfigurationChanged", $"raised {_configurationChanges} time(s)");
         }
     }

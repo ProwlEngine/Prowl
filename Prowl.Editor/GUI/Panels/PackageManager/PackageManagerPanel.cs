@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -184,7 +185,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     }
 
     // The editor's own clock format, as the console and undo history show it.
-    internal static string ClockTime(DateTime time) => time.ToLocalTime().ToString("HH:mm:ss");
+    internal static string ClockTime(DateTime time) => time.ToLocalTime().ToString("T", CultureInfo.CurrentCulture);
 
     // A check the user asked for says how it went, since nothing on the window changes when it finds nothing.
     internal static void CheckAndReport(PackageManager manager, IReadOnlyCollection<string>? names)
@@ -646,7 +647,7 @@ public sealed partial class PackageManagerPanel : DockPanel
             paper.Box($"{id}_t").Width(UnitValue.Auto).Height(GroupH).IsNotInteractable()
                 .Text(SourceGroupLabel(source, group).ToUpperInvariant(), semi).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
-            Pill(paper, $"{id}_n", group.Count.ToString(), EditorTheme.Ink300, font);
+            Pill(paper, $"{id}_n", group.Count.ToString(CultureInfo.CurrentCulture), EditorTheme.Ink300, font);
 
             int updates = group.Count(p => OffersUpdate(p, manager.StatusOf(p.Name)));
             if (updates > 0)

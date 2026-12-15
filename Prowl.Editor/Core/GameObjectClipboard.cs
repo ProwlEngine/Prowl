@@ -64,7 +64,7 @@ public static class GameObjectClipboard
         var results = new List<GameObject>();
 
         string? text = Input.Clipboard;
-        if (string.IsNullOrEmpty(text) || !text.StartsWith(ClipboardHeader))
+        if (string.IsNullOrEmpty(text) || !text.StartsWith(ClipboardHeader, StringComparison.Ordinal))
             return results;
 
         string echoText = text[ClipboardHeader.Length..];

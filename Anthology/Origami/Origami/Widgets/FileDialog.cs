@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Enumeration;
 using System.Linq;
@@ -1009,7 +1010,7 @@ public static class FileDialog
             Size = size;
             LastModified = lastModified;
             SizeText = isDirectory ? "" : FormatSize(size);
-            ModifiedText = lastModified.ToString("yyyy-MM-dd  HH:mm");
+            ModifiedText = lastModified.ToString("g", CultureInfo.CurrentCulture);
             Extension = isDirectory ? "" : Path.GetExtension(name);
         }
     }

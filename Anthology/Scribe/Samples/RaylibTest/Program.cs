@@ -293,10 +293,10 @@ internal class Program
 
     static void DrawCustomizer(string text, Float2 pos, TextLayoutSettings baseText, FontSystem fs)
     {
-        int bold = text.IndexOf("a bold run");
-        int big = text.IndexOf("bigger");
-        int under = text.IndexOf("an underlined phrase");
-        int struck = text.IndexOf("a struck one");
+        int bold = text.IndexOf("a bold run", StringComparison.Ordinal);
+        int big = text.IndexOf("bigger", StringComparison.Ordinal);
+        int under = text.IndexOf("an underlined phrase", StringComparison.Ordinal);
+        int struck = text.IndexOf("a struck one", StringComparison.Ordinal);
 
         var settings = baseText;
         settings.WrapMode = TextWrapMode.Wrap;

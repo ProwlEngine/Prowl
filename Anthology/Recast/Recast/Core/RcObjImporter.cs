@@ -63,7 +63,7 @@ public static class RcObjImporter
 
     private static void ReadVertex(string line, RcObjImporterContext context)
     {
-        if (line.StartsWith("v "))
+        if (line.StartsWith("v ", StringComparison.Ordinal))
         {
             RcVec3f vert = ReadVector3f(line);
             context.vertexPositions.Add(vert.X);
@@ -109,7 +109,7 @@ public static class RcObjImporter
     private static int ReadFaceVertex(string face, RcObjImporterContext context)
     {
         string[] v = face.Split("/");
-        return GetIndex(int.Parse(v[0]), context.vertexPositions.Count);
+        return GetIndex(int.Parse(v[0], CultureInfo.InvariantCulture), context.vertexPositions.Count);
     }
 
     private static int GetIndex(int posi, int size)

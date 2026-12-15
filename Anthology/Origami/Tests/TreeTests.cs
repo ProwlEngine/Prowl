@@ -3,6 +3,7 @@ using Prowl.PaperUI;
 using Prowl.Quill;
 using Prowl.Scribe;
 using Prowl.Vector;
+using System.Globalization;
 
 using Xunit;
 
@@ -38,7 +39,7 @@ public class TreeTests
         Assert.DoesNotContain("n0", drawn.Keys);
         foreach (var (id, top) in drawn)
         {
-            int index = int.Parse(id[1..]);
+            int index = int.Parse(id[1..], CultureInfo.InvariantCulture);
             Assert.Equal(PadTop + index * scene.RowHeight - scroll, top, 0.01f);
         }
     }

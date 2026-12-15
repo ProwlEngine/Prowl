@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 
@@ -17,7 +18,7 @@ public class TypeSystemMigrationTests : MigrationTestBase
 {
     private const string EDef = "public class E { public int Id; }";
     private const string EDef2 = "public class E { public int Id; public int Extra; }";
-    private static long Num(object boxedEnum) => Convert.ToInt64(boxedEnum);
+    private static long Num(object boxedEnum) => Convert.ToInt64(boxedEnum, CultureInfo.InvariantCulture);
 
     [Fact]
     public void RecordClass_HoldingSwappedType()

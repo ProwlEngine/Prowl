@@ -393,7 +393,7 @@ public class InputActionMapEditor : AssetImporterEditor
         var lines = new List<string>();
         foreach ((string label, string key) in Controls(action).DistinctBy(c => c.Key))
         {
-            if (key.StartsWith($"{InputBindingType.AnyKey}:") || key.StartsWith($"{InputBindingType.AnyGamepadButton}:")) continue;
+            if (key.StartsWith($"{InputBindingType.AnyKey}:", StringComparison.Ordinal) || key.StartsWith($"{InputBindingType.AnyGamepadButton}:", StringComparison.Ordinal)) continue;
             List<string> others = [.. usage[key].Where(n => n != action.Name)];
             if (others.Count > 0)
                 lines.Add($"{label} is also bound to {string.Join(", ", others)}");

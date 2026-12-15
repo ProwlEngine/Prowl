@@ -45,7 +45,7 @@ public class EmbeddedResourceProvider : ILocalizationProvider
 
         foreach (string name in names)
         {
-            if (_resourcePrefix != null && !name.StartsWith(_resourcePrefix))
+            if (_resourcePrefix != null && !name.StartsWith(_resourcePrefix, StringComparison.Ordinal))
                 continue;
             if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
                 return name;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 
@@ -93,7 +94,7 @@ public class ResourceBindingBenchmarks : GraphiteBenchmark
         sb.AppendLine("layout(set = 0) uniform View { mat4 MatrixViewProjection; vec4 ViewTint; };");
         sb.AppendLine("layout(set = 1) uniform Model { mat4 MatrixModel; };");
         for (int i = 0; i < textures; i++)
-            sb.AppendLine($"layout(set = 1) uniform sampler2D T{i};");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"layout(set = 1) uniform sampler2D T{i};");
         sb.AppendLine("}");
         sb.AppendLine("Vertex {");
         sb.AppendLine("in vec3 POSITION0;");
@@ -110,7 +111,7 @@ public class ResourceBindingBenchmarks : GraphiteBenchmark
         sb.AppendLine("void main() {");
         sb.AppendLine("    vec4 sum = vec4(0.0);");
         for (int i = 0; i < textures; i++)
-            sb.AppendLine($"    sum += texture(T{i}, uv);");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"    sum += texture(T{i}, uv);");
         sb.AppendLine("    target = sum * ViewTint;");
         sb.AppendLine("}");
         sb.AppendLine("}");

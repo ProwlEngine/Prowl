@@ -580,7 +580,7 @@ public static partial class GameObjectInspector
                 GameObject overrideHost = prefabRoot.IsValid() ? prefabRoot : go;
                 foreach (PropertyOverride ov in overrideHost.PrefabOverrides)
                 {
-                    if (ov.Path.StartsWith(pathPrefix))
+                    if (ov.Path.StartsWith(pathPrefix, StringComparison.Ordinal))
                         overridden.Add(ov.Path[pathPrefix.Length..].Split('.')[0]);
                 }
                 PropertyGridUtils.s_overriddenFields = overridden.Count > 0 ? overridden : null;
@@ -1423,14 +1423,14 @@ public static partial class GameObjectInspector
             {
                 icon = category switch
                 {
-                    var c when c.StartsWith("Rendering") => EditorIcons.Cube,
-                    var c when c.StartsWith("Light") => EditorIcons.Sun,
+                    var c when c.StartsWith("Rendering", StringComparison.Ordinal) => EditorIcons.Cube,
+                    var c when c.StartsWith("Light", StringComparison.Ordinal) => EditorIcons.Sun,
                     var c when c.Contains("Collider") => EditorIcons.VectorSquare,
                     var c when c.Contains("Constraint") || c.Contains("Joint") => EditorIcons.Link,
-                    var c when c.StartsWith("Physics") => EditorIcons.Atom,
-                    var c when c.StartsWith("UI") => EditorIcons.Desktop,
-                    var c when c.StartsWith("Effects") => EditorIcons.Burst,
-                    var c when c.StartsWith("Terrain") => EditorIcons.Mountain,
+                    var c when c.StartsWith("Physics", StringComparison.Ordinal) => EditorIcons.Atom,
+                    var c when c.StartsWith("UI", StringComparison.Ordinal) => EditorIcons.Desktop,
+                    var c when c.StartsWith("Effects", StringComparison.Ordinal) => EditorIcons.Burst,
+                    var c when c.StartsWith("Terrain", StringComparison.Ordinal) => EditorIcons.Mountain,
                     _ => EditorIcons.PuzzlePiece
                 };
             }

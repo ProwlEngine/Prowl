@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -156,7 +157,7 @@ public static class NativeLibraryResolver
         if (LogPath is not { } path) return;
 
         // A file, because the console may not exist yet when resolution starts.
-        try { File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}"); }
+        try { File.AppendAllText(path, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}")); }
         catch { }
     }
 }

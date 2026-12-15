@@ -418,18 +418,18 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
         if (IsBits) _ref = null;
         switch (TagType)
         {
-            case EchoType.Byte: _bits = Convert.ToByte(value); break;
-            case EchoType.SByte: _bits = Convert.ToSByte(value); break;
-            case EchoType.Short: _bits = Convert.ToInt16(value); break;
-            case EchoType.Int: _bits = Convert.ToInt32(value); break;
-            case EchoType.Long: _bits = Convert.ToInt64(value); break;
-            case EchoType.UShort: _bits = Convert.ToUInt16(value); break;
-            case EchoType.UInt: _bits = Convert.ToUInt32(value); break;
-            case EchoType.ULong: _bits = value is long l ? l : unchecked((long)Convert.ToUInt64(value)); break;
-            case EchoType.Float: _bits = BitConverter.SingleToInt32Bits(Convert.ToSingle(value)); break;
-            case EchoType.Double: _bits = BitConverter.DoubleToInt64Bits(Convert.ToDouble(value)); break;
-            case EchoType.Decimal: _ref = Convert.ToDecimal(value); break;
-            case EchoType.Bool: _bits = Convert.ToBoolean(value) ? 1 : 0; break;
+            case EchoType.Byte: _bits = Convert.ToByte(value, CultureInfo.InvariantCulture); break;
+            case EchoType.SByte: _bits = Convert.ToSByte(value, CultureInfo.InvariantCulture); break;
+            case EchoType.Short: _bits = Convert.ToInt16(value, CultureInfo.InvariantCulture); break;
+            case EchoType.Int: _bits = Convert.ToInt32(value, CultureInfo.InvariantCulture); break;
+            case EchoType.Long: _bits = Convert.ToInt64(value, CultureInfo.InvariantCulture); break;
+            case EchoType.UShort: _bits = Convert.ToUInt16(value, CultureInfo.InvariantCulture); break;
+            case EchoType.UInt: _bits = Convert.ToUInt32(value, CultureInfo.InvariantCulture); break;
+            case EchoType.ULong: _bits = value is long l ? l : unchecked((long)Convert.ToUInt64(value, CultureInfo.InvariantCulture)); break;
+            case EchoType.Float: _bits = BitConverter.SingleToInt32Bits(Convert.ToSingle(value, CultureInfo.InvariantCulture)); break;
+            case EchoType.Double: _bits = BitConverter.DoubleToInt64Bits(Convert.ToDouble(value, CultureInfo.InvariantCulture)); break;
+            case EchoType.Decimal: _ref = Convert.ToDecimal(value, CultureInfo.InvariantCulture); break;
+            case EchoType.Bool: _bits = Convert.ToBoolean(value, CultureInfo.InvariantCulture) ? 1 : 0; break;
             case EchoType.String: _ref = value as string ?? value.ToString(); break;
             case EchoType.ByteArray: _ref = value as byte[] ?? throw new InvalidOperationException($"Cannot convert type {value.GetType().Name} to byte array"); break;
             default: throw new InvalidOperationException($"Unsupported tag type: {TagType}");
@@ -448,7 +448,7 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
     /// <exception cref="InvalidCastException"> Can throw when used on a tag other than ByteTag. </exception>
     public byte ByteValue
     {
-        get => TagType == EchoType.Byte ? (byte)_bits : Convert.ToByte(Value);
+        get => TagType == EchoType.Byte ? (byte)_bits : Convert.ToByte(Value, CultureInfo.InvariantCulture);
         set { if (TagType == EchoType.Byte) { _bits = value; _ref = null; } else SetValue(value); }
     }
 
@@ -456,7 +456,7 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
     /// <exception cref="InvalidCastException"> Can throw when used on a tag other than sByteTag. </exception>
     public sbyte SByteValue
     {
-        get => TagType == EchoType.SByte ? (sbyte)_bits : Convert.ToSByte(Value);
+        get => TagType == EchoType.SByte ? (sbyte)_bits : Convert.ToSByte(Value, CultureInfo.InvariantCulture);
         set { if (TagType == EchoType.SByte) { _bits = value; _ref = null; } else SetValue(value); }
     }
 
@@ -464,7 +464,7 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
     /// <exception cref="InvalidCastException"> Can throw when used on a tag other than ShortTag. </exception>
     public short ShortValue
     {
-        get => TagType == EchoType.Short ? (short)_bits : Convert.ToInt16(Value);
+        get => TagType == EchoType.Short ? (short)_bits : Convert.ToInt16(Value, CultureInfo.InvariantCulture);
         set { if (TagType == EchoType.Short) { _bits = value; _ref = null; } else SetValue(value); }
     }
 
@@ -472,7 +472,7 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
     /// <exception cref="InvalidCastException"> Can throw when used on a tag other than IntTag. </exception>
     public int IntValue
     {
-        get => TagType == EchoType.Int ? (int)_bits : Convert.ToInt32(Value);
+        get => TagType == EchoType.Int ? (int)_bits : Convert.ToInt32(Value, CultureInfo.InvariantCulture);
         set { if (TagType == EchoType.Int) { _bits = value; _ref = null; } else SetValue(value); }
     }
 
@@ -480,7 +480,7 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
     /// <exception cref="InvalidCastException"> Can throw when used on a tag other than LongTag. </exception>
     public long LongValue
     {
-        get => TagType == EchoType.Long ? _bits : Convert.ToInt64(Value);
+        get => TagType == EchoType.Long ? _bits : Convert.ToInt64(Value, CultureInfo.InvariantCulture);
         set { if (TagType == EchoType.Long) { _bits = value; _ref = null; } else SetValue(value); }
     }
 
@@ -488,7 +488,7 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
     /// <exception cref="InvalidCastException"> Can throw when used on a tag other than UShortTag. </exception>
     public ushort UShortValue
     {
-        get => TagType == EchoType.UShort ? (ushort)_bits : Convert.ToUInt16(Value);
+        get => TagType == EchoType.UShort ? (ushort)_bits : Convert.ToUInt16(Value, CultureInfo.InvariantCulture);
         set { if (TagType == EchoType.UShort) { _bits = value; _ref = null; } else SetValue(value); }
     }
 
@@ -496,7 +496,7 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
     /// <exception cref="InvalidCastException"> Can throw when used on a tag other than UIntTag. </exception>
     public uint UIntValue
     {
-        get => TagType == EchoType.UInt ? (uint)_bits : Convert.ToUInt32(Value);
+        get => TagType == EchoType.UInt ? (uint)_bits : Convert.ToUInt32(Value, CultureInfo.InvariantCulture);
         set { if (TagType == EchoType.UInt) { _bits = value; _ref = null; } else SetValue(value); }
     }
 
@@ -504,7 +504,7 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
     /// <exception cref="InvalidCastException"> Can throw when used on a tag other than ULongTag. </exception>
     public ulong ULongValue
     {
-        get => TagType is EchoType.ULong or EchoType.Long ? unchecked((ulong)_bits) : Convert.ToUInt64(Value);
+        get => TagType is EchoType.ULong or EchoType.Long ? unchecked((ulong)_bits) : Convert.ToUInt64(Value, CultureInfo.InvariantCulture);
         set { if (TagType == EchoType.ULong) { _bits = unchecked((long)value); _ref = null; } else SetValue(value); }
     }
 
@@ -512,7 +512,7 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
     /// <exception cref="InvalidCastException"> Can throw when used on a tag other than FloatTag. </exception>
     public float FloatValue
     {
-        get => TagType == EchoType.Float ? BitConverter.Int32BitsToSingle((int)_bits) : Convert.ToSingle(Value);
+        get => TagType == EchoType.Float ? BitConverter.Int32BitsToSingle((int)_bits) : Convert.ToSingle(Value, CultureInfo.InvariantCulture);
         set { if (TagType == EchoType.Float) { _bits = BitConverter.SingleToInt32Bits(value); _ref = null; } else SetValue(value); }
     }
 
@@ -520,14 +520,14 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
     /// <exception cref="InvalidCastException"> Can throw when used on a tag other than DoubleTag. </exception>
     public double DoubleValue
     {
-        get => TagType == EchoType.Double ? BitConverter.Int64BitsToDouble(_bits) : Convert.ToDouble(Value);
+        get => TagType == EchoType.Double ? BitConverter.Int64BitsToDouble(_bits) : Convert.ToDouble(Value, CultureInfo.InvariantCulture);
         set { if (TagType == EchoType.Double) { _bits = BitConverter.DoubleToInt64Bits(value); _ref = null; } else SetValue(value); }
     }
 
     /// <summary> Returns the value of this tag, cast as a decimal.
     /// Only supported by DecimalTag. </summary>
     /// <exception cref="InvalidCastException"> Can throw when used on an a tag other than DecimalTag. </exception>
-    public decimal DecimalValue { get => Convert.ToDecimal(Value); set => SetValue(value); }
+    public decimal DecimalValue { get => Convert.ToDecimal(Value, CultureInfo.InvariantCulture); set => SetValue(value); }
 
     /// <summary> Returns the value of this tag, cast as a byte array. </summary>
     /// <exception cref="InvalidCastException"> Can throw when used on a tag other than ByteArrayTag. </exception>

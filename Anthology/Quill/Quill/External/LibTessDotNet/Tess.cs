@@ -38,6 +38,7 @@
 
 using System;
 using System.Diagnostics;
+using System.Globalization;
 
 using Real = System.Single;
 
@@ -75,7 +76,7 @@ namespace Prowl.Quill.External
 
             public override string ToString()
             {
-                return string.Format("{0}, {1}", Position, Data);
+                return string.Format(CultureInfo.InvariantCulture, "{0}, {1}", Position, Data);
             }
         }
 

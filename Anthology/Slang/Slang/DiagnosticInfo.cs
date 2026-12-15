@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -138,7 +139,7 @@ public struct DiagnosticInfo
         while (lines.TryDequeue(out string? line))
         {
             // Start of diagnostic message excluding filepath.
-            int diagnosticStart = line.LastIndexOf("): ");
+            int diagnosticStart = line.LastIndexOf("): ", StringComparison.Ordinal);
             int diagnosticEnd = line.IndexOf(':', diagnosticStart + 3);
 
             if (diagnosticStart <= 0)
@@ -157,7 +158,7 @@ public struct DiagnosticInfo
 
             int lineNumStart = line.LastIndexOf('(', diagnosticStart);
 
-            int lineNumber = int.Parse(line.AsSpan(lineNumStart + 1, diagnosticStart - lineNumStart - 1));
+            int lineNumber = int.Parse(line.AsSpan(lineNumStart + 1, diagnosticStart - lineNumStart - 1), CultureInfo.InvariantCulture);
 
             int severityEnd = Math.Min(line.IndexOf(' ', diagnosticStart + 3), diagnosticEnd);
 
@@ -168,7 +169,7 @@ public struct DiagnosticInfo
             int codeStart = line.LastIndexOf(' ', diagnosticEnd - 1) + 1;
 
             if (char.IsDigit(line[codeStart]))
-                code = int.Parse(line.AsSpan(codeStart, diagnosticEnd - codeStart));
+                code = int.Parse(line.AsSpan(codeStart, diagnosticEnd - codeStart), CultureInfo.InvariantCulture);
 
             string path = "";
 

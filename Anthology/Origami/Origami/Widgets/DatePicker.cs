@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -253,20 +254,20 @@ public sealed class DatePickerBuilder
 
     private string FormatDisplay()
     {
-        if (_format != null) return _value.ToString(_format);
+        if (_format != null) return _value.ToString(_format, CultureInfo.CurrentCulture);
         if (_rangeEnd.HasValue)
         {
             string df = "MMM d, yyyy";
-            return $"{_value.ToString(df)} - {_rangeEnd.Value.ToString(df)}";
+            return $"{_value.ToString(df, CultureInfo.CurrentCulture)} - {_rangeEnd.Value.ToString(df, CultureInfo.CurrentCulture)}";
         }
         return _mode switch
         {
-            DatePickerMode.Date => _value.ToString("MMM d, yyyy"),
-            DatePickerMode.Time => _use24Hour ? _value.ToString("HH:mm") : _value.ToString("h:mm tt"),
+            DatePickerMode.Date => _value.ToString("MMM d, yyyy", CultureInfo.CurrentCulture),
+            DatePickerMode.Time => _use24Hour ? _value.ToString("HH:mm", CultureInfo.CurrentCulture) : _value.ToString("h:mm tt", CultureInfo.CurrentCulture),
             DatePickerMode.DateTime => _use24Hour
-                ? _value.ToString("MMM d, yyyy  HH:mm")
-                : _value.ToString("MMM d, yyyy  h:mm tt"),
-            _ => _value.ToString(),
+                ? _value.ToString("MMM d, yyyy  HH:mm", CultureInfo.CurrentCulture)
+                : _value.ToString("MMM d, yyyy  h:mm tt", CultureInfo.CurrentCulture),
+            _ => _value.ToString(CultureInfo.CurrentCulture),
         };
     }
 }
@@ -434,7 +435,7 @@ internal static class OrigamiCalendar
                             if (!inMonth)
                             {
                                 paper.Box(cid).Width(cell).Height(cell).IsNotInteractable()
-                                    .Text(date.Day.ToString(), font).TextColor(ink.C100)
+                                    .Text(date.Day.ToString(CultureInfo.CurrentCulture), font).TextColor(ink.C100)
                                     .FontSize(daySize).Alignment(TextAlignment.MiddleCenter);
                                 continue;
                             }
@@ -451,7 +452,7 @@ internal static class OrigamiCalendar
 
                             ElementBuilder day = paper.Box(cid).Width(cell).Height(cell)
                                 .BackgroundColor(bg).Rounded(DayRound)
-                                .Text(date.Day.ToString(), font).TextColor(fg)
+                                .Text(date.Day.ToString(CultureInfo.CurrentCulture), font).TextColor(fg)
                                 .FontSize(daySize).Alignment(TextAlignment.MiddleCenter);
 
                             // Today ring — only when the cell isn't already filled.
@@ -825,7 +826,7 @@ internal sealed class DatePickerModal : IModal
                         .Width(cellW).Height(m.RowHeight + 4)
                         .BackgroundColor(bg).Rounded(m.Rounding)
                         .Hovered.BackgroundColor(isCurrent ? accent : theme.Hover).End()
-                        .Text(yr.ToString(), font).TextColor(fg)
+                        .Text(yr.ToString(CultureInfo.CurrentCulture), font).TextColor(fg)
                         .FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter)
                         .OnClick(capturedYr, (y, _) =>
                         {

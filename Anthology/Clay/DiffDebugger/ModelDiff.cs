@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Prowl.Clay;
 using Prowl.Clay.Importer;
@@ -83,9 +84,9 @@ internal static class ModelDiff
                 int ni = sk.BoneNodeIndices[b];
                 string name = Normalize(model.Nodes[ni].Name);
                 var ibm = sk.InverseBindPoses[b];
-                sb.Append("    [").Append(b.ToString("D2")).Append("] ").Append(name);
+                sb.Append("    [").Append(b.ToString("D2", CultureInfo.InvariantCulture)).Append("] ").Append(name);
                 sb.Append(" ibm.t=").Append(Fmt(new Float3(ibm.C3.X, ibm.C3.Y, ibm.C3.Z)));
-                sb.Append(" ibm.basis_det=").Append(Det3x3(ibm).ToString("F3"));
+                sb.Append(" ibm.basis_det=").Append(Det3x3(ibm).ToString("F3", CultureInfo.InvariantCulture));
                 sb.Append('\n');
             }
         }
@@ -108,7 +109,7 @@ internal static class ModelDiff
         for (int a = 0; a < model.AnimationClips.Count; a++)
         {
             var clip = model.AnimationClips[a];
-            sb.Append("  anim[").Append(a).Append("] name=").Append(clip.Name).Append(" duration=").Append(clip.Duration.ToString("F2"));
+            sb.Append("  anim[").Append(a).Append("] name=").Append(clip.Name).Append(" duration=").Append(clip.Duration.ToString("F2", CultureInfo.InvariantCulture));
             sb.Append(" bindings=").Append(clip.Bindings.Length).Append('\n');
             // Group bindings by normalized node name + property, count keys.
             var byBone = new Dictionary<string, (int P, int R, int S, int Pkeys, int Rkeys, int Skeys)>();

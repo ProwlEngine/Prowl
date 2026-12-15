@@ -574,8 +574,8 @@ internal static partial class CrossFunctions
             object? arg = args[ai++];
             string text = format[i] switch
             {
-                'x' => Convert.ToUInt64(arg is Enum ? Convert.ToInt64(arg) : arg, CultureInfo.InvariantCulture).ToString("x"),
-                'X' => Convert.ToUInt64(arg is Enum ? Convert.ToInt64(arg) : arg, CultureInfo.InvariantCulture).ToString("X"),
+                'x' => Convert.ToUInt64(arg is Enum ? Convert.ToInt64(arg, CultureInfo.InvariantCulture) : arg, CultureInfo.InvariantCulture).ToString("x", CultureInfo.InvariantCulture),
+                'X' => Convert.ToUInt64(arg is Enum ? Convert.ToInt64(arg, CultureInfo.InvariantCulture) : arg, CultureInfo.InvariantCulture).ToString("X", CultureInfo.InvariantCulture),
                 'u' => Convert.ToUInt64(arg, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
                 'd' or 'i' => Convert.ToInt64(arg, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
                 'c' => ((char)Convert.ToInt32(arg, CultureInfo.InvariantCulture)).ToString(),

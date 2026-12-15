@@ -1,6 +1,8 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Globalization;
+
 using OpenTK.Graphics.OpenGL;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Common.Input;
@@ -75,7 +77,7 @@ public class PaperTKWindow : GameWindow
         if (hoverEnv != null)
         {
             var parts = hoverEnv.Split(',');
-            if (parts.Length == 2 && float.TryParse(parts[0], out var hx) && float.TryParse(parts[1], out var hy))
+            if (parts.Length == 2 && float.TryParse(parts[0], CultureInfo.InvariantCulture, out var hx) && float.TryParse(parts[1], out var hy))
                 _paper.SetPointerState(PaperMouseBtn.Unknown, hx, hy, false, true);
         }
 
@@ -246,7 +248,7 @@ public class PaperTKWindow : GameWindow
         string s = k.ToString();
         if (s.Length == 2 && s[0] == 'D' && s[1] >= '0' && s[1] <= '9')
             s = "Num" + s[1];
-        else if (s.StartsWith("KeyPad")) s = "Keypad" + s.Substring(6);
+        else if (s.StartsWith("KeyPad", StringComparison.Ordinal)) s = "Keypad" + s.Substring(6);
         else if (s == "Equal") s = "Equals";
         else if (s == "GraveAccent") s = "Grave";
         return Enum.TryParse<PaperKey>(s, out var pk) ? pk : PaperKey.Unknown;

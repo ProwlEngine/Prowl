@@ -116,7 +116,7 @@ public sealed class ApiContractTests
         {
             int op = (int)(w[p] & 0xFFFF);
             if (op == 54) functions.Add(w[p + 2]);                                     // OpFunction
-            if (op == 11 && Encoding.ASCII.GetString(MemoryMarshalBytes(w, p + 2, (int)(w[p] >> 16) - 2)).StartsWith("NonSemantic.Shader.DebugInfo"))
+            if (op == 11 && Encoding.ASCII.GetString(MemoryMarshalBytes(w, p + 2, (int)(w[p] >> 16) - 2)).StartsWith("NonSemantic.Shader.DebugInfo", StringComparison.Ordinal))
                 debugSets.Add(w[p + 1]);                                                 // OpExtInstImport
             if (op == 12 && debugSets.Contains(w[p + 3]) && w[p + 4] == 101) defs.Add(w[p + 6]);   // DebugFunctionDefinition
         }

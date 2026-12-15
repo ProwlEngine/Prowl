@@ -65,7 +65,7 @@ internal static class GlslDowngrade
 
             if (s_lineDirective.IsMatch(line)) continue;
             if (s_bindingQualifier.IsMatch(line)) continue;                 // GL 4.2+, bound by name instead
-            if (line.TrimStart().StartsWith("#version")) continue;        // replaced by BuildHeader
+            if (line.TrimStart().StartsWith("#version", StringComparison.Ordinal)) continue;        // replaced by BuildHeader
             if (line.Trim() == "layout(column_major) buffer;") continue;  // no storage buffers are used
             // Block layout qualifiers are dead once the uniform block is unpacked into loose
             // uniforms, whose layout is decided by the transpose flag at upload instead.
@@ -80,7 +80,7 @@ internal static class GlslDowngrade
                     continue;
 
                 string declaration = NextCode(lines, i);
-                if (!declaration.StartsWith(keepLocationOn + " "))
+                if (!declaration.StartsWith(keepLocationOn + " ", StringComparison.Ordinal))
                     continue;
             }
 
@@ -138,10 +138,10 @@ internal static class GlslDowngrade
             string t = line.TrimStart();
 
             // The declared fragment output is replaced by the built-in.
-            if (t.StartsWith("out ") && t.Contains("finalColor"))
+            if (t.StartsWith("out ", StringComparison.Ordinal) && t.Contains("finalColor"))
                 continue;
 
-            kept.Add(t.StartsWith("in ") ? line.Replace("in ", "varying ") : line);
+            kept.Add(t.StartsWith("in ", StringComparison.Ordinal) ? line.Replace("in ", "varying ") : line);
         }
 
         body = string.Join("\n", kept);
@@ -182,10 +182,10 @@ internal static class GlslDowngrade
     {
         hadBlock = false;
 
-        int start = lines.FindIndex(l => l.TrimStart().StartsWith("layout(std140) uniform block_"));
+        int start = lines.FindIndex(l => l.TrimStart().StartsWith("layout(std140) uniform block_", StringComparison.Ordinal));
         if (start < 0) return lines;
 
-        int end = lines.FindIndex(start, l => l.TrimStart().StartsWith("}") && l.Contains("globalParams"));
+        int end = lines.FindIndex(start, l => l.TrimStart().StartsWith("}", StringComparison.Ordinal) && l.Contains("globalParams"));
         if (end < 0) return lines;
 
         // Declare only what this stage actually reads. The block lists every uniform regardless, so
@@ -263,7 +263,7 @@ internal static class GlslDowngrade
         if (glsl.Contains("layout(column_major) buffer"))
             problems.Add("a storage-buffer layout qualifier survived");
 
-        if (dialect.VersionDirective.Length > 0 && !glsl.StartsWith(dialect.VersionDirective))
+        if (dialect.VersionDirective.Length > 0 && !glsl.StartsWith(dialect.VersionDirective, StringComparison.Ordinal))
             problems.Add($"expected the source to start with '{dialect.VersionDirective}'");
 
         if (dialect.LegacyIO && stage == "fragment")

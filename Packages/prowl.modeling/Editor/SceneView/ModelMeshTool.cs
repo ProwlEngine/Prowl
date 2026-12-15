@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Editor.Core;
@@ -1715,7 +1716,7 @@ public sealed class ModelMeshTool : SceneTool
         }
         string count = op.MaxCount > 1 ? $"  {_operatorGood.Count}" : "";
         string entry = _operatorTyped.Length > 0 ? $"  [{_operatorTyped}]" : "";
-        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, _operatorGood.Amount.ToString(op.Format) + count + entry, s_pickedColor);
+        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, _operatorGood.Amount.ToString(op.Format, CultureInfo.CurrentCulture) + count + entry, s_pickedColor);
 
         if (handles.GetKeyDown(KeyCode.Escape) || handles.ViewportHovered && Input.GetMouseButtonDown(1))
         {
@@ -2491,7 +2492,7 @@ public sealed class ModelMeshTool : SceneTool
             batch.Line(_lineEnd.World, _lineHandles[1], s_handleColor, 1f);
             batch.Point(_lineHandles[0], s_handleColor, 10f);
             batch.Point(_lineHandles[1], s_handleColor, 10f);
-            string length = _lineTyped.Length > 0 ? _lineTyped : Float3.Distance(_lineStart.World, _lineEnd.World).ToString("0.###");
+            string length = _lineTyped.Length > 0 ? _lineTyped : Float3.Distance(_lineStart.World, _lineEnd.World).ToString("0.###", CultureInfo.CurrentCulture);
             ctx.Draw.Label(_lineEnd.World, length, s_lineColor);
         }
         if (!_lineDragging && _lineGrabbed < 0) batch.Point(under.World, under.Snapped ? s_snapColor : s_lineColor, under.Snapped ? 9f : 5f);

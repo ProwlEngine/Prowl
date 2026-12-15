@@ -544,8 +544,8 @@ public class CSharpLanguage : CodeLanguage
 
         // Braceless control statements, such as "if (x)" on its own line.
         string s = t.TrimStart();
-        if (last == ')' && (s.StartsWith("if ") || s.StartsWith("if(") || s.StartsWith("for") || s.StartsWith("while")
-            || s.StartsWith("else if") || s.StartsWith("using (") || s.StartsWith("lock")))
+        if (last == ')' && (s.StartsWith("if ", StringComparison.Ordinal) || s.StartsWith("if(", StringComparison.Ordinal) || s.StartsWith("for", StringComparison.Ordinal) || s.StartsWith("while", StringComparison.Ordinal)
+            || s.StartsWith("else if", StringComparison.Ordinal) || s.StartsWith("using (", StringComparison.Ordinal) || s.StartsWith("lock", StringComparison.Ordinal)))
             return true;
         return s == "else" || s == "do";
     }

@@ -1,6 +1,7 @@
 ﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Globalization;
 using Tests.Types;
 
 namespace Prowl.Echo.Test;
@@ -246,7 +247,7 @@ public class ObjectArrayTests
         object[] largeArray = new object[1000];
         for (int i = 0; i < largeArray.Length; i++)
         {
-            largeArray[i] = i % 2 == 0 ? i : i.ToString();
+            largeArray[i] = i % 2 == 0 ? i : i.ToString(CultureInfo.InvariantCulture);
         }
 
         var serialized = Serializer.Serialize(largeArray);
@@ -260,7 +261,7 @@ public class ObjectArrayTests
             if (i % 2 == 0)
                 Assert.Equal(i, deserialized[i]);
             else
-                Assert.Equal(i.ToString(), deserialized[i]);
+                Assert.Equal(i.ToString(CultureInfo.InvariantCulture), deserialized[i]);
         }
     }
 

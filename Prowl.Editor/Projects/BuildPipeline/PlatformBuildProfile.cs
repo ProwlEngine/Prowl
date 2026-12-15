@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace Prowl.Editor.Build;
@@ -40,8 +41,8 @@ public sealed class PlatformOverrides
     private static Dictionary<Type, Func<string, object>> s_parsers = new()
     {
         { typeof(bool), (x) => bool.Parse(x) },
-        { typeof(int), (x) => int.Parse(x) },
-        { typeof(float), (x) => float.Parse(x) },
+        { typeof(int), (x) => int.Parse(x, CultureInfo.InvariantCulture) },
+        { typeof(float), (x) => float.Parse(x, CultureInfo.InvariantCulture) },
     };
 
     private Dictionary<string, string> _args;

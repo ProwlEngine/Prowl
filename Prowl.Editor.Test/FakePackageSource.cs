@@ -61,7 +61,7 @@ internal sealed class FakePackageSource : IPackageSource
         if (ListGate != null) await ListGate.Task;
         if (ListFailure?.Invoke(spec) is { } failure) throw failure;
         string name = PackageSources.AddressOf(Normalize(spec));
-        return [.. _versions.Keys.Where(k => k.StartsWith(name + "@")).Select(k => k[(name.Length + 1)..])];
+        return [.. _versions.Keys.Where(k => k.StartsWith(name + "@", StringComparison.Ordinal)).Select(k => k[(name.Length + 1)..])];
     }
 
     public TaskCompletionSource? ResolveGate { get; set; }

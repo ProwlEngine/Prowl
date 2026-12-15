@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
@@ -125,7 +126,7 @@ public sealed class CartesianChart<T> : ChartCore<CartesianChart<T>, T>
     private string XTickLabel(double x)
     {
         int key = (int)Math.Round(x);
-        return _xTickFormatter != null ? _xTickFormatter(key) ?? "" : key.ToString();
+        return _xTickFormatter != null ? _xTickFormatter(key) ?? "" : key.ToString(CultureInfo.CurrentCulture);
     }
 
     protected override IReadOnlyList<LegendEntry> BuildLegendEntries()
@@ -317,7 +318,7 @@ public sealed class CartesianChart<T> : ChartCore<CartesianChart<T>, T>
         foreach (CartesianModule<T> m in _modules)
             m.AppendRows(nearest2D ? hit : null, index, rows);
 
-        string header = nearest2D ? hit.Label : _xTickFormatter != null ? _xTickFormatter(index) ?? "" : index.ToString();
+        string header = nearest2D ? hit.Label : _xTickFormatter != null ? _xTickFormatter(index) ?? "" : index.ToString(CultureInfo.CurrentCulture);
         Popup(ctx.XPos(hit.Points[index].X), ctx.T, ctx.L, ctx.R, header, rows);
     }
 

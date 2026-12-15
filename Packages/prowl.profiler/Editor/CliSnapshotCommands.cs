@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -55,7 +56,7 @@ public static class CliSnapshotCommands
             case SnapshotAction.Save:
             {
                 _ = Current;
-                string target = path.Length > 0 ? Resolve(path) : Path.Combine(Project.Current!.RootPath, "Library", "Cli", "Snapshots", $"snapshot-{DateTime.Now:yyyyMMdd-HHmmss-fff}.gsn");
+                string target = path.Length > 0 ? Resolve(path) : Path.Combine(Project.Current!.RootPath, "Library", "Cli", "Snapshots", string.Create(CultureInfo.InvariantCulture, $"snapshot-{DateTime.Now:yyyyMMdd-HHmmss-fff}.gsn"));
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 profiler.SaveSnapshot(target);
                 return new { saved = target, bytes = new FileInfo(target).Length };
@@ -127,7 +128,7 @@ public static class CliSnapshotCommands
 
         string folder = @out.Length > 0
             ? Resolve(@out)
-            : Path.Combine(Project.Current!.RootPath, "Library", "Cli", "Replays", $"{DateTime.Now:yyyyMMdd-HHmmss-fff}");
+            : Path.Combine(Project.Current!.RootPath, "Library", "Cli", "Replays", string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:yyyyMMdd-HHmmss-fff}"));
         Directory.CreateDirectory(folder);
 
         Dictionary<BlobRef, EquatableArray<byte>> blobs = recording.Blobs.ToDictionary(b => b.Ref, b => b.Data);

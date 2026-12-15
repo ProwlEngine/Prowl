@@ -3580,7 +3580,7 @@ public static partial class SpirVOptimizer
             if (ins.Opcode == 11 && ins.Operands.Length >= 2)
             {
                 string name = DecodeSpvString(ins.Operands, 1);
-                if (name.StartsWith("NonSemantic.") && !name.StartsWith("NonSemantic.Shader.DebugInfo.") && name != "NonSemantic.DebugPrintf") return false;
+                if (name.StartsWith("NonSemantic.", StringComparison.Ordinal) && !name.StartsWith("NonSemantic.Shader.DebugInfo.", StringComparison.Ordinal) && name != "NonSemantic.DebugPrintf") return false;
             }
         }
         return true;

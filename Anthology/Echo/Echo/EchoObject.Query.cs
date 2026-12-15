@@ -1,6 +1,8 @@
 ﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Globalization;
+
 namespace Prowl.Echo;
 
 public sealed partial class EchoObject
@@ -88,7 +90,7 @@ public sealed partial class EchoObject
                     return directValue;
 
                 // Try converting the value
-                return (T)Convert.ChangeType(value, typeof(T));
+                return (T)Convert.ChangeType(value, typeof(T), CultureInfo.InvariantCulture);
             }
 
             // Handle collections
@@ -188,7 +190,7 @@ public sealed partial class EchoObject
         while (current.Parent != null)
         {
             if (current.Parent.TagType == EchoType.List)
-                segments.Add(current.ListIndex?.ToString() ?? "");
+                segments.Add(current.ListIndex?.ToString(CultureInfo.InvariantCulture) ?? "");
             else if (current.Parent.TagType == EchoType.Compound)
                 segments.Add(current.CompoundKey!);
 
@@ -214,7 +216,7 @@ public sealed partial class EchoObject
                 throw new ArgumentException("'to' must exist inside 'from'");
 
             if (current.Parent.TagType == EchoType.List)
-                path.Add(current.ListIndex?.ToString() ?? "");
+                path.Add(current.ListIndex?.ToString(CultureInfo.InvariantCulture) ?? "");
             else
                 path.Add(current.CompoundKey ?? "");
 

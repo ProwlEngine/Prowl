@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 
 using Prowl.Vector;
@@ -36,7 +37,7 @@ public partial class Paper
         (string prefix, int callerLine) k = (prefix, callerLine);
         if (!_animKeyCache.TryGetValue(k, out string? key))
         {
-            key = prefix + callerLine.ToString();
+            key = prefix + callerLine.ToString(CultureInfo.InvariantCulture);
             _animKeyCache[k] = key;
         }
         return key;

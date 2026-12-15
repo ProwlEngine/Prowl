@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 
 namespace Prowl.Graphite.ShaderDef;
@@ -356,7 +357,7 @@ public sealed class ShaderPass : IDisposable
 
     private string ProgramName(Keyword[] keywords)
     {
-        string name = $"{_shaderName}/{(string.IsNullOrEmpty(Name) ? _passIndex.ToString() : Name)}";
+        string name = $"{_shaderName}/{(string.IsNullOrEmpty(Name) ? _passIndex.ToString(CultureInfo.InvariantCulture) : Name)}";
         if (keywords.Length == 0)
             return name;
 

@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -161,11 +162,11 @@ internal unsafe partial class VkGraphicsDevice
                 string? value = stat.Format switch
                 {
                     PipelineExecutableStatisticFormatKHR.Bool32Khr => stat.Value.B32.ToString(),
-                    PipelineExecutableStatisticFormatKHR.Int64Khr => stat.Value.I64.ToString(),
-                    PipelineExecutableStatisticFormatKHR.Uint64Khr => stat.Value.U64.ToString(),
-                    _ => stat.Value.F64.ToString("0.##"),
+                    PipelineExecutableStatisticFormatKHR.Int64Khr => stat.Value.I64.ToString(CultureInfo.InvariantCulture),
+                    PipelineExecutableStatisticFormatKHR.Uint64Khr => stat.Value.U64.ToString(CultureInfo.InvariantCulture),
+                    _ => stat.Value.F64.ToString("0.##", CultureInfo.InvariantCulture),
                 };
-                line.Append($" {Util.GetString(stat.Name)}={value};");
+                line.Append(CultureInfo.InvariantCulture, $" {Util.GetString(stat.Name)}={value};");
             }
             Console.WriteLine(line.ToString());
         }

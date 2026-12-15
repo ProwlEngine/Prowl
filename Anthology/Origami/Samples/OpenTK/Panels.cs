@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.OrigamiUI;
@@ -136,8 +137,8 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             float scrollH = h - 46f - 34f - 2f;
             float contentW = w - 32f - 6f; // scroll padding + scrollbar
             var scrollEnv = Environment.GetEnvironmentVariable("PROWL_SCROLL");
-            if (scrollEnv != null && float.TryParse(scrollEnv, out var scrollY))
-                Origami.ScrollTo("pgscroll", new Float2(0, scrollY));
+            if (scrollEnv != null && float.TryParse(scrollEnv, CultureInfo.InvariantCulture, out var scrollY))
+                Origami.ScrollTo("pgscroll",  new Float2(0, scrollY));
             Origami.ScrollView(P, "pgscroll", w, scrollH).Padding(16).Body(() =>
             {
                 if (_cat == 0)
@@ -940,7 +941,7 @@ public sealed class WidgetPlaygroundPanel : DockPanel
             System.Reflection.FieldInfo field, object target, Action<object?> onChange, int depth)
         {
             var r = (RangeAttribute)attr;
-            float val = Convert.ToSingle(field.GetValue(target) ?? 0f);
+            float val = Convert.ToSingle(field.GetValue(target) ?? 0f, CultureInfo.InvariantCulture);
             var theme = Origami.Current;
             var m = theme.Metrics;
             var font = theme.Font;

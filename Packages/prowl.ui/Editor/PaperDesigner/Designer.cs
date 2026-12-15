@@ -139,7 +139,7 @@ internal sealed partial class Designer
         _runtime.CanNavigate = id => id == Screen.Id || FindScreenAsset(id).IsValid();
         _runtime.OnEvent += name =>
         {
-            _events.Add($"{DateTime.Now:HH:mm:ss}  {name}");
+            _events.Add($"{DateTime.Now:T}  {name}");
             Status($"Event sent: {name}");
         };
     }

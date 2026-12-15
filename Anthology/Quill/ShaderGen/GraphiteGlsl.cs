@@ -1,6 +1,7 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -58,13 +59,13 @@ internal static class GraphiteGlsl
 
         StringBuilder shared = new();
         if (toggle is { } axis)
-            shared.Append($"#pragma variant {axis.Axis}\n\n");
+            shared.Append(CultureInfo.InvariantCulture, $"#pragma variant {axis.Axis}\n\n");
 
         foreach (Global g in globals)
         {
             if (g.Type == null)
                 throw new InvalidOperationException($"'{g.Name}' is used by no entry point, so its GLSL type is unknown");
-            shared.Append($"uniform {g.Type} {g.Name};\n");
+            shared.Append(CultureInfo.InvariantCulture, $"uniform {g.Type} {g.Name};\n");
         }
 
         string fragmentBody = toggle is { } on
@@ -149,7 +150,7 @@ internal static class GraphiteGlsl
         {
             if (d.Directive)
             {
-                if (!d.Text.StartsWith("#version"))
+                if (!d.Text.StartsWith("#version", StringComparison.Ordinal))
                     kept.Add(d);
                 continue;
             }

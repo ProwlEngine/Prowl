@@ -141,7 +141,7 @@ public class PackageCompileTests : EditorTestHarness
 
         ScriptCompiler.CompileResult without = ScriptCompiler.CompileAll(Project);
         Assert.True(without.Success, $"Compile failed:\n{without.Errors}\n{without.Output}");
-        Assert.DoesNotContain(ScriptCompiler.GetEditorAssemblyPaths(Project), p => p.EndsWith("Acme.Bridge.dll"));
+        Assert.DoesNotContain(ScriptCompiler.GetEditorAssemblyPaths(Project), p => p.EndsWith("Acme.Bridge.dll", StringComparison.Ordinal));
 
         string lib = Package("com.acme.lib");
         new AssemblyDefinition { Name = "Acme.Lib" }.WriteToFile(Path.Combine(lib, "Acme.Lib.asmdef"));
@@ -149,7 +149,7 @@ public class PackageCompileTests : EditorTestHarness
 
         ScriptCompiler.CompileResult with = ScriptCompiler.CompileAll(Project);
         Assert.True(with.Success, $"Compile failed:\n{with.Errors}\n{with.Output}");
-        Assert.Contains(ScriptCompiler.GetEditorAssemblyPaths(Project), p => p.EndsWith("Acme.Bridge.dll"));
+        Assert.Contains(ScriptCompiler.GetEditorAssemblyPaths(Project), p => p.EndsWith("Acme.Bridge.dll", StringComparison.Ordinal));
     }
 
     // A bundled package's dll is used as is, until a package it references is compiled from source.
@@ -183,7 +183,7 @@ public class PackageCompileTests : EditorTestHarness
         Directory.CreateDirectory(stray);
         File.WriteAllText(Path.Combine(stray, "Stray.cs"), "public class Stray { }");
 
-        Assert.DoesNotContain(ScriptCompiler.EnumerateScripts(Project), f => f.EndsWith("Stray.cs"));
+        Assert.DoesNotContain(ScriptCompiler.EnumerateScripts(Project), f => f.EndsWith("Stray.cs", StringComparison.Ordinal));
     }
 
     [Fact]

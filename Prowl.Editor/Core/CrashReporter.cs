@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -58,7 +59,7 @@ public static class CrashReporter
                 try
                 {
                     Directory.CreateDirectory(directory);
-                    string path = Path.Combine(directory, $"crash-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+                    string path = Path.Combine(directory, string.Create(CultureInfo.InvariantCulture, $"crash-{DateTime.Now:yyyyMMdd-HHmmss}.log"));
                     File.WriteAllText(path, report);
                     return path;
                 }
@@ -72,11 +73,11 @@ public static class CrashReporter
     private static string Compose(string what, Exception? exception)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"Prowl editor {what} at {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"Prowl editor {what} at {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
 
         try
         {
-            if (Project.Current is not null) sb.AppendLine($"Project: {Project.Current.RootPath}");
+            if (Project.Current is not null) sb.AppendLine(CultureInfo.InvariantCulture, $"Project: {Project.Current.RootPath}");
         }
         catch { }
 

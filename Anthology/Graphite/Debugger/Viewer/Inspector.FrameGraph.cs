@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -1018,7 +1019,7 @@ internal sealed partial class ProfilerView
                 detail.Add(new("In", KindLabel(target.Owner.Kind)));
                 detail.Add(new(target.Output ? "Written by" : "Read by", string.Join(", ", target.Consumers.Select(c => c.Name).Distinct())));
                 List<string> members = r.Members.OrderBy(m => m).ToList();
-                detail.Add(new("Members", members.Count.ToString()));
+                detail.Add(new("Members", members.Count.ToString(CultureInfo.CurrentCulture)));
                 for (int i = 0; i < members.Count && i < 200; i++)
                     detail.Add(new("#" + (i + 1), members[i]));
                 if (members.Count > 200)
@@ -1034,9 +1035,9 @@ internal sealed partial class ProfilerView
             }
             else
             {
-                detail.Add(new("Scopes", kinds.Count.ToString()));
-                detail.Add(new("Groups", scope.Count.ToString()));
-                detail.Add(new("Passes", kinds.Sum(k => k.Passes.Count).ToString()));
+                detail.Add(new("Scopes", kinds.Count.ToString(CultureInfo.CurrentCulture)));
+                detail.Add(new("Groups", scope.Count.ToString(CultureInfo.CurrentCulture)));
+                detail.Add(new("Passes", kinds.Sum(k => k.Passes.Count).ToString(CultureInfo.CurrentCulture)));
                 detail.Add(new("Selection", "None - click a pass or resource"));
             }
 

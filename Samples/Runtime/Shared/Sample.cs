@@ -1211,7 +1211,7 @@ public static class Sample
         using (paper.Column("slider " + text, id).Height(UnitValue.Auto).Gap(2).Enter())
         {
             paper.Box("label").Height(18)
-                .Text($"{text}  {value.ToString(format)}", font).FontSize(14).TextColor(SampleHud.Bright)
+                .Text($"{text}  {value.ToString(format, CultureInfo.CurrentCulture)}", font).FontSize(14).TextColor(SampleHud.Bright)
                 .Alignment(TextAlignment.MiddleLeft);
 
             void Set(ElementEvent e) => onChange(min + Saturate(e.NormalizedPosition.X) * (max - min));

@@ -57,6 +57,6 @@ public class SceneAnalyzerTests : EditorTestHarness
     {
         ScriptCompiler.CompileResult result = Compile(members);
         Assert.True(result.Success, result.Errors);
-        Assert.DoesNotContain(result.Diagnostics, d => d.Id.StartsWith("PROWLSC"));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Id.StartsWith("PROWLSC", StringComparison.Ordinal));
     }
 }

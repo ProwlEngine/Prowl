@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -463,7 +464,7 @@ public sealed partial class PackageManagerPanel
 
         var lines = new List<string>();
         if (release.Title.Length > 0 && !release.Title.Equals(release.Version, StringComparison.OrdinalIgnoreCase)) lines.Add(release.Title);
-        if (release.Published is { } when) lines.Add(Loc.Get("pkg.release_published", new { date = when.ToLocalTime().ToString("yyyy-MM-dd") }));
+        if (release.Published is { } when) lines.Add(Loc.Get("pkg.release_published", new { date = when.ToLocalTime().ToString("d", CultureInfo.CurrentCulture) }));
         string notes = release.Notes.Trim();
         if (notes.Length > NotesLimit) notes = notes[..NotesLimit].TrimEnd() + "...";
         if (notes.Length > 0) lines.Add(notes);
@@ -485,6 +486,6 @@ public sealed partial class PackageManagerPanel
         >= 1_000_000_000 => $"{count / 1_000_000_000.0:0.#}B",
         >= 1_000_000 => $"{count / 1_000_000.0:0.#}M",
         >= 1_000 => $"{count / 1_000.0:0.#}K",
-        _ => count.ToString(),
+        _ => count.ToString(CultureInfo.CurrentCulture),
     };
 }

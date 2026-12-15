@@ -43,6 +43,6 @@ float testExportedFunc(float3 particleRayOrigin)
 
         string text = System.Text.Encoding.UTF8.GetString(code.Span);
 
-        Assert.NotEqual(-1, text.IndexOf("testExportedFunc"));
+        Assert.NotEqual(-1, text.IndexOf("testExportedFunc", StringComparison.Ordinal));
     }
 }

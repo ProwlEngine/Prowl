@@ -616,11 +616,11 @@ public class DesktopBuildPipeline : BuildPipeline
         string csprojPath = Path.Combine(plan.BuildTempDir, $"{context.Request.ProjectName}.Player.csproj");
 
         var args = new StringBuilder();
-        args.Append($"publish \"{csprojPath}\"");
-        args.Append($" -c {context.Request.Configuration}");
-        args.Append($" -r {plan.Profile.RuntimeIdentifier}");
-        args.Append($" -o \"{plan.OutputDirectory}\"");
-        args.Append($" --self-contained {(plan.Profile.SelfContained || plan.Profile.PublishAot).ToString().ToLowerInvariant()}");
+        args.Append(CultureInfo.InvariantCulture, $"publish \"{csprojPath}\"");
+        args.Append(CultureInfo.InvariantCulture, $" -c {context.Request.Configuration}");
+        args.Append(CultureInfo.InvariantCulture, $" -r {plan.Profile.RuntimeIdentifier}");
+        args.Append(CultureInfo.InvariantCulture, $" -o \"{plan.OutputDirectory}\"");
+        args.Append(CultureInfo.InvariantCulture, $" --self-contained {(plan.Profile.SelfContained || plan.Profile.PublishAot).ToString().ToLowerInvariant()}");
 
         // Diagnostics land in the report with their code, file and line, so a caller can group and
         // navigate them instead of re-reading the log.
@@ -971,7 +971,7 @@ public class DesktopBuildPipeline : BuildPipeline
 
         foreach (AssemblyMetadataAttribute attr in runtimeAssembly.GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>())
         {
-            if (attr.Key == null || !attr.Key.StartsWith(Prefix) || string.IsNullOrEmpty(attr.Value))
+            if (attr.Key == null || !attr.Key.StartsWith(Prefix, StringComparison.Ordinal) || string.IsNullOrEmpty(attr.Value))
                 continue;
 
             string packageName = attr.Key.Substring(Prefix.Length);

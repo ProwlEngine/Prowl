@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.Editor.GraphEditor;
 using Prowl.Editor.Theming;
@@ -447,7 +448,7 @@ internal sealed class BlendSpaceNodeEditor : AnimationNodeEditor
             canvas.DrawText(text, x - width * align, y, EditorTheme.ToColor32(EditorTheme.Ink400, alpha), LabelSize, font);
         }
 
-        private static string Text(float value) => MathF.Abs(value) < 1e-4f ? "0" : value.ToString("0.##");
+        private static string Text(float value) => MathF.Abs(value) < 1e-4f ? "0" : value.ToString("0.##", CultureInfo.CurrentCulture);
 
 
         private static Color Tinted(Color from, Color toward, float amount) => Color.FromArgb(255,

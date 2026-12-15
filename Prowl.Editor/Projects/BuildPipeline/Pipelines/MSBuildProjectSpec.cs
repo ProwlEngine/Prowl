@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Security;
 using System.Text;
@@ -72,15 +73,15 @@ public sealed record MSBuildProjectSpec
     public string ToXml()
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"<Project Sdk=\"{Escape(Sdk)}\">");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"<Project Sdk=\"{Escape(Sdk)}\">");
 
         sb.AppendLine("  <PropertyGroup>");
-        sb.AppendLine($"    <TargetFramework>{Escape(TargetFramework)}</TargetFramework>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"    <TargetFramework>{Escape(TargetFramework)}</TargetFramework>");
 
         if (RuntimeIdentifiers.Count == 1)
-            sb.AppendLine($"    <RuntimeIdentifier>{Escape(RuntimeIdentifiers[0])}</RuntimeIdentifier>");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"    <RuntimeIdentifier>{Escape(RuntimeIdentifiers[0])}</RuntimeIdentifier>");
         else if (RuntimeIdentifiers.Count > 1)
-            sb.AppendLine($"    <RuntimeIdentifiers>{Escape(string.Join(';', RuntimeIdentifiers))}</RuntimeIdentifiers>");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"    <RuntimeIdentifiers>{Escape(string.Join(';', RuntimeIdentifiers))}</RuntimeIdentifiers>");
 
         foreach ((string? key, string? value) in Properties.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
@@ -88,7 +89,7 @@ public sealed record MSBuildProjectSpec
                 throw new InvalidOperationException($"'{key}' is not a usable MSBuild property name.");
 
             string condition = PropertyConditions.TryGetValue(key, out string? when) ? $" Condition=\"{SecurityElement.Escape(when)}\"" : "";
-            sb.AppendLine($"    <{key}{condition}>{Escape(value)}</{key}>");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"    <{key}{condition}>{Escape(value)}</{key}>");
         }
 
         sb.AppendLine("  </PropertyGroup>");
@@ -98,8 +99,8 @@ public sealed record MSBuildProjectSpec
             sb.AppendLine("  <ItemGroup>");
             foreach (AssemblyRef? reference in References.OrderBy(r => r.Name, StringComparer.Ordinal))
             {
-                sb.AppendLine($"    <Reference Include=\"{Escape(reference.Name)}\">");
-                sb.AppendLine($"      <HintPath>{Escape(reference.HintPath)}</HintPath>");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    <Reference Include=\"{Escape(reference.Name)}\">");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"      <HintPath>{Escape(reference.HintPath)}</HintPath>");
                 // Private forces a fresh copy from the hint path rather than whatever probing finds.
                 sb.AppendLine("      <Private>true</Private>");
                 sb.AppendLine("      <SpecificVersion>false</SpecificVersion>");
@@ -112,7 +113,7 @@ public sealed record MSBuildProjectSpec
         {
             sb.AppendLine("  <ItemGroup>");
             foreach (PackageRef? package in Packages.OrderBy(p => p.Id, StringComparer.Ordinal))
-                sb.AppendLine($"    <PackageReference Include=\"{Escape(package.Id)}\" Version=\"{Escape(package.Version)}\" />");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    <PackageReference Include=\"{Escape(package.Id)}\" Version=\"{Escape(package.Version)}\" />");
             sb.AppendLine("  </ItemGroup>");
         }
 
@@ -120,7 +121,7 @@ public sealed record MSBuildProjectSpec
         {
             sb.AppendLine("  <ItemGroup>");
             foreach (string assembly in TrimmerRootAssemblies.OrderBy(a => a, StringComparer.Ordinal))
-                sb.AppendLine($"    <TrimmerRootAssembly Include=\"{Escape(assembly)}\" />");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    <TrimmerRootAssembly Include=\"{Escape(assembly)}\" />");
             sb.AppendLine("  </ItemGroup>");
         }
 
@@ -128,7 +129,7 @@ public sealed record MSBuildProjectSpec
         {
             sb.AppendLine("  <ItemGroup>");
             foreach (string file in Compile.OrderBy(f => f, StringComparer.Ordinal))
-                sb.AppendLine($"    <Compile Include=\"{Escape(file)}\" />");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    <Compile Include=\"{Escape(file)}\" />");
             sb.AppendLine("  </ItemGroup>");
         }
 
@@ -137,8 +138,8 @@ public sealed record MSBuildProjectSpec
             sb.AppendLine("  <ItemGroup>");
             foreach (EmbeddedResourceRef? resource in EmbeddedResources.OrderBy(r => r.Path, StringComparer.Ordinal))
             {
-                sb.AppendLine($"    <EmbeddedResource Include=\"{Escape(resource.Path)}\">");
-                sb.AppendLine($"      <LogicalName>{Escape(resource.LogicalName)}</LogicalName>");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    <EmbeddedResource Include=\"{Escape(resource.Path)}\">");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"      <LogicalName>{Escape(resource.LogicalName)}</LogicalName>");
                 sb.AppendLine("    </EmbeddedResource>");
             }
             sb.AppendLine("  </ItemGroup>");

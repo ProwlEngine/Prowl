@@ -5,6 +5,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 
@@ -637,26 +638,26 @@ public static class PropertyGridRenderer
 
     private static void DrawFlagsEnum(Paper paper, string id, Type enumType, object? value, Action<object?> onChange)
     {
-        ulong valueU = value != null ? Convert.ToUInt64(value) : 0;
+        ulong valueU = value != null ? Convert.ToUInt64(value, CultureInfo.InvariantCulture) : 0;
 
         var nonZero = new List<object>();
         var current = new List<object>();
         foreach (object? v in Enum.GetValues(enumType))
         {
-            ulong u = Convert.ToUInt64(v);
+            ulong u = Convert.ToUInt64(v, CultureInfo.InvariantCulture);
             if (u == 0) continue;              // skip the None/0 entry - clearing all boxes = no bits
             nonZero.Add(v!);
             if ((valueU & u) == u) current.Add(v!);
         }
 
         var before = new HashSet<ulong>();
-        foreach (object c in current) before.Add(Convert.ToUInt64(c));
+        foreach (object c in current) before.Add(Convert.ToUInt64(c, CultureInfo.InvariantCulture));
 
         Origami.MultiDropdown<object>(paper, id, current,
             selected =>
             {
                 var after = new HashSet<ulong>();
-                foreach (object f in selected) after.Add(Convert.ToUInt64(f));
+                foreach (object f in selected) after.Add(Convert.ToUInt64(f, CultureInfo.InvariantCulture));
 
                 ulong bits = valueU;
                 foreach (ulong u in before) if (!after.Contains(u)) bits &= ~u;
@@ -856,7 +857,7 @@ public static class PropertyGridRenderer
                             GripDrag(sk, grip);
 
                             paper.Box($"{id}_i_{sk}").Width(14).Height(rowH).IsNotInteractable()
-                                .Text(idx.ToString(), mono).TextColor(tDim).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter);
+                                .Text(idx.ToString(CultureInfo.CurrentCulture), mono).TextColor(tDim).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter);
 
                             using (paper.Box($"{id}_v_{sk}").Width(st).Height(UnitValue.Auto).MinHeight(m.RowHeight).Enter())
                                 DrawFieldControl(paper, $"{id}_el_{sk}", elementType, list[idx], config, v => { list[idx] = v; onChange(list); }, depth + 1);
@@ -910,7 +911,7 @@ public static class PropertyGridRenderer
                         .Icon(paper, exp ? Origami.Current.Icons.ChevronDown : Origami.Current.Icons.ChevronRight, tLo, size: 11f);
 
                     paper.Box($"{id}_ni_{sk}").Width(UnitValue.Auto).Height(rowH).IsNotInteractable()
-                        .Text(i.ToString(), mono).TextColor(tDim).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter);
+                        .Text(i.ToString(CultureInfo.CurrentCulture), mono).TextColor(tDim).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter);
 
                     // Show the element's actual concrete type, not the list's (base) element type.
                     paper.Box($"{id}_nt_{sk}").Width(st).Height(rowH).IsNotInteractable()
@@ -1156,13 +1157,13 @@ public static class PropertyGridRenderer
         // The field name might be a property backing field e.g. [field: SerializeField] int Prop { get; set; }
         // Backing fields for properties have the form: "<PropertyName>k__BackingField"
         // This format is undocumented, but is still likely to be stable across versions.
-        if (name.StartsWith('<') && name.EndsWith(">k__BackingField")) name = name[1..^16];
+        if (name.StartsWith('<') && name.EndsWith(">k__BackingField", StringComparison.Ordinal)) name = name[1..^16];
 
-        if (name.StartsWith("m_") && name.Length > 2) name = name[2..];
+        if (name.StartsWith("m_", StringComparison.Ordinal) && name.Length > 2) name = name[2..];
         else if (name.StartsWith('_') && name.Length > 1) name = name[1..];
 
         var sb = new System.Text.StringBuilder(name.Length + 4);
-        sb.Append(char.ToUpper(name[0]));
+        sb.Append(char.ToUpperInvariant(name[0]));
         for (int i = 1; i < name.Length; i++)
         {
             if (char.IsUpper(name[i]) && i > 0 && !char.IsUpper(name[i - 1]))
@@ -1206,7 +1207,7 @@ public static class PropertyGridRenderer
     private static double ConvertToDouble(object? value)
     {
         if (value == null) return 0;
-        try { return Convert.ToDouble(value); }
+        try { return Convert.ToDouble(value, CultureInfo.InvariantCulture); }
         catch { return 0; }
     }
 
@@ -1225,7 +1226,7 @@ public static class PropertyGridRenderer
             if (targetType == typeof(byte)) return (byte)Math.Clamp(Math.Round(value), 0, 255);
             if (targetType == typeof(sbyte)) return (sbyte)Math.Clamp(Math.Round(value), -128, 127);
             if (targetType == typeof(decimal)) return (decimal)value;
-            return Convert.ChangeType(value, targetType);
+            return Convert.ChangeType(value, targetType, CultureInfo.InvariantCulture);
         }
         catch { return null; }
     }

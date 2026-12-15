@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Reflection;
 
 using Prowl.Graphite.ShaderDef.Compiler;
@@ -125,7 +126,7 @@ public class PassStateTests
         {
             foreach (object value in Enum.GetValues(type))
             {
-                if (Convert.ToInt64(value) != 0)
+                if (Convert.ToInt64(value, CultureInfo.InvariantCulture) != 0)
                     return value;
             }
         }
