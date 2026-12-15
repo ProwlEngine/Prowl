@@ -273,6 +273,10 @@
   "hierarchy.enable_all": "全て有効化",
   "hierarchy.disable": "無効化",
   "hierarchy.enable": "有効化",
+  "hierarchy.pickable": "シーンビューでクリックするとこのオブジェクトを選択",
+  "hierarchy.not_pickable": "シーンビューでのクリックはこのオブジェクトを通り抜ける",
+  "hierarchy.make_pickable": "シーンビューで選択可能にする",
+  "hierarchy.make_not_pickable": "シーンビューで選択不可にする",
 
   "inspector.static": "静的",
   "inspector.tag": "タグ",

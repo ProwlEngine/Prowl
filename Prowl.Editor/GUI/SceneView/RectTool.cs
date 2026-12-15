@@ -4,6 +4,7 @@
 using System;
 
 using Prowl.Editor.Core;
+using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI.Gizmo;
 using Prowl.PaperUI;
@@ -138,7 +139,7 @@ public sealed class RectTool : SceneTool
         float bestDistance = float.MaxValue;
         foreach (GameObject go in scene.Objects)
         {
-            if (!go.EnabledInHierarchy || go.HideFlags.HasFlag(HideFlags.Hide)) continue;
+            if (!go.EnabledInHierarchy || go.HideFlags.HasFlag(HideFlags.Hide) || !SceneViewPanel.IsPickable(go)) continue;
             foreach (Component component in go.GetComponents())
                 if (component is IRaycastRenderer renderer && component.EnabledInHierarchy && renderer.Raycast(ray, out float distance) && distance < bestDistance)
                 {

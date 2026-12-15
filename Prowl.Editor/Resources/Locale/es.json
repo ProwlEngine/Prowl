@@ -273,6 +273,10 @@
   "hierarchy.enable_all": "Activar todo",
   "hierarchy.disable": "Desactivar",
   "hierarchy.enable": "Activar",
+  "hierarchy.pickable": "Los clics en la vista de escena seleccionan este objeto",
+  "hierarchy.not_pickable": "Los clics en la vista de escena atraviesan este objeto",
+  "hierarchy.make_pickable": "Hacer seleccionable en la vista de escena",
+  "hierarchy.make_not_pickable": "Hacer no seleccionable en la vista de escena",
 
   "inspector.static": "Estatico",
   "inspector.tag": "Etiqueta",

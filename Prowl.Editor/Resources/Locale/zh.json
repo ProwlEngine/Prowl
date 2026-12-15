@@ -273,6 +273,10 @@
   "hierarchy.enable_all": "全部启用",
   "hierarchy.disable": "禁用",
   "hierarchy.enable": "启用",
+  "hierarchy.pickable": "在场景视图中点击会选中此对象",
+  "hierarchy.not_pickable": "在场景视图中点击会穿过此对象",
+  "hierarchy.make_pickable": "在场景视图中设为可选中",
+  "hierarchy.make_not_pickable": "在场景视图中设为不可选中",
 
   "inspector.static": "静态",
   "inspector.tag": "标签",

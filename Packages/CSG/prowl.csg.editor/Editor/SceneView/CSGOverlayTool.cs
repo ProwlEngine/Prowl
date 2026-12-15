@@ -115,7 +115,7 @@ public sealed class CSGOverlayTool : SceneTool
     public override Float3? SurfaceUnder(SceneToolContext ctx, Ray ray)
     {
         CSGModel? model = CSGSelection.ActiveModel();
-        return model.IsValid() && CSGSelection.PickBrush(model!, CSGSelection.BrushesIn(model!), ray, out _, out float distance)
+        return model.IsValid() && CSGSelection.PickBrush(model!, CSGSelection.BrushesIn(model!), ray, selecting: false, out _, out float distance)
             ? ray.Origin + ray.Direction * distance : null;
     }
 
@@ -128,7 +128,7 @@ public sealed class CSGOverlayTool : SceneTool
         CSGModel? model = CSGSelection.ActiveModel();
         if (!(CSGEditMode.Is(CSGMode.Select) || CSGEditMode.Is(CSGMode.Edit)) || model.IsNotValid()) return true;
 
-        if (CSGSelection.PickBrush(model!, CSGSelection.BrushesIn(model!), ray, out CSGBrush brush, out _)
+        if (CSGSelection.PickBrush(model!, CSGSelection.BrushesIn(model!), ray, selecting: true, out CSGBrush brush, out _)
             && !Selection.IsSelected(brush.GameObject))
             Selection.Select(brush.GameObject);
         return true;

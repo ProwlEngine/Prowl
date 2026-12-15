@@ -385,6 +385,8 @@ public class HierarchyPanel : DockPanel
                                 .Alignment(TextAlignment.MiddleLeft);
                         }
 
+                        PickableSwitch(paper, font, go);
+
                         // Visibility eye
                         paper.Box("hier_vis")
                             .Width(18).Height(EditorTheme.RowHeight)
@@ -596,6 +598,51 @@ public class HierarchyPanel : DockPanel
     private static string NodeId(string sectionKey, Guid identifier) => $"{sectionKey}/{identifier}";
 
     private static bool IsHidden(GameObject go) => (go.HideFlags & (HideFlags.Hide | HideFlags.HideAndDontSave)) != 0;
+
+    // Row switch for scene view pickability. Faded when locked only by a parent.
+    private static void PickableSwitch(Paper paper, Scribe.FontFile font, GameObject go)
+    {
+        (bool off, bool own) = PickableState(go);
+        Color color = !off ? EditorTheme.Ink400 : own ? EditorTheme.Ink300 : Color.FromArgb(120, EditorTheme.Ink300);
+        paper.Box("hier_pick")
+            .Width(18).Height(EditorTheme.RowHeight)
+            .Text(off ? EditorIcons.Ban : EditorIcons.ArrowPointer, font)
+            .TextColor(color)
+            .FontSize(9f).Alignment(TextAlignment.MiddleCenter)
+            .Tooltip(Loc.Get(off ? "hierarchy.not_pickable" : "hierarchy.pickable"))
+            .StopEventPropagation()
+            .OnClick(go, static (g, _) => SetPickable([g], pickable: PickableState(g).Off));
+    }
+
+    // Whether picking is off for the object, and whether its own flag turns it off rather than only a parent's.
+    internal static (bool Off, bool Own) PickableState(GameObject go)
+    {
+        bool own = (go.HideFlags & HideFlags.NotPickable) != 0;
+        return (own || (go.Parent.IsValid() && go.Parent.HasHideFlagsInHierarchy(HideFlags.NotPickable)), own);
+    }
+
+    // Locking sets NotPickable on each target. Unlocking clears it on the target and every parent, so the object really becomes pickable again.
+    internal static void SetPickable(List<GameObject> targets, bool pickable)
+    {
+        var flips = new List<GameObject>();
+        foreach (GameObject go in targets)
+        {
+            if (go.IsNotValid()) continue;
+            if (!pickable)
+            {
+                if ((go.HideFlags & HideFlags.NotPickable) == 0 && !flips.Contains(go)) flips.Add(go);
+            }
+            else
+            {
+                for (GameObject? g = go; g.IsValid(); g = g.Parent)
+                    if ((g.HideFlags & HideFlags.NotPickable) != 0 && !flips.Contains(g)) flips.Add(g);
+            }
+        }
+        if (flips.Count == 0) return;
+        Undo.RecordObjects(flips, "Toggle Pickable");
+        foreach (GameObject go in flips)
+            go.HideFlags = pickable ? go.HideFlags & ~HideFlags.NotPickable : go.HideFlags | HideFlags.NotPickable;
+    }
 
     // The row a node shows on, counting only rows whose parents are expanded. -1 when none matches.
     private int VisibleRowOf(List<TreeNode> nodes, Func<TreeNode, bool> match)
@@ -1114,6 +1161,12 @@ public class HierarchyPanel : DockPanel
                 clickedItem.Enabled = !clickedItem.Enabled;
             }, icon: clickedItem.Enabled ? EditorIcons.EyeSlash : EditorIcons.Eye);
         }
+
+        List<GameObject> flagTargets = multiSelect ? selectedGOs : [clickedItem];
+        bool anyPickable = flagTargets.Any(g => !PickableState(g).Off);
+        builder.Item(Loc.Get(anyPickable ? "hierarchy.make_not_pickable" : "hierarchy.make_pickable"),
+            () => SetPickable(flagTargets, pickable: !anyPickable),
+            icon: anyPickable ? EditorIcons.Ban : EditorIcons.ArrowPointer);
 
         builder.Separator();
 

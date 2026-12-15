@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using Prowl.Editor.Core;
+using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.GUI.SceneView;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
@@ -929,6 +930,52 @@ public class UndoTests : EditorTestHarness
 
         Assert.False(EditorSceneManager.ActiveScene.IsDirty);
         Assert.True(Undo.CanUndo);
+    }
+
+    [Fact]
+    public void NotPickableToggle_UndoesAndMarksTheSceneDirty()
+    {
+        Scene scene = OpenScene();
+        GameObject go = Add(scene, "Floor");
+
+        Undo.RecordObject(go, "Toggle Pickable");
+        go.HideFlags ^= HideFlags.NotPickable;
+        Undo.FlushUndoRecordObjects();
+        Assert.True(EditorSceneManager.ActiveScene.IsDirty);
+
+        Undo.PerformUndo();
+        Assert.Equal(HideFlags.None, go.HideFlags);
+        Undo.PerformRedo();
+        Assert.Equal(HideFlags.NotPickable, go.HideFlags);
+    }
+
+    [Fact]
+    public void MakingAChildOfALockedParentPickable_ClearsTheParentsLockInOneUndo()
+    {
+        Scene scene = OpenScene();
+        GameObject group = Add(scene, "Group");
+        GameObject child = Add(scene, "Child", group);
+        group.HideFlags = HideFlags.NotPickable;
+
+        Assert.Equal((true, false), HierarchyPanel.PickableState(child));
+        HierarchyPanel.SetPickable([child], pickable: true);
+        Undo.FlushUndoRecordObjects();
+        Assert.Equal(HideFlags.None, group.HideFlags);
+        Assert.Equal(HideFlags.None, child.HideFlags);
+
+        Undo.PerformUndo();
+        Assert.Equal(HideFlags.NotPickable, group.HideFlags);
+    }
+
+    [Fact]
+    public void SetPickable_IgnoresDuplicateTargets()
+    {
+        Scene scene = OpenScene();
+        GameObject go = Add(scene, "Floor");
+
+        HierarchyPanel.SetPickable([go, go], pickable: false);
+        Undo.FlushUndoRecordObjects();
+        Assert.Equal(HideFlags.NotPickable, go.HideFlags);
     }
 
     [Fact]

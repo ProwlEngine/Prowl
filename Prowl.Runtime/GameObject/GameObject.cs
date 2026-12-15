@@ -95,6 +95,14 @@ public partial class GameObject : EngineObject, ISerializable
 
     private HideFlags _hideFlags = HideFlags.None;
 
+    /// <summary>Whether this GameObject or one of its parents has any of <paramref name="flags"/>.</summary>
+    public bool HasHideFlagsInHierarchy(HideFlags flags)
+    {
+        for (GameObject? go = this; go.IsValid(); go = go.Parent)
+            if ((go._hideFlags & flags) != 0) return true;
+        return false;
+    }
+
     /// <summary> Gets whether or not this gameobject is enabled explicitly </summary>
     public bool Enabled
     {

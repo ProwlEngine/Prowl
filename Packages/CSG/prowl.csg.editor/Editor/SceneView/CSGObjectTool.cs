@@ -88,7 +88,7 @@ public sealed class CSGObjectTool : SceneTool
 
         if (TickMarquee(ctx)) return;
 
-        if (!CSGSelection.PickBrush(model, _brushes, handles.MouseRay, out CSGBrush hit, out float distance))
+        if (!CSGSelection.PickBrush(model, _brushes, handles.MouseRay, selecting: true, out CSGBrush hit, out float distance))
         {
             // Empty space starts a marquee over brushes, ahead of scene picking which would select the whole model
             ControlID empty = handles.GetControlID(MarqueeControl);
@@ -136,7 +136,7 @@ public sealed class CSGObjectTool : SceneTool
             _underClick.Clear();
             _underClick.Add(nearest);
             while (_underClick.Count < 32 && model.Raycast(handles.MouseRay, out CSGBrush behind, out _, out _,
-                       b => !CSGVisibility.IsHidden(b) && !_underClick.Contains(b)))
+                       b => CSGSelection.IsPickable(b) && !_underClick.Contains(b)))
                 _underClick.Add(behind);
             _cycle = 0;
             return nearest;
@@ -172,7 +172,7 @@ public sealed class CSGObjectTool : SceneTool
         var inside = new Dictionary<GameObject, bool>();
         foreach (CSGBrush brush in _brushes)
         {
-            if (CSGVisibility.IsHidden(brush) || !brush.IsShapeValid) continue;
+            if (!CSGSelection.IsPickable(brush) || !brush.IsShapeValid) continue;
             GameObject target = SelectionTargetFor(brush);
             inside[target] = (!inside.TryGetValue(target, out bool sofar) || sofar) && Contained(handles, brush, min, max);
         }

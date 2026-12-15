@@ -643,5 +643,7 @@ public enum HideFlags
     NotEditable = 1 << 1,
     DontSave = 1 << 2,
     HideAndDontSave = 1 << 3,
-    NoGizmos = 1 << 4
+    NoGizmos = 1 << 4,
+    /// <summary>Clicks and box selects in the scene view pass through the GameObject and everything under it.</summary>
+    NotPickable = 1 << 5
 }

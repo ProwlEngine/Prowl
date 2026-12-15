@@ -809,12 +809,20 @@ public class SceneViewPanel : DockPanel
     private const float GizmoLinePickPixels = 6f;
     private const float GizmoMinPickPixels = 8f;
 
-    internal static GameObject? PickObjectAt(Scene scene, EditorCamera camera, Float2 screenPos, Float2 panelSize, bool pickGizmos = true)
+    /// <summary>False when the object or one of its parents is marked <see cref="HideFlags.NotPickable"/>, or its section is hidden in the scene view.</summary>
+    public static bool IsPickable(GameObject go)
+        => !go.HasHideFlagsInHierarchy(HideFlags.NotPickable) && go.Section is not { HiddenInSceneView: true };
+
+    /// <summary>
+    /// The object under the cursor. A <paramref name="selecting"/> pick also takes gizmos and sees through objects
+    /// that are not pickable; a drop pick still lands on them, so a locked floor keeps receiving dropped assets.
+    /// </summary>
+    internal static GameObject? PickObjectAt(Scene scene, EditorCamera camera, Float2 screenPos, Float2 panelSize, bool selecting)
     {
         Ray ray = camera.ScreenPointToRay(screenPos, panelSize);
 
         // Icons draw over everything, geometry and UI included, so one under the cursor wins outright.
-        GizmoPick gizmo = pickGizmos && camera.ShowGizmos
+        GizmoPick gizmo = selecting && camera.ShowGizmos
             ? PickGizmo(scene.Gizmos.Hitboxes, camera.Camera, screenPos, panelSize)
             : default;
         if (gizmo.IsIcon) return gizmo.Owner;
@@ -825,6 +833,7 @@ public class SceneViewPanel : DockPanel
         foreach (GameObject go in scene.Objects.Where(o => o.EnabledInHierarchy && o.Section is not { HiddenInSceneView: true }))
         {
             if (go.HideFlags.HasFlag(HideFlags.Hide)) continue;
+            if (selecting && go.HasHideFlagsInHierarchy(HideFlags.NotPickable)) continue;
 
             foreach (Component component in go.GetComponents())
             {
@@ -863,7 +872,7 @@ public class SceneViewPanel : DockPanel
         {
             GameObject owner = hitbox.Owner;
             if (owner.IsNotValid() || !owner.EnabledInHierarchy || owner.HideFlags.HasFlag(HideFlags.Hide)) continue;
-            if (owner.Section is { HiddenInSceneView: true }) continue;
+            if (!IsPickable(owner)) continue;
 
             bool isIcon = hitbox.Kind == GizmoHitboxKind.Icon;
             if (best.IsIcon && !isIcon) continue;
@@ -1000,9 +1009,9 @@ public class SceneViewPanel : DockPanel
         // Children of one prefab resolve to the same root, which must be added or toggled once. The selected
         // level or else the outermost root: a box never drills in the way a repeated click does.
         var targets = new HashSet<GameObject>();
-        foreach (GameObject go in scene.Objects.Where(o => o.EnabledInHierarchy && o.Section is not { HiddenInSceneView: true }))
+        foreach (GameObject go in scene.Objects.Where(o => o.EnabledInHierarchy))
         {
-            if (go.HideFlags.HasFlag(HideFlags.Hide)) continue;
+            if (go.HideFlags.HasFlag(HideFlags.Hide) || !IsPickable(go)) continue;
             if (!TryGetSelectionAnchor(go, out Float3 anchor)) continue;
 
             Float2? screen = _handles.WorldToScreen(anchor);
@@ -1046,7 +1055,7 @@ public class SceneViewPanel : DockPanel
 
     private void PickObject(Scene scene, Float2 screenPos, Float2 panelSize)
     {
-        GameObject? picked = PickObjectAt(scene, _editorCamera!, screenPos, panelSize);
+        GameObject? picked = PickObjectAt(scene, _editorCamera!, screenPos, panelSize, selecting: true);
 
         if (picked.IsValid())
         {
