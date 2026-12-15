@@ -1699,12 +1699,22 @@ public class EditorAssetBackend : AssetBackend
     private static EchoSource SourceOf(AssetEntry? entry) => entry != null && ImporterOf(entry) is { } importer ? importer.Source : EchoSource.None;
 
     // One per importer type, for reading what it declares. Importing makes its own.
-    private static readonly ConcurrentDictionary<string, AssetImporter?> s_importers = new();
+    private static readonly ConcurrentDictionary<string, AssetImporter> s_importers = new();
 
     internal static void ClearImporterCache() => s_importers.Clear();
 
+    /// <summary>The importer an entry was last imported with, or null if it is not registered.</summary>
     private static AssetImporter? ImporterOf(AssetEntry entry)
-        => string.IsNullOrEmpty(entry.ImporterType) ? null : s_importers.GetOrAdd(entry.ImporterType, EditorRegistries.CreateImporterByName);
+    {
+        if (string.IsNullOrEmpty(entry.ImporterType)) return null;
+        if (s_importers.TryGetValue(entry.ImporterType, out AssetImporter? cached)) return cached;
+
+        // Only an importer that was found is kept. The loader asks from its own thread, and one that asks while a
+        // reload is rescanning the registries finds nothing, which must not outlast the rescan: the entry would read
+        // as waiting for its importer, and not import, until the next reload.
+        AssetImporter? importer = EditorRegistries.CreateImporterByName(entry.ImporterType);
+        return importer == null ? null : s_importers.GetOrAdd(entry.ImporterType, importer);
+    }
 
     /// <summary>
     /// An asset written the way its source file holds it: the asset itself and the sub-assets it carries in full,
