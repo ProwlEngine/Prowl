@@ -63,6 +63,10 @@ internal sealed class PrimitiveFormat : ISerializationFormat
             if (value.TagType < EchoType.List && Serializer.s_primitiveTypes[(int)value.TagType] == targetType)
                 return value.Value;
 
+            // Text formats with no byte array of their own hand one back as its base64 string
+            if (targetType == typeof(byte[]) && value.TagType == EchoType.String)
+                return Convert.FromBase64String(value.StringValue);
+
             return Convert.ChangeType(value.Value, targetType);
         }
         catch
