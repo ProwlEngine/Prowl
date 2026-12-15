@@ -234,17 +234,18 @@ internal sealed class LightTreeBuilder
     {
         if (_indices.Length < count)
         {
-            _indices = new int[count];
-            _scratch = new int[count];
-            _centroids = new Vector3[count];
-            _primBounds = new LightBounds[count];
+            int primCap = Math.Max(count, _indices.Length * 2);
+            _indices = new int[primCap];
+            _scratch = new int[primCap];
+            _centroids = new Vector3[primCap];
+            _primBounds = new LightBounds[primCap];
         }
 
         int maxNodes = 2 * count + 1;
-        if (_nodes.Length < maxNodes) _nodes = new BinaryNode[maxNodes];
+        if (_nodes.Length < maxNodes) _nodes = new BinaryNode[Math.Max(maxNodes, _nodes.Length * 2)];
 
         int expectedWide = count / 4 + 16;
-        if (_wide.Length < expectedWide) _wide = new LightTreeNode[expectedWide];
+        if (_wide.Length < expectedWide) _wide = new LightTreeNode[Math.Max(expectedWide, _wide.Length * 2)];
     }
 
     // ---------------------------------------------------------------- binned build
@@ -581,8 +582,9 @@ internal sealed class LightTreeBuilder
     {
         if (_codes.Length < count)
         {
-            _codes = new uint[count];
-            _codesScratch = new uint[count];
+            int codeCap = Math.Max(count, _codes.Length * 2);
+            _codes = new uint[codeCap];
+            _codesScratch = new uint[codeCap];
         }
 
         Vector3 extent = centroidBounds.Max - centroidBounds.Min;
