@@ -76,6 +76,18 @@ public static class ScriptAssemblyManager
         }
     }
 
+    /// <summary> Whether any build of the project's scripts is loaded, so the types it registers are available. </summary>
+    public static bool HasLoadedScripts
+    {
+        get
+        {
+            lock (s_scriptAssembliesLock)
+            {
+                return s_scriptAssemblies.Count > 0;
+            }
+        }
+    }
+
     /// <summary>A copy of the live script assemblies, safe to enumerate while a reload replaces them.</summary>
     private static Assembly[] ScriptAssemblySnapshot()
     {

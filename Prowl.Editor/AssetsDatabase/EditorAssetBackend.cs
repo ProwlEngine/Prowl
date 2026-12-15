@@ -38,6 +38,9 @@ public class EditorAssetBackend : AssetBackend
     private IReadOnlyList<ResourceEntry> _resources = [];
     private readonly DependencyGraph _dependencies = new();
     private AssetWatcher? _watcher;
+
+    // Whether a scan or import has held a file back for an importer that is not registered yet.
+    private bool _awaitingImporter;
     private FileSystemWatcher? _buildPropsWatcher;
 
     // Cached folder/file structure - the single source of truth the Project Panel reads instead of
@@ -167,6 +170,22 @@ public class EditorAssetBackend : AssetBackend
 
         // What FindResource resolves in play mode.
         RefreshResourcesMap();
+
+        // Files held back for an importer a script or package registers are looked at again once a compile says
+        // whether it is there.
+        ScriptAssemblyManager.CompileFinished -= OnCompileFinished;
+        ScriptAssemblyManager.CompileFinished += OnCompileFinished;
+
+        // Scanned while the project opened, before this database existed, so they could not use it until now.
+        EditorRegistries.RunPendingInitializeOnLoad();
+    }
+
+    /// <summary>Re-scans the files held back for an importer, once a compile has decided whether it is registered.</summary>
+    private void OnCompileFinished(ScriptAssemblyManager.CompileReport report)
+    {
+        if (!_awaitingImporter || Instance != this || AwaitsImporterForCompile()) return;
+        _awaitingImporter = false;
+        Refresh();
     }
 
     /// <summary>
@@ -303,6 +322,8 @@ public class EditorAssetBackend : AssetBackend
     {
         AssetEntry? entry = OwningEntry(assetId);
         if (entry == null || string.IsNullOrEmpty(entry.Path)) return false;
+        // Nothing can import it until its importer is registered, so there is nothing for the main thread to do.
+        if (AwaitsImporter(entry)) return false;
         if (entry.NeedsReimport || !File.Exists(GetCachePath(assetId))) return true;
 
         AssetImporter? importer = ImporterOf(entry);
@@ -475,11 +496,12 @@ public class EditorAssetBackend : AssetBackend
             // An entry whose importer a script or package has yet to register waits for it: importing it any
             // other way now would replace its cache with the wrong asset. A change made meanwhile still reads
             // as one once the importer is there.
-            if (!AwaitsImporter(entry)
-                && (entry.LastModifiedTicks != currentTicks
+            if (AwaitsImporter(entry))
+                _awaitingImporter = true;
+            else if (entry.LastModifiedTicks != currentTicks
                     || cacheMissing
                     || (importer != null && entry.ImporterVersion != importer.Version)
-                    || AdoptExtensionImporter(entry)))
+                    || AdoptExtensionImporter(entry))
                 entry.NeedsReimport = true;
 
             // Changed outside the editor, and the watcher hasn't reported it yet (or ever will - it is
@@ -676,7 +698,20 @@ public class EditorAssetBackend : AssetBackend
     private static bool AwaitsImporter(AssetEntry entry)
         => !string.IsNullOrEmpty(entry.ImporterType)
             && ImporterOf(entry) == null
-            && ScriptAssemblyManager.LastCompile is not { Success: true };
+            && AwaitsImporterForCompile();
+
+    /// <summary>
+    /// Whether an importer that is not registered may still arrive with the project's scripts: no compile has finished
+    /// yet, or the last one failed with no build of the scripts loaded at all. A failed compile with an earlier build
+    /// loaded leaves that build's importers registered, so one missing then is gone.
+    /// </summary>
+    private static bool AwaitsImporterForCompile()
+        => ScriptAssemblyManager.LastCompile switch
+        {
+            null => true,
+            { Success: false } => !ScriptAssemblyManager.HasLoadedScripts,
+            _ => false,
+        };
 
     /// <summary>
     /// Move a file onto a GUID of its own, rewriting its .meta and registering it. The GUID is the one
@@ -796,6 +831,7 @@ public class EditorAssetBackend : AssetBackend
         // change made meanwhile.
         if (AwaitsImporter(entry))
         {
+            _awaitingImporter = true;
             Runtime.Debug.Log($"[AssetDatabase] '{entry.Path}': not imported until {entry.ImporterType} is registered");
             entry.NeedsReimport = false;
             return false;
@@ -2730,6 +2766,7 @@ public class EditorAssetBackend : AssetBackend
 
         ClearThumbnailTextureCache();
         AssetDatabase.Loaded -= EnqueueThumbnailIfMissing;
+        ScriptAssemblyManager.CompileFinished -= OnCompileFinished;
         AssetDatabase.Reloaded -= PrefabUtility.OnAssetReloaded;
 
         // Clear the global registrations if they still point at this instance, so a torn-down
