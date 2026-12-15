@@ -262,6 +262,25 @@ public abstract class TransientAllocationTests<T> : GraphicsDeviceTestBase<T> wh
         Assert.Equal(0xDEADBEEFu, largeMap[^1]);
         GD.Unmap(largeReadback);
     }
+
+    [Fact]
+    public void StagingPool_RentsTheMostRecentlyReturnedBuffer()
+    {
+        using GraphicsDevice device = CreateIsolatedDevice(new GraphicsDeviceOptions(true));
+        VkGraphicsDevice vk = (VkGraphicsDevice)device;
+        VkBuffer surplus = vk.RentStagingBuffer(256);
+        VkBuffer active = vk.RentStagingBuffer(256);
+        vk.ReturnStagingBuffer(surplus);
+        vk.ReturnStagingBuffer(active);
+
+        // The surplus buffer has to stay unused, since the pool evicts by how long ago a buffer was returned
+        for (int i = 0; i < 3; i++)
+        {
+            VkBuffer rented = vk.RentStagingBuffer(256);
+            Assert.Same(active, rented);
+            vk.ReturnStagingBuffer(rented);
+        }
+    }
 }
 
 #if TEST_VULKAN

@@ -156,9 +156,10 @@ internal unsafe partial class VkGraphicsDevice
 
             lock (_stagingFreePoolLock)
             {
+                // Newest first, so surplus buffers of a busy size go unused and reach the front to be evicted
                 int bestIndex = -1;
                 uint bestSize = uint.MaxValue;
-                for (int i = 0; i < _stagingFreePool.Count; i++)
+                for (int i = _stagingFreePool.Count - 1; i >= 0; i--)
                 {
                     uint candidateSize = _stagingFreePool[i].SizeInBytes;
                     if (candidateSize >= sizeInBytes && candidateSize <= maxReuseSize && candidateSize < bestSize)
@@ -189,9 +190,15 @@ internal unsafe partial class VkGraphicsDevice
 
     internal void ReturnStagingBuffer(VkBuffer buffer)
     {
+        if (buffer.SizeInBytes > MaxPooledStagingBufferSize)
+        {
+            buffer.Dispose();
+            return;
+        }
+
         lock (_stagingFreePoolLock)
         {
-            if (IsDisposed || buffer.SizeInBytes > MaxPooledStagingBufferSize)
+            if (IsDisposed)
             {
                 buffer.Dispose();
                 return;

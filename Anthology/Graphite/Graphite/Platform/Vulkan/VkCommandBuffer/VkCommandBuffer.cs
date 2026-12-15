@@ -49,7 +49,7 @@ internal unsafe partial class VkCommandBuffer : CommandBuffer
         if (_cb.Handle == 0)
         {
             _cb = _gd.AllocatePrimaryCommandBuffer(_pool);
-            _lastNamed = null;
+            _lastNamed = string.Empty;
         }
         SetDebugNameIfChanged(Name);
 

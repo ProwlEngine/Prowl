@@ -89,7 +89,7 @@ internal unsafe partial class VkGraphicsDevice
                     ObjectType.CommandBuffer,
                     (ulong)commandBuffer.CommandBuffer.Handle,
                     name,
-                    "_CommandBuffer");
+                    name.Length > 0 ? "_CommandBuffer" : "");
                 break;
             case VkFramebuffer framebuffer:
                 SetDebugUtilsName(
