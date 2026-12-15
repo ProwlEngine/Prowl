@@ -13,7 +13,7 @@ internal unsafe partial class VkGraphicsDevice
     private readonly Stack<VkCommandBuffer> _freeRecordCommandBuffers = new();
     private readonly List<VkCommandBuffer> _allRecordCommandBuffers = [];
 
-    private CommandPool CreateCommandPool()
+    private CommandPool CreateCommandPool(string debugName)
     {
         CommandPoolCreateInfo poolCI = new()
         {
@@ -22,6 +22,8 @@ internal unsafe partial class VkGraphicsDevice
             QueueFamilyIndex = _graphicsQueueIndex
         };
         _vk.CreateCommandPool(_device, in poolCI, null, out CommandPool pool).CheckResult();
+        if (_debugUtilsEnabled)
+            SetDebugUtilsName(ObjectType.CommandPool, pool.Handle, debugName, "_CommandPool");
         return pool;
     }
 
@@ -77,7 +79,7 @@ internal unsafe partial class VkGraphicsDevice
             }
         }
 
-        CommandPool created = CreateCommandPool();
+        CommandPool created = CreateCommandPool("Immediate");
         cb = AllocatePrimaryCommandBuffer(created);
         return created;
     }

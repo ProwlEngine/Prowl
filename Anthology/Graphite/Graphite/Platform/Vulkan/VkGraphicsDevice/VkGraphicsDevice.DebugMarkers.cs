@@ -90,11 +90,6 @@ internal unsafe partial class VkGraphicsDevice
                     (ulong)commandBuffer.CommandBuffer.Handle,
                     name,
                     "_CommandBuffer");
-                SetDebugUtilsName(
-                    ObjectType.CommandPool,
-                    commandBuffer.CommandPool.Handle,
-                    name,
-                    "_CommandPool");
                 break;
             case VkFramebuffer framebuffer:
                 SetDebugUtilsName(

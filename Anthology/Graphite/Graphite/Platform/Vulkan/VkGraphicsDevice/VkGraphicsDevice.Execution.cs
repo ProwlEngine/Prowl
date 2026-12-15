@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Threading;
 
 using Silk.NET.Vulkan;
@@ -19,9 +20,17 @@ internal unsafe partial class VkGraphicsDevice
         public ulong CurrentExecutionId;
     }
 
+    private const uint MinStagingBufferSize = 256;
+    private const uint MaxPooledStagingBufferSize = 4 * 1024 * 1024;
+    private const ulong MaxStagingPoolBytes = 32 * 1024 * 1024;
+    private const int MaxStagingPoolEntries = 128;
+
     private SlotState[] _slots = null!;
     private readonly List<VkBuffer> _transientFreePool = [];
     private readonly object _transientFreePoolLock = new();
+    private readonly List<VkBuffer> _stagingFreePool = [];
+    private readonly object _stagingFreePoolLock = new();
+    private ulong _stagingPoolBytes;
 
     private void InitializeSlots()
     {
@@ -37,7 +46,7 @@ internal unsafe partial class VkGraphicsDevice
             _slots[i] = new SlotState
             {
                 UniformArena = new VkUniformArena(this, primary),
-                Pool = CreateCommandPool(),
+                Pool = CreateCommandPool($"Slot[{i}]"),
                 Wrappers = [],
                 QueuedCommandBuffers = [],
                 CurrentExecutionId = 0,
@@ -133,6 +142,68 @@ internal unsafe partial class VkGraphicsDevice
         return overflow;
     }
 
+    internal VkBuffer RentStagingBuffer(uint sizeInBytes)
+    {
+        uint allocSize = sizeInBytes;
+        if (sizeInBytes <= MaxPooledStagingBufferSize)
+        {
+            allocSize = Math.Max(MinStagingBufferSize, BitOperations.RoundUpToPowerOf2(sizeInBytes));
+            uint maxReuseSize = Math.Min(MaxPooledStagingBufferSize, allocSize * 2);
+
+            lock (_stagingFreePoolLock)
+            {
+                int bestIndex = -1;
+                uint bestSize = uint.MaxValue;
+                for (int i = 0; i < _stagingFreePool.Count; i++)
+                {
+                    uint candidateSize = _stagingFreePool[i].SizeInBytes;
+                    if (candidateSize >= sizeInBytes && candidateSize <= maxReuseSize && candidateSize < bestSize)
+                    {
+                        bestSize = candidateSize;
+                        bestIndex = i;
+                        if (candidateSize == allocSize)
+                            break;
+                    }
+                }
+
+                if (bestIndex >= 0)
+                {
+                    VkBuffer reused = _stagingFreePool[bestIndex];
+                    int last = _stagingFreePool.Count - 1;
+                    _stagingFreePool[bestIndex] = _stagingFreePool[last];
+                    _stagingFreePool.RemoveAt(last);
+                    _stagingPoolBytes -= reused.SizeInBytes;
+                    return reused;
+                }
+            }
+        }
+
+        return new VkBuffer(this, new BufferDescription(allocSize, BufferUsage.Staging))
+        {
+            Name = "Staging Buffer"
+        };
+    }
+
+    internal void ReturnStagingBuffer(VkBuffer buffer)
+    {
+        if (!IsDisposed && buffer.SizeInBytes <= MaxPooledStagingBufferSize)
+        {
+            lock (_stagingFreePoolLock)
+            {
+                if (!IsDisposed &&
+                    _stagingFreePool.Count < MaxStagingPoolEntries &&
+                    _stagingPoolBytes + buffer.SizeInBytes <= MaxStagingPoolBytes)
+                {
+                    _stagingFreePool.Add(buffer);
+                    _stagingPoolBytes += buffer.SizeInBytes;
+                    return;
+                }
+            }
+        }
+
+        buffer.Dispose();
+    }
+
     private void DisposeSlots()
     {
         if (_slots != null)
@@ -153,6 +224,14 @@ internal unsafe partial class VkGraphicsDevice
             foreach (VkBuffer buf in _transientFreePool)
                 buf.Dispose();
             _transientFreePool.Clear();
+        }
+
+        lock (_stagingFreePoolLock)
+        {
+            foreach (VkBuffer buf in _stagingFreePool)
+                buf.Dispose();
+            _stagingFreePool.Clear();
+            _stagingPoolBytes = 0;
         }
     }
 }

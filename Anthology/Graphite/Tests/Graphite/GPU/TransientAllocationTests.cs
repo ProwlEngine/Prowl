@@ -166,6 +166,60 @@ public abstract class TransientAllocationTests<T> : GraphicsDeviceTestBase<T> wh
         });
         device.WaitForIdle();
     }
+
+    [Fact]
+    public void UpdateBuffer_AcrossExecutions_PreservesData()
+    {
+        using DeviceBuffer target = GD.ResourceFactory.CreateBuffer(
+            new BufferDescription(4096, BufferUsage.VertexBuffer));
+        using DeviceBuffer readback = GD.ResourceFactory.CreateBuffer(
+            new BufferDescription(4096, BufferUsage.Staging));
+
+        uint[] payload = new uint[128];
+        for (uint frame = 0; frame < GD.MaxExecutingTasks * 3; frame++)
+        {
+            for (int i = 0; i < payload.Length; i++)
+                payload[i] = frame * 1000u + (uint)i;
+
+            ExecutionTask task = GD.RunTestGraph((_, cl) =>
+            {
+                cl.UpdateBuffer(target, 0, payload);
+                cl.CopyBuffer(target, 0, readback, 0, (uint)(payload.Length * sizeof(uint)));
+            });
+            GD.WaitForExecution(task);
+
+            Span<uint> map = GD.Map<uint>(readback);
+            for (int i = 0; i < payload.Length; i++)
+                Assert.Equal(payload[i], map[i]);
+            GD.Unmap(readback);
+        }
+    }
+
+    [Fact]
+    public void UpdateBuffer_OversizedPayload_PreservesData()
+    {
+        // Oversized (> 4 MB) uploads fall back to a dedicated buffer without pooling.
+        const int LargeWords = 1280 * 1024; // 5 MB
+        uint[] largePayload = new uint[LargeWords];
+        largePayload[0] = 0xCAFEBABEu;
+        largePayload[^1] = 0xDEADBEEFu;
+        using DeviceBuffer largeTarget = GD.ResourceFactory.CreateBuffer(
+            new BufferDescription((uint)(LargeWords * sizeof(uint)), BufferUsage.VertexBuffer));
+        using DeviceBuffer largeReadback = GD.ResourceFactory.CreateBuffer(
+            new BufferDescription((uint)(LargeWords * sizeof(uint)), BufferUsage.Staging));
+
+        GD.RunTestGraph((_, cl) =>
+        {
+            cl.UpdateBuffer(largeTarget, 0, largePayload);
+            cl.CopyBuffer(largeTarget, 0, largeReadback, 0, largeTarget.SizeInBytes);
+        });
+        GD.WaitForIdle();
+
+        Span<uint> largeMap = GD.Map<uint>(largeReadback);
+        Assert.Equal(0xCAFEBABEu, largeMap[0]);
+        Assert.Equal(0xDEADBEEFu, largeMap[^1]);
+        GD.Unmap(largeReadback);
+    }
 }
 
 #if TEST_VULKAN

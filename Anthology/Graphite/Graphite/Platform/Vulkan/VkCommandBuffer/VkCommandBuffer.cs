@@ -15,6 +15,7 @@ internal unsafe partial class VkCommandBuffer : CommandBuffer
 
     private bool _commandBufferBegun;
     private readonly System.Collections.Generic.List<VkBuffer> _stagingBuffers = [];
+    private string? _lastNamed;
 
     private readonly VkDescriptorBinder _descriptorBinder;
 
@@ -46,9 +47,11 @@ internal unsafe partial class VkCommandBuffer : CommandBuffer
         _usedSwapchains.Clear();
         HasEnded = false;
         if (_cb.Handle == 0)
+        {
             _cb = _gd.AllocatePrimaryCommandBuffer(_pool);
-        if (Name.Length > 0)
-            _gd.SetResourceName(this, Name);
+            _lastNamed = null;
+        }
+        SetDebugNameIfChanged(Name);
 
         CommandBufferBeginInfo beginInfo = new()
         {
@@ -100,6 +103,7 @@ internal unsafe partial class VkCommandBuffer : CommandBuffer
 
     internal void SetPool(CommandPool pool, Silk.NET.Vulkan.CommandBuffer cb)
     {
+        _lastNamed = null;
         _pool = pool;
         _cb = cb;
     }
@@ -109,34 +113,44 @@ internal unsafe partial class VkCommandBuffer : CommandBuffer
         _commandBufferBegun = false;
         HasEnded = false;
         Timer = null;
-        ReleaseStagingBuffers();
+        ReleaseStagingBuffers(returnToPool: true);
     }
 
     private VkBuffer GetFilledStagingBuffer(IntPtr source, uint sizeInBytes)
     {
-        VkBuffer staging = (VkBuffer)_gd.ResourceFactory.CreateBuffer(new BufferDescription(sizeInBytes, BufferUsage.Staging));
-        staging.Name = $"Staging Buffer (CommandBuffer {Name})";
+        VkBuffer staging = _gd.RentStagingBuffer(sizeInBytes);
         Unsafe.CopyBlock((byte*)staging.Memory.BlockMappedPointer, source.ToPointer(), sizeInBytes);
         _stagingBuffers.Add(staging);
         return staging;
     }
 
-    internal void ReleaseStagingBuffers()
+    private void ReleaseStagingBuffers(bool returnToPool)
     {
         foreach (VkBuffer buffer in _stagingBuffers)
-            buffer.Dispose();
+        {
+            if (returnToPool)
+                _gd.ReturnStagingBuffer(buffer);
+            else
+                buffer.Dispose();
+        }
         _stagingBuffers.Clear();
     }
 
-    private protected override void NameChanged(string name)
+    private protected override void NameChanged(string name) => SetDebugNameIfChanged(name);
+
+    private void SetDebugNameIfChanged(string name)
     {
-        if (_cb.Handle != 0)
-            _gd.SetResourceName(this, name);
+        if (_cb.Handle == 0 || name.Length == 0 || string.Equals(_lastNamed, name, StringComparison.Ordinal))
+            return;
+
+        _gd.SetResourceName(this, name);
+        _lastNamed = name;
     }
 
     private protected override void DisposeCore()
     {
-        ReleaseStagingBuffers();
+        // A disposed command buffer may still be in flight, so buffers retire via VkBuffer.Dispose rather than pooling immediately.
+        ReleaseStagingBuffers(returnToPool: false);
         DisposeCore_RecordFree();
     }
 }
