@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -401,15 +400,16 @@ public sealed partial class PaperDevTools
         }
 
         SectionHeader("d_h4", "STORAGE");
-        Hashtable? store = _p.DebugGetStorage(_selectedId);
+        Dictionary<string, object?>? store = _p.DebugGetStorage(_selectedId);
         if (store == null || store.Count == 0) Label("d_nostore", "(none)", s_textDim, 12, 18);
         else
         {
             int i = 0;
-            foreach (DictionaryEntry kv in store)
+            foreach (KeyValuePair<string, object?> kv in store)
             {
-                string val = kv.Value?.GetType().Name ?? "null";
-                KeyVal("sto_" + i, kv.Key?.ToString() ?? "?", val, s_textDim);
+                object? value = kv.Value is System.Runtime.CompilerServices.IStrongBox box ? box.Value : kv.Value;
+                string val = value?.GetType().Name ?? "null";
+                KeyVal("sto_" + i, kv.Key, val, s_textDim);
                 i++;
             }
         }

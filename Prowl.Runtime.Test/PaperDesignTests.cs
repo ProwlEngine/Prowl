@@ -45,8 +45,12 @@ public class PaperDesignTests : RuntimeTestBase
 
         var copy = Serializer.Deserialize<DesignNode>(Serializer.Serialize(typeof(object), node))!;
 
-        Assert.Equal(shadow.Color.ToArgb(), copy.Get<BoxShadow>(P.Shadow).Color.ToArgb());
-        Assert.Equal(gradient.Color2.ToArgb(), copy.Get<Gradient>(P.Gradient).Color2.ToArgb());
+        BoxShadow loadedShadow = copy.Get<BoxShadow>(P.Shadow);
+        Gradient loadedGradient = copy.Get<Gradient>(P.Gradient);
+        Assert.Equal(shadow.Color.ToArgb(), loadedShadow.Color.ToArgb());
+        Assert.Equal((shadow.OffsetX, shadow.OffsetY, shadow.Blur, shadow.Spread), (loadedShadow.OffsetX, loadedShadow.OffsetY, loadedShadow.Blur, loadedShadow.Spread));
+        Assert.Equal(gradient.Color2.ToArgb(), loadedGradient.Color2.ToArgb());
+        Assert.Equal((gradient.Type, gradient.X1, gradient.Y1, gradient.X2, gradient.Y2), (loadedGradient.Type, loadedGradient.X1, loadedGradient.Y1, loadedGradient.X2, loadedGradient.Y2));
     }
 
     private static Screen MakeScreen(string name)

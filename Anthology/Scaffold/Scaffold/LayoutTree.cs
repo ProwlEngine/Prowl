@@ -482,22 +482,30 @@ public sealed partial class LayoutTree
         }
     }
 
-    private static void Finite(float value, string property)
+    /// <summary>Throws if a value is NaN or infinite, naming it <c>property.side</c> when a side is given.</summary>
+    private static void Finite(float value, string property, string? side = null)
     {
         if (float.IsNaN(value) || float.IsInfinity(value))
         {
-            throw new ArgumentOutOfRangeException(property, value, $"{property} must be finite.");
+            string name = FullName(property, side);
+            throw new ArgumentOutOfRangeException(name, value, $"{name} must be finite.");
         }
     }
 
-    private static void Nonnegative(float value, string property)
+    /// <summary>Throws if a value is NaN, infinite or negative, naming it <c>property.side</c> when a side is given.</summary>
+    private static void Nonnegative(float value, string property, string? side = null)
     {
-        Finite(value, property);
+        Finite(value, property, side);
         if (value < 0)
         {
-            throw new ArgumentOutOfRangeException(property, value, $"{property} must not be negative.");
+            string name = FullName(property, side);
+            throw new ArgumentOutOfRangeException(name, value, $"{name} must not be negative.");
         }
     }
+
+    // Builds the name "{property}.{side}" for error messages, or just "{property}" if side is null.
+    // This avoids allocating a string unless a check fails.
+    private static string FullName(string property, string? side) => side == null ? property : $"{property}.{side}";
 
     private static void ValidateLength(Length length, string property)
     {
@@ -543,21 +551,21 @@ public sealed partial class LayoutTree
         Edge(edges.Bottom, "Bottom");
         void Edge(Length length, string side)
         {
-            string name = $"{property}.{side}";
             if (allowNegative)
             {
-                Finite(length.Px, name);
-                Finite(length.Pct, name);
+                Finite(length.Px, property, side);
+                Finite(length.Pct, property, side);
             }
             else
             {
-                Nonnegative(length.Px, name);
-                Nonnegative(length.Pct, name);
+                Nonnegative(length.Px, property, side);
+                Nonnegative(length.Pct, property, side);
             }
 
-            Nonnegative(length.Grow, name);
+            Nonnegative(length.Grow, property, side);
             if ((!allowGrow && length.Grow != 0) || length.AutoFactor != 0 || length.Shrink != 0)
             {
+                string name = FullName(property, side);
                 throw new ArgumentException(
                     allowGrow
                         ? $"{name} takes pixels, percentages and a grow weight."

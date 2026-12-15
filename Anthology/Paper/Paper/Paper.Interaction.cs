@@ -777,10 +777,15 @@ public partial class Paper
     private void HandleHoverEvents(int previousHoveredElementId)
     {
         // Find elements that were previously hovered but are no longer in bubble path
+        // Plain loops rather than UnionWith/ExceptWith, which enumerate the other set through
+        // IEnumerable<int> and so box its enumerator.
         HashSet<int> leftElements = _leftElementsScratch;
         leftElements.Clear();
-        leftElements.UnionWith(_wasHovered);
-        leftElements.ExceptWith(_elementsInBubblePath);
+        foreach (int id in _wasHovered)
+        {
+            if (!_elementsInBubblePath.Contains(id))
+                leftElements.Add(id);
+        }
 
         // Trigger leave events
         foreach (int leftElementId in leftElements)

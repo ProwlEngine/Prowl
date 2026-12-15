@@ -89,7 +89,7 @@ public partial class Paper
             else if (progress > dir) progress = Maths.Max(dir, progress - step);
         }
 
-        // Storing boxes the value, so a settled animation is left alone.
+        // A settled animation is left alone, saving the store.
         if (progress != stored) SetElementStorage(key, progress);
         return easing?.Invoke(progress) ?? progress;
     }

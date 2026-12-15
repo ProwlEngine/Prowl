@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -24,7 +23,8 @@ public partial class Paper
     private readonly Stack<int> _idStack = new Stack<int>();
     private readonly HashSet<int> _createdElements = [];
 
-    private readonly Dictionary<int, Hashtable> _storage = [];
+    // Per-element storage. Values of a value type sit in a StrongBox<T> that is updated in place.
+    private readonly Dictionary<int, Dictionary<string, object?>> _storage = [];
 
     // Reused across frames so the deferred-layer render doesn't allocate a dictionary + buckets
     // every frame. Buckets are pooled and returned as each layer drains.
@@ -197,6 +197,7 @@ public partial class Paper
         _idStack.Push(0);
         _createdElements.Clear();
         _builderCount = 0;
+        ReleasePooledHandlers();
 
         StartInputFrame();
 
@@ -978,6 +979,20 @@ public partial class Paper
     private readonly List<ElementBuilder> _builders = [];
     private int _builderCount;
 
+    // Stateful handlers rented for last frame's elements. Those elements are gone once a new frame
+    // begins, so the handlers go back to their pools then.
+    private readonly List<IDisposable> _pooledHandlers = [];
+
+    internal void TrackPooledHandler(IDisposable handler) => _pooledHandlers.Add(handler);
+
+    /// <summary>Returns every stateful handler rented during the previous frame to its pool.</summary>
+    private void ReleasePooledHandlers()
+    {
+        for (int i = 0; i < _pooledHandlers.Count; i++)
+            _pooledHandlers[i].Dispose();
+        _pooledHandlers.Clear();
+    }
+
     // Command lists handed back by element slots as they are reused, so a frame allocates none.
     private readonly Stack<List<ElementRenderCommand>> _commandLists = new Stack<List<ElementRenderCommand>>();
 
@@ -1053,54 +1068,73 @@ public partial class Paper
     /// <summary> Get a value from the current element's storage </summary>
     public T GetElementStorage<T>(string key, T defaultValue = default!) => GetElementStorage(CurrentParent, key, defaultValue);
 
-    /// <summary> Get a value from the current element's storage </summary>
+    /// <summary>Gets a value stored on an element, or a default when the element has none under that key.</summary>
+    /// <typeparam name="T">The type of the stored value.</typeparam>
+    /// <param name="el">The element the value is stored on.</param>
+    /// <param name="key">The key the value was stored under.</param>
+    /// <param name="defaultValue">The value to return when nothing is stored under <paramref name="key"/>.</param>
+    /// <returns>The stored value, or <paramref name="defaultValue"/>.</returns>
+    /// <exception cref="InvalidCastException">The stored value can't be converted to <typeparamref name="T"/>.</exception>
     public T GetElementStorage<T>(ElementHandle el, string key, T defaultValue = default!)
-    {
-        if (!_storage.TryGetValue(el.Data.ID, out Hashtable? storage))
-            return defaultValue;
+        => GetElementStorageById(el.Data.ID, key, defaultValue)!;
 
-        if (storage.ContainsKey(key))
-            return (T)storage[key]!;
-
-        return defaultValue;
-    }
-
-    /// <summary> Returns whether the specified element has a value stored for the given key. </summary>
-    public bool HasElementStorage(ElementHandle el, string key) => _storage.TryGetValue(el.Data.ID, out Hashtable? storage) && storage.ContainsKey(key);
+    /// <summary>Returns whether an element has a value stored under a key.</summary>
+    /// <param name="el">The element to look at.</param>
+    /// <param name="key">The key to look for.</param>
+    /// <returns><c>true</c> if a value is stored under <paramref name="key"/>; otherwise <c>false</c>.</returns>
+    public bool HasElementStorage(ElementHandle el, string key) => _storage.TryGetValue(el.Data.ID, out Dictionary<string, object?>? storage) && storage.ContainsKey(key);
 
     /// <summary> Set a value in the current element's storage, persisting across frames. </summary>
     public void SetElementStorage<T>(string key, T value) => SetElementStorage(CurrentParent, key, value);
-    /// <summary> Set a value in the specified element's storage, persisting across frames. </summary>
-    public void SetElementStorage<T>(ElementHandle el, string key, T value)
-    {
-        if (!_storage.TryGetValue(el.Data.ID, out Hashtable? storage))
-            _storage[el.Data.ID] = storage = [];
 
-        storage[key] = value;
-    }
+    /// <summary>Stores a value on an element, where it persists across frames for as long as the element does.</summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="el">The element to store the value on.</param>
+    /// <param name="key">The key to store the value under, replacing any value already there.</param>
+    /// <param name="value">The value to store.</param>
+    public void SetElementStorage<T>(ElementHandle el, string key, T value) => SetElementStorageById(el.Data.ID, key, value);
 
+    /// <summary>Gets a value stored on the element with an ID, or a default when there is none.</summary>
     internal T? GetElementStorageById<T>(int id, string key, T? defaultValue = default)
     {
-        if (!_storage.TryGetValue(id, out Hashtable? storage)) return defaultValue;
-        if (storage.ContainsKey(key)) return (T?)storage[key];
-        return defaultValue;
+        if (!_storage.TryGetValue(id, out Dictionary<string, object?>? storage)
+            || !storage.TryGetValue(key, out object? stored))
+            return defaultValue;
+
+        // A value type is kept in a box of its own type, so the usual read needs no unboxing.
+        if (stored is StrongBox<T> box) return box.Value;
+        if (stored is IStrongBox other) return (T?)other.Value;
+        return (T?)stored;
     }
 
+    /// <summary>Stores a value on the element with an ID, updating a value type's existing box in place.</summary>
     internal void SetElementStorageById<T>(int id, string key, T value)
     {
-        if (!_storage.TryGetValue(id, out Hashtable? storage))
+        if (!_storage.TryGetValue(id, out Dictionary<string, object?>? storage))
             _storage[id] = storage = [];
-        storage[key] = value;
+
+        if (!typeof(T).IsValueType)
+        {
+            // A caller's own StrongBox is boxed once more, so reading it back doesn't unwrap it.
+            storage[key] = value is IStrongBox ? new StrongBox<T>(value) : value;
+            return;
+        }
+
+        // Value types would box on every store, so each key keeps one box and overwrites it.
+        if (storage.TryGetValue(key, out object? stored) && stored is StrongBox<T> box)
+            box.Value = value;
+        else
+            storage[key] = new StrongBox<T>(value);
     }
 
     internal void ClearElementStorageKey(int id, string key)
     {
-        if (_storage.TryGetValue(id, out Hashtable? storage))
+        if (_storage.TryGetValue(id, out Dictionary<string, object?>? storage))
             storage.Remove(key);
     }
 
-    /// <summary>DevTools helper: the raw per-element storage table for an ID (null if none).</summary>
-    internal Hashtable? DebugGetStorage(int id) => _storage.TryGetValue(id, out Hashtable? storage) ? storage : null;
+    /// <summary>DevTools helper: the raw per-element storage table for an ID (null if none). Value types are wrapped in a <see cref="StrongBox{T}"/>.</summary>
+    internal Dictionary<string, object?>? DebugGetStorage(int id) => _storage.TryGetValue(id, out Dictionary<string, object?>? storage) ? storage : null;
 
     // A rich text element keeps its block across frames; the block decides for itself when a
     // re-parse or re-shape is actually needed.
