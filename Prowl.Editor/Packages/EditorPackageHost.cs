@@ -125,6 +125,8 @@ public sealed class EditorPackageHost : IPackageHost
             Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: EditorApplication.Instance?.SceneLoadPending == true);
         }
 
+        if (s_openRestoreSettled && Runtime.Application.IsPlaying) return;
+
         if (DateTime.UtcNow < s_nextCheck || PackageManager.Instance is not { } manager) return;
         s_nextCheck = DateTime.UtcNow.AddSeconds(1);
         // Hashing runs off the main thread; its answer is taken up a second later.
