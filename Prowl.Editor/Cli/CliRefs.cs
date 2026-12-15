@@ -406,7 +406,8 @@ public static partial class CliRefs
     {
         if (target is Asset { IsFromDatabase: true } asset)
         {
-            AssetDatabase.Refill(asset, root, ReloadReason.Reimport);
+            if (!AssetDatabase.Refill(asset, root, ReloadReason.Reimport))
+                throw new CliException($"Echo could not read the edited {asset.GetType().Name} back, so it is unchanged.");
             return;
         }
 

@@ -43,7 +43,7 @@ public sealed class FixedStructureFormat : ISerializationFormat
             }
             catch (Exception ex)
             {
-                Serializer.Logger.Error($"Failed to serialize field {cachedField.Name} in fixed structure", ex);
+                context.ReportError(SerializationErrorKind.Field, $"Failed to serialize field {cachedField.Name} in fixed structure", value, ex);
                 list.ListAdd(new EchoObject(EchoType.Null, null));
             }
         }
@@ -93,7 +93,7 @@ public sealed class FixedStructureFormat : ISerializationFormat
             }
             catch (Exception ex)
             {
-                Serializer.Logger.Error($"Failed to deserialize field {cachedField.Name} in fixed structure", ex);
+                context.ReportError(SerializationErrorKind.Field, $"Failed to deserialize field {cachedField.Name} in fixed structure", result, ex);
             }
         }
 

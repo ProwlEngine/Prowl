@@ -24,6 +24,20 @@ public sealed class Crate : Asset
     public AssetRef<Crate> Later;
 }
 
+/// <summary>An asset that can be written so that setting itself up after a read throws.</summary>
+public sealed class FragileCrate : Asset, ISerializationCallbackReceiver
+{
+    public int Size;
+    public bool ThrowOnLoad;
+
+    public void OnBeforeSerialize() { }
+
+    public void OnAfterDeserialize()
+    {
+        if (ThrowOnLoad) throw new InvalidOperationException("setup");
+    }
+}
+
 /// <summary>A component holding a crate, the way gameplay code holds an asset.</summary>
 public sealed class CrateHolder : Component
 {
@@ -524,6 +538,102 @@ public class AssetDatabaseTests : RuntimeTestBase
         Motion.Skeleton? read = clip.Skeleton;
         Assert.NotNull(read);
         Assert.Equal(2, read!.BoneCount);
+    }
+
+    [Fact]
+    public void AnAssetWhoseDeserializeThrows_Fails_RatherThanLoadingEmpty()
+    {
+        Guid id = _backend.Add(Avatar.CreateGeneric(TwoBoneSkeleton(), 0, "Rig"), "Rig.avatar");
+        _backend.Set(id, typeof(Avatar), WithUnreadableRig(), "Rig.avatar");
+
+        Avatar avatar = AssetDatabase.Load<Avatar>(id)!;
+
+        Assert.Equal(AssetState.Failed, avatar.State);
+        Assert.Null(avatar.Skeleton);
+    }
+
+    [Fact]
+    public void ALoadedAsset_KeepsItsContent_WhenItsNewContentCannotBeRead()
+    {
+        Guid id = _backend.Add(Avatar.CreateGeneric(TwoBoneSkeleton(), 0, "Rig"), "Rig.avatar");
+        Avatar avatar = AssetDatabase.Load<Avatar>(id)!;
+
+        _backend.Set(id, typeof(Avatar), WithUnreadableRig(), "Rig.avatar");
+        AssetDatabase.Refill(avatar, ReloadReason.Reimport);
+
+        Assert.True(avatar.IsLoaded);
+        Assert.Equal(2, avatar.Skeleton!.BoneCount);
+    }
+
+    [Fact]
+    public void RefillingFromATreeThatCannotBeReadWhole_KeepsTheCurrentContent()
+    {
+        Guid id = _backend.Add(Avatar.CreateGeneric(TwoBoneSkeleton(), 0, "Rig"), "Rig.avatar");
+        Avatar avatar = AssetDatabase.Load<Avatar>(id)!;
+        int reloads = 0;
+        void OnReloaded(Asset asset, ReloadReason reason) { if (asset == avatar) reloads++; }
+        AssetDatabase.Reloaded += OnReloaded;
+        try
+        {
+            Assert.False(AssetDatabase.Refill(avatar, WithUnreadableRig(), ReloadReason.Undo));
+        }
+        finally
+        {
+            AssetDatabase.Reloaded -= OnReloaded;
+        }
+
+        Assert.True(avatar.IsLoaded);
+        Assert.Equal(2, avatar.Skeleton!.BoneCount);
+        Assert.Equal(0, reloads);
+    }
+
+    [Fact]
+    public void RefillingFromATree_FillsTheAsset()
+    {
+        Guid id = AddCrate(1);
+        Crate crate = AssetDatabase.Load<Crate>(id)!;
+
+        Assert.True(AssetDatabase.Refill(crate, Serializer.Serialize(typeof(Crate), new Crate { Size = 6 }), ReloadReason.Undo));
+
+        Assert.Equal(6, crate.Size);
+    }
+
+    [Fact]
+    public void AnAssetWhoseSetupThrows_Fails()
+    {
+        Guid id = _backend.Add(new FragileCrate { Size = 3, ThrowOnLoad = true, Name = "Fragile" }, "Fragile.crate");
+
+        FragileCrate crate = AssetDatabase.Load<FragileCrate>(id)!;
+
+        Assert.Equal(AssetState.Failed, crate.State);
+    }
+
+    [Fact]
+    public void AnAssetWithOneUnreadableField_StillLoads_WithTheRest()
+    {
+        Guid id = _backend.Add(new FragileCrate { Size = 3, Name = "Fragile" }, "Fragile.crate");
+        EchoObject content = Serializer.Serialize(typeof(FragileCrate), new FragileCrate { Size = 3, Name = "Fragile" });
+        content["ThrowOnLoad"] = new EchoObject("not a bool");
+        _backend.Set(id, typeof(FragileCrate), content, "Fragile.crate");
+
+        FragileCrate crate = AssetDatabase.Load<FragileCrate>(id)!;
+
+        Assert.True(crate.IsLoaded);
+        Assert.Equal(3, crate.Size);
+        Assert.False(crate.ThrowOnLoad);
+    }
+
+    private static Motion.Skeleton TwoBoneSkeleton() => new(
+        [new Motion.StringID("Root"), new Motion.StringID("Child")],
+        [Motion.Skeleton.InvalidIndex, 0],
+        [Vector.Spatial.Transform3D.Identity, Vector.Spatial.Transform3D.Identity]);
+
+    // An avatar written as usual, then with its rig replaced by bytes that say a skeleton follows, but hold none.
+    private static EchoObject WithUnreadableRig()
+    {
+        EchoObject content = Serializer.Serialize(typeof(Avatar), Avatar.CreateGeneric(TwoBoneSkeleton(), 0, "Rig"));
+        content["Rig"] = new EchoObject(new byte[] { 1, 0xFF, 0xFF, 0xFF, 0xFF });
+        return content;
     }
 
     [Fact]

@@ -209,7 +209,8 @@ public class AudioMixerAssetEditor : AssetImporterEditor
         public void Restore()
         {
             foreach ((Guid id, Echo.EchoObject data) in Assets)
-                if (AssetDatabase.TryGetExisting(id, out Asset asset)) AssetDatabase.Refill(asset, data, ReloadReason.Undo);
+                if (AssetDatabase.TryGetExisting(id, out Asset asset) && !AssetDatabase.Refill(asset, data, ReloadReason.Undo))
+                    Debug.LogWarning($"Undo could not restore '{asset.Name}', so it was left as it is.");
         }
     }
 

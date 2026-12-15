@@ -44,7 +44,7 @@ public abstract class AssetBackend
     protected internal virtual void PrepareOnMainThread(Guid assetId) { }
 
     /// <summary>Deserializes an Echo tree into the staging copy, whatever type envelope the tree carries. False for a tree that is no object.</summary>
-    protected static bool ReadInto(EchoObject echo, Asset staging, SerializationContext context)
+    protected internal static bool ReadInto(EchoObject echo, Asset staging, SerializationContext context)
     {
         if (echo.TagType != EchoType.Compound) return false;
         Serializer.DeserializeInto(echo, staging, context);

@@ -28,6 +28,44 @@ public delegate EchoObject? SerializeOverride(object value, SerializationContext
 public delegate (bool handled, object? result) DeserializeOverride(EchoObject data, Type targetType, SerializationContext context);
 
 /// <summary>
+/// What part of a serialize or deserialize operation failed. Says what the failure left behind, so a caller can
+/// tell an object that is missing a value from one whose own reading or setup did not finish.
+/// </summary>
+public enum SerializationErrorKind
+{
+    /// <summary>
+    /// An <see cref="ISerializable"/> object's own <c>Serialize</c> or <c>Deserialize</c> threw, so it wrote or
+    /// read only part of its data.
+    /// </summary>
+    Custom,
+
+    /// <summary>
+    /// An <see cref="ISerializationCallbackReceiver"/> callback threw. Its data was read or written, but what the
+    /// callback sets up from it may not be.
+    /// </summary>
+    Callback,
+
+    /// <summary>One field or property could not be read or written, or its condition evaluated. The rest of the object was.</summary>
+    Field,
+
+    /// <summary>One element of a collection could not be read. It is left at its default, and the rest were read.</summary>
+    Element,
+
+    /// <summary>An object could not be created, so null was read in its place.</summary>
+    Instance,
+
+    /// <summary>A value could not be converted to the type it was read as, so null was read in its place.</summary>
+    Conversion,
+}
+
+/// <summary>An error a serialize or deserialize operation reported and carried on past.</summary>
+/// <param name="Kind">What part of the operation failed.</param>
+/// <param name="Message">What went wrong.</param>
+/// <param name="Target">The object being read or written when the error happened, or null if there was none yet.</param>
+/// <param name="Exception">The exception behind the error, if any.</param>
+public sealed record SerializationError(SerializationErrorKind Kind, string Message, object? Target, Exception? Exception);
+
+/// <summary>
 /// Holds the state of one serialize or deserialize operation: reference ids, deferred actions and override hooks.
 /// </summary>
 /// <remarks>
@@ -35,6 +73,7 @@ public delegate (bool handled, object? result) DeserializeOverride(EchoObject da
 /// </remarks>
 public class SerializationContext
 {
+    private List<SerializationError>? _errors;
     internal TypeMode _typeMode = TypeMode.Auto;
 
     public Dictionary<object, int> ObjectToId { get; } = [with(ReferenceEqualityComparer.Instance)];
@@ -60,6 +99,24 @@ public class SerializationContext
     /// stand in for a missing type recover the data when only a reference to it reached that caller.
     /// </summary>
     public Dictionary<int, EchoObject> UnresolvedDefinitions { get; } = [];
+
+    /// <summary>
+    /// Every error this operation reported, in order. Echo carries on past an error and keeps whatever it read or
+    /// wrote, so a caller that needs a whole object, such as one loading an asset, checks here to tell a partial
+    /// result from a complete one.
+    /// </summary>
+    public IReadOnlyList<SerializationError> Errors => _errors ?? [];
+
+    /// <summary>Records an error in <see cref="Errors"/> and logs it through <see cref="Serializer.Logger"/>.</summary>
+    /// <param name="kind">What part of the operation failed.</param>
+    /// <param name="message">What went wrong.</param>
+    /// <param name="target">The object being read or written when the error happened, or null if there was none yet.</param>
+    /// <param name="exception">The exception behind the error, if any.</param>
+    public void ReportError(SerializationErrorKind kind, string message, object? target, Exception? exception)
+    {
+        (_errors ??= []).Add(new SerializationError(kind, message, target, exception));
+        Serializer.Logger.Error(message, exception);
+    }
 
     private List<Action>? _deferredActions;
     private int _deserializeDepth;

@@ -274,8 +274,36 @@ public static class AssetDatabase
         if (backend == null) return false;
         if (mayImport && backend.NeedsMainThread(assetId)) backend.PrepareOnMainThread(assetId);
 
+        return ReadWhole(staging, context => backend.ReadContent(assetId, staging, context));
+    }
+
+    /// <summary>Runs a read into a staging asset, and says whether it read anything and left the asset whole.</summary>
+    private static bool ReadWhole(Asset staging, Func<SerializationContext, bool> read)
+    {
         var context = new SerializationContext();
-        return backend.ReadContent(assetId, staging, context);
+        if (!read(context)) return false;
+
+        // Echo carries on past an error and keeps whatever it read, and has logged it. When the asset's own reader
+        // or callback threw, the asset did not finish reading or setting itself up, so it fails rather than load as
+        // if complete. One field it could not read only leaves that field at its default, so it still loads, as
+        // does an asset with an error further down, inside an object it holds.
+        foreach (SerializationError error in context.Errors)
+            if (ReferenceEquals(error.Target, staging) &&
+                error.Kind is SerializationErrorKind.Custom or SerializationErrorKind.Callback)
+                return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Reads new content for a loaded asset into a fresh copy and moves it into the asset. When the read fails or
+    /// leaves the copy incomplete, the asset keeps its current content.
+    /// </summary>
+    private static bool FillAgain(Asset asset, Func<Asset, bool> read)
+    {
+        Asset staging = CreateShell(asset.GetType());
+        if (!read(staging)) return false;
+        asset.Fill(staging);
+        return true;
     }
 
     internal static void Publish(Asset asset, Asset staging, ReloadReason reason)
@@ -327,13 +355,11 @@ public static class AssetDatabase
         if (!(s_refilling ??= [with(ReferenceEqualityComparer.Instance)]).Add(asset)) return;
         try
         {
-            Asset staging = CreateShell(asset.GetType());
-            if (!ReadContent(asset.AssetID, staging))
+            if (!FillAgain(asset, staging => ReadContent(asset.AssetID, staging)))
             {
-                Debug.LogWarning($"Could not read {asset.GetType().Name} '{asset.Name}' again, it keeps its old content.");
+                Debug.LogWarning($"Could not read {asset.GetType().Name} '{asset.Name}' again, it keeps its current content.");
                 return;
             }
-            asset.Fill(staging);
         }
         finally
         {
@@ -356,13 +382,21 @@ public static class AssetDatabase
         asset.Load();
     }
 
-    /// <summary>Fills an asset from a tree written earlier with the asset as its root, for undo and play mode revert.</summary>
-    public static void Refill(Asset asset, EchoObject content, ReloadReason reason)
+    /// <summary>
+    /// Fills an asset from a tree written earlier with the asset as its root, for undo and play mode revert. When
+    /// the tree cannot be read whole, the asset keeps its current content; the caller reports that, since only it
+    /// knows what was lost.
+    /// </summary>
+    /// <param name="asset">The asset to fill.</param>
+    /// <param name="content">The tree to read, with the asset as its root.</param>
+    /// <param name="reason">Why the asset is filled again, passed on to <see cref="Reloaded"/>.</param>
+    /// <returns><c>true</c> if the asset now holds the tree's content; <c>false</c> if it kept its current content.</returns>
+    public static bool Refill(Asset asset, EchoObject content, ReloadReason reason)
     {
-        Asset staging = CreateShell(asset.GetType());
-        Serializer.DeserializeInto(content, staging, new SerializationContext());
-        asset.Fill(staging);
+        if (!FillAgain(asset, staging => ReadWhole(staging, context => AssetBackend.ReadInto(content, staging, context))))
+            return false;
         RaiseReloaded(asset, reason);
+        return true;
     }
 
     /// <summary>Frees an asset's payload for a GUID that no longer exists. It keeps its GUID, so references to it survive.</summary>

@@ -203,7 +203,11 @@ public static class EditorUtility
     {
         foreach ((Asset asset, MemoryCopy copy) in copies)
         {
-            try { AssetDatabase.Refill(asset, copy.Data, ReloadReason.Undo); }
+            try
+            {
+                if (!AssetDatabase.Refill(asset, copy.Data, ReloadReason.Undo))
+                    Runtime.Debug.LogWarning($"'{asset.Name}' lost its unsaved edits when play stopped, and has its saved content.");
+            }
             catch (Exception ex) { Runtime.Debug.LogException($"'{asset.Name}' lost its unsaved edits when play stopped", ex); }
         }
     }
@@ -1777,7 +1781,8 @@ public static class Undo
         {
             if (target is Asset { IsFromDatabase: true } asset)
             {
-                AssetDatabase.Refill(asset, data, ReloadReason.Undo);
+                if (!AssetDatabase.Refill(asset, data, ReloadReason.Undo))
+                    Runtime.Debug.LogWarning($"Undo could not restore '{asset.Name}', so it was left as it is.");
                 return;
             }
 
