@@ -250,6 +250,7 @@ public sealed class Ocean : Component, IRenderSync
         world.Providers.Add(_surface!);
         world.Features.Add(_surface!.DrawFeature);
         world.Features.Add(_underwater!);
+        _surface.ViewFlags = _surface.DrawFeature.ViewFlags = _underwater.ViewFlags = RenderableState.ViewFlagsFor(GameObject);
 
         _feature.WindSpeed = WindSpeed / 3.6f;
         _feature.WindDirection = (90f - WindDirection) * (MathF.PI / 180f);

@@ -793,7 +793,7 @@ internal sealed partial class FramePipeline : IDisposable
         world.World.Transients.Cull(providerView, camera.Sink);
         foreach (RenderProvider provider in world.World._providerSnapshot)
         {
-            if (!provider._enabledSnapshot || (provider.RunsOn & kind) == 0)
+            if (!provider._enabledSnapshot || (provider.RunsOn & kind) == 0 || (provider._viewFlagsSnapshot & camera.Sink._hidden) != 0)
                 continue;
             try
             {
