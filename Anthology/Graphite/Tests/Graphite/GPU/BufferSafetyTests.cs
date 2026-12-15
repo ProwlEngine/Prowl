@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 using Xunit;
 
@@ -93,6 +94,43 @@ public abstract class BufferSafetyTests<T> : GraphicsDeviceTestBase<T> where T :
         GD.WaitForIdle();
 
         Assert.Equal(NewValue, ReadUInt(secondOutput, 0));
+    }
+
+    [Fact]
+    public void UpdateBuffer_FromManyThreads_KeepsEachThreadsData()
+    {
+        const int ThreadCount = 16;
+        const int MaxWords = 16384;
+        const uint Updates = 1000;
+        uint[] results = new uint[ThreadCount];
+
+        Thread[] threads = new Thread[ThreadCount];
+        for (int t = 0; t < ThreadCount; t++)
+        {
+            int index = t;
+            threads[t] = new Thread(() =>
+            {
+                using DeviceBuffer buffer = RF.CreateBuffer(new BufferDescription(MaxWords * sizeof(uint), BufferUsage.Staging));
+                Random random = new(index);
+                for (uint i = 1; i <= Updates; i++)
+                {
+                    uint[] payload = new uint[random.Next(1, MaxWords)];
+                    Array.Fill(payload, i);
+                    GD.UpdateBuffer(buffer, 0, payload);
+                    Span<uint> map = GD.Map<uint>(buffer);
+                    if (map[0] == i && map[payload.Length - 1] == i)
+                        results[index]++;
+                    GD.Unmap(buffer);
+                }
+            });
+        }
+
+        foreach (Thread thread in threads)
+            thread.Start();
+        foreach (Thread thread in threads)
+            thread.Join();
+
+        Assert.All(results, matched => Assert.Equal(Updates, matched));
     }
 
     private uint ReadUInt(DeviceBuffer buffer, int index)
