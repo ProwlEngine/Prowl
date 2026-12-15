@@ -103,6 +103,7 @@ public abstract class BufferSafetyTests<T> : GraphicsDeviceTestBase<T> where T :
         const int MaxWords = 16384;
         const uint Updates = 1000;
         uint[] results = new uint[ThreadCount];
+        Exception?[] errors = new Exception?[ThreadCount];
 
         Thread[] threads = new Thread[ThreadCount];
         for (int t = 0; t < ThreadCount; t++)
@@ -110,17 +111,25 @@ public abstract class BufferSafetyTests<T> : GraphicsDeviceTestBase<T> where T :
             int index = t;
             threads[t] = new Thread(() =>
             {
-                using DeviceBuffer buffer = RF.CreateBuffer(new BufferDescription(MaxWords * sizeof(uint), BufferUsage.Staging));
-                Random random = new(index);
-                for (uint i = 1; i <= Updates; i++)
+                try
                 {
-                    uint[] payload = new uint[random.Next(1, MaxWords)];
-                    Array.Fill(payload, i);
-                    GD.UpdateBuffer(buffer, 0, payload);
-                    Span<uint> map = GD.Map<uint>(buffer);
-                    if (map[0] == i && map[payload.Length - 1] == i)
-                        results[index]++;
-                    GD.Unmap(buffer);
+                    using DeviceBuffer buffer = RF.CreateBuffer(new BufferDescription(MaxWords * sizeof(uint), BufferUsage.Staging));
+                    Random random = new(index);
+                    for (uint i = 1; i <= Updates; i++)
+                    {
+                        // A new array per upload on purpose: the race shows up far less often when one is reused
+                        uint[] payload = new uint[random.Next(1, MaxWords)];
+                        Array.Fill(payload, i);
+                        GD.UpdateBuffer(buffer, 0, payload);
+                        Span<uint> map = GD.Map<uint>(buffer);
+                        if (map[0] == i && map[payload.Length - 1] == i)
+                            results[index]++;
+                        GD.Unmap(buffer);
+                    }
+                }
+                catch (Exception error)
+                {
+                    errors[index] = error;
                 }
             });
         }
@@ -130,6 +139,7 @@ public abstract class BufferSafetyTests<T> : GraphicsDeviceTestBase<T> where T :
         foreach (Thread thread in threads)
             thread.Join();
 
+        Assert.All(errors, Assert.Null);
         Assert.All(results, matched => Assert.Equal(Updates, matched));
     }
 
