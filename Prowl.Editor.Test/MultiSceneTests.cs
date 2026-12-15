@@ -618,6 +618,22 @@ public class MultiSceneTests : EditorTestHarness
     }
 
     [Fact]
+    public void ShowingAnObjectOfAHiddenScene_ShowsTheScene()
+    {
+        Open(Author("A.scene", "a"));
+        OpenScene b = Additive(Author("B.scene", "b"));
+        GameObject inB = Root(b);
+
+        b.IsHiddenInSceneView = true;
+        Assert.Equal((true, false), GUI.Panels.HierarchyPanel.FlagState(inB, HideFlags.HiddenInSceneView));
+        Assert.False(GUI.Panels.HierarchyPanel.FlagState(inB, HideFlags.NotPickable).Off);
+
+        GUI.Panels.HierarchyPanel.SetFlag([inB], GUI.Panels.HierarchyPanel.s_sceneViewToggle, turnOff: false);
+        Assert.False(b.IsHiddenInSceneView);
+        Assert.False(inB.IsHiddenInSceneView);
+    }
+
+    [Fact]
     public void OpeningAListedSceneAgain_PingsItsHeader()
     {
         SceneAsset bAsset = Author("B.scene", "b");

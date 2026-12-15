@@ -88,8 +88,11 @@ public partial class GameObject : EngineObject, ISerializable
         set
         {
             if (value == _hideFlags) return;
+            bool sceneViewChanged = ((value ^ _hideFlags) & HideFlags.HiddenInSceneView) != 0;
             _hideFlags = value;
             Camera.MainCameraChanged();
+            // Renderers carry the scene view flag of every parent, so the whole subtree draws again.
+            if (sceneViewChanged) WakeRenderingTree();
         }
     }
 
@@ -102,6 +105,9 @@ public partial class GameObject : EngineObject, ISerializable
             if ((go._hideFlags & flags) != 0) return true;
         return false;
     }
+
+    /// <summary>Whether the scene view leaves this object out: its section is hidden there, or it or a parent is.</summary>
+    public bool IsHiddenInSceneView => Section is { HiddenInSceneView: true } || HasHideFlagsInHierarchy(HideFlags.HiddenInSceneView);
 
     /// <summary> Gets whether or not this gameobject is enabled explicitly </summary>
     public bool Enabled
@@ -148,6 +154,14 @@ public partial class GameObject : EngineObject, ISerializable
         if (!scene.IsValid() || scene.IsDisposed) return;
         foreach (Component component in _components)
             if (component is Rendering.IRenderSync member) scene.Rendering.Refresh(member);
+    }
+
+    /// <summary>Syncs this object's and every descendant's renderers and lights again next frame.</summary>
+    internal void WakeRenderingTree()
+    {
+        if (Scene.IsNotValid() || Scene.IsDisposed) return;
+        WakeRendering();
+        foreach (GameObject child in Children) child.WakeRenderingTree();
     }
 
     /// <summary>Has the physics world check this object's colliders before its next step.</summary>

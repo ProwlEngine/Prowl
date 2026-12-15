@@ -318,7 +318,7 @@ public static class SceneViewMenu
         float best = float.MaxValue;
         foreach (GameObject other in Scene!.Objects)
         {
-            if (IsWithin(other, go) || !other.EnabledInHierarchy) continue;
+            if (IsWithin(other, go) || !other.EnabledInHierarchy || other.IsHiddenInSceneView) continue;
             MeshRenderer renderer = other.GetComponent<MeshRenderer>();
             if (renderer.IsValid() && renderer.Raycast(ray, out float distance) && distance < best) best = distance;
         }

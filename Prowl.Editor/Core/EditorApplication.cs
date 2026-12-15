@@ -2294,7 +2294,7 @@ public partial class EditorApplication : Game
                     CollectSelectedGizmoObjects(go);
                 foreach (GameObject go in s_selectedGizmoObjects)
                 {
-                    if (go.Section is { HiddenInSceneView: true }) continue;
+                    if (go.IsHiddenInSceneView) continue;
                     foreach (Component comp in go.GetComponents())
                     {
                         if (!GizmoFilter.IsEnabled(comp.GetType())) continue;

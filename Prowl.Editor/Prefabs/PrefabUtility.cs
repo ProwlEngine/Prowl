@@ -94,6 +94,7 @@ public static partial class PrefabUtility
         SerializationContext writeContext = TreeValueContext(cleanCopy);
         EchoObject echo = Serializer.Serialize(typeof(object), cleanCopy, writeContext);
         if (echo == null) return false;
+        ClearSceneViewFlags(echo);
 
         ReportDroppedSceneReferences(writeContext, "Creating this prefab");
 
@@ -296,6 +297,7 @@ public static partial class PrefabUtility
         SerializationContext writeContext = TreeValueContext(cleanCopy);
         EchoObject echo = Serializer.Serialize(typeof(object), cleanCopy, writeContext);
         if (echo == null) return;
+        ClearSceneViewFlags(echo);
 
         ReportDroppedSceneReferences(writeContext, "Applying these overrides");
 
@@ -845,6 +847,7 @@ public static partial class PrefabUtility
 
         SerializationContext writeContext = TreeValueContext(source);
         EchoObject echo = Serializer.Serialize(typeof(object), source, writeContext);
+        if (echo != null) ClearSceneViewFlags(echo);
         string? newFileContent = echo?.WriteToString();
         if (newFileContent == null || !TryWriteFile(absolutePath, newFileContent)) return;
 
@@ -890,7 +893,6 @@ public static partial class PrefabUtility
 
             copy.SetParent(sourceParent, worldPositionStays: false);
             copy.ClearPrefabDataRecursive();
-            ClearNotPickable(copy);
 
             adopt = () => StampAsPrefabInstance(added!, copy, prefabGuid, added!.PrefabAssetId);
             return true;
@@ -2292,25 +2294,28 @@ public static partial class PrefabUtility
 
         // Strip prefab data from the clone
         StripInstanceDataForEditing(clone, source.PrefabAssetId);
-        ClearNotPickable(clone);
         return clone;
     }
 
-    // NotPickable belongs to one placement, so the asset never carries it to new instances.
-    internal static void ClearNotPickable(GameObject go)
-    {
-        go.HideFlags &= ~HideFlags.NotPickable;
-        foreach (GameObject child in go.Children) ClearNotPickable(child);
-    }
+    private const HideFlags SceneViewFlags = HideFlags.NotPickable | HideFlags.HiddenInSceneView;
 
-    // Same strip on a serialized GameObject tree, for saves that serialize live objects in place (Prefab Editing Mode).
-    internal static void ClearNotPickable(EchoObject echo)
+    // Hidden or locked in the scene view belongs to one placement, so the asset never carries it to new instances.
+    // Walks the whole Echo graph rather than only Children, since a component referencing a child writes that child's
+    // full definition under Components and leaves only a $id stub under Children.
+    internal static void ClearSceneViewFlags(EchoObject echo)
     {
-        if (echo.TagType != EchoType.Compound) return;
-        if (echo.TryGet("HideFlags", out EchoObject? flags) && flags.TagType == EchoType.Int)
-            echo["HideFlags"] = new EchoObject(flags.IntValue & ~(int)HideFlags.NotPickable);
-        if (echo.TryGet("Children", out EchoObject? children) && children.TagType == EchoType.List && children.List != null)
-            foreach (EchoObject child in children.List) ClearNotPickable(child);
+        if (echo.TagType == EchoType.Compound)
+        {
+            if (echo.TryGet("Transform", out _) && echo.TryGet("HideFlags", out EchoObject? flags) && flags.TagType == EchoType.Int)
+                echo["HideFlags"] = new EchoObject(flags.IntValue & ~(int)SceneViewFlags);
+            foreach (EchoObject value in echo.Tags.Values)
+                ClearSceneViewFlags(value);
+        }
+        else if (echo.TagType == EchoType.List && echo.List != null)
+        {
+            foreach (EchoObject item in echo.List)
+                ClearSceneViewFlags(item);
+        }
     }
 
     /// <summary>

@@ -809,9 +809,9 @@ public class SceneViewPanel : DockPanel
     private const float GizmoLinePickPixels = 6f;
     private const float GizmoMinPickPixels = 8f;
 
-    /// <summary>False when the object or one of its parents is marked <see cref="HideFlags.NotPickable"/>, or its section is hidden in the scene view.</summary>
+    /// <summary>False when the object or one of its parents is marked <see cref="HideFlags.NotPickable"/>, or the scene view hides it.</summary>
     public static bool IsPickable(GameObject go)
-        => !go.HasHideFlagsInHierarchy(HideFlags.NotPickable) && go.Section is not { HiddenInSceneView: true };
+        => !go.HasHideFlagsInHierarchy(HideFlags.NotPickable) && !go.IsHiddenInSceneView;
 
     /// <summary>
     /// The object under the cursor. A <paramref name="selecting"/> pick also takes gizmos and sees through objects
@@ -830,9 +830,9 @@ public class SceneViewPanel : DockPanel
         GameObject? bestHit = null;
         float bestDist = float.MaxValue;
 
-        foreach (GameObject go in scene.Objects.Where(o => o.EnabledInHierarchy && o.Section is not { HiddenInSceneView: true }))
+        foreach (GameObject go in scene.Objects)
         {
-            if (go.HideFlags.HasFlag(HideFlags.Hide)) continue;
+            if (!go.EnabledInHierarchy || (go.HideFlags & HideFlags.Hide) != 0 || go.IsHiddenInSceneView) continue;
             if (selecting && go.HasHideFlagsInHierarchy(HideFlags.NotPickable)) continue;
 
             foreach (Component component in go.GetComponents())
@@ -1009,9 +1009,9 @@ public class SceneViewPanel : DockPanel
         // Children of one prefab resolve to the same root, which must be added or toggled once. The selected
         // level or else the outermost root: a box never drills in the way a repeated click does.
         var targets = new HashSet<GameObject>();
-        foreach (GameObject go in scene.Objects.Where(o => o.EnabledInHierarchy))
+        foreach (GameObject go in scene.Objects)
         {
-            if (go.HideFlags.HasFlag(HideFlags.Hide) || !IsPickable(go)) continue;
+            if (!go.EnabledInHierarchy || (go.HideFlags & HideFlags.Hide) != 0 || !IsPickable(go)) continue;
             if (!TryGetSelectionAnchor(go, out Float3 anchor)) continue;
 
             Float2? screen = _handles.WorldToScreen(anchor);
@@ -1167,9 +1167,9 @@ public class SceneViewPanel : DockPanel
         float bestDist = float.MaxValue;
         Float3? best = null;
 
-        foreach (GameObject go in scene.Objects.Where(o => o.EnabledInHierarchy && o.Section is not { HiddenInSceneView: true }))
+        foreach (GameObject go in scene.Objects)
         {
-            if (go.HideFlags.HasFlag(HideFlags.Hide)) continue;
+            if (!go.EnabledInHierarchy || (go.HideFlags & HideFlags.Hide) != 0 || go.IsHiddenInSceneView) continue;
 
             MeshRenderer? meshRenderer = go.GetComponent<MeshRenderer>();
             if (meshRenderer.IsValid() && meshRenderer.EnabledInHierarchy && meshRenderer.Raycast(ray, out float dist) && dist < bestDist)

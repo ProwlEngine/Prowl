@@ -147,6 +147,27 @@ public class SceneRenderingTests : RuntimeTestBase
     }
 
     [Fact]
+    public void HidingAParentInTheSceneView_WakesAndHidesItsChildren()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject parent = CreateGameObject();
+        GameObject child = CreateGameObject();
+        scene.Add(parent);
+        child.SetParent(parent);
+        MeshRenderer renderer = Settled(scene, child);
+        Assert.Equal(RenderableFlags.None, RenderableState.ViewFlagsFor(child));
+
+        parent.HideFlags |= HideFlags.HiddenInSceneView;
+        Assert.False(scene.Rendering.IsParked(renderer));
+        Assert.Equal(RenderableFlags.SceneViewHidden, RenderableState.ViewFlagsFor(child));
+
+        // Flags that leave the scene view alone do not wake anything.
+        scene.Rendering.Settle(renderer);
+        parent.HideFlags |= HideFlags.NotPickable;
+        Assert.True(scene.Rendering.IsParked(renderer));
+    }
+
+    [Fact]
     public void ParkedRenderers_WakeWhenAnAncestorMoves()
     {
         Scene scene = CreateScene(enable: true);

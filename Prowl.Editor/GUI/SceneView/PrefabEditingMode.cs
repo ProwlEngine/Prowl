@@ -220,7 +220,7 @@ public static class PrefabEditingMode
             // it does not. The links come off the copy being written, not off the session's own objects,
             // which keep theirs for as long as the session lasts.
             Importers.ImportHelper.FlattenNestedPrefabLinks(echo, insideInstance: true);
-            PrefabUtility.ClearNotPickable(echo);
+            PrefabUtility.ClearSceneViewFlags(echo);
 
             if (Path != null && Project.Current != null)
             {

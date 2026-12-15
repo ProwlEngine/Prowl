@@ -385,18 +385,13 @@ public class HierarchyPanel : DockPanel
                                 .Alignment(TextAlignment.MiddleLeft);
                         }
 
-                        PickableSwitch(paper, font, go);
-
-                        // Visibility eye
-                        paper.Box("hier_vis")
-                            .Width(18).Height(EditorTheme.RowHeight)
-                            .Text(node.TrailingIcon ?? "", font)
-                            .TextColor(node.TrailingIconColor ?? EditorTheme.Ink400)
-                            .FontSize(9f).Alignment(TextAlignment.MiddleCenter)
-                            .StopEventPropagation()
+                        FlagSwitch(paper, font, "hier_scene_vis", go, s_sceneViewToggle);
+                        FlagSwitch(paper, font, "hier_pick", go, s_pickToggle);
+                        RowSwitch(paper, font, "hier_enabled", go.Enabled ? EditorIcons.ToggleOn : EditorIcons.ToggleOff,
+                                go.Enabled ? EditorTheme.Ink400 : EditorTheme.Ink300, go.Enabled ? "hierarchy.disable" : "hierarchy.enable")
                             .OnClick(go, (g, _) =>
                             {
-                                Undo.RecordObject(g, "Toggle Visibility");
+                                Undo.RecordObject(g, "Toggle Enabled");
                                 g.Enabled = !g.Enabled;
                             });
                     })
@@ -599,50 +594,76 @@ public class HierarchyPanel : DockPanel
 
     private static bool IsHidden(GameObject go) => (go.HideFlags & (HideFlags.Hide | HideFlags.HideAndDontSave)) != 0;
 
-    // Row switch for scene view pickability. Faded when locked only by a parent.
-    private static void PickableSwitch(Paper paper, Scribe.FontFile font, GameObject go)
+    // A hide flag the hierarchy switches per object: its row icons and tooltips while on and off, its menu text, and its undo name.
+    internal sealed record FlagToggle(HideFlags Flag, string OnIcon, string OffIcon, string OnTooltip, string OffTooltip, string SetText, string ClearText, string UndoName);
+
+    internal static readonly FlagToggle s_sceneViewToggle = new(HideFlags.HiddenInSceneView, EditorIcons.Eye, EditorIcons.EyeSlash,
+        "hierarchy.shown_in_scene_view", "hierarchy.hidden_in_scene_view", "hierarchy.hide_in_scene_view", "hierarchy.show_in_scene_view", "Toggle Scene View Visibility");
+    internal static readonly FlagToggle s_pickToggle = new(HideFlags.NotPickable, EditorIcons.ArrowPointer, EditorIcons.Ban,
+        "hierarchy.pickable", "hierarchy.not_pickable", "hierarchy.make_not_pickable", "hierarchy.make_pickable", "Toggle Pickable");
+
+    // Turns the flag off for every target, or back on for all of them when it is off for all of them already.
+    private static void FlagMenuItem(ContextBuilder builder, List<GameObject> targets, FlagToggle toggle)
     {
-        (bool off, bool own) = PickableState(go);
+        bool turnOff = targets.Any(g => !FlagState(g, toggle.Flag).Off);
+        builder.Item(Loc.Get(turnOff ? toggle.SetText : toggle.ClearText), () => SetFlag(targets, toggle, turnOff),
+            icon: turnOff ? toggle.OffIcon : toggle.OnIcon);
+    }
+
+    // A row switch for one of the flags. Off is faded when it only comes from a parent or the object's hidden scene.
+    private static void FlagSwitch(Paper paper, Scribe.FontFile font, string id, GameObject go, FlagToggle toggle)
+    {
+        (bool off, bool own) = FlagState(go, toggle.Flag);
         Color color = !off ? EditorTheme.Ink400 : own ? EditorTheme.Ink300 : Color.FromArgb(120, EditorTheme.Ink300);
-        paper.Box("hier_pick")
-            .Width(18).Height(EditorTheme.RowHeight)
-            .Text(off ? EditorIcons.Ban : EditorIcons.ArrowPointer, font)
-            .TextColor(color)
-            .FontSize(9f).Alignment(TextAlignment.MiddleCenter)
-            .Tooltip(Loc.Get(off ? "hierarchy.not_pickable" : "hierarchy.pickable"))
-            .StopEventPropagation()
-            .OnClick(go, static (g, _) => SetPickable([g], pickable: PickableState(g).Off));
+        RowSwitch(paper, font, id, off ? toggle.OffIcon : toggle.OnIcon, color, off ? toggle.OffTooltip : toggle.OnTooltip)
+            .OnClick((go, toggle), static (s, _) => SetFlag([s.go], s.toggle, !FlagState(s.go, s.toggle.Flag).Off));
     }
 
-    // Whether picking is off for the object, and whether its own flag turns it off rather than only a parent's.
-    internal static (bool Off, bool Own) PickableState(GameObject go)
+    // Whether the flag is off for the object, and whether its own setting turns it off rather than only a parent's or,
+    // for the scene view hide, its scene's.
+    internal static (bool Off, bool Own) FlagState(GameObject go, HideFlags flag)
     {
-        bool own = (go.HideFlags & HideFlags.NotPickable) != 0;
-        return (own || (go.Parent.IsValid() && go.Parent.HasHideFlagsInHierarchy(HideFlags.NotPickable)), own);
+        bool own = (go.HideFlags & flag) != 0;
+        return (own || (go.Parent.IsValid() && go.Parent.HasHideFlagsInHierarchy(flag))
+            || (flag == HideFlags.HiddenInSceneView && go.Section is { HiddenInSceneView: true }), own);
     }
 
-    // Locking sets NotPickable on each target. Unlocking clears it on the target and every parent, so the object really becomes pickable again.
-    internal static void SetPickable(List<GameObject> targets, bool pickable)
+    // Turning off sets each target's own setting. Turning on clears the flag everywhere it comes from, the target, its
+    // parents and, for the scene view hide, its scene, so the object really comes back.
+    internal static void SetFlag(List<GameObject> targets, FlagToggle toggle, bool turnOff)
     {
         var flips = new List<GameObject>();
         foreach (GameObject go in targets)
         {
             if (go.IsNotValid()) continue;
-            if (!pickable)
+            if (turnOff)
             {
-                if ((go.HideFlags & HideFlags.NotPickable) == 0 && !flips.Contains(go)) flips.Add(go);
+                if ((go.HideFlags & toggle.Flag) == 0 && !flips.Contains(go)) flips.Add(go);
             }
             else
             {
                 for (GameObject? g = go; g.IsValid(); g = g.Parent)
-                    if ((g.HideFlags & HideFlags.NotPickable) != 0 && !flips.Contains(g)) flips.Add(g);
+                    if ((g.HideFlags & toggle.Flag) != 0 && !flips.Contains(g)) flips.Add(g);
+                // A scene's hide is editor state outside Undo, like its header's
+                if (toggle.Flag == HideFlags.HiddenInSceneView && EditorSceneManager.SceneOf(go) is { IsHiddenInSceneView: true } open)
+                    open.IsHiddenInSceneView = false;
             }
         }
         if (flips.Count == 0) return;
-        Undo.RecordObjects(flips, "Toggle Pickable");
+        Undo.RecordObjects(flips, toggle.UndoName);
         foreach (GameObject go in flips)
-            go.HideFlags = pickable ? go.HideFlags & ~HideFlags.NotPickable : go.HideFlags | HideFlags.NotPickable;
+            go.HideFlags = turnOff ? go.HideFlags | toggle.Flag : go.HideFlags & ~toggle.Flag;
     }
+
+    // One of a row's trailing icon switches, ready for its click handler.
+    private static ElementBuilder RowSwitch(Paper paper, Scribe.FontFile font, string id, string icon, Color color, string tooltipKey)
+        => paper.Box(id)
+            .Width(18).Height(EditorTheme.RowHeight)
+            .Text(icon, font)
+            .TextColor(color)
+            .FontSize(9f).Alignment(TextAlignment.MiddleCenter)
+            .Tooltip(Loc.Get(tooltipKey))
+            .StopEventPropagation();
 
     // The row a node shows on, counting only rows whose parents are expanded. -1 when none matches.
     private int VisibleRowOf(List<TreeNode> nodes, Func<TreeNode, bool> match)
@@ -926,8 +947,6 @@ public class HierarchyPanel : DockPanel
         }
         node.Label = go.Name;
         node.Depth = depth;
-        node.TrailingIcon = go.Enabled ? EditorIcons.Eye : EditorIcons.EyeSlash;
-        node.TrailingIconColor = go.Enabled ? EditorTheme.Ink400 : EditorTheme.Ink300;
 
         // Force expand parents of pinged nodes
         node.OverrideExpanded = _forceExpandedIds.Contains(node.Id) ? true : null;
@@ -1141,7 +1160,7 @@ public class HierarchyPanel : DockPanel
                 bool newState = !anyEnabled;
                 Undo.RecordObjects(selectedGOs, newState ? "Enable All" : "Disable All");
                 foreach (GameObject? go in selectedGOs) go.Enabled = newState;
-            }, icon: anyEnabled ? EditorIcons.EyeSlash : EditorIcons.Eye);
+            }, icon: anyEnabled ? EditorIcons.ToggleOff : EditorIcons.ToggleOn);
         }
         else
         {
@@ -1157,16 +1176,14 @@ public class HierarchyPanel : DockPanel
             builder.Separator();
             builder.Item(clickedItem.Enabled ? Loc.Get("hierarchy.disable") : Loc.Get("hierarchy.enable"), () =>
             {
-                Undo.RecordObject(clickedItem, "Toggle Visibility");
+                Undo.RecordObject(clickedItem, "Toggle Enabled");
                 clickedItem.Enabled = !clickedItem.Enabled;
-            }, icon: clickedItem.Enabled ? EditorIcons.EyeSlash : EditorIcons.Eye);
+            }, icon: clickedItem.Enabled ? EditorIcons.ToggleOff : EditorIcons.ToggleOn);
         }
 
         List<GameObject> flagTargets = multiSelect ? selectedGOs : [clickedItem];
-        bool anyPickable = flagTargets.Any(g => !PickableState(g).Off);
-        builder.Item(Loc.Get(anyPickable ? "hierarchy.make_not_pickable" : "hierarchy.make_pickable"),
-            () => SetPickable(flagTargets, pickable: !anyPickable),
-            icon: anyPickable ? EditorIcons.Ban : EditorIcons.ArrowPointer);
+        FlagMenuItem(builder, flagTargets, s_sceneViewToggle);
+        FlagMenuItem(builder, flagTargets, s_pickToggle);
 
         builder.Separator();
 

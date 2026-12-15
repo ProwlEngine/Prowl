@@ -255,6 +255,8 @@
   "hierarchy.select_scene_asset": "Seleziona asset della scena",
   "hierarchy.hide_in_scene_view": "Nascondi nella vista scena",
   "hierarchy.show_in_scene_view": "Mostra nella vista scena",
+  "hierarchy.shown_in_scene_view": "Visibile nella vista scena",
+  "hierarchy.hidden_in_scene_view": "Nascosto nella vista scena, ancora visibile nel gioco",
   "hierarchy.scene_refused": "Scena non modificata",
   "hierarchy.reference_refused": "Riferimento non impostato",
   "hierarchy.reference_crosses": "'{{name}}' si trova nella scena '{{scene}}', e un riferimento tra scene non viene mai salvato.",
