@@ -630,7 +630,7 @@ namespace Prowl.Quill.External
                 }
             }
 
-            private static Real SignedArea(ContourVertex[] vertices)
+            private static Real SignedArea(Span<ContourVertex> vertices)
             {
                 Real area = 0.0f;
 
@@ -646,12 +646,12 @@ namespace Prowl.Quill.External
                 return 0.5f * area;
             }
 
-            public void AddContour(ContourVertex[] vertices)
+            public void AddContour(Span<ContourVertex> vertices)
             {
                 AddContour(vertices, ContourOrientation.Original);
             }
 
-            public void AddContour(ContourVertex[] vertices, ContourOrientation forceOrientation)
+            public void AddContour(Span<ContourVertex> vertices, ContourOrientation forceOrientation)
             {
                 if (_mesh == null)
                 {
