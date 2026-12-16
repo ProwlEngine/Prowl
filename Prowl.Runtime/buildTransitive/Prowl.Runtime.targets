@@ -5,6 +5,11 @@
   </PropertyGroup>
   <Import Project="Prowl.Registration.targets" />
 
+  <!-- The package's third-party license notices have to ship beside any app built on it. -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
   <Target Name="ProwlEnablePackages">
     <ItemGroup>
       <_ProwlUnknown Include="@(ProwlPackage)" Exclude="@(_ProwlBundled)" />
