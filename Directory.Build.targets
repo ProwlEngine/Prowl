@@ -19,6 +19,7 @@
 
      <ItemGroup Condition="'$(PackageId)' != ''">
           <None Include="$(MSBuildProjectDirectory)/../README.md" Pack="true" PackagePath="\" Condition="Exists('$(MSBuildProjectDirectory)/../README.md')" />
+          <None Include="$(MSBuildThisFileDirectory)THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
      </ItemGroup>
 
      <!-- Debug builds of a multi-targeted library only compile $(ProwlTestTargetFramework), the framework the

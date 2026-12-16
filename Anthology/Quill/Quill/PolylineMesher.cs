@@ -5,7 +5,8 @@ using Prowl.Vector;
 
 using Math = System.Math;
 
-// Based on the work by thedmd in his AddPolyline() implementation for Dear ImGui.
+// Based on the work by thedmd in his AddPolyline() implementation for Dear ImGui (https://github.com/ocornut/imgui).
+// Dear ImGui is Copyright (c) 2014-2026 Omar Cornut, MIT License. See THIRD-PARTY-NOTICES.md in the project root.
 
 namespace Prowl.Quill;
 

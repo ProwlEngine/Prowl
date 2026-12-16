@@ -12,7 +12,8 @@
 
 uniform int _TonemapOperator;
 
-// ACES fitted, row major as written
+// ACES fitted, row major as written. Stephen Hill's fit, from BakingLab's ACES.hlsl
+// (https://github.com/TheRealMJP/BakingLab), Copyright (c) 2016 MJP, MIT License. See THIRD-PARTY-NOTICES.md.
 const mat3 ACESInputMat = mat3(
     0.59719, 0.35458, 0.04823,
     0.07600, 0.90834, 0.01566,
@@ -37,6 +38,8 @@ vec3 Aces(vec3 color)
     return color * ACESOutputMat;
 }
 
+// AgX after Benjamin Wrensch's minimal implementation (https://iolite-engine.com/blog_posts/minimal_agx_implementation),
+// Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch), MIT License. See THIRD-PARTY-NOTICES.md.
 const mat3 agxTransform = mat3(
     0.842479062253094, 0.0423282422610123, 0.0423756549057051,
     0.0784335999999992, 0.878468636469772, 0.0784336,

@@ -1,3 +1,10 @@
+// This file is part of the Prowl Game Engine.
+// Derived from spirv-opt in SPIRV-Tools (https://github.com/KhronosGroup/SPIRV-Tools): fold.cpp, constants.cpp, const_folding_rules.cpp and folding_rules.cpp.
+// Copyright (c) 2017 Google Inc.
+// Copyright (c) 2018 Google LLC
+// Licensed under the Apache License, Version 2.0. See THIRD-PARTY-NOTICES.md in the project root.
+// Modified for Prowl: translated to C# and adapted to Prism's SPIR-V module.
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
