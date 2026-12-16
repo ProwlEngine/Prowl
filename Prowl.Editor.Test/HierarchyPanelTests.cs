@@ -137,4 +137,47 @@ public class HierarchyPanelTests : EditorTestHarness
         world.Create("shown", root);
         Assert.True(Build().Single(node => ReferenceEquals(node.UserData, root)).HasChildren);
     }
+
+    [Fact]
+    public void CollapsedParent_SkipsDescendants_AndKeepsAccurateChildArrow()
+    {
+        OpenScene scene = Open(Author("A.scene", "a"));
+        Scene world = EditorSceneManager.EditWorld;
+        GameObject root = Assert.Single(scene.Section!.Roots);
+        GameObject child = world.Create("child", root);
+        world.Create("grandchild", child);
+
+        GameObject hiddenOnlyRoot = world.Create(scene.Section!, "hiddenOnlyRoot");
+        world.Create("hiddenChild", hiddenOnlyRoot).HideFlags = HideFlags.Hide;
+
+        Assert.Equal(4, Build().Count(node => node.UserData is GameObject));
+
+        _panel._expandState[HierarchyPanel.NodeId(root)] = false;
+        _panel._expandState[HierarchyPanel.NodeId(hiddenOnlyRoot)] = false;
+
+        List<TreeNode> collapsedObjects = [.. Build().Where(node => node.UserData is GameObject)];
+        Assert.Equal(2, collapsedObjects.Count);
+        Assert.True(collapsedObjects.Single(node => ReferenceEquals(node.UserData, root)).HasChildren);
+        Assert.False(collapsedObjects.Single(node => ReferenceEquals(node.UserData, hiddenOnlyRoot)).HasChildren);
+
+        _panel._expandState[HierarchyPanel.NodeId(root)] = true;
+        Assert.Equal(4, Build().Count(node => node.UserData is GameObject));
+    }
+
+    [Fact]
+    public void CollapsedSceneHeader_SkipsRoots_AndKeepsAccurateChildArrow()
+    {
+        OpenScene scene = Open(Author("A.scene", "a"));
+        GameObject root = Assert.Single(scene.Section!.Roots);
+
+        string headerId = Build()[0].Id;
+        _panel._expandState[headerId] = false;
+
+        TreeNode collapsedHeader = Assert.Single(Build());
+        Assert.True(collapsedHeader.HasChildren);
+
+        root.HideFlags = HideFlags.Hide;
+        TreeNode emptyHeader = Assert.Single(Build());
+        Assert.False(emptyHeader.HasChildren);
+    }
 }

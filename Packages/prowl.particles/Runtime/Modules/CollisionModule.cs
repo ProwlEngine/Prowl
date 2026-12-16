@@ -120,12 +120,12 @@ public class CollisionModule : ParticleSystemModule
 
     // Surfaces are cached per cell and per direction of travel, so a miss found by a particle moving one
     // way is never reused for a particle moving another way through the same cell.
-    private readonly Dictionary<(int, int, int, int), CachedSurface> _cache = [];
+    [NotHeld] private readonly Dictionary<(int, int, int, int), CachedSurface> _cache = [];
     private long _queryFrame = -1;
     private int _queriesLeft;
 
     // Where the collision planes sit in the world, read once per step rather than for every particle.
-    [NonSerialized] private List<(Float3 Point, Float3 Normal, Transform Transform)>? _planes;
+    [NonSerialized, NotHeld] private List<(Float3 Point, Float3 Normal, Transform Transform)>? _planes;
 
     /// <summary>Reads where the collision planes are. Called before particles step.</summary>
     internal void BeginStep()

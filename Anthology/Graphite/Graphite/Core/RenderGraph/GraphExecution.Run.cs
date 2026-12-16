@@ -106,6 +106,11 @@ internal sealed partial class GraphExecution
                 profiler?.EndPass(passInfo, passCommands?.Stats ?? default);
             throw;
         }
+        finally
+        {
+            if (passCommands != null)
+                passCommands.GraphStates = null;
+        }
     }
 
     private void BindPass(CommandBuffer cmd, FramePass pass, int index)

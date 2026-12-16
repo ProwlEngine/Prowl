@@ -38,6 +38,9 @@ public class EditorAssetBackend : AssetBackend
     private IReadOnlyList<ResourceEntry> _resources = [];
     private readonly DependencyGraph _dependencies = new();
     private AssetWatcher? _watcher;
+
+    // Whether a scan or import has held a file back for an importer that is not registered yet.
+    private bool _awaitingImporter;
     private FileSystemWatcher? _buildPropsWatcher;
 
     // Cached folder/file structure - the single source of truth the Project Panel reads instead of
@@ -167,6 +170,18 @@ public class EditorAssetBackend : AssetBackend
 
         // What FindResource resolves in play mode.
         RefreshResourcesMap();
+
+        // Files held back for an importer a script or package registers are looked at again once new code loads.
+        ScriptAssemblyManager.CompileFinished -= OnCompileFinished;
+        ScriptAssemblyManager.CompileFinished += OnCompileFinished;
+    }
+
+    /// <summary>Re-scans the files held back for an importer once new code has loaded, which may have registered it.</summary>
+    private void OnCompileFinished(ScriptAssemblyManager.CompileReport report)
+    {
+        if (!report.Reloaded || !_awaitingImporter || Instance != this) return;
+        _awaitingImporter = false;
+        Refresh();
     }
 
     /// <summary>
@@ -303,6 +318,8 @@ public class EditorAssetBackend : AssetBackend
     {
         AssetEntry? entry = OwningEntry(assetId);
         if (entry == null || string.IsNullOrEmpty(entry.Path)) return false;
+        // Nothing can import it until its importer is registered, so there is nothing for the main thread to do.
+        if (HasUnregisteredImporter(entry)) return false;
         if (entry.NeedsReimport || !File.Exists(GetCachePath(assetId))) return true;
 
         AssetImporter? importer = ImporterOf(entry);
@@ -470,18 +487,31 @@ public class EditorAssetBackend : AssetBackend
             // for a recompile.
             bool cacheMissing = entry.MainAssetTypeName != null && !File.Exists(GetCachePath(existingGuid));
 
-            // Reimport if the file changed, its cache is missing, OR the importer's version was
-            // bumped (a new editor build with changed import logic must re-run stale caches).
-            if (entry.LastModifiedTicks != currentTicks
-                || cacheMissing
-                || (importer != null && entry.ImporterVersion != importer.Version)
-                || AdoptExtensionImporter(entry))
-                entry.NeedsReimport = true;
+            // An entry whose importer is not registered waits for it: importing it any other way now would replace
+            // its cache with the wrong asset. Its ticks are left alone, so a change made meanwhile still reads as one
+            // once the importer is there.
+            AssetImporter? entryImporter = ImporterOf(entry);
+            if (entryImporter == null && !string.IsNullOrEmpty(entry.ImporterType))
+            {
+                _awaitingImporter = true;
+            }
+            else
+            {
+                // Reimport if the file changed, its cache is missing, OR the version of the importer it was imported
+                // with was bumped (a new editor build or script change with changed import logic must re-run stale
+                // caches). That is the entry's own importer, not its extension's: when nothing changed, an importer
+                // that registers as the editor starts reads as the same one, at the same version.
+                if (entry.LastModifiedTicks != currentTicks
+                    || cacheMissing
+                    || (entryImporter != null && entry.ImporterVersion != entryImporter.Version)
+                    || AdoptExtensionImporter(entry))
+                    entry.NeedsReimport = true;
 
-            // Changed outside the editor, and the watcher hasn't reported it yet (or ever will - it is
-            // best-effort). Zero ticks means a failed import cleared them, not that the file changed.
-            if (entry.LastModifiedTicks != 0 && entry.LastModifiedTicks != currentTicks)
-                entry.SourceChangedOnDisk = true;
+                // Changed outside the editor, and the watcher hasn't reported it yet (or ever will - it is
+                // best-effort). Zero ticks means a failed import cleared them, not that the file changed.
+                if (entry.LastModifiedTicks != 0 && entry.LastModifiedTicks != currentTicks)
+                    entry.SourceChangedOnDisk = true;
+            }
 
             // Update GUID if meta was regenerated with different GUID
             if (meta.Guid != existingGuid)
@@ -665,6 +695,14 @@ public class EditorAssetBackend : AssetBackend
     }
 
     /// <summary>
+    /// Whether the importer an entry was last imported with is not registered. It may only be missing until the
+    /// project's scripts and packages load, or it may be gone; nothing here can tell which, so such an entry is left as
+    /// it is until its importer comes back or the user reimports it.
+    /// </summary>
+    private static bool HasUnregisteredImporter(AssetEntry entry)
+        => !string.IsNullOrEmpty(entry.ImporterType) && ImporterOf(entry) == null;
+
+    /// <summary>
     /// Move a file onto a GUID of its own, rewriting its .meta and registering it. The GUID is the one
     /// <see cref="NewGuidFor"/> gives, so machines that find the same committed copy give it the same one.
     /// </summary>
@@ -751,11 +789,15 @@ public class EditorAssetBackend : AssetBackend
         GC.Collect();
     }
 
-    // Main thread only. The loader reads cache files from its own thread, which _cacheFileLock keeps apart from the
-    // import replacing them.
-    private bool RunImport(AssetEntry entry)
+    /// <summary>
+    /// Imports an entry. <paramref name="requested"/> marks an import the user asked for, which is the only kind that
+    /// may move an entry whose importer is not registered onto its extension's importer.
+    /// </summary>
+    private bool RunImport(AssetEntry entry, bool requested = false)
     {
-        bool imported = RunImportCore(entry);
+        // Main thread only. The loader reads cache files from its own thread, which _cacheFileLock keeps apart from the
+        // import replacing them.
+        bool imported = RunImportCore(entry, requested);
 
         // Every add and every reimport funnels through here, so this is the one place the shader
         // catalog has to react to a declaration having possibly changed.
@@ -769,7 +811,7 @@ public class EditorAssetBackend : AssetBackend
         return imported;
     }
 
-    private bool RunImportCore(AssetEntry entry)
+    private bool RunImportCore(AssetEntry entry, bool requested)
     {
         string absolutePath = _project.GetAbsolutePath(entry.Path);
         if (!File.Exists(absolutePath))
@@ -778,13 +820,23 @@ public class EditorAssetBackend : AssetBackend
             return false;
         }
 
+        // An importer that is not registered may only be missing until the scripts or packages that register it load,
+        // so nothing decides on its own that it is gone. The entry keeps its cache and the source's ticks, so the next
+        // scan once the importer is there still sees a change made meanwhile.
+        if (!requested && HasUnregisteredImporter(entry))
+        {
+            _awaitingImporter = true;
+            Runtime.Debug.Log($"[AssetDatabase] '{entry.Path}': not imported until {entry.ImporterType} is registered");
+            entry.NeedsReimport = false;
+            return false;
+        }
+
         try
         {
             AdoptExtensionImporter(entry);
 
-            // If the entry's ImporterType doesn't resolve (stale entry from before an
-            // importer was registered), retry with the extension-based lookup. Common
-            // case: asset created before its importer existed -> stuck on DefaultImporter.
+            // A reimport the user asked for, of an entry whose importer is not registered: fall back to the
+            // extension-based lookup.
             AssetImporter? resolved = EditorRegistries.CreateImporterByName(entry.ImporterType);
             if (resolved == null)
             {
@@ -1647,12 +1699,22 @@ public class EditorAssetBackend : AssetBackend
     private static EchoSource SourceOf(AssetEntry? entry) => entry != null && ImporterOf(entry) is { } importer ? importer.Source : EchoSource.None;
 
     // One per importer type, for reading what it declares. Importing makes its own.
-    private static readonly ConcurrentDictionary<string, AssetImporter?> s_importers = new();
+    private static readonly ConcurrentDictionary<string, AssetImporter> s_importers = new();
 
     internal static void ClearImporterCache() => s_importers.Clear();
 
+    /// <summary>The importer an entry was last imported with, or null if it is not registered.</summary>
     private static AssetImporter? ImporterOf(AssetEntry entry)
-        => string.IsNullOrEmpty(entry.ImporterType) ? null : s_importers.GetOrAdd(entry.ImporterType, EditorRegistries.CreateImporterByName);
+    {
+        if (string.IsNullOrEmpty(entry.ImporterType)) return null;
+        if (s_importers.TryGetValue(entry.ImporterType, out AssetImporter? cached)) return cached;
+
+        // Only an importer that was found is kept. The loader asks from its own thread, and one that asks while a
+        // reload is rescanning the registries finds nothing, which must not outlast the rescan: the entry would read
+        // as waiting for its importer, and not import, until the next reload.
+        AssetImporter? importer = EditorRegistries.CreateImporterByName(entry.ImporterType);
+        return importer == null ? null : s_importers.GetOrAdd(entry.ImporterType, importer);
+    }
 
     /// <summary>
     /// An asset written the way its source file holds it: the asset itself and the sub-assets it carries in full,
@@ -2239,10 +2301,24 @@ public class EditorAssetBackend : AssetBackend
         }
     }
 
-    /// <summary> Reimport an asset by GUID: clear thumbnails, run the importer, which refills every loaded object from it, and regenerate thumbnails. </summary>
-    public void Reimport(Guid guid) => Reimport(guid, ReloadReason.Reimport);
+    /// <summary>
+    /// Reimport an asset by GUID: clear thumbnails, run the importer, which refills every loaded object from it, and
+    /// regenerate thumbnails. An asset whose importer is not registered, such as one a script that has not compiled
+    /// registers, is left as it is.
+    /// </summary>
+    /// <param name="guid">The asset to reimport.</param>
+    public void Reimport(Guid guid) => Reimport(guid, ReloadReason.Reimport, replaceMissingImporter: false);
 
-    private void Reimport(Guid guid, ReloadReason reason)
+    /// <summary>
+    /// Reimport an asset by GUID, as <see cref="Reimport(Guid)"/> does, but always import it: an asset whose importer
+    /// is not registered moves onto the importer its extension maps to. Only a reimport the user asks for should do
+    /// that, since the importer may only be missing until the project's scripts compile.
+    /// </summary>
+    /// <param name="guid">The asset to reimport.</param>
+    public void ForceReimport(Guid guid) => Reimport(guid, ReloadReason.Reimport, replaceMissingImporter: true);
+
+    /// <summary>Reimports an asset, reporting the refill of its loaded objects with the given reason.</summary>
+    private void Reimport(Guid guid, ReloadReason reason, bool replaceMissingImporter = false)
     {
         if (_guidToEntry.TryGetValue(guid, out AssetEntry? entry))
         {
@@ -2258,7 +2334,7 @@ public class EditorAssetBackend : AssetBackend
 
             entry.NeedsReimport = true;
             _refillReason = reason;
-            try { RunImport(entry); }
+            try { RunImport(entry, requested: replaceMissingImporter); }
             finally { _refillReason = ReloadReason.Reimport; }
             MetadataCache.Save(_project.MetadataDbPath, _guidToEntry.Values);
             IndexVersion++;
@@ -2708,6 +2784,7 @@ public class EditorAssetBackend : AssetBackend
 
         ClearThumbnailTextureCache();
         AssetDatabase.Loaded -= EnqueueThumbnailIfMissing;
+        ScriptAssemblyManager.CompileFinished -= OnCompileFinished;
         AssetDatabase.Reloaded -= PrefabUtility.OnAssetReloaded;
 
         // Clear the global registrations if they still point at this instance, so a torn-down

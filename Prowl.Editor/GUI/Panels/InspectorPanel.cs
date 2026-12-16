@@ -600,7 +600,7 @@ public class InspectorPanel : DockPanel
         Origami.Separator(paper, "insp_sep_actions").Show();
         if (entry != null)
         {
-            Origami.Button(paper, "insp_reimport", $"{EditorIcons.ArrowsRotate}  {Loc.Get("inspector.reimport")}", () => db.Reimport(entry.Guid)).Show();
+            Origami.Button(paper, "insp_reimport", $"{EditorIcons.ArrowsRotate}  {Loc.Get("inspector.reimport")}", () => db.ForceReimport(entry.Guid)).Show();
         }
     }
 

@@ -41,6 +41,27 @@ public sealed class MetaTestImporter : AssetImporter
     public override bool Import(ImportContext ctx) => true;
 }
 
+/// <summary>An importer with a version other than <see cref="DefaultImporter"/>'s that counts its imports, for tests of when files are reimported.</summary>
+[ImporterFor(".versiontest")]
+public sealed class VersionTestImporter : AssetImporter
+{
+    /// <summary>The importer's version.</summary>
+    public const int CurrentVersion = 7;
+
+    /// <summary>How many files this importer has imported since a test last reset it.</summary>
+    public static int ImportCount;
+
+    /// <inheritdoc/>
+    public override int Version => CurrentVersion;
+
+    /// <inheritdoc/>
+    public override bool Import(ImportContext ctx)
+    {
+        ImportCount++;
+        return true;
+    }
+}
+
 /// <summary>
 /// The editor asset database: create/import/resolve, GUID stability across re-open, move/delete/rename, queries,
 /// dependency tracking, and what the new model promises about identity: one object per GUID that reimports, saves,
@@ -437,6 +458,94 @@ public class AssetDatabaseTests : EditorTestHarness
         Assert.Equal(nameof(MetaTestImporter), entry.ImporterType);
         Assert.Equal(guid, MetaFile.Read(AssetAbsolutePath("Late.metatest.meta")).Guid);
         Assert.Equal(guid, Assets.PathToGuid("Late.metatest"));
+    }
+
+    /// <summary>Tracks a file under an importer that is not registered, as a script or package importer is while the editor starts.</summary>
+    private AssetEntry TrackUnderUnregisteredImporter(string path)
+    {
+        File.WriteAllText(AssetAbsolutePath(path), "data");
+        Assets.Refresh();
+        AssetEntry entry = Assets.GetEntry(path)!;
+        entry.ImporterType = "NotYetRegisteredImporter";
+        entry.ImporterVersion = 4;
+
+        // A change on disk, so the scan has a reason to import it.
+        File.SetLastWriteTimeUtc(AssetAbsolutePath(path), DateTime.UtcNow.AddMinutes(1));
+        return entry;
+    }
+
+    // A scan can't tell an importer that scripts have yet to register from one that is gone, so it leaves the file be.
+    [Fact]
+    public void FileWhoseImporterIsNotRegistered_KeepsItWhenScanned()
+    {
+        AssetEntry entry = TrackUnderUnregisteredImporter("Waiting.awaittest");
+
+        Assets.Refresh();
+
+        Assert.Equal("NotYetRegisteredImporter", entry.ImporterType);
+        Assert.Equal(4, entry.ImporterVersion);
+        Assert.False(entry.NeedsReimport);
+    }
+
+    // A reimport the user asks for decides that the importer is gone, so the file takes its extension's importer.
+    [Fact]
+    public void FileWhoseImporterIsNotRegistered_TakesItsExtensionsImporterWhenTheUserReimportsIt()
+    {
+        AssetEntry entry = TrackUnderUnregisteredImporter("Gone.awaittest");
+
+        Assets.ForceReimport(entry.Guid);
+
+        Assert.Equal(nameof(DefaultImporter), entry.ImporterType);
+    }
+
+    // A reimport the editor makes by itself, such as after a save or a prefab update, can't tell an importer that
+    // scripts have yet to register from one that is gone either, so it leaves the file be.
+    [Fact]
+    public void FileWhoseImporterIsNotRegistered_KeepsItWhenReimportedOtherwise()
+    {
+        AssetEntry entry = TrackUnderUnregisteredImporter("Saved.awaittest");
+
+        Assets.Reimport(entry.Guid);
+
+        Assert.Equal("NotYetRegisteredImporter", entry.ImporterType);
+        Assert.Equal(4, entry.ImporterVersion);
+    }
+
+    /// <summary>Tracks a file under <see cref="VersionTestImporter"/> at the given version, though its extension maps to another importer.</summary>
+    private AssetEntry TrackUnderVersionTestImporter(string path, int version)
+    {
+        File.WriteAllText(AssetAbsolutePath(path), "data");
+        Assets.Refresh();
+        AssetEntry entry = Assets.GetEntry(path)!;
+        entry.ImporterType = nameof(VersionTestImporter);
+        entry.ImporterVersion = version;
+        VersionTestImporter.ImportCount = 0;
+        return entry;
+    }
+
+    // An importer that registers as the editor starts, unchanged since the file was imported, gives no reason to
+    // import it again, even though the file's extension maps to an importer with another version.
+    [Fact]
+    public void FileImportedByAnImporterOtherThanItsExtensions_IsNotReimportedWhenNothingChanged()
+    {
+        AssetEntry entry = TrackUnderVersionTestImporter("Unchanged.awaittest", VersionTestImporter.CurrentVersion);
+
+        Assets.Refresh();
+
+        Assert.Equal(0, VersionTestImporter.ImportCount);
+        Assert.Equal(nameof(VersionTestImporter), entry.ImporterType);
+    }
+
+    // A code change that bumps the version of the importer a file was imported with imports it again.
+    [Fact]
+    public void FileImportedByAnImporterOtherThanItsExtensions_IsReimportedWhenItsVersionChanges()
+    {
+        AssetEntry entry = TrackUnderVersionTestImporter("Bumped.awaittest", VersionTestImporter.CurrentVersion - 1);
+
+        Assets.Refresh();
+
+        Assert.Equal(1, VersionTestImporter.ImportCount);
+        Assert.Equal(VersionTestImporter.CurrentVersion, entry.ImporterVersion);
     }
 
     // Each machine that finds a file without its .meta, such as on a fresh clone, must give it the same GUID.

@@ -834,8 +834,10 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         _lastSyncedTransformVersion = Transform.Version;
 
         // Colliders on this GameObject are not watched by the world, so a rescale reaches them from here.
-        foreach (Collider collider in GameObject.GetComponents<Collider>())
-            if (collider.EnabledInHierarchy && collider.AttachedRigidbody == this) collider.RefreshPlacement();
+        List<Component> components = GameObject._components;
+        for (int i = 0; i < components.Count; i++)
+            if (components[i] is Collider { EnabledInHierarchy: true } collider && collider.AttachedRigidbody == this)
+                collider.RefreshPlacement();
     }
 
     /// <summary>
