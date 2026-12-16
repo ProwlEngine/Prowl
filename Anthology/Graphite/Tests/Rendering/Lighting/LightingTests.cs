@@ -1532,6 +1532,30 @@ public sealed partial class LightingTests : IDisposable
     }
 
     [Fact]
+    public void SampledCubes_CachesArrayUntilTargetsChange()
+    {
+        Room(new Double3(0, 0, 10), 20, _ => new Float3(0.8f, 0.5f, 0.2f));
+        _world.Add(new RenderableDesc { Mesh = _quad, Transform = Double4x4.CreateTranslation(_origin + new Double3(0, 0, QuadDepth)), LayerMask = 2 }, [Reflector()]);
+        Frame();
+        var skyOnly = _world.Reflections.SampledCubes();
+        Assert.Same(skyOnly, _world.Reflections.SampledCubes());
+
+        ReflectionProbeHandle probe = _world.AddReflectionProbe(RoomProbe(new Double3(0, 0, 10), new Float3(40, 40, 40)));
+        Frame();
+        var withProbe = _world.Reflections.SampledCubes();
+        Assert.NotSame(skyOnly, withProbe);
+        Assert.Same(withProbe, _world.Reflections.SampledCubes());
+        Assert.True(withProbe.Length > skyOnly.Length);
+
+        _world.RemoveReflectionProbe(probe);
+        Frame();
+        var afterRemove = _world.Reflections.SampledCubes();
+        Assert.NotSame(withProbe, afterRemove);
+        Assert.Equal(skyOnly.Length, afterRemove.Length);
+        Assert.Same(afterRemove, _world.Reflections.SampledCubes());
+    }
+
+    [Fact]
     public void HostBuffers_ReachShadersByName_WorldOverRenderer_AndMissingOnesAreReported()
     {
         Material material = _renderer.CreateMaterial(_renderer.LoadShader(ShaderParser.Parse(BufferSource)));

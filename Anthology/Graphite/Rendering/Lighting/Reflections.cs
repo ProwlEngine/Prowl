@@ -327,6 +327,7 @@ internal sealed class WorldReflections : IDisposable
     private readonly List<Scratch> _scratchAll = [];
     private readonly List<PendingBake> _pendingBakes = [];
     private Double3[] _views = [];
+    private RenderTexture[] _sampledCubes = [];
     private int _viewCount;
     private int _frame;
 
@@ -409,18 +410,48 @@ internal sealed class WorldReflections : IDisposable
 
     public Target ProbeTarget(int index) => _targets[index]!;
 
-    /// <summary>The prefiltered cubes views sample through bindless: the sky's, then each probe's, in a stable order.</summary>
+    /// <summary>The prefiltered cubes views sample through bindless: the sky's, then each probe's, in a stable order. Cached across calls; callers must not mutate the returned array.</summary>
     public RenderTexture[] SampledCubes()
     {
-        List<RenderTexture> cubes = [];
-        if (Sky?.Persistent.Texture is { } sky)
-            cubes.Add(sky);
-        foreach (Target? target in _targets)
+        RenderTexture[] cached = _sampledCubes;
+        RenderTexture? sky = Sky?.Persistent.Texture;
+        int count = 0;
+        bool match = true;
+
+        if (sky is not null)
         {
-            if (target?.Persistent.Texture is { } cube)
-                cubes.Add(cube);
+            match = cached.Length > 0 && ReferenceEquals(cached[0], sky);
+            count = 1;
         }
-        return [.. cubes];
+
+        for (int i = 0; i < _targets.Length; i++)
+        {
+            if (_targets[i]?.Persistent.Texture is not { } cube) continue;
+            if (count >= cached.Length || !ReferenceEquals(cached[count], cube))
+                match = false;
+            count++;
+        }
+
+        if (match && count == cached.Length)
+            return cached;
+
+        if (count == 0)
+        {
+            _sampledCubes = [];
+            return _sampledCubes;
+        }
+
+        RenderTexture[] cubes = new RenderTexture[count];
+        int write = 0;
+        if (sky is not null)
+            cubes[write++] = sky;
+        for (int i = 0; i < _targets.Length; i++)
+        {
+            if (_targets[i]?.Persistent.Texture is { } cube)
+                cubes[write++] = cube;
+        }
+        _sampledCubes = cubes;
+        return cubes;
     }
 
     internal void ReceiveProbe(int index, int generation, uint sequence, bool alive, in ReflectionProbeDesc desc)
@@ -645,6 +676,7 @@ internal sealed class WorldReflections : IDisposable
         foreach (PendingBake bake in _pendingBakes)
             bake.Buffer.Dispose();
         SkyAmbient.Dispose();
+        _sampledCubes = [];
     }
 
     private void PlanSky(int frame, WorldLighting lighting)
@@ -840,6 +872,7 @@ internal sealed class WorldReflections : IDisposable
         _scratchUsed.Clear();
         Sky?.Persistent.Release(_store);
         Sky = null;
+        _sampledCubes = [];
         for (int i = 0; i < _targets.Length; i++)
         {
             if (_targets[i] != null)
