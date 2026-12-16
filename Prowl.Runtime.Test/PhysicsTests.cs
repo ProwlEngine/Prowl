@@ -249,6 +249,29 @@ public class PhysicsTests : RuntimeTestBase
     }
 
     [Fact]
+    public void Rigidbody_SyncTransformToBody_RefreshesCollidersWithoutAllocating()
+    {
+        Scene scene = CreatePhysicsScene();
+        Rigidbody3D rb = AddDynamicBox(scene, Float3.Zero, gravity: false);
+        StepPhysics(scene);
+
+        // Warm once so physics-world buffers are already initialized.
+        rb.Transform.Position = new Float3(5, 0, 0);
+        rb.SyncTransformToBody();
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        rb.Transform.Position = new Float3(10, 0, 0);
+        rb.SyncTransformToBody();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(0, allocated);
+
+        rb.Transform.LocalScale = new Float3(4f, 1f, 1f);
+        rb.SyncTransformToBody();
+        Assert.True(scene.Physics.CheckSphere(new Float3(11.8f, 0, 0), 0.3f));
+    }
+
+    [Fact]
     public void StaticCollider_Moved_ShapeFollowsBeforeTheNextStep()
     {
         Scene scene = CreatePhysicsScene();

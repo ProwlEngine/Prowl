@@ -857,7 +857,7 @@ public static partial class CliEditorCommands
             case AssetAction.Reimport:
                 {
                     Guid guid = CliRefs.ResolveAssetGuid(Require(path, "path"));
-                    assets.Reimport(guid);
+                    assets.ForceReimport(guid);
                     return CliRefs.AssetSummary(guid, AssetDatabase.GetAssetType(guid));
                 }
 

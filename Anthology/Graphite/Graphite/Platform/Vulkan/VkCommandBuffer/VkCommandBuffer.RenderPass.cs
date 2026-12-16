@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 
 using Prowl.Vector;
@@ -113,8 +114,9 @@ internal unsafe partial class VkCommandBuffer
         int total = 0;
         int graph = 0;
         bool depthReadOnly = false;
-        foreach (FramebufferAttachment attachment in fb.ColorTargets)
-            CountAttachment(attachment.Target, isDepth: false, ref total, ref graph, ref depthReadOnly);
+        IReadOnlyList<FramebufferAttachment> colorTargets = fb.ColorTargets;
+        for (int i = 0; i < colorTargets.Count; i++)
+            CountAttachment(colorTargets[i].Target, isDepth: false, ref total, ref graph, ref depthReadOnly);
         if (fb.DepthTarget is FramebufferAttachment depth)
             CountAttachment(depth.Target, isDepth: true, ref total, ref graph, ref depthReadOnly);
 
@@ -184,9 +186,10 @@ internal unsafe partial class VkCommandBuffer
     {
         if (_currentFramebuffer == null)
             return false;
-        foreach (FramebufferAttachment attachment in _currentFramebuffer.ColorTargets)
+        IReadOnlyList<FramebufferAttachment> colorTargets = _currentFramebuffer.ColorTargets;
+        for (int i = 0; i < colorTargets.Count; i++)
         {
-            if (attachment.Target == texture)
+            if (colorTargets[i].Target == texture)
                 return true;
         }
         return _currentFramebuffer.DepthTarget?.Target == texture;

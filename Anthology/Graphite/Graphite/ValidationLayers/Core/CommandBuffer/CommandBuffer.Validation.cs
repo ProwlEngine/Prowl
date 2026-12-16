@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Prowl.Graphite;
 
@@ -63,16 +64,17 @@ public abstract partial class CommandBuffer
             return;
 
         CheckNotDisposed(fb, "The framebuffer");
-        foreach (FramebufferAttachment attachment in fb.ColorTargets)
-            CheckNotDisposed(attachment.Target, "A color target");
+        IReadOnlyList<FramebufferAttachment> colorTargets = fb.ColorTargets;
+        for (int i = 0; i < colorTargets.Count; i++)
+            CheckNotDisposed(colorTargets[i].Target, "A color target");
         if (fb.DepthTarget is { } depth)
             CheckNotDisposed(depth.Target, "The depth target");
 
         if (Bindings == null)
             return;
 
-        foreach (FramebufferAttachment attachment in fb.ColorTargets)
-            Bindings.Check(attachment.Target.ResourceId, attachment.Target.Name);
+        for (int i = 0; i < colorTargets.Count; i++)
+            Bindings.Check(colorTargets[i].Target.ResourceId, colorTargets[i].Target.Name);
         if (fb.DepthTarget is { } target)
             Bindings.Check(target.Target.ResourceId, target.Target.Name);
     }
