@@ -82,9 +82,13 @@ public class HierarchyPanel : DockPanel
 
     // IDs of nodes that need force-expanding (parents of pinged GOs)
     private readonly HashSet<string> _forceExpandedIds = [];
+    // Descendant IDs queued by Alt+Click on a previously collapsed parent whose children are not in _treeNodes yet.
+    private readonly HashSet<string> _pendingForceExpandIds = [];
+    private readonly Dictionary<string, long> _collapsingUntil = [];
+    private const long CollapseAnimationGraceMs = 200;
     // Filled by the tree each frame with each node's resolved expanded state, so drag-drop can turn a
     // "below" drop on an expanded node into a "first child" drop (where its first child visually sits).
-    private readonly Dictionary<string, bool> _expandState = [];
+    internal readonly Dictionary<string, bool> _expandState = [];
 
     // Rebuilt every frame from the scene. A row is kept per GameObject, so its id string is only made again
     // when the scene key or identifier it was made from changes.
@@ -283,6 +287,7 @@ public class HierarchyPanel : DockPanel
                 List<TreeNode> treeNodes = _treeNodes;
                 treeNodes.Clear();
                 BuildSceneNodes(scene, treeNodes);
+                _pendingForceExpandIds.Clear();
 
                 // Scroll-to-ping: when a newly-pinged GO lives in the scene, center its row in the
                 // scroll view so the yellow highlight is actually visible.
@@ -398,6 +403,21 @@ public class HierarchyPanel : DockPanel
                     .IsPinged(n => IsPingedNode(n) && Selection.PingedGuid != Guid.Empty)
                     .PingAlpha(() => Selection.GetPingAlpha())
                     .ExpandStateSink(_expandState)
+                    .OnExpandChanged((node, expanded) =>
+                    {
+                        bool wasExpanded = !_expandState.TryGetValue(node.Id, out bool prev) || prev;
+                        _expandState[node.Id] = expanded;
+                        if (expanded)
+                        {
+                            _collapsingUntil.Remove(node.Id);
+                            if (paper.IsKeyDown(PaperKey.LeftAlt) || paper.IsKeyDown(PaperKey.RightAlt))
+                                QueueSubtreeExpand(node.UserData);
+                        }
+                        else if (wasExpanded)
+                        {
+                            _collapsingUntil[node.Id] = Environment.TickCount64 + CollapseAnimationGraceMs;
+                        }
+                    })
                     .EmptyMessage(Loc.Get("hierarchy.scene_empty"))
                     .Show();
 
@@ -557,7 +577,7 @@ public class HierarchyPanel : DockPanel
             header.Section = section is { IsLoaded: true } ? section : null;
             TreeNode node = header.Node;
             node.Id = HeaderId(header.Open is { } open ? SceneKey(open) : SectionKey(section));
-            node.OverrideExpanded = _forceExpandedIds.Contains(node.Id) || !string.IsNullOrEmpty(_searchText) ? true : null;
+            node.OverrideExpanded = _forceExpandedIds.Contains(node.Id) || _pendingForceExpandIds.Contains(node.Id) || !string.IsNullOrEmpty(_searchText) ? true : null;
             node.UserData = header;
             node.Label = HeaderName(header);
             node.Depth = 0;
@@ -565,6 +585,19 @@ public class HierarchyPanel : DockPanel
             node.DropIndicator = DragDrop.IsDragging && ReferenceEquals(_dragHoverHeader, header) ? TreeDropPosition.Into : null;
             nodes.Add(node);
             if (header.Section == null) return;
+
+            if (IsCollapsed(node))
+            {
+                foreach (GameObject root in header.Section.Roots)
+                {
+                    if (!IsHidden(root))
+                    {
+                        node.HasChildren = true;
+                        break;
+                    }
+                }
+                return;
+            }
 
             string sectionKey = SectionKey(header.Section);
             foreach (GameObject root in header.Section.Roots)
@@ -593,6 +626,51 @@ public class HierarchyPanel : DockPanel
     private static string NodeId(string sectionKey, Guid identifier) => $"{sectionKey}/{identifier}";
 
     private static bool IsHidden(GameObject go) => (go.HideFlags & (HideFlags.Hide | HideFlags.HideAndDontSave)) != 0;
+
+    private bool IsCollapsed(TreeNode node)
+    {
+        if (node.OverrideExpanded == true) return false;
+        if (!_expandState.TryGetValue(node.Id, out bool expanded) || expanded) return false;
+        if (_collapsingUntil.TryGetValue(node.Id, out long until))
+        {
+            if (Environment.TickCount64 < until) return false;
+            _collapsingUntil.Remove(node.Id);
+        }
+        return true;
+    }
+
+    private static bool HasVisibleChild(GameObject go)
+    {
+        List<GameObject> children = go.Children;
+        for (int i = 0; i < children.Count; i++)
+            if (!IsHidden(children[i]))
+                return true;
+        return false;
+    }
+
+    private void QueueSubtreeExpand(object? userData)
+    {
+        if (userData is GameObject go)
+        {
+            List<GameObject> children = go.Children;
+            for (int i = 0; i < children.Count; i++)
+                QueueBranchExpand(children[i]);
+        }
+        else if (userData is SceneHeader { Section: { } section })
+        {
+            foreach (GameObject root in section.Roots)
+                QueueBranchExpand(root);
+        }
+    }
+
+    private void QueueBranchExpand(GameObject go)
+    {
+        if (IsHidden(go) || !HasVisibleChild(go)) return;
+        _pendingForceExpandIds.Add(NodeId(go));
+        List<GameObject> children = go.Children;
+        for (int i = 0; i < children.Count; i++)
+            QueueBranchExpand(children[i]);
+    }
 
     // A hide flag the hierarchy switches per object: its row icons and tooltips while on and off, its menu text, and its undo name.
     internal sealed record FlagToggle(HideFlags Flag, string OnIcon, string OffIcon, string OnTooltip, string OffTooltip, string SetText, string ClearText, string UndoName);
@@ -910,9 +988,14 @@ public class HierarchyPanel : DockPanel
 
         // Children are built first so one pass over the scene tells whether any row was added below:
         // a child that is not hidden, and in a search one that matched or has a match under it.
-        // The tree widget handles skipping collapsed children internally.
         int index = nodes.Count;
         TreeNode node = AddNode(go, sectionKey, depth, nodes);
+        if (!searching && IsCollapsed(node))
+        {
+            node.HasChildren = HasVisibleChild(go);
+            SetDropIndicator(go, node);
+            return true;
+        }
         bool rowsBelow = false;
         foreach (GameObject child in go.Children)
             rowsBelow |= BuildNodeList(child, sectionKey, depth + 1, nodes);
@@ -948,8 +1031,8 @@ public class HierarchyPanel : DockPanel
         node.Label = go.Name;
         node.Depth = depth;
 
-        // Force expand parents of pinged nodes
-        node.OverrideExpanded = _forceExpandedIds.Contains(node.Id) ? true : null;
+        // Force expand parents of pinged nodes or Alt+Click subtrees
+        node.OverrideExpanded = _forceExpandedIds.Contains(node.Id) || _pendingForceExpandIds.Contains(node.Id) ? true : null;
 
         nodes.Add(node);
         return node;
