@@ -1323,6 +1323,10 @@ THE SOFTWARE.
 
 The fuzz layer's albedo and LTC fits in Graphite (`PBR/Fuzz.glsl`) come from MaterialX's mx_microfacet_sheen.glsl, which adapts them from ltc-sheen by Tizian Zeltner, Brent Burley and Matt Jen-Yuan Chiang. Both are licensed under the Apache License 2.0, below; the fits are translated and renamed. https://github.com/AcademySoftwareFoundation/MaterialX, https://github.com/tizian/ltc-sheen
 
+### EON diffuse
+
+The EON diffuse lobe and its FON albedo fit in Graphite (`PBR/Diffuse.glsl`) are adapted from the GLSL in "EON: A practical energy-preserving rough diffuse BRDF" by Jamie Portsmouth, Peter Kutz and Stephen Hill (https://arxiv.org/abs/2410.18026). The paper is licensed under Creative Commons Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/). Changes: renamed and restructured for Graphite.
+
 ## Fonts
 
 ### Geist
