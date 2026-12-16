@@ -1,6 +1,6 @@
 # Third-party notices
 
-Prowl and the Anthology libraries are released under the MIT License. They include, link against, or are partly derived from the third-party software listed here. Game builds made with the Prowl editor ship this file beside the executable, so a shipped game carries every notice below.
+Prowl and the Anthology libraries are released under the MIT License. They include, link against, or are partly derived from the third-party software listed here. Game builds made with the Prowl editor ship this file beside the executable as `Prowl-THIRD-PARTY-NOTICES.md`. The Editor and Packaged tools sections cover things only the editor and the NuGet packages redistribute.
 
 Apache-2.0 components share the single copy of the license at the end of this file.
 
@@ -183,6 +183,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Copyright (c) 2017-2026 The Khronos Group Inc.
 Copyright (c) 2017-2019 Valve Corporation
 Copyright (c) 2017-2019 LunarG, Inc.
+Copyright (c) 2019 Collabora, Ltd.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -330,6 +331,32 @@ Permission to use, copy, modify, and distribute this
 software is freely granted, provided that this notice
 is preserved.
 ```
+
+On Linux, its X11 video backend:
+
+```text
+Copyright 2007 Red Hat, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+on the rights to use, copy, modify, merge, publish, distribute, sub
+license, and/or sell copies of the Software, and to permit persons to whom
+the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+HIDAPI, used under the original HIDAPI license, one of the three it offers:
 
 ```text
  HIDAPI - Multi-Platform library for
@@ -553,7 +580,7 @@ Carnegie Mellon University, May 18, 1996.
 
 ### .NET runtime and libraries
 
-Microsoft.Extensions.DependencyModel and Microsoft.DotNet.PlatformAbstractions, and in self-contained and Native AOT builds the .NET runtime itself. Those builds also ship the runtime's own third-party notices as `DOTNET-THIRD-PARTY-NOTICES.TXT`. https://github.com/dotnet/runtime
+Microsoft.Extensions.DependencyModel and Microsoft.DotNet.PlatformAbstractions, and in self-contained and Native AOT game builds and the editor release, the .NET runtime itself. Those builds also ship the runtime's own third-party notices as `DOTNET-THIRD-PARTY-NOTICES.TXT`. https://github.com/dotnet/runtime
 
 ```text
 The MIT License (MIT)
@@ -612,16 +639,12 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF
 OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### SPIRV-Tools
+### SPIRV-Cross WGSL backend (Ludicon)
 
-Prism's optimizer (`Anthology/Prism/Prism/Optimizer`) ports passes and the constant folder of spirv-opt. Copyright (c) The Khronos Group Inc., Google LLC, LunarG Inc., Valve Corporation, Advanced Micro Devices, Inc. and other SPIRV-Tools authors. Licensed under the Apache License 2.0, below; the ported files are marked as modified. https://github.com/KhronosGroup/SPIRV-Tools
-
-### SPIRV-Headers
-
-The SPIR-V grammar Prism's optimizer reads (`spirv.grammar.min.json`, trimmed) and the SPIR-V, GLSL.std.450 and NonSemanticShaderDebugInfo100 enums in `Cross/Generated/Spv.g.cs` and `SpirV/Spv.g.cs`. https://github.com/KhronosGroup/SPIRV-Headers
+Prism's WGSL backend (`Cross/Generated/CompilerWGSL*.g.cs`) is translated from Ludicon's spirv_wgsl.cpp, a WGSL backend for SPIRV-Cross proposed upstream but not merged. Used under the MIT option of its Apache-2.0 OR MIT license. https://github.com/Ludicon/SPIRV-Cross/tree/wgsl
 
 ```text
-Copyright (c) 2014-2024 The Khronos Group Inc.
+Copyright 2026 Ludicon LLC
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -640,11 +663,42 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS
 OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
 WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF
 OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### SPIRV-Tools
+
+Prism's optimizer (`Anthology/Prism/Prism/Optimizer`) ports passes and the constant folder of spirv-opt. Copyright (c) The Khronos Group Inc., Google LLC, LunarG Inc., Valve Corporation, Advanced Micro Devices, Inc. and other SPIRV-Tools authors. Licensed under the Apache License 2.0, below; the ported files are marked as modified. https://github.com/KhronosGroup/SPIRV-Tools
+
+### SPIRV-Headers
+
+The SPIR-V grammar Prism's optimizer reads (`spirv.grammar.min.json`, trimmed) and the SPIR-V, GLSL.std.450 and NonSemanticShaderDebugInfo100 enums in `Cross/Generated/Spv.g.cs` and `SpirV/Spv.g.cs`. https://github.com/KhronosGroup/SPIRV-Headers
+
+```text
+Copyright (c) 2015-2024 The Khronos Group Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and/or associated documentation files (the
+"Materials"), to deal in the Materials without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Materials, and to
+permit persons to whom the Materials are furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Materials.
 
 MODIFICATIONS TO THIS FILE MAY MEAN IT NO LONGER ACCURATELY REFLECTS
 KHRONOS STANDARDS. THE UNMODIFIED, NORMATIVE VERSIONS OF KHRONOS
 SPECIFICATIONS AND HEADER INFORMATION ARE LOCATED AT
-https://www.khronos.org/registry/
+   https://www.khronos.org/registry/
+
+THE MATERIALS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+MATERIALS OR THE USE OR OTHER DEALINGS IN THE MATERIALS.
 ```
 
 ### glslang
@@ -827,7 +881,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Dear ImGui
 
-Quill's polyline mesher follows thedmd's AddPolyline work for Dear ImGui. https://github.com/ocornut/imgui
+Quill's polyline mesher (`Anthology/Quill/Quill/PolylineMesher.cs`) follows thedmd's new polyline renderer for Dear ImGui (ocornut/imgui pull request 7972, not yet merged). Dear ImGui's license follows. https://github.com/ocornut/imgui/pull/7972
 
 ```text
 The MIT License (MIT)
@@ -1030,6 +1084,9 @@ SOFTWARE.
 Font parsing in Scribe (`Anthology/Scribe/Scribe/Internal`), ported through StbSharp's C# translation, which is public domain. stb_truetype is used under its public domain alternative; both alternatives are reproduced. https://github.com/nothings/stb, https://github.com/StbSharp/SafeStbTrueTypeSharp
 
 ```text
+------------------------------------------------------------------------------
+This software is available under 2 licenses -- choose whichever you prefer.
+------------------------------------------------------------------------------
 ALTERNATIVE A - MIT License
 Copyright (c) 2017 Sean Barrett
 Permission is hereby granted, free of charge, to any person obtaining a copy of
@@ -1047,6 +1104,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+------------------------------------------------------------------------------
 ALTERNATIVE B - Public Domain (www.unlicense.org)
 This is free and unencumbered software released into the public domain.
 Anyone is free to copy, modify, publish, use, compile, sell, or distribute this
@@ -1064,6 +1122,8 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
 AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
 ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+------------------------------------------------------------------------------
+*/
 ```
 
 ### Veldrid and NeoVeldrid
@@ -1151,7 +1211,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### libtiff LogLuv
 
-The LogLuv chromaticity grid in Aperture's TIFF decoder (`Anthology/Aperture/Aperture/Decoders/Tiff/LogLuvTable.cs`) is libtiff's uvcode.h. https://gitlab.com/libtiff/libtiff
+Aperture's LogLuv TIFF decoding comes from libtiff's LogLuv codec: the chromaticity grid in `LogLuvTable.cs` is its uvcode.h, and the decoding in `TiffLogLuv.cs` follows its tif_luv.c (both in `Anthology/Aperture/Aperture/Decoders/Tiff`). https://gitlab.com/libtiff/libtiff
 
 ```text
 Copyright (c) 1997 Greg Ward Larson
@@ -1233,11 +1293,41 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### Realtime-CSG
+
+Prowl.Vector's CSG (`Anthology/Vector/Vector/Geometry/GeometryCSG.cs`, `CSGScene.cs`) is ported from Sander van Rossen's Realtime-CSG. https://github.com/LogicalError/csg-blogpost-code
+
+```text
+Copyright (c) 2009 Sander van Rossen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+### MaterialX sheen fits (ltc-sheen)
+
+The fuzz layer's albedo and LTC fits in Graphite (`PBR/Fuzz.glsl`) come from MaterialX's mx_microfacet_sheen.glsl, which adapts them from ltc-sheen by Tizian Zeltner, Brent Burley and Matt Jen-Yuan Chiang. Both are licensed under the Apache License 2.0, below; the fits are translated and renamed. https://github.com/AcademySoftwareFoundation/MaterialX, https://github.com/tizian/ltc-sheen
+
 ## Fonts
 
 ### Geist
 
-`Geist-Regular.ttf`, embedded in Prowl.Runtime, and the Geist weights embedded in Origami. https://github.com/vercel/geist-font
+`Geist-Regular.ttf`, embedded in Prowl.Runtime, and the Geist weights embedded in Origami and the editor. https://github.com/vercel/geist-font
 
 ```text
 Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
@@ -1337,7 +1427,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ### Font Awesome Free
 
-`fa-solid-900.ttf` and `fa-regular-400.ttf` (Font Awesome 6.4.0), embedded in Origami. Licensed under the SIL Open Font License 1.1, whose full text is under Geist above. https://fontawesome.com
+`fa-solid-900.ttf` and `fa-regular-400.ttf` (Font Awesome 6.4.0), embedded in Origami and the editor. Licensed under the SIL Open Font License 1.1, whose full text is under Geist above. https://fontawesome.com
 
 ```text
 Copyright (c) 2023 Fonticons, Inc. (https://fontawesome.com)
@@ -1346,17 +1436,137 @@ with Reserved Font Name: "Font Awesome".
 
 ### JetBrains Mono
 
-`JetBrainsMono-Regular.ttf` (2.211), embedded in Origami. Licensed under the SIL Open Font License 1.1, whose full text is under Geist above. https://github.com/JetBrains/JetBrainsMono
+`JetBrainsMono-Regular.ttf` (2.211), embedded in Origami and the editor, and `JetBrainsMono-Medium.ttf` (2.211) in the editor. Licensed under the SIL Open Font License 1.1, whose full text is under Geist above. https://github.com/JetBrains/JetBrainsMono
 
 ```text
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+```
+
+## Editor
+
+The Prowl editor release also ships the following. Games built with it do not.
+
+### Microsoft and .NET Foundation packages
+
+Roslyn (Microsoft.CodeAnalysis and its CSharp, Features, Workspaces, Scripting and Elfie packages), MSBuild (Microsoft.Build.Framework, Microsoft.Build.Utilities.Core, Microsoft.NET.StringTools), Microsoft.DiaSymReader, Humanizer.Core, System.Composition, System.Configuration.ConfigurationManager, System.Diagnostics.EventLog and System.Security.Cryptography.Pkcs/ProtectedData. All are licensed under the MIT License as shown under ".NET runtime and libraries" above, Copyright (c) .NET Foundation and Contributors, and Microsoft.CodeAnalysis.Elfie Copyright (c) Microsoft Corporation.
+
+### NuGet client libraries
+
+NuGet.Common, NuGet.Configuration, NuGet.Frameworks, NuGet.Packaging, NuGet.Protocol and NuGet.Versioning. Licensed under the Apache License 2.0, below. https://github.com/NuGet/NuGet.Client
+
+```text
+Copyright (c) .NET Foundation and Contributors.
+
+All rights reserved.
+
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use
+these files except in compliance with the License. You may obtain a copy of the
+License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed
+under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+CONDITIONS OF ANY KIND, either express or implied. See the License for the
+specific language governing permissions and limitations under the License.
+```
+
+### Newtonsoft.Json
+
+https://github.com/JamesNK/Newtonsoft.Json
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2007 James Newton-King
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### Octokit
+
+https://github.com/octokit/octokit.net
+
+```text
+Copyright (c) 2017 GitHub, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of 
+this software and associated documentation files (the "Software"), to deal in 
+the Software without restriction, including without limitation the rights to 
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so, 
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all 
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR 
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR 
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER 
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN 
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+          
+```
+
+### Mono.Cecil
+
+https://github.com/jbevain/cecil
+
+```text
+Copyright (c) 2008 - 2015 Jb Evain
+Copyright (c) 2008 - 2011 Novell, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### Audiowide and Space Grotesk
+
+`Audiowide-Regular.ttf` (1.003) and `SpaceGrotesk-Bold.ttf` (2.000), embedded in the editor. Licensed under the SIL Open Font License 1.1, whose full text is under Geist above. https://github.com/google/fonts/tree/main/ofl/audiowide, https://github.com/floriankarsten/space-grotesk
+
+```text
+Copyright (c) 2012 by Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Name "Audiowide"
+Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
 ```
 
 ## Packaged tools
 
 ### Slang
 
-The native Slang shader compiler that the Prowl.Slang package redistributes. It is not part of a game build. Licensed under the Apache License 2.0, below, with the LLVM exception. https://github.com/shader-slang/slang
+The native Slang shader compiler that the Prowl.Slang package redistributes. It is not part of a game build. Its slang-glslang library also contains glslang and SPIRV-Tools, whose notices are above. Licensed under the Apache License 2.0, below, with the LLVM exception. https://github.com/shader-slang/slang
 
 ```text
 SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception

@@ -70,7 +70,7 @@
 
   <!-- Beside the engine's assemblies, where the editor's game builds copy it from. -->
   <ItemGroup>
-    <None Include="..\THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="..\THIRD-PARTY-NOTICES.md" Link="Prowl-THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
   <!-- Stamp each PackageReference as AssemblyMetadata so the build pipeline

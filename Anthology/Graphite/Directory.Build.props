@@ -40,6 +40,8 @@
 
     <ItemGroup>
         <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
+        <!-- The root Directory.Build.targets that packs this everywhere else is not imported here. -->
+        <None Include="$(MSBuildThisFileDirectory)../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" Visible="false" />
     </ItemGroup>
 
 </Project>

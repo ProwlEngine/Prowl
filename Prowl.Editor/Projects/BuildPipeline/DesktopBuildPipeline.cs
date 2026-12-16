@@ -34,7 +34,7 @@ public class DesktopBuildPipeline : BuildPipeline
     /// </summary>
     private const string PlayerAssembly = "Prowl.Player.Desktop";
 
-    private const string NoticesFile = "THIRD-PARTY-NOTICES.md";
+    private const string NoticesFile = "Prowl-THIRD-PARTY-NOTICES.md";
 
     // Steps that have no counterpart in the shared vocabulary. Stage ids are open precisely so a
     // pipeline can name its own without pushing them into the engine's list.
