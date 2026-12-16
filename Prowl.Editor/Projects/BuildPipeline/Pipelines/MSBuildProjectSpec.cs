@@ -147,7 +147,7 @@ public sealed record MSBuildProjectSpec
 
         // A self-contained build ships the .NET runtime, whose license notices have to ship beside it.
         sb.AppendLine("  <Target Name=\"ProwlPublishRuntimeNotices\" AfterTargets=\"Publish\" Condition=\"'$(SelfContained)' == 'true'\">");
-        sb.AppendLine("    <Copy SourceFiles=\"@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App')->'%(PackageDirectory)\\THIRD-PARTY-NOTICES.TXT')\" DestinationFiles=\"$(PublishDir)DOTNET-THIRD-PARTY-NOTICES.TXT\" />");
+        sb.AppendLine("    <Copy SourceFiles=\"@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App')->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')\" DestinationFiles=\"$(PublishDir)DOTNET-THIRD-PARTY-NOTICES.TXT\" />");
         sb.AppendLine("  </Target>");
 
         sb.AppendLine("</Project>");
