@@ -1,4 +1,7 @@
 // EON, the energy preserving Oren Nayar diffuse of Portsmouth, Kutz and Hill, with its approximate FON albedo.
+// Adapted from the paper's GLSL (Jamie Portsmouth, Peter Kutz and Stephen Hill, "EON: A practical energy-preserving rough
+// diffuse BRDF", https://arxiv.org/abs/2410.18026), licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+// Changed for Prowl: renamed and restructured. See THIRD-PARTY-NOTICES.md.
 // A white EON surface reflects all it receives at every roughness.
 #pragma once
 
