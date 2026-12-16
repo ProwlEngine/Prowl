@@ -674,6 +674,8 @@ public class BuildSystemProjectTests : EditorTestHarness
 
             Assert.True(File.Exists(Path.Combine(result.OutputPath, "System.Threading.dll")),
                 "A self contained build did not put the framework in its output root.");
+            Assert.True(File.Exists(Path.Combine(result.OutputPath, "DOTNET-THIRD-PARTY-NOTICES.TXT")),
+                "A self contained build did not ship the .NET runtime's license notices.");
 
             string stdout = RunPlayerHeadless(result.OutputPath, frames: 5);
             Assert.DoesNotContain("Could not load file or assembly", stdout);
@@ -746,6 +748,8 @@ public class BuildSystemProjectTests : EditorTestHarness
             BuildResult result = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, buildOut, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
             Assert.True(result.Success, $"Build failed: {result.Errors}");
             Assert.False(File.Exists(Path.Combine(result.OutputPath, "Prowl.Runtime.dll")), "A NativeAOT build shipped managed assemblies.");
+            Assert.True(File.Exists(Path.Combine(result.OutputPath, "DOTNET-THIRD-PARTY-NOTICES.TXT")),
+                "A NativeAOT build did not ship the .NET runtime's license notices.");
 
             string stdout = RunPlayerHeadless(result.OutputPath, frames: 5);
             Assert.Contains($"PROWL_AOT|tex=True|width={TexSize}|numbers=1,2,3|named=2.5", stdout);
