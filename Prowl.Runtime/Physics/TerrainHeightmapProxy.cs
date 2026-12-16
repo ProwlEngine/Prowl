@@ -167,8 +167,8 @@ public class TerrainHeightmapProxy : IDynamicTreeProxy, IRayCastable
         JVector rayOrigin = localOrigin.ToJitter();
         JVector rayDir = localDir.ToJitter();
 
-        new JTriangle(a, c, b).RayIntersect(rayOrigin, rayDir, JTriangle.CullMode.BackFacing, out JVector normal0, out float lambda0);
-        new JTriangle(a, d, c).RayIntersect(rayOrigin, rayDir, JTriangle.CullMode.BackFacing, out JVector normal1, out float lambda1);
+        RayTriangle(a, c, b, rayOrigin, rayDir, out JVector normal0, out float lambda0);
+        RayTriangle(a, d, c, rayOrigin, rayDir, out JVector normal1, out float lambda1);
 
         if (lambda0 >= float.MaxValue && lambda1 >= float.MaxValue) return false;
 
@@ -185,6 +185,38 @@ public class TerrainHeightmapProxy : IDynamicTreeProxy, IRayCastable
         worldNormal = Float3.Normalize(worldNormal);
         normal = worldNormal.ToJitter();
         return true;
+    }
+    /// <summary>
+    /// Intersects a ray with the front of one triangle. Its edges and corners count as part of it, so a ray
+    /// landing exactly on the seam between two triangles hits one of them rather than slipping between.
+    /// </summary>
+    private static void RayTriangle(in JVector v0, in JVector v1, in JVector v2, in JVector origin, in JVector direction,
+        out JVector normal, out float lambda)
+    {
+        const float Edge = -1e-5f;
+
+        JVector u = v0 - v1;
+        JVector v = v0 - v2;
+        normal = u % v;
+        float inverse = 1.0f / normal.LengthSquared();
+        float denominator = JVector.Dot(direction, normal);
+        lambda = JVector.Dot(v0 - origin, normal);
+
+        if (Maths.Abs(denominator) >= 1e-06f && lambda <= 0.0f)
+        {
+            lambda /= denominator;
+            JVector at = v0 - (origin + lambda * direction);
+            float gamma = JVector.Dot(u % at, normal) * inverse;
+            float beta = JVector.Dot(at % v, normal) * inverse;
+            if (gamma >= Edge && beta >= Edge && 1.0f - gamma - beta >= Edge)
+            {
+                normal *= -Maths.Sign(denominator) * Maths.Sqrt(inverse);
+                return;
+            }
+        }
+
+        lambda = float.MaxValue;
+        normal = JVector.Zero;
     }
 }
 
