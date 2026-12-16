@@ -10,7 +10,9 @@
     <PackageTags>navmesh;navigation;pathfinding;recast;detour;crowd-simulation;ai;gamedev;game-engine;prowl</PackageTags>
 
     <!-- Vendored code, so the upstream copyright stands alongside the monorepo default. -->
-    <Copyright>Copyright (c) Prowl Group 2026. Portions copyright (c) Choi Ikpil, Piotr Piastucki and Mikko Mononen.</Copyright>
+    <Copyright>Copyright (c) Prowl Group 2026. Portions copyright (c) Choi Ikpil, Piotr Piastucki and Mikko Mononen, and Ariya Hidayat for FastLZ.</Copyright>
+    <!-- DotRecast is zlib; the FastLZ port in Core/Compression is MIT. -->
+    <PackageLicenseExpression>Zlib AND MIT</PackageLicenseExpression>
 
     <!-- Upstream treats the ref-readonly diagnostic as an error; kept so ported code stays honest. -->
     <WarningsAsErrors>$(WarningsAsErrors);CS9191</WarningsAsErrors>
