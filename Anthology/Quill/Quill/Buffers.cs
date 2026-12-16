@@ -65,7 +65,8 @@ internal sealed class GeometryBuffer<T>
 
 
 /// <summary>
-/// Provides a reusable temporary buffer for values of type <typeparamref name="T"/>.
+/// Provides reusable temporary storage for values of type <typeparamref name="T"/>.
+/// Values are not preserved when the buffer grows, and callers should initialize elements before reading them.
 /// </summary>
 internal sealed class ScratchBuffer<T> : IDisposable
 {
@@ -77,16 +78,28 @@ internal sealed class ScratchBuffer<T> : IDisposable
 
     public ScratchBuffer() { }
 
-    public ScratchBuffer(int minimumCapacity) => _minCapacity = minimumCapacity;
+    /// <summary>
+    /// Creates a scratch buffer with the specified minimum capacity.
+    /// </summary>
+    /// <param name="minimumCapacity">The minimum capacity; must be non-negative.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="minimumCapacity"/> is negative.</exception>
+    public ScratchBuffer(int minimumCapacity)
+    {
+        if (minimumCapacity < 0)
+            throw new ArgumentOutOfRangeException(nameof(minimumCapacity));
 
+        _minCapacity = minimumCapacity;
+    }
 
     /// <summary>
     /// Ensures that the backing buffer has capacity for at least the specified number of elements.
     /// </summary>
+    /// <param name="min">The minimum capacity; must be non-negative.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="min"/> is negative.</exception>
     public void EnsureCapacity(int min)
     {
         if (min < 0)
-            throw new ArgumentOutOfRangeException("Parameter index cannot be negative.");
+            throw new ArgumentOutOfRangeException(nameof(min));
 
         min = Math.Max(min, _minCapacity);
         _items ??= new T[min];
@@ -108,8 +121,12 @@ internal sealed class ScratchBuffer<T> : IDisposable
     }
 
     /// <summary>
-    /// Gets a span of the requested length. Its contents may be from a previous use of the buffer.
+    /// Gets temporary storage of the requested length. Its contents are unspecified and may be from
+    /// a previous use; callers must write each element before reading it.
     /// </summary>
+    /// <param name="length">The number of elements to expose; must be non-negative.</param>
+    /// <returns>A span over scratch storage with the requested length.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
     public Span<T> GetSpan(int length)
     {
         EnsureCapacity(length);
@@ -118,6 +135,7 @@ internal sealed class ScratchBuffer<T> : IDisposable
 
     /// <summary>
     /// Copies a collection into the buffer and returns a span over the copied elements.
+    /// Returns an empty span when <paramref name="collection"/> is null.
     /// </summary>
     public Span<T> GetSpanFrom<TCol>(TCol? collection) where TCol : IList<T>
     {

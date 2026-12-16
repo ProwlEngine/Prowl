@@ -2076,7 +2076,7 @@ public partial class Canvas
                 // True pixel-space positions: geometric-fringe AA centres coverage on the real
                 // edge, so no half-pixel grid nudge is needed (and it would offset the fill
                 // relative to strokes and convex fills, which use true positions too).
-                var v = points[i];
+                var v = TransformPoint(points[i]);
                 contours[i] = new ContourVertex() { Position = new Vec3() { X = v.X, Y = v.Y } };
             }
 
@@ -2153,7 +2153,7 @@ public partial class Canvas
         // Precompute each edge's unit direction once (edge i goes from ring[i] to ring[i+1]),
         // so each vertex reuses its two adjacent edges instead of normalizing both afresh.
         var edges = _fillEdges.GetSpan(n);
-        edges.Clear();
+
         for (int i = 0; i < n; i++)
             edges[i] = NormalizeSafe(ring[(i + 1) % n] - ring[i]);
 
@@ -2934,7 +2934,7 @@ public partial class Canvas
 
         // Outline ring = apex (circle centre) followed by the arc points. The fringe (half a
         // pixel inside and outside the edge) is added by EmitConvexFillAA.
-        var fillRing = _fillRing.GetSpan(segments + 1);
+        var fillRing = _fillRing.GetSpan(segments + 2);
         fillRing[0] = TransformPoint(new Float2(x, y));
         for (int i = 0; i <= segments; i++)
         {
@@ -3164,10 +3164,15 @@ public partial class Canvas
     #endregion
 
     /// <summary>
-    /// Disposes the canvas and releases the underlying renderer resources.
+    /// Disposes the canvas and releases its scratch buffers and renderer resources.
     /// </summary>
     public void Dispose()
     {
+        _fillPoints.Dispose();
+        _fillContours.Dispose();
+        _fillRing.Dispose();
+        _fillMiters.Dispose();
+        _fillEdges.Dispose();
         _renderer?.Dispose();
     }
 }
