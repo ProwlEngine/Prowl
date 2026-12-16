@@ -196,6 +196,8 @@ public static class ShortcutManager
     /// exact modifier state. On macOS the "Ctrl" modifier is interpreted as Cmd
     /// (Super) so platform-native shortcuts like Cmd+S work without rebinding.
     /// </summary>
+    /// <param name="id">The shortcut's id, such as "Edit/Copy".</param>
+    /// <returns><c>true</c> if the shortcut's keys were pressed this frame; otherwise <c>false</c>.</returns>
     public static bool IsPressed(string id)
     {
         if (!IsTriggered(id, out KeyCode key)) return false;
@@ -240,6 +242,8 @@ public static class ShortcutManager
     internal static void BeginFrame() => s_claimedKeys.Clear();
 
     /// <summary>Whether any shortcut other than the given ones was triggered this frame. Only asks, so claims no keys.</summary>
+    /// <param name="excluded">The ids of the shortcuts to leave out.</param>
+    /// <returns><c>true</c> if another shortcut's keys were pressed this frame; otherwise <c>false</c>.</returns>
     public static bool AnyPressedExcept(params string[] excluded)
     {
         foreach (string id in s_shortcuts.Keys)

@@ -362,7 +362,7 @@ public static class ModelEditingMode
     //  Export
     // ================================================================
 
-    // Priority 12 puts it just after the File menu's Save Scene As
+    // Priority 12 puts it with the File menu's save items, after Save All, which has the same priority but is added first
     [MenuItem("File/Export Model as GLB...", priority: 12, Icon = Theming.EditorIcons.FileExport)]
     private static void ExportMenu() => ExportGlb();
 

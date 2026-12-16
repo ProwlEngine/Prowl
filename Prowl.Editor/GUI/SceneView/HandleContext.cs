@@ -101,6 +101,8 @@ public sealed class HandleContext
 
     /// <summary>Key-down that yields to text editing, whichever panel is focused. For keys that drive an operation
     /// already under way, such as Enter, Escape and typed numbers; a tool's shortcuts use <see cref="KeyDown"/>.</summary>
+    /// <param name="key">The key to check.</param>
+    /// <returns><c>true</c> if the key went down this frame and no text is being typed; otherwise <c>false</c>.</returns>
     public bool GetKeyDown(KeyCode key) => !KeyboardCaptured && Input.GetKeyDown(key);
 
     /// <summary>Key-held that yields to text editing. See <see cref="GetKeyDown"/>.</summary>
@@ -130,10 +132,14 @@ public sealed class HandleContext
     }
 
     /// <summary>Whether a shortcut's key is held down while this view is focused, for hold to use bindings.</summary>
+    /// <param name="shortcut">The shortcut's id.</param>
+    /// <returns><c>true</c> if the shortcut's key is held and this view takes keys; otherwise <c>false</c>.</returns>
     public bool IsHeld(string shortcut)
         => KeysActive && ShortcutManager.GetBinding(shortcut) is { IsBound: true } binding && Input.GetKey(binding.Key);
 
     /// <summary>A raw key for this view, marked as used when it fires, and claimed for the rest of the frame.</summary>
+    /// <param name="key">The key to check.</param>
+    /// <returns><c>true</c> if the key went down this frame and this view takes keys; otherwise <c>false</c>.</returns>
     public bool KeyDown(KeyCode key)
     {
         if (!KeysActive || !Input.GetKeyDown(key)) return false;

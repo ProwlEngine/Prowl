@@ -1870,10 +1870,19 @@ public partial class EditorApplication : Game
     /// <returns><c>true</c> if <paramref name="panel"/> is the focused panel; otherwise <c>false</c>.</returns>
     public static bool IsFocused(DockPanel panel) => Instance?.FocusedPanel == panel;
 
-    /// <summary>Sends the Edit shortcuts to the focused panel, unless something claimed the key this frame.</summary>
+    /// <summary>
+    /// Whether a dialog, file dialog or menu is open over the panels. It has the keys then, so the shortcuts that act on
+    /// the focused panel stand down, as they did when they needed the pointer over the panel.
+    /// </summary>
+    private static bool PanelKeysBlocked => Modal.IsOpen || ContextMenu.IsOpen || FileDialog.IsOpen;
+
+    /// <summary>
+    /// Sends the Edit shortcuts to the focused panel, unless something claimed the key this frame or a dialog or menu
+    /// is open.
+    /// </summary>
     private void HandleEditShortcuts()
     {
-        if (EditTarget is not { } target) return;
+        if (PanelKeysBlocked || EditTarget is not { } target) return;
         foreach ((string id, EditCommand command) in s_editShortcuts)
         {
             // Claimed first, as IsPressed claims the key itself
@@ -1885,11 +1894,12 @@ public partial class EditorApplication : Game
 
     /// <summary>
     /// Maximizes the focused panel, or brings the layout back if it is the maximized one. A panel in a floating window
-    /// can't be maximized, so the key does nothing there. The key is kept from the game, as the play keys are.
+    /// can't be maximized, so the key does nothing there, nor while a dialog or menu is open. The key is kept from the
+    /// game, as the play keys are.
     /// </summary>
     private void HandleMaximizeShortcut()
     {
-        if (ShortcutManager.IsClaimed("Global/ToggleMaximize") || !ShortcutManager.TryConsume("Global/ToggleMaximize")) return;
+        if (PanelKeysBlocked || ShortcutManager.IsClaimed("Global/ToggleMaximize") || !ShortcutManager.TryConsume("Global/ToggleMaximize")) return;
         if (FocusedPanel is { } panel) _panelMaximizer.RequestToggle(panel);
     }
 
@@ -2358,8 +2368,13 @@ public partial class EditorApplication : Game
 
     /// <summary>The leaf the dock shows a panel in, docked or floating. Null for a panel hidden behind a maximized one.</summary>
     private DockNode? FindHostNode(DockPanel panel)
-        => FindNodeContainingInstance(_dockSpace.Root, panel)
-            ?? _dockSpace.FloatingWindows.Select(fw => FindNodeContainingInstance(fw.Node, panel)).FirstOrDefault(n => n != null);
+    {
+        // A plain loop rather than LINQ: this runs several times a frame, for every panel that asks whether it is focused.
+        if (FindNodeContainingInstance(_dockSpace.Root, panel) is { } docked) return docked;
+        foreach (FloatingWindow fw in _dockSpace.FloatingWindows)
+            if (FindNodeContainingInstance(fw.Node, panel) is { } floating) return floating;
+        return null;
+    }
 
     private static DockNode? FindNodeContainingInstance(DockNode? node, DockPanel panel)
     {
