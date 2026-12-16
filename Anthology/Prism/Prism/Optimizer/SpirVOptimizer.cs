@@ -1,3 +1,14 @@
+// This file is part of the Prowl Game Engine.
+// Derived from spirv-opt in SPIRV-Tools (https://github.com/KhronosGroup/SPIRV-Tools): optimizer.cpp, dominator_tree.cpp and the strip_debug_info, wrap_opkill, merge_return, private_to_local, inline, eliminate_dead_functions, scalar_replacement, local_access_chain_convert, local_single_block_elim, local_single_store_elim, ssa_rewrite, combine_access_chains, composite, block_merge, dead_branch_elim, loop_unroller, ccp, simplification and redundancy_elimination passes.
+// Copyright (c) 2017-2018 The Khronos Group Inc.
+// Copyright (c) 2017-2018 Valve Corporation
+// Copyright (c) 2017-2018 LunarG Inc.
+// Copyright (c) 2016-2018 Google Inc.
+// Copyright (c) 2018-2019 Google LLC
+// Modifications Copyright (C) 2024 Advanced Micro Devices, Inc. All rights reserved.
+// Licensed under the Apache License, Version 2.0. See THIRD-PARTY-NOTICES.md in the project root.
+// Modified for Prowl: translated to C# and adapted to Prism's SPIR-V module.
+
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;

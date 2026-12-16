@@ -1,3 +1,8 @@
+// This file is part of the Prowl Game Engine.
+// Translated to C# from SPIRV-Cross (https://github.com/KhronosGroup/SPIRV-Cross), spirv_cross_parsed_ir.cpp.
+// Copyright 2018-2021 Arm Limited
+// Used under the MIT option of SPIRV-Cross's Apache-2.0 OR MIT license. See THIRD-PARTY-NOTICES.md in the project root.
+
 namespace Prowl.Prism.Cross;
 
 public partial class ParsedIR

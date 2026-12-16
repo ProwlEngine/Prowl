@@ -85,6 +85,11 @@ public class BuildSystemProjectTests : EditorTestHarness
             Assert.EndsWith(" (1)", second.OutputPath);
 
             Assert.True(File.Exists(sentinel), "Existing files must not be touched.");
+
+            // A shipped game has to carry the license notices of everything the engine bundles.
+            string notices = Path.Combine(first.OutputPath, "THIRD-PARTY-NOTICES.md");
+            Assert.True(File.Exists(notices), "The build did not ship THIRD-PARTY-NOTICES.md.");
+            Assert.Contains("Xiph.org Foundation", File.ReadAllText(notices));
         }
         finally { TryDeleteDir(outDir); }
     }

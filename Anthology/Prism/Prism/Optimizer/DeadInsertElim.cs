@@ -1,3 +1,11 @@
+// This file is part of the Prowl Game Engine.
+// Derived from spirv-opt in SPIRV-Tools (https://github.com/KhronosGroup/SPIRV-Tools): dead_insert_elim_pass.cpp.
+// Copyright (c) 2018 The Khronos Group Inc.
+// Copyright (c) 2018 Valve Corporation
+// Copyright (c) 2018 LunarG Inc.
+// Licensed under the Apache License, Version 2.0. See THIRD-PARTY-NOTICES.md in the project root.
+// Modified for Prowl: translated to C# and adapted to Prism's SPIR-V module.
+
 namespace Prowl.Prism.Optimizer;
 
 public static partial class SpirVOptimizer

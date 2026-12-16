@@ -1,3 +1,8 @@
+// This file is part of the Prowl Game Engine.
+// Translated to C# from SPIRV-Cross (https://github.com/KhronosGroup/SPIRV-Cross), spirv_cross_containers.hpp.
+// Copyright 2019-2021 Hans-Kristian Arntzen
+// Used under the MIT option of SPIRV-Cross's Apache-2.0 OR MIT license. See THIRD-PARTY-NOTICES.md in the project root.
+
 using System.Reflection;
 
 namespace Prowl.Prism.Cross;
