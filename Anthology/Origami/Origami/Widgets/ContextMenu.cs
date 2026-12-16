@@ -682,8 +682,8 @@ public static class ContextMenu
                 bool hovered = paper.IsParentHovered;
                 Color txt = hovered || submenuIsOpen || keyOn ? ink.C500 : ink.C400;
 
-                // Draw the icon, if any.
-                DrawLeadingIcon(paper, index, font, theme, color: theme.Primary.C700, iconSymbol: Icon);
+                // Draw the icon, if any, in the label's colour like an item's.
+                DrawLeadingIcon(paper, index, font, theme, color: txt, iconSymbol: Icon);
 
                 // Draw the label.
                 DrawLabel(paper, index, font, Label, txt, RowFontSize);

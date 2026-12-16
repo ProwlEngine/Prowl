@@ -99,18 +99,18 @@ public sealed class HandleContext
     /// </summary>
     public bool KeyboardCaptured { get; private set; }
 
-    /// <summary>Key-down that yields to text editing. Use this instead of <see cref="Input"/>
-    /// directly for any scene-view shortcut.</summary>
+    /// <summary>Key-down that yields to text editing, whichever panel is focused. For keys that drive an operation
+    /// already under way, such as Enter, Escape and typed numbers; a tool's shortcuts use <see cref="KeyDown"/>.</summary>
     public bool GetKeyDown(KeyCode key) => !KeyboardCaptured && Input.GetKeyDown(key);
 
     /// <summary>Key-held that yields to text editing. See <see cref="GetKeyDown"/>.</summary>
     public bool GetKey(KeyCode key) => !KeyboardCaptured && Input.GetKey(key);
 
-    /// <summary>Whether the pointer was over the view's panel last frame, overlays and toolbars included. Set by the view.</summary>
-    public bool PanelHovered { get; internal set; }
+    /// <summary>Whether the view's panel is the focused one, which takes keyboard input. Set by the view.</summary>
+    public bool PanelFocused { get; internal set; }
 
-    /// <summary>Tool keys belong to this view: the pointer is over it, nothing is typing and the camera is not flying.</summary>
-    public bool KeysActive => PanelHovered && !KeyboardCaptured && !Input.GetMouseButton(1) && !Input.GetMouseButton(2);
+    /// <summary>Tool keys belong to this view: its panel is focused, nothing is typing and the camera is not flying.</summary>
+    public bool KeysActive => PanelFocused && !KeyboardCaptured && !Input.GetMouseButton(1) && !Input.GetMouseButton(2);
 
     /// <summary>
     /// A tool's modal operation owns the viewport: the camera does not move, the right click menu does not open and no
@@ -129,15 +129,16 @@ public sealed class HandleContext
         return true;
     }
 
-    /// <summary>Whether a shortcut's key is held down over this view, for hold to use bindings.</summary>
+    /// <summary>Whether a shortcut's key is held down while this view is focused, for hold to use bindings.</summary>
     public bool IsHeld(string shortcut)
         => KeysActive && ShortcutManager.GetBinding(shortcut) is { IsBound: true } binding && Input.GetKey(binding.Key);
 
-    /// <summary>A raw key for this view, marked as used when it fires.</summary>
+    /// <summary>A raw key for this view, marked as used when it fires, and claimed for the rest of the frame.</summary>
     public bool KeyDown(KeyCode key)
     {
         if (!KeysActive || !Input.GetKeyDown(key)) return false;
         KeysUsed = true;
+        ShortcutManager.ClaimKey(key);
         return true;
     }
 

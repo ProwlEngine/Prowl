@@ -574,6 +574,7 @@ public partial class EditorApplication : Game
     /// <summary> Begins the editor GUI frame: flushes the undo system, handles global keyboard shortcuts, pushes the Origami theme, processes asset changes, and draws the project launcher or editor backdrop and header. </summary>
     public override void BeginGui(Paper paper)
     {
+        ShortcutManager.BeginFrame();
         (Input.Current as GameViewInputHandler)?.UpdateSuppressedKeys();
 
         // Flush undo system FIRST Paper callbacks fired in the previous frame's EndFrame(),
@@ -805,7 +806,12 @@ public partial class EditorApplication : Game
         float pad = EditorTheme.DockPadding;
         float dockY = EditorTheme.MenuBarHeight + pad;
         float dockH = h - dockY - pad - EditorTheme.StatusBarHeight;
+        // Before the panels, as they ask whether they are focused while they draw
+        EnsureFocusedPanel();
         _panelMaximizer.Draw(paper, pad, dockY, w - pad * 2, dockH);
+        // After the panels, so a scene tool that handled the key this frame has claimed it
+        HandleEditShortcuts();
+        HandleMaximizeShortcut();
 
         DrawStatusBar(paper, w, h);
 
@@ -1071,7 +1077,8 @@ public partial class EditorApplication : Game
             }
             else
             {
-                ctx.Item(label, item.OnClick ?? (() => { }), enabled, icon: item.Icon, on: item.IsCheckedFunc?.Invoke() ?? false);
+                ctx.Item(label, item.OnClick ?? (() => { }), enabled, icon: item.Icon, on: item.IsCheckedFunc?.Invoke() ?? false,
+                    shortcut: item.Shortcut.Length > 0 ? ShortcutManager.GetKeysText(item.Shortcut) : "");
             }
         }
     }
@@ -1514,8 +1521,11 @@ public partial class EditorApplication : Game
     /// <summary>
     /// Open a panel. If it's already open, focus it. Otherwise create a new instance as a floating window.
     /// </summary>
+    /// <typeparam name="TPanel">The type of panel to open.</typeparam>
+    /// <param name="width">The width of the floating window a new panel opens in.</param>
+    /// <param name="height">The height of the floating window a new panel opens in.</param>
     /// <returns>The open panel, or the new one.</returns>
-    public TPanel OpenPanel<TPanel>() where TPanel : DockPanel, new()
+    public TPanel OpenPanel<TPanel>(float width = 800, float height = 560) where TPanel : DockPanel, new()
     {
         // Check if already open
         TPanel? existing = FindOpenPanel<TPanel>();
@@ -1530,17 +1540,21 @@ public partial class EditorApplication : Game
 
         // Create new instance
         TPanel newPanel = Activator.CreateInstance<TPanel>();
-        OpenPanelInstance(newPanel);
+        OpenPanelInstance(newPanel, width, height);
         return newPanel;
     }
 
-    /// <summary>Open a pre-created panel instance as a floating window.</summary>
+    /// <summary>Opens a pre-created panel instance as a floating window, and gives it keyboard focus.</summary>
+    /// <param name="panel">The panel to open.</param>
+    /// <param name="width">The width of the floating window.</param>
+    /// <param name="height">The height of the floating window.</param>
     public void OpenPanelInstance(DockPanel panel, float width = 800, float height = 560)
     {
         var node = DockNode.Leaf(panel);
         _dockSpace.FloatingWindows.Add(new FloatingWindow(node,
             new Float2(200, 200),
             new Float2(width, height)));
+        _dockSpace.FocusedNode = node;
     }
 
     /// <summary>
@@ -1552,6 +1566,36 @@ public partial class EditorApplication : Game
     /// Check if a panel of the given type is currently open.
     /// </summary>
     public bool IsPanelOpen<TPanel>() where TPanel : DockPanel => FindOpenPanel<TPanel>() != null;
+
+    /// <summary>
+    /// Closes the panel of the given type if it is open and showing, and otherwise opens it or brings it into view, as
+    /// <see cref="OpenPanel{TPanel}"/> does.
+    /// </summary>
+    /// <typeparam name="TPanel">The type of panel to show or close.</typeparam>
+    /// <param name="width">The width of the floating window a new panel opens in.</param>
+    /// <param name="height">The height of the floating window a new panel opens in.</param>
+    public void TogglePanel<TPanel>(float width = 800, float height = 560) where TPanel : DockPanel, new()
+    {
+        if (FindOpenPanel<TPanel>() is { } panel && IsPanelShowing(panel)) ClosePanel(panel);
+        else OpenPanel<TPanel>(width, height);
+    }
+
+    /// <summary>
+    /// Whether a panel is in view: open, the selected tab where it is docked or floating, and not hidden behind a
+    /// maximized panel.
+    /// </summary>
+    /// <param name="panel">The panel to check.</param>
+    /// <returns><c>true</c> if the panel can be seen; otherwise <c>false</c>.</returns>
+    public bool IsPanelShowing(DockPanel panel)
+        => FindHostNode(panel) is { Tabs: { } tabs } node && node.ActiveTabIndex >= 0 && node.ActiveTabIndex < tabs.Count
+            && tabs[node.ActiveTabIndex] == panel;
+
+    /// <summary>Closes a panel as its tab's close button does, so the panel can still ask first.</summary>
+    /// <param name="panel">The panel to close.</param>
+    public void ClosePanel(DockPanel panel)
+    {
+        if (panel.OnCloseRequested(() => _dockSpace.Close(panel))) _dockSpace.Close(panel);
+    }
 
     /// <summary>
     /// Prompt for a scene file path and save <paramref name="scene"/>, the active scene by default, there.
@@ -1585,8 +1629,10 @@ public partial class EditorApplication : Game
         string file = Loc.Get("menu.file");
         string edit = Loc.Get("menu.edit");
 
-        // File menu
-        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.new_scene")}", EditorSceneManager.NewWithPrompt);
+        // File menu. The priorities let [MenuItem("File/...")] items slot in among these: 0-9 open, 10-19 save
+        // and export, 20-29 build, 30 and up exit.
+        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.new_scene")}", EditorSceneManager.NewWithPrompt, icon: EditorIcons.FileCirclePlus, priority: 0,
+            shortcut: "Global/NewScene");
         MenuRegistry.Register($"{file}/{Loc.Get("menu.file.open_scene")}", () =>
         {
             EditorApplication.OpenFileDialog(FileDialogMode.Open, path =>
@@ -1594,37 +1640,63 @@ public partial class EditorApplication : Game
                 if (path != null && EditorAssetBackend.Instance is { } db) EditorSceneManager.OpenWithPrompt(db.ToRelativePath(path));
             }, Project.Current?.AssetsPath,
                ["*.scene"], [Loc.Get("editor.filter_scene")]);
-        });
-        MenuRegistry.RegisterSeparator(file);
+        }, icon: EditorIcons.FolderOpen, priority: 1);
+        MenuRegistry.RegisterSeparator(file, priority: 10);
         MenuRegistry.Register($"{file}/{Loc.Get("menu.file.save_scene")}", () =>
         {
             if (EditorSceneManager.OpenScenes.Count > 0 && !EditorSceneManager.Save(EditorSceneManager.ActiveScene))
                 PromptSaveAs();
-        });
-        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.save_scene_as")}", () => PromptSaveAs());
-        MenuRegistry.RegisterSeparator(file);
-        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.build_project")}", () => OpenPanel<BuildSettingsPanel>());
-        MenuRegistry.RegisterSeparator(file);
-        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.exit")}", () => Game.Quit());
+        }, icon: EditorIcons.FloppyDisk, priority: 10);
+        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.save_scene_as")}", () => PromptSaveAs(), icon: EditorIcons.FilePen, priority: 11,
+            shortcut: "Global/SaveAs");
+        // Saves everything with unsaved changes (open scenes, assets, graphs, scripts), as Ctrl+S does
+        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.save_all")}", () => SaveManager.RequestSave(), icon: EditorIcons.FileCircleCheck,
+            priority: 12, shortcut: "Global/Save");
+        MenuRegistry.RegisterSeparator(file, priority: 20);
+        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.build_project")}", () => OpenPanel<BuildSettingsPanel>(), icon: EditorIcons.Hammer, priority: 20);
+        MenuRegistry.RegisterSeparator(file, priority: 30);
+        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.exit")}", () => Game.Quit(), icon: EditorIcons.RightFromBracket, priority: 30);
 
         // Edit menu
         MenuRegistry.Register($"{edit}/{Loc.Get("menu.edit.undo")}", () => Undo.PerformUndo(),
             isEnabled: () => Undo.CanUndo,
-            dynamicLabel: () => Undo.UndoDescription);
+            dynamicLabel: () => Undo.UndoDescription, icon: EditorIcons.ArrowRotateLeft, shortcut: "Global/Undo");
         MenuRegistry.Register($"{edit}/{Loc.Get("menu.edit.redo")}", () => Undo.PerformRedo(),
             isEnabled: () => Undo.CanRedo,
-            dynamicLabel: () => Undo.RedoDescription);
+            dynamicLabel: () => Undo.RedoDescription, icon: EditorIcons.ArrowRotateRight, shortcut: "Global/Redo");
         MenuRegistry.RegisterSeparator(edit);
-        MenuRegistry.Register($"{edit}/{Loc.Get("menu.edit.project_settings")}", () => OpenPanel<ProjectSettingsPanel>());
-        MenuRegistry.Register($"{edit}/{Loc.Get("menu.edit.save_layout")}", () => SaveProjectState());
+        GUI.SceneView.SceneViewMenu.RegisterEditMenu(edit);
         MenuRegistry.RegisterSeparator(edit);
-        MenuRegistry.Register($"{edit}/{Loc.Get("menu.edit.preferences")}", () => OpenPanel<PreferencesPanel>());
+        MenuRegistry.Register($"{edit}/{Loc.Get("menu.edit.project_settings")}", () => OpenPanel<ProjectSettingsPanel>(), icon: EditorIcons.Sliders);
+        MenuRegistry.Register($"{edit}/{Loc.Get("menu.edit.preferences")}", () => OpenPanel<PreferencesPanel>(), icon: EditorIcons.Gear);
 
         // All [MenuItem] methods: populates Assets/Create/*, Window/*, GameObject/*, and any custom roots
         MenuItemAttribute.PopulateMenuRegistry();
 
+        // Window menu: Spacing Presets and Dock Layout go at the bottom, after the panels, which come from
+        // [MenuItem("Window/...")]. It uses the same untranslated name as those, so that both end up in one menu.
+        string window = "Window";
+        MenuRegistry.RegisterSeparator(window);
+        string spacing = $"{window}/{Loc.Get("menu.window.spacing_presets")}";
+        foreach (LayoutPreset preset in ThemePresets.Layouts)
+            MenuRegistry.Register($"{spacing}/{preset.Name}", () => PreferencesPanel.ApplyLayout(EditorSettings.Instance, preset),
+                isChecked: () => preset.Matches(EditorSettings.Instance.Theme));
+        MenuRegistry.RegisterBranchIcon(spacing, EditorIcons.ArrowsLeftRightToLine);
+        string dock = $"{window}/{Loc.Get("menu.window.dock_layout")}";
+        MenuRegistry.Register($"{dock}/{Loc.Get("menu.window.reset_layout")}", ResetDockLayout, isEnabled: () => !Program.PlayMode);
+        // Disabled while SaveProjectState would leave the layout unsaved, so the toast never claims a save that did not happen
+        MenuRegistry.Register($"{dock}/{Loc.Get("menu.window.save_layout")}", () =>
+        {
+            SaveProjectState();
+            Toasts.Success(Loc.Get("save.saved"), Loc.Get("save.layout"));
+        }, isEnabled: () => Project.Current != null && !Program.PlayMode && !Application.IsPlaying);
+        MenuRegistry.RegisterBranchIcon(dock, EditorIcons.TableColumns);
+        MenuRegistry.RegisterBranchIcon($"{window}/Debug", EditorIcons.Bug);
+
         // Remaining Assets menu items that live here due to needing OpenFileDialog or db access
         string assets = Loc.Get("menu.assets");
+        // The same icon as the Project panel's Create submenu, rather than its first item's (Folder)
+        MenuRegistry.RegisterBranchIcon("Assets/Create", EditorIcons.FileCirclePlus);
         MenuRegistry.RegisterSeparator(assets);
         MenuRegistry.Register($"{assets}/{Loc.Get("menu.assets.refresh")}", () =>
         {
@@ -1634,7 +1706,7 @@ public partial class EditorApplication : Game
                 var db = new EditorAssetBackend(Project.Current);
                 db.Initialize();
             }
-        });
+        }, icon: EditorIcons.Rotate);
         MenuRegistry.Register($"{assets}/{Loc.Get("menu.assets.reimport_all")}", () =>
         {
             EditorAssetBackend? db = EditorAssetBackend.Instance;
@@ -1642,7 +1714,7 @@ public partial class EditorApplication : Game
             foreach (AssetEntry? entry in db.GetAllEntries().ToList())
                 db.Reimport(entry.Guid);
             Runtime.Debug.Log("[AssetDatabase] Reimported all assets.");
-        });
+        }, icon: EditorIcons.FileImport);
         MenuRegistry.RegisterSeparator(assets);
         MenuRegistry.Register($"{assets}/{Loc.Get("menu.assets.import_package")}", () =>
         {
@@ -1654,7 +1726,7 @@ public partial class EditorApplication : Game
             startPath: Project.Current?.PackagesPath,
             filters: ["*.prowlpackage"],
             filterLabels: [Loc.Get("editor.filter_package")]);
-        });
+        }, icon: EditorIcons.FileZipper);
     }
 
     // ================================================================
@@ -1728,9 +1800,101 @@ public partial class EditorApplication : Game
                 System.IO.File.Delete(Project.Current.EditorStatePath);
         }
         catch (Exception ex) { Runtime.Debug.LogWarning($"Failed to clear layout: {ex.Message}"); }
-        SetDockLayout(CreateDefaultLayout());
-
+        ResetDockLayout();
     }
+
+    // ================================================================
+    //  Edit commands
+    // ================================================================
+
+    // The Edit shortcuts and the commands they send to the focused panel
+    private static readonly (string Id, EditCommand Command)[] s_editShortcuts =
+    [
+        ("Edit/Cut", EditCommand.Cut),
+        ("Edit/Copy", EditCommand.Copy),
+        ("Edit/Paste", EditCommand.Paste),
+        ("Edit/Duplicate", EditCommand.Duplicate),
+        ("Edit/Rename", EditCommand.Rename),
+        ("Edit/Delete", EditCommand.Delete),
+        ("Edit/FrameSelected", EditCommand.FrameSelected),
+        ("Edit/SelectAll", EditCommand.SelectAll),
+    ];
+
+    /// <summary>
+    /// Where the Edit menu and its shortcuts send their commands: the focused panel, if it takes them. When it does not,
+    /// such as the Inspector or the Game view, this is <c>null</c> and the commands are greyed out.
+    /// </summary>
+    public IEditCommandTarget? EditTarget => FocusedPanel as IEditCommandTarget;
+
+    /// <summary>
+    /// The panel that takes keyboard input: the selected tab of the panel that was clicked last, with any mouse button.
+    /// <c>null</c> when nothing has been clicked yet, or that panel has since closed or been hidden behind a maximized one,
+    /// or the leaf that was clicked is no longer in the layout.
+    /// </summary>
+    public DockPanel? FocusedPanel
+    {
+        get
+        {
+            if (_dockSpace.FocusedNode is not { Tabs: { } tabs } node || node.ActiveTabIndex < 0 || node.ActiveTabIndex >= tabs.Count)
+                return null;
+            DockPanel panel = tabs[node.ActiveTabIndex];
+            // The leaf the dock shows the panel in must be the focused leaf itself, not just hold the panel: a leaf
+            // set aside by a maximize, or a maximize's stand-in once the layout is back, is not drawn.
+            return FindHostNode(panel) == node ? panel : null;
+        }
+    }
+
+    /// <summary>
+    /// Gives a panel keyboard focus when none has it: at startup, after the layout is replaced, or once the focused
+    /// panel has closed. A leaf showing the Scene view is preferred, then the first docked leaf.
+    /// </summary>
+    private void EnsureFocusedPanel()
+    {
+        if (FocusedPanel != null) return;
+        DockNode? node = FindLeaf(_dockSpace.Root, leaf => leaf.Tabs![leaf.ActiveTabIndex] is SceneViewPanel)
+            ?? FindLeaf(_dockSpace.Root, _ => true);
+        if (node != null) _dockSpace.FocusedNode = node;
+    }
+
+    /// <summary>The first leaf, in layout order, that shows a tab and matches <paramref name="match"/>.</summary>
+    private static DockNode? FindLeaf(DockNode? node, Func<DockNode, bool> match)
+    {
+        if (node == null) return null;
+        if (node.IsLeaf)
+            return node.Tabs is { Count: > 0 } tabs && node.ActiveTabIndex >= 0 && node.ActiveTabIndex < tabs.Count && match(node) ? node : null;
+        return FindLeaf(node.ChildA, match) ?? FindLeaf(node.ChildB, match);
+    }
+
+    /// <summary>Whether a panel takes keyboard input, so its shortcuts should run. See <see cref="FocusedPanel"/>.</summary>
+    /// <param name="panel">The panel to check.</param>
+    /// <returns><c>true</c> if <paramref name="panel"/> is the focused panel; otherwise <c>false</c>.</returns>
+    public static bool IsFocused(DockPanel panel) => Instance?.FocusedPanel == panel;
+
+    /// <summary>Sends the Edit shortcuts to the focused panel, unless something claimed the key this frame.</summary>
+    private void HandleEditShortcuts()
+    {
+        if (EditTarget is not { } target) return;
+        foreach ((string id, EditCommand command) in s_editShortcuts)
+        {
+            // Claimed first, as IsPressed claims the key itself
+            if (ShortcutManager.IsClaimed(id) || !ShortcutManager.IsPressed(id)) continue;
+            if (target.CanExecute(command)) target.Execute(command);
+            return;
+        }
+    }
+
+    /// <summary>
+    /// Maximizes the focused panel, or brings the layout back if it is the maximized one. A panel in a floating window
+    /// can't be maximized, so the key does nothing there. The key is kept from the game, as the play keys are.
+    /// </summary>
+    private void HandleMaximizeShortcut()
+    {
+        if (ShortcutManager.IsClaimed("Global/ToggleMaximize") || !ShortcutManager.TryConsume("Global/ToggleMaximize")) return;
+        if (FocusedPanel is { } panel) _panelMaximizer.RequestToggle(panel);
+    }
+
+    /// <summary>Puts the panels back in the editor's default arrangement.</summary>
+    public void ResetDockLayout() => SetDockLayout(CreateDefaultLayout());
 
     /// <summary>Replace the whole docked layout, dropping any maximized panel along with the old one.</summary>
     private void SetDockLayout(DockNode root)
@@ -2143,6 +2307,7 @@ public partial class EditorApplication : Game
         _savedActiveTabIndex = -1;
     }
 
+    /// <summary>Brings the first panel of a type to the front of its leaf and gives it keyboard focus.</summary>
     private void FocusPanel(Type panelType)
     {
         // Behind a maximized panel this only picks the tab its leaf will show once the layout is back.
@@ -2163,28 +2328,38 @@ public partial class EditorApplication : Game
                 if (node.Tabs[i].GetType() == panelType)
                 {
                     node.ActiveTabIndex = i;
+                    _dockSpace.FocusedNode = node;
                     return;
                 }
             }
         }
     }
 
-    /// <summary>Brings one particular panel to the front of whatever leaf holds it.</summary>
+    /// <summary>Brings one particular panel to the front of whatever leaf holds it, and gives it keyboard focus.</summary>
+    /// <param name="panel">The panel to focus.</param>
     public void FocusPanelInstance(DockPanel panel)
     {
-        DockNode? node = FindNodeContainingInstance(_dockSpace.Root, panel);
-        if (node == null)
-            foreach (FloatingWindow fw in _dockSpace.FloatingWindows)
-            {
-                node = FindNodeContainingInstance(fw.Node, panel);
-                if (node != null) break;
-            }
+        if (ShowPanelInstance(panel) is { } node) _dockSpace.FocusedNode = node;
+    }
 
-        if (node?.Tabs == null) return;
+    /// <summary>Brings one particular panel to the front of whatever leaf holds it, leaving keyboard focus where it is.</summary>
+    /// <param name="panel">The panel to show.</param>
+    /// <returns>The leaf that holds the panel, or <c>null</c> if it is not open or is hidden behind a maximized panel.</returns>
+    public DockNode? ShowPanelInstance(DockPanel panel)
+    {
+        DockNode? node = FindHostNode(panel);
+        if (node?.Tabs == null) return null;
 
         int index = node.Tabs.IndexOf(panel);
-        if (index >= 0) node.ActiveTabIndex = index;
+        if (index < 0) return null;
+        node.ActiveTabIndex = index;
+        return node;
     }
+
+    /// <summary>The leaf the dock shows a panel in, docked or floating. Null for a panel hidden behind a maximized one.</summary>
+    private DockNode? FindHostNode(DockPanel panel)
+        => FindNodeContainingInstance(_dockSpace.Root, panel)
+            ?? _dockSpace.FloatingWindows.Select(fw => FindNodeContainingInstance(fw.Node, panel)).FirstOrDefault(n => n != null);
 
     private static DockNode? FindNodeContainingInstance(DockNode? node, DockPanel panel)
     {

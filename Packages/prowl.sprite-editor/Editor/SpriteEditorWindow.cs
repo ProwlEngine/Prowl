@@ -28,8 +28,8 @@ namespace Prowl.Editor.Inspector;
 /// </summary>
 public class SpriteEditorWindow : DockPanel
 {
-    [MenuItem("Window/Tools/Sprite Editor", priority: 200)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<SpriteEditorWindow>();
+    [MenuItem("Window/Sprite Editor", priority: 16)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<SpriteEditorWindow>();
 
     private enum DragMode { None, Create, Move, ResizeRect, MovePivot, MoveBorder }
 

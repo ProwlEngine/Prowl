@@ -208,8 +208,11 @@ public class DockSpace
 
     private const float SplitterGripLength = 28f;
 
-    /// <summary>The panel that was clicked last. Its active tab keeps the accent colour.</summary>
-    public DockNode? FocusedNode { get; private set; }
+    /// <summary>
+    /// The focused panel: the one clicked last with any mouse button, or given focus in code, such as when it opens.
+    /// Its active tab keeps the accent colour.
+    /// </summary>
+    public DockNode? FocusedNode { get; set; }
 
     private static bool ShowsClose(DockNode node, int index, OrigamiMetrics m)
         => m.TabCloseButtons == TabCloseButtons.AllTabs || index == node.ActiveTabIndex;
@@ -345,8 +348,12 @@ public class DockSpace
             else
                 tabbar.IsNotInteractable();
 
-            // The last clicked panel keeps the accent, the others go muted.
-            if (paper.IsPointerPressed(PaperMouseBtn.Left) && paper.IsPointerOverRect(x + ox, y + oy, w, h))
+            // The last clicked panel keeps the accent, the others go muted. Any button focuses it, so orbiting a
+            // view with the right or middle button does too. Hover rather than the leaf's rect, so a click on a
+            // menu or popup drawn over the panel doesn't move focus to it.
+            bool pressed = paper.IsPointerPressed(PaperMouseBtn.Left) || paper.IsPointerPressed(PaperMouseBtn.Right)
+                || paper.IsPointerPressed(PaperMouseBtn.Middle);
+            if (pressed && paper.IsParentHovered)
                 FocusedNode = node;
             bool focused = !m.HighlightFocusedPanel || FocusedNode == node || FocusedNode == null;
             Color accent = focused ? theme.Primary.C500 : OrigamiTheme.WithAlpha(theme.Ink.C300, 170);

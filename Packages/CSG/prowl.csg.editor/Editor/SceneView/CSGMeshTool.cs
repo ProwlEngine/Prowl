@@ -586,6 +586,14 @@ public sealed class CSGMeshTool : SceneTool
 
     public override bool SuppressTransformGizmo => Active;
 
+    /// <summary>
+    /// While a brush's elements are being edited, the Edit commands other than Frame Selected would act on the whole
+    /// objects instead, such as Cut deleting the brush, so they are blocked. The tool takes Delete itself.
+    /// </summary>
+    /// <param name="command">The command to check.</param>
+    /// <returns><c>true</c> while editing, for every command but Frame Selected; otherwise <c>false</c>.</returns>
+    public override bool BlocksEditCommand(EditCommand command) => Active && command != EditCommand.FrameSelected;
+
     public override void OnDeactivated()
     {
         CancelAction();

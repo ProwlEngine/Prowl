@@ -18,8 +18,8 @@ namespace Prowl.Editor.GUI.Panels;
 /// <summary>The CSG controls as a dockable panel, showing the same sections as the scene view overlay.</summary>
 public class CSGPanel : DockPanel
 {
-    [MenuItem("Window/General/CSG", priority: 9)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<CSGPanel>();
+    [MenuItem("Window/CSG", priority: 10, Separator = true)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<CSGPanel>();
 
     public override string Title => Loc.Get("csg.title");
     public override string Icon => EditorIcons.Cube;

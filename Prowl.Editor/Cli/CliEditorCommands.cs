@@ -687,7 +687,7 @@ public static partial class CliEditorCommands
     //  Menus
     // ================================================================
 
-    [CliCommand("menu", "Runs any editor menu item by path, such as GameObject/3D/Cube or Window/General/Console. Without --path lists them")]
+    [CliCommand("menu", "Runs any editor menu item by path, such as GameObject/3D/Cube or Window/Console (Window items close a panel that is already showing). Without --path lists them")]
     public static async Task<object> Menu(
         [CliArg("path", "Menu path, or a prefix to list under")] string path = "",
         [CliArg("context", "GameObject the item acts on, for items that use one")] string context = "",
@@ -1279,8 +1279,8 @@ public static partial class CliEditorCommands
         };
         if (rt.IsNotValid() || rt!.MainTexture.IsNotValid())
             throw new CliException(view == ScreenshotView.Scene
-                ? "The scene view has not drawn yet. Open it with 'menu Window/General/Scene'."
-                : "The game view is not open or has not drawn. Open it with 'menu Window/General/Game'.");
+                ? "The scene view is not open or has not drawn yet. If it is not open, open it with 'menu --path Window/Scene'; if it is, try again."
+                : "The game view is not open or has not drawn yet. If it is not open, open it with 'menu --path Window/Game'; if it is, try again.");
 
         int width = rt.Width, height = rt.Height;
         byte[] pixels = new byte[width * height * 4];

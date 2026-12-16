@@ -194,7 +194,7 @@ public sealed class MenuItemAttribute : Attribute
                 wantsSep = branches[branch].OrderBy(e => e.Priority).First().Separator;
 
             if (i > 0 && wantsSep && levelPath.Length > 0)
-                MenuRegistry.RegisterSeparator(levelPath);
+                MenuRegistry.RegisterSeparator(levelPath, items[i].Priority);
 
             if (leaf != null)
             {
@@ -205,7 +205,7 @@ public sealed class MenuItemAttribute : Attribute
                     Type t = leaf.DeclaringType;
                     isChecked = () => EditorApplication.Instance?.IsPanelOpen(t) ?? false;
                 }
-                MenuRegistry.Register(leaf.Path, leaf.Action, isChecked: isChecked, isEnabled: validator, icon: leaf.Icon);
+                MenuRegistry.Register(leaf.Path, leaf.Action, isChecked: isChecked, isEnabled: validator, icon: leaf.Icon, priority: leaf.Priority);
             }
             else if (branch != null)
             {

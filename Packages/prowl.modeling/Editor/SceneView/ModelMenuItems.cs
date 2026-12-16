@@ -43,6 +43,14 @@ internal static class ModelMenuItems
     }
 
     [ContextMenuItems]
+    private static void SceneViewItems(ContextBuilder builder, SceneViewMenuTarget target)
+    {
+        if (!IsolatedWorld.IsOpen && ModelEditingMode.CanEditAsModel(target.Selected))
+            builder.Item(Loc.Get("model.edit_as_model"), () => ModelEditingMode.EditAsModel(target.Selected, Selection.ActiveObject as GameObject),
+                icon: EditorIcons.Shapes);
+    }
+
+    [ContextMenuItems]
     private static void ProjectItems(ContextBuilder builder, ProjectMenuTarget target)
     {
         if (ModelEditingMode.CanCreateModelFrom(target.Asset))

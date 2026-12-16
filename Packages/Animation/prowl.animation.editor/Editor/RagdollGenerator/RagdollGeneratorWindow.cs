@@ -22,8 +22,8 @@ namespace Prowl.Editor.GUI.Panels;
 /// </summary>
 public class RagdollGeneratorWindow : DockPanel
 {
-    [MenuItem("Window/Tools/Ragdoll Generator", priority: 201)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<RagdollGeneratorWindow>();
+    [MenuItem("Window/Ragdoll Generator", priority: 15)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<RagdollGeneratorWindow>();
 
     private RagdollBuilder.Settings _settings = new();
 

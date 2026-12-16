@@ -649,13 +649,6 @@ public class EditorCamera
         if(Input.GetMouseButtonUp(1))
             _rightClickStartedHere = false;
 
-        // F = focus on selection
-        if (ShortcutManager.IsPressed("Scene/Focus") && !System.Linq.Enumerable.Any(SceneToolManager.Live, t => t.TakesShortcut("Scene/Focus")))
-        {
-            FocusSelection();
-            consumed = true;
-        }
-
         ApplyMovementSmoothing(dt);
 
         return consumed;
@@ -698,12 +691,6 @@ public class EditorCamera
         }
         if (Input.GetMouseButtonUp(1) && _rightTravel < 4f && Runtime.Time.UnscaledTotalTime - _rightDownAt < 0.3)
             _rightClicked = true;
-
-        if (ShortcutManager.IsPressed("Scene/Focus") && !System.Linq.Enumerable.Any(SceneToolManager.Live, t => t.TakesShortcut("Scene/Focus")))
-        {
-            FocusSelection();
-            consumed = true;
-        }
 
         ApplyMovementSmoothing(dt);
         return consumed;

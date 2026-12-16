@@ -12,15 +12,10 @@ using Prowl.PaperUI.LayoutEngine;
 using Prowl.Rosetta;
 using Prowl.Runtime;
 
-using Color = System.Drawing.Color;
-
 namespace Prowl.Editor.GUI.Panels;
 
 public class ProjectSettingsPanel : DockPanel
 {
-    [MenuItem("Window/General/Project Settings", priority: 8)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<ProjectSettingsPanel>();
-
     public override string Title => Loc.Get("panel.project_settings");
     public override string Icon => EditorIcons.Gear;
 

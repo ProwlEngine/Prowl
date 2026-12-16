@@ -293,7 +293,7 @@ public sealed class CSGOverlayTool : SceneTool
         if (mesh.CanSeparate) Command(menu, "csg.separate", mesh.SeparateSelected, "MeshEdit/Separate");
         menu.Separator();
         if (mesh.CanDissolve) Command(menu, "model.dissolve", mesh.DissolveSelected, "MeshEdit/Dissolve");
-        menu.Item(Loc.Get("csg.delete_face"), mesh.DeleteSelectedFaces, enabled: mesh.CanDeleteFaces, shortcut: Keys("Scene/Delete"), danger: true);
+        menu.Item(Loc.Get("csg.delete_face"), mesh.DeleteSelectedFaces, enabled: mesh.CanDeleteFaces, shortcut: Keys("Edit/Delete"), danger: true);
     }
 
     private static void MergeCommands(ContextBuilder menu, CSGMeshTool mesh)
@@ -327,7 +327,7 @@ public sealed class CSGOverlayTool : SceneTool
             });
             if (SceneToolManager.Get<CSGClipTool>() is { } clip) Command(menu, "csg.cut_with_plane", clip.Begin);
             menu.Separator();
-            Command(menu, "csg.duplicate", CSGSelection.Duplicate, "Scene/Duplicate");
+            Command(menu, "csg.duplicate", CSGSelection.Duplicate, "Edit/Duplicate");
             Command(menu, "csg.repeat_clone", CSGSelection.RepeatClone, "CSG/RepeatClone");
             Command(menu, "csg.group_selection", CSGMenuItems.GroupSelection, "CSG/GroupSelection");
             menu.Submenu(Loc.Get("model.menu.transform"), sub =>
@@ -392,7 +392,7 @@ public sealed class CSGOverlayTool : SceneTool
 
         if (handles.IsPressed("CSG/SetPassThrough")) { CSGSelection.SetPassThrough(); return; }
 
-        if (handles.IsPressed("Scene/Duplicate")) { CSGSelection.Duplicate(); return; }
+        if (handles.IsPressed("Edit/Duplicate")) { CSGSelection.Duplicate(); return; }
         if (handles.IsPressed("CSG/RepeatClone")) { CSGSelection.RepeatClone(); return; }
         if (handles.IsPressed("CSG/GroupSelection")) { CSGMenuItems.GroupSelection(); return; }
         if (handles.IsPressed("CSG/Earlier")) { CSGSelection.MoveInOrder(-1); return; }

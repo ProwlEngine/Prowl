@@ -31,8 +31,8 @@ namespace Prowl.Editor.GUI.Panels;
 
 public class EnvironmentPanel : DockPanel
 {
-    [MenuItem("Window/General/Environment", priority: 6)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<EnvironmentPanel>();
+    [MenuItem("Window/Environment", priority: 12)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<EnvironmentPanel>();
 
     public override string Title => Loc.Get("panel.environment");
     public override string Icon => EditorIcons.Sun;

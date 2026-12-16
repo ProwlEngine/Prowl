@@ -369,7 +369,7 @@ public sealed class ModelMeshTool : SceneTool
         else if (handles.IsPressed("MeshEdit/Rotate")) StartModal(ctx, TransformKind.Rotate);
         else if (handles.IsPressed("MeshEdit/Scale")) StartModal(ctx, TransformKind.Scale);
         else if (handles.IsPressed("MeshEdit/Dissolve")) Dissolve();
-        else if (handles.IsPressed("MeshEdit/DeleteMenu") || handles.IsPressed("Scene/Delete")) DeleteMenu(ctx);
+        else if (handles.IsPressed("MeshEdit/DeleteMenu") || handles.IsPressed("Edit/Delete")) DeleteMenu(ctx);
         else if (handles.IsPressed("MeshEdit/Rip")) Rip(ctx);
         else if (handles.IsPressed("MeshEdit/Slide")) Slide(ctx);
         else if (handles.IsPressed("MeshEdit/Crease")) Crease(ctx);
@@ -667,6 +667,14 @@ public sealed class ModelMeshTool : SceneTool
 
     public override bool ReplacesSceneContextMenu => Editing;
 
+    /// <summary>
+    /// While elements are being edited, the Edit commands other than Frame Selected would act on the whole objects
+    /// instead, so they are blocked. The tool takes Delete itself.
+    /// </summary>
+    /// <param name="command">The command to check.</param>
+    /// <returns><c>true</c> while editing, for every command but Frame Selected; otherwise <c>false</c>.</returns>
+    public override bool BlocksEditCommand(EditCommand command) => Editing && command != EditCommand.FrameSelected;
+
     // F is Fill in edit mode, so the camera does not frame the object on it
     public override Float3? SurfaceUnder(SceneToolContext ctx, Ray ray)
     {
@@ -674,8 +682,6 @@ public sealed class ModelMeshTool : SceneTool
         List<ModelObject> shown = [.. world.Objects.Select(go => go.GetComponent<ModelObject>()).Where(m => m.IsValid() && !m.Hidden)];
         return SurfaceHit(shown)(ray, float.PositiveInfinity) is { } distance ? ray.Origin + ray.Direction * distance : null;
     }
-
-    public override bool TakesShortcut(string shortcut) => Editing && shortcut == "Scene/Focus";
 
     private static string Chord(string shortcut) => ShortcutManager.Find(shortcut) is { } definition ? ShortcutManager.GetDisplayString(definition.Binding) : "";
 

@@ -26,12 +26,35 @@ using Gizmo = Prowl.OrigamiUI.Gizmo;
 
 namespace Prowl.Editor.GUI.Panels;
 
-public class SceneViewPanel : DockPanel
+public class SceneViewPanel : DockPanel, IEditCommandTarget
 {
-    [MenuItem("Window/General/Scene", priority: 5)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<SceneViewPanel>();
+    [MenuItem("Window/Scene", priority: 5)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<SceneViewPanel>();
 
     public override string Title => Loc.Get("panel.scene");
+
+    /// <summary>
+    /// Whether an Edit command can run on the selected objects. Nothing runs while a tool's modal operation owns the
+    /// view, while the camera is flying or orbiting (when the tools don't take keys either), or while a live tool
+    /// blocks the command because it is editing something other than the objects.
+    /// </summary>
+    /// <param name="command">The command to check.</param>
+    /// <returns><c>true</c> if the command can run; otherwise <c>false</c>.</returns>
+    public bool CanExecute(EditCommand command)
+        => !_handles.Modal && !Input.GetMouseButton(1) && !Input.GetMouseButton(2)
+            && !SceneToolManager.Live.Any(tool => tool.BlocksEditCommand(command)) && SceneViewMenu.CanExecute(command);
+
+    /// <summary>Runs an Edit command on the selected objects. Frame Selected frames them in this view.</summary>
+    /// <param name="command">The command to run.</param>
+    public void Execute(EditCommand command)
+    {
+        // SceneViewMenu frames in ActiveCamera, which every scene view sets as it draws, so with two scene views open it
+        // is whichever drew last. Framing here uses this view's own camera, so the view that got the command is the one
+        // that moves.
+        if (command == EditCommand.FrameSelected) _editorCamera.FocusSelection();
+        else SceneViewMenu.Execute(command);
+    }
+
     public override string Icon => EditorIcons.Shapes;
 
     private const string TransformControl = "sceneview_transform";
@@ -381,6 +404,10 @@ public class SceneViewPanel : DockPanel
                 {
                     EditorCamera cam = _editorCamera;
                     b.Header(Loc.Get("scene.camera"));
+                    SceneViewMenu.AddViewpointSubmenu(b, cam);
+                    // 2D mode is always orthographic
+                    b.Toggle(Loc.Get("scene.camera_orthographic"), cam.ToggleProjection, () => cam.IsOrthographic, enabled: !cam.Is2D);
+                    b.Toggle(Loc.Get("menu.view.mode_2d"), () => cam.Set2D(!cam.Is2D), () => cam.Is2D);
                     b.Custom(p => DrawCameraSettings(p, cam));
                 }
 
@@ -394,9 +421,6 @@ public class SceneViewPanel : DockPanel
     {
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         if (font == null) return;
-
-        CameraRow(paper, font, "sv_cam_proj", Loc.Get("scene.camera_orthographic"), () =>
-            Origami.Switch(paper, "sv_cam_proj_v", cam.IsOrthographic, _ => cam.ToggleProjection()).NoLabel().Show());
 
         if (cam.IsOrthographic)
             CameraRow(paper, font, "sv_cam_size", Loc.Get("scene.camera_ortho_size"), () =>
@@ -649,7 +673,7 @@ public class SceneViewPanel : DockPanel
 
             // Camera input. A tool's modal operation keeps the camera still, as if the pointer were elsewhere
             bool isHovered = paper.IsParentHovered;
-            _handles.PanelHovered = isHovered;
+            _handles.PanelFocused = EditorApplication.IsFocused(this);
             _editorCamera.ProcessInput(
                 (float)Time.UnscaledDeltaTime,
                 isHovered && !_handles.Modal,
@@ -665,32 +689,9 @@ public class SceneViewPanel : DockPanel
                 else SceneViewMenu.Open(_toolContext, scene, _editorCamera, pointer, pointer - viewportOrigin, new Float2(width, height));
             }
 
-            // Scene view keyboard shortcuts (only when hovered and not right-click flying)
-            if (isHovered && !_handles.KeysUsed && !_handles.Modal && !ShortcutManager.IsRebinding && !Input.GetMouseButton(1))
+            // Scene view keyboard shortcuts (only when focused and not right-click flying)
+            if (_handles.PanelFocused && !_handles.KeysUsed && !_handles.Modal && !ShortcutManager.IsRebinding && !Input.GetMouseButton(1))
             {
-                if (ShortcutManager.IsPressed("Scene/Delete"))
-                {
-                    // Shared with HierarchyPanel so the viewport enforces the same prefab
-                    // structural-child protection and undo registration as the Hierarchy's Delete.
-                    foreach (GameObject go in HierarchyPanel.ExcludeNestedSelections([.. Selection.GetSelected<GameObject>()]))
-                        HierarchyPanel.DeleteGameObject(go);
-                    Selection.Clear();
-                }
-                else if (ShortcutManager.IsPressed("Scene/Duplicate"))
-                {
-                    List<GameObject> dupes = GameObjectClipboard.Duplicate([.. Selection.GetSelected<GameObject>()]);
-                    foreach (GameObject d in dupes) Undo.RegisterCreatedObjectUndo(d, "Duplicate");
-                }
-                else if (ShortcutManager.IsPressed("Scene/Copy"))
-                {
-                    GameObjectClipboard.Copy([.. Selection.GetSelected<GameObject>()]);
-                }
-                else if (ShortcutManager.IsPressed("Scene/Paste"))
-                {
-                    List<GameObject> pasted = GameObjectClipboard.Paste();
-                    foreach (GameObject p in pasted) Undo.RegisterCreatedObjectUndo(p, "Paste");
-                }
-
                 // Gizmo tool switching
                 if (ShortcutManager.IsPressed("Scene/ToolTranslate"))
                     SetGizmoMode(TransformTool.Translate);
@@ -703,12 +704,6 @@ public class SceneViewPanel : DockPanel
                 else if (ShortcutManager.IsPressed("Scene/ToolRect"))
                     SetGizmoMode(TransformTool.Rect);
 
-                if (ShortcutManager.IsPressed("Scene/ToggleMaximize"))
-                    EditorApplication.Instance?.Maximizer.RequestToggle(this);
-
-                if (ShortcutManager.IsPressed("Scene/Rename") && Selection.GetSelected<GameObject>().FirstOrDefault() is { } renamed && renamed.IsValid())
-                    HierarchyPanel.StartRenameGO(renamed, Selection.GetSelected<GameObject>());
-
                 SceneViewMenu.Camera = _editorCamera;
                 if (ShortcutManager.IsPressed("Scene/FrameSelected")) _editorCamera.FocusSelection();
                 else if (ShortcutManager.IsPressed("Scene/ViewFront")) SceneViewMenu.ViewFront();
@@ -717,7 +712,7 @@ public class SceneViewPanel : DockPanel
                 else if (ShortcutManager.IsPressed("Scene/ViewLeft")) SceneViewMenu.ViewLeft();
                 else if (ShortcutManager.IsPressed("Scene/ViewTop")) SceneViewMenu.ViewTop();
                 else if (ShortcutManager.IsPressed("Scene/ViewBottom")) SceneViewMenu.ViewBottom();
-                else if (ShortcutManager.IsPressed("Scene/TogglePerspective")) SceneViewMenu.TogglePerspective();
+                else if (ShortcutManager.IsPressed("Scene/TogglePerspective")) SceneViewMenu.ToggleOrthographic();
             }
 
             // Paper-space pointer to viewport-local via the cached viewport rect. CurrentParent here is an

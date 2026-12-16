@@ -23,7 +23,7 @@ using Color = System.Drawing.Color;
 namespace Prowl.Editor.PaperDesigner;
 
 /// <summary>The design editor for one <see cref="Screen"/> or <see cref="UIComponent"/> asset, editing it in place through the editor's undo.</summary>
-public sealed class PaperDesignerWindow : DockPanel
+public sealed class PaperDesignerWindow : DockPanel, IEditCommandTarget
 {
     private static readonly List<PaperDesignerWindow> s_open = [];
 
@@ -35,12 +35,21 @@ public sealed class PaperDesignerWindow : DockPanel
 
     public PaperDesignerWindow() => s_open.Add(this);
 
-    [MenuItem("Window/Tools/Paper Designer", priority: 210)]
-    private static void OpenEmpty() => EditorApplication.Instance?.OpenPanel<PaperDesignerWindow>();
+    [MenuItem("Window/Paper Designer", priority: 14)]
+    private static void OpenEmpty() => EditorApplication.Instance?.TogglePanel<PaperDesignerWindow>();
 
     public override string Title => _design.IsValid()
         ? $"Paper Designer: {_design!.Name}{(EditorUtility.IsDirty(_design) ? " *" : "")}"
         : "Paper Designer";
+
+    /// <summary>Whether an Edit command can run on the selected layers of the design being edited.</summary>
+    /// <param name="command">The command to check.</param>
+    /// <returns><c>true</c> if the command can run; otherwise <c>false</c>.</returns>
+    public bool CanExecute(EditCommand command) => _designer?.CanEdit(command) ?? false;
+
+    /// <summary>Runs an Edit command on the selected layers of the design being edited.</summary>
+    /// <param name="command">The command to run.</param>
+    public void Execute(EditCommand command) => _designer?.Edit(command);
 
     public override string Icon => EditorIcons.PenRuler;
 
@@ -144,7 +153,7 @@ public sealed class PaperDesignerWindow : DockPanel
         bool hovered = pointer.X >= _rect.Min.X && pointer.Y >= _rect.Min.Y && pointer.X <= _rect.Max.X && pointer.Y <= _rect.Max.Y;
 
         using (paper.Box("pdw_root").Width(width).Height(height).OnPostLayout((_, r) => _rect = r).Enter())
-            _designer.Render(paper, width, height, hovered);
+            _designer.Render(paper, width, height, EditorApplication.IsFocused(this));
 
         if (hovered && DragDrop.AcceptDrop<AssetDragPayload>(true) is { } drop) _designer.AddAssets(drop.AssetGuids);
     }

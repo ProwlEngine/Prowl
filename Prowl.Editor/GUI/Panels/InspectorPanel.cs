@@ -27,8 +27,8 @@ namespace Prowl.Editor.GUI.Panels;
 
 public class InspectorPanel : DockPanel
 {
-    [MenuItem("Window/General/Inspector", priority: 3)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<InspectorPanel>();
+    [MenuItem("Window/Inspector", priority: 3)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<InspectorPanel>();
 
     public override string Title => Loc.Get("panel.inspector");
     public override string Icon => EditorIcons.Sliders;
