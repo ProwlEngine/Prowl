@@ -32,8 +32,8 @@ namespace Prowl.Editor.GUI.Panels;
 /// </summary>
 public class FrameStatsPanel : DockPanel
 {
-    [MenuItem("Window/Debug/Frame Stats", priority: 100)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<FrameStatsPanel>();
+    [MenuItem("Window/Debug/Frame Stats", priority: 100, Separator = true)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<FrameStatsPanel>();
 
     public override string Title => Loc.Get("panel.frame_stats");
     public override string Icon => EditorIcons.ChartColumn;

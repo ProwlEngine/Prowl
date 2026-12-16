@@ -645,6 +645,50 @@ internal sealed partial class Designer
         Status($"Copied {nodes.Count} layer{(nodes.Count == 1 ? "" : "s")}");
     }
 
+    /// <summary>Whether an Edit command can run on the selected layers. Nothing runs while the prototype preview is showing.</summary>
+    /// <param name="command">The command to check.</param>
+    /// <returns><c>true</c> if the command can run; otherwise <c>false</c>.</returns>
+    public bool CanEdit(EditCommand command)
+    {
+        if (_preview) return false;
+        bool any = TopSelection().Count > 0;
+        return command switch
+        {
+            EditCommand.Paste => s_clipboard != null,
+            EditCommand.SelectAll => true,
+            EditCommand.FrameSelected => _selection.Count > 0,
+            EditCommand.Rename => Primary?.Parent != null,
+            EditCommand.SelectParent => Primary?.Parent?.Parent != null,
+            EditCommand.SelectChildren => Primary?.Children.Count > 0,
+            _ => any,
+        };
+    }
+
+    /// <summary>Runs an Edit command on the selected layers. Rename edits the primary layer's name in the Layers list.</summary>
+    /// <param name="command">The command to run.</param>
+    public void Edit(EditCommand command)
+    {
+        switch (command)
+        {
+            case EditCommand.Cut: Cut(); break;
+            case EditCommand.Copy: Copy(); break;
+            case EditCommand.Paste: Paste(); break;
+            case EditCommand.Duplicate: Duplicate(); break;
+            case EditCommand.Delete: DeleteSelection(); break;
+            case EditCommand.SelectAll: SelectAll(); break;
+            case EditCommand.FrameSelected: ZoomToSelection(); break;
+            case EditCommand.Rename: if (Primary is { } node) _renamingId = node.Id; break;
+            case EditCommand.SelectParent: if (Primary?.Parent?.Parent != null) Select(Primary.Parent); break;
+            case EditCommand.SelectChildren:
+                if (Primary is { Children.Count: > 0 } parent)
+                {
+                    _selection.Clear();
+                    foreach (var c in parent.Children) _selection.Add(c.Id);
+                }
+                break;
+        }
+    }
+
     private void Cut()
     {
         Copy();
@@ -974,12 +1018,6 @@ internal sealed partial class Designer
         ("ToolImage", "Image Tool", KeyCode.I, false, false, false),
         ("ToolInput", "Text Input Tool", KeyCode.N, false, false, false),
         ("ToolHand", "Hand Tool", KeyCode.H, false, false, false),
-        ("Cut", "Cut", KeyCode.X, true, false, false),
-        ("Copy", "Copy", KeyCode.C, true, false, false),
-        ("Paste", "Paste", KeyCode.V, true, false, false),
-        ("Duplicate", "Duplicate", KeyCode.D, true, false, false),
-        ("Delete", "Delete", KeyCode.Delete, false, false, false),
-        ("SelectAll", "Select All", KeyCode.A, true, false, false),
         ("Group", "Group Selection", KeyCode.G, true, false, false),
         ("Ungroup", "Ungroup", KeyCode.G, true, true, false),
         ("AutoLayout", "Add Auto Layout", KeyCode.A, false, true, false),
@@ -1029,12 +1067,7 @@ internal sealed partial class Designer
             return;
         }
 
-        if (Pressed("Copy")) Copy();
-        else if (Pressed("Cut")) Cut();
-        else if (Pressed("Paste")) Paste();
-        else if (Pressed("Duplicate")) Duplicate();
-        else if (Pressed("SelectAll")) SelectAll();
-        else if (Pressed("CreateComponent")) CreateComponent();
+        if (Pressed("CreateComponent")) CreateComponent();
         else if (Pressed("DetachInstance")) DetachSelection();
         else if (Pressed("Group")) GroupSelection();
         else if (Pressed("Ungroup")) Ungroup();
@@ -1057,7 +1090,6 @@ internal sealed partial class Designer
         else if (Pressed("ToolImage")) SetTool(Tool.Image);
         else if (Pressed("ToolInput")) SetTool(Tool.Input);
         else if (Pressed("ToolHand")) SetTool(Tool.Hand);
-        else if (Pressed("Delete")) DeleteSelection();
         else if (Pressed("Preview")) StartPreview();
         else if (_ui.IsKeyPressed(PaperKey.Escape))
         {

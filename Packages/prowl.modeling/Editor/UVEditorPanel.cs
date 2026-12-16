@@ -21,7 +21,8 @@ using Prowl.Runtime.Resources;
 using Prowl.Scribe;
 using Prowl.Unwrapper;
 using Prowl.Vector;
-using Prowl.Vector.Geometry;
+using Prowl.Vector.Geometry;
+
 namespace Prowl.Editor.GUI.Panels;
 
 /// <summary>
@@ -31,8 +32,8 @@ namespace Prowl.Editor.GUI.Panels;
 /// </summary>
 public class UVEditorPanel : DockPanel
 {
-    [MenuItem("Window/General/UV Editor", priority: 10)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<UVEditorPanel>();
+    [MenuItem("Window/UV Editor", priority: 17)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<UVEditorPanel>();
 
     public override string Title => Loc.Get("uv.title");
     public override string Icon => EditorIcons.BorderAll;

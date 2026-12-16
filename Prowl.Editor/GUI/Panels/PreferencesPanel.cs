@@ -19,9 +19,6 @@ namespace Prowl.Editor.GUI.Panels;
 
 public class PreferencesPanel : DockPanel
 {
-    [MenuItem("Window/General/Preferences", priority: 7)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<PreferencesPanel>();
-
     public override string Title => Loc.Get("panel.preferences");
     public override string Icon => EditorIcons.Sliders;
 
@@ -475,7 +472,8 @@ public class PreferencesPanel : DockPanel
         s.ApplyTheme(); s.Save();
     }
 
-    private static void ApplyLayout(EditorSettings s, LayoutPreset layout)
+    /// <summary>Applies a layout preset's sizes and spacing to the editor's theme, and saves the settings.</summary>
+    internal static void ApplyLayout(EditorSettings s, LayoutPreset layout)
     {
         layout.ApplyTo(s.Theme);
         s.ApplyTheme(); s.Save();

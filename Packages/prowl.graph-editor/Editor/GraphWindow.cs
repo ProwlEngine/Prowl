@@ -84,7 +84,7 @@ internal static class GraphWindowRegistry
 /// shortcuts, the toolbar and breadcrumb, menus, the clipboard, the create picker and the side panel. A
 /// tool derives it, hands it a domain for its asset and draws its own side panel section.
 /// </summary>
-public abstract class GraphWindow<TWindow, TRecord> : DockPanel, IGraphWindow
+public abstract class GraphWindow<TWindow, TRecord> : DockPanel, IGraphWindow, IEditCommandTarget
     where TWindow : GraphWindow<TWindow, TRecord>, new()
     where TRecord : class
 {
@@ -512,7 +512,7 @@ public abstract class GraphWindow<TWindow, TRecord> : DockPanel, IGraphWindow
         OrigamiMetrics m = Origami.Current.Metrics;
 
         Resolve();
-        HandleShortcuts(paper);
+        HandleShortcuts();
 
         if (_asset.IsNotValid() || _domain == null)
         {
@@ -661,24 +661,50 @@ public abstract class GraphWindow<TWindow, TRecord> : DockPanel, IGraphWindow
         SwitchTo(guid);
     }
 
-    private void HandleShortcuts(Paper paper)
+    /// <summary>Runs the graph's own shortcuts while its panel is focused.</summary>
+    private void HandleShortcuts()
     {
-        if (NodePicker.IsOpen || ContextMenu.IsOpen || PopupOpen || ShortcutManager.IsRebinding) return;
+        if (NodePicker.IsOpen || ContextMenu.IsOpen || PopupOpen || ShortcutManager.IsRebinding || !EditorApplication.IsFocused(this))
+            return;
 
-        float x = (float)paper.PointerPos.X, y = (float)paper.PointerPos.Y;
-        if (x < _rootX || y < _rootY || x > _rootX + _rootW || y > _rootY + _rootH) return;
-
-        if (ShortcutManager.IsPressed("GraphEditor/Delete")) Controller.DeleteSelection();
-        else if (ShortcutManager.IsPressed("GraphEditor/SelectAll")) Controller.SelectAll();
-        else if (ShortcutManager.IsPressed("GraphEditor/FrameSelection")) Controller.FrameSelection();
-        else if (ShortcutManager.IsPressed("GraphEditor/Recenter")) Controller.FrameAll();
+        if (ShortcutManager.IsPressed("GraphEditor/Recenter")) Controller.FrameAll();
         else if (ShortcutManager.IsPressed("GraphEditor/GroupSelection")) GroupNodes(SelectedNodes());
+    }
 
-        if (!Canvas.Copyable) return;
+    /// <summary>
+    /// Whether an Edit command can run on the graph's selection. Graphs have no Rename, Select Parent or Select
+    /// Children, and canvases that can't be copied have no Cut, Copy, Paste or Duplicate.
+    /// </summary>
+    /// <param name="command">The command to check.</param>
+    /// <returns><c>true</c> if the command can run; otherwise <c>false</c>.</returns>
+    public bool CanExecute(EditCommand command)
+    {
+        if (NodePicker.IsOpen || ContextMenu.IsOpen || PopupOpen) return false;
+        return command switch
+        {
+            // Selected wires count too, and the controller doesn't list them, so Delete is always offered
+            EditCommand.Delete or EditCommand.SelectAll => true,
+            EditCommand.Cut or EditCommand.Copy or EditCommand.Duplicate => Canvas.Copyable && Controller.SelectedNodes.Count > 0,
+            EditCommand.Paste => Canvas.Copyable && Clipboard is { Nodes.Count: > 0 },
+            EditCommand.FrameSelected => Controller.SelectedNodes.Count + Controller.SelectedGroups.Count + Controller.SelectedStickies.Count > 0,
+            _ => false,
+        };
+    }
 
-        if (ShortcutManager.IsPressed("GraphEditor/Copy")) CopyNodes(SelectedNodes());
-        else if (ShortcutManager.IsPressed("GraphEditor/Paste")) PasteNodes();
-        else if (ShortcutManager.IsPressed("GraphEditor/Duplicate")) DuplicateNodes(SelectedNodes());
+    /// <summary>Runs an Edit command on the graph's selection. Cut copies the selected cards, then deletes the whole selection.</summary>
+    /// <param name="command">The command to run.</param>
+    public void Execute(EditCommand command)
+    {
+        switch (command)
+        {
+            case EditCommand.Cut: CopyNodes(SelectedNodes()); Controller.DeleteSelection(); break;
+            case EditCommand.Copy: CopyNodes(SelectedNodes()); break;
+            case EditCommand.Paste: PasteNodes(); break;
+            case EditCommand.Duplicate: DuplicateNodes(SelectedNodes()); break;
+            case EditCommand.Delete: Controller.DeleteSelection(); break;
+            case EditCommand.SelectAll: Controller.SelectAll(); break;
+            case EditCommand.FrameSelected: Controller.FrameSelection(); break;
+        }
     }
 
     protected static string Keys(string id)
@@ -791,8 +817,8 @@ public abstract class GraphWindow<TWindow, TRecord> : DockPanel, IGraphWindow
             b.Separator();
             if (copyable)
             {
-                b.Item("Copy", () => CopyNodes([node]), shortcut: Keys("GraphEditor/Copy"));
-                b.Item("Duplicate", () => DuplicateNodes([node]), shortcut: Keys("GraphEditor/Duplicate"));
+                b.Item("Copy", () => CopyNodes([node]), shortcut: Keys("Edit/Copy"));
+                b.Item("Duplicate", () => DuplicateNodes([node]), shortcut: Keys("Edit/Duplicate"));
                 b.Item("Group", () => GroupNodes([node]), shortcut: Keys("GraphEditor/GroupSelection"));
                 b.Separator();
             }
@@ -812,8 +838,8 @@ public abstract class GraphWindow<TWindow, TRecord> : DockPanel, IGraphWindow
     {
         Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, b => b
             .Header($"{nodes.Count} nodes")
-            .Item("Copy", () => CopyNodes(nodes), shortcut: Keys("GraphEditor/Copy"))
-            .Item("Duplicate", () => DuplicateNodes(nodes), shortcut: Keys("GraphEditor/Duplicate"))
+            .Item("Copy", () => CopyNodes(nodes), shortcut: Keys("Edit/Copy"))
+            .Item("Duplicate", () => DuplicateNodes(nodes), shortcut: Keys("Edit/Duplicate"))
             .Item("Group", () => GroupNodes(nodes), shortcut: Keys("GraphEditor/GroupSelection"))
             .Separator()
             .Item("Delete", () => Edit("Delete Nodes", () =>

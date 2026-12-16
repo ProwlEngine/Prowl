@@ -21,8 +21,8 @@ namespace Prowl.Editor.GUI.Panels;
 /// </summary>
 public class UndoHistoryPanel : DockPanel
 {
-    [MenuItem("Window/General/Undo History", priority: 1)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<UndoHistoryPanel>();
+    [MenuItem("Window/Undo History", priority: 6)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<UndoHistoryPanel>();
 
     public override string Title => Loc.Get("panel.undo_history");
     public override string Icon => EditorIcons.ClockRotateLeft;

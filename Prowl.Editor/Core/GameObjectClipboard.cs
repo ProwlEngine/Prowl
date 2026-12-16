@@ -55,6 +55,9 @@ public static class GameObjectClipboard
         Input.Clipboard = ClipboardHeader + root.WriteToString();
     }
 
+    /// <summary>Whether the system clipboard holds copied GameObjects that <see cref="Paste"/> can add.</summary>
+    public static bool HasContent => Input.Clipboard?.StartsWith(ClipboardHeader, StringComparison.Ordinal) ?? false;
+
     /// <summary>
     /// Paste GameObjects from the system clipboard into the scene.
     /// Returns the list of newly created GameObjects (already added to the scene and selected).

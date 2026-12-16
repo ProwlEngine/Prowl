@@ -78,7 +78,7 @@ Animation graphs are built with the `graph` command. See the prowl-animation ski
 
 - `play --action start|stop|pause|resume|step|wait|status`. Each returns the errors logged meanwhile.
 - `input --action key --keys W,ShiftLeft --seconds 1` holds keys, `input --action mouse --button 0`, `input --action mouse --position '[640,360]'` clicks at that point in game view pixels, as measured on a game screenshot, which presses UI buttons there, `input --action look --delta '[5,0]' --seconds 0.5`. Key names are listed in the prowl-scenes skill.
-- `screenshot --view scene` or `--view game` saves a PNG and returns its path. Open the view first if needed with `menu --path Window/General/Game`.
+- `screenshot --view scene` or `--view game` saves a PNG and returns its path. Open the view first if it is not open with `menu --path Window/Game`; the Window items toggle, so running one on a panel that is already showing closes it.
 - `logs --since <nextSeq>` returns only what is new since the last call.
 - `snapshot --action capture`, `snapshot_dump` and `snapshot_replay` inspect how a frame was rendered and write images of pass outputs. See the prowl-profiler skill.
 

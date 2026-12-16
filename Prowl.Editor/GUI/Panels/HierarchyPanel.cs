@@ -25,12 +25,35 @@ using Color = System.Drawing.Color;
 
 namespace Prowl.Editor.GUI.Panels;
 
-public class HierarchyPanel : DockPanel
+public class HierarchyPanel : DockPanel, IEditCommandTarget
 {
-    [MenuItem("Window/General/Hierarchy", priority: 2)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<HierarchyPanel>();
+    [MenuItem("Window/Hierarchy", priority: 2)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<HierarchyPanel>();
 
     public override string Title => Loc.Get("panel.hierarchy");
+
+    /// <summary>Whether an Edit command can run on the selected objects.</summary>
+    /// <param name="command">The command to check.</param>
+    /// <returns><c>true</c> if the command can run; otherwise <c>false</c>.</returns>
+    public bool CanExecute(EditCommand command) => SceneViewMenu.CanExecute(command);
+
+    /// <summary>Runs an Edit command on the selected objects. Paste puts the objects under the first selected one.</summary>
+    /// <param name="command">The command to run.</param>
+    public void Execute(EditCommand command)
+    {
+        if (command != EditCommand.Paste)
+        {
+            SceneViewMenu.Execute(command);
+            return;
+        }
+
+        // The Hierarchy shows the parent and child structure, so pasting with an object selected puts the copies under
+        // it, the way pasting into a selected folder works. The Scene view shows where objects are rather than how they
+        // nest, so its Paste leaves them where they were copied from.
+        List<GameObject> pasted = GameObjectClipboard.Paste(Selection.GetSelected<GameObject>().FirstOrDefault());
+        foreach (GameObject p in pasted) Undo.RegisterCreatedObjectUndo(p, "Paste");
+    }
+
     public override string Icon => EditorIcons.Sitemap;
 
     private string _searchText = "";
@@ -209,36 +232,9 @@ public class HierarchyPanel : DockPanel
                 bool bgHovered = paper.IsParentHovered;
 
                 // Hierarchy keyboard shortcuts
-                if (bgHovered && !ShortcutManager.IsRebinding)
+                if (EditorApplication.IsFocused(this) && !ShortcutManager.IsRebinding)
                 {
-                    if (ShortcutManager.IsPressed("Hierarchy/Delete"))
-                    {
-                        foreach (GameObject go in ExcludeNestedSelections([.. Selection.GetSelected<GameObject>()]))
-                            DeleteGameObject(go);
-                    }
-                    else if (ShortcutManager.IsPressed("Hierarchy/Duplicate"))
-                    {
-                        List<GameObject> dupes = GameObjectClipboard.Duplicate([.. Selection.GetSelected<GameObject>()]);
-                        foreach (GameObject d in dupes) Undo.RegisterCreatedObjectUndo(d, "Duplicate");
-                    }
-                    else if (ShortcutManager.IsPressed("Hierarchy/Copy"))
-                    {
-                        GameObjectClipboard.Copy([.. Selection.GetSelected<GameObject>()]);
-                    }
-                    else if (ShortcutManager.IsPressed("Hierarchy/Paste"))
-                    {
-                        // Paste as children of first selected, or at root
-                        GameObject? parent = Selection.GetSelected<GameObject>().FirstOrDefault();
-                        List<GameObject> pasted = GameObjectClipboard.Paste(parent);
-                        foreach (GameObject p in pasted) Undo.RegisterCreatedObjectUndo(p, "Paste");
-                    }
-                    else if (ShortcutManager.IsPressed("Hierarchy/Rename"))
-                    {
-                        GameObject? first = Selection.GetSelected<GameObject>().FirstOrDefault();
-                        if (first.IsValid())
-                            StartRenameGO(first, Selection.GetSelected<GameObject>());
-                    }
-                    else if (ShortcutManager.IsPressed("Hierarchy/CreateEmptyChild"))
+                    if (ShortcutManager.IsPressed("Hierarchy/CreateEmptyChild"))
                     {
                         // A shortcut has no menu behind it, so it acts on the selection directly.
                         // With nothing selected the new object lands at the scene root.
@@ -626,6 +622,14 @@ public class HierarchyPanel : DockPanel
     private static string NodeId(string sectionKey, Guid identifier) => $"{sectionKey}/{identifier}";
 
     private static bool IsHidden(GameObject go) => (go.HideFlags & (HideFlags.Hide | HideFlags.HideAndDontSave)) != 0;
+
+    /// <summary>Whether the Hierarchy leaves an object out, because it or one of its parents is hidden.</summary>
+    internal static bool IsHiddenInHierarchy(GameObject go)
+    {
+        for (GameObject? at = go; at.IsValid(); at = at.Parent)
+            if (IsHidden(at)) return true;
+        return false;
+    }
 
     private bool IsCollapsed(TreeNode node)
     {
@@ -1224,11 +1228,11 @@ public class HierarchyPanel : DockPanel
 
         if (multiSelect)
         {
-            builder.Item($"{Loc.Get("hierarchy.duplicate")} ({selectedGOs.Count})", () =>
+            builder.Item($"{Loc.Get("menu.edit.duplicate")} ({selectedGOs.Count})", () =>
             {
                 List<GameObject> dupes = GameObjectClipboard.Duplicate(selectedGOs);
                 foreach (GameObject d in dupes) Undo.RegisterCreatedObjectUndo(d, "Duplicate");
-            }, icon: EditorIcons.Copy);
+            }, icon: EditorIcons.Clone);
 
             builder.Item($"{Loc.Get("hierarchy.rename")} ({selectedGOs.Count})", () =>
             {
@@ -1247,11 +1251,11 @@ public class HierarchyPanel : DockPanel
         }
         else
         {
-            builder.Item(Loc.Get("hierarchy.duplicate"), () =>
+            builder.Item(Loc.Get("menu.edit.duplicate"), () =>
             {
                 List<GameObject> dupes = GameObjectClipboard.Duplicate([clickedItem]);
                 foreach (GameObject d in dupes) Undo.RegisterCreatedObjectUndo(d, "Duplicate");
-            }, icon: EditorIcons.Copy);
+            }, icon: EditorIcons.Clone);
             builder.Item(Loc.Get("hierarchy.rename"), () =>
             {
                 StartRenameGO(clickedItem, [clickedItem]);
@@ -1280,18 +1284,18 @@ public class HierarchyPanel : DockPanel
             List<GameObject> poseTargets = ExcludeNestedSelections(selectedGOs);
 
             // Position only, at the centre of the view - rotation is deliberately untouched.
-            builder.Item(Loc.Get("hierarchy.move_to_view"), () =>
+            builder.Item(Loc.Get("menu.edit.move_to_view"), () =>
             {
                 Undo.RecordObjects(poseTargets, "Move to View");
                 foreach (GameObject g in poseTargets) g.Transform.Position = cam.ViewFocusPoint;
-            }, icon: EditorIcons.ArrowRight);
+            }, icon: EditorIcons.LocationCrosshairs);
 
             // Position *and* rotation, so the object looks exactly where the view looks.
-            builder.Item(Loc.Get("hierarchy.align_with_view"), () =>
+            builder.Item(Loc.Get("menu.edit.align_with_view"), () =>
             {
                 Undo.RecordObjects(poseTargets, "Align With View");
                 foreach (GameObject g in poseTargets) g.Transform.SetPositionAndRotation(cam.Position, cam.Rotation);
-            }, icon: EditorIcons.ArrowsToEye);
+            }, icon: EditorIcons.Camera);
 
             builder.Item(Loc.Get("hierarchy.move_view_to"), () =>
             {
@@ -1357,14 +1361,14 @@ public class HierarchyPanel : DockPanel
 
         if (multiSelect)
         {
-            builder.Item($"{Loc.Get("hierarchy.delete")} ({selectedGOs.Count})", () =>
+            builder.Item($"{Loc.Get("menu.edit.delete")} ({selectedGOs.Count})", () =>
             {
                 DeleteGameObjects([.. ExcludeNestedSelections(selectedGOs)]);
             }, icon: EditorIcons.Trash, danger: true);
         }
         else
         {
-            builder.Item(Loc.Get("hierarchy.delete"), () => DeleteGameObject(clickedItem), icon: EditorIcons.Trash, danger: true);
+            builder.Item(Loc.Get("menu.edit.delete"), () => DeleteGameObject(clickedItem), icon: EditorIcons.Trash, danger: true);
         }
     };
 

@@ -42,8 +42,8 @@ public partial class ConsolePanel : DockPanel
     [GeneratedRegex(@"^(?<path>[^\r\n]+?\.cs)\((?<line>\d+),(?<column>\d+)\)")]
     private static partial Regex CompilerLocation();
 
-    [MenuItem("Window/General/Console", priority: 0)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<ConsolePanel>();
+    [MenuItem("Window/Console", priority: 0)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<ConsolePanel>();
 
     public override string Title => Loc.Get("panel.console");
     public override string Icon => EditorIcons.Terminal;

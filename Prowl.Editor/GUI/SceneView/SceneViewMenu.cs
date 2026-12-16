@@ -7,7 +7,9 @@ using System.Linq;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI.Panels;
+using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
+using Prowl.Rosetta;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
@@ -15,8 +17,10 @@ using Prowl.Vector;
 namespace Prowl.Editor.GUI.SceneView;
 
 /// <summary>
-/// The scene view's right click menu. It is built from every <c>[MenuItem("SceneView/...")]</c>, so anything can add to it,
-/// and a live <see cref="SceneTool"/> can add items or replace it with its own.
+/// The scene view's right click menu. Besides its own commands it has the items of every
+/// <see cref="ContextMenuItemsAttribute"/> method that takes a <see cref="SceneViewMenuTarget"/>, so anything can add to it,
+/// and a live <see cref="SceneTool"/> can add items or replace it with its own. The main menu bar's Edit menu offers
+/// the same editing commands, with the same labels and icons, acting on the focused panel.
 /// </summary>
 public static class SceneViewMenu
 {
@@ -69,8 +73,52 @@ public static class SceneViewMenu
 
     private static void BuildScene(ContextBuilder builder)
     {
-        builder.Submenu("Create", sub => MenuItemAttribute.BuildContextMenu(sub, "GameObject", AtPoint));
-        MenuItemAttribute.BuildContextMenu(builder, "SceneView");
+        bool any = AnySelected();
+        builder.Submenu(Loc.Get("hierarchy.create"), sub => MenuItemAttribute.BuildContextMenu(sub, "GameObject", AtPoint));
+        builder.Separator();
+
+        Item(builder, "menu.edit.cut", Cut, any);
+        Item(builder, "menu.edit.copy", Copy, any);
+        Item(builder, "menu.edit.paste_here", PasteHere, GameObjectClipboard.HasContent);
+        builder.Separator();
+
+        Item(builder, "menu.edit.duplicate", Duplicate, any);
+        Item(builder, "menu.edit.rename", Rename, any);
+        Item(builder, "menu.edit.delete", Delete, any);
+        builder.Separator();
+
+        Item(builder, "menu.edit.select_parent", SelectParent, any);
+        Item(builder, "menu.edit.select_children", SelectChildren, any);
+        Item(builder, "menu.edit.deselect_all", Deselect, any);
+        ContextMenus.AddItems(builder, new SceneViewMenuTarget([.. Selection.GetSelected<GameObject>()]));
+        builder.Separator();
+
+        Submenu(builder, "menu.edit.transform", sub =>
+        {
+            Item(sub, "menu.edit.snap_to_grid", SnapToGrid, any);
+            Item(sub, "menu.edit.drop_to_ground", DropToGround, any);
+            sub.Separator();
+            Item(sub, "menu.edit.move_here", MoveHere, any);
+            Item(sub, "menu.edit.move_to_view", MoveToView, any);
+            Item(sub, "menu.edit.align_with_view", AlignWithView, any);
+            sub.Separator();
+            Item(sub, "menu.edit.reset_position", ResetPosition, any);
+            Item(sub, "menu.edit.reset_rotation", ResetRotation, any);
+            Item(sub, "menu.edit.reset_scale", ResetScale, any);
+        });
+        builder.Separator();
+
+        Submenu(builder, "menu.view", sub =>
+        {
+            if (Camera != null) AddViewpointSubmenu(sub, Camera);
+            Item(sub, "menu.edit.frame_selected", FrameSelected, any);
+            sub.Separator();
+            Item(sub, "scene.camera_orthographic", ToggleOrthographic, enabled: Camera is { Is2D: false }, on: Camera is { IsOrthographic: true });
+            Item(sub, "menu.view.mode_2d", Toggle2D, on: Camera is { Is2D: true });
+            sub.Separator();
+            Item(sub, "menu.view.grid", ToggleGrid, on: Camera is { ShowGrid: true });
+            Item(sub, "menu.view.gizmos", ToggleGizmos, on: Camera is { ShowGizmos: true });
+        });
     }
 
     /// <summary>
@@ -102,7 +150,8 @@ public static class SceneViewMenu
 
     private static List<GameObject> Selected() => HierarchyPanel.ExcludeNestedSelections([.. Selection.GetSelected<GameObject>()]);
 
-    private static bool AnySelected() => Selection.GetSelected<GameObject>().Any();
+    /// <summary>Whether any GameObject is selected.</summary>
+    internal static bool AnySelected() =>Selection.GetSelected<GameObject>().Any();
 
     private static void Each(string name, Action<GameObject> change)
     {
@@ -113,22 +162,37 @@ public static class SceneViewMenu
         }
     }
 
-    [MenuItem("SceneView/Duplicate", priority: 10, SelectionWide = true)]
-    private static void Duplicate()
+    /// <summary>Duplicates the selected objects.</summary>
+    internal static void Duplicate()
     {
         foreach (GameObject copy in GameObjectClipboard.Duplicate(Selected())) Undo.RegisterCreatedObjectUndo(copy, "Duplicate");
     }
 
-    [MenuItem("SceneView/Duplicate", isValidate: true)]
-    private static bool CanDuplicate() => AnySelected();
+    /// <summary>Copies the selected objects to the clipboard, then deletes them.</summary>
+    internal static void Cut()
+    {
+        Copy();
+        Delete();
+    }
 
-    [MenuItem("SceneView/Copy", priority: 11, SelectionWide = true)]
-    private static void Copy() => GameObjectClipboard.Copy(Selected());
+    /// <summary>Copies the selected objects to the clipboard.</summary>
+    internal static void Copy() => GameObjectClipboard.Copy(Selected());
 
-    [MenuItem("SceneView/Copy", isValidate: true)]
-    private static bool CanCopy() => AnySelected();
+    /// <summary>Starts renaming the selected objects in the Hierarchy, opening it first if it is not showing.</summary>
+    internal static void Rename()
+    {
+        if (Selection.GetSelected<GameObject>().FirstOrDefault() is not { } first || !first.IsValid()) return;
+        EditorApplication.Instance?.OpenPanel<HierarchyPanel>();
+        HierarchyPanel.StartRenameGO(first, Selection.GetSelected<GameObject>());
+    }
 
-    [MenuItem("SceneView/Paste Here", priority: 12, SelectionWide = true)]
+    /// <summary>Pastes the clipboard's objects where they were copied from.</summary>
+    internal static void Paste()
+    {
+        foreach (GameObject go in GameObjectClipboard.Paste()) Undo.RegisterCreatedObjectUndo(go, "Paste");
+    }
+
+    /// <summary>Pastes the clipboard's objects, centred on the point that was right clicked.</summary>
     private static void PasteHere()
     {
         List<GameObject> pasted = GameObjectClipboard.Paste();
@@ -142,24 +206,159 @@ public static class SceneViewMenu
         }
     }
 
-    [MenuItem("SceneView/Delete", priority: 13, SelectionWide = true)]
-    private static void Delete()
+    /// <summary>Deletes the selected objects.</summary>
+    internal static void Delete()
     {
         HierarchyPanel.DeleteGameObjects(Selected());
         Selection.Clear();
     }
 
-    [MenuItem("SceneView/Delete", isValidate: true)]
-    private static bool CanDelete() => AnySelected();
+    // ================================================================
+    //  Main menu
+    // ================================================================
 
-    [MenuItem("SceneView/Group Under Empty Parent", priority: 20, Separator = true, SelectionWide = true)]
-    private static void Group() => HierarchyPanel.CreateEmptyParent();
+    /// <summary>
+    /// Adds the selection commands to the main Edit menu, after Undo and Redo. They go to
+    /// <see cref="EditorApplication.EditTarget"/>, the focused panel, so they act on scene objects or assets depending
+    /// on where the user is working.
+    /// </summary>
+    internal static void RegisterEditMenu(string edit)
+    {
+        // Each command's shortcut is registered as "Edit/" and the command's name; those with none show no keys.
+        void Command(string key, EditCommand command) => Register(edit, key,
+            () => { if (EditorApplication.Instance?.EditTarget is { } target && target.CanExecute(command)) target.Execute(command); },
+            () => EditorApplication.Instance?.EditTarget?.CanExecute(command) ?? false,
+            shortcut: $"Edit/{command}");
 
-    [MenuItem("SceneView/Group Under Empty Parent", isValidate: true)]
-    private static bool CanGroup() => AnySelected();
+        Command("menu.edit.cut", EditCommand.Cut);
+        Command("menu.edit.copy", EditCommand.Copy);
+        Command("menu.edit.paste", EditCommand.Paste);
+        MenuRegistry.RegisterSeparator(edit);
 
-    [MenuItem("SceneView/Select/Parent", priority: 30, SelectionWide = true)]
-    private static void SelectParent()
+        Command("menu.edit.duplicate", EditCommand.Duplicate);
+        Command("menu.edit.rename", EditCommand.Rename);
+        Command("menu.edit.delete", EditCommand.Delete);
+        MenuRegistry.RegisterSeparator(edit);
+
+        Command("menu.edit.frame_selected", EditCommand.FrameSelected);
+        MenuRegistry.RegisterSeparator(edit);
+
+        Command("menu.edit.select_all", EditCommand.SelectAll);
+        Register(edit, "menu.edit.deselect_all", Deselect, () => Selection.Count > 0);
+        Command("menu.edit.select_parent", EditCommand.SelectParent);
+        Command("menu.edit.select_children", EditCommand.SelectChildren);
+    }
+
+    /// <summary>Whether an Edit command can run on the selected scene objects.</summary>
+    internal static bool CanExecute(EditCommand command) => command switch
+    {
+        EditCommand.Paste => GameObjectClipboard.HasContent,
+        EditCommand.SelectAll => true,
+        EditCommand.FrameSelected => HasView() && AnySelected(),
+        _ => AnySelected(),
+    };
+
+    /// <summary>
+    /// Runs an Edit command on the selected scene objects. Paste puts the objects back where they were copied from, and
+    /// Frame Selected frames them in the active scene view.
+    /// </summary>
+    internal static void Execute(EditCommand command)
+    {
+        switch (command)
+        {
+            case EditCommand.Cut: Cut(); break;
+            case EditCommand.Copy: Copy(); break;
+            case EditCommand.Paste: Paste(); break;
+            case EditCommand.Duplicate: Duplicate(); break;
+            case EditCommand.Rename: Rename(); break;
+            case EditCommand.Delete: Delete(); break;
+            case EditCommand.FrameSelected: SceneViewPanel.ActiveCamera?.FocusSelection(); break;
+            case EditCommand.SelectAll: SelectAll(); break;
+            case EditCommand.SelectParent: SelectParent(); break;
+            case EditCommand.SelectChildren: SelectChildren(); break;
+        }
+    }
+
+    // ================================================================
+    //  Labels and icons, shared by the main menu and the right click menu
+    // ================================================================
+
+    // Each command's icon, keyed by the locale key of its label. Toggles have none, as a menu shows a check mark in
+    // place of the icon while the toggle is on.
+    private static readonly Dictionary<string, string> s_icons = new(StringComparer.Ordinal)
+    {
+        ["menu.edit.duplicate"] = EditorIcons.Clone,
+        ["menu.edit.cut"] = EditorIcons.Scissors,
+        ["menu.edit.copy"] = EditorIcons.Copy,
+        ["menu.edit.rename"] = EditorIcons.PenToSquare,
+        ["menu.edit.paste"] = EditorIcons.Paste,
+        ["menu.edit.paste_here"] = EditorIcons.Paste,
+        ["menu.edit.delete"] = EditorIcons.Trash,
+        ["menu.edit.select_all"] = EditorIcons.SquareCheck,
+        ["menu.edit.select_parent"] = EditorIcons.TurnUp,
+        ["menu.edit.select_children"] = EditorIcons.Sitemap,
+        ["menu.edit.deselect_all"] = EditorIcons.SquareMinus,
+        ["menu.edit.transform"] = EditorIcons.RulerCombined,
+        ["menu.edit.snap_to_grid"] = EditorIcons.TableCells,
+        ["menu.edit.drop_to_ground"] = EditorIcons.ArrowsDownToLine,
+        ["menu.edit.move_here"] = EditorIcons.LocationDot,
+        ["menu.edit.move_to_view"] = EditorIcons.LocationCrosshairs,
+        ["menu.edit.align_with_view"] = EditorIcons.Camera,
+        ["menu.edit.frame_selected"] = EditorIcons.MagnifyingGlassPlus,
+        ["menu.view.viewpoint"] = EditorIcons.Eye,
+        ["menu.view.top"] = EditorIcons.CircleArrowUp,
+        ["menu.view.bottom"] = EditorIcons.CircleArrowDown,
+        ["menu.view.front"] = EditorIcons.CircleDot,
+        ["menu.view.back"] = EditorIcons.CircleXmark,
+        ["menu.view.left"] = EditorIcons.CircleArrowLeft,
+        ["menu.view.right"] = EditorIcons.CircleArrowRight,
+    };
+
+    private static string IconOf(string key) => s_icons.GetValueOrDefault(key, "");
+
+    /// <summary>Adds a command to a main menu.</summary>
+    private static void Register(string parent, string key, Action action, Func<bool>? isEnabled = null, Func<bool>? isChecked = null,
+        string shortcut = "") =>
+        MenuRegistry.Register($"{parent}/{Loc.Get(key)}", action, isEnabled: isEnabled, isChecked: isChecked, icon: IconOf(key),
+            shortcut: shortcut);
+
+    /// <summary>Adds a command to a right click menu.</summary>
+    private static void Item(ContextBuilder builder, string key, Action action, bool enabled = true, bool on = false) =>
+        builder.Item(Loc.Get(key), action, enabled, icon: IconOf(key), on: on);
+
+    /// <summary>Adds the Viewpoint submenu, whose items turn a scene view's camera to look along one of the axes.</summary>
+    internal static void AddViewpointSubmenu(ContextBuilder builder, EditorCamera camera)
+    {
+        void Look(ContextBuilder sub, string key, Action view) => Item(sub, key, () => { Camera = camera; view(); });
+
+        Submenu(builder, "menu.view.viewpoint", viewpoint =>
+        {
+            Look(viewpoint, "menu.view.top", ViewTop);
+            Look(viewpoint, "menu.view.bottom", ViewBottom);
+            Look(viewpoint, "menu.view.front", ViewFront);
+            Look(viewpoint, "menu.view.back", ViewBack);
+            Look(viewpoint, "menu.view.left", ViewLeft);
+            Look(viewpoint, "menu.view.right", ViewRight);
+        });
+    }
+
+    /// <summary>Adds a submenu to a right click menu.</summary>
+    private static void Submenu(ContextBuilder builder, string key, Action<ContextBuilder> build) =>
+        builder.Submenu(Loc.Get(key), build, IconOf(key));
+
+    private static bool HasView() => SceneViewPanel.ActiveCamera != null;
+
+
+
+    /// <summary>Selects every object in the scenes being edited that the Hierarchy shows.</summary>
+    internal static void SelectAll()
+    {
+        if (EditorSceneManager.EditedWorld is not { } world) return;
+        Selection.ReplaceSelection(world.Objects.Where(go => !HierarchyPanel.IsHiddenInHierarchy(go)));
+    }
+
+    /// <summary>Selects the parents of the selected objects in their place.</summary>
+    internal static void SelectParent()
     {
         List<GameObject> parents = Selected().Select(go => go.Parent).Where(p => p.IsValid()).Distinct().ToList()!;
         if (parents.Count == 0) return;
@@ -167,8 +366,8 @@ public static class SceneViewMenu
         foreach (GameObject parent in parents) Selection.AddToSelection(parent);
     }
 
-    [MenuItem("SceneView/Select/Children", priority: 31, SelectionWide = true)]
-    private static void SelectChildren()
+    /// <summary>Selects the children of the selected objects in their place.</summary>
+    internal static void SelectChildren()
     {
         List<GameObject> children = Selected().SelectMany(go => go.Children).ToList();
         if (children.Count == 0) return;
@@ -176,10 +375,9 @@ public static class SceneViewMenu
         foreach (GameObject child in children) Selection.AddToSelection(child);
     }
 
-    [MenuItem("SceneView/Select/Deselect All", priority: 32, SelectionWide = true)]
-    private static void Deselect() => Selection.Clear();
+    internal static void Deselect() => Selection.Clear();
 
-    [MenuItem("SceneView/Transform/Move Here", priority: 40, Separator = true, SelectionWide = true)]
+    /// <summary>Moves the selected objects, centred on the point that was right clicked.</summary>
     private static void MoveHere()
     {
         List<GameObject> selected = Selected();
@@ -188,18 +386,17 @@ public static class SceneViewMenu
         Each("Move Here", go => go.Transform.Position += Point - centre);
     }
 
-    [MenuItem("SceneView/Transform/Drop to Ground", priority: 41, SelectionWide = true)]
-    private static void DropToGround()
+    /// <summary>Moves each selected object down onto the first surface below it.</summary>
+    internal static void DropToGround()
     {
-        if (Scene.IsNotValid()) return;
         Each("Drop to Ground", go =>
         {
             if (GroundBelow(go) is Float3 ground) go.Transform.Position = ground;
         });
     }
 
-    [MenuItem("SceneView/Transform/Snap to Grid", priority: 42, SelectionWide = true)]
-    private static void SnapToGrid()
+    /// <summary>Rounds each selected object's position to the move snap grid.</summary>
+    internal static void SnapToGrid()
     {
         float step = SceneTools.MoveSnap;
         Each("Snap to Grid", go =>
@@ -209,98 +406,54 @@ public static class SceneViewMenu
         });
     }
 
-    [MenuItem("SceneView/Transform/Move to View", priority: 43, SelectionWide = true)]
-    private static void MoveToView()
+    /// <summary>Moves the selected objects to the point the scene view is looking at.</summary>
+    internal static void MoveToView()
     {
         if (Camera == null) return;
         Each("Move to View", go => go.Transform.Position = Camera.ViewFocusPoint);
     }
 
-    [MenuItem("SceneView/Transform/Align With View", priority: 44, SelectionWide = true)]
-    private static void AlignWithView()
+    /// <summary>Moves and turns the selected objects to match the scene view's camera.</summary>
+    internal static void AlignWithView()
     {
         if (Camera == null) return;
         Transform view = Camera.Camera.GameObject.Transform;
         Each("Align With View", go => go.Transform.SetPositionAndRotation(view.Position, view.Rotation));
     }
 
-    [MenuItem("SceneView/Transform/Reset Position", priority: 45, Separator = true, SelectionWide = true)]
-    private static void ResetPosition() => Each("Reset Position", go => go.Transform.LocalPosition = Float3.Zero);
+    internal static void ResetPosition() => Each("Reset Position", go => go.Transform.LocalPosition = Float3.Zero);
 
-    [MenuItem("SceneView/Transform/Reset Rotation", priority: 46, SelectionWide = true)]
-    private static void ResetRotation() => Each("Reset Rotation", go => go.Transform.LocalRotation = Quaternion.Identity);
+    internal static void ResetRotation() => Each("Reset Rotation", go => go.Transform.LocalRotation = Quaternion.Identity);
 
-    [MenuItem("SceneView/Transform/Reset Scale", priority: 47, SelectionWide = true)]
-    private static void ResetScale() => Each("Reset Scale", go => go.Transform.LocalScale = Float3.One);
+    internal static void ResetScale() => Each("Reset Scale", go => go.Transform.LocalScale = Float3.One);
 
-    [MenuItem("SceneView/Transform/Move Here", isValidate: true)]
-    private static bool CanMove() => AnySelected();
+    internal static void FrameSelected() => Camera?.FocusSelection();
 
-    [MenuItem("SceneView/Transform/Drop to Ground", isValidate: true)]
-    private static bool CanDrop() => AnySelected();
-
-    [MenuItem("SceneView/Transform/Snap to Grid", isValidate: true)]
-    private static bool CanSnap() => AnySelected();
-
-    [MenuItem("SceneView/View/Frame Selected", priority: 60, Separator = true, SelectionWide = true)]
-    private static void FrameSelected() => Camera?.FocusSelection();
-
-    [MenuItem("SceneView/View/Top", priority: 61, SelectionWide = true)]
     internal static void ViewTop() => Look(new Float3(0, -1, 0));
 
-    [MenuItem("SceneView/View/Bottom", priority: 62, SelectionWide = true)]
     internal static void ViewBottom() => Look(new Float3(0, 1, 0));
 
-    [MenuItem("SceneView/View/Front", priority: 63, SelectionWide = true)]
     internal static void ViewFront() => Look(new Float3(0, 0, 1));
 
-    [MenuItem("SceneView/View/Back", priority: 64, SelectionWide = true)]
     internal static void ViewBack() => Look(new Float3(0, 0, -1));
 
-    [MenuItem("SceneView/View/Left", priority: 65, SelectionWide = true)]
     internal static void ViewLeft() => Look(new Float3(1, 0, 0));
 
-    [MenuItem("SceneView/View/Right", priority: 66, SelectionWide = true)]
     internal static void ViewRight() => Look(new Float3(-1, 0, 0));
 
-    [MenuItem("SceneView/View/Toggle Perspective", priority: 67, Separator = true, SelectionWide = true)]
-    internal static void TogglePerspective() => Camera?.ToggleProjection();
+    internal static void ToggleOrthographic() => Camera?.ToggleProjection();
 
-    [MenuItem("SceneView/View/2D Mode", priority: 67, SelectionWide = true)]
     internal static void Toggle2D() => Camera?.Set2D(!Camera.Is2D);
 
-    [MenuItem("SceneView/View/Show Grid", priority: 68, SelectionWide = true)]
-    private static void ToggleGrid()
+    internal static void ToggleGrid()
     {
         if (Camera != null) Camera.ShowGrid = !Camera.ShowGrid;
     }
 
-    [MenuItem("SceneView/View/Show Gizmos", priority: 69, SelectionWide = true)]
-    private static void ToggleGizmos()
+    internal static void ToggleGizmos()
     {
         if (Camera != null) Camera.ShowGizmos = !Camera.ShowGizmos;
     }
-
-    [MenuItem("SceneView/Tool/Move", priority: 80, Separator = true, SelectionWide = true)]
-    private static void ToolMove() => SceneTools.Transform = TransformTool.Translate;
-
-    [MenuItem("SceneView/Tool/Rotate", priority: 81, SelectionWide = true)]
-    private static void ToolRotate() => SceneTools.Transform = TransformTool.Rotate;
-
-    [MenuItem("SceneView/Tool/Scale", priority: 82, SelectionWide = true)]
-    private static void ToolScale() => SceneTools.Transform = TransformTool.Scale;
-
-    [MenuItem("SceneView/Tool/Universal", priority: 83, SelectionWide = true)]
-    private static void ToolUniversal() => SceneTools.Transform = TransformTool.Universal;
-
-    [MenuItem("SceneView/Tool/Rect", priority: 84, SelectionWide = true)]
-    private static void ToolRect() => SceneTools.Transform = TransformTool.Rect;
-
-    [MenuItem("SceneView/Tool/Grid Snap", priority: 84, Separator = true, SelectionWide = true)]
-    private static void ToggleGridSnap() => SceneTools.GridSnap = !SceneTools.GridSnap;
-
-    [MenuItem("SceneView/Tool/Rotation Snap", priority: 85, SelectionWide = true)]
-    private static void ToggleRotationSnap() => SceneTools.RotationSnap = !SceneTools.RotationSnap;
 
     /// <summary>Turns the camera to look along <paramref name="forward"/>, as the view cube does.</summary>
     private static void Look(Float3 forward)
@@ -316,7 +469,8 @@ public static class SceneViewMenu
     {
         var ray = new Ray(go.Transform.Position + Float3.UnitY * 0.01f, -Float3.UnitY);
         float best = float.MaxValue;
-        foreach (GameObject other in Scene!.Objects)
+        if (go.Scene is not { } scene) return null;
+        foreach (GameObject other in scene.Objects)
         {
             if (IsWithin(other, go) || !other.EnabledInHierarchy || other.IsHiddenInSceneView) continue;
             MeshRenderer renderer = other.GetComponent<MeshRenderer>();

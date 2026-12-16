@@ -1260,12 +1260,12 @@ internal sealed partial class Designer
         Origami.ContextMenu(mouse.X, mouse.Y, m =>
         {
             if (node != null && node.Parent != null) m.Title(node.Name);
-            m.Item("Cut", Cut, enabled: has, shortcut: Keys("Cut"))
-             .Item("Copy", Copy, enabled: has, shortcut: Keys("Copy"))
-             .Item("Paste", Paste, enabled: s_clipboard != null, shortcut: Keys("Paste"))
-             .Item("Duplicate", Duplicate, enabled: has, shortcut: Keys("Duplicate"))
-             .Item("Delete", DeleteSelection, enabled: has, shortcut: Keys("Delete"), danger: true)
-             .Item("Select all", SelectAll, shortcut: Keys("SelectAll"))
+            m.Item("Cut", Cut, enabled: has, shortcut: Keys("Cut", "Edit"))
+             .Item("Copy", Copy, enabled: has, shortcut: Keys("Copy", "Edit"))
+             .Item("Paste", Paste, enabled: s_clipboard != null, shortcut: Keys("Paste", "Edit"))
+             .Item("Duplicate", Duplicate, enabled: has, shortcut: Keys("Duplicate", "Edit"))
+             .Item("Delete", DeleteSelection, enabled: has, shortcut: Keys("Delete", "Edit"), danger: true)
+             .Item("Select all", SelectAll, shortcut: Keys("SelectAll", "Edit"))
              .Separator()
              .Item("Group selection", GroupSelection, enabled: has, shortcut: Keys("Group"))
              .Item("Add auto layout", AddAutoLayout, enabled: has, shortcut: Keys("AutoLayout"))

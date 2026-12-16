@@ -24,6 +24,10 @@ public sealed record HierarchyMenuTarget(IReadOnlyList<GameObject> Selected, Gam
 /// <summary>The target of the project panel's menu: the asset it was opened on.</summary>
 public sealed record ProjectMenuTarget(Guid Asset);
 
+/// <summary>The target of the scene view's right click menu: everything selected, which includes the object it was opened on.</summary>
+/// <param name="Selected">The selected objects.</param>
+public sealed record SceneViewMenuTarget(IReadOnlyList<GameObject> Selected);
+
 /// <summary>The target of the scene view's settings menu.</summary>
 public sealed record SceneViewSettingsTarget;
 
