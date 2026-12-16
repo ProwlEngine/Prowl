@@ -41,6 +41,7 @@ internal sealed unsafe partial class VkDescriptorBinder
         public uint[] EntryVersions = new uint[16];
         public int EntryCount;
         public GraphTextureStates? GraphStates;
+        public uint GraphStatesVersion;
 
         public void Track(PropertyEntry entry)
         {
@@ -102,6 +103,8 @@ internal sealed unsafe partial class VkDescriptorBinder
         {
             _setBindStates[i].IdentityLen = -1;
             _setBindStates[i].Bound = false;
+            _setBindStates[i].GraphStates = null;
+            _setBindStates[i].GraphStatesVersion = 0;
         }
     }
 
@@ -155,6 +158,7 @@ internal sealed unsafe partial class VkDescriptorBinder
                 SyncSet(cache, state, setIdx, elements, dslLayouts[setIdx], in perSetCounts[setIdx], executionId, reportProgram);
                 GatherDynOffsets(setIdx, state);
                 state.GraphStates = _cbOwner.GraphStates;
+                state.GraphStatesVersion = state.GraphStates?.Version ?? 0;
             }
 
             if (firstChanged < 0 && SetDiffersFromBound(state))
@@ -198,6 +202,7 @@ internal sealed unsafe partial class VkDescriptorBinder
             && !_cbOwner.AllPropertiesChanged
             && !meta.HasStorageTexture
             && ReferenceEquals(state.GraphStates, graphStates)
+            && state.GraphStatesVersion == (graphStates?.Version ?? 0)
             && !meta.ReadsAny(_cbOwner.ChangedPropertyKeys)
             && state.EntriesUnchanged();
 
