@@ -22,6 +22,13 @@
           <None Include="$(MSBuildThisFileDirectory)THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
      </ItemGroup>
 
+     <!-- A self-contained publish (the editor release) ships the .NET runtime, whose license notices have to ship
+          beside it. Game builds get the same target from MSBuildProjectSpec, since their project sits outside the repo. -->
+     <Target Name="ProwlPublishRuntimeNotices" AfterTargets="Publish" Condition="'$(SelfContained)' == 'true'">
+          <Error Condition="'@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App'))' == ''" Text="No .NET runtime pack was resolved, so its license notices cannot ship with this self-contained build." />
+          <Copy SourceFiles="@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App')->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')" DestinationFiles="$(PublishDir)DOTNET-THIRD-PARTY-NOTICES.TXT" />
+     </Target>
+
      <!-- Debug builds of a multi-targeted library only compile $(ProwlTestTargetFramework), the framework the
           editor, runtime, tests and samples all use. The other frameworks only matter for the NuGet packages,
           which are built in Release, where every framework is still compiled. TargetFrameworks itself is left
