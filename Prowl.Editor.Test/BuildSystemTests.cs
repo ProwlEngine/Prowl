@@ -1531,6 +1531,26 @@ public class BuildSystemTests : IDisposable
         Assert.Empty(Render(Minimal()).Descendants("ItemGroup"));
     }
 
+    // The game build tests that check these files ship are too slow for CI, so these check what they depend on.
+
+    [Fact]
+    public void ProjectFile_ShipsTheRuntimeNoticesWhenSelfContained()
+    {
+        XElement target = Render(Minimal()).Descendants("Target").Single(t => t.Attribute("Name")?.Value == "ProwlPublishRuntimeNotices");
+
+        Assert.Equal("Publish", target.Attribute("AfterTargets")!.Value);
+        Assert.Equal("$(PublishDir)DOTNET-THIRD-PARTY-NOTICES.TXT", target.Element("Copy")!.Attribute("DestinationFiles")!.Value);
+    }
+
+    [Fact]
+    public void EngineDirectory_HoldsTheNoticesGameBuildsCopy()
+    {
+        string engineDir = Path.GetDirectoryName(typeof(DesktopBuildPipeline).Assembly.Location)!;
+
+        Assert.True(File.Exists(Path.Combine(engineDir, "Prowl-THIRD-PARTY-NOTICES.md")),
+            "Prowl.Runtime did not copy its license notices beside the engine, so every game build would fail.");
+    }
+
     // ---------------------------------------------------------------- NewPlatformIntegrationTests
 
     // ---- everything below is what a platform author would write, outside the engine ----
