@@ -125,7 +125,7 @@ namespace Prowl.Quill.External
             public static T Create()
             {
                 if (s_stack != null && s_stack.Count > 0)
-                {
+                {   
                     return s_stack.Pop();
                 }
                 return new T();

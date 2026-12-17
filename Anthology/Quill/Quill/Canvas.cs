@@ -560,12 +560,12 @@ public partial class Canvas
     /// <summary>
     /// Gets the triangle indices for all accumulated geometry.
     /// </summary>
-    public ReadOnlySpan<uint> Indices => _indices.AsSpan();
+    public ReadOnlySpan<uint> Indices => _indices.AsReadOnlySpan();
 
     /// <summary>
     /// Gets the vertices for all accumulated geometry.
     /// </summary>
-    public ReadOnlySpan<Vertex> Vertices => _vertices.AsSpan();
+    public ReadOnlySpan<Vertex> Vertices => _vertices.AsReadOnlySpan();
 
     /// <summary>
     /// The live vertex backing store. Only the first <see cref="VertexCount"/> entries are valid,
@@ -2053,6 +2053,7 @@ public partial class Canvas
     // Scratch Buffers for FillComplex
     private readonly ScratchBuffer<Float2> _fillPoints = new();
     private readonly ScratchBuffer<ContourVertex> _fillContours = new();
+    private readonly Tess _tess = new Tess() { UsePooling = true };
 
     /// <summary>
     /// Fills complex or self-intersecting paths using LibTess tessellation.
@@ -2064,8 +2065,8 @@ public partial class Canvas
             return;
 
         _tessellations++;
-        var tess = new Tess();
-
+        var tess = _tess;
+    
         foreach (SubPath path in _subPaths)
         {
             var points = _fillPoints.GetSpanFrom(path.Points);
@@ -2084,8 +2085,8 @@ public partial class Canvas
         }
         tess.Tessellate(_state._fillMode == WindingMode.OddEven ? WindingRule.EvenOdd : WindingRule.NonZero, ElementType.Polygons, 3);
 
-        var indices = tess.Elements.AsSpan();
-        var vertices = tess.Vertices.AsSpan();
+        var indices = tess.Elements;
+        var vertices = tess.Vertices;
 
         // Create vertices and triangles
         uint startVertexIndex = (uint)_vertices._count;
