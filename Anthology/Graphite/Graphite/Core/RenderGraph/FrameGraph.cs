@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace Prowl.Graphite;
 
@@ -23,6 +24,16 @@ public sealed partial class FrameGraph : IDisposable
     private GraphLayout? _layout;
     private readonly Dictionary<ulong, (GraphLayout Layout, long Used)> _layouts = [];
     private readonly List<ulong> _staleLayouts = [];
+    private static readonly string[] s_importNames = BuildImportNames();
+    private static readonly ConditionalWeakTable<Texture, RenderTexture> s_textureWrappers = new();
+
+    private static string[] BuildImportNames()
+    {
+        string[] names = new string[32];
+        for (int i = 0; i < names.Length; i++)
+            names[i] = $"Import {i}";
+        return names;
+    }
     private long _executions;
     private bool[] _used = [];
     private bool _disposed;
@@ -108,7 +119,12 @@ public sealed partial class FrameGraph : IDisposable
         ArgumentNullException.ThrowIfNull(texture);
         if (_imported.TryGetValue(texture, out int existing))
             return TextureHandleOf(existing);
-        return ImportTexture(texture, new RenderTexture(texture), keepsWrites);
+        if (!s_textureWrappers.TryGetValue(texture, out RenderTexture? wrapper))
+        {
+            wrapper = new RenderTexture(texture);
+            s_textureWrappers.AddOrUpdate(texture, wrapper);
+        }
+        return ImportTexture(texture, wrapper, keepsWrites);
     }
 
     public BufferHandle Import(DeviceBuffer buffer)
@@ -146,7 +162,7 @@ public sealed partial class FrameGraph : IDisposable
         try
         {
             setup(_builder);
-            pass.Render = new PlainRenderer(render);
+            pass.PlainRender = render;
         }
         catch
         {
@@ -245,7 +261,10 @@ public sealed partial class FrameGraph : IDisposable
     {
         CheckOpen();
         int index = AddResource(out resource);
-        resource.Id = RenderResourceID.Intern(string.IsNullOrEmpty(name) ? $"Import {index}" : name);
+        string resourceName = string.IsNullOrEmpty(name)
+            ? ((uint)index < (uint)s_importNames.Length ? s_importNames[index] : $"Import {index}")
+            : name;
+        resource.Id = RenderResourceID.Intern(resourceName);
         resource.Scope = index;
         resource.IsTexture = isTexture;
         resource.Imported = true;

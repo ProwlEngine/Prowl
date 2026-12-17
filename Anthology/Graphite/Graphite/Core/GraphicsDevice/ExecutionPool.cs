@@ -22,6 +22,7 @@ internal sealed class ExecutionPool<TDesc, TResource>(
     private readonly Dictionary<TDesc, List<Entry>> _free = [];
     private readonly List<Entry> _rented = [];
     private readonly List<TDesc> _emptyKeys = [];
+    private readonly Stack<List<Entry>> _spareLists = [];
     private ulong _lastEvictionExecutionId;
     private bool _disposed;
 
@@ -66,7 +67,7 @@ internal sealed class ExecutionPool<TDesc, TResource>(
 
             if (!_free.TryGetValue(entry.Desc, out List<Entry>? list))
             {
-                list = [];
+                list = _spareLists.Count > 0 ? _spareLists.Pop() : [];
                 _free[entry.Desc] = list;
             }
             list.Add(entry);
@@ -97,7 +98,10 @@ internal sealed class ExecutionPool<TDesc, TResource>(
         }
 
         foreach (TDesc key in _emptyKeys)
-            _free.Remove(key);
+        {
+            if (_free.Remove(key, out List<Entry>? removed))
+                _spareLists.Push(removed);
+        }
         _emptyKeys.Clear();
     }
 
@@ -117,6 +121,7 @@ internal sealed class ExecutionPool<TDesc, TResource>(
                 foreach (Entry entry in list)
                     _dispose(entry.Resource);
             _free.Clear();
+            _spareLists.Clear();
         }
     }
 

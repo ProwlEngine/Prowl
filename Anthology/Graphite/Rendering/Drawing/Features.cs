@@ -700,13 +700,17 @@ public sealed class FullscreenProgram : IDisposable
 public sealed class FeatureBuilder
 {
     private readonly FeaturePass _pass;
-    private readonly PassBuilder _graph;
+    private PassBuilder _graph = null!;
+
+    internal FeatureBuilder(FeaturePass pass) => _pass = pass;
 
     internal FeatureBuilder(FeaturePass pass, PassBuilder graph)
     {
         _pass = pass;
         _graph = graph;
     }
+
+    internal void Reset(PassBuilder graph) => _graph = graph;
 
     private ViewGraph View => _pass.View;
 
@@ -1491,7 +1495,9 @@ public sealed class FeatureContext
 internal sealed class FeaturePass
 {
     private readonly FeatureContext _context;
-    private readonly Func<PassBuilder, FeaturePass> _setup;
+    private readonly FeatureBuilder _builder;
+    private readonly Action<PassBuilder> _setup;
+    private readonly Action<PassContext> _render;
     private readonly Dictionary<(string Kind, string Name, int Index), RenderResourceID> _ids = [];
     private RenderResourceID _colorId;
 
@@ -1501,7 +1507,9 @@ internal sealed class FeaturePass
         View = view;
         Name = feature.Name;
         _context = new FeatureContext(this);
+        _builder = new FeatureBuilder(this);
         _setup = Setup;
+        _render = Render;
     }
 
     public RenderFeature Feature { get; }
@@ -1543,10 +1551,10 @@ internal sealed class FeaturePass
             View.Frame.NoteNoWork(Name);
             return;
         }
-        View.Graph.AddPass(Name, _setup, static (context, pass) => pass.Render(context));
+        View.Graph.AddPass(Name, _setup, _render);
     }
 
-    private FeaturePass Setup(PassBuilder builder)
+    private void Setup(PassBuilder builder)
     {
         Input = null;
         SceneRead = null;
@@ -1559,8 +1567,8 @@ internal sealed class FeaturePass
         OutputIsScene = false;
         Cascades.Clear();
         AfterUpscale = View.Upscaled;
-        Feature.Setup(new FeatureBuilder(this, builder), View.View);
-        return this;
+        _builder.Reset(builder);
+        Feature.Setup(_builder, View.View);
     }
 
     private void Render(PassContext context)

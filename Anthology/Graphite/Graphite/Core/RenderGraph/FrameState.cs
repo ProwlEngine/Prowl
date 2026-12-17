@@ -81,7 +81,8 @@ internal sealed class FramePass
     public readonly List<ResourceAccess> Accesses = [];
     public string Name = "";
     public int Group;
-    public PassRenderer Render = null!;
+    public Action<PassContext>? PlainRender;
+    public PassRenderer? Render;
     public GpuTimer? Timer;
     public bool SideEffects;
     public bool Culled;
@@ -101,7 +102,8 @@ internal sealed class FramePass
         Accesses.Clear();
         Name = name;
         Group = group;
-        Render = null!;
+        PlainRender = null;
+        Render = null;
         Timer = null;
         SideEffects = false;
         Culled = false;

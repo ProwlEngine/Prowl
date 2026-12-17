@@ -30,6 +30,7 @@ internal sealed partial class GraphExecution
     private ExecutionTask? _task;
 
     private static long s_nextCommandBufferRentalId;
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Framebuffer, RenderTexture> s_targetWrappers = new();
 
     public GraphExecution(FrameGraph graph)
     {
@@ -140,7 +141,17 @@ internal sealed partial class GraphExecution
             target.OwningSwapchain?.RequireDepth(depth);
         if (resource.TargetDepth != null && target.DepthTarget == null)
             throw new InvalidOperationException($"Target '{resource.Name}' was imported with a depth format, but its framebuffer has no depth attachment.");
-        return new RenderTexture(target);
+        if (s_targetWrappers.TryGetValue(target, out RenderTexture? wrapper)
+            && ReferenceEquals(wrapper.DepthTexture, target.DepthTarget?.Target)
+            && wrapper.ColorTextures.Length == target.ColorTargets.Count
+            && wrapper.Desc.Width == target.Width
+            && wrapper.Desc.Height == target.Height)
+        {
+            return wrapper;
+        }
+        wrapper = new RenderTexture(target);
+        s_targetWrappers.AddOrUpdate(target, wrapper);
+        return wrapper;
     }
 
     private static RenderTextureDescription Allocation(FrameResource resource)

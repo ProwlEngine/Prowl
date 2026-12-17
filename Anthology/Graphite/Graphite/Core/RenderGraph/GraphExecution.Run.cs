@@ -81,7 +81,10 @@ internal sealed partial class GraphExecution
             BindPass(passCommands, pass, index);
             long recordStart = Stopwatch.GetTimestamp();
             context.Begin(this, pass, passCommands);
-            pass.Render.Invoke(context);
+            if (pass.PlainRender is { } plain)
+                plain(context);
+            else
+                pass.Render!.Invoke(context);
             context.End();
             passCommands.PopDebugGroup();
             PassStats stats = passCommands.Stats;

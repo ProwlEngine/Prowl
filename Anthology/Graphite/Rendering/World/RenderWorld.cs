@@ -267,19 +267,23 @@ public sealed partial class RenderWorld : IDisposable
 
     private readonly List<Action> _hostSetExtracts = [];
     private readonly List<SpatialIndex> _hostSets = [];
+    private readonly List<SpatialIndex> _spatialSets = [];
     private readonly GraphicsDevice _device;
     private readonly Action<RendererError> _report;
 
     /// <summary>Every spatial set of the world, the built in ones first. Render side.</summary>
-    internal IEnumerable<SpatialIndex> SpatialSets
+    internal List<SpatialIndex> SpatialSets
     {
         get
         {
-            yield return Lighting.Lights;
-            yield return Lighting.Decals;
-            yield return Reflections.Regions;
-            foreach (SpatialIndex set in _hostSets)
-                yield return set;
+            if (_spatialSets.Count == 0)
+            {
+                _spatialSets.Add(Lighting.Lights);
+                _spatialSets.Add(Lighting.Decals);
+                _spatialSets.Add(Reflections.Regions);
+                _spatialSets.AddRange(_hostSets);
+            }
+            return _spatialSets;
         }
     }
 
@@ -756,6 +760,8 @@ public sealed partial class RenderWorld : IDisposable
         ExtractLighting();
         ExtractSceneSdf();
         _hostSets.AddRange(_newHostSets);
+        if (_spatialSets.Count > 0)
+            _spatialSets.AddRange(_newHostSets);
         _newHostSets.Clear();
         foreach (Action extract in _hostSetExtracts)
             extract();

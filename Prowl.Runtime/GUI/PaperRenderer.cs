@@ -319,15 +319,22 @@ public sealed class PaperRenderer : ICanvasRenderer
     }
 
     /// <summary>Draws captured frames of UI into a target, keeping the blur chain frosted shapes need. Render thread only.</summary>
-    public sealed class UiPass(Graphite.RenderTexture? target) : IDisposable
+    public sealed class UiPass : IDisposable
     {
         // One compiled canvas program for every pass on the device. Render thread only.
         private static GraphicsDevice? s_device;
         private static ShaderPass? s_canvasPass;
         private static GraphicsProgram? s_canvas;
         private static ShaderPass? s_blur;
+        private readonly Graphite.RenderTexture? _target;
         private readonly PropertySet _properties = new();
         private readonly PropertySet _blurProperties = new();
+        private readonly List<TextureHandle> _reads = [];
+        private readonly Queue<UiView> _pendingViews = new();
+        private readonly Action<PassBuilder> _setup;
+        private readonly Action<PassContext> _render;
+        private TextureHandle _targetHandle;
+        private TargetLoadStoreOps _ops;
 
         // Rebound to each frame's transient buffers; the recorded draws read it as they are issued
         private readonly VertexSource _source = new();
@@ -339,22 +346,37 @@ public sealed class PaperRenderer : ICanvasRenderer
         private uint _builtW, _builtH;
         private PixelFormat _builtFormat;
 
+        public UiPass(Graphite.RenderTexture? target)
+        {
+            _target = target;
+            _setup = SetupPass;
+            _render = RenderPass;
+        }
+
         // Sampled as well so the backdrop blur may read what is already in the target
         public void Add(FrameGraph graph, UiView view)
         {
-            TextureHandle handle = graph.Import(target!);
-            TargetLoadStoreOps ops = new(view.Clear ? AttachmentOps.Clear(new Color(0f, 0f, 0f, 1f)) : AttachmentOps.Loaded, AttachmentOps.Loaded);
-            TextureHandle[] reads = new TextureHandle[view.Sampled.Length];
-            for (int i = 0; i < reads.Length; i++) reads[i] = graph.Import(view.Sampled[i]);
-            graph.AddPass("Paper", pass =>
-            {
-                foreach (TextureHandle read in reads) pass.Read(read);
-                pass.Write(handle, TextureState.Attachment | TextureState.Sampled, firstWrite: ops);
-            }, context =>
-            {
-                try { Render(context, view, new DrawTarget(view.Framebuffer!, null, false, false)); }
-                finally { view.Release(); }
-            });
+            _targetHandle = graph.Import(_target!);
+            _ops = new TargetLoadStoreOps(view.Clear ? AttachmentOps.Clear(new Color(0f, 0f, 0f, 1f)) : AttachmentOps.Loaded, AttachmentOps.Loaded);
+            _reads.Clear();
+            for (int i = 0; i < view.Sampled.Length; i++)
+                _reads.Add(graph.Import(view.Sampled[i]));
+            _pendingViews.Enqueue(view);
+            graph.AddPass("Paper", _setup, _render);
+        }
+
+        private void SetupPass(PassBuilder pass)
+        {
+            foreach (TextureHandle read in _reads)
+                pass.Read(read);
+            pass.Write(_targetHandle, TextureState.Attachment | TextureState.Sampled, firstWrite: _ops);
+        }
+
+        private void RenderPass(PassContext context)
+        {
+            UiView view = _pendingViews.Dequeue();
+            try { Render(context, view, new DrawTarget(view.Framebuffer!, null, false, false)); }
+            finally { view.Release(); }
         }
 
         private void EnsurePrograms(GraphicsDevice device)

@@ -12,7 +12,7 @@ namespace Prowl.Graphite.Rendering;
 
 internal sealed partial class FramePipeline
 {
-    private void CollectBuffers(IEnumerable<WorldFrame> worlds)
+    private void CollectBuffers(List<WorldFrame> worlds)
     {
         BufferSet shared = Buffers.Shared;
         shared.Clear();

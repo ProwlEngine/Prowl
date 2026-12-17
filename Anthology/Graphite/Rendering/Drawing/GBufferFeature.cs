@@ -110,6 +110,7 @@ public sealed class GBufferFeature : RenderFeature
     }
 
     private readonly RendererResources _resources;
+    private readonly PixelFormat[]?[] _formatSets = new PixelFormat[4][];
 
     internal GBufferFeature(RendererResources resources)
         : base(RenderSlot.GBuffer, group: FeatureGroup.GBuffer, passes: [PassType.GBuffer])
@@ -125,21 +126,31 @@ public sealed class GBufferFeature : RenderFeature
         State state = builder.GetViewState<State>();
         builder.DrawsRenderables();
         int scene = builder.SceneTargetCount;
-        PixelFormat[] formats = _resources.GBufferFormats;
-        List<PixelFormat> own =
-        [
-            formats[(int)GBufferTarget.Base], formats[(int)GBufferTarget.Surface], formats[(int)GBufferTarget.Custom],
-            formats[(int)GBufferTarget.Baked], formats[(int)GBufferTarget.Emission],
-        ];
-        if (scene <= SceneTarget.Normals || view.HasDisplacement || (view.HasDecals && builder.Runs(FeatureGroup.GBufferDecals)))
-            own.Add(formats[(int)GBufferTarget.Normal]);
-        if (scene <= SceneTarget.Motion || view.HasDisplacement)
-            own.Add(formats[(int)GBufferTarget.Motion]);
+        bool needNormal = scene <= SceneTarget.Normals || view.HasDisplacement || (view.HasDecals && builder.Runs(FeatureGroup.GBufferDecals));
+        bool needMotion = scene <= SceneTarget.Motion || view.HasDisplacement;
+        int key = (needNormal ? 1 : 0) | (needMotion ? 2 : 0);
+        if (_formatSets[key] is not { } colorFormats)
+        {
+            PixelFormat[] formats = _resources.GBufferFormats;
+            int count = 5 + (needNormal ? 1 : 0) + (needMotion ? 1 : 0);
+            colorFormats = new PixelFormat[count];
+            colorFormats[0] = formats[(int)GBufferTarget.Base];
+            colorFormats[1] = formats[(int)GBufferTarget.Surface];
+            colorFormats[2] = formats[(int)GBufferTarget.Custom];
+            colorFormats[3] = formats[(int)GBufferTarget.Baked];
+            colorFormats[4] = formats[(int)GBufferTarget.Emission];
+            int next = 5;
+            if (needNormal)
+                colorFormats[next++] = formats[(int)GBufferTarget.Normal];
+            if (needMotion)
+                colorFormats[next] = formats[(int)GBufferTarget.Motion];
+            _formatSets[key] = colorFormats;
+        }
         GraphTextureDesc desc = new()
         {
             Width = (int)view.Width,
             Height = (int)view.Height,
-            ColorFormats = [.. own],
+            ColorFormats = colorFormats,
             ArrayLayers = view.LayerCount > 1 ? (uint)view.LayerCount : 0,
         };
         state.Target = builder.Temporary("GBuffer", desc);

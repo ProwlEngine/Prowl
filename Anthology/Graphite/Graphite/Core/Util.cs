@@ -85,8 +85,11 @@ internal static class Util
 
     internal static int ArrayHash<T>(this T[] values)
     {
-        // IStructuralEquatable is the one built-in hook that hashes elements, not the reference. Arcane, but ours.
-        return ((IStructuralEquatable)values).GetHashCode(EqualityComparer<T>.Default);
+        HashCode hash = default;
+        EqualityComparer<T> comparer = EqualityComparer<T>.Default;
+        for (int i = 0; i < values.Length; i++)
+            hash.Add(values[i], comparer);
+        return hash.ToHashCode();
     }
 
     internal static void GetMipDimensions(Texture tex, uint mipLevel, out uint width, out uint height, out uint depth)
