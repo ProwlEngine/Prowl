@@ -47,6 +47,9 @@ public static class AssetCreateMenu
         return false;
     }
 
+    [MenuItem("Assets/Create/Empty Prefab", priority: 102, Icon = EditorIcons.Box, Separator = true)]
+    static void CreateEmptyPrefab() => CreateAssetTask.Begin(GetCurrentFolder(), "EmptyPrefab", ".prefab", WriteEmptyPrefab);
+
     [MenuItem("Assets/Create/Shader", priority: 1000, Icon = EditorIcons.WandMagicSparkles, Separator = true)]
     static void CreateShaderItem() => CreateAssetTask.Begin(GetCurrentFolder(), "New Shader", ".shader", WriteShader);
 
@@ -77,6 +80,12 @@ public static class AssetCreateMenu
         File.WriteAllText(path, echo.WriteToString());
         return true;
     };
+
+    private static bool WriteEmptyPrefab(string path, string name) 
+    {
+        var empty = new GameObject() { Name = name };
+        return CreatePrefabIn(empty, Path.GetDirectoryName(path));
+    }
 
     private static bool WriteFolder(string path, string _)
     {
