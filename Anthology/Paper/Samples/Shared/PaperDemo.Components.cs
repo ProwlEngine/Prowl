@@ -103,35 +103,35 @@ namespace Shared
         public static ElementBuilder Primary(string stringID, string text = "", int intID = 0, [CallerLineNumber] int lineID = 0)
         {
             return PaperDemo.Gui.Box(stringID, intID, lineID)
-                .Text(text, Fonts.Arial).TextColor(Themes.TextColor).Alignment(TextAlignment.MiddleCenter)
+                .Text(text, Fonts.Sans).TextColor(Themes.TextColor).Alignment(TextAlignment.MiddleCenter)
                 .Style("shadcs-button-primary");
         }
 
         public static ElementBuilder Secondary(string stringID, string text = "", int intID = 0, [CallerLineNumber] int lineID = 0)
         {
             return PaperDemo.Gui.Box(stringID, intID, lineID)
-                .Text(text, Fonts.Arial).TextColor(Themes.LightTextColor).Alignment(TextAlignment.MiddleCenter)
+                .Text(text, Fonts.Sans).TextColor(Themes.LightTextColor).Alignment(TextAlignment.MiddleCenter)
                 .Style("shadcs-button-secondary");
         }
 
         public static ElementBuilder Outline(string stringID, string text = "", int intID = 0, [CallerLineNumber] int lineID = 0)
         {
             return PaperDemo.Gui.Box(stringID, intID, lineID)
-                .Text(text, Fonts.Arial).TextColor(Themes.LightTextColor).Alignment(TextAlignment.MiddleCenter)
+                .Text(text, Fonts.Sans).TextColor(Themes.LightTextColor).Alignment(TextAlignment.MiddleCenter)
                 .Style("shadcs-button-outline");
         }
 
         public static ElementBuilder IconPrimary(string stringID, string text = "", int intID = 0, [CallerLineNumber] int lineID = 0)
         {
             return PaperDemo.Gui.Box(stringID, intID, lineID)
-                .Text(text, Fonts.Arial).TextColor(Themes.TextColor).Alignment(TextAlignment.MiddleCenter)
+                .Text(text, Fonts.Sans).TextColor(Themes.TextColor).Alignment(TextAlignment.MiddleCenter)
                 .Style("shadcs-icon-button-primary");
         }
 
         public static ElementBuilder IconSecondary(string stringID, string text = "", int intID = 0, [CallerLineNumber] int lineID = 0)
         {
             return PaperDemo.Gui.Box(stringID, intID, lineID)
-                .Text(text, Fonts.Arial).TextColor(Themes.LightTextColor).Alignment(TextAlignment.MiddleCenter)
+                .Text(text, Fonts.Sans).TextColor(Themes.LightTextColor).Alignment(TextAlignment.MiddleCenter)
                 .Style("shadcs-icon-button-secondary");
         }
     }
@@ -170,7 +170,7 @@ namespace Shared
                     .Width(UnitValue.StretchOne)
                     .Height(19)
                     .FontSize(19)
-                    .TextField(value, Fonts.Arial, onChange, Themes.TextColor, placeholder, Color32.FromArgb(100, Themes.TextColor));
+                    .TextField(value, Fonts.Sans, onChange, Themes.TextColor, placeholder, Color32.FromArgb(100, Themes.TextColor));
             }
             return parent;
 
@@ -216,7 +216,7 @@ namespace Shared
                     .Width(UnitValue.StretchOne)
                     .Height(UnitValue.Auto)
                     .FontSize(19)
-                    .TextArea(value, Fonts.Arial, onChange, placeholder, Themes.TextColor, Color32.FromArgb(100, Themes.TextColor));
+                    .TextArea(value, Fonts.Sans, onChange, placeholder, Themes.TextColor, Color32.FromArgb(100, Themes.TextColor));
             }
             return parent;
         }
@@ -461,7 +461,7 @@ namespace Shared
                         //vg.TextAlign(Align.Center | Align.Middle);
                         //vg.FontSize(16);
                         //vg.Text(labelX, labelY, label);
-                        vg.DrawText(label, labelX, labelY, Color.White, 18, Fonts.Arial);
+                        vg.DrawText(label, labelX, labelY, Color.White, 18, Fonts.Sans);
 
                         // Move to next slice
                         startAngle = endAngle;
