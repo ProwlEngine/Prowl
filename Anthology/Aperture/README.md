@@ -186,6 +186,14 @@ The operations run in order on every surface of the image, so each array slice o
 processed on its own. With a mip chain, the frames come back surface by surface, level zero first.
 Mips already in the source are dropped, and animated images are refused.
 
+To process just one picture, such as the first frame of an animated GIF or one entry of an icon,
+pass that `ImageFrame` instead of the image. It is read in place, with no copy, and the result is
+a one-surface image:
+
+```csharp
+using Image texture = ImageProcessing.Run(source.RootFrame, operations);
+```
+
 The list of operations:
 
 | Operation | What it does |

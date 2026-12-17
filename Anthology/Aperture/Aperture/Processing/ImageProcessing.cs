@@ -39,24 +39,61 @@ public static class ImageProcessing
         ImageOperation[] pipeline = [.. operations];
 
         ImageFrame[] surfaces = SurfacesOf(source);
+        return RunSurfaces(surfaces, [.. surfaces.Select(surface => surface.ArraySlice)], pipeline, source.Metadata);
+    }
+
+    /// <summary>
+    /// Runs operations on a single frame, read in place, as a one-surface image. The operations run in order, and end
+    /// with an optional <see cref="BuildMipChainOperation"/>, then an optional <see cref="ConvertPixelFormatOperation"/>.
+    /// Every operation is checked before any pixel is touched.
+    /// </summary>
+    /// <param name="source">The frame to process, such as an image's <see cref="Image.RootFrame"/>. Left untouched.</param>
+    /// <param name="operations">What to do to it, in order. Read once, when the call starts.</param>
+    /// <returns>
+    /// A new image, which the caller disposes, with one frame or, with mips, one per level, level zero first. It has
+    /// no metadata.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">
+    /// An operation needs a colour space or alpha mode the frame does not state, or, with no
+    /// <see cref="ConvertPixelFormatOperation"/>, the operations give the frame colour or alpha its own format cannot hold.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">An operation has an invalid parameter.</exception>
+    /// <exception cref="ArgumentException">
+    /// An operation is <c>null</c>, a <see cref="ConvertPixelFormatOperation"/> is not the last operation, or a
+    /// <see cref="BuildMipChainOperation"/> is followed by anything else.
+    /// </exception>
+    public static Image Run(ImageFrame source, IEnumerable<ImageOperation> operations)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(operations);
+
+        ImageOperation[] pipeline = [.. operations];
+        return RunSurfaces([source], [0], pipeline, ImageMetadata.Empty);
+    }
+
+    /// <summary>Plans the operations, then runs them on every surface, giving each result the matching array slice.</summary>
+    private static Image RunSurfaces(ImageFrame[] surfaces, int[] slices, ImageOperation[] pipeline, ImageMetadata metadata)
+    {
+        // Every frame of an image shares one pixel format.
+        PixelFormat format = surfaces[0].PixelFormat;
         WorkingSurfaceInfo first = InfoOf(surfaces[0]);
         WorkingSurfaceInfo result = Plan(first, pipeline);
 
-        ByteMipChain.Work? fast = ByteMipChain.Match(pipeline, first, source.PixelFormat);
-        PixelFormat output = pipeline is [.., ConvertPixelFormatOperation convert] ? convert.Format : SourceFormatFor(result, source.PixelFormat);
+        ByteMipChain.Work? fast = ByteMipChain.Match(pipeline, first, format);
+        PixelFormat output = pipeline is [.., ConvertPixelFormatOperation convert] ? convert.Format : SourceFormatFor(result, format);
 
         List<ImageFrame> frames = [];
         try
         {
-            foreach (ImageFrame surface in surfaces)
+            for (int i = 0; i < surfaces.Length; i++)
             {
                 if (fast is ByteMipChain.Work work)
-                    AddBytes(frames, surface, work, result, output);
+                    AddBytes(frames, surfaces[i], slices[i], work, result, output);
                 else
-                    AddProcessed(frames, surface, InfoOf(surface), pipeline, output);
+                    AddProcessed(frames, surfaces[i], slices[i], InfoOf(surfaces[i]), pipeline, output);
             }
 
-            return Assemble(source, frames, output, result, MipChainOf(pipeline) is not null);
+            return Assemble(metadata, frames, output, result, MipChainOf(pipeline) is not null);
         }
         catch
         {
@@ -136,7 +173,7 @@ public static class ImageProcessing
     };
 
     /// <summary>Adds the levels of an eight-bit surface, processed without leaving bytes.</summary>
-    private static void AddBytes(List<ImageFrame> frames, ImageFrame surface, ByteMipChain.Work work, WorkingSurfaceInfo info,
+    private static void AddBytes(List<ImageFrame> frames, ImageFrame surface, int slice, ByteMipChain.Work work, WorkingSurfaceInfo info,
                                  PixelFormat output)
     {
         List<(byte[] Pixels, int Width, int Height)> levels = ByteMipChain.Build(surface, work.Mips, info.ColorSpace, work.Normals, output);
@@ -151,13 +188,13 @@ public static class ImageProcessing
                 Alpha = info.Alpha,
                 RowOrder = info.RowOrder,
                 MipLevel = level,
-                ArraySlice = surface.ArraySlice,
+                ArraySlice = slice,
             });
         }
     }
 
     /// <summary>Adds one surface run through the operations and mip chain in the float working format.</summary>
-    private static void AddProcessed(List<ImageFrame> frames, ImageFrame surface, WorkingSurfaceInfo info,
+    private static void AddProcessed(List<ImageFrame> frames, ImageFrame surface, int slice, WorkingSurfaceInfo info,
                                      ImageOperation[] operations, PixelFormat output)
     {
         WorkingSurface current = ToWorking(surface, info);
@@ -195,13 +232,13 @@ public static class ImageProcessing
 
             if (mips is null)
             {
-                frames.Add(FromWorking(current, output, 0, surface.ArraySlice));
+                frames.Add(FromWorking(current, output, 0, slice));
                 return;
             }
 
             NormalEncoding? normals = current.Info.Normals;
             float coverage = mips.CoverageCutoff is float cutoff ? Resampling.Coverage(current, cutoff, 1f) : 0f;
-            frames.Add(FromWorking(current, output, 0, surface.ArraySlice));
+            frames.Add(FromWorking(current, output, 0, slice));
 
             for (int level = 1; current.Width > 1 || current.Height > 1; level++)
             {
@@ -225,7 +262,7 @@ public static class ImageProcessing
                 if (mips.CoverageCutoff is float limit)
                     Resampling.KeepCoverage(current, limit, coverage);
 
-                frames.Add(FromWorking(current, output, level, surface.ArraySlice));
+                frames.Add(FromWorking(current, output, level, slice));
             }
         }
         finally
@@ -282,7 +319,7 @@ public static class ImageProcessing
     }
 
     /// <summary>Wraps the finished frames in an image, the first frame giving its size.</summary>
-    private static Image Assemble(Image source, List<ImageFrame> frames, PixelFormat format, WorkingSurfaceInfo info, bool mips)
+    private static Image Assemble(ImageMetadata metadata, List<ImageFrame> frames, PixelFormat format, WorkingSurfaceInfo info, bool mips)
     {
         ImageFrame first = frames[0];
         int levels = mips ? frames.Count(frame => frame.ArraySlice == first.ArraySlice) : 1;
@@ -297,7 +334,7 @@ public static class ImageProcessing
             Alpha = info.Alpha,
             RowOrder = info.RowOrder,
             Frames = [.. frames],
-            Metadata = source.Metadata,
+            Metadata = metadata,
             Info = new ImageInfo
             {
                 Format = ImageFormat.Unknown,

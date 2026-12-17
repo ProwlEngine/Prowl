@@ -847,6 +847,42 @@ public class ImageProcessingTests
         Assert.Equal((15, 11), (result.Width, result.Height));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Run_OnAFrame_ProcessesThatSurfaceAlone(bool fast)
+    {
+        using Image array = Image.Load(TestFiles.PolyHaven("Array.dds"), new DecodeOptions { Alpha = AlphaMode.Straight, DecodeAllFrames = true });
+        ImageOperation[] operations = fast
+            ? [new BuildMipChainOperation(), Store8]
+            : [Identity, new BuildMipChainOperation(), Store8];
+        ImageFrame slice = array.Frames.Single(frame => frame.ArraySlice == 1 && frame.MipLevel == 0);
+        byte[] before = slice.Pixels.ToArray();
+
+        using Image whole = ImageProcessing.Run(array, operations);
+        using Image result = ImageProcessing.Run(slice, operations);
+
+        // The result is a one-surface image: slice zero, with the same levels the slice gets in the whole run.
+        ImageFrame[] expected = [.. whole.Frames.Where(frame => frame.ArraySlice == 1)];
+        Assert.Equal(expected.Length, result.Frames.Count);
+        Assert.Equal(expected.Length, result.Info.MipmapCount);
+        for (int level = 0; level < expected.Length; level++)
+        {
+            Assert.Equal((0, level), (result.Frames[level].ArraySlice, result.Frames[level].MipLevel));
+            Assert.Equal(expected[level].Pixels.ToArray(), result.Frames[level].Pixels.ToArray());
+        }
+
+        Assert.Equal(before, slice.Pixels.ToArray());
+    }
+
+    [Fact]
+    public void Run_OnAFrame_RefusesBeforeTouchingPixels()
+    {
+        using Image image = Rgba8(new byte[16], 2, 2, ColorSpace.Srgb);
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            ImageProcessing.Run(image.RootFrame, [new ResizeOperation(1, 1), new FitMaxSizeOperation(0)]));
+    }
+
     [Fact]
     public void Run_RefusesBeforeTouchingPixels()
     {
