@@ -37,29 +37,10 @@ public struct GraphTextureDesc
     /// </summary>
     public TextureSampleCount SampleCount;
 
-    private static readonly PixelFormat[][] s_singleFormats = BuildSingleFormats();
+    private static readonly PixelFormat[]?[] s_singleFormats = new PixelFormat[256][];
 
-    private static PixelFormat[][] BuildSingleFormats()
-    {
-        int max = 0;
-        foreach (PixelFormat f in Enum.GetValues<PixelFormat>())
-        {
-            int value = (int)f;
-            if (value > max)
-                max = value;
-        }
-        PixelFormat[][] table = new PixelFormat[max + 1][];
-        foreach (PixelFormat f in Enum.GetValues<PixelFormat>())
-            table[(int)f] = [f];
-        return table;
-    }
-
-    internal static PixelFormat[] SingleFormat(PixelFormat format)
-    {
-        uint index = (uint)format;
-        PixelFormat[][] table = s_singleFormats;
-        return index < (uint)table.Length && table[index] is { } cached ? cached : [format];
-    }
+    // One array per format, made the first time it is asked for and shared by every caller, so never written into
+    internal static PixelFormat[] SingleFormat(PixelFormat format) => s_singleFormats[(byte)format] ??= [format];
 
     private static PixelFormat[] DefaultFormats(PixelFormat[] formats)
         => formats is { Length: > 0 } ? formats : SingleFormat(PixelFormat.R8_G8_B8_A8_UNorm);

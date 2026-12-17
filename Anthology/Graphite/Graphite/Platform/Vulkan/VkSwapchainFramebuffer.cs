@@ -21,6 +21,8 @@ internal unsafe class VkSwapchainFramebuffer : VkFramebufferBase
     private Format _scImageFormat;
     private Extent2D _scExtent;
     private FramebufferAttachment[][] _scColorTextures = [];
+    // One graph wrapper per image, remade with the images and their depth
+    private RenderTexture?[] _scWrappers = [];
 
     private FramebufferAttachment? _depthAttachment;
     private OutputDescription _outputDescription;
@@ -32,6 +34,8 @@ internal unsafe class VkSwapchainFramebuffer : VkFramebufferBase
     public override IReadOnlyList<FramebufferAttachment> ColorTargets => _scColorTextures[(int)_currentImageIndex];
 
     public override FramebufferAttachment? DepthTarget => _depthAttachment;
+
+    internal override RenderTexture GraphWrapper => WrapperIn(ref _scWrappers[(int)_currentImageIndex]);
 
     public override uint RenderableWidth => _scExtent.Width;
     public override uint RenderableHeight => _scExtent.Height;
@@ -114,6 +118,7 @@ internal unsafe class VkSwapchainFramebuffer : VkFramebufferBase
         _scImages = [];
         _scFramebuffers = [];
         _scColorTextures = [];
+        _scWrappers = [];
         _currentImageIndex = 0;
     }
 
@@ -148,6 +153,7 @@ internal unsafe class VkSwapchainFramebuffer : VkFramebufferBase
 
         Util.EnsureArrayMinimumSize(ref _scFramebuffers, (uint)_scImages.Length);
         Util.EnsureArrayMinimumSize(ref _scColorTextures, (uint)_scImages.Length);
+        _scWrappers = new RenderTexture?[_scImages.Length];
         for (uint i = 0; i < _scImages.Length; i++)
         {
             VkTexture colorTex = new(

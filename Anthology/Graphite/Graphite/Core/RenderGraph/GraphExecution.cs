@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Prowl.Graphite;
@@ -31,7 +30,6 @@ internal sealed partial class GraphExecution
     private ExecutionTask? _task;
 
     private static long s_nextCommandBufferRentalId;
-    private static readonly ConditionalWeakTable<Framebuffer, List<RenderTexture>> s_targetWrappers = new();
 
     public GraphExecution(FrameGraph graph)
     {
@@ -138,55 +136,11 @@ internal sealed partial class GraphExecution
     private static RenderTexture ResolveTarget(FrameResource resource)
     {
         Framebuffer target = resource.TargetFramebuffer!;
-        if (resource.TargetDepth is PixelFormat depthFormat)
-            target.OwningSwapchain?.RequireDepth(depthFormat);
+        if (resource.TargetDepth is PixelFormat depth)
+            target.OwningSwapchain?.RequireDepth(depth);
         if (resource.TargetDepth != null && target.DepthTarget == null)
             throw new InvalidOperationException($"Target '{resource.Name}' was imported with a depth format, but its framebuffer has no depth attachment.");
-        List<RenderTexture> cache = s_targetWrappers.GetValue(target, static fb => new List<RenderTexture>(fb.OwningSwapchain != null ? 4 : 1));
-        IReadOnlyList<FramebufferAttachment> colors = target.ColorTargets;
-        Texture? depth = target.DepthTarget?.Target;
-        lock (cache)
-        {
-            for (int i = cache.Count - 1; i >= 0; i--)
-            {
-                RenderTexture candidate = cache[i];
-                if (candidate.IsDisposed
-                    || !ReferenceEquals(candidate.DepthTexture, depth)
-                    || candidate.Desc.Width != target.Width
-                    || candidate.Desc.Height != target.Height
-                    || candidate.Desc.ArrayLayers != target.ViewCount
-                    || candidate.ColorTextures.Length != colors.Count
-                    || depth is { IsDisposed: true })
-                {
-                    cache.RemoveAt(i);
-                    continue;
-                }
-
-                bool match = true;
-                for (int c = 0; c < colors.Count; c++)
-                {
-                    Texture expected = colors[c].Target;
-                    Texture cached = candidate.ColorTextures[c];
-                    if (cached.IsDisposed)
-                    {
-                        cache.RemoveAt(i);
-                        match = false;
-                        break;
-                    }
-                    if (!ReferenceEquals(cached, expected))
-                        match = false;
-                }
-                if (match)
-                    return candidate;
-            }
-
-            int limit = target.OwningSwapchain != null ? 4 : 1;
-            while (cache.Count >= limit)
-                cache.RemoveAt(0);
-            RenderTexture created = new(target);
-            cache.Add(created);
-            return created;
-        }
+        return target.GraphWrapper;
     }
 
     private static RenderTextureDescription Allocation(FrameResource resource)

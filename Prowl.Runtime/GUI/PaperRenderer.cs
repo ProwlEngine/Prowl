@@ -319,20 +319,15 @@ public sealed class PaperRenderer : ICanvasRenderer
     }
 
     /// <summary>Draws captured frames of UI into a target, keeping the blur chain frosted shapes need. Render thread only.</summary>
-    public sealed class UiPass : IDisposable
+    public sealed class UiPass(Graphite.RenderTexture? target) : IDisposable
     {
         // One compiled canvas program for every pass on the device. Render thread only.
         private static GraphicsDevice? s_device;
         private static ShaderPass? s_canvasPass;
         private static GraphicsProgram? s_canvas;
         private static ShaderPass? s_blur;
-        private readonly Graphite.RenderTexture? _target;
         private readonly PropertySet _properties = new();
         private readonly PropertySet _blurProperties = new();
-        private readonly Func<PassBuilder, UiView> _setup;
-        private readonly Action<PassContext, UiView> _render;
-        private FrameGraph? _pendingGraph;
-        private UiView? _pendingView;
 
         // Rebound to each frame's transient buffers; the recorded draws read it as they are issued
         private readonly VertexSource _source = new();
@@ -344,53 +339,32 @@ public sealed class PaperRenderer : ICanvasRenderer
         private uint _builtW, _builtH;
         private PixelFormat _builtFormat;
 
-        public UiPass(Graphite.RenderTexture? target)
-        {
-            _target = target;
-            _setup = SetupPass;
-            _render = RenderPass;
-        }
-
-        // Sampled as well so the backdrop blur may read what is already in the target
+        // Sampled as well so the backdrop blur may read what is already in the target. The view goes back once drawn.
         public void Add(FrameGraph graph, UiView view)
         {
             ArgumentNullException.ThrowIfNull(view);
             try
             {
                 ArgumentNullException.ThrowIfNull(graph);
-                ArgumentNullException.ThrowIfNull(_target);
-                ArgumentNullException.ThrowIfNull(view.Framebuffer);
-                _pendingGraph = graph;
-                _pendingView = view;
-                graph.AddPass("Paper", _setup, _render);
+                if (target == null || view.Framebuffer is not { } framebuffer)
+                    throw new InvalidOperationException("A UI pass adds a view to a graph only with a target and the view's framebuffer.");
+                graph.AddPass("Paper", (Pass: this, Graph: graph, View: view, Target: graph.Import(target), Framebuffer: framebuffer), static (pass, s) =>
+                {
+                    for (int i = 0; i < s.View.Sampled.Length; i++)
+                        pass.Read(s.Graph.Import(s.View.Sampled[i]));
+                    TargetLoadStoreOps ops = new(s.View.Clear ? AttachmentOps.Clear(new Color(0f, 0f, 0f, 1f)) : AttachmentOps.Loaded, AttachmentOps.Loaded);
+                    pass.Write(s.Target, TextureState.Attachment | TextureState.Sampled, firstWrite: ops);
+                }, static (context, s) =>
+                {
+                    try { s.Pass.Render(context, s.View, new DrawTarget(s.Framebuffer, null, false, false)); }
+                    finally { s.View.Release(); }
+                });
             }
             catch
             {
                 view.Release();
                 throw;
             }
-            finally
-            {
-                _pendingGraph = null;
-                _pendingView = null;
-            }
-        }
-
-        private UiView SetupPass(PassBuilder pass)
-        {
-            FrameGraph graph = _pendingGraph ?? throw new InvalidOperationException("UiPass setup ran outside Add.");
-            UiView view = _pendingView ?? throw new InvalidOperationException("UiPass setup ran outside Add.");
-            for (int i = 0; i < view.Sampled.Length; i++)
-                pass.Read(graph.Import(view.Sampled[i]));
-            TargetLoadStoreOps ops = new(view.Clear ? AttachmentOps.Clear(new Color(0f, 0f, 0f, 1f)) : AttachmentOps.Loaded, AttachmentOps.Loaded);
-            pass.Write(graph.Import(_target!), TextureState.Attachment | TextureState.Sampled, firstWrite: ops);
-            return view;
-        }
-
-        private void RenderPass(PassContext context, UiView view)
-        {
-            try { Render(context, view, new DrawTarget(view.Framebuffer!, null, false, false)); }
-            finally { view.Release(); }
         }
 
         private void EnsurePrograms(GraphicsDevice device)

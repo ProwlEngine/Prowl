@@ -135,7 +135,6 @@ internal sealed class FramePass
         Accesses.Clear();
         Name = name;
         Group = group;
-        ReleaseCallbacks();
         Timer = null;
         SideEffects = false;
         Culled = false;

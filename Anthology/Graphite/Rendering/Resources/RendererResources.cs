@@ -116,7 +116,7 @@ internal sealed class RendererResources : IDisposable
     public PixelFormat SceneDepthFormat { get; }
 
     /// <summary>The formats of a GBuffer's targets, in the order of <see cref="GBufferTarget"/>.</summary>
-    public PixelFormat[] GBufferFormats { get; private set; } = [];
+    private PixelFormat[] GBufferFormats { get; set; } = [];
 
     /// <summary>Whether the device draws to as many targets as a GBuffer has. Deferred views draw forward where it does not.</summary>
     public bool SupportsGBuffer { get; }

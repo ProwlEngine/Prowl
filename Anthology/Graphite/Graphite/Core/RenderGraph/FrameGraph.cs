@@ -49,6 +49,12 @@ public sealed partial class FrameGraph : IDisposable
 
     internal FramePass? Building { get; private set; }
 
+    /// <summary>The one builder every setup callback of this graph is given, usable only while a pass is being added.</summary>
+    internal PassBuilder Builder => _builder;
+
+    /// <summary>The one context every render callback of this graph is given.</summary>
+    internal PassContext Context => _context;
+
     internal int ResourceCount => _resourceCount;
 
     internal int PassCount => _passCount;
@@ -173,6 +179,25 @@ public sealed partial class FrameGraph : IDisposable
         try
         {
             pass.RentDataRenderer(setup(_builder), render);
+        }
+        catch
+        {
+            Building = null;
+            throw;
+        }
+        Building = null;
+    }
+
+    /// <summary>Adds a pass whose callbacks are handed the state, so static lambdas add it without a closure.</summary>
+    public void AddPass<TState>(string name, TState state, Action<PassBuilder, TState> setup, Action<PassContext, TState> render)
+    {
+        ArgumentNullException.ThrowIfNull(setup);
+        ArgumentNullException.ThrowIfNull(render);
+        FramePass pass = BeginPass(name);
+        try
+        {
+            setup(_builder, state);
+            pass.RentDataRenderer(state, render);
         }
         catch
         {

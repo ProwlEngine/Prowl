@@ -85,9 +85,8 @@ internal static class Util
     internal static int ArrayHash<T>(this T[] values)
     {
         HashCode hash = default;
-        EqualityComparer<T> comparer = EqualityComparer<T>.Default;
         for (int i = 0; i < values.Length; i++)
-            hash.Add(values[i], comparer);
+            hash.Add(values[i]);
         return hash.ToHashCode();
     }
 
