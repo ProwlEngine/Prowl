@@ -10,7 +10,7 @@ namespace Prowl.Aperture.Processing;
 /// every channel the operations leave holding data.
 /// </summary>
 /// <param name="Format">The pixel format to store.</param>
-public sealed record PixelFormatOperation(PixelFormat Format) : ImageOperation
+public sealed record ConvertPixelFormatOperation(PixelFormat Format) : ImageOperation
 {
     /// <summary>The input unchanged; the format must be a real pixel format.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)

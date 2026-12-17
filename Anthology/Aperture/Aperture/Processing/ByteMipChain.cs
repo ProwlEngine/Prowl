@@ -4,53 +4,121 @@
 namespace Prowl.Aperture.Processing;
 
 /// <summary>
-/// Builds a mip chain straight from eight-bit pixels, for a pipeline that does nothing else but perhaps renormalize
-/// first. It skips the trip
-/// through the float working format, at the cost of rounding each level to bytes before filtering the next, and
-/// agrees with the float path to within one step.
+/// Processes eight-bit pixels without leaving bytes, for a pipeline that at most renormalizes, builds a box-filtered
+/// mip chain and widens the format, once conversions that change nothing are set aside. It skips the trip through the
+/// float working format, at the cost of rounding each level to bytes before filtering the next, and agrees with the
+/// float path to within one step.
 /// </summary>
 internal static class ByteMipChain
 {
-    /// <summary>
-    /// Whether a pipeline can take this path: a box-filtered mip chain, perhaps after an unsigned renormalize, of
-    /// eight-bit pixels, with no change of format.
-    /// </summary>
-    public static bool Applies(IReadOnlyList<ImageOperation> operations, PixelFormat format, ColorSpace colorSpace)
-    {
-        if (format is not (PixelFormat.L8 or PixelFormat.La8 or PixelFormat.Rgb8 or PixelFormat.Rgba8))
-            return false;
+    /// <summary>What the byte path does to each surface: the mip chain to build, if any, and whether to renormalize.</summary>
+    public readonly record struct Work(BuildMipChainOperation? Mips, bool Normals);
 
-        int count = operations.Count;
-        if (count > 0 && operations[^1] is PixelFormatOperation output)
+    /// <summary>
+    /// The work a pipeline comes to on this path, or <c>null</c> when it needs the float path. The operations must
+    /// already have been planned from <paramref name="info"/>, the description of a surface in <paramref name="format"/>.
+    /// </summary>
+    public static Work? Match(ImageOperation[] operations, WorkingSurfaceInfo info, PixelFormat format)
+    {
+        if (!IsByteFormat(format))
+            return null;
+
+        BuildMipChainOperation? mips = null;
+        bool normals = false;
+        foreach (ImageOperation operation in operations)
         {
-            if (output.Format != format)
-                return false;
-            count--;
+            WorkingSurfaceInfo next = operation.GetOutputInfo(info);
+            switch (operation)
+            {
+                // Conversions that leave the stored values as they are.
+                case ConvertColorSpaceOperation when next.ColorSpace == info.ColorSpace:
+                case ConvertAlphaModeOperation when next.Alpha == info.Alpha || !info.HasAlpha:
+                    break;
+
+                // Renormalizing rebuilds a normal from X and Y, read as stored.
+                case RenormalizeOperation { Encoding: NormalEncoding.Unsigned } when !normals && format.ChannelCount() >= 3
+                                                                                     && info.ColorSpace != ColorSpace.Srgb:
+                    normals = true;
+                    break;
+
+                case BuildMipChainOperation { Filter: MipmapFilter.Box } chain:
+                    mips = chain;
+                    break;
+
+                case ConvertPixelFormatOperation convert when Widens(format, convert.Format):
+                    break;
+
+                default:
+                    return null;
+            }
+
+            info = next;
         }
 
-        if (count == 1)
-            return operations[0] is BuildMipChainOperation { Filter: MipmapFilter.Box };
-
-        // Renormalizing reads stored values as they are only when they carry no sRGB curve, and a normal needs X and Y
-        // to rebuild from.
-        return count == 2
-            && operations[0] is RenormalizeOperation { Encoding: NormalEncoding.Unsigned }
-            && operations[1] is BuildMipChainOperation { Filter: MipmapFilter.Box }
-            && colorSpace != ColorSpace.Srgb && format.ChannelCount() >= 3;
+        return new Work(mips, normals);
     }
 
     /// <summary>
-    /// Every level of one surface, level zero first, each a packed buffer rented from the pool. With
-    /// <paramref name="normals"/>, every level is renormalized, level zero included.
+    /// Every level of one surface, level zero first, each a packed buffer of <paramref name="output"/> pixels rented
+    /// from the pool: one level without <paramref name="mips"/>, a full chain with it. With <paramref name="normals"/>,
+    /// every level is renormalized, level zero included.
     /// </summary>
-    public static List<(byte[] Pixels, int Width, int Height)> Build(ImageFrame frame, BuildMipChainOperation options,
-                                                                     ColorSpace colorSpace, bool normals)
+    public static List<(byte[] Pixels, int Width, int Height)> Build(ImageFrame frame, BuildMipChainOperation? mips,
+                                                                     ColorSpace colorSpace, bool normals, PixelFormat output)
+    {
+        List<(byte[] Pixels, int Width, int Height)> levels = BuildLevels(frame, mips, colorSpace, normals);
+        if (output == frame.PixelFormat)
+            return levels;
+
+        try
+        {
+            for (int i = 0; i < levels.Count; i++)
+            {
+                (byte[] pixels, int width, int height) = levels[i];
+                levels[i] = (Widen(pixels, width, height, frame.PixelFormat, output), width, height);
+                BufferPool.Bytes.Return(pixels);
+            }
+
+            return levels;
+        }
+        catch
+        {
+            foreach ((byte[] pixels, _, _) in levels)
+                BufferPool.Bytes.Return(pixels);
+            throw;
+        }
+    }
+
+    private static bool IsByteFormat(PixelFormat format) =>
+        format is PixelFormat.L8 or PixelFormat.La8 or PixelFormat.Rgb8 or PixelFormat.Rgba8;
+
+    /// <summary>Whether storing <paramref name="from"/> pixels as <paramref name="to"/> keeps every channel as it is.</summary>
+    private static bool Widens(PixelFormat from, PixelFormat to) => from == to || (from, to) switch
+    {
+        (PixelFormat.L8, PixelFormat.La8 or PixelFormat.Rgb8 or PixelFormat.Rgba8) => true,
+        (PixelFormat.La8 or PixelFormat.Rgb8, PixelFormat.Rgba8) => true,
+        _ => false,
+    };
+
+    /// <summary>A new pooled buffer holding a packed level in a wider format.</summary>
+    private static byte[] Widen(byte[] pixels, int width, int height, PixelFormat from, PixelFormat to)
+    {
+        int fromStride = width * from.BytesPerPixel(), toStride = width * to.BytesPerPixel();
+        byte[] wide = BufferPool.Bytes.Rent(toStride * height);
+        WorkingSurface.ForEachRow(height, (long)width * height >= 1 << 16, y =>
+            PixelConverter.ConvertRow(pixels.AsSpan(y * fromStride, fromStride), from, wide.AsSpan(y * toStride, toStride), to, width));
+        return wide;
+    }
+
+    /// <summary>The levels of one surface in its own format, as <see cref="Build"/> describes.</summary>
+    private static List<(byte[] Pixels, int Width, int Height)> BuildLevels(ImageFrame frame, BuildMipChainOperation? mips,
+                                                                            ColorSpace colorSpace, bool normals)
     {
         PixelFormat format = frame.PixelFormat;
         int channels = format.ChannelCount();
         int colour = format.HasAlpha() ? channels - 1 : channels;
         bool srgb = colorSpace == ColorSpace.Srgb;
-        float? cutoff = format.HasAlpha() ? options.CoverageCutoff : null;
+        float? cutoff = format.HasAlpha() ? mips?.CoverageCutoff : null;
 
         List<(byte[] Pixels, int Width, int Height)> levels = [];
         try
@@ -65,7 +133,7 @@ internal static class ByteMipChain
 
             float coverage = cutoff is float threshold ? Coverage(level, width * height, channels, threshold, 1f) : 0f;
 
-            while (width > 1 || height > 1)
+            while (mips is not null && (width > 1 || height > 1))
             {
                 (int nextWidth, int nextHeight) = Resampling.HalfSize(width, height);
                 byte[] next = BufferPool.Bytes.Rent(nextWidth * nextHeight * channels);
@@ -161,6 +229,10 @@ internal static class ByteMipChain
     /// <summary>Scales alpha so the alpha test at <paramref name="cutoff"/> passes as many pixels as <paramref name="target"/> says.</summary>
     private static void KeepCoverage(byte[] pixels, int count, int channels, float cutoff, float target)
     {
+        // Alpha that already gives the target coverage, as fully opaque alpha does, is left alone.
+        if (Coverage(pixels, count, channels, cutoff, 1f) == target)
+            return;
+
         float low = 0f, high = 8f;
         for (int step = 0; step < 16; step++)
         {
@@ -172,6 +244,7 @@ internal static class ByteMipChain
         }
 
         float scale = (low + high) * 0.5f;
+
         for (int i = channels - 1; i < count * channels; i += channels)
             pixels[i] = (byte)Math.Clamp((int)((pixels[i] * scale) + 0.5f), 0, 255);
     }

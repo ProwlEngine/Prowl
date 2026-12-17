@@ -17,6 +17,8 @@ public enum EdgeMode
 /// Replaces the image with the tangent space normals of its luminance taken as a height field, Y up, stored as
 /// <see cref="NormalEncoding.Unsigned"/> with opaque alpha. Which way is up comes from the frame's
 /// <see cref="RowOrder"/>. A <see cref="BuildMipChainOperation"/> later in the pipeline renormalizes every level it builds.
+/// The heights are read as stored, so the image cannot be labelled <see cref="ColorSpace.Srgb"/>; load it with
+/// <see cref="DecodeOptions.ColorSpace"/> set to <see cref="ColorSpace.LinearSrgb"/>.
 /// </summary>
 /// <param name="Strength">
 /// How steep the surface is: a height change of one across a texel tilts the normal as a slope of
@@ -24,7 +26,7 @@ public enum EdgeMode
 /// </param>
 /// <param name="Smooth">Whether the slope is taken across three by three texels, rather than the nearest two.</param>
 /// <param name="Edges">What the slope reads beyond the edges of the image.</param>
-public sealed record NormalsFromHeightOperation(float Strength, bool Smooth = true, EdgeMode Edges = EdgeMode.Wrap)
+public sealed record ComputeNormalsFromHeightOperation(float Strength, bool Smooth = true, EdgeMode Edges = EdgeMode.Wrap)
     : ImageOperation, ITransferOperation
 {
     /// <summary>The same size, linear, opaque and holding normals.</summary>
@@ -32,6 +34,7 @@ public sealed record NormalsFromHeightOperation(float Strength, bool Smooth = tr
     {
         if (!float.IsFinite(Strength))
             throw new ArgumentOutOfRangeException(nameof(Strength), "The strength must be a finite number.");
+        input.RefuseSrgb("Computing normals from height");
 
         return input with { ColorSpace = ColorSpace.LinearSrgb, Alpha = AlphaMode.Straight, Normals = NormalEncoding.Unsigned,
                              HasColor = true, HasAlpha = false };

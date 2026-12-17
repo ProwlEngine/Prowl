@@ -115,7 +115,7 @@ public class ImageProcessingEquivalenceTests
         LegacyTextureProcessing.NormalsFromHeight(expected, Width, Height, 0.5f, smooth);
 
         // The old function scaled bumpiness by 16 and read rows bottom first, as Run does here.
-        byte[] actual = Run(pixels, Width, Height, ColorSpace.LinearSrgb, new NormalsFromHeightOperation(0.5f * 16, smooth));
+        byte[] actual = Run(pixels, Width, Height, ColorSpace.LinearSrgb, new ComputeNormalsFromHeightOperation(0.5f * 16, smooth));
 
         AssertClose(expected, actual, 1, "normals");
     }
@@ -147,7 +147,7 @@ public class ImageProcessingEquivalenceTests
         {
             byte[] expected = (byte[])pixels.Clone();
             old(expected);
-            AssertClose(expected, Run(pixels, Width, Height, ColorSpace.LinearSrgb, new ChannelMixOperation(matrix)), 1, matrix.ToString());
+            AssertClose(expected, Run(pixels, Width, Height, ColorSpace.LinearSrgb, new MixChannelsOperation(matrix)), 1, matrix.ToString());
         }
     }
 

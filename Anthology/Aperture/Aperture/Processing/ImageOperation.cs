@@ -60,6 +60,15 @@ internal readonly record struct WorkingSurfaceInfo(int Width, int Height,
             throw new InvalidOperationException($"{operation} needs to know the image's colour space. Set {nameof(DecodeOptions)}.{nameof(DecodeOptions.ColorSpace)} when loading it.");
     }
 
+    /// <summary>
+    /// Throws when the image is labelled sRGB, naming the operation that reads its values as data rather than light.
+    /// </summary>
+    public void RefuseSrgb(string operation)
+    {
+        if (ColorSpace == ColorSpace.Srgb)
+            throw new InvalidOperationException($"{operation} reads the stored values as data, but the image is labelled sRGB, so they would arrive bent by the sRGB curve. Set {nameof(DecodeOptions)}.{nameof(DecodeOptions.ColorSpace)} to {nameof(ColorSpace.LinearSrgb)} when loading it.");
+    }
+
     /// <summary>Throws unless the alpha mode is known, naming the operation that needs it.</summary>
     public void RequireAlpha(string operation)
     {

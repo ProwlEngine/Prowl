@@ -9,7 +9,7 @@ namespace Prowl.Aperture.Processing;
 /// set <see cref="DecodeOptions.ColorSpace"/> instead.
 /// </summary>
 /// <param name="ColorSpace">The colour space to convert to. Cannot be <see cref="ColorSpace.Unspecified"/>.</param>
-public sealed record ColorSpaceOperation(ColorSpace ColorSpace) : ImageOperation, IInPlaceOperation
+public sealed record ConvertColorSpaceOperation(ColorSpace ColorSpace) : ImageOperation, IInPlaceOperation
 {
     /// <summary>The new colour space; needs a known one to convert from.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)

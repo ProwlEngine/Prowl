@@ -231,6 +231,10 @@ internal static class Resampling
     /// <summary>Scales alpha so the alpha test at <paramref name="cutoff"/> passes as many pixels as <paramref name="target"/> says.</summary>
     public static void KeepCoverage(WorkingSurface surface, float cutoff, float target)
     {
+        // Alpha that already gives the target coverage, as fully opaque alpha does, is left alone.
+        if (Coverage(surface, cutoff, 1f) == target)
+            return;
+
         float low = 0f, high = 8f;
         for (int step = 0; step < 16; step++)
         {
@@ -242,6 +246,7 @@ internal static class Resampling
         }
 
         float scale = (low + high) * 0.5f;
+
         Span<float> pixels = surface.Pixels;
         for (int i = 3; i < pixels.Length; i += 4)
             pixels[i] = MathF.Min(1f, pixels[i] * scale);

@@ -11,7 +11,7 @@ public static class ImageProcessing
     /// <summary>
     /// Runs operations on every surface of an image: the full-size frame of each array slice or cube face. The
     /// operations run in order, and end with an optional <see cref="BuildMipChainOperation"/>, then an optional
-    /// <see cref="PixelFormatOperation"/>. Mips already in the source are dropped. Every operation is checked before
+    /// <see cref="ConvertPixelFormatOperation"/>. Mips already in the source are dropped. Every operation is checked before
     /// any pixel is touched.
     /// </summary>
     /// <param name="source">The image to process. Left untouched.</param>
@@ -23,11 +23,11 @@ public static class ImageProcessing
     /// <exception cref="NotSupportedException">The image is animated, or holds several images for one surface, as a multi-entry icon does.</exception>
     /// <exception cref="InvalidOperationException">
     /// An operation needs a colour space or alpha mode the image does not state, or, with no
-    /// <see cref="PixelFormatOperation"/>, the operations give the image colour or alpha its own format cannot hold.
+    /// <see cref="ConvertPixelFormatOperation"/>, the operations give the image colour or alpha its own format cannot hold.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">An operation has an invalid parameter.</exception>
     /// <exception cref="ArgumentException">
-    /// An operation is <c>null</c>, a <see cref="PixelFormatOperation"/> is not the last operation, or a
+    /// An operation is <c>null</c>, a <see cref="ConvertPixelFormatOperation"/> is not the last operation, or a
     /// <see cref="BuildMipChainOperation"/> is followed by anything else.
     /// </exception>
     public static Image Run(Image source, IEnumerable<ImageOperation> operations)
@@ -42,16 +42,16 @@ public static class ImageProcessing
         WorkingSurfaceInfo first = InfoOf(surfaces[0]);
         WorkingSurfaceInfo result = Plan(first, pipeline);
 
-        bool fast = ByteMipChain.Applies(pipeline, source.PixelFormat, first.ColorSpace);
-        PixelFormat output = pipeline is [.., PixelFormatOperation convert] ? convert.Format : SourceFormatFor(result, source.PixelFormat);
+        ByteMipChain.Work? fast = ByteMipChain.Match(pipeline, first, source.PixelFormat);
+        PixelFormat output = pipeline is [.., ConvertPixelFormatOperation convert] ? convert.Format : SourceFormatFor(result, source.PixelFormat);
 
         List<ImageFrame> frames = [];
         try
         {
             foreach (ImageFrame surface in surfaces)
             {
-                if (fast)
-                    AddByteMipChain(frames, surface, pipeline, result);
+                if (fast is ByteMipChain.Work work)
+                    AddBytes(frames, surface, work, result, output);
                 else
                     AddProcessed(frames, surface, InfoOf(surface), pipeline, output);
             }
@@ -101,7 +101,7 @@ public static class ImageProcessing
                      : null;
 
         if (lost is not null)
-            throw new InvalidOperationException($"The operations give the image {lost}, which its own format, {format}, cannot hold. End them with a {nameof(PixelFormatOperation)} that can.");
+            throw new InvalidOperationException($"The operations give the image {lost}, which its own format, {format}, cannot hold. End them with a {nameof(ConvertPixelFormatOperation)} that can.");
 
         return format;
     }
@@ -116,9 +116,9 @@ public static class ImageProcessing
             // Every operation turns one surface into one; a mip chain turns it into many, so only storing them can
             // follow it.
             bool last = i == operations.Length - 1;
-            if (operation is PixelFormatOperation && !last)
+            if (operation is ConvertPixelFormatOperation && !last)
                 throw new ArgumentException("A pixel format must be the last operation.", nameof(operations));
-            if (operation is BuildMipChainOperation && !last && operations[i + 1] is not PixelFormatOperation)
+            if (operation is BuildMipChainOperation && !last && operations[i + 1] is not ConvertPixelFormatOperation)
                 throw new ArgumentException("A mip chain can only be followed by a pixel format.", nameof(operations));
 
             info = operation.GetOutputInfo(info);
@@ -131,21 +131,21 @@ public static class ImageProcessing
     private static BuildMipChainOperation? MipChainOf(ImageOperation[] operations) => operations switch
     {
         [.., BuildMipChainOperation mips] => mips,
-        [.., BuildMipChainOperation mips, PixelFormatOperation] => mips,
+        [.., BuildMipChainOperation mips, ConvertPixelFormatOperation] => mips,
         _ => null,
     };
 
-    /// <summary>Adds the mip chain of an eight-bit surface, built without leaving bytes.</summary>
-    private static void AddByteMipChain(List<ImageFrame> frames, ImageFrame surface, ImageOperation[] operations, WorkingSurfaceInfo info)
+    /// <summary>Adds the levels of an eight-bit surface, processed without leaving bytes.</summary>
+    private static void AddBytes(List<ImageFrame> frames, ImageFrame surface, ByteMipChain.Work work, WorkingSurfaceInfo info,
+                                 PixelFormat output)
     {
-        BuildMipChainOperation mips = MipChainOf(operations)!;
-        List<(byte[] Pixels, int Width, int Height)> levels = ByteMipChain.Build(surface, mips, info.ColorSpace, info.Normals.HasValue);
-        int channels = surface.PixelFormat.BytesPerPixel();
+        List<(byte[] Pixels, int Width, int Height)> levels = ByteMipChain.Build(surface, work.Mips, info.ColorSpace, work.Normals, output);
+        int channels = output.BytesPerPixel();
 
         for (int level = 0; level < levels.Count; level++)
         {
             (byte[] pixels, int width, int height) = levels[level];
-            frames.Add(new ImageFrame(pixels, width * height * channels, width, height, width * channels, surface.PixelFormat, pooled: true)
+            frames.Add(new ImageFrame(pixels, width * height * channels, width, height, width * channels, output, pooled: true)
             {
                 ColorSpace = info.ColorSpace,
                 Alpha = info.Alpha,
@@ -167,7 +167,7 @@ public static class ImageProcessing
             foreach (ImageOperation operation in operations)
             {
                 // The mip chain and pixel format come last, and work on the frames as they are stored, below.
-                if (operation is BuildMipChainOperation or PixelFormatOperation)
+                if (operation is BuildMipChainOperation or ConvertPixelFormatOperation)
                     break;
 
                 WorkingSurfaceInfo next = operation.GetOutputInfo(current.Info);

@@ -20,7 +20,7 @@ public enum MipmapFilter
 /// Builds a full mip chain from the image, down to one pixel, each level filtered from the one above it. It must be
 /// the last operation in a pipeline. Mips already in the source are dropped whether or not a pipeline has one.
 /// When the image holds normals, because a <see cref="RenormalizeOperation"/> or
-/// <see cref="NormalsFromHeightOperation"/> ran earlier in the pipeline, each level after the first is renormalized
+/// <see cref="ComputeNormalsFromHeightOperation"/> ran earlier in the pipeline, each level after the first is renormalized
 /// too, since averaging shortens normals.
 /// </summary>
 /// <param name="Filter">How each level is filtered from the one above it.</param>

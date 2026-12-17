@@ -8,17 +8,20 @@ namespace Prowl.Aperture.Processing;
 /// <summary>
 /// Fills the colour of fully transparent pixels from their visible neighbours, a ring further each pass, so filtering
 /// and compression across an edge do not pull in whatever colour the invisible pixels held. Pixels still unfilled
-/// after <see cref="MaxPasses"/> take the average colour of every visible pixel. Alpha is untouched, and so is an
-/// image with premultiplied alpha, whose transparent pixels are black by definition.
+/// after <see cref="MaxPasses"/> take the average colour of every visible pixel. Alpha is untouched. The image needs
+/// straight alpha, since premultiplied transparent pixels are black by definition; convert it with an
+/// <see cref="ConvertAlphaModeOperation"/> first.
 /// </summary>
 /// <param name="MaxPasses">How many rings to fill from the visible pixels before falling back to the average.</param>
 public sealed record DilateTransparentOperation(int MaxPasses = 16) : ImageOperation, ITransferOperation
 {
-    /// <summary>The same size and meaning; needs a known alpha mode.</summary>
+    /// <summary>The same size and meaning; needs straight alpha.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(MaxPasses);
         input.RequireAlpha("Dilating transparent pixels");
+        if (input.Alpha != AlphaMode.Straight)
+            throw new InvalidOperationException("Dilating transparent pixels needs straight alpha. Convert it with a ConvertAlphaModeOperation first.");
         return input;
     }
 
@@ -26,8 +29,6 @@ public sealed record DilateTransparentOperation(int MaxPasses = 16) : ImageOpera
     void ITransferOperation.Execute(WorkingSurface source, WorkingSurface destination)
     {
         source.Pixels.CopyTo(destination.Pixels);
-        if (source.Info.Alpha != AlphaMode.Straight)
-            return;
 
         int width = destination.Width, height = destination.Height, count = width * height;
         Span<float> pixels = destination.Pixels;

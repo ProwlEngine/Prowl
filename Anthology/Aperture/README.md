@@ -173,9 +173,9 @@ using Image source = Image.Load("bricks.png");
 
 using Image texture = ImageProcessing.Run(source,
 [
-    new FitMaxSizeOperation(1024),                 // no side larger than 1024
-    new BuildMipChainOperation(CoverageCutoff: 0.5f),   // every level down to 1x1, keeping alpha-test coverage
-    new PixelFormatOperation(PixelFormat.Rgba8),   // stored as eight bit RGBA, every level included
+    new FitMaxSizeOperation(1024),                        // no side larger than 1024
+    new BuildMipChainOperation(CoverageCutoff: 0.5f),     // every level down to 1x1, keeping alpha-test coverage
+    new ConvertPixelFormatOperation(PixelFormat.Rgba8),   // stored as eight bit RGBA, every level included
 ]);
 
 foreach (ImageFrame level in texture.Frames)
@@ -192,20 +192,22 @@ The list of operations:
 | --------- | ------------ |
 | `ResizeOperation` | Resamples to an exact size, with an area, box or Lanczos filter |
 | `FitMaxSizeOperation` | Shrinks until neither side exceeds a limit, to the sizes a mip chain would have |
-| `ChannelMixOperation` | Rewrites each pixel through a 4x4 matrix and an offset; `ChannelMatrix` has presets such as `InvertGreen` and `OpaqueAlpha` |
-| `ColorSpaceOperation` | Converts to another colour space, keeping the light each pixel represents |
-| `NormalsFromHeightOperation` | Builds a tangent space normal map from a height map |
+| `MixChannelsOperation` | Rewrites each pixel through a 4x4 matrix and an offset; `ChannelMatrix` has presets such as `InvertGreen` and `OpaqueAlpha` |
+| `ConvertColorSpaceOperation` | Converts to another colour space, keeping the light each pixel represents |
+| `ConvertAlphaModeOperation` | Converts between straight and premultiplied alpha |
+| `ComputeNormalsFromHeightOperation` | Builds a tangent space normal map from a height map |
 | `RenormalizeOperation` | Rebuilds each pixel of a normal map at unit length |
 | `DilateTransparentOperation` | Spreads the colour of visible pixels into invisible ones, so filtering does not pull in stray colour |
 | `BuildMipChainOperation` | Builds a full mip chain, with a box or Lanczos filter, optionally keeping alpha-test coverage |
-| `PixelFormatOperation` | Stores the result in a chosen pixel format |
+| `ConvertPixelFormatOperation` | Stores the result in a chosen pixel format |
 
-There are some ordering restrictions: `BuildMipChainOperation` and `PixelFormatOperation` must come last,
-in that order. Without a `PixelFormatOperation` the result is stored in the source's own format. Most
+There are some ordering restrictions: `BuildMipChainOperation` and `ConvertPixelFormatOperation` must come last,
+in that order. Without a `ConvertPixelFormatOperation` the result is stored in the source's own format. Most
 processing happens in floating-point linear color space, though some basic operations are special-cased.
 
 Every operation is checked before any pixel is touched, so a pipeline that cannot run throws straight
-away rather than halfway through a large image.
+away rather than halfway through a large image. For example, dilation and keeping alpha-test coverage
+need straight alpha, so a premultiplied source needs a `ConvertAlphaModeOperation` before them.
 
 ## Performance
 
