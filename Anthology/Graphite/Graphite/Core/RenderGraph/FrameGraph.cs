@@ -24,7 +24,7 @@ public sealed partial class FrameGraph : IDisposable
     private GraphLayout? _layout;
     private readonly Dictionary<ulong, (GraphLayout Layout, long Used)> _layouts = [];
     private readonly List<ulong> _staleLayouts = [];
-    private static readonly string[] s_importNames = BuildImportNames();
+    private readonly List<RenderResourceID> _importIds = [];
     private static readonly ConditionalWeakTable<Texture, RenderTexture> s_textureWrappers = new();
     private long _executions;
     private bool[] _used = [];
@@ -155,7 +155,7 @@ public sealed partial class FrameGraph : IDisposable
         try
         {
             setup(_builder);
-            pass.PlainRender = render;
+            pass.Render = render;
         }
         catch
         {
@@ -254,10 +254,7 @@ public sealed partial class FrameGraph : IDisposable
     {
         CheckOpen();
         int index = AddResource(out resource);
-        string resourceName = string.IsNullOrEmpty(name)
-            ? ((uint)index < (uint)s_importNames.Length ? s_importNames[index] : $"Import {index}")
-            : name;
-        resource.Id = RenderResourceID.Intern(resourceName);
+        resource.Id = string.IsNullOrEmpty(name) ? ImportId(index) : RenderResourceID.Intern(name);
         resource.Scope = index;
         resource.IsTexture = isTexture;
         resource.Imported = true;
@@ -295,12 +292,12 @@ public sealed partial class FrameGraph : IDisposable
         return _resourceCount++;
     }
 
-    private static string[] BuildImportNames()
+    // The ID of an unnamed import at a resource index, interned once per index
+    private RenderResourceID ImportId(int index)
     {
-        string[] names = new string[32];
-        for (int i = 0; i < names.Length; i++)
-            names[i] = $"Import {i}";
-        return names;
+        while (_importIds.Count <= index)
+            _importIds.Add(RenderResourceID.Intern($"Import {_importIds.Count}"));
+        return _importIds[index];
     }
 
     internal void ResetFrame()

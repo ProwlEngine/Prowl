@@ -22,7 +22,6 @@ internal sealed class ExecutionPool<TDesc, TResource>(
     private readonly Dictionary<TDesc, List<Entry>> _free = [];
     private readonly List<Entry> _rented = [];
     private readonly List<TDesc> _emptyKeys = [];
-    private readonly Stack<List<Entry>> _spareLists = [];
     private ulong _lastEvictionExecutionId;
     private bool _disposed;
 
@@ -67,7 +66,7 @@ internal sealed class ExecutionPool<TDesc, TResource>(
 
             if (!_free.TryGetValue(entry.Desc, out List<Entry>? list))
             {
-                list = _spareLists.Count > 0 ? _spareLists.Pop() : [];
+                list = [];
                 _free[entry.Desc] = list;
             }
             list.Add(entry);
@@ -83,6 +82,7 @@ internal sealed class ExecutionPool<TDesc, TResource>(
         foreach (KeyValuePair<TDesc, List<Entry>> pair in _free)
         {
             List<Entry> list = pair.Value;
+            bool evicted = false;
             for (int i = list.Count - 1; i >= 0; i--)
             {
                 Entry entry = list[i];
@@ -91,17 +91,16 @@ internal sealed class ExecutionPool<TDesc, TResource>(
 
                 list.RemoveAt(i);
                 _dispose(entry.Resource);
+                evicted = true;
             }
 
-            if (list.Count == 0)
+            // A list Rent emptied keeps its key, as its entries come back when their execution completes
+            if (evicted && list.Count == 0)
                 _emptyKeys.Add(pair.Key);
         }
 
         foreach (TDesc key in _emptyKeys)
-        {
-            if (_free.Remove(key, out List<Entry>? removed))
-                _spareLists.Push(removed);
-        }
+            _free.Remove(key);
         _emptyKeys.Clear();
     }
 
@@ -121,7 +120,6 @@ internal sealed class ExecutionPool<TDesc, TResource>(
                 foreach (Entry entry in list)
                     _dispose(entry.Resource);
             _free.Clear();
-            _spareLists.Clear();
         }
     }
 

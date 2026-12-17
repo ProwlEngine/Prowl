@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Prowl.Graphite;
 
@@ -63,14 +64,18 @@ internal sealed class FrameResource
 
 internal abstract class PassRenderer
 {
-    public abstract void Invoke(PassContext context);
     internal abstract void Clear();
 }
 
 internal sealed class DataRenderer<T> : PassRenderer
 {
-    private T _data = default!;
+    [AllowNull] private T _data;
     private Action<PassContext, T>? _render;
+
+    public DataRenderer() => Run = Invoke;
+
+    /// <summary>Calls the render with this frame's data, made once so a reused pass allocates no delegate.</summary>
+    public Action<PassContext> Run { get; }
 
     public void Set(T data, Action<PassContext, T> render)
     {
@@ -78,11 +83,11 @@ internal sealed class DataRenderer<T> : PassRenderer
         _render = render;
     }
 
-    public override void Invoke(PassContext context) => _render?.Invoke(context, _data);
+    private void Invoke(PassContext context) => _render?.Invoke(context, _data);
 
     internal override void Clear()
     {
-        _data = default!;
+        _data = default;
         _render = null;
     }
 }
@@ -92,8 +97,7 @@ internal sealed class FramePass
     public readonly List<ResourceAccess> Accesses = [];
     public string Name = "";
     public int Group;
-    public Action<PassContext>? PlainRender;
-    public PassRenderer? Render;
+    public Action<PassContext>? Render;
     private PassRenderer? _cachedRenderer;
     public GpuTimer? Timer;
     public bool SideEffects;
@@ -117,12 +121,11 @@ internal sealed class FramePass
             _cachedRenderer = cached;
         }
         cached.Set(data, render);
-        Render = cached;
+        Render = cached.Run;
     }
 
     internal void ReleaseCallbacks()
     {
-        PlainRender = null;
         Render = null;
         _cachedRenderer?.Clear();
     }
