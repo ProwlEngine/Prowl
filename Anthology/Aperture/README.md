@@ -63,17 +63,20 @@ frame.CopyTo(mapped, pitch);     // straight into a mapped buffer, re-striding o
 
 Set `UsePooledMemory` to false when the pixels have to outlive the `Image` they came from.
 
-Some files store colour premultiplied by alpha (DDS, TIFF and EXR can), most store it straight,
-and each frame's `Alpha` says which. To get one or the other whatever the file holds, set
-`TargetAlpha`, and the frames are converted as they are decoded. sRGB colour is converted in linear
-light, and a file that says nothing is taken as straight. `Alpha`, by contrast, only relabels: it
-says what the file holds when the file is wrong or silent.
+Some files store colour premultiplied by alpha (DDS, TIFF and EXR can), most store it straight.
+Decoding converts to straight alpha by default, as most renderers and file formats expect. sRGB
+colour is converted in linear light, and a file that says nothing is taken as straight already.
+Set `TargetAlpha` to `Premultiplied` to get that instead, or to `Unspecified` to keep what the
+file stores, in which case each frame's `Alpha` says which it is.
+
+`ColorSpace` and `Alpha` only relabel: they say what the file holds when the file is wrong or
+silent, and `Unspecified`, their default, keeps what the file says.
 
 ```csharp
 using Image image = Image.Load(bytes, new DecodeOptions
 {
     TargetPixelFormat = PixelFormat.Rgba8,
-    TargetAlpha = AlphaMode.Straight,   // what most renderers and file formats expect
+    TargetAlpha = AlphaMode.Premultiplied,   // straight unless asked
 });
 ```
 

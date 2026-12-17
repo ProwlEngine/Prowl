@@ -352,24 +352,25 @@ public static class ThumbnailGenerator
     /// <summary>Decodes an image file, scales it to fit a transparent thumbnail square, and premultiplies it.</summary>
     internal static Image GenerateForTextureFile(string filePath)
     {
-        // A file that says nothing of its pixels is taken as sRGB with straight alpha, as most are.
+        // A file that says nothing of its colour is taken as sRGB, as most are. Alpha decodes straight, as the resize
+        // below needs.
         ImageInfo info = Image.Identify(filePath);
         using Image image = Image.Load(filePath, new DecodeOptions
         {
-            ColorSpace = info.ColorSpace == ColorSpace.Unspecified ? ColorSpace.Srgb : null,
-            Alpha = info.Alpha == AlphaMode.Unspecified ? AlphaMode.Straight : null,
+            ColorSpace = info.ColorSpace == ColorSpace.Unspecified ? ColorSpace.Srgb : ColorSpace.Unspecified,
         });
 
+        // Only the first picture is shown, so an animated image, an array or a multi-entry icon still gets one.
+        ImageFrame source = image.RootFrame;
         int size = ThumbnailSize;
-        double scale = Math.Min((double)size / image.Width, (double)size / image.Height);
-        int width = Math.Clamp((int)Math.Round(image.Width * scale), 1, size);
-        int height = Math.Clamp((int)Math.Round(image.Height * scale), 1, size);
+        double scale = Math.Min((double)size / source.Width, (double)size / source.Height);
+        int width = Math.Clamp((int)Math.Round(source.Width * scale), 1, size);
+        int height = Math.Clamp((int)Math.Round(source.Height * scale), 1, size);
 
         // Resizing weights colour by straight alpha, so the colour of transparent pixels doesn't bleed into the edges.
-        using Image fitted = ImageProcessing.Run(image,
+        using Image fitted = ImageProcessing.Run(source,
         [
             new ConvertColorSpaceOperation(ColorSpace.Srgb),
-            new ConvertAlphaModeOperation(AlphaMode.Straight),
             new ResizeOperation(width, height, ResizeFilter.Box),
             new ConvertPixelFormatOperation(PixelFormat.Rgba8),
         ]);

@@ -45,7 +45,7 @@ public sealed class ExrDecoder : DecoderBase
         }
 
         PixelFormat natural = ExrImageReader.NaturalFormat(header);
-        PixelFormat target = options.TargetPixelFormat ?? natural;
+        PixelFormat target = options.TargetOr(natural);
         if (!PixelConverter.CanConvert(natural, target))
         {
             error = ApertureError.UnsupportedFeature;

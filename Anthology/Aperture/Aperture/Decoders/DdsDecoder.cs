@@ -50,7 +50,7 @@ public sealed class DdsDecoder : DecoderBase
 
         // For the newer headers this is the component count, not a mask they do not set.
         PixelFormat natural = surface.NearestFormat;
-        PixelFormat target = options.TargetPixelFormat ?? natural;
+        PixelFormat target = options.TargetOr(natural);
         if (target != natural && !PixelConverter.CanConvert(natural, target))
         {
             error = ApertureError.UnsupportedFeature;

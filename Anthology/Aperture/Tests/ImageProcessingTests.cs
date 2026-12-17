@@ -38,6 +38,32 @@ public class ImageProcessingTests
         Assert.InRange(small[0], 253, 255);
     }
 
+    [Theory]
+    [InlineData(ResizeFilter.Area)]
+    [InlineData(ResizeFilter.Box)]
+    [InlineData(ResizeFilter.Lanczos)]
+    public void Resize_FullyTransparentPixelsKeepTheirColour(ResizeFilter filter)
+    {
+        // Visible red on the left, invisible green on the right. The right half shrinks to pixels with nothing visible,
+        // which keep the green rather than turning black, so mips and filtering cannot pull black into the edge.
+        byte[] pixels = Filled(16, 4, (x, y) => x < 8 ? [255, 0, 0, 255] : [0, 255, 0, 0]);
+
+        byte[] small = Run(pixels, 16, 4, ColorSpace.Srgb, new ResizeOperation(4, 1, filter));
+
+        Assert.Equal([0, 255, 0, 0], small[12..16]);
+        Assert.Equal([255, 0, 0, 255], small[0..4]);
+    }
+
+    [Fact]
+    public void FitMaxSize_FullyTransparentPixelsKeepTheirColour()
+    {
+        byte[] pixels = Filled(16, 16, (x, y) => x < 8 ? [255, 0, 0, 255] : [0, 255, 0, 0]);
+
+        byte[] small = Run(pixels, 16, 16, ColorSpace.Srgb, new FitMaxSizeOperation(4));
+
+        Assert.Equal([0, 255, 0, 0], small[12..16]);
+    }
+
     [Fact]
     public void Resize_ShrinksAnOddSizedFrameSymmetrically()
     {

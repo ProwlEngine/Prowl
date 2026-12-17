@@ -22,10 +22,10 @@ public sealed class EncodeOptions
     public CompressionEffort Effort { get; set; } = CompressionEffort.Balanced;
 
     /// <summary>
-    /// Convert the pixels to this layout before writing. Null writes the layout the image already
-    /// holds, narrowed only where the format cannot represent it.
+    /// Convert the pixels to this layout before writing. <see cref="PixelFormat.Unknown"/>, the default, writes the
+    /// layout the image already holds, narrowed only where the format cannot represent it.
     /// </summary>
-    public PixelFormat? TargetPixelFormat { get; set; }
+    public PixelFormat TargetPixelFormat { get; set; }
 
     /// <summary>
     /// Writes the image upside down: the bottom row is written first. This applies on top of the

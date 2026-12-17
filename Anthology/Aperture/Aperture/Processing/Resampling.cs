@@ -123,7 +123,8 @@ internal static class Resampling
     /// <summary>
     /// Resizes <paramref name="source"/> to the size of <paramref name="destination"/>. With
     /// <paramref name="weightByAlpha"/>, straight alpha is weighted into the colour while filtering, so the colour of
-    /// transparent pixels does not bleed into their neighbours. A Lanczos filter can overshoot, so its results are kept
+    /// transparent pixels does not bleed into their neighbours; a pixel made only of transparent ones keeps their plain
+    /// average colour rather than turning black. A Lanczos filter can overshoot, so its results are kept
     /// to colour of zero or more and alpha from zero to one.
     /// </summary>
     public static void Resize(WorkingSurface source, WorkingSurface destination, ResizeFilter filter, bool weightByAlpha = true)
@@ -188,13 +189,19 @@ internal static class Resampling
                     if (overshoots)
                         a = Math.Clamp(a, 0f, 1f);
 
-                    if (straight)
+                    if (straight && a > 0)
                     {
-                        // Colour comes back out of the alpha weighting; with nothing visible there is no colour.
-                        float scale = a > 0 ? 1f / a : 0f;
+                        // Colour comes back out of the alpha weighting.
+                        float scale = 1f / a;
                         r *= scale;
                         g *= scale;
                         b *= scale;
+                    }
+                    else if (straight)
+                    {
+                        // Nothing visible to weight by: keep the plain average rather than black, since mips and
+                        // filtering can still pull this colour into visible edges.
+                        (r, g, b) = Unweighted(from, width, columns[x], (start, weights));
                     }
 
                     if (overshoots)
@@ -215,6 +222,26 @@ internal static class Resampling
         {
             BufferPool.Floats.Return(across);
         }
+    }
+
+    /// <summary>The colour under one target pixel, averaged by the filter's weights alone.</summary>
+    private static (float R, float G, float B) Unweighted(float[] source, int width, (int Start, float[] Weights) column,
+                                                          (int Start, float[] Weights) row)
+    {
+        float r = 0, g = 0, b = 0;
+        for (int j = 0; j < row.Weights.Length; j++)
+        {
+            for (int k = 0; k < column.Weights.Length; k++)
+            {
+                int at = (((row.Start + j) * width) + column.Start + k) * 4;
+                float weight = row.Weights[j] * column.Weights[k];
+                r += weight * source[at];
+                g += weight * source[at + 1];
+                b += weight * source[at + 2];
+            }
+        }
+
+        return (r, g, b);
     }
 
     /// <summary>The fraction of pixels whose alpha, scaled and capped at one, passes an alpha test at <paramref name="cutoff"/>.</summary>

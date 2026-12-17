@@ -36,7 +36,7 @@ public sealed class PngDecoder : DecoderBase
             return false;
 
         PixelFormat natural = info.PreferredPixelFormat;
-        PixelFormat target = options.TargetPixelFormat ?? natural;
+        PixelFormat target = options.TargetOr(natural);
         if (!PixelConverter.CanConvert(natural, target))
         {
             error = ApertureError.UnsupportedFeature;

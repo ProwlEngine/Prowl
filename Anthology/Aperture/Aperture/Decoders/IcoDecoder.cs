@@ -40,7 +40,7 @@ public sealed class IcoDecoder : DecoderBase
 
         if (entry.IsPng)
         {
-            if (!new PngDecoder().TryDecode(payload, options, out Image? inner, out error))
+            if (!new PngDecoder().TryDecode(payload, EntryOptions(options), out Image? inner, out error))
                 return false;
 
             if (inner!.Width != entry.Width || inner.Height != entry.Height)
@@ -135,7 +135,7 @@ public sealed class IcoDecoder : DecoderBase
         if (!entry.IsPng)
             return TryDecodeBitmap(payload, entry, options, info, out image, out error);
 
-        if (!new PngDecoder().TryDecode(payload, options, out Image? inner, out error))
+        if (!new PngDecoder().TryDecode(payload, EntryOptions(options), out Image? inner, out error))
             return false;
 
         if (inner!.Width != entry.Width || inner.Height != entry.Height)
@@ -192,7 +192,7 @@ public sealed class IcoDecoder : DecoderBase
             return false;
         }
 
-        PixelFormat target = options.TargetPixelFormat ?? PixelFormat.Rgba8;
+        PixelFormat target = options.TargetOr(PixelFormat.Rgba8);
         if (target != PixelFormat.Rgba8 && target != PixelFormat.Rgb8)
         {
             error = ApertureError.UnsupportedFeature;
@@ -318,5 +318,13 @@ public sealed class IcoDecoder : DecoderBase
         };
         error = ApertureError.None;
         return true;
+    }
+
+    /// <summary>The options for decoding a PNG entry, which leave its alpha as stored for the icon's own decode to convert once.</summary>
+    private static DecodeOptions EntryOptions(DecodeOptions options)
+    {
+        DecodeOptions entry = options.Clone();
+        entry.TargetAlpha = AlphaMode.Unspecified;
+        return entry;
     }
 }

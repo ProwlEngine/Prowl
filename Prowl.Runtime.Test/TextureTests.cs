@@ -189,4 +189,32 @@ public class TextureTests
     [InlineData("Textures/Checker.png", true)]
     public void RuntimeImporter_ColourUnlessTheNameNamesData(string path, bool colour)
         => Assert.Equal(colour, !TextureRuntimeImporter.NamesData(path));
+
+    [Theory]
+    [InlineData(Aperture.AlphaMode.Premultiplied, Aperture.PixelFormat.Rgba8, TextureFormat.RGBA8, true)]
+    [InlineData(Aperture.AlphaMode.Premultiplied, Aperture.PixelFormat.Rgba16, TextureFormat.RGBA8, true)]
+    [InlineData(Aperture.AlphaMode.Premultiplied, Aperture.PixelFormat.Rgba8, TextureFormat.BC7, true)]
+    [InlineData(Aperture.AlphaMode.Straight, Aperture.PixelFormat.Rgba8, TextureFormat.RGBA8, false)]
+    [InlineData(Aperture.AlphaMode.Unspecified, Aperture.PixelFormat.Rgba16, TextureFormat.BC7, false)]
+    public void FromImage_SaysWhetherItsAlphaIsPremultiplied(Aperture.AlphaMode alpha, Aperture.PixelFormat pixels, TextureFormat format, bool premultiplied)
+    {
+        // RGBA8 goes up as it is, RGBA16 is converted first, and BC7 is compressed: every path keeps the image's alpha.
+        using Aperture.Image image = Aperture.Image.FromPixels(new byte[4 * 4 * (pixels == Aperture.PixelFormat.Rgba16 ? 8 : 4)], 4, 4, pixels, alpha: alpha);
+
+        Texture2D texture = Texture2D.FromImage(image, mipmaps: true, srgb: true, format, Aperture.TextureEncodeQuality.Fast);
+
+        Assert.Equal(premultiplied, texture.IsPremultiplied);
+    }
+
+    [Theory]
+    [InlineData(Aperture.AlphaMode.Premultiplied, true)]
+    [InlineData(Aperture.AlphaMode.Straight, false)]
+    public void MipChain_SaysWhetherItsAlphaIsPremultiplied(Aperture.AlphaMode alpha, bool premultiplied)
+    {
+        using Aperture.Image level = Aperture.Image.FromPixels(new byte[16], 2, 2, Aperture.PixelFormat.Rgba8, alpha: alpha);
+
+        Texture2D texture = Texture2D.FromMipChain([level.RootFrame], true, TextureFormat.RGBA8);
+
+        Assert.Equal(premultiplied, texture.IsPremultiplied);
+    }
 }

@@ -84,6 +84,7 @@ public class PixelMeaningTests
         {
             ColorSpace = ColorSpace.LinearSrgb,
             Alpha = AlphaMode.Premultiplied,
+            TargetAlpha = AlphaMode.Unspecified,
         });
 
         Assert.Equal(ColorSpace.LinearSrgb, relabelled.ColorSpace);
@@ -148,17 +149,38 @@ public class PixelMeaningTests
     // ---- Target alpha --------------------------------------------------------------------
 
     [Fact]
-    public void TargetAlpha_Straight_DividesPremultipliedColourOut()
+    public void TargetAlpha_ByDefault_DividesPremultipliedColourOut()
     {
         // Half-transparent grey of 123, stored premultiplied in a DDS that names no colour space, so it divides as stored.
         using Image image = Image.Load(MakeDxt2(alphaNibble: 8, colour565: 0x7BEF),
-                                       new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8, TargetAlpha = AlphaMode.Straight });
+                                       new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8 });
 
         Assert.Equal(AlphaMode.Straight, image.Alpha);
         Assert.Equal(AlphaMode.Straight, image.RootFrame.Alpha);
         Assert.Equal(AlphaMode.Premultiplied, image.Info.Alpha);
         Assert.InRange(image.Pixels[0], 225, 235);
         Assert.Equal(0x88, image.Pixels[3]);
+    }
+
+    [Fact]
+    public void TargetAlpha_ByDefault_AppliesWithoutOptions()
+    {
+        using Image image = Image.Load(MakeDx10Dds(29, 2));
+
+        Assert.Equal(AlphaMode.Straight, image.Alpha);
+        Assert.InRange(image.Pixels[0], 222, 224);
+    }
+
+    [Fact]
+    public void TargetAlpha_AppliesWhenADecoderIsCalledDirectly()
+    {
+        Assert.True(new Prowl.Aperture.Decoders.DdsDecoder().TryDecode(MakeDx10Dds(29, 2), new DecodeOptions(), out Image? image, out _));
+        using (image)
+        {
+            Assert.Equal(AlphaMode.Straight, image!.Alpha);
+            Assert.Equal(AlphaMode.Straight, image.RootFrame.Alpha);
+            Assert.InRange(image.Pixels[0], 222, 224);
+        }
     }
 
     [Fact]
@@ -192,7 +214,7 @@ public class PixelMeaningTests
     public void TargetAlpha_ConvertsFromWhatAlphaSays()
     {
         // Told the premultiplied DDS is straight, there is nothing to convert.
-        using Image plain = Image.Load(MakeDxt2(alphaNibble: 8, colour565: 0x7BEF), new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8 });
+        using Image plain = Image.Load(MakeDxt2(alphaNibble: 8, colour565: 0x7BEF), new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8, TargetAlpha = AlphaMode.Unspecified });
         using Image image = Image.Load(MakeDxt2(alphaNibble: 8, colour565: 0x7BEF), new DecodeOptions
         {
             TargetPixelFormat = PixelFormat.Rgba8,
@@ -213,12 +235,6 @@ public class PixelMeaningTests
 
         Assert.Equal(AlphaMode.Premultiplied, image.RootFrame.Alpha);
         Assert.Equal([10, 20, 30], image.Pixels.ToArray());
-    }
-
-    [Fact]
-    public void TargetAlpha_RefusesUnspecified()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { TargetAlpha = AlphaMode.Unspecified });
     }
 
     [Fact]
@@ -252,7 +268,7 @@ public class PixelMeaningTests
         Assert.Equal(space, info.ColorSpace);
         Assert.Equal(alpha, info.Alpha);
 
-        using Image image = Image.Load(dds);
+        using Image image = Image.Load(dds, new DecodeOptions { TargetAlpha = AlphaMode.Unspecified });
         Assert.Equal(space, image.RootFrame.ColorSpace);
         Assert.Equal(alpha, image.RootFrame.Alpha);
     }
@@ -263,7 +279,7 @@ public class PixelMeaningTests
         // Half-transparent mid grey, stored premultiplied. Dividing the alpha back out would
         // brighten the grey to well over 200.
         using Image image = Image.Load(MakeDxt2(alphaNibble: 8, colour565: 0x7BEF),
-                                       new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8 });
+                                       new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8, TargetAlpha = AlphaMode.Unspecified });
 
         Assert.Equal(AlphaMode.Premultiplied, image.Alpha);
         ReadOnlySpan<byte> pixel = image.Pixels[..4];
@@ -281,7 +297,7 @@ public class PixelMeaningTests
         byte[] tiff = MakeTiff(extraSample, [64, 64, 64, 128]);
         Assert.Equal(expected, Image.Identify(tiff).Alpha);
 
-        using Image image = Image.Load(tiff);
+        using Image image = Image.Load(tiff, new DecodeOptions { TargetAlpha = AlphaMode.Unspecified });
         Assert.Equal(expected, image.RootFrame.Alpha);
         Assert.Equal([64, 64, 64, 128], image.Pixels[..4].ToArray());
     }

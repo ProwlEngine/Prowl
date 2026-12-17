@@ -124,7 +124,7 @@ public sealed class TiffDecoder : DecoderBase
         }
 
         PixelFormat natural = TiffImageReader.NaturalFormat(description);
-        PixelFormat target = options.TargetPixelFormat ?? natural;
+        PixelFormat target = options.TargetOr(natural);
         if (!PixelConverter.CanConvert(natural, target))
         {
             error = ApertureError.UnsupportedFeature;

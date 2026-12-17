@@ -34,8 +34,8 @@ public sealed class Texture2D : Texture, ISerializable
 
     /// <summary>
     /// Gets or sets whether this texture's colour is already multiplied by its alpha. A <see cref="RenderTexture"/> sets
-    /// it on its colour textures, since what is drawn into them is blended premultiplied; images loaded or generated as
-    /// pixels hold straight alpha and leave it <c>false</c>. The UI uses it to blend the texture correctly.
+    /// it on its colour textures, since what is drawn into them is blended premultiplied, and a texture made from an
+    /// image sets it when the image says its alpha is premultiplied. The UI uses it to blend the texture correctly.
     /// </summary>
     public bool IsPremultiplied { get; init; }
 
@@ -323,7 +323,8 @@ public sealed class Texture2D : Texture, ISerializable
     /// image holds them. With mipmaps it filters Trilinear, without Bilinear. A colour texture keeps the colour space
     /// the image states, taking it as sRGB where it states none; a data texture, such as a normal map or a mask, reads
     /// the image as stored. A compressed <paramref name="format"/> builds the mips on the CPU and compresses every
-    /// level at <paramref name="quality"/>.
+    /// level at <paramref name="quality"/>. The alpha is kept as the image holds it, and
+    /// <see cref="IsPremultiplied"/> says whether it is premultiplied.
     /// </summary>
     /// <param name="image">The image to upload. Only its first frame is read.</param>
     /// <param name="mipmaps">Whether the texture has a full mip chain.</param>
@@ -343,13 +344,14 @@ public sealed class Texture2D : Texture, ISerializable
 
         ImageFrame root = image.RootFrame;
         ColorSpace stored = srgb ? ColorSpace.Srgb : ColorSpace.LinearSrgb;
+        bool premultiplied = root.Alpha == AlphaMode.Premultiplied;
         ColorSpace meaning = !srgb ? ColorSpace.LinearSrgb
                            : root.ColorSpace == ColorSpace.Unspecified ? ColorSpace.Srgb
                            : root.ColorSpace;
 
         // RGBA8 that already means what the texture stores goes up as it is.
         if (!compressed && root.PixelFormat == PixelFormat.Rgba8 && meaning == stored)
-            return Upload(root.Pixels, image.Width, image.Height, mipmaps, srgb);
+            return Upload(root.Pixels, image.Width, image.Height, mipmaps, srgb, premultiplied);
 
         using Aperture.Image source = Aperture.Image.FromPixels(root.Pixels, root.Width, root.Height, root.PixelFormat,
             root.Stride, colorSpace: meaning, alpha: root.Alpha, rowOrder: root.RowOrder);
@@ -361,15 +363,15 @@ public sealed class Texture2D : Texture, ISerializable
         using Aperture.Image result = ImageProcessing.Run(source, operations);
 
         if (!compressed)
-            return Upload(result.RootFrame.Pixels, result.Width, result.Height, mipmaps, srgb);
+            return Upload(result.RootFrame.Pixels, result.Width, result.Height, mipmaps, srgb, premultiplied);
 
         return FromMipChain(result.Frames, srgb, format, quality);
     }
 
     /// <summary>Uploads RGBA8 pixels as a new texture, with mips the GPU builds when asked for.</summary>
-    private static Texture2D Upload(ReadOnlySpan<byte> pixels, int width, int height, bool mipmaps, bool srgb)
+    private static Texture2D Upload(ReadOnlySpan<byte> pixels, int width, int height, bool mipmaps, bool srgb, bool premultiplied)
     {
-        Texture2D texture = new((uint)width, (uint)height, TextureFormat.RGBA8, mipmaps, srgb);
+        Texture2D texture = new((uint)width, (uint)height, TextureFormat.RGBA8, mipmaps, srgb) { IsPremultiplied = premultiplied };
         try
         {
             texture.SetData(pixels, 0, 0, (uint)width, (uint)height);
@@ -392,6 +394,7 @@ public sealed class Texture2D : Texture, ISerializable
     /// <paramref name="format"/>. RGBA8 stores <see cref="PixelFormat.Rgba8"/> frames and R8 stores
     /// <see cref="PixelFormat.L8"/> frames as they are; a compressed format takes frames in any pixel format and
     /// encodes every one at <paramref name="quality"/>. With more than one level it filters Trilinear.
+    /// <see cref="IsPremultiplied"/> is set when the levels say their alpha is premultiplied.
     /// </summary>
     /// <param name="levels">The levels, level 0 first, all in one pixel format.</param>
     /// <param name="srgb">Whether the texture holds colour, decoded when sampled, rather than data.</param>
@@ -428,7 +431,10 @@ public sealed class Texture2D : Texture, ISerializable
         if (uncompressed is { } needed && source != needed)
             throw new ArgumentException($"{format} stores {needed} levels, not {source}.", nameof(levels));
 
-        Texture2D texture = new((uint)levels[0].Width, (uint)levels[0].Height, format, false, srgb);
+        Texture2D texture = new((uint)levels[0].Width, (uint)levels[0].Height, format, false, srgb)
+        {
+            IsPremultiplied = levels[0].Alpha == AlphaMode.Premultiplied,
+        };
         try
         {
             TextureEncodeOptions options = new() { Quality = quality };

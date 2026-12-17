@@ -34,7 +34,7 @@ public sealed class GifDecoder : DecoderBase
                                out List<GifFrame> frames, out error))
             return false;
 
-        PixelFormat target = options.TargetPixelFormat ?? PixelFormat.Rgba8;
+        PixelFormat target = options.TargetOr(PixelFormat.Rgba8);
         int channels = target switch
         {
             PixelFormat.Rgb8 => 3,

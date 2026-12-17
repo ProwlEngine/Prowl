@@ -40,7 +40,7 @@ public sealed class HdrDecoder : DecoderBase
         }
 
         PixelFormat natural = PixelFormat.RgbF32;
-        PixelFormat target = options.TargetPixelFormat ?? natural;
+        PixelFormat target = options.TargetOr(natural);
         if (!PixelConverter.CanConvert(natural, target))
         {
             error = ApertureError.UnsupportedFeature;

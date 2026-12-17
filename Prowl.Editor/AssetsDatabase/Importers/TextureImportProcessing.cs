@@ -23,15 +23,15 @@ public static class TextureImportProcessing
     /// <returns>The levels, which the caller disposes.</returns>
     public static Image Process(ReadOnlySpan<byte> data, ImageInfo info, TextureImportSettings settings, PixelFormat storage)
     {
+        // Only the first picture is imported, so an animated image, an array or a multi-entry icon still imports.
         using Image decoded = Image.Load(data, DecodeOptionsFor(info, settings));
-        using Image source = SingleSurface(decoded);
-        return ImageProcessing.Run(source, OperationsFor(settings, storage));
+        return ImageProcessing.Run(decoded.RootFrame, OperationsFor(settings, storage));
     }
 
     /// <summary>
     /// How to decode a source for <paramref name="settings"/>. Data, normal maps included, is read as stored, whatever
     /// the file says. Colour keeps the file's colour space where it states one, and is taken as sRGB where it does
-    /// not. Alpha the file says nothing about is taken as straight.
+    /// not. Alpha is decoded straight, as Aperture decodes it by default.
     /// </summary>
     /// <param name="info">What the file says about itself.</param>
     /// <param name="settings">The texture's import settings.</param>
@@ -41,8 +41,7 @@ public static class TextureImportProcessing
         RowOrder = RowOrder.BottomFirst,
         ColorSpace = !IsColour(settings) ? ColorSpace.LinearSrgb
                    : info.ColorSpace == ColorSpace.Unspecified ? ColorSpace.Srgb
-                   : null,
-        Alpha = info.Alpha == AlphaMode.Unspecified ? AlphaMode.Straight : null,
+                   : ColorSpace.Unspecified,
     };
 
     /// <summary>The operations that turn a decoded source into the levels <paramref name="settings"/> asks for.</summary>
@@ -106,15 +105,4 @@ public static class TextureImportProcessing
 
     /// <summary>Whether the settings make the texture colour, filtered as light, rather than data.</summary>
     private static bool IsColour(TextureImportSettings settings) => settings.Srgb && settings.Type != TextureImportType.NormalMap;
-
-    /// <summary>
-    /// A copy of <paramref name="image"/>'s first frame on its own, as the importer has always taken it, so an animated
-    /// image, an array or a multi-entry icon still imports.
-    /// </summary>
-    private static Image SingleSurface(Image image)
-    {
-        ImageFrame root = image.RootFrame;
-        return Image.FromPixels(root.Pixels, root.Width, root.Height, root.PixelFormat, root.Stride,
-                                colorSpace: root.ColorSpace, alpha: root.Alpha, rowOrder: root.RowOrder);
-    }
 }

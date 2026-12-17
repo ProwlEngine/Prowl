@@ -40,7 +40,7 @@ public sealed class WebpDecoder : DecoderBase
             return false;
 
         PixelFormat natural = hasAlpha ? PixelFormat.Rgba8 : PixelFormat.Rgb8;
-        PixelFormat target = options.TargetPixelFormat ?? natural;
+        PixelFormat target = options.TargetOr(natural);
         if (!PixelConverter.CanConvert(natural, target))
         {
             error = ApertureError.UnsupportedFeature;

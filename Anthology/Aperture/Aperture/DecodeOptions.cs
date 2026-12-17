@@ -15,10 +15,13 @@ public sealed class DecodeOptions
     public static DecodeOptions Default { get; } = new();
 
     /// <summary>
-    /// Convert the decoded pixels to this layout. Null keeps whatever the decoder produces
-    /// naturally, reported by <see cref="ImageInfo.PreferredPixelFormat"/>.
+    /// Convert the decoded pixels to this layout. <see cref="PixelFormat.Unknown"/>, the default, keeps whatever the
+    /// decoder produces naturally, reported by <see cref="ImageInfo.PreferredPixelFormat"/>.
     /// </summary>
-    public PixelFormat? TargetPixelFormat { get; set; }
+    public PixelFormat TargetPixelFormat { get; set; }
+
+    /// <summary>The layout to decode to: <see cref="TargetPixelFormat"/>, or <paramref name="natural"/> when that is unset.</summary>
+    internal PixelFormat TargetOr(PixelFormat natural) => TargetPixelFormat == PixelFormat.Unknown ? natural : TargetPixelFormat;
 
     /// <summary>Largest accepted width in pixels.</summary>
     public int MaxWidth { get; set; } = 65535;
@@ -97,25 +100,28 @@ public sealed class DecodeOptions
     }
 
     /// <summary>
-    /// The colour space the decoded frames report, in place of what the file says. Null keeps the
-    /// file's own value. This only relabels: the decoded values are left exactly as they are, so a
-    /// normal map stored in an sRGB-tagged file can be read as linear without being bent by a
-    /// conversion.
+    /// The colour space the decoded frames report, in place of what the file says.
+    /// <see cref="ColorSpace.Unspecified"/>, the default, keeps the file's own value. This only relabels:
+    /// the decoded values are left exactly as they are, so a normal map stored in an sRGB-tagged file can be read as
+    /// linear without being bent by a conversion.
     /// </summary>
-    public ColorSpace? ColorSpace { get; set; }
+    public ColorSpace ColorSpace { get; set; }
 
     /// <summary>
-    /// The alpha mode the decoded frames report, in place of what the file says. Null keeps the
-    /// file's own value. Like <see cref="ColorSpace"/>, this relabels and never converts.
+    /// What the file's alpha means, in place of what the file says. <see cref="AlphaMode.Unspecified"/>,
+    /// the default, keeps the file's own value. Like <see cref="ColorSpace"/>, this never converts by itself: it says
+    /// what <see cref="TargetAlpha"/> converts from, and the frames report it when that is
+    /// <see cref="AlphaMode.Unspecified"/>.
     /// </summary>
-    public AlphaMode? Alpha { get; set; }
+    public AlphaMode Alpha { get; set; }
 
     /// <summary>
-    /// Convert the decoded colour to this alpha mode, straight or premultiplied, whatever the file stores. Null keeps
-    /// the file's own. Applies after <see cref="Alpha"/>, which says what is converted from; a file that says nothing
-    /// is taken as straight. sRGB colour is converted in linear light.
+    /// Convert the decoded colour to this alpha mode, straight or premultiplied, whatever the file stores. Straight by
+    /// default, as most renderers and file formats expect; <see cref="AlphaMode.Unspecified"/> keeps what the file
+    /// stores. Applies after <see cref="Alpha"/>, which says what is converted from; a file that says nothing is taken
+    /// as straight. sRGB colour is converted in linear light.
     /// </summary>
-    public AlphaMode? TargetAlpha { get; set; }
+    public AlphaMode TargetAlpha { get; set; } = AlphaMode.Straight;
 
     /// <summary>Whether rows are written bottom first, for the decoders that do the flipping.</summary>
     internal bool BottomFirst => RowOrder == RowOrder.BottomFirst;

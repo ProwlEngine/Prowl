@@ -33,7 +33,7 @@ public sealed class JpegDecoder : DecoderBase
         image = null;
 
         PixelFormat natural = info.PreferredPixelFormat;
-        PixelFormat target = options.TargetPixelFormat ?? natural;
+        PixelFormat target = options.TargetOr(natural);
         if (!PixelConverter.CanConvert(natural, target))
         {
             error = ApertureError.UnsupportedFeature;

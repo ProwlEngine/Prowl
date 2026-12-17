@@ -167,10 +167,9 @@ public sealed partial class Image
         }
 
         ImageFrame frame = RootFrame;
-        PixelFormat target = options.TargetPixelFormat
-            ?? (encoder.SupportedPixelFormats.Contains(frame.PixelFormat)
-                ? frame.PixelFormat
-                : encoder.PreferredPixelFormat);
+        PixelFormat target = options.TargetPixelFormat != PixelFormat.Unknown ? options.TargetPixelFormat
+                           : encoder.SupportedPixelFormats.Contains(frame.PixelFormat) ? frame.PixelFormat
+                           : encoder.PreferredPixelFormat;
 
         if (target == frame.PixelFormat)
             return encoder.TryEncode(frame, options, destination, out error);

@@ -35,7 +35,7 @@ public sealed partial class Image : IDisposable
     /// How colour relates to alpha in every frame, <see cref="AlphaMode.Unspecified"/> when the
     /// source does not say.
     /// </summary>
-    public AlphaMode Alpha { get; internal set; }
+    public AlphaMode Alpha { get; init; }
 
     /// <summary>Which row of the picture every frame stores first.</summary>
     public RowOrder RowOrder { get; init; }
@@ -191,17 +191,7 @@ public sealed partial class Image : IDisposable
         if (!Resolve(data, fileName, out IImageDecoder? decoder, out error))
             return false;
 
-        if (!decoder!.TryDecode(data, options ?? DecodeOptions.Default, out image, out error))
-            return false;
-
-        if (options?.TargetAlpha is AlphaMode target)
-        {
-            foreach (ImageFrame frame in image!.Frames)
-                AlphaConverter.Convert(frame, target);
-            image.Alpha = target;
-        }
-
-        return true;
+        return decoder!.TryDecode(data, options ?? DecodeOptions.Default, out image, out error);
     }
 
     /// <summary>Decodes an image from a file, reporting failure instead of throwing.</summary>
