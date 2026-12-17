@@ -295,8 +295,7 @@ internal sealed partial class FramePipeline : IDisposable
         _currentTime = time;
         _planned.Clear();
         _frameWorlds.Clear();
-        foreach (WorldFrame world in worlds.Values)
-            _frameWorlds.Add(world);
+        _frameWorlds.AddRange(worlds.Values);
         _prepared.Clear();
         PrepareFeatures(BuiltIns);
         foreach (WorldFrame world in _frameWorlds)

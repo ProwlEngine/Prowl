@@ -1049,7 +1049,7 @@ public sealed class FeatureTests : IDisposable
         public override void Setup(FeatureBuilder builder, in FeatureView view)
         {
             _gbuffer = builder.Read(RendererOutputs.GBuffer);
-            builder.Graph.HasSideEffects();
+            builder.HasSideEffects();
         }
 
         public override void Render(FeatureContext context)

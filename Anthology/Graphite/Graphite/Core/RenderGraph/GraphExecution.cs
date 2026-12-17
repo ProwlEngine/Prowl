@@ -142,7 +142,7 @@ internal sealed partial class GraphExecution
             target.OwningSwapchain?.RequireDepth(depthFormat);
         if (resource.TargetDepth != null && target.DepthTarget == null)
             throw new InvalidOperationException($"Target '{resource.Name}' was imported with a depth format, but its framebuffer has no depth attachment.");
-        List<RenderTexture> cache = s_targetWrappers.GetValue(target, static _ => new List<RenderTexture>(4));
+        List<RenderTexture> cache = s_targetWrappers.GetValue(target, static fb => new List<RenderTexture>(fb.OwningSwapchain != null ? 4 : 1));
         IReadOnlyList<FramebufferAttachment> colors = target.ColorTargets;
         Texture? depth = target.DepthTarget?.Target;
         lock (cache)
@@ -173,7 +173,7 @@ internal sealed partial class GraphExecution
                         match = false;
                         break;
                     }
-                    if (!ReferenceEquals(cached, expected) || expected.IsDisposed)
+                    if (!ReferenceEquals(cached, expected))
                         match = false;
                 }
                 if (match)

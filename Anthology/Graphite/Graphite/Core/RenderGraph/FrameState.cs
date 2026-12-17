@@ -64,7 +64,7 @@ internal sealed class FrameResource
 
 internal abstract class PassRenderer
 {
-    internal abstract void Clear();
+    public abstract void Clear();
 }
 
 internal sealed class DataRenderer<T> : PassRenderer
@@ -74,7 +74,7 @@ internal sealed class DataRenderer<T> : PassRenderer
 
     public DataRenderer() => Run = Invoke;
 
-    /// <summary>Calls the render with this frame's data, made once so a reused pass allocates no delegate.</summary>
+    // Calls the render with this frame's data, made once so a reused pass allocates no delegate.
     public Action<PassContext> Run { get; }
 
     public void Set(T data, Action<PassContext, T> render)
@@ -85,7 +85,7 @@ internal sealed class DataRenderer<T> : PassRenderer
 
     private void Invoke(PassContext context) => _render?.Invoke(context, _data);
 
-    internal override void Clear()
+    public override void Clear()
     {
         _data = default;
         _render = null;
@@ -113,7 +113,7 @@ internal sealed class FramePass
         return false;
     }
 
-    internal void RentDataRenderer<T>(T data, Action<PassContext, T> render)
+    public void RentDataRenderer<T>(T data, Action<PassContext, T> render)
     {
         if (_cachedRenderer is not DataRenderer<T> cached)
         {
@@ -124,7 +124,7 @@ internal sealed class FramePass
         Render = cached.Run;
     }
 
-    internal void ReleaseCallbacks()
+    public void ReleaseCallbacks()
     {
         Render = null;
         _cachedRenderer?.Clear();
