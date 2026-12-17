@@ -125,11 +125,11 @@ internal class Program
         var renderer = new RaylibFontRenderer();
         var fontAtlas = new FontSystem(renderer, 1024, 1024);
 
-        font = new FontFile(new FileInfo("Fonts/arial.ttf"));
-        fontm = new FontFile(new FileInfo("Fonts/consola.ttf"));
-        fontb = new FontFile(new FileInfo("Fonts/arialb.ttf"));
-        fonti = new FontFile(new FileInfo("Fonts/ariali.ttf"));
-        fontbi = new FontFile(new FileInfo("Fonts/arialbi.ttf"));
+        font = new FontFile(new FileInfo("Fonts/LiberationSans-Regular.ttf"));
+        fontm = new FontFile(new FileInfo("Fonts/JetBrainsMono-Regular.ttf"));
+        fontb = new FontFile(new FileInfo("Fonts/LiberationSans-Bold.ttf"));
+        fonti = new FontFile(new FileInfo("Fonts/LiberationSans-Italic.ttf"));
+        fontbi = new FontFile(new FileInfo("Fonts/LiberationSans-BoldItalic.ttf"));
 
         // Demo state
         var demoMode = DemoMode.Customizer;

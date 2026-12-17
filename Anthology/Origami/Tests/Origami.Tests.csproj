@@ -13,6 +13,6 @@
   
   <ItemGroup>
     <ProjectReference Include="../Origami/Origami.csproj" />
-    <EmbeddedResource Include="../../Paper/Samples/Shared/EmbeddedResources/arial.ttf" LogicalName="TestFont.ttf" />
+    <EmbeddedResource Include="../../Paper/Samples/Shared/EmbeddedResources/LiberationSans-Regular.ttf" LogicalName="TestFont.ttf" />
   </ItemGroup>
 </Project>

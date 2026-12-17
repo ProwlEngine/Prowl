@@ -17,12 +17,12 @@ namespace Shared
         public static void Initialize(Paper gui)
         {
             // Load fonts with different sizes
-            Arial = LoadEmbeddedFont("arial");
-            ArialB = LoadEmbeddedFont("arialb");
-            ArialI = LoadEmbeddedFont("ariali");
-            ArialBI = LoadEmbeddedFont("arialbi");
+            Arial = LoadEmbeddedFont("LiberationSans-Regular");
+            ArialB = LoadEmbeddedFont("LiberationSans-Bold");
+            ArialI = LoadEmbeddedFont("LiberationSans-Italic");
+            ArialBI = LoadEmbeddedFont("LiberationSans-BoldItalic");
 
-            Consola = LoadEmbeddedFont("consola");
+            Consola = LoadEmbeddedFont("JetBrainsMono-Regular");
 
             // Add FontAwesome as a Fallback font
             var faReg = LoadEmbeddedFont("fa-regular-400");
