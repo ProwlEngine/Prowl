@@ -1023,6 +1023,41 @@ public sealed class FeatureTests : IDisposable
         }
     }
 
+    [Fact]
+    public void GBuffer_ColorPrecisionChange_UpdatesTargetFormats()
+    {
+        _harness.ViewOf(1).Path = RenderPath.Deferred;
+        AddQuad(new Float3(1, 1, 1));
+        ObserveGBuffer probe = new();
+        _world.Features.Add(probe);
+
+        _renderer.ColorPrecision = ColorPrecision.Compact;
+        Frame(View());
+        Assert.Equal(_renderer.Resources.OpaqueHdrFormat, probe.BakedFormat);
+
+        _renderer.ColorPrecision = ColorPrecision.Full;
+        Frame(View());
+        Assert.Equal(PixelFormat.R16_G16_B16_A16_Float, _renderer.Resources.OpaqueHdrFormat);
+        Assert.Equal(PixelFormat.R16_G16_B16_A16_Float, probe.BakedFormat);
+    }
+
+    private sealed class ObserveGBuffer() : RenderFeature(RenderSlot.Opaque, group: new FeatureGroup("ObserveGBuffer"))
+    {
+        private TextureHandle _gbuffer;
+        public PixelFormat BakedFormat { get; private set; }
+
+        public override void Setup(FeatureBuilder builder, in FeatureView view)
+        {
+            _gbuffer = builder.Read(RendererOutputs.GBuffer);
+            builder.Graph.HasSideEffects();
+        }
+
+        public override void Render(FeatureContext context)
+        {
+            BakedFormat = context.Get(_gbuffer).ColorTextures[GBufferRead.OwnBaked].Format;
+        }
+    }
+
     // Takes a built in frame feature's group and provides what its consumers read
     private static RenderResourceID? ProvidedBy(string group) => group switch
     {

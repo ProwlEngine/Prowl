@@ -83,8 +83,8 @@ internal sealed partial class GraphExecution
             context.Begin(this, pass, passCommands);
             if (pass.PlainRender is { } plain)
                 plain(context);
-            else
-                pass.Render!.Invoke(context);
+            else if (pass.Render is { } render)
+                render.Invoke(context);
             context.End();
             passCommands.PopDebugGroup();
             PassStats stats = passCommands.Stats;

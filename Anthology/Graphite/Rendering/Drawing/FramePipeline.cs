@@ -286,7 +286,7 @@ internal sealed partial class FramePipeline : IDisposable
     }
 
     /// <summary>Culls and compacts every view, then dispatches the frame. Returns the execution. Render thread.</summary>
-    public ExecutionTask Run(ReadOnlySpan<ViewDesc> views, ReadOnlySpan<RenderFeature[]> viewFeatures, List<int> released, List<ReadbackRequest> readbacks, IReadOnlyDictionary<RenderWorld, WorldFrame> worlds, Dictionary<RenderWorld, WorldFrame>.ValueCollection allWorlds, ulong lastDispatched, in FrameTime time, IProfiler[]? profilers = null)
+    public ExecutionTask Run(ReadOnlySpan<ViewDesc> views, ReadOnlySpan<RenderFeature[]> viewFeatures, List<int> released, List<ReadbackRequest> readbacks, Dictionary<RenderWorld, WorldFrame> worlds, ulong lastDispatched, in FrameTime time, IProfiler[]? profilers = null)
     {
         _drawCalls = _drawCommands = _shadowDrawCalls = _shadowDrawCommands = 0;
         _frame++;
@@ -295,7 +295,7 @@ internal sealed partial class FramePipeline : IDisposable
         _currentTime = time;
         _planned.Clear();
         _frameWorlds.Clear();
-        foreach (WorldFrame world in allWorlds)
+        foreach (WorldFrame world in worlds.Values)
             _frameWorlds.Add(world);
         _prepared.Clear();
         PrepareFeatures(BuiltIns);
@@ -304,7 +304,7 @@ internal sealed partial class FramePipeline : IDisposable
         foreach (RenderFeature[] features in viewFeatures)
             PrepareFeatures(features);
 
-        PrepareFrameFeatures(_frameWorlds);
+        PrepareFrameFeatures();
         DrawPrograms.Sweep();
         bool recorded = Array.Exists(profilers ?? [], profiler => profiler is Debugging.ICommandStreamProfiler);
         foreach (WorldFrame world in _frameWorlds)
@@ -369,7 +369,7 @@ internal sealed partial class FramePipeline : IDisposable
             ResolvePrograms();
         }
 
-        CollectBuffers(_frameWorlds);
+        CollectBuffers();
         PlanCounts();
 
         _readback.Prepare(readbacks);
@@ -665,11 +665,11 @@ internal sealed partial class FramePipeline : IDisposable
     internal FrameExports Exports => _exports;
 
     // The frame features that run this frame, in slot then order: the renderer's and every world's, each group resolved
-    private void PrepareFrameFeatures(List<WorldFrame> worlds)
+    private void PrepareFrameFeatures()
     {
         _frameFeatures.Clear();
         AddCandidates(_rendererFeatures, null);
-        foreach (WorldFrame world in worlds)
+        foreach (WorldFrame world in _frameWorlds)
             AddCandidates(world.World._frameFeatureSnapshot, world);
 
         // A built in feature gives way to any other of its group in its own world, or from the renderer's set

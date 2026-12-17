@@ -191,7 +191,7 @@ public readonly struct FeatureView
         => GraphTextureDesc.Sized(Math.Max(1, (int)(Width * scale)), Math.Max(1, (int)(Height * scale)), format);
 
     /// <summary>A texture of one layer whatever the view, for state the view's layers share.</summary>
-    public static GraphTextureDesc Shared(int width, int height, PixelFormat format) => GraphTextureDesc.Sized(width, height, false, format);
+    public static GraphTextureDesc Shared(int width, int height, PixelFormat format) => GraphTextureDesc.Sized(width, height, format);
 }
 
 /// <summary>
@@ -700,17 +700,11 @@ public sealed class FullscreenProgram : IDisposable
 public sealed class FeatureBuilder
 {
     private readonly FeaturePass _pass;
-    private PassBuilder _graph = null!;
+    private PassBuilder? _graph;
 
     internal FeatureBuilder(FeaturePass pass) => _pass = pass;
 
-    internal FeatureBuilder(FeaturePass pass, PassBuilder graph)
-    {
-        _pass = pass;
-        _graph = graph;
-    }
-
-    internal void Reset(PassBuilder graph) => _graph = graph;
+    internal void Reset(PassBuilder? graph) => _graph = graph;
 
     private ViewGraph View => _pass.View;
 
@@ -719,14 +713,14 @@ public sealed class FeatureBuilder
     private int Scope => View.Camera.View.ViewId;
 
     /// <summary>The underlying pass builder, for resources the methods here do not cover.</summary>
-    public PassBuilder Graph => _graph;
+    public PassBuilder Graph => _graph ?? throw new InvalidOperationException("FeatureBuilder is only valid inside Setup.");
 
     /// <summary>Reads a buffer a frame feature exported.</summary>
     public BufferHandle ReadFrame(BufferHandle handle, BufferAccess usage = BufferAccess.AllReads)
     {
         if (!View.Frame.Exports.Buffers.TryGetValue(handle.Id, out BufferHandle exported))
             throw new InvalidOperationException($"{_pass.Name} reads a frame buffer that no active frame feature exported.");
-        _graph.Read(exported, usage);
+        Graph.Read(exported, usage);
         return exported;
     }
 
@@ -735,7 +729,7 @@ public sealed class FeatureBuilder
     {
         if (!View.Frame.Exports.Textures.TryGetValue(handle.Id, out TextureHandle exported))
             throw new InvalidOperationException($"{_pass.Name} reads a frame texture that no active frame feature exported.");
-        _graph.Read(exported, usage);
+        Graph.Read(exported, usage);
         return exported;
     }
 
@@ -743,15 +737,15 @@ public sealed class FeatureBuilder
     internal void WriteLateCull()
     {
         CameraFrame camera = View.Camera;
-        View.Frame.Buffers.ReadWorld(FrameGraph, _graph, camera.World, BufferAccess.ShaderRead);
-        _graph.Read(FrameGraph.Import(camera.CullView.Buffer), BufferAccess.ShaderRead);
-        _graph.Read(FrameGraph.Import(camera.CullMaps.Buffer), BufferAccess.ShaderRead);
-        _graph.Read(FrameGraph.Import(camera.Records.Buffer), BufferAccess.ShaderRead);
-        _graph.Write(FrameGraph.Import(camera.Commands.Buffer), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
-        _graph.Write(FrameGraph.Import(camera.Instances.Buffer), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
+        View.Frame.Buffers.ReadWorld(FrameGraph, Graph, camera.World, BufferAccess.ShaderRead);
+        Graph.Read(FrameGraph.Import(camera.CullView.Buffer), BufferAccess.ShaderRead);
+        Graph.Read(FrameGraph.Import(camera.CullMaps.Buffer), BufferAccess.ShaderRead);
+        Graph.Read(FrameGraph.Import(camera.Records.Buffer), BufferAccess.ShaderRead);
+        Graph.Write(FrameGraph.Import(camera.Commands.Buffer), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
+        Graph.Write(FrameGraph.Import(camera.Instances.Buffer), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
         if (camera.CullState != null)
-            _graph.Write(FrameGraph.Import(camera.CullState), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
-        _graph.Write(FrameGraph.Import(camera.Occlusion!), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
+            Graph.Write(FrameGraph.Import(camera.CullState), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
+        Graph.Write(FrameGraph.Import(camera.Occlusion!), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
     }
 
     /// <summary>Reads the scene's depth, normals, and roughness and metallic.</summary>
@@ -761,7 +755,7 @@ public sealed class FeatureBuilder
             throw new InvalidOperationException($"{_pass.Name} reads the scene, which no earlier feature drew.");
         if (_pass.Output is { } output && output == View.Scene)
             throw new InvalidOperationException($"{_pass.Name} reads the scene it draws onto.");
-        _pass.SceneRead = _graph.Read(View.Scene, TextureState.Sampled, TextureState.Sampled);
+        _pass.SceneRead = Graph.Read(View.Scene, TextureState.Sampled, TextureState.Sampled);
         ReadPostViews();
     }
 
@@ -772,7 +766,7 @@ public sealed class FeatureBuilder
             throw new InvalidOperationException($"{_pass.Name} reads the colour, which no earlier feature drew.");
         if (_pass.Wrote)
             throw new InvalidOperationException($"{_pass.Name} reads the colour it draws onto.");
-        _pass.Input = _pass.SceneRead is { } scene && View.CurrentIsScene ? scene : _graph.Read(View.Current);
+        _pass.Input = _pass.SceneRead is { } scene && View.CurrentIsScene ? scene : Graph.Read(View.Current);
     }
 
     /// <summary>Whether the current colour is the scene's, as before a tonemapper or any feature wrote a colour of its own.</summary>
@@ -796,7 +790,7 @@ public sealed class FeatureBuilder
             throw new InvalidOperationException($"{_pass.Name} draws onto the scene it reads.");
         if (!View.CurrentIsScene)
         {
-            _pass.CopyBack = _pass.Input ?? _graph.Read(View.Current);
+            _pass.CopyBack = _pass.Input ?? Graph.Read(View.Current);
             View.CurrentIsScene = true;
         }
         Write(View.Scene);
@@ -814,10 +808,10 @@ public sealed class FeatureBuilder
             throw new InvalidOperationException($"{_pass.Name} draws onto the scene's targets beside another use of the scene.");
         if (!View.CurrentIsScene)
         {
-            _pass.CopyBack = _graph.Read(View.Current);
+            _pass.CopyBack = Graph.Read(View.Current);
             View.CurrentIsScene = true;
         }
-        TextureHandle written = _graph.Write(View.Scene, TextureState.Attachment | TextureState.Sampled);
+        TextureHandle written = Graph.Write(View.Scene, TextureState.Attachment | TextureState.Sampled);
         View.Scene = View.Current = written;
         View.CurrentWritten = true;
         ReadPostViews();
@@ -874,25 +868,25 @@ public sealed class FeatureBuilder
 
     /// <summary>One of a numbered run of textures for this feature alone this frame, such as the levels of a chain.</summary>
     public TextureHandle Temporary(string name, int index, GraphTextureDesc desc, TextureState usage = TextureState.Attachment | TextureState.Sampled)
-        => _graph.Write(FrameGraph.Create(_pass.IdOf("Temporary", name, index), desc, Lifetime.Transient, Scope), usage);
+        => Graph.Write(FrameGraph.Create(_pass.IdOf("Temporary", name, index), desc, Lifetime.Transient, Scope), usage);
 
     /// <summary>
     /// A texture for this feature that keeps its last frames, read through <see cref="FeatureContext.History"/>. It is kept
     /// for each view. Usage adds Sampled for a feature that reads it back in the same pass it draws it.
     /// </summary>
     public TextureHandle History(string name, GraphTextureDesc desc, int frames = 1, TextureState usage = TextureState.Attachment)
-        => _graph.Write(FrameGraph.Create(_pass.IdOf("History", name, -1), desc, Lifetime.History(frames), Scope), usage);
+        => Graph.Write(FrameGraph.Create(_pass.IdOf("History", name, -1), desc, Lifetime.History(frames), Scope), usage);
 
     /// <summary>
     /// A texture the feature made and owns, kept across frames until it disposes it, which this pass draws and reads.
     /// Draws keep what it holds, so a feature can fill it a region at a time.
     /// </summary>
     public TextureHandle Import(RenderTexture texture, TextureState usage = TextureState.Attachment | TextureState.Sampled)
-        => _graph.Write(FrameGraph.Import(texture), usage);
+        => Graph.Write(FrameGraph.Import(texture), usage);
 
     /// <summary>A texture the feature made and owns, which this pass only reads.</summary>
     public TextureHandle ImportRead(RenderTexture texture, TextureState usage = TextureState.Sampled)
-        => _graph.Read(FrameGraph.Import(texture), usage);
+        => Graph.Read(FrameGraph.Import(texture), usage);
 
     /// <summary>
     /// Declares the feature records the view's renderables or sky through the context's Draw methods, or draws lit
@@ -903,8 +897,8 @@ public sealed class FeatureBuilder
         if (_pass.Draws)
             return;
         _pass.Draws = true;
-        View.Frame.DeclareDrawReads(View, _graph, View.Camera, View.ScreenVisibilityWritten, View.ScreenIrradianceWritten);
-        View.ReadCopies(_graph, DrawnCopies());
+        View.Frame.DeclareDrawReads(View, Graph, View.Camera, View.ScreenVisibilityWritten, View.ScreenIrradianceWritten);
+        View.ReadCopies(Graph, DrawnCopies());
     }
 
     // The scene copies the lists the feature draws read: those of its passes, and from the Transparent slot on with
@@ -932,11 +926,11 @@ public sealed class FeatureBuilder
         camera.SceneColorUsed = true;
         camera.EnsureSceneColor(View.View.Width, View.View.Height, (uint)View.Shape.Layers, camera.Build.ColorFormatOf(View.Shape));
         View.View = View.View with { HasSceneColor = true };
-        View.ReadCopies(_graph, SceneCopies.Color);
+        View.ReadCopies(Graph, SceneCopies.Color);
     }
 
     /// <summary>Writes one of the view's scene copies, which passes after read, so the copy is culled when none of them runs.</summary>
-    internal void WriteCopy(SceneCopies copy) => View.WriteCopy(_graph, copy);
+    internal void WriteCopy(SceneCopies copy) => View.WriteCopy(Graph, copy);
 
     /// <summary>
     /// Writes the view's screen lighting, which renderables drawn after read through Graphite_IndirectDiffuse and
@@ -950,29 +944,29 @@ public sealed class FeatureBuilder
         if (irradiance && !producer._irradianceSnapshot)
             throw new InvalidOperationException($"{_pass.Name} writes screen irradiance without saying so through WritesIrradiance.");
         CameraFrame camera = View.Camera;
-        TextureHandle visibility = _graph.Write(FrameGraph.Import(camera.ScreenVisibility!), TextureState.Attachment);
+        TextureHandle visibility = Graph.Write(FrameGraph.Import(camera.ScreenVisibility!), TextureState.Attachment);
         View.ScreenVisibilityWritten = true;
         if (!irradiance)
             return (visibility, null);
         View.ScreenIrradianceWritten = true;
-        return (visibility, _graph.Write(FrameGraph.Import(camera.ScreenIrradiance!), TextureState.Attachment));
+        return (visibility, Graph.Write(FrameGraph.Import(camera.ScreenIrradiance!), TextureState.Attachment));
     }
 
     /// <summary>State this feature keeps for this view, made the first time it is asked for and disposed with the view.</summary>
     public T GetViewState<T>() where T : class, new() => View.Camera.State<T>(_pass.Feature);
 
     /// <summary>Measures the GPU time of this feature's pass, every view it runs for, into the timer.</summary>
-    public void MeasureGpuTime(GpuTimer timer) => _graph.MeasureGpuTime(timer);
+    public void MeasureGpuTime(GpuTimer timer) => Graph.MeasureGpuTime(timer);
 
     /// <inheritdoc cref="PassBuilder.HasSideEffects"/>
-    public void HasSideEffects() => _graph.HasSideEffects();
+    public void HasSideEffects() => Graph.HasSideEffects();
 
     /// <summary>The texel a feature that measures exposure writes the view's next exposure into, as R32 float.</summary>
     public TextureHandle WriteExposure()
     {
         if (!_pass.Feature.MeasuresExposure || View.Camera.MeasuredExposure is not { } measured)
             throw new InvalidOperationException($"{_pass.Name} writes the view's exposure without measuring it.");
-        return _graph.Write(FrameGraph.Import(measured), TextureState.Attachment);
+        return Graph.Write(FrameGraph.Import(measured), TextureState.Attachment);
     }
 
     /// <summary>
@@ -987,9 +981,9 @@ public sealed class FeatureBuilder
         if (!fresh)
             camera.SwapFogHistory();
         camera.FogWritten = true;
-        return (_graph.Write(FrameGraph.Import(camera.FogLight!), TextureState.Storage),
-            _graph.Read(FrameGraph.Import(camera.FogLightHistory!), TextureState.Sampled),
-            _graph.Write(FrameGraph.Import(camera.FogVolume!), TextureState.Storage), fresh);
+        return (Graph.Write(FrameGraph.Import(camera.FogLight!), TextureState.Storage),
+            Graph.Read(FrameGraph.Import(camera.FogLightHistory!), TextureState.Sampled),
+            Graph.Write(FrameGraph.Import(camera.FogVolume!), TextureState.Storage), fresh);
     }
 
     /// <summary>
@@ -1001,7 +995,7 @@ public sealed class FeatureBuilder
         if (!View.Camera.BackDepthUsed || View.Camera.BackDepth is not { } target)
             throw new InvalidOperationException($"{_pass.Name} draws the view's back depth, which the view does not read this frame.");
         WriteCopy(SceneCopies.BackDepth);
-        return _graph.Write(FrameGraph.Import(target, keepsWrites: false), TextureState.Attachment);
+        return Graph.Write(FrameGraph.Import(target, keepsWrites: false), TextureState.Attachment);
     }
 
     /// <summary>
@@ -1014,7 +1008,7 @@ public sealed class FeatureBuilder
         if (View.SceneWritten)
             throw new InvalidOperationException($"{_pass.Name} makes the view's scene, which an earlier feature made.");
         TextureHandle scene = FrameGraph.Create(ViewGraph.SceneId, View.SceneDesc(), Lifetime.Transient, Scope);
-        TextureHandle written = _graph.Write(scene, TextureState.Attachment, firstWrite: firstWrite);
+        TextureHandle written = Graph.Write(scene, TextureState.Attachment, firstWrite: firstWrite);
         View.Scene = View.Current = written;
         View.CurrentIsScene = View.SceneWritten = View.CurrentWritten = true;
         return written;
@@ -1028,7 +1022,7 @@ public sealed class FeatureBuilder
     {
         CameraFrame camera = View.Camera;
         TextureHandle target = View.Captures ? FrameGraph.Import(camera.CaptureCube!) : FrameGraph.ImportTarget(camera.Desc.Target!);
-        return _graph.Write(target, TextureState.Attachment, firstWrite: new TargetLoadStoreOps(color, AttachmentOps.Loaded));
+        return Graph.Write(target, TextureState.Attachment, firstWrite: new TargetLoadStoreOps(color, AttachmentOps.Loaded));
     }
 
     /// <summary>
@@ -1043,7 +1037,7 @@ public sealed class FeatureBuilder
             throw new InvalidOperationException($"{_pass.Name} draws the view's cascades, which it has none of.");
         List<(ViewShadows.Cascade Cascade, TextureHandle Handle)> targets = _pass.Cascades;
         targets.Clear();
-        View.Frame.Buffers.ReadWorld(FrameGraph, _graph, camera.World);
+        View.Frame.Buffers.ReadWorld(FrameGraph, Graph, camera.World);
         List<RenderTexture> written = _pass.WrittenCascades;
         written.Clear();
         foreach (ViewShadows.CascadeLight light in camera.Shadows.Lights)
@@ -1054,7 +1048,7 @@ public sealed class FeatureBuilder
                     written.Add(light.Cascades[c].Texture!.Texture!);
             }
         }
-        View.Frame.DeclareShadowReads(FrameGraph, _graph, alsoWritten: written);
+        View.Frame.DeclareShadowReads(FrameGraph, Graph, alsoWritten: written);
         foreach (ViewShadows.CascadeLight light in camera.Shadows.Lights)
         {
             for (int c = 0; c < light.Count; c++)
@@ -1063,8 +1057,8 @@ public sealed class FeatureBuilder
                 if (cascade.Draws.Count == 0)
                     continue;
                 foreach (ShadowDraw draw in cascade.Draws)
-                    draw.Camera.Buffers.Read(FrameGraph, _graph, BufferAccess.AllReads);
-                targets.Add((cascade, _graph.Write(FrameGraph.Import(cascade.Texture!.Texture!), TextureState.Attachment)));
+                    draw.Camera.Buffers.Read(FrameGraph, Graph, BufferAccess.AllReads);
+                targets.Add((cascade, Graph.Write(FrameGraph.Import(cascade.Texture!.Texture!), TextureState.Attachment)));
             }
         }
         return targets.Count > 0 ? targets[0].Handle : FrameGraph.Import(first.Texture!.Texture!);
@@ -1081,7 +1075,7 @@ public sealed class FeatureBuilder
     {
         if (!View.Published.TryGetValue(name, out TextureHandle texture))
             throw new InvalidOperationException($"{_pass.Name} reads {name}, which no earlier feature published.");
-        return _graph.Read(texture);
+        return Graph.Read(texture);
     }
 
     /// <summary>Reads the world's scene SDF, built this frame before the views, or null while the world has none. See Graphite/SceneSdf.glsl.</summary>
@@ -1089,28 +1083,28 @@ public sealed class FeatureBuilder
     {
         if (View.Camera.World.World.Sdf.Inputs is not { } inputs)
             return null;
-        _graph.Read(FrameGraph.Import(inputs.Distance), TextureState.Sampled);
-        _graph.Read(FrameGraph.Import(inputs.Ids), TextureState.Sampled);
-        _graph.Read(FrameGraph.Import(inputs.Instances), BufferAccess.AllReads);
-        _graph.Read(FrameGraph.Import(inputs.Materials), BufferAccess.AllReads);
-        _graph.Read(FrameGraph.Import(inputs.Cascades), BufferAccess.AllReads);
+        Graph.Read(FrameGraph.Import(inputs.Distance), TextureState.Sampled);
+        Graph.Read(FrameGraph.Import(inputs.Ids), TextureState.Sampled);
+        Graph.Read(FrameGraph.Import(inputs.Instances), BufferAccess.AllReads);
+        Graph.Read(FrameGraph.Import(inputs.Materials), BufferAccess.AllReads);
+        Graph.Read(FrameGraph.Import(inputs.Cascades), BufferAccess.AllReads);
         return inputs;
     }
 
     /// <summary>A texture a feature keeps itself, sampled by a later feature.</summary>
-    public TextureHandle ReadTexture(Texture texture) => _graph.Read(FrameGraph.Import(texture), TextureState.Sampled);
+    public TextureHandle ReadTexture(Texture texture) => Graph.Read(FrameGraph.Import(texture), TextureState.Sampled);
 
     /// <summary>A texture a feature keeps itself, written through storage bindings and sampled within its pass.</summary>
-    public TextureHandle WriteStorage(Texture texture) => _graph.Write(FrameGraph.Import(texture), TextureState.Storage | TextureState.Sampled);
+    public TextureHandle WriteStorage(Texture texture) => Graph.Write(FrameGraph.Import(texture), TextureState.Storage | TextureState.Sampled);
 
     /// <summary>A buffer a feature keeps itself, read and written within its pass, and used the further ways given.</summary>
-    public BufferHandle WriteStorage(DeviceBuffer buffer, BufferAccess also = BufferAccess.None) => _graph.Write(FrameGraph.Import(buffer), BufferAccess.ShaderRead | BufferAccess.ShaderWrite | also);
+    public BufferHandle WriteStorage(DeviceBuffer buffer, BufferAccess also = BufferAccess.None) => Graph.Write(FrameGraph.Import(buffer), BufferAccess.ShaderRead | BufferAccess.ShaderWrite | also);
 
     /// <summary>Declares the view's layers, which every fullscreen draw binds, for a feature that neither reads the scene nor writes a colour.</summary>
     public void ReadViews() => ReadPostViews();
 
     // The views the fullscreen programs of a new colour read
-    private void ReadPostViews() => _graph.Read(FrameGraph.Import(View.Camera.ViewBlocks.Buffer), BufferAccess.AllReads);
+    private void ReadPostViews() => Graph.Read(FrameGraph.Import(View.Camera.ViewBlocks.Buffer), BufferAccess.AllReads);
 
     private TextureHandle ColorFor(in FeatureView view)
         => FrameGraph.Create(_pass.ColorId, View.ColorDesc(view), Lifetime.Transient, Scope);
@@ -1121,7 +1115,7 @@ public sealed class FeatureBuilder
             throw new InvalidOperationException($"{_pass.Name} draws onto more than one colour.");
         bool scene = target == View.Scene;
         _pass.OutputIsScene = scene;
-        TextureHandle written = _graph.Write(target, TextureState.Attachment);
+        TextureHandle written = Graph.Write(target, TextureState.Attachment);
         _pass.Output = written;
         _pass.Wrote = true;
         View.Current = written;
@@ -1134,7 +1128,7 @@ public sealed class FeatureBuilder
     {
         if (_pass.Wrote)
             throw new InvalidOperationException($"{_pass.Name} draws onto more than one colour.");
-        TextureHandle written = _graph.Write(created, TextureState.Attachment, firstWrite: new TargetLoadStoreOps(new AttachmentOps(LoadAction.DontCare, StoreAction.Store), AttachmentOps.Loaded));
+        TextureHandle written = Graph.Write(created, TextureState.Attachment, firstWrite: new TargetLoadStoreOps(new AttachmentOps(LoadAction.DontCare, StoreAction.Store), AttachmentOps.Loaded));
         _pass.Output = written;
         _pass.Wrote = true;
         View.Current = written;
@@ -1568,7 +1562,14 @@ internal sealed class FeaturePass
         Cascades.Clear();
         AfterUpscale = View.Upscaled;
         _builder.Reset(builder);
-        Feature.Setup(_builder, View.View);
+        try
+        {
+            Feature.Setup(_builder, View.View);
+        }
+        finally
+        {
+            _builder.Reset(null);
+        }
     }
 
     private void Render(PassContext context)

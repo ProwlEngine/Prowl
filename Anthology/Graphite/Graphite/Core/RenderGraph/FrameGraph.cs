@@ -26,14 +26,6 @@ public sealed partial class FrameGraph : IDisposable
     private readonly List<ulong> _staleLayouts = [];
     private static readonly string[] s_importNames = BuildImportNames();
     private static readonly ConditionalWeakTable<Texture, RenderTexture> s_textureWrappers = new();
-
-    private static string[] BuildImportNames()
-    {
-        string[] names = new string[32];
-        for (int i = 0; i < names.Length; i++)
-            names[i] = $"Import {i}";
-        return names;
-    }
     private long _executions;
     private bool[] _used = [];
     private bool _disposed;
@@ -119,7 +111,8 @@ public sealed partial class FrameGraph : IDisposable
         ArgumentNullException.ThrowIfNull(texture);
         if (_imported.TryGetValue(texture, out int existing))
             return TextureHandleOf(existing);
-        if (!s_textureWrappers.TryGetValue(texture, out RenderTexture? wrapper))
+        RenderTexture wrapper = s_textureWrappers.GetValue(texture, static t => new RenderTexture(t));
+        if (wrapper.IsDisposed)
         {
             wrapper = new RenderTexture(texture);
             s_textureWrappers.AddOrUpdate(texture, wrapper);
@@ -179,7 +172,7 @@ public sealed partial class FrameGraph : IDisposable
         FramePass pass = BeginPass(name);
         try
         {
-            pass.Render = new DataRenderer<T>(setup(_builder), render);
+            pass.RentDataRenderer(setup(_builder), render);
         }
         catch
         {
@@ -302,8 +295,18 @@ public sealed partial class FrameGraph : IDisposable
         return _resourceCount++;
     }
 
+    private static string[] BuildImportNames()
+    {
+        string[] names = new string[32];
+        for (int i = 0; i < names.Length; i++)
+            names[i] = $"Import {i}";
+        return names;
+    }
+
     internal void ResetFrame()
     {
+        for (int i = 0; i < _passCount; i++)
+            _passes[i].ReleaseCallbacks();
         _resourceCount = 0;
         _passCount = 0;
         _created.Clear();

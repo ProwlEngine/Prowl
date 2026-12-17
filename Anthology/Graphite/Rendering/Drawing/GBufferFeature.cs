@@ -110,7 +110,6 @@ public sealed class GBufferFeature : RenderFeature
     }
 
     private readonly RendererResources _resources;
-    private readonly PixelFormat[]?[] _formatSets = new PixelFormat[4][];
 
     internal GBufferFeature(RendererResources resources)
         : base(RenderSlot.GBuffer, group: FeatureGroup.GBuffer, passes: [PassType.GBuffer])
@@ -128,29 +127,11 @@ public sealed class GBufferFeature : RenderFeature
         int scene = builder.SceneTargetCount;
         bool needNormal = scene <= SceneTarget.Normals || view.HasDisplacement || (view.HasDecals && builder.Runs(FeatureGroup.GBufferDecals));
         bool needMotion = scene <= SceneTarget.Motion || view.HasDisplacement;
-        int key = (needNormal ? 1 : 0) | (needMotion ? 2 : 0);
-        if (_formatSets[key] is not { } colorFormats)
-        {
-            PixelFormat[] formats = _resources.GBufferFormats;
-            int count = 5 + (needNormal ? 1 : 0) + (needMotion ? 1 : 0);
-            colorFormats = new PixelFormat[count];
-            colorFormats[0] = formats[(int)GBufferTarget.Base];
-            colorFormats[1] = formats[(int)GBufferTarget.Surface];
-            colorFormats[2] = formats[(int)GBufferTarget.Custom];
-            colorFormats[3] = formats[(int)GBufferTarget.Baked];
-            colorFormats[4] = formats[(int)GBufferTarget.Emission];
-            int next = 5;
-            if (needNormal)
-                colorFormats[next++] = formats[(int)GBufferTarget.Normal];
-            if (needMotion)
-                colorFormats[next] = formats[(int)GBufferTarget.Motion];
-            _formatSets[key] = colorFormats;
-        }
         GraphTextureDesc desc = new()
         {
             Width = (int)view.Width,
             Height = (int)view.Height,
-            ColorFormats = colorFormats,
+            ColorFormats = _resources.GBufferTargetFormats(needNormal, needMotion),
             ArrayLayers = view.LayerCount > 1 ? (uint)view.LayerCount : 0,
         };
         state.Target = builder.Temporary("GBuffer", desc);
@@ -305,13 +286,12 @@ public sealed class GBufferDecalsFeature : RenderFeature
         state.GBuffer = GBufferRead.Declare(builder, decals: false);
         builder.ReadViews();
         builder.DrawsRenderables();
-        PixelFormat[] formats = _resources.GBufferFormats;
-        PixelFormat[] own = [formats[(int)GBufferTarget.Base], formats[(int)GBufferTarget.Surface]];
+        bool needNormal = builder.SceneTargetCount <= SceneTarget.Normals || view.HasDisplacement;
         GraphTextureDesc desc = new()
         {
             Width = (int)view.Width,
             Height = (int)view.Height,
-            ColorFormats = builder.SceneTargetCount > SceneTarget.Normals && !view.HasDisplacement ? own : [.. own, formats[(int)GBufferTarget.Normal]],
+            ColorFormats = _resources.DecalTargetFormats(needNormal),
             ArrayLayers = view.LayerCount > 1 ? (uint)view.LayerCount : 0,
         };
         state.Target = builder.Temporary("Decaled", desc);

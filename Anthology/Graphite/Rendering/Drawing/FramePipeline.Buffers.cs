@@ -12,7 +12,7 @@ namespace Prowl.Graphite.Rendering;
 
 internal sealed partial class FramePipeline
 {
-    private void CollectBuffers(List<WorldFrame> worlds)
+    private void CollectBuffers()
     {
         BufferSet shared = Buffers.Shared;
         shared.Clear();
@@ -28,7 +28,7 @@ internal sealed partial class FramePipeline
             shared.Add(table.Records.Persistent);
         shared.Add(Globals.Persistent);
         _deform.Worlds.Clear();
-        foreach (WorldFrame world in worlds)
+        foreach (WorldFrame world in _frameWorlds)
         {
             RenderWorld.RenderSide render = world.World.Render;
             BufferSet buffers = world.Buffers;

@@ -386,6 +386,34 @@ public abstract class FrameGraphTests<T> : GraphicsDeviceTestBase<T> where T : I
             Assert.All(ReadTexture<uint>(output.ColorTextures[0]).Data, texel => Assert.Equal(expected, texel));
         }
     }
+
+    [Fact]
+    public void AddPass_WithData_DeliversEachFramesData_AndClearsReferencesOnReset()
+    {
+        using FrameGraph graph = NewGraph();
+        List<int> seen = [];
+
+        WeakReference RunWithToken(int value)
+        {
+            object token = new();
+            WeakReference weak = new(token);
+            graph.AddPass("First", _ => (Value: value, Token: (object?)token), (context, state) => seen.Add(state.Value));
+            graph.AddPass("Second", _ => value * 10, (context, state) => seen.Add(state));
+            Run(graph, GD);
+            return weak;
+        }
+
+        WeakReference firstWeak = RunWithToken(1);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        Assert.False(firstWeak.IsAlive);
+
+        // Reuse the same pass slots with fewer passes and a different T on pass 0.
+        graph.AddPass("SwapType", _ => "third", (context, text) => seen.Add(text.Length));
+        Run(graph, GD);
+
+        Assert.Equal([1, 10, 5], seen);
+    }
 }
 
 #if TEST_VULKAN

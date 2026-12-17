@@ -330,11 +330,11 @@ public sealed class PaperRenderer : ICanvasRenderer
         private readonly PropertySet _properties = new();
         private readonly PropertySet _blurProperties = new();
         private readonly List<TextureHandle> _reads = [];
-        private readonly Queue<UiView> _pendingViews = new();
-        private readonly Action<PassBuilder> _setup;
-        private readonly Action<PassContext> _render;
+        private readonly Func<PassBuilder, UiView> _setup;
+        private readonly Action<PassContext, UiView> _render;
         private TextureHandle _targetHandle;
         private TargetLoadStoreOps _ops;
+        private UiView? _pendingView;
 
         // Rebound to each frame's transient buffers; the recorded draws read it as they are issued
         private readonly VertexSource _source = new();
@@ -356,25 +356,41 @@ public sealed class PaperRenderer : ICanvasRenderer
         // Sampled as well so the backdrop blur may read what is already in the target
         public void Add(FrameGraph graph, UiView view)
         {
-            _targetHandle = graph.Import(_target!);
-            _ops = new TargetLoadStoreOps(view.Clear ? AttachmentOps.Clear(new Color(0f, 0f, 0f, 1f)) : AttachmentOps.Loaded, AttachmentOps.Loaded);
-            _reads.Clear();
-            for (int i = 0; i < view.Sampled.Length; i++)
-                _reads.Add(graph.Import(view.Sampled[i]));
-            _pendingViews.Enqueue(view);
-            graph.AddPass("Paper", _setup, _render);
+            ArgumentNullException.ThrowIfNull(graph);
+            ArgumentNullException.ThrowIfNull(view);
+            try
+            {
+                ArgumentNullException.ThrowIfNull(_target);
+                _targetHandle = graph.Import(_target);
+                _ops = new TargetLoadStoreOps(view.Clear ? AttachmentOps.Clear(new Color(0f, 0f, 0f, 1f)) : AttachmentOps.Loaded, AttachmentOps.Loaded);
+                _reads.Clear();
+                for (int i = 0; i < view.Sampled.Length; i++)
+                    _reads.Add(graph.Import(view.Sampled[i]));
+                _pendingView = view;
+                graph.AddPass("Paper", _setup, _render);
+            }
+            catch
+            {
+                view.Release();
+                throw;
+            }
+            finally
+            {
+                _pendingView = null;
+                _reads.Clear();
+            }
         }
 
-        private void SetupPass(PassBuilder pass)
+        private UiView SetupPass(PassBuilder pass)
         {
             foreach (TextureHandle read in _reads)
                 pass.Read(read);
             pass.Write(_targetHandle, TextureState.Attachment | TextureState.Sampled, firstWrite: _ops);
+            return _pendingView ?? throw new InvalidOperationException("UiPass setup ran outside Add.");
         }
 
-        private void RenderPass(PassContext context)
+        private void RenderPass(PassContext context, UiView view)
         {
-            UiView view = _pendingViews.Dequeue();
             try { Render(context, view, new DrawTarget(view.Framebuffer!, null, false, false)); }
             finally { view.Release(); }
         }

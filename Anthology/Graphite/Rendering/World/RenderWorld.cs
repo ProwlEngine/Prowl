@@ -272,7 +272,7 @@ public sealed partial class RenderWorld : IDisposable
     private readonly Action<RendererError> _report;
 
     /// <summary>Every spatial set of the world, the built in ones first. Render side.</summary>
-    internal List<SpatialIndex> SpatialSets
+    internal ReadOnlySpan<SpatialIndex> SpatialSets
     {
         get
         {
@@ -283,7 +283,7 @@ public sealed partial class RenderWorld : IDisposable
                 _spatialSets.Add(Reflections.Regions);
                 _spatialSets.AddRange(_hostSets);
             }
-            return _spatialSets;
+            return CollectionsMarshal.AsSpan(_spatialSets);
         }
     }
 

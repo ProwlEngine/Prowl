@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 using Silk.NET.Windowing;
 
@@ -109,5 +110,37 @@ public class PresentableDeviceTests
 
         Assert.Throws<InvalidOperationException>(() => gd.CreateMainSwapchain(DescribeSwapchain(window)));
         Assert.Null(gd.MainSwapchain);
+    }
+
+    [Fact]
+    public void ImportTarget_OnSwapchain_WrapsEachFramesAcquiredImage()
+    {
+        using GraphicsDevice gd = CreatePresentableDevice();
+        using IWindow window = TestUtils.CreateWindow(GraphicsBackend.Vulkan);
+        try
+        {
+            Swapchain swapchain = gd.CreateMainSwapchain(DescribeSwapchain(window));
+            HashSet<Texture> seen = [];
+            for (int frame = 0; frame < 4; frame++)
+            {
+                Texture current = swapchain.Framebuffer.ColorTargets[0].Target;
+                Texture? resolved = null;
+                using FrameGraph graph = new(gd, $"Present{frame}");
+                TextureHandle target = graph.ImportTarget(swapchain.Framebuffer);
+                graph.AddPass("Draw",
+                    pass => pass.Write(target, firstWrite: new TargetLoadStoreOps(AttachmentOps.Clear(new Prowl.Vector.Color(0f, 0f, 0f, 1f)), AttachmentOps.Discard)),
+                    context => resolved = context.Get(target).ColorTextures[0]);
+                graph.Execute();
+                Assert.Same(current, resolved);
+                seen.Add(current);
+            }
+            gd.WaitForIdle();
+            Assert.True(seen.Count >= 2, $"Expected rotating swapchain images, saw {seen.Count}.");
+        }
+        finally
+        {
+            gd.WaitForIdle();
+            gd.MainSwapchain?.DetachSurface();
+        }
     }
 }
