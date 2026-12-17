@@ -286,7 +286,7 @@ internal sealed partial class FramePipeline : IDisposable
     }
 
     /// <summary>Culls and compacts every view, then dispatches the frame. Returns the execution. Render thread.</summary>
-    public ExecutionTask Run(ReadOnlySpan<ViewDesc> views, ReadOnlySpan<RenderFeature[]> viewFeatures, List<int> released, List<ReadbackRequest> readbacks, IReadOnlyDictionary<RenderWorld, WorldFrame> worlds, IEnumerable<WorldFrame> allWorlds, ulong lastDispatched, in FrameTime time, IProfiler[]? profilers = null)
+    public ExecutionTask Run(ReadOnlySpan<ViewDesc> views, ReadOnlySpan<RenderFeature[]> viewFeatures, List<int> released, List<ReadbackRequest> readbacks, Dictionary<RenderWorld, WorldFrame> worlds, ulong lastDispatched, in FrameTime time, IProfiler[]? profilers = null)
     {
         _drawCalls = _drawCommands = _shadowDrawCalls = _shadowDrawCommands = 0;
         _frame++;
@@ -295,25 +295,25 @@ internal sealed partial class FramePipeline : IDisposable
         _currentTime = time;
         _planned.Clear();
         _frameWorlds.Clear();
+        _frameWorlds.AddRange(worlds.Values);
         _prepared.Clear();
         PrepareFeatures(BuiltIns);
-        foreach (WorldFrame world in allWorlds)
+        foreach (WorldFrame world in _frameWorlds)
             PrepareFeatures(world.World._featureSnapshot);
         foreach (RenderFeature[] features in viewFeatures)
             PrepareFeatures(features);
 
-        PrepareFrameFeatures(allWorlds);
+        PrepareFrameFeatures();
         DrawPrograms.Sweep();
         bool recorded = Array.Exists(profilers ?? [], profiler => profiler is Debugging.ICommandStreamProfiler);
-        foreach (WorldFrame world in allWorlds)
+        foreach (WorldFrame world in _frameWorlds)
         {
             world.World.Render.BeginFrame();
             world.Buckets.UseGpu = !recorded;
         }
 
-        foreach (WorldFrame world in allWorlds)
+        foreach (WorldFrame world in _frameWorlds)
         {
-            _frameWorlds.Add(world);
             world.ProbeCamerasUsed = 0;
             world.ProbeFaceCamerasUsed = 0;
             UpdateSkyProgram(world);
@@ -368,7 +368,7 @@ internal sealed partial class FramePipeline : IDisposable
             ResolvePrograms();
         }
 
-        CollectBuffers(allWorlds);
+        CollectBuffers();
         PlanCounts();
 
         _readback.Prepare(readbacks);
@@ -664,11 +664,11 @@ internal sealed partial class FramePipeline : IDisposable
     internal FrameExports Exports => _exports;
 
     // The frame features that run this frame, in slot then order: the renderer's and every world's, each group resolved
-    private void PrepareFrameFeatures(IEnumerable<WorldFrame> worlds)
+    private void PrepareFrameFeatures()
     {
         _frameFeatures.Clear();
         AddCandidates(_rendererFeatures, null);
-        foreach (WorldFrame world in worlds)
+        foreach (WorldFrame world in _frameWorlds)
             AddCandidates(world.World._frameFeatureSnapshot, world);
 
         // A built in feature gives way to any other of its group in its own world, or from the renderer's set

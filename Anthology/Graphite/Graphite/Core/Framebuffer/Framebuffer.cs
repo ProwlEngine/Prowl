@@ -29,6 +29,14 @@ public abstract class Framebuffer : GraphicsResource
 
     internal virtual Swapchain? OwningSwapchain => null;
 
+    private RenderTexture? _graphWrapper;
+
+    /// <summary>The render texture a frame graph imports this framebuffer as, made on first import and kept while undisposed.</summary>
+    internal virtual RenderTexture GraphWrapper => WrapperIn(ref _graphWrapper);
+
+    private protected RenderTexture WrapperIn(ref RenderTexture? slot)
+        => slot is { IsDisposed: false } wrapper ? wrapper : slot = new RenderTexture(this);
+
     internal Framebuffer() { }
 
 

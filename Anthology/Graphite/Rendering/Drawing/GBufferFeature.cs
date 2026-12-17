@@ -125,21 +125,13 @@ public sealed class GBufferFeature : RenderFeature
         State state = builder.GetViewState<State>();
         builder.DrawsRenderables();
         int scene = builder.SceneTargetCount;
-        PixelFormat[] formats = _resources.GBufferFormats;
-        List<PixelFormat> own =
-        [
-            formats[(int)GBufferTarget.Base], formats[(int)GBufferTarget.Surface], formats[(int)GBufferTarget.Custom],
-            formats[(int)GBufferTarget.Baked], formats[(int)GBufferTarget.Emission],
-        ];
-        if (scene <= SceneTarget.Normals || view.HasDisplacement || (view.HasDecals && builder.Runs(FeatureGroup.GBufferDecals)))
-            own.Add(formats[(int)GBufferTarget.Normal]);
-        if (scene <= SceneTarget.Motion || view.HasDisplacement)
-            own.Add(formats[(int)GBufferTarget.Motion]);
+        bool needNormal = scene <= SceneTarget.Normals || view.HasDisplacement || (view.HasDecals && builder.Runs(FeatureGroup.GBufferDecals));
+        bool needMotion = scene <= SceneTarget.Motion || view.HasDisplacement;
         GraphTextureDesc desc = new()
         {
             Width = (int)view.Width,
             Height = (int)view.Height,
-            ColorFormats = [.. own],
+            ColorFormats = _resources.GBufferTargetFormats(needNormal, needMotion),
             ArrayLayers = view.LayerCount > 1 ? (uint)view.LayerCount : 0,
         };
         state.Target = builder.Temporary("GBuffer", desc);
@@ -294,13 +286,12 @@ public sealed class GBufferDecalsFeature : RenderFeature
         state.GBuffer = GBufferRead.Declare(builder, decals: false);
         builder.ReadViews();
         builder.DrawsRenderables();
-        PixelFormat[] formats = _resources.GBufferFormats;
-        PixelFormat[] own = [formats[(int)GBufferTarget.Base], formats[(int)GBufferTarget.Surface]];
+        bool needNormal = builder.SceneTargetCount <= SceneTarget.Normals || view.HasDisplacement;
         GraphTextureDesc desc = new()
         {
             Width = (int)view.Width,
             Height = (int)view.Height,
-            ColorFormats = builder.SceneTargetCount > SceneTarget.Normals && !view.HasDisplacement ? own : [.. own, formats[(int)GBufferTarget.Normal]],
+            ColorFormats = _resources.DecalTargetFormats(needNormal),
             ArrayLayers = view.LayerCount > 1 ? (uint)view.LayerCount : 0,
         };
         state.Target = builder.Temporary("Decaled", desc);

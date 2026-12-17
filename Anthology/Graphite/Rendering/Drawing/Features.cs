@@ -191,7 +191,7 @@ public readonly struct FeatureView
         => GraphTextureDesc.Sized(Math.Max(1, (int)(Width * scale)), Math.Max(1, (int)(Height * scale)), format);
 
     /// <summary>A texture of one layer whatever the view, for state the view's layers share.</summary>
-    public static GraphTextureDesc Shared(int width, int height, PixelFormat format) => GraphTextureDesc.Sized(width, height, false, format);
+    public static GraphTextureDesc Shared(int width, int height, PixelFormat format) => GraphTextureDesc.Sized(width, height, format);
 }
 
 /// <summary>
@@ -1491,7 +1491,7 @@ public sealed class FeatureContext
 internal sealed class FeaturePass
 {
     private readonly FeatureContext _context;
-    private readonly Func<PassBuilder, FeaturePass> _setup;
+    private readonly FeatureBuilder _builder;
     private readonly Dictionary<(string Kind, string Name, int Index), RenderResourceID> _ids = [];
     private RenderResourceID _colorId;
 
@@ -1501,7 +1501,7 @@ internal sealed class FeaturePass
         View = view;
         Name = feature.Name;
         _context = new FeatureContext(this);
-        _setup = Setup;
+        _builder = new FeatureBuilder(this, view.Graph.Builder);
     }
 
     public RenderFeature Feature { get; }
@@ -1543,10 +1543,10 @@ internal sealed class FeaturePass
             View.Frame.NoteNoWork(Name);
             return;
         }
-        View.Graph.AddPass(Name, _setup, static (context, pass) => pass.Render(context));
+        View.Graph.AddPass(Name, this, static (_, pass) => pass.Setup(), static (context, pass) => pass.Render(context));
     }
 
-    private FeaturePass Setup(PassBuilder builder)
+    private void Setup()
     {
         Input = null;
         SceneRead = null;
@@ -1559,8 +1559,7 @@ internal sealed class FeaturePass
         OutputIsScene = false;
         Cascades.Clear();
         AfterUpscale = View.Upscaled;
-        Feature.Setup(new FeatureBuilder(this, builder), View.View);
-        return this;
+        Feature.Setup(_builder, View.View);
     }
 
     private void Render(PassContext context)

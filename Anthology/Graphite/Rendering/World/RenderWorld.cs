@@ -266,22 +266,12 @@ public sealed partial class RenderWorld : IDisposable
     public Texture? StaticShadowAtlas { get => _staticShadowAtlas; internal set => _staticShadowAtlas = value; }
 
     private readonly List<Action> _hostSetExtracts = [];
-    private readonly List<SpatialIndex> _hostSets = [];
+    private readonly List<SpatialIndex> _spatialSets = [];
     private readonly GraphicsDevice _device;
     private readonly Action<RendererError> _report;
 
     /// <summary>Every spatial set of the world, the built in ones first. Render side.</summary>
-    internal IEnumerable<SpatialIndex> SpatialSets
-    {
-        get
-        {
-            yield return Lighting.Lights;
-            yield return Lighting.Decals;
-            yield return Reflections.Regions;
-            foreach (SpatialIndex set in _hostSets)
-                yield return set;
-        }
-    }
+    internal ReadOnlySpan<SpatialIndex> SpatialSets => CollectionsMarshal.AsSpan(_spatialSets);
 
     /// <summary>
     /// A set of the host's own items found by where they are. Its index is the renderer's for the name, the same in every
@@ -420,6 +410,9 @@ public sealed partial class RenderWorld : IDisposable
         Probes = new WorldProbes(_tables.Scope("Probes"));
         Sdf = new WorldSdf(_tables.Scope("SceneSdf"));
         Reflections = new WorldReflections(_tables.Scope("Reflections"), resources ?? NoMaterialResources.Instance, report, reflections ?? ReflectionSettings.Default);
+        _spatialSets.Add(Lighting.Lights);
+        _spatialSets.Add(Lighting.Decals);
+        _spatialSets.Add(Reflections.Regions);
         _render = new RenderSide(_tables.Scope("Render"), Probes, report);
         Grow(64);
     }
@@ -755,7 +748,7 @@ public sealed partial class RenderWorld : IDisposable
         _render.EndExtract();
         ExtractLighting();
         ExtractSceneSdf();
-        _hostSets.AddRange(_newHostSets);
+        _spatialSets.AddRange(_newHostSets);
         _newHostSets.Clear();
         foreach (Action extract in _hostSetExtracts)
             extract();
@@ -764,7 +757,7 @@ public sealed partial class RenderWorld : IDisposable
     /// <summary>Rebuilds the host's sets' static regions and queues their tables. Render thread.</summary>
     internal void FlushHostSets(Uploader uploader)
     {
-        foreach (SpatialIndex set in _hostSets)
+        foreach (SpatialIndex set in SpatialSets[SpatialIndex.FirstHostSet..])
         {
             set.Update();
             set.StaticRecords.Flush(uploader);

@@ -1178,7 +1178,7 @@ public sealed class Renderer : IDisposable
             world.World.Probes.Update(world.World.Render, _uploader);
         }
 
-        ExecutionTask task = _frame.Run(_views.AsSpan(0, _viewCount), _viewFeatures.AsSpan(0, _viewCount), _frameReleased, _frameReadbacks, _worlds, _worlds.Values, _lastDispatched, _time, _profilers);
+        ExecutionTask task = _frame.Run(_views.AsSpan(0, _viewCount), _viewFeatures.AsSpan(0, _viewCount), _frameReleased, _frameReadbacks, _worlds, _lastDispatched, _time, _profilers);
         _lastDispatched = task.Id;
         LastExecution = task;
         foreach (ReadbackRequest request in _frameReadbacks)

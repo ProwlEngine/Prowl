@@ -81,7 +81,7 @@ internal sealed partial class GraphExecution
             BindPass(passCommands, pass, index);
             long recordStart = Stopwatch.GetTimestamp();
             context.Begin(this, pass, passCommands);
-            pass.Render.Invoke(context);
+            (pass.Render ?? throw new InvalidOperationException($"Pass '{pass.Name}' has no render callback, as its setup threw.")).Invoke(context);
             context.End();
             passCommands.PopDebugGroup();
             PassStats stats = passCommands.Stats;

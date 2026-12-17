@@ -140,7 +140,7 @@ internal sealed partial class GraphExecution
             target.OwningSwapchain?.RequireDepth(depth);
         if (resource.TargetDepth != null && target.DepthTarget == null)
             throw new InvalidOperationException($"Target '{resource.Name}' was imported with a depth format, but its framebuffer has no depth attachment.");
-        return new RenderTexture(target);
+        return target.GraphWrapper;
     }
 
     private static RenderTextureDescription Allocation(FrameResource resource)

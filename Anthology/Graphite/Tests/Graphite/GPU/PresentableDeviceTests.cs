@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 using Silk.NET.Windowing;
 
@@ -109,5 +110,48 @@ public class PresentableDeviceTests
 
         Assert.Throws<InvalidOperationException>(() => gd.CreateMainSwapchain(DescribeSwapchain(window)));
         Assert.Null(gd.MainSwapchain);
+    }
+
+    [Fact]
+    public void ImportTarget_OnSwapchain_WrapsEachAcquiredImage_OnceAcrossFrames()
+    {
+        using GraphicsDevice gd = CreatePresentableDevice();
+        using IWindow window = TestUtils.CreateWindow(GraphicsBackend.Vulkan);
+        try
+        {
+            Swapchain swapchain = gd.CreateMainSwapchain(DescribeSwapchain(window));
+            Dictionary<Texture, RenderTexture> wrappers = [];
+            int reused = 0;
+            for (int frame = 0; frame < 8; frame++)
+            {
+                Texture current = swapchain.Framebuffer.ColorTargets[0].Target;
+                RenderTexture? resolved = null;
+                using FrameGraph graph = new(gd, $"Present{frame}");
+                TextureHandle target = graph.ImportTarget(swapchain.Framebuffer);
+                graph.AddPass("Draw",
+                    pass => pass.Write(target, firstWrite: new TargetLoadStoreOps(AttachmentOps.Clear(new Prowl.Vector.Color(0f, 0f, 0f, 1f)), AttachmentOps.Discard)),
+                    context => resolved = context.Get(target));
+                graph.Execute();
+                Assert.NotNull(resolved);
+                Assert.Same(current, resolved.ColorTextures[0]);
+                if (wrappers.TryGetValue(current, out RenderTexture? earlier))
+                {
+                    Assert.Same(earlier, resolved);
+                    reused++;
+                }
+                else
+                {
+                    wrappers.Add(current, resolved);
+                }
+            }
+            gd.WaitForIdle();
+            Assert.True(wrappers.Count >= 2, $"Expected rotating swapchain images, saw {wrappers.Count}.");
+            Assert.True(reused > 0, "Expected an image to come round again within 8 frames.");
+        }
+        finally
+        {
+            gd.WaitForIdle();
+            gd.MainSwapchain?.DetachSurface();
+        }
     }
 }

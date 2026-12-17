@@ -82,6 +82,7 @@ internal sealed class ExecutionPool<TDesc, TResource>(
         foreach (KeyValuePair<TDesc, List<Entry>> pair in _free)
         {
             List<Entry> list = pair.Value;
+            bool evicted = false;
             for (int i = list.Count - 1; i >= 0; i--)
             {
                 Entry entry = list[i];
@@ -90,9 +91,11 @@ internal sealed class ExecutionPool<TDesc, TResource>(
 
                 list.RemoveAt(i);
                 _dispose(entry.Resource);
+                evicted = true;
             }
 
-            if (list.Count == 0)
+            // A list Rent emptied keeps its key, as its entries come back when their execution completes
+            if (evicted && list.Count == 0)
                 _emptyKeys.Add(pair.Key);
         }
 
