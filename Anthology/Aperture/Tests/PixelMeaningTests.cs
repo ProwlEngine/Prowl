@@ -145,6 +145,82 @@ public class PixelMeaningTests
         Assert.Equal(ColorSpace.LinearSrgb, image.RootFrame.ColorSpace);
     }
 
+    // ---- Target alpha --------------------------------------------------------------------
+
+    [Fact]
+    public void TargetAlpha_Straight_DividesPremultipliedColourOut()
+    {
+        // Half-transparent grey of 123, stored premultiplied in a DDS that names no colour space, so it divides as stored.
+        using Image image = Image.Load(MakeDxt2(alphaNibble: 8, colour565: 0x7BEF),
+                                       new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8, TargetAlpha = AlphaMode.Straight });
+
+        Assert.Equal(AlphaMode.Straight, image.Alpha);
+        Assert.Equal(AlphaMode.Straight, image.RootFrame.Alpha);
+        Assert.Equal(AlphaMode.Premultiplied, image.Info.Alpha);
+        Assert.InRange(image.Pixels[0], 225, 235);
+        Assert.Equal(0x88, image.Pixels[3]);
+    }
+
+    [Fact]
+    public void TargetAlpha_ConvertsSrgbColourInLinearLight()
+    {
+        // sRGB 200 at alpha 200 is 0.578 of light over 0.784 of coverage: 0.737 of light, sRGB 223. Dividing the stored
+        // value would give 255.
+        using Image image = Image.Load(MakeDx10Dds(29, 2), new DecodeOptions { TargetAlpha = AlphaMode.Straight });
+
+        Assert.InRange(image.Pixels[0], 222, 224);
+        Assert.Equal(200, image.Pixels[3]);
+    }
+
+    [Fact]
+    public void TargetAlpha_Premultiplied_MultipliesStraightColour()
+    {
+        using Image source = Image.FromPixels([128, 64, 0, 200], 1, 1, PixelFormat.Rgba8);
+        byte[] png = source.Encode(new EncodeOptions { Format = ImageFormat.Png });
+
+        using Image image = Image.Load(png, new DecodeOptions
+        {
+            ColorSpace = ColorSpace.LinearSrgb,
+            TargetAlpha = AlphaMode.Premultiplied,
+        });
+
+        Assert.Equal(AlphaMode.Premultiplied, image.Alpha);
+        Assert.Equal([100, 50, 0, 200], image.Pixels.ToArray());
+    }
+
+    [Fact]
+    public void TargetAlpha_ConvertsFromWhatAlphaSays()
+    {
+        // Told the premultiplied DDS is straight, there is nothing to convert.
+        using Image plain = Image.Load(MakeDxt2(alphaNibble: 8, colour565: 0x7BEF), new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8 });
+        using Image image = Image.Load(MakeDxt2(alphaNibble: 8, colour565: 0x7BEF), new DecodeOptions
+        {
+            TargetPixelFormat = PixelFormat.Rgba8,
+            Alpha = AlphaMode.Straight,
+            TargetAlpha = AlphaMode.Straight,
+        });
+
+        Assert.Equal(plain.Pixels.ToArray(), image.Pixels.ToArray());
+    }
+
+    [Fact]
+    public void TargetAlpha_OnlyRelabelsAnImageWithoutAlpha()
+    {
+        using Image source = Image.FromPixels([10, 20, 30], 1, 1, PixelFormat.Rgb8);
+        byte[] png = source.Encode(new EncodeOptions { Format = ImageFormat.Png });
+
+        using Image image = Image.Load(png, new DecodeOptions { TargetAlpha = AlphaMode.Premultiplied });
+
+        Assert.Equal(AlphaMode.Premultiplied, image.RootFrame.Alpha);
+        Assert.Equal([10, 20, 30], image.Pixels.ToArray());
+    }
+
+    [Fact]
+    public void TargetAlpha_RefusesUnspecified()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { TargetAlpha = AlphaMode.Unspecified });
+    }
+
     [Fact]
     public void Exr_IsLinearAndPremultiplied()
     {

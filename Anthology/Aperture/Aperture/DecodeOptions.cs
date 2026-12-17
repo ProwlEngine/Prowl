@@ -110,6 +110,13 @@ public sealed class DecodeOptions
     /// </summary>
     public AlphaMode? Alpha { get; set; }
 
+    /// <summary>
+    /// Convert the decoded colour to this alpha mode, straight or premultiplied, whatever the file stores. Null keeps
+    /// the file's own. Applies after <see cref="Alpha"/>, which says what is converted from; a file that says nothing
+    /// is taken as straight. sRGB colour is converted in linear light.
+    /// </summary>
+    public AlphaMode? TargetAlpha { get; set; }
+
     /// <summary>Whether rows are written bottom first, for the decoders that do the flipping.</summary>
     internal bool BottomFirst => RowOrder == RowOrder.BottomFirst;
 

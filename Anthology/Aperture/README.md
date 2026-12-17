@@ -63,6 +63,20 @@ frame.CopyTo(mapped, pitch);     // straight into a mapped buffer, re-striding o
 
 Set `UsePooledMemory` to false when the pixels have to outlive the `Image` they came from.
 
+Some files store colour premultiplied by alpha (DDS, TIFF and EXR can), most store it straight,
+and each frame's `Alpha` says which. To get one or the other whatever the file holds, set
+`TargetAlpha`, and the frames are converted as they are decoded. sRGB colour is converted in linear
+light, and a file that says nothing is taken as straight. `Alpha`, by contrast, only relabels: it
+says what the file holds when the file is wrong or silent.
+
+```csharp
+using Image image = Image.Load(bytes, new DecodeOptions
+{
+    TargetPixelFormat = PixelFormat.Rgba8,
+    TargetAlpha = AlphaMode.Straight,   // what most renderers and file formats expect
+});
+```
+
 ### Uploading to a texture
 
 The decode is asked for the exact layout and row order the graphics API wants, so the upload is

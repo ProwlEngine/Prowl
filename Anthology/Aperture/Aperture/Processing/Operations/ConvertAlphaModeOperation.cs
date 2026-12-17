@@ -8,7 +8,8 @@ namespace Prowl.Aperture.Processing;
 /// <see cref="AlphaMode.Straight"/> leaves fully transparent pixels black, since premultiplied colour says nothing about
 /// them; a <see cref="DilateTransparentOperation"/> after this one fills them in. Premultiplied pixels with no alpha
 /// but some colour, used for additive blending, do not survive the conversion. To say what an image's alpha means when
-/// the source does not, set <see cref="DecodeOptions.Alpha"/> instead.
+/// the source does not, set <see cref="DecodeOptions.Alpha"/> instead; to have it converted as it is decoded, set
+/// <see cref="DecodeOptions.TargetAlpha"/>.
 /// </summary>
 /// <param name="Alpha">The alpha mode to convert to. Cannot be <see cref="AlphaMode.Unspecified"/>.</param>
 public sealed record ConvertAlphaModeOperation(AlphaMode Alpha) : ImageOperation, IInPlaceOperation
@@ -33,18 +34,6 @@ public sealed record ConvertAlphaModeOperation(AlphaMode Alpha) : ImageOperation
             return;
 
         bool premultiply = Alpha == AlphaMode.Premultiplied;
-        int width = surface.Width;
-        WorkingSurface.ForEachRow(surface.Height, surface.IsLarge, y =>
-        {
-            Span<float> row = surface.GetRow(y);
-            for (int i = 0; i < width * 4; i += 4)
-            {
-                float alpha = row[i + 3];
-                float scale = premultiply ? alpha : alpha > 0 ? 1f / alpha : 0f;
-                row[i] *= scale;
-                row[i + 1] *= scale;
-                row[i + 2] *= scale;
-            }
-        });
+        WorkingSurface.ForEachRow(surface.Height, surface.IsLarge, y => AlphaConverter.ConvertRow(surface.GetRow(y), premultiply));
     }
 }
