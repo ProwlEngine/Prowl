@@ -572,19 +572,19 @@ public partial class Canvas
     /// and the array is replaced when the canvas grows. Backends upload straight from this rather
     /// than copying the geometry out every frame.
     /// </summary>
-    public Vertex[] VertexBuffer => _vertices._array;
+    public Span<Vertex> VertexBuffer => _vertices.AsSpan();
 
     /// <summary>The number of valid entries in <see cref="VertexBuffer"/>.</summary>
-    public int VertexCount => _vertices._count;
+    public int VertexCount => _vertices.Count;
 
     /// <summary>
     /// The live index backing store. Only the first <see cref="IndexCount"/> entries are valid,
     /// and the array is replaced when the canvas grows.
     /// </summary>
-    public uint[] IndexBuffer => _indices._array;
+    public Span<uint> IndexBuffer => _indices.AsSpan();
 
     /// <summary>The number of valid entries in <see cref="IndexBuffer"/>.</summary>
-    public int IndexCount => _indices._count;
+    public int IndexCount => _indices.Count;
 
     /// <summary>
     /// Gets the current point of the active path, or Zero if no path is active.
