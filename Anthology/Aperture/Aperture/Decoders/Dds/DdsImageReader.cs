@@ -191,8 +191,9 @@ internal static class DdsImageReader
         if (kind == BlockKind.None || surface.DataOffset > data.Length)
             return false;
 
+        // Premultiplied colour is handed back as stored, and the frame says it is premultiplied.
         BlockLayout layout = new(kind, surface.BlockWidth, surface.BlockHeight, surface.Signed,
-                                 surface.Premultiplied, surface.RedInAlpha);
+                                 surface.RedInAlpha);
 
         return BlockDecoder.TryDecode(data[surface.DataOffset..], layout, surface.Width, surface.Height,
                                       destination, stride, format, flip);

@@ -77,7 +77,7 @@ public sealed class PnmDecoder : DecoderBase
             }
 
             if (!PnmImageReader.TryDecode(data, header, surface, surfaceStride,
-                                          options.FlipVertically, out error))
+                                          options.BottomFirst, out error))
                 return false;
 
             if (!direct)

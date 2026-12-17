@@ -216,13 +216,13 @@ public sealed class IcoDecoder : DecoderBase
             pixels.Clear();
 
             if (!BmpImageReader.TryDecode(payload, header, channels, pixels, stride,
-                                          options.FlipVertically, out error))
+                                          options.BottomFirst, out error))
                 return false;
 
             // The mask decides transparency only where the colour data does not, so a thirty
             // two bit entry whose alpha was filled in keeps it.
             if (channels == 4 && IsOpaque(pixels, stride, header.Width, header.Height))
-                ApplyMask(payload, header, maskOffset, pixels, stride, options.FlipVertically);
+                ApplyMask(payload, header, maskOffset, pixels, stride, options.BottomFirst);
 
             ImageFrame frame = new(buffer, (int)total, header.Width, header.Height, stride, target,
                                    options.UsePooledMemory);

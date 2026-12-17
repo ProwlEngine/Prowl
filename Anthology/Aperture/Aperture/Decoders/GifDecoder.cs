@@ -196,7 +196,7 @@ public sealed class GifDecoder : DecoderBase
         for (int y = 0; y < height; y++)
         {
             ReadOnlySpan<byte> source = canvas.Slice(y * width * 4, width * 4);
-            Span<byte> row = pixels.Slice((options.FlipVertically ? height - 1 - y : y) * stride,
+            Span<byte> row = pixels.Slice((options.BottomFirst ? height - 1 - y : y) * stride,
                                           width * channels);
 
             if (channels == 4)
@@ -279,6 +279,8 @@ public sealed class GifDecoder : DecoderBase
         info = new ImageInfo
         {
             Format = ImageFormat.Gif,
+            // Transparency is all or nothing, which is straight alpha.
+            Alpha = AlphaMode.Straight,
             Width = width,
             Height = height,
             BitsPerChannel = 8,

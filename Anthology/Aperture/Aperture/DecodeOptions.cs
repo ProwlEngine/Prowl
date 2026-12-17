@@ -82,10 +82,36 @@ public sealed class DecodeOptions
     public int RowAlignment { get; set; } = 1;
 
     /// <summary>
-    /// Writes the bottom row of the image first, which is the order a lower left texture origin
-    /// wants. It costs nothing here, where flipping afterwards is a second pass over the image.
+    /// The order the decoder writes rows in. <see cref="RowOrder.BottomFirst"/> is the order a
+    /// lower left texture origin wants, and costs nothing here, where flipping afterwards is a
+    /// second pass over the image.
     /// </summary>
-    public bool FlipVertically { get; set; }
+    public RowOrder RowOrder { get; set; } = RowOrder.TopFirst;
+
+    /// <summary>Writes the bottom row of the image first. An alias for <see cref="RowOrder"/>.</summary>
+    [Obsolete("Use RowOrder = RowOrder.BottomFirst.")]
+    public bool FlipVertically
+    {
+        get => RowOrder == RowOrder.BottomFirst;
+        set => RowOrder = value ? RowOrder.BottomFirst : RowOrder.TopFirst;
+    }
+
+    /// <summary>
+    /// The colour space the decoded frames report, in place of what the file says. Null keeps the
+    /// file's own value. This only relabels: the decoded values are left exactly as they are, so a
+    /// normal map stored in an sRGB-tagged file can be read as linear without being bent by a
+    /// conversion.
+    /// </summary>
+    public ColorSpace? ColorSpace { get; set; }
+
+    /// <summary>
+    /// The alpha mode the decoded frames report, in place of what the file says. Null keeps the
+    /// file's own value. Like <see cref="ColorSpace"/>, this relabels and never converts.
+    /// </summary>
+    public AlphaMode? Alpha { get; set; }
+
+    /// <summary>Whether rows are written bottom first, for the decoders that do the flipping.</summary>
+    internal bool BottomFirst => RowOrder == RowOrder.BottomFirst;
 
     /// <summary>
     /// Rent pixel memory from the shared array pool rather than allocating it. This is what

@@ -3,22 +3,6 @@
 
 namespace Prowl.Aperture;
 
-/// <summary>How hard an encoder works to make the output small.</summary>
-public enum CompressionEffort
-{
-    /// <summary>No compression at all, for a file that is about to be thrown away.</summary>
-    None,
-
-    /// <summary>Compresses, but spends as little time as possible doing it.</summary>
-    Fastest,
-
-    /// <summary>The balance an encoder would pick if it were not asked.</summary>
-    Balanced,
-
-    /// <summary>Spends noticeably longer for a noticeably smaller file.</summary>
-    Smallest,
-}
-
 /// <summary>
 /// What an encoder should write. The shared settings live here and each format adds its own; a
 /// setting a format has no answer for is ignored rather than refused.
@@ -44,9 +28,10 @@ public sealed class EncodeOptions
     public PixelFormat? TargetPixelFormat { get; set; }
 
     /// <summary>
-    /// Reads the bottom row of the image first, for a caller whose pixels are held the way a
-    /// lower left texture origin wants them.
+    /// Writes the image upside down: the bottom row is written first. This applies on top of the
+    /// frame's <see cref="ImageFrame.RowOrder"/>, so it flips a bottom-first frame back to upside down.
     /// </summary>
+    [Obsolete("Create the image with a row order instead.")]
     public bool FlipVertically { get; set; }
 
     /// <summary>Settings only the PNG encoder reads.</summary>
@@ -58,7 +43,9 @@ public sealed class EncodeOptions
         Format = Format,
         Effort = Effort,
         TargetPixelFormat = TargetPixelFormat,
+#pragma warning disable CS0618 // FlipVertically is obsolete but must still be copied.
         FlipVertically = FlipVertically,
+#pragma warning restore CS0618
         Png = Png.Clone(),
     };
 }

@@ -480,7 +480,7 @@ public sealed class LightmapBakeService
             using Aperture.Image img = Aperture.Image.Load(abs, new DecodeOptions
             {
                 TargetPixelFormat = PixelFormat.Rgba8,
-                FlipVertically = true,
+                RowOrder = RowOrder.BottomFirst,
             });
 
             byte[] rgba = img.RootFrame.Pixels.ToArray();
@@ -599,15 +599,12 @@ public sealed class LightmapBakeService
 
     private static void WritePng(string absolutePath, byte[] rgba, int width, int height)
     {
-        using Aperture.Image img = Aperture.Image.FromPixels(rgba, width, height, PixelFormat.Rgba8);
+        using Aperture.Image img = Aperture.Image.FromPixels(rgba, width, height, PixelFormat.Rgba8,
+                                                             rowOrder: RowOrder.BottomFirst);
 
         // Photonic's atlas buffer is row-0-first (UV1 v=0 == row 0), but the texture import flips
         // on the way in. Pre-flip here so the two cancel and the sampled v matches the packed UV1.
         // Store raw bytes (linear RGBM); sampled linear and decoded in-shader.
-        img.Save(absolutePath, new EncodeOptions
-        {
-            Format = ImageFormat.Png,
-            FlipVertically = true,
-        });
+        img.Save(absolutePath, new EncodeOptions { Format = ImageFormat.Png });
     }
 }

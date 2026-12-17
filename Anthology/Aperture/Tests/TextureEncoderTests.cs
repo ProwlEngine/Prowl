@@ -48,7 +48,7 @@ public sealed class TextureEncoderTests
     public void Encode_Bc1_HasExpectedError()
     {
         // Arrange
-        var image = Image.Load(TestFiles.Dds("Rgba8.dds"));
+        var image = Image.Load(TestFiles.PolyHaven("Rgba8.dds"));
         ReadOnlySpan<byte> source = image.RootFrame.AsSpan<byte>();
 
         // Act
@@ -60,9 +60,9 @@ public sealed class TextureEncoderTests
         Assert.Equal(PixelFormat.Rgba8, image.PixelFormat);
 
         // Note: the error decreases with increasing quality, as expected.
-        Assert.Equal(650816224, SquaredError(source, fast));
-        Assert.Equal(650738558, SquaredError(source, balanced));
-        Assert.Equal(650729207, SquaredError(source, thorough));
+        Assert.Equal(29151575, SquaredError(source, fast));
+        Assert.Equal(29148612, SquaredError(source, balanced));
+        Assert.Equal(29148174, SquaredError(source, thorough));
     }
 
     [Fact]
@@ -302,7 +302,7 @@ public sealed class TextureEncoderTests
     [Fact]
     public void Encode_Bc7_ErrorDecreasesWithQuality()
     {
-        var image = Image.Load(TestFiles.Dds("Rgba8.dds"));
+        var image = Image.Load(TestFiles.PolyHaven("Rgba8.dds"));
         ReadOnlySpan<byte> source = image.RootFrame.AsSpan<byte>();
 
         byte[] fast = RoundTrip(source, image.Width, image.Height, TextureEncodeQuality.Fast, TextureFormat.Bc7Unorm);
@@ -310,9 +310,9 @@ public sealed class TextureEncoderTests
         byte[] thorough = RoundTrip(source, image.Width, image.Height, TextureEncodeQuality.Thorough, TextureFormat.Bc7Unorm);
 
         // Note: the error decreases with increasing quality, as expected.
-        Assert.Equal(1885700, SquaredError(source, fast));
-        Assert.Equal(1346155, SquaredError(source, balanced));
-        Assert.Equal(1328731, SquaredError(source, thorough));
+        Assert.Equal(60980, SquaredError(source, fast));
+        Assert.Equal(49917, SquaredError(source, balanced));
+        Assert.Equal(49755, SquaredError(source, thorough));
     }
 
     [Fact]

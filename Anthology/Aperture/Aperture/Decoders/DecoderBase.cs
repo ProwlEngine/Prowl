@@ -92,12 +92,46 @@ public abstract class DecoderBase : IImageDecoder
             image = turned;
         }
 
+        // What the pixels mean is settled once here, from the header and the caller's overrides,
+        // so every frame of every format reports it the same way.
+        if (image is not null)
+            image = WithPixelMeaning(image, options.ColorSpace ?? info.ColorSpace, options.Alpha ?? info.Alpha,
+                                     options.RowOrder);
+
         // Reading the ancillary blocks is the same work whatever came out of the pixels, so it
         // happens here rather than in each decoder, where one of them would eventually forget.
         if (options.ReadMetadata && image is not null)
             image.Metadata = ReadMetadata(data);
 
         return true;
+    }
+
+    /// <summary>
+    /// Labels every frame with the given pixel meaning and wraps them in an image that reports it
+    /// too. The frames move to the new image, so the old one is dropped rather than disposed.
+    /// </summary>
+    private static Image WithPixelMeaning(Image image, ColorSpace colorSpace, AlphaMode alpha, RowOrder rowOrder)
+    {
+        foreach (ImageFrame frame in image.Frames)
+        {
+            frame.ColorSpace = colorSpace;
+            frame.Alpha = alpha;
+            frame.RowOrder = rowOrder;
+        }
+
+        return new Image
+        {
+            Format = image.Format,
+            Width = image.Width,
+            Height = image.Height,
+            PixelFormat = image.PixelFormat,
+            ColorSpace = colorSpace,
+            Alpha = alpha,
+            RowOrder = rowOrder,
+            Frames = image.Frames,
+            Info = image.Info,
+            Metadata = image.Metadata,
+        };
     }
 
     /// <summary>

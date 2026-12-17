@@ -85,7 +85,7 @@ public sealed class TgaDecoder : DecoderBase
             }
 
             if (!TgaImageReader.TryDecode(data, header, surfaceChannels, surface, surfaceStride,
-                                          options.FlipVertically, out error))
+                                          options.BottomFirst, out error))
                 return false;
 
             if (!direct)

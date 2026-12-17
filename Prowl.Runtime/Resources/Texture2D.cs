@@ -313,7 +313,7 @@ public sealed class Texture2D : Texture, ISerializable
     {
         TargetPixelFormat = PixelFormat.Rgba8,
         // Image textures hold their bottom row first, so UV (0, 0) is the image's lower left as everywhere in Prowl
-        FlipVertically = true,
+        RowOrder = RowOrder.BottomFirst,
         RowAlignment = 4,
     };
 

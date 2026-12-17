@@ -286,7 +286,7 @@ public sealed class WebpDecoder : DecoderBase
 
         for (int y = 0; y < height; y++)
         {
-            int to = options.FlipVertically ? height - 1 - y : y;
+            int to = options.BottomFirst ? height - 1 - y : y;
             Span<byte> line = pixels.Slice(to * stride, width * pixelBytes);
             ReadOnlySpan<uint> source = canvas.AsSpan(y * width, width);
 
@@ -524,6 +524,8 @@ public sealed class WebpDecoder : DecoderBase
         info = new ImageInfo
         {
             Format = ImageFormat.Webp,
+            // WebP alpha is never premultiplied.
+            Alpha = AlphaMode.Straight,
             Width = width,
             Height = height,
             BitsPerChannel = 8,

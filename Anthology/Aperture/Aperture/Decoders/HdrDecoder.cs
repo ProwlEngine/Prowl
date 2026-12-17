@@ -78,7 +78,7 @@ public sealed class HdrDecoder : DecoderBase
             }
 
             if (!HdrImageReader.TryDecode(data, offset, info.Width, info.Height, bottomUp,
-                                          surface, surfaceStride, options.FlipVertically, out error))
+                                          surface, surfaceStride, options.BottomFirst, out error))
                 return false;
 
             if (!direct)
@@ -232,6 +232,8 @@ public sealed class HdrDecoder : DecoderBase
         info = new ImageInfo
         {
             Format = ImageFormat.Hdr,
+            // Radiance files hold linear light; the format has no alpha.
+            ColorSpace = ColorSpace.LinearSrgb,
             Width = width,
             Height = height,
             BitsPerChannel = 32,

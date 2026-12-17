@@ -28,6 +28,15 @@ internal ref struct JpegBitReader
     private byte _marker;
     private bool _sawEnd;
 
+    // Set when the segment ended because the data did, not because a marker closed it.
+    private bool _atEndOfData;
+
+    // Zero bits made up after the end of the data, which sit at the tail of the window.
+    private int _padding;
+
+    // Set once a read has needed more bits than the data held.
+    private bool _ranOut;
+
     public JpegBitReader(ReadOnlySpan<byte> data, int start)
     {
         _data = data;
@@ -36,6 +45,12 @@ internal ref struct JpegBitReader
 
     /// <summary>Offset of the 0xFF that ended the segment, or of the first unread byte.</summary>
     public readonly int Position => _position;
+
+    /// <summary>
+    /// Whether the scan has read past the end of the data, so part of it was decoded from made up
+    /// zeroes. Reading ahead into the window does not count; only bits actually consumed do.
+    /// </summary>
+    public readonly bool RanOutOfData => _ranOut || _padding > _count;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Fill()
@@ -80,18 +95,20 @@ internal ref struct JpegBitReader
     /// <summary>
     /// One byte of entropy data. 0xFF is written as 0xFF 0x00 inside a scan, and any other
     /// value after it is a marker, which ends the segment. Past that point the reader hands out
-    /// zeroes so a truncated file still produces the part of the image that did arrive.
+    /// zeroes so a truncated file still produces the part of the image that did arrive, and counts
+    /// those it makes up after the end of the data so <see cref="RanOutOfData"/> can tell.
     /// </summary>
     private byte NextByte()
     {
         if (_sawEnd)
-            return 0;
+            return Padding();
 
         int at = _position;
         if (at >= _data.Length)
         {
             _sawEnd = true;
-            return 0;
+            _atEndOfData = true;
+            return Padding();
         }
 
         byte value = _data[at];
@@ -109,7 +126,8 @@ internal ref struct JpegBitReader
         {
             _position = _data.Length;
             _sawEnd = true;
-            return 0;
+            _atEndOfData = true;
+            return Padding();
         }
 
         byte next = _data[probe];
@@ -122,6 +140,14 @@ internal ref struct JpegBitReader
         _marker = next;
         _position = probe - 1;
         _sawEnd = true;
+        return 0;
+    }
+
+    /// <summary>A zero byte for the window, counted when it stands in for data that never arrived.</summary>
+    private byte Padding()
+    {
+        if (_atEndOfData)
+            _padding += 8;
         return 0;
     }
 
@@ -195,6 +221,10 @@ internal ref struct JpegBitReader
     /// </summary>
     public bool TryRestart()
     {
+        // The window is about to be thrown away, so whatever it says about running out is kept.
+        _ranOut |= _padding > _count;
+        _padding = 0;
+        _atEndOfData = false;
         _bits = 0;
         _count = 0;
 
@@ -235,8 +265,10 @@ internal ref struct JpegBitReader
             return false;
         }
 
+        // A restart was due because blocks remain, and the data ended before it arrived.
         _position = _data.Length;
         _sawEnd = true;
+        _ranOut = true;
         return false;
     }
 }

@@ -11,7 +11,7 @@ public sealed partial class Image
     /// Wraps pixels a caller already holds, so they can be written or resized. The bytes are
     /// copied, so the source may be reused or freed straight afterwards.
     /// </summary>
-    /// <param name="pixels">The pixels, top row first unless <paramref name="stride"/> says otherwise.</param>
+    /// <param name="pixels">The pixels, in the order <paramref name="rowOrder"/> gives.</param>
     /// <param name="width">Width in pixels.</param>
     /// <param name="height">Height in pixels.</param>
     /// <param name="format">Layout of <paramref name="pixels"/>.</param>
@@ -22,8 +22,21 @@ public sealed partial class Image
     /// Whether the copy is rented from the pool, which is cheaper but has to be returned by
     /// <see cref="Dispose"/> before the caller lets go of any span taken from it.
     /// </param>
+    /// <param name="colorSpace">What the colour values in <paramref name="pixels"/> mean.</param>
+    /// <param name="alpha">How colour relates to alpha in <paramref name="pixels"/>.</param>
+    /// <param name="rowOrder">
+    /// Which row of the picture <paramref name="pixels"/> stores first. Encoders read it, so
+    /// pixels held bottom first, as a lower left texture origin holds them, are still written the
+    /// right way up.
+    /// </param>
+    /// <returns>A single-frame image holding a copy of the pixels.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The size or stride is impossible.</exception>
+    /// <exception cref="ArgumentException"><paramref name="pixels"/> is shorter than the geometry describes.</exception>
     public static Image FromPixels(ReadOnlySpan<byte> pixels, int width, int height, PixelFormat format,
-                                   int stride = 0, bool usePooledMemory = true)
+                                   int stride = 0, bool usePooledMemory = true,
+                                   ColorSpace colorSpace = ColorSpace.Unspecified,
+                                   AlphaMode alpha = AlphaMode.Unspecified,
+                                   RowOrder rowOrder = RowOrder.TopFirst)
     {
         if (width <= 0 || height <= 0)
             throw new ArgumentOutOfRangeException(nameof(width), "An image is at least one pixel each way.");
@@ -42,7 +55,12 @@ public sealed partial class Image
         byte[] buffer = usePooledMemory ? BufferPool.Bytes.Rent((int)total) : new byte[total];
         pixels[..(int)total].CopyTo(buffer);
 
-        ImageFrame frame = new(buffer, (int)total, width, height, stride, format, usePooledMemory);
+        ImageFrame frame = new(buffer, (int)total, width, height, stride, format, usePooledMemory)
+        {
+            ColorSpace = colorSpace,
+            Alpha = alpha,
+            RowOrder = rowOrder,
+        };
 
         return new Image
         {
@@ -50,12 +68,17 @@ public sealed partial class Image
             Width = width,
             Height = height,
             PixelFormat = format,
+            ColorSpace = colorSpace,
+            Alpha = alpha,
+            RowOrder = rowOrder,
             Frames = [frame],
             Info = new ImageInfo
             {
                 Format = ImageFormat.Unknown,
                 Width = width,
                 Height = height,
+                ColorSpace = colorSpace,
+                Alpha = alpha,
                 BitsPerChannel = format.BytesPerChannel() * 8,
                 Channels = format.ChannelCount(),
                 HasAlpha = format.HasAlpha(),
@@ -162,19 +185,32 @@ public sealed partial class Image
         return encoder.TryEncode(converted.RootFrame, options, destination, out error);
     }
 
-    /// <summary>Copies one frame into another layout, a row at a time.</summary>
+    /// <summary>
+    /// Copies one frame into another layout, a row at a time. Linear light narrowed to integer
+    /// channels is encoded with the sRGB curve, which is what the files those layouts are written
+    /// to are read as, rather than clipped and left looking dark.
+    /// </summary>
     private static Image Convert(ImageFrame frame, PixelFormat target)
     {
         int stride = frame.Width * target.BytesPerPixel();
         byte[] buffer = BufferPool.Bytes.Rent(stride * frame.Height);
 
+        ColorSpace targetSpace = frame.ColorSpace == ColorSpace.LinearSrgb && !target.IsFloatingPoint()
+            ? ColorSpace.Srgb
+            : frame.ColorSpace;
+
         for (int y = 0; y < frame.Height; y++)
         {
-            PixelConverter.ConvertRow(frame.GetRow(y), frame.PixelFormat,
-                                      buffer.AsSpan(y * stride, stride), target, frame.Width);
+            PixelConverter.ConvertRow(frame.GetRow(y), frame.PixelFormat, frame.ColorSpace,
+                                      buffer.AsSpan(y * stride, stride), target, targetSpace, frame.Width);
         }
 
-        ImageFrame result = new(buffer, stride * frame.Height, frame.Width, frame.Height, stride, target, true);
+        ImageFrame result = new(buffer, stride * frame.Height, frame.Width, frame.Height, stride, target, true)
+        {
+            ColorSpace = targetSpace,
+            Alpha = frame.Alpha,
+            RowOrder = frame.RowOrder,
+        };
 
         return new Image
         {
@@ -182,6 +218,9 @@ public sealed partial class Image
             Width = frame.Width,
             Height = frame.Height,
             PixelFormat = target,
+            ColorSpace = targetSpace,
+            Alpha = frame.Alpha,
+            RowOrder = frame.RowOrder,
             Frames = [result],
             Info = new ImageInfo
             {

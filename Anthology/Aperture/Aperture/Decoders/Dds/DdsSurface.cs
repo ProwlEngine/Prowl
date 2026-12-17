@@ -95,6 +95,12 @@ internal struct DdsSurface
     /// <summary>True where the alpha has already been multiplied into the colour it belongs to.</summary>
     public bool Premultiplied;
 
+    /// <summary>
+    /// The alpha mode the extended header declares in the low bits of its second flags word:
+    /// one straight, two premultiplied, three opaque, four custom, zero unknown.
+    /// </summary>
+    public uint AlphaModeField;
+
     /// <summary>Bits one channel occupies, for <see cref="DdsLayout.Components"/>.</summary>
     public int ComponentBits;
 
@@ -129,6 +135,32 @@ internal struct DdsSurface
     public readonly bool HasAlphaChannel => Layout == DdsLayout.Components
         ? ComponentCount == 4
         : HasAlpha;
+
+    /// <summary>
+    /// What the stored values mean. Only the format number says so: an <c>_SRGB</c> format is
+    /// sRGB and a floating point one is linear, while a plain <c>UNORM</c> format is used for colour
+    /// and data alike and so says nothing.
+    /// </summary>
+    public readonly ColorSpace ColorSpace
+    {
+        get
+        {
+            if (DxgiFormat is 29 or 72 or 75 or 78 or 91 or 93 or 99 ||
+                (DxgiFormat is >= 134 and <= 187 && ((DxgiFormat - 134) & 3) == 1))
+                return ColorSpace.Srgb;
+
+            if (Layout is DdsLayout.Bc6h or DdsLayout.PackedFloat or DdsLayout.SharedExponent ||
+                (Layout == DdsLayout.Components && Float))
+                return ColorSpace.LinearSrgb;
+
+            return ColorSpace.Unspecified;
+        }
+    }
+
+    /// <summary>How colour relates to alpha, from the DXT2 and DXT4 names or the extended header.</summary>
+    public readonly AlphaMode AlphaMode => Premultiplied || AlphaModeField == 2 ? AlphaMode.Premultiplied
+        : AlphaModeField == 1 ? AlphaMode.Straight
+        : AlphaMode.Unspecified;
 
     /// <summary>The layout a decode produces without losing channels or, except for video, precision.</summary>
     public readonly PixelFormat NearestFormat => Layout switch
@@ -339,6 +371,7 @@ internal struct DdsSurface
 
             uint dxgi = BinaryPrimitives.ReadUInt32LittleEndian(data[surface.DataOffset..]);
             uint arraySize = BinaryPrimitives.ReadUInt32LittleEndian(data[(surface.DataOffset + 12)..]);
+            surface.AlphaModeField = BinaryPrimitives.ReadUInt32LittleEndian(data[(surface.DataOffset + 16)..]) & 7;
 
             if (arraySize > 65536)
             {

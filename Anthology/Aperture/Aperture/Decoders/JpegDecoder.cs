@@ -96,7 +96,7 @@ public sealed class JpegDecoder : DecoderBase
             }
 
             if (!JpegImageReader.TryDecode(data, options, info, channels, surface, surfaceStride,
-                                           options.FlipVertically, out error))
+                                           options.BottomFirst, out error))
                 return false;
 
             if (!direct)
@@ -356,6 +356,8 @@ public sealed class JpegDecoder : DecoderBase
         info = new ImageInfo
         {
             Format = ImageFormat.Jpeg,
+            // JFIF defines its samples as sRGB.
+            ColorSpace = ColorSpace.Srgb,
             Width = width,
             Height = height,
             BitsPerChannel = precision,

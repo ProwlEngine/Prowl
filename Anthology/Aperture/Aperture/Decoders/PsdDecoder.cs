@@ -89,7 +89,7 @@ public sealed class PsdDecoder : DecoderBase
             }
 
             if (!PsdImageReader.TryDecode(data, composite, surfaceFormat, surface, surfaceStride,
-                                          options.FlipVertically, out error))
+                                          options.BottomFirst, out error))
                 return false;
 
             if (!direct)
