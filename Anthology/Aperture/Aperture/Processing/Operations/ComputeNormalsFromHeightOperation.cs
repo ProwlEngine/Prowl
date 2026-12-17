@@ -20,15 +20,20 @@ public enum EdgeMode
 /// The heights are read as stored, so the image cannot be labelled <see cref="ColorSpace.Srgb"/>; load it with
 /// <see cref="DecodeOptions.ColorSpace"/> set to <see cref="ColorSpace.LinearSrgb"/>.
 /// </summary>
-/// <param name="Strength">
-/// How steep the surface is: a height change of one across a texel tilts the normal as a slope of
-/// <paramref name="Strength"/>.
-/// </param>
-/// <param name="Smooth">Whether the slope is taken across three by three texels, rather than the nearest two.</param>
-/// <param name="Edges">What the slope reads beyond the edges of the image.</param>
-public sealed record ComputeNormalsFromHeightOperation(float Strength, bool Smooth = true, EdgeMode Edges = EdgeMode.Wrap)
-    : ImageOperation, ITransferOperation
+public sealed record ComputeNormalsFromHeightOperation : ImageOperation, ITransferOperation
 {
+    /// <summary>
+    /// How steep the surface is: a height change of one across a texel tilts the normal as a slope of
+    /// <see cref="Strength"/>.
+    /// </summary>
+    public required float Strength { get; init; }
+
+    /// <summary>Whether the slope is taken across three by three texels, rather than the nearest two.</summary>
+    public bool Smooth { get; init; } = true;
+
+    /// <summary>What the slope reads beyond the edges of the image.</summary>
+    public EdgeMode Edges { get; init; } = EdgeMode.Wrap;
+
     /// <summary>The same size, linear, opaque and holding normals.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
     {

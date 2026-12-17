@@ -29,11 +29,17 @@ public enum ResizeFilter
 /// Resamples the image to an exact size, which stretches it where the aspect ratio differs. Colour is filtered as
 /// light, and straight alpha weights the colour so transparent pixels do not darken the edges of visible ones.
 /// </summary>
-/// <param name="Width">The new width, at least one.</param>
-/// <param name="Height">The new height, at least one.</param>
-/// <param name="Filter">How each new pixel is computed.</param>
-public sealed record ResizeOperation(int Width, int Height, ResizeFilter Filter = ResizeFilter.Area) : ImageOperation, ITransferOperation
+public sealed record ResizeOperation : ImageOperation, ITransferOperation
 {
+    /// <summary>The new width, at least one.</summary>
+    public required int Width { get; init; }
+
+    /// <summary>The new height, at least one.</summary>
+    public required int Height { get; init; }
+
+    /// <summary>How each new pixel is computed.</summary>
+    public ResizeFilter Filter { get; init; } = ResizeFilter.Area;
+
     /// <summary>The new size; needs a known colour space and alpha mode.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
     {

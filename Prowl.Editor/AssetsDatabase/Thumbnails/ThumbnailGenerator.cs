@@ -370,9 +370,9 @@ public static class ThumbnailGenerator
         // Resizing weights colour by straight alpha, so the colour of transparent pixels doesn't bleed into the edges.
         using Image fitted = ImageProcessor.Run(source,
         [
-            new ConvertColorSpaceOperation(ColorSpace.Srgb),
-            new ResizeOperation(width, height, ResizeFilter.Box),
-            new ConvertPixelFormatOperation(PixelFormat.Rgba8),
+            new ConvertColorSpaceOperation { ColorSpace = ColorSpace.Srgb },
+            new ResizeOperation { Width = width, Height = height, Filter = ResizeFilter.Box },
+            new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 },
         ]);
         Premultiply(fitted.RootFrame);
 

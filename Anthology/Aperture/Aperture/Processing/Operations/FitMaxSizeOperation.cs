@@ -8,10 +8,14 @@ namespace Prowl.Aperture.Processing;
 /// halved and rounded down, as mip sizes are, until both fit. The result is one resample to that size, so every source
 /// pixel counts even at odd sizes. An image that already fits is unchanged.
 /// </summary>
-/// <param name="MaxSize">The largest width or height to allow, at least one.</param>
-/// <param name="Filter">How each new pixel is computed.</param>
-public sealed record FitMaxSizeOperation(int MaxSize, ResizeFilter Filter = ResizeFilter.Area) : ImageOperation, ITransferOperation
+public sealed record FitMaxSizeOperation : ImageOperation, ITransferOperation
 {
+    /// <summary>The largest width or height to allow, at least one.</summary>
+    public required int MaxSize { get; init; }
+
+    /// <summary>How each new pixel is computed.</summary>
+    public ResizeFilter Filter { get; init; } = ResizeFilter.Area;
+
     /// <summary>The size after halving; needs a known colour space and alpha mode.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
     {

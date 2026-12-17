@@ -356,10 +356,10 @@ public sealed class Texture2D : Texture, ISerializable
         using Aperture.Image source = Aperture.Image.FromPixels(root.Pixels, root.Width, root.Height, root.PixelFormat,
             root.Stride, colorSpace: meaning, alpha: root.Alpha, rowOrder: root.RowOrder);
 
-        List<ImageOperation> operations = [new ConvertColorSpaceOperation(stored)];
+        List<ImageOperation> operations = [new ConvertColorSpaceOperation { ColorSpace = stored }];
         if (compressed && mipmaps)
             operations.Add(new BuildMipChainOperation());
-        operations.Add(new ConvertPixelFormatOperation(PixelFormat.Rgba8));
+        operations.Add(new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 });
         using Aperture.Image result = ImageProcessor.Run(source, operations);
 
         if (!compressed)

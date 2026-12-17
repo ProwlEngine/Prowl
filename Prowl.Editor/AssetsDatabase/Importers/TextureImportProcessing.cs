@@ -52,8 +52,8 @@ public static class TextureImportProcessing
     {
         List<ImageOperation> operations =
         [
-            new ConvertColorSpaceOperation(IsColour(settings) ? ColorSpace.Srgb : ColorSpace.LinearSrgb),
-            new ConvertAlphaModeOperation(AlphaMode.Straight),
+            new ConvertColorSpaceOperation { ColorSpace = IsColour(settings) ? ColorSpace.Srgb : ColorSpace.LinearSrgb },
+            new ConvertAlphaModeOperation { Alpha = AlphaMode.Straight },
         ];
         bool dilate = false;
 
@@ -63,17 +63,16 @@ public static class TextureImportProcessing
                 if (settings.CreateFromGrayscale)
                 {
                     // The old importer scaled bumpiness by 16 and tiled at the edges.
-                    operations.Add(new ComputeNormalsFromHeightOperation(settings.Bumpiness * 16f,
-                        settings.BumpFiltering == NormalMapFiltering.Smooth, EdgeMode.Wrap));
+                    operations.Add(new ComputeNormalsFromHeightOperation { Strength = settings.Bumpiness * 16f, Smooth = settings.BumpFiltering == NormalMapFiltering.Smooth, Edges = EdgeMode.Wrap });
                 }
 
                 if (settings.FlipGreen)
-                    operations.Add(new MixChannelsOperation(ChannelMatrix.InvertGreen));
-                operations.Add(new MixChannelsOperation(ChannelMatrix.OpaqueAlpha));
+                    operations.Add(new MixChannelsOperation { Matrix = ChannelMatrix.InvertGreen });
+                operations.Add(new MixChannelsOperation { Matrix = ChannelMatrix.OpaqueAlpha });
                 break;
 
             case TextureImportType.SingleChannel:
-                operations.Add(new MixChannelsOperation(ChannelMatrix.RedFrom(settings.Channel == TextureChannel.Alpha ? 3 : 0)));
+                operations.Add(new MixChannelsOperation { Matrix = ChannelMatrix.RedFrom(settings.Channel == TextureChannel.Alpha ? 3 : 0) });
                 break;
 
             case TextureImportType.LookupTable:
@@ -82,7 +81,7 @@ public static class TextureImportProcessing
 
             default:
                 if (settings.AlphaSource == TextureAlphaSource.None)
-                    operations.Add(new MixChannelsOperation(ChannelMatrix.OpaqueAlpha));
+                    operations.Add(new MixChannelsOperation { Matrix = ChannelMatrix.OpaqueAlpha });
                 else if (settings.AlphaSource == TextureAlphaSource.FromGrayscale)
                     operations.Add(new ComputeAlphaFromLuminanceOperation());
                 dilate = settings.AlphaIsTransparency;
@@ -90,16 +89,16 @@ public static class TextureImportProcessing
         }
 
         if (settings.Type is not (TextureImportType.LookupTable or TextureImportType.Lightmap))
-            operations.Add(new FitMaxSizeOperation(settings.MaxSize));
+            operations.Add(new FitMaxSizeOperation { MaxSize = settings.MaxSize });
         // After the resize, which leaves fully transparent areas black.
         if (dilate)
             operations.Add(new DilateTransparentOperation());
         if (settings.Type == TextureImportType.NormalMap)
             operations.Add(new RenormalizeOperation());
         if (settings.Mipmaps)
-            operations.Add(new BuildMipChainOperation(CoverageCutoff: settings.PreserveCoverage ? settings.AlphaCutoff : null));
+            operations.Add(new BuildMipChainOperation { CoverageCutoff = settings.PreserveCoverage ? settings.AlphaCutoff : null });
 
-        operations.Add(new ConvertPixelFormatOperation(storage));
+        operations.Add(new ConvertPixelFormatOperation { Format = storage });
         return operations;
     }
 

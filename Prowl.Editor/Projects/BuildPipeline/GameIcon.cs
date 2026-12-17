@@ -238,7 +238,7 @@ public static class GameIcon
         using Aperture.Image image = Aperture.Image.FromPixels(pixels, width, height, PixelFormat.Rgba8,
             colorSpace: ColorSpace.Srgb, alpha: AlphaMode.Straight);
         using Aperture.Image resized = ImageProcessor.Run(image,
-            [new ResizeOperation(size, size), new ConvertPixelFormatOperation(PixelFormat.Rgba8)]);
+            [new ResizeOperation { Width = size, Height = size }, new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 }]);
 
         byte[] result = new byte[size * size * 4];
         resized.RootFrame.CopyTo(result, size * 4);

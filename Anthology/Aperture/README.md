@@ -190,9 +190,9 @@ using Image source = Image.Load("bricks.png");
 
 using Image texture = ImageProcessor.Run(source,
 [
-    new FitMaxSizeOperation(1024),                        // no side larger than 1024
-    new BuildMipChainOperation(CoverageCutoff: 0.5f),     // every level down to 1x1, keeping alpha-test coverage
-    new ConvertPixelFormatOperation(PixelFormat.Rgba8),   // stored as eight bit RGBA, every level included
+    new FitMaxSizeOperation { MaxSize = 1024 },                   // no side larger than 1024
+    new BuildMipChainOperation { CoverageCutoff = 0.5f },         // every level down to 1x1, keeping alpha-test coverage
+    new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 }, // stored as eight bit RGBA, every level included
 ]);
 
 foreach (ImageFrame level in texture.Frames)

@@ -9,9 +9,11 @@ namespace Prowl.Aperture.Processing;
 /// format lacks are dropped. Without one, the result is stored in the source's own format, which must be able to hold
 /// every channel the operations leave holding data.
 /// </summary>
-/// <param name="Format">The pixel format to store.</param>
-public sealed record ConvertPixelFormatOperation(PixelFormat Format) : ImageOperation
+public sealed record ConvertPixelFormatOperation : ImageOperation
 {
+    /// <summary>The pixel format to store.</summary>
+    public required PixelFormat Format { get; init; }
+
     /// <summary>The input unchanged; the format must be a real pixel format.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
     {

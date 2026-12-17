@@ -10,9 +10,11 @@ namespace Prowl.Aperture.Processing;
 /// <see cref="ColorSpace.Srgb"/>; load it with <see cref="DecodeOptions.ColorSpace"/> set to
 /// <see cref="ColorSpace.LinearSrgb"/>.
 /// </summary>
-/// <param name="Encoding">How the normal is stored in the channels.</param>
-public sealed record RenormalizeOperation(NormalEncoding Encoding = NormalEncoding.Unsigned) : ImageOperation, IInPlaceOperation
+public sealed record RenormalizeOperation : ImageOperation, IInPlaceOperation
 {
+    /// <summary>How the normal is stored in the channels.</summary>
+    public NormalEncoding Encoding { get; init; } = NormalEncoding.Unsigned;
+
     /// <summary>Labels the result linear, and as holding normals, since it holds vectors rather than colour.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
     {

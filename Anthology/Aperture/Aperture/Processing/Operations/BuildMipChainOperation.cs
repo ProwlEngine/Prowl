@@ -23,13 +23,17 @@ public enum MipmapFilter
 /// <see cref="ComputeNormalsFromHeightOperation"/> ran earlier in the pipeline, each level after the first is renormalized
 /// too, since averaging shortens normals.
 /// </summary>
-/// <param name="Filter">How each level is filtered from the one above it.</param>
-/// <param name="CoverageCutoff">
-/// An alpha test threshold, from zero to one, whose coverage every level keeps by scaling its alpha, or <c>null</c> to
-/// leave alpha as averaged. Needs straight alpha.
-/// </param>
-public sealed record BuildMipChainOperation(MipmapFilter Filter = MipmapFilter.Box, float? CoverageCutoff = null) : ImageOperation
+public sealed record BuildMipChainOperation : ImageOperation
 {
+    /// <summary>How each level is filtered from the one above it.</summary>
+    public MipmapFilter Filter { get; init; } = MipmapFilter.Box;
+
+    /// <summary>
+    /// An alpha test threshold, from zero to one, whose coverage every level keeps by scaling its alpha, or <c>null</c> to
+    /// leave alpha as averaged. Needs straight alpha.
+    /// </summary>
+    public float? CoverageCutoff { get; init; }
+
     /// <summary>
     /// The first level, which is the input's size and meaning. Needs a known colour space, and straight alpha to keep
     /// coverage.

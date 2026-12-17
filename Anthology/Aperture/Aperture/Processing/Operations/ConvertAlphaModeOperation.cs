@@ -11,9 +11,11 @@ namespace Prowl.Aperture.Processing;
 /// the source does not, set <see cref="DecodeOptions.Alpha"/> instead; to have it converted as it is decoded, set
 /// <see cref="DecodeOptions.TargetAlpha"/>.
 /// </summary>
-/// <param name="Alpha">The alpha mode to convert to. Cannot be <see cref="AlphaMode.Unspecified"/>.</param>
-public sealed record ConvertAlphaModeOperation(AlphaMode Alpha) : ImageOperation, IInPlaceOperation
+public sealed record ConvertAlphaModeOperation : ImageOperation, IInPlaceOperation
 {
+    /// <summary>The alpha mode to convert to. Cannot be <see cref="AlphaMode.Unspecified"/>.</summary>
+    public required AlphaMode Alpha { get; init; }
+
     /// <summary>The new alpha mode; needs a known one to convert from when the image has alpha.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
     {

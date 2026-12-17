@@ -8,9 +8,11 @@ namespace Prowl.Aperture.Processing;
 /// colour space, and operations after this one see it. To say what an image's values mean when the source does not,
 /// set <see cref="DecodeOptions.ColorSpace"/> instead.
 /// </summary>
-/// <param name="ColorSpace">The colour space to convert to. Cannot be <see cref="ColorSpace.Unspecified"/>.</param>
-public sealed record ConvertColorSpaceOperation(ColorSpace ColorSpace) : ImageOperation, IInPlaceOperation
+public sealed record ConvertColorSpaceOperation : ImageOperation, IInPlaceOperation
 {
+    /// <summary>The colour space to convert to. Cannot be <see cref="ColorSpace.Unspecified"/>.</summary>
+    public required ColorSpace ColorSpace { get; init; }
+
     /// <summary>The new colour space; needs a known one to convert from.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
     {

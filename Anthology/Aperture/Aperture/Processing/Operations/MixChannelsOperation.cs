@@ -11,8 +11,6 @@ namespace Prowl.Aperture.Processing;
 /// <c>i</c> of <see cref="Matrix"/> with the input channels, plus component <c>i</c> of <see cref="Offset"/>. Colour is
 /// mixed as linear values, after the sRGB curve is removed.
 /// </summary>
-/// <param name="Matrix">The weights: row one gives red, row two green, row three blue and row four alpha.</param>
-/// <param name="Offset">What is added to each output channel, red first.</param>
 public readonly record struct ChannelMatrix(Matrix4x4 Matrix, Vector4 Offset)
 {
     /// <summary>Leaves every channel as it is.</summary>
@@ -59,9 +57,11 @@ public readonly record struct ChannelMatrix(Matrix4x4 Matrix, Vector4 Offset)
 /// and moving a channel into red; see the presets on <see cref="ChannelMatrix"/>. A mix that
 /// gives a grey image colour, or an opaque one alpha, needs a <see cref="ConvertPixelFormatOperation"/> to store the result.
 /// </summary>
-/// <param name="Matrix">The mix to apply.</param>
-public sealed record MixChannelsOperation(ChannelMatrix Matrix) : ImageOperation, IInPlaceOperation
+public sealed record MixChannelsOperation : ImageOperation, IInPlaceOperation
 {
+    /// <summary>The mix to apply.</summary>
+    public required ChannelMatrix Matrix { get; init; }
+
     /// <summary>
     /// The same size and meaning, with colour where the mix can give red, green and blue different values, and alpha
     /// where it can give anything other than opaque, for the input it is given.

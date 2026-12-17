@@ -12,9 +12,11 @@ namespace Prowl.Aperture.Processing;
 /// straight alpha, since premultiplied transparent pixels are black by definition; convert it with an
 /// <see cref="ConvertAlphaModeOperation"/> first.
 /// </summary>
-/// <param name="MaxPasses">How many rings to fill from the visible pixels before falling back to the average.</param>
-public sealed record DilateTransparentOperation(int MaxPasses = 16) : ImageOperation, ITransferOperation
+public sealed record DilateTransparentOperation : ImageOperation, ITransferOperation
 {
+    /// <summary>How many rings to fill from the visible pixels before falling back to the average.</summary>
+    public int MaxPasses { get; init; } = 16;
+
     /// <summary>The same size and meaning; needs straight alpha.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
     {
