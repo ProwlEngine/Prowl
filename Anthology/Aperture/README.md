@@ -159,6 +159,54 @@ using Image upright = Image.Load(bytes, new DecodeOptions { ApplyExifOrientation
 It is off by default because a quarter turn trades the width for the height, and a caller who has
 already sized a buffer from `Image.Identify` should be the one to ask for that.
 
+## Processing
+
+`ImageProcessing.Run` turns a decoded image into a new one by running a list of operations on it:
+resizing, mip chains, channel mixing, normal maps and the like. The source is left untouched, and
+the result is a new `Image` for you to dispose.
+
+```csharp
+using Prowl.Aperture;
+using Prowl.Aperture.Processing;
+
+using Image source = Image.Load("bricks.png");
+
+using Image texture = ImageProcessing.Run(source,
+[
+    new FitMaxSizeOperation(1024),                 // no side larger than 1024
+    new BuildMipChainOperation(CoverageCutoff: 0.5f),   // every level down to 1x1, keeping alpha-test coverage
+    new PixelFormatOperation(PixelFormat.Rgba8),   // stored as eight bit RGBA, every level included
+]);
+
+foreach (ImageFrame level in texture.Frames)
+    Upload(level.MipLevel, level.Width, level.Height, level.Pixels);
+```
+
+The operations run in order on every surface of the image, so each array slice or cube face is
+processed on its own. With a mip chain, the frames come back surface by surface, level zero first.
+Mips already in the source are dropped, and animated images are refused.
+
+The list of operations:
+
+| Operation | What it does |
+| --------- | ------------ |
+| `ResizeOperation` | Resamples to an exact size, with an area, box or Lanczos filter |
+| `FitMaxSizeOperation` | Shrinks until neither side exceeds a limit, to the sizes a mip chain would have |
+| `ChannelMixOperation` | Rewrites each pixel through a 4x4 matrix and an offset; `ChannelMatrix` has presets such as `InvertGreen` and `OpaqueAlpha` |
+| `ColorSpaceOperation` | Converts to another colour space, keeping the light each pixel represents |
+| `NormalsFromHeightOperation` | Builds a tangent space normal map from a height map |
+| `RenormalizeOperation` | Rebuilds each pixel of a normal map at unit length |
+| `DilateTransparentOperation` | Spreads the colour of visible pixels into invisible ones, so filtering does not pull in stray colour |
+| `BuildMipChainOperation` | Builds a full mip chain, with a box or Lanczos filter, optionally keeping alpha-test coverage |
+| `PixelFormatOperation` | Stores the result in a chosen pixel format |
+
+There are some ordering restrictions: `BuildMipChainOperation` and `PixelFormatOperation` must come last,
+in that order. Without a `PixelFormatOperation` the result is stored in the source's own format. Most
+processing happens in floating-point linear color space, though some basic operations are special-cased.
+
+Every operation is checked before any pixel is touched, so a pipeline that cannot run throws straight
+away rather than halfway through a large image.
+
 ## Performance
 
 Measured against ImageSharp and against ImageMagick through Magick.NET, all three asked for the
@@ -222,7 +270,7 @@ Aperture is safe to use from several threads at once, as long as concurrent call
 
 **Safe to call concurrently**
 
-- All public static methods: `Image.Load`, `TryLoad`, `Identify`, `DetectFormat` and `FromPixels`, and the `TextureEncoder`, `TextureDecoder`, `PixelConverter`, `FormatDetector` and `TextureData` statics. The built-in decoders and encoders keep no state between calls.
+- All public static methods: `Image.Load`, `TryLoad`, `Identify`, `DetectFormat` and `FromPixels`, and the `TextureEncoder`, `TextureDecoder`, `PixelConverter`, `FormatDetector`, `TextureData` and `ImageProcessing` statics. The built-in decoders and encoders keep no state between calls.
 - `ImageDecoderRegistry` and `ImageEncoderRegistry`, including `Register` and `Unregister` while other threads are loading. A load that has already looked up its decoder finishes with that one.
 - Reading, saving or encoding the same `Image` from any number of threads, as long as none of them writes to its pixels or disposes it.
 

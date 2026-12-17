@@ -1,0 +1,51 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+namespace Prowl.Aperture.Processing;
+
+/// <summary>How <see cref="BuildMipChainOperation"/> filters each mip level from the one above it.</summary>
+public enum MipmapFilter
+{
+    /// <summary>Each texel averages the two by two texels above it, as light when the image is sRGB.</summary>
+    Box,
+
+    /// <summary>
+    /// Each level is resampled from the one above it with <see cref="ResizeFilter.Lanczos"/>, as light when the image
+    /// is sRGB, which keeps the smaller levels sharper than a box does.
+    /// </summary>
+    Lanczos,
+}
+
+/// <summary>
+/// Builds a full mip chain from the image, down to one pixel, each level filtered from the one above it. It must be
+/// the last operation in a pipeline. Mips already in the source are dropped whether or not a pipeline has one.
+/// When the image holds normals, because a <see cref="RenormalizeOperation"/> or
+/// <see cref="NormalsFromHeightOperation"/> ran earlier in the pipeline, each level after the first is renormalized
+/// too, since averaging shortens normals.
+/// </summary>
+/// <param name="Filter">How each level is filtered from the one above it.</param>
+/// <param name="CoverageCutoff">
+/// An alpha test threshold, from zero to one, whose coverage every level keeps by scaling its alpha, or <c>null</c> to
+/// leave alpha as averaged. Needs straight alpha.
+/// </param>
+public sealed record BuildMipChainOperation(MipmapFilter Filter = MipmapFilter.Box, float? CoverageCutoff = null) : ImageOperation
+{
+    /// <summary>
+    /// The first level, which is the input's size and meaning. Needs a known colour space, and straight alpha to keep
+    /// coverage.
+    /// </summary>
+    internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
+    {
+        input.RequireColorSpace("Building a mip chain");
+
+        if (CoverageCutoff is float cutoff)
+        {
+            if (!(cutoff is >= 0f and <= 1f))
+                throw new ArgumentOutOfRangeException(nameof(CoverageCutoff), cutoff, "The coverage cutoff is between zero and one.");
+            if (input.Alpha != AlphaMode.Straight)
+                throw new InvalidOperationException("Keeping alpha coverage scales alpha alone, so it needs straight alpha.");
+        }
+
+        return input;
+    }
+}
