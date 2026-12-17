@@ -4,8 +4,8 @@
 namespace Prowl.Aperture.Processing;
 
 /// <summary>
-/// One step of the work <see cref="ImageProcessing.Run(Image, IEnumerable{ImageOperation})"/> does to an image. Operations are data: records with value equality, which
-/// <see cref="ImageProcessing"/> plans and runs. Only Aperture defines them.
+/// One step of the work <see cref="ImageProcessor.Run(Image, IEnumerable{ImageOperation})"/> does to an image. Operations are data: records with value equality, which
+/// <see cref="ImageProcessor"/> plans and runs. Only Aperture defines them.
 /// </summary>
 public abstract record ImageOperation
 {

@@ -6,7 +6,7 @@ using Prowl.Aperture.Processing;
 namespace Prowl.Aperture.Tests;
 
 /// <summary>What each operation and the mip chain do, and the checks the pipeline makes before it runs.</summary>
-public class ImageProcessingTests
+public class ImageProcessorTests
 {
     // ---- Resize ------------------------------------------------------------------------
 
@@ -112,21 +112,21 @@ public class ImageProcessingTests
     public void Resize_RefusesAnEmptyTarget()
     {
         using Image image = Rgba8(new byte[16], 2, 2, ColorSpace.Srgb);
-        Assert.Throws<ArgumentOutOfRangeException>(() => ImageProcessing.Run(image, [new ResizeOperation(0, 1)]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImageProcessor.Run(image, [new ResizeOperation(0, 1)]));
     }
 
     [Fact]
     public void Resize_RefusesAnUnknownColorSpace()
     {
         using Image image = Rgba8(new byte[16], 2, 2, ColorSpace.Unspecified);
-        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(image, [new ResizeOperation(1, 1)]));
+        Assert.Throws<InvalidOperationException>(() => ImageProcessor.Run(image, [new ResizeOperation(1, 1)]));
     }
 
     [Fact]
     public void Resize_RefusesAnUnknownAlphaMode()
     {
         using Image image = Image.FromPixels(new byte[16], 2, 2, PixelFormat.Rgba8, colorSpace: ColorSpace.Srgb);
-        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(image, [new ResizeOperation(1, 1)]));
+        Assert.Throws<InvalidOperationException>(() => ImageProcessor.Run(image, [new ResizeOperation(1, 1)]));
     }
 
     // ---- Fit max size ------------------------------------------------------------------
@@ -135,7 +135,7 @@ public class ImageProcessingTests
     public void FitMaxSize_HalvesUntilBothSidesFit()
     {
         using Image image = Rgba8(new byte[100 * 30 * 4], 100, 30, ColorSpace.LinearSrgb);
-        using Image fitted = ImageProcessing.Run(image, [new FitMaxSizeOperation(32)]);
+        using Image fitted = ImageProcessor.Run(image, [new FitMaxSizeOperation(32)]);
 
         Assert.Equal((25, 7), (fitted.Width, fitted.Height));
     }
@@ -196,7 +196,7 @@ public class ImageProcessingTests
         using Image image = Image.FromPixels(System.Runtime.InteropServices.MemoryMarshal.AsBytes(step.AsSpan()), 4, 1,
             PixelFormat.RgbaF32, colorSpace: ColorSpace.LinearSrgb, alpha: AlphaMode.Premultiplied);
 
-        using Image result = ImageProcessing.Run(image, [new ResizeOperation(32, 1, ResizeFilter.Lanczos)]);
+        using Image result = ImageProcessor.Run(image, [new ResizeOperation(32, 1, ResizeFilter.Lanczos)]);
 
         float[] pixels = result.RootFrame.AsSpan<float>().ToArray();
         for (int i = 0; i < pixels.Length; i += 4)
@@ -212,7 +212,7 @@ public class ImageProcessingTests
     public void Lanczos_FitsToAMaximumSize()
     {
         using Image image = Rgba8(Pattern(100, 30, seed: 7), 100, 30, ColorSpace.Srgb);
-        using Image fitted = ImageProcessing.Run(image, [new FitMaxSizeOperation(32, ResizeFilter.Lanczos)]);
+        using Image fitted = ImageProcessor.Run(image, [new FitMaxSizeOperation(32, ResizeFilter.Lanczos)]);
 
         Assert.Equal((25, 7), (fitted.Width, fitted.Height));
     }
@@ -288,7 +288,7 @@ public class ImageProcessingTests
         using Image image = Image.FromPixels(System.Runtime.InteropServices.MemoryMarshal.AsBytes(normals.AsSpan()), 2, 2,
             PixelFormat.RgbaF32, colorSpace: ColorSpace.LinearSrgb, alpha: AlphaMode.Straight);
 
-        using Image result = ImageProcessing.Run(image,
+        using Image result = ImageProcessor.Run(image,
             [new RenormalizeOperation(NormalEncoding.Signed), new BuildMipChainOperation()]);
 
         Span<float> top = result.Frames[1].AsSpan<float>();
@@ -301,7 +301,7 @@ public class ImageProcessingTests
         byte[] pixels = Filled(8, 8, (x, y) => [(byte)((x * x * 4) + (y * 9)), 0, 0, 255]);
         using Image image = Rgba8(pixels, 8, 8, ColorSpace.LinearSrgb);
 
-        using Image result = ImageProcessing.Run(image, [new ComputeNormalsFromHeightOperation(16f), new BuildMipChainOperation(), new ConvertPixelFormatOperation(PixelFormat.RgbaF32)]);
+        using Image result = ImageProcessor.Run(image, [new ComputeNormalsFromHeightOperation(16f), new BuildMipChainOperation(), new ConvertPixelFormatOperation(PixelFormat.RgbaF32)]);
 
         foreach (ImageFrame frame in result.Frames)
         {
@@ -326,7 +326,7 @@ public class ImageProcessingTests
 
         using Image image = Image.FromPixels(pixels, 8, 8, PixelFormat.Rgba8,
             colorSpace: ColorSpace.LinearSrgb, alpha: AlphaMode.Straight, rowOrder: rowOrder);
-        using Image normals = ImageProcessing.Run(image, [new ComputeNormalsFromHeightOperation(8f), Store8]);
+        using Image normals = ImageProcessor.Run(image, [new ComputeNormalsFromHeightOperation(8f), Store8]);
         byte[] result = normals.RootFrame.Pixels.ToArray();
 
         int middle = ((4 * 8) + 4) * 4;
@@ -342,7 +342,7 @@ public class ImageProcessingTests
         byte[] flat = Filled(1, 1, (_, _) => [128, 128, 0, 77]);
 
         using Image image = Rgba8(flat, 1, 1, ColorSpace.Unspecified);
-        using Image result = ImageProcessing.Run(image, [new RenormalizeOperation(), Store8]);
+        using Image result = ImageProcessor.Run(image, [new RenormalizeOperation(), Store8]);
 
         Assert.Equal(ColorSpace.LinearSrgb, result.ColorSpace);
         Assert.Equal(255, result.RootFrame.Pixels[2]);
@@ -409,7 +409,7 @@ public class ImageProcessingTests
     public void Mips_RefuseAnUnknownColorSpace()
     {
         using Image image = Rgba8(new byte[16], 2, 2, ColorSpace.Unspecified);
-        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(image, [new BuildMipChainOperation()]));
+        Assert.Throws<InvalidOperationException>(() => ImageProcessor.Run(image, [new BuildMipChainOperation()]));
     }
 
     [Fact]
@@ -417,17 +417,17 @@ public class ImageProcessingTests
     {
         using Image image = Rgba8(new byte[16], 2, 2, ColorSpace.Srgb);
         Assert.Throws<ArgumentException>(() =>
-            ImageProcessing.Run(image, [new BuildMipChainOperation(), new MixChannelsOperation(ChannelMatrix.OpaqueAlpha)]));
-        Assert.Throws<ArgumentException>(() => ImageProcessing.Run(image, [new BuildMipChainOperation(), new BuildMipChainOperation()]));
+            ImageProcessor.Run(image, [new BuildMipChainOperation(), new MixChannelsOperation(ChannelMatrix.OpaqueAlpha)]));
+        Assert.Throws<ArgumentException>(() => ImageProcessor.Run(image, [new BuildMipChainOperation(), new BuildMipChainOperation()]));
     }
 
     [Fact]
     public void Format_MustComeLast()
     {
         using Image image = Rgba8(new byte[16], 2, 2, ColorSpace.Srgb);
-        Assert.Throws<ArgumentException>(() => ImageProcessing.Run(image, [Store8, new BuildMipChainOperation()]));
-        Assert.Throws<ArgumentException>(() => ImageProcessing.Run(image, [Store8, Identity]));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ImageProcessing.Run(image, [new ConvertPixelFormatOperation(PixelFormat.Unknown)]));
+        Assert.Throws<ArgumentException>(() => ImageProcessor.Run(image, [Store8, new BuildMipChainOperation()]));
+        Assert.Throws<ArgumentException>(() => ImageProcessor.Run(image, [Store8, Identity]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImageProcessor.Run(image, [new ConvertPixelFormatOperation(PixelFormat.Unknown)]));
     }
 
     [Fact]
@@ -435,7 +435,7 @@ public class ImageProcessingTests
     {
         using Image image = Rgba8(Pattern(8, 4, seed: 5), 8, 4, ColorSpace.Srgb);
 
-        using Image result = ImageProcessing.Run(image,
+        using Image result = ImageProcessor.Run(image,
             [new BuildMipChainOperation(), new ConvertPixelFormatOperation(PixelFormat.Rgba16)]);
 
         Assert.Equal(PixelFormat.Rgba16, result.PixelFormat);
@@ -448,7 +448,7 @@ public class ImageProcessingTests
     {
         using Image image = Image.FromPixels(Pattern(8, 4, seed: 2), 8, 4, PixelFormat.Rgba8,
             colorSpace: ColorSpace.Srgb, alpha: AlphaMode.Straight, rowOrder: RowOrder.BottomFirst);
-        using Image result = ImageProcessing.Run(image, [new BuildMipChainOperation()]);
+        using Image result = ImageProcessor.Run(image, [new BuildMipChainOperation()]);
 
         Assert.Equal(PixelFormat.Rgba8, result.PixelFormat);
         Assert.Equal(4, result.Info.MipmapCount);
@@ -476,8 +476,8 @@ public class ImageProcessingTests
             foreach (BuildMipChainOperation mips in new[] { new BuildMipChainOperation(), new BuildMipChainOperation(CoverageCutoff: 0.5f) })
             {
                 using Image image = Image.FromPixels(pixels, 37, 23, format, colorSpace: colorSpace, alpha: AlphaMode.Straight);
-                using Image fast = ImageProcessing.Run(image, [mips]);
-                using Image slow = ImageProcessing.Run(image, [Identity, mips, new ConvertPixelFormatOperation(format)]);
+                using Image fast = ImageProcessor.Run(image, [mips]);
+                using Image slow = ImageProcessor.Run(image, [Identity, mips, new ConvertPixelFormatOperation(format)]);
 
                 Assert.Equal(slow.Frames.Count, fast.Frames.Count);
                 for (int level = 0; level < fast.Frames.Count; level++)
@@ -494,8 +494,8 @@ public class ImageProcessingTests
         BuildMipChainOperation mips = new();
 
         using Image image = Rgba8(pixels, 37, 23, ColorSpace.LinearSrgb);
-        using Image fast = ImageProcessing.Run(image, [renormalize, mips]);
-        using Image slow = ImageProcessing.Run(image, [Identity, renormalize, mips, Store8]);
+        using Image fast = ImageProcessor.Run(image, [renormalize, mips]);
+        using Image slow = ImageProcessor.Run(image, [Identity, renormalize, mips, Store8]);
 
         // Only the fast path keeps the source format when the output is unset.
         Assert.Equal(PixelFormat.Rgba8, fast.PixelFormat);
@@ -584,8 +584,8 @@ public class ImageProcessingTests
             ? ToFormat(NormalPattern(37, 23), format)
             : Pattern(37, 23, seed: 9, format.ChannelCount());
         using Image image = Image.FromPixels(pixels, 37, 23, format, colorSpace: colorSpace, alpha: alpha);
-        using Image fast = ImageProcessing.Run(image, operations);
-        using Image slow = ImageProcessing.Run(image, [Identity, .. operations]);
+        using Image fast = ImageProcessor.Run(image, operations);
+        using Image slow = ImageProcessor.Run(image, [Identity, .. operations]);
 
         // Keeping coverage scales alpha, and with it the rounding each byte level carries into the next.
         int tolerance = operations.Any(operation => operation is BuildMipChainOperation { CoverageCutoff: not null }) ? 2 : 1;
@@ -622,9 +622,9 @@ public class ImageProcessingTests
         byte[] pixels = [200, 100, 50, 255, 0, 0, 0, 0];
         using Image image = Premultiplied8(pixels, 2, 1);
 
-        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(image, [new DilateTransparentOperation(), Store8]));
+        Assert.Throws<InvalidOperationException>(() => ImageProcessor.Run(image, [new DilateTransparentOperation(), Store8]));
 
-        using Image result = ImageProcessing.Run(image, [new ConvertAlphaModeOperation(AlphaMode.Straight), new DilateTransparentOperation(), Store8]);
+        using Image result = ImageProcessor.Run(image, [new ConvertAlphaModeOperation(AlphaMode.Straight), new DilateTransparentOperation(), Store8]);
         Assert.Equal([200, 100, 50, 255, 200, 100, 50, 0], result.RootFrame.Pixels.ToArray());
     }
 
@@ -635,7 +635,7 @@ public class ImageProcessingTests
     {
         using Image image = Premultiplied8([100, 50, 0, 200, 0, 0, 0, 0], 2, 1);
 
-        using Image result = ImageProcessing.Run(image, [new ConvertAlphaModeOperation(AlphaMode.Straight), Store8]);
+        using Image result = ImageProcessor.Run(image, [new ConvertAlphaModeOperation(AlphaMode.Straight), Store8]);
 
         Assert.Equal(AlphaMode.Straight, result.Alpha);
         Assert.Equal(AlphaMode.Straight, result.RootFrame.Alpha);
@@ -647,7 +647,7 @@ public class ImageProcessingTests
     {
         using Image image = Rgba8([128, 64, 0, 200], 1, 1, ColorSpace.LinearSrgb);
 
-        using Image result = ImageProcessing.Run(image, [new ConvertAlphaModeOperation(AlphaMode.Premultiplied), Store8]);
+        using Image result = ImageProcessor.Run(image, [new ConvertAlphaModeOperation(AlphaMode.Premultiplied), Store8]);
 
         Assert.Equal(AlphaMode.Premultiplied, result.Alpha);
         Assert.Equal([100, 50, 0, 200], result.RootFrame.Pixels.ToArray());
@@ -659,7 +659,7 @@ public class ImageProcessingTests
         byte[] pixels = [10, 20, 30, 40, 50, 60];
         using Image image = Image.FromPixels(pixels, 2, 1, PixelFormat.Rgb8, colorSpace: ColorSpace.LinearSrgb);
 
-        using Image result = ImageProcessing.Run(image, [new ConvertAlphaModeOperation(AlphaMode.Premultiplied)]);
+        using Image result = ImageProcessor.Run(image, [new ConvertAlphaModeOperation(AlphaMode.Premultiplied)]);
 
         Assert.Equal(AlphaMode.Premultiplied, result.Alpha);
         Assert.Equal(pixels, result.RootFrame.Pixels.ToArray());
@@ -669,10 +669,10 @@ public class ImageProcessingTests
     public void AlphaMode_RefusesAnUnknownAlphaMode()
     {
         using Image unknown = Image.FromPixels(new byte[4], 1, 1, PixelFormat.Rgba8, colorSpace: ColorSpace.LinearSrgb);
-        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(unknown, [new ConvertAlphaModeOperation(AlphaMode.Straight)]));
+        Assert.Throws<InvalidOperationException>(() => ImageProcessor.Run(unknown, [new ConvertAlphaModeOperation(AlphaMode.Straight)]));
 
         using Image straight = Rgba8(new byte[4], 1, 1, ColorSpace.LinearSrgb);
-        Assert.Throws<ArgumentOutOfRangeException>(() => ImageProcessing.Run(straight, [new ConvertAlphaModeOperation(AlphaMode.Unspecified)]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImageProcessor.Run(straight, [new ConvertAlphaModeOperation(AlphaMode.Unspecified)]));
     }
 
     [Fact]
@@ -681,7 +681,7 @@ public class ImageProcessingTests
         byte[] pixels = [10, 1, 2, 30, 20, 1, 2, 40, 30, 1, 2, 50, 40, 1, 2, 60];
         using Image image = Rgba8(pixels, 2, 2, ColorSpace.LinearSrgb);
 
-        using Image result = ImageProcessing.Run(image, [new MixChannelsOperation(ChannelMatrix.RedFrom(3)), new ConvertPixelFormatOperation(PixelFormat.L8)]);
+        using Image result = ImageProcessor.Run(image, [new MixChannelsOperation(ChannelMatrix.RedFrom(3)), new ConvertPixelFormatOperation(PixelFormat.L8)]);
 
         Assert.Equal(PixelFormat.L8, result.PixelFormat);
         Assert.Equal([30, 40, 50, 60], result.RootFrame.Pixels.ToArray());
@@ -728,7 +728,7 @@ public class ImageProcessingTests
     public void AlphaFromLuminance_GivesAnOpaqueImageAlpha()
     {
         using Image rgb = Image.FromPixels(new byte[] { 128, 128, 128 }, 1, 1, PixelFormat.Rgb8, colorSpace: ColorSpace.Srgb);
-        using Image result = ImageProcessing.Run(rgb, [new ComputeAlphaFromLuminanceOperation(), Store8]);
+        using Image result = ImageProcessor.Run(rgb, [new ComputeAlphaFromLuminanceOperation(), Store8]);
 
         Assert.Equal([128, 128, 128, 128], result.RootFrame.Pixels.ToArray());
     }
@@ -738,7 +738,7 @@ public class ImageProcessingTests
     {
         using Image image = Premultiplied8([64, 64, 64, 128], 1, 1);
 
-        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(image, [new ComputeAlphaFromLuminanceOperation()]));
+        Assert.Throws<InvalidOperationException>(() => ImageProcessor.Run(image, [new ComputeAlphaFromLuminanceOperation()]));
     }
 
     // ---- Colour space ------------------------------------------------------------------
@@ -748,7 +748,7 @@ public class ImageProcessingTests
     {
         using Image image = Rgba8([128, 128, 128, 200], 1, 1, ColorSpace.Srgb);
 
-        using Image result = ImageProcessing.Run(image, [new ConvertColorSpaceOperation(ColorSpace.LinearSrgb), Store8]);
+        using Image result = ImageProcessor.Run(image, [new ConvertColorSpaceOperation(ColorSpace.LinearSrgb), Store8]);
 
         Assert.Equal(ColorSpace.LinearSrgb, result.ColorSpace);
         Assert.Equal(ColorSpace.LinearSrgb, result.RootFrame.ColorSpace);
@@ -760,7 +760,7 @@ public class ImageProcessingTests
     {
         using Image image = Rgba8([55, 55, 55, 200], 1, 1, ColorSpace.LinearSrgb);
 
-        using Image result = ImageProcessing.Run(image, [new ConvertColorSpaceOperation(ColorSpace.Srgb), Store8]);
+        using Image result = ImageProcessor.Run(image, [new ConvertColorSpaceOperation(ColorSpace.Srgb), Store8]);
 
         Assert.Equal(ColorSpace.Srgb, result.ColorSpace);
         byte[] pixel = result.RootFrame.Pixels.ToArray();
@@ -785,10 +785,10 @@ public class ImageProcessingTests
     public void ColorSpace_RefusesAnUnknownColorSpace()
     {
         using Image unknown = Rgba8(new byte[4], 1, 1, ColorSpace.Unspecified);
-        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(unknown, [new ConvertColorSpaceOperation(ColorSpace.Srgb)]));
+        Assert.Throws<InvalidOperationException>(() => ImageProcessor.Run(unknown, [new ConvertColorSpaceOperation(ColorSpace.Srgb)]));
 
         using Image srgb = Rgba8(new byte[4], 1, 1, ColorSpace.Srgb);
-        Assert.Throws<ArgumentOutOfRangeException>(() => ImageProcessing.Run(srgb, [new ConvertColorSpaceOperation(ColorSpace.Unspecified)]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImageProcessor.Run(srgb, [new ConvertColorSpaceOperation(ColorSpace.Unspecified)]));
     }
 
     [Fact]
@@ -796,8 +796,8 @@ public class ImageProcessingTests
     {
         // The sRGB curve would bend the stored values before they are read as normals or heights.
         using Image srgb = Rgba8([128, 128, 255, 255], 1, 1, ColorSpace.Srgb);
-        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(srgb, [new RenormalizeOperation(), Store8]));
-        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(srgb, [new ComputeNormalsFromHeightOperation(1f), Store8]));
+        Assert.Throws<InvalidOperationException>(() => ImageProcessor.Run(srgb, [new RenormalizeOperation(), Store8]));
+        Assert.Throws<InvalidOperationException>(() => ImageProcessor.Run(srgb, [new ComputeNormalsFromHeightOperation(1f), Store8]));
     }
 
     [Fact]
@@ -805,7 +805,7 @@ public class ImageProcessingTests
     {
         using Image unknown = Rgba8([128, 128, 255, 255], 1, 1, ColorSpace.Unspecified);
 
-        using Image result = ImageProcessing.Run(unknown, [new RenormalizeOperation(), Store8]);
+        using Image result = ImageProcessor.Run(unknown, [new RenormalizeOperation(), Store8]);
 
         Assert.Equal(ColorSpace.LinearSrgb, result.ColorSpace);
         byte[] pixel = result.RootFrame.Pixels.ToArray();
@@ -820,7 +820,7 @@ public class ImageProcessingTests
     public void Format_IsTheSourceFormatWhenUnset()
     {
         using Image image = Rgba8(Pattern(4, 4, seed: 6), 4, 4, ColorSpace.Srgb);
-        using Image result = ImageProcessing.Run(image, [new MixChannelsOperation(ChannelMatrix.OpaqueAlpha), new BuildMipChainOperation()]);
+        using Image result = ImageProcessor.Run(image, [new MixChannelsOperation(ChannelMatrix.OpaqueAlpha), new BuildMipChainOperation()]);
 
         Assert.Equal(PixelFormat.Rgba8, result.PixelFormat);
         Assert.All(result.Frames, frame => Assert.Equal(PixelFormat.Rgba8, frame.PixelFormat));
@@ -834,12 +834,12 @@ public class ImageProcessingTests
         using Image rgb = Image.FromPixels(new byte[48], 4, 4, PixelFormat.Rgb8, colorSpace: ColorSpace.LinearSrgb, alpha: AlphaMode.Straight);
 
         // Normals have colour, and alpha from luminance is not opaque.
-        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(grey, [new ComputeNormalsFromHeightOperation(1f)]));
-        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(grey, [new RenormalizeOperation()]));
-        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(rgb, [new ComputeAlphaFromLuminanceOperation()]));
+        Assert.Throws<InvalidOperationException>(() => ImageProcessor.Run(grey, [new ComputeNormalsFromHeightOperation(1f)]));
+        Assert.Throws<InvalidOperationException>(() => ImageProcessor.Run(grey, [new RenormalizeOperation()]));
+        Assert.Throws<InvalidOperationException>(() => ImageProcessor.Run(rgb, [new ComputeAlphaFromLuminanceOperation()]));
 
         // Asking for a format that holds them is fine.
-        using Image normals = ImageProcessing.Run(grey, [new ComputeNormalsFromHeightOperation(1f), new ConvertPixelFormatOperation(PixelFormat.Rgb8)]);
+        using Image normals = ImageProcessor.Run(grey, [new ComputeNormalsFromHeightOperation(1f), new ConvertPixelFormatOperation(PixelFormat.Rgb8)]);
         Assert.Equal(PixelFormat.Rgb8, normals.PixelFormat);
     }
 
@@ -851,8 +851,8 @@ public class ImageProcessingTests
 
         // Scaling all three colour channels alike keeps grey grey, and nothing here makes an opaque image see-through.
         ChannelMatrix halve = new(System.Numerics.Matrix4x4.CreateScale(0.5f, 0.5f, 0.5f), System.Numerics.Vector4.Zero);
-        using Image halved = ImageProcessing.Run(grey, [new MixChannelsOperation(halve)]);
-        using Image opaque = ImageProcessing.Run(rgb, [new MixChannelsOperation(ChannelMatrix.OpaqueAlpha), new MixChannelsOperation(ChannelMatrix.Identity)]);
+        using Image halved = ImageProcessor.Run(grey, [new MixChannelsOperation(halve)]);
+        using Image opaque = ImageProcessor.Run(rgb, [new MixChannelsOperation(ChannelMatrix.OpaqueAlpha), new MixChannelsOperation(ChannelMatrix.Identity)]);
 
         Assert.Equal([5, 10, 15, 20], halved.RootFrame.Pixels.ToArray());
         Assert.Equal(PixelFormat.Rgb8, opaque.PixelFormat);
@@ -862,7 +862,7 @@ public class ImageProcessingTests
     public void Run_ProcessesEveryArraySlice()
     {
         using Image array = Image.Load(TestFiles.PolyHaven("Array.dds"), new DecodeOptions { Alpha = AlphaMode.Straight, DecodeAllFrames = true });
-        using Image result = ImageProcessing.Run(array, [new FitMaxSizeOperation(16), new BuildMipChainOperation(), Store8]);
+        using Image result = ImageProcessor.Run(array, [new FitMaxSizeOperation(16), new BuildMipChainOperation(), Store8]);
 
         // 62x45 halves to 15x11, whose chain is 15x11, 7x5, 3x2, 1x1.
         Assert.Equal(3 * 4, result.Frames.Count);
@@ -885,8 +885,8 @@ public class ImageProcessingTests
         ImageFrame slice = array.Frames.Single(frame => frame.ArraySlice == 1 && frame.MipLevel == 0);
         byte[] before = slice.Pixels.ToArray();
 
-        using Image whole = ImageProcessing.Run(array, operations);
-        using Image result = ImageProcessing.Run(slice, operations);
+        using Image whole = ImageProcessor.Run(array, operations);
+        using Image result = ImageProcessor.Run(slice, operations);
 
         // The result is a one-surface image: slice zero, with the same levels the slice gets in the whole run.
         ImageFrame[] expected = [.. whole.Frames.Where(frame => frame.ArraySlice == 1)];
@@ -906,7 +906,7 @@ public class ImageProcessingTests
     {
         using Image image = Rgba8(new byte[16], 2, 2, ColorSpace.Srgb);
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            ImageProcessing.Run(image.RootFrame, [new ResizeOperation(1, 1), new FitMaxSizeOperation(0)]));
+            ImageProcessor.Run(image.RootFrame, [new ResizeOperation(1, 1), new FitMaxSizeOperation(0)]));
     }
 
     [Fact]
@@ -915,7 +915,7 @@ public class ImageProcessingTests
         // The second operation is invalid, so the first never runs.
         using Image image = Rgba8(new byte[16], 2, 2, ColorSpace.Srgb);
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            ImageProcessing.Run(image, [new ResizeOperation(1, 1), new FitMaxSizeOperation(0)]));
+            ImageProcessor.Run(image, [new ResizeOperation(1, 1), new FitMaxSizeOperation(0)]));
     }
 
     [Fact]
@@ -946,7 +946,7 @@ public class ImageProcessingTests
     internal static byte[] Run(byte[] pixels, int width, int height, ColorSpace colorSpace, params ImageOperation[] operations)
     {
         using Image image = Rgba8(pixels, width, height, colorSpace);
-        using Image result = ImageProcessing.Run(image, [.. operations, Store8]);
+        using Image result = ImageProcessor.Run(image, [.. operations, Store8]);
         return result.RootFrame.Pixels.ToArray();
     }
 
@@ -968,7 +968,7 @@ public class ImageProcessingTests
             operations.Add(new RenormalizeOperation());
         operations.Add(mips);
         operations.Add(Store8);
-        using Image result = ImageProcessing.Run(image, operations);
+        using Image result = ImageProcessor.Run(image, operations);
         return [.. result.Frames.Select(frame => frame.Pixels.ToArray())];
     }
 

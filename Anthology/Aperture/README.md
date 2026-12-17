@@ -178,7 +178,7 @@ already sized a buffer from `Image.Identify` should be the one to ask for that.
 
 ## Processing
 
-`ImageProcessing.Run` turns a decoded image into a new one by running a list of operations on it:
+`ImageProcessor.Run` turns a decoded image into a new one by running a list of operations on it:
 resizing, mip chains, channel mixing, normal maps and the like. The source is left untouched, and
 the result is a new `Image` for you to dispose.
 
@@ -188,7 +188,7 @@ using Prowl.Aperture.Processing;
 
 using Image source = Image.Load("bricks.png");
 
-using Image texture = ImageProcessing.Run(source,
+using Image texture = ImageProcessor.Run(source,
 [
     new FitMaxSizeOperation(1024),                        // no side larger than 1024
     new BuildMipChainOperation(CoverageCutoff: 0.5f),     // every level down to 1x1, keeping alpha-test coverage
@@ -208,7 +208,7 @@ pass that `ImageFrame` instead of the image. It is read in place, with no copy, 
 a one-surface image:
 
 ```csharp
-using Image texture = ImageProcessing.Run(source.RootFrame, operations);
+using Image texture = ImageProcessor.Run(source.RootFrame, operations);
 ```
 
 The list of operations:
@@ -298,7 +298,7 @@ Aperture is safe to use from several threads at once, as long as concurrent call
 
 **Safe to call concurrently**
 
-- All public static methods: `Image.Load`, `TryLoad`, `Identify`, `DetectFormat` and `FromPixels`, and the `TextureEncoder`, `TextureDecoder`, `PixelConverter`, `FormatDetector`, `TextureData` and `ImageProcessing` statics. The built-in decoders and encoders keep no state between calls.
+- All public static methods: `Image.Load`, `TryLoad`, `Identify`, `DetectFormat` and `FromPixels`, and the `TextureEncoder`, `TextureDecoder`, `PixelConverter`, `FormatDetector`, `TextureData` and `ImageProcessor` statics. The built-in decoders and encoders keep no state between calls.
 - `ImageDecoderRegistry` and `ImageEncoderRegistry`, including `Register` and `Unregister` while other threads are loading. A load that has already looked up its decoder finishes with that one.
 - Reading, saving or encoding the same `Image` from any number of threads, as long as none of them writes to its pixels or disposes it.
 

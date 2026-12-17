@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 namespace Prowl.Aperture.Processing;
 
 /// <summary>Runs image operations on an image. Safe to call from several threads at once.</summary>
-public static class ImageProcessing
+public static class ImageProcessor
 {
     /// <summary>
     /// Runs operations on every surface of an image: the full-size frame of each array slice or cube face. The

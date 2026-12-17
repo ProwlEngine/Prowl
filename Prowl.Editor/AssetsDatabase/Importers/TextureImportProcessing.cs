@@ -25,7 +25,7 @@ public static class TextureImportProcessing
     {
         // Only the first picture is imported, so an animated image, an array or a multi-entry icon still imports.
         using Image decoded = Image.Load(data, DecodeOptionsFor(info, settings));
-        return ImageProcessing.Run(decoded.RootFrame, OperationsFor(settings, storage));
+        return ImageProcessor.Run(decoded.RootFrame, OperationsFor(settings, storage));
     }
 
     /// <summary>

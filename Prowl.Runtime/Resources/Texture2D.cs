@@ -360,7 +360,7 @@ public sealed class Texture2D : Texture, ISerializable
         if (compressed && mipmaps)
             operations.Add(new BuildMipChainOperation());
         operations.Add(new ConvertPixelFormatOperation(PixelFormat.Rgba8));
-        using Aperture.Image result = ImageProcessing.Run(source, operations);
+        using Aperture.Image result = ImageProcessor.Run(source, operations);
 
         if (!compressed)
             return Upload(result.RootFrame.Pixels, result.Width, result.Height, mipmaps, srgb, premultiplied);

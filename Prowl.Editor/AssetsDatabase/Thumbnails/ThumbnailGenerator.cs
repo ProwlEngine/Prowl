@@ -368,7 +368,7 @@ public static class ThumbnailGenerator
         int height = Math.Clamp((int)Math.Round(source.Height * scale), 1, size);
 
         // Resizing weights colour by straight alpha, so the colour of transparent pixels doesn't bleed into the edges.
-        using Image fitted = ImageProcessing.Run(source,
+        using Image fitted = ImageProcessor.Run(source,
         [
             new ConvertColorSpaceOperation(ColorSpace.Srgb),
             new ResizeOperation(width, height, ResizeFilter.Box),
