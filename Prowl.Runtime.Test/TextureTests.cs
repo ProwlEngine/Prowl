@@ -114,165 +114,34 @@ public class TextureTests
     public void CompressedTexture_RefusesToFilterItsOwnMips()
         => Assert.Throws<System.InvalidOperationException>(() => new Texture2D(8, 8, TextureFormat.BC1).GenerateMipmaps());
 
-    private static byte[] Filled(int width, int height, System.Func<int, int, byte[]> pixel)
-    {
-        byte[] pixels = new byte[width * height * 4];
-        for (int y = 0; y < height; y++)
-            for (int x = 0; x < width; x++)
-                pixel(x, y).CopyTo(pixels, ((y * width) + x) * 4);
-        return pixels;
-    }
-
     [Fact]
-    public void Resize_KeepsASolidColorAndItsAlpha()
+    public void SingleChannelMipChain_StoresL8LevelsAsR8()
     {
-        byte[] solid = Filled(300, 300, (_, _) => [200, 100, 50, 128]);
+        using Aperture.Image top = Aperture.Image.FromPixels(new byte[] { 30, 40, 50, 60 }, 2, 2, Aperture.PixelFormat.L8);
+        using Aperture.Image bottom = Aperture.Image.FromPixels(new byte[] { 45 }, 1, 1, Aperture.PixelFormat.L8);
 
-        byte[] small = TextureProcessing.Resize(solid, 300, 300, 128, 128, srgb: true);
-
-        Assert.Equal(128 * 128 * 4, small.Length);
-        for (int i = 0; i < small.Length; i += 4)
-        {
-            Assert.InRange(small[i], 199, 201);
-            Assert.InRange(small[i + 1], 99, 101);
-            Assert.InRange(small[i + 2], 49, 51);
-            Assert.Equal(128, small[i + 3]);
-        }
-    }
-
-    [Fact]
-    public void Resize_TransparentPixelsDoNotDarkenTheEdge()
-    {
-        byte[] disc = Filled(8, 8, (x, y) => x is >= 2 and < 6 && y is >= 2 and < 6 ? [255, 255, 255, 255] : [0, 0, 0, 0]);
-
-        byte[] small = TextureProcessing.Resize(disc, 8, 8, 2, 2, srgb: true);
-
-        Assert.InRange(small[3], 60, 68);
-        Assert.InRange(small[0], 253, 255);
-    }
-
-    [Fact]
-    public void Resize_ShrinksAnOddSizedFrameSymmetrically()
-    {
-        byte[] frame = Filled(33, 33, (x, y) => x is 0 or 32 || y is 0 or 32 ? [255, 0, 0, 255] : [0, 0, 0, 0]);
-
-        byte[] small = TextureProcessing.Resize(frame, 33, 33, 16, 16, srgb: true);
-
-        int left = ((8 * 16) + 0) * 4, right = ((8 * 16) + 15) * 4;
-        Assert.InRange(small[left + 3], 1, 255);
-        Assert.InRange(small[right + 3], small[left + 3] - 1, small[left + 3] + 1);
-    }
-
-    [Fact]
-    public void Resize_AveragesEveryPixelWhenOnlyOneAxisShrinks()
-    {
-        byte[] stripes = Filled(1024, 8, (x, _) => x % 2 == 0 ? [255, 255, 255, 255] : [0, 0, 0, 255]);
-
-        byte[] small = TextureProcessing.Resize(stripes, 1024, 8, 16, 8, srgb: false);
-
-        for (int i = 0; i < small.Length; i += 4)
-            Assert.InRange(small[i], 127, 128);
-    }
-
-    [Fact]
-    public void Resize_WeighsPartiallyCoveredPixelsByTheirCoverage()
-    {
-        byte[] row = Filled(3, 2, (x, _) => x == 0 ? [255, 255, 255, 255] : [0, 0, 0, 255]);
-
-        byte[] one = TextureProcessing.Resize(row, 3, 2, 1, 1, srgb: false);
-
-        Assert.InRange(one[0], 84, 86);
-    }
-
-    [Fact]
-    public void Resize_RefusesAnEmptyTarget()
-        => Assert.Throws<System.ArgumentOutOfRangeException>(() => TextureProcessing.Resize(new byte[16], 2, 2, 0, 1, srgb: false));
-
-    [Fact]
-    public void NormalMapMips_StayUnitLength()
-    {
-        byte[] pixels = new byte[2 * 2 * 4];
-        byte[][] normals = [[255, 128, 128], [128, 255, 128], [0, 128, 128], [128, 0, 128]];
-        for (int i = 0; i < 4; i++) { pixels[i * 4] = normals[i][0]; pixels[(i * 4) + 1] = normals[i][1]; pixels[(i * 4) + 2] = normals[i][2]; pixels[(i * 4) + 3] = 255; }
-
-        byte[] top = TextureProcessing.BuildMipChain(pixels, 2, 2, new MipChainOptions(false, NormalMap: true))[1];
-        float x = (top[0] / 127.5f) - 1, y = (top[1] / 127.5f) - 1, z = (top[2] / 127.5f) - 1;
-        Assert.InRange(System.MathF.Sqrt((x * x) + (y * y) + (z * z)), 0.98f, 1.02f);
-        Assert.InRange(z, 0.98f, 1f);
-    }
-
-    [Fact]
-    public void NormalsFromHeight_TiltAwayFromRisingGround()
-    {
-        byte[] pixels = new byte[8 * 8 * 4];
-        for (int y = 0; y < 8; y++)
-            for (int x = 0; x < 8; x++)
-                pixels[((y * 8) + x) * 4] = pixels[(((y * 8) + x) * 4) + 1] = pixels[(((y * 8) + x) * 4) + 2] = (byte)(x * 20);
-
-        TextureProcessing.NormalsFromHeight(pixels, 8, 8, 0.5f, smooth: true);
-
-        int middle = ((4 * 8) + 4) * 4;
-        Assert.True(pixels[middle] < 128, "Height rising to the right tilts the normal to the left.");
-        Assert.InRange(pixels[middle + 1], 126, 130);
-    }
-
-    [Fact]
-    public void PreservedCoverage_KeepsTheAlphaTestedAreaInEveryMip()
-    {
-        // A checker of half opaque, half clear texels: plain averaging leaves every mip at half alpha, under a 0.6 cutoff.
-        byte[] pixels = new byte[8 * 8 * 4];
-        for (int i = 0; i < 64; i++) pixels[(i * 4) + 3] = (byte)((((i % 8) + (i / 8)) & 1) == 0 ? 255 : 0);
-
-        var plain = TextureProcessing.BuildMipChain((byte[])pixels.Clone(), 8, 8, new MipChainOptions(false));
-        var kept = TextureProcessing.BuildMipChain(pixels, 8, 8, new MipChainOptions(false, CoverageCutoff: 0.6f));
-
-        Assert.True(plain[1][3] < 153);
-        Assert.True(kept[1][3] >= 153);
-    }
-
-    [Fact]
-    public void DilateTransparent_BleedsColourWithoutTouchingAlpha()
-    {
-        byte[] pixels = new byte[3 * 1 * 4];
-        pixels[0] = 200; pixels[1] = 100; pixels[2] = 50; pixels[3] = 255;
-        TextureProcessing.DilateTransparent(pixels, 3, 1);
-
-        Assert.Equal(200, pixels[8]);
-        Assert.Equal(0, pixels[11]);
-    }
-
-    [Fact]
-    public void FitMaxSize_HalvesUntilBothSidesFit()
-    {
-        int width = 100, height = 30;
-        byte[] fitted = TextureProcessing.FitMaxSize(new byte[100 * 30 * 4], ref width, ref height, 32, srgb: false);
-        Assert.Equal((25, 7), (width, height));
-        Assert.Equal(25 * 7 * 4, fitted.Length);
-    }
-
-    [Fact]
-    public void SingleChannelMipChain_StoresRed()
-    {
-        byte[] pixels = [10, 1, 2, 30, 20, 1, 2, 40, 30, 1, 2, 50, 40, 1, 2, 60];
-        TextureProcessing.ToSingleChannel(pixels, fromAlpha: true);
-        Texture2D texture = Texture2D.FromMipChain([pixels], 2, 2, false, TextureFormat.R8);
+        Texture2D texture = Texture2D.FromMipChain([top.RootFrame, bottom.RootFrame], false, TextureFormat.R8);
         Assert.Equal(TextureFormat.R8, texture.Format);
-        Assert.Equal(30, pixels[0]);
-        Assert.Equal(255, pixels[3]);
+        Assert.Equal(2u, texture.MipCount);
     }
 
     [Fact]
-    public void Downsample_AveragesSrgbAsLight()
+    public void MipChain_RefusesLevelsTheFormatDoesNotStore()
     {
-        byte[] pixels = [0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255];
-        int width = 2, height = 2;
-        byte[] colour = TextureProcessing.Downsample(pixels, ref width, ref height, srgb: true);
-        Assert.Equal((1, 1), (width, height));
-        Assert.Equal(188, colour[0]);
-        Assert.Equal(128, colour[3]);
+        using Aperture.Image rgba = Aperture.Image.FromPixels(new byte[16], 2, 2, Aperture.PixelFormat.Rgba8);
+        Assert.Throws<System.ArgumentException>(() => Texture2D.FromMipChain([rgba.RootFrame], false, TextureFormat.R8));
+    }
 
-        width = height = 2;
-        Assert.Equal(128, TextureProcessing.Downsample(pixels, ref width, ref height, srgb: false)[0]);
+    [Fact]
+    public void FromImage_TakesAnyPixelFormat()
+    {
+        // Headless, a texture reads back as zeros, so only the shape is checked here; Aperture's tests check the pixels.
+        using Aperture.Image image = Aperture.Image.FromPixels(new byte[8 * 8 * 6], 8, 8, Aperture.PixelFormat.Rgb16);
+
+        Texture2D texture = Texture2D.FromImage(image, mipmaps: true, srgb: false, TextureFormat.BC1, Aperture.TextureEncodeQuality.Fast);
+
+        Assert.Equal(TextureFormat.BC1, texture.Format);
+        Assert.Equal(4u, texture.MipCount);
     }
 
     [Fact]

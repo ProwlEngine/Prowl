@@ -36,15 +36,6 @@ public readonly record struct ChannelMatrix(Matrix4x4 Matrix, Vector4 Offset)
             0, 0, 0, 1),
         new Vector4(0, 1, 0, 0));
 
-    /// <summary>Sets alpha to the Rec. 709 luminance of the colour and leaves colour alone.</summary>
-    public static ChannelMatrix AlphaFromLuminance => new(
-        new Matrix4x4(
-            1, 0, 0, 0,
-            0, 1, 0, 0,
-            0, 0, 1, 0,
-            0.2126f, 0.7152f, 0.0722f, 0),
-        Vector4.Zero);
-
     /// <summary>
     /// Moves one channel into red, leaving green and blue black and alpha opaque: the layout a single channel
     /// texture stores.
@@ -64,8 +55,8 @@ public readonly record struct ChannelMatrix(Matrix4x4 Matrix, Vector4 Offset)
 }
 
 /// <summary>
-/// Replaces every pixel with a linear mix of its channels. Covers making an image opaque, inverting a channel,
-/// deriving alpha from colour and moving a channel into red; see the presets on <see cref="ChannelMatrix"/>. A mix that
+/// Replaces every pixel with a linear mix of its channels. Covers making an image opaque, inverting a channel
+/// and moving a channel into red; see the presets on <see cref="ChannelMatrix"/>. A mix that
 /// gives a grey image colour, or an opaque one alpha, needs a <see cref="ConvertPixelFormatOperation"/> to store the result.
 /// </summary>
 /// <param name="Matrix">The mix to apply.</param>

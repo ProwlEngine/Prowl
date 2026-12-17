@@ -490,6 +490,10 @@ public class ImageProcessingTests
         (PixelFormat.L8, ColorSpace.Srgb, AlphaMode.Unspecified, ImporterPipeline(), true),
         (PixelFormat.La8, ColorSpace.Srgb, AlphaMode.Straight, ImporterPipeline(), true),
 
+        // A size limit the image already fits, and one it does not.
+        (PixelFormat.Rgba8, ColorSpace.Srgb, AlphaMode.Straight, [new FitMaxSizeOperation(2048), new BuildMipChainOperation()], true),
+        (PixelFormat.Rgba8, ColorSpace.Srgb, AlphaMode.Straight, [new FitMaxSizeOperation(16), new BuildMipChainOperation()], false),
+
         // No mip chain: a copy, or a widening.
         (PixelFormat.Rgb8, ColorSpace.Srgb, AlphaMode.Unspecified, [], true),
         (PixelFormat.Rgb8, ColorSpace.Srgb, AlphaMode.Unspecified, [new ConvertPixelFormatOperation(PixelFormat.Rgba8)], true),
@@ -664,8 +668,51 @@ public class ImageProcessingTests
 
         Assert.Equal([255, 64, 0, 255], Run(pixel, 1, 1, ColorSpace.LinearSrgb, new MixChannelsOperation(ChannelMatrix.OpaqueAlpha)));
         Assert.Equal([255, 191, 0, 10], Run(pixel, 1, 1, ColorSpace.LinearSrgb, new MixChannelsOperation(ChannelMatrix.InvertGreen)));
-        Assert.Equal([255, 64, 0, 100], Run(pixel, 1, 1, ColorSpace.LinearSrgb, new MixChannelsOperation(ChannelMatrix.AlphaFromLuminance)));
         Assert.Equal([64, 0, 0, 255], Run(pixel, 1, 1, ColorSpace.LinearSrgb, new MixChannelsOperation(ChannelMatrix.RedFrom(1))));
+    }
+
+    // ---- Alpha from luminance ----------------------------------------------------------
+
+    [Fact]
+    public void AlphaFromLuminance_GivesAnSrgbGreyItsStoredValue()
+    {
+        byte[] result = Run([128, 128, 128, 10, 200, 200, 200, 255], 2, 1, ColorSpace.Srgb, new ComputeAlphaFromLuminanceOperation());
+
+        Assert.Equal([128, 128, 128, 128, 200, 200, 200, 200], result);
+    }
+
+    [Fact]
+    public void AlphaFromLuminance_GivesAColourTheAlphaOfAnEquallyBrightGrey()
+    {
+        // Linear luminance 0.2126 + 0.7152 * 0.571 + 0.0722 * 0.007 = 0.622, which sRGB encodes as 207.
+        byte[] result = Run([255, 199, 20, 0], 1, 1, ColorSpace.Srgb, new ComputeAlphaFromLuminanceOperation());
+
+        Assert.Equal([255, 199, 20], result[..3]);
+        Assert.InRange(result[3], 206, 208);
+    }
+
+    [Fact]
+    public void AlphaFromLuminance_UsesTheStoredValuesOfALinearImage()
+    {
+        // 0.2126 + 0.7152 * 64 / 255 = 0.392, or 100.
+        Assert.Equal([255, 64, 0, 100], Run([255, 64, 0, 10], 1, 1, ColorSpace.LinearSrgb, new ComputeAlphaFromLuminanceOperation()));
+    }
+
+    [Fact]
+    public void AlphaFromLuminance_GivesAnOpaqueImageAlpha()
+    {
+        using Image rgb = Image.FromPixels(new byte[] { 128, 128, 128 }, 1, 1, PixelFormat.Rgb8, colorSpace: ColorSpace.Srgb);
+        using Image result = ImageProcessing.Run(rgb, [new ComputeAlphaFromLuminanceOperation(), Store8]);
+
+        Assert.Equal([128, 128, 128, 128], result.RootFrame.Pixels.ToArray());
+    }
+
+    [Fact]
+    public void AlphaFromLuminance_RefusesPremultipliedAlpha()
+    {
+        using Image image = Premultiplied8([64, 64, 64, 128], 1, 1);
+
+        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(image, [new ComputeAlphaFromLuminanceOperation()]));
     }
 
     // ---- Colour space ------------------------------------------------------------------
@@ -763,7 +810,7 @@ public class ImageProcessingTests
         // Normals have colour, and alpha from luminance is not opaque.
         Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(grey, [new ComputeNormalsFromHeightOperation(1f)]));
         Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(grey, [new RenormalizeOperation()]));
-        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(rgb, [new MixChannelsOperation(ChannelMatrix.AlphaFromLuminance)]));
+        Assert.Throws<InvalidOperationException>(() => ImageProcessing.Run(rgb, [new ComputeAlphaFromLuminanceOperation()]));
 
         // Asking for a format that holds them is fine.
         using Image normals = ImageProcessing.Run(grey, [new ComputeNormalsFromHeightOperation(1f), new ConvertPixelFormatOperation(PixelFormat.Rgb8)]);

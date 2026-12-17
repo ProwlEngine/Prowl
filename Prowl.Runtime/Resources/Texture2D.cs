@@ -7,6 +7,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 
 using Prowl.Aperture;
+using Prowl.Aperture.Processing;
 using Prowl.Echo;
 
 namespace Prowl.Runtime.Resources;
@@ -318,32 +319,60 @@ public sealed class Texture2D : Texture, ISerializable
     };
 
     /// <summary>
-    /// Creates a <see cref="Texture2D"/> from an already decoded Rgba8 image. With mipmaps it filters Trilinear,
-    /// without Bilinear. sRGB marks it as colour, decoded when sampled, off for normal maps and masks. A compressed
-    /// <paramref name="format"/> filters the mips on the CPU and compresses every level at <paramref name="quality"/>.
+    /// Creates a <see cref="Texture2D"/> from a decoded image in any pixel format, its rows uploaded in the order the
+    /// image holds them. With mipmaps it filters Trilinear, without Bilinear. A colour texture keeps the colour space
+    /// the image states, taking it as sRGB where it states none; a data texture, such as a normal map or a mask, reads
+    /// the image as stored. A compressed <paramref name="format"/> builds the mips on the CPU and compresses every
+    /// level at <paramref name="quality"/>.
     /// </summary>
+    /// <param name="image">The image to upload. Only its first frame is read.</param>
+    /// <param name="mipmaps">Whether the texture has a full mip chain.</param>
+    /// <param name="srgb">Whether the texture holds colour, decoded when sampled, rather than data.</param>
+    /// <param name="format">The format to store: RGBA8 or a compressed format.</param>
+    /// <param name="quality">How hard a compressed format searches for the best encoding.</param>
+    /// <returns>The new texture.</returns>
+    /// <exception cref="NotSupportedException"><paramref name="format"/> is neither RGBA8 nor compressed.</exception>
     public static Texture2D FromImage(Aperture.Image image, bool mipmaps = false, bool srgb = true,
         TextureFormat format = TextureFormat.RGBA8, TextureEncodeQuality quality = TextureEncodeQuality.Balanced)
     {
         ArgumentNullException.ThrowIfNull(image);
 
-        if (image.PixelFormat != PixelFormat.Rgba8)
-            throw new ArgumentException(TextureFormatMustBeRgba8Error, nameof(image));
+        bool compressed = GraphicsFormats.IsCompressed(format);
+        if (format != TextureFormat.RGBA8 && !compressed)
+            throw new NotSupportedException($"An image cannot be stored as {format}.");
 
-        if (GraphicsFormats.IsCompressed(format))
-        {
-            byte[] pixels = new byte[image.Width * image.Height * 4];
-            image.RootFrame.CopyTo(pixels, image.Width * 4);
-            List<byte[]> levels = mipmaps
-                ? TextureProcessing.BuildMipChain(pixels, image.Width, image.Height, new MipChainOptions(srgb))
-                : [pixels];
-            return FromMipChain(levels, image.Width, image.Height, srgb, format, quality);
-        }
+        ImageFrame root = image.RootFrame;
+        ColorSpace stored = srgb ? ColorSpace.Srgb : ColorSpace.LinearSrgb;
+        ColorSpace meaning = !srgb ? ColorSpace.LinearSrgb
+                           : root.ColorSpace == ColorSpace.Unspecified ? ColorSpace.Srgb
+                           : root.ColorSpace;
 
-        Texture2D texture = new((uint)image.Width, (uint)image.Height, TextureFormat.RGBA8, mipmaps, srgb);
+        // RGBA8 that already means what the texture stores goes up as it is.
+        if (!compressed && root.PixelFormat == PixelFormat.Rgba8 && meaning == stored)
+            return Upload(root.Pixels, image.Width, image.Height, mipmaps, srgb);
+
+        using Aperture.Image source = Aperture.Image.FromPixels(root.Pixels, root.Width, root.Height, root.PixelFormat,
+            root.Stride, colorSpace: meaning, alpha: root.Alpha, rowOrder: root.RowOrder);
+
+        List<ImageOperation> operations = [new ConvertColorSpaceOperation(stored)];
+        if (compressed && mipmaps)
+            operations.Add(new BuildMipChainOperation());
+        operations.Add(new ConvertPixelFormatOperation(PixelFormat.Rgba8));
+        using Aperture.Image result = ImageProcessing.Run(source, operations);
+
+        if (!compressed)
+            return Upload(result.RootFrame.Pixels, result.Width, result.Height, mipmaps, srgb);
+
+        return FromMipChain(result.Frames, srgb, format, quality);
+    }
+
+    /// <summary>Uploads RGBA8 pixels as a new texture, with mips the GPU builds when asked for.</summary>
+    private static Texture2D Upload(ReadOnlySpan<byte> pixels, int width, int height, bool mipmaps, bool srgb)
+    {
+        Texture2D texture = new((uint)width, (uint)height, TextureFormat.RGBA8, mipmaps, srgb);
         try
         {
-            texture.SetData(image.RootFrame.Pixels, 0, 0, (uint)image.Width, (uint)image.Height);
+            texture.SetData(pixels, 0, 0, (uint)width, (uint)height);
             if (mipmaps)
             {
                 texture.GenerateMipmaps();
@@ -359,19 +388,47 @@ public sealed class Texture2D : Texture, ISerializable
     }
 
     /// <summary>
-    /// Creates a <see cref="Texture2D"/> from an RGBA8 mip chain, level 0 first, stored as <paramref name="format"/>.
-    /// Compressed formats encode every level at <paramref name="quality"/>, R8 keeps red. With more than one level it
-    /// filters Trilinear.
+    /// Creates a <see cref="Texture2D"/> from a mip chain, one frame a level, level 0 first, and stores it as
+    /// <paramref name="format"/>. RGBA8 stores <see cref="PixelFormat.Rgba8"/> frames and R8 stores
+    /// <see cref="PixelFormat.L8"/> frames as they are; a compressed format takes frames in any pixel format and
+    /// encodes every one at <paramref name="quality"/>. With more than one level it filters Trilinear.
     /// </summary>
-    public static Texture2D FromMipChain(IReadOnlyList<byte[]> levels, int width, int height, bool srgb, TextureFormat format,
+    /// <param name="levels">The levels, level 0 first, all in one pixel format.</param>
+    /// <param name="srgb">Whether the texture holds colour, decoded when sampled, rather than data.</param>
+    /// <param name="format">The format to store.</param>
+    /// <param name="quality">How hard a compressed format searches for the best encoding.</param>
+    /// <returns>The new texture.</returns>
+    /// <exception cref="ArgumentException">
+    /// There are no levels, they differ in pixel format, or <paramref name="format"/> is uncompressed and they are not
+    /// in its pixel format.
+    /// </exception>
+    /// <exception cref="NotSupportedException"><paramref name="format"/> is not RGBA8, R8 or compressed.</exception>
+    public static Texture2D FromMipChain(IReadOnlyList<ImageFrame> levels, bool srgb, TextureFormat format,
         TextureEncodeQuality quality = TextureEncodeQuality.Balanced)
     {
+        ArgumentNullException.ThrowIfNull(levels);
         if (levels.Count == 0)
             throw new ArgumentException("A mip chain needs at least one level.", nameof(levels));
-        if (format != TextureFormat.RGBA8 && format != TextureFormat.R8 && !GraphicsFormats.IsCompressed(format))
-            throw new NotSupportedException($"An RGBA8 mip chain cannot be stored as {format}.");
 
-        Texture2D texture = new((uint)width, (uint)height, format, false, srgb);
+        PixelFormat source = levels[0].PixelFormat;
+        foreach (ImageFrame level in levels)
+        {
+            if (level.PixelFormat != source)
+                throw new ArgumentException("Every level of a mip chain needs the same pixel format.", nameof(levels));
+        }
+
+        bool compressed = GraphicsFormats.IsCompressed(format);
+        PixelFormat? uncompressed = format switch
+        {
+            TextureFormat.RGBA8 => PixelFormat.Rgba8,
+            TextureFormat.R8 => PixelFormat.L8,
+            _ when compressed => null,
+            _ => throw new NotSupportedException($"A mip chain cannot be stored as {format}."),
+        };
+        if (uncompressed is { } needed && source != needed)
+            throw new ArgumentException($"{format} stores {needed} levels, not {source}.", nameof(levels));
+
+        Texture2D texture = new((uint)levels[0].Width, (uint)levels[0].Height, format, false, srgb);
         try
         {
             TextureEncodeOptions options = new() { Quality = quality };
@@ -379,13 +436,17 @@ public sealed class Texture2D : Texture, ISerializable
 
             for (int mip = 0; mip < levels.Count; mip++)
             {
-                int w = Math.Max(1, width >> mip), h = Math.Max(1, height >> mip);
-                stored[mip] = format switch
+                ImageFrame level = levels[mip];
+                if (compressed)
                 {
-                    TextureFormat.RGBA8 => levels[mip],
-                    TextureFormat.R8 => TextureProcessing.Red(levels[mip]),
-                    _ => TextureEncoder.Encode(levels[mip], w, h, GraphicsFormats.ToAperture(format, srgb), options),
-                };
+                    stored[mip] = TextureEncoder.Encode(level, GraphicsFormats.ToAperture(format, srgb), options);
+                }
+                else
+                {
+                    int row = level.Width * source.BytesPerPixel();
+                    stored[mip] = new byte[row * level.Height];
+                    level.CopyTo(stored[mip], row);
+                }
             }
 
             texture.SetMipChain(stored);
@@ -452,397 +513,5 @@ public sealed class Texture2D : Texture, ISerializable
         return result;
     }
 
-    internal const string TextureFormatMustBeRgba8Error = "The image must be decoded to Rgba8";
-
     #endregion
-}
-
-/// <summary>How <see cref="TextureProcessing.BuildMipChain"/> filters each level.</summary>
-/// <param name="Srgb">Colour averaged as light rather than as stored values.</param>
-/// <param name="NormalMap">Texels are tangent space normals, renormalized after averaging.</param>
-/// <param name="CoverageCutoff">Alpha test threshold whose coverage every level keeps, null to leave alpha alone.</param>
-public readonly record struct MipChainOptions(bool Srgb, bool NormalMap = false, float? CoverageCutoff = null);
-
-/// <summary>
-/// The CPU image work an import does before storing a texture: sizing, normal maps, alpha and mip chains. Every image
-/// is RGBA8 with its bottom row first, as textures hold them.
-/// </summary>
-public static class TextureProcessing
-{
-    private static readonly float[] s_srgbToLinear = BuildSrgbTable();
-
-    /// <summary>Whether any pixel is less than opaque.</summary>
-    public static bool HasAlpha(ReadOnlySpan<byte> pixels)
-    {
-        for (int i = 3; i < pixels.Length; i += 4)
-            if (pixels[i] != 255) return true;
-        return false;
-    }
-
-    /// <summary>Halves the image until neither side exceeds <paramref name="maxSize"/>.</summary>
-    public static byte[] FitMaxSize(byte[] pixels, ref int width, ref int height, int maxSize, bool srgb)
-    {
-        while (width > maxSize || height > maxSize)
-            pixels = Downsample(pixels, ref width, ref height, srgb);
-        return pixels;
-    }
-
-    /// <summary>
-    /// Halves an image with a two by two box. At odd sizes the last row or column is left out, as the mip sizes round
-    /// down. sRGB colour is averaged as light rather than as stored values, as the GPU does for an sRGB mip chain.
-    /// </summary>
-    public static byte[] Downsample(byte[] source, ref int width, ref int height, bool srgb)
-    {
-        int sourceWidth = width, sourceHeight = height;
-        width = Math.Max(1, width / 2);
-        height = Math.Max(1, height / 2);
-        byte[] result = new byte[width * height * 4];
-
-        for (int y = 0; y < height; y++)
-        {
-            int y0 = Math.Min(y * 2, sourceHeight - 1), y1 = Math.Min((y * 2) + 1, sourceHeight - 1);
-            for (int x = 0; x < width; x++)
-            {
-                int x0 = Math.Min(x * 2, sourceWidth - 1), x1 = Math.Min((x * 2) + 1, sourceWidth - 1);
-                int a = ((y0 * sourceWidth) + x0) * 4, b = ((y0 * sourceWidth) + x1) * 4;
-                int c = ((y1 * sourceWidth) + x0) * 4, d = ((y1 * sourceWidth) + x1) * 4;
-                int to = ((y * width) + x) * 4;
-
-                for (int channel = 0; channel < 4; channel++)
-                {
-                    if (srgb && channel < 3)
-                    {
-                        float light = s_srgbToLinear[source[a + channel]] + s_srgbToLinear[source[b + channel]]
-                            + s_srgbToLinear[source[c + channel]] + s_srgbToLinear[source[d + channel]];
-                        result[to + channel] = LinearToSrgb(light * 0.25f);
-                    }
-                    else
-                    {
-                        result[to + channel] = (byte)((source[a + channel] + source[b + channel] + source[c + channel] + source[d + channel] + 2) >> 2);
-                    }
-                }
-            }
-        }
-
-        return result;
-    }
-
-    /// <summary>
-    /// Scales an image to the target size: a shrinking axis averages the source pixels each target pixel covers and a
-    /// growing one blends the nearest two, with color weighted by alpha so transparent pixels don't darken edges, and
-    /// averaged as light when sRGB. Returns <paramref name="source"/> itself when the size already matches.
-    /// </summary>
-    public static byte[] Resize(byte[] source, int width, int height, int targetWidth, int targetHeight, bool srgb)
-    {
-        if (targetWidth < 1)
-            throw new ArgumentOutOfRangeException(nameof(targetWidth), targetWidth, nameof(targetWidth) + " must be greater than 0");
-
-        if (targetHeight < 1)
-            throw new ArgumentOutOfRangeException(nameof(targetHeight), targetHeight, nameof(targetHeight) + " must be greater than 0");
-
-        if (width == targetWidth && height == targetHeight) return source;
-
-        // Premultiplied RGBA, one row per source row, already at the target width.
-        (int Start, float[] Weights)[] columns = AxisWeights(width, targetWidth);
-        float[] across = new float[targetWidth * height * 4];
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 0; x < targetWidth; x++)
-            {
-                (int start, float[] weights) = columns[x];
-                int to = ((y * targetWidth) + x) * 4;
-                for (int k = 0; k < weights.Length; k++)
-                {
-                    int from = ((y * width) + start + k) * 4;
-                    float alpha = source[from + 3] / 255f;
-                    for (int channel = 0; channel < 3; channel++)
-                        across[to + channel] += weights[k] * alpha * (srgb ? s_srgbToLinear[source[from + channel]] : source[from + channel] / 255f);
-                    across[to + 3] += weights[k] * alpha;
-                }
-            }
-        }
-
-        (int Start, float[] Weights)[] rows = AxisWeights(height, targetHeight);
-        byte[] result = new byte[targetWidth * targetHeight * 4];
-        float[] sum = new float[4];
-        for (int y = 0; y < targetHeight; y++)
-        {
-            (int start, float[] weights) = rows[y];
-            for (int x = 0; x < targetWidth; x++)
-            {
-                Array.Clear(sum);
-                for (int k = 0; k < weights.Length; k++)
-                    for (int channel = 0; channel < 4; channel++)
-                        sum[channel] += weights[k] * across[((((start + k) * targetWidth) + x) * 4) + channel];
-
-                int to = ((y * targetWidth) + x) * 4;
-                byte alphaByte = (byte)Math.Clamp((int)((sum[3] * 255f) + 0.5f), 0, 255);
-                result[to + 3] = alphaByte;
-                if (alphaByte == 0) continue;
-
-                for (int channel = 0; channel < 3; channel++)
-                {
-                    float value = Math.Clamp(sum[channel] / sum[3], 0f, 1f);
-                    result[to + channel] = srgb ? LinearToSrgb(value) : (byte)((value * 255f) + 0.5f);
-                }
-            }
-        }
-
-        return result;
-    }
-
-    // For each target pixel, the first source pixel it reads and the weight of each one from there, summing to one.
-    private static (int Start, float[] Weights)[] AxisWeights(int source, int target)
-    {
-        var axis = new (int Start, float[] Weights)[target];
-        double scale = (double)source / target;
-        for (int i = 0; i < target; i++)
-        {
-            if (target <= source)
-            {
-                double from = i * scale, to = from + scale;
-                int first = (int)from, last = Math.Min((int)Math.Ceiling(to), source) - 1;
-                float[] weights = new float[last - first + 1];
-                for (int k = 0; k < weights.Length; k++)
-                    weights[k] = (float)((Math.Min(to, first + k + 1) - Math.Max(from, first + k)) / scale);
-                axis[i] = (first, weights);
-            }
-            else
-            {
-                double center = Math.Clamp(((i + 0.5) * scale) - 0.5, 0, source - 1);
-                int first = (int)center;
-                float t = (float)(center - first);
-                axis[i] = first + 1 < source ? (first, [1f - t, t]) : (first, [1f]);
-            }
-        }
-        return axis;
-    }
-
-    /// <summary>Every level from <paramref name="level0"/> down to one pixel, each filtered from the one above.</summary>
-    public static List<byte[]> BuildMipChain(byte[] level0, int width, int height, MipChainOptions options)
-    {
-        List<byte[]> levels = [level0];
-        float coverage = options.CoverageCutoff is float cutoff ? Coverage(level0, cutoff, 1f) : 0f;
-        byte[] level = level0;
-
-        while (width > 1 || height > 1)
-        {
-            level = Downsample(level, ref width, ref height, options.Srgb && !options.NormalMap);
-            if (options.NormalMap) Renormalize(level);
-            if (options.CoverageCutoff is float threshold) KeepCoverage(level, threshold, coverage);
-            levels.Add(level);
-        }
-
-        return levels;
-    }
-
-    /// <summary>Rebuilds each normal from its X and Y at unit length, as the shaders read it, which averaging shortens.</summary>
-    public static void Renormalize(byte[] pixels)
-    {
-        for (int i = 0; i < pixels.Length; i += 4)
-        {
-            float x = (pixels[i] / 127.5f) - 1f, y = (pixels[i + 1] / 127.5f) - 1f;
-            float z = MathF.Sqrt(MathF.Max(0f, 1f - (x * x) - (y * y)));
-            float length = MathF.Sqrt((x * x) + (y * y) + (z * z));
-            if (length < 1e-6f) { x = 0; y = 0; z = 1; length = 1; }
-            pixels[i] = Encode(x / length);
-            pixels[i + 1] = Encode(y / length);
-            pixels[i + 2] = Encode(z / length);
-        }
-    }
-
-    /// <summary>
-    /// Replaces the image with the normals of its brightness as a height field, tiling at the edges. Smooth takes the
-    /// slope across three by three texels, sharp across the nearest two.
-    /// </summary>
-    public static void NormalsFromHeight(byte[] pixels, int width, int height, float bumpiness, bool smooth)
-    {
-        float[] heights = new float[width * height];
-        for (int i = 0; i < heights.Length; i++)
-            heights[i] = ((pixels[i * 4] * 0.2126f) + (pixels[(i * 4) + 1] * 0.7152f) + (pixels[(i * 4) + 2] * 0.0722f)) / 255f;
-
-        float H(int x, int y) => heights[(((y % height) + height) % height * width) + (((x % width) + width) % width)];
-        float strength = bumpiness * 16f;
-
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 0; x < width; x++)
-            {
-                float dx, dy;
-                if (smooth)
-                {
-                    dx = ((H(x + 1, y - 1) + (2 * H(x + 1, y)) + H(x + 1, y + 1)) - (H(x - 1, y - 1) + (2 * H(x - 1, y)) + H(x - 1, y + 1))) / 8f;
-                    dy = ((H(x - 1, y + 1) + (2 * H(x, y + 1)) + H(x + 1, y + 1)) - (H(x - 1, y - 1) + (2 * H(x, y - 1)) + H(x + 1, y - 1))) / 8f;
-                }
-                else
-                {
-                    dx = (H(x + 1, y) - H(x - 1, y)) * 0.5f;
-                    dy = (H(x, y + 1) - H(x, y - 1)) * 0.5f;
-                }
-
-                float nx = -dx * strength, ny = -dy * strength;
-                float length = MathF.Sqrt((nx * nx) + (ny * ny) + 1f);
-                int at = ((y * width) + x) * 4;
-                pixels[at] = Encode(nx / length);
-                pixels[at + 1] = Encode(ny / length);
-                pixels[at + 2] = Encode(1f / length);
-                pixels[at + 3] = 255;
-            }
-        }
-    }
-
-    /// <summary>Inverts green, turning a Y down normal map into the Y up one Prowl reads.</summary>
-    public static void FlipGreen(byte[] pixels)
-    {
-        for (int i = 1; i < pixels.Length; i += 4)
-            pixels[i] = (byte)(255 - pixels[i]);
-    }
-
-    /// <summary>Sets alpha to the brightness of each pixel.</summary>
-    public static void AlphaFromGrayscale(byte[] pixels)
-    {
-        for (int i = 0; i < pixels.Length; i += 4)
-            pixels[i + 3] = (byte)(((pixels[i] * 54) + (pixels[i + 1] * 183) + (pixels[i + 2] * 19) + 128) >> 8);
-    }
-
-    /// <summary>Makes every pixel opaque.</summary>
-    public static void ClearAlpha(byte[] pixels)
-    {
-        for (int i = 3; i < pixels.Length; i += 4)
-            pixels[i] = 255;
-    }
-
-    /// <summary>Moves one channel into red, alpha when <paramref name="fromAlpha"/>, leaving the rest black and opaque.</summary>
-    public static void ToSingleChannel(byte[] pixels, bool fromAlpha)
-    {
-        for (int i = 0; i < pixels.Length; i += 4)
-        {
-            pixels[i] = fromAlpha ? pixels[i + 3] : pixels[i];
-            pixels[i + 1] = 0;
-            pixels[i + 2] = 0;
-            pixels[i + 3] = 255;
-        }
-    }
-
-    /// <summary>The red channel of every pixel.</summary>
-    public static byte[] Red(byte[] pixels)
-    {
-        byte[] red = new byte[pixels.Length / 4];
-        for (int i = 0; i < red.Length; i++)
-            red[i] = pixels[i * 4];
-        return red;
-    }
-
-    /// <summary>
-    /// Fills the colour of fully transparent pixels from their visible neighbours, so filtering and compression across
-    /// an edge do not pull in whatever colour the invisible pixels held. Alpha is untouched.
-    /// </summary>
-    public static void DilateTransparent(byte[] pixels, int width, int height)
-    {
-        int count = width * height;
-        bool[] known = new bool[count];
-        int unknown = 0;
-        long r = 0, g = 0, b = 0, visible = 0;
-
-        for (int i = 0; i < count; i++)
-        {
-            known[i] = pixels[(i * 4) + 3] != 0;
-            if (!known[i]) { unknown++; continue; }
-            r += pixels[i * 4];
-            g += pixels[(i * 4) + 1];
-            b += pixels[(i * 4) + 2];
-            visible++;
-        }
-
-        if (unknown == 0 || visible == 0) return;
-
-        bool[] next = new bool[count];
-        for (int pass = 0; pass < 16 && unknown > 0; pass++)
-        {
-            Array.Copy(known, next, count);
-            for (int y = 0; y < height; y++)
-            {
-                for (int x = 0; x < width; x++)
-                {
-                    int i = (y * width) + x;
-                    if (known[i]) continue;
-
-                    int sr = 0, sg = 0, sb = 0, n = 0;
-                    for (int oy = Math.Max(0, y - 1); oy <= Math.Min(height - 1, y + 1); oy++)
-                    {
-                        for (int ox = Math.Max(0, x - 1); ox <= Math.Min(width - 1, x + 1); ox++)
-                        {
-                            int j = (oy * width) + ox;
-                            if (!known[j]) continue;
-                            sr += pixels[j * 4];
-                            sg += pixels[(j * 4) + 1];
-                            sb += pixels[(j * 4) + 2];
-                            n++;
-                        }
-                    }
-
-                    if (n == 0) continue;
-                    pixels[i * 4] = (byte)(sr / n);
-                    pixels[(i * 4) + 1] = (byte)(sg / n);
-                    pixels[(i * 4) + 2] = (byte)(sb / n);
-                    next[i] = true;
-                    unknown--;
-                }
-            }
-
-            (known, next) = (next, known);
-        }
-
-        for (int i = 0; i < count; i++)
-        {
-            if (known[i]) continue;
-            pixels[i * 4] = (byte)(r / visible);
-            pixels[(i * 4) + 1] = (byte)(g / visible);
-            pixels[(i * 4) + 2] = (byte)(b / visible);
-        }
-    }
-
-    /// <summary>Fraction of pixels that pass an alpha test at <paramref name="cutoff"/> after alpha is scaled.</summary>
-    private static float Coverage(byte[] pixels, float cutoff, float scale)
-    {
-        int passed = 0;
-        for (int i = 3; i < pixels.Length; i += 4)
-            if (MathF.Min(1f, pixels[i] / 255f * scale) >= cutoff) passed++;
-        return passed / (float)(pixels.Length / 4);
-    }
-
-    /// <summary>Scales alpha so as many pixels pass the alpha test as in level 0, which plain averaging thins out.</summary>
-    private static void KeepCoverage(byte[] pixels, float cutoff, float target)
-    {
-        float low = 0f, high = 8f;
-        for (int step = 0; step < 16; step++)
-        {
-            float mid = (low + high) * 0.5f;
-            if (Coverage(pixels, cutoff, mid) < target) low = mid;
-            else high = mid;
-        }
-
-        float scale = (low + high) * 0.5f;
-        for (int i = 3; i < pixels.Length; i += 4)
-            pixels[i] = (byte)Math.Clamp((int)((pixels[i] * scale) + 0.5f), 0, 255);
-    }
-
-    private static byte Encode(float value) => (byte)Math.Clamp((int)(((value * 0.5f) + 0.5f) * 255f + 0.5f), 0, 255);
-
-    private static float[] BuildSrgbTable()
-    {
-        float[] table = new float[256];
-        for (int i = 0; i < 256; i++)
-        {
-            float v = i / 255f;
-            table[i] = v <= 0.04045f ? v / 12.92f : MathF.Pow((v + 0.055f) / 1.055f, 2.4f);
-        }
-        return table;
-    }
-
-    private static byte LinearToSrgb(float linear)
-    {
-        float v = linear <= 0.0031308f ? linear * 12.92f : (1.055f * MathF.Pow(linear, 1f / 2.4f)) - 0.055f;
-        return (byte)Math.Clamp((int)((v * 255f) + 0.5f), 0, 255);
-    }
 }

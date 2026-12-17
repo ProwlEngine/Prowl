@@ -37,30 +37,22 @@ public class TextureImporter : AssetImporter
     // 7: Graphite sampling settings, sRGB colour textures, stored mips
     // 8: block compression, Balanced by default
     // 9: texture types with their own processing, CPU mip chains, max size
+    // 10: Aperture's processing pipeline, BC7 by default
     /// <summary> The import-format version. Incremented when the importer's output changes, triggering reimport of all assets using this importer. </summary>
-    public override int Version => 9;
+    public override int Version => 10;
 
     public override bool Import(ImportContext ctx)
     {
         TextureImportSettings s = TextureImportSettings.Read(ctx.Settings, ctx.AbsolutePath);
 
-        using Aperture.Image image = Aperture.Image.Load(ctx.AbsolutePath, Texture2D.DecodeToUploadLayout);
-        int width = image.Width, height = image.Height;
-        byte[] pixels = new byte[width * height * 4];
-        image.RootFrame.CopyTo(pixels, width * 4);
+        // R8 stores L8 levels; every other format stores or compresses RGBA8 levels.
+        TextureFormat format = FormatFor(s.Format, s.Compression, s.Type);
+        byte[] data = File.ReadAllBytes(ctx.AbsolutePath);
+        Aperture.ImageInfo info = Aperture.Image.Identify(data);
+        using Aperture.Image levels = TextureImportProcessing.Process(data, info, s,
+            format == TextureFormat.R8 ? Aperture.PixelFormat.L8 : Aperture.PixelFormat.Rgba8);
 
-        Process(pixels, width, height, s);
-        if (s.Type is not (TextureImportType.LookupTable or TextureImportType.Lightmap))
-            pixels = TextureProcessing.FitMaxSize(pixels, ref width, ref height, s.MaxSize, s.Srgb && s.Type != TextureImportType.NormalMap);
-        if (s.Type == TextureImportType.NormalMap) TextureProcessing.Renormalize(pixels);
-
-        List<byte[]> levels = s.Mipmaps
-            ? TextureProcessing.BuildMipChain(pixels, width, height,
-                new MipChainOptions(s.Srgb, s.Type == TextureImportType.NormalMap, s.PreserveCoverage ? s.AlphaCutoff : null))
-            : [pixels];
-
-        TextureFormat format = FormatFor(s.Format, s.Compression, s.Type, TextureProcessing.HasAlpha(pixels));
-        Texture2D texture = Texture2D.FromMipChain(levels, width, height, s.Srgb, format, QualityOf(s.Compression));
+        Texture2D texture = Texture2D.FromMipChain(levels.Frames, s.Srgb, format, QualityOf(s.Compression));
         texture.Name = ctx.FileName;
         texture.Filter = s.Filter;
         texture.WrapU = s.WrapU;
@@ -80,36 +72,35 @@ public class TextureImporter : AssetImporter
         foreach (KeyValuePair<string, Texture2D> kv in spriteSettings.SecondaryTextures)
             if (kv.Value.IsValid()) ctx.AddDependency(kv.Value.AssetID);
 
-        foreach ((SpriteSliceData? slice, Sprite? sprite) in SpriteBuilder.Build(texture, spriteSettings, image.Width, image.Height, pixels))
+        foreach ((SpriteSliceData? slice, Sprite? sprite) in SpriteBuilder.Build(texture, spriteSettings, info.Width, info.Height,
+                     spriteSettings.GenerateTightMesh ? Rgba8Of(levels.RootFrame) : null))
             ctx.AddSubAsset(slice.Name, sprite, SpriteBuilder.IdentityOf(spriteSettings, slice));
 
         return true;
     }
 
-    /// <summary>The per type work on the source pixels: normals from height, a single channel, or an alpha source.</summary>
-    private static void Process(byte[] pixels, int width, int height, TextureImportSettings s)
+    /// <summary>A stored level as packed RGBA8, which tight sprite meshes read alpha from.</summary>
+    private static byte[] Rgba8Of(Aperture.ImageFrame level)
     {
-        switch (s.Type)
+        byte[] rgba = new byte[level.Width * level.Height * 4];
+        if (level.PixelFormat == Aperture.PixelFormat.Rgba8)
         {
-            case TextureImportType.NormalMap:
-                if (s.CreateFromGrayscale) TextureProcessing.NormalsFromHeight(pixels, width, height, s.Bumpiness, s.BumpFiltering == NormalMapFiltering.Smooth);
-                if (s.FlipGreen) TextureProcessing.FlipGreen(pixels);
-                TextureProcessing.ClearAlpha(pixels);
-                return;
-
-            case TextureImportType.SingleChannel:
-                TextureProcessing.ToSingleChannel(pixels, s.Channel == TextureChannel.Alpha);
-                return;
-
-            case TextureImportType.LookupTable:
-            case TextureImportType.Lightmap:
-                return;
+            level.CopyTo(rgba, level.Width * 4);
+            return rgba;
         }
 
-        if (s.AlphaSource == TextureAlphaSource.None) TextureProcessing.ClearAlpha(pixels);
-        else if (s.AlphaSource == TextureAlphaSource.FromGrayscale) TextureProcessing.AlphaFromGrayscale(pixels);
-
-        if (s.AlphaIsTransparency) TextureProcessing.DilateTransparent(pixels, width, height);
+        // The only other stored format is L8, which is opaque grey.
+        for (int y = 0; y < level.Height; y++)
+        {
+            ReadOnlySpan<byte> row = level.GetRow(y);
+            for (int x = 0; x < level.Width; x++)
+            {
+                int at = ((y * level.Width) + x) * 4;
+                rgba[at] = rgba[at + 1] = rgba[at + 2] = row[x];
+                rgba[at + 3] = 255;
+            }
+        }
+        return rgba;
     }
 
     /// <summary>The settings a new texture starts with. Everything else follows its type until set.</summary>
@@ -122,10 +113,10 @@ public class TextureImporter : AssetImporter
 
     /// <summary>
     /// The format a texture is stored in. Automatic keeps lookup tables exact and gives normal maps BC5, single channel
-    /// textures BC4, and everything else BC1, or BC3 when any pixel is translucent. No compression stores RGBA8, or R8
+    /// textures BC4, and everything else BC7. No compression stores RGBA8, or R8
     /// for a single channel.
     /// </summary>
-    public static TextureFormat FormatFor(TextureImportFormat format, TextureCompression compression, TextureImportType type, bool hasAlpha)
+    public static TextureFormat FormatFor(TextureImportFormat format, TextureCompression compression, TextureImportType type)
     {
         if (compression == TextureCompression.None)
             return type == TextureImportType.SingleChannel ? TextureFormat.R8 : TextureFormat.RGBA8;
@@ -137,7 +128,7 @@ public class TextureImporter : AssetImporter
                 TextureImportType.LookupTable or TextureImportType.Lightmap => TextureFormat.RGBA8,
                 TextureImportType.NormalMap => TextureFormat.BC5,
                 TextureImportType.SingleChannel => TextureFormat.BC4,
-                _ => hasAlpha ? TextureFormat.BC3 : TextureFormat.BC1,
+                _ => TextureFormat.BC7,
             },
             TextureImportFormat.RGBA8 => TextureFormat.RGBA8,
             TextureImportFormat.R8 => TextureFormat.R8,
@@ -306,7 +297,7 @@ public enum TextureCompression
     Thorough,
 }
 
-/// <summary>The stored format of an imported texture, Automatic choosing one from its type and content.</summary>
+/// <summary>The stored format of an imported texture, Automatic choosing one from its type.</summary>
 /// <remarks>The enum values are stored in metas so they should not be changed.</remarks>
 public enum TextureImportFormat
 {

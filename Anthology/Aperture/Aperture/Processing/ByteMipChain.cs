@@ -33,6 +33,7 @@ internal static class ByteMipChain
                 // Conversions that leave the stored values as they are.
                 case ConvertColorSpaceOperation when next.ColorSpace == info.ColorSpace:
                 case ConvertAlphaModeOperation when next.Alpha == info.Alpha || !info.HasAlpha:
+                case FitMaxSizeOperation when next.Width == info.Width && next.Height == info.Height:
                     break;
 
                 // Renormalizing rebuilds a normal from X and Y, read as stored.

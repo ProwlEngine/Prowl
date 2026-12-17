@@ -193,6 +193,7 @@ The list of operations:
 | `ResizeOperation` | Resamples to an exact size, with an area, box or Lanczos filter |
 | `FitMaxSizeOperation` | Shrinks until neither side exceeds a limit, to the sizes a mip chain would have |
 | `MixChannelsOperation` | Rewrites each pixel through a 4x4 matrix and an offset; `ChannelMatrix` has presets such as `InvertGreen` and `OpaqueAlpha` |
+| `ComputeAlphaFromLuminanceOperation` | Sets alpha to the brightness of the colour, so a grey sRGB pixel's alpha is its stored value |
 | `ConvertColorSpaceOperation` | Converts to another colour space, keeping the light each pixel represents |
 | `ConvertAlphaModeOperation` | Converts between straight and premultiplied alpha |
 | `ComputeNormalsFromHeightOperation` | Builds a tangent space normal map from a height map |
@@ -206,8 +207,8 @@ in that order. Without a `ConvertPixelFormatOperation` the result is stored in t
 processing happens in floating-point linear color space, though some basic operations are special-cased.
 
 Every operation is checked before any pixel is touched, so a pipeline that cannot run throws straight
-away rather than halfway through a large image. For example, dilation and keeping alpha-test coverage
-need straight alpha, so a premultiplied source needs a `ConvertAlphaModeOperation` before them.
+away rather than halfway through a large image. For example, dilation, alpha from luminance and keeping
+alpha-test coverage need straight alpha, so a premultiplied source needs a `ConvertAlphaModeOperation` before them.
 
 ## Performance
 
