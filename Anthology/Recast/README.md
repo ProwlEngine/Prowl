@@ -9,13 +9,15 @@
 >   assembly and ship as a single `Prowl.Recast` package.
 > - Namespaces are `Prowl.Recast.*` instead of `DotRecast.*`. Type names (`Rc*`, `Dt*`) are untouched.
 > - Tests use xunit rather than NUnit, and live in `Tests/` alongside their `resources/`.
+> - The source itself is modified throughout: file-scoped namespaces, newer C# syntax (collection
+>   expressions, inline `out` variables), Prowl's naming and logging, and Prowl's own fixes.
 > - The Silk.NET demo app and the `tool/` projects are not vendored.
 > - The Unity A* Pathfinding Project importer (`DotRecast.Detour.Extras.Unity.Astar`) is not
 >   vendored either. Prowl has no use for reading another engine's navmesh format, and dropping
 >   it removes the Newtonsoft.Json dependency. The only package reference left is
 >   `System.Runtime.CompilerServices.Unsafe`, and only on netstandard2.1.
 >
-> Licensed MIT, see [LICENSE.txt](LICENSE.txt).
+> Licensed zlib, see [LICENSE.txt](LICENSE.txt), like DotRecast. `Core/Compression/FastLZ.cs` is MIT, as its header says.
 
 ---
 
