@@ -334,6 +334,13 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                 </a>
             </td>
             <td align="center">
+                <a href="https://github.com/BayouBushBaby">
+                    <img src="https://avatars.githubusercontent.com/u/33499280?v=4" width="100;" alt="BayouBushBaby"/>
+                    <br />
+                    <sub><b>BayouBushBaby</b></sub>
+                </a>
+            </td>
+            <td align="center">
                 <a href="https://github.com/ZedDevStuff">
                     <img src="https://avatars.githubusercontent.com/u/98429642?v=4" width="100;" alt="ZedDevStuff"/>
                     <br />
@@ -355,26 +362,19 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
                 </a>
             </td>
             <td align="center">
-                <a href="https://github.com/BayouBushBaby">
-                    <img src="https://avatars.githubusercontent.com/u/33499280?v=4" width="100;" alt="BayouBushBaby"/>
+                <a href="https://github.com/mberthaud">
+                    <img src="https://avatars.githubusercontent.com/u/26536123?v=4" width="100;" alt="mberthaud"/>
                     <br />
-                    <sub><b>BayouBushBaby</b></sub>
-                </a>
-            </td>
-            <td align="center">
-                <a href="https://github.com/IsaacMarovitz">
-                    <img src="https://avatars.githubusercontent.com/u/42140194?v=4" width="100;" alt="IsaacMarovitz"/>
-                    <br />
-                    <sub><b>Isaac Marovitz</b></sub>
+                    <sub><b>Michael Berthaud</b></sub>
                 </a>
             </td>
 		</tr>
 		<tr>
             <td align="center">
-                <a href="https://github.com/mberthaud">
-                    <img src="https://avatars.githubusercontent.com/u/26536123?v=4" width="100;" alt="mberthaud"/>
+                <a href="https://github.com/IsaacMarovitz">
+                    <img src="https://avatars.githubusercontent.com/u/42140194?v=4" width="100;" alt="IsaacMarovitz"/>
                     <br />
-                    <sub><b>Michael Berthaud</b></sub>
+                    <sub><b>Isaac Marovitz</b></sub>
                 </a>
             </td>
             <td align="center">
