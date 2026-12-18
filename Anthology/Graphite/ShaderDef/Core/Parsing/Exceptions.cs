@@ -68,6 +68,18 @@ internal static class Exceptions
         new($"Unknown command '{name}'", at.Line, at.Column);
 
 
+    public static ParseException Misplaced(string expected, string found, string block, string layout, Token<ShaderToken> at) =>
+        new($"Expected {expected} but found '{found}' (a {block} holds {layout})", at.Line, at.Column);
+
+
+    public static ParseException QuotedCommand(string found, Token<ShaderToken> at) =>
+        new($"Unexpected string {found} in Pass: Name, Tags and render commands are written without quotes", at.Line, at.Column);
+
+
+    public static ParseException UnquotedTagKey(string found, Token<ShaderToken> at) =>
+        new($"Tag key '{found}' must be quoted, as in \"{found}\" = \"Value\"", at.Line, at.Column);
+
+
     public static ParseException PropertyValue(string propertyType, string expected, string found, Token<ShaderToken> at) =>
         new($"{propertyType} property expects {expected}, but found '{found}'", at.Line, at.Column);
 

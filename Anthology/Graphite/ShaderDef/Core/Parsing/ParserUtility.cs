@@ -35,8 +35,12 @@ internal static class ParserUtility
 
 
     // Describes the token actually encountered, used as the "found" half of a diagnostic.
-    public static string Found(ref Tokenizer<ShaderToken> t, Token<ShaderToken> token)
-        => token.Kind == ShaderToken.EndOfFile ? "end of input" : Text(ref t, token);
+    public static string Found(ref Tokenizer<ShaderToken> t, Token<ShaderToken> token) => token.Kind switch
+    {
+        ShaderToken.EndOfFile => "end of input",
+        ShaderToken.GlslProgram => "GLSLPROGRAM",
+        _ => Text(ref t, token)
+    };
 
 
     // Consumes the next token, requiring it to match kind. Throws a located ParseException
@@ -50,6 +54,18 @@ internal static class ParserUtility
             throw Exceptions.Expected(description ?? Describe(kind), Found(ref t, token), token);
 
         return t.Next();
+    }
+
+
+    // Consumes a block's closing brace. A word still ahead of it is out of order, repeated, misspelled or
+    // a sign of a missing brace, so the error also lists what the block holds.
+    public static Token<ShaderToken> ExpectClose(ref Tokenizer<ShaderToken> t, string block, string layout)
+    {
+        Token<ShaderToken> token = t.Peek();
+        if (token.Kind is ShaderToken.Identifier or ShaderToken.GlslProgram)
+            throw Exceptions.Misplaced($"'}}' to close the {block}", Found(ref t, token), block, layout, token);
+
+        return Expect(ref t, ShaderToken.CloseBrace);
     }
 
 

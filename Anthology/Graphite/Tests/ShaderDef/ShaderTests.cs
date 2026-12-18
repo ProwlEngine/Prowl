@@ -126,4 +126,43 @@ public class ShaderTests
         Assert.Throws<ParseException>(() => Parse.Property("""_Fog("Fog", Bool) = 1"""));
         Assert.Throws<ParseException>(() => Parse.Property("""_Fog("Fog", Bool) = maybe"""));
     }
+
+    [Theory]
+    [InlineData("\"Name\" \"Forward\"", 2, "without quotes")]
+    [InlineData("Tags { \"LightMode\" = \"Forward\" }\nName \"Forward\"", 3, "found 'Name' (a Pass holds")]
+    [InlineData("Cull Back\nTags { \"LightMode\" = \"Forward\" }", 3, "found 'Tags' (a Pass holds")]
+    [InlineData("Tags { LightMode = \"Forward\" }", 2, "Tag key 'LightMode' must be quoted")]
+    [InlineData("Tags { \"LightMode\" = \"Forward\"\nCull Back", 3, "Expected '}'")]
+    public void PassHeaderMistakes_ReportWhatIsWrongAndWhere(string header, int line, string message)
+    {
+        ParseException ex = Assert.Throws<ParseException>(() => Parse.Pass($"Pass {{\n{header}\nGLSLPROGRAM void main() {{}} ENDGLSL\n}}"));
+
+        Assert.Equal(line, ex.Line);
+        Assert.Contains(message, ex.Message);
+    }
+
+    const string Program = "GLSLPROGRAM void main() {} ENDGLSL";
+
+    [Theory]
+    [InlineData($"Pass {{ {Program} }}\nProperties {{ }}", "to close the Shader but found 'Properties'")]
+    [InlineData($"Pass {{ {Program} }}\nFallbak \"Other\"", "to close the Shader but found 'Fallbak'")]
+    [InlineData($"Fallback \"Other\"\nPass {{ {Program} }}", "to close the Shader but found 'Pass'")]
+    [InlineData($"Surface \"Lit\" {{ Lighting {{ {Program} }}\n{Program} }}", "to close the Surface but found 'GLSLPROGRAM'")]
+    [InlineData($"Pass {{ {Program}\nCull Back }}", "to close the Pass but found 'Cull'")]
+    public void StrayWordsBeforeAClosingBrace_ListWhatTheBlockHolds(string body, string message)
+    {
+        ParseException ex = Assert.Throws<ParseException>(() => Parse.Shader($"Shader \"Test\" {{\n{body}\n}}"));
+
+        Assert.Equal(3, ex.Line);
+        Assert.Contains(message, ex.Message);
+    }
+
+    [Fact]
+    public void AShaderWithoutPasses_ReportsAtItsClosingBrace()
+    {
+        ParseException ex = Assert.Throws<ParseException>(() => Parse.Shader("Shader \"Test\" {\nProperties { }\nFallback \"Other\"\n}"));
+
+        Assert.Equal(4, ex.Line);
+        Assert.Contains("at least one Pass", ex.Message);
+    }
 }
