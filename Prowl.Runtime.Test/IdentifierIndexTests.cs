@@ -101,4 +101,99 @@ public class IdentifierIndexTests : RuntimeTestBase
         Assert.Same(third, world.FindObject(shared));
         Assert.Same(second, world.FindObject(world.ActiveSection, shared));
     }
+
+    [Fact]
+    public void MovingIntoASection_CostsTheSameHoweverMuchItHolds()
+    {
+        double small = MoveCost(1_000), large = MoveCost(64_000);
+        Assert.True(large < small * 4, $"Moving an object in took {small:F1} us beside 1k roots and {large:F1} us beside 64k");
+
+        double MoveCost(int existing)
+        {
+            Scene world = CreateScene();
+            for (int i = 0; i < existing; i++) world.Create("Fill").AddComponent<PlainComponent>();
+            const int Moved = 2_000;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < Moved; i++) new GameObject("Moved").MoveTo(world);
+            double perObject = watch.Elapsed.TotalMilliseconds * 1000 / Moved;
+            world.Dispose();
+            return perObject;
+        }
+    }
+
+    [Fact]
+    public void AnIdentifierChangedInTheWorld_StillClashesWithAnArrival()
+    {
+        Scene world = CreateScene();
+        GameObject here = world.Create("Here");
+        PlainComponent component = here.AddComponent<PlainComponent>();
+        Guid objectId = Guid.NewGuid(), componentId = Guid.NewGuid();
+        here.SetIdentifier(objectId);
+        component.Identifier = componentId;
+
+        var arrival = new GameObject("Arrival");
+        arrival.SetIdentifier(objectId);
+        PlainComponent arriving = arrival.AddComponent<PlainComponent>();
+        arriving.Identifier = componentId;
+        arrival.MoveTo(world);
+
+        Assert.NotEqual(objectId, arrival.Identifier);
+        Assert.NotEqual(componentId, arriving.Identifier);
+        Assert.Same(here, world.FindObject(objectId));
+        Assert.Same(component, world.FindObject(componentId));
+    }
+
+    [Fact]
+    public void AnIdentifierChangedAway_NoLongerClashes()
+    {
+        Scene world = CreateScene();
+        GameObject here = world.Create("Here");
+        PlainComponent component = here.AddComponent<PlainComponent>();
+        Guid objectId = here.Identifier, componentId = component.Identifier;
+        here.SetIdentifier(Guid.NewGuid());
+        component.Identifier = Guid.NewGuid();
+
+        var arrival = new GameObject("Arrival");
+        arrival.SetIdentifier(objectId);
+        PlainComponent arriving = arrival.AddComponent<PlainComponent>();
+        arriving.Identifier = componentId;
+        arrival.MoveTo(world);
+
+        Assert.Equal(objectId, arrival.Identifier);
+        Assert.Equal(componentId, arriving.Identifier);
+        Assert.Same(arrival, world.FindObject(objectId));
+        Assert.Same(arriving, world.FindObject(componentId));
+    }
+
+    [Fact]
+    public void AnObjectThatLeftTheWorld_NoLongerClashes()
+    {
+        Scene world = CreateScene(), elsewhere = CreateScene();
+        GameObject left = world.Create("Left");
+        Guid id = left.Identifier;
+        left.MoveTo(elsewhere);
+
+        var arrival = new GameObject("Arrival");
+        arrival.SetIdentifier(id);
+        arrival.MoveTo(world);
+
+        Assert.Equal(id, arrival.Identifier);
+        Assert.Same(arrival, world.FindObject(id));
+    }
+
+    [Fact]
+    public void AClashInAnotherSection_IsNotAClash()
+    {
+        Scene world = CreateScene();
+        SceneSection other = world.CreateSection("Other");
+        GameObject there = world.Create(other, "There");
+
+        var arrival = new GameObject("Arrival");
+        arrival.SetIdentifier(there.Identifier);
+        arrival.MoveTo(world);
+
+        Assert.Equal(there.Identifier, arrival.Identifier);
+        Assert.Same(arrival, world.FindObject(world.ActiveSection, there.Identifier));
+        Assert.Same(there, world.FindObject(other, there.Identifier));
+    }
 }
