@@ -507,14 +507,13 @@ internal sealed class ProbePass(LazyCompute program) : IDisposable
     {
         if (probes.RequestCount == 0)
             return;
-        graph.AddPass("Graphite.LightProbes", builder =>
+        graph.AddPass("Graphite.LightProbes", (Pass: this, Graph: graph, Probes: probes), static (builder, s) =>
         {
-            builder.Read(graph.Import(probes.ProbeRecords.Buffer), BufferAccess.ShaderRead);
-            builder.Read(graph.Import(probes.TetRecords.Buffer), BufferAccess.ShaderRead);
-            builder.Read(graph.Import(probes.Requests.Buffer), BufferAccess.ShaderRead);
-            builder.Write(graph.Import(probes.ObjectSh), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
-            return probes;
-        }, Render);
+            builder.Read(s.Graph.Import(s.Probes.ProbeRecords.Buffer), BufferAccess.ShaderRead);
+            builder.Read(s.Graph.Import(s.Probes.TetRecords.Buffer), BufferAccess.ShaderRead);
+            builder.Read(s.Graph.Import(s.Probes.Requests.Buffer), BufferAccess.ShaderRead);
+            builder.Write(s.Graph.Import(s.Probes.ObjectSh), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
+        }, static (context, s) => s.Pass.Render(context, s.Probes));
     }
 
     private void Render(PassContext context, WorldProbes probes)

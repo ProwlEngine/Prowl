@@ -381,110 +381,105 @@ internal static class ShadowPasses
 {
     private static readonly List<TextureBlit> s_blits = [];
 
-    public static void Add(FramePipeline frame, FrameGraph graph, WorldFrame world)
+    public static void Add(FramePipeline frame, WorldFrame world)
     {
         WorldShadows shadows = world.Shadows!;
         if (shadows.Pages.Count == 0 && shadows.StaticPages.Count == 0)
             return;
         if (shadows.Shrinks.Count > 0)
-            Shrink(frame, graph, world);
+            Shrink(frame, world);
         foreach (ShadowPage page in shadows.StaticPages)
-            Draw(frame, graph, world, page);
+            Draw(frame, world, page);
         if (shadows.Copies.Count > 0)
-            Copies(graph, world);
+            Copies(frame.Graph, world);
         foreach (ShadowPage page in shadows.Pages)
-            Draw(frame, graph, world, page);
+            Draw(frame, world, page);
     }
 
     // Each page's shrinking tiles blitted at their new size into a scratch page in one command, each texel the nearest old one
     // so depths never blend, which is what drawing at the smaller size gives. Then the scratch tiles land in their new places,
     // before any page draws.
-    private static void Shrink(FramePipeline frame, FrameGraph graph, WorldFrame world)
+    private static void Shrink(FramePipeline frame, WorldFrame world)
     {
         WorldShadows shadows = world.Shadows!;
-        TextureHandle scratch = default;
-        graph.AddPass("Graphite.ShadowShrink", builder =>
+        frame.Graph.AddPass("Graphite.ShadowShrink", (Frame: frame, Shadows: shadows), static (builder, s) =>
         {
-            List<(ShadowPage Page, TextureHandle Handle)> pages = [];
-            foreach (ShadowPage page in shadows.AllPages())
-                pages.Add((page, builder.Read(graph.Import(page.Texture), TextureState.TransferSrc, TextureState.TransferSrc)));
-            scratch = builder.Write(graph.Create(shadows.ScratchId, ShadowRecorder.Desc(shadows.PageSize / 2, frame.ShadowFormat)), TextureState.TransferDst, TextureState.TransferDst);
-            return (pages, scratch);
-        }, (context, data) =>
+            foreach (ShadowPage page in s.Shadows.AllPages())
+                builder.Read(s.Frame.Graph.Import(page.Texture), TextureState.TransferSrc, TextureState.TransferSrc);
+            s.Shadows.Scratch = builder.Write(s.Frame.Graph.Create(s.Shadows.ScratchId, ShadowRecorder.Desc(s.Shadows.PageSize / 2, s.Frame.ShadowFormat)), TextureState.TransferDst, TextureState.TransferDst);
+        }, static (context, s) =>
         {
-            Texture target = context.Get(data.scratch).DepthTexture!;
-            foreach ((ShadowPage page, TextureHandle handle) in data.pages)
+            Texture target = context.Get(s.Shadows.Scratch).DepthTexture!;
+            foreach (ShadowPage page in s.Shadows.AllPages())
             {
                 s_blits.Clear();
-                foreach (ShadowShrink shrink in shadows.Shrinks)
+                foreach (ShadowShrink shrink in s.Shadows.Shrinks)
                 {
                     if (shrink.From == page)
                         s_blits.Add(new TextureBlit((uint)shrink.FromTile.X, (uint)shrink.FromTile.Y, (uint)shrink.FromTile.Size, (uint)shrink.FromTile.Size, (uint)shrink.Scratch.X, (uint)shrink.Scratch.Y, (uint)shrink.Scratch.Size, (uint)shrink.Scratch.Size));
                 }
                 if (s_blits.Count > 0)
-                    context.Command.BlitTexture(context.Get(handle).DepthTexture!, target, CollectionsMarshal.AsSpan(s_blits));
+                    context.Command.BlitTexture(page.Texture.DepthTexture!, target, CollectionsMarshal.AsSpan(s_blits));
             }
         });
-        graph.AddPass("Graphite.ShadowShrinkCopies", builder =>
+        frame.Graph.AddPass("Graphite.ShadowShrinkCopies", (Graph: frame.Graph, Shadows: shadows), static (builder, s) =>
         {
-            TextureHandle source = builder.Read(scratch, TextureState.TransferSrc, TextureState.TransferSrc);
-            List<(ShadowPage Page, TextureHandle Handle)> pages = [];
-            foreach (ShadowPage page in shadows.AllPages())
-                pages.Add((page, builder.Write(graph.Import(page.Texture), TextureState.TransferDst, TextureState.TransferDst)));
-            return (pages, source);
-        }, (context, data) =>
+            builder.Read(s.Shadows.Scratch, TextureState.TransferSrc, TextureState.TransferSrc);
+            foreach (ShadowPage page in s.Shadows.AllPages())
+                builder.Write(s.Graph.Import(page.Texture), TextureState.TransferDst, TextureState.TransferDst);
+        }, static (context, s) =>
         {
-            Texture source = context.Get(data.source).DepthTexture!;
-            foreach ((ShadowPage page, TextureHandle handle) in data.pages)
+            Texture source = context.Get(s.Shadows.Scratch).DepthTexture!;
+            foreach (ShadowPage page in s.Shadows.AllPages())
             {
                 s_blits.Clear();
-                foreach (ShadowShrink shrink in shadows.Shrinks)
+                foreach (ShadowShrink shrink in s.Shadows.Shrinks)
                 {
                     if (shrink.To == page)
                         s_blits.Add(new TextureBlit((uint)shrink.Scratch.X, (uint)shrink.Scratch.Y, (uint)shrink.Scratch.Size, (uint)shrink.Scratch.Size, (uint)shrink.ToTile.X, (uint)shrink.ToTile.Y, (uint)shrink.ToTile.Size, (uint)shrink.ToTile.Size));
                 }
                 if (s_blits.Count > 0)
-                    context.Command.BlitTexture(source, context.Get(handle).DepthTexture!, CollectionsMarshal.AsSpan(s_blits));
+                    context.Command.BlitTexture(source, page.Texture.DepthTexture!, CollectionsMarshal.AsSpan(s_blits));
             }
         });
     }
 
     // Draws the casters of the tiles queued on one page
-    private static void Draw(FramePipeline frame, FrameGraph graph, WorldFrame world, ShadowPage page)
+    private static void Draw(FramePipeline frame, WorldFrame world, ShadowPage page)
     {
         if (page.Draws.Count == 0)
             return;
-        graph.AddPass(page.IsStatic ? "Graphite.ShadowStaticPage" : "Graphite.ShadowPage", builder =>
+        frame.Graph.AddPass(page.IsStatic ? "Graphite.ShadowStaticPage" : "Graphite.ShadowPage", (Frame: frame, World: world, Page: page), static (builder, s) =>
         {
-            frame.Buffers.ReadWorld(graph, builder, world);
-            frame.DeclareShadowReads(graph, builder, page.Texture);
-            foreach (ShadowDraw draw in page.Draws)
+            FrameGraph graph = s.Frame.Graph;
+            s.Frame.Buffers.ReadWorld(graph, builder, s.World);
+            s.Frame.DeclareShadowReads(graph, builder, s.Page.Texture);
+            foreach (ShadowDraw draw in s.Page.Draws)
                 draw.Camera.Buffers.Read(graph, builder, BufferAccess.AllReads);
-            return builder.Write(graph.Import(page.Texture), TextureState.Attachment);
-        }, (context, handle) => ShadowRecorder.Record(context.Command, context.Get(handle), page.Draws, frame.TileClearProgram, context.Task.RingSlot));
+            builder.Write(graph.Import(s.Page.Texture), TextureState.Attachment);
+        }, static (context, s) => ShadowRecorder.Record(context.Command, s.Page.Texture, s.Page.Draws, s.Frame.TileClearProgram, context.Task.RingSlot));
     }
 
     // Copies static only tiles into their lights' live tiles, after the static pages draw and before the live ones
     private static void Copies(FrameGraph graph, WorldFrame world)
     {
         WorldShadows shadows = world.Shadows!;
-        graph.AddPass("Graphite.ShadowCopies", builder =>
+        graph.AddPass("Graphite.ShadowCopies", (Graph: graph, Shadows: shadows), static (builder, s) =>
         {
-            Dictionary<ShadowPage, TextureHandle> pages = [];
-            foreach (ShadowPage page in shadows.AllPages())
+            foreach (ShadowPage page in s.Shadows.AllPages())
             {
-                TextureHandle texture = graph.Import(page.Texture);
-                pages[page] = page.IsStatic
-                    ? builder.Read(texture, TextureState.TransferSrc, TextureState.TransferSrc)
-                    : builder.Write(texture, TextureState.TransferDst, TextureState.TransferDst);
+                TextureHandle texture = s.Graph.Import(page.Texture);
+                if (page.IsStatic)
+                    builder.Read(texture, TextureState.TransferSrc, TextureState.TransferSrc);
+                else
+                    builder.Write(texture, TextureState.TransferDst, TextureState.TransferDst);
             }
-            return pages;
-        }, (context, pages) =>
+        }, static (context, s) =>
         {
-            foreach (ShadowCopy copy in shadows.Copies)
+            foreach (ShadowCopy copy in s.Shadows.Copies)
             {
-                Texture source = context.Get(pages[copy.From]).DepthTexture!;
-                Texture target = context.Get(pages[copy.To]).DepthTexture!;
+                Texture source = copy.From.Texture.DepthTexture!;
+                Texture target = copy.To.Texture.DepthTexture!;
                 context.Command.CopyTexture(source, (uint)copy.FromTile.X, (uint)copy.FromTile.Y, 0, 0, 0, target, (uint)copy.ToTile.X, (uint)copy.ToTile.Y, 0, 0, 0, (uint)copy.ToTile.Size, (uint)copy.ToTile.Size, 1, 1);
             }
         });
@@ -887,6 +882,9 @@ internal sealed class WorldShadows(TableHost tables, int worldId)
     public readonly ShadowTile[] ScratchLive = new ShadowTile[6], ScratchStatic = new ShadowTile[6];
 
     public RenderResourceID ScratchId { get; } = RenderResourceID.Intern($"Graphite.World{worldId}/ShadowScratch");
+
+    /// <summary>The scratch page as this frame's shrink wrote it, for the copies out of it to read.</summary>
+    public TextureHandle Scratch;
 
     /// <summary>Lights whose faces hold nothing, written once.</summary>
     public bool[] Zeroed = [];

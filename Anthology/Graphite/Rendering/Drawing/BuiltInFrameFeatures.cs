@@ -111,7 +111,7 @@ public sealed class LocalShadowFeature : FrameFeature
 
     internal override void AddBuiltIn(FramePipeline frame, WorldFrame? world)
     {
-        ShadowPasses.Add(frame, frame.Graph, world!);
+        ShadowPasses.Add(frame, world!);
         frame.Exports.Provide(RendererOutputs.ShadowPages, world!.World);
         frame.Exports.Provide(RendererOutputs.ShadowFaces, world.World);
     }

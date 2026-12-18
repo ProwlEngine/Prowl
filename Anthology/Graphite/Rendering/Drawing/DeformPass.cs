@@ -55,17 +55,17 @@ internal sealed class DeformPass(GraphicsDevice device, LazyCompute program, Geo
     public readonly List<RenderWorld.RenderSide> Worlds = [];
 
     public void Add(FrameGraph graph)
+        => graph.AddPass("Graphite.Deform", (Pass: this, Graph: graph), static (builder, s) => s.Pass.Declare(s.Graph, builder), static (context, s) => s.Pass.Render(context));
+
+    private void Declare(FrameGraph graph, PassBuilder builder)
     {
-        graph.AddPass("Graphite.Deform", builder =>
+        foreach (GeometryPage page in geometry.Pages)
         {
-            foreach (GeometryPage page in geometry.Pages)
-            {
-                builder.Write(graph.Import(page.Vertices), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
-                builder.Write(graph.Import(page.Indices), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
-            }
-            foreach (RenderWorld.RenderSide world in Worlds)
-                builder.Read(graph.Import(world.SkinMatrices.Buffer), BufferAccess.ShaderRead);
-        }, Render);
+            builder.Write(graph.Import(page.Vertices), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
+            builder.Write(graph.Import(page.Indices), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
+        }
+        foreach (RenderWorld.RenderSide world in Worlds)
+            builder.Read(graph.Import(world.SkinMatrices.Buffer), BufferAccess.ShaderRead);
     }
 
     private void Render(PassContext context)
