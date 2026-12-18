@@ -1,5 +1,6 @@
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
+using Prowl.PaperUI.LayoutEngine;
 using Prowl.Quill;
 using Prowl.Scribe;
 using Prowl.Vector;
@@ -87,6 +88,76 @@ public class TextFieldTests
 
         Assert.Equal("Old", scene.Value);
         Assert.Equal(0, scene.Sets);
+    }
+
+    [Theory]
+    [InlineData(1, 1f)]
+    [InlineData(4, 1f)]
+    [InlineData(6, 1f)]
+    [InlineData(4, 1.25f)]
+    public void TextArea_EditBoxHoldsExactlyItsRows(int rows, float lineHeightScale)
+    {
+        FontFile font = LoadFont("TestFont.ttf");
+        var theme = OrigamiTheme.CreateDefaults();
+        theme.Font = font;
+
+        float box = TextAreaEditBoxHeight(theme, rows, lineHeightScale, mono: false, out Paper paper);
+
+        float text = LaidOutHeight(paper, font, theme.Metrics.FontSize, rows, lineHeightScale);
+        Assert.InRange(box, text, text + 1f); // the field height is rounded up to a whole pixel
+    }
+
+    [Fact]
+    public void TextArea_MonoEditBoxIsSizedForTheMonoFont()
+    {
+        FontFile font = LoadFont("TestFont.ttf");
+        FontFile mono = LoadFont("TestMonoFont.ttf");
+        var theme = OrigamiTheme.CreateDefaults();
+        theme.Font = font;
+        theme.FontMono = mono;
+
+        float box = TextAreaEditBoxHeight(theme, 4, 1f, mono: true, out Paper paper);
+
+        float text = LaidOutHeight(paper, mono, theme.Metrics.FontSize, 4, 1f);
+        Assert.True(LaidOutHeight(paper, font, theme.Metrics.FontSize, 4, 1f) + 1f < text, "the test fonts need different line heights");
+        Assert.InRange(box, text, text + 1f);
+    }
+
+    private static FontFile LoadFont(string resource)
+    {
+        using var stream = typeof(TextFieldTests).Assembly.GetManifestResourceStream(resource)!;
+        return new FontFile(stream);
+    }
+
+    // The height of a text area's edit box after one frame, found as host > field column > bordered row > edit box.
+    private static float TextAreaEditBoxHeight(OrigamiTheme theme, int rows, float lineHeightScale, bool mono, out Paper paper)
+    {
+        using var pushed = Origami.PushTheme(theme);
+        paper = new Paper(new NullRenderer(), 800, 600, new FontAtlasSettings()) { TextLineHeightScale = lineHeightScale };
+        ElementHandle host;
+
+        paper.BeginFrame(0.016f);
+        using (paper.Box("host").Width(300).Enter())
+        {
+            host = paper.CurrentParent;
+            Origami.TextArea(paper, "area", "text", _ => { }, rows).Mono(mono).Show();
+        }
+        paper.EndFrame();
+
+        var column = new ElementHandle(paper, host.Data.ChildIndices[0]);
+        var row = new ElementHandle(paper, column.Data.ChildIndices[0]);
+        var edit = new ElementHandle(paper, row.Data.ChildIndices[0]);
+        return edit.Data.LayoutRect.Size.Y;
+    }
+
+    private static float LaidOutHeight(Paper paper, FontFile font, float fontSize, int rows, float lineHeightScale)
+    {
+        TextLayoutSettings settings = TextLayoutSettings.Default;
+        settings.Font = font;
+        settings.PixelSize = fontSize;
+        settings.LineHeight = lineHeightScale;
+        string text = string.Join("\n", Enumerable.Repeat("Hxg", rows));
+        return paper.Canvas.Text.FontEngine.CreateLayout(text, settings).Size.Y;
     }
 
     private sealed class FieldScene : IDisposable

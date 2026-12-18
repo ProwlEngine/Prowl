@@ -598,8 +598,7 @@ public class TextLayout
             return;
         }
 
-        fontSystem.GetScaledVMetrics(_lineFont, size, out float asc, out float desc, out _);
-        height = fontSystem.GetLineHeight(_lineFont, size) * Settings.LineHeight;
+        height = fontSystem.GetLineMetrics(_lineFont, size, out float asc, out float desc) * Settings.LineHeight;
         baseline = (height - (asc - desc)) * 0.5f + asc;
     }
 
