@@ -282,7 +282,16 @@ public static class ProjectBuilder
             BuildResult result;
             // Packages stay as they are until the build is done, so it never reads a folder mid-swap.
             using (Packages.PackageManager.Instance?.Project is { } project ? Packages.PackageManager.Hold(project, progress.Token) : null)
-                result = pipeline.BuildAsync(projectPath, settings, outputPath, progress, progress.Token).GetAwaiter().GetResult();
+            {
+                System.Threading.Tasks.Task<BuildResult> build = pipeline.BuildAsync(projectPath, settings, outputPath, progress, progress.Token);
+
+                // Waiting on the main thread, so publish what the build's stages load or they wait forever.
+                if (AssetLoader.IsMainThread)
+                    while (!((IAsyncResult)build).AsyncWaitHandle.WaitOne(10))
+                        AssetDatabase.Pump();
+
+                result = build.GetAwaiter().GetResult();
+            }
             progress.Complete(result);
 
             HandleBuildResult(pipeline, result, settings, andRun);
