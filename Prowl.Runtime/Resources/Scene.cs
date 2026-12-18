@@ -897,6 +897,10 @@ public class Scene : EngineObject, ISerializable
         foreach (GameObject go in _allObj)
             if (!ReferenceEquals(go, null) && !go.IsDisposed)
                 go.OnHotReload();
+        _treeIdentifiers.Clear();
+        foreach (SceneSection section in _sections)
+            foreach (GameObject root in section.LiveRoots)
+                IndexTree(root);
 
         // Re-registering from the live scene rather than from what was registered before is what lets a
         // component whose new type gained its first per-frame callback start dispatching at all.
@@ -1401,20 +1405,102 @@ public class Scene : EngineObject, ISerializable
         return null;
     }
 
-    // One walk of the section's live objects and components. The caller owns both sets, so nothing is allocated here.
+    // Every object and component in this world's section trees, joined or not, by identifier. One holder, or a list when
+    // several share an identifier. Entries can go stale and are checked on every hit, but every holder is listed.
+    private readonly Dictionary<Guid, object> _treeIdentifiers = [];
+
+    /// <summary>Lists an object, its components and everything below it in the section tree index.</summary>
+    internal void IndexTree(GameObject go)
+    {
+        IndexIdentifier(go, go.Identifier);
+        foreach (Component component in go._components)
+            if (!component.IsDisposed) IndexIdentifier(component, component.Identifier);
+        foreach (GameObject child in go.Children)
+            if (!child.IsDisposed) IndexTree(child);
+    }
+
+    /// <summary>Lists an object or component in the section tree index under the identifier it now has.</summary>
+    internal void IndexIdentifier(EngineObject holder, Guid identifier)
+    {
+        if (ReferenceEquals(holder._indexedIn, this) && holder._indexedAs == identifier && Lists(identifier, holder)) return;
+        if (!ReferenceEquals(holder._indexedIn, null)) holder._indexedIn.Unindex(holder);
+        holder._indexedIn = this;
+        holder._indexedAs = identifier;
+
+        if (!_treeIdentifiers.TryGetValue(identifier, out object? held))
+            _treeIdentifiers[identifier] = holder;
+        else if (held is List<EngineObject> holders)
+        {
+            if (!holders.Contains(holder)) holders.Add(holder);
+        }
+        else if (!ReferenceEquals(held, holder))
+            _treeIdentifiers[identifier] = new List<EngineObject> { (EngineObject)held, holder };
+    }
+
+    private bool Lists(Guid identifier, EngineObject holder) => _treeIdentifiers.TryGetValue(identifier, out object? held)
+        && (ReferenceEquals(held, holder) || (held is List<EngineObject> holders && holders.Contains(holder)));
+
+    private void Unindex(EngineObject holder)
+    {
+        if (!ReferenceEquals(holder._indexedIn, this)) return;
+        holder._indexedIn = null;
+        if (!_treeIdentifiers.TryGetValue(holder._indexedAs, out object? held)) return;
+        if (ReferenceEquals(held, holder))
+            _treeIdentifiers.Remove(holder._indexedAs);
+        else if (held is List<EngineObject> holders && holders.Remove(holder) && holders.Count == 1)
+            _treeIdentifiers[holder._indexedAs] = holders[0];
+    }
+
+    private void UnindexTree(GameObject go)
+    {
+        Unindex(go);
+        foreach (Component component in go._components)
+            Unindex(component);
+    }
+
+    /// <summary>Adds to <paramref name="found"/> each identifier of <paramref name="wanted"/> that an object or component of <paramref name="section"/> holds.</summary>
     internal static void FindIdentifiersIn(SceneSection section, HashSet<Guid> wanted, HashSet<Guid> found)
     {
-        foreach (GameObject root in section.LiveRoots)
-            Gather(root);
-
-        void Gather(GameObject go)
+        Dictionary<Guid, object> index = section.Instance._treeIdentifiers;
+        foreach (Guid identifier in wanted)
         {
-            if (wanted.Contains(go.Identifier)) found.Add(go.Identifier);
-            foreach (Component component in go._components)
-                if (!component.IsDisposed && wanted.Contains(component.Identifier)) found.Add(component.Identifier);
-            foreach (GameObject child in go.Children)
-                if (!child.IsDisposed) Gather(child);
+            if (!index.TryGetValue(identifier, out object? held)) continue;
+            if (held is List<EngineObject> holders)
+            {
+                foreach (EngineObject holder in holders)
+                    if (InSectionTree(holder, identifier, section))
+                    {
+                        found.Add(identifier);
+                        break;
+                    }
+            }
+            else if (InSectionTree((EngineObject)held, identifier, section))
+                found.Add(identifier);
         }
+    }
+
+    // Whether the holder still wears the identifier and hangs, through live objects only, from a root of the section.
+    private static bool InSectionTree(EngineObject holder, Guid identifier, SceneSection section)
+    {
+        GameObject? go;
+        if (holder is Component component)
+        {
+            if (component.IsDisposed || component.Identifier != identifier) return false;
+            go = component.GameObject;
+            if (go.IsNotValid() || !go!._components.Contains(component)) return false;
+        }
+        else
+        {
+            go = (GameObject)holder;
+            if (go.IsDisposed || go.Identifier != identifier) return false;
+        }
+
+        while (!ReferenceEquals(go!.Parent, null))
+        {
+            go = go.Parent;
+            if (go.IsDisposed) return false;
+        }
+        return ReferenceEquals(go._section, section);
     }
 
     /// <summary>The object or component of <paramref name="section"/> with this identifier, or null. Exact even when another section holds the same identifier.</summary>
@@ -1580,6 +1666,7 @@ public class Scene : EngineObject, ISerializable
         root._section?._rootsList.Remove(root);
         root._section = section;
         section._rootsList.Add(root);
+        IndexTree(root);
     }
 
     internal static void LeaveSection(GameObject root)
@@ -1702,6 +1789,7 @@ public class Scene : EngineObject, ISerializable
         foreach (GameObject child in children)
             RemoveObject(child);
 
+        UnindexTree(obj);
         if (_allObjSet.Remove(obj))
         {
             _allObj.Remove(obj);
@@ -1751,6 +1839,7 @@ public class Scene : EngineObject, ISerializable
         while (_disposedComponents.TryDequeue(out Component? component))
         {
             Forget(component.Identifier, component);
+            Unindex(component);
             foreach (TypeIndex index in _typeIndices.Values)
                 index.Drop(component);
             forgot = true;
@@ -1778,6 +1867,7 @@ public class Scene : EngineObject, ISerializable
         {
             LeaveSection(obj);
             Forget(obj.Identifier, obj);
+            Unindex(obj);
             obj.Scene = null;
         }
         PruneSectionHits();

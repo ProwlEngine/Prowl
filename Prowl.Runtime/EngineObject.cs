@@ -33,6 +33,10 @@ public abstract class EngineObject : IDisposable
     // The asset walk that last visited this object, so the walk needs no visited set for engine objects
     [SerializeIgnore] internal int _walkStamp;
 
+    // The world and identifier this object is listed under in a world's section tree index
+    [SerializeIgnore] internal Resources.Scene? _indexedIn;
+    [SerializeIgnore] internal Guid _indexedAs;
+
     public EngineObject() : this(null) { }
 
     public EngineObject(string? name = "New Object")

@@ -135,7 +135,15 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     /// Gets the identifier for this Component.
     /// Generally shouldnt be set manually
     /// </summary>
-    public Guid Identifier { get => _identifier; internal set => _identifier = value; }
+    public Guid Identifier
+    {
+        get => _identifier;
+        internal set
+        {
+            _identifier = value;
+            if (_go.IsValid()) _go.IndexIdentifier(this, value);
+        }
+    }
 
     /// <summary>
     /// The identifier of the component in the prefab this one came from, or Guid.Empty when it is not
@@ -586,6 +594,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
         _loadedIdentifier = _identifier;
         if (!GameObject.s_preservingIdentifiers)
             _identifier = Guid.NewGuid();
+        if (_go.IsValid()) _go.IndexIdentifier(this, _identifier);
         if (_go.IsNotValid())
             _enabledInHierarchy = _enabled;
 

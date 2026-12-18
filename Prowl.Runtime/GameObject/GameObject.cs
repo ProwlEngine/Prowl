@@ -175,7 +175,32 @@ public partial class GameObject : EngineObject, ISerializable
     public Guid Identifier => _identifier;
 
     /// <summary>Set the identifier. Used by Scene to restore stable identities after deserialization.</summary>
-    internal void SetIdentifier(Guid id) => _identifier = id;
+    internal void SetIdentifier(Guid id)
+    {
+        _identifier = id;
+        IndexIdentifier(this, id);
+    }
+
+    // The world whose section tree holds this object, whether it has joined that world yet or not
+    private Scene? TreeWorld()
+    {
+        GameObject root = this;
+        while (!ReferenceEquals(root._parent, null)) root = root._parent;
+        return root._section?.Instance;
+    }
+
+    /// <summary>Lists this object's identifier or one of its components' in the index of the world its tree is in.</summary>
+    internal void IndexIdentifier(EngineObject holder, Guid identifier)
+    {
+        Scene? world = TreeWorld();
+        if (world.IsValid()) world!.IndexIdentifier(holder, identifier);
+    }
+
+    private void IndexTree()
+    {
+        Scene? world = TreeWorld();
+        if (world.IsValid()) world!.IndexTree(this);
+    }
 
 
     /// <summary> The Parent of this GameObject, Can be null </summary>
@@ -531,6 +556,7 @@ public partial class GameObject : EngineObject, ISerializable
                 newParent.Children.Add(this);
 
             _parent = newParent;
+            if (newParent.IsValid()) IndexTree();
         }
 
         if (world.IsValid() && newParent.IsNotValid() && oldSection != null && !IsDisposed)
@@ -1713,6 +1739,8 @@ public partial class GameObject : EngineObject, ISerializable
             child!._parent = this;
             Children.Add(child);
         }
+
+        IndexTree();
     }
 
     private protected override Scene? OwningScene => Scene;
@@ -1736,6 +1764,7 @@ public partial class GameObject : EngineObject, ISerializable
     {
         _components.Add(component);
         CacheComponent(component);
+        IndexIdentifier(component, component.Identifier);
     }
 
     /// <summary>
@@ -1748,6 +1777,7 @@ public partial class GameObject : EngineObject, ISerializable
         index = Math.Clamp(index, 0, _components.Count);
         _components.Insert(index, component);
         CacheComponent(component);
+        IndexIdentifier(component, component.Identifier);
         component.AttachToGameObject(this);
         NotifyComponentAddedToScene(component);
     }
