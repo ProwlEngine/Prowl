@@ -33,7 +33,9 @@ public static class Graphics
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<RenderView, object> s_viewIds = [];
     private static int s_nextViewId;
     private static readonly List<RenderView> s_views = [];
-    private static readonly List<Action<FrameGraph>> s_hostPasses = [];
+    private static RenderView[] s_submittedViews = [];
+    private static readonly HostFrame[] s_hostFrames = [new(), new()];
+    private static int s_hostFrame;
     private static FrameGraph? s_hostGraph;
     private static readonly Dictionary<SamplerDescription, Sampler> s_samplers = [];
     private static readonly List<IDisposable> s_deferred = [];
@@ -443,17 +445,47 @@ public static class Graphics
     public static void AddHostPass(Action<FrameGraph> record)
     {
         if (Renderer == null) return;
-        s_hostPasses.Add(record);
+        s_hostFrames[s_hostFrame].Passes.Add(record);
     }
 
-    private static void RunHostPasses(Action<FrameGraph>[] records, bool succeeded)
+    // One frame's host passes, submitted callbacks and present. Two alternate: the renderer runs a frame's Submitted before
+    // the next SubmitFrame gets past its wait, so the main thread fills one while the render thread reads the other. A pass
+    // added from inside Renderer.SubmitFrame, as from an error it raises, would land in the frame being read.
+    private sealed class HostFrame
     {
-        if (!succeeded || records.Length == 0 || Device == null) return;
+        public readonly List<Action<FrameGraph>> Passes = [];
+        public Action<bool>? External;
+        public Framebuffer? PresentTarget;
+        public GTexture? PresentSource;
+        public readonly Action<bool> Submitted;
+
+        public HostFrame() => Submitted = Run;
+
+        public void Reset()
+        {
+            Passes.Clear();
+            External = null;
+            PresentTarget = null;
+            PresentSource = null;
+        }
+
+        private void Run(bool succeeded)
+        {
+            try { RunHostPasses(this, succeeded); }
+            finally { External?.Invoke(succeeded); }
+        }
+    }
+
+    private static void RunHostPasses(HostFrame frame, bool succeeded)
+    {
+        if (!succeeded || (frame.Passes.Count == 0 && frame.PresentTarget == null) || Device == null) return;
         FrameGraph graph = s_hostGraph ??= new FrameGraph(Device, "Prowl Host");
         try
         {
-            foreach (Action<FrameGraph> record in records)
+            foreach (Action<FrameGraph> record in frame.Passes)
                 record(graph);
+            if (frame.PresentTarget != null)
+                s_present!.Add(graph, frame.PresentTarget, frame.PresentSource!);
         }
         finally
         {
@@ -507,7 +539,7 @@ public static class Graphics
         if (Renderer == null)
         {
             s_views.Clear();
-            s_hostPasses.Clear();
+            s_hostFrames[s_hostFrame].Reset();
             return;
         }
 
@@ -516,23 +548,22 @@ public static class Graphics
         BeforeSubmit?.Invoke();
         Material.SyncAll();
 
+        HostFrame host = s_hostFrames[s_hostFrame];
         if (Device!.MainSwapchain is { } swapchain && WindowTarget is { } window && window.MainTexture.GpuTexture is { } source && swapchain.Framebuffer != null)
         {
             s_present ??= new WindowPresent();
-            Framebuffer framebuffer = swapchain.Framebuffer;
-            s_hostPasses.Add(graph => s_present.Add(graph, framebuffer, source));
+            host.PresentTarget = swapchain.Framebuffer;
+            host.PresentSource = source;
         }
-
-        Action<FrameGraph>[] hostPasses = s_hostPasses.ToArray();
-        Action<bool>? external = s_frameSubmitted;
-        Action<bool> submitted = succeeded =>
-        {
-            try { RunHostPasses(hostPasses, succeeded); }
-            finally { external?.Invoke(succeeded); }
-        };
+        host.External = s_frameSubmitted;
 
         // A camera disposed after it queued its view this frame, as when entering play mode swaps the scene, leaves a dead view
         s_views.RemoveAll(static view => view.IsDisposed);
+        // The renderer copies the views before SubmitFrame returns, so one array serves every frame
+        int viewCount = s_views.Count;
+        if (s_submittedViews.Length < viewCount)
+            s_submittedViews = new RenderView[viewCount];
+        s_views.CopyTo(s_submittedViews);
 
         s_time += deltaTime;
         long start = Stopwatch.GetTimestamp();
@@ -540,19 +571,22 @@ public static class Graphics
         {
             Renderer.SubmitFrame(new FrameDesc
             {
-                Views = s_views.ToArray(),
+                Views = s_submittedViews.AsMemory(0, viewCount),
                 Time = new FrameTime { Time = s_time, DeltaTime = deltaTime, FrameIndex = FrameIndex },
                 Started = s_frameStarted,
                 Profilers = FrameProfilers?.Invoke(),
-                Submitted = submitted,
+                Submitted = host.Submitted,
             });
         }
         s_frameStarted = null;
         s_frameSubmitted = null;
         LastFrameWaitMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         FrameIndex++;
+        Array.Clear(s_submittedViews, 0, viewCount);
         s_views.Clear();
-        s_hostPasses.Clear();
+        // The previous frame's Submitted has run, since SubmitFrame waited for that frame
+        s_hostFrame ^= 1;
+        s_hostFrames[s_hostFrame].Reset();
         FlushDeferred();
     }
 
@@ -717,6 +751,7 @@ public static class Graphics
         BuiltInShaders.Release();
         lock (s_libraryShaders) s_libraryShaders.Clear();
         s_views.Clear();
+        foreach (HostFrame frame in s_hostFrames) frame.Reset();
         Debug.DisposeGizmoFeature();
         Renderer.Dispose();
         Renderer = null;
