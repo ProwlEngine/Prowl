@@ -1,5 +1,8 @@
 // Fuzz: Zeltner, Burley and Chiang's practical multiple scattering sheen, a linearly transformed cosine lobe with
 // MaterialX's analytic fits to its albedo and matrix. Roughness is fuzz_roughness as it is, not squared.
+// The fits are from MaterialX (https://github.com/AcademySoftwareFoundation/MaterialX), mx_microfacet_sheen.glsl, which adapts
+// them from ltc-sheen (https://github.com/tizian/ltc-sheen). Both are Apache-2.0; translated and renamed for Prowl. See
+// THIRD-PARTY-NOTICES.md.
 #pragma once
 
 #include "Graphite/PBR/Microfacet.glsl"

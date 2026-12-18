@@ -1,5 +1,7 @@
 // This file is part of the Prowl Game Engine
-// Licensed under the MIT License. See the LICENSE file in the project root for details.
+// Based on transform-gizmo (https://github.com/urholaukkarinen/transform-gizmo), used under the MIT option of its MIT OR Apache-2.0 license.
+// Copyright (c) Urho Laukkarinen. See THIRD-PARTY-NOTICES.md in the project root.
+// Ported from old Paper's GuiDraw3D to use Quill Canvas. All methods match 1:1.
 
 using System;
 using System.Collections.Generic;
