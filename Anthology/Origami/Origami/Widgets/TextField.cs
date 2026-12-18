@@ -310,7 +310,7 @@ public sealed class TextFieldBuilder
 
         // Total widget height = field row + helper line (when present).
         float helperH = (hasError || !string.IsNullOrEmpty(_helperText)) ? 16f : 0f;
-        float fieldH = _multiLine ? ComputeMultiLineHeight() : _height;
+        float fieldH = _multiLine ? ComputeMultiLineHeight((_mono && !_isSearch) ? (_theme.Mono ?? font) : font) : _height;
 
         using (_paper.Column(_id).Width(_width).Height(fieldH + helperH).Enter())
         {
@@ -562,11 +562,15 @@ public sealed class TextFieldBuilder
 
     // ── Internals ──────────────────────────────────────────────────────
 
-    private float ComputeMultiLineHeight()
+    // Rows of the line box Scribe lays the text out in (the font's ascent to descent plus its line gap, scaled
+    // by Paper's line height setting), plus the edit element's 6 px top and bottom margins and the 1 px border.
+    private float ComputeMultiLineHeight(Scribe.FontFile? font)
     {
-        // Approximate: lineHeight * rows + small inner pad. The text element itself fills
-        // the row vertically; this just picks the row size based on requested rows.
-        return MathF.Round(_theme.Metrics.FontSize * 1.4f * _multiLineRows + 8f);
+        float size = _theme.Metrics.FontSize;
+        float line = font != null && font.Ascent - font.Descent > 0
+            ? (font.Ascent - font.Descent + font.Linegap) * font.ScaleForPixelHeight(size)
+            : size;
+        return MathF.Ceiling(line * _paper.TextLineHeightScale * _multiLineRows + 14f);
     }
 
     private void DrawIcon(string id, string glyph, Color color, float leftPad, float rightPad, Action? click, Prowl.Scribe.FontFile font)
