@@ -81,7 +81,7 @@ public static class ShaderParser
                 else
                     break;
             }
-            ParserUtility.Expect(ref t, ShaderToken.CloseBrace);
+            ParserUtility.ExpectClose(ref t, "Surface", "an optional GLSLPROGRAM block, then optional Lighting and Vertex blocks in either order");
             surface = new ShaderSurface(model, code, surfaceToken.Line, lighting, vertex, forward);
         }
 
@@ -97,9 +97,6 @@ public static class ShaderParser
             passes.Add(pass);
         }
 
-        if (passes.Count == 0 && surface == null)
-            throw Exceptions.NoPasses(t.Peek());
-
         foreach (ShaderPass pass in passes)
             pass.SourceName = name;
 
@@ -110,7 +107,10 @@ public static class ShaderParser
             fallback = ParserUtility.QuotedString(ref t);
         }
 
-        ParserUtility.Expect(ref t, ShaderToken.CloseBrace);
+        // Checked after the closing brace, so a Pass placed after Fallback is reported as stray rather than as no passes.
+        Token<ShaderToken> close = ParserUtility.ExpectClose(ref t, "Shader", "optional Properties, an optional Surface, Pass blocks, then an optional Fallback");
+        if (passes.Count == 0 && surface == null)
+            throw Exceptions.NoPasses(close);
 
         Token<ShaderToken> trailing = t.Peek();
         if (trailing.Kind != ShaderToken.EndOfFile)
@@ -247,6 +247,16 @@ public static class ShaderParser
             tags[key] = value;
         }
 
+        // An identifier followed by '=' is an unquoted key; any other is a missing closing brace, left to Expect.
+        Token<ShaderToken> afterTags = t.Peek();
+        if (afterTags.Kind == ShaderToken.Identifier)
+        {
+            Tokenizer<ShaderToken> next = t;
+            next.Next();
+            if (next.Peek().Kind == ShaderToken.Equals)
+                throw Exceptions.UnquotedTagKey(ParserUtility.Text(ref t, afterTags), afterTags);
+        }
+
         ParserUtility.Expect(ref t, ShaderToken.CloseBrace);
         return tags;
     }
@@ -260,6 +270,9 @@ public static class ShaderParser
         Tokenizer<ShaderToken> t = ShaderTokenizer.Create(source);
         return ParsePass(ref t);
     }
+
+
+    const string PassLayout = "an optional Name, optional Tags, render state, then one GLSLPROGRAM block";
 
 
     internal static ShaderPass ParsePass(ref Tokenizer<ShaderToken> t)
@@ -283,14 +296,19 @@ public static class ShaderParser
         PassState state = ParsePassState(ref t, out PassStateBinding[] bindings);
 
         // State parsing stops at the first identifier it doesn't recognize. A program block is a
-        // block token, not an identifier, so a leftover identifier here is a misspelled command.
+        // block token, not an identifier, so a leftover identifier here is a misplaced or misspelled command,
+        // and a leftover string is a quoted one such as "Name" "Forward".
         Token<ShaderToken> afterState = t.Peek();
+        if (ParserUtility.IsKeyword(ref t, afterState, "Name") || ParserUtility.IsKeyword(ref t, afterState, "Tags"))
+            throw Exceptions.Misplaced("a render command or GLSLPROGRAM block", ParserUtility.Text(ref t, afterState), "Pass", PassLayout, afterState);
         if (afterState.Kind == ShaderToken.Identifier)
             throw Exceptions.UnknownCommand(ParserUtility.Text(ref t, afterState), afterState);
+        if (afterState.Kind == ShaderToken.String)
+            throw Exceptions.QuotedCommand(ParserUtility.Text(ref t, afterState), afterState);
 
         string source = ParserUtility.Program(ref t, out int sourceLine);
 
-        ParserUtility.Expect(ref t, ShaderToken.CloseBrace);
+        ParserUtility.ExpectClose(ref t, "Pass", PassLayout);
 
         return new ShaderPass
         {
