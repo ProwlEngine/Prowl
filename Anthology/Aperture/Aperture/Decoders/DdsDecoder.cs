@@ -50,7 +50,7 @@ public sealed class DdsDecoder : DecoderBase
 
         // For the newer headers this is the component count, not a mask they do not set.
         PixelFormat natural = surface.NearestFormat;
-        PixelFormat target = options.TargetPixelFormat ?? natural;
+        PixelFormat target = options.TargetOr(natural);
         if (target != natural && !PixelConverter.CanConvert(natural, target))
         {
             error = ApertureError.UnsupportedFeature;
@@ -177,7 +177,7 @@ public sealed class DdsDecoder : DecoderBase
             }
 
             if (!DdsImageReader.TryDecode(data, plane, natural, surfacePixels, surfaceStride,
-                                          options.FlipVertically, out error))
+                                          options.BottomFirst, out error))
             {
                 if (error == ApertureError.None)
                     error = ApertureError.InvalidData;
@@ -295,13 +295,16 @@ public sealed class DdsDecoder : DecoderBase
         }
 
         // The reader decides this, so it is asked rather than guessed at a second time.
-        PixelFormat preferred = DdsSurface.TryRead(data, out DdsSurface full, out _)
+        bool read = DdsSurface.TryRead(data, out DdsSurface full, out _);
+        PixelFormat preferred = read
             ? full.NearestFormat
             : surface.HasAlpha ? PixelFormat.Rgba8 : PixelFormat.Rgb8;
 
         info = new ImageInfo
         {
             Format = ImageFormat.Dds,
+            ColorSpace = read ? full.ColorSpace : ColorSpace.Unspecified,
+            Alpha = read ? full.AlphaMode : AlphaMode.Unspecified,
             Width = (int)width,
             Height = (int)height,
             BitsPerChannel = surface.BitsPerChannel,

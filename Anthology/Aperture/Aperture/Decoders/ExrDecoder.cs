@@ -45,7 +45,7 @@ public sealed class ExrDecoder : DecoderBase
         }
 
         PixelFormat natural = ExrImageReader.NaturalFormat(header);
-        PixelFormat target = options.TargetPixelFormat ?? natural;
+        PixelFormat target = options.TargetOr(natural);
         if (!PixelConverter.CanConvert(natural, target))
         {
             error = ApertureError.UnsupportedFeature;
@@ -186,9 +186,9 @@ public sealed class ExrDecoder : DecoderBase
 
             bool read = level == 0
                 ? ExrImageReader.TryDecode(data, header, surface, surfaceStride,
-                                           options.FlipVertically, out error)
+                                           options.BottomFirst, out error)
                 : ExrImageReader.TryDecodeLevel(data, header, level, surface, surfaceStride,
-                                                options.FlipVertically, out error);
+                                                options.BottomFirst, out error);
 
             if (!read)
                 return false;
@@ -336,6 +336,9 @@ public sealed class ExrDecoder : DecoderBase
         info = new ImageInfo
         {
             Format = ImageFormat.Exr,
+            // OpenEXR stores scene-linear light with colour premultiplied by alpha, by definition.
+            ColorSpace = ColorSpace.LinearSrgb,
+            Alpha = AlphaMode.Premultiplied,
             Width = (int)width,
             Height = (int)height,
             BitsPerChannel = bitsPerChannel,

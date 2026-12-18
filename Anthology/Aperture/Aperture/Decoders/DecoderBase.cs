@@ -92,12 +92,59 @@ public abstract class DecoderBase : IImageDecoder
             image = turned;
         }
 
+        // What the pixels mean is settled once here, from the header and the caller's overrides,
+        // so every frame of every format reports it the same way, and the alpha is converted to
+        // what the caller asked for.
+        if (image is not null)
+            image = WithPixelMeaning(image,
+                                     options.ColorSpace == ColorSpace.Unspecified ? info.ColorSpace : options.ColorSpace,
+                                     options.Alpha == AlphaMode.Unspecified ? info.Alpha : options.Alpha,
+                                     options.TargetAlpha,
+                                     options.RowOrder);
+
         // Reading the ancillary blocks is the same work whatever came out of the pixels, so it
         // happens here rather than in each decoder, where one of them would eventually forget.
         if (options.ReadMetadata && image is not null)
             image.Metadata = ReadMetadata(data);
 
         return true;
+    }
+
+    /// <summary>
+    /// Labels every frame with the given pixel meaning, converts its alpha to
+    /// <paramref name="targetAlpha"/> unless that is <see cref="AlphaMode.Unspecified"/>, and wraps
+    /// the frames in an image that reports the result too. The frames move to the new image, so
+    /// the old one is dropped rather than disposed.
+    /// </summary>
+    private static Image WithPixelMeaning(Image image, ColorSpace colorSpace, AlphaMode alpha, AlphaMode targetAlpha,
+                                          RowOrder rowOrder)
+    {
+        bool convert = targetAlpha is AlphaMode.Straight or AlphaMode.Premultiplied;
+        foreach (ImageFrame frame in image.Frames)
+        {
+            frame.ColorSpace = colorSpace;
+            frame.Alpha = alpha;
+            frame.RowOrder = rowOrder;
+            if (convert)
+                AlphaConverter.Convert(frame, targetAlpha);
+        }
+
+        if (convert)
+            alpha = targetAlpha;
+
+        return new Image
+        {
+            Format = image.Format,
+            Width = image.Width,
+            Height = image.Height,
+            PixelFormat = image.PixelFormat,
+            ColorSpace = colorSpace,
+            Alpha = alpha,
+            RowOrder = rowOrder,
+            Frames = image.Frames,
+            Info = image.Info,
+            Metadata = image.Metadata,
+        };
     }
 
     /// <summary>

@@ -301,7 +301,7 @@ public class TextureAssetEditor : ImportSettingsEditor
     /// <summary>Slices whose edges fall inside a compression block of the format the sheet will be stored in.</summary>
     private static int MisalignedSlices(SpriteImportSettings sprite, TextureImportSettings settings)
     {
-        TextureFormat format = TextureImporter.FormatFor(settings.Format, settings.Compression, settings.Type, hasAlpha: true);
+        TextureFormat format = TextureImporter.FormatFor(settings.Format, settings.Compression, settings.Type);
         if (!GraphicsFormats.IsCompressed(format)) return 0;
 
         (uint blockWidth, uint blockHeight) = Graphite.FormatSizeHelpers.GetBlockDimensions(GraphicsFormats.ToPixelFormat(format));

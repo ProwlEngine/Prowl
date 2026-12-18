@@ -13,25 +13,24 @@ namespace Prowl.Editor.Test;
 public class TextureImportFormatTests
 {
     [Theory]
-    [InlineData(TextureImportType.Default, false, TextureFormat.BC1)]
-    [InlineData(TextureImportType.Default, true, TextureFormat.BC3)]
-    [InlineData(TextureImportType.Sprite, true, TextureFormat.BC3)]
-    [InlineData(TextureImportType.Cookie, false, TextureFormat.BC1)]
-    [InlineData(TextureImportType.NormalMap, false, TextureFormat.BC5)]
-    [InlineData(TextureImportType.SingleChannel, false, TextureFormat.BC4)]
-    [InlineData(TextureImportType.LookupTable, false, TextureFormat.RGBA8)]
-    public void Automatic_PicksFromTypeAndAlpha(TextureImportType type, bool alpha, TextureFormat expected)
-        => Assert.Equal(expected, TextureImporter.FormatFor(TextureImportFormat.Automatic, TextureCompression.Balanced, type, alpha));
+    [InlineData(TextureImportType.Default, TextureFormat.BC7)]
+    [InlineData(TextureImportType.Sprite, TextureFormat.BC7)]
+    [InlineData(TextureImportType.Cookie, TextureFormat.BC7)]
+    [InlineData(TextureImportType.NormalMap, TextureFormat.BC5)]
+    [InlineData(TextureImportType.SingleChannel, TextureFormat.BC4)]
+    [InlineData(TextureImportType.LookupTable, TextureFormat.RGBA8)]
+    public void Automatic_PicksFromType(TextureImportType type, TextureFormat expected)
+        => Assert.Equal(expected, TextureImporter.FormatFor(TextureImportFormat.Automatic, TextureCompression.Balanced, type));
 
     [Theory]
     [InlineData(TextureImportType.Default, TextureFormat.RGBA8)]
     [InlineData(TextureImportType.SingleChannel, TextureFormat.R8)]
     public void NoCompression_StoresUncompressed(TextureImportType type, TextureFormat expected)
-        => Assert.Equal(expected, TextureImporter.FormatFor(TextureImportFormat.ASTC4x4, TextureCompression.None, type, false));
+        => Assert.Equal(expected, TextureImporter.FormatFor(TextureImportFormat.ASTC4x4, TextureCompression.None, type));
 
     [Fact]
     public void AnExplicitFormatIsKept()
-        => Assert.Equal(TextureFormat.ASTC8x8, TextureImporter.FormatFor(TextureImportFormat.ASTC8x8, TextureCompression.Fast, TextureImportType.NormalMap, false));
+        => Assert.Equal(TextureFormat.ASTC8x8, TextureImporter.FormatFor(TextureImportFormat.ASTC8x8, TextureCompression.Fast, TextureImportType.NormalMap));
 
     [Fact]
     public void NewTexturesDefaultToBalancedAutomaticCompressionAt2048()
@@ -93,7 +92,7 @@ public class TextureImportFormatTests
         Assert.Equal(16384, s.MaxSize);
         Assert.Equal(TextureCompression.None, s.Compression);
         Assert.Equal(WrapMode.Clamp, s.WrapU);
-        Assert.Equal(TextureFormat.RGBA8, TextureImporter.FormatFor(TextureImportFormat.Automatic, TextureCompression.Balanced, type, true));
+        Assert.Equal(TextureFormat.RGBA8, TextureImporter.FormatFor(TextureImportFormat.Automatic, TextureCompression.Balanced, type));
     }
 
     [Fact]

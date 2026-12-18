@@ -44,6 +44,9 @@ internal ref struct JpegScanDecoder
     /// <summary>Offset of the marker that ended the scan, for the caller to carry on from.</summary>
     public readonly int Position => _reader.Position;
 
+    /// <summary>Whether the data ended before the scan did, so the rest of it was decoded from zeroes.</summary>
+    public readonly bool RanOutOfData => _reader.RanOutOfData;
+
     public bool Decode(JpegComponent[] components, int restartInterval, out ApertureError error)
     {
         error = ApertureError.None;

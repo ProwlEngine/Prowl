@@ -168,6 +168,12 @@ internal static class JpegImageReader
                         if (!decoder.Decode(active, restartInterval, out error))
                             return false;
 
+                        if (decoder.RanOutOfData && !options.AllowTruncated)
+                        {
+                            error = ApertureError.UnexpectedEndOfData;
+                            return false;
+                        }
+
                         sawScan = true;
                         offset = Math.Max(offset, decoder.Position);
                         break;

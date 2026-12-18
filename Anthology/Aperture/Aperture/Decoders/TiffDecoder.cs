@@ -124,7 +124,7 @@ public sealed class TiffDecoder : DecoderBase
         }
 
         PixelFormat natural = TiffImageReader.NaturalFormat(description);
-        PixelFormat target = options.TargetPixelFormat ?? natural;
+        PixelFormat target = options.TargetOr(natural);
         if (!PixelConverter.CanConvert(natural, target))
         {
             error = ApertureError.UnsupportedFeature;
@@ -169,7 +169,7 @@ public sealed class TiffDecoder : DecoderBase
             }
 
             if (!TiffImageReader.TryDecode(data, description, surfaceFormat, surface, surfaceStride,
-                                           options.FlipVertically, out error))
+                                           options.BottomFirst, out error))
                 return false;
 
             if (!direct)
@@ -352,6 +352,7 @@ public sealed class TiffDecoder : DecoderBase
         // The reader is asked rather than the tags read a second time into a different answer,
         // since ink and a colour table both resolve to something the tags do not say.
         PixelFormat natural = ChoosePixelFormat(outputChannels, bitsPerChannel, floating, hasAlpha);
+        AlphaMode alphaMode = AlphaMode.Unspecified;
 
         if (TiffDirectory.TryOpen(data, little, big, firstOffset, out TiffDirectory page) &&
             TiffImage.TryRead(data, page, out TiffImage description, out _))
@@ -361,11 +362,14 @@ public sealed class TiffDecoder : DecoderBase
             // An extra sample is only transparency when its own tag says it is; one of
             // unspecified purpose is a channel the file declines to describe.
             hasAlpha = description.AlphaSample >= 0;
+            if (hasAlpha)
+                alphaMode = description.AlphaIsAssociated ? AlphaMode.Premultiplied : AlphaMode.Straight;
         }
 
         info = new ImageInfo
         {
             Format = format,
+            Alpha = alphaMode,
             Width = (int)width,
             Height = (int)height,
             BitsPerChannel = bitsPerChannel,

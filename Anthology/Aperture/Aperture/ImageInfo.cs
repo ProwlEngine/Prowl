@@ -34,7 +34,20 @@ public sealed class ImageInfo
     /// <summary>How stored samples relate to colour before conversion.</summary>
     public ColorModel ColorModel { get; init; }
 
-    /// <summary>The layout a decode produces when <see cref="DecodeOptions.TargetPixelFormat"/> is null.</summary>
+    /// <summary>
+    /// What the file says its colour values mean, <see cref="ColorSpace.Unspecified"/> when it
+    /// says nothing. Unaffected by <see cref="DecodeOptions.ColorSpace"/>.
+    /// </summary>
+    public ColorSpace ColorSpace { get; init; }
+
+    /// <summary>
+    /// What the file says about how colour relates to alpha, <see cref="AlphaMode.Unspecified"/>
+    /// when it says nothing. Unaffected by <see cref="DecodeOptions.Alpha"/> and
+    /// <see cref="DecodeOptions.TargetAlpha"/>: the decoded frames say what they hold.
+    /// </summary>
+    public AlphaMode Alpha { get; init; }
+
+    /// <summary>The layout a decode produces when <see cref="DecodeOptions.TargetPixelFormat"/> is <see cref="PixelFormat.Unknown"/>.</summary>
     public PixelFormat PreferredPixelFormat { get; init; }
 
     /// <summary>

@@ -150,13 +150,37 @@ public static class FormatDetector
 
     private static bool IsIco(ReadOnlySpan<byte> data)
     {
-        // Reserved zero, type 1 for an icon and 2 for a cursor, and a non-zero entry count,
-        // without which this matches far too much.
-        if (data.Length < 6 || data[0] != 0 || data[1] != 0 || data[3] != 0)
+        // Reserved zero, type 1 for an icon and 2 for a cursor, and a non-zero entry count. Those six bytes alone
+        // match plenty of binary data, such as a buffer of small little-endian integers, so the first directory
+        // entry has to be plausible too.
+        if (data.Length < 6 + 16 || data[0] != 0 || data[1] != 0 || data[3] != 0)
             return false;
         if (data[2] is not (1 or 2))
             return false;
-        return BinaryPrimitives.ReadUInt16LittleEndian(data[4..]) != 0;
+        ushort count = BinaryPrimitives.ReadUInt16LittleEndian(data[4..]);
+        if (count == 0)
+            return false;
+
+        ReadOnlySpan<byte> entry = data.Slice(6, 16);
+
+        // The reserved byte should be zero, though some writers put 255 there.
+        if (entry[3] is not (0 or 255))
+            return false;
+
+        // An icon's plane count is 0 or 1 and its bit count one a bitmap can have. A cursor keeps its hotspot
+        // in those fields instead, which can be anything.
+        if (data[2] == 1)
+        {
+            ushort planes = BinaryPrimitives.ReadUInt16LittleEndian(entry[4..]);
+            ushort bits = BinaryPrimitives.ReadUInt16LittleEndian(entry[6..]);
+            if (planes > 1 || bits is not (0 or 1 or 2 or 4 or 8 or 16 or 24 or 32))
+                return false;
+        }
+
+        // The image cannot overlap the directory, and is never empty.
+        uint length = BinaryPrimitives.ReadUInt32LittleEndian(entry[8..]);
+        uint offset = BinaryPrimitives.ReadUInt32LittleEndian(entry[12..]);
+        return length != 0 && offset >= 6 + (16L * count);
     }
 
     private static bool IsPnm(ReadOnlySpan<byte> data)

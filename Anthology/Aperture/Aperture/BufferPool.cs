@@ -27,6 +27,9 @@ internal static class BufferPool
     /// <summary>Quantisation and palette tables, which are small and numerous.</summary>
     public static readonly ArrayPool<ushort> UShorts = ArrayPool<ushort>.Create(1 << 24, 4);
 
+    /// <summary>Linear float surfaces, which the processing operations work on.</summary>
+    public static readonly ArrayPool<float> Floats = ArrayPool<float>.Create(1 << 26, 4);
+
     /// <summary>Wide scratch, for the code tables an entropy coder builds a block at a time.</summary>
     public static readonly ArrayPool<long> Longs = ArrayPool<long>.Create(1 << 20, 4);
 }

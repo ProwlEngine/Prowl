@@ -57,7 +57,7 @@ public sealed class Bc6hEncoderTests
     public void ReencodeRealBc6Texture_IsNearlyLossless()
     {
         // Content that came out of a BC6H encoder can be stored again almost exactly.
-        TextureData texture = TextureData.Load(TestFiles.Dds("BC6U.dds"));
+        TextureData texture = TextureData.Load(TestFiles.PolyHaven("BC6U.dds"));
         TextureLevel level = texture.Level(0)!;
         byte[] source = TextureDecoder.Decode(level.Bytes.Span, level.Width, level.Height, texture.Format, PixelFormat.RgbF16);
 

@@ -1293,8 +1293,9 @@ public static partial class CliEditorCommands
         if (!path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) path += ".png";
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
-        using (var image = Aperture.Image.FromPixels(pixels, width, height, Aperture.PixelFormat.Rgba8))
-            image.Save(path, new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png, FlipVertically = true });
+        using (var image = Aperture.Image.FromPixels(pixels, width, height, Aperture.PixelFormat.Rgba8,
+                                                      rowOrder: Aperture.RowOrder.BottomFirst))
+            image.Save(path, new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png });
 
         return new { path, width, height };
     }

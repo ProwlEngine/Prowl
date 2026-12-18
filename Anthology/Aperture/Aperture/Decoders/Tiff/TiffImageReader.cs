@@ -808,22 +808,6 @@ internal static class TiffImageReader
         Span<int> colour = stackalloc int[4];
         int produced = Resolve(image, normal, colour);
 
-        // An associated alpha is already multiplied into its colour, so it is divided out.
-        if (image.AlphaIsAssociated && produced > 1)
-        {
-            int alpha = colour[produced - 1];
-            if (alpha == 0)
-            {
-                for (int c = 0; c < produced - 1; c++)
-                    colour[c] = 0;
-            }
-            else if (alpha < Full)
-            {
-                for (int c = 0; c < produced - 1; c++)
-                    colour[c] = (int)Math.Min(Full, (((long)colour[c] * Full) + (alpha / 2)) / alpha);
-            }
-        }
-
         int outputMax = outputBytes == 2 ? Full : 255;
 
         for (int c = 0; c < channels; c++)
