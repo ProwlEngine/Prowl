@@ -18,13 +18,16 @@ internal sealed class GeometryBuffer<T>
 
     internal T[] _array;
     internal int _count;
+    public int Count => _count;
 
     internal GeometryBuffer(int capacity = MinimumCapacity)
     {
         _array = new T[capacity < MinimumCapacity ? MinimumCapacity : capacity];
     }
 
-    internal ReadOnlySpan<T> AsSpan() => new ReadOnlySpan<T>(_array, 0, _count);
+    internal ReadOnlySpan<T> AsReadOnlySpan() => new ReadOnlySpan<T>(_array, 0, _count);
+    internal Span<T> AsSpan() => _array.AsSpan(0, _count);
+
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void Add(in T item)
@@ -43,6 +46,17 @@ internal sealed class GeometryBuffer<T>
         _count += count;
     }
 
+    internal void SetCount(int count)
+    {
+        if (count > _array.Length)
+            Grow(count);
+        else if (count < _count && RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+            Array.Clear(_array, count, _count - count);
+
+        _count = count;
+    }
+
+
     /// <summary>Ensures room for <paramref name="additional"/> more items without reallocating.</summary>
     internal void Reserve(int additional)
     {
@@ -51,7 +65,12 @@ internal sealed class GeometryBuffer<T>
             Grow(needed);
     }
 
-    internal void Clear() => _count = 0;
+    internal void Clear()
+    {
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+            Array.Clear(_array, 0, _count);
+        _count = 0;
+    }
 
     private void Grow(int needed)
     {

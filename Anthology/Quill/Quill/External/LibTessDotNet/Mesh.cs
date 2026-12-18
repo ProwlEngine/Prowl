@@ -50,8 +50,15 @@ namespace Prowl.Quill.External
             internal MeshUtils.Face _fHead;
             internal MeshUtils.Edge _eHead, _eHeadSym;
 
-            public Mesh()
+            public Mesh() => Initialize();
+
+            public bool IsInitialized { get; private set; } = false;
+
+            public void Initialize()
             {
+                if (IsInitialized)
+                    return;
+
                 MeshUtils.Vertex v = _vHead = MeshUtils.Vertex.Create();
                 MeshUtils.Face f = _fHead = MeshUtils.Face.Create();
 
@@ -85,6 +92,7 @@ namespace Prowl.Quill.External
                 eSym._lface = null;
                 eSym._winding = 0;
                 eSym._activeRegion = null;
+                IsInitialized = true;
             }
 
             public override void Reset()
@@ -92,6 +100,7 @@ namespace Prowl.Quill.External
                 _vHead = null;
                 _fHead = null;
                 _eHead = _eHeadSym = null;
+                IsInitialized = false;
             }
 
             public override void OnFree()
