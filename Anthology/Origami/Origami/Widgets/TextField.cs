@@ -562,14 +562,12 @@ public sealed class TextFieldBuilder
 
     // ── Internals ──────────────────────────────────────────────────────
 
-    // Rows of the line box Scribe lays the text out in (the font's ascent to descent plus its line gap, scaled
-    // by Paper's line height setting), plus the edit element's 6 px top and bottom margins and the 1 px border.
+    // Rows of the line box Scribe lays the text out in, scaled by Paper's line height setting, plus the edit
+    // element's 6 px top and bottom margins and the 1 px border.
     private float ComputeMultiLineHeight(Scribe.FontFile? font)
     {
         float size = _theme.Metrics.FontSize;
-        float line = font != null && font.Ascent - font.Descent > 0
-            ? (font.Ascent - font.Descent + font.Linegap) * font.ScaleForPixelHeight(size)
-            : size;
+        float line = font != null ? _paper.Canvas.Text.FontEngine.GetLineHeight(font, size) : size;
         return MathF.Ceiling(line * _paper.TextLineHeightScale * _multiLineRows + 14f);
     }
 
