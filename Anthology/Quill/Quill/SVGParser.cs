@@ -817,6 +817,22 @@ public static class SVGParser
             throw new InvalidOperationException("Invalid SVG document: Missing root <svg> element.");
     }
 
+    /// <summary>
+    /// Parses an SVG document from plain text source.
+    /// </summary>
+    /// <param name="filePath">The SVG plain text source.</param>
+    /// <returns>The root SvgElement representing the parsed document.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when the document is not a valid SVG.</exception>
+    private static SvgElement ParseSVGSource(string src) {
+		XmlDocument xmlDoc = new XmlDocument();
+		xmlDoc.LoadXml(src);
+
+		if (xmlDoc.DocumentElement != null && xmlDoc.DocumentElement.Name.Equals("svg", StringComparison.OrdinalIgnoreCase))
+			return ParseXmlElement(xmlDoc.DocumentElement, 0, SvgPaintContext.Root)!;
+		else
+            throw new InvalidOperationException("Invalid SVG document: Missing root <svg> element.");
+	}
+
     private static SvgElement? ParseXmlElement(XmlElement xmlElement, int depth, SvgPaintContext inherited)
     {
         if (!Enum.TryParse<SvgElement.TagType>(xmlElement.Name, true, out SvgElement.TagType tag))
