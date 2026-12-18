@@ -191,7 +191,7 @@ public readonly struct FeatureView
         => GraphTextureDesc.Sized(Math.Max(1, (int)(Width * scale)), Math.Max(1, (int)(Height * scale)), format);
 
     /// <summary>A texture of one layer whatever the view, for state the view's layers share.</summary>
-    public static GraphTextureDesc Shared(int width, int height, PixelFormat format) => GraphTextureDesc.Sized(width, height, false, format);
+    public static GraphTextureDesc Shared(int width, int height, PixelFormat format) => GraphTextureDesc.Sized(width, height, format);
 }
 
 /// <summary>
@@ -257,13 +257,25 @@ public abstract class RenderExtension
 {
     public bool Enabled { get; set; } = true;
 
+    /// <summary>
+    /// Keeps a provider or feature out of the views a renderable with these flags stays out of, as
+    /// <see cref="RenderableFlags.SceneViewHidden"/> leaves it out of scene views. Only the flags
+    /// <see cref="RenderableFlagsExtensions.HiddenIn"/> names count.
+    /// </summary>
+    public RenderableFlags ViewFlags { get; set; }
+
     /// <summary>Copies settings the render thread reads. Host thread, at SubmitFrame, while enabled.</summary>
     public virtual void Extract() { }
 
     internal bool _enabledSnapshot;
+    internal RenderableFlags _viewFlagsSnapshot;
 
     /// <summary>Copies what the render thread reads of the extension itself. Host thread, at SubmitFrame.</summary>
-    internal virtual void Snapshot() => _enabledSnapshot = Enabled;
+    internal virtual void Snapshot()
+    {
+        _enabledSnapshot = Enabled;
+        _viewFlagsSnapshot = ViewFlags;
+    }
 
     /// <summary>Called as the extension joins or leaves a set, for extensions that belong to one.</summary>
     protected internal virtual void Attach(object set) { }
@@ -1479,7 +1491,7 @@ public sealed class FeatureContext
 internal sealed class FeaturePass
 {
     private readonly FeatureContext _context;
-    private readonly Func<PassBuilder, FeaturePass> _setup;
+    private readonly FeatureBuilder _builder;
     private readonly Dictionary<(string Kind, string Name, int Index), RenderResourceID> _ids = [];
     private RenderResourceID _colorId;
 
@@ -1489,7 +1501,7 @@ internal sealed class FeaturePass
         View = view;
         Name = feature.Name;
         _context = new FeatureContext(this);
-        _setup = Setup;
+        _builder = new FeatureBuilder(this, view.Graph.Builder);
     }
 
     public RenderFeature Feature { get; }
@@ -1531,10 +1543,10 @@ internal sealed class FeaturePass
             View.Frame.NoteNoWork(Name);
             return;
         }
-        View.Graph.AddPass(Name, _setup, static (context, pass) => pass.Render(context));
+        View.Graph.AddPass(Name, this, static (_, pass) => pass.Setup(), static (context, pass) => pass.Render(context));
     }
 
-    private FeaturePass Setup(PassBuilder builder)
+    private void Setup()
     {
         Input = null;
         SceneRead = null;
@@ -1547,8 +1559,7 @@ internal sealed class FeaturePass
         OutputIsScene = false;
         Cascades.Clear();
         AfterUpscale = View.Upscaled;
-        Feature.Setup(new FeatureBuilder(this, builder), View.View);
-        return this;
+        Feature.Setup(_builder, View.View);
     }
 
     private void Render(PassContext context)
@@ -1935,11 +1946,12 @@ internal static class FeatureSelection
     {
         ViewKinds kind = info.Kind.Flag();
         RenderPaths path = info.Path.Flag();
+        RenderableFlags hidden = RenderableFlagsExtensions.HiddenIn(info.Kind);
         foreach (RenderFeature feature in features)
         {
-            if (!feature._enabledSnapshot || (feature.RunsOn & kind) == 0 || (feature.Paths & path) == 0 || result.Contains(feature))
+            if (!feature._enabledSnapshot || (feature.RunsOn & kind) == 0 || (feature.Paths & path) == 0 || (feature._viewFlagsSnapshot & hidden) != 0 || result.Contains(feature))
                 continue;
-            if (feature.Group is { } group && info.World?.Suppresses(group, info.Position) == true)
+            if (feature.Group is { } group && info.World?.Suppresses(group, info) == true)
                 continue;
             if (feature.IsActive(info) && feature.ProgramsReady(info.LayerCount))
                 result.Add(feature);
@@ -2039,7 +2051,7 @@ public sealed class DrawItemSink
     private CullFrustum _frustum;
     private uint _cullingMask;
     private bool _shadowView;
-    private RenderableFlags _hidden = RenderableFlags.Hidden;
+    internal RenderableFlags _hidden = RenderableFlags.Hidden;
 
     /// <summary>Indirect items whose instance count is copied from the provider's buffer into the view's commands.</summary>
     internal readonly List<(BucketSet.ItemDraw Item, DrawList List, RenderResourceID Source, uint Offset)> _counts = [];

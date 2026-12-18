@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -256,7 +257,7 @@ public sealed partial class RoslynCSharpSession : CodeLanguageSession
                         _ => CodeDiagnosticSeverity.Info,
                     },
                     Id = d.Id,
-                    Message = d.GetMessage(),
+                    Message = d.GetMessage(CultureInfo.CurrentCulture),
                 });
             }
             return result;

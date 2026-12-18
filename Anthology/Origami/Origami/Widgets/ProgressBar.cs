@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Globalization;
 
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -279,7 +280,7 @@ public sealed class ProgressBarBuilder
 
     private static string FormatPercent(float v, string? format)
     {
-        if (format != null) return string.Format(format, v);
+        if (format != null) return string.Format(CultureInfo.CurrentCulture, format, v);
         return $"{(int)MathF.Round(v * 100f)}%";
     }
 

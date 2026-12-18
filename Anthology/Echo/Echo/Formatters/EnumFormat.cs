@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Globalization;
 
 namespace Prowl.Echo.Formatters;
 
@@ -21,8 +22,8 @@ internal sealed class EnumFormat : ISerializationFormat
     internal static EchoObject SerializeEnum(Enum e)
     {
         if (Enum.GetUnderlyingType(e.GetType()) == typeof(ulong))
-            return new EchoObject(Convert.ToUInt64(e));
-        return new EchoObject(Convert.ToInt64(e));
+            return new EchoObject(Convert.ToUInt64(e, CultureInfo.InvariantCulture));
+        return new EchoObject(Convert.ToInt64(e, CultureInfo.InvariantCulture));
     }
 
     public object? Deserialize(EchoObject value, Type targetType, SerializationContext context)

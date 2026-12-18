@@ -4,6 +4,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json.Nodes;
@@ -99,7 +100,7 @@ public static partial class CliRefs
         if (suffix.Success && LooksLikeSceneRef(text[..suffix.Index]))
         {
             GameObject go = ResolveGameObject(text[..suffix.Index]);
-            int index = suffix.Groups["index"].Success ? int.Parse(suffix.Groups["index"].Value) : 0;
+            int index = suffix.Groups["index"].Success ? int.Parse(suffix.Groups["index"].Value, CultureInfo.InvariantCulture) : 0;
             return Component(go, suffix.Groups["type"].Value, index);
         }
 
@@ -167,7 +168,7 @@ public static partial class CliRefs
             if (indexed.Success)
             {
                 name = indexed.Groups["name"].Value;
-                index = int.Parse(indexed.Groups["index"].Value);
+                index = int.Parse(indexed.Groups["index"].Value, CultureInfo.InvariantCulture);
             }
 
             var matches = level.Where(g => g.Name == name).ToList();
@@ -405,7 +406,8 @@ public static partial class CliRefs
     {
         if (target is Asset { IsFromDatabase: true } asset)
         {
-            AssetDatabase.Refill(asset, root, ReloadReason.Reimport);
+            if (!AssetDatabase.Refill(asset, root, ReloadReason.Reimport))
+                throw new CliException($"Echo could not read the edited {asset.GetType().Name} back, so it is unchanged.");
             return;
         }
 
@@ -465,7 +467,7 @@ public static partial class CliRefs
         {
             Match match = IndexedPath().Match(part);
             if (!match.Success) throw new CliException($"Bad field path '{path}'.");
-            var indices = Digits().Matches(match.Groups["indices"].Value).Select(m => int.Parse(m.Value)).ToList();
+            var indices = Digits().Matches(match.Groups["indices"].Value).Select(m => int.Parse(m.Value, CultureInfo.InvariantCulture)).ToList();
             segments.Add(new Segment(match.Groups["name"].Value, indices.Count > 0 ? indices[0] : null));
             foreach (int extra in indices.Skip(1)) segments.Add(new Segment("", extra));
         }

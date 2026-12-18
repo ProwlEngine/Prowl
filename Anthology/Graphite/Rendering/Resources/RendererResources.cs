@@ -18,6 +18,8 @@ internal sealed class RendererResources : IDisposable
     private GraphicsProgram? _prefilterProgram;
     private readonly GraphicsDevice _device;
     private readonly PixelFormat[]?[] _sceneTargets = new PixelFormat[18][];
+    private readonly PixelFormat[]?[] _gbufferTargets = new PixelFormat[4][];
+    private readonly PixelFormat[]?[] _decalTargets = new PixelFormat[2][];
     private readonly Func<PixelFormat, bool> _drawable;
 
     public RendererResources(GraphicsDevice device, IShaderCompiler? compiler, CompilePolicy policy = CompilePolicy.Sync, Action<RendererError>? report = null)
@@ -114,7 +116,7 @@ internal sealed class RendererResources : IDisposable
     public PixelFormat SceneDepthFormat { get; }
 
     /// <summary>The formats of a GBuffer's targets, in the order of <see cref="GBufferTarget"/>.</summary>
-    public PixelFormat[] GBufferFormats { get; private set; } = [];
+    private PixelFormat[] GBufferFormats { get; set; } = [];
 
     /// <summary>Whether the device draws to as many targets as a GBuffer has. Deferred views draw forward where it does not.</summary>
     public bool SupportsGBuffer { get; }
@@ -142,6 +144,41 @@ internal sealed class RendererResources : IDisposable
             format, format, SceneFormats[SceneTarget.Motion],
         ];
         Array.Clear(_sceneTargets);
+        Array.Clear(_gbufferTargets);
+        Array.Clear(_decalTargets);
+    }
+
+    /// <summary>The colour formats of a GBuffer pass for the current precision, made once per normal/motion combination.</summary>
+    public PixelFormat[] GBufferTargetFormats(bool needNormal, bool needMotion)
+    {
+        int key = (needNormal ? 1 : 0) | (needMotion ? 2 : 0);
+        if (_gbufferTargets[key] is { } formats)
+            return formats;
+        int count = 5 + (needNormal ? 1 : 0) + (needMotion ? 1 : 0);
+        formats = new PixelFormat[count];
+        formats[0] = GBufferFormats[(int)GBufferTarget.Base];
+        formats[1] = GBufferFormats[(int)GBufferTarget.Surface];
+        formats[2] = GBufferFormats[(int)GBufferTarget.Custom];
+        formats[3] = GBufferFormats[(int)GBufferTarget.Baked];
+        formats[4] = GBufferFormats[(int)GBufferTarget.Emission];
+        int next = 5;
+        if (needNormal)
+            formats[next++] = GBufferFormats[(int)GBufferTarget.Normal];
+        if (needMotion)
+            formats[next] = GBufferFormats[(int)GBufferTarget.Motion];
+        return _gbufferTargets[key] = formats;
+    }
+
+    /// <summary>The colour formats of a GBuffer decals pass for the current precision, made once per normal combination.</summary>
+    public PixelFormat[] DecalTargetFormats(bool needNormal)
+    {
+        int key = needNormal ? 1 : 0;
+        if (_decalTargets[key] is { } formats)
+            return formats;
+        formats = needNormal
+            ? [GBufferFormats[(int)GBufferTarget.Base], GBufferFormats[(int)GBufferTarget.Surface], GBufferFormats[(int)GBufferTarget.Normal]]
+            : [GBufferFormats[(int)GBufferTarget.Base], GBufferFormats[(int)GBufferTarget.Surface]];
+        return _decalTargets[key] = formats;
     }
 
     /// <summary>The first count scene formats with the colour in the given one, made once each.</summary>

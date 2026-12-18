@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
@@ -25,7 +26,7 @@ public sealed class CrateRuntimeImporter : RuntimeImporter
     public override Type AssetType => typeof(Crate);
 
     public override void Import(RuntimeImportContext context)
-        => context.SetMain(new Crate { Size = int.Parse(context.ReadAllText().Trim()) });
+        => context.SetMain(new Crate { Size = int.Parse(context.ReadAllText().Trim(), CultureInfo.InvariantCulture) });
 }
 
 /// <summary>Assets loaded straight from files in a folder, a zip or on a web server, through mounted sources.</summary>

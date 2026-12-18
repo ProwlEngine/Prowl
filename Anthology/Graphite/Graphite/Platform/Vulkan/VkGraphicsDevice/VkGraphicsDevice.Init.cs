@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.InteropServices;
 
 using Silk.NET.Core;
@@ -12,7 +13,6 @@ internal unsafe partial class VkGraphicsDevice
 {
     private const uint VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR = 0x00000001;
 
-    private bool _khronosValidationSupported;
     private bool _surfaceExtensionEnabled;
 
     // The surface extensions of every window system, for a presentable device created before its surface.
@@ -131,7 +131,6 @@ internal unsafe partial class VkGraphicsDevice
 
             if (debug && availableInstanceLayers.Contains(CommonStrings.KhronosValidationLayerName))
             {
-                _khronosValidationSupported = true;
                 instanceLayers[instanceLayerCount++] = (nint)CommonStrings.KhronosValidationLayerNameUtf8;
             }
 
@@ -220,9 +219,9 @@ internal unsafe partial class VkGraphicsDevice
                 $"Vulkan 1.1 is required, but '{_deviceName}' only supports {deviceApiVersion >> 22}.{(deviceApiVersion >> 12) & 0x3FF}.");
         }
 
-        _vendorName = "id:" + _physicalDeviceProperties.VendorID.ToString("x8");
+        _vendorName = "id:" + _physicalDeviceProperties.VendorID.ToString("x8", CultureInfo.InvariantCulture);
         _apiVersion = GraphicsApiVersion.Unknown;
-        _driverInfo = "version:" + _physicalDeviceProperties.DriverVersion.ToString("x8");
+        _driverInfo = "version:" + _physicalDeviceProperties.DriverVersion.ToString("x8", CultureInfo.InvariantCulture);
 
         _vk.GetPhysicalDeviceFeatures(_physicalDevice, out PhysicalDeviceFeatures supported);
         _physicalDeviceFeatures = new PhysicalDeviceFeatures
@@ -430,15 +429,6 @@ internal unsafe partial class VkGraphicsDevice
 
         _enabledVulkan11Features = vulkan11Features with { PNext = null };
         _enabledVulkan12Features = vulkan12Features with { PNext = null };
-
-        IntPtr* layerNames = stackalloc IntPtr[1];
-        uint layerNameCount = 0;
-        if (_khronosValidationSupported)
-        {
-            layerNames[layerNameCount++] = (nint)CommonStrings.KhronosValidationLayerNameUtf8;
-        }
-        deviceCreateInfo.EnabledLayerCount = layerNameCount;
-        deviceCreateInfo.PpEnabledLayerNames = (byte**)layerNames;
 
         fixed (IntPtr* activeExtensionsPtr = activeExtensions)
         {

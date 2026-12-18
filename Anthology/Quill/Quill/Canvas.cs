@@ -560,31 +560,31 @@ public partial class Canvas
     /// <summary>
     /// Gets the triangle indices for all accumulated geometry.
     /// </summary>
-    public ReadOnlySpan<uint> Indices => _indices.AsSpan();
+    public ReadOnlySpan<uint> Indices => _indices.AsReadOnlySpan();
 
     /// <summary>
     /// Gets the vertices for all accumulated geometry.
     /// </summary>
-    public ReadOnlySpan<Vertex> Vertices => _vertices.AsSpan();
+    public ReadOnlySpan<Vertex> Vertices => _vertices.AsReadOnlySpan();
 
     /// <summary>
     /// The live vertex backing store. Only the first <see cref="VertexCount"/> entries are valid,
     /// and the array is replaced when the canvas grows. Backends upload straight from this rather
     /// than copying the geometry out every frame.
     /// </summary>
-    public Vertex[] VertexBuffer => _vertices._array;
+    public Span<Vertex> VertexBuffer => _vertices.AsSpan();
 
     /// <summary>The number of valid entries in <see cref="VertexBuffer"/>.</summary>
-    public int VertexCount => _vertices._count;
+    public int VertexCount => _vertices.Count;
 
     /// <summary>
     /// The live index backing store. Only the first <see cref="IndexCount"/> entries are valid,
     /// and the array is replaced when the canvas grows.
     /// </summary>
-    public uint[] IndexBuffer => _indices._array;
+    public Span<uint> IndexBuffer => _indices.AsSpan();
 
     /// <summary>The number of valid entries in <see cref="IndexBuffer"/>.</summary>
-    public int IndexCount => _indices._count;
+    public int IndexCount => _indices.Count;
 
     /// <summary>
     /// Gets the current point of the active path, or Zero if no path is active.
@@ -2050,6 +2050,11 @@ public partial class Canvas
         RestoreState();
     }
 
+    // Scratch Buffers for FillComplex
+    private readonly ScratchBuffer<Float2> _fillPoints = new();
+    private readonly ScratchBuffer<ContourVertex> _fillContours = new();
+    private readonly Tess _tess = new Tess() { UsePooling = true };
+
     /// <summary>
     /// Fills complex or self-intersecting paths using LibTess tessellation.
     /// Supports both OddEven and NonZero winding rules.
@@ -2060,23 +2065,28 @@ public partial class Canvas
             return;
 
         _tessellations++;
-        var tess = new Tess();
+        var tess = _tess;
+    
         foreach (SubPath path in _subPaths)
         {
-            Float2[] copy = path.Points.ToArray();
-            for (int i = 0; i < copy.Length; i++)
+            var points = _fillPoints.GetSpanFrom(path.Points);
+            var contours = _fillContours.GetSpan(points.Length);
+
+            for (int i = 0; i < points.Length; i++)
+            {
                 // True pixel-space positions: geometric-fringe AA centres coverage on the real
                 // edge, so no half-pixel grid nudge is needed (and it would offset the fill
                 // relative to strokes and convex fills, which use true positions too).
-                copy[i] = TransformPoint(copy[i]);
-            ContourVertex[] points = copy.Select(v => new ContourVertex() { Position = new Vec3() { X = v.X, Y = v.Y } }).ToArray();
+                var v = TransformPoint(points[i]);
+                contours[i] = new ContourVertex() { Position = new Vec3() { X = v.X, Y = v.Y } };
+            }
 
-            tess.AddContour(points, ContourOrientation.Original);
+            tess.AddContour(contours, ContourOrientation.Original);
         }
         tess.Tessellate(_state._fillMode == WindingMode.OddEven ? WindingRule.EvenOdd : WindingRule.NonZero, ElementType.Polygons, 3);
 
-        int[] indices = tess.Elements;
-        ContourVertex[] vertices = tess.Vertices;
+        var indices = tess.Elements;
+        var vertices = tess.Vertices;
 
         // Create vertices and triangles
         uint startVertexIndex = (uint)_vertices._count;
@@ -2106,17 +2116,17 @@ public partial class Canvas
         if (subPath.Points.Count < 3)
             return;
 
-        _fillRing.Clear();
+        var fillRing = _fillRing.GetSpan(subPath.Points.Count);
         for (int i = 0; i < subPath.Points.Count; i++)
-            _fillRing.Add(TransformPoint(subPath.Points[i]));
+            fillRing[i] = TransformPoint(subPath.Points[i]);
 
-        EmitConvexFillAA(_fillRing, _state._fillColor);
+        EmitConvexFillAA(fillRing, _state._fillColor);
     }
 
     // Reusable scratch buffers for the convex fringe-fill helper (avoid per-call allocation).
-    private readonly List<Float2> _fillRing = [];
-    private readonly List<Float2> _fillMiters = [];
-    private readonly List<Float2> _fillEdges = [];
+    private readonly ScratchBuffer<Float2> _fillRing = new();
+    private readonly ScratchBuffer<Float2> _fillMiters = new();
+    private readonly ScratchBuffer<Float2> _fillEdges = new();
 
     /// <summary>
     /// Emits an anti-aliased convex (star-convex) fill for a ring of points already in
@@ -2125,9 +2135,9 @@ public partial class Canvas
     /// uv.x and multiplied in by the shader after the brush, so gradient and textured fills
     /// stay anti-aliased.
     /// </summary>
-    private void EmitConvexFillAA(List<Float2> ring, Color32 color)
+    private void EmitConvexFillAA(Span<Float2> ring, Color32 color)
     {
-        int n = ring.Count;
+        int n = ring.Length;
         // Drop any duplicated closing point(s) the caller left in.
         while (n >= 2 && Float2.LengthSquared(ring[0] - ring[n - 1]) < 1e-6f)
             n--;
@@ -2143,16 +2153,16 @@ public partial class Canvas
 
         // Precompute each edge's unit direction once (edge i goes from ring[i] to ring[i+1]),
         // so each vertex reuses its two adjacent edges instead of normalizing both afresh.
-        List<Float2> edges = _fillEdges;
-        edges.Clear();
+        var edges = _fillEdges.GetSpan(n);
+
         for (int i = 0; i < n; i++)
-            edges.Add(NormalizeSafe(ring[(i + 1) % n] - ring[i]));
+            edges[i] = NormalizeSafe(ring[(i + 1) % n] - ring[i]);
 
         // Per-vertex outward miter offset. miter = (nPrev + nNext) / (1 + dot(nPrev, nNext))
         // keeps a constant perpendicular offset along both adjacent edges (nPrev/nNext are unit
         // edge normals).
-        List<Float2> miters = _fillMiters;
-        miters.Clear();
+        var miters = _fillMiters.GetSpan(n);
+
         for (int i = 0; i < n; i++)
         {
             Float2 dPrev = edges[(i - 1 + n) % n];
@@ -2170,7 +2180,7 @@ public partial class Canvas
             double mLen = Float2.Length(m);
             if (mLen > 4.0)
                 m *= (float)(4.0 / mLen); // clamp so sharp corners don't spike the fringe
-            miters.Add(m);
+            miters[i] = m;
         }
 
         // Orient the miters outward (consistent handedness across the convex ring): test the
@@ -2925,17 +2935,17 @@ public partial class Canvas
 
         // Outline ring = apex (circle centre) followed by the arc points. The fringe (half a
         // pixel inside and outside the edge) is added by EmitConvexFillAA.
-        _fillRing.Clear();
-        _fillRing.Add(TransformPoint(new Float2(x, y)));
+        var fillRing = _fillRing.GetSpan(segments + 2);
+        fillRing[0] = TransformPoint(new Float2(x, y));
         for (int i = 0; i <= segments; i++)
         {
             float angle = startAngle + i * segmentAngle;
             float vx = x + radius * Maths.Cos(angle);
             float vy = y + radius * Maths.Sin(angle);
-            _fillRing.Add(TransformPoint(new Float2(vx, vy)));
+            fillRing[i + 1] = TransformPoint(new Float2(vx, vy));
         }
 
-        EmitConvexFillAA(_fillRing, color);
+        EmitConvexFillAA(fillRing, color);
     }
     #endregion
 
@@ -3155,10 +3165,15 @@ public partial class Canvas
     #endregion
 
     /// <summary>
-    /// Disposes the canvas and releases the underlying renderer resources.
+    /// Disposes the canvas and releases its scratch buffers and renderer resources.
     /// </summary>
     public void Dispose()
     {
+        _fillPoints.Dispose();
+        _fillContours.Dispose();
+        _fillRing.Dispose();
+        _fillMiters.Dispose();
+        _fillEdges.Dispose();
         _renderer?.Dispose();
     }
 }

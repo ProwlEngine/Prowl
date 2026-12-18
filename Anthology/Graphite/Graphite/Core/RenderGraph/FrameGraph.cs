@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace Prowl.Graphite;
 
@@ -23,6 +24,8 @@ public sealed partial class FrameGraph : IDisposable
     private GraphLayout? _layout;
     private readonly Dictionary<ulong, (GraphLayout Layout, long Used)> _layouts = [];
     private readonly List<ulong> _staleLayouts = [];
+    private readonly List<RenderResourceID> _importIds = [];
+    private static readonly ConditionalWeakTable<Texture, RenderTexture> s_textureWrappers = new();
     private long _executions;
     private bool[] _used = [];
     private bool _disposed;
@@ -45,6 +48,12 @@ public sealed partial class FrameGraph : IDisposable
     public GraphLayout? LastLayout => _layout;
 
     internal FramePass? Building { get; private set; }
+
+    /// <summary>The one builder every setup callback of this graph is given, usable only while a pass is being added.</summary>
+    internal PassBuilder Builder => _builder;
+
+    /// <summary>The one context every render callback of this graph is given.</summary>
+    internal PassContext Context => _context;
 
     internal int ResourceCount => _resourceCount;
 
@@ -108,7 +117,13 @@ public sealed partial class FrameGraph : IDisposable
         ArgumentNullException.ThrowIfNull(texture);
         if (_imported.TryGetValue(texture, out int existing))
             return TextureHandleOf(existing);
-        return ImportTexture(texture, new RenderTexture(texture), keepsWrites);
+        RenderTexture wrapper = s_textureWrappers.GetValue(texture, static t => new RenderTexture(t));
+        if (wrapper.IsDisposed)
+        {
+            wrapper = new RenderTexture(texture);
+            s_textureWrappers.AddOrUpdate(texture, wrapper);
+        }
+        return ImportTexture(texture, wrapper, keepsWrites);
     }
 
     public BufferHandle Import(DeviceBuffer buffer)
@@ -146,7 +161,7 @@ public sealed partial class FrameGraph : IDisposable
         try
         {
             setup(_builder);
-            pass.Render = new PlainRenderer(render);
+            pass.Render = render;
         }
         catch
         {
@@ -163,7 +178,26 @@ public sealed partial class FrameGraph : IDisposable
         FramePass pass = BeginPass(name);
         try
         {
-            pass.Render = new DataRenderer<T>(setup(_builder), render);
+            pass.RentDataRenderer(setup(_builder), render);
+        }
+        catch
+        {
+            Building = null;
+            throw;
+        }
+        Building = null;
+    }
+
+    /// <summary>Adds a pass whose callbacks are handed the state, so static lambdas add it without a closure.</summary>
+    public void AddPass<TState>(string name, TState state, Action<PassBuilder, TState> setup, Action<PassContext, TState> render)
+    {
+        ArgumentNullException.ThrowIfNull(setup);
+        ArgumentNullException.ThrowIfNull(render);
+        FramePass pass = BeginPass(name);
+        try
+        {
+            setup(_builder, state);
+            pass.RentDataRenderer(state, render);
         }
         catch
         {
@@ -245,7 +279,7 @@ public sealed partial class FrameGraph : IDisposable
     {
         CheckOpen();
         int index = AddResource(out resource);
-        resource.Id = RenderResourceID.Intern(string.IsNullOrEmpty(name) ? $"Import {index}" : name);
+        resource.Id = string.IsNullOrEmpty(name) ? ImportId(index) : RenderResourceID.Intern(name);
         resource.Scope = index;
         resource.IsTexture = isTexture;
         resource.Imported = true;
@@ -283,8 +317,18 @@ public sealed partial class FrameGraph : IDisposable
         return _resourceCount++;
     }
 
+    // The ID of an unnamed import at a resource index, interned once per index
+    private RenderResourceID ImportId(int index)
+    {
+        while (_importIds.Count <= index)
+            _importIds.Add(RenderResourceID.Intern($"Import {_importIds.Count}"));
+        return _importIds[index];
+    }
+
     internal void ResetFrame()
     {
+        for (int i = 0; i < _passCount; i++)
+            _passes[i].ReleaseCallbacks();
         _resourceCount = 0;
         _passCount = 0;
         _created.Clear();

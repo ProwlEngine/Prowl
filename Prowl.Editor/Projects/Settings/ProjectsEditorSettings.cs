@@ -117,7 +117,7 @@ public class ProjectsEditorSettings : ProjectSettingsBase
             if (path == null) return;
             // Kept relative when it is inside the project, so it works on every machine that opens it.
             string relative = System.IO.Path.GetRelativePath(project.RootPath, path);
-            BackgroundImage = relative.StartsWith("..") || System.IO.Path.IsPathRooted(relative) ? path : relative;
+            BackgroundImage = relative.StartsWith("..", StringComparison.Ordinal) || System.IO.Path.IsPathRooted(relative) ? path : relative;
             EditorRegistries.SaveSettings();
         }, project.RootPath, ["*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.webp"], ["Images"]);
     }

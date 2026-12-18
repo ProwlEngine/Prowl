@@ -31,8 +31,12 @@ public sealed class PackageLibraries
 {
     private const string Name = "Prowl.Libraries", Framework = "net11.0";
 
+    /// <summary>What the libraries are built as. Anything but Release shares the projects' own obj and bin with the engine's build.</summary>
+    public static string Configuration { get; set; } = "Release";
+
     private readonly PackageRepo _repo;
     private readonly string _folder;
+    private readonly string _configuration;
     private readonly JsonObject _targets, _libraries;
     private readonly string[] _packageFolders;
     private readonly Dictionary<string, HashSet<string>> _shipped = [];
@@ -41,12 +45,15 @@ public sealed class PackageLibraries
     {
         _repo = repo;
         _folder = FolderOf(repo);
+        _configuration = File.Exists(StampOf(_folder)) && File.ReadAllText(StampOf(_folder)).Trim() is { Length: > 0 } built ? built : "Release";
         _targets = assets["targets"]![Framework]!.AsObject();
         _libraries = assets["libraries"]!.AsObject();
         _packageFolders = [.. assets["packageFolders"]!.AsObject().Select(f => f.Key)];
     }
 
     private static string FolderOf(PackageRepo repo) => Path.Combine(repo.Root, "Build", "PackageShims", "libraries");
+
+    private static string StampOf(string folder) => Path.Combine(folder, "built");
 
     private static string AssetsOf(string folder) => Path.Combine(folder, "obj", Name, "project.assets.json");
 
@@ -74,29 +81,36 @@ public sealed class PackageLibraries
                 ? new XElement("ProjectReference", new XAttribute("Include", r.Project))
                 : new XElement("PackageReference", new XAttribute("Include", r.Id), new XAttribute("Version", r.Version ?? ""))))).ToString();
 
-        string file = Path.Combine(folder, Name + ".csproj"), stamp = Path.Combine(folder, "built");
-        bool current = File.Exists(stamp) && File.Exists(file) && File.ReadAllText(file) == project
-            && Newest(new DirectoryInfo(Path.Combine(repo.Root, "Anthology"))) < File.GetLastWriteTimeUtc(stamp)
-            && File.GetLastWriteTimeUtc(Path.Combine(repo.Root, "Directory.Build.props")) < File.GetLastWriteTimeUtc(stamp);
+        string file = Path.Combine(folder, Name + ".csproj"), stamp = StampOf(folder);
+        bool current = File.Exists(stamp) && File.Exists(file) && File.ReadAllText(file) == project && File.ReadAllText(stamp) == Configuration
+            && Newest(repo.Root, [.. references.Where(r => r.Project != null).Select(r => r.Project!)]) < File.GetLastWriteTimeUtc(stamp);
         if (!current)
         {
+            // Restore only reads project files, so it has nothing to do while none of them changed since the last build.
+            bool restore = !File.Exists(stamp) || !File.Exists(AssetsOf(folder)) || !File.Exists(file) || File.ReadAllText(file) != project
+                || Newest(repo.Root, [.. references.Where(r => r.Project != null).Select(r => r.Project!)], IsProjectFile) >= File.GetLastWriteTimeUtc(stamp);
             Directory.CreateDirectory(folder);
             File.WriteAllText(file, project);
+            // Keeps this project's own output here whatever the configuration, and out of the repository's props.
+            File.WriteAllText(Path.Combine(folder, "Directory.Build.props"), "<Project><PropertyGroup><ArtifactsPath>$(MSBuildThisFileDirectory)</ArtifactsPath></PropertyGroup></Project>");
             DateTime started = DateTime.UtcNow;
-            Run(repo.Root, file, folder);
-            File.WriteAllText(stamp, "");
+            Run(repo.Root, file, folder, restore);
+            File.WriteAllText(stamp, Configuration);
             File.SetLastWriteTimeUtc(stamp, started);
         }
         return Load(repo);
     }
 
-    // Its own ArtifactsPath keeps it clear of the build running this. The rest make its assemblies the same on every machine.
-    private static void Run(string root, string project, string folder)
+    // Release has its own ArtifactsPath, and the flags that make its assemblies the same on every machine.
+    // Anything else builds where the engine's build already has, so there is little left to do.
+    private static void Run(string root, string project, string folder, bool restore)
     {
-        string[] args = ["build", project, "-c", "Release", "-v", "q", "-nologo", "-clp:ErrorsOnly", "-nodeReuse:false",
-            $"-p:ArtifactsPath={folder}", $"-p:ProwlTargetFrameworks={Framework}", $"-p:ProwlTargetFrameworksCompat={Framework}",
-            "-p:PackOnBuild=false", "-p:DebugType=none", "-p:EnableSourceLink=false", "-p:EmbedUntrackedSources=false", "-p:EmbedAllSources=false", "-p:IncludeSourceRevisionInInformationalVersion=false",
-            $"-p:PathMap={root}=/_"];
+        List<string> args = ["build", project, "-c", Configuration, "-v", "q", "-nologo", "-clp:ErrorsOnly", "-nodeReuse:false", "-p:QuillSkipShaderGen=true"];
+        if (!restore) args.Add("--no-restore");
+        if (Configuration == "Release")
+            args.AddRange([$"-p:ArtifactsPath={folder}", $"-p:ProwlTargetFrameworks={Framework}", $"-p:ProwlTargetFrameworksCompat={Framework}",
+                "-p:PackOnBuild=false", "-p:DebugType=none", "-p:EnableSourceLink=false", "-p:EmbedUntrackedSources=false", "-p:EmbedAllSources=false", "-p:IncludeSourceRevisionInInformationalVersion=false",
+                $"-p:PathMap={root}=/_"]);
         var start = new ProcessStartInfo("dotnet") { WorkingDirectory = root, RedirectStandardOutput = true };
         foreach (string arg in args) start.ArgumentList.Add(arg);
         using Process process = Process.Start(start)!;
@@ -105,10 +119,43 @@ public sealed class PackageLibraries
         if (process.ExitCode != 0) throw new InvalidOperationException($"The packages' NuGet libraries did not build.\n{output}");
     }
 
-    private static DateTime Newest(DirectoryInfo folder)
+    // Only what MSBuild would rebuild from: the referenced projects' folders and the build files above them.
+    private static bool IsProjectFile(string file)
+        => Path.GetExtension(file) is ".csproj" or ".props" or ".targets" or ".json" or ".config";
+
+    private static DateTime Newest(string root, IEnumerable<string> projects, Func<string, bool>? only = null)
+    {
+        var closure = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string project in projects) Add(project);
+        string[] folders = [.. closure.Select(p => Path.GetDirectoryName(p)!)];
+        folders = [.. folders.Where(f => !folders.Any(o => o.Length < f.Length && f.StartsWith(o + Path.DirectorySeparatorChar, StringComparison.Ordinal)))];
+
+        var times = new List<DateTime> { default };
+        foreach (string folder in folders)
+        {
+            for (string? up = folder; up != null && up.StartsWith(root, StringComparison.Ordinal); up = Path.GetDirectoryName(up))
+                foreach (string build in new[] { "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props" })
+                    if (File.Exists(Path.Combine(up, build))) times.Add(File.GetLastWriteTimeUtc(Path.Combine(up, build)));
+            times.Add(Newest(new DirectoryInfo(folder), only));
+        }
+        return times.Max();
+
+        void Add(string project)
+        {
+            if (!File.Exists(project) || !closure.Add(project)) return;
+            foreach (XElement reference in XDocument.Load(project).Descendants("ProjectReference"))
+            {
+                string include = ((string?)reference.Attribute("Include") ?? "").Replace('\\', '/');
+                if (!include.Contains("$(")) Add(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(project)!, include)));
+            }
+        }
+    }
+
+    private static DateTime Newest(DirectoryInfo folder, Func<string, bool>? only)
         => !folder.Exists ? default : folder.EnumerateFileSystemInfos()
-            .Where(e => e.Name is not ("bin" or "obj"))
-            .Select(e => e is DirectoryInfo child ? Newest(child) : e.LastWriteTimeUtc)
+            .Where(e => e.Name is not ("bin" or "obj") && !e.Name.StartsWith('.') && !e.Name.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+            .Where(e => e is DirectoryInfo || only == null || only(e.FullName))
+            .Select(e => e is DirectoryInfo child ? Newest(child, only) : e.LastWriteTimeUtc)
             .Append(default).Max();
 
     /// <summary>What a package's .build projects reference, other packages aside.</summary>
@@ -147,7 +194,7 @@ public sealed class PackageLibraries
     public IEnumerable<string> Assemblies()
         => Directory.EnumerateFiles(BinFolder, "*.dll").Where(f => Path.GetFileNameWithoutExtension(f) != Name).Order(StringComparer.Ordinal);
 
-    private string BinFolder => Path.Combine(_folder, "bin", Name, "release");
+    private string BinFolder => Path.Combine(_folder, "bin", Name, _configuration.ToLowerInvariant());
 
     public ResolvedLibraries Resolve(RepoPackage package)
     {

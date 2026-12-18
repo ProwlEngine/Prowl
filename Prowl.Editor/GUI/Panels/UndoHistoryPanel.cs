@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI.SceneView;
@@ -20,8 +21,8 @@ namespace Prowl.Editor.GUI.Panels;
 /// </summary>
 public class UndoHistoryPanel : DockPanel
 {
-    [MenuItem("Window/General/Undo History", priority: 1)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<UndoHistoryPanel>();
+    [MenuItem("Window/Undo History", priority: 6)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<UndoHistoryPanel>();
 
     public override string Title => Loc.Get("panel.undo_history");
     public override string Icon => EditorIcons.ClockRotateLeft;
@@ -73,7 +74,7 @@ public class UndoHistoryPanel : DockPanel
     }
 
     private static string Describe(UndoStepInfo step)
-        => step.OwnerNames.Count == 0 ? step.Time.ToString("HH:mm:ss") : $"{step.Time:HH:mm:ss}  {string.Join(", ", step.OwnerNames)}";
+        => step.OwnerNames.Count == 0 ? step.Time.ToString("T", CultureInfo.CurrentCulture) : $"{step.Time:T}  {string.Join(", ", step.OwnerNames)}";
 
     private static void Row(Paper paper, string id, string name, string detail, Scribe.FontFile font, bool dim, bool current, System.Action? onClick)
     {

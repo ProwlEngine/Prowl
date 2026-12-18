@@ -1,6 +1,6 @@
 /*
 recast4j Copyright (c) 2015-2019 Piotr Piastucki piotr@jtilia.org
-Prowl.Recast Copyright (c) 2023-2024 Choi Ikpil ikpil@naver.com
+DotRecast Copyright (c) 2023-2024 Choi Ikpil ikpil@naver.com
 
 This software is provided 'as-is', without any express or implied
 warranty.  In no event will the authors be held liable for any damages
@@ -63,7 +63,7 @@ public static class RcObjImporter
 
     private static void ReadVertex(string line, RcObjImporterContext context)
     {
-        if (line.StartsWith("v "))
+        if (line.StartsWith("v ", StringComparison.Ordinal))
         {
             RcVec3f vert = ReadVector3f(line);
             context.vertexPositions.Add(vert.X);
@@ -109,7 +109,7 @@ public static class RcObjImporter
     private static int ReadFaceVertex(string face, RcObjImporterContext context)
     {
         string[] v = face.Split("/");
-        return GetIndex(int.Parse(v[0]), context.vertexPositions.Count);
+        return GetIndex(int.Parse(v[0], CultureInfo.InvariantCulture), context.vertexPositions.Count);
     }
 
     private static int GetIndex(int posi, int size)

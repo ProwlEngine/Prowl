@@ -362,10 +362,11 @@ public static class ModelEditingMode
     //  Export
     // ================================================================
 
-    [MenuItem("File/Export Model as GLB", priority: 60)]
+    // Priority 12 puts it with the File menu's save items, after Save All, which has the same priority but is added first
+    [MenuItem("File/Export Model as GLB...", priority: 12, Icon = Theming.EditorIcons.FileExport)]
     private static void ExportMenu() => ExportGlb();
 
-    [MenuItem("File/Export Model as GLB", isValidate: true)]
+    [MenuItem("File/Export Model as GLB...", isValidate: true)]
     private static bool CanExportMenu() => IsEditing;
 
     /// <summary>
@@ -453,13 +454,6 @@ public static class ModelEditingMode
     /// <summary>Whether an asset is a model document, whose instances open in the model world.</summary>
     public static bool IsModelAsset(Guid asset)
         => EditorAssetBackend.Instance?.GetEntry(asset) is { } entry && entry.Path.EndsWith(PMeshDocument.Extension, StringComparison.OrdinalIgnoreCase);
-
-    [MenuItem("SceneView/Edit as Model", priority: 40, SelectionWide = true)]
-    private static void EditSelectionAsModel()
-        => EditAsModel([.. Selection.GetSelected<GameObject>()], Selection.ActiveObject as GameObject);
-
-    [MenuItem("SceneView/Edit as Model", isValidate: true)]
-    private static bool CanEditSelectionAsModel() => !IsolatedWorld.IsOpen && CanEditAsModel([.. Selection.GetSelected<GameObject>()]);
 
     /// <summary>Writes the open model to a path in the project, which becomes its file from then on.</summary>
     internal static bool SaveAs(string relativePath) => Session?.SaveTo(relativePath) ?? false;

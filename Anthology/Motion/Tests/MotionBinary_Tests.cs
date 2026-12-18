@@ -103,6 +103,32 @@ public class MotionBinary_Tests
         AssertSamplesMatch(original, loaded, skeleton);
     }
 
+    // Version 2 compressed clips used a layout that is no longer read, so loading one fails clearly.
+    [Fact]
+    public void ACompressedClipFromVersionTwoIsRejected()
+    {
+        Skeleton skeleton = TestSkeletons.MakeChain();
+        AnimationClip clip = TestClips.Ramp(skeleton, endZ: 7f);
+
+        // The header is the same as an uncompressed clip's, up to the kind byte before the frames.
+        byte[] uncompressed = RoundTrip(w => MotionBinary.Write(w, clip), r => ((MemoryStream)r.BaseStream).ToArray());
+        int headerLength = uncompressed.Length - clip.FrameCount * skeleton.BoneCount * 40 - 1;
+
+        using var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(uncompressed, 0, headerLength);
+            writer.Seek(4, SeekOrigin.Begin);
+            writer.Write(2);
+            writer.Seek(0, SeekOrigin.End);
+            writer.Write((byte)1);
+        }
+        stream.Position = 0;
+        using var reader = new BinaryReader(stream);
+
+        Assert.Throws<InvalidDataException>(() => MotionBinary.ReadClip(reader, skeleton));
+    }
+
     [Fact]
     public void AClipKeepsItsFloatChannels()
     {

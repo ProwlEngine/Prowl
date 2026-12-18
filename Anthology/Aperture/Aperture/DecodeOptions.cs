@@ -15,10 +15,13 @@ public sealed class DecodeOptions
     public static DecodeOptions Default { get; } = new();
 
     /// <summary>
-    /// Convert the decoded pixels to this layout. Null keeps whatever the decoder produces
-    /// naturally, reported by <see cref="ImageInfo.PreferredPixelFormat"/>.
+    /// Convert the decoded pixels to this layout. <see cref="PixelFormat.Unknown"/>, the default, keeps whatever the
+    /// decoder produces naturally, reported by <see cref="ImageInfo.PreferredPixelFormat"/>.
     /// </summary>
-    public PixelFormat? TargetPixelFormat { get; set; }
+    public PixelFormat TargetPixelFormat { get; set; }
+
+    /// <summary>The layout to decode to: <see cref="TargetPixelFormat"/>, or <paramref name="natural"/> when that is unset.</summary>
+    internal PixelFormat TargetOr(PixelFormat natural) => TargetPixelFormat == PixelFormat.Unknown ? natural : TargetPixelFormat;
 
     /// <summary>Largest accepted width in pixels.</summary>
     public int MaxWidth { get; set; } = 65535;
@@ -82,10 +85,46 @@ public sealed class DecodeOptions
     public int RowAlignment { get; set; } = 1;
 
     /// <summary>
-    /// Writes the bottom row of the image first, which is the order a lower left texture origin
-    /// wants. It costs nothing here, where flipping afterwards is a second pass over the image.
+    /// The order the decoder writes rows in. <see cref="RowOrder.BottomFirst"/> is the order a
+    /// lower left texture origin wants, and costs nothing here, where flipping afterwards is a
+    /// second pass over the image.
     /// </summary>
-    public bool FlipVertically { get; set; }
+    public RowOrder RowOrder { get; set; } = RowOrder.TopFirst;
+
+    /// <summary>Writes the bottom row of the image first. An alias for <see cref="RowOrder"/>.</summary>
+    [Obsolete("Use RowOrder = RowOrder.BottomFirst.")]
+    public bool FlipVertically
+    {
+        get => RowOrder == RowOrder.BottomFirst;
+        set => RowOrder = value ? RowOrder.BottomFirst : RowOrder.TopFirst;
+    }
+
+    /// <summary>
+    /// The colour space the decoded frames report, in place of what the file says.
+    /// <see cref="ColorSpace.Unspecified"/>, the default, keeps the file's own value. This only relabels:
+    /// the decoded values are left exactly as they are, so a normal map stored in an sRGB-tagged file can be read as
+    /// linear without being bent by a conversion.
+    /// </summary>
+    public ColorSpace ColorSpace { get; set; }
+
+    /// <summary>
+    /// What the file's alpha means, in place of what the file says. <see cref="AlphaMode.Unspecified"/>,
+    /// the default, keeps the file's own value. Like <see cref="ColorSpace"/>, this never converts by itself: it says
+    /// what <see cref="TargetAlpha"/> converts from, and the frames report it when that is
+    /// <see cref="AlphaMode.Unspecified"/>.
+    /// </summary>
+    public AlphaMode Alpha { get; set; }
+
+    /// <summary>
+    /// Convert the decoded colour to this alpha mode, straight or premultiplied, whatever the file stores. Straight by
+    /// default, as most renderers and file formats expect; <see cref="AlphaMode.Unspecified"/> keeps what the file
+    /// stores. Applies after <see cref="Alpha"/>, which says what is converted from; a file that says nothing is taken
+    /// as straight. sRGB colour is converted in linear light.
+    /// </summary>
+    public AlphaMode TargetAlpha { get; set; } = AlphaMode.Straight;
+
+    /// <summary>Whether rows are written bottom first, for the decoders that do the flipping.</summary>
+    internal bool BottomFirst => RowOrder == RowOrder.BottomFirst;
 
     /// <summary>
     /// Rent pixel memory from the shared array pool rather than allocating it. This is what

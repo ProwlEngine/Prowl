@@ -28,10 +28,9 @@ internal enum BlockKind : byte
 /// <param name="BlockWidth">Pixels a block covers across.</param>
 /// <param name="BlockHeight">Pixels a block covers down.</param>
 /// <param name="Signed">Whether BC4, BC5 or BC6H values are signed.</param>
-/// <param name="Premultiplied">Whether BC2 or BC3 colour has alpha multiplied into it.</param>
 /// <param name="RedInAlpha">Whether a BC3 block stores red in its alpha channel.</param>
 internal readonly record struct BlockLayout(BlockKind Kind, int BlockWidth, int BlockHeight, bool Signed = false,
-                                            bool Premultiplied = false, bool RedInAlpha = false)
+                                            bool RedInAlpha = false)
 {
     /// <summary>Bytes one block occupies.</summary>
     public int BytesPerBlock => Kind is BlockKind.Bc1 or BlockKind.Bc4 ? 8 : 16;
@@ -220,16 +219,12 @@ internal static class BlockDecoder
                 BlockCompression.DecodeSharpAlpha(block, alpha);
                 BlockCompression.DecodeColour(block[8..], colours, allowTransparent: false);
                 Combine(colours, alpha);
-                if (layout.Premultiplied)
-                    Separate(colours);
                 return;
 
             case BlockKind.Bc3:
                 BlockCompression.DecodeAlpha(block, alpha, signed: false);
                 BlockCompression.DecodeColour(block[8..], colours, allowTransparent: false);
                 Combine(colours, alpha);
-                if (layout.Premultiplied)
-                    Separate(colours);
                 if (layout.RedInAlpha)
                     MoveAlphaToRed(colours);
                 return;
@@ -264,28 +259,6 @@ internal static class BlockDecoder
     {
         for (int i = 0; i < 16; i++)
             colours[i] = 0xFF000000u | ((colours[i] >> 24) << 16) | (colours[i] & 0x0000FFFF);
-    }
-
-    /// <summary>Divides an alpha back out of the colour it was multiplied into.</summary>
-    private static void Separate(Span<uint> colours)
-    {
-        for (int i = 0; i < 16; i++)
-        {
-            uint alpha = colours[i] >> 24;
-
-            // Multiplied by nothing leaves nothing to recover, so the colour stands.
-            if (alpha is 0 or 255)
-                continue;
-
-            uint result = alpha << 24;
-            for (int shift = 0; shift <= 16; shift += 8)
-            {
-                uint value = (colours[i] >> shift) & 255;
-                result |= Math.Min(255u, value * 255 / alpha) << shift;
-            }
-
-            colours[i] = result;
-        }
     }
 
     private static void Combine(Span<uint> colours, ReadOnlySpan<byte> alpha)

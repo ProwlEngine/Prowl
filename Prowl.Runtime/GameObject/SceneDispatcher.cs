@@ -379,7 +379,7 @@ internal sealed class SceneDispatcher
         {
             Component c = items[i];
             if (c.IsDisposed || !c.EnabledInHierarchy || (c.HideFlags & HideFlags.NoGizmos) != 0) continue;
-            if (c.GameObject.Section is { HiddenInSceneView: true }) continue;
+            if (c.GameObject.IsHiddenInSceneView) continue;
             if (!GizmoFilter.IsEnabled(c.GetType())) continue;
 
             using GizmoBuilder.OwnerScope owner = GizmoBuilder.Owner(c);

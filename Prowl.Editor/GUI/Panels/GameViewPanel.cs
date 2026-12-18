@@ -61,8 +61,8 @@ public enum GameViewScale { Fit, PixelPerfect, Zoom }
 
 public class GameViewPanel : DockPanel
 {
-    [MenuItem("Window/General/Game", priority: 1)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<GameViewPanel>();
+    [MenuItem("Window/Game", priority: 1)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<GameViewPanel>();
 
     public override string Title => Loc.Get("panel.game");
     public override string Icon => EditorIcons.Gamepad;
@@ -125,10 +125,6 @@ public class GameViewPanel : DockPanel
 
         using (paper.Column("gv_root").Size(width, height).Enter())
         {
-            // Hover-scoped like the other panels' shortcuts.
-            if (paper.IsParentHovered && ShortcutManager.TryConsume("Game/ToggleMaximize"))
-                EditorApplication.Instance?.Maximizer.RequestToggle(this);
-
             DrawGameView(paper, font, width, height);
         }
     }

@@ -5,6 +5,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -87,12 +88,26 @@ public partial class GameObject : EngineObject, ISerializable
         set
         {
             if (value == _hideFlags) return;
+            bool sceneViewChanged = ((value ^ _hideFlags) & HideFlags.HiddenInSceneView) != 0;
             _hideFlags = value;
             Camera.MainCameraChanged();
+            // Renderers carry the scene view flag of every parent, so the whole subtree draws again.
+            if (sceneViewChanged) WakeRenderingTree();
         }
     }
 
     private HideFlags _hideFlags = HideFlags.None;
+
+    /// <summary>Whether this GameObject or one of its parents has any of <paramref name="flags"/>.</summary>
+    public bool HasHideFlagsInHierarchy(HideFlags flags)
+    {
+        for (GameObject? go = this; go.IsValid(); go = go.Parent)
+            if ((go._hideFlags & flags) != 0) return true;
+        return false;
+    }
+
+    /// <summary>Whether the scene view leaves this object out: its section is hidden there, or it or a parent is.</summary>
+    public bool IsHiddenInSceneView => Section is { HiddenInSceneView: true } || HasHideFlagsInHierarchy(HideFlags.HiddenInSceneView);
 
     /// <summary> Gets whether or not this gameobject is enabled explicitly </summary>
     public bool Enabled
@@ -139,6 +154,14 @@ public partial class GameObject : EngineObject, ISerializable
         if (!scene.IsValid() || scene.IsDisposed) return;
         foreach (Component component in _components)
             if (component is Rendering.IRenderSync member) scene.Rendering.Refresh(member);
+    }
+
+    /// <summary>Syncs this object's and every descendant's renderers and lights again next frame.</summary>
+    internal void WakeRenderingTree()
+    {
+        if (Scene.IsNotValid() || Scene.IsDisposed) return;
+        WakeRendering();
+        foreach (GameObject child in Children) child.WakeRenderingTree();
     }
 
     /// <summary>Has the physics world check this object's colliders before its next step.</summary>
@@ -1448,7 +1471,7 @@ public partial class GameObject : EngineObject, ISerializable
     {
         System.Text.StringBuilder sb = new();
         sb.AppendLine("========================================");
-        sb.AppendLine($"GameObject Hierarchy: {Name}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"GameObject Hierarchy: {Name}");
         sb.AppendLine("========================================");
         PrintRecursive(this, sb, "", true);
         sb.AppendLine("========================================");
@@ -1460,37 +1483,37 @@ public partial class GameObject : EngineObject, ISerializable
         // Print GameObject info
         string enabledIndicator = obj.Enabled ? "" : " [DISABLED]";
         string staticIndicator = obj.IsStatic ? " [STATIC]" : "";
-        sb.AppendLine($"{indent}{obj.Name}{enabledIndicator}{staticIndicator}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"{indent}{obj.Name}{enabledIndicator}{staticIndicator}");
 
         // Print additional info
         string detailIndent = indent + "  ";
         if (!string.IsNullOrEmpty(obj.Tag) && obj.Tag != "Untagged")
-            sb.AppendLine($"{detailIndent}Tag: {obj.Tag}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"{detailIndent}Tag: {obj.Tag}");
         if (!string.IsNullOrEmpty(obj.Layer) && obj.Layer != "Default")
-            sb.AppendLine($"{detailIndent}Layer: {obj.Layer}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"{detailIndent}Layer: {obj.Layer}");
 
         // Print Transform info
         Transform t = obj.Transform;
-        sb.AppendLine($"{detailIndent}Position: {FormatVector(t.LocalPosition)} (World: {FormatVector(t.Position)})");
-        sb.AppendLine($"{detailIndent}Rotation: {FormatVector(t.LocalEulerAngles)} (World: {FormatVector(t.EulerAngles)})");
-        sb.AppendLine($"{detailIndent}Scale: {FormatVector(t.LocalScale)} (Lossy: {FormatVector(t.LossyScale)})");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"{detailIndent}Position: {FormatVector(t.LocalPosition)} (World: {FormatVector(t.Position)})");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"{detailIndent}Rotation: {FormatVector(t.LocalEulerAngles)} (World: {FormatVector(t.EulerAngles)})");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"{detailIndent}Scale: {FormatVector(t.LocalScale)} (Lossy: {FormatVector(t.LossyScale)})");
 
         // Print Components
         var components = obj.GetComponents<Component>().ToList();
         if (components.Count > 0)
         {
-            sb.AppendLine($"{detailIndent}Components ({components.Count}):");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"{detailIndent}Components ({components.Count}):");
             foreach (Component? comp in components)
             {
                 string compEnabled = comp.Enabled ? "" : " [DISABLED]";
-                sb.AppendLine($"{detailIndent}  - {comp.GetType().Name}{compEnabled}");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"{detailIndent}  - {comp.GetType().Name}{compEnabled}");
             }
         }
 
         // Print Children
         if (obj.Children.Count > 0)
         {
-            sb.AppendLine($"{detailIndent}Children ({obj.Children.Count}):");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"{detailIndent}Children ({obj.Children.Count}):");
             for (int i = 0; i < obj.Children.Count; i++)
             {
                 bool isLast = i == obj.Children.Count - 1;
@@ -1498,7 +1521,7 @@ public partial class GameObject : EngineObject, ISerializable
                 string connector = isLast ? "└─ " : "├─ ";
                 string nextIndent = indent + (isRoot ? "  " : "  ") + (isLast ? "   " : "│  ");
 
-                sb.Append($"{childIndent}{connector}");
+                sb.Append(CultureInfo.InvariantCulture, $"{childIndent}{connector}");
                 PrintRecursive(obj.Children[i], sb, nextIndent, false);
             }
         }

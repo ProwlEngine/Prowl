@@ -259,32 +259,38 @@ public sealed class FrameContext
 }
 
 /// <summary>A frame feature's pass.</summary>
-internal sealed class FrameFeaturePass(FramePipeline frame, FrameFeature feature, WorldFrame? world)
+internal sealed class FrameFeaturePass
 {
-    public FramePipeline Frame => frame;
-    public FrameFeature Feature => feature;
-    public WorldFrame? World => world;
+    // Made once, as the graph hands every pass the same builder and context
+    private readonly FrameBuilder _builder;
+    private readonly FrameContext _context;
 
-    public string Name { get; } = $"Graphite.Frame {feature.GetType().Name}";
-
-    public void Add()
+    public FrameFeaturePass(FramePipeline frame, FrameFeature feature, WorldFrame? world)
     {
-        frame.Graph.AddPass(Name, builder =>
-        {
-            feature.Setup(new FrameBuilder(this, builder));
-            return this;
-        }, static (context, pass) => pass.Render(context));
+        Frame = frame;
+        Feature = feature;
+        World = world;
+        Name = $"Graphite.Frame {feature.GetType().Name}";
+        _builder = new FrameBuilder(this, frame.Graph.Builder);
+        _context = new FrameContext(this, frame.Graph.Context);
     }
 
-    private void Render(PassContext context)
+    public FramePipeline Frame { get; }
+    public FrameFeature Feature { get; }
+    public WorldFrame? World { get; }
+    public string Name { get; }
+
+    public void Add() => Frame.Graph.AddPass(Name, this, static (_, pass) => pass.Feature.Setup(pass._builder), static (_, pass) => pass.Render());
+
+    private void Render()
     {
         try
         {
-            feature.Render(new FrameContext(this, context));
+            Feature.Render(_context);
         }
         catch (Exception e)
         {
-            frame.Report(new RendererError("frame.feature", $"{feature.GetType().Name}.Render threw: {e}", RendererErrorSeverity.Error, feature) { Key = $"frame.feature.{feature.GetType().FullName}" });
+            Frame.Report(new RendererError("frame.feature", $"{Feature.GetType().Name}.Render threw: {e}", RendererErrorSeverity.Error, Feature) { Key = $"frame.feature.{Feature.GetType().FullName}" });
         }
     }
 }

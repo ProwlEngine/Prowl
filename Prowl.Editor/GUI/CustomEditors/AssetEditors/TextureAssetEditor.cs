@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -203,7 +204,7 @@ public class TextureAssetEditor : ImportSettingsEditor
         EditorGUI.Row(paper, $"{id}_maxsize", "Max Size", () =>
             EditorGUI.NumericDropdown(paper, $"{id}_maxsize_v", current.MaxSize,
                 v => { settings[TextureImportSettings.Keys.MaxSize] = new EchoObject(v); }, TextureImportSettings.MaxSizes,
-                static v => v.ToString()).Show());
+                static v => v.ToString(CultureInfo.CurrentCulture)).Show());
         EnumRow(paper, $"{id}_compression", "Compression", settings, TextureImportSettings.Keys.Compression, current.Compression);
         if (current.Compression != TextureCompression.None)
             EnumRow(paper, $"{id}_format", "Format", settings, TextureImportSettings.Keys.Format, current.Format);
@@ -300,7 +301,7 @@ public class TextureAssetEditor : ImportSettingsEditor
     /// <summary>Slices whose edges fall inside a compression block of the format the sheet will be stored in.</summary>
     private static int MisalignedSlices(SpriteImportSettings sprite, TextureImportSettings settings)
     {
-        TextureFormat format = TextureImporter.FormatFor(settings.Format, settings.Compression, settings.Type, hasAlpha: true);
+        TextureFormat format = TextureImporter.FormatFor(settings.Format, settings.Compression, settings.Type);
         if (!GraphicsFormats.IsCompressed(format)) return 0;
 
         (uint blockWidth, uint blockHeight) = Graphite.FormatSizeHelpers.GetBlockDimensions(GraphicsFormats.ToPixelFormat(format));
@@ -379,6 +380,6 @@ public class TextureAssetEditor : ImportSettingsEditor
 
     // An enum row that stores the pick under the given key as its integer value.
     private static void EnumRow<T>(Paper paper, string id, string label, EchoObject settings, string key, T value) where T : struct, Enum
-        => EditorGUI.EnumRow(paper, id, label, value, v => { settings[key] = new EchoObject(Convert.ToInt32(v)); });
+        => EditorGUI.EnumRow(paper, id, label, value, v => { settings[key] = new EchoObject(Convert.ToInt32(v, CultureInfo.InvariantCulture)); });
 
 }

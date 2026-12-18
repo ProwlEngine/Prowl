@@ -25,6 +25,7 @@ using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
 using Prowl.Scribe;
 using Prowl.Vector;
+using System.Globalization;
 
 using MouseButton = Prowl.Runtime.MouseButton;
 using TextAlignment = Prowl.PaperUI.TextAlignment;
@@ -280,8 +281,8 @@ public sealed class InputMonitor : Component
         using (paper.Column("gamepads").Height(UnitValue.Auto).BackgroundColor(s_panel).Rounded(10).Padding(14).Gap(4).Enter())
         {
             Heading(paper, font, "Gamepads");
-            Line(paper, font, "GetGamepadCount", Input.GetGamepadCount().ToString());
-            Line(paper, font, "GetGamepadSlotCount", Input.GetGamepadSlotCount().ToString());
+            Line(paper, font, "GetGamepadCount", Input.GetGamepadCount().ToString(CultureInfo.CurrentCulture));
+            Line(paper, font, "GetGamepadSlotCount", Input.GetGamepadSlotCount().ToString(CultureInfo.CurrentCulture));
         }
 
         for (int pad = 0; pad < Input.GetGamepadSlotCount(); pad++)
@@ -365,7 +366,7 @@ public sealed class InputMonitor : Component
 
             bool inRange = value >= min && value <= max;
             paper.Box("value").Width(70)
-                .Text(value.ToString("+0.000;-0.000; 0.000"), font).FontSize(15).TextColor(inRange ? s_bright : s_bad)
+                .Text(value.ToString("+0.000;-0.000; 0.000", CultureInfo.CurrentCulture), font).FontSize(15).TextColor(inRange ? s_bright : s_bad)
                 .Alignment(TextAlignment.MiddleRight);
         }
     }

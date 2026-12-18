@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Graphite.Debugging;
@@ -80,7 +81,7 @@ internal sealed partial class ProfilerView
                     continue;
                 rows.Add(new Row
                 {
-                    Cells = new[] { d.CommandIndex.ToString(), d.Name, d.Ancestor(NodeKind.Marker)?.Name ?? "no marker", "Passed", "" },
+                    Cells = new[] { d.CommandIndex.ToString(CultureInfo.CurrentCulture), d.Name, d.Ancestor(NodeKind.Marker)?.Name ?? "no marker", "Passed", "" },
                     Pick = Open(d.Id),
                     Selected = d == node,
                 });

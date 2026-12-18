@@ -1,6 +1,8 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Globalization;
+
 namespace Prowl.Echo.Formatters;
 
 public sealed class AnyObjectFormat : ISerializationFormat
@@ -32,7 +34,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
         if (value is ISerializationCallbackReceiver callback)
         {
             try { callback.OnBeforeSerialize(); }
-            catch (Exception ex) { Serializer.Logger.Error($"OnBeforeSerialize threw on {actualType.FullName}", ex); }
+            catch (Exception ex) { context.ReportError(SerializationErrorKind.Callback, $"OnBeforeSerialize threw on {actualType.FullName}", value, ex); }
         }
 
         CachedFieldInfo[]? fields = value is ISerializable ? null : value.GetSerializableFields();
@@ -44,7 +46,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
         if (value is ISerializable serializable)
         {
             try { serializable.Serialize(ref compound, context); }
-            catch (Exception ex) { Serializer.Logger.Error($"Serialize threw on {actualType.FullName}, keeping what it wrote", ex); }
+            catch (Exception ex) { context.ReportError(SerializationErrorKind.Custom, $"Serialize threw on {actualType.FullName}, keeping what it wrote", value, ex); }
         }
         else
         {
@@ -52,7 +54,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
             {
                 try
                 {
-                    if (cachedField.SerializeIf != null && !cachedField.SerializeIf(value))
+                    if (!ShouldSerialize(cachedField, value, context))
                         continue;
 
                     object? propValue = cachedField.GetValue(value);
@@ -72,7 +74,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
                 }
                 catch (Exception ex)
                 {
-                    Serializer.Logger.Error($"Failed to serialize field {cachedField.Name}", ex);
+                    context.ReportError(SerializationErrorKind.Field, $"Failed to serialize field {cachedField.Name}", value, ex);
                     // We don't want to stop the serialization process because of a single field, so we just skip it and continue
                 }
             }
@@ -99,7 +101,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
         // Handle primitive values that might come through (for backward compatibility)
         if (value.TagType != EchoType.Compound)
         {
-            return DeserializePrimitiveValue(value, targetType);
+            return DeserializePrimitiveValue(value, targetType, context);
         }
 
         // Reference handling for non-value types. A serialized reference is written as only { "$id": N }
@@ -136,7 +138,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
 
             if (objectType.IsInterface || objectType.IsAbstract)
             {
-                Serializer.Logger.Error($"Cannot deserialize to interface or abstract type: {objectType.FullName}.");
+                context.ReportError(SerializationErrorKind.Instance, $"Cannot deserialize to interface or abstract type: {objectType.FullName}.", null, null);
                 return null;
             }
 
@@ -147,12 +149,12 @@ public sealed class AnyObjectFormat : ISerializationFormat
             }
             catch (MissingMethodException ex)
             {
-                Serializer.Logger.Error($"No parameterless constructor found for type: {objectType.FullName}.", ex);
+                context.ReportError(SerializationErrorKind.Instance, $"No parameterless constructor found for type: {objectType.FullName}.", null, ex);
                 return null;
             }
             catch (Exception ex)
             {
-                Serializer.Logger.Error($"Failed to create instance of type: {objectType.FullName}.", ex);
+                context.ReportError(SerializationErrorKind.Instance, $"Failed to create instance of type: {objectType.FullName}.", null, ex);
                 return null;
             }
 
@@ -191,7 +193,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
         if (result is ISerializable serializable)
         {
             try { serializable.Deserialize(value, context); }
-            catch (Exception ex) { Serializer.Logger.Error($"Deserialize threw on {result.GetType().FullName}, keeping what it loaded", ex); }
+            catch (Exception ex) { context.ReportError(SerializationErrorKind.Custom, $"Deserialize threw on {result.GetType().FullName}, keeping what it loaded", result, ex); }
         }
         else
         {
@@ -214,7 +216,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
                 }
                 catch (Exception ex)
                 {
-                    Serializer.Logger.Error($"Failed to deserialize field {cachedField.Name}", ex);
+                    context.ReportError(SerializationErrorKind.Field, $"Failed to deserialize field {cachedField.Name}", result, ex);
                     // We don't want to stop the deserialization process because of a single field, so we just skip it and continue
                 }
             }
@@ -232,7 +234,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
         if (target is ISerializationCallbackReceiver callback)
         {
             try { callback.OnAfterDeserialize(); }
-            catch (Exception ex) { Serializer.Logger.Error($"OnAfterDeserialize threw on {target.GetType().FullName}", ex); }
+            catch (Exception ex) { context.ReportError(SerializationErrorKind.Callback, $"OnAfterDeserialize threw on {target.GetType().FullName}", target, ex); }
         }
     }
 
@@ -257,7 +259,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
         if (target is ISerializable serializable)
         {
             try { serializable.Deserialize(value, context); }
-            catch (Exception ex) { Serializer.Logger.Error($"Deserialize threw on {objectType.FullName}, keeping what it loaded", ex); }
+            catch (Exception ex) { context.ReportError(SerializationErrorKind.Custom, $"Deserialize threw on {objectType.FullName}, keeping what it loaded", target, ex); }
         }
         else
         {
@@ -275,7 +277,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
                 }
                 catch (Exception ex)
                 {
-                    Serializer.Logger.Error($"Failed to deserialize field {cachedField.Name} into existing instance", ex);
+                    context.ReportError(SerializationErrorKind.Field, $"Failed to deserialize field {cachedField.Name} into existing instance", target, ex);
                 }
             }
         }
@@ -283,7 +285,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
         InvokeAfterDeserialize(target, context);
     }
 
-    private static object? DeserializePrimitiveValue(EchoObject value, Type targetType)
+    private static object? DeserializePrimitiveValue(EchoObject value, Type targetType, SerializationContext context)
     {
         // Handle primitive values that might be passed directly
         // This provides backward compatibility and handles edge cases
@@ -292,19 +294,19 @@ public sealed class AnyObjectFormat : ISerializationFormat
             return value.TagType switch
             {
                 EchoType.Null => null,
-                EchoType.Byte => Convert.ChangeType(value.ByteValue, targetType),
-                EchoType.SByte => Convert.ChangeType(value.SByteValue, targetType),
-                EchoType.Short => Convert.ChangeType(value.ShortValue, targetType),
-                EchoType.UShort => Convert.ChangeType(value.UShortValue, targetType),
-                EchoType.Int => Convert.ChangeType(value.IntValue, targetType),
-                EchoType.UInt => Convert.ChangeType(value.UIntValue, targetType),
-                EchoType.Long => Convert.ChangeType(value.LongValue, targetType),
-                EchoType.ULong => Convert.ChangeType(value.ULongValue, targetType),
-                EchoType.Float => Convert.ChangeType(value.FloatValue, targetType),
-                EchoType.Double => Convert.ChangeType(value.DoubleValue, targetType),
-                EchoType.Decimal => Convert.ChangeType(value.DecimalValue, targetType),
-                EchoType.Bool => Convert.ChangeType(value.BoolValue, targetType),
-                EchoType.String => Convert.ChangeType(value.StringValue, targetType),
+                EchoType.Byte => Convert.ChangeType(value.ByteValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.SByte => Convert.ChangeType(value.SByteValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.Short => Convert.ChangeType(value.ShortValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.UShort => Convert.ChangeType(value.UShortValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.Int => Convert.ChangeType(value.IntValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.UInt => Convert.ChangeType(value.UIntValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.Long => Convert.ChangeType(value.LongValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.ULong => Convert.ChangeType(value.ULongValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.Float => Convert.ChangeType(value.FloatValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.Double => Convert.ChangeType(value.DoubleValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.Decimal => Convert.ChangeType(value.DecimalValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.Bool => Convert.ChangeType(value.BoolValue, targetType, CultureInfo.InvariantCulture),
+                EchoType.String => Convert.ChangeType(value.StringValue, targetType, CultureInfo.InvariantCulture),
                 EchoType.ByteArray => targetType == typeof(byte[]) ? value.ByteArrayValue :
                                      throw new InvalidCastException($"Cannot convert byte array to {targetType}"),
                 _ => throw new NotSupportedException($"Cannot deserialize {value.TagType} as {targetType}")
@@ -312,8 +314,20 @@ public sealed class AnyObjectFormat : ISerializationFormat
         }
         catch (Exception ex)
         {
-            Serializer.Logger.Error($"Failed to deserialize primitive value of type {value.TagType} to {targetType}", ex);
+            context.ReportError(SerializationErrorKind.Conversion, $"Failed to deserialize primitive value of type {value.TagType} to {targetType}", null, ex);
             return null;
+        }
+    }
+
+    /// <summary>Whether a field's SerializeIf condition lets it be written. A condition that throws is reported, and the field is written.</summary>
+    private static bool ShouldSerialize(CachedFieldInfo field, object owner, SerializationContext context)
+    {
+        if (field.SerializeIf == null) return true;
+        try { return field.SerializeIf(owner); }
+        catch (Exception ex)
+        {
+            context.ReportError(SerializationErrorKind.Field, $"Failed to evaluate the SerializeIf condition of field {field.Name}", owner, ex);
+            return true;
         }
     }
 

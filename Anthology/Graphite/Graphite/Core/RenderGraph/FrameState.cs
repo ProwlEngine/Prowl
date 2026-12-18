@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Prowl.Graphite;
 
@@ -63,17 +64,32 @@ internal sealed class FrameResource
 
 internal abstract class PassRenderer
 {
-    public abstract void Invoke(PassContext context);
+    public abstract void Clear();
 }
 
-internal sealed class PlainRenderer(Action<PassContext> render) : PassRenderer
+internal sealed class DataRenderer<T> : PassRenderer
 {
-    public override void Invoke(PassContext context) => render(context);
-}
+    [AllowNull] private T _data;
+    private Action<PassContext, T>? _render;
 
-internal sealed class DataRenderer<T>(T data, Action<PassContext, T> render) : PassRenderer
-{
-    public override void Invoke(PassContext context) => render(context, data);
+    public DataRenderer() => Run = Invoke;
+
+    // Calls the render with this frame's data, made once so a reused pass allocates no delegate.
+    public Action<PassContext> Run { get; }
+
+    public void Set(T data, Action<PassContext, T> render)
+    {
+        _data = data;
+        _render = render;
+    }
+
+    private void Invoke(PassContext context) => _render?.Invoke(context, _data);
+
+    public override void Clear()
+    {
+        _data = default;
+        _render = null;
+    }
 }
 
 internal sealed class FramePass
@@ -81,7 +97,8 @@ internal sealed class FramePass
     public readonly List<ResourceAccess> Accesses = [];
     public string Name = "";
     public int Group;
-    public PassRenderer Render = null!;
+    public Action<PassContext>? Render;
+    private PassRenderer? _cachedRenderer;
     public GpuTimer? Timer;
     public bool SideEffects;
     public bool Culled;
@@ -96,12 +113,28 @@ internal sealed class FramePass
         return false;
     }
 
+    public void RentDataRenderer<T>(T data, Action<PassContext, T> render)
+    {
+        if (_cachedRenderer is not DataRenderer<T> cached)
+        {
+            cached = new DataRenderer<T>();
+            _cachedRenderer = cached;
+        }
+        cached.Set(data, render);
+        Render = cached.Run;
+    }
+
+    public void ReleaseCallbacks()
+    {
+        Render = null;
+        _cachedRenderer?.Clear();
+    }
+
     public void Reset(string name, int group)
     {
         Accesses.Clear();
         Name = name;
         Group = group;
-        Render = null!;
         Timer = null;
         SideEffects = false;
         Culled = false;

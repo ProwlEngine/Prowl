@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Graphite.Debugging;
@@ -66,7 +67,7 @@ internal sealed partial class ProfilerView
                         new("Frame", $"#{rec.ExecutionId}"),
                         new("Graph", rec.GraphName),
                         Heavy ? new("Capture", $"Snapshot (deep, DeepMode.{OpenSnapshot!.Mode})") : new("Capture", "Live (light)"),
-                        new("Groups", rec.Groups.Length.ToString()),
+                        new("Groups", rec.Groups.Length.ToString(CultureInfo.CurrentCulture)),
                     });
                     RecordedFeatures f = rec.Features;
                     (string, bool)[] features =
@@ -89,7 +90,7 @@ internal sealed partial class ProfilerView
                 {
                     new("Submit -> GPU start", Style.Ms2(timing.SubmitLatencyMilliseconds)),
                     new("Command buffers", $"{passes.Count} passes + {outside.Count} outside"),
-                    new("Queue submits", timing.QueueSubmits.ToString()),
+                    new("Queue submits", timing.QueueSubmits.ToString(CultureInfo.CurrentCulture)),
                 }));
 
                 RecordedCounters? c = rec.Counters;
@@ -107,10 +108,10 @@ internal sealed partial class ProfilerView
                     new("Visible renderers", Style.Int(visible)),
                     new("Culled renderers", Style.Int(timing.Visibility.Sum(v => v.CulledFrustum + v.CulledOcclusion))),
                     new("Shadow casters", Style.Int(timing.Visibility.Sum(v => v.ShadowCasters))),
-                    new("Visible lights", timing.Visibility.Sum(v => v.Lights).ToString()),
+                    new("Visible lights", timing.Visibility.Sum(v => v.Lights).ToString(CultureInfo.CurrentCulture)),
                     c != null ? new("Barriers (tex / buf / mem)", $"{c.Barriers[0]} / {c.Barriers[1]} / {c.Barriers[2]}") : null,
                     new("Pass barriers", Style.Int(m.PassBarriers)),
-                    new("Render passes", m.Passes.ToString()),
+                    new("Render passes", m.Passes.ToString(CultureInfo.CurrentCulture)),
                 }));
 
                 if (!Heavy)
@@ -126,7 +127,7 @@ internal sealed partial class ProfilerView
                     new[] { "Group", "Parent", "GPU ms", "CPU ms", "% of frame", "Passes", "Draws" }, new[] { 2f, 2f, 1f, 1f, 1f, 1f, 1f },
                     instances.Select(v => new Row
                     {
-                        Cells = new[] { v.Name, v.Parent is { Kind: NodeKind.Group } owner ? owner.Name : "-", Style.F(v.OwnMilliseconds, "0.000"), Style.F(PassesOf(v).Sum(p => p.CpuMilliseconds), "0.000"), Style.F(v.OwnMilliseconds / gpu * 100, "0.0") + "%", PassesOf(v).Count().ToString(), PassesOf(v).Sum(p => (long)(p.Pass?.Stats.Draws ?? 0)).ToString() },
+                        Cells = new[] { v.Name, v.Parent is { Kind: NodeKind.Group } owner ? owner.Name : "-", Style.F(v.OwnMilliseconds, "0.000"), Style.F(PassesOf(v).Sum(p => p.CpuMilliseconds), "0.000"), Style.F(v.OwnMilliseconds / gpu * 100, "0.0") + "%", PassesOf(v).Count().ToString(CultureInfo.CurrentCulture), PassesOf(v).Sum(p => (long)(p.Pass?.Stats.Draws ?? 0)).ToString(CultureInfo.CurrentCulture) },
                         Pick = Open(v.Id),
                     }).ToList());
 
@@ -139,7 +140,7 @@ internal sealed partial class ProfilerView
                     new[] { "Pass", "Group", "GPU ms", "CPU ms", "Draws" }, new[] { 2f, 1.5f, 0.8f, 0.8f, 0.7f },
                     heaviest.Take(10).Select(p => new Row
                     {
-                        Cells = new[] { p.Name, p.Parent!.Name, Style.F(p.Milliseconds, "0.000"), Style.F(p.CpuMilliseconds, "0.000"), (p.Pass?.Stats.Draws ?? 0).ToString() },
+                        Cells = new[] { p.Name, p.Parent!.Name, Style.F(p.Milliseconds, "0.000"), Style.F(p.CpuMilliseconds, "0.000"), (p.Pass?.Stats.Draws ?? 0).ToString(CultureInfo.CurrentCulture) },
                         Pick = Open(p.Id),
                     }).ToList());
 
@@ -147,7 +148,7 @@ internal sealed partial class ProfilerView
                     new[] { "Command buffer", "GPU ms", "Group", "Pass" }, new[] { 2f, 0.8f, 0.6f, 0.6f },
                     outside.Select(o => new Row
                     {
-                        Cells = new[] { o.Name, Style.F(o.Milliseconds, "0.000"), o.CommandBuffer!.GroupIndex.ToString(), o.CommandBuffer.PassIndex.ToString() },
+                        Cells = new[] { o.Name, Style.F(o.Milliseconds, "0.000"), o.CommandBuffer!.GroupIndex.ToString(CultureInfo.CurrentCulture), o.CommandBuffer.PassIndex.ToString(CultureInfo.CurrentCulture) },
                         Pick = Open(o.Id),
                     }).ToList());
                 break;
@@ -225,9 +226,9 @@ internal sealed partial class ProfilerView
             new("Barriers (memory)", Style.Int(c.Barriers[2])),
             new("Resource set binds", Style.Int(c.ResourceSetBinds)),
             new("Sets bound", Style.Int(c.ResourceSetsBound)),
-            new("Presents", c.Swaps[0].ToString()),
-            new("Resizes", c.Swaps[1].ToString()),
-            new("Acquires", c.Swaps[2].ToString()),
+            new("Presents", c.Swaps[0].ToString(CultureInfo.CurrentCulture)),
+            new("Resizes", c.Swaps[1].ToString(CultureInfo.CurrentCulture)),
+            new("Acquires", c.Swaps[2].ToString(CultureInfo.CurrentCulture)),
         }));
     }
 
@@ -266,7 +267,7 @@ internal sealed partial class ProfilerView
         return segments;
     }
 
-    private static string Signed(long v) => v > 0 ? "+" + v : v.ToString();
+    private static string Signed(long v) => v > 0 ? "+" + v : v.ToString(CultureInfo.CurrentCulture);
 
     private static string Signed(long v, Func<double, string> format) => (v > 0 ? "+" : "") + format(v);
 
@@ -324,10 +325,10 @@ internal sealed partial class ProfilerView
         {
             new("Mode", $"DeepMode.{deep.Mode}"),
             new("Backend", deep.Backend.ToString()),
-            new("Programs", deep.Programs.Length.ToString()),
-            new("Resources", deep.Resources.Length.ToString()),
-            new("Samplers", deep.Samplers.Length.ToString()),
-            new("Copies", copies.Count.ToString()),
+            new("Programs", deep.Programs.Length.ToString(CultureInfo.CurrentCulture)),
+            new("Resources", deep.Resources.Length.ToString(CultureInfo.CurrentCulture)),
+            new("Samplers", deep.Samplers.Length.ToString(CultureInfo.CurrentCulture)),
+            new("Copies", copies.Count.ToString(CultureInfo.CurrentCulture)),
             new("Copied bytes", Style.Bytes(copyBytes)),
             new("Blobs", Style.Int(deep.Blobs.Length)),
             new("Blob bytes", Style.Bytes(blobBytes)),
@@ -406,7 +407,7 @@ internal sealed partial class ProfilerView
                             string writes = dp != null ? string.Join(", ", dp.Accesses.Where(a => a.IsOutput).Select(a => a.Resource)) : "";
                             return new Row
                             {
-                                Cells = new[] { p.Name, dp != null ? PassType(dp) : "-", Style.F(p.Milliseconds, "0.000"), Style.F(p.CpuMilliseconds, "0.000"), (p.Pass?.Stats.Draws ?? 0).ToString(), writes },
+                                Cells = new[] { p.Name, dp != null ? PassType(dp) : "-", Style.F(p.Milliseconds, "0.000"), Style.F(p.CpuMilliseconds, "0.000"), (p.Pass?.Stats.Draws ?? 0).ToString(CultureInfo.CurrentCulture), writes },
                                 Pick = Open(p.Id),
                             };
                         }).ToList());
@@ -417,7 +418,7 @@ internal sealed partial class ProfilerView
                         new[] { "Pass", "GPU ms", "CPU ms", "Draws", "Dispatches" }, new[] { 2f, 1f, 1f, 1f, 1f },
                         passes.Select(p => new Row
                         {
-                            Cells = new[] { p.Name, Style.F(p.Milliseconds, "0.000"), Style.F(p.CpuMilliseconds, "0.000"), (p.Pass?.Stats.Draws ?? 0).ToString(), (p.Pass?.Stats.Dispatches ?? 0).ToString() },
+                            Cells = new[] { p.Name, Style.F(p.Milliseconds, "0.000"), Style.F(p.CpuMilliseconds, "0.000"), (p.Pass?.Stats.Draws ?? 0).ToString(CultureInfo.CurrentCulture), (p.Pass?.Stats.Dispatches ?? 0).ToString(CultureInfo.CurrentCulture) },
                             Pick = Open(p.Id),
                         }).ToList());
                 }
@@ -427,16 +428,16 @@ internal sealed partial class ProfilerView
                     KvSection("Group", 420, new Kv?[]
                     {
                         new("Name", instance.Name),
-                        new("Index", instance.Index.ToString()),
+                        new("Index", instance.Index.ToString(CultureInfo.CurrentCulture)),
                         new("Parent", node.Parent is { Kind: NodeKind.Group } parent ? parent.Name : "-"),
-                        new("Passes", instance.Passes.Length.ToString()),
+                        new("Passes", instance.Passes.Length.ToString(CultureInfo.CurrentCulture)),
                     });
                     if (vis != null)
                         KvSection("Visibility", 420, new Kv?[]
                         {
                             new("Culled (frustum)", Style.Int(vis.CulledFrustum)),
                             new("Culled (occlusion)", Style.Int(vis.CulledOcclusion)),
-                            new("Visible lights", vis.Lights.ToString()),
+                            new("Visible lights", vis.Lights.ToString(CultureInfo.CurrentCulture)),
                             new("Shadow casters", vis.ShadowCasters > 0 ? Style.Int(vis.ShadowCasters) : "-"),
                             new("Culling time", Style.Ms(vis.CullingMilliseconds)),
                         });
@@ -469,7 +470,7 @@ internal sealed partial class ProfilerView
         Accordion("Details", () => KvSection("Command buffer", 420, new Kv?[]
         {
             new("Name", buffer.Name),
-            new("Id", buffer.Id.ToString()),
+            new("Id", buffer.Id.ToString(CultureInfo.CurrentCulture)),
             new("Scope", $"Outside passes (group {buffer.GroupIndex}, pass {buffer.PassIndex})"),
         }));
     }

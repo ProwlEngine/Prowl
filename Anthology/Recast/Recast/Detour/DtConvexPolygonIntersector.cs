@@ -1,6 +1,6 @@
 /*
 recast4j copyright (c) 2026 Piotr Piastucki piotr@recast4j.org
-Prowl.Recast Copyright (c) 2023-2026 Choi Ikpil ikpil@naver.com
+DotRecast Copyright (c) 2023-2026 Choi Ikpil ikpil@naver.com
 
 This software is provided 'as-is', without any express or implied
 warranty.  In no event will the authors be held liable for any damages

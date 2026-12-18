@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -233,7 +234,7 @@ internal sealed partial class Designer
             {
                 _ui.Box("icon").Size(16).Icon(_ui, Icons.Component, ComponentTint, 1.4f, 14).IsNotInteractable();
                 Label("name", c.Name, 13.5f, T.Ink.C500).Width(UnitValue.Stretch());
-                Label("count", count.ToString(), 12, T.Ink.C200);
+                Label("count", count.ToString(CultureInfo.CurrentCulture), 12, T.Ink.C200);
             }
         }
         _ui.Box("compGap").Height(14).IsNotInteractable();

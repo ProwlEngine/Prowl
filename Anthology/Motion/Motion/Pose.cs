@@ -12,9 +12,9 @@ namespace Prowl.Motion;
 public sealed class Pose
 {
     private readonly Skeleton _skeleton;
-    private readonly Transform3D[] _local;
+    internal readonly Transform3D[] _local;
     private readonly Transform3D[] _model;
-    private readonly float[] _floats;
+    internal readonly float[] _floats;
     private ModelSpaceCache _cache;
     private PoseState _state;
 
@@ -239,8 +239,6 @@ public sealed class Pose
     internal void WriteLocal(int boneIndex, Transform3D transform) => _local[boneIndex] = transform;
 
     internal void WriteFloat(int channelIndex, float value) => _floats[channelIndex] = value;
-
-    internal float[] FloatsArray => _floats;
 
     internal void FinishWrite(PoseState state)
     {

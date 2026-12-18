@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Prowl.Motion;
 
 /// <summary>A hashed string identifier for bone, event and parameter names, which keeps the original string.</summary>
@@ -36,7 +38,7 @@ public readonly struct StringID : IEquatable<StringID>
     public bool Equals(StringID other) => _id == other._id;
     public override bool Equals(object? obj) => obj is StringID other && _id == other._id;
     public override int GetHashCode() => (int)_id;
-    public override string ToString() => _name ?? _id.ToString("X8");
+    public override string ToString() => _name ?? _id.ToString("X8", CultureInfo.InvariantCulture);
 
     public static bool operator ==(StringID left, StringID right) => left._id == right._id;
     public static bool operator !=(StringID left, StringID right) => left._id != right._id;

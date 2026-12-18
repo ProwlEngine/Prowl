@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.OrigamiUI;
@@ -118,11 +119,11 @@ internal sealed partial class ProfilerView
                     new("Name", pass.Name),
                     new("Group", instance.Name),
                     new("Indirect draws", Style.Int(stats.IndirectDraws)),
-                    new("Dispatches", stats.Dispatches.ToString()),
+                    new("Dispatches", stats.Dispatches.ToString(CultureInfo.CurrentCulture)),
                     new("Shader switches", Style.Int(stats.ShaderSwitches)),
                     new("Pipeline binds", Style.Int(stats.PipelineBinds)),
                     new("Resource set binds", Style.Int(stats.ResourceSetBinds)),
-                    new("Barriers", stats.Barriers.ToString()),
+                    new("Barriers", stats.Barriers.ToString(CultureInfo.CurrentCulture)),
                     vertex != null ? new("Triangles", Style.F(vertex.Value.InputAssemblyPrimitives / 1e6, "0.000") + " M") : null,
                     vertex != null ? new("Vertices", Style.F(vertex.Value.InputAssemblyVertices / 1e6, "0.000") + " M") : null,
                     vertex != null ? new("Fragment invocations", Style.F(vertex.Value.FragmentShaderInvocations / 1e6, "0.00") + " M") : null,
@@ -160,7 +161,7 @@ internal sealed partial class ProfilerView
             new("Type", PassType(pass)),
             new("Render area", fb != null ? $"{fb.Width} x {fb.Height}" : "-"),
             new("Sample count", "1"),
-            new("Commands", pass.Commands.Length.ToString()),
+            new("Commands", pass.Commands.Length.ToString(CultureInfo.CurrentCulture)),
         });
 
         List<string> clears = new();
@@ -182,7 +183,7 @@ internal sealed partial class ProfilerView
         string depthName = fb?.Depth != null ? index.Resource(fb.Depth.Texture.Resource)?.Name ?? "-" : "-";
         KvSection("Attachments", 420, new Kv?[]
         {
-            new("Color attachments", (fb?.Colors.Length ?? 0).ToString()),
+            new("Color attachments", (fb?.Colors.Length ?? 0).ToString(CultureInfo.CurrentCulture)),
             new("Depth attachment", depthName),
             new("Color load / store", fb != null && fb.Colors.Length > 0 ? Describe.Ops(fb.Ops.Color) : "-"),
             new("Depth load / store", fb?.Depth != null ? Describe.Ops(fb.Ops.Depth) : "-"),
@@ -284,7 +285,7 @@ internal sealed partial class ProfilerView
     private static string CommandName(RecordedCommand command)
     {
         string name = command.GetType().Name;
-        return name.EndsWith("Command") ? name[..^7] : name;
+        return name.EndsWith("Command", StringComparison.Ordinal) ? name[..^7] : name;
     }
 
     private string CommandArgs(DeepIndex index, RecordedCommand command)
@@ -334,13 +335,13 @@ internal sealed partial class ProfilerView
             .ToList();
         TableSection("Command histogram", 300, "",
             new[] { "Command", "Count" }, new[] { 2f, 0.7f },
-            histogram.Select(h => R(h.Name, h.Count.ToString())).ToList());
+            histogram.Select(h => R(h.Name, h.Count.ToString(CultureInfo.CurrentCulture))).ToList());
 
         TableSection("Event list", 420, "EID = command index / click to open",
             new[] { "EID", "Command", "Arguments" }, new[] { 0.5f, 1.3f, 2.2f },
             pass.Commands.Select((c, i) => new Row
             {
-                Cells = new[] { i.ToString(), CommandName(c), CommandArgs(index, c) },
+                Cells = new[] { i.ToString(CultureInfo.CurrentCulture), CommandName(c), CommandArgs(index, c) },
                 Pick = nodeAt.TryGetValue(i, out string? id) ? Open(id) : null,
             }).ToList(), 520f);
     }

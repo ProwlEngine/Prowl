@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Editor.Core;
@@ -368,7 +369,7 @@ public sealed class ModelMeshTool : SceneTool
         else if (handles.IsPressed("MeshEdit/Rotate")) StartModal(ctx, TransformKind.Rotate);
         else if (handles.IsPressed("MeshEdit/Scale")) StartModal(ctx, TransformKind.Scale);
         else if (handles.IsPressed("MeshEdit/Dissolve")) Dissolve();
-        else if (handles.IsPressed("MeshEdit/DeleteMenu") || handles.IsPressed("Scene/Delete")) DeleteMenu(ctx);
+        else if (handles.IsPressed("MeshEdit/DeleteMenu") || handles.IsPressed("Edit/Delete")) DeleteMenu(ctx);
         else if (handles.IsPressed("MeshEdit/Rip")) Rip(ctx);
         else if (handles.IsPressed("MeshEdit/Slide")) Slide(ctx);
         else if (handles.IsPressed("MeshEdit/Crease")) Crease(ctx);
@@ -666,6 +667,14 @@ public sealed class ModelMeshTool : SceneTool
 
     public override bool ReplacesSceneContextMenu => Editing;
 
+    /// <summary>
+    /// While elements are being edited, the Edit commands other than Frame Selected would act on the whole objects
+    /// instead, so they are blocked. The tool takes Delete itself.
+    /// </summary>
+    /// <param name="command">The command to check.</param>
+    /// <returns><c>true</c> while editing, for every command but Frame Selected; otherwise <c>false</c>.</returns>
+    public override bool BlocksEditCommand(EditCommand command) => Editing && command != EditCommand.FrameSelected;
+
     // F is Fill in edit mode, so the camera does not frame the object on it
     public override Float3? SurfaceUnder(SceneToolContext ctx, Ray ray)
     {
@@ -673,8 +682,6 @@ public sealed class ModelMeshTool : SceneTool
         List<ModelObject> shown = [.. world.Objects.Select(go => go.GetComponent<ModelObject>()).Where(m => m.IsValid() && !m.Hidden)];
         return SurfaceHit(shown)(ray, float.PositiveInfinity) is { } distance ? ray.Origin + ray.Direction * distance : null;
     }
-
-    public override bool TakesShortcut(string shortcut) => Editing && shortcut == "Scene/Focus";
 
     private static string Chord(string shortcut) => ShortcutManager.Find(shortcut) is { } definition ? ShortcutManager.GetDisplayString(definition.Binding) : "";
 
@@ -1715,7 +1722,7 @@ public sealed class ModelMeshTool : SceneTool
         }
         string count = op.MaxCount > 1 ? $"  {_operatorGood.Count}" : "";
         string entry = _operatorTyped.Length > 0 ? $"  [{_operatorTyped}]" : "";
-        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, _operatorGood.Amount.ToString(op.Format) + count + entry, s_pickedColor);
+        ctx.Draw.Label(handles.MouseRay.Origin + handles.MouseRay.Direction * 5f, _operatorGood.Amount.ToString(op.Format, CultureInfo.CurrentCulture) + count + entry, s_pickedColor);
 
         if (handles.GetKeyDown(KeyCode.Escape) || handles.ViewportHovered && Input.GetMouseButtonDown(1))
         {
@@ -2491,7 +2498,7 @@ public sealed class ModelMeshTool : SceneTool
             batch.Line(_lineEnd.World, _lineHandles[1], s_handleColor, 1f);
             batch.Point(_lineHandles[0], s_handleColor, 10f);
             batch.Point(_lineHandles[1], s_handleColor, 10f);
-            string length = _lineTyped.Length > 0 ? _lineTyped : Float3.Distance(_lineStart.World, _lineEnd.World).ToString("0.###");
+            string length = _lineTyped.Length > 0 ? _lineTyped : Float3.Distance(_lineStart.World, _lineEnd.World).ToString("0.###", CultureInfo.CurrentCulture);
             ctx.Draw.Label(_lineEnd.World, length, s_lineColor);
         }
         if (!_lineDragging && _lineGrabbed < 0) batch.Point(under.World, under.Snapped ? s_snapColor : s_lineColor, under.Snapped ? 9f : 5f);

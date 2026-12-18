@@ -26,6 +26,21 @@ public sealed partial class Image : IDisposable
     public required PixelFormat PixelFormat { get; init; }
 
     /// <summary>
+    /// What the colour values of every frame mean, <see cref="ColorSpace.Unspecified"/> when the
+    /// source does not say.
+    /// </summary>
+    public ColorSpace ColorSpace { get; init; }
+
+    /// <summary>
+    /// How colour relates to alpha in every frame, <see cref="AlphaMode.Unspecified"/> when the
+    /// source does not say.
+    /// </summary>
+    public AlphaMode Alpha { get; init; }
+
+    /// <summary>Which row of the picture every frame stores first.</summary>
+    public RowOrder RowOrder { get; init; }
+
+    /// <summary>
     /// The decoded rasters, always at least one. Ordered as the container stored them: animation
     /// order for GIF, WebP and APNG, largest first for ICO, and mip level major for DDS.
     /// </summary>

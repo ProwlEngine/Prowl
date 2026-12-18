@@ -23,13 +23,13 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
     private readonly TempFolder _temp = new();
     private readonly PackageRepo _repo;
     private readonly BundleIndex _bundle;
-    private readonly PackageLibraries? _libraries = PackageLibraries.Load(new PackageRepo(RepoRoot()));
+    private readonly PackageLibraries? _libraries = PackageLibraries.Load(new PackageRepo(RepoPaths.Root));
 
     public ProwlPackageDefaultsTests()
     {
         EditorRegistries.Initialize();
         EditorRegistries.OnProjectOpened();
-        _repo = CopyRepo(_temp["repo"], RepoRoot());
+        _repo = CopyRepo(_temp["repo"], RepoPaths.Root);
         _bundle = Bundler.Bundle(_repo, _temp["bundle"], requireReleased: false, _libraries);
         BundledPackages.Use(BundledPackages.Load(_temp["bundle"]));
     }
@@ -40,13 +40,6 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         PackageFiles.CopyDirectory(Path.Combine(from, "Packages"), Path.Combine(root, "Packages"), cancel: TestContext.Current.CancellationToken);
         File.Copy(Path.Combine(from, "Directory.Build.props"), Path.Combine(root, "Directory.Build.props"));
         return new PackageRepo(root);
-    }
-
-    private static string RepoRoot()
-    {
-        var folder = new DirectoryInfo(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(folder.FullName, "Prowl.slnx"))) folder = folder.Parent!;
-        return folder.FullName;
     }
 
     public override void Dispose()
@@ -128,6 +121,41 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         Assert.Equal(locked, File.ReadAllText(lockPath));
     }
 
+    // Stand-ins for the compiled dlls, so a rebuilt editor can be told from the one before it.
+    private string UseBundle(string name, string dlls)
+    {
+        string assemblies = _temp["dlls-" + name];
+        Directory.CreateDirectory(assemblies);
+        foreach (string asmdef in Directory.EnumerateFiles(_repo.PackagesPath, "*.asmdef", SearchOption.AllDirectories))
+            File.WriteAllText(Path.Combine(assemblies, AssemblyDefinition.ReadFromFile(asmdef).Name + ".dll"), dlls);
+        Bundler.Bundle(_repo, _temp[name], requireReleased: false, _libraries, assemblies);
+        BundledPackages.Use(BundledPackages.Load(_temp[name]));
+        return name;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RebuiltEditor_ReplacesTheDllsInPlace_UnlessThePackageWasEdited(bool edited)
+    {
+        UseBundle("first", "one");
+        (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null));
+        PackageTestBed.Run(manager.RestoreMissing());
+        string dll = Path.Combine(project.PackagesPath, "prowl.ocean", "Runtime", "Prowl.Ocean.dll");
+        Assert.Equal("one", File.ReadAllText(dll));
+        if (edited) File.WriteAllText(Path.Combine(project.PackagesPath, "prowl.ocean", "Runtime", "Mine.cs"), "// mine");
+
+        UseBundle("second", "two");
+        PackageManager.Detach();
+        manager = PackageManager.Attach(project, new TestPackageHost(), _temp["cache2"]);
+        PackageTestBed.Run(manager.RefreshBuilds()!);
+        manager.Check();
+
+        Assert.Equal(edited ? "one" : "two", File.ReadAllText(dll));
+        Assert.Equal(edited ? FolderState.Modified : FolderState.Ok, manager.Find("prowl.ocean")!.State);
+        Assert.Null(manager.RefreshBuilds());
+    }
+
     [Fact]
     public void ReleasedEditor_ReplacesASourceBuild()
     {
@@ -172,7 +200,7 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
             Packages = new() { ["prowl.ocean"] = [new ReleaseEntry { Version = hotfix, ArchiveHash = Packer.Hash(release) }] },
         });
         (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(url =>
-            url.EndsWith("index.json") ? HttpStub.Json(index) : url.EndsWith($"prowl.ocean-{hotfix}.zip") ? HttpStub.Bytes(release) : null));
+            url.EndsWith("index.json", StringComparison.Ordinal) ? HttpStub.Json(index) : url.EndsWith($"prowl.ocean-{hotfix}.zip", StringComparison.Ordinal) ? HttpStub.Bytes(release) : null));
         PackageTestBed.Run(manager.RestoreMissing());
 
         await manager.CheckForUpdatesAsync(cancel: TestContext.Current.CancellationToken);

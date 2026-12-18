@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -44,7 +45,7 @@ internal sealed partial class Designer
     private static string Summary(object value) => value switch
     {
         null => "not set",
-        float f => f.ToString("0.##"),
+        float f => f.ToString("0.##", CultureInfo.CurrentCulture),
         UnitValue u => u.IsPixels ? $"{u.Px:0.#}" : u.IsPercentage ? $"{u.Pct:0.#}%" : u.IsStretch ? "Fill" : u.IsAuto ? "Hug" : u.ToString(),
         Color c => $"#{(int)(c.R * 255):X2}{(int)(c.G * 255):X2}{(int)(c.B * 255):X2} {c.A * 100:0}%",
         Float4 v => $"{v.X:0.#} {v.Y:0.#} {v.Z:0.#} {v.W:0.#}",

@@ -34,7 +34,7 @@
 
   <!-- Every package, editor ones too, loaded before the tests as a project's are. -->
   <ItemGroup>
-    <PackageShim Include="..\Packages\*\.build\*.csproj" />
+    <PackageShim Include="..\Packages\*\.build\*.csproj;..\Packages\*\*\.build\*.csproj" />
     <ProjectReference Remove="@(PackageShim)" />
     <ProjectReference Include="@(PackageShim)" />
     <_ProwlLoad Remove="@(_ProwlLoad)" />

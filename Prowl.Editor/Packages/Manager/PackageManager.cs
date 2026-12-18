@@ -1265,7 +1265,80 @@ public sealed class PackageManager : IDisposable
             : throw new PackageException($"The '{scheme}' source has no catalog to search.");
 
     public PackageOperation? RestoreOnOpen()
-        => RestoresOnOpen ? RestoreMissing(origin: OperationOrigin.OnOpen) : null;
+    {
+        PackageOperation? refresh = RefreshBuilds(OperationOrigin.OnOpen);
+        return (RestoresOnOpen ? RestoreMissing(origin: OperationOrigin.OnOpen) : null) ?? refresh;
+    }
+
+    /// <summary>
+    /// Replaces the compiled dlls of packages installed from this editor's own build when it was built again from the same sources.
+    /// Null when none is out of date. A package with edits of its own is left as it is.
+    /// </summary>
+    public PackageOperation? RefreshBuilds(OperationOrigin origin = OperationOrigin.User)
+    {
+        if (BundledPackages.Current is not { Index.FromSource: true }) return null;
+        string[] names = [.. _packages.Where(p => p.Source == PackageSource.Remote && p.State == FolderState.Ok && Directory.Exists(p.Folder)
+                && PackageMarker.Read(p.Folder) is { } marker && BundledPackages.StaleBuild(p.Name, marker) != null)
+            .Where(p => !PackageOperation.IsUnattended(origin) || !_host.HasUnsavedEdits(p.Folder)).Select(p => p.Name)];
+        if (names.Length == 0) return null;
+
+        return Enqueue("Update package builds", null, (op, cancel) =>
+        {
+            op.Quiet = true;
+            for (int i = 0; i < names.Length; i++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                Reload();
+                if (Find(names[i]) is not { State: FolderState.Ok } package || PackageMarker.Read(package.Folder) is not { } marker
+                    || BundledPackages.StaleBuild(package.Name, marker) is not { } entry) continue;
+                op.Report($"Updating {package.Name} ({i + 1} of {names.Length})", (float)i / names.Length);
+                if (!RefreshBuild(package, marker, entry, cancel))
+                {
+                    op.Warn($"{package.Title} has changes of its own, so its compiled files were left as they are.");
+                    continue;
+                }
+                if (_status.TryGetValue(package.Name, out PackageStatus? status))
+                {
+                    Interlocked.Increment(ref status._generation);
+                    status.Modified = null;
+                    status._hashedFingerprint = null;
+                }
+                Reconcile([package.Name]);
+            }
+            return Task.CompletedTask;
+        }, names, origin: origin);
+    }
+
+    // The dlls beside an asmdef, written through a temporary file. False when the folder is not as it was installed.
+    private bool RefreshBuild(InstalledPackage package, PackageMarker marker, BundleEntry entry, CancellationToken cancel)
+    {
+        string folder = Path.GetFullPath(package.Folder);
+        if (marker.ContentHash == null || ContentHasher(folder, cancel) != marker.ContentHash) return false;
+
+        using ZipArchive zip = ZipFile.OpenRead(Path.Combine(BundledPackages.Current!.Root, entry.Archive));
+        string[] names = [.. zip.Entries.Select(e => e.FullName.Replace('\\', '/'))];
+        foreach (ZipArchiveEntry file in zip.Entries)
+        {
+            string name = file.FullName.Replace('\\', '/');
+            string directory = name[..(name.LastIndexOf('/') + 1)];
+            if (!name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Plugins/", StringComparison.Ordinal)
+                || !names.Any(n => n.StartsWith(directory, StringComparison.Ordinal) && n.IndexOf('/', directory.Length) < 0 && n.EndsWith(".asmdef", StringComparison.Ordinal))) continue;
+
+            cancel.ThrowIfCancellationRequested();
+            string path = Path.GetFullPath(Path.Combine(folder, name));
+            if (!path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal)) continue;
+            using var data = new MemoryStream();
+            using (Stream stream = file.Open()) stream.CopyTo(data);
+            if (File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(data.GetBuffer().AsSpan(0, (int)data.Length))) continue;
+
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            string temp = path + ".refresh";
+            File.WriteAllBytes(temp, data.ToArray());
+            File.Move(temp, path, overwrite: true);
+        }
+        PackageMarker.SetBuild(folder, entry.BuildHash!, ContentHasher(folder, cancel));
+        return true;
+    }
 
     public bool RestoresOnOpen => RestoreMode != RestoreOnOpenMode.Manual
         && _packages.Any(p => p.Source == PackageSource.Remote && p.State is FolderState.Missing or FolderState.NeedsRestore);

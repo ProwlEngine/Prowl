@@ -35,7 +35,7 @@ public sealed class RenderTexture : GraphicsResource
         DepthTexture = depth ? texture : null;
         Desc = (depth
             ? new RenderTextureDescription(texture.Width, texture.Height, Array.Empty<PixelFormat>(), texture.Format, texture.SampleCount)
-            : new RenderTextureDescription(texture.Width, texture.Height, [texture.Format], false, texture.SampleCount)) with { ArrayLayers = texture.ArrayLayers };
+            : new RenderTextureDescription(texture.Width, texture.Height, GraphTextureDesc.SingleFormat(texture.Format), false, texture.SampleCount)) with { ArrayLayers = texture.ArrayLayers };
     }
 
     /// <summary>Wraps an existing framebuffer, so a graph can import it. The caller keeps owning the framebuffer.</summary>

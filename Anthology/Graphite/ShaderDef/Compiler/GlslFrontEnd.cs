@@ -1301,7 +1301,7 @@ internal sealed class GlslProgramLayout
     public string UniformBlockText(string file, int line)
     {
         StringBuilder sb = new();
-        sb.Append($"layout(set = {_global!.Set}, binding = {_global.Binding}, std140) uniform {GlobalBlockType} {{\n");
+        sb.Append(CultureInfo.InvariantCulture, $"layout(set = {_global!.Set}, binding = {_global.Binding}, std140) uniform {GlobalBlockType} {{\n");
         foreach (GlslMember uniform in Uniforms)
         {
             sb.Append("#line ").Append(uniform.Line).Append(" \"").Append(uniform.File).Append("\"\n");

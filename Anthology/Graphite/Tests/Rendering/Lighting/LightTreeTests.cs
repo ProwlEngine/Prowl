@@ -103,4 +103,24 @@ public class LightTreeTests
         Assert.Equal(lights.Length, inLeaves);
         Assert.True(3 * tree.Depth <= LightTreeBuilder.ShaderStack, $"depth {tree.Depth} needs more than {LightTreeBuilder.ShaderStack} stack entries");
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Build_IncrementalGrowth_AllocatesZeroBytesWithinDoubledCapacity(bool morton)
+    {
+        const int Initial = 64;
+        Vector4[] lights = RandomLights(Initial + 32, 7, 40f);
+        var tree = new LightTreeBuilder();
+        tree.Build(lights.AsSpan(0, Initial), 4, morton);
+        // Crossing Initial triggers the primary doubling; warm up to Initial + 8 so _wide has grown too.
+        tree.Build(lights.AsSpan(0, Initial + 8), 4, morton);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int count = Initial + 9; count <= Initial + 16; count++)
+            tree.Build(lights.AsSpan(0, count), 4, morton);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(0, allocated);
+    }
 }

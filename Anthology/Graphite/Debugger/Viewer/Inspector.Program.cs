@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Graphite.Debugging;
@@ -66,8 +67,8 @@ internal sealed partial class ProfilerView
             return "-";
         IEnumerable<string> values = Enumerable.Range(0, Math.Min(4, count)).Select(i => prop.UniformType switch
         {
-            >= UniformScalarType.Int1 and <= UniformScalarType.Int4 => BitConverter.ToInt32(bytes, i * 4).ToString(),
-            >= UniformScalarType.UInt1 and <= UniformScalarType.UInt4 => BitConverter.ToUInt32(bytes, i * 4).ToString(),
+            >= UniformScalarType.Int1 and <= UniformScalarType.Int4 => BitConverter.ToInt32(bytes, i * 4).ToString(CultureInfo.CurrentCulture),
+            >= UniformScalarType.UInt1 and <= UniformScalarType.UInt4 => BitConverter.ToUInt32(bytes, i * 4).ToString(CultureInfo.CurrentCulture),
             _ when wide => Style.F((float)BitConverter.ToDouble(bytes, i * 8), "0.###"),
             _ => Style.F(BitConverter.ToSingle(bytes, i * 4), "0.###"),
         });
@@ -96,8 +97,8 @@ internal sealed partial class ProfilerView
                     int markers = node.Children.Count(c => c.Kind == NodeKind.Marker);
                     HeroStrip(new Stat[]
                     {
-                        new("Draws", draws.ToString(), "in this pass"),
-                        new("Renderers", markers.ToString(), $"{node.Children.Count - markers} loose draws"),
+                        new("Draws", draws.ToString(CultureInfo.CurrentCulture), "in this pass"),
+                        new("Renderers", markers.ToString(CultureInfo.CurrentCulture), $"{node.Children.Count - markers} loose draws"),
                         new("Kind", program.IsCompute ? "Compute" : "Graphics", shaderPass),
                         new("SPIR-V", Style.Bytes(program.Stages.Sum(s => (double)s.Code.Length)), $"{program.Stages.Length} stages"),
                     });
@@ -110,7 +111,7 @@ internal sealed partial class ProfilerView
                             new("Shader pass", shaderPass),
                             new("Graph pass", graphPass),
                             new("Program key", program.Key.ToString()),
-                            new("Pipeline id", pipeline.PipelineId.ToString()),
+                            new("Pipeline id", pipeline.PipelineId.ToString(CultureInfo.CurrentCulture)),
                             new("Stages", string.Join(" / ", program.Stages.Select(s => $"{s.Stage} ({s.EntryPoint})"))),
                             program.IsCompute ? new("Thread group", $"{program.ThreadGroupX} x {program.ThreadGroupY} x {program.ThreadGroupZ}") : new("Topology", pipeline.Topology?.ToString() ?? "-"),
                             new("Outputs", pipeline.Outputs is { } outputs ? Describe.Outputs(outputs) : "-"),
@@ -120,7 +121,7 @@ internal sealed partial class ProfilerView
                     Accordion("Vertex inputs", () => TableSection("Vertex inputs", 420, "",
                         new[] { "Semantic", "Location", "Format", "Offset" }, new[] { 1.2f, 0.7f, 1.4f, 0.6f },
                         program.VertexLayouts.Length > 0
-                            ? program.VertexLayouts.SelectMany(l => (l.Elements ?? []).Select(e => R(Describe.Name(e.Name), l.Location.ToString(), e.Format.ToString(), e.Offset.ToString()))).ToList()
+                            ? program.VertexLayouts.SelectMany(l => (l.Elements ?? []).Select(e => R(Describe.Name(e.Name), l.Location.ToString(CultureInfo.CurrentCulture), e.Format.ToString(), e.Offset.ToString(CultureInfo.CurrentCulture)))).ToList()
                             : new List<Row> { R("SV_VertexID", "-", "uint (system)", "-") }));
                     break;
                 }
@@ -128,7 +129,7 @@ internal sealed partial class ProfilerView
             case "Bindings":
                 TableSection("Resource layouts", 0, "Bound resources are per draw: open a draw",
                     new[] { "Set", "Binding", "Name", "Kind", "Stages" }, new[] { 0.5f, 0.6f, 1.4f, 1.4f, 0.8f },
-                    Describe.Elements(program.Layouts).Select(l => R(l.Set.ToString(), l.Element.BindingIndex.ToString(), Describe.Name(l.Element.Name), l.Element.Kind.ToString(), l.Element.Stages.ToString())).ToList());
+                    Describe.Elements(program.Layouts).Select(l => R(l.Set.ToString(CultureInfo.CurrentCulture), l.Element.BindingIndex.ToString(CultureInfo.CurrentCulture), Describe.Name(l.Element.Name), l.Element.Kind.ToString(), l.Element.Stages.ToString())).ToList());
                 break;
 
             default:
@@ -142,7 +143,7 @@ internal sealed partial class ProfilerView
                     new("Shader", shader),
                     new("Shader pass", shaderPass),
                     new("Variant hash", Style.Hex32((ulong)(uint)string.Join(",", keywords).GetHashCode(StringComparison.Ordinal))),
-                    new("Axes", keywords.Length.ToString()),
+                    new("Axes", keywords.Length.ToString(CultureInfo.CurrentCulture)),
                 });
                 break;
         }
@@ -176,7 +177,7 @@ internal sealed partial class ProfilerView
         KvSection("Input assembly", 320, new Kv?[]
         {
             new("Topology", pipeline.Topology?.ToString() ?? "-"),
-            new("Vertex attributes", Describe.Elements(program.VertexLayouts).Count().ToString()),
+            new("Vertex attributes", Describe.Elements(program.VertexLayouts).Count().ToString(CultureInfo.CurrentCulture)),
             new("Dynamic state", "Viewport / Scissor / StencilRef"),
         });
 
@@ -205,24 +206,24 @@ internal sealed partial class ProfilerView
                 HeroStrip(node.Meta is DrawCallGroup counted
                     ? new Stat[]
                     {
-                        new("Commands", counted.Commands.Length.ToString(), "indirect commands"),
-                        new("Renderables", counted.Commands.Sum(c => c.Renderables.Length).ToString(), "across its commands"),
-                        new("Materials", counted.Commands.SelectMany(c => c.Renderables).Select(r => r.Material).Distinct().Count().ToString(), counted.Shader),
-                        new("Draws", draws.Count.ToString(), "in this group"),
+                        new("Commands", counted.Commands.Length.ToString(CultureInfo.CurrentCulture), "indirect commands"),
+                        new("Renderables", counted.Commands.Sum(c => c.Renderables.Length).ToString(CultureInfo.CurrentCulture), "across its commands"),
+                        new("Materials", counted.Commands.SelectMany(c => c.Renderables).Select(r => r.Material).Distinct().Count().ToString(CultureInfo.CurrentCulture), counted.Shader),
+                        new("Draws", draws.Count.ToString(CultureInfo.CurrentCulture), "in this group"),
                     }
                     : node.Meta is ShadowFaceGroup tile
                     ? new Stat[]
                     {
                         new("Light", tile.LightName ?? "Unnamed light", tile.Type.ToString()),
-                        new(tile.Cascade ? "Cascade" : "Face", tile.Face.ToString(), tile.World),
+                        new(tile.Cascade ? "Cascade" : "Face", tile.Face.ToString(CultureInfo.CurrentCulture), tile.World),
                         new("Tile", $"{tile.Size} x {tile.Size}", $"at {tile.X}, {tile.Y}"),
-                        new("Draws", draws.Count.ToString(), "in this group"),
+                        new("Draws", draws.Count.ToString(CultureInfo.CurrentCulture), "in this group"),
                     }
                     : new Stat[]
                     {
                         new("Mesh", mesh, $"{draws.Count} submeshes"),
                         new("Triangles", bound.Index != null ? Style.Int(bound.Index.IndexCount / 3.0) : "-", "first submesh"),
-                        new("Draws", draws.Count.ToString(), "in this group"),
+                        new("Draws", draws.Count.ToString(CultureInfo.CurrentCulture), "in this group"),
                     });
                 switch (node.Meta)
                 {
@@ -232,11 +233,11 @@ internal sealed partial class ProfilerView
                             new("World", call.World),
                             new("Shader", call.Shader),
                             new("Program", call.Program),
-                            new("Commands", call.Commands.Length.ToString()),
+                            new("Commands", call.Commands.Length.ToString(CultureInfo.CurrentCulture)),
                         });
                         TableSection("Renderables", 0, "One row per instance of each indirect command",
                             new[] { "Command", "Renderable", "Handle", "Material", "Position" }, new[] { 0.6f, 1.4f, 0.8f, 1.2f, 1.6f },
-                            call.Commands.SelectMany((c, i) => c.Renderables.Select(r => R(i.ToString(), Describe.Renderable(r), Describe.Handle(r.Handle.Index, r.Handle.Generation), r.Material ?? "-", Describe.Position(r.Transform)))).ToList());
+                            call.Commands.SelectMany((c, i) => c.Renderables.Select(r => R(i.ToString(CultureInfo.CurrentCulture), Describe.Renderable(r), Describe.Handle(r.Handle.Index, r.Handle.Generation), r.Material ?? "-", Describe.Position(r.Transform)))).ToList());
                         break;
                     case ShadowFaceGroup face:
                         KvSection("Shadow tile", 420, new Kv?[]
@@ -245,7 +246,7 @@ internal sealed partial class ProfilerView
                             new("Light", face.LightName ?? "Unnamed light"),
                             new("Handle", Describe.Handle(face.Light.Index, face.Light.Generation)),
                             new("Type", face.Type.ToString()),
-                            new(face.Cascade ? "Cascade" : "Face", face.Face.ToString()),
+                            new(face.Cascade ? "Cascade" : "Face", face.Face.ToString(CultureInfo.CurrentCulture)),
                             new("Tile", $"{face.Size} x {face.Size} at {face.X}, {face.Y}"),
                         });
                         break;
@@ -274,7 +275,7 @@ internal sealed partial class ProfilerView
                 });
                 TableSection("Materials", 420, "Materials the draw call's renderables draw with",
                     new[] { "Material", "Renderables" }, new[] { 1.6f, 0.8f },
-                    materials.Commands.SelectMany(c => c.Renderables).GroupBy(r => r.Material ?? "-").Select(g => R(g.Key, g.Count().ToString())).ToList());
+                    materials.Commands.SelectMany(c => c.Renderables).GroupBy(r => r.Material ?? "-").Select(g => R(g.Key, g.Count().ToString(CultureInfo.CurrentCulture))).ToList());
                 break;
 
             default:
@@ -289,7 +290,7 @@ internal sealed partial class ProfilerView
                     new("Vertices", Style.Int(vertexCount)),
                     new("Indices", Style.Int(indexCount)),
                     new("Triangles", Style.Int(indexCount / 3)),
-                    new("Submeshes", draws.Count.ToString()),
+                    new("Submeshes", draws.Count.ToString(CultureInfo.CurrentCulture)),
                     new("Vertex stride", bound.Vertex.Count > 0 ? bound.Vertex.First().Value.Stride + " B" : "-"),
                     new("Index format", bound.Index?.Format.ToString() ?? "-"),
                     new("VB size", Style.Bytes(vb?.Buffer?.SizeInBytes ?? 0)),
@@ -352,20 +353,20 @@ internal sealed partial class ProfilerView
                     {
                         new("Command", CommandName(cmd), $"EID {node.CommandIndex}"),
                         new("Index count", Style.Int(indexCount), bound.Index != null ? "indexed" : "vertices"),
-                        new("Groups", instances.ToString(), $"{Style.Int(indexCount / 3.0 * instances)} primitives"),
+                        new("Groups", instances.ToString(CultureInfo.CurrentCulture), $"{Style.Int(indexCount / 3.0 * instances)} primitives"),
                         new("Mesh", mesh, marker?.Name ?? "no marker"),
                     });
                     Accordion("Draw call", () => KvSection("Draw call", 0, new Kv?[]
                     {
-                        new("Replay event index", node.DrawOrdinal.ToString()),
+                        new("Replay event index", node.DrawOrdinal.ToString(CultureInfo.CurrentCulture)),
                         new("Arguments", CommandArgs(index, cmd)),
                         cmd is DrawIndexedCommand di ? new("First index", Style.Int(di.FirstIndex)) : null,
-                        cmd is DrawIndexedCommand dv ? new("Vertex offset", dv.VertexOffset.ToString()) : null,
+                        cmd is DrawIndexedCommand dv ? new("Vertex offset", dv.VertexOffset.ToString(CultureInfo.CurrentCulture)) : null,
                         new("Topology", bound.Pipeline?.Topology?.ToString() ?? "-"),
                         new("Renderer (marker)", marker?.Name ?? "- (no marker)"),
-                        new("Submesh", node.SubIndex.ToString()),
+                        new("Submesh", node.SubIndex.ToString(CultureInfo.CurrentCulture)),
                         new("Program", program?.Name ?? "-"),
-                        new("Pipeline id", program?.Pipeline?.PipelineId.ToString() ?? "-"),
+                        new("Pipeline id", program?.Pipeline?.PipelineId.ToString(CultureInfo.CurrentCulture) ?? "-"),
                         new("Index in pass", $"{position + 1} of {passDraws.Count}"),
                     }));
                     break;
@@ -384,7 +385,7 @@ internal sealed partial class ProfilerView
                         string layout = program?.Program != null ? string.Join(" ", Describe.Elements(program.Program.VertexLayouts).Select(e => Describe.Name(e.Name)[..1] + Describe.Components(e.Format))) : "";
                         rows.Add(new Row
                         {
-                            Cells = new[] { $"VB {binding.Slot}", r?.Name ?? "-", binding.Offset.ToString(), $"{binding.Stride} B ({layout})", Style.Bytes(r?.Buffer?.SizeInBytes ?? 0) },
+                            Cells = new[] { $"VB {binding.Slot}", r?.Name ?? "-", binding.Offset.ToString(CultureInfo.CurrentCulture), $"{binding.Stride} B ({layout})", Style.Bytes(r?.Buffer?.SizeInBytes ?? 0) },
                             Pick = () => _viewerSelection[Context] = key,
                         });
                         Mark(rows[^1], 1, key);
@@ -396,7 +397,7 @@ internal sealed partial class ProfilerView
                         uint first = node.Command is DrawIndexedCommand d ? d.FirstIndex : 0;
                         rows.Add(new Row
                         {
-                            Cells = new[] { "IB", ib?.Name ?? "-", (first * Describe.IndexSize(bound.Index.Format)).ToString(), bound.Index.Format.ToString(), Style.Bytes(ib?.Buffer?.SizeInBytes ?? 0) },
+                            Cells = new[] { "IB", ib?.Name ?? "-", (first * Describe.IndexSize(bound.Index.Format)).ToString(CultureInfo.CurrentCulture), bound.Index.Format.ToString(), Style.Bytes(ib?.Buffer?.SizeInBytes ?? 0) },
                             Pick = () => _viewerSelection[Context] = key,
                         });
                         Mark(rows[^1], 1, key);

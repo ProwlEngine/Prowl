@@ -1,4 +1,5 @@
 ﻿using Prowl.Echo;
+using System.Globalization;
 
 namespace Benchmarks;
 
@@ -12,7 +13,7 @@ public static class Program
         string? save = Arg(args, "--save");
         string? baselinePath = Arg(args, "--baseline");
         if (Arg(args, "--batches") is string batches)
-            Harness.Batches = int.Parse(batches);
+            Harness.Batches = int.Parse(batches, CultureInfo.InvariantCulture);
         if (args.Contains("--quick"))
         {
             Harness.Batches = 7;

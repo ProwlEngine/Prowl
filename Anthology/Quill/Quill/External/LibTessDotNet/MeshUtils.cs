@@ -36,6 +36,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 
 using Real = System.Single;
 
@@ -106,7 +107,7 @@ namespace Prowl.Quill.External
 
         public override string ToString()
         {
-            return string.Format("{0}, {1}, {2}", X, Y, Z);
+            return string.Format(CultureInfo.InvariantCulture, "{0}, {1}, {2}", X, Y, Z);
         }
     }
 
@@ -124,7 +125,7 @@ namespace Prowl.Quill.External
             public static T Create()
             {
                 if (s_stack != null && s_stack.Count > 0)
-                {
+                {   
                     return s_stack.Pop();
                 }
                 return new T();

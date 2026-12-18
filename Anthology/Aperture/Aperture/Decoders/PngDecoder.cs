@@ -36,7 +36,7 @@ public sealed class PngDecoder : DecoderBase
             return false;
 
         PixelFormat natural = info.PreferredPixelFormat;
-        PixelFormat target = options.TargetPixelFormat ?? natural;
+        PixelFormat target = options.TargetOr(natural);
         if (!PixelConverter.CanConvert(natural, target))
         {
             error = ApertureError.UnsupportedFeature;
@@ -119,7 +119,7 @@ public sealed class PngDecoder : DecoderBase
             }
 
             if (!PngImageReader.TryDecode(data, chunks, info, direct ? target : natural,
-                                          surface, surfaceStride, options.FlipVertically, out error))
+                                          surface, surfaceStride, options.BottomFirst, out error))
                 return false;
 
             if (!direct)
@@ -338,7 +338,7 @@ public sealed class PngDecoder : DecoderBase
 
             for (int y = 0; y < height; y++)
             {
-                int from = options.FlipVertically ? height - 1 - y : y;
+                int from = options.BottomFirst ? height - 1 - y : y;
                 for (int x = 0; x < width; x++)
                 {
                     uint colour = canvas[(from * width) + x];
@@ -553,6 +553,8 @@ public sealed class PngDecoder : DecoderBase
         info = new ImageInfo
         {
             Format = ImageFormat.Png,
+            ColorSpace = ColorSpaceFrom(facts),
+            Alpha = AlphaMode.Straight,      // PNG never premultiplies.
             Width = (int)width,
             Height = (int)height,
             BitsPerChannel = bitDepth,
@@ -615,6 +617,32 @@ public sealed class PngDecoder : DecoderBase
         public int AnimationFrames;
         public double HorizontalDpi;
         public double VerticalDpi;
+        public bool SawSrgb;
+        public bool SawIccp;
+
+        /// <summary>The gAMA chunk's value, the encoding exponent times 100,000; zero when absent.</summary>
+        public uint Gamma;
+    }
+
+    /// <summary>
+    /// What the colour chunks say the samples mean, in the order the spec ranks them: an sRGB
+    /// chunk, then an embedded profile, then a bare gamma. A profile could describe anything, so
+    /// it leaves the answer unknown rather than letting a gamma it overrides decide.
+    /// </summary>
+    private static ColorSpace ColorSpaceFrom(in ChunkFacts facts)
+    {
+        if (facts.SawSrgb)
+            return ColorSpace.Srgb;
+        if (facts.SawIccp)
+            return ColorSpace.Unspecified;
+
+        // Writers round 1/2.2 differently, so the sRGB approximation is matched loosely.
+        return facts.Gamma switch
+        {
+            >= 45000 and <= 46000 => ColorSpace.Srgb,
+            100000 => ColorSpace.LinearSrgb,
+            _ => ColorSpace.Unspecified,
+        };
     }
 
     /// <summary>
@@ -680,6 +708,18 @@ public sealed class PngDecoder : DecoderBase
                 // Unit 1 is metres, so pixels per metre converts to dpi by 0.0254.
                 facts.HorizontalDpi = BinaryPrimitives.ReadUInt32BigEndian(payload) * 0.0254;
                 facts.VerticalDpi = BinaryPrimitives.ReadUInt32BigEndian(payload[4..]) * 0.0254;
+            }
+            else if (type.SequenceEqual("sRGB"u8))
+            {
+                facts.SawSrgb = true;
+            }
+            else if (type.SequenceEqual("iCCP"u8))
+            {
+                facts.SawIccp = true;
+            }
+            else if (type.SequenceEqual("gAMA"u8) && payload.Length >= 4)
+            {
+                facts.Gamma = BinaryPrimitives.ReadUInt32BigEndian(payload);
             }
             else if (type.SequenceEqual("IEND"u8))
             {

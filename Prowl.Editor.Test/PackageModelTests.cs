@@ -1,6 +1,7 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Globalization;
 using System.IO.Compression;
 
 using Prowl.Editor.Packages;
@@ -319,7 +320,7 @@ public class PackageModelTests
     {
         var pages = new HttpStub(request =>
         {
-            int page = int.Parse(System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["page"] ?? "1");
+            int page = int.Parse(System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["page"] ?? "1", CultureInfo.InvariantCulture);
             var items = Enumerable.Range((page - 1) * 100, 100).Where(n => n < 350).Select(n => $"{{\"name\":\"v0.0.{n}\",\"commit\":{{\"sha\":\"{n:x40}\"}}}}");
             HttpResponseMessage response = HttpStub.Json("[" + string.Join(",", items) + "]");
             if (page * 100 < 350) response.Headers.Add("Link", $"<https://api.test/repos/acme/tool/tags?per_page=100&page={page + 1}>; rel=\"next\"");

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -41,8 +42,8 @@ public partial class ConsolePanel : DockPanel
     [GeneratedRegex(@"^(?<path>[^\r\n]+?\.cs)\((?<line>\d+),(?<column>\d+)\)")]
     private static partial Regex CompilerLocation();
 
-    [MenuItem("Window/General/Console", priority: 0)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<ConsolePanel>();
+    [MenuItem("Window/Console", priority: 0)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<ConsolePanel>();
 
     public override string Title => Loc.Get("panel.console");
     public override string Icon => EditorIcons.Terminal;
@@ -226,7 +227,7 @@ public partial class ConsolePanel : DockPanel
             {
                 LogEntry sameMessage = s_messages[index];
                 sameMessage.Count += 1;
-                sameMessage.TimeString = time.ToString("HH:mm:ss");
+                sameMessage.TimeString = time.ToString("T", CultureInfo.CurrentCulture);
                 sameMessage.StackTrace = stackTrace ?? sameMessage.StackTrace;
                 sameMessage.TimeLayout = null;
                 sameMessage.CountLayout = null;
@@ -244,7 +245,7 @@ public partial class ConsolePanel : DockPanel
             Message = firstLine,
             FullMessage = message,
             Severity = severity,
-            TimeString = time.ToString("HH:mm:ss"),
+            TimeString = time.ToString("T", CultureInfo.CurrentCulture),
             Count = 1,
             StackTrace = stackTrace,
         });
@@ -290,9 +291,9 @@ public partial class ConsolePanel : DockPanel
 
                 paper.Box("con_div1").Width(1).Margin(4, 0).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
 
-                LevelChip(paper, font, "con_info", EditorIcons.CircleInfo_I, EditorTheme.Blue400, null, infoCount.ToString(), _showInfo, !_showInfo, () => _showInfo = !_showInfo);
-                LevelChip(paper, font, "con_warn", EditorIcons.TriangleExclamation_I, EditorTheme.Amber400, null, warnCount.ToString(), _showWarnings, !_showWarnings, () => _showWarnings = !_showWarnings);
-                LevelChip(paper, font, "con_err", EditorIcons.CircleExclamation_I, EditorTheme.Red400, null, errCount.ToString(), _showErrors, !_showErrors, () => _showErrors = !_showErrors);
+                LevelChip(paper, font, "con_info", EditorIcons.CircleInfo_I, EditorTheme.Blue400, null, infoCount.ToString(CultureInfo.CurrentCulture), _showInfo, !_showInfo, () => _showInfo = !_showInfo);
+                LevelChip(paper, font, "con_warn", EditorIcons.TriangleExclamation_I, EditorTheme.Amber400, null, warnCount.ToString(CultureInfo.CurrentCulture), _showWarnings, !_showWarnings, () => _showWarnings = !_showWarnings);
+                LevelChip(paper, font, "con_err", EditorIcons.CircleExclamation_I, EditorTheme.Red400, null, errCount.ToString(CultureInfo.CurrentCulture), _showErrors, !_showErrors, () => _showErrors = !_showErrors);
 
                 paper.Box("con_sp");
 
@@ -431,7 +432,7 @@ public partial class ConsolePanel : DockPanel
     {
         Match match = CompilerLocation().Match(entry.FullMessage);
         if (match.Success && File.Exists(match.Groups["path"].Value))
-            return (match.Groups["path"].Value, int.Parse(match.Groups["line"].Value), int.Parse(match.Groups["column"].Value));
+            return (match.Groups["path"].Value, int.Parse(match.Groups["line"].Value, CultureInfo.InvariantCulture), int.Parse(match.Groups["column"].Value, CultureInfo.InvariantCulture));
 
         if (entry.StackTrace is not { } trace || Projects.Project.Current is not { } project) return null;
         string assets = Path.GetFullPath(project.AssetsPath) + Path.DirectorySeparatorChar;
@@ -550,7 +551,7 @@ public partial class ConsolePanel : DockPanel
 
             if (_collapse && msg.Count > 1)
             {
-                msg.CountLayout ??= Make(msg.Count.ToString(), bold, textSize);
+                msg.CountLayout ??= Make(msg.Count.ToString(CultureInfo.CurrentCulture), bold, textSize);
                 float cw = LW(msg.CountLayout), badgeW = cw + 12f, badgeH = 16f;
                 float badgeX = rightCursor - badgeW, badgeY = line1 - badgeH * 0.5f;
                 canvas.RoundedRectFilled(badgeX, badgeY, badgeW, badgeH, EditorTheme.Roundness > 0f ? badgeH * 0.5f : 0f, EditorTheme.Neutral400);

@@ -43,7 +43,7 @@ public class SyntheticNameParsingTests : MigrationTestBase
         var typeNames = types.Select(t => t.Name).Where(n => n.StartsWith('<')).ToList();
         var methodNames = types.SelectMany(t => t.GetMethods(AllDeclared)).Select(m => m.Name).Where(n => n.StartsWith('<')).ToList();
 
-        var lambdas = methodNames.Where(n => n.StartsWith("<Setup>b__")).ToList();
+        var lambdas = methodNames.Where(n => n.StartsWith("<Setup>b__", StringComparison.Ordinal)).ToList();
         Assert.NotEmpty(lambdas);
 
         foreach (var lambda in lambdas)
@@ -58,19 +58,19 @@ public class SyntheticNameParsingTests : MigrationTestBase
         Assert.Equal(SyntheticKind.LambdaDisplayClass, cacheClass.Kind);
         Assert.Null(cacheClass.Suffix);
 
-        string display = Assert.Single(typeNames, n => n.StartsWith("<>c__DisplayClass"));
+        string display = Assert.Single(typeNames, n => n.StartsWith("<>c__DisplayClass", StringComparison.Ordinal));
         Assert.True(SyntheticName.TryParse(display, out var closure));
         Assert.Equal(SyntheticKind.LambdaDisplayClass, closure.Kind);
         Assert.Equal("DisplayClass", closure.Suffix);
         Assert.True(closure.Ordinal >= 0 && closure.SubOrdinal >= 0);
 
-        string localFunction = Assert.Single(methodNames, n => n.StartsWith("<Setup>g__Local"));
+        string localFunction = Assert.Single(methodNames, n => n.StartsWith("<Setup>g__Local", StringComparison.Ordinal));
         Assert.True(SyntheticName.TryParse(localFunction, out var local));
         Assert.Equal(SyntheticKind.LocalFunction, local.Kind);
         Assert.Equal("Setup", local.Scope);
         Assert.Equal("Local", local.Suffix);
 
-        string iterator = Assert.Single(typeNames, n => n.StartsWith("<Iter>d__"));
+        string iterator = Assert.Single(typeNames, n => n.StartsWith("<Iter>d__", StringComparison.Ordinal));
         Assert.True(SyntheticName.TryParse(iterator, out var machine));
         Assert.Equal(SyntheticKind.StateMachine, machine.Kind);
         Assert.Equal("Iter", machine.Scope);

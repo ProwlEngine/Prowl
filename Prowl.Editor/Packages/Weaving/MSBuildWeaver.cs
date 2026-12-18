@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security;
@@ -160,20 +161,20 @@ public sealed class MSBuildWeaver(string dotnet) : IWeaver
         char sep = Path.DirectorySeparatorChar;
 
         var stub = new StringBuilder("<Project>\n  <PropertyGroup>\n");
-        stub.Append($"    <AssemblyName>{name}</AssemblyName><TargetName>{name}</TargetName><TargetExt>.dll</TargetExt><TargetFileName>{name}.dll</TargetFileName>\n");
-        stub.Append($"    <TargetFramework>{X(Framework(target))}</TargetFramework><TargetFrameworkIdentifier>.NETCoreApp</TargetFrameworkIdentifier>\n");
+        stub.Append(CultureInfo.InvariantCulture, $"    <AssemblyName>{name}</AssemblyName><TargetName>{name}</TargetName><TargetExt>.dll</TargetExt><TargetFileName>{name}.dll</TargetFileName>\n");
+        stub.Append(CultureInfo.InvariantCulture, $"    <TargetFramework>{X(Framework(target))}</TargetFramework><TargetFrameworkIdentifier>.NETCoreApp</TargetFrameworkIdentifier>\n");
         stub.Append("    <Configuration>Debug</Configuration><Platform>AnyCPU</Platform><Language>C#</Language>\n");
-        stub.Append($"    <ProjectDir>{dir}</ProjectDir><SolutionDir>{root}</SolutionDir>\n");
-        stub.Append($"    <BaseIntermediateOutputPath>obj{sep}</BaseIntermediateOutputPath><IntermediateOutputPath>obj{sep}</IntermediateOutputPath><OutputPath>{dir}</OutputPath><OutDir>{dir}</OutDir>\n");
-        stub.Append($"    <TargetDir>{dir}</TargetDir><TargetPath>{X(assembly)}</TargetPath><DefineConstants>{string.Join(';', target.Defines.Select(X))}</DefineConstants>\n");
+        stub.Append(CultureInfo.InvariantCulture, $"    <ProjectDir>{dir}</ProjectDir><SolutionDir>{root}</SolutionDir>\n");
+        stub.Append(CultureInfo.InvariantCulture, $"    <BaseIntermediateOutputPath>obj{sep}</BaseIntermediateOutputPath><IntermediateOutputPath>obj{sep}</IntermediateOutputPath><OutputPath>{dir}</OutputPath><OutDir>{dir}</OutDir>\n");
+        stub.Append(CultureInfo.InvariantCulture, $"    <TargetDir>{dir}</TargetDir><TargetPath>{X(assembly)}</TargetPath><DefineConstants>{string.Join(';', target.Defines.Select(X))}</DefineConstants>\n");
         stub.Append("    <CompileDependsOn>BeforeCompile;CoreCompile;AfterCompile</CompileDependsOn><PrepareForRunDependsOn>CopyFilesToOutputDirectory</PrepareForRunDependsOn>\n");
         stub.Append("    <CoreBuildDependsOn>Compile;PrepareForRun</CoreBuildDependsOn><BuildDependsOn>BeforeBuild;CoreBuild;AfterBuild</BuildDependsOn>\n");
         stub.Append("  </PropertyGroup>\n  <ItemGroup>\n");
-        stub.Append($"    <IntermediateAssembly Include=\"{X(assembly)}\" />\n");
-        foreach (string reference in target.References.Distinct(StringComparer.OrdinalIgnoreCase)) stub.Append($"    <ReferencePath Include=\"{X(reference)}\" />\n");
+        stub.Append(CultureInfo.InvariantCulture, $"    <IntermediateAssembly Include=\"{X(assembly)}\" />\n");
+        foreach (string reference in target.References.Distinct(StringComparer.OrdinalIgnoreCase)) stub.Append(CultureInfo.InvariantCulture, $"    <ReferencePath Include=\"{X(reference)}\" />\n");
         stub.Append("  </ItemGroup>\n");
         foreach (string props in imports.Where(f => !f.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)))
-            stub.Append($"  <Import Project=\"{X(props)}\" />\n");
+            stub.Append(CultureInfo.InvariantCulture, $"  <Import Project=\"{X(props)}\" />\n");
         stub.Append("""
               <Target Name="BeforeBuild" />
               <Target Name="BeforeCompile" />
@@ -190,7 +191,7 @@ public sealed class MSBuildWeaver(string dotnet) : IWeaver
 
             """);
         foreach (string targets in imports.Where(f => f.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)))
-            stub.Append($"  <Import Project=\"{X(targets)}\" />\n");
+            stub.Append(CultureInfo.InvariantCulture, $"  <Import Project=\"{X(targets)}\" />\n");
         return stub.Append("</Project>\n").ToString();
     }
 
@@ -200,7 +201,7 @@ public sealed class MSBuildWeaver(string dotnet) : IWeaver
         var escaped = new StringBuilder(text.Length);
         foreach (char c in text)
         {
-            if (c is '%' or ';' or '$' or '@' or '\'' or '*' or '?') escaped.Append('%').Append(((int)c).ToString("X2"));
+            if (c is '%' or ';' or '$' or '@' or '\'' or '*' or '?') escaped.Append('%').Append(((int)c).ToString("X2", CultureInfo.InvariantCulture));
             else escaped.Append(c);
         }
         return SecurityElement.Escape(escaped.ToString());

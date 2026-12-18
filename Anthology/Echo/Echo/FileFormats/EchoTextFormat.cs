@@ -35,7 +35,7 @@ public sealed class EchoTextFormat : IFileFormat
 
     public static string Write(EchoObject prop)
     {
-        using var writer = new StringWriter();
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
         WriteTag(prop, writer, 0);
         return writer.ToString();
     }
@@ -76,34 +76,34 @@ public sealed class EchoTextFormat : IFileFormat
                 writer.Write("NULL");
                 break;
             case EchoType.Byte:
-                TextFormatting.WriteNumber(writer, (long)prop.ByteValue, writer.FormatProvider);
+                TextFormatting.WriteNumber(writer, (long)prop.ByteValue, CultureInfo.InvariantCulture);
                 writer.Write('B');
                 break;
             case EchoType.SByte:
-                TextFormatting.WriteNumber(writer, (long)prop.SByteValue, writer.FormatProvider);
+                TextFormatting.WriteNumber(writer, (long)prop.SByteValue, CultureInfo.InvariantCulture);
                 writer.Write('N');
                 break;
             case EchoType.Short:
-                TextFormatting.WriteNumber(writer, (long)prop.ShortValue, writer.FormatProvider);
+                TextFormatting.WriteNumber(writer, (long)prop.ShortValue, CultureInfo.InvariantCulture);
                 writer.Write('S');
                 break;
             case EchoType.Int:
-                TextFormatting.WriteNumber(writer, (long)prop.IntValue, writer.FormatProvider);
+                TextFormatting.WriteNumber(writer, (long)prop.IntValue, CultureInfo.InvariantCulture);
                 break;
             case EchoType.Long:
-                TextFormatting.WriteNumber(writer, prop.LongValue, writer.FormatProvider);
+                TextFormatting.WriteNumber(writer, prop.LongValue, CultureInfo.InvariantCulture);
                 writer.Write('L');
                 break;
             case EchoType.UShort:
-                TextFormatting.WriteNumber(writer, (long)prop.UShortValue, writer.FormatProvider);
+                TextFormatting.WriteNumber(writer, (long)prop.UShortValue, CultureInfo.InvariantCulture);
                 writer.Write('V');
                 break;
             case EchoType.UInt:
-                TextFormatting.WriteNumber(writer, (ulong)prop.UIntValue, writer.FormatProvider);
+                TextFormatting.WriteNumber(writer, (ulong)prop.UIntValue, CultureInfo.InvariantCulture);
                 writer.Write('U');
                 break;
             case EchoType.ULong:
-                TextFormatting.WriteNumber(writer, prop.ULongValue, writer.FormatProvider);
+                TextFormatting.WriteNumber(writer, prop.ULongValue, CultureInfo.InvariantCulture);
                 writer.Write('C');
                 break;
             case EchoType.Float:

@@ -125,6 +125,8 @@ public sealed class EditorPackageHost : IPackageHost
             Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: EditorApplication.Instance?.SceneLoadPending == true);
         }
 
+        if (s_openRestoreSettled && Runtime.Application.IsPlaying) return;
+
         if (DateTime.UtcNow < s_nextCheck || PackageManager.Instance is not { } manager) return;
         s_nextCheck = DateTime.UtcNow.AddSeconds(1);
         // Hashing runs off the main thread; its answer is taken up a second later.
@@ -223,6 +225,11 @@ public sealed class EditorPackageHost : IPackageHost
         }
 
         manager.Reload();
+        if (manager.RefreshBuilds(OperationOrigin.OnOpen) is { } refresh)
+        {
+            refresh.Completion.GetAwaiter().GetResult();
+            manager.Reload();
+        }
         manager.Check();
         List<InstalledPackage> stale = [.. manager.Packages.Where(p => p.State is FolderState.Missing or FolderState.NeedsRestore
             || p.State == FolderState.Modified && !p.Editable)];
@@ -240,23 +247,27 @@ public sealed class EditorPackageHost : IPackageHost
     public bool HasUnsavedEdits(string folder)
         => EditorApplication.Instance != null && SaveManager.UnsavedIn(folder).Count > 0;
 
-    // A plain table for the worker thread, since the registries are not thread safe.
-    public Func<string, (string Importer, int Version)> ImporterLookup()
+    // A plain table for the worker thread, since the registries are not thread safe. Null for an extension whose
+    // importer uses no .meta, which is also every extension without an importer.
+    public Func<string, (string Importer, int Version)?> ImporterLookup()
     {
-        var versions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var table = new Dictionary<string, (string Importer, int Version)>(StringComparer.OrdinalIgnoreCase);
+        var byImporter = new Dictionary<string, (string Importer, int Version)?>(StringComparer.OrdinalIgnoreCase);
+        var table = new Dictionary<string, (string Importer, int Version)?>(StringComparer.OrdinalIgnoreCase);
         foreach (string extension in EditorRegistries.RegisteredImporterExtensions.ToList())
         {
-            string importer = EditorRegistries.GetImporterTypeName(extension);
-            if (!versions.TryGetValue(importer, out int version))
-                versions[importer] = version = EditorRegistries.CreateImporterByName(importer)?.Version ?? 1;
-            table[extension] = (importer, version);
+            string name = EditorRegistries.GetImporterTypeName(extension);
+            if (!byImporter.TryGetValue(name, out (string Importer, int Version)? entry))
+            {
+                Importers.AssetImporter? importer = EditorRegistries.CreateImporterByName(name);
+                byImporter[name] = entry = importer?.UsesMetaFile == false ? null : (name, importer?.Version ?? 1);
+            }
+            table[extension] = entry;
         }
 
         return extension =>
         {
             string key = extension.StartsWith('.') ? extension : "." + extension;
-            return table.TryGetValue(key, out (string Importer, int Version) hit) ? hit : ("DefaultImporter", 1);
+            return table.GetValueOrDefault(key);
         };
     }
 
@@ -329,6 +340,13 @@ public sealed class EditorPackageHost : IPackageHost
                     GUI.Panels.PackageDialogs.Note(paper, $"pkd_changed_file{i}", Theming.EditorIcons.Cube, Theming.EditorTheme.Ink400, changedFiles[i]);
                 if (changedFiles.Count > 8)
                     GUI.Panels.PackageDialogs.Hint(paper, "pkd_changed_more", Loc.Get("pkg.changed_more", new { count = changedFiles.Count - 8 }));
+
+                Origami.Button(paper, "pkd_changed_keep", Loc.Get("pkg.changed_keep"), () => Pick(ChangedFilesChoice.Keep))
+                    .Primary().FullWidth().LeadingIcon(Theming.EditorIcons.PenToSquare).Show();
+                Origami.Button(paper, "pkd_changed_local", Loc.Get("pkg.changed_local"), () => Pick(ChangedFilesChoice.MakeLocalCopy))
+                    .Outline().FullWidth().LeadingIcon(Theming.EditorIcons.CodeFork).Show();
+                Origami.Button(paper, "pkd_changed_discard", Loc.Get("pkg.changed_discard"), () => Pick(ChangedFilesChoice.Discard))
+                    .Danger().Outline().FullWidth().LeadingIcon(Theming.EditorIcons.Trash).Show();
             }, 460);
 
             void Pick(ChangedFilesChoice choice)
@@ -336,9 +354,6 @@ public sealed class EditorPackageHost : IPackageHost
                 Modal.Remove(dialog!);
                 answer.TrySetResult(choice);
             }
-            dialog.Button(Loc.Get("pkg.changed_keep"), () => Pick(ChangedFilesChoice.Keep), OrigamiVariant.Primary);
-            dialog.Button(Loc.Get("pkg.changed_local"), () => Pick(ChangedFilesChoice.MakeLocalCopy));
-            dialog.Button(Loc.Get("pkg.changed_discard"), () => Pick(ChangedFilesChoice.Discard), OrigamiVariant.Danger);
             dialog.Button(Loc.Get("pkg.changed_later"), () => Pick(ChangedFilesChoice.Later));
             dialog.CloseOnEscape = false;
             dialog.OnDismissed = _ => answer.TrySetResult(ChangedFilesChoice.Later);

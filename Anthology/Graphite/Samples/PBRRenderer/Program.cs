@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 
 using Prowl.Graphite.Rendering;
@@ -65,11 +66,11 @@ internal sealed class DemoWindow
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--scene" && i + 1 < args.Length)
-                _startScene = int.Parse(args[++i]) - 1;
+                _startScene = int.Parse(args[++i], CultureInfo.InvariantCulture) - 1;
             else if (args[i] == "--shot" && i + 1 < args.Length)
                 _shotPath = args[++i];
             else if (args[i] == "--hour" && i + 1 < args.Length)
-                _hour = float.Parse(args[++i]);
+                _hour = float.Parse(args[++i], CultureInfo.InvariantCulture);
             else if (args[i] == "--nobloom")
                 _noBloom = true;
             else if (args[i] == "--notonemap")
@@ -91,7 +92,7 @@ internal sealed class DemoWindow
             else if (args[i] == "--contact")
                 _contactShadows = true;
             else if (args[i] == "--displace" && i + 1 < args.Length)
-                _displacementCell = int.Parse(args[++i]);
+                _displacementCell = int.Parse(args[++i], CultureInfo.InvariantCulture);
             else if (args[i] == "--gbuffer" && i + 1 < args.Length)
             {
                 _deferred = true;
@@ -100,13 +101,13 @@ internal sealed class DemoWindow
             else if (args[i] == "--sdf" && i + 1 < args.Length)
                 _sdfView = (int)Enum.Parse<SceneSdfDebugMode>(args[++i], ignoreCase: true);
             else if (args[i] == "--lights" && i + 1 < args.Length)
-                _lightCount = int.Parse(args[++i]);
+                _lightCount = int.Parse(args[++i], CultureInfo.InvariantCulture);
             else if (args[i] == "--range" && i + 1 < args.Length)
                 _lightRange = float.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture);
             else if (args[i] == "--spread")
                 _lightSpread = true;
             else if (args[i] == "--lod" && i + 1 < args.Length)
-                _forcedLod = int.Parse(args[++i]);
+                _forcedLod = int.Parse(args[++i], CultureInfo.InvariantCulture);
             else if (args[i] == "--freeze")
                 _freeze = true;
             else if (args[i] == "--nomeshlets")
@@ -114,11 +115,11 @@ internal sealed class DemoWindow
             else if (args[i] == "--noshadowmeshlets")
                 _noShadowMeshlets = true;
             else if (args[i] == "--frames" && i + 1 < args.Length)
-                _shotFrames = int.Parse(args[++i]);
+                _shotFrames = int.Parse(args[++i], CultureInfo.InvariantCulture);
             else if (args[i] == "--size" && i + 1 < args.Length)
             {
                 string[] parts = args[++i].Split('x');
-                _size = new Vector2D<int>(int.Parse(parts[0]), int.Parse(parts[1]));
+                _size = new Vector2D<int>(int.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture));
             }
             else if (args[i] == "--at" && i + 1 < args.Length)
                 _at = Array.ConvertAll(args[++i].Split(','), s => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture));

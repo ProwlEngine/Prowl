@@ -46,7 +46,7 @@ public sealed class PsdDecoder : DecoderBase
         }
 
         PixelFormat natural = PsdImageReader.NaturalFormat(composite);
-        PixelFormat target = options.TargetPixelFormat ?? natural;
+        PixelFormat target = options.TargetOr(natural);
         if (!PixelConverter.CanConvert(natural, target))
         {
             error = ApertureError.UnsupportedFeature;
@@ -89,7 +89,7 @@ public sealed class PsdDecoder : DecoderBase
             }
 
             if (!PsdImageReader.TryDecode(data, composite, surfaceFormat, surface, surfaceStride,
-                                          options.FlipVertically, out error))
+                                          options.BottomFirst, out error))
                 return false;
 
             if (!direct)

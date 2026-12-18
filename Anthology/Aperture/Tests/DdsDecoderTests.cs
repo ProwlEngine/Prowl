@@ -1,10 +1,14 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Runtime.InteropServices;
+
 namespace Prowl.Aperture.Tests;
 
 /// <summary>
-/// Tests for the <see cref="Decoders.DdsDecoder"/> class.
+/// Tests for the <see cref="Decoders.DdsDecoder"/> class, using the files that
+/// TestFiles/PolyHaven, made from Poly Haven images with DirectXTex. The 8-bit files are all made from
+/// Source.png; the *.texconv.* files are DirectXTex's own decodes of the compressed ones.
 /// </summary>
 public sealed class DdsDecoderTests
 {
@@ -12,20 +16,20 @@ public sealed class DdsDecoderTests
     public void LoadRgbaF16_HasExpectedProperties()
     {
         // Arrange / Act
-        var image = Image.Load(TestFiles.Dds("RgbaF16.dds"));
+        var image = Image.Load(TestFiles.PolyHaven("RgbaF16.dds"));
 
         // Assert
         Assert.Equal(ImageFormat.Dds, image.Format);
         Assert.Single(image.Frames);
-        Assert.Equal(240, image.Width);
-        Assert.Equal(135, image.Height);
+        Assert.Equal(58, image.Width);
+        Assert.Equal(34, image.Height);
         Assert.Equal(PixelFormat.RgbaF16, image.PixelFormat);
         Assert.False(image.IsAnimated);
 
-        // ImageFrame properties
-        Assert.Equal(240, image.RootFrame.Width);
-        Assert.Equal(135, image.RootFrame.Height);
-        Assert.Equal(1920, image.RootFrame.Stride);
+        // RootFrame properties
+        Assert.Equal(58, image.RootFrame.Width);
+        Assert.Equal(34, image.RootFrame.Height);
+        Assert.Equal(464, image.RootFrame.Stride);
         Assert.Equal(PixelFormat.RgbaF16, image.RootFrame.PixelFormat);
         Assert.Equal(0, image.RootFrame.OffsetX);
         Assert.Equal(0, image.RootFrame.OffsetY);
@@ -34,12 +38,12 @@ public sealed class DdsDecoderTests
         Assert.Equal(FrameBlend.Source, image.RootFrame.Blend);
         Assert.Equal(0, image.RootFrame.MipLevel);
         Assert.Equal(0, image.RootFrame.ArraySlice);
-        Assert.Equal(259200, image.RootFrame.ByteLength);
+        Assert.Equal(15776, image.RootFrame.ByteLength);
 
         // ImageInfo properties
         Assert.Equal(ImageFormat.Dds, image.Info.Format);
-        Assert.Equal(240, image.Info.Width);
-        Assert.Equal(135, image.Info.Height);
+        Assert.Equal(58, image.Info.Width);
+        Assert.Equal(34, image.Info.Height);
         Assert.Equal(16, image.Info.BitsPerChannel);
         Assert.Equal(4, image.Info.Channels);
         Assert.True(image.Info.HasAlpha);
@@ -56,52 +60,57 @@ public sealed class DdsDecoderTests
         Assert.Equal(0, image.Info.DisplayWidth);
         Assert.Equal(0, image.Info.DisplayHeight);
         Assert.Equal("A16B16G16R16F", image.Info.Compression);
-        Assert.Equal(240 * 135, image.Info.PixelCount);
+        Assert.Equal(58 * 34, image.Info.PixelCount);
     }
 
     [Fact]
     public void LoadRgbaF16_HasExpectedContent()
     {
-        // Arrange
-        var image = Image.Load(TestFiles.Dds("RgbaF16.dds"));
+        // Arrange / Act
+        var image = Image.Load(TestFiles.PolyHaven("RgbaF16.dds"));
+        ReadOnlySpan<Half> pixels = image.RootFrame.AsSpan<Half>();
 
-        // Act
-        var pixels = image.RootFrame.GetRowAs<Half>(y: 84);
-
-        // Assert
-        Assert.Equal((Half)19.66f, pixels[9 * 4 + 0]);  // R
-        Assert.Equal((Half)19.62f, pixels[9 * 4 + 1]);  // G
-        Assert.Equal((Half)19.62f, pixels[9 * 4 + 2]);  // B
-        Assert.Equal((Half)1f, pixels[9 * 4 + 3]);      // A
+        // Assert: a sunset sky, so some colours are brighter than 1 and alpha is 1 throughout.
+        float brightest = 0;
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            brightest = Math.Max(brightest, (float)pixels[i]);
+            Assert.Equal((Half)1f, pixels[i + 3]);
+        }
+        Assert.True(brightest > 1, $"brightest red {brightest}");
     }
 
     [Fact]
     public void LoadRgbaF16_HandlesConversionToRgba8()
     {
         // Arrange
-        var image = Image.Load(TestFiles.Dds("RgbaF16.dds"), new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8 });
+        var halves = Image.Load(TestFiles.PolyHaven("RgbaF16.dds"));
 
         // Act
-        var pixels = image.RootFrame.GetRow(y: 84);
+        var image = Image.Load(TestFiles.PolyHaven("RgbaF16.dds"), new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8 });
 
-        // Assert
-        Assert.Equal(61, pixels[0]);    // R
-        Assert.Equal(0, pixels[1]);     // G
-        Assert.Equal(0, pixels[2]);     // B
-        Assert.Equal(255, pixels[3]);   // A
+        // Assert: each channel is clamped to [0, 1] and scaled, with no transfer curve applied.
+        ReadOnlySpan<Half> source = halves.RootFrame.AsSpan<Half>();
+        ReadOnlySpan<byte> bytes = image.RootFrame.AsSpan<byte>();
+        Assert.Equal(source.Length, bytes.Length);
+        for (int i = 0; i < source.Length; i++)
+        {
+            int expected = (int)Math.Round(Math.Clamp((float)source[i], 0f, 1f) * 255);
+            Assert.InRange(bytes[i], expected - 1, expected + 1);
+        }
     }
 
     [Fact]
     public void LoadBC6U_HasExpectedProperties()
     {
         // Arrange / Act
-        var image = Image.Load(TestFiles.Dds("BC6U.dds"));
+        var image = Image.Load(TestFiles.PolyHaven("BC6U.dds"));
 
         // Assert
         Assert.Equal(ImageFormat.Dds, image.Format);
         Assert.Single(image.Frames);
-        Assert.Equal(240, image.Width);
-        Assert.Equal(135, image.Height);
+        Assert.Equal(58, image.Width);
+        Assert.Equal(34, image.Height);
         Assert.Equal(PixelFormat.RgbF16, image.PixelFormat);
 
         // ImageInfo properties
@@ -113,32 +122,58 @@ public sealed class DdsDecoderTests
     }
 
     [Fact]
-    public void LoadBC6U_HasExpectedContent()
+    public void LoadBC6U_MatchesDirectXTex()
     {
-        // Arrange
-        var image = Image.Load(TestFiles.Dds("BC6U.dds"));
+        // BC6H decoding is defined exactly, so every half must match DirectXTex's decode.
+        var image = Image.Load(TestFiles.PolyHaven("BC6U.dds"));
+        var reference = Image.Load(TestFiles.PolyHaven("BC6U.texconv.dds"));
+        Assert.Equal(PixelFormat.RgbaF16, reference.PixelFormat);
 
-        // Act
-        var pixels = image.RootFrame.GetRowAs<Half>(y: 84);
+        ReadOnlySpan<Half> rgb = image.RootFrame.AsSpan<Half>();
+        ReadOnlySpan<Half> rgba = reference.RootFrame.AsSpan<Half>();
+        for (int p = 0; p < image.Width * image.Height; p++)
+        {
+            for (int c = 0; c < 3; c++)
+                Assert.Equal(rgba[p * 4 + c], rgb[p * 3 + c]);
+        }
+    }
 
-        // Assert
-        Assert.Equal((Half)19.75f, pixels[9 * 3 + 0]);  // R
-        Assert.Equal((Half)19.62f, pixels[9 * 3 + 1]);  // G
-        Assert.Equal((Half)19.62f, pixels[9 * 3 + 2]);  // B
+    [Fact]
+    public void LoadBC6U_IsCloseToTheUncompressedOriginal()
+    {
+        var image = Image.Load(TestFiles.PolyHaven("BC6U.dds"));
+        var original = Image.Load(TestFiles.PolyHaven("RgbaF16.dds"));
+
+        ReadOnlySpan<Half> rgb = image.RootFrame.AsSpan<Half>();
+        ReadOnlySpan<Half> rgba = original.RootFrame.AsSpan<Half>();
+        double total = 0;
+        double magnitude = 0;
+        for (int p = 0; p < image.Width * image.Height; p++)
+        {
+            for (int c = 0; c < 3; c++)
+            {
+                total += Math.Abs((float)rgb[p * 3 + c] - (float)rgba[p * 4 + c]);
+                magnitude += Math.Abs((float)rgba[p * 4 + c]);
+            }
+        }
+
+        // BC6H is lossy, but a decoder reading the blocks wrongly is far off.
+        Assert.True(total / magnitude < 0.05, $"relative error {total / magnitude:F3}");
     }
 
     [Fact]
     public void LoadRgb8_HasExpectedProperties()
     {
         // Arrange / Act
-        var image = Image.Load(TestFiles.Dds("Rgba8.dds"));
+        var image = Image.Load(TestFiles.PolyHaven("Rgba8.dds"));
 
         // Assert
         Assert.Equal(ImageFormat.Dds, image.Format);
         Assert.Single(image.Frames);
-        Assert.Equal(159, image.Width);
-        Assert.Equal(166, image.Height);
+        Assert.Equal(62, image.Width);
+        Assert.Equal(45, image.Height);
         Assert.Equal(PixelFormat.Rgba8, image.PixelFormat);
+        Assert.Equal(ColorSpace.Srgb, image.ColorSpace);
 
         // ImageInfo properties
         Assert.Equal(8, image.Info.BitsPerChannel);
@@ -149,109 +184,118 @@ public sealed class DdsDecoderTests
     }
 
     [Fact]
-    public void LoadRgb8_HasExpectedContent()
+    public void LoadRgb8_MatchesTheSource()
     {
-        // Arrange
-        var image = Image.Load(TestFiles.Dds("Rgba8.dds"));
+        var image = Image.Load(TestFiles.PolyHaven("Rgba8.dds"));
+        var source = LoadSource();
 
-        // Act
-        var row = image.RootFrame.GetRow(y: 119);
+        Assert.True(image.RootFrame.AsSpan<byte>().SequenceEqual(source.RootFrame.AsSpan<byte>()));
+    }
 
-        // Assert
-        Assert.Equal(0, row[12 * 4 + 0]);   // R
-        Assert.Equal(0, row[12 * 4 + 1]);   // G
-        Assert.Equal(0, row[12 * 4 + 2]);   // B
-        Assert.Equal(0, row[12 * 4 + 3]);   // A
+    [Fact]
+    public void LoadRgba8Mips_HasExpectedProperties()
+    {
+        var image = Image.Load(TestFiles.PolyHaven("Rgba8-mips.dds"), new DecodeOptions { DecodeMipmaps = true });
 
-        Assert.Equal(113, row[26 * 4 + 0]); // R
-        Assert.Equal(88, row[26 * 4 + 1]);  // G
-        Assert.Equal(66, row[26 * 4 + 2]);  // B
-        Assert.Equal(216, row[26 * 4 + 3]); // A
+        Assert.Equal(PixelFormat.Rgba8, image.PixelFormat);
+        Assert.Collection(image.Frames,
+            f => Assert.Equal((62, 45, 0), (f.Width, f.Height, f.MipLevel)),
+            f => Assert.Equal((31, 22, 1), (f.Width, f.Height, f.MipLevel)),
+            f => Assert.Equal((15, 11, 2), (f.Width, f.Height, f.MipLevel)),
+            f => Assert.Equal((7, 5, 3), (f.Width, f.Height, f.MipLevel)),
+            f => Assert.Equal((3, 2, 4), (f.Width, f.Height, f.MipLevel)),
+            f => Assert.Equal((1, 1, 5), (f.Width, f.Height, f.MipLevel)));
 
-        Assert.Equal(254, row[44 * 4 + 0]); // R
-        Assert.Equal(233, row[44 * 4 + 1]); // G
-        Assert.Equal(91, row[44 * 4 + 2]);  // B
-        Assert.Equal(255, row[44 * 4 + 3]); // A
+        Assert.True(image.Info.HasAlpha);
+        Assert.Equal(6, image.Info.MipmapCount);
+        Assert.Equal(6, image.Info.FrameCount);
+    }
+
+    [Fact]
+    public void LoadRgba8Mips_EachLevelIsReadFromTheRightPlace()
+    {
+        var image = Image.Load(TestFiles.PolyHaven("Rgba8-mips.dds"), new DecodeOptions { DecodeMipmaps = true });
+
+        // The top level is the source itself.
+        Assert.True(image.Frames[0].AsSpan<byte>().SequenceEqual(LoadSource().RootFrame.AsSpan<byte>()));
+
+        // The file holds R, G, B, A bytes after its 128-byte header, each level packed straight
+        // after the one before it with no row padding.
+        ReadOnlySpan<byte> stored = File.ReadAllBytes(TestFiles.PolyHaven("Rgba8-mips.dds")).AsSpan(128);
+        int offset = 0;
+        foreach (ImageFrame frame in image.Frames)
+        {
+            int length = frame.Width * frame.Height * 4;
+            Assert.True(frame.AsSpan<byte>().SequenceEqual(stored.Slice(offset, length)), $"level {frame.MipLevel} differs");
+            offset += length;
+        }
+        Assert.Equal(stored.Length, offset);
     }
 
     [Fact]
     public void LoadBC7Mips_HasExpectedProperties()
     {
         // Arrange / Act
-        var image = Image.Load(TestFiles.Dds("BC7-mips.dds"), new DecodeOptions { DecodeMipmaps = true });
+        var image = Image.Load(TestFiles.PolyHaven("BC7-mips.dds"), new DecodeOptions { DecodeMipmaps = true });
 
         // Assert
         Assert.Equal(ImageFormat.Dds, image.Format);
-        Assert.Equal(159, image.Width);
-        Assert.Equal(166, image.Height);
+        Assert.Equal(62, image.Width);
+        Assert.Equal(45, image.Height);
         Assert.Equal(PixelFormat.Rgba8, image.PixelFormat);
 
-        // Frames
-        Assert.Equal(159, image.Frames[0].Width);
-        Assert.Equal(166, image.Frames[0].Height);
-        Assert.Equal(79, image.Frames[1].Width);
-        Assert.Equal(83, image.Frames[1].Height);
-        Assert.Equal(39, image.Frames[2].Width);
-        Assert.Equal(41, image.Frames[2].Height);
-        Assert.Equal(19, image.Frames[3].Width);
-        Assert.Equal(20, image.Frames[3].Height);
-        Assert.Equal(1, image.Frames[7].Width);
-        Assert.Equal(1, image.Frames[7].Height);
+        // Frames: each level halves the last, rounding down.
+        Assert.Collection(image.Frames,
+            f => Assert.Equal((62, 45), (f.Width, f.Height)),
+            f => Assert.Equal((31, 22), (f.Width, f.Height)),
+            f => Assert.Equal((15, 11), (f.Width, f.Height)),
+            f => Assert.Equal((7, 5), (f.Width, f.Height)),
+            f => Assert.Equal((3, 2), (f.Width, f.Height)),
+            f => Assert.Equal((1, 1), (f.Width, f.Height)));
 
         // ImageInfo properties
         Assert.Equal(8, image.Info.BitsPerChannel);
         Assert.Equal(4, image.Info.Channels);
         Assert.True(image.Info.HasAlpha);
         Assert.False(image.Info.IsHdr);
-        Assert.Equal(8, image.Info.MipmapCount);
-        Assert.Equal(8, image.Info.FrameCount);
+        Assert.Equal(6, image.Info.MipmapCount);
+        Assert.Equal(6, image.Info.FrameCount);
         Assert.Equal("BC7", image.Info.Compression);
     }
 
     [Fact]
-    public void LoadBC7Mips_HasExpectedContent()
+    public void LoadBC7Mips_MatchesDirectXTex()
     {
-        // Arrange
-        var image = Image.Load(TestFiles.Dds("BC7-mips.dds"));
+        // BC7 decoding is defined exactly, so every byte must match DirectXTex's decode.
+        var image = Image.Load(TestFiles.PolyHaven("BC7-mips.dds"));
+        var reference = Image.Load(TestFiles.PolyHaven("BC7-mips.texconv.png"));
 
-        // Act
-        var row = image.RootFrame.GetRow(y: 119);
+        Assert.True(image.RootFrame.AsSpan<byte>().SequenceEqual(reference.RootFrame.AsSpan<byte>()));
+    }
 
-        // Assert
-        Assert.Equal(0, row[12 * 4 + 0]);   // R
-        Assert.Equal(0, row[12 * 4 + 1]);   // G
-        Assert.Equal(0, row[12 * 4 + 2]);   // B
-        Assert.Equal(0, row[12 * 4 + 3]);   // A
+    [Fact]
+    public void LoadBC7Mips_KeepsPartialTransparency()
+    {
+        var image = Image.Load(TestFiles.PolyHaven("BC7-mips.dds"));
 
-        Assert.Equal(113, row[26 * 4 + 0]); // R
-        Assert.Equal(77, row[26 * 4 + 1]);  // G
-        Assert.Equal(67, row[26 * 4 + 2]);  // B
-        Assert.Equal(255, row[26 * 4 + 3]); // A
-
-        Assert.Equal(255, row[44 * 4 + 0]); // R
-        Assert.Equal(232, row[44 * 4 + 1]); // G
-        Assert.Equal(91, row[44 * 4 + 2]);  // B
-        Assert.Equal(255, row[44 * 4 + 3]); // A
-
-        // BC7 supports partial transparency.
-        row = image.RootFrame.GetRow(y: 40);
-        Assert.Equal(255, row[43 * 4 + 0]); // R
-        Assert.Equal(253, row[43 * 4 + 1]); // G
-        Assert.Equal(251, row[43 * 4 + 2]);  // B
-        Assert.Equal(113, row[43 * 4 + 3]); // A
+        // The source's alpha ramps from 0 at the left edge to 255 at the right.
+        ReadOnlySpan<byte> row = image.RootFrame.GetRow(20);
+        Assert.Equal(0, row[0 * 4 + 3]);
+        Assert.InRange(row[31 * 4 + 3], 100, 160);
+        Assert.Equal(255, row[61 * 4 + 3]);
     }
 
     [Fact]
     public void LoadBC1_HasExpectedProperties()
     {
         // Arrange / Act
-        var image = Image.Load(TestFiles.Dds("BC1.dds"));
+        var image = Image.Load(TestFiles.PolyHaven("BC1.dds"));
 
         // Assert
         Assert.Equal(ImageFormat.Dds, image.Format);
         Assert.Single(image.Frames);
-        Assert.Equal(159, image.Width);
-        Assert.Equal(166, image.Height);
+        Assert.Equal(62, image.Width);
+        Assert.Equal(45, image.Height);
         Assert.Equal(PixelFormat.Rgba8, image.PixelFormat);
 
         // ImageInfo properties
@@ -265,48 +309,45 @@ public sealed class DdsDecoderTests
     }
 
     [Fact]
-    public void LoadBC1_HasExpectedContent()
+    public void LoadBC1_MatchesDirectXTex()
     {
-        // Arrange
-        var image = Image.Load(TestFiles.Dds("BC1.dds"));
+        var image = Image.Load(TestFiles.PolyHaven("BC1.dds"));
+        var reference = Image.Load(TestFiles.PolyHaven("BC1.texconv.png"));
 
-        // Act
-        var row = image.RootFrame.GetRow(y: 119);
+        ReadOnlySpan<byte> actual = image.RootFrame.AsSpan<byte>();
+        ReadOnlySpan<byte> expected = reference.RootFrame.AsSpan<byte>();
+        Assert.Equal(expected.Length, actual.Length);
 
-        // Assert
-        Assert.Equal(0, row[12 * 4 + 0]);   // R
-        Assert.Equal(0, row[12 * 4 + 1]);   // G
-        Assert.Equal(0, row[12 * 4 + 2]);   // B
-        Assert.Equal(0, row[12 * 4 + 3]);   // A
-
-        Assert.Equal(107, row[26 * 4 + 0]); // R
-        Assert.Equal(77, row[26 * 4 + 1]);  // G
-        Assert.Equal(58, row[26 * 4 + 2]);  // B
-        Assert.Equal(255, row[26 * 4 + 3]); // A
-
-        Assert.Equal(255, row[44 * 4 + 0]); // R
-        Assert.Equal(231, row[44 * 4 + 1]); // G
-        Assert.Equal(90, row[44 * 4 + 2]);  // B
-        Assert.Equal(255, row[44 * 4 + 3]); // A
+        // Decoders may round the two interpolated colours differently, so allow one step.
+        // Alpha is either 0 or 255 and must match exactly.
+        bool sawTransparent = false;
+        for (int i = 0; i < actual.Length; i += 4)
+        {
+            Assert.Equal(expected[i + 3], actual[i + 3]);
+            sawTransparent |= actual[i + 3] == 0;
+            for (int c = 0; c < 3; c++)
+                Assert.InRange(actual[i + c], expected[i + c] - 1, expected[i + c] + 1);
+        }
+        Assert.True(sawTransparent);
     }
 
     [Fact]
     public void LoadArray_HasExpectedProperties()
     {
         // Arrange / Act
-        var image = Image.Load(TestFiles.Dds("Array.dds"), new DecodeOptions { DecodeAllFrames = true });
+        var image = Image.Load(TestFiles.PolyHaven("Array.dds"), new DecodeOptions { DecodeAllFrames = true });
 
         // Assert
         Assert.Equal(ImageFormat.Dds, image.Format);
         Assert.Equal(62, image.Width);
-        Assert.Equal(103, image.Height);
+        Assert.Equal(45, image.Height);
         Assert.Equal(PixelFormat.Rgba8, image.PixelFormat);
 
         // The DDS file has 3 array images.
         Assert.Collection(image.Frames,
-            f => Assert.Equal(62, f.Width),
-            f => Assert.Equal(62, f.Width),
-            f => Assert.Equal(62, f.Width));
+            f => Assert.Equal((62, 45, 0), (f.Width, f.Height, f.ArraySlice)),
+            f => Assert.Equal((62, 45, 1), (f.Width, f.Height, f.ArraySlice)),
+            f => Assert.Equal((62, 45, 2), (f.Width, f.Height, f.ArraySlice)));
 
         // ImageInfo properties
         Assert.Equal(8, image.Info.BitsPerChannel);
@@ -316,5 +357,32 @@ public sealed class DdsDecoderTests
         Assert.Equal(1, image.Info.MipmapCount);
         Assert.Equal(3, image.Info.FrameCount);
         Assert.Equal("R8G8B8A8", image.Info.Compression);
+    }
+
+    [Fact]
+    public void LoadArray_SlicesAreTheSourceWithItsChannelsRotated()
+    {
+        var image = Image.Load(TestFiles.PolyHaven("Array.dds"), new DecodeOptions { DecodeAllFrames = true });
+        ReadOnlySpan<byte> source = LoadSource().RootFrame.AsSpan<byte>();
+
+        // Slice 0 is the source; slice 1 is its BRGA swizzle; slice 2 its GBRA swizzle.
+        int[][] swizzles = [[0, 1, 2, 3], [2, 0, 1, 3], [1, 2, 0, 3]];
+        for (int s = 0; s < 3; s++)
+        {
+            ReadOnlySpan<byte> slice = image.Frames[s].AsSpan<byte>();
+            for (int i = 0; i < source.Length; i += 4)
+            {
+                for (int c = 0; c < 4; c++)
+                    Assert.Equal(source[i + swizzles[s][c]], slice[i + c]);
+            }
+        }
+    }
+
+    /// <summary>Loads the PNG that every 8-bit file was made from.</summary>
+    private static Image LoadSource()
+    {
+        var source = Image.Load(TestFiles.PolyHaven("Source.png"));
+        Assert.Equal(PixelFormat.Rgba8, source.PixelFormat);
+        return source;
     }
 }

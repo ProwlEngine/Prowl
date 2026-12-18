@@ -32,8 +32,8 @@ namespace Prowl.Editor.GUI.Panels;
 /// </summary>
 public class FrameStatsPanel : DockPanel
 {
-    [MenuItem("Window/Debug/Frame Stats", priority: 100)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<FrameStatsPanel>();
+    [MenuItem("Window/Debug/Frame Stats", priority: 100, Separator = true)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<FrameStatsPanel>();
 
     public override string Title => Loc.Get("panel.frame_stats");
     public override string Icon => EditorIcons.ChartColumn;
@@ -493,8 +493,8 @@ public class FrameStatsPanel : DockPanel
         canvas.DrawText(Loc.Get("frame_stats.readout", new
         {
             frames = readout.Frames,
-            avg = readout.AvgFrameMs.ToString("0.00"),
-            peak = readout.PeakMs.ToString("0.00"),
+            avg = readout.AvgFrameMs.ToString("0.00", CultureInfo.CurrentCulture),
+            peak = readout.PeakMs.ToString("0.00", CultureInfo.CurrentCulture),
         }), x + 6, y + 4, EditorTheme.Ink500, EditorTheme.FontSizeSmall, EditorTheme.FontMono ?? font);
         // A capture that cannot replay is drawn again next frame.
         _readoutKey = canvas.EndSnapshot() ? key : default;
@@ -923,7 +923,7 @@ public class FrameStatsPanel : DockPanel
             Value(0, text.Now.Format(nowMs, Ms));
             Value(1, text.Avg.Format(row.AvgMs, Ms));
             Value(2, text.Max.Format(group ? totals.TreeMaxMs[i] : totals.MaxMs[i], Ms));
-            Value(3, text.Calls.Format(calls, static v => v.ToString("0.#")));
+            Value(3, text.Calls.Format(calls, static v => v.ToString("0.#", CultureInfo.CurrentCulture)));
             Value(4, text.Share.Format(share, static v => $"{v:0.0}%"));
 
             void Value(int k, string value) => canvas.DrawText(value, x + ValueRight(w, k), mid, valueInk, fs, mono, 0, new Float2(1, 0.5f));

@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -216,7 +217,7 @@ internal static class Presets
         var tabs = Build.Frame("Tabs").Auto(LayoutType.Row, 8).Hug().Set(P.Wrap, true).Var("tab", VarType.Number, 0f, 0, Math.Max(1, labels.Length - 1));
         for (int i = 0; i < labels.Length; i++)
         {
-            string index = i.ToString();
+            string index = i.ToString(CultureInfo.InvariantCulture);
             tabs.Add(Build.Text(labels[i], labels[i], 18, s_muted, "Geist Medium").Pad(18, 10).Radius(20)
                 .Set(P.Interactable, true).Fill(new Color(1, 1, 1, 0f))
                 .Do(InteractionAction.SetVariable, "tab", index)
@@ -232,7 +233,7 @@ internal static class Presets
             .Auto(LayoutType.Column, 0, LayoutAlignment.Start).Pad(8, 6)
             .On(UiState.Hovered, P.BackgroundColor, new Color(1, 1, 1, 0.12f)).Transition(0.1f)
             .At("Phone", P.Width, UnitValue.Pixels(96)).At("Phone", P.Height, UnitValue.Pixels(96))
-            .With(Build.Text("Key", index.ToString(), 14, new Color(1, 1, 1, 0.6f), "JetBrainsMono"));
+            .With(Build.Text("Key", index.ToString(CultureInfo.InvariantCulture), 14, new Color(1, 1, 1, 0.6f), "JetBrainsMono"));
 
     #endregion
 }

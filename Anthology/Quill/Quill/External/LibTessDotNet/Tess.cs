@@ -38,6 +38,7 @@
 
 using System;
 using System.Diagnostics;
+using System.Globalization;
 
 using Real = System.Single;
 
@@ -75,7 +76,7 @@ namespace Prowl.Quill.External
 
             public override string ToString()
             {
-                return string.Format("{0}, {1}", Position, Data);
+                return string.Format(CultureInfo.InvariantCulture, "{0}, {1}", Position, Data);
             }
         }
 
@@ -98,9 +99,9 @@ namespace Prowl.Quill.External
 
             private CombineCallback _combineCallback;
 
-            private ContourVertex[] _vertices;
+            private readonly GeometryBuffer<ContourVertex> _vertices = new();
             private int _vertexCount;
-            private int[] _elements;
+            private readonly GeometryBuffer<int> _elements = new();
             private int _elementCount;
 
             public Vec3 Normal { get { return _normal; } set { _normal = value; } }
@@ -123,10 +124,10 @@ namespace Prowl.Quill.External
             /// </summary>
             public bool UsePooling = false;
 
-            public ContourVertex[] Vertices { get { return _vertices; } }
+            public Span<ContourVertex> Vertices { get { return _vertices.AsSpan(); } }
             public int VertexCount { get { return _vertexCount; } }
 
-            public int[] Elements { get { return _elements; } }
+            public Span<int> Elements { get { return _elements.AsSpan(); } }
             public int ElementCount { get { return _elementCount; } }
 
             public Tess()
@@ -137,9 +138,7 @@ namespace Prowl.Quill.External
                 _windingRule = WindingRule.EvenOdd;
                 _mesh = null;
 
-                _vertices = null;
                 _vertexCount = 0;
-                _elements = null;
                 _elementCount = 0;
             }
 
@@ -509,10 +508,13 @@ namespace Prowl.Quill.External
                 _elementCount = maxFaceCount;
                 if (elementType == ElementType.ConnectedPolygons)
                     maxFaceCount *= 2;
-                _elements = new int[maxFaceCount * polySize];
+
+                _elements.SetCount(maxFaceCount * polySize);
+                var elements = Elements; ;
 
                 _vertexCount = maxVertexCount;
-                _vertices = new ContourVertex[_vertexCount];
+                _vertices.SetCount(_vertexCount);
+                var vertices = Vertices;
 
                 // Output vertices.
                 for (v = _mesh._vHead._next; v != _mesh._vHead; v = v._next)
@@ -520,8 +522,8 @@ namespace Prowl.Quill.External
                     if (v._n != MeshUtils.Undef)
                     {
                         // Store coordinate
-                        _vertices[v._n].Position = v._coords;
-                        _vertices[v._n].Data = v._data;
+                        Vertices[v._n].Position = v._coords;
+                        Vertices[v._n].Data = v._data;
                     }
                 }
 
@@ -546,14 +548,14 @@ namespace Prowl.Quill.External
                     do
                     {
                         v = edge._org;
-                        _elements[elementIndex++] = v._n;
+                        elements[elementIndex++] = v._n;
                         faceVerts++;
                         edge = edge._lnext;
                     } while (edge != f._anEdge);
                     // Fill unused.
                     for (i = faceVerts; i < polySize; ++i)
                     {
-                        _elements[elementIndex++] = MeshUtils.Undef;
+                        elements[elementIndex++] = MeshUtils.Undef;
                     }
 
                     // Store polygon connectivity
@@ -562,17 +564,18 @@ namespace Prowl.Quill.External
                         edge = f._anEdge;
                         do
                         {
-                            _elements[elementIndex++] = GetNeighbourFace(edge);
+                            elements[elementIndex++] = GetNeighbourFace(edge);
                             edge = edge._lnext;
                         } while (edge != f._anEdge);
                         // Fill unused.
                         for (i = faceVerts; i < polySize; ++i)
                         {
-                            _elements[elementIndex++] = MeshUtils.Undef;
+                            elements[elementIndex++] = MeshUtils.Undef;
                         }
                     }
                 }
             }
+
 
             private void OutputContours()
             {
@@ -599,8 +602,11 @@ namespace Prowl.Quill.External
                     ++_elementCount;
                 }
 
-                _elements = new int[_elementCount * 2];
-                _vertices = new ContourVertex[_vertexCount];
+                _elements.SetCount(_elementCount * 2);
+                var elements = Elements;
+
+                _vertices.SetCount(_vertexCount);
+                var vertices = Vertices;
 
                 int vertIndex = 0;
                 int elementIndex = 0;
@@ -615,21 +621,21 @@ namespace Prowl.Quill.External
                     start = edge = f._anEdge;
                     do
                     {
-                        _vertices[vertIndex].Position = edge._org._coords;
-                        _vertices[vertIndex].Data = edge._org._data;
+                        vertices[vertIndex].Position = edge._org._coords;
+                        vertices[vertIndex].Data = edge._org._data;
                         ++vertIndex;
                         ++vertCount;
                         edge = edge._lnext;
                     } while (edge != start);
 
-                    _elements[elementIndex++] = startVert;
-                    _elements[elementIndex++] = vertCount;
+                    elements[elementIndex++] = startVert;
+                    elements[elementIndex++] = vertCount;
 
                     startVert += vertCount;
                 }
             }
 
-            private static Real SignedArea(ContourVertex[] vertices)
+            private static Real SignedArea(Span<ContourVertex> vertices)
             {
                 Real area = 0.0f;
 
@@ -645,16 +651,18 @@ namespace Prowl.Quill.External
                 return 0.5f * area;
             }
 
-            public void AddContour(ContourVertex[] vertices)
+            public void AddContour(Span<ContourVertex> vertices)
             {
                 AddContour(vertices, ContourOrientation.Original);
             }
 
-            public void AddContour(ContourVertex[] vertices, ContourOrientation forceOrientation)
+            public void AddContour(Span<ContourVertex> vertices, ContourOrientation forceOrientation)
             {
                 if (_mesh == null)
                 {
-                    _mesh = new Mesh();
+                    _mesh = UsePooling ? Mesh.Create() : new();
+                    if (!_mesh.IsInitialized)
+                        _mesh.Initialize();
                 }
 
                 bool reverse = false;
@@ -702,8 +710,8 @@ namespace Prowl.Quill.External
             public void Tessellate(WindingRule windingRule, ElementType elementType, int polySize, CombineCallback combineCallback)
             {
                 _normal = Vec3.Zero;
-                _vertices = null;
-                _elements = null;
+                _vertices.Clear();
+                _elements.Clear();
 
                 _windingRule = windingRule;
                 _combineCallback = combineCallback;

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Reflection;
 using System.Text.RegularExpressions;
 
@@ -280,7 +281,7 @@ public static partial class Loc
         string raw = Resolve($"{key}.{category}", locale);
         // Merge count into args via reflection
         Dictionary<string, string> dict = ObjectToDict(args);
-        dict["count"] = count.ToString();
+        dict["count"] = count.ToString(CultureInfo.CurrentCulture);
         return Interpolate(raw, dict);
     }
 

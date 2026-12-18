@@ -99,6 +99,124 @@ public class FailureIsolation_Tests
         Assert.Same(back.First!.Payload, back.Second);
     }
 
+    public class ThrowsInDeserialize : ISerializable
+    {
+        public int Value;
+
+        public void Serialize(ref EchoObject compound, SerializationContext ctx) => compound.Add("Value", new EchoObject(Value));
+
+        public void Deserialize(EchoObject value, SerializationContext ctx)
+        {
+            Value = value.Get("Value")!.IntValue;
+            throw new InvalidOperationException("deserialize");
+        }
+    }
+
+    public class DeserializeHolder
+    {
+        public ThrowsInDeserialize? First;
+        public Payload? Second;
+    }
+
+    [Fact]
+    public void ThrowingDeserialize_IsReported_AndKeepsWhatItRead()
+    {
+        EchoObject echo = Serializer.Serialize(new DeserializeHolder { First = new ThrowsInDeserialize { Value = 7 }, Second = new Payload { Text = "b" } });
+        var context = new SerializationContext();
+
+        var back = Serializer.Deserialize<DeserializeHolder>(echo, context)!;
+
+        SerializationError error = Assert.Single(context.Errors);
+        Assert.Equal(SerializationErrorKind.Custom, error.Kind);
+        Assert.Same(back.First, error.Target);
+        Assert.Equal("deserialize", error.Exception!.Message);
+        Assert.Equal(7, back.First!.Value);
+        Assert.Equal("b", back.Second!.Text);
+    }
+
+    [Fact]
+    public void ThrowingDeserialize_IntoAnExistingObject_IsReported()
+    {
+        EchoObject echo = Serializer.Serialize(new ThrowsInDeserialize { Value = 7 });
+        var target = new ThrowsInDeserialize();
+        var context = new SerializationContext();
+
+        Serializer.DeserializeInto(echo, target, context);
+
+        SerializationError error = Assert.Single(context.Errors);
+        Assert.Equal(SerializationErrorKind.Custom, error.Kind);
+        Assert.Same(target, error.Target);
+    }
+
+    [Fact]
+    public void ThrowingOnBeforeSerialize_IsReported()
+    {
+        var value = new ThrowsBeforeSerialize();
+        var context = new SerializationContext();
+
+        Serializer.Serialize(typeof(ThrowsBeforeSerialize), value, context);
+
+        SerializationError error = Assert.Single(context.Errors);
+        Assert.Equal(SerializationErrorKind.Callback, error.Kind);
+        Assert.Same(value, error.Target);
+        Assert.Equal("before", error.Exception!.Message);
+    }
+
+    [Fact]
+    public void ThrowingOnAfterDeserialize_IsReportedAsACallbackError()
+    {
+        EchoObject echo = Serializer.Serialize(new ThrowsAfterDeserialize { Value = 3 });
+        var context = new SerializationContext();
+
+        var back = Serializer.Deserialize<ThrowsAfterDeserialize>(echo, context)!;
+
+        SerializationError error = Assert.Single(context.Errors);
+        Assert.Equal(SerializationErrorKind.Callback, error.Kind);
+        Assert.Same(back, error.Target);
+    }
+
+    public class TwoFields
+    {
+        public int Kept;
+        public bool Flag;
+    }
+
+    [Fact]
+    public void AnUnreadableField_IsReportedAsAFieldError_AndTheRestIsRead()
+    {
+        EchoObject echo = Serializer.Serialize(new TwoFields { Kept = 5, Flag = true });
+        echo["Flag"] = new EchoObject("not a bool");
+        var context = new SerializationContext();
+
+        var back = Serializer.Deserialize<TwoFields>(echo, context)!;
+
+        SerializationError error = Assert.Single(context.Errors);
+        Assert.Equal(SerializationErrorKind.Field, error.Kind);
+        Assert.Same(back, error.Target);
+        Assert.Equal(5, back.Kept);
+        Assert.False(back.Flag);
+    }
+
+    public class ThrowingCondition
+    {
+        [SerializeIf(nameof(Check))] public int Value = 1;
+        public bool Check() => throw new InvalidOperationException("condition");
+    }
+
+    [Fact]
+    public void AThrowingSerializeIfCondition_IsReportedAsAFieldError_AndTheFieldIsWritten()
+    {
+        var value = new ThrowingCondition();
+        var context = new SerializationContext();
+
+        EchoObject echo = Serializer.Serialize(typeof(ThrowingCondition), value, context);
+
+        SerializationError error = Assert.Single(context.Errors);
+        Assert.Equal(SerializationErrorKind.Field, error.Kind);
+        Assert.Same(value, error.Target);
+        Assert.NotNull(echo.Get("Value"));
+    }
+
     [Fact]
     public void ThrowingOnAfterDeserialize_KeepsTheObjectAndItsSiblings()
     {

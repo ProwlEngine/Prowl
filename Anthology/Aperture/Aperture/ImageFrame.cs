@@ -45,6 +45,15 @@ public sealed class ImageFrame
     /// <summary>Layout of the pixel data.</summary>
     public PixelFormat PixelFormat { get; }
 
+    /// <summary>What the colour values mean, <see cref="ColorSpace.Unspecified"/> when the source does not say.</summary>
+    public ColorSpace ColorSpace { get; internal set; }
+
+    /// <summary>How colour relates to alpha, <see cref="AlphaMode.Unspecified"/> when the source does not say.</summary>
+    public AlphaMode Alpha { get; internal set; }
+
+    /// <summary>Which row of the picture <see cref="Pixels"/> stores first.</summary>
+    public RowOrder RowOrder { get; internal set; }
+
     /// <summary>Left edge of this frame on the parent canvas.</summary>
     public int OffsetX { get; init; }
 
@@ -70,7 +79,7 @@ public sealed class ImageFrame
     public int ByteLength => _length;
 
     /// <summary>
-    /// The pixel data, top row first. Valid only until the owning <see cref="Image"/> is disposed.
+    /// The pixel data, in the order <see cref="RowOrder"/> gives. Valid only until the owning <see cref="Image"/> is disposed.
     /// </summary>
     public Span<byte> Pixels
     {

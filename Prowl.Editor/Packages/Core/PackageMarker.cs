@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 
 namespace Prowl.Editor.Packages;
 
-internal sealed record PackageMarker(bool Locked, string Spec, string? Pin, string Resolved, int Converter, string? ContentHash)
+internal sealed record PackageMarker(bool Locked, string Spec, string? Pin, string Resolved, int Converter, string? ContentHash, string? Build = null)
 {
     public static PackageMarker? Read(string folder)
     {
@@ -22,7 +22,8 @@ internal sealed record PackageMarker(bool Locked, string Spec, string? Pin, stri
                 json["pin"]?.GetValue<string>(),
                 json["resolved"]?.GetValue<string>() ?? "",
                 json["converter"]?.GetValue<int>() ?? 1,
-                json["contentHash"]?.GetValue<string>());
+                json["contentHash"]?.GetValue<string>(),
+                json["build"]?.GetValue<string>());
         }
         catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or InvalidOperationException or FormatException)
         {
@@ -32,6 +33,16 @@ internal sealed record PackageMarker(bool Locked, string Spec, string? Pin, stri
 
     public bool Matches(PackageLockEntry entry, int converter)
         => Spec == entry.Spec && Pin == entry.Pin && Resolved == entry.Resolved && Converter == entry.Converter && entry.Converter == converter;
+
+    /// <summary>For dlls replaced in place: the folder now hashes as <paramref name="contentHash"/>.</summary>
+    public static void SetBuild(string folder, string build, string contentHash)
+    {
+        string path = Path.Combine(folder, FolderLock.FileName);
+        JsonObject json = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        json["build"] = build;
+        json["contentHash"] = contentHash;
+        PackageJson.WriteAtomic(path, json.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    }
 
     public static void SetPin(string folder, string? pin)
     {

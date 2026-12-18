@@ -9,6 +9,7 @@ using System.Linq;
 using System.Text;
 
 using Prowl.Aperture;
+using Prowl.Aperture.Processing;
 using Prowl.Editor.Core;
 using Prowl.Editor.Importers;
 using Prowl.Runtime;
@@ -223,10 +224,25 @@ public static class GameIcon
     {
         if (sizes.Count == 0) return [];
 
-        byte[] largest = TextureProcessing.Resize(source.Pixels, source.Width, source.Height, sizes[0], sizes[0], srgb: true);
+        byte[] largest = Resize(source.Pixels, source.Width, source.Height, sizes[0]);
         return [.. sizes.Select(size => new IconImage(size, sizes[0] % size == 0
-            ? TextureProcessing.Resize(largest, sizes[0], sizes[0], size, size, srgb: true)
-            : TextureProcessing.Resize(source.Pixels, source.Width, source.Height, size, size, srgb: true)))];
+            ? Resize(largest, sizes[0], sizes[0], size)
+            : Resize(source.Pixels, source.Width, source.Height, size)))];
+    }
+
+    /// <summary>Resamples sRGB RGBA8 pixels with straight alpha to a square of the given size; that size comes back as it is.</summary>
+    private static byte[] Resize(byte[] pixels, int width, int height, int size)
+    {
+        if (width == size && height == size) return pixels;
+
+        using Aperture.Image image = Aperture.Image.FromPixels(pixels, width, height, PixelFormat.Rgba8,
+            colorSpace: ColorSpace.Srgb, alpha: AlphaMode.Straight);
+        using Aperture.Image resized = ImageProcessor.Run(image,
+            [new ResizeOperation { Width = size, Height = size }, new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 }]);
+
+        byte[] result = new byte[size * size * 4];
+        resized.RootFrame.CopyTo(result, size * 4);
+        return result;
     }
 
     private static byte[] ToPng(IconImage image)

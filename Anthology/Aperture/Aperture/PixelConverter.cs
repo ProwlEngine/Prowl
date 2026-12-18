@@ -49,6 +49,88 @@ public static class PixelConverter
             ConvertWide(source, sourceFormat, destination, destinationFormat, width, sourceWide, destinationWide);
     }
 
+    /// <summary>
+    /// Converts one row between layouts and colour spaces. Where both colour spaces are known and
+    /// differ, the colour channels go through the sRGB curve on the way, decoding it into
+    /// <see cref="ColorSpace.LinearSrgb"/> or encoding it into <see cref="ColorSpace.Srgb"/>.
+    /// Alpha is never curved. Where either side is <see cref="ColorSpace.Unspecified"/>, or both
+    /// are the same, the values are carried across as
+    /// <see cref="ConvertRow(ReadOnlySpan{byte}, PixelFormat, Span{byte}, PixelFormat, int)"/> does.
+    /// </summary>
+    /// <param name="source">The source pixels, at least <paramref name="width"/> of them.</param>
+    /// <param name="sourceFormat">Layout of <paramref name="source"/>.</param>
+    /// <param name="sourceColorSpace">What the values in <paramref name="source"/> mean.</param>
+    /// <param name="destination">Where to write, with room for <paramref name="width"/> pixels.</param>
+    /// <param name="destinationFormat">Layout of <paramref name="destination"/>.</param>
+    /// <param name="destinationColorSpace">What the values written to <paramref name="destination"/> should mean.</param>
+    /// <param name="width">Number of pixels to convert.</param>
+    public static void ConvertRow(ReadOnlySpan<byte> source, PixelFormat sourceFormat, ColorSpace sourceColorSpace,
+                                  Span<byte> destination, PixelFormat destinationFormat,
+                                  ColorSpace destinationColorSpace, int width)
+    {
+        if (sourceColorSpace == destinationColorSpace ||
+            sourceColorSpace == ColorSpace.Unspecified || destinationColorSpace == ColorSpace.Unspecified)
+        {
+            ConvertRow(source, sourceFormat, destination, destinationFormat, width);
+            return;
+        }
+
+        ConvertWithCurve(source, sourceFormat, destination, destinationFormat, width,
+                         toLinear: destinationColorSpace == ColorSpace.LinearSrgb);
+    }
+
+    /// <summary>Converts a row, decoding or encoding the sRGB curve on the colour channels.</summary>
+    private static void ConvertWithCurve(ReadOnlySpan<byte> source, PixelFormat sourceFormat,
+                                         Span<byte> destination, PixelFormat destinationFormat,
+                                         int width, bool toLinear)
+    {
+        int sourceChannels = sourceFormat.ChannelCount();
+        int destinationChannels = destinationFormat.ChannelCount();
+        bool sourceHasAlpha = sourceFormat.HasAlpha();
+        bool destinationHasAlpha = destinationFormat.HasAlpha();
+        int sourceColour = sourceHasAlpha ? sourceChannels - 1 : sourceChannels;
+        int destinationColour = destinationHasAlpha ? destinationChannels - 1 : destinationChannels;
+
+        // Bytes are where the curve costs most and where it is cheapest to avoid: a byte has only
+        // 256 linear values, and only 255 thresholds separate the bytes a linear value can round to.
+        bool tableIn = toLinear && sourceFormat.BytesPerChannel() == 1;
+        bool searchOut = !toLinear && destinationFormat.BytesPerChannel() == 1;
+        ReadOnlySpan<float> decode = SrgbCurve.ByteToLinear;
+
+        for (int x = 0; x < width; x++)
+        {
+            int from = x * sourceChannels;
+            int to = x * destinationChannels;
+
+            for (int c = 0; c < destinationColour; c++)
+            {
+                int channel = destinationColour == sourceColour ? c
+                    : sourceColour == 1 ? 0
+                    : Math.Min(c, sourceColour - 1);
+
+                if (tableIn)
+                {
+                    Write(destination, destinationFormat, to + c, decode[source[from + channel]]);
+                    continue;
+                }
+
+                float value = Read(source, sourceFormat, from + channel);
+                if (toLinear)
+                    Write(destination, destinationFormat, to + c, SrgbCurve.ToLinear(value));
+                else if (searchOut)
+                    destination[to + c] = SrgbCurve.LinearToByte(value);
+                else
+                    Write(destination, destinationFormat, to + c, SrgbCurve.ToSrgb(value));
+            }
+
+            if (destinationHasAlpha)
+            {
+                float alpha = sourceHasAlpha ? Read(source, sourceFormat, from + sourceColour) : 1f;
+                Write(destination, destinationFormat, to + destinationColour, alpha);
+            }
+        }
+    }
+
     private static void ConvertNarrow(ReadOnlySpan<byte> source, PixelFormat sourceFormat,
                                       Span<byte> destination, PixelFormat destinationFormat, int width)
     {

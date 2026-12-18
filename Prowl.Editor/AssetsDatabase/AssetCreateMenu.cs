@@ -47,6 +47,9 @@ public static class AssetCreateMenu
         return false;
     }
 
+    [MenuItem("Assets/Create/Empty Prefab", priority: 102, Icon = EditorIcons.Box, Separator = true)]
+    static void CreateEmptyPrefab() => CreateAssetTask.Begin(GetCurrentFolder(), "EmptyPrefab", ".prefab", WriteEmptyPrefab);
+
     [MenuItem("Assets/Create/Shader", priority: 1000, Icon = EditorIcons.WandMagicSparkles, Separator = true)]
     static void CreateShaderItem() => CreateAssetTask.Begin(GetCurrentFolder(), "New Shader", ".shader", WriteShader);
 
@@ -78,10 +81,15 @@ public static class AssetCreateMenu
         return true;
     };
 
+    private static bool WriteEmptyPrefab(string path, string name) 
+    {
+        var empty = new GameObject() { Name = name };
+        return CreatePrefabIn(empty, Path.GetDirectoryName(path));
+    }
+
     private static bool WriteFolder(string path, string _)
     {
         Directory.CreateDirectory(path);
-        MetaFile.EnsureMeta(path, "DefaultImporter");
         return true;
     }
 
@@ -152,7 +160,7 @@ public static class AssetCreateMenu
     public static string FindUniqueName(string folder, string baseName, string ext)
         => Utils.UniqueNames.ForFile(folder, baseName, ext);
 
-    /// <summary> Creates a new folder in the project at the given relative path, with a unique name and a DefaultImporter meta file. Returns the relative path of the created folder, or null if the parent folder does not exist. </summary>
+    /// <summary> Creates a new folder in the project at the given relative path, with a unique name. Returns the relative path of the created folder, or null if the parent folder does not exist. </summary>
     public static string? CreateFolder(string relativeFolder) => CreateNow(relativeFolder, "New Folder", "", WriteFolder);
 
     /// <summary> Creates a new assembly definition file in the project at the given relative path, with a unique name. Returns the relative path of the created file, or null if the parent folder does not exist. </summary>

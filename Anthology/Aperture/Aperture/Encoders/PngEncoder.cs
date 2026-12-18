@@ -114,9 +114,15 @@ internal sealed class PngEncoder : IImageEncoder
             {
                 Array.Clear(previous, 0, rowBytes);
 
+                // PNG stores the top row first, so a frame held bottom first is read backwards.
+                // The obsolete FlipVertically option flips the result once more.
+#pragma warning disable CS0618
+                bool reverse = (frame.RowOrder == RowOrder.BottomFirst) != options.FlipVertically;
+#pragma warning restore CS0618
+
                 for (int y = 0; y < frame.Height; y++)
                 {
-                    int from = options.FlipVertically ? frame.Height - 1 - y : y;
+                    int from = reverse ? frame.Height - 1 - y : y;
                     frame.GetRow(from)[..rowBytes].CopyTo(current);
 
                     // Sixteen bit samples are written most significant byte first whatever the

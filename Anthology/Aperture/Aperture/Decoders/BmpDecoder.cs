@@ -40,7 +40,7 @@ public sealed class BmpDecoder : DecoderBase
         }
 
         PixelFormat natural = info.PreferredPixelFormat;
-        PixelFormat target = options.TargetPixelFormat ?? natural;
+        PixelFormat target = options.TargetOr(natural);
         if (!PixelConverter.CanConvert(natural, target))
         {
             error = ApertureError.UnsupportedFeature;
@@ -88,7 +88,7 @@ public sealed class BmpDecoder : DecoderBase
             }
 
             if (!BmpImageReader.TryDecode(data, header, surfaceChannels, surface, surfaceStride,
-                                          options.FlipVertically, out error))
+                                          options.BottomFirst, out error))
                 return false;
 
             if (!direct)

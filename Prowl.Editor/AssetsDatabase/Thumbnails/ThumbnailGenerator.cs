@@ -4,7 +4,7 @@ using System.IO;
 using System.Threading.Tasks;
 
 using Prowl.Aperture;
-using Prowl.Aperture.Utilities;
+using Prowl.Aperture.Processing;
 using Prowl.Editor.GUI;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
@@ -349,17 +349,44 @@ public static class ThumbnailGenerator
     //  Generators all produce ThumbnailSize x ThumbnailSize premultiplied RGBA, top-down
     // ================================================================
 
-    /// <summary>Decodes an image file, premultiplies it, and scales it to fit a transparent thumbnail square.</summary>
+    /// <summary>Decodes an image file, scales it to fit a transparent thumbnail square, and premultiplies it.</summary>
     internal static Image GenerateForTextureFile(string filePath)
     {
-        using Image image = Image.Load(filePath,
-            new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8 });
+        // A file that says nothing of its colour is taken as sRGB, as most are. Alpha decodes straight, as the resize
+        // below needs.
+        ImageInfo info = Image.Identify(filePath);
+        using Image image = Image.Load(filePath, new DecodeOptions
+        {
+            ColorSpace = info.ColorSpace == ColorSpace.Unspecified ? ColorSpace.Srgb : ColorSpace.Unspecified,
+        });
 
-        // Premultiplied before scaling, so the colour of transparent pixels doesn't bleed into the edges.
-        Premultiply(image.RootFrame);
+        // Only the first picture is shown, so an animated image, an array or a multi-entry icon still gets one.
+        ImageFrame source = image.RootFrame;
+        int size = ThumbnailSize;
+        double scale = Math.Min((double)size / source.Width, (double)size / source.Height);
+        int width = Math.Clamp((int)Math.Round(source.Width * scale), 1, size);
+        int height = Math.Clamp((int)Math.Round(source.Height * scale), 1, size);
 
-        // Scaled to fit, then centred on a square of transparent padding.
-        return ImageResize.FitAndPad(image, ThumbnailSize, ThumbnailSize, stackalloc byte[] { 0, 0, 0, 0 });
+        // Resizing weights colour by straight alpha, so the colour of transparent pixels doesn't bleed into the edges.
+        using Image fitted = ImageProcessor.Run(source,
+        [
+            new ConvertColorSpaceOperation { ColorSpace = ColorSpace.Srgb },
+            new ResizeOperation { Width = width, Height = height, Filter = ResizeFilter.Box },
+            new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 },
+        ]);
+        Premultiply(fitted.RootFrame);
+
+        return CentredOnSquare(fitted.RootFrame, size);
+    }
+
+    /// <summary>Centres RGBA8 pixels on a transparent square of the given size, which they fit inside.</summary>
+    private static Image CentredOnSquare(ImageFrame frame, int size)
+    {
+        byte[] pixels = new byte[size * size * 4];
+        int left = (size - frame.Width) / 2, top = (size - frame.Height) / 2;
+        for (int y = 0; y < frame.Height; y++)
+            frame.GetRow(y)[..(frame.Width * 4)].CopyTo(pixels.AsSpan((((top + y) * size) + left) * 4));
+        return Image.FromPixels(pixels, size, size, PixelFormat.Rgba8);
     }
 
     /// <summary>Renders a preview of an asset into a thumbnail. The task completes frames later, once the GPU has drawn and read it back.</summary>

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.PaperUI;
 using Prowl.Vector;
@@ -726,11 +727,11 @@ public static partial class Origami
 
         TEnum[] all = Enum.GetValues<TEnum>();
         var nonZero = new List<TEnum>(all.Length);
-        ulong valueU = Convert.ToUInt64(value);
+        ulong valueU = Convert.ToUInt64(value, CultureInfo.InvariantCulture);
         var current = new List<TEnum>(all.Length);
         foreach (TEnum v in all)
         {
-            ulong u = Convert.ToUInt64(v);
+            ulong u = Convert.ToUInt64(v, CultureInfo.InvariantCulture);
             if (u == 0) continue;
             nonZero.Add(v);
             if ((valueU & u) == u) current.Add(v);
@@ -739,7 +740,7 @@ public static partial class Origami
         return new MultiDropdownBuilder<TEnum>(paper, id, current, list =>
         {
             ulong combined = 0;
-            foreach (TEnum f in list) combined |= Convert.ToUInt64(f);
+            foreach (TEnum f in list) combined |= Convert.ToUInt64(f, CultureInfo.InvariantCulture);
             setter((TEnum)Enum.ToObject(typeof(TEnum), combined));
         }, nonZero, Current);
     }

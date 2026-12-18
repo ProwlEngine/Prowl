@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -68,9 +69,9 @@ public sealed partial class ComputeShader : Asset
             kernels.Add(new ComputeKernel
             {
                 Name = match.Groups[1].Value,
-                X = match.Groups[2].Success ? uint.Parse(match.Groups[2].Value) : 1,
-                Y = match.Groups[3].Success ? uint.Parse(match.Groups[3].Value) : 1,
-                Z = match.Groups[4].Success ? uint.Parse(match.Groups[4].Value) : 1,
+                X = match.Groups[2].Success ? uint.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) : 1,
+                Y = match.Groups[3].Success ? uint.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture) : 1,
+                Z = match.Groups[4].Success ? uint.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture) : 1,
             });
         }
         if (kernels.Count == 0)
@@ -138,10 +139,10 @@ public sealed partial class ComputeShader : Asset
         ComputeKernel k = Kernel(kernel);
         var sb = new StringBuilder();
         sb.Append("Compute\n{\n");
-        sb.Append($"#define KERNEL_{k.Name} 1\n");
-        sb.Append($"layout(local_size_x = {k.X}, local_size_y = {k.Y}, local_size_z = {k.Z}) in;\n");
+        sb.Append(CultureInfo.InvariantCulture, $"#define KERNEL_{k.Name} 1\n");
+        sb.Append(CultureInfo.InvariantCulture, $"layout(local_size_x = {k.X}, local_size_y = {k.Y}, local_size_z = {k.Z}) in;\n");
         sb.Append(_source);
-        sb.Append($"\nvoid main() {{ {k.Name}(); }}\n}}\n");
+        sb.Append(CultureInfo.InvariantCulture, $"\nvoid main() {{ {k.Name}(); }}\n}}\n");
         return sb.ToString();
     }
 

@@ -185,7 +185,7 @@ public sealed class NuGetFeedTests : IDisposable
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/index.json") && request.RequestUri.AbsolutePath.Contains("/flat/"))
+            if (request.RequestUri!.AbsolutePath.EndsWith("/index.json", StringComparison.Ordinal) && request.RequestUri.AbsolutePath.Contains("/flat/"))
             {
                 Asked.TrySetResult();
                 await Release.Task;

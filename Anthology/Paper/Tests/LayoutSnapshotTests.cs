@@ -1,6 +1,7 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Globalization;
 using System.Text;
 
 using Prowl.PaperUI;
@@ -109,7 +110,7 @@ public class LayoutSnapshotTests
     {
         ref var data = ref handle.Data;
         if (sb.Length > 0) sb.Append(" | ");
-        sb.Append(Names.TryGetValue(data.ID, out string? name) ? name : data.ID == 0 ? "root" : data.ID.ToString());
+        sb.Append(Names.TryGetValue(data.ID, out string? name) ? name : data.ID == 0 ? "root" : data.ID.ToString(CultureInfo.InvariantCulture));
         sb.Append(' ').Append(R(data.X)).Append(',').Append(R(data.Y))
           .Append(' ').Append(R(data.LayoutWidth)).Append('x').Append(R(data.LayoutHeight));
 
@@ -117,7 +118,7 @@ public class LayoutSnapshotTests
             Walk(new ElementHandle(handle.Owner, child), sb);
     }
 
-    private static string R(double v) => Math.Round(v, 2).ToString("0.##");
+    private static string R(double v) => Math.Round(v, 2).ToString("0.##", CultureInfo.InvariantCulture);
 
     // Element ids are hashes, so the scenes register readable names as they build.
     internal static readonly Dictionary<int, string> Names = new();

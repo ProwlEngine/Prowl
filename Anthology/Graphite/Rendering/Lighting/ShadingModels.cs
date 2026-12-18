@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 
 using Prowl.Graphite.ShaderDef;
@@ -383,29 +384,29 @@ public sealed class ShadingModels : IDisposable
         foreach (ShadingModel model in models)
         {
             if (model.Unlit)
-                unlit.Append($" || model == {model.Id}u");
+                unlit.Append(CultureInfo.InvariantCulture, $" || model == {model.Id}u");
             if (model.LightWraps)
-                wraps.Append($" || model == {model.Id}u");
+                wraps.Append(CultureInfo.InvariantCulture, $" || model == {model.Id}u");
             string code = model.Unpack + "\n" + model.Lighting;
             if (string.IsNullOrWhiteSpace(code))
                 continue;
             string prefix = $"graphite_Model{model.Id}_";
-            text.Append($"#define Model_Unpack {prefix}Unpack\n#define Model_Light {prefix}Light\n#define Model_Ambient {prefix}Ambient\n");
+            text.Append(CultureInfo.InvariantCulture, $"#define Model_Unpack {prefix}Unpack\n#define Model_Light {prefix}Light\n#define Model_Ambient {prefix}Ambient\n");
             text.Append(code).Append("\n#undef Model_Unpack\n#undef Model_Light\n#undef Model_Ambient\n");
             if (ShadingModelDefinition.DefinesFunction(model.Unpack, "void", "Model_Unpack"))
-                unpack.Append($"    if (model == {model.Id}u)\n        {prefix}Unpack(custom, p);\n");
+                unpack.Append(CultureInfo.InvariantCulture, $"    if (model == {model.Id}u)\n        {prefix}Unpack(custom, p);\n");
             if (ShadingModelDefinition.DefinesFunction(model.Lighting, "vec3", "Model_Light"))
             {
-                back.Append($" || model == {model.Id}u");
-                light.Append($"    if (graphite_DeferredModel == {model.Id}u)\n        return {prefix}Light(c, l, graphite_DeferredCustom);\n");
+                back.Append(CultureInfo.InvariantCulture, $" || model == {model.Id}u");
+                light.Append(CultureInfo.InvariantCulture, $"    if (graphite_DeferredModel == {model.Id}u)\n        return {prefix}Light(c, l, graphite_DeferredCustom);\n");
             }
             if (ShadingModelDefinition.DefinesFunction(model.Lighting, "vec3", "Model_Ambient"))
-                ambient.Append($"    if (graphite_DeferredModel == {model.Id}u)\n        return {prefix}Ambient(c, i, graphite_DeferredCustom);\n");
+                ambient.Append(CultureInfo.InvariantCulture, $"    if (graphite_DeferredModel == {model.Id}u)\n        return {prefix}Ambient(c, i, graphite_DeferredCustom);\n");
         }
-        text.Append("void graphite_DeferredUnpack(uint model, vec4 custom, inout PBR_Params p)\n{\n").Append($"    graphite_DeferredWraps = {wraps};\n    graphite_DeferredFront = !({back});\n").Append(unpack).Append("}\n");
+        text.Append("void graphite_DeferredUnpack(uint model, vec4 custom, inout PBR_Params p)\n{\n").Append(CultureInfo.InvariantCulture, $"    graphite_DeferredWraps = {wraps};\n    graphite_DeferredFront = !({back});\n").Append(unpack).Append("}\n");
         text.Append("vec3 Graphite_BRDF(PBR_Closure c, Graphite_LightContribution l)\n{\n").Append(light).Append("    return PBR_EvaluateLight(c, l);\n}\n");
         text.Append("vec3 Graphite_AmbientBRDF(PBR_Closure c, PBR_Indirect i)\n{\n").Append(ambient).Append("    return PBR_EvaluateAmbient(c, i);\n}\n");
-        text.Append($"bool graphite_DeferredUnlit(uint model) {{ return {unlit}; }}\n");
+        text.Append(CultureInfo.InvariantCulture, $"bool graphite_DeferredUnlit(uint model) {{ return {unlit}; }}\n");
         text.Append("#include \"Graphite/Internal/DeferredLighting.glsl\"\n");
         return text.ToString();
     }

@@ -95,12 +95,7 @@ public static class ExternalAssetDrop
         // Before the no-files return, so dropping an empty folder still creates it.
         foreach (string dir in plan.Directories)
         {
-            try
-            {
-                Directory.CreateDirectory(dir);
-                // The watcher ignores directory events, so folder metas are created here.
-                MetaFile.EnsureMeta(dir, "DefaultImporter");
-            }
+            try { Directory.CreateDirectory(dir); }
             catch (Exception ex) { Runtime.Debug.LogError($"Failed to create folder '{dir}': {ex.Message}"); }
         }
 

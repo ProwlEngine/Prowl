@@ -16,7 +16,7 @@ namespace Prowl.Editor.GUI;
 
 /// <summary>
 /// The first launch setup: language, scale, theme and layout density, applied live as they are
-/// picked. Shown once, and again from Window > General > Editor Setup.
+/// picked. Shown once, and again from the Run Setup button in Preferences.
 /// </summary>
 public static class EditorSetup
 {
@@ -25,7 +25,7 @@ public static class EditorSetup
 
     private static DialogModal? s_dialog;
 
-    [MenuItem("Window/General/Editor Setup", priority: 8)]
+    /// <summary>Opens the setup, unless it is already showing.</summary>
     public static void Show()
     {
         if (s_dialog != null && Modal.Contains(s_dialog)) return;

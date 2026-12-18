@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
@@ -234,7 +235,7 @@ public sealed class FlameGraphChart<T> : ChartCore<FlameGraphChart<T>, T>
                         var rows = new List<(Color Color, string Text)>
                         {
                             (hover.Color, FormatValue(hover.Value)),
-                            (hover.Color, (hover.Value / _total * 100d).ToString("0.#") + "%"),
+                            (hover.Color, (hover.Value / _total * 100d).ToString("0.#", CultureInfo.CurrentCulture) + "%"),
                         };
                         Popup(pointer.X, Math.Clamp(pointer.Y + 8f, 0f, size.Y), 0f, size.X, NodeName(hover), rows);
                     }

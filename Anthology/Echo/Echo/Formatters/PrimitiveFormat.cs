@@ -1,5 +1,7 @@
 ﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
+using System.Globalization;
+
 namespace Prowl.Echo.Formatters;
 
 internal sealed class PrimitiveFormat : ISerializationFormat
@@ -67,7 +69,7 @@ internal sealed class PrimitiveFormat : ISerializationFormat
             if (targetType == typeof(byte[]) && value.TagType == EchoType.String)
                 return Convert.FromBase64String(value.StringValue);
 
-            return Convert.ChangeType(value.Value, targetType);
+            return Convert.ChangeType(value.Value, targetType, CultureInfo.InvariantCulture);
         }
         catch
         {

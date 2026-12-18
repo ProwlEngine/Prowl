@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.Editor.GUI;
 using Prowl.Editor.Inspector;
@@ -136,7 +137,7 @@ public class TagsAndLayersSettings : ProjectSettingsBase
                 {
                     paper.Box($"tl_layer_idx_{i}")
                         .Width(24).Height(22)
-                        .Text(i.ToString(), font).TextColor(EditorTheme.Ink400)
+                        .Text(i.ToString(CultureInfo.CurrentCulture), font).TextColor(EditorTheme.Ink400)
                         .FontSize(EditorTheme.FontSizeSmall)
                         .Alignment(TextAlignment.MiddleRight);
 

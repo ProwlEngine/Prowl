@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Prowl.Editor.Build;
@@ -56,7 +57,7 @@ public static partial class MSBuildDiagnostics
         if (originMatch.Success)
         {
             file = originMatch.Groups["file"].Value;
-            number = int.Parse(originMatch.Groups["line"].Value);
+            number = int.Parse(originMatch.Groups["line"].Value, CultureInfo.InvariantCulture);
         }
         else if (origin.Length > 0 && !origin.Equals("MSBUILD", StringComparison.OrdinalIgnoreCase))
         {

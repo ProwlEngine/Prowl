@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -177,7 +178,7 @@ public static partial class CliEditorCommands
             logs = entries.Select(e => new
             {
                 seq = e.Seq,
-                time = e.TimeUtc.ToString("HH:mm:ss.fff"),
+                time = e.TimeUtc.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture),
                 severity = e.Severity.ToString(),
                 message = e.Message,
                 stack = stack ? e.Stack?.ToString() : null,
@@ -686,7 +687,7 @@ public static partial class CliEditorCommands
     //  Menus
     // ================================================================
 
-    [CliCommand("menu", "Runs any editor menu item by path, such as GameObject/3D/Cube or Window/General/Console. Without --path lists them")]
+    [CliCommand("menu", "Runs any editor menu item by path, such as GameObject/3D/Cube or Window/Console (Window items close a panel that is already showing). Without --path lists them")]
     public static async Task<object> Menu(
         [CliArg("path", "Menu path, or a prefix to list under")] string path = "",
         [CliArg("context", "GameObject the item acts on, for items that use one")] string context = "",
@@ -815,7 +816,6 @@ public static partial class CliEditorCommands
                     if (type.Equals("Folder", StringComparison.OrdinalIgnoreCase))
                     {
                         Directory.CreateDirectory(absolute);
-                        MetaFile.EnsureMeta(absolute, "DefaultImporter");
                         assets.InvalidateFolderIndex();
                         return new { created = relative, type = "Folder" };
                     }
@@ -857,7 +857,7 @@ public static partial class CliEditorCommands
             case AssetAction.Reimport:
                 {
                     Guid guid = CliRefs.ResolveAssetGuid(Require(path, "path"));
-                    assets.Reimport(guid);
+                    assets.ForceReimport(guid);
                     return CliRefs.AssetSummary(guid, AssetDatabase.GetAssetType(guid));
                 }
 
@@ -1279,8 +1279,8 @@ public static partial class CliEditorCommands
         };
         if (rt.IsNotValid() || rt!.MainTexture.IsNotValid())
             throw new CliException(view == ScreenshotView.Scene
-                ? "The scene view has not drawn yet. Open it with 'menu Window/General/Scene'."
-                : "The game view is not open or has not drawn. Open it with 'menu Window/General/Game'.");
+                ? "The scene view is not open or has not drawn yet. If it is not open, open it with 'menu --path Window/Scene'; if it is, try again."
+                : "The game view is not open or has not drawn yet. If it is not open, open it with 'menu --path Window/Game'; if it is, try again.");
 
         int width = rt.Width, height = rt.Height;
         byte[] pixels = new byte[width * height * 4];
@@ -1289,12 +1289,13 @@ public static partial class CliEditorCommands
         string root = Project.Current!.RootPath;
         string path = @out.Length > 0
             ? Path.GetFullPath(Path.IsPathRooted(@out) ? @out : Path.Combine(root, @out))
-            : Path.Combine(root, "Library", "Cli", "Screenshots", $"{view.ToString().ToLowerInvariant()}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
+            : Path.Combine(root, "Library", "Cli", "Screenshots", string.Create(CultureInfo.InvariantCulture, $"{view.ToString().ToLowerInvariant()}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png"));
         if (!path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) path += ".png";
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
-        using (var image = Aperture.Image.FromPixels(pixels, width, height, Aperture.PixelFormat.Rgba8))
-            image.Save(path, new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png, FlipVertically = true });
+        using (var image = Aperture.Image.FromPixels(pixels, width, height, Aperture.PixelFormat.Rgba8,
+                                                      rowOrder: Aperture.RowOrder.BottomFirst))
+            image.Save(path, new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png });
 
         return new { path, width, height };
     }
@@ -1383,7 +1384,11 @@ public static partial class CliEditorCommands
         Guid guid = CliRefs.ResolveAssetGuid(target);
         AssetEntry entry = CliRefs.Assets.GetEntry(guid) ?? throw new CliException($"'{target}' is a sub asset. Import settings belong to the file it came from.");
         string metaPath = MetaFile.GetMetaPath(Project.Current!.GetAbsolutePath(entry.Path));
-        if (!File.Exists(metaPath)) throw new CliException($"'{entry.Path}' has no .meta file yet. Run 'asset --action import' first.");
+        if (!File.Exists(metaPath))
+        {
+            if (!EditorRegistries.UsesMetaFile(Path.GetExtension(entry.Path))) throw new CliException($"'{entry.Path}' has no import settings.");
+            throw new CliException($"'{entry.Path}' has no .meta file yet. Run 'asset --action import' first.");
+        }
 
         MetaFileData meta = MetaFile.Read(metaPath);
         EchoObject? before = meta.Settings?.Clone();

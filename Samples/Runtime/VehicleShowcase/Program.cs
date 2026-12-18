@@ -32,6 +32,7 @@ using Prowl.Runtime.Resources;
 using Prowl.Samples;
 using Prowl.Scribe;
 using Prowl.Vector;
+using System.Globalization;
 
 using static Prowl.Samples.Sample;
 
@@ -475,7 +476,7 @@ public sealed partial class VehicleShowcaseGame : StationGame
             canvas.Stroke();
 
             if (major)
-                canvas.DrawText(kmhTick.ToString(), cx + MathF.Cos(a) * (radius - 42f), cy + MathF.Sin(a) * (radius - 42f), new Color(1f, 1f, 1f, 0.6f), 11f, font, origin: new Float2(0.5f, 0.5f));
+                canvas.DrawText(kmhTick.ToString(CultureInfo.CurrentCulture), cx + MathF.Cos(a) * (radius - 42f), cy + MathF.Sin(a) * (radius - 42f), new Color(1f, 1f, 1f, 0.6f), 11f, font, origin: new Float2(0.5f, 0.5f));
         }
 
         float needle = Start + Sweep * fraction;

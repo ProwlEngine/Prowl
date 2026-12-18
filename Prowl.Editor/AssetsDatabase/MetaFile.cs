@@ -1,7 +1,8 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 
 using Prowl.Echo;
 
@@ -24,11 +25,29 @@ public class MetaFileData
 
 /// <summary>
 /// Reads and writes .meta companion files in Echo string format (human-readable).
-/// Every asset file in Assets/ gets a .meta companion containing its stable GUID and import settings.
+/// An asset file whose importer uses one (see <see cref="Importers.AssetImporter.UsesMetaFile"/>) gets a .meta
+/// companion containing its stable GUID and import settings.
 /// </summary>
 public static class MetaFile
 {
     public static string GetMetaPath(string assetPath) => assetPath + ".meta";
+
+    /// <summary>
+    /// The GUID for an asset outside a package kept without a .meta, derived from its path so it comes out the same on
+    /// every machine and after the asset index is rebuilt. Paths differing only in case give the same GUID, matching the
+    /// database. A package's files get <see cref="Packages.PackageFiles.StableGuid"/> instead, as installing it does.
+    /// </summary>
+    /// <param name="relativePath">The asset path, like <c>Assets/Scripts/Player.cs</c>.</param>
+    /// <returns>A name-based (version 5) GUID for the path.</returns>
+    public static Guid PathGuid(string relativePath)
+    {
+        string normalized = relativePath.Replace('\\', '/').ToLowerInvariant();
+        byte[] hash = SHA1.HashData(Encoding.UTF8.GetBytes($"prowl-asset:{normalized}"));
+        byte[] bytes = hash[..16];
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x50); // version 5
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80); // RFC 4122 variant
+        return new Guid(bytes, bigEndian: true);
+    }
 
     public static bool Exists(string assetPath) => File.Exists(GetMetaPath(assetPath));
 

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.Vector;
 
@@ -151,7 +152,7 @@ public class InputAction
     public T ReadValue<T>() where T : struct => Enabled ? ConvertValue<T>(_currentValue) : default;
 
     internal static T ConvertValue<T>(object value) where T : struct
-        => value is T typed ? typed : (T)Convert.ChangeType(value, typeof(T));
+        => value is T typed ? typed : (T)Convert.ChangeType(value, typeof(T), CultureInfo.InvariantCulture);
 
     /// <summary>Reads the current value as an object.</summary>
     public object ReadValueAsObject() => _currentValue;

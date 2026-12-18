@@ -32,7 +32,7 @@ public sealed class TextureDecoderTests
     {
         // The DDS decoder and TextureDecoder share one block decoder, so a BC6H surface expanded
         // either way must produce the same half floats.
-        string path = TestFiles.Dds("BC6U.dds");
+        string path = TestFiles.PolyHaven("BC6U.dds");
         using Image image = Image.Load(path);
         TextureData texture = TextureData.Load(path);
 
@@ -54,7 +54,7 @@ public sealed class TextureDecoderTests
     [Fact]
     public void DecodeBc6h_ToRgba8_ClampsHalves()
     {
-        TextureData texture = TextureData.Load(TestFiles.Dds("BC6U.dds"));
+        TextureData texture = TextureData.Load(TestFiles.PolyHaven("BC6U.dds"));
         TextureLevel level = texture.Level(0)!;
 
         byte[] halves = TextureDecoder.Decode(level.Bytes.Span, level.Width, level.Height, texture.Format, PixelFormat.RgbF16);

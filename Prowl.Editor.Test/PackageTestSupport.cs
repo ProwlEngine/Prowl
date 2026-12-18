@@ -24,7 +24,11 @@ internal sealed class TestPackageHost : IPackageHost
     }
     public readonly List<PackageOperation> Finished = [];
     public void OperationFinished(PackageOperation operation) { lock (Finished) Finished.Add(operation); }
-    public Func<string, (string Importer, int Version)> ImporterLookup() => _ => ("DefaultImporter", 1);
+    public Func<string, (string Importer, int Version)?> ImporterLookup() => ImporterFor;
+
+    /// <summary>Like the editor's lookup: only a .png has an importer that uses a .meta.</summary>
+    public static (string Importer, int Version)? ImporterFor(string extension)
+        => extension.Equals(".png", StringComparison.OrdinalIgnoreCase) ? ("TextureImporter", 1) : null;
     public Task<ChangedFilesChoice> AskAboutChangedFilesAsync(string package, IReadOnlyList<string> changedFiles, CancellationToken cancel) => Task.FromResult(Choice);
 }
 

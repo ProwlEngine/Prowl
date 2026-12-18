@@ -37,7 +37,7 @@ public class ProjectMigrationTests : IDisposable
     /// <summary>Finds the 1.0 migration step whose name starts with the given text, failing the test if there is none.</summary>
     private static int GetStepIndex<T>(string namePrefix) where T : MigrationRelease, new()
     {
-        int index = Array.FindIndex(new T().Steps, s => s.Name.StartsWith(namePrefix));
+        int index = Array.FindIndex(new T().Steps, s => s.Name.StartsWith(namePrefix, StringComparison.Ordinal));
         Assert.True(index >= 0, $"No {typeof(T).Name} migration step is named \"{namePrefix}...\".");
         return index;
     }
@@ -148,7 +148,7 @@ public class ProjectMigrationTests : IDisposable
         using (ZipArchive backup = ZipFile.OpenRead(Assert.Single(Directory.GetFiles(project.BackupsPath, "*.zip"))))
         {
             Assert.NotNull(backup.GetEntry("Assets/Main.scene"));
-            Assert.Contains(backup.Entries, e => e.FullName.EndsWith(".prowl"));
+            Assert.Contains(backup.Entries, e => e.FullName.EndsWith(".prowl", StringComparison.Ordinal));
         }
 
         Project reopened = Project.Open(_root);
@@ -293,7 +293,7 @@ public class ProjectMigrationTests : IDisposable
     private static EchoObject[] ProfileComponents(EchoObject camera) => [.. camera["Profile"]["Components"]["$values"].List];
 
     private static long TonemappingMode(EchoObject camera)
-        => ProfileComponents(camera).Single(c => c["$type"].StringValue.StartsWith("Prowl.Runtime.Rendering.Tonemapping,")).Get("Mode")!["Value"].LongValue;
+        => ProfileComponents(camera).Single(c => c["$type"].StringValue.StartsWith("Prowl.Runtime.Rendering.Tonemapping,", StringComparison.Ordinal)).Get("Mode")!["Value"].LongValue;
 
     [Fact]
     public void CameraTonemapping_MovesIntoTheBaseProfile()
@@ -398,7 +398,7 @@ public class ProjectMigrationTests : IDisposable
     public void FailedStep_ResumesWithoutScalingConvertedScenesAgain()
     {
         var release = new Release_1_0();
-        int step = Array.FindIndex(release.Steps, s => s.Name.StartsWith("Light, ambient and fog intensities"));
+        int step = Array.FindIndex(release.Steps, s => s.Name.StartsWith("Light, ambient and fog intensities", StringComparison.Ordinal));
         string first = WriteAsset("A.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
         string second = WriteAsset("B.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
         WriteProwlFile("1.0", appliedSteps: step);
@@ -1260,5 +1260,30 @@ public class ProjectMigrationTests : IDisposable
         var ctx = new MigrationContext(project);
         s_gitIgnoreStep.Run(ctx);
         Assert.Empty(ctx.ChangedFiles);
+    }
+
+    [Fact]
+    public void ScriptAndFolderMetas_AreDeleted_AndOtherMetasKept()
+    {
+        string script = WriteAsset("Player.cs", "class Player {}", "ScriptImporter");
+        string json = WriteAsset("data.json", "{}", "DefaultImporter");
+        string folder = Path.Combine(_root, "Assets", "Scripts");
+        Directory.CreateDirectory(folder);
+        MetaFile.Write(folder + ".meta", MetaFile.CreateNew("DefaultImporter"));
+        string nested = Path.Combine(folder, "Enemy.cs");
+        File.WriteAllText(nested, "class Enemy {}");
+        MetaFile.Write(nested + ".meta", MetaFile.CreateNew("ScriptImporter"));
+        File.SetAttributes(nested + ".meta", FileAttributes.ReadOnly);
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("Scripts and folders tracked without a .meta"));
+
+        ProjectMigration.Migrate(Project.Open(_root));
+
+        Assert.False(File.Exists(script + ".meta"));
+        Assert.False(File.Exists(nested + ".meta"));
+        Assert.False(File.Exists(folder + ".meta"));
+        Assert.True(File.Exists(script));
+        Assert.True(File.Exists(nested));
+        Assert.True(Directory.Exists(folder));
+        Assert.True(File.Exists(json + ".meta"));
     }
 }

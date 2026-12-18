@@ -374,8 +374,10 @@ internal unsafe partial class VkGraphicsDevice
 
         VkGpuSubmission submission = new(this);
         Silk.NET.Vulkan.CommandBuffer handle = cb.CommandBuffer;
+        // Once submitted, another thread's poll can recycle the command buffer and give it a different pool
+        CommandPool pool = cb.CommandPool;
         ulong serial = Submit(new System.ReadOnlySpan<Silk.NET.Vulkan.CommandBuffer>(in handle), new System.ReadOnlySpan<VkCommandBuffer>(in cb), submission);
-        TagImmediatePool(cb.CommandPool, cb.CommandBuffer, serial);
+        TagImmediatePool(pool, handle, serial);
         return submission;
     }
 

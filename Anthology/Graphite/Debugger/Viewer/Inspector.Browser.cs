@@ -21,9 +21,9 @@ internal sealed partial class ProfilerView
 
     internal Action<PopoutRequest>? PopOut { get; set; }
 
-    private static IOrigamiIcon TypeIcon(string key) => key.StartsWith("tex:") ? OrigamiGlyphs.Image_I : key.StartsWith("buf:") ? OrigamiGlyphs.Database_I : OrigamiGlyphs.Cube_I;
+    private static IOrigamiIcon TypeIcon(string key) => key.StartsWith("tex:", StringComparison.Ordinal) ? OrigamiGlyphs.Image_I : key.StartsWith("buf:", StringComparison.Ordinal) ? OrigamiGlyphs.Database_I : OrigamiGlyphs.Cube_I;
 
-    private static Color TypeColor(string key) => key.StartsWith("tex:") ? Style.Read : key.StartsWith("buf:") ? Style.Write : Style.Good;
+    private static Color TypeColor(string key) => key.StartsWith("tex:", StringComparison.Ordinal) ? Style.Read : key.StartsWith("buf:", StringComparison.Ordinal) ? Style.Write : Style.Good;
 
     private static void Mark(Row row, int column, string key)
     {

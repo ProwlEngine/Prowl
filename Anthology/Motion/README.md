@@ -7,7 +7,7 @@ Pure C#, no engine dependency and no reflection. Math via Prowl.Vector.
 ## Features
 
 - **Clips**
-  - Uniformly sampled clips, and compressed clips (constant channels stored once, quantized rotation, position and scale)
+  - Uniformly sampled clips, and compressed clips that use a compression scheme that is based on [Animation Compression Library](https://github.com/nfrechette/acl).
   - Additive clips, root motion tracks, sync tracks, events, secondary clips for attached skeletons
   - Scalar channels alongside the bones (blend shape weights and the like), which blend with the pose,
     can be read as graph values, written from graph values, or driven by a joint angle

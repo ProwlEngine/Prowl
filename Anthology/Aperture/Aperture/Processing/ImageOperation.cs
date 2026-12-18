@@ -1,0 +1,78 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+namespace Prowl.Aperture.Processing;
+
+/// <summary>
+/// One step of the work <see cref="ImageProcessor.Run(Image, IEnumerable{ImageOperation})"/> does to an image. Operations are data: records with value equality, which
+/// <see cref="ImageProcessor"/> plans and runs. Only Aperture defines them.
+/// </summary>
+public abstract record ImageOperation
+{
+    // Only Aperture can derive from this. Each operation also implements IInPlaceOperation or
+    // ITransferOperation, which say how it runs.
+    private protected ImageOperation() { }
+
+    /// <summary>
+    /// The size and pixel meaning of the surface this operation produces from one described by
+    /// <paramref name="input"/>. Throws when the input lacks something the operation needs, or a parameter is invalid.
+    /// </summary>
+    internal virtual WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input) => input;
+}
+
+/// <summary>An operation that rewrites each pixel from that pixel alone, so it runs in place.</summary>
+internal interface IInPlaceOperation
+{
+    /// <summary>Rewrites every pixel of <paramref name="surface"/>.</summary>
+    void Execute(WorkingSurface surface);
+}
+
+/// <summary>An operation that reads one surface and writes another, the two never being the same.</summary>
+internal interface ITransferOperation
+{
+    /// <summary>
+    /// Fills <paramref name="destination"/>, already sized and labelled as <see cref="ImageOperation.GetOutputInfo"/>
+    /// said, from <paramref name="source"/>.
+    /// </summary>
+    void Execute(WorkingSurface source, WorkingSurface destination);
+}
+
+/// <summary>The size and pixel meaning of a <see cref="WorkingSurface"/>, known before any pixels exist.</summary>
+internal readonly record struct WorkingSurfaceInfo(int Width, int Height,
+    ColorSpace ColorSpace, AlphaMode Alpha, RowOrder RowOrder)
+{
+    /// <summary>
+    /// How red, green and blue hold unit normals, or <c>null</c> when they hold colour. A mip chain renormalizes the
+    /// levels it builds from a surface that holds normals.
+    /// </summary>
+    public NormalEncoding? Normals { get; init; }
+
+    /// <summary>Whether red, green and blue can differ, so storing the surface takes colour channels rather than grey.</summary>
+    public bool HasColor { get; init; }
+
+    /// <summary>Whether alpha can be other than opaque, so storing the surface takes an alpha channel.</summary>
+    public bool HasAlpha { get; init; }
+
+    /// <summary>Throws unless the colour space is known, naming the operation that needs it.</summary>
+    public void RequireColorSpace(string operation)
+    {
+        if (ColorSpace == ColorSpace.Unspecified)
+            throw new InvalidOperationException($"{operation} needs to know the image's colour space. Set {nameof(DecodeOptions)}.{nameof(DecodeOptions.ColorSpace)} when loading it.");
+    }
+
+    /// <summary>
+    /// Throws when the image is labelled sRGB, naming the operation that reads its values as data rather than light.
+    /// </summary>
+    public void RefuseSrgb(string operation)
+    {
+        if (ColorSpace == ColorSpace.Srgb)
+            throw new InvalidOperationException($"{operation} reads the stored values as data, but the image is labelled sRGB, so they would arrive bent by the sRGB curve. Set {nameof(DecodeOptions)}.{nameof(DecodeOptions.ColorSpace)} to {nameof(ColorSpace.LinearSrgb)} when loading it.");
+    }
+
+    /// <summary>Throws unless the alpha mode is known, naming the operation that needs it.</summary>
+    public void RequireAlpha(string operation)
+    {
+        if (Alpha == AlphaMode.Unspecified)
+            throw new InvalidOperationException($"{operation} needs to know the image's alpha mode. Set {nameof(DecodeOptions)}.{nameof(DecodeOptions.Alpha)} when loading it.");
+    }
+}

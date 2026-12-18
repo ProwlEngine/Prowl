@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -30,7 +31,7 @@ internal sealed record PackageLayout(string PackagesFolder, string AssetsFolder,
 }
 
 /// <summary>A package is built beside the project and renamed into place whole, so a failed install leaves nothing half done.</summary>
-internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache, Func<string, (string Importer, int Version)> importerFor) : IPackageStager
+internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache, Func<string, (string Importer, int Version)?> importerFor) : IPackageStager
 {
     public PackageCache Cache => cache;
 
@@ -169,7 +170,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
     }
 
     public PackageLayout Layout => layout;
-    public Func<string, (string Importer, int Version)> ImporterFor => importerFor;
+    public Func<string, (string Importer, int Version)?> ImporterFor => importerFor;
 
     public Dictionary<string, string> Prepare(IReadOnlyList<PlannedPackage> plan, ProjectManifest manifest, CancellationToken cancel)
     {
@@ -196,6 +197,7 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
                 ["resolved"] = p.Staged.Resolved.Resolved,
                 ["converter"] = ConverterOf(p),
                 ["contentHash"] = hashes[p.Name],
+                ["build"] = BundledPackages.BuildOf(p.Name, p.Staged.Resolved),
             });
         }
         return hashes;
@@ -351,9 +353,9 @@ internal sealed class PackageInstaller(PackageLayout layout, PackageCache cache,
             return null;
         }
 
-        string backup = Path.Combine(layout.BackupFolder, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}");
+        string backup = Path.Combine(layout.BackupFolder, string.Create(CultureInfo.InvariantCulture, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}"));
         for (int n = 2; Directory.Exists(backup); n++)
-            backup = Path.Combine(layout.BackupFolder, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}-{n}");
+            backup = Path.Combine(layout.BackupFolder, string.Create(CultureInfo.InvariantCulture, $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}-{n}"));
         Directory.CreateDirectory(layout.BackupFolder);
         PackageFiles.MoveDirectory(folder, backup);
         return $"Kept the old files of {name} in {backup}.";

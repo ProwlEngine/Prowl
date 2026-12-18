@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
@@ -35,13 +36,13 @@ internal static class SpvGrammar
             var ops = new List<(string, string)>();
             foreach (JsonElement op in ins.Value.EnumerateArray())
                 ops.Add((op[0].GetString()!, op[1].GetString()!));
-            s_instrs[int.Parse(ins.Name)] = ops.ToArray();
+            s_instrs[int.Parse(ins.Name, CultureInfo.InvariantCulture)] = ops.ToArray();
         }
         foreach (JsonProperty en in root.GetProperty("enums").EnumerateObject())
         {
             var vals = new Dictionary<uint, string[]>();
             foreach (JsonProperty v in en.Value.GetProperty("vals").EnumerateObject())
-                vals[uint.Parse(v.Name)] = v.Value.EnumerateArray().Select(p => p.GetString()!).ToArray();
+                vals[uint.Parse(v.Name, CultureInfo.InvariantCulture)] = v.Value.EnumerateArray().Select(p => p.GetString()!).ToArray();
             s_enums[en.Name] = (en.Value.GetProperty("bit").GetBoolean(), vals);
         }
 

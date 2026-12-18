@@ -355,7 +355,7 @@ public static partial class ProwlPackage
         {
             string entryPath = entry.FullName.Replace('\\', '/');
             // Skip the main asset, its meta, and its thumbnail
-            if (entryPath == zipAssetPath || entryPath == zipMetaPath || entryPath.EndsWith(".thumb"))
+            if (entryPath == zipAssetPath || entryPath == zipMetaPath || entryPath.EndsWith(".thumb", StringComparison.Ordinal))
                 continue;
             // Check if this entry is a companion in the same directory
             string entryDir = Path.GetDirectoryName(entryPath)?.Replace('\\', '/') ?? "";

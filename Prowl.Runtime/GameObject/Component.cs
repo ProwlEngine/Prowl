@@ -643,5 +643,13 @@ public enum HideFlags
     NotEditable = 1 << 1,
     DontSave = 1 << 2,
     HideAndDontSave = 1 << 3,
-    NoGizmos = 1 << 4
+    NoGizmos = 1 << 4,
+    /// <summary>Clicks and box selects in the scene view pass through the GameObject and everything under it.</summary>
+    NotPickable = 1 << 5,
+    /// <summary>
+    /// The GameObject and everything under it are left out of the scene view, drawn and picked. Play mode and game views
+    /// are unaffected, except hidden CSG brushes, which an edit mode game view leaves out too. Decals, lights and
+    /// reflection probes still draw and light the scene view; only their gizmos hide.
+    /// </summary>
+    HiddenInSceneView = 1 << 6
 }

@@ -216,7 +216,7 @@ public static partial class NewScriptDialog
             string rel = Path.GetRelativePath(assets, path).Replace('\\', '/');
             if (rel == ".") rel = "";
             // Scripts outside Assets aren't compiled, so a folder elsewhere is ignored.
-            if (rel == ".." || rel.StartsWith("../") || Path.IsPathRooted(rel))
+            if (rel == ".." || rel.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(rel))
             {
                 Runtime.Debug.LogWarning("New Script: pick a folder inside Assets.");
                 return;

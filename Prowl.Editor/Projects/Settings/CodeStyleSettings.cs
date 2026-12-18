@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -104,22 +105,22 @@ public class CodeStyleSettings : ProjectSettingsBase
         sb.AppendLine(BlockStart);
         sb.AppendLine("# Written from Project Settings > Code Style. Change it there, this section is rewritten.");
         sb.AppendLine("[*.cs]");
-        sb.AppendLine($"indent_style = {(IndentWithTabs ? "tab" : "space")}");
-        sb.AppendLine($"indent_size = {IndentSize}");
-        sb.AppendLine($"csharp_new_line_before_open_brace = {(BracesOnNewLine ? "all" : "none")}");
-        sb.AppendLine($"csharp_new_line_before_else = {B(NewLineBeforeElse)}");
-        sb.AppendLine($"csharp_new_line_before_catch = {B(NewLineBeforeCatch)}");
-        sb.AppendLine($"csharp_new_line_before_finally = {B(NewLineBeforeFinally)}");
-        sb.AppendLine($"csharp_space_after_cast = {B(SpaceAfterCast)}");
-        sb.AppendLine($"csharp_space_after_keywords_in_control_flow_statements = {B(SpaceAfterControlFlowKeyword)}");
-        sb.AppendLine($"csharp_style_var_for_built_in_types = {B(builtIn)}");
-        sb.AppendLine($"csharp_style_var_when_type_is_apparent = {B(apparent)}");
-        sb.AppendLine($"csharp_style_var_elsewhere = {B(elsewhere)}");
-        sb.AppendLine($"csharp_style_namespace_declarations = {(Namespaces == NamespaceStyle.FileScoped ? "file_scoped" : "block_scoped")}");
-        sb.AppendLine($"csharp_using_directive_placement = {(Usings == UsingPlacement.OutsideNamespace ? "outside_namespace" : "inside_namespace")}");
-        sb.AppendLine($"dotnet_sort_system_directives_first = {B(SystemUsingsFirst)}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"indent_style = {(IndentWithTabs ? "tab" : "space")}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"indent_size = {IndentSize}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"csharp_new_line_before_open_brace = {(BracesOnNewLine ? "all" : "none")}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"csharp_new_line_before_else = {B(NewLineBeforeElse)}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"csharp_new_line_before_catch = {B(NewLineBeforeCatch)}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"csharp_new_line_before_finally = {B(NewLineBeforeFinally)}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"csharp_space_after_cast = {B(SpaceAfterCast)}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"csharp_space_after_keywords_in_control_flow_statements = {B(SpaceAfterControlFlowKeyword)}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"csharp_style_var_for_built_in_types = {B(builtIn)}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"csharp_style_var_when_type_is_apparent = {B(apparent)}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"csharp_style_var_elsewhere = {B(elsewhere)}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"csharp_style_namespace_declarations = {(Namespaces == NamespaceStyle.FileScoped ? "file_scoped" : "block_scoped")}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"csharp_using_directive_placement = {(Usings == UsingPlacement.OutsideNamespace ? "outside_namespace" : "inside_namespace")}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"dotnet_sort_system_directives_first = {B(SystemUsingsFirst)}");
         foreach (DiagnosticRule rule in Severities.Where(r => !string.IsNullOrWhiteSpace(r.Id)))
-            sb.AppendLine($"dotnet_diagnostic.{rule.Id.Trim()}.severity = {rule.Severity.ToString().ToLowerInvariant()}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"dotnet_diagnostic.{rule.Id.Trim()}.severity = {rule.Severity.ToString().ToLowerInvariant()}");
         sb.Append(BlockEnd);
         return sb.ToString().Replace("\r\n", "\n");
     }

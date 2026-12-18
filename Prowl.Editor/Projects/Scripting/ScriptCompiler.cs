@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -627,13 +628,13 @@ public static partial class ScriptCompiler
         // EnableDefaultItems=false stops MSBuild from auto-globbing DLLs sitting next to the
         // project; every reference is added explicitly below.
         sb.AppendLine("    <EnableDefaultItems>false</EnableDefaultItems>");
-        sb.AppendLine($"    <AllowUnsafeBlocks>{(unit.AllowUnsafe ? "true" : "false")}</AllowUnsafeBlocks>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"    <AllowUnsafeBlocks>{(unit.AllowUnsafe ? "true" : "false")}</AllowUnsafeBlocks>");
         sb.AppendLine("    <Nullable>annotations</Nullable>");
-        sb.AppendLine($"    <OutputPath>{Xml(outputDir)}</OutputPath>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"    <OutputPath>{Xml(outputDir)}</OutputPath>");
         sb.AppendLine("    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>");
         sb.AppendLine("    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>");
-        sb.AppendLine($"    <AssemblyName>{Xml(unit.Name)}</AssemblyName>");
-        sb.AppendLine($"    <DefineConstants>{string.Join(';', EditorDefines)}</DefineConstants>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"    <AssemblyName>{Xml(unit.Name)}</AssemblyName>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"    <DefineConstants>{string.Join(';', EditorDefines)}</DefineConstants>");
         sb.AppendLine("  </PropertyGroup>");
 
         sb.AppendLine("  <ItemGroup>");
@@ -667,12 +668,12 @@ public static partial class ScriptCompiler
             {
                 string analyzerDll = Path.Combine(engineDir, analyzer);
                 if (File.Exists(analyzerDll))
-                    sb.AppendLine($"    <Analyzer Include=\"{Xml(analyzerDll)}\" />");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"    <Analyzer Include=\"{Xml(analyzerDll)}\" />");
             }
         }
 
         foreach (string analyzer in Packages.PackageAnalyzers.For(project, editorOnly, unit.IsEditorOnly))
-            sb.AppendLine($"    <Analyzer Include=\"{Xml(analyzer)}\" />");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"    <Analyzer Include=\"{Xml(analyzer)}\" />");
 
         // Managed plugin references.
         foreach (string pluginPath in unit.ManagedPluginPaths)
@@ -694,9 +695,9 @@ public static partial class ScriptCompiler
         // Compile items.
         sb.AppendLine("  <ItemGroup>");
         foreach (string script in unit.Scripts)
-            sb.AppendLine($"    <Compile Include=\"{Xml(Path.GetRelativePath(project.RootPath, script))}\" />");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"    <Compile Include=\"{Xml(Path.GetRelativePath(project.RootPath, script))}\" />");
         foreach ((string name, string file) in unit.Resources)
-            sb.AppendLine($"    <EmbeddedResource Include=\"{Xml(Path.GetRelativePath(project.RootPath, file))}\" LogicalName=\"{Xml(name)}\" WithCulture=\"false\" Type=\"Non-Resx\" />");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"    <EmbeddedResource Include=\"{Xml(Path.GetRelativePath(project.RootPath, file))}\" LogicalName=\"{Xml(name)}\" WithCulture=\"false\" Type=\"Non-Resx\" />");
         sb.AppendLine("  </ItemGroup>");
 
         sb.AppendLine("</Project>");
@@ -717,7 +718,7 @@ public static partial class ScriptCompiler
         var sb = new StringBuilder();
         sb.AppendLine("<Solution>");
         foreach (CompilationUnit? unit in generatedUnits.OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase))
-            sb.AppendLine($"  <Project Path=\"{Xml(Path.GetRelativePath(project.RootPath, unit.CsprojPath))}\" />");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"  <Project Path=\"{Xml(Path.GetRelativePath(project.RootPath, unit.CsprojPath))}\" />");
         sb.AppendLine("</Solution>");
 
         try
@@ -735,9 +736,9 @@ public static partial class ScriptCompiler
     private static void AppendReference(StringBuilder sb, HashSet<string> emitted, string include, string hintPath, bool copyLocal)
     {
         if (!emitted.Add(include)) return; // a later reference with the same name (e.g. plugin vs engine DLL) is dropped
-        sb.AppendLine($"    <Reference Include=\"{Xml(include)}\">");
-        sb.AppendLine($"      <HintPath>{Xml(hintPath)}</HintPath>");
-        sb.AppendLine($"      <Private>{(copyLocal ? "true" : "false")}</Private>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"    <Reference Include=\"{Xml(include)}\">");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"      <HintPath>{Xml(hintPath)}</HintPath>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"      <Private>{(copyLocal ? "true" : "false")}</Private>");
         sb.AppendLine("    </Reference>");
     }
 

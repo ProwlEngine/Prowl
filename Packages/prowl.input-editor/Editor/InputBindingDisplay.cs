@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Editor.Theming;
@@ -168,7 +169,7 @@ internal static class InputBindingDisplay
 
     public static string KeyLabel(KeyCode key) => key switch
     {
-        >= KeyCode.Number0 and <= KeyCode.Number9 => ((int)key - (int)KeyCode.Number0).ToString(),
+        >= KeyCode.Number0 and <= KeyCode.Number9 => ((int)key - (int)KeyCode.Number0).ToString(CultureInfo.CurrentCulture),
         KeyCode.ShiftLeft => "L Shift",
         KeyCode.ShiftRight => "R Shift",
         KeyCode.ControlLeft => "L Ctrl",

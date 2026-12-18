@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace DebuggerViewer;
 
 internal sealed record ScriptStep(int Frame, float X, float Y, bool Click);
@@ -18,15 +20,15 @@ internal sealed class Options
             switch (args[i])
             {
                 case "--shot" when i + 1 < args.Length: options.ShotPath = args[++i]; break;
-                case "--frames" when i + 1 < args.Length: options.ShotFrames = int.Parse(args[++i]); break;
+                case "--frames" when i + 1 < args.Length: options.ShotFrames = int.Parse(args[++i], CultureInfo.InvariantCulture); break;
                 case "--paused": options.Paused = true; break;
-                case "--scene" when i + 1 < args.Length: options.Scene = int.Parse(args[++i]) - 1; break;
+                case "--scene" when i + 1 < args.Length: options.Scene = int.Parse(args[++i], CultureInfo.InvariantCulture) - 1; break;
                 case "--click" or "--hover" when i + 1 < args.Length:
                 {
                     bool click = args[i] == "--click";
                     string[] parts = args[++i].Split('@');
                     string[] xy = parts[0].Split(',');
-                    options.Script.Add(new ScriptStep(int.Parse(parts[1]), float.Parse(xy[0]), float.Parse(xy[1]), click));
+                    options.Script.Add(new ScriptStep(int.Parse(parts[1], CultureInfo.InvariantCulture), float.Parse(xy[0], CultureInfo.InvariantCulture), float.Parse(xy[1], CultureInfo.InvariantCulture), click));
                     break;
                 }
             }

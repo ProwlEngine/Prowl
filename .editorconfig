@@ -59,6 +59,12 @@ dotnet_style_predefined_type_for_member_access = true:suggestion
 # only report naming violations when this is set (and the project has EnforceCodeStyleInBuild on).
 dotnet_diagnostic.IDE1006.severity = warning
 
+# Warn if a culture is not specified when formatting or parsing.
+dotnet_diagnostic.CA1304.severity = warning
+dotnet_diagnostic.CA1305.severity = warning
+dotnet_diagnostic.CA1310.severity = warning
+dotnet_diagnostic.CA1311.severity = warning
+
 # name all constant fields using PascalCase
 dotnet_naming_rule.constant_fields_should_be_pascal_case.severity = warning
 dotnet_naming_rule.constant_fields_should_be_pascal_case.symbols  = constant_fields

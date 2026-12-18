@@ -94,6 +94,7 @@ public static partial class PrefabUtility
         SerializationContext writeContext = TreeValueContext(cleanCopy);
         EchoObject echo = Serializer.Serialize(typeof(object), cleanCopy, writeContext);
         if (echo == null) return false;
+        ClearSceneViewFlags(echo);
 
         ReportDroppedSceneReferences(writeContext, "Creating this prefab");
 
@@ -296,6 +297,7 @@ public static partial class PrefabUtility
         SerializationContext writeContext = TreeValueContext(cleanCopy);
         EchoObject echo = Serializer.Serialize(typeof(object), cleanCopy, writeContext);
         if (echo == null) return;
+        ClearSceneViewFlags(echo);
 
         ReportDroppedSceneReferences(writeContext, "Applying these overrides");
 
@@ -845,6 +847,7 @@ public static partial class PrefabUtility
 
         SerializationContext writeContext = TreeValueContext(source);
         EchoObject echo = Serializer.Serialize(typeof(object), source, writeContext);
+        if (echo != null) ClearSceneViewFlags(echo);
         string? newFileContent = echo?.WriteToString();
         if (newFileContent == null || !TryWriteFile(absolutePath, newFileContent)) return;
 
@@ -1154,6 +1157,17 @@ public static partial class PrefabUtility
     private static readonly HashSet<Guid> s_staleInstances = [];
 
     internal static void MarkInstancesStale(Guid prefabGuid) => s_staleInstances.Add(prefabGuid);
+
+    /// <summary>
+    /// Forgets everything kept about the previous project's prefabs, for when an asset database for another project
+    /// starts. A file without a .meta gets a GUID derived from its path, so the same path in two projects is the same
+    /// GUID, and a cached tree from the old project would otherwise become the baseline for the new one's instances.
+    /// </summary>
+    internal static void ResetProjectState()
+    {
+        s_sourceCache.Clear();
+        s_staleInstances.Clear();
+    }
 
     /// <summary>Refreshes the edit world instances of every prefab imported while they could not be.</summary>
     internal static void RefreshStaleInstances()
@@ -2281,6 +2295,27 @@ public static partial class PrefabUtility
         // Strip prefab data from the clone
         StripInstanceDataForEditing(clone, source.PrefabAssetId);
         return clone;
+    }
+
+    private const HideFlags SceneViewFlags = HideFlags.NotPickable | HideFlags.HiddenInSceneView;
+
+    // Hidden or locked in the scene view belongs to one placement, so the asset never carries it to new instances.
+    // Walks the whole Echo graph rather than only Children, since a component referencing a child writes that child's
+    // full definition under Components and leaves only a $id stub under Children.
+    internal static void ClearSceneViewFlags(EchoObject echo)
+    {
+        if (echo.TagType == EchoType.Compound)
+        {
+            if (echo.TryGet("Transform", out _) && echo.TryGet("HideFlags", out EchoObject? flags) && flags.TagType == EchoType.Int)
+                echo["HideFlags"] = new EchoObject(flags.IntValue & ~(int)SceneViewFlags);
+            foreach (EchoObject value in echo.Tags.Values)
+                ClearSceneViewFlags(value);
+        }
+        else if (echo.TagType == EchoType.List && echo.List != null)
+        {
+            foreach (EchoObject item in echo.List)
+                ClearSceneViewFlags(item);
+        }
     }
 
     /// <summary>

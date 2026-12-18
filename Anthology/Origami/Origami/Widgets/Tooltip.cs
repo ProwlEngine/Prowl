@@ -50,7 +50,8 @@ public sealed class TooltipContent
     public string? Icon;
     public string? Shortcut;
     public Action<Paper>? CustomDraw;
-    public float MaxWidth = 200f;
+    /// <summary>The widest the bubble gets, padding included.</summary>
+    public float MaxWidth = 320f;
     /// <summary>The narrowest the bubble gets, for custom content that needs room the title does not give it.</summary>
     public float MinWidth;
     public TooltipOptions? Options;
@@ -258,9 +259,14 @@ public static class TooltipSystem
                             .FontSize(fontSize).Alignment(TextAlignment.MiddleCenter);
 
                     if (hasTitle)
-                        paper.Box("tt_title").Width(UnitValue.Stretch()).Height(UnitValue.Auto)
+                    {
+                        // Titles wrap like the text below them. Long file names would otherwise run out of the bubble.
+                        ElementBuilder titleBox = paper.Box("tt_title").Width(UnitValue.Stretch()).Height(UnitValue.Auto)
                             .Text(content.Title!, font).TextColor(ink.C500)
                             .FontSize(titleFontSize).Alignment(TextAlignment.MiddleLeft);
+                        if (needsWrap)
+                            titleBox.Wrap(Scribe.TextWrapMode.Wrap);
+                    }
 
                     if (hasShortcut)
                         paper.Box("tt_sc").Width(UnitValue.Auto).Height(UnitValue.Auto)

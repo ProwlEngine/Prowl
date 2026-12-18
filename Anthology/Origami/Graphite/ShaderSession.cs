@@ -136,8 +136,8 @@ public sealed partial class ShaderSession : CodeLanguageSession
 
     private static int VectorSize(string type)
     {
-        if (type.Length >= 4 && char.IsDigit(type[^1]) && (type.StartsWith("vec") || type.StartsWith("ivec") || type.StartsWith("uvec")
-            || type.StartsWith("bvec") || type.StartsWith("dvec")) && !type.Contains('x'))
+        if (type.Length >= 4 && char.IsDigit(type[^1]) && (type.StartsWith("vec", StringComparison.Ordinal) || type.StartsWith("ivec", StringComparison.Ordinal) || type.StartsWith("uvec", StringComparison.Ordinal)
+            || type.StartsWith("bvec", StringComparison.Ordinal) || type.StartsWith("dvec", StringComparison.Ordinal)) && !type.Contains('x'))
             return type[^1] - '0';
         return 0;
     }

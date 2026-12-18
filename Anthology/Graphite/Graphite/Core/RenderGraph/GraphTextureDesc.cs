@@ -37,15 +37,20 @@ public struct GraphTextureDesc
     /// </summary>
     public TextureSampleCount SampleCount;
 
+    private static readonly PixelFormat[]?[] s_singleFormats = new PixelFormat[256][];
+
+    // One array per format, made the first time it is asked for and shared by every caller, so never written into
+    internal static PixelFormat[] SingleFormat(PixelFormat format) => s_singleFormats[(byte)format] ??= [format];
+
     private static PixelFormat[] DefaultFormats(PixelFormat[] formats)
-        => formats is { Length: > 0 } ? formats : new[] { PixelFormat.R8_G8_B8_A8_UNorm };
+        => formats is { Length: > 0 } ? formats : SingleFormat(PixelFormat.R8_G8_B8_A8_UNorm);
 
     /// <summary>Resource of one color format.</summary>
     public static GraphTextureDesc Sized(int width, int height, PixelFormat format, bool depth = false) => new()
     {
         Width = width,
         Height = height,
-        ColorFormats = new[] { format },
+        ColorFormats = SingleFormat(format),
         EnableDepth = depth
     };
 

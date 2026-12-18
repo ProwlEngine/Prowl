@@ -542,11 +542,13 @@ public class CSGModelTests : RuntimeTestBase
         CSGBrush hidden = AddBrush(Float3.One * 2f, new Float3(5, 0, 0));
         Update(_scene);
 
+        bool wasEditor = Application.IsEditor, wasPlaying = Application.IsPlaying;
         try
         {
             int builds = _model.BuildCount;
             Application.IsEditor = true;
-            hidden.HiddenInEditor = true;
+            Application.IsPlaying = false;
+            hidden.GameObject.HideFlags |= HideFlags.HiddenInSceneView;
             _model.RefreshHidden();
             Assert.Equal(builds, _model.BuildCount);
 
@@ -558,7 +560,8 @@ public class CSGModelTests : RuntimeTestBase
         }
         finally
         {
-            Application.IsEditor = false;
+            Application.IsEditor = wasEditor;
+            Application.IsPlaying = wasPlaying;
         }
     }
 
@@ -570,10 +573,12 @@ public class CSGModelTests : RuntimeTestBase
         CSGBrush only = AddBrush(Float3.One * 2f, Float3.Zero);
         Update(_scene);
 
+        bool wasEditor = Application.IsEditor, wasPlaying = Application.IsPlaying;
         try
         {
             Application.IsEditor = true;
-            only.HiddenInEditor = true;
+            Application.IsPlaying = false;
+            only.GameObject.HideFlags |= HideFlags.HiddenInSceneView;
             _model.RefreshHidden();
 
             MeshRenderer? renderer = _model.GetComponent<MeshRenderer>();
@@ -581,13 +586,14 @@ public class CSGModelTests : RuntimeTestBase
             Assert.True(renderer.DrawsNothing);
             Assert.Equal(8f, VolumeOf(renderer.Mesh!), 2);
 
-            only.HiddenInEditor = false;
+            only.GameObject.HideFlags &= ~HideFlags.HiddenInSceneView;
             _model.RefreshHidden();
             Assert.False(renderer.DrawsNothing);
         }
         finally
         {
-            Application.IsEditor = false;
+            Application.IsEditor = wasEditor;
+            Application.IsPlaying = wasPlaying;
         }
     }
 
@@ -873,10 +879,12 @@ public class CSGModelTests : RuntimeTestBase
         CSGBrush moved = AddBrush(Float3.One * 2f, new Float3(5f, 1f, 1f));
         Update(_scene);
 
+        bool wasEditor = Application.IsEditor, wasPlaying = Application.IsPlaying;
         try
         {
             Application.IsEditor = true;
-            hidden.HiddenInEditor = true;
+            Application.IsPlaying = false;
+            hidden.GameObject.HideFlags |= HideFlags.HiddenInSceneView;
             _model.RefreshHidden();
 
             moved.Transform.Position += new Float3(0.5f, 0f, 0f);
@@ -889,7 +897,8 @@ public class CSGModelTests : RuntimeTestBase
         }
         finally
         {
-            Application.IsEditor = false;
+            Application.IsEditor = wasEditor;
+            Application.IsPlaying = wasPlaying;
         }
     }
 
@@ -945,5 +954,117 @@ public class CSGModelTests : RuntimeTestBase
 
         Update(_scene);
         Assert.Equal(8f, VolumeOf(_model.GeneratedMesh!), 2);
+    }
+
+    [Fact]
+    public void SceneViewHideFlagOnBrushOrFolderUpdatesPreviewWithoutRebuilding()
+    {
+        bool wasEditor = Application.IsEditor, wasPlaying = Application.IsPlaying;
+        Application.IsEditor = true;
+        Application.IsPlaying = false;
+        try
+        {
+            CreateModel();
+            GameObject folder = CreateGameObject("Folder");
+            folder.SetParent(_model.GameObject);
+            AddBrush(Float3.One * 2f, Float3.Zero);
+            CSGBrush inFolder = AddBrush(Float3.One * 2f, new Float3(5, 0, 0), parent: folder);
+            Update(_scene);
+
+            int builds = _model.BuildCount;
+            MeshRenderer renderer = _model.GetComponent<MeshRenderer>()!;
+            Assert.Null(renderer.DrawOverride);
+
+            folder.HideFlags |= HideFlags.HiddenInSceneView;
+            Update(_scene);
+            Assert.Equal(builds, _model.BuildCount);
+            Assert.Equal(8f, VolumeOf(renderer.DrawOverride!), 2);
+
+            folder.HideFlags &= ~HideFlags.HiddenInSceneView;
+            Update(_scene);
+            Assert.Equal(builds, _model.BuildCount);
+            Assert.Null(renderer.DrawOverride);
+
+            inFolder.GameObject.HideFlags |= HideFlags.HiddenInSceneView;
+            Update(_scene);
+            Assert.Equal(builds, _model.BuildCount);
+            Assert.Equal(8f, VolumeOf(renderer.DrawOverride!), 2);
+        }
+        finally
+        {
+            Application.IsEditor = wasEditor;
+            Application.IsPlaying = wasPlaying;
+        }
+    }
+
+    [Fact]
+    public void HidingTheModelItselfLeavesDrawOverrideNullAndUntouchedDuringPlay()
+    {
+        bool wasEditor = Application.IsEditor, wasPlaying = Application.IsPlaying;
+        Application.IsEditor = true;
+        Application.IsPlaying = false;
+        try
+        {
+            CreateModel();
+            CSGBrush brush = AddBrush(Float3.One * 2f, Float3.Zero);
+            Update(_scene);
+            MeshRenderer renderer = _model.GetComponent<MeshRenderer>()!;
+
+            // Hiding the model itself uses SceneViewHidden on the renderer instead of DrawOverride.
+            _model.GameObject.HideFlags |= HideFlags.HiddenInSceneView;
+            Update(_scene);
+            Assert.Null(renderer.DrawOverride);
+            Assert.False(renderer.DrawsNothing);
+            Assert.Equal(Graphite.Rendering.RenderableFlags.SceneViewHidden, Rendering.RenderableState.ViewFlagsFor(_model.GameObject));
+
+            // In play mode, a brush's HiddenInSceneView does not hide it from the game camera.
+            _model.GameObject.HideFlags &= ~HideFlags.HiddenInSceneView;
+            brush.GameObject.HideFlags |= HideFlags.HiddenInSceneView;
+            Application.IsPlaying = true;
+            _model.RefreshHidden();
+            Assert.Null(renderer.DrawOverride);
+            Assert.False(renderer.DrawsNothing);
+        }
+        finally
+        {
+            Application.IsEditor = wasEditor;
+            Application.IsPlaying = wasPlaying;
+        }
+    }
+
+    [Fact]
+    public void MeshRendererRaycast_SkipsHiddenBrushesAndMissesWhenAllHidden()
+    {
+        bool wasEditor = Application.IsEditor, wasPlaying = Application.IsPlaying;
+        Application.IsEditor = true;
+        Application.IsPlaying = false;
+        try
+        {
+            CreateModel();
+            CSGBrush front = AddBrush(Float3.One * 2f, new Float3(0, 0, 5));
+            CSGBrush back = AddBrush(Float3.One * 2f, new Float3(0, 0, 10));
+            Update(_scene);
+
+            MeshRenderer renderer = _model.GetComponent<MeshRenderer>()!;
+            var ray = new Ray(Float3.Zero, Float3.UnitZ);
+
+            Assert.True(renderer.Raycast(ray, out float hitFront));
+            Assert.InRange(hitFront, 3.9f, 4.1f);
+
+            front.GameObject.HideFlags |= HideFlags.HiddenInSceneView;
+            Update(_scene);
+            Assert.True(renderer.Raycast(ray, out float hitBack));
+            Assert.InRange(hitBack, 8.9f, 9.1f);
+
+            back.GameObject.HideFlags |= HideFlags.HiddenInSceneView;
+            Update(_scene);
+            Assert.True(renderer.DrawsNothing);
+            Assert.False(renderer.Raycast(ray, out _));
+        }
+        finally
+        {
+            Application.IsEditor = wasEditor;
+            Application.IsPlaying = wasPlaying;
+        }
     }
 }

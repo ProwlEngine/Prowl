@@ -36,7 +36,7 @@ public static class GitInfo
     /// <summary>Refreshes the cached status at most once every few seconds. Safe to call every frame.</summary>
     public static void Poll()
     {
-        if (s_polling || Environment.TickCount64 < s_nextPollAt)
+        if (Prowl.Runtime.Application.IsPlaying || s_polling || Environment.TickCount64 < s_nextPollAt)
             return;
 
         s_nextPollAt = Environment.TickCount64 + PollIntervalMs;

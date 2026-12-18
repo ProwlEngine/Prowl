@@ -44,7 +44,7 @@ internal sealed class TupleFormat : ISerializationFormat
         var compound = EchoObject.NewCompound();
 
         // Store tuple type (ValueTuple or Tuple)
-        bool isValueTuple = type.FullName?.StartsWith("System.ValueTuple") ?? false;
+        bool isValueTuple = type.FullName?.StartsWith("System.ValueTuple", StringComparison.Ordinal) ?? false;
         compound["isValueTuple"] = new EchoObject(isValueTuple);
 
         // Get generic arguments

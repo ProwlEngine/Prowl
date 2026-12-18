@@ -19,7 +19,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
-    <EmbeddedResource Include="../Samples/Shared/EmbeddedResources/arial.ttf" LogicalName="TestFont.ttf" />
+    <EmbeddedResource Include="../Samples/Shared/EmbeddedResources/LiberationSans-Regular.ttf" LogicalName="TestFont.ttf" />
   </ItemGroup>
 
 </Project>

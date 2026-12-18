@@ -27,8 +27,8 @@ namespace Prowl.Editor.GUI.Panels;
 
 public class InspectorPanel : DockPanel
 {
-    [MenuItem("Window/General/Inspector", priority: 3)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<InspectorPanel>();
+    [MenuItem("Window/Inspector", priority: 3)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<InspectorPanel>();
 
     public override string Title => Loc.Get("panel.inspector");
     public override string Icon => EditorIcons.Sliders;
@@ -506,7 +506,7 @@ public class InspectorPanel : DockPanel
 
             // Last modified
             DateTime lastMod = new DateTime(entry.LastModifiedTicks, DateTimeKind.Utc).ToLocalTime();
-            Origami.Label(paper, "insp_lastmod", $"{Loc.Get("inspector.modified")}: {lastMod:yyyy-MM-dd HH:mm:ss}").Show();
+            Origami.Label(paper, "insp_lastmod", $"{Loc.Get("inspector.modified")}: {lastMod:G}").Show();
 
             // Dependencies
             if (entry.Dependencies.Length > 0)
@@ -600,7 +600,7 @@ public class InspectorPanel : DockPanel
         Origami.Separator(paper, "insp_sep_actions").Show();
         if (entry != null)
         {
-            Origami.Button(paper, "insp_reimport", $"{EditorIcons.ArrowsRotate}  {Loc.Get("inspector.reimport")}", () => db.Reimport(entry.Guid)).Show();
+            Origami.Button(paper, "insp_reimport", $"{EditorIcons.ArrowsRotate}  {Loc.Get("inspector.reimport")}", () => db.ForceReimport(entry.Guid)).Show();
         }
     }
 
@@ -663,7 +663,7 @@ public class InspectorPanel : DockPanel
         try
         {
             int files = Directory.GetFiles(absPath, "*", SearchOption.AllDirectories)
-                .Count(f => !f.EndsWith(".meta"));
+                .Count(f => !f.EndsWith(".meta", StringComparison.Ordinal));
             int folders = Directory.GetDirectories(absPath, "*", SearchOption.AllDirectories).Length;
             (int files, int folders) counts = (files, folders);
             s_folderCounts[relativePath] = counts;

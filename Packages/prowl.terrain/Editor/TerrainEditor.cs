@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Editor.Core;
@@ -287,7 +288,7 @@ public class TerrainEditor : CustomEditor
                     else
                         swBox.BackgroundColor(SwatchColor(i));
                     paper.Box($"{id}_l{i}_idx").Width(12).Height(UnitValue.StretchOne).IsNotInteractable()
-                        .Text(i.ToString(), EditorTheme.FontMono ?? font).TextColor(EditorTheme.InkFaint)
+                        .Text(i.ToString(CultureInfo.CurrentCulture), EditorTheme.FontMono ?? font).TextColor(EditorTheme.InkFaint)
                         .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
                     paper.Box($"{id}_l{i}_n").Width(UnitValue.StretchOne).Height(UnitValue.StretchOne).IsNotInteractable()
                         .Text(lname, font).TextColor(selected ? EditorTheme.Ink500 : EditorTheme.Ink400)
@@ -506,7 +507,7 @@ public class TerrainEditor : CustomEditor
                     Origami.Confirm("Resample Terrain?",
                         $"Changing the heightmap to {newRes} samples resamples the heights, paint, holes and details, and clears undo for them.",
                         () => { data.ResizeHeightmap(newRes); MarkDataDirty(); });
-            }, s_heightmapResolutions, static v => v.ToString()).Show());
+            }, s_heightmapResolutions, static v => v.ToString(CultureInfo.CurrentCulture)).Show());
 
         EditorGUI.SectionHeader(paper, $"{id}_lh", "Level of Detail");
         EditorGUI.Row(paper, $"{id}_lodq", "LOD Quality", () =>

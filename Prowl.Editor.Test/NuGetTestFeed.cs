@@ -34,7 +34,7 @@ internal sealed class NuGetTestFeed(string host = "feed.test", string? login = n
     public static string Dependencies(params (string Id, string Range)[] deps)
         => "<dependencies>" + string.Concat(deps.Select(d => $"""<dependency id="{d.Id}"{(d.Range == "" ? "" : $" version=\"{d.Range}\"")} />""")) + "</dependencies>";
 
-    private IEnumerable<string> VersionsOf(string id) => _packages.Keys.Where(k => k.StartsWith(id + "/")).Select(k => k[(id.Length + 1)..]);
+    private IEnumerable<string> VersionsOf(string id) => _packages.Keys.Where(k => k.StartsWith(id + "/", StringComparison.Ordinal)).Select(k => k[(id.Length + 1)..]);
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
     {
@@ -46,10 +46,10 @@ internal sealed class NuGetTestFeed(string host = "feed.test", string? login = n
         if (url == Index)
             return Json($$"""{"version":"3.0.0","resources":[{"@type":"PackageBaseAddress/3.0.0","@id":"{{_res}}/flat{{(flatSlash ? "/" : "")}}"},{"@type":"SearchQueryService/Versioned","@id":"{{_res}}/search"}{{(registrations ? $$""",{"@type":"RegistrationsBaseUrl/3.6.0","@id":"{{_res}}/reg/"}""" : "")}}]}""");
 
-        if (url.StartsWith(_res + "/search"))
+        if (url.StartsWith(_res + "/search", StringComparison.Ordinal))
             return Json($$"""{"totalHits":{{_packages.Count}},"data":[{{string.Join(',', _packages.Keys.Select(k => $$$"""{"id":"{{{k.Split('/')[0]}}}","version":"{{{k.Split('/')[1]}}}","versions":[{"version":"{{{k.Split('/')[1]}}}","downloads":1}]}"""))}}]}""");
 
-        if (url.StartsWith(_res + "/reg/"))
+        if (url.StartsWith(_res + "/reg/", StringComparison.Ordinal))
         {
             string id = url[(_res + "/reg/").Length..].Split('/')[0];
             var versions = VersionsOf(id).OrderBy(NuGet.Versioning.NuGetVersion.Parse).ToList();
@@ -59,9 +59,9 @@ internal sealed class NuGetTestFeed(string host = "feed.test", string? login = n
             return Json($$"""{"count":1,"items":[{"@id":"{{_res}}/reg/{{id}}/index.json#page","count":{{versions.Count}},"lower":"{{versions[0]}}","upper":"{{versions[^1]}}","items":[{{leaves}}]}]}""");
         }
 
-        if (!url.StartsWith(_res + "/flat/")) return NotFound();
+        if (!url.StartsWith(_res + "/flat/", StringComparison.Ordinal)) return NotFound();
         string path = url[(_res + "/flat/").Length..];
-        if (path.EndsWith("/index.json"))
+        if (path.EndsWith("/index.json", StringComparison.Ordinal))
         {
             string id = path[..^"/index.json".Length];
             return Json($"{{\"versions\":[{string.Join(',', VersionsOf(id).Select(v => $"\"{v}\""))}]}}");

@@ -25,12 +25,35 @@ using Color = System.Drawing.Color;
 
 namespace Prowl.Editor.GUI.Panels;
 
-public class HierarchyPanel : DockPanel
+public class HierarchyPanel : DockPanel, IEditCommandTarget
 {
-    [MenuItem("Window/General/Hierarchy", priority: 2)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<HierarchyPanel>();
+    [MenuItem("Window/Hierarchy", priority: 2)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<HierarchyPanel>();
 
     public override string Title => Loc.Get("panel.hierarchy");
+
+    /// <summary>Whether an Edit command can run on the selected objects.</summary>
+    /// <param name="command">The command to check.</param>
+    /// <returns><c>true</c> if the command can run; otherwise <c>false</c>.</returns>
+    public bool CanExecute(EditCommand command) => SceneViewMenu.CanExecute(command);
+
+    /// <summary>Runs an Edit command on the selected objects. Paste puts the objects under the first selected one.</summary>
+    /// <param name="command">The command to run.</param>
+    public void Execute(EditCommand command)
+    {
+        if (command != EditCommand.Paste)
+        {
+            SceneViewMenu.Execute(command);
+            return;
+        }
+
+        // The Hierarchy shows the parent and child structure, so pasting with an object selected puts the copies under
+        // it, the way pasting into a selected folder works. The Scene view shows where objects are rather than how they
+        // nest, so its Paste leaves them where they were copied from.
+        List<GameObject> pasted = GameObjectClipboard.Paste(Selection.GetSelected<GameObject>().FirstOrDefault());
+        foreach (GameObject p in pasted) Undo.RegisterCreatedObjectUndo(p, "Paste");
+    }
+
     public override string Icon => EditorIcons.Sitemap;
 
     private string _searchText = "";
@@ -82,9 +105,13 @@ public class HierarchyPanel : DockPanel
 
     // IDs of nodes that need force-expanding (parents of pinged GOs)
     private readonly HashSet<string> _forceExpandedIds = [];
+    // Descendant IDs queued by Alt+Click on a previously collapsed parent whose children are not in _treeNodes yet.
+    private readonly HashSet<string> _pendingForceExpandIds = [];
+    private readonly Dictionary<string, long> _collapsingUntil = [];
+    private const long CollapseAnimationGraceMs = 200;
     // Filled by the tree each frame with each node's resolved expanded state, so drag-drop can turn a
     // "below" drop on an expanded node into a "first child" drop (where its first child visually sits).
-    private readonly Dictionary<string, bool> _expandState = [];
+    internal readonly Dictionary<string, bool> _expandState = [];
 
     // Rebuilt every frame from the scene. A row is kept per GameObject, so its id string is only made again
     // when the scene key or identifier it was made from changes.
@@ -205,36 +232,9 @@ public class HierarchyPanel : DockPanel
                 bool bgHovered = paper.IsParentHovered;
 
                 // Hierarchy keyboard shortcuts
-                if (bgHovered && !ShortcutManager.IsRebinding)
+                if (EditorApplication.IsFocused(this) && !ShortcutManager.IsRebinding)
                 {
-                    if (ShortcutManager.IsPressed("Hierarchy/Delete"))
-                    {
-                        foreach (GameObject go in ExcludeNestedSelections([.. Selection.GetSelected<GameObject>()]))
-                            DeleteGameObject(go);
-                    }
-                    else if (ShortcutManager.IsPressed("Hierarchy/Duplicate"))
-                    {
-                        List<GameObject> dupes = GameObjectClipboard.Duplicate([.. Selection.GetSelected<GameObject>()]);
-                        foreach (GameObject d in dupes) Undo.RegisterCreatedObjectUndo(d, "Duplicate");
-                    }
-                    else if (ShortcutManager.IsPressed("Hierarchy/Copy"))
-                    {
-                        GameObjectClipboard.Copy([.. Selection.GetSelected<GameObject>()]);
-                    }
-                    else if (ShortcutManager.IsPressed("Hierarchy/Paste"))
-                    {
-                        // Paste as children of first selected, or at root
-                        GameObject? parent = Selection.GetSelected<GameObject>().FirstOrDefault();
-                        List<GameObject> pasted = GameObjectClipboard.Paste(parent);
-                        foreach (GameObject p in pasted) Undo.RegisterCreatedObjectUndo(p, "Paste");
-                    }
-                    else if (ShortcutManager.IsPressed("Hierarchy/Rename"))
-                    {
-                        GameObject? first = Selection.GetSelected<GameObject>().FirstOrDefault();
-                        if (first.IsValid())
-                            StartRenameGO(first, Selection.GetSelected<GameObject>());
-                    }
-                    else if (ShortcutManager.IsPressed("Hierarchy/CreateEmptyChild"))
+                    if (ShortcutManager.IsPressed("Hierarchy/CreateEmptyChild"))
                     {
                         // A shortcut has no menu behind it, so it acts on the selection directly.
                         // With nothing selected the new object lands at the scene root.
@@ -283,6 +283,7 @@ public class HierarchyPanel : DockPanel
                 List<TreeNode> treeNodes = _treeNodes;
                 treeNodes.Clear();
                 BuildSceneNodes(scene, treeNodes);
+                _pendingForceExpandIds.Clear();
 
                 // Scroll-to-ping: when a newly-pinged GO lives in the scene, center its row in the
                 // scroll view so the yellow highlight is actually visible.
@@ -385,22 +386,34 @@ public class HierarchyPanel : DockPanel
                                 .Alignment(TextAlignment.MiddleLeft);
                         }
 
-                        // Visibility eye
-                        paper.Box("hier_vis")
-                            .Width(18).Height(EditorTheme.RowHeight)
-                            .Text(node.TrailingIcon ?? "", font)
-                            .TextColor(node.TrailingIconColor ?? EditorTheme.Ink400)
-                            .FontSize(9f).Alignment(TextAlignment.MiddleCenter)
-                            .StopEventPropagation()
+                        FlagSwitch(paper, font, "hier_scene_vis", go, s_sceneViewToggle);
+                        FlagSwitch(paper, font, "hier_pick", go, s_pickToggle);
+                        RowSwitch(paper, font, "hier_enabled", go.Enabled ? EditorIcons.ToggleOn : EditorIcons.ToggleOff,
+                                go.Enabled ? EditorTheme.Ink400 : EditorTheme.Ink300, go.Enabled ? "hierarchy.disable" : "hierarchy.enable")
                             .OnClick(go, (g, _) =>
                             {
-                                Undo.RecordObject(g, "Toggle Visibility");
+                                Undo.RecordObject(g, "Toggle Enabled");
                                 g.Enabled = !g.Enabled;
                             });
                     })
                     .IsPinged(n => IsPingedNode(n) && Selection.PingedGuid != Guid.Empty)
                     .PingAlpha(() => Selection.GetPingAlpha())
                     .ExpandStateSink(_expandState)
+                    .OnExpandChanged((node, expanded) =>
+                    {
+                        bool wasExpanded = !_expandState.TryGetValue(node.Id, out bool prev) || prev;
+                        _expandState[node.Id] = expanded;
+                        if (expanded)
+                        {
+                            _collapsingUntil.Remove(node.Id);
+                            if (paper.IsKeyDown(PaperKey.LeftAlt) || paper.IsKeyDown(PaperKey.RightAlt))
+                                QueueSubtreeExpand(node.UserData);
+                        }
+                        else if (wasExpanded)
+                        {
+                            _collapsingUntil[node.Id] = Environment.TickCount64 + CollapseAnimationGraceMs;
+                        }
+                    })
                     .EmptyMessage(Loc.Get("hierarchy.scene_empty"))
                     .Show();
 
@@ -560,7 +573,7 @@ public class HierarchyPanel : DockPanel
             header.Section = section is { IsLoaded: true } ? section : null;
             TreeNode node = header.Node;
             node.Id = HeaderId(header.Open is { } open ? SceneKey(open) : SectionKey(section));
-            node.OverrideExpanded = _forceExpandedIds.Contains(node.Id) || !string.IsNullOrEmpty(_searchText) ? true : null;
+            node.OverrideExpanded = _forceExpandedIds.Contains(node.Id) || _pendingForceExpandIds.Contains(node.Id) || !string.IsNullOrEmpty(_searchText) ? true : null;
             node.UserData = header;
             node.Label = HeaderName(header);
             node.Depth = 0;
@@ -568,6 +581,19 @@ public class HierarchyPanel : DockPanel
             node.DropIndicator = DragDrop.IsDragging && ReferenceEquals(_dragHoverHeader, header) ? TreeDropPosition.Into : null;
             nodes.Add(node);
             if (header.Section == null) return;
+
+            if (IsCollapsed(node))
+            {
+                foreach (GameObject root in header.Section.Roots)
+                {
+                    if (!IsHidden(root))
+                    {
+                        node.HasChildren = true;
+                        break;
+                    }
+                }
+                return;
+            }
 
             string sectionKey = SectionKey(header.Section);
             foreach (GameObject root in header.Section.Roots)
@@ -596,6 +622,130 @@ public class HierarchyPanel : DockPanel
     private static string NodeId(string sectionKey, Guid identifier) => $"{sectionKey}/{identifier}";
 
     private static bool IsHidden(GameObject go) => (go.HideFlags & (HideFlags.Hide | HideFlags.HideAndDontSave)) != 0;
+
+    /// <summary>Whether the Hierarchy leaves an object out, because it or one of its parents is hidden.</summary>
+    internal static bool IsHiddenInHierarchy(GameObject go)
+    {
+        for (GameObject? at = go; at.IsValid(); at = at.Parent)
+            if (IsHidden(at)) return true;
+        return false;
+    }
+
+    private bool IsCollapsed(TreeNode node)
+    {
+        if (node.OverrideExpanded == true) return false;
+        if (!_expandState.TryGetValue(node.Id, out bool expanded) || expanded) return false;
+        if (_collapsingUntil.TryGetValue(node.Id, out long until))
+        {
+            if (Environment.TickCount64 < until) return false;
+            _collapsingUntil.Remove(node.Id);
+        }
+        return true;
+    }
+
+    private static bool HasVisibleChild(GameObject go)
+    {
+        List<GameObject> children = go.Children;
+        for (int i = 0; i < children.Count; i++)
+            if (!IsHidden(children[i]))
+                return true;
+        return false;
+    }
+
+    private void QueueSubtreeExpand(object? userData)
+    {
+        if (userData is GameObject go)
+        {
+            List<GameObject> children = go.Children;
+            for (int i = 0; i < children.Count; i++)
+                QueueBranchExpand(children[i]);
+        }
+        else if (userData is SceneHeader { Section: { } section })
+        {
+            foreach (GameObject root in section.Roots)
+                QueueBranchExpand(root);
+        }
+    }
+
+    private void QueueBranchExpand(GameObject go)
+    {
+        if (IsHidden(go) || !HasVisibleChild(go)) return;
+        _pendingForceExpandIds.Add(NodeId(go));
+        List<GameObject> children = go.Children;
+        for (int i = 0; i < children.Count; i++)
+            QueueBranchExpand(children[i]);
+    }
+
+    // A hide flag the hierarchy switches per object: its row icons and tooltips while on and off, its menu text, and its undo name.
+    internal sealed record FlagToggle(HideFlags Flag, string OnIcon, string OffIcon, string OnTooltip, string OffTooltip, string SetText, string ClearText, string UndoName);
+
+    internal static readonly FlagToggle s_sceneViewToggle = new(HideFlags.HiddenInSceneView, EditorIcons.Eye, EditorIcons.EyeSlash,
+        "hierarchy.shown_in_scene_view", "hierarchy.hidden_in_scene_view", "hierarchy.hide_in_scene_view", "hierarchy.show_in_scene_view", "Toggle Scene View Visibility");
+    internal static readonly FlagToggle s_pickToggle = new(HideFlags.NotPickable, EditorIcons.ArrowPointer, EditorIcons.Ban,
+        "hierarchy.pickable", "hierarchy.not_pickable", "hierarchy.make_not_pickable", "hierarchy.make_pickable", "Toggle Pickable");
+
+    // Turns the flag off for every target, or back on for all of them when it is off for all of them already.
+    private static void FlagMenuItem(ContextBuilder builder, List<GameObject> targets, FlagToggle toggle)
+    {
+        bool turnOff = targets.Any(g => !FlagState(g, toggle.Flag).Off);
+        builder.Item(Loc.Get(turnOff ? toggle.SetText : toggle.ClearText), () => SetFlag(targets, toggle, turnOff),
+            icon: turnOff ? toggle.OffIcon : toggle.OnIcon);
+    }
+
+    // A row switch for one of the flags. Off is faded when it only comes from a parent or the object's hidden scene.
+    private static void FlagSwitch(Paper paper, Scribe.FontFile font, string id, GameObject go, FlagToggle toggle)
+    {
+        (bool off, bool own) = FlagState(go, toggle.Flag);
+        Color color = !off ? EditorTheme.Ink400 : own ? EditorTheme.Ink300 : Color.FromArgb(120, EditorTheme.Ink300);
+        RowSwitch(paper, font, id, off ? toggle.OffIcon : toggle.OnIcon, color, off ? toggle.OffTooltip : toggle.OnTooltip)
+            .OnClick((go, toggle), static (s, _) => SetFlag([s.go], s.toggle, !FlagState(s.go, s.toggle.Flag).Off));
+    }
+
+    // Whether the flag is off for the object, and whether its own setting turns it off rather than only a parent's or,
+    // for the scene view hide, its scene's.
+    internal static (bool Off, bool Own) FlagState(GameObject go, HideFlags flag)
+    {
+        bool own = (go.HideFlags & flag) != 0;
+        return (own || (go.Parent.IsValid() && go.Parent.HasHideFlagsInHierarchy(flag))
+            || (flag == HideFlags.HiddenInSceneView && go.Section is { HiddenInSceneView: true }), own);
+    }
+
+    // Turning off sets each target's own setting. Turning on clears the flag everywhere it comes from, the target, its
+    // parents and, for the scene view hide, its scene, so the object really comes back.
+    internal static void SetFlag(List<GameObject> targets, FlagToggle toggle, bool turnOff)
+    {
+        var flips = new List<GameObject>();
+        foreach (GameObject go in targets)
+        {
+            if (go.IsNotValid()) continue;
+            if (turnOff)
+            {
+                if ((go.HideFlags & toggle.Flag) == 0 && !flips.Contains(go)) flips.Add(go);
+            }
+            else
+            {
+                for (GameObject? g = go; g.IsValid(); g = g.Parent)
+                    if ((g.HideFlags & toggle.Flag) != 0 && !flips.Contains(g)) flips.Add(g);
+                // A scene's hide is editor state outside Undo, like its header's
+                if (toggle.Flag == HideFlags.HiddenInSceneView && EditorSceneManager.SceneOf(go) is { IsHiddenInSceneView: true } open)
+                    open.IsHiddenInSceneView = false;
+            }
+        }
+        if (flips.Count == 0) return;
+        Undo.RecordObjects(flips, toggle.UndoName);
+        foreach (GameObject go in flips)
+            go.HideFlags = turnOff ? go.HideFlags | toggle.Flag : go.HideFlags & ~toggle.Flag;
+    }
+
+    // One of a row's trailing icon switches, ready for its click handler.
+    private static ElementBuilder RowSwitch(Paper paper, Scribe.FontFile font, string id, string icon, Color color, string tooltipKey)
+        => paper.Box(id)
+            .Width(18).Height(EditorTheme.RowHeight)
+            .Text(icon, font)
+            .TextColor(color)
+            .FontSize(9f).Alignment(TextAlignment.MiddleCenter)
+            .Tooltip(Loc.Get(tooltipKey))
+            .StopEventPropagation();
 
     // The row a node shows on, counting only rows whose parents are expanded. -1 when none matches.
     private int VisibleRowOf(List<TreeNode> nodes, Func<TreeNode, bool> match)
@@ -842,9 +992,14 @@ public class HierarchyPanel : DockPanel
 
         // Children are built first so one pass over the scene tells whether any row was added below:
         // a child that is not hidden, and in a search one that matched or has a match under it.
-        // The tree widget handles skipping collapsed children internally.
         int index = nodes.Count;
         TreeNode node = AddNode(go, sectionKey, depth, nodes);
+        if (!searching && IsCollapsed(node))
+        {
+            node.HasChildren = HasVisibleChild(go);
+            SetDropIndicator(go, node);
+            return true;
+        }
         bool rowsBelow = false;
         foreach (GameObject child in go.Children)
             rowsBelow |= BuildNodeList(child, sectionKey, depth + 1, nodes);
@@ -879,11 +1034,9 @@ public class HierarchyPanel : DockPanel
         }
         node.Label = go.Name;
         node.Depth = depth;
-        node.TrailingIcon = go.Enabled ? EditorIcons.Eye : EditorIcons.EyeSlash;
-        node.TrailingIconColor = go.Enabled ? EditorTheme.Ink400 : EditorTheme.Ink300;
 
-        // Force expand parents of pinged nodes
-        node.OverrideExpanded = _forceExpandedIds.Contains(node.Id) ? true : null;
+        // Force expand parents of pinged nodes or Alt+Click subtrees
+        node.OverrideExpanded = _forceExpandedIds.Contains(node.Id) || _pendingForceExpandIds.Contains(node.Id) ? true : null;
 
         nodes.Add(node);
         return node;
@@ -1075,11 +1228,11 @@ public class HierarchyPanel : DockPanel
 
         if (multiSelect)
         {
-            builder.Item($"{Loc.Get("hierarchy.duplicate")} ({selectedGOs.Count})", () =>
+            builder.Item($"{Loc.Get("menu.edit.duplicate")} ({selectedGOs.Count})", () =>
             {
                 List<GameObject> dupes = GameObjectClipboard.Duplicate(selectedGOs);
                 foreach (GameObject d in dupes) Undo.RegisterCreatedObjectUndo(d, "Duplicate");
-            }, icon: EditorIcons.Copy);
+            }, icon: EditorIcons.Clone);
 
             builder.Item($"{Loc.Get("hierarchy.rename")} ({selectedGOs.Count})", () =>
             {
@@ -1094,15 +1247,15 @@ public class HierarchyPanel : DockPanel
                 bool newState = !anyEnabled;
                 Undo.RecordObjects(selectedGOs, newState ? "Enable All" : "Disable All");
                 foreach (GameObject? go in selectedGOs) go.Enabled = newState;
-            }, icon: anyEnabled ? EditorIcons.EyeSlash : EditorIcons.Eye);
+            }, icon: anyEnabled ? EditorIcons.ToggleOff : EditorIcons.ToggleOn);
         }
         else
         {
-            builder.Item(Loc.Get("hierarchy.duplicate"), () =>
+            builder.Item(Loc.Get("menu.edit.duplicate"), () =>
             {
                 List<GameObject> dupes = GameObjectClipboard.Duplicate([clickedItem]);
                 foreach (GameObject d in dupes) Undo.RegisterCreatedObjectUndo(d, "Duplicate");
-            }, icon: EditorIcons.Copy);
+            }, icon: EditorIcons.Clone);
             builder.Item(Loc.Get("hierarchy.rename"), () =>
             {
                 StartRenameGO(clickedItem, [clickedItem]);
@@ -1110,10 +1263,14 @@ public class HierarchyPanel : DockPanel
             builder.Separator();
             builder.Item(clickedItem.Enabled ? Loc.Get("hierarchy.disable") : Loc.Get("hierarchy.enable"), () =>
             {
-                Undo.RecordObject(clickedItem, "Toggle Visibility");
+                Undo.RecordObject(clickedItem, "Toggle Enabled");
                 clickedItem.Enabled = !clickedItem.Enabled;
-            }, icon: clickedItem.Enabled ? EditorIcons.EyeSlash : EditorIcons.Eye);
+            }, icon: clickedItem.Enabled ? EditorIcons.ToggleOff : EditorIcons.ToggleOn);
         }
+
+        List<GameObject> flagTargets = multiSelect ? selectedGOs : [clickedItem];
+        FlagMenuItem(builder, flagTargets, s_sceneViewToggle);
+        FlagMenuItem(builder, flagTargets, s_pickToggle);
 
         builder.Separator();
 
@@ -1127,18 +1284,18 @@ public class HierarchyPanel : DockPanel
             List<GameObject> poseTargets = ExcludeNestedSelections(selectedGOs);
 
             // Position only, at the centre of the view - rotation is deliberately untouched.
-            builder.Item(Loc.Get("hierarchy.move_to_view"), () =>
+            builder.Item(Loc.Get("menu.edit.move_to_view"), () =>
             {
                 Undo.RecordObjects(poseTargets, "Move to View");
                 foreach (GameObject g in poseTargets) g.Transform.Position = cam.ViewFocusPoint;
-            }, icon: EditorIcons.ArrowRight);
+            }, icon: EditorIcons.LocationCrosshairs);
 
             // Position *and* rotation, so the object looks exactly where the view looks.
-            builder.Item(Loc.Get("hierarchy.align_with_view"), () =>
+            builder.Item(Loc.Get("menu.edit.align_with_view"), () =>
             {
                 Undo.RecordObjects(poseTargets, "Align With View");
                 foreach (GameObject g in poseTargets) g.Transform.SetPositionAndRotation(cam.Position, cam.Rotation);
-            }, icon: EditorIcons.ArrowsToEye);
+            }, icon: EditorIcons.Camera);
 
             builder.Item(Loc.Get("hierarchy.move_view_to"), () =>
             {
@@ -1204,14 +1361,14 @@ public class HierarchyPanel : DockPanel
 
         if (multiSelect)
         {
-            builder.Item($"{Loc.Get("hierarchy.delete")} ({selectedGOs.Count})", () =>
+            builder.Item($"{Loc.Get("menu.edit.delete")} ({selectedGOs.Count})", () =>
             {
                 DeleteGameObjects([.. ExcludeNestedSelections(selectedGOs)]);
             }, icon: EditorIcons.Trash, danger: true);
         }
         else
         {
-            builder.Item(Loc.Get("hierarchy.delete"), () => DeleteGameObject(clickedItem), icon: EditorIcons.Trash, danger: true);
+            builder.Item(Loc.Get("menu.edit.delete"), () => DeleteGameObject(clickedItem), icon: EditorIcons.Trash, danger: true);
         }
     };
 

@@ -2,8 +2,11 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using Prowl.Editor.Core;
+using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.GUI.SceneView;
+using Prowl.Editor.GUI.SceneView.Editors;
 using Prowl.Runtime;
+using Prowl.Runtime.CSG;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
@@ -929,6 +932,113 @@ public class UndoTests : EditorTestHarness
 
         Assert.False(EditorSceneManager.ActiveScene.IsDirty);
         Assert.True(Undo.CanUndo);
+    }
+
+    [Fact]
+    public void NotPickableToggle_UndoesAndMarksTheSceneDirty()
+    {
+        Scene scene = OpenScene();
+        GameObject go = Add(scene, "Floor");
+
+        Undo.RecordObject(go, "Toggle Pickable");
+        go.HideFlags ^= HideFlags.NotPickable;
+        Undo.FlushUndoRecordObjects();
+        Assert.True(EditorSceneManager.ActiveScene.IsDirty);
+
+        Undo.PerformUndo();
+        Assert.Equal(HideFlags.None, go.HideFlags);
+        Undo.PerformRedo();
+        Assert.Equal(HideFlags.NotPickable, go.HideFlags);
+    }
+
+    [Fact]
+    public void ShowingAnObjectHiddenByItsParent_ClearsTheParentsHideInOneUndo()
+    {
+        Scene scene = OpenScene();
+        GameObject group = Add(scene, "Group");
+        GameObject child = Add(scene, "Child", group);
+        group.HideFlags = HideFlags.NotPickable;
+
+        Assert.Equal((true, false), HierarchyPanel.FlagState(child, HideFlags.NotPickable));
+        HierarchyPanel.SetFlag([child], HierarchyPanel.s_pickToggle, turnOff: false);
+        Undo.FlushUndoRecordObjects();
+        Assert.Equal(HideFlags.None, group.HideFlags);
+        Assert.Equal(HideFlags.None, child.HideFlags);
+
+        Undo.PerformUndo();
+        Assert.Equal(HideFlags.NotPickable, group.HideFlags);
+    }
+
+    [Fact]
+    public void TheSceneViewEyeHidesCSGBrushesAndKeepsNestedParentsIndependent()
+    {
+        Scene scene = OpenScene();
+        GameObject model = Add(scene, "Model");
+        model.AddComponent<CSGModel>();
+        GameObject outer = Add(scene, "Outer", model);
+        GameObject inner = Add(scene, "Inner", outer);
+        CSGBrush brush = Add(scene, "Brush", inner).AddComponent<CSGBrush>();
+        brush.ResetToBox(Float3.One);
+
+        // Hiding a folder under a CSGModel sets the flag on the folder only, hides the brush, and undoes in one step.
+        HierarchyPanel.SetFlag([outer], HierarchyPanel.s_sceneViewToggle, turnOff: true);
+        Undo.FlushUndoRecordObjects();
+        Assert.Equal(HideFlags.HiddenInSceneView, outer.HideFlags);
+        Assert.Equal(HideFlags.None, brush.GameObject.HideFlags);
+        Assert.True(CSGVisibility.IsHidden(brush));
+        Assert.False(CSGSelection.IsPickable(brush));
+        Assert.Equal((true, false), HierarchyPanel.FlagState(brush.GameObject, HideFlags.HiddenInSceneView));
+        Undo.PerformUndo();
+        Assert.Equal(HideFlags.None, outer.HideFlags);
+        Assert.False(CSGVisibility.IsHidden(brush));
+
+        // Nested folders: hiding and unhiding outer keeps inner's hide intact until the child itself clears it.
+        HierarchyPanel.SetFlag([inner], HierarchyPanel.s_sceneViewToggle, turnOff: true);
+        HierarchyPanel.SetFlag([outer], HierarchyPanel.s_sceneViewToggle, turnOff: true);
+        HierarchyPanel.SetFlag([outer], HierarchyPanel.s_sceneViewToggle, turnOff: false);
+        Assert.True(CSGVisibility.IsHidden(brush));
+        Assert.Equal((true, false), HierarchyPanel.FlagState(brush.GameObject, HideFlags.HiddenInSceneView));
+        HierarchyPanel.SetFlag([brush.GameObject], HierarchyPanel.s_sceneViewToggle, turnOff: false);
+        Assert.False(CSGVisibility.IsHidden(brush));
+        Assert.Equal(HideFlags.None, inner.HideFlags);
+
+        // Hiding a brush directly sets HiddenInSceneView, and CSG's Unhide All brings it back.
+        HierarchyPanel.SetFlag([brush.GameObject], HierarchyPanel.s_sceneViewToggle, turnOff: true);
+        Assert.Equal(HideFlags.HiddenInSceneView, brush.GameObject.HideFlags);
+        CSGVisibility.UnhideAll();
+        Assert.False(HierarchyPanel.FlagState(brush.GameObject, HideFlags.HiddenInSceneView).Off);
+    }
+
+    [Fact]
+    public void CSGVisibilityToggleAll_SwapsInnerHidesWhileTheModelItselfIsHidden()
+    {
+        Scene scene = OpenScene();
+        GameObject model = Add(scene, "Model");
+        CSGModel csg = model.AddComponent<CSGModel>();
+        CSGBrush shown = Add(scene, "Shown", model).AddComponent<CSGBrush>();
+        shown.ResetToBox(Float3.One);
+        CSGBrush hidden = Add(scene, "Hidden", model).AddComponent<CSGBrush>();
+        hidden.ResetToBox(Float3.One);
+
+        hidden.GameObject.HideFlags |= HideFlags.HiddenInSceneView;
+        model.HideFlags |= HideFlags.HiddenInSceneView;
+        Selection.Select(shown.GameObject);
+
+        CSGVisibility.ToggleAll();
+        Assert.True(csg.IsBrushHidden(shown));
+        Assert.False(csg.IsBrushHidden(hidden));
+        Assert.True((model.HideFlags & HideFlags.HiddenInSceneView) != 0);
+    }
+
+    [Fact]
+    public void SetFlag_IgnoresDuplicateTargets()
+    {
+        Scene scene = OpenScene();
+        GameObject go = Add(scene, "Floor");
+
+        HierarchyPanel.SetFlag([go, go], HierarchyPanel.s_pickToggle, turnOff: true);
+        Undo.FlushUndoRecordObjects();
+        Assert.Equal(HideFlags.NotPickable, go.HideFlags);
     }
 
     [Fact]

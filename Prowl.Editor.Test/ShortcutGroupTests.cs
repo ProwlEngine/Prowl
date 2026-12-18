@@ -42,4 +42,51 @@ public class ShortcutGroupTests : EditorTestHarness
 
         Assert.Empty(clashes);
     }
+
+    [Fact]
+    public void Menu_keys_follow_a_rebinding()
+    {
+        var shortcut = new ShortcutDefinition("Edit/Copy", "Copy", new ShortcutBinding(KeyCode.C, ctrl: true));
+        string before = shortcut.KeysText;
+
+        shortcut.Override = new ShortcutBinding(KeyCode.F6, shift: true);
+        string after = shortcut.KeysText;
+        shortcut.Override = new ShortcutBinding(KeyCode.Unknown);
+
+        Assert.EndsWith("+C", before);
+        Assert.Equal("Shift+F6", after);
+        Assert.Equal("", shortcut.KeysText);
+        Assert.Equal("", ShortcutManager.GetKeysText("No/SuchShortcut"));
+    }
+
+    private sealed class PressedKeys : NullInputHandler, IInputHandler
+    {
+        public readonly HashSet<KeyCode> Pressed = [];
+        bool IInputHandler.GetKeyDown(KeyCode key) => Pressed.Contains(key);
+    }
+
+    [Fact]
+    public void Asking_whether_any_shortcut_was_pressed_leaves_its_key_unclaimed()
+    {
+        EditorRegistries.Initialize();
+        var input = new PressedKeys();
+        input.Pressed.Add(KeyCode.Delete);
+        Input.PushHandler(input);
+        try
+        {
+            ShortcutManager.BeginFrame();
+
+            // The undo system asks this at the start of every frame, before anything acts on the key
+            Assert.True(ShortcutManager.AnyPressedExcept("Global/Undo", "Global/Redo"));
+            Assert.False(ShortcutManager.IsClaimed("Edit/Delete"));
+
+            Assert.True(ShortcutManager.IsPressed("Edit/Delete"));
+            Assert.True(ShortcutManager.IsClaimed("Edit/Delete"));
+        }
+        finally
+        {
+            Input.PopHandler();
+            ShortcutManager.BeginFrame();
+        }
+    }
 }

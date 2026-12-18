@@ -960,8 +960,8 @@ internal sealed partial class Designer
                 using (Row("c1"))
                 {
                     PropLabel("l", "Colours", P.Gradient);
-                    Origami.ColorField(_ui, "a", g.Color1, v => MutateAll<Gradient>(P.Gradient, x => { x.Color1 = v; return x; }, "grad")).Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
-                    Origami.ColorField(_ui, "b", g.Color2, v => MutateAll<Gradient>(P.Gradient, x => { x.Color2 = v; return x; }, "grad")).Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
+                    Origami.ColorField(_ui, "a", g.Color1, v => MutateAll<Gradient>(P.Gradient, x => x with { Color1 = v }, "grad")).Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
+                    Origami.ColorField(_ui, "b", g.Color2, v => MutateAll<Gradient>(P.Gradient, x => x with { Color2 = v }, "grad")).Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
                 }
                 if (g.Type == GradientType.Linear)
                 {
@@ -973,7 +973,7 @@ internal sealed partial class Designer
                         {
                             float rad = v * MathF.PI / 180;
                             float dx = MathF.Cos(rad) * 0.5f, dy = MathF.Sin(rad) * 0.5f;
-                            MutateAll<Gradient>(P.Gradient, x => { x.X1 = 0.5f - dx; x.Y1 = 0.5f - dy; x.X2 = 0.5f + dx; x.Y2 = 0.5f + dy; return x; }, "grad");
+                            MutateAll<Gradient>(P.Gradient, x => x with { X1 = 0.5f - dx, Y1 = 0.5f - dy, X2 = 0.5f + dx, Y2 = 0.5f + dy }, "grad");
                         }, -180f, 180f).Step(1).ShowValue(true).Show();
                     }
                 }
@@ -982,22 +982,22 @@ internal sealed partial class Designer
                     using (Row("centre"))
                     {
                         PropLabel("l", "Centre");
-                        NumValue("x", "X", g.X1, v => MutateAll<Gradient>(P.Gradient, x => { x.X1 = v; return x; }, "grad"), "0.##");
-                        NumValue("y", "Y", g.Y1, v => MutateAll<Gradient>(P.Gradient, x => { x.Y1 = v; return x; }, "grad"), "0.##");
+                        NumValue("x", "X", g.X1, v => MutateAll<Gradient>(P.Gradient, x => x with { X1 = v }, "grad"), "0.##");
+                        NumValue("y", "Y", g.Y1, v => MutateAll<Gradient>(P.Gradient, x => x with { Y1 = v }, "grad"), "0.##");
                     }
                     if (g.Type == GradientType.Radial)
                         using (Row("radius"))
                         {
                             PropLabel("l", "Radius");
-                            NumValue("i", "In", g.InnerRadius, v => MutateAll<Gradient>(P.Gradient, x => { x.InnerRadius = v; return x; }, "grad"), "0.##");
-                            NumValue("o", "Out", g.OuterRadius, v => MutateAll<Gradient>(P.Gradient, x => { x.OuterRadius = v; return x; }, "grad"), "0.##");
+                            NumValue("i", "In", g.InnerRadius, v => MutateAll<Gradient>(P.Gradient, x => x with { InnerRadius = v }, "grad"), "0.##");
+                            NumValue("o", "Out", g.OuterRadius, v => MutateAll<Gradient>(P.Gradient, x => x with { OuterRadius = v }, "grad"), "0.##");
                         }
                     else
                         using (Row("box"))
                         {
                             PropLabel("l", "Box");
-                            NumValue("r", "R", g.Radius, v => MutateAll<Gradient>(P.Gradient, x => { x.Radius = v; return x; }, "grad"), "0.##");
-                            NumValue("f", "Soft", g.Feather, v => MutateAll<Gradient>(P.Gradient, x => { x.Feather = v; return x; }, "grad"), "0.##");
+                            NumValue("r", "R", g.Radius, v => MutateAll<Gradient>(P.Gradient, x => x with { Radius = v }, "grad"), "0.##");
+                            NumValue("f", "Soft", g.Feather, v => MutateAll<Gradient>(P.Gradient, x => x with { Feather = v }, "grad"), "0.##");
                         }
                 }
             }
@@ -1077,19 +1077,19 @@ internal sealed partial class Designer
                 using (Row("o"))
                 {
                     _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
-                    NumValue("x", "X", s.OffsetX, v => MutateAll<BoxShadow>(P.Shadow, x => { x.OffsetX = v; return x; }, "shadow"), "0.#");
-                    NumValue("y", "Y", s.OffsetY, v => MutateAll<BoxShadow>(P.Shadow, x => { x.OffsetY = v; return x; }, "shadow"), "0.#");
+                    NumValue("x", "X", s.OffsetX, v => MutateAll<BoxShadow>(P.Shadow, x => x with { OffsetX = v }, "shadow"), "0.#");
+                    NumValue("y", "Y", s.OffsetY, v => MutateAll<BoxShadow>(P.Shadow, x => x with { OffsetY = v }, "shadow"), "0.#");
                 }
                 using (Row("b"))
                 {
                     _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
-                    NumValue("blur", "Blur", s.Blur, v => MutateAll<BoxShadow>(P.Shadow, x => { x.Blur = MathF.Max(0, v); return x; }, "shadow"), "0.#");
-                    NumValue("spread", "Spread", s.Spread, v => MutateAll<BoxShadow>(P.Shadow, x => { x.Spread = v; return x; }, "shadow"), "0.#");
+                    NumValue("blur", "Blur", s.Blur, v => MutateAll<BoxShadow>(P.Shadow, x => x with { Blur = MathF.Max(0, v) }, "shadow"), "0.#");
+                    NumValue("spread", "Spread", s.Spread, v => MutateAll<BoxShadow>(P.Shadow, x => x with { Spread = v }, "shadow"), "0.#");
                 }
                 using (Row("c"))
                 {
                     _ui.Box("pad").Width(LabelWidth).IsNotInteractable();
-                    Origami.ColorField(_ui, "v", s.Color, v => MutateAll<BoxShadow>(P.Shadow, x => { x.Color = v; return x; }, "shadow")).Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
+                    Origami.ColorField(_ui, "v", s.Color, v => MutateAll<BoxShadow>(P.Shadow, x => x with { Color = v }, "shadow")).Alpha(true).Width(UnitValue.Stretch()).Height(28).Show();
                 }
             }
             using (Row("opacity"))

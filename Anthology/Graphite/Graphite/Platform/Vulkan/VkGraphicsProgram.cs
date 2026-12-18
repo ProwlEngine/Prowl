@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Silk.NET.Vulkan;
 
@@ -121,11 +122,11 @@ internal unsafe partial class VkGraphicsProgram : GraphicsProgram, IVkDescriptor
         text.Append("  stages: ").AppendJoin(", ", _shader.Modules.Keys).AppendLine();
         foreach (ResourceLayoutDescription layout in ResourceLayoutsArray)
         {
-            text.Append($"  set {layout.Set}{(layout.Table ? " (descriptor table, update-after-bind)" : "")}:").AppendLine();
+            text.Append(CultureInfo.InvariantCulture, $"  set {layout.Set}{(layout.Table ? " (descriptor table, update-after-bind)" : "")}:").AppendLine();
             foreach (ResourceLayoutElementDescription element in layout.Elements ?? [])
-                text.Append($"    binding {element.BindingIndex} {PropertyID.ToString(element.Name)} {element.Kind} x{Math.Max(element.ArrayCount, 1u)} {element.Stages}").AppendLine();
+                text.Append(CultureInfo.InvariantCulture, $"    binding {element.BindingIndex} {PropertyID.ToString(element.Name)} {element.Kind} x{Math.Max(element.ArrayCount, 1u)} {element.Stages}").AppendLine();
         }
-        text.Append($"  push constants: {PushConstants.SizeInBytes} bytes, {PushConstants.Stages}");
+        text.Append(CultureInfo.InvariantCulture, $"  push constants: {PushConstants.SizeInBytes} bytes, {PushConstants.Stages}");
         return text.ToString();
     }
 

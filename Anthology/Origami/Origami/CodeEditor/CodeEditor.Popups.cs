@@ -1111,7 +1111,7 @@ public sealed partial class CodeEditor
             CodeLocation first = group.First();
             string file = first.IsCurrentDocument ? thisFile : first.Path != null ? System.IO.Path.GetFileName(first.Path) : "assemblies";
             int count = group.Count();
-            items.Add(new ListItem(file, count == 1 ? "1" : count.ToString(), null, Header: true));
+            items.Add(new ListItem(file, count == 1 ? "1" : count.ToString(CultureInfo.CurrentCulture), null, Header: true));
 
             foreach (CodeLocation? loc in group.OrderBy(l => l.IsCurrentDocument ? Document.OffsetToPosition(l.Start).Line : l.Line))
             {

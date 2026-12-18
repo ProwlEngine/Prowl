@@ -32,7 +32,7 @@ public sealed class XmlFileFormat : IFileFormat
         SkipWhitespace(xml, ref index);
         if (index < xml.Length && xml[index] == '<' && index + 1 < xml.Length && xml[index + 1] == '?')
         {
-            int end = xml.IndexOf("?>", index);
+            int end = xml.IndexOf("?>", index, StringComparison.Ordinal);
             if (end >= 0) index = end + 2;
         }
 
@@ -351,7 +351,7 @@ public sealed class XmlFileFormat : IFileFormat
                 // Skip comments
                 if (index + 3 < xml.Length && xml[index + 1] == '!' && xml[index + 2] == '-' && xml[index + 3] == '-')
                 {
-                    int endComment = xml.IndexOf("-->", index + 4);
+                    int endComment = xml.IndexOf("-->", index + 4, StringComparison.Ordinal);
                     if (endComment < 0) throw new InvalidDataException("Unterminated comment");
                     index = endComment + 3;
                     continue;
@@ -360,7 +360,7 @@ public sealed class XmlFileFormat : IFileFormat
                 // CDATA
                 if (index + 8 < xml.Length && string.CompareOrdinal(xml, index, "<![CDATA[", 0, 9) == 0)
                 {
-                    int endCdata = xml.IndexOf("]]>", index + 9);
+                    int endCdata = xml.IndexOf("]]>", index + 9, StringComparison.Ordinal);
                     if (endCdata < 0) throw new InvalidDataException("Unterminated CDATA");
                     textContent.Append(xml, index + 9, endCdata - index - 9);
                     index = endCdata + 3;
@@ -500,8 +500,8 @@ public sealed class XmlFileFormat : IFileFormat
         if (entity.StartsWith('#'))
         {
             int codePoint = entity.Length > 1 && (entity[1] == 'x' || entity[1] == 'X')
-                ? int.Parse(entity.Substring(2), System.Globalization.NumberStyles.HexNumber)
-                : int.Parse(entity.Substring(1));
+                ? int.Parse(entity.Substring(2), System.Globalization.NumberStyles.HexNumber, CultureInfo.InvariantCulture)
+                : int.Parse(entity.Substring(1), CultureInfo.InvariantCulture);
             return char.ConvertFromUtf32(codePoint);
         }
 

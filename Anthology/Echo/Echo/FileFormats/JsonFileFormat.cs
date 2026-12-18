@@ -57,10 +57,10 @@ public sealed class JsonFileFormat : IFileFormat
             case EchoType.Long:
             case EchoType.UShort:
             case EchoType.UInt:
-                TextFormatting.WriteNumber(writer, tag.IntegerBits, writer.FormatProvider);
+                TextFormatting.WriteNumber(writer, tag.IntegerBits, CultureInfo.InvariantCulture);
                 break;
             case EchoType.ULong:
-                TextFormatting.WriteNumber(writer, tag.ULongValue, writer.FormatProvider);
+                TextFormatting.WriteNumber(writer, tag.ULongValue, CultureInfo.InvariantCulture);
                 break;
             case EchoType.Float:
                 WriteFloat(writer, tag.FloatValue);
@@ -195,7 +195,7 @@ public sealed class JsonFileFormat : IFileFormat
                 case '\t': writer.Write("\\t"); break;
                 default:
                     writer.Write("\\u");
-                    writer.Write(((int)c).ToString("X4"));
+                    writer.Write(((int)c).ToString("X4", CultureInfo.InvariantCulture));
                     break;
             }
         }
@@ -277,14 +277,14 @@ public sealed class JsonFileFormat : IFileFormat
                     case 'u':
                         if (index + 4 > json.Length)
                             throw new InvalidDataException("Unexpected end of JSON in unicode escape");
-                        int codeUnit = int.Parse(json.AsSpan(index, 4), NumberStyles.HexNumber);
+                        int codeUnit = int.Parse(json.AsSpan(index, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
                         index += 4;
                         // Handle UTF-16 surrogate pairs (RFC 8259 §7)
                         if (codeUnit >= 0xD800 && codeUnit <= 0xDBFF)
                         {
                             if (index + 6 <= json.Length && json[index] == '\\' && json[index + 1] == 'u')
                             {
-                                int low = int.Parse(json.AsSpan(index + 2, 4), NumberStyles.HexNumber);
+                                int low = int.Parse(json.AsSpan(index + 2, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
                                 if (low >= 0xDC00 && low <= 0xDFFF)
                                 {
                                     index += 6;

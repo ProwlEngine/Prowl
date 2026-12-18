@@ -339,22 +339,32 @@ public sealed class PaperRenderer : ICanvasRenderer
         private uint _builtW, _builtH;
         private PixelFormat _builtFormat;
 
-        // Sampled as well so the backdrop blur may read what is already in the target
+        // Sampled as well so the backdrop blur may read what is already in the target. The view goes back once drawn.
         public void Add(FrameGraph graph, UiView view)
         {
-            TextureHandle handle = graph.Import(target!);
-            TargetLoadStoreOps ops = new(view.Clear ? AttachmentOps.Clear(new Color(0f, 0f, 0f, 1f)) : AttachmentOps.Loaded, AttachmentOps.Loaded);
-            TextureHandle[] reads = new TextureHandle[view.Sampled.Length];
-            for (int i = 0; i < reads.Length; i++) reads[i] = graph.Import(view.Sampled[i]);
-            graph.AddPass("Paper", pass =>
+            ArgumentNullException.ThrowIfNull(view);
+            try
             {
-                foreach (TextureHandle read in reads) pass.Read(read);
-                pass.Write(handle, TextureState.Attachment | TextureState.Sampled, firstWrite: ops);
-            }, context =>
+                ArgumentNullException.ThrowIfNull(graph);
+                if (target == null || view.Framebuffer is not { } framebuffer)
+                    throw new InvalidOperationException("A UI pass adds a view to a graph only with a target and the view's framebuffer.");
+                graph.AddPass("Paper", (Pass: this, Graph: graph, View: view, Target: graph.Import(target), Framebuffer: framebuffer), static (pass, s) =>
+                {
+                    for (int i = 0; i < s.View.Sampled.Length; i++)
+                        pass.Read(s.Graph.Import(s.View.Sampled[i]));
+                    TargetLoadStoreOps ops = new(s.View.Clear ? AttachmentOps.Clear(new Color(0f, 0f, 0f, 1f)) : AttachmentOps.Loaded, AttachmentOps.Loaded);
+                    pass.Write(s.Target, TextureState.Attachment | TextureState.Sampled, firstWrite: ops);
+                }, static (context, s) =>
+                {
+                    try { s.Pass.Render(context, s.View, new DrawTarget(s.Framebuffer, null, false, false)); }
+                    finally { s.View.Release(); }
+                });
+            }
+            catch
             {
-                try { Render(context, view, new DrawTarget(view.Framebuffer!, null, false, false)); }
-                finally { view.Release(); }
-            });
+                view.Release();
+                throw;
+            }
         }
 
         private void EnsurePrograms(GraphicsDevice device)

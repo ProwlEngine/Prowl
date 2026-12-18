@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 
 using Prowl.Vector;
@@ -36,7 +37,7 @@ public partial class Paper
         (string prefix, int callerLine) k = (prefix, callerLine);
         if (!_animKeyCache.TryGetValue(k, out string? key))
         {
-            key = prefix + callerLine.ToString();
+            key = prefix + callerLine.ToString(CultureInfo.InvariantCulture);
             _animKeyCache[k] = key;
         }
         return key;
@@ -88,7 +89,7 @@ public partial class Paper
             else if (progress > dir) progress = Maths.Max(dir, progress - step);
         }
 
-        // Storing boxes the value, so a settled animation is left alone.
+        // A settled animation is left alone, saving the store.
         if (progress != stored) SetElementStorage(key, progress);
         return easing?.Invoke(progress) ?? progress;
     }

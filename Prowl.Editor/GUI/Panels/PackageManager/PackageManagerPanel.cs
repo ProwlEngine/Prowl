@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -23,8 +24,8 @@ namespace Prowl.Editor.GUI.Panels;
 
 public sealed partial class PackageManagerPanel : DockPanel
 {
-    [MenuItem("Window/Package Manager", priority: 50)]
-    static void OpenFromMenu() => Show();
+    [MenuItem("Window/Package Manager", priority: 13)]
+    static void OpenFromMenu() => EditorApplication.Instance?.TogglePanel<PackageManagerPanel>(1000, 640);
 
     public override string Title => Loc.Get("pkg.title");
     public override string Icon => EditorIcons.Cubes;
@@ -68,7 +69,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     private readonly HashSet<Group> _collapsed = [];
     private bool _showDependencies, _showDefaults;
 
-    private bool _keyboard, _pointerOver, _searchFocused, _listFocused, _focusSearch, _revealSelection;
+    private bool _keyboard, _searchFocused, _listFocused, _focusSearch, _revealSelection;
 
     // A dropdown list was open at the end of last frame, and has the keys.
     private bool _popupOpen;
@@ -78,12 +79,8 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private static string? s_reveal;
 
-    public static void Show()
-    {
-        if (EditorApplication.Instance is not { } app) return;
-        if (app.FindOpenPanel<PackageManagerPanel>() != null) app.OpenPanel<PackageManagerPanel>();
-        else app.OpenPanelInstance(new PackageManagerPanel(), 1000, 640);
-    }
+    /// <summary>Opens the package manager, or brings it into view if it is already open.</summary>
+    public static void Show() => EditorApplication.Instance?.OpenPanel<PackageManagerPanel>(1000, 640);
 
     public static void Reveal(string packageName)
     {
@@ -109,9 +106,8 @@ public sealed partial class PackageManagerPanel : DockPanel
 
         using (paper.Column("pm_root").Size(width, height).Clip().Enter())
         {
-            // An open menu has the arrow keys, and Delete only acts on the list under the pointer, as elsewhere in the editor.
-            _pointerOver = paper.IsParentHovered;
-            _keyboard = (_pointerOver || paper.IsParentFocusWithin) && !Modal.IsOpen && !ContextMenu.IsOpen && !ShortcutManager.IsRebinding;
+            // Keys go to the focused panel, as elsewhere in the editor, and an open menu has the arrow keys.
+            _keyboard = EditorApplication.IsFocused(this) && !Modal.IsOpen && !ContextMenu.IsOpen && !ShortcutManager.IsRebinding;
             HandleShortcuts(paper, manager);
 
             DrawToolbar(paper, font, manager, width);
@@ -184,7 +180,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     }
 
     // The editor's own clock format, as the console and undo history show it.
-    internal static string ClockTime(DateTime time) => time.ToLocalTime().ToString("HH:mm:ss");
+    internal static string ClockTime(DateTime time) => time.ToLocalTime().ToString("T", CultureInfo.CurrentCulture);
 
     // A check the user asked for says how it went, since nothing on the window changes when it finds nothing.
     internal static void CheckAndReport(PackageManager manager, IReadOnlyCollection<string>? names)
@@ -267,7 +263,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         if (ShortcutManager.IsPressed("PackageManager/CheckForUpdates") && !manager.IsCheckingForUpdates) CheckForUpdatesNow(manager);
 
         // As the header does, a local package (the project's own work) is not removed from a key press.
-        if (_scope == Scope.Project && _pointerOver && _selected != null && manager.Find(_selected) is { } package && IsShown(manager, package)
+        if (_scope == Scope.Project && _selected != null && manager.Find(_selected) is { } package && IsShown(manager, package)
             && manager.OperationFor(package.Name) == null
             && !(package.Source == PackageSource.Local && !package.IsLocalCopy)
             && CanChange(manager) && ShortcutManager.IsPressed("PackageManager/Remove"))
@@ -507,6 +503,7 @@ public sealed partial class PackageManagerPanel : DockPanel
     {
         List<InstalledPackage> visible = VisiblePackages(manager);
 
+        if (_selected != null && manager.Find(_selected) is { } current && IsHidden(manager, current)) _selected = null;
         if ((_selected == null || manager.Find(_selected) == null) && visible.Count > 0) _selected = visible[0].Name;
 
         // The notes' height is measured, so one that wraps never pushes the last rows out of reach.
@@ -645,7 +642,7 @@ public sealed partial class PackageManagerPanel : DockPanel
             paper.Box($"{id}_t").Width(UnitValue.Auto).Height(GroupH).IsNotInteractable()
                 .Text(SourceGroupLabel(source, group).ToUpperInvariant(), semi).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
-            Pill(paper, $"{id}_n", group.Count.ToString(), EditorTheme.Ink300, font);
+            Pill(paper, $"{id}_n", group.Count.ToString(CultureInfo.CurrentCulture), EditorTheme.Ink300, font);
 
             int updates = group.Count(p => OffersUpdate(p, manager.StatusOf(p.Name)));
             if (updates > 0)

@@ -120,7 +120,7 @@ public class KcpTransportTests
         bob.Connect($"127.0.0.1:{host.LocalPort}");
         pump.Until(() => host.Connections.Count(c => c.IsConnected) == 2, what: "connect");
         pump.For(50);
-        Connection toAlice = host.Connections.First(c => c.Address.EndsWith($":{alice.LocalPort}"));
+        Connection toAlice = host.Connections.First(c => c.Address.EndsWith($":{alice.LocalPort}", StringComparison.Ordinal));
         Connection toBob = host.Connections.First(c => c != toAlice);
 
         toBob.Send(new byte[] { 1 }, Delivery.Reliable);

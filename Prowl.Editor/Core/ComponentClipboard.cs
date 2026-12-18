@@ -65,7 +65,7 @@ public static class ComponentClipboard
         body = "";
 
         string text = Input.Clipboard;
-        if (string.IsNullOrEmpty(text) || !text.StartsWith(ClipboardHeader)) return false;
+        if (string.IsNullOrEmpty(text) || !text.StartsWith(ClipboardHeader, StringComparison.Ordinal)) return false;
 
         int newline = text.IndexOf('\n');
         if (newline < 0) return false;

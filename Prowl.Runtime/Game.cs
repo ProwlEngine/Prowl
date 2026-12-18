@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 
 using Prowl.PaperUI;
 using Prowl.Runtime.Diagnostics;
@@ -35,22 +34,8 @@ public abstract class Game
         Window.InitWindow(title, width, height, WindowState.Normal);
     } 
 
-    // Invariant culture ensures consistent float parsing (dot decimal separator)
-    // across all locales. Without this, embedded .mat/.shader files with "0.5"
-    // break on cultures that use comma separators. The defaults cover threads that
-    // start without this thread's execution context, like the compile and physics workers.
-    private static void UseInvariantCulture()
-    {
-        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-        CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
-        CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
-        CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
-    }
-
     public void Run(string title, int width, int height)
     {
-        UseInvariantCulture();
-
         // A bare standalone game is always "playing" so gameplay (component lifecycle, FixedUpdate,
         // physics stepping) runs. The editor overrides this back to false in its own Initialize and
         // drives play/pause itself. Set before Window.Load -> Initialize so that override wins.
@@ -257,8 +242,6 @@ public abstract class Game
     public void RunHeadless(HeadlessRunOptions? options = null)
     {
         options ??= new HeadlessRunOptions();
-
-        UseInvariantCulture();
 
         Application.IsPlaying = true;
         Application.IsQuitting = false;

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -25,13 +26,45 @@ using Color = System.Drawing.Color;
 
 namespace Prowl.Editor.GUI.Panels;
 
-public class ProjectPanel : DockPanel
+public class ProjectPanel : DockPanel, IEditCommandTarget
 {
-    [MenuItem("Window/General/Project", priority: 4)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<ProjectPanel>();
+    [MenuItem("Window/Project", priority: 4)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<ProjectPanel>();
 
     public static ProjectPanel Instance { get; set; }
     public override string Title => Loc.Get("panel.project");
+
+    /// <summary>Whether an Edit command can run on the selected assets. Assets have no Frame Selected, Select Parent or Select Children.</summary>
+    /// <param name="command">The command to check.</param>
+    /// <returns><c>true</c> if the command can run; otherwise <c>false</c>.</returns>
+    public bool CanExecute(EditCommand command) => command switch
+    {
+        EditCommand.Paste => AssetClipboard.HasContent,
+        EditCommand.SelectAll => ShownItems().Any(),
+        EditCommand.SelectParent or EditCommand.SelectChildren or EditCommand.FrameSelected => false,
+        _ => Selection.GetSelected<ContentItem>().Any(),
+    };
+
+    /// <summary>Runs an Edit command on the selected assets. Paste puts the assets in the folder being shown.</summary>
+    /// <param name="command">The command to run.</param>
+    public void Execute(EditCommand command)
+    {
+        List<ContentItem> selected = [.. Selection.GetSelected<ContentItem>()];
+        switch (command)
+        {
+            case EditCommand.Cut: AssetClipboard.Cut(selected); break;
+            case EditCommand.Copy: AssetClipboard.Copy(selected); break;
+            case EditCommand.Paste: AssetClipboard.Paste(CurrentFolder); break;
+            case EditCommand.Duplicate: AssetClipboard.Duplicate(selected); break;
+            case EditCommand.Rename: if (selected.Count > 0) StartRename(selected[0]); break;
+            case EditCommand.Delete: DeleteSelectedItems(); break;
+            case EditCommand.SelectAll: Selection.ReplaceSelection(ShownItems()); break;
+        }
+    }
+
+    /// <summary>The assets and folders the panel is showing: the rows of the tree, or the current folder's contents.</summary>
+    private IEnumerable<ContentItem> ShownItems()
+        => _isTreeView ? (_contentTreeNodes ?? []).Select(n => n.UserData).OfType<ContentItem>() : _topLevelContent;
     public override string Icon => EditorIcons.Folder;
 
     // Refresh control lives in the leaf's tab-bar header (right side), matching the Nebula design.
@@ -1032,24 +1065,9 @@ public class ProjectPanel : DockPanel
             BuildBackgroundContextMenu(paper, "proj_content_bg_ctx");
 
             // Project keyboard shortcuts
-            if (paper.IsParentHovered && !ShortcutManager.IsRebinding)
+            if (EditorApplication.IsFocused(this) && !ShortcutManager.IsRebinding)
             {
-                if (ShortcutManager.IsPressed("Project/Delete"))
-                    DeleteSelectedItems();
-                else if (ShortcutManager.IsPressed("Project/Rename"))
-                {
-                    ContentItem? first = Selection.GetSelected<ContentItem>().FirstOrDefault();
-                    if (first != null) StartRename(first);
-                }
-                else if (ShortcutManager.IsPressed("Project/Duplicate"))
-                    AssetClipboard.Duplicate(Selection.GetSelected<ContentItem>());
-                else if (ShortcutManager.IsPressed("Project/Copy"))
-                    AssetClipboard.Copy(Selection.GetSelected<ContentItem>());
-                else if (ShortcutManager.IsPressed("Project/Cut"))
-                    AssetClipboard.Cut(Selection.GetSelected<ContentItem>());
-                else if (ShortcutManager.IsPressed("Project/Paste"))
-                    AssetClipboard.Paste(CurrentFolder);
-                else if (ShortcutManager.IsPressed("Project/CancelCut"))
+                if (ShortcutManager.IsPressed("Project/CancelCut"))
                     AssetClipboard.CancelCut();
             }
 
@@ -1245,7 +1263,7 @@ public class ProjectPanel : DockPanel
                     .Opacity(opacity).IsNotInteractable()
                     .BackgroundColor(EditorTheme.Selected)
                     .BorderColor(Color.FromArgb(77, EditorTheme.Purple400)).BorderWidth(1)
-                    .Text(hasSubs ? item.Subs.Count.ToString() : "sub", semi)
+                    .Text(hasSubs ? item.Subs.Count.ToString(CultureInfo.CurrentCulture) : "sub", semi)
                     .TextColor(EditorTheme.AccentText)
                     .FontSize(hasSubs ? 11f : 10f).Alignment(TextAlignment.MiddleCenter);
             }
@@ -1288,13 +1306,13 @@ public class ProjectPanel : DockPanel
 
             builder.Item(Loc.Get("project.rename"), () => StartRename(item, inTree), enabled: !isMulti && !isRoot && CanRename(item), icon: EditorIcons.PenToSquare);
             builder.Item(Loc.Get("project.cut"), () => AssetClipboard.Cut(Selection.GetSelected<ContentItem>()),
-                enabled: !isRoot && !item.IsSubAsset, shortcut: ShortcutText("Project/Cut"), icon: EditorIcons.Scissors);
+                enabled: !isRoot && !item.IsSubAsset, shortcut: ShortcutText("Edit/Cut"), icon: EditorIcons.Scissors);
             builder.Item(Loc.Get("project.copy"), () => AssetClipboard.Copy(Selection.GetSelected<ContentItem>()),
-                enabled: !isRoot, shortcut: ShortcutText("Project/Copy"), icon: EditorIcons.Copy);
+                enabled: !isRoot, shortcut: ShortcutText("Edit/Copy"), icon: EditorIcons.Copy);
             builder.Item(Loc.Get("project.paste"), () => AssetClipboard.Paste(folder),
-                enabled: AssetClipboard.HasContent, shortcut: ShortcutText("Project/Paste"), icon: EditorIcons.Paste);
+                enabled: AssetClipboard.HasContent, shortcut: ShortcutText("Edit/Paste"), icon: EditorIcons.Paste);
             builder.Item(Loc.Get("project.duplicate"), () => AssetClipboard.Duplicate(Selection.GetSelected<ContentItem>()),
-                enabled: !isRoot, shortcut: ShortcutText("Project/Duplicate"), icon: EditorIcons.Clone);
+                enabled: !isRoot, shortcut: ShortcutText("Edit/Duplicate"), icon: EditorIcons.Clone);
             builder.Item(Loc.Get("project.copy_path"), () => Paper_SetClipboard(item.RelativePath), icon: EditorIcons.Copy);
             if (!item.IsFolder && item.Guid != Guid.Empty)
                 builder.Item(Loc.Get("project.copy_guid"), () => Paper_SetClipboard(item.Guid.ToString()), icon: EditorIcons.Fingerprint);
@@ -1306,7 +1324,7 @@ public class ProjectPanel : DockPanel
                     EditorAssetBackend? db = EditorAssetBackend.Instance;
                     if (db == null) return;
                     foreach (ContentItem sel in Selection.GetSelected<ContentItem>())
-                        if (sel.Guid != Guid.Empty) db.Reimport(sel.Guid);
+                        if (sel.Guid != Guid.Empty) db.ForceReimport(sel.Guid);
                 }, icon: EditorIcons.ArrowsRotate);
 
             builder.Separator();
@@ -1336,7 +1354,7 @@ public class ProjectPanel : DockPanel
 
     private void Paper_SetClipboard(string text) => _paper?.SetClipboard(text);
 
-    private static string ShortcutText(string id) => ShortcutManager.GetDisplayString(ShortcutManager.GetBinding(id));
+    private static string ShortcutText(string id) => ShortcutManager.GetKeysText(id);
 
     private void BuildBackgroundContextMenu(Paper paper, string id)
     {
@@ -1346,7 +1364,7 @@ public class ProjectPanel : DockPanel
 
             builder.Submenu(Loc.Get("project.create"), sub => MenuItemAttribute.BuildContextMenu(sub, "Assets/Create"), icon: EditorIcons.FileCirclePlus);
             builder.Item(Loc.Get("project.paste"), () => AssetClipboard.Paste(folder),
-                enabled: AssetClipboard.HasContent, shortcut: ShortcutText("Project/Paste"), icon: EditorIcons.Paste);
+                enabled: AssetClipboard.HasContent, shortcut: ShortcutText("Edit/Paste"), icon: EditorIcons.Paste);
             builder.Separator();
 
             builder.Item(Loc.Get("project.show_in_explorer"), () =>
@@ -1363,9 +1381,9 @@ public class ProjectPanel : DockPanel
                 EditorAssetBackend? db = EditorAssetBackend.Instance;
                 if (db == null) return;
                 foreach (AssetEntry? e in db.GetAllEntries().ToList())
-                    db.Reimport(e.Guid);
+                    db.ForceReimport(e.Guid);
                 Runtime.Debug.Log("[AssetDatabase] Reimported all assets.");
-            }, icon: EditorIcons.ArrowsRotate);
+            }, icon: EditorIcons.FileImport);
 
             builder.Item(Loc.Get("menu.assets.reload_scripts"),
                 () => Prowl.Editor.Projects.Scripting.ScriptAssemblyManager.RequestRecompile(),
@@ -1410,7 +1428,7 @@ public class ProjectPanel : DockPanel
                     string absPath = Project.Current!.GetAbsolutePath(sel.RelativePath);
                     if (Directory.Exists(absPath))
                         db.DeleteAssetFolder(sel.RelativePath);
-                    if (_currentFolder == sel.RelativePath || _currentFolder.StartsWith(sel.RelativePath + "/"))
+                    if (_currentFolder == sel.RelativePath || _currentFolder.StartsWith(sel.RelativePath + "/", StringComparison.Ordinal))
                         _currentFolder = "";
                 }
                 else
@@ -1572,7 +1590,8 @@ public class ProjectPanel : DockPanel
         s_revealedPingVersion = Selection.PingVersion;
         if (Instance == null || Selection.PingTimer < 0.5f) return;
         if (EditorAssetBackend.Instance?.GuidToPathIncludingSubAssets(Selection.PingedGuid) == null) return;
-        EditorApplication.Instance?.FocusPanelInstance(Instance);
+        // Shown, not focused: a ping from the Inspector shouldn't take the keys away from it.
+        EditorApplication.Instance?.ShowPanelInstance(Instance);
     }
 
     private void DrawSubDrawer(Paper paper, Scribe.FontFile font, ContentItem parent, int globalIndex)
@@ -1776,7 +1795,7 @@ public class ProjectPanel : DockPanel
                     paper.Box("sbico").Width(11).Height(17).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                         .Icon(paper, expanded ? EditorIcons.ChevronDown_I : EditorIcons.LayerGroup_I, Color.White, size: 10f);
                     paper.Box("sbn").Width(UnitValue.Auto).Height(17).Margin(0, UnitValue.StretchOne).IsNotInteractable()
-                        .Text(item.Subs.Count.ToString(), EditorTheme.FontBold ?? font).TextColor(Color.White)
+                        .Text(item.Subs.Count.ToString(CultureInfo.CurrentCulture), EditorTheme.FontBold ?? font).TextColor(Color.White)
                         .FontSize(9.5f).Alignment(TextAlignment.MiddleCenter);
                 }
             }
@@ -1958,7 +1977,7 @@ public class ProjectPanel : DockPanel
             if (sb.Length > 0) sb.Append('\n');
             sb.Append(Loc.Get("inspector.size")).Append(": ").Append(EditorUtils.FormatFileSize(item.Size));
             if (item.Modified != default)
-                sb.Append('\n').Append(Loc.Get("project.date_modified")).Append(": ").Append(item.Modified.ToLocalTime().ToString("g"));
+                sb.Append('\n').Append(Loc.Get("project.date_modified")).Append(": ").Append(item.Modified.ToLocalTime().ToString("g", CultureInfo.CurrentCulture));
         }
         return new TooltipContent { Title = item.Name, Text = sb.ToString() };
     }
