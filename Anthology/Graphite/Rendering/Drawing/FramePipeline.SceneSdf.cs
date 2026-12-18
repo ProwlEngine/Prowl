@@ -22,31 +22,32 @@ internal sealed partial class FramePipeline
     internal void AddSceneSdf(WorldFrame world)
     {
         WorldSdf sdf = world.World.Sdf;
-        if (sdf.WorkCount == 0 || sdf.Distance is not { } distance || sdf.Ids is not { } ids)
+        if (sdf.WorkCount == 0 || sdf.Distance == null || sdf.Ids == null)
             return;
 
-        ComputeProgram program = _sceneSdfBuild ??= SceneSdfProgram();
-        int work = sdf.WorkCount;
-        _graph.AddPass("Graphite.SceneSdf", builder =>
+        _sceneSdfBuild ??= SceneSdfProgram();
+        _graph.AddPass("Graphite.SceneSdf", (Frame: this, Sdf: sdf), static (builder, s) =>
         {
-            foreach (DeviceBuffer buffer in (ReadOnlySpan<DeviceBuffer>)[sdf.Instances.Buffer, sdf.Work.Buffer, sdf.Candidates.Buffer])
-                builder.Read(_graph.Import(buffer), BufferAccess.ShaderRead);
-            builder.Write(_graph.Import(distance), TextureState.Storage);
-            builder.Write(_graph.Import(ids), TextureState.Storage);
-        }, context =>
+            foreach (DeviceBuffer buffer in (ReadOnlySpan<DeviceBuffer>)[s.Sdf.Instances.Buffer, s.Sdf.Work.Buffer, s.Sdf.Candidates.Buffer])
+                builder.Read(s.Frame._graph.Import(buffer), BufferAccess.ShaderRead);
+            builder.Write(s.Frame._graph.Import(s.Sdf.Distance!), TextureState.Storage);
+            builder.Write(s.Frame._graph.Import(s.Sdf.Ids!), TextureState.Storage);
+        }, static (context, s) =>
         {
             CommandBuffer cmd = context.Command;
-            cmd.SetComputeShader(program);
-            cmd.SetDescriptorTable(GraphiteBindings.FrameSet, Resources.TextureTable);
-            _sceneSdfProperties.SetBuffer(s_sdfInstances, sdf.Instances.Buffer);
-            _sceneSdfProperties.SetBuffer(s_sdfWork, sdf.Work.Buffer);
-            _sceneSdfProperties.SetBuffer(s_sdfCandidates, sdf.Candidates.Buffer);
-            _sceneSdfProperties.SetTexture(s_sdfDistance, distance);
-            _sceneSdfProperties.SetTexture(s_sdfIds, ids);
-            _sceneSdfProperties.SetSampler(s_sdfSampler, Resources.LinearClamp);
-            _sceneSdfProperties.SetInt(s_sdfResolution, sdf.Resolution);
-            _sceneSdfProperties.SetFloat(s_sdfBand, WorldSdf.Band);
-            cmd.SetProperties(_sceneSdfProperties);
+            PropertySet properties = s.Frame._sceneSdfProperties;
+            cmd.SetComputeShader(s.Frame._sceneSdfBuild!);
+            cmd.SetDescriptorTable(GraphiteBindings.FrameSet, s.Frame.Resources.TextureTable);
+            properties.SetBuffer(s_sdfInstances, s.Sdf.Instances.Buffer);
+            properties.SetBuffer(s_sdfWork, s.Sdf.Work.Buffer);
+            properties.SetBuffer(s_sdfCandidates, s.Sdf.Candidates.Buffer);
+            properties.SetTexture(s_sdfDistance, s.Sdf.Distance!);
+            properties.SetTexture(s_sdfIds, s.Sdf.Ids!);
+            properties.SetSampler(s_sdfSampler, s.Frame.Resources.LinearClamp);
+            properties.SetInt(s_sdfResolution, s.Sdf.Resolution);
+            properties.SetFloat(s_sdfBand, WorldSdf.Band);
+            cmd.SetProperties(properties);
+            int work = s.Sdf.WorkCount;
             int x = Math.Min(work, 65535);
             cmd.Dispatch((uint)x, (uint)((work + x - 1) / x), 1);
         });

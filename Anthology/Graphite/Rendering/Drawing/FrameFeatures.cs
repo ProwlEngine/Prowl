@@ -304,29 +304,34 @@ internal sealed class ProviderCountsPass(FramePipeline frame)
     /// <summary>The copies this frame, as each source, its byte offset, the view whose commands it lands in and the byte offset there.</summary>
     public readonly List<(RenderResourceID Source, uint Offset, CameraFrame Target, uint Destination)> Copies = [];
 
-    public void Add(FrameGraph graph)
+    public void Add()
     {
         if (Copies.Count == 0)
             return;
-        graph.AddPass("Graphite.ProviderCounts", builder =>
+        frame.Graph.AddPass("Graphite.ProviderCounts", this, static (builder, pass) => pass.Declare(builder), static (context, pass) => pass.Record(context));
+    }
+
+    private void Declare(PassBuilder builder)
+    {
+        FrameGraph graph = frame.Graph;
+        _sources.Clear();
+        _targets.Clear();
+        foreach ((RenderResourceID source, _, CameraFrame target, _) in Copies)
         {
-            _sources.Clear();
-            _targets.Clear();
-            foreach ((RenderResourceID source, _, CameraFrame target, _) in Copies)
+            if (!_sources.ContainsKey(source))
             {
-                if (!_sources.ContainsKey(source))
-                {
-                    if (!frame.Exports.Buffers.TryGetValue(source, out BufferHandle exported))
-                        throw new InvalidOperationException($"An indirect item reads the count buffer '{RenderResourceID.ToString(source)}', which no active frame feature exported.");
-                    _sources[source] = builder.Read(exported, BufferAccess.TransferRead);
-                }
-                if (!_targets.ContainsKey(target.Commands.Buffer))
-                    _targets[target.Commands.Buffer] = builder.Write(graph.Import(target.Commands.Buffer), BufferAccess.TransferWrite);
+                if (!frame.Exports.Buffers.TryGetValue(source, out BufferHandle exported))
+                    throw new InvalidOperationException($"An indirect item reads the count buffer '{RenderResourceID.ToString(source)}', which no active frame feature exported.");
+                _sources[source] = builder.Read(exported, BufferAccess.TransferRead);
             }
-        }, context =>
-        {
-            foreach ((RenderResourceID source, uint offset, CameraFrame target, uint destination) in Copies)
-                context.Command.CopyBuffer(context.Get(_sources[source]), offset, context.Get(_targets[target.Commands.Buffer]), destination, 4);
-        });
+            if (!_targets.ContainsKey(target.Commands.Buffer))
+                _targets[target.Commands.Buffer] = builder.Write(graph.Import(target.Commands.Buffer), BufferAccess.TransferWrite);
+        }
+    }
+
+    private void Record(PassContext context)
+    {
+        foreach ((RenderResourceID source, uint offset, CameraFrame target, uint destination) in Copies)
+            context.Command.CopyBuffer(context.Get(_sources[source]), offset, context.Get(_targets[target.Commands.Buffer]), destination, 4);
     }
 }

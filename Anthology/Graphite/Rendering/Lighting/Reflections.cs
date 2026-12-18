@@ -1066,20 +1066,25 @@ internal static class CaptureFillPasses
 
     public static void Add(FramePipeline frame, FrameGraph graph, CaptureFill fill)
     {
-        TextureHandle source = default, target = default;
-        graph.AddPass("Graphite.Prefilter", builder =>
+        TextureHandle source = graph.Import(fill.Source);
+        RenderTexture cube = fill.Target.Persistent.Texture!;
+        graph.AddPass("Graphite.Prefilter", (Frame: frame, Fill: fill, Source: source, Target: graph.Import(cube)), static (builder, s) =>
         {
-            source = builder.Read(graph.Import(fill.Source), TextureState.Sampled);
-            target = builder.Write(graph.Import(fill.Target.Persistent.Texture!), TextureState.Attachment, firstWrite: new TargetLoadStoreOps(new AttachmentOps(LoadAction.DontCare, StoreAction.Store), AttachmentOps.Loaded));
-            return (source, target);
-        }, (context, handles) => Prefilter(frame, fill, context, handles.source, handles.target));
+            builder.Read(s.Source, TextureState.Sampled);
+            builder.Write(s.Target, TextureState.Attachment, firstWrite: new TargetLoadStoreOps(new AttachmentOps(LoadAction.DontCare, StoreAction.Store), AttachmentOps.Loaded));
+        }, static (context, s) => Prefilter(s.Frame, s.Fill, context, s.Source, s.Target));
         if (fill.Readback != null)
         {
-            graph.AddPass("Graphite.BakeCopy", builder => builder.Read(target, TextureState.TransferSrc), (context, filtered) => BakeCopy(fill, context, filtered));
+            // Imported again after the prefilter's write, which gives the version it wrote
+            graph.AddPass("Graphite.BakeCopy", (Fill: fill, Filtered: graph.Import(cube)), static (builder, s) => builder.Read(s.Filtered, TextureState.TransferSrc), static (context, s) => BakeCopy(s.Fill, context, s.Filtered));
         }
-        if (fill.SkyAmbient != null)
+        if (fill.SkyAmbient is { } skyAmbient)
         {
-            graph.AddPass("Graphite.SkyAmbient", builder => (builder.Read(source), builder.Write(graph.Import(fill.SkyAmbient), BufferAccess.ShaderWrite)), (context, handles) => SkyAmbient(frame, context, handles.Item1, handles.Item2));
+            graph.AddPass("Graphite.SkyAmbient", (Frame: frame, Source: source, Target: graph.Import(skyAmbient)), static (builder, s) =>
+            {
+                builder.Read(s.Source);
+                builder.Write(s.Target, BufferAccess.ShaderWrite);
+            }, static (context, s) => SkyAmbient(s.Frame, context, s.Source, s.Target));
         }
     }
 

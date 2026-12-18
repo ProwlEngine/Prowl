@@ -14,12 +14,12 @@ namespace Prowl.Graphite.Rendering;
 internal sealed class UploadPass(Uploader uploader, RenderStore store)
 {
     public void Add(FrameGraph graph, FrameBuffers buffers)
+        => graph.AddPass("Graphite.FrameStart", (Pass: this, Graph: graph, Buffers: buffers), static (builder, s) => s.Buffers.WriteAll(s.Graph, builder, BufferAccess.ShaderWrite), static (context, s) => s.Pass.Record(context));
+
+    private void Record(PassContext context)
     {
-        graph.AddPass("Graphite.FrameStart", builder => buffers.WriteAll(graph, builder, BufferAccess.ShaderWrite), context =>
-        {
-            if (store.HasResizes)
-                store.RecordResizes(context.Command);
-            uploader.Record(context.Command, context.Task);
-        });
+        if (store.HasResizes)
+            store.RecordResizes(context.Command);
+        uploader.Record(context.Command, context.Task);
     }
 }

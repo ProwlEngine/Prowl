@@ -18,13 +18,11 @@ internal sealed class WindowPresent
 
     public void Add(FrameGraph graph, Framebuffer swapchain, GTexture source)
     {
-        TextureHandle target = graph.ImportTarget(swapchain);
-        TextureHandle input = graph.Import(source);
-        graph.AddPass("Present", pass =>
+        graph.AddPass("Present", (Present: this, Target: graph.ImportTarget(swapchain), Input: graph.Import(source), Source: source), static (pass, s) =>
         {
-            pass.Write(target, firstWrite: new TargetLoadStoreOps(new AttachmentOps(LoadAction.DontCare, StoreAction.Store), AttachmentOps.Discard));
-            pass.Read(input);
-        }, context => Render(context.Command, source));
+            pass.Write(s.Target, firstWrite: new TargetLoadStoreOps(new AttachmentOps(LoadAction.DontCare, StoreAction.Store), AttachmentOps.Discard));
+            pass.Read(s.Input);
+        }, static (context, s) => s.Present.Render(context.Command, s.Source));
     }
 
     private void Render(CommandBuffer cmd, GTexture source)

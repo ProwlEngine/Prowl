@@ -53,17 +53,17 @@ internal sealed class ReadbackStaging(GraphicsDevice device, Action<RendererErro
 /// <summary>Copies a readback's texture or buffer into its staging buffer.</summary>
 internal static class ReadbackPasses
 {
-    public static void Add(FrameGraph graph, ReadbackRequest request, int index)
+    public static void Add(FrameGraph graph, ReadbackRequest request)
     {
         if (request.Texture is { } texture)
         {
-            graph.AddPass("Graphite.ReadbackTexture", builder => builder.Read(graph.Import(texture), TextureState.TransferSrc),
-                (context, source) => context.Command.CopyTextureToBuffer(context.Get(source).ColorTextures[0], request.Staging!, 0, request.Region));
+            graph.AddPass("Graphite.ReadbackTexture", (Request: request, Source: graph.Import(texture)), static (builder, s) => builder.Read(s.Source, TextureState.TransferSrc),
+                static (context, s) => context.Command.CopyTextureToBuffer(context.Get(s.Source).ColorTextures[0], s.Request.Staging!, 0, s.Request.Region));
         }
         else
         {
-            graph.AddPass("Graphite.ReadbackBuffer", builder => builder.Read(graph.Import(request.Buffer!), BufferAccess.TransferRead),
-                (context, source) => context.Command.CopyBuffer(context.Get(source), request.Offset, request.Staging!, 0, request.Size));
+            graph.AddPass("Graphite.ReadbackBuffer", (Request: request, Source: graph.Import(request.Buffer!)), static (builder, s) => builder.Read(s.Source, BufferAccess.TransferRead),
+                static (context, s) => context.Command.CopyBuffer(context.Get(s.Source), s.Request.Offset, s.Request.Staging!, 0, s.Request.Size));
         }
     }
 }
