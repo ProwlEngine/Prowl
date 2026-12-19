@@ -389,7 +389,7 @@ public static partial class ScriptCompiler
     public readonly record struct BuildAssembly(string Name, string DllPath);
 
     /// <summary>The defines editor compiles see. A player build uses its own set, without PROWL_EDITOR.</summary>
-    public static string[] EditorDefines => ["PROWL", "PROWL_EDITOR", GetVersionDefine()];
+    public static string[] EditorDefines => ["PROWL", "PROWL_EDITOR", GetVersionDefine(), ..EditorRegistries.GetSettings<CSharpSettings>().Constants];
 
     // ================================================================
     //  Build plan
@@ -634,7 +634,7 @@ public static partial class ScriptCompiler
         sb.AppendLine("    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>");
         sb.AppendLine("    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>");
         sb.AppendLine(CultureInfo.InvariantCulture, $"    <AssemblyName>{Xml(unit.Name)}</AssemblyName>");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"    <DefineConstants>{string.Join(';', [..EditorDefines,..EditorRegistries.GetSettings<CSharpSettings>().Constants])}</DefineConstants>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"    <DefineConstants>{string.Join(';', EditorDefines)}");
         sb.AppendLine("  </PropertyGroup>");
 
         sb.AppendLine("  <PropertyGroup>");
