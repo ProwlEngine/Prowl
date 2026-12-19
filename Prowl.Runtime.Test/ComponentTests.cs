@@ -129,19 +129,6 @@ public class ComponentTests : RuntimeTestBase
         Assert.Throws<ArgumentOutOfRangeException>(() => renderer.SetMaterial(1, null));
     }
 
-    [Fact]
-    public void ColorTint_WritesTheRendererColor()
-    {
-        SpriteRenderer sprite = CreateGameObject().AddComponent<SpriteRenderer>();
-        TextMeshComponent text = CreateGameObject().AddComponent<TextMeshComponent>();
-
-        ((IColorTint)sprite).Tint = Color.Red;
-        ((IColorTint)text).Tint = Color.Blue;
-
-        Assert.Equal(Color.Red, sprite.Color);
-        Assert.Equal(Color.Blue, text.TextColor);
-    }
-
     // ---- Add ----
 
     /// <summary>

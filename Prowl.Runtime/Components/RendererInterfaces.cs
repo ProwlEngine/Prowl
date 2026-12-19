@@ -4,7 +4,6 @@
 using System;
 
 using Prowl.Runtime.Resources;
-using Prowl.Vector;
 
 namespace Prowl.Runtime;
 
@@ -22,13 +21,6 @@ public interface IMaterialRenderer
 
     /// <summary>Assigns <paramref name="slot"/>. Renderers with a material list also accept the slot just past the end, which adds one.</summary>
     void SetMaterial(int slot, Material? material);
-}
-
-/// <summary>A component whose look is tinted by a single color, such as a sprite, 3D text or a UI graphic.</summary>
-public interface IColorTint
-{
-    /// <summary>The tint color.</summary>
-    Color Tint { get; set; }
 }
 
 internal static class MaterialSlots
