@@ -133,15 +133,12 @@ public class ComponentTests : RuntimeTestBase
     public void ColorTint_WritesTheRendererColor()
     {
         SpriteRenderer sprite = CreateGameObject().AddComponent<SpriteRenderer>();
-        SkinnedMeshRenderer skinned = CreateGameObject().AddComponent<SkinnedMeshRenderer>();
         TextMeshComponent text = CreateGameObject().AddComponent<TextMeshComponent>();
 
         ((IColorTint)sprite).Tint = Color.Red;
-        ((IColorTint)skinned).Tint = Color.Green;
         ((IColorTint)text).Tint = Color.Blue;
 
         Assert.Equal(Color.Red, sprite.Color);
-        Assert.Equal(Color.Green, skinned.MainColor);
         Assert.Equal(Color.Blue, text.TextColor);
     }
 

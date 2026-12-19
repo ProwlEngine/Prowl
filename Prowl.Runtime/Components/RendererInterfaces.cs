@@ -24,7 +24,7 @@ public interface IMaterialRenderer
     void SetMaterial(int slot, Material? material);
 }
 
-/// <summary>A component whose look is tinted by a single color, such as a sprite, a skinned mesh, 3D text or a UI graphic.</summary>
+/// <summary>A component whose look is tinted by a single color, such as a sprite, 3D text or a UI graphic.</summary>
 public interface IColorTint
 {
     /// <summary>The tint color.</summary>

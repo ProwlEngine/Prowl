@@ -24,12 +24,11 @@ namespace Prowl.Runtime;
 /// </summary>
 [AddComponentMenu("Rendering/Skinned Mesh Renderer")]
 [ComponentIcon("\uf1b3")] // Cubes
-public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRenderSync, IRaycastRenderer
+public class SkinnedMeshRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastRenderer
 {
     int IMaterialRenderer.MaterialSlotCount => Materials.Count;
     Material? IMaterialRenderer.GetMaterial(int slot) => MaterialSlots.Get(Materials, slot);
     void IMaterialRenderer.SetMaterial(int slot, Material? material) => MaterialSlots.Set(Materials, slot, material);
-    Color IColorTint.Tint { get => MainColor; set => MainColor = value; }
 
     /// <summary>The mesh to render (may contain submeshes).</summary>
     public Mesh? SharedMesh;
@@ -47,9 +46,6 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
     /// </summary>
     [SerializeField]
     public string[]? BonePaths;
-
-    /// <summary>Tint every material draws with in place of its own base_color, or _MainColor in Prowl's own shaders.</summary>
-    public Color MainColor = Color.White;
 
     /// <summary>Casts a world ray at the mesh in its bind pose, the distance in world units.</summary>
     public bool Raycast(Ray worldRay, out float distance) => MeshRenderer.RaycastMesh(Transform, SharedMesh, worldRay, out distance);
@@ -82,9 +78,7 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
     [System.NonSerialized] private readonly Dictionary<Transform, Float4x4> _worldMemo = [];
 
     [System.NonSerialized, NotHeld] private readonly RenderableState _renderable = new();
-    [System.NonSerialized, NotHeld] private GMaterial[] _baseMaterials = [];
     [System.NonSerialized, NotHeld] private GMaterial[] _gpuMaterials = [];
-    [System.NonSerialized, NotHeld] private OwnedMaterial[] _tinted = [];
 
     /// <summary>
     /// Per-blend-shape weights (0-100). Length tracks the mesh's blend-shape count.
@@ -351,7 +345,7 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
         _renderable.Sync(world, new RenderableState.Desc
         {
             Mesh = mesh.GpuIfLoaded,
-            Materials = TintedMaterials(mesh.SubMeshCount),
+            Materials = RenderableState.MaterialsFor(Materials, mesh.SubMeshCount, ref _gpuMaterials),
             Transform = (Double4x4)matrix,
             TransformVersion = Transform.WorldVersion,
             Flags = RenderableState.FlagsFor(GameObject, false, ReceiveShadows, motionVectors: true) | ShadowCasting.ToFlags(),
@@ -376,31 +370,7 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
         return false;
     }
 
-    // Each slot's material as a child carrying MainColor as its base_color, or _MainColor in Prowl's own shaders
-    private GMaterial[] TintedMaterials(int subMeshCount)
-    {
-        GMaterial[] materials = RenderableState.MaterialsFor(Materials, subMeshCount, ref _baseMaterials);
-        if (_tinted.Length != materials.Length)
-        {
-            foreach (OwnedMaterial old in _tinted) old.Release();
-            _tinted = new OwnedMaterial[materials.Length];
-            for (int i = 0; i < _tinted.Length; i++) _tinted[i] = new OwnedMaterial();
-        }
-        if (_gpuMaterials.Length != materials.Length) _gpuMaterials = new GMaterial[materials.Length];
-        for (int i = 0; i < materials.Length; i++)
-        {
-            _gpuMaterials[i] = _tinted[i].Of(materials[i])!;
-            _tinted[i].SetColor("base_color", MainColor);
-            _tinted[i].SetColor("_MainColor", MainColor);
-        }
-        return _gpuMaterials;
-    }
-
     void IRenderSync.Detach(RenderWorld world) => Detach(world);
 
-    private void Detach(RenderWorld world)
-    {
-        _renderable.Detach(world);
-        foreach (OwnedMaterial tinted in _tinted) tinted.Release();
-    }
+    private void Detach(RenderWorld world) => _renderable.Detach(world);
 }
