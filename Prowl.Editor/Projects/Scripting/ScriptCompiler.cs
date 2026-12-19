@@ -634,7 +634,12 @@ public static partial class ScriptCompiler
         sb.AppendLine("    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>");
         sb.AppendLine("    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>");
         sb.AppendLine(CultureInfo.InvariantCulture, $"    <AssemblyName>{Xml(unit.Name)}</AssemblyName>");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"    <DefineConstants>{string.Join(';', EditorDefines)}</DefineConstants>");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"    <DefineConstants>{string.Join(';', [..EditorDefines,..EditorRegistries.GetSettings<CSharpSettings>().Constants])}</DefineConstants>");
+        sb.AppendLine("  </PropertyGroup>");
+
+        sb.AppendLine("  <PropertyGroup>");
+        foreach (var(key, value) in EditorRegistries.GetSettings<CSharpSettings>().Properties)
+            sb.AppendLine(CultureInfo.InvariantCulture, $"    <{key}>{value}</{key}>");
         sb.AppendLine("  </PropertyGroup>");
 
         sb.AppendLine("  <ItemGroup>");
