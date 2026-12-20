@@ -7,7 +7,7 @@ namespace Prowl.Editor.Test;
 
 public class EditorRegistriesTests : EditorTestHarness
 {
-    // A reload rescans only script assemblies; the engine's registrations are replayed from the first scan.
+    // A reload replays the scan of any assembly build it scanned before, rather than reflecting over it again.
     [Fact]
     public void Reinitialize_KeepsEngineRegistrations()
     {

@@ -169,26 +169,34 @@ public static class EditorRegistries
         RegisterBuiltInFileIcons();
 
         Preferences.BeginScan();
+        var loaded = new HashSet<Guid>();
         foreach (Assembly assembly in EditorUtils.GetEngineAssemblies())
         {
-            if (s_fixedScans.TryGetValue(assembly, out List<ScannedType>? known))
+            Module module = assembly.ManifestModule;
+            Guid mvid = assembly.IsDynamic ? Guid.Empty : module.ModuleVersionId;
+            loaded.Add(mvid);
+            if (s_scans.TryGetValue(mvid, out List<ScanRecord>? known) && Resolve(module, known) is { } resolved)
             {
-                foreach (ScannedType scanned in known)
-                    ScanType(scanned.Type, scanned.Methods);
+                foreach ((Type type, MethodInfo[] methods) in resolved)
+                    ScanType(type, methods);
                 continue;
             }
 
-            // Script assemblies are replaced on every reload, so only the ones that stay loaded are remembered.
-            List<ScannedType>? found = assembly.IsCollectible || assembly.IsDynamic ? null : [];
+            List<ScanRecord>? found = mvid == Guid.Empty ? null : [];
             foreach (Type type in RuntimeUtils.GetLoadableTypes(assembly))
             {
-                ScannedType scanned = ScanType(type, null);
-                if (scanned.Matched || scanned.Methods.Length > 0)
-                    found?.Add(scanned);
+                (bool matched, MethodInfo[] methods) = ScanType(type, null);
+                if (type.Module != module)
+                    found = null;
+                else if (matched || methods.Length > 0)
+                    found?.Add(new ScanRecord(type.MetadataToken, [.. methods.Select(m => m.MetadataToken)]));
             }
             if (found != null)
-                s_fixedScans[assembly] = found;
+                s_scans[mvid] = found;
         }
+        // A script build replaced by a reload never loads again.
+        foreach (Guid gone in s_scans.Keys.Where(k => !loaded.Contains(k)).ToList())
+            s_scans.Remove(gone);
         Preferences.EndScan();
         // Sources an editor script provides are known only now, so the saved settings are applied again.
         PackagePreferences.ApplyCurrent();
@@ -227,14 +235,21 @@ public static class EditorRegistries
 
     #region Scanners
 
-    /// <summary>A type a scanner matched or that has attributed static methods, kept so a fixed assembly is rescanned without reflection.</summary>
-    private readonly record struct ScannedType(Type Type, bool Matched, MethodInfo[] Methods);
+    /// <summary>The metadata tokens of a type a scanner matched, or that has attributed static methods, and of those methods.</summary>
+    private readonly record struct ScanRecord(int Type, int[] Methods);
 
-    // Assemblies that never unload, so their types never change while the editor runs.
-    private static readonly Dictionary<Assembly, List<ScannedType>> s_fixedScans = [];
+    // By module version id, so the same build of an assembly is rescanned without reflection, even after a reload
+    // loads it again. Tokens, not types, so an unloaded script context isn't kept alive.
+    private static readonly Dictionary<Guid, List<ScanRecord>> s_scans = [];
+
+    private static List<(Type Type, MethodInfo[] Methods)>? Resolve(Module module, List<ScanRecord> records)
+    {
+        try { return [.. records.Select(r => (module.ResolveType(r.Type), r.Methods.Select(m => (MethodInfo)module.ResolveMethod(m)!).ToArray()))]; }
+        catch (Exception) { return null; }
+    }
 
     /// <summary>Runs every scanner over a type, and over <paramref name="methods"/> or, when null, its static methods.</summary>
-    private static ScannedType ScanType(Type type, MethodInfo[]? methods)
+    private static (bool Matched, MethodInfo[] Methods) ScanType(Type type, MethodInfo[]? methods)
     {
         bool matched = false;
         try
@@ -266,9 +281,9 @@ public static class EditorRegistries
             // A single type/method with unresolvable reflection metadata (e.g. an attribute referencing
             // a mismatched assembly version) must not abort scanning every other type. Kept, to warn again.
             Debug.LogWarning($"EditorRegistries: skipped scanning '{type.FullName}': {ex.Message}");
-            return new ScannedType(type, true, methods ?? []);
+            return (true, methods ?? []);
         }
-        return new ScannedType(type, matched, methods);
+        return (matched, methods);
     }
 
     private static bool ScanCustomEditor(Type type)
