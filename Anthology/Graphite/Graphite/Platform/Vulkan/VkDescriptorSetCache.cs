@@ -10,13 +10,19 @@ namespace Prowl.Graphite.Vk;
 /// contents, so it's reused as-is, never rewritten -- avoids the frames-in-flight write hazard.
 ///
 /// Identity includes the UBO buffer handle, so a per-frame transient UBO naturally gets one entry
-/// per ring slot, reused every MaxFramesInFlight frames at steady state.
+/// per ring slot, reused whenever that slot comes back.
 ///
 /// Eviction keeps the WarmFloorPerSet most-recent entries per set index resident, frees anything
-/// older than the retention window (frames-in-flight count). That window guarantees GPU-retired.
+/// older than the retention window (at least the frames-in-flight count). That window guarantees GPU-retired.
 /// </summary>
 internal sealed class VkDescriptorSetCache
 {
+    /// <summary>
+    /// Fewest executions an unused set is kept. A ring slot comes back after a few times the frames in flight when a frame
+    /// runs several executions (renderer and host graphs, XR), so keeping only frames in flight frees its sets just before reuse.
+    /// </summary>
+    internal const uint MinRetention = 16;
+
     // Per set-index minimum kept resident even when idle. The cache grows past this on demand and
     // only frees back down to it (never below) when entries age out.
     private const int WarmFloorPerSet = 32;

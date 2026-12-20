@@ -84,7 +84,7 @@ internal unsafe partial class VkGraphicsDevice
             slot.WrappersInUse = 0;
         }
 
-        _descriptorSetCaches.SweepAll(executionId, _maxExecutingTasks);
+        _descriptorSetCaches.SweepAll(executionId, Math.Max(_maxExecutingTasks, VkDescriptorSetCache.MinRetention));
 
         slot.CurrentExecutionId = executionId;
 

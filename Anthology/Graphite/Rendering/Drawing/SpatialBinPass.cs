@@ -44,11 +44,24 @@ internal sealed class SpatialBinPass(LazyCompute program) : IDisposable
     /// <summary>Adds the pass binning a view's items, before its first feature.</summary>
     public void Add(ViewGraph view)
     {
-        CameraFrame camera = view.Camera;
-        if (camera.SpatialBins is not { } bins)
+        if (view.Camera.SpatialBins is not { } bins)
             return;
-        FramePipeline frame = view.Frame;
-        FrameGraph graph = view.Graph;
+        view.Graph.AddPass("Graphite.SpatialBins", (Pass: this, View: view, Bins: bins), static (builder, s) =>
+        {
+            FrameGraph graph = s.View.Graph;
+            s.View.Frame.Buffers.ReadWorld(graph, builder, s.View.Camera.World);
+            foreach (DeviceBuffer buffer in s.View.Camera.Buffers.Items)
+            {
+                if (buffer != s.Bins)
+                    builder.Read(graph.Import(buffer), BufferAccess.AllReads);
+            }
+            builder.Write(graph.Import(s.Bins), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
+        }, static (context, s) => s.Pass.Render(context, s.View, s.Bins));
+    }
+
+    private void Render(PassContext context, ViewGraph view, DeviceBuffer bins)
+    {
+        CameraFrame camera = view.Camera;
         int layers = Math.Max(camera.LayerCount, 1);
         uint tiles = camera.BinTilesX * camera.BinTilesY;
         uint layerWords = LayerWords(tiles, camera.BinCounts);
@@ -62,31 +75,19 @@ internal sealed class SpatialBinPass(LazyCompute program) : IDisposable
         uint groups = (threads + 63) / 64;
         uint groupsX = Math.Min(groups, 65535u), groupsY = (groups + groupsX - 1) / groupsX;
 
-        graph.AddPass("Graphite.SpatialBins", builder =>
+        CommandBuffer cmd = context.Command;
+        view.BeginRecording(context);
+        cmd.SetComputeShader(program.Program);
+        _properties.SetBuffer(s_bins, bins);
+        _properties.SetBuffer(s_spheres, camera.BinSpheres.Buffer);
+        _properties.SetInt4(s_counts, counts);
+        _properties.SetInt4(s_tiles, tileCounts);
+        for (uint layer = 0; layer < (uint)layers; layer++)
         {
-            frame.Buffers.ReadWorld(graph, builder, camera.World);
-            foreach (DeviceBuffer buffer in camera.Buffers.Items)
-            {
-                if (buffer != bins)
-                    builder.Read(graph.Import(buffer), BufferAccess.AllReads);
-            }
-            builder.Write(graph.Import(bins), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
-        }, context =>
-        {
-            CommandBuffer cmd = context.Command;
-            view.BeginRecording(context);
-            cmd.SetComputeShader(program.Program);
-            _properties.SetBuffer(s_bins, bins);
-            _properties.SetBuffer(s_spheres, camera.BinSpheres.Buffer);
-            _properties.SetInt4(s_counts, counts);
-            _properties.SetInt4(s_tiles, tileCounts);
-            for (uint layer = 0; layer < (uint)layers; layer++)
-            {
-                camera.Drawer.BindTables(cmd, layer);
-                cmd.SetProperties(_properties);
-                cmd.Dispatch(groupsX, groupsY, 1);
-            }
-        });
+            camera.Drawer.BindTables(cmd, layer);
+            cmd.SetProperties(_properties);
+            cmd.Dispatch(groupsX, groupsY, 1);
+        }
     }
 
     public void Dispose() => program.Dispose();

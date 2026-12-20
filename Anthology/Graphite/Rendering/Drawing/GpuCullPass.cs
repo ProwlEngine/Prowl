@@ -33,44 +33,46 @@ internal sealed class GpuCullPass(LazyCompute program, LazyCompute late, LazyCom
     {
         if (Cameras.Count == 0)
             return;
-        graph.AddPass("Graphite.GpuCull", builder =>
-        {
-            _declared.Clear();
-            void Read(DeviceBuffer buffer)
-            {
-                if (_declared.Add(buffer))
-                    builder.Read(graph.Import(buffer), BufferAccess.ShaderRead);
-            }
-            void Write(DeviceBuffer buffer)
-            {
-                if (_declared.Add(buffer))
-                    builder.Write(graph.Import(buffer), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
-            }
+        graph.AddPass("Graphite.GpuCull", (Pass: this, Graph: graph), static (builder, s) => s.Pass.Declare(s.Graph, builder), static (context, s) => s.Pass.Render(context));
+    }
 
-            Read(geometry.Chunks.Buffer);
-            Read(geometry.Meshlets.Buffer);
-            foreach (CameraFrame camera in Cameras)
-            {
-                RenderWorld.RenderSide world = camera.World.World.Render;
-                Read(world.CullObjects.Buffer);
-                Read(world.CullShapes.Buffer);
-                Read(world.Bounds.Buffer);
-                Read(world.Transforms.Buffer);
-                Read(camera.CullView.Buffer);
-                Read(camera.CullMaps.Buffer);
-                Read(camera.CommandRegions.Buffer);
-                Read(camera.MeshletRegions.Buffer);
-                Write(camera.MeshletWork.Buffer);
-                Write(camera.MeshletState.Buffer);
-                Write(camera.Records.Buffer);
-                Write(camera.Commands.Buffer);
-                Write(camera.Instances.Buffer);
-                if (camera.CullState != null)
-                    Write(camera.CullState);
-                if (camera.Occlusion != null)
-                    Write(camera.Occlusion);
-            }
-        }, Render);
+    private void Declare(FrameGraph graph, PassBuilder builder)
+    {
+        _declared.Clear();
+        void Read(DeviceBuffer buffer)
+        {
+            if (_declared.Add(buffer))
+                builder.Read(graph.Import(buffer), BufferAccess.ShaderRead);
+        }
+        void Write(DeviceBuffer buffer)
+        {
+            if (_declared.Add(buffer))
+                builder.Write(graph.Import(buffer), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
+        }
+
+        Read(geometry.Chunks.Buffer);
+        Read(geometry.Meshlets.Buffer);
+        foreach (CameraFrame camera in Cameras)
+        {
+            RenderWorld.RenderSide world = camera.World.World.Render;
+            Read(world.CullObjects.Buffer);
+            Read(world.CullShapes.Buffer);
+            Read(world.Bounds.Buffer);
+            Read(world.Transforms.Buffer);
+            Read(camera.CullView.Buffer);
+            Read(camera.CullMaps.Buffer);
+            Read(camera.CommandRegions.Buffer);
+            Read(camera.MeshletRegions.Buffer);
+            Write(camera.MeshletWork.Buffer);
+            Write(camera.MeshletState.Buffer);
+            Write(camera.Records.Buffer);
+            Write(camera.Commands.Buffer);
+            Write(camera.Instances.Buffer);
+            if (camera.CullState != null)
+                Write(camera.CullState);
+            if (camera.Occlusion != null)
+                Write(camera.Occlusion);
+        }
     }
 
     private void Render(PassContext context)

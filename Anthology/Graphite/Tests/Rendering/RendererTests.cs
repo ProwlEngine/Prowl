@@ -228,6 +228,46 @@ public sealed class RendererTests : IDisposable
         Assert.False(held.IsAlive, "the render thread kept an object its creator held in an AsyncLocal");
     }
 
+    // Garbage made every frame makes the GC pause the game sooner or later. Frames not waited on, with a second execution
+    // each like Prowl's host graph, rotate ring slots so descriptor sets come back later than the frames in flight.
+    [Fact]
+    public void SteadyFramesAllocateLittle()
+    {
+        const int Frames = 200;
+        const long Budget = 8 * 1024;
+        RenderableHandle moving = Add(Colored(1, 0, 0), new Double3(0, 0, 10));
+        Add(Colored(0, 1, 0), new Double3(2, 0, 20));
+        // Every view uploads its own camera blocks, so enough of them pass the descriptor cache's warm floor
+        RenderView[] views = new RenderView[16];
+        for (int v = 0; v < views.Length; v++)
+        {
+            views[v] = _renderer.CreateView(_world);
+            views[v].Target = _framebuffer;
+            views[v].Camera = new ViewCamera(new ViewLayer { View = Float4x4.Identity, Projection = RendererHarness.Projection, Position = new Double3(v * 0.1, 0, 0) });
+        }
+        FrameDesc frame = new() { Views = views };
+        using FrameGraph host = new(_device, "Host");
+
+        void Step(int i)
+        {
+            _world.SetTransform(moving, Double4x4.CreateTranslation(new Double3(i % 8 * 0.1, 0, 10)) * (Double4x4)Float4x4.CreateScale(new Float3(2, 2, 2)));
+            _renderer.SubmitFrame(frame);
+            host.AddPass("Host", static pass => pass.HasSideEffects(), static _ => { });
+            host.Execute();
+        }
+
+        for (int i = 0; i < 60; i++)
+            Step(i);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < Frames; i++)
+            Step(i);
+        long perFrame = (GC.GetAllocatedBytesForCurrentThread() - before) / Frames;
+        _device.WaitForIdle();
+
+        Assert.Empty(_errors);
+        Assert.True(perFrame <= Budget, $"steady frames allocated {perFrame} bytes each, over the {Budget} byte budget");
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference HoldInAsyncLocal(AsyncLocal<object?> local)
     {

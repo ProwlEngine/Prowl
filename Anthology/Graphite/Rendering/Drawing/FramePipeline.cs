@@ -166,6 +166,7 @@ internal sealed partial class FramePipeline : IDisposable
     /// <summary>Reports a problem once per key.</summary>
     public Action<RendererError> Report { get; }
     private readonly PropertySet _exposureProperties = new();
+    private readonly List<(CameraFrame Camera, ExposurePush Push, bool Measured)> _exposed = [];
 
     /// <summary>Frames a capture view's scene copies and an empty shadow page are kept after their last use.</summary>
     private const int IdleFrames = 8;
@@ -473,7 +474,7 @@ internal sealed partial class FramePipeline : IDisposable
         _upload.Add(_graph, Buffers);
         AddExposure();
         AddFrameFeatures(FrameSlot.Deform, FrameSlot.BeforeViews);
-        _counts.Add(_graph);
+        _counts.Add();
         _gpuCull.Cameras.Clear();
         foreach (CameraFrame camera in _active)
         {
@@ -508,7 +509,7 @@ internal sealed partial class FramePipeline : IDisposable
     // Views an AutoExposure drives, or drove last frame, take their exposure on the GPU after the view blocks upload
     private void AddExposure()
     {
-        List<(CameraFrame Camera, ExposurePush Push, bool Measured)> exposed = [];
+        _exposed.Clear();
         foreach (CameraFrame camera in _active)
         {
             bool fromState = camera.WasAutoExposed && camera.HadPrevious;
@@ -516,30 +517,30 @@ internal sealed partial class FramePipeline : IDisposable
                 continue;
             bool measured = camera.AutoExposed && camera.WasAutoExposed;
             uint flags = (measured ? 1u : 0) | (fromState ? 2u : 0) | (camera.HadPrevious ? 0 : 4u);
-            exposed.Add((camera, new ExposurePush { Host = camera.HostExposure, Flags = flags, Layers = (uint)camera.LayerCount }, measured));
+            _exposed.Add((camera, new ExposurePush { Host = camera.HostExposure, Flags = flags, Layers = (uint)camera.LayerCount }, measured));
         }
-        if (exposed.Count == 0)
+        if (_exposed.Count == 0)
             return;
 
-        _graph.AddPass("Graphite.Exposure", builder =>
+        _graph.AddPass("Graphite.Exposure", this, static (builder, frame) =>
         {
-            foreach ((CameraFrame camera, ExposurePush _, bool measured) in exposed)
+            foreach ((CameraFrame camera, ExposurePush _, bool measured) in frame._exposed)
             {
-                builder.Write(_graph.Import(camera.ViewBlocks.Buffer), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
-                builder.Write(_graph.Import(camera.ExposureState!), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
+                builder.Write(frame._graph.Import(camera.ViewBlocks.Buffer), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
+                builder.Write(frame._graph.Import(camera.ExposureState!), BufferAccess.ShaderRead | BufferAccess.ShaderWrite);
                 if (measured)
-                    builder.Read(_graph.Import(camera.MeasuredExposure!), TextureState.Sampled);
+                    builder.Read(frame._graph.Import(camera.MeasuredExposure!), TextureState.Sampled);
             }
-        }, context =>
+        }, static (context, frame) =>
         {
             CommandBuffer cmd = context.Command;
-            cmd.SetComputeShader(Resources.ExposureProgram.Program);
-            foreach ((CameraFrame camera, ExposurePush push, bool measured) in exposed)
+            cmd.SetComputeShader(frame.Resources.ExposureProgram.Program);
+            foreach ((CameraFrame camera, ExposurePush push, bool measured) in frame._exposed)
             {
-                _exposureProperties.SetTexture(s_measured, measured ? camera.MeasuredExposure!.ColorTextures[0] : Resources.NoExposure, Resources.LinearClamp);
-                _exposureProperties.SetBuffer(s_exposureState, camera.ExposureState!);
-                _exposureProperties.SetBuffer(s_exposureViews, camera.ViewBlocks.Buffer);
-                cmd.SetProperties(_exposureProperties);
+                frame._exposureProperties.SetTexture(s_measured, measured ? camera.MeasuredExposure!.ColorTextures[0] : frame.Resources.NoExposure, frame.Resources.LinearClamp);
+                frame._exposureProperties.SetBuffer(s_exposureState, camera.ExposureState!);
+                frame._exposureProperties.SetBuffer(s_exposureViews, camera.ViewBlocks.Buffer);
+                cmd.SetProperties(frame._exposureProperties);
                 cmd.SetPushConstants(push);
                 cmd.Dispatch(1, 1, 1);
             }
@@ -592,7 +593,7 @@ internal sealed partial class FramePipeline : IDisposable
         for (int i = 0; i < _readback.Requests.Count; i++)
         {
             using (_graph.Group(_readback.Requests[i].Name ?? $"Readback {i}"))
-                ReadbackPasses.Add(_graph, _readback.Requests[i], i);
+                ReadbackPasses.Add(_graph, _readback.Requests[i]);
         }
     }
 
