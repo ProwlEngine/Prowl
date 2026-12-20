@@ -709,7 +709,10 @@ public static partial class ScriptCompiler
 
         sb.AppendLine("</Project>");
 
-        File.WriteAllText(unit.CsprojPath, sb.ToString());
+        // Left alone when unchanged, so an open IDE doesn't reload the project on every compile.
+        string csproj = sb.ToString();
+        if (!File.Exists(unit.CsprojPath) || File.ReadAllText(unit.CsprojPath) != csproj)
+            File.WriteAllText(unit.CsprojPath, csproj);
     }
 
     /// <summary>
