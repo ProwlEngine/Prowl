@@ -155,7 +155,7 @@ public sealed class TextFieldBuilder
     public TextFieldBuilder MultiLine(int rows = 4)
     {
         _multiLine = true;
-        _multiLineRows = Math.Max(2, rows);
+        _multiLineRows = Math.Max(1, rows);
         return this;
     }
 
@@ -310,7 +310,8 @@ public sealed class TextFieldBuilder
 
         // Total widget height = field row + helper line (when present).
         float helperH = (hasError || !string.IsNullOrEmpty(_helperText)) ? 16f : 0f;
-        float fieldH = _multiLine ? ComputeMultiLineHeight() : _height;
+        Scribe.FontFile inputFont = (_mono && !_isSearch) ? (_theme.Mono ?? font) : font;
+        float fieldH = _multiLine ? ComputeMultiLineHeight(inputFont) : _height;
 
         using (_paper.Column(_id).Width(_width).Height(fieldH + helperH).Enter())
         {
@@ -404,7 +405,7 @@ public sealed class TextFieldBuilder
 
                 // The edit element ─────────────────────────────────────
                 ElementBuilder.TextInputSettings settings = ElementBuilder.TextInputSettings.Default;
-                settings.Font = (_mono && !_isSearch) ? (_theme.Mono ?? font) : font;
+                settings.Font = inputFont;
                 settings.TextColor = ink.C500;
                 settings.PlaceholderColor = ink.C300;
                 settings.Placeholder = _placeholder;
@@ -562,11 +563,12 @@ public sealed class TextFieldBuilder
 
     // ── Internals ──────────────────────────────────────────────────────
 
-    private float ComputeMultiLineHeight()
+    // Rows of the line box Scribe lays the text out in, scaled by Paper's line height setting, plus the edit
+    // element's 6 px top and bottom margins. The border takes no layout space, so it needs none.
+    private float ComputeMultiLineHeight(Scribe.FontFile font)
     {
-        // Approximate: lineHeight * rows + small inner pad. The text element itself fills
-        // the row vertically; this just picks the row size based on requested rows.
-        return MathF.Round(_theme.Metrics.FontSize * 1.4f * _multiLineRows + 8f);
+        float line = _paper.Canvas.Text.FontEngine.GetLineHeight(font, _theme.Metrics.FontSize);
+        return MathF.Ceiling(line * _paper.TextLineHeightScale * _multiLineRows + 12f);
     }
 
     private void DrawIcon(string id, string glyph, Color color, float leftPad, float rightPad, Action? click, Prowl.Scribe.FontFile font)

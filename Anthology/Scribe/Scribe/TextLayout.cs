@@ -598,9 +598,7 @@ public class TextLayout
             return;
         }
 
-        fontSystem.GetScaledVMetrics(_lineFont, size, out float asc, out float desc, out float gap);
-        float natural = asc - desc + gap; // descent is negative
-        height = (natural > 0f ? natural : size) * Settings.LineHeight;
+        height = fontSystem.GetLineMetrics(_lineFont, size, out float asc, out float desc) * Settings.LineHeight;
         baseline = (height - (asc - desc)) * 0.5f + asc;
     }
 

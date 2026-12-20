@@ -260,9 +260,12 @@ public class TextAreaAttributeHandler : OrigamiUI.AttributeHandler
                     .FontSize(m.FontSize).TextTruncate()
                     .TooltipIfTruncated(label);
 
+            // Grows with the text's line breaks from MinLines up to MaxLines. Wrapped lines don't count.
+            int lines = value.AsSpan().Count('\n') + 1;
+            int rows = Math.Clamp(lines, textArea.MinLines, Math.Max(textArea.MinLines, textArea.MaxLines));
             using (paper.Box($"{id}_ctl").Width(m.ControlColumnWidth).Height(UnitValue.Auto).Enter())
             {
-                OrigamiUI.Origami.TextArea(paper, $"{id}_ta", value, v => onChange(v), textArea.MaxLines).Show();
+                OrigamiUI.Origami.TextArea(paper, $"{id}_ta", value, v => onChange(v), rows).Show();
             }
         }
 
