@@ -1,4 +1,4 @@
-// This file is part of the Prowl Game Engine
+﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 //
 // Phaser built on TPT one-pole allpass stages (Zavalishin, "The Art of VA Filter Design", ch. 3 and 5), after

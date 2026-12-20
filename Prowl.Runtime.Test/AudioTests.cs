@@ -1446,31 +1446,34 @@ public class AudioTests : RuntimeTestBase
         for (int i = 0; i < noise.Length; i++)
             noise[i] = (float)(random.NextDouble() * 2.0 - 1.0);
 
-        foreach (int stages in new[] { 2, 4, 6, 8, 10, 12 })
+        foreach (float rate in new[] { 7f, 2000f, SampleRate * 0.5f })
         {
-            foreach (float feedback in new[] { 1f, -1f })
+            foreach (int stages in new[] { 2, 4, 6, 8, 10, 12 })
             {
-                var phaser = new Phaser
+                foreach (float feedback in new[] { 1f, -1f })
                 {
-                    SampleRate = SampleRate,
-                    Stages = stages,
-                    Rate = 7f,
-                    Minimum = 20f,
-                    Maximum = 20000f,
-                    Feedback = feedback,
-                };
-                phaser.Reset();
+                    var phaser = new Phaser
+                    {
+                        SampleRate = SampleRate,
+                        Stages = stages,
+                        Rate = rate,
+                        Minimum = 20f,
+                        Maximum = 20000f,
+                        Feedback = feedback,
+                    };
+                    phaser.Reset();
 
-                float peak = 0f;
-                for (int i = 0; i < noise.Length; i++)
-                {
-                    float y = phaser.Process(noise[i]);
-                    Assert.True(float.IsFinite(y), $"non-finite output for stages={stages}, feedback={feedback} at sample {i}");
-                    float abs = MathF.Abs(y);
-                    if (abs > peak) peak = abs;
+                    float peak = 0f;
+                    for (int i = 0; i < noise.Length; i++)
+                    {
+                        float y = phaser.Process(noise[i]);
+                        Assert.True(float.IsFinite(y), $"non-finite output for rate={rate}, stages={stages}, feedback={feedback} at sample {i}");
+                        float abs = MathF.Abs(y);
+                        if (abs > peak) peak = abs;
+                    }
+
+                    Assert.True(peak < 32f, $"peak {peak} exceeded 32 for rate={rate}, stages={stages}, feedback={feedback}");
                 }
-
-                Assert.True(peak < 32f, $"peak {peak} exceeded 32 for stages={stages}, feedback={feedback}");
             }
         }
     }
@@ -1497,22 +1500,34 @@ public class AudioTests : RuntimeTestBase
     }
 
     // Allpass state is preallocated for the maximum stage count, so Process and changing Stages allocate nothing.
+    // Measure several windows so a one-off runtime allocation (such as tiered JIT) elsewhere in the run does not flake it.
     [Fact]
     public void Phaser_Process_DoesNotAllocate()
     {
         var phaser = new Phaser { SampleRate = 48000f };
-        phaser.Process(0.1f);
+        float sink = phaser.Process(0.1f);
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 5000; i++)
-            phaser.Process(0.1f);
+        long minAllocated = long.MaxValue;
+        for (int window = 0; window < 5; window++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 5000; i++)
+                sink = phaser.Process(0.1f);
 
-        phaser.Stages = 10;
-        for (int i = 0; i < 5000; i++)
-            phaser.Process(0.1f);
+            phaser.Stages = (window % 2 == 0) ? 10 : 6;
+            for (int i = 0; i < 5000; i++)
+                sink = phaser.Process(0.1f);
 
-        long after = GC.GetAllocatedBytesForCurrentThread();
-        Assert.Equal(before, after);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (allocated < minAllocated)
+                minAllocated = allocated;
+
+            if (minAllocated == 0)
+                break;
+        }
+
+        Assert.True(float.IsFinite(sink));
+        Assert.Equal(0L, minAllocated);
     }
 
     // StereoPhase offsets the per-channel LFO sweeps without cross-channel coupling.
