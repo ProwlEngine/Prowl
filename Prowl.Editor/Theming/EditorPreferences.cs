@@ -102,10 +102,10 @@ public static class Preferences
     /// <summary>Swaps the rescanned sections in.</summary>
     internal static void EndScan() => s_sections = s_pending;
 
-    internal static void Scan(Type type)
+    internal static bool Scan(Type type)
     {
-        if (type.IsAbstract || !typeof(EditorPreferences).IsAssignableFrom(type)) return;
-        if (type.GetCustomAttribute<EditorPreferencesAttribute>() == null) return;
+        if (type.IsAbstract || !typeof(EditorPreferences).IsAssignableFrom(type)) return false;
+        if (type.GetCustomAttribute<EditorPreferencesAttribute>() == null) return false;
 
         try
         {
@@ -117,6 +117,7 @@ public static class Preferences
         {
             Debug.LogError($"[Preferences] '{type.Name}' could not be created: {ex.Message}");
         }
+        return true;
     }
 
     /// <summary>Builds a section for an [EditorPreferences] type and loads its saved values.</summary>

@@ -53,10 +53,10 @@ internal static class EditorSlots
 
     public static void Clear() => s_slots.Clear();
 
-    public static void Scan(Type type)
+    public static bool Scan(Type type)
     {
-        if (type.IsAbstract || !typeof(EditorSlot).IsAssignableFrom(type)) return;
-        if (type.GetCustomAttribute<EditorSlotAttribute>() is not { } attr) return;
+        if (type.IsAbstract || !typeof(EditorSlot).IsAssignableFrom(type)) return false;
+        if (type.GetCustomAttribute<EditorSlotAttribute>() is not { } attr) return false;
         try
         {
             var entry = new Entry(attr, (EditorSlot)Activator.CreateInstance(type, nonPublic: true)!);
@@ -69,5 +69,6 @@ internal static class EditorSlots
         {
             Debug.LogError($"[Editor] Slot '{type.Name}' could not be created: {ex.Message}");
         }
+        return true;
     }
 }
