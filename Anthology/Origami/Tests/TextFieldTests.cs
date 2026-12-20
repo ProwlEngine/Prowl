@@ -111,15 +111,15 @@ public class TextFieldTests
     public void TextArea_MonoEditBoxIsSizedForTheMonoFont()
     {
         FontFile font = LoadFont("TestFont.ttf");
-        FontFile mono = LoadFont("TestMonoFont.ttf");
         var theme = OrigamiTheme.CreateDefaults();
         theme.Font = font;
-        theme.FontMono = mono;
+        FontFile? mono = theme.FontMono; // Origami's bundled JetBrains Mono
+        Assert.NotNull(mono);
 
         float box = TextAreaEditBoxHeight(theme, 4, 1f, mono: true, out Paper paper);
 
         float text = LaidOutHeight(paper, mono, theme.Metrics.FontSize, 4, 1f);
-        Assert.True(LaidOutHeight(paper, font, theme.Metrics.FontSize, 4, 1f) + 1f < text, "the test fonts need different line heights");
+        Assert.True(MathF.Abs(LaidOutHeight(paper, font, theme.Metrics.FontSize, 4, 1f) - text) > 1f, "the test fonts need different line heights");
         Assert.InRange(box, text, text + 1f);
     }
 
