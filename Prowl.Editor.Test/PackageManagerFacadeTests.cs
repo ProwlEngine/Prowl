@@ -944,7 +944,8 @@ public class PackageManagerFacadeTests : IDisposable
         _manager.Reload();
 
         Assert.All(_manager.Packages, p => Assert.Equal(FolderState.Unlisted, p.State));
-        Assert.Null(_manager.RestoreOnOpen());
+        Run(_manager.RestoreOnOpen()!);
+        Assert.Empty(_manager.Packages);
     }
 
     // What a commit cut short by a crash leaves: its journal, the old folder set aside, and a new one moved in.
@@ -1517,5 +1518,24 @@ public class PackageManagerFacadeTests : IDisposable
         Run(_manager.Remove("com.a.top"));
 
         Assert.True(Directory.Exists(_layout.FolderOf("com.a.leaf")));
+    }
+
+    [Fact]
+    public void RemoveOrphans_RemovesDependenciesNothingListedNeeds()
+    {
+        Publish("com.a.leaf", "1.0.0");
+        Publish("com.a.mid", "1.0.0", Dep("com.a.leaf", "1.0.0"));
+        Publish("com.a.top", "1.0.0", Dep("com.a.mid", "1.0.0"));
+        Publish("com.a.top", "2.0.0");
+        Run(_manager.Add("fake:com.a.top", "1.0.0"));
+        File.WriteAllText(_layout.ManifestPath, File.ReadAllText(_layout.ManifestPath).Replace("\"1.0.0\"", "\"2.0.0\""));
+        _manager.Reload();
+        Run(_manager.RestoreMissing(origin: OperationOrigin.OnOpen));
+
+        Run(_manager.RemoveOrphans(OperationOrigin.OnOpen)!);
+
+        Assert.False(Directory.Exists(_layout.FolderOf("com.a.mid")));
+        Assert.False(Directory.Exists(_layout.FolderOf("com.a.leaf")));
+        Assert.True(Directory.Exists(_layout.FolderOf("com.a.top")));
     }
 }

@@ -1266,8 +1266,49 @@ public sealed class PackageManager : IDisposable
 
     public PackageOperation? RestoreOnOpen()
     {
+        PackageOperation? orphans = RemoveOrphans(OperationOrigin.OnOpen);
         PackageOperation? refresh = RefreshBuilds(OperationOrigin.OnOpen);
-        return (RestoresOnOpen ? RestoreMissing(origin: OperationOrigin.OnOpen) : null) ?? refresh;
+        return (RestoresOnOpen ? RestoreMissing(origin: OperationOrigin.OnOpen) : null) ?? refresh ?? orphans;
+    }
+
+    /// <summary>
+    /// Removes installed packages that neither the manifest nor anything it needs asks for, such as those a package stopped
+    /// asking for. Null when there are none. A package with edits of its own is left as it is.
+    /// </summary>
+    public PackageOperation? RemoveOrphans(OperationOrigin origin = OperationOrigin.User)
+    {
+        string[] names;
+        try { names = Orphans(ReadState(), origin); }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException) { return null; }
+        if (names.Length == 0) return null;
+
+        return Enqueue("Remove unneeded packages", null, (op, cancel) =>
+        {
+            op.Quiet = true;
+            Reload();
+            var tx = new PackageTransaction(this, _installer);
+            string[] orphans = Orphans((tx.Manifest, tx.Lock), origin);
+            if (orphans.Length == 0) return Task.CompletedTask;
+            tx.Drop(orphans, [$"Removed {string.Join(", ", orphans)}, which nothing needs any more."]);
+            Commit(op, tx);
+            return Task.CompletedTask;
+        }, names, origin: origin);
+    }
+
+    private string[] Orphans((ProjectManifest Manifest, PackageLock Lock) state, OperationOrigin origin)
+    {
+        // A folder holding this editor's own build of a package compiles from its package.json, whatever older build the lock names.
+        var ownBuilds = new Dictionary<string, IReadOnlyDictionary<string, PackageDependency>>(StringComparer.OrdinalIgnoreCase);
+        foreach (string name in state.Lock.Packages.Keys.Where(Layout.IsChildFolder))
+            if (PackageMarker.Read(Layout.FolderOf(name)) is { } marker && BundledPackages.Current?.Find(name)?.Version == marker.Resolved
+                && PackageDescriptor.TryRead(Layout.FolderOf(name), out _) is { } descriptor)
+                ownBuilds[name] = descriptor.Dependencies;
+        PackageGraph wanted = Graph(state.Manifest, state.Lock, planned: ownBuilds);
+        return [.. state.Lock.Packages
+            .Where(e => e.Value.Spec.Length > 0 && !state.Manifest.Dependencies.ContainsKey(e.Key) && !wanted.IsWanted(e.Key))
+            .Select(e => e.Key)
+            .Where(n => Find(n)?.State != FolderState.Modified
+                && (!PackageOperation.IsUnattended(origin) || !_host.HasUnsavedEdits(Layout.FolderOf(n))))];
     }
 
     /// <summary>
