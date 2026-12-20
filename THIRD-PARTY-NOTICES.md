@@ -881,12 +881,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Dear ImGui
 
-Quill's polyline mesher (`Anthology/Quill/Quill/PolylineMesher.cs`) follows thedmd's new polyline renderer for Dear ImGui (ocornut/imgui pull request 7972, not yet merged). Dear ImGui's license follows. https://github.com/ocornut/imgui/pull/7972
+Quill's polyline mesher (`Anthology/Quill/Quill/PolylineMesher.cs`) is ported from thedmd's new polyline renderer for Dear ImGui (ocornut/imgui pull request 7972, not yet merged), as of branch thedmd/polyline_new of https://github.com/thedmd/imgui. Dear ImGui's license, as in that branch, follows. https://github.com/ocornut/imgui/pull/7972
 
 ```text
 The MIT License (MIT)
 
-Copyright (c) 2014-2026 Omar Cornut
+Copyright (c) 2014-2024 Omar Cornut
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
