@@ -1633,6 +1633,32 @@ Copyright (c) 2012 by Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astig
 Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
 ```
 
+### s&box hotload
+
+Ember's hot reload migration (`Anthology/Ember/Ember`), which the editor uses, is partly ported from the hotload code of Facepunch's s&box (`engine/Sandbox.Hotload`): `Metadata/CecilSignature.cs`, `FieldInitializerReader.cs`, `ILTranslator.cs` and `AssemblyMetadata.cs`, `Mapping/TypeMap.cs`, `SignatureComparer.cs`, `SyntheticName.cs` and `SyntheticIndex.cs`, `Planning/ObjectPlan.cs` and `Migrators/DelegateMigrator.cs`. `Mapping/LambdaMatcher.cs` and `MemberMap.cs`, `Graph/StaticFieldRoots.cs` and the array, hash container, weak reference, JSON metadata and broken delegate migrators closely follow it. s&box is licensed under the MIT License, below. https://github.com/Facepunch/sbox-public
+
+```text
+Copyright (c) 2025 Facepunch Studios Ltd
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Packaged tools
 
 ### Slang

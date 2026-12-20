@@ -1,3 +1,7 @@
+// This file is part of the Prowl Game Engine
+// Ported from s&box's hotload code (https://github.com/Facepunch/sbox-public, engine/Sandbox.Hotload), used under its MIT license.
+// Copyright (c) 2025 Facepunch Studios Ltd. See THIRD-PARTY-NOTICES.md in the project root.
+
 using System;
 using System.Linq;
 
