@@ -529,6 +529,8 @@ internal static class RoslynScriptBackend
             // The project's own assemblies win over one of that name the editor carries, as a test host does.
             if (name == unit.Name || peerRefs.ContainsKey(name) || projectAssemblies?.Contains(name) == true)
                 continue;
+            if (!unit.IsEditorOnly && EditorOnlyAssemblies.Contains(name))
+                continue;
             AddFileReference(refs, seen, name, path);
         }
 

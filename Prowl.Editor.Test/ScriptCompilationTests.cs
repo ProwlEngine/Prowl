@@ -60,6 +60,23 @@ public class ScriptCompilationTests : EditorTestHarness
         Assert.False(result.Success, "Game code must not be able to reference editor-only types.");
     }
 
+    // The editor's own assemblies never reach a player, so game code is told where such a script belongs.
+    [Fact]
+    public void GameScript_UsingTheEditorsAssembly_FailsWithAHint_AndCompilesInEditorFolder()
+    {
+        const string Tool = "using Prowl.Editor.Core; public class Tool { public static System.Type T => typeof(EditorApplication); }";
+        WriteScript("Tool.cs", Tool);
+
+        ScriptCompiler.CompileResult game = ScriptCompiler.CompileAll(Project);
+
+        Assert.False(game.Success);
+        Assert.Contains("only the editor has", game.Errors);
+        File.Delete(Path.Combine(Project.AssetsPath, "Tool.cs"));
+        WriteScript(Path.Combine("Editor", "Tool.cs"), Tool);
+        ScriptCompiler.CompileResult editor = ScriptCompiler.CompileAll(Project);
+        Assert.True(editor.Success, editor.Errors);
+    }
+
     [Fact]
     public void EditorAssembly_IsNotShippedInBuild()
     {
@@ -304,7 +321,8 @@ public class ScriptCompilationTests : EditorTestHarness
         var proj = Project.Create(parent, "Origami"); // prefix of the engine assembly Origami.dll
         try
         {
-            File.WriteAllText(Path.Combine(proj.AssetsPath, "UsesEngine.cs"),
+            Directory.CreateDirectory(Path.Combine(proj.AssetsPath, "Editor"));
+            File.WriteAllText(Path.Combine(proj.AssetsPath, "Editor", "UsesEngine.cs"),
                 "using Prowl.OrigamiUI; public class UsesEngine { public static System.Type T() => typeof(DockPanel); }");
 
             ScriptCompiler.CompileResult result = ScriptCompiler.CompileAll(proj);

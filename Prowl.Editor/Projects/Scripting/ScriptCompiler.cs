@@ -270,7 +270,7 @@ public static partial class ScriptCompiler
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {
                 string line = d.ToString();
-                string? hint = MissingReference(d, unit, compileUnits);
+                string? hint = MissingReference(d, unit, compileUnits) ?? EditorOnlyAssemblies.Hint(d, unit);
                 if (hint != null) line += " " + hint;
                 output.AppendLine(line);
 
@@ -648,7 +648,8 @@ public static partial class ScriptCompiler
         if (!unit.NoEngineReferences)
         {
             AppendReference(sb, emitted, "Prowl.Runtime", Path.Combine(engineDir, "Prowl.Runtime.dll"), copyLocal: true);
-            AppendReference(sb, emitted, "Prowl.Editor", Path.Combine(engineDir, "Prowl.Editor.dll"), copyLocal: true);
+            if (unit.IsEditorOnly)
+                AppendReference(sb, emitted, "Prowl.Editor", Path.Combine(engineDir, "Prowl.Editor.dll"), copyLocal: true);
 
             foreach (string dll in Directory.EnumerateFiles(engineDir, "*.dll"))
             {
@@ -662,6 +663,7 @@ public static partial class ScriptCompiler
                 // gives the compiler two definitions of System.Object/String/etc. (CS0433 -> CS0518).
                 // Skip the native runtime libs too (coreclr/clrjit/hostfxr/... -> MSB3246 "bad image").
                 if (IsFrameworkAssembly(name)) continue;
+                if (!unit.IsEditorOnly && EditorOnlyAssemblies.Contains(name)) continue;
                 if (!IsManagedAssembly(dll)) continue;
 
                 AppendReference(sb, emitted, name, dll, copyLocal: true);
