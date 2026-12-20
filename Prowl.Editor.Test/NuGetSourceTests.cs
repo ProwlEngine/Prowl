@@ -3,6 +3,8 @@
 
 using System.Text;
 
+using NuGet.Versioning;
+
 using Prowl.Editor.Packages;
 
 using Xunit;
@@ -111,6 +113,43 @@ public sealed class NuGetSourceTests : IDisposable
         PackageTestBed.Run(_bed.Manager.Add("nuget:acme.sly", "1.0.0"));
 
         Assert.DoesNotContain("evil", File.ReadAllText(_bed.FileOf("acme.sly", "package.json")));
+    }
+
+    [Theory]
+    [InlineData("1.0.0", false)]
+    [InlineData("[1.0.0]", true)]
+    public void ADependencyTheEditorShipsIsOnlyInstalledWhenAnotherVersionIsPinned(string range, bool installed)
+    {
+        Func<string, NuGetVersion?> real = NuGetSource.ShippedPackageVersion;
+        NuGetSource.ShippedPackageVersion = id => id.Equals("Acme.Shipped", StringComparison.OrdinalIgnoreCase) ? new NuGetVersion(2, 0, 0) : null;
+        try
+        {
+            _feed.Add("acme.user", "1.0.0", Nupkg("Acme.User", $"""<dependencies><dependency id="Acme.Shipped" version="{range}" /></dependencies>"""));
+            _feed.Add("acme.shipped", "1.0.0", Nupkg("Acme.Shipped"));
+
+            PackageTestBed.Run(_bed.Manager.Add("nuget:acme.user", "1.0.0"));
+        }
+        finally { NuGetSource.ShippedPackageVersion = real; }
+
+        Assert.Equal(installed, _bed.Manager.Find("acme.shipped") != null);
+    }
+
+    [Fact]
+    public void APackageJsonDependencyTheEditorShipsIsDropped_UnlessItNamesAnotherVersion()
+    {
+        Func<string, NuGetVersion?> real = NuGetSource.ShippedPackageVersion;
+        NuGetSource.ShippedPackageVersion = id => id.Equals("Acme.Shipped", StringComparison.OrdinalIgnoreCase) ? new NuGetVersion(2, 0, 0) : null;
+        try
+        {
+            PackageDescriptor descriptor = PackageDescriptor.Parse("""
+                { "name": "acme.tool", "dependencies": {
+                    "any": { "source": "nuget:Acme.Shipped" },
+                    "older": { "source": "nuget:Acme.Shipped", "version": "1.0.0" } } }
+                """);
+
+            Assert.Equal(["older"], descriptor.Dependencies.Keys);
+        }
+        finally { NuGetSource.ShippedPackageVersion = real; }
     }
 
     [Fact]

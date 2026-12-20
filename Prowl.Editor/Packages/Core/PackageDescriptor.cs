@@ -146,10 +146,14 @@ public sealed partial class PackageDescriptor
 
         if (obj["dependencies"] is JsonObject deps)
             foreach ((string name, JsonNode? node) in deps)
-                if (!string.IsNullOrWhiteSpace(name))
-                    descriptor.Dependencies[name.Trim()] = ProjectManifest.ReadDependency(name, node);
+                if (!string.IsNullOrWhiteSpace(name) && ProjectManifest.ReadDependency(name, node) is var dependency && !ShippedWithEditor(dependency))
+                    descriptor.Dependencies[name.Trim()] = dependency;
         return descriptor;
     }
+
+    private static bool ShippedWithEditor(PackageDependency dependency)
+        => dependency.Source.StartsWith("nuget:", StringComparison.OrdinalIgnoreCase)
+            && NuGetSource.IsProvidedByEditor(PackageSources.AddressOf(dependency.Source), dependency.Version, dependency.Range);
 
     public string ToJson()
     {
