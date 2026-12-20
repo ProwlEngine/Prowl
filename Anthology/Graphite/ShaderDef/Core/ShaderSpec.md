@@ -747,6 +747,18 @@ Passes without a `Name` are never considered duplicates of one another.
 A render-state or `Stencil` command that is not recognized (for example a typo like `Culll`)
 reports `Unknown command '...'` rather than failing later with a confusing message.
 
+| Condition                                        | Message                                                    |
+|--------------------------------------------------|------------------------------------------------------------|
+| A command is quoted, as in `"Name" "Forward"`    | `Unexpected string "..." in Pass: ... without quotes`      |
+| A tag key is unquoted, as in `LightMode = "..."` | `Tag key '...' must be quoted, as in "..." = "Value"`      |
+
+### Order
+
+The parts of a `Shader`, `Surface` and `Pass` go in the order their layouts above show. A word left before
+a block's closing brace, whether out of order, repeated, misspelled or a sign of a missing brace, reports
+`Expected '}' to close the Shader but found '...' (a Shader holds ...)`, listing what that block holds.
+A misplaced or repeated `Name` or `Tags` in a `Pass` reports `Expected a render command or GLSLPROGRAM block` the same way.
+
 ### Values
 
 | Condition                                          | Message                                       |
