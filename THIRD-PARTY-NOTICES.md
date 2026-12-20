@@ -703,12 +703,23 @@ MATERIALS OR THE USE OR OTHER DEALINGS IN THE MATERIALS.
 
 ### glslang
 
-Prism's GLSL preprocessor expression evaluator and precise (no-contraction) analysis are ported from glslang. https://github.com/KhronosGroup/glslang
+Prism's GLSL preprocessor expression evaluator, precise (no-contraction) analysis, implicit conversion and overload resolution (`Compiler/LowererOverloads.cs`), texture sampling lowering (`Compiler/LowererSampling.cs`) and block layout rules (`LayoutOf` in `Compiler/Lowerer.cs`) are ported from glslang. https://github.com/KhronosGroup/glslang
 
 ```text
 Copyright (C) 2002-2005  3Dlabs Inc. Ltd.
 Copyright (C) 2013 LunarG, Inc.
 Copyright (C) 2015-2018 Google, Inc.
+Copyright (C) 2012-2015 LunarG, Inc.
+Copyright (C) 2014-2016 LunarG, Inc.
+Copyright (C) 2014-2015 LunarG, Inc.
+Copyright (C) 2015-2020 Google, Inc.
+Copyright (C) 2016 Google, Inc.
+Copyright (C) 2017 ARM Limited.
+Copyright (C) 2017, 2019 ARM Limited.
+Copyright (C) 2017, 2022-2025 Arm Limited.
+Modifications Copyright (C) 2020 Advanced Micro Devices, Inc. All rights reserved.
+Modifications Copyright (C) 2024 Ravi Prakash Singh.
+Modifications Copyright (C) 2026 Valve Corporation.
 All rights reserved.
 
 Redistribution and use in source and binary forms, with or without

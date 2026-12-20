@@ -271,7 +271,7 @@ file_header_template = This file is part of the Prowl Game Engine\nLicensed unde
 [Anthology/{Courier/Courier/Transports/Kcp/Protocol,Motion/Motion/Compression,Vector/Vector/Noise,Origami/Origami/Gizmo,Prism/Prism/Cross,Prism/Prism/Optimizer,Quill/Quill/External,Scribe/Scribe/Internal}/**.cs]
 file_header_template = unset
 
-[Anthology/{Prism/Prism/Glsl/Preprocessor.cs,Prism/Prism/Compiler/PreciseAnalysis.cs,Prism/Prism/SpirV/Spv.g.cs,Aperture/Aperture/Decoders/Tiff/LogLuvTable.cs,Aperture/Aperture/Decoders/Tiff/TiffLogLuv.cs,Vector/Vector/Geometry/GeometryCSG.cs,Vector/Vector/Geometry/CSGScene.cs}]
+[Anthology/{Prism/Prism/Glsl/Preprocessor.cs,Prism/Prism/Compiler/PreciseAnalysis.cs,Prism/Prism/Compiler/Lowerer.cs,Prism/Prism/Compiler/LowererOverloads.cs,Prism/Prism/Compiler/LowererSampling.cs,Prism/Prism/SpirV/Spv.g.cs,Aperture/Aperture/Decoders/Tiff/LogLuvTable.cs,Aperture/Aperture/Decoders/Tiff/TiffLogLuv.cs,Vector/Vector/Geometry/GeometryCSG.cs,Vector/Vector/Geometry/CSGScene.cs}]
 file_header_template = unset
 
 # C++ Files
