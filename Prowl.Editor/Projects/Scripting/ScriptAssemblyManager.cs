@@ -34,6 +34,9 @@ public static class ScriptAssemblyManager
     private static TimeSpan s_debounceDelay = TimeSpan.FromSeconds(1);
 
     private static AssemblyLoadContext? s_scriptContext;
+
+    // The stale build left unloaded at startup for the startup compile to replace, loaded instead if that compile fails.
+    private static List<(string Path, byte[] Bytes)>? s_deferred;
     private static readonly List<Assembly> s_scriptAssemblies = [];
 
     // Guards s_scriptAssemblies. Type lookups read it from any thread (Echo deserializing on a worker, for one)
@@ -202,6 +205,7 @@ public static class ScriptAssemblyManager
         // waiting scene load to gain by waiting any longer.
         if (!hasScripts && !hasPackages)
         {
+            s_deferred = null;
             SettleStartupCompile();
             Finish(true, false, 0, null);
             return;
@@ -269,17 +273,21 @@ public static class ScriptAssemblyManager
             // The per line compiler errors are already in the console (the "why"); summarise and toast.
             Runtime.Debug.LogError("[Scripts] Compilation failed. See the errors above.");
             EditorApplication.Instance?.NotifyCompileFailed();
-            Finish(false, false, elapsedMs, result.Diagnostics);
+            // Left unloaded for this compile to replace, the previous build is what runs until the errors are fixed.
+            bool loadedPrevious = s_deferred is { Count: > 0 } previous && InitialLoad(Project.Current!, previous);
+            Finish(false, loadedPrevious, elapsedMs, result.Diagnostics);
             return true;
         }
-        if (!result.RequiresReload && result.CachedAssemblies > 0)
+        // Nothing is loaded yet when the startup load was left to this compile, so even an unchanged build loads now.
+        bool load = result.RequiresReload || s_deferred != null;
+        if (!load && result.CachedAssemblies > 0)
         {
             Runtime.Debug.LogSuccess($"[Scripts] Compiled scripts in {elapsedMs}ms{cached}.");
             EditorApplication.Instance?.NotifyScriptsReloaded($"Compiled scripts in {elapsedMs}ms{cached}.");
             Finish(true, false, elapsedMs, result.Diagnostics);
             return true;
         }
-        if (!result.RequiresReload)
+        if (!load)
         {
             Runtime.Debug.LogSuccess($"[Scripts] Packages restored in {elapsedMs}ms.");
             Finish(true, false, elapsedMs, result.Diagnostics);
@@ -343,9 +351,33 @@ public static class ScriptAssemblyManager
     //  Loading
     // ================================================================
 
-    /// <summary>Load all pre-built user assemblies into a collectible AssemblyLoadContext.</summary>
-    public static void LoadAssemblies(Project project)
+    /// <summary>
+    /// Loads the project's assemblies when the build on disk is current. Otherwise leaves them to the startup compile,
+    /// which then loads a fresh build rather than hot reloading the stale one, and imports run against current importers.
+    /// </summary>
+    public static void LoadAssembliesOrDefer(Project project)
     {
+        bool current;
+        try { current = ScriptCompiler.IsUpToDate(project); }
+        catch (Exception ex)
+        {
+            Debug.LogException("[ScriptAssemblyManager] Could not check the build on disk; loading it as it is", ex);
+            current = true;
+        }
+        if (current)
+        {
+            LoadAssemblies(project);
+            return;
+        }
+        s_deferred = [.. ScriptCompiler.GetEditorAssemblyPaths(project).Where(File.Exists).Select(p => (p, File.ReadAllBytes(p)))];
+    }
+
+    /// <summary>Load all pre-built user assemblies into a collectible AssemblyLoadContext.</summary>
+    public static void LoadAssemblies(Project project) => LoadAssemblies(project, null);
+
+    private static void LoadAssemblies(Project project, List<(string Path, byte[] Bytes)>? build)
+    {
+        s_deferred = null;
         RefreshPluginResolution(project);
 
         if (s_scriptContext == null)
@@ -358,8 +390,9 @@ public static class ScriptAssemblyManager
         }
 
         // Load every produced user assembly in dependency order.
-        foreach (string dll in ScriptCompiler.GetEditorAssemblyPaths(project))
-            LoadAssembly(dll, Path.GetFileNameWithoutExtension(dll));
+        foreach ((string dll, byte[]? bytes) in build?.Select(b => (b.Path, (byte[]?)b.Bytes))
+                     ?? ScriptCompiler.GetEditorAssemblyPaths(project).Select(p => (p, (byte[]?)null)))
+            LoadAssembly(dll, Path.GetFileNameWithoutExtension(dll), bytes);
 
         foreach (Assembly assembly in ScriptAssemblySnapshot())
             EngineModules.Register(assembly);
@@ -458,16 +491,16 @@ public static class ScriptAssemblyManager
         return loaded;
     }
 
-    private static void LoadAssembly(string dllPath, string label)
+    private static void LoadAssembly(string dllPath, string label, byte[]? bytes = null)
     {
-        if (!File.Exists(dllPath) || s_scriptContext == null) return;
+        if (bytes == null && !File.Exists(dllPath) || s_scriptContext == null) return;
 
         try
         {
             // Load from the bytes, not the path, so the DLL on disk stays unlocked for the next
             // recompile (no on disk copy needed). The PDB is embedded in the image, so stack traces
             // still resolve to user source lines.
-            byte[] bytes = File.ReadAllBytes(dllPath);
+            bytes ??= File.ReadAllBytes(dllPath);
             using var stream = new MemoryStream(bytes);
             Assembly asm = s_scriptContext.LoadFromStream(stream);
             s_assemblyBytes.AddOrUpdate(asm, bytes);
@@ -604,12 +637,12 @@ public static class ScriptAssemblyManager
     /// registries. No unload and no scene reserialize, because there is no previous graph to migrate off; this
     /// path only loads and starts watching.
     /// </summary>
-    private static bool InitialLoad(Project project)
+    private static bool InitialLoad(Project project, List<(string Path, byte[] Bytes)>? build = null)
     {
         try
         {
             s_debounceDelay = TimeSpan.FromSeconds(1);
-            LoadAssemblies(project);
+            LoadAssemblies(project, build);
 
             // Echo negative-caches every type name it fails to resolve and never retries it, so any name
             // looked up before these assemblies existed is still remembered as missing.

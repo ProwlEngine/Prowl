@@ -184,8 +184,8 @@ public partial class EditorApplication : Game
                 {
                     project.SetActive();
 
-                    // Load user script assemblies before registry scanning
-                    if (!Program.LoadedEarly) ScriptAssemblyManager.LoadAssemblies(project);
+                    // Load user script assemblies before registry scanning, unless the startup compile will replace them
+                    if (!Program.LoadedEarly) ScriptAssemblyManager.LoadAssembliesOrDefer(project);
 
                     // RequestStartupCompile skips the debounce time entirely and starts the compile process right away.
                     // This is crucial since without assemblies correctly compiled the scene would load in with broken
@@ -670,9 +670,9 @@ public partial class EditorApplication : Game
                 using FrameStatScope projectStats = FrameStats.Editor.Scope();
                 Window.Title = $"Prowl Editor - {Project.Current.Name}";
 
-                // Load user script assemblies before the registries scan them, as the --project path does, so the
-                // importers that scripts and packages register exist when the asset database first imports.
-                ScriptAssemblyManager.LoadAssemblies(Project.Current);
+                // Load a current build before the registries scan it, as the --project path does; a stale one is left to the
+                // startup compile, and files waiting on an importer it registers import once it loads.
+                ScriptAssemblyManager.LoadAssembliesOrDefer(Project.Current);
 
                 // Rebuild the scan-based registries (importers, mesh features, menu items) against the loaded
                 // assemblies. This also loads the project settings, which must come first since some decide how
