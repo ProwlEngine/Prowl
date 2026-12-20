@@ -116,6 +116,7 @@ public static class Bundler
             Engine = package.Info.Engine,
             Core = options.Core,
             NewProjects = options.NewProjects,
+            Detect = options.Detect,
             Commit = released ? repo.Commit(tag) : null,
             ArchiveHash = packed.ArchiveHash,
             ContentHash = packed.ContentHash,
