@@ -29,6 +29,20 @@ public class ScriptCompilationTests : EditorTestHarness
     }
 
     // Editor code may use game code, and the two land in separate assemblies.
+    // The editor loads the build on disk at startup only when this says it is current, else it waits for the compile.
+    [Fact]
+    public void IsUpToDate_UntilAScriptChanges()
+    {
+        WriteScript("GameThing.cs", "public class GameThing { public static int Value => 42; }");
+        Assert.False(ScriptCompiler.IsUpToDate(Project));
+
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+        Assert.True(ScriptCompiler.IsUpToDate(Project));
+
+        WriteScript("GameThing.cs", "public class GameThing { public static int Value => 43; }");
+        Assert.False(ScriptCompiler.IsUpToDate(Project));
+    }
+
     [Fact]
     public void EditorScript_UsesGameType_AndAssembliesAreSeparate()
     {
