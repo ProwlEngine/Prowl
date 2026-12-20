@@ -769,12 +769,15 @@ public static partial class ScriptCompiler
     /// <summary>True if the file is a managed .NET assembly. Native libraries (coreclr.dll, clrjit.dll,
     /// hostfxr.dll, msquic.dll, …) shipped by a self-contained publish are not compile references and
     /// otherwise produce MSB3246 "bad image" warnings.</summary>
-    private static bool IsManagedAssembly(string path)
+    private static bool IsManagedAssembly(string path) => s_managedEngineDlls.GetOrAdd(path, static p =>
     {
-        try { System.Reflection.AssemblyName.GetAssemblyName(path); return true; }
+        try { System.Reflection.AssemblyName.GetAssemblyName(p); return true; }
         catch (BadImageFormatException) { return false; } // native library
         catch { return false; }
-    }
+    });
+
+    // Only asked about the engine's own folder, whose files keep their kind while the editor runs.
+    private static readonly ConcurrentDictionary<string, bool> s_managedEngineDlls = new(StringComparer.Ordinal);
 
     /// <summary>XML-escapes a value for safe interpolation into a generated .csproj.</summary>
     private static string Xml(string value) => System.Security.SecurityElement.Escape(value) ?? value;
