@@ -1286,6 +1286,307 @@ public class AudioTests : RuntimeTestBase
             Assert.True(float.IsFinite(phaser.Process(MathF.Sin(i * 0.05f))), $"sample {i} was not finite");
     }
 
+    private static double MeasurePhaserSineGainDb(Phaser phaser, double sampleRate, double frequency, double settleSeconds, double measureSeconds)
+    {
+        int settleSamples = (int)Math.Round(settleSeconds * sampleRate);
+        int measureSamples = (int)Math.Round(measureSeconds * sampleRate);
+        double phaseStep = 2.0 * Math.PI * frequency / sampleRate;
+        double phase = 0.0;
+
+        for (int i = 0; i < settleSamples; i++)
+        {
+            phaser.Process((float)Math.Sin(phase));
+            phase += phaseStep;
+        }
+
+        double inSum = 0.0;
+        double outSum = 0.0;
+        for (int i = 0; i < measureSamples; i++)
+        {
+            float input = (float)Math.Sin(phase);
+            float output = phaser.Process(input);
+            inSum += input * input;
+            outSum += output * output;
+            phase += phaseStep;
+        }
+
+        double inRms = Math.Sqrt(inSum / measureSamples);
+        double outRms = Math.Sqrt(outSum / measureSamples);
+        return 20.0 * Math.Log10(outRms / inRms);
+    }
+
+    private static double SolvePhaserNotchFrequency(double sampleRate, double tuningFrequency, double angleDegrees)
+    {
+        double warpedTuning = Math.Tan(Math.PI * tuningFrequency / sampleRate);
+        double warpedNotch = warpedTuning * Math.Tan(angleDegrees * Math.PI / 180.0);
+        return (sampleRate / Math.PI) * Math.Atan(warpedNotch);
+    }
+
+    // With six first-order TPT allpass stages tuned to 1000 Hz, total phase hits -180, -540 and -900
+    // degrees at tan(15 deg), 1 and tan(75 deg) times the warped tuning frequency.
+    [Fact]
+    public void Phaser_Notches_MatchExpectedFrequencies()
+    {
+        const double SampleRate = 48000.0;
+        const double TuningHz = 1000.0;
+
+        var center = new Phaser { SampleRate = (float)SampleRate, Stages = 6, Rate = 0f, Minimum = (float)TuningHz, Maximum = (float)TuningHz, Depth = 1f, Feedback = 0f };
+        center.Reset();
+        Assert.True(MeasurePhaserSineGainDb(center, SampleRate, TuningHz, 0.5, 0.1) <= -40.0);
+
+        double lowNotch = SolvePhaserNotchFrequency(SampleRate, TuningHz, 15.0);
+        var low = new Phaser { SampleRate = (float)SampleRate, Stages = 6, Rate = 0f, Minimum = (float)TuningHz, Maximum = (float)TuningHz, Depth = 1f, Feedback = 0f };
+        low.Reset();
+        Assert.True(MeasurePhaserSineGainDb(low, SampleRate, lowNotch, 0.5, 0.1) <= -30.0);
+
+        double highNotch = SolvePhaserNotchFrequency(SampleRate, TuningHz, 75.0);
+        var high = new Phaser { SampleRate = (float)SampleRate, Stages = 6, Rate = 0f, Minimum = (float)TuningHz, Maximum = (float)TuningHz, Depth = 1f, Feedback = 0f };
+        high.Reset();
+        Assert.True(MeasurePhaserSineGainDb(high, SampleRate, highNotch, 0.5, 0.1) <= -30.0);
+    }
+
+    // Bilinear frequency prewarping via tan(pi * f / fs) keeps the tuning notch pinned at 1000 Hz across sample rates.
+    [Fact]
+    public void Phaser_Notch_IsSampleRateIndependent()
+    {
+        const double SampleRate = 44100.0;
+        var phaser = new Phaser { SampleRate = (float)SampleRate, Stages = 6, Rate = 0f, Minimum = 1000f, Maximum = 1000f, Depth = 1f, Feedback = 0f };
+        phaser.Reset();
+
+        double gainDb = MeasurePhaserSineGainDb(phaser, SampleRate, 1000.0, 0.5, 0.1);
+        Assert.True(gainDb <= -40.0, $"expected <= -40 dB at 44.1 kHz, got {gainDb:F2} dB");
+    }
+
+    // The normalized wet/dry mix keeps frequencies far below the tuning point at unity gain.
+    [Fact]
+    public void Phaser_Passband_IsUnityGain()
+    {
+        const double SampleRate = 48000.0;
+        var phaser = new Phaser { SampleRate = (float)SampleRate, Stages = 6, Rate = 0f, Minimum = 2000f, Maximum = 2000f, Depth = 1f, Feedback = 0f };
+        phaser.Reset();
+
+        double gainDb = MeasurePhaserSineGainDb(phaser, SampleRate, 20.0, 0.5, 0.1);
+        Assert.True(Math.Abs(gainDb) <= 0.5, $"expected passband within 0.5 dB of unity, got {gainDb:F3} dB");
+    }
+
+    // A fresh or reset phaser starts at Minimum and sweeps between Minimum and Maximum once per LFO cycle.
+    [Fact]
+    public void Phaser_Sweep_StaysInRangeAndStartsAtMinimum()
+    {
+        const int SampleRate = 48000;
+        var phaser = new Phaser { SampleRate = SampleRate, Rate = 1f, Minimum = 200f, Maximum = 2000f };
+        phaser.Reset();
+
+        for (int second = 0; second < 2; second++)
+        {
+            float minSeen = float.MaxValue;
+            float maxSeen = float.MinValue;
+
+            for (int i = 0; i < SampleRate; i++)
+            {
+                phaser.Process(0f);
+                float freq = phaser.CurrentFrequency;
+
+                if (second == 0 && i == 0)
+                    Assert.Equal(200f, freq, 3);
+
+                Assert.InRange(freq, 200f, 2000f);
+                if (freq < minSeen) minSeen = freq;
+                if (freq > maxSeen) maxSeen = freq;
+            }
+
+            Assert.True(minSeen <= 200f * 1.01f, $"second {second} min was {minSeen}");
+            Assert.True(maxSeen >= 2000f * 0.99f, $"second {second} max was {maxSeen}");
+        }
+    }
+
+    // Step changes in tuning frequency ease smoothly with roughly a 10 ms time constant rather than jumping.
+    [Fact]
+    public void Phaser_ParameterSmoothing_IsMonotonicAndWithinWindow()
+    {
+        const int SampleRate = 48000;
+        var phaser = new Phaser { SampleRate = SampleRate, Rate = 0f, Minimum = 200f, Maximum = 200f };
+        phaser.Reset();
+
+        for (int i = 0; i < SampleRate / 5; i++)
+            phaser.Process(0f);
+
+        float startFreq = phaser.CurrentFrequency;
+        phaser.Minimum = 2000f;
+        phaser.Maximum = 2000f;
+
+        float previous = startFreq;
+        int reachedSample = -1;
+        int totalSamples = SampleRate / 10;
+
+        for (int i = 0; i < totalSamples; i++)
+        {
+            phaser.Process(0f);
+            float current = phaser.CurrentFrequency;
+            Assert.True(current >= previous, $"frequency stepped down from {previous} to {current} at sample {i}");
+            previous = current;
+
+            if (reachedSample < 0 && current >= 2000f * 0.99f)
+                reachedSample = i + 1;
+        }
+
+        Assert.True(previous > startFreq);
+        Assert.True(reachedSample >= SampleRate * 5 / 1000 && reachedSample <= SampleRate * 60 / 1000,
+            $"reached 99% at sample {reachedSample} ({reachedSample * 1000.0 / SampleRate:F2} ms)");
+    }
+
+    // Extreme feedback magnitudes at both polarities stay finite and bounded across all even stage counts.
+    [Fact]
+    public void Phaser_HighFeedbackStability_StaysFiniteAndBounded()
+    {
+        const int SampleRate = 44100;
+        const int SampleCount = SampleRate * 10;
+        var random = new Random(12345);
+        float[] noise = new float[SampleCount];
+        for (int i = 0; i < noise.Length; i++)
+            noise[i] = (float)(random.NextDouble() * 2.0 - 1.0);
+
+        foreach (int stages in new[] { 2, 4, 6, 8, 10, 12 })
+        {
+            foreach (float feedback in new[] { 1f, -1f })
+            {
+                var phaser = new Phaser
+                {
+                    SampleRate = SampleRate,
+                    Stages = stages,
+                    Rate = 7f,
+                    Minimum = 20f,
+                    Maximum = 20000f,
+                    Feedback = feedback,
+                };
+                phaser.Reset();
+
+                float peak = 0f;
+                for (int i = 0; i < noise.Length; i++)
+                {
+                    float y = phaser.Process(noise[i]);
+                    Assert.True(float.IsFinite(y), $"non-finite output for stages={stages}, feedback={feedback} at sample {i}");
+                    float abs = MathF.Abs(y);
+                    if (abs > peak) peak = abs;
+                }
+
+                Assert.True(peak < 32f, $"peak {peak} exceeded 32 for stages={stages}, feedback={feedback}");
+            }
+        }
+    }
+
+    // Flushing denormals without injecting offsets or noise lets silence stay and return to exact zero.
+    [Fact]
+    public void Phaser_Silence_ReturnsExactlyZero()
+    {
+        const int SampleRate = 48000;
+        var fresh = new Phaser { SampleRate = SampleRate };
+        for (int i = 0; i < 4096; i++)
+            Assert.Equal(0f, fresh.Process(0f));
+
+        var ringing = new Phaser { SampleRate = SampleRate, Feedback = 0.9f };
+        var random = new Random(54321);
+        for (int i = 0; i < SampleRate; i++)
+            ringing.Process((float)(random.NextDouble() * 2.0 - 1.0));
+
+        float last = 1f;
+        for (int i = 0; i < SampleRate * 2; i++)
+            last = ringing.Process(0f);
+
+        Assert.Equal(0f, last);
+    }
+
+    // Allpass state is preallocated for the maximum stage count, so Process and changing Stages allocate nothing.
+    [Fact]
+    public void Phaser_Process_DoesNotAllocate()
+    {
+        var phaser = new Phaser { SampleRate = 48000f };
+        phaser.Process(0.1f);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 5000; i++)
+            phaser.Process(0.1f);
+
+        phaser.Stages = 10;
+        for (int i = 0; i < 5000; i++)
+            phaser.Process(0.1f);
+
+        long after = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(before, after);
+    }
+
+    // StereoPhase offsets the per-channel LFO sweeps without cross-channel coupling.
+    [Fact]
+    public void PhaserEffect_StereoPhase_OffsetsChannels()
+    {
+        const int NoiseFrames = 4096;
+        var random = new Random(999);
+        float[] input = new float[NoiseFrames * Channels];
+        for (int i = 0; i < NoiseFrames; i++)
+        {
+            float sample = (float)(random.NextDouble() * 2.0 - 1.0);
+            input[i * Channels] = sample;
+            input[i * Channels + 1] = sample;
+        }
+
+        var monoSweep = new PhaserEffect { StereoPhase = 0f };
+        float[] identical = Run(monoSweep, input);
+        for (int i = 0; i < NoiseFrames; i++)
+            Assert.Equal(identical[i * Channels], identical[i * Channels + 1]);
+
+        var offsetSweep = new PhaserEffect { StereoPhase = 90f };
+        float[] offset = Run(offsetSweep, input);
+        float maxDiff = 0f;
+        for (int i = 0; i < NoiseFrames; i++)
+        {
+            float diff = MathF.Abs(offset[i * Channels] - offset[i * Channels + 1]);
+            if (diff > maxDiff) maxDiff = diff;
+        }
+
+        Assert.True(maxDiff > 1e-3f, $"expected stereo channels to differ, max diff was {maxDiff}");
+    }
+
+    // Out-of-range stage counts clamp down to an even count in [2, 12]; non-finite phase offsets throw and preserve state.
+    [Fact]
+    public void Phaser_Validation_ClampsStagesAndRejectsNonFinitePhaseOffset()
+    {
+        foreach (int rawStages in new[] { -4, 0, 1, 3, 7, 13, 99 })
+        {
+            var phaser = new Phaser { Stages = rawStages };
+            for (int i = 0; i < 64; i++)
+                Assert.True(float.IsFinite(phaser.Process(0.25f)));
+        }
+
+        Assert.Equal(RunSingle(new Phaser { Stages = 2 }), RunSingle(new Phaser { Stages = 1 }));
+        Assert.Equal(RunSingle(new Phaser { Stages = 6 }), RunSingle(new Phaser { Stages = 7 }));
+        Assert.Equal(RunSingle(new Phaser { Stages = 12 }), RunSingle(new Phaser { Stages = 99 }));
+
+        foreach (float bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+        {
+            var phaser = new Phaser { PhaseOffset = 45f };
+            Assert.Throws<ArgumentOutOfRangeException>(() => phaser.PhaseOffset = bad);
+            Assert.Equal(45f, phaser.PhaseOffset);
+
+            foreach (bool initialized in new[] { false, true })
+            {
+                var effect = new PhaserEffect { StereoPhase = 60f };
+                if (initialized)
+                    effect.Initialize(TestSampleRate, Channels);
+
+                Assert.Throws<ArgumentOutOfRangeException>(() => effect.StereoPhase = bad);
+                Assert.Equal(60f, effect.StereoPhase);
+            }
+        }
+
+        static float[] RunSingle(Phaser phaser)
+        {
+            float[] output = new float[64];
+            for (int i = 0; i < output.Length; i++)
+                output[i] = phaser.Process(MathF.Sin(i * 0.1f));
+            return output;
+        }
+    }
+
     /// <summary>An effect that holds a block open until the test lets it go.</summary>
     private sealed class BlockingEffect : AudioEffect
     {
