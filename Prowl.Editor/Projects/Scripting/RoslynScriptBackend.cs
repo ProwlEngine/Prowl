@@ -131,7 +131,8 @@ internal static class RoslynScriptBackend
     /// always comes with the same <paramref name="optimization"/>. <paramref name="peerRefs"/> holds
     /// references to units compiled earlier this run, and <paramref name="nugetDllPaths"/> is the
     /// resolved package set. A <paramref name="cachedImage"/> built by an earlier editor from the same inputs is
-    /// taken as is instead of compiling, once its stamp is saved with <see cref="SaveCache"/>.
+    /// taken as is instead of compiling, once its stamp is saved with <see cref="SaveCache"/>. With
+    /// <paramref name="cacheOnly"/> a unit that would have to compile returns no image instead.
     /// </summary>
     public static CompileOutcome Compile(
         string stateKey,
@@ -145,7 +146,8 @@ internal static class RoslynScriptBackend
         Packages.WeaveSetup? weaving = null,
         IReadOnlyList<string>? peerPaths = null,
         string? cachedImage = null,
-        IReadOnlySet<string>? projectAssemblies = null)
+        IReadOnlySet<string>? projectAssemblies = null,
+        bool cacheOnly = false)
     {
         string[] analyzers = [.. analyzerPaths ?? []];
         var properties = new Dictionary<string, string>(buildProperties ?? new Dictionary<string, string>(), AnalyzerConfigOptions.KeyComparer);
@@ -223,6 +225,9 @@ internal static class RoslynScriptBackend
                     ReferenceImage = state.ReferenceImage,
                 };
             }
+
+            // Asked only whether the build is current, so a unit that would compile answers with no image.
+            if (cacheOnly) return new CompileOutcome { Diagnostics = [], Recompiled = true };
 
             // 3. Build the current tree set, reusing unchanged trees by content hash.
             var newTrees = new Dictionary<string, (ulong Hash, SyntaxTree Tree)>(StringComparer.OrdinalIgnoreCase);
@@ -713,6 +718,16 @@ internal static class NuGetReferenceResolver
     internal static Func<IReadOnlyList<string>, string, (int exitCode, string stdout, string stderr)> s_runDotnet = ScriptCompiler.RunDotnetCommand;
 
     /// <summary>Per unit list of absolute package assembly paths. Empty when the project has no packages.</summary>
+    /// <summary>Whether <see cref="Resolve"/> would run a restore rather than read its cache.</summary>
+    public static bool NeedsRestore(Project project)
+    {
+        if (!ScriptCompiler.ProjectDeclaresPackages(project)) return false;
+        string propsPath = Path.Combine(project.RootPath, "Directory.Build.props");
+        string cachePath = Path.Combine(project.ScriptAssemblyPath, "nuget-refs.json");
+        DateTime propsTime = File.Exists(propsPath) ? File.GetLastWriteTimeUtc(propsPath) : DateTime.MinValue;
+        return !File.Exists(cachePath) || File.GetLastWriteTimeUtc(cachePath) < propsTime;
+    }
+
     public static Dictionary<string, List<string>> Resolve(Project project, List<CompilationUnit> units)
     {
         var empty = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);

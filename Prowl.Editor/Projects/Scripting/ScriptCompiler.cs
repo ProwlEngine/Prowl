@@ -131,6 +131,23 @@ public static partial class ScriptCompiler
         return result;
     }
 
+    /// <summary>
+    /// Whether the editor assemblies on disk are what <see cref="CompileAll"/> would build now, read from the build
+    /// cache without compiling or restoring anything. The units found current stay cached for the next compile.
+    /// </summary>
+    public static bool IsUpToDate(Project project)
+    {
+        var editorOnly = Packages.EditorOnlyPackages.Read(project);
+        if (editorOnly.Unreadable != null) return false;
+        (List<CompilationUnit> units, string? error) = BuildPlan(project, editorOnly);
+        if (error != null) return false;
+        var compileUnits = units.Where(u => u.Scripts.Count > 0).ToList();
+        if (compileUnits.Count == 0) return true;
+        if (NuGetReferenceResolver.NeedsRestore(project)) return false;
+        return CompileUnits(project, editorOnly, compileUnits, RoslynScriptBackend.s_editorParseOptions,
+            Microsoft.CodeAnalysis.OptimizationLevel.Debug, "", unit => unit.OutputDllPath, cacheOnly: true).Success;
+    }
+
     /// <summary>The result of compiling the game assemblies a player ships.</summary>
     public readonly record struct PlayerCompileResult(CompileResult Result, List<BuildAssembly> Assemblies);
 
@@ -180,7 +197,7 @@ public static partial class ScriptCompiler
     // Compiles each unit once the units it references are done, so independent ones build in parallel.
     private static CompileResult CompileUnits(Project project, Packages.EditorOnlyPackages editorOnly, List<CompilationUnit> compileUnits,
         Microsoft.CodeAnalysis.CSharp.CSharpParseOptions parseOptions, Microsoft.CodeAnalysis.OptimizationLevel optimization,
-        string stateSuffix, Func<CompilationUnit, string> outputPath)
+        string stateSuffix, Func<CompilationUnit, string> outputPath, bool cacheOnly = false)
     {
         // Resolve NuGet references once (restores only when Directory.Build.props changed).
         Dictionary<string, List<string>> nugetRefs = NuGetReferenceResolver.Resolve(project, compileUnits);
@@ -238,12 +255,13 @@ public static partial class ScriptCompiler
                     : RoslynScriptBackend.Compile($"{project.RootPath}::{unit.Name}{stateSuffix}", unit, optimization, peerRefs,
                         nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
                         analyzers, weavers.Target.Properties, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])],
-                        stateSuffix.Length == 0 ? outputPath(unit) : null, projectAssemblies);
+                        stateSuffix.Length == 0 ? outputPath(unit) : null, projectAssemblies, cacheOnly);
                 if (outcome.Image == null) return (outcome, false);
 
                 // Written before dependents start, since their weavers read it from disk. Skipped when unchanged, unless missing.
                 string dllPath = outputPath(unit);
                 bool written = outcome.Recompiled || !File.Exists(dllPath);
+                if (cacheOnly && written) return (outcome with { Image = null }, false);
                 if (written)
                 {
                     if (stateSuffix.Length == 0) RoslynScriptBackend.ForgetCache(dllPath);
@@ -259,6 +277,8 @@ public static partial class ScriptCompiler
         // Every compile finishes before returning, so none writes after the result is read. Reported in dependency order.
         try { Task.WaitAll([.. tasks.Values]); }
         catch (AggregateException) { }
+        if (cacheOnly)
+            return new CompileResult { Success = tasks.Values.All(t => t.IsCompletedSuccessfully && t.Result is { Outcome.Image: not null }) };
 
         bool anyRecompiled = false;
         int cached = 0;
