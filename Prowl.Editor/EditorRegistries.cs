@@ -196,6 +196,8 @@ public static class EditorRegistries
 
                 foreach (MethodInfo method in type.GetMethods(methodFlags))
                 {
+                    // Every method scanner needs an attribute, and most methods have none.
+                    if (!method.IsDefined(typeof(Attribute), false)) continue;
                     MenuItemAttribute.Scan(method);
                     CliCommands.Scan(method);
                     ScanScriptTemplate(method);
