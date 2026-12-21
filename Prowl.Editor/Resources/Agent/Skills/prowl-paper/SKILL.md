@@ -85,7 +85,8 @@ Free placement:
 - `BackgroundLinearGradient(x1, y1, x2, y2, c1, c2)` replaces `BackgroundColor` using 0..1 fractions of the element (radial and box gradients exist too).
 - `Image(texture, tint, rotation, pivot, ImageScaleMode.Fit)` takes rotation in degrees.
 - Text: `.Text(string, FontFile)` (`FontSize` defaults to 16, `TextColor` to white, `Wrap` to no wrap). Plain `Left`/`Center`/`Right` alignments are top-aligned; use `Middle*` to centre vertically. Text is not clipped unless `.Clip()`. `.RichText()` enables tags (`<b>`, `<i>`, `<#f80>`, `<size 1.5>`, `<wave>`).
-- Visual transforms (`Translate`, `Scale`, `Rotate`, `TransformOrigin`) do not affect layout. Look up all style setters on `ElementBuilder` with `api --type`.
+- Visual transforms (`Translate`, `Scale`, `Rotate`, `TransformOrigin`) do not affect layout; `TransformOrigin` defaults to `(0.5, 0.5)`. Look up all style setters on `ElementBuilder` with `api --type`.
+- `PaperCanvas.shader` uses premultiplied alpha (`One`, `InverseSourceAlpha`), so UI sprite sheets imported with `alphaIsTransparency` on (which dilates neighbor RGB into transparent pixels) show tinted or white halos unless `alphaIsTransparency` is off and transparent pixels are black.
 
 State blocks style an element only while a state is on:
 
@@ -157,7 +158,7 @@ There is no scroll view. Clip a fixed size container, offset a free placed conte
 ## Custom drawing
 
 - `paper.Draw((canvas, rect) => ...)` draws on the current parent, behind its children. `paper.DrawForeground` draws over them. At the top level of OnGui it draws behind all UI, so use it inside an element: `using (paper.Box("gauge").Width(96).Height(96).Enter()) paper.Draw(...)`.
-- `rect` is the element's box in screen pixels (origin top left, Y down), with transform, opacity and clip already applied. Wrap canvas state changes in `SaveState()` / `RestoreState()`. Path angles are in radians; use `FillComplex()` instead of `Fill()` for concave shapes. Look up `Canvas` drawing methods with `api --type`.
+- `rect` is the element's box in screen pixels (origin top left, Y down), with transform, opacity and clip already applied. Wrap canvas state changes in `SaveState()` / `RestoreState()`. Path angles are in radians; use `FillComplex()` instead of `Fill()` for concave shapes. `Canvas.SetStrokeWidth` is in unscaled physical pixels (not scaled by canvas transforms), and call `BeginPath()` before `Ellipse`/`Circle` (which return early at `<= 0` radii). Look up `Canvas` drawing methods with `api --type`.
 
 ## Other
 
