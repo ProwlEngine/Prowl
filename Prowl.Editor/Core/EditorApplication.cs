@@ -224,13 +224,10 @@ public partial class EditorApplication : Game
         Input.OnCursorLockFailed += () =>
             Toasts.Show(Loc.Get("toast.cursor_lock_failed"), Loc.Get("toast.cursor_lock_failed_msg"), ToastType.Warning);
 
-        RegisterMenus();
-
         if (projectAlreadyInitialized)
         {
-            // Project settings load first, since some decide how assets import
-            EditorRegistries.Initialize();
-            EditorRegistries.OnProjectOpened();
+            // LoadAssembliesOrDefer/LoadAssemblies triggers EditorRegistries.Initialize via ScriptCompiler.EditorDefines -> GetSettings<CSharpSettings>() before script assemblies load.
+            ReinitializeRegistries();
 
             // Missing packages are restored in the background from the first frame, not before the project opens.
             Packages.EditorPackageHost.AttachTo(Project.Current!);
@@ -267,6 +264,7 @@ public partial class EditorApplication : Game
         }
         else
         {
+            RegisterMenus();
             // Start with the project launcher, which asks before migrating a project from another version
             ProjectLauncher.Initialize();
             if (outdatedStartupProject)
