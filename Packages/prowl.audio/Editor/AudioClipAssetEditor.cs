@@ -89,6 +89,23 @@ public class AudioClipAssetEditor : ImportSettingsEditor
         if (Bool(settings, AudioImportKeys.ForceMono) || Int(settings, AudioImportKeys.SampleRateOverride) > 0)
             EditorGUI.Note(paper, $"{id}_convnote", "Mono and resampled clips are always stored as 16-bit PCM.");
 
+        bool normalize = Bool(settings, AudioImportKeys.NormalizeLoudness);
+        EditorGUI.SettingsToggle(paper, $"{id}_norm", "Normalize Loudness", normalize,
+            v => settings[AudioImportKeys.NormalizeLoudness] = new EchoObject(v), separator: false,
+            tooltip: "Measure integrated loudness (ITU-R BS.1770) on import and store a non-destructive playback gain to match the target LUFS without re-encoding the clip.");
+
+        if (normalize)
+        {
+            float targetLufs = AudioImporter.SanitizeTargetLufs(
+                AudioImporter.ReadFloat(settings, AudioImportKeys.TargetLufs, AudioLoudness.DefaultTargetLufs));
+            EditorGUI.Row(paper, $"{id}_lufs", "Target Loudness (LUFS)", () =>
+                Origami.Slider(paper, $"{id}_lufs_v", targetLufs,
+                    v => settings[AudioImportKeys.TargetLufs] = new EchoObject(MathF.Round(v, 1)),
+                    AudioLoudness.MinTargetLufs, AudioLoudness.MaxTargetLufs)
+                    .Format("0.0").Step(0.1f).Show(),
+                tooltip: "Target integrated loudness in LUFS (-23 for SFX and general audio, -20 to -16 for music). Gains stop at -1 dBFS peak to prevent clipping.");
+        }
+
         DrawApplyRevertBar(paper, id, entry, asset);
     }
 
@@ -162,6 +179,7 @@ public class AudioClipAssetEditor : ImportSettingsEditor
 
         // The text of the stat chips, worked out once so drawing them allocates nothing.
         public readonly string Layout = "", Rate = "", Duration = "", Encoding = "", Stored = "";
+        public readonly string Loudness = "", LoudnessTooltip = "", GainChip = "", GainTooltip = "";
 
         // The clip this view shows, and its length in seconds.
         public readonly AudioClip Clip;
@@ -247,6 +265,41 @@ public class AudioClipAssetEditor : ImportSettingsEditor
             Encoding = AudioEncoding.DescribeEncoding(clip);
             Stored = EditorUtils.FormatFileSize((long)clip.DataSize);
 
+            float playbackGain = clip.PlaybackGain;
+            float rawLufs = AudioLoudness.MeasureIntegratedLufs(samples, channels, clip.SampleRate);
+
+            if (playbackGain == 0.0f)
+            {
+                Loudness = "Muted";
+                LoudnessTooltip = float.IsFinite(rawLufs)
+                    ? $"Playback gain is 0 (source {rawLufs:F1} LUFS)."
+                    : "Playback gain is 0.";
+                GainChip = "-\u221e dB";
+                GainTooltip = "Non-destructive playback gain is set to silence.";
+            }
+            else if (float.IsFinite(rawLufs))
+            {
+                float gainDb = 20.0f * MathF.Log10(playbackGain);
+                float effectiveLufs = rawLufs + gainDb;
+                Loudness = $"{effectiveLufs:F1} LUFS";
+
+                if (playbackGain != 1.0f)
+                {
+                    float rawPeak = AudioLoudness.MeasureSamplePeak(samples);
+                    bool peakLimited = rawPeak > 0.0f
+                        && MathF.Abs(20.0f * MathF.Log10(rawPeak * playbackGain) - AudioLoudness.DefaultPeakCeilingDbfs) <= 0.01f;
+                    GainChip = peakLimited ? $"{gainDb:+0.0;-0.0;0.0} dB (peak cap)" : $"{gainDb:+0.0;-0.0;0.0} dB";
+                    LoudnessTooltip = $"Effective integrated loudness: {effectiveLufs:F1} LUFS (source {rawLufs:F1} LUFS, playback gain {gainDb:+0.0;-0.0;0.0} dB).";
+                    GainTooltip = peakLimited
+                        ? "Playback gain applied from loudness normalization, capped to keep sample peaks at or below -1 dBFS."
+                        : "Non-destructive playback gain applied from loudness normalization.";
+                }
+                else
+                {
+                    LoudnessTooltip = "Integrated loudness (ITU-R BS.1770) of the imported clip.";
+                }
+            }
+
             for (int lane = 0; lane < Lanes; lane++)
             {
                 // A stereo lane reads its own channel; a single lane takes in every channel.
@@ -265,7 +318,9 @@ public class AudioClipAssetEditor : ImportSettingsEditor
                     {
                         for (int channel = firstChannel; channel < firstChannel + channelCount; channel++)
                         {
-                            float sample = samples[frame * channels + channel];
+                            float sample = samples[frame * channels + channel] * playbackGain;
+                            if (!float.IsFinite(sample))
+                                sample = 0.0f;
                             lo = Math.Min(lo, sample);
                             hi = Math.Max(hi, sample);
                             sumSquares += sample * sample;
@@ -580,6 +635,14 @@ public class AudioClipAssetEditor : ImportSettingsEditor
                 "The encoding of the imported audio data. PCM is uncompressed, while compressed formats like MP3 can reduce the file size at the cost of a small loss in quality.");
             EditorGUI.StatChip(paper, $"{id}_st_size", view.Stored, font,
                 "The size of the imported audio data. This varies depending on the channel count, duration, sample rate and encoding.");
+            if (view.Loudness.Length > 0)
+            {
+                EditorGUI.StatChip(paper, $"{id}_st_lufs", view.Loudness, font, view.LoudnessTooltip);
+            }
+            if (view.GainChip.Length > 0)
+            {
+                EditorGUI.StatChip(paper, $"{id}_st_gain", view.GainChip, font, view.GainTooltip);
+            }
             paper.Box($"{id}_st_pad").Height(1).IsNotInteractable();
         }
     }

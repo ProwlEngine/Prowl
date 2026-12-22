@@ -31,6 +31,12 @@ public static class AudioImportKeys
 
     /// <summary> Key for the sample-rate override import setting. </summary>
     public const string SampleRateOverride = "sampleRateOverride";
+
+    /// <summary> Key for the non-destructive loudness normalization toggle. </summary>
+    public const string NormalizeLoudness = "normalizeLoudness";
+
+    /// <summary> Key for the target integrated loudness in LUFS. </summary>
+    public const string TargetLufs = "targetLufs";
 }
 
 /// <summary> Imports audio files (.wav, .mp3, .ogg, .flac) into AudioClip assets. </summary>
@@ -46,6 +52,8 @@ public class AudioImporter : AssetImporter
         settings[AudioImportKeys.Encoding] = new EchoObject((int)AudioAssetEncoding.KeepOriginal);
         settings[AudioImportKeys.ForceMono] = new EchoObject(false);
         settings[AudioImportKeys.SampleRateOverride] = new EchoObject(0);
+        settings[AudioImportKeys.NormalizeLoudness] = new EchoObject(false);
+        settings[AudioImportKeys.TargetLufs] = new EchoObject(AudioLoudness.DefaultTargetLufs);
         return settings;
     }
 
@@ -68,6 +76,8 @@ public class AudioImporter : AssetImporter
             var loadType = (AudioAssetEncoding)ReadInt(ctx, AudioImportKeys.Encoding, (int)AudioAssetEncoding.KeepOriginal);
             bool forceMono = ReadBool(ctx, AudioImportKeys.ForceMono, false);
             int sampleRateOverride = ReadInt(ctx, AudioImportKeys.SampleRateOverride, 0);
+            bool normalizeLoudness = ReadBool(ctx, AudioImportKeys.NormalizeLoudness, false);
+            float targetLufs = SanitizeTargetLufs(ReadFloat(ctx.Settings, AudioImportKeys.TargetLufs, AudioLoudness.DefaultTargetLufs));
 
             var clip = new AudioClip(data);
 
@@ -95,7 +105,19 @@ public class AudioImporter : AssetImporter
 
             // Worked out here so it ships with the asset. Otherwise the first thing at runtime to ask
             // how long the clip is decodes the whole file to find out, on whatever thread asked.
-            clip.EnsureFormatLoaded();
+            if (normalizeLoudness)
+            {
+                // GetSampleData records the format alongside decoding, avoiding a second decode.
+                float[] samples = clip.GetSampleData();
+                if (samples.Length > 0)
+                {
+                    clip.PlaybackGain = AudioLoudness.ComputeNormalizationGain(samples, clip.Channels, clip.SampleRate, targetLufs);
+                }
+            }
+            else
+            {
+                clip.EnsureFormatLoaded();
+            }
 
             ctx.SetMainAsset(clip);
         }
@@ -112,4 +134,23 @@ public class AudioImporter : AssetImporter
 
     private static bool ReadBool(ImportContext ctx, string key, bool fallback)
         => ctx.Settings != null && ctx.Settings.TryGet(key, out EchoObject? value) && value != null ? value.BoolValue : fallback;
+
+    internal static float SanitizeTargetLufs(float value)
+        => float.IsFinite(value)
+            ? System.Math.Clamp(value, AudioLoudness.MinTargetLufs, AudioLoudness.MaxTargetLufs)
+            : AudioLoudness.DefaultTargetLufs;
+
+    internal static float ReadFloat(EchoObject? settings, string key, float fallback)
+    {
+        if (settings == null || !settings.TryGet(key, out EchoObject? value) || value == null)
+        {
+            return fallback;
+        }
+
+        return value.TagType is EchoType.Float or EchoType.Double or EchoType.Byte or EchoType.SByte
+            or EchoType.Short or EchoType.UShort or EchoType.Int or EchoType.UInt
+            or EchoType.Long or EchoType.ULong or EchoType.Decimal
+            ? value.FloatValue
+            : fallback;
+    }
 }

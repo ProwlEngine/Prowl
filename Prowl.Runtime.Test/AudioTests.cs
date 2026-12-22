@@ -3004,4 +3004,74 @@ public class AudioTests : RuntimeTestBase
     }
 
     #endregion
+
+    #region AudioClip PlaybackGain
+
+    [Fact]
+    public void AudioClip_PlaybackGain_SerializesOnlyWhenChanged_AndSanitizes()
+    {
+        using var defaultClip = AudioClip.Create("Default", Ramp(64, 1), channels: 1, sampleRate: TestSampleRate);
+        Assert.Equal(1.0f, defaultClip.PlaybackGain);
+
+        EchoObject defaultEcho = Serializer.Serialize(defaultClip);
+        Assert.Null(defaultEcho.Get("PlaybackGain"));
+
+        AudioClip legacyRestored = Serializer.Deserialize<AudioClip>(defaultEcho)!;
+        Assert.Equal(1.0f, legacyRestored.PlaybackGain);
+
+        defaultClip.PlaybackGain = 1.75f;
+        EchoObject customEcho = Serializer.Serialize(defaultClip);
+        Assert.NotNull(customEcho.Get("PlaybackGain"));
+
+        AudioClip customRestored = Serializer.Deserialize<AudioClip>(customEcho)!;
+        Assert.Equal(1.75f, customRestored.PlaybackGain, 5);
+
+        defaultClip.PlaybackGain = float.NaN;
+        Assert.Equal(1.0f, defaultClip.PlaybackGain);
+
+        defaultClip.PlaybackGain = float.PositiveInfinity;
+        Assert.Equal(1.0f, defaultClip.PlaybackGain);
+
+        defaultClip.PlaybackGain = -0.5f;
+        Assert.Equal(1.0f, defaultClip.PlaybackGain);
+
+        defaultClip.PlaybackGain = 0.0f;
+        Assert.Equal(0.0f, defaultClip.PlaybackGain);
+
+        EchoObject mutedEcho = Serializer.Serialize(defaultClip);
+        AudioClip mutedRestored = Serializer.Deserialize<AudioClip>(mutedEcho)!;
+        Assert.Equal(0.0f, mutedRestored.PlaybackGain);
+    }
+
+    [Fact]
+    public void AudioClip_PlaybackGain_CorruptedTagsAndEmptyData_ResetToOne()
+    {
+        using var clip = AudioClip.Create("Valid", Ramp(64, 1), channels: 1, sampleRate: TestSampleRate);
+        clip.PlaybackGain = 2.0f;
+
+        EchoObject[] badTags =
+        [
+            new EchoObject(EchoType.Null, null),
+            new EchoObject(false),
+            new EchoObject("loud"),
+            EchoObject.NewCompound(),
+        ];
+
+        foreach (EchoObject bad in badTags)
+        {
+            EchoObject echo = Serializer.Serialize(clip);
+            echo["PlaybackGain"] = bad;
+            AudioClip restored = Serializer.Deserialize<AudioClip>(echo)!;
+            Assert.Equal(1.0f, restored.PlaybackGain);
+        }
+
+        // Deserializing empty AudioData into an existing clip with non-unit gain resets it to 1.
+        EchoObject empty = EchoObject.NewCompound();
+        empty.Add("IsFileBased", new EchoObject(false));
+        empty.Add("AudioData", new EchoObject(Array.Empty<byte>()));
+        clip.Deserialize(empty, new SerializationContext());
+        Assert.Equal(1.0f, clip.PlaybackGain);
+    }
+
+    #endregion
 }
