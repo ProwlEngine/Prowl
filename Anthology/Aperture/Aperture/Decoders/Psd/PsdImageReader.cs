@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.Buffers.Binary;
-using System.IO.Compression;
 using System.Runtime.InteropServices;
 
 namespace Prowl.Aperture.Decoders.Psd;
@@ -142,28 +141,13 @@ internal static class PsdImageReader
             default:
             {
                 // The predicted form is not written for a composite.
-                try
-                {
-                    using MemoryStream input = new(data[at..].ToArray(), writable: false);
-                    using ZLibStream inflate = new(input, CompressionMode.Decompress);
-
-                    int written = 0;
-                    while (written < raw.Length)
-                    {
-                        int read = inflate.Read(raw[written..]);
-                        if (read <= 0)
-                            break;
-
-                        written += read;
-                    }
-
-                    return written > 0;
-                }
-                catch (InvalidDataException)
+                if (!ZLib.TryInflate(data[at..], raw, out int written))
                 {
                     error = ApertureError.InvalidData;
                     return false;
                 }
+
+                return written > 0;
             }
         }
     }

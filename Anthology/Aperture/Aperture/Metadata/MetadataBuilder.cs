@@ -1,7 +1,7 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System.IO.Compression;
+using Prowl.Aperture.Decoders;
 
 namespace Prowl.Aperture.Metadata;
 
@@ -68,34 +68,8 @@ internal sealed class MetadataBuilder
             };
 
     /// <summary>Undoes the zlib wrapper a container may have put around a block.</summary>
-    public static byte[]? TryInflate(ReadOnlySpan<byte> compressed)
-    {
-        if (compressed.Length is 0 or > MaxBlock)
-            return null;
-
-        try
-        {
-            using MemoryStream source = new(compressed.ToArray(), writable: false);
-            using ZLibStream stream = new(source, CompressionMode.Decompress);
-            using MemoryStream output = new();
-
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
-            {
-                if (output.Length + read > MaxBlock)
-                    return null;
-
-                output.Write(buffer, 0, read);
-            }
-
-            return output.Length == 0 ? null : output.ToArray();
-        }
-        catch (InvalidDataException)
-        {
-            return null;
-        }
-    }
+    public static byte[]? TryInflate(ReadOnlySpan<byte> compressed) =>
+        compressed.Length > MaxBlock ? null : ZLib.InflateAll(compressed, MaxBlock);
 
     /// <summary>The bytes up to a null, which is how these containers delimit a name.</summary>
     public static ReadOnlySpan<byte> UpToNull(ReadOnlySpan<byte> data)

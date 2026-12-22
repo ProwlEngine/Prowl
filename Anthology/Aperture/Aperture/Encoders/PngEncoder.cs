@@ -307,19 +307,8 @@ internal sealed class PngEncoder : IImageEncoder
         destination.Write(type);
         destination.Write(payload);
 
-        byte[] covered = BufferPool.Bytes.Rent(type.Length + payload.Length);
-        try
-        {
-            type.CopyTo(covered);
-            payload.CopyTo(covered.AsSpan(type.Length));
-
-            Span<byte> crc = stackalloc byte[4];
-            BinaryPrimitives.WriteUInt32BigEndian(crc, Crc32.Compute(covered.AsSpan(0, type.Length + payload.Length)));
-            destination.Write(crc);
-        }
-        finally
-        {
-            BufferPool.Bytes.Return(covered);
-        }
+        Span<byte> crc = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(crc, Crc32.Compute(payload, Crc32.Compute(type)));
+        destination.Write(crc);
     }
 }

@@ -1,8 +1,6 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System.IO.Compression;
-
 namespace Prowl.Aperture.Decoders.Tiff;
 
 /// <summary>The compressions a strip or tile can arrive under, other than none at all.</summary>
@@ -199,35 +197,8 @@ internal static class TiffCodecs
         if (source.Length < 2)
             return false;
 
-        // A file may hold hundreds of small strips, so the bytes are copied into a rented buffer
-        // rather than a fresh array each time.
-        byte[] scratch = BufferPool.Bytes.Rent(source.Length);
-
-        try
-        {
-            source.CopyTo(scratch);
-
-            using MemoryStream input = new(scratch, 0, source.Length, writable: false);
-            using ZLibStream inflate = new(input, CompressionMode.Decompress);
-
-            while (written < destination.Length)
-            {
-                int read = inflate.Read(destination[written..]);
-                if (read <= 0)
-                    break;
-
-                written += read;
-            }
-        }
-        catch (InvalidDataException)
-        {
-            return written > 0;
-        }
-        finally
-        {
-            BufferPool.Bytes.Return(scratch);
-        }
-
+        // Whatever came out ahead of any corruption is still worth keeping.
+        ZLib.TryInflate(source, destination, out written);
         return written > 0;
     }
 }
