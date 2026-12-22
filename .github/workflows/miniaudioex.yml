@@ -49,9 +49,10 @@ jobs:
       - name: Set up Zig
         if: matrix.zig
         run: |
-          pipx install ziglang==0.13.0
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install ziglang==0.13.0
           printf '#!/bin/sh\nexec "%s" -m ziglang cc -target %s "$@"\n' \
-            "$(pipx environment --value PIPX_LOCAL_VENVS)/ziglang/bin/python" '${{ matrix.zig }}' > "$RUNNER_TEMP/zigcc"
+            "$RUNNER_TEMP/zig/bin/python" '${{ matrix.zig }}' > "$RUNNER_TEMP/zigcc"
           chmod +x "$RUNNER_TEMP/zigcc"
           echo "CC=$RUNNER_TEMP/zigcc" >> "$GITHUB_ENV"
 
