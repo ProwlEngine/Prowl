@@ -213,6 +213,31 @@ public static class BuiltInAssets
     /// <summary>Check if a GUID corresponds to a built-in asset.</summary>
     public static bool IsBuiltIn(Guid guid) => Entries.ContainsKey(guid);
 
+    // The GUIDs of one kind of default asset, made once, as code that runs every frame looks them up
+    private sealed class DefaultGuids<T> where T : struct, Enum
+    {
+        private readonly string _kind;
+        private readonly Dictionary<T, Guid> _guids = [];
+
+        public DefaultGuids(string kind)
+        {
+            _kind = kind;
+            foreach (T value in Enum.GetValues<T>()) _guids[value] = Make(value);
+        }
+
+        public Guid this[T value] => _guids.TryGetValue(value, out Guid guid) ? guid : Make(value);
+
+        private Guid Make(T value) => DeterministicGuid($"$Default:{_kind}/{value}");
+    }
+
+    // Above s_placeholders, whose initializer reads them
+    private static readonly DefaultGuids<DefaultShader> s_shaderGuids = new("Shader");
+    private static readonly DefaultGuids<DefaultModel> s_modelGuids = new("Model");
+    private static readonly DefaultGuids<DefaultMaterial> s_materialGuids = new("Material");
+    private static readonly DefaultGuids<DefaultTexture> s_textureGuids = new("Texture");
+    private static readonly DefaultGuids<DefaultSprite> s_spriteGuids = new("Sprite");
+    private static readonly DefaultGuids<DefaultFont> s_fontGuids = new("Font");
+
     // The surface stand in is gone, but materials that still name it read the slot as empty
     private static readonly HashSet<Guid> s_placeholders =
         [GuidFor(DefaultTexture.White), GuidFor(DefaultTexture.Gray18), GuidFor(DefaultTexture.Normal), DeterministicGuid("$Default:Texture/Surface"), GuidFor(DefaultTexture.Emission)];
@@ -223,26 +248,26 @@ public static class BuiltInAssets
     /// <summary>
     /// Get the deterministic GUID for a specific default shader.
     /// </summary>
-    public static Guid GuidFor(DefaultShader shader) => DeterministicGuid($"$Default:Shader/{shader}");
+    public static Guid GuidFor(DefaultShader shader) => s_shaderGuids[shader];
 
     /// <summary>
     /// Get the deterministic GUID for a specific default model. Its mesh is a separate
     /// sub-asset - see <see cref="GuidForMesh"/>.
     /// </summary>
-    public static Guid GuidFor(DefaultModel model) => DeterministicGuid($"$Default:Model/{model}");
+    public static Guid GuidFor(DefaultModel model) => s_modelGuids[model];
 
     /// <summary>
     /// Get the deterministic GUID for a specific default texture.
     /// </summary>
-    public static Guid GuidFor(DefaultMaterial material) => DeterministicGuid($"$Default:Material/{material}");
+    public static Guid GuidFor(DefaultMaterial material) => s_materialGuids[material];
 
-    public static Guid GuidFor(DefaultTexture tex) => DeterministicGuid($"$Default:Texture/{tex}");
+    public static Guid GuidFor(DefaultTexture tex) => s_textureGuids[tex];
 
     /// <summary>Get the deterministic GUID for a specific default sprite.</summary>
-    public static Guid GuidFor(DefaultSprite sprite) => DeterministicGuid($"$Default:Sprite/{sprite}");
+    public static Guid GuidFor(DefaultSprite sprite) => s_spriteGuids[sprite];
 
     /// <summary>Deterministic GUID for a built-in default font.</summary>
-    public static Guid GuidFor(DefaultFont font) => DeterministicGuid($"$Default:Font/{font}");
+    public static Guid GuidFor(DefaultFont font) => s_fontGuids[font];
 
     /// <summary>
     /// Get the deterministic GUID for a default model's first mesh.
