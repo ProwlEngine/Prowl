@@ -275,6 +275,7 @@ public partial class Paper
         // Cleanup
         EndOfFrameCleanupStyles(_createdElements);
         EndOfFrameCleanupStorage();
+        EndOfFrameCleanupElements();
 
         // Performance measurement
         _timer.Stop();

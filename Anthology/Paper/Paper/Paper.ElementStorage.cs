@@ -13,6 +13,8 @@ public partial class Paper
 {
     private ElementData[] _elements = new ElementData[1024];
     private int _elementCount = 0;
+    // Slots at or past this index hold nothing from an earlier frame.
+    private int _usedSlotCount = 0;
     private Stack<int> _freeIndices = new Stack<int>();
     private int _rootElementIndex = -1;
 
@@ -62,11 +64,7 @@ public partial class Paper
         // last frame's for this same element: emptying it costs nothing and saves one allocation
         // per element per frame, which is the largest single cost of building a frame.
         ref ElementData elementData = ref _elements[index];
-        List<int> childIndices = elementData.ChildIndices;
-        if (childIndices == null) childIndices = [];
-        else childIndices.Clear();
-        ReturnCommandList(elementData._renderCommands);
-        ReturnCommandList(elementData._foregroundRenderCommands);
+        List<int> childIndices = RecycleLists(ref elementData) ?? [];
 
         ElementData.Init(ref elementData, id);
         elementData._elementStyle = style;
@@ -128,10 +126,41 @@ public partial class Paper
 
     internal void ClearElements()
     {
+        _usedSlotCount = Math.Max(_usedSlotCount, _elementCount);
         _elementCount = 0;
         _freeIndices.Clear();
         _rootElementIndex = -1;
         _idToIndex.Clear();
+    }
+
+    /// <summary>
+    /// Empties the slots earlier frames filled and this one didn't reuse, so the callbacks and text of elements that are
+    /// gone can be collected. Their child and command lists are kept for later elements.
+    /// </summary>
+    private void EndOfFrameCleanupElements()
+    {
+        for (int i = _elementCount; i < _usedSlotCount; i++)
+        {
+            ref ElementData elementData = ref _elements[i];
+            List<int>? childIndices = RecycleLists(ref elementData);
+
+            elementData = default;
+            if (childIndices != null) elementData.ChildIndices = childIndices;
+        }
+        _usedSlotCount = _elementCount;
+    }
+
+    /// <summary>
+    /// Hands a slot's command lists back to the pool and returns its child list, emptied, for the slot to keep, or
+    /// <c>null</c> when the slot has none, as when it is new or its element was destroyed.
+    /// </summary>
+    private List<int>? RecycleLists(ref ElementData elementData)
+    {
+        List<int>? childIndices = elementData.ChildIndices;
+        childIndices?.Clear();
+        ReturnCommandList(elementData._renderCommands);
+        ReturnCommandList(elementData._foregroundRenderCommands);
+        return childIndices;
     }
 
     // Helper method to find element by ID. O(1) via _idToIndex, with an ID re-check so a stale/reused

@@ -1,7 +1,11 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Runtime.CompilerServices;
+
 using Prowl.PaperUI;
+using Prowl.PaperUI.Events;
+using Prowl.PaperUI.LayoutEngine;
 using Prowl.Quill;
 using Prowl.Scribe;
 using Prowl.Vector;
@@ -78,6 +82,89 @@ public class AllocationTests
         }
 
         Assert.True(minimum.All(bytes => bytes == 0), $"Fewest bytes allocated at each frame of the cycle: {string.Join(", ", minimum)}.");
+    }
+
+    [Fact]
+    public void A_closed_screens_callbacks_are_collectible_after_the_next_frame()
+    {
+        var paper = NewPaper();
+        Dictionary<string, WeakReference> targets = DrawScreen(paper);
+
+        paper.BeginFrame(1f / 60f);
+        paper.EndFrame();
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.Empty(targets.Where(target => target.Value.IsAlive).Select(target => target.Key));
+        GC.KeepAlive(paper);
+    }
+
+    // Not inlined, since the test method's own locals would keep the targets alive.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Dictionary<string, WeakReference> DrawScreen(Paper paper)
+    {
+        var targets = new Dictionary<string, WeakReference>();
+        CallbackTarget Target(string name)
+        {
+            var target = new CallbackTarget();
+            targets[name] = new WeakReference(target);
+            return target;
+        }
+
+        paper.BeginFrame(1f / 60f);
+        paper.Box("click").OnClick(Target("OnClick").Click);
+        // BeginFrame already releases a stateful handler, the others are released by the cleanup in EndFrame.
+        paper.Box("state").OnClick(Target("OnClick state"), static (state, e) => { });
+        paper.Box("postLayout").OnPostLayout(Target("OnPostLayout").PostLayout);
+        paper.Box("sizer").ContentSizer(Target("ContentSizer").Size);
+        using (paper.Box("draw").Size(10).Enter())
+        {
+            paper.Draw(Target("Draw").Draw);
+            paper.DrawForeground(Target("DrawForeground").Draw);
+        }
+        paper.EndFrame();
+        return targets;
+    }
+
+    // One object per callback, since lambdas in one method would share a closure and all leak together.
+    private sealed class CallbackTarget
+    {
+        public void Click(ClickEvent e) { }
+        public void PostLayout(ElementHandle handle, Rect rect) { }
+        public (float, float)? Size(float? width, float? height) => (10, 10);
+        public void Draw(Canvas canvas, Rect rect) { }
+    }
+
+    [Fact]
+    public void Emptying_the_slots_of_destroyed_elements_does_not_allocate()
+    {
+        var paper = NewPaper();
+        void Build(int count)
+        {
+            paper.BeginFrame(1f / 60f);
+            for (int i = 0; i < count; i++)
+                using (paper.Box("box", i).Size(10).Enter())
+                    paper.Draw(static (canvas, rect) => { });
+        }
+
+        // The runtime can allocate now and then on its own, so one clean round is enough.
+        long minimum = long.MaxValue;
+        for (int round = 0; round < 50 && minimum > 0; round++)
+        {
+            Build(50);
+            paper.EndFrame();
+            for (int i = 20; i < 50; i++)
+                paper.DestroyElement(new ElementHandle(paper, i));
+
+            Build(5);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            paper.EndFrame();
+            minimum = Math.Min(minimum, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        Assert.Equal(0, minimum);
     }
 
     [Fact]
