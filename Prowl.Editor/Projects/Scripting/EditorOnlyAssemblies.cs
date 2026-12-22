@@ -16,8 +16,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Prowl.Editor.Projects.Scripting;
 
 /// <summary>
-/// The assemblies beside the editor that a player never has: those Prowl.Runtime doesn't reach, such as Prowl.Editor
-/// itself and the libraries only the editor uses. Game assemblies don't compile against them.
+/// The assemblies beside the editor that a player never has: those neither Prowl.Runtime nor a runtime package reaches,
+/// such as Prowl.Editor itself and the libraries only the editor uses. Game assemblies don't compile against them.
 /// </summary>
 internal static class EditorOnlyAssemblies
 {
@@ -37,25 +37,39 @@ internal static class EditorOnlyAssemblies
         foreach (string path in (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             loaded.TryAdd(Path.GetFileNameWithoutExtension(path), path);
 
-        var runtime = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var pending = new Stack<string>([typeof(Runtime.Application).Assembly.GetName().Name!, typeof(Ember.IReloadAware).Assembly.GetName().Name!]);
-        while (pending.TryPop(out string? name))
-        {
-            if (!runtime.Add(name) || !loaded.TryGetValue(name, out string? path)) continue;
-            foreach (string reference in References(path)) pending.Push(reference);
-        }
-
         bool Beside(string name) => loaded.TryGetValue(name, out string? path) && IsUnder(path, engineDir) && !(selfContained && ScriptCompiler.IsFrameworkAssembly(name));
 
-        // An extension of the runtime, such as a runtime package's assembly, needs nothing more than a player has.
-        string runtimeName = typeof(Runtime.Application).Assembly.GetName().Name!;
-        var candidates = loaded.Keys.Where(n => !runtime.Contains(n) && Beside(n)).ToDictionary(n => n, n => References(loaded[n]).ToArray(), StringComparer.OrdinalIgnoreCase);
-        for (bool grew = true; grew;)
+        var references = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        string[] ReferencesOf(string name)
         {
-            grew = false;
-            foreach ((string name, string[] references) in candidates)
-                if (!runtime.Contains(name) && references.Contains(runtimeName) && references.All(r => runtime.Contains(r) || !Beside(r)))
-                    grew |= runtime.Add(name);
+            if (!references.TryGetValue(name, out string[]? found))
+                references[name] = found = loaded.TryGetValue(name, out string? path) ? [.. References(path)] : [];
+            return found;
+        }
+
+        // The assemblies themselves and everything they reference, directly or not.
+        HashSet<string> Reach(params string[] names)
+        {
+            var reached = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var pending = new Stack<string>(names);
+            while (pending.TryPop(out string? name))
+                if (reached.Add(name))
+                    foreach (string reference in ReferencesOf(name)) pending.Push(reference);
+            return reached;
+        }
+
+        string runtimeName = typeof(Runtime.Application).Assembly.GetName().Name!;
+        HashSet<string> runtime = Reach(runtimeName, typeof(Ember.IReloadAware).Assembly.GetName().Name!);
+        HashSet<string> editor = Reach(typeof(EditorOnlyAssemblies).Assembly.GetName().Name!);
+        editor.RemoveWhere(n => runtime.Contains(n) || !Beside(n));
+
+        // An extension of the runtime, such as a runtime package's assembly, reaches a player along with the libraries it
+        // brings. One that needs the editor, or a library the editor uses, does not.
+        foreach (string name in loaded.Keys.Where(Beside))
+        {
+            if (runtime.Contains(name) || !ReferencesOf(name).Contains(runtimeName)) continue;
+            HashSet<string> reached = Reach(name);
+            if (!reached.Overlaps(editor)) runtime.UnionWith(reached);
         }
 
         return loaded.Where(a => !runtime.Contains(a.Key) && Beside(a.Key)).ToDictionary(a => a.Key, a => a.Value, StringComparer.OrdinalIgnoreCase);
