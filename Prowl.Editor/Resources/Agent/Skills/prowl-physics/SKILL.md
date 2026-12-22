@@ -110,7 +110,7 @@ public sealed class FpsMover : Component
 
 - `MotionType` (namespace `Jitter2.Dynamics`, add `using Jitter2.Dynamics;`) is `Dynamic`, `Kinematic` or `Static`. There is no `isKinematic` bool.
 - `LinearVelocity`, `AngularVelocity`, `Mass`, `AffectedByGravity`, `AddForce(force, ForceMode)`, `ApplyImpulse(impulse)`, `MovePosition`, `MoveRotation`.
-- A collider with no `Rigidbody3D` on it or a parent is static.
+- A collider with no `Rigidbody3D` on it or a parent is static. Moving a rigidbody-free collider rebuilds and allocates its world-space shapes on every move (`Collider.RefreshPlacement`), so add a `Rigidbody3D` on moving colliders. A `MotionType.Static` `Rigidbody3D` only pushes its pose when its *own* `Transform` changes — under a moving parent it is left behind at its old position.
 - Interpolation is on by default.
 - `LinearDamping` and `AngularDamping` (0 to 1) are the fraction of velocity removed every physics step, so they are strong: at 60 steps a second, 0.1 leaves under 1 percent of the speed after one second. Both default to 0.
 - A ball rolled only by torque climbs onto light bodies such as crates instead of pushing them. Add a horizontal force in the direction of travel as well.
