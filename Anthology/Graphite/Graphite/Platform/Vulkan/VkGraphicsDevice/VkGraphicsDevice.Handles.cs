@@ -66,6 +66,7 @@ internal unsafe partial class VkGraphicsDevice
 
     private const uint IntelVendorId = 0x8086;
 
+    /// <summary>Whether the driver pipeline cache can be saved on exit and reloaded on the next launch.</summary>
     private bool UsePipelineCache
     {
         get
