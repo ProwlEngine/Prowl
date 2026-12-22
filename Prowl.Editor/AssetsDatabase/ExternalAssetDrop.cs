@@ -260,7 +260,7 @@ public static class ExternalAssetDrop
             string name = Path.GetFileName(dir);
             if (name.StartsWith('.')) continue;
             // Junctions/symlinks can cycle back into an ancestor.
-            if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) continue;
+            if (FileLinks.IsLinkedFolder(dir)) continue;
             AddTree(plan, dir, Path.Combine(destDir, name), CombineRel(destRel, name));
         }
     }

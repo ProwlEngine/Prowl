@@ -3,6 +3,7 @@
 
 using System;
 using System.IO;
+using System.IO.Enumeration;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -46,8 +47,14 @@ public static class FolderLock
         string absolute = project.GetAbsolutePath(assetPath);
         if (!Directory.Exists(absolute)) return false;
         // A folder link's target is not removed with the folder, so a lock behind one doesn't block it.
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        foreach (string marker in Directory.EnumerateFiles(absolute, FileName, options))
+        var markers = new FileSystemEnumerable<string>(absolute, (ref FileSystemEntry entry) => entry.ToFullPath(),
+            new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 })
+        {
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => !FileLinks.IsLink(ref entry),
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory && entry.FileName.Equals(FileName, Packages.PackageFiles.PathComparison)
+                && !FileLinks.IsLink(ref entry),
+        };
+        foreach (string marker in markers)
             if (ReadMarker(Path.GetDirectoryName(marker)!, out reason)) return true;
         return false;
     }
