@@ -580,7 +580,7 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     private static readonly List<(string Name, Texture Texture)> s_stale = [];
 
     // Gives again every texture whose Graphite texture or sampler changed, such as one that finished loading
-    private void SyncTextures()
+    internal void SyncTextures()
     {
         foreach (KeyValuePair<string, (GTexture? Texture, Graphite.SamplerDescription Sampler)> bound in _boundTextures)
         {
@@ -588,8 +588,10 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
             if (texture.IsNotValid()) texture = Properties.GetTexture3D(bound.Key);
             if (texture.IsNotValid()) texture = Properties.GetTextureCube(bound.Key);
             if (texture.IsNotValid()) continue;
-            if (bound.Value.Texture == null) texture.RequestLoad();
-            GTexture? gpu = texture.GpuIfLoaded;
+            // PushTexture binds a placeholder as nothing, so that is what it has to be compared as
+            bool placeholder = BuiltInAssets.IsPlaceholderTexture(texture.AssetID);
+            if (!placeholder && bound.Value.Texture == null) texture.RequestLoad();
+            GTexture? gpu = placeholder ? null : texture.GpuIfLoaded;
             if (gpu != bound.Value.Texture || (gpu != null && !texture.SamplerUnchecked.Equals(bound.Value.Sampler)))
                 s_stale.Add((bound.Key, texture));
         }

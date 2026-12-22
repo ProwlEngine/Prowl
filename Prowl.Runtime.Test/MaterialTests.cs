@@ -2,12 +2,16 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 
 using Prowl.Echo;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
 using Xunit;
+
+using GMaterial = Prowl.Graphite.Rendering.Material;
 
 namespace Prowl.Runtime.Test;
 
@@ -202,6 +206,74 @@ public class MaterialTests
         parent.SetFloat("_Roughness", 0.8f);
         Assert.Equal(0.8f, variant.GetFloat("_Roughness"));
         Assert.Throws<System.InvalidOperationException>(() => parent.Parent = variant);
+    }
+
+    [Fact]
+    public void SyncingTextures_GivesAPlaceholderNever_AndATextureThatBecameReadyOnce()
+    {
+        Material material = Standard();
+        GMaterial gpu = AttachGpuMaterial(material);
+        Texture2D placeholder = Texture2D.LoadDefault(DefaultTexture.White);
+        var texture = new Texture2D(1, 1);
+        material.SetTexture("base_color_map", placeholder);
+
+        try
+        {
+            s_textureGpu.SetValue(placeholder, FakeGpuTexture());
+            Assert.Equal(0u, VersionsPerSync(material, gpu));
+            Assert.Equal(0u, VersionsPerSync(material, gpu));
+
+            material.SetTexture("base_color_map", texture);
+            Assert.Equal(0u, VersionsPerSync(material, gpu));
+
+            s_textureGpu.SetValue(texture, FakeGpuTexture());
+            Assert.Equal(1u, VersionsPerSync(material, gpu));
+            Assert.Equal(0u, VersionsPerSync(material, gpu));
+
+            // Set past the material, so only the sync can see that the slot emptied
+            material.Properties.SetTexture("base_color_map", placeholder);
+            Assert.Equal(1u, VersionsPerSync(material, gpu));
+            Assert.Equal(0u, VersionsPerSync(material, gpu));
+        }
+        finally
+        {
+            s_textureGpu.SetValue(placeholder, null);
+            s_textureGpu.SetValue(texture, null);
+        }
+    }
+
+    // Tests run without a device, which Graphite materials and textures normally come from. The material's values need
+    // none, and syncing only compares textures by reference, so both are made by hand.
+    private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    private static readonly FieldInfo s_textureGpu = GpuField(typeof(Texture));
+
+    private static FieldInfo GpuField(System.Type type)
+        => type.GetField("_gpu", Hidden) ?? throw new System.InvalidOperationException($"{type.Name} has no _gpu field.");
+
+    private static GMaterial AttachGpuMaterial(Material material)
+    {
+        Shader? shader = material.Shader;
+        if (shader.IsNotValid()) throw new System.InvalidOperationException("The material has no shader.");
+        System.Type system = typeof(GMaterial).Assembly.GetType("Prowl.Graphite.Rendering.MaterialSystem")
+            ?? throw new System.InvalidOperationException("Graphite has no MaterialSystem.");
+        MethodInfo create = system.GetMethod("Create", Hidden)
+            ?? throw new System.InvalidOperationException("MaterialSystem has no Create method.");
+        object materials = system.GetConstructors(Hidden).Single().Invoke([null, null, null]);
+        GMaterial gpu = create.Invoke(materials, [shader.GpuShader]) as GMaterial
+            ?? throw new System.InvalidOperationException("MaterialSystem.Create made no material.");
+        GpuField(typeof(Material)).SetValue(material, gpu);
+        return gpu;
+    }
+
+    private static object FakeGpuTexture()
+        => RuntimeHelpers.GetUninitializedObject(typeof(Graphite.Texture).Assembly.GetType("Prowl.Graphite.Vk.VkTexture")
+            ?? throw new System.InvalidOperationException("Graphite has no VkTexture."));
+
+    private static uint VersionsPerSync(Material material, GMaterial gpu)
+    {
+        uint before = gpu.Version;
+        material.SyncTextures();
+        return gpu.Version - before;
     }
 
     [Fact]
