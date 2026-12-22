@@ -361,7 +361,12 @@ public static class ThumbnailGenerator
         });
 
         // Only the first picture is shown, so an animated image, an array or a multi-entry icon still gets one.
-        ImageFrame source = image.RootFrame;
+        return FitToSquare(image.RootFrame);
+    }
+
+    /// <summary>Scales a straight-alpha image to fit a transparent thumbnail square, and premultiplies it.</summary>
+    private static Image FitToSquare(ImageFrame source)
+    {
         int size = ThumbnailSize;
         double scale = Math.Min((double)size / source.Width, (double)size / source.Height);
         int width = Math.Clamp((int)Math.Round(source.Width * scale), 1, size);
@@ -518,46 +523,34 @@ public static class ThumbnailGenerator
     internal static Image GenerateForTexture(Texture2D texture)
         => GenerateForTextureRect(texture, 0, 0, (int)texture.Width, (int)texture.Height);
 
-    /// <summary>Crops a rect (bottom-left origin) of a texture's pixels, flips it top-down, letterboxes it into a transparent thumbnail square, and premultiplies it.</summary>
+    /// <summary>Makes a thumbnail from a rect (bottom-left origin) of a texture's pixels.</summary>
     private static Image GenerateForTextureRect(Texture2D tex, int rectX, int rectY, int rectWidth, int rectHeight)
     {
         int tw = (int)tex.Width, th = (int)tex.Height;
         if (tw <= 0 || th <= 0) throw new InvalidOperationException("The texture is empty.");
 
-        byte[] src = ReadTextureRgba(tex, tw, th) // bottom-left origin
+        byte[] src = ReadTextureRgba(tex, tw, th)
             ?? throw new NotSupportedException($"Thumbnails of {tex.Format} textures are not supported.");
+        return GenerateForPixels(src, tw, th, rectX, rectY, rectWidth, rectHeight);
+    }
 
-        int rx = Math.Clamp(rectX, 0, tw - 1), ry = Math.Clamp(rectY, 0, th - 1);
-        int rw = Math.Clamp(rectWidth, 1, tw - rx), rh = Math.Clamp(rectHeight, 1, th - ry);
+    /// <summary>
+    /// Makes a thumbnail from a rect (bottom-left origin) of straight-alpha RGBA8 pixels held bottom row first. The rect
+    /// is clamped to the pixels.
+    /// </summary>
+    internal static Image GenerateForPixels(ReadOnlySpan<byte> pixels, int width, int height, int rectX, int rectY, int rectWidth, int rectHeight)
+    {
+        int rx = Math.Clamp(rectX, 0, width - 1), ry = Math.Clamp(rectY, 0, height - 1);
+        int rw = Math.Clamp(rectWidth, 1, width - rx), rh = Math.Clamp(rectHeight, 1, height - ry);
 
-        int size = ThumbnailSize;
-        byte[] dst = new byte[size * size * 4]; // transparent by default
+        // Copying the rect's rows from its top down also flips them, since thumbnails hold their top row first.
+        byte[] cropped = new byte[rw * rh * 4];
+        for (int y = 0; y < rh; y++)
+            pixels.Slice((((ry + rh - 1 - y) * width) + rx) * 4, rw * 4).CopyTo(cropped.AsSpan(y * rw * 4));
 
-        // Letterbox the rect's aspect into the square.
-        float aspect = rw / (float)rh;
-        int dw = size, dh = size;
-        if (aspect >= 1f) dh = Math.Max(1, (int)MathF.Round(size / aspect));
-        else dw = Math.Max(1, (int)MathF.Round(size * aspect));
-        int ox = (size - dw) / 2, oy = (size - dh) / 2;
-
-        for (int y = 0; y < dh; y++)
-        {
-            int spriteRowFromTop = Math.Min(rh - 1, (int)((y + 0.5f) / dh * rh));
-            int srcY = ry + (rh - 1 - spriteRowFromTop); // texture is bottom-up
-            for (int x = 0; x < dw; x++)
-            {
-                int srcX = rx + Math.Min(rw - 1, (int)((x + 0.5f) / dw * rw));
-                int si = (srcY * tw + srcX) * 4;
-                int di = ((oy + y) * size + (ox + x)) * 4;
-                dst[di + 0] = src[si + 0];
-                dst[di + 1] = src[si + 1];
-                dst[di + 2] = src[si + 2];
-                dst[di + 3] = src[si + 3];
-            }
-        }
-        Image thumbnail = Image.FromPixels(dst, size, size, PixelFormat.Rgba8, usePooledMemory: false);
-        Premultiply(thumbnail.RootFrame);
-        return thumbnail;
+        // Labelled sRGB whatever the texture holds, so its stored values are shown as they are.
+        using Image image = Image.FromPixels(cropped, rw, rh, PixelFormat.Rgba8, colorSpace: ColorSpace.Srgb, alpha: AlphaMode.Straight);
+        return FitToSquare(image.RootFrame);
     }
 
     private static byte[]? ReadTextureRgba(Texture2D tex, int tw, int th)
