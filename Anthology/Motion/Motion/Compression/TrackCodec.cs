@@ -1,3 +1,7 @@
+// This file is part of the Prowl Game Engine
+// Based on the Animation Compression Library (https://github.com/nfrechette/acl), used under its MIT license.
+// Copyright (c) 2017 Nicholas Frechette & Animation Compression Library contributors. See THIRD-PARTY-NOTICES.md in the project root.
+
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 

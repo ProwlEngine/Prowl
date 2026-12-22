@@ -1,3 +1,7 @@
+// Ported from Simon Rodriguez's "Implementing FXAA" (https://blog.simonrodriguez.fr/articles/2016/07/implementing_fxaa.html),
+// his walkthrough of NVIDIA's FXAA 3.11. He publishes a version of it in Rendu (https://github.com/kosua20/Rendu) under the
+// MIT License, Copyright (c) 2017 Simon Rodriguez. See THIRD-PARTY-NOTICES.md in the project root.
+//
 // FXAA 3.11 on display referred colour: luma edges, a search along the edge for its ends, the pixel moved
 // toward the edge by its place along it, and subpixel smoothing.
 
