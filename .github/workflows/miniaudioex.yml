@@ -35,8 +35,9 @@ jobs:
           - { rid: linux-x64, os: ubuntu-latest, zig: x86_64-linux-gnu.2.17, args: -DMINIAUDIOEX_BUILD_PLATFORM=linux_x86_64 }
           - { rid: linux-arm64, os: ubuntu-latest, zig: aarch64-linux-gnu.2.17, args: -DMINIAUDIOEX_BUILD_PLATFORM=linux_x86_64 }
           - { rid: linux-arm, os: ubuntu-latest, zig: arm-linux-gnueabihf.2.17, args: -DMINIAUDIOEX_BUILD_PLATFORM=linux_x86_64 }
-          - { rid: osx-x64, os: macos-latest, args: -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 }
-          - { rid: osx-arm64, os: macos-latest, args: -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 }
+          # An Intel Mac builds both. GitHub is short of the Apple silicon ones that macos-latest uses.
+          - { rid: osx-x64, os: macos-26-intel, args: -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 }
+          - { rid: osx-arm64, os: macos-26-intel, args: -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 }
           - { rid: android-arm, os: ubuntu-latest, abi: armeabi-v7a }
           - { rid: android-arm64, os: ubuntu-latest, abi: arm64-v8a }
 
