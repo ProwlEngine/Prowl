@@ -129,6 +129,20 @@ public class ImageProcessorTests
         Assert.Throws<InvalidOperationException>(() => ImageProcessor.Run(image, [new ResizeOperation { Width = 1, Height = 1 }]));
     }
 
+    [Theory]
+    [InlineData(ResizeFilter.Area)]
+    [InlineData(ResizeFilter.Box)]
+    [InlineData(ResizeFilter.Lanczos)]
+    public void Resize_ToTheSameSizeKeepsEveryPixel(ResizeFilter filter)
+    {
+        byte[] pixels = Pattern(20, 10, seed: 3);
+        ResizeOperation resize = new() { Width = 20, Height = 10, Filter = filter };
+
+        // Through the byte path, then the float path.
+        Assert.Equal(pixels, Run(pixels, 20, 10, ColorSpace.Srgb, resize));
+        Assert.Equal(pixels, Run(pixels, 20, 10, ColorSpace.Srgb, Identity, resize));
+    }
+
     // ---- Fit max size ------------------------------------------------------------------
 
     [Fact]
@@ -519,6 +533,10 @@ public class ImageProcessorTests
         // A size limit the image already fits, and one it does not.
         (PixelFormat.Rgba8, ColorSpace.Srgb, AlphaMode.Straight, [new FitMaxSizeOperation { MaxSize = 2048 }, new BuildMipChainOperation()], true),
         (PixelFormat.Rgba8, ColorSpace.Srgb, AlphaMode.Straight, [new FitMaxSizeOperation { MaxSize = 16 }, new BuildMipChainOperation()], false),
+
+        // A resize to the size the image already is, and one to another size.
+        (PixelFormat.Rgba8, ColorSpace.Srgb, AlphaMode.Straight, [new ResizeOperation { Width = 37, Height = 23 }, new BuildMipChainOperation()], true),
+        (PixelFormat.Rgba8, ColorSpace.Srgb, AlphaMode.Straight, [new ResizeOperation { Width = 37, Height = 22 }, new BuildMipChainOperation()], false),
 
         // No mip chain: a copy, or a widening.
         (PixelFormat.Rgb8, ColorSpace.Srgb, AlphaMode.Unspecified, [], true),

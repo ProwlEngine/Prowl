@@ -5,7 +5,7 @@ namespace Prowl.Aperture.Processing;
 
 /// <summary>
 /// Processes eight-bit pixels without leaving bytes, for a pipeline that at most renormalizes, builds a box-filtered
-/// mip chain and widens the format, once conversions that change nothing are set aside. It skips the trip through the
+/// mip chain and widens the format, once operations that keep every pixel are set aside. It skips the trip through the
 /// float working format, at the cost of rounding each level to bytes before filtering the next, and agrees with the
 /// float path to within one step.
 /// </summary>
@@ -28,14 +28,14 @@ internal static class ByteMipChain
         foreach (ImageOperation operation in operations)
         {
             WorkingSurfaceInfo next = operation.GetOutputInfo(info);
+            if (operation.CanSkip(info))
+            {
+                info = next;
+                continue;
+            }
+
             switch (operation)
             {
-                // Conversions that leave the stored values as they are.
-                case ConvertColorSpaceOperation when next.ColorSpace == info.ColorSpace:
-                case ConvertAlphaModeOperation when next.Alpha == info.Alpha || !info.HasAlpha:
-                case FitMaxSizeOperation when next.Width == info.Width && next.Height == info.Height:
-                    break;
-
                 // Renormalizing rebuilds a normal from X and Y, read as stored.
                 case RenormalizeOperation { Encoding: NormalEncoding.Unsigned } when !normals && format.ChannelCount() >= 3
                                                                                      && info.ColorSpace != ColorSpace.Srgb:
