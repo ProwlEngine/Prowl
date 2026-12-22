@@ -424,6 +424,10 @@ internal enum ma_allocation_type
 {
     async_notification,
     biquad_coefficient,
+    biquad,
+    bpf,
+    bpf2,
+    bpf_node,
     channel,
     context,
     data_source,
@@ -431,27 +435,49 @@ internal enum ma_allocation_type
     data_source_vtable,
     decoder,
     decoding_backend_vtable,
+    delay,
+    delay_node,
     device,
-    device_id,
-    device_notification,
+    device_capture,
     device_descriptor,
+    device_id,
     device_info,
+    device_notification,
+    device_playback,
+    device_resampling,
     effect_node,
+    encoder,
     engine,
     fader,
     fence,
     gainer,
+    hishelf2,
+    hishelf_node,
+    hpf,
+    hpf1,
+    hpf2,
+    hpf_node,
     log,
+    loshelf2,
+    loshelf_node,
+    lpf,
     lpf1,
     lpf2,
+    lpf_node,
     node,
     node_base,
     node_graph,
     node_input_bus,
     node_output_bus,
     node_vtable,
+    noise,
+    notch2,
+    notch_node,
     panner,
+    peak2,
+    peak_node,
     procedural_data_source,
+    pulsewave,
     resampling_backend_vtable,
     resource_manager,
     resource_manager_data_source,
@@ -460,8 +486,10 @@ internal enum ma_allocation_type
     sound_group,
     spatializer,
     spatializer_listener,
+    splitter_node,
     stack,
-    vfs
+    vfs,
+    waveform
 }
 
 internal enum ma_device_type
@@ -2222,11 +2250,12 @@ internal unsafe struct ma_engine_node
     internal ma_uint32 volumeSmoothTimeInPCMFrames;
     internal ma_mono_expansion_mode monoExpansionMode;
     internal ma_fader fader;
-    internal ma_linear_resampler resampler;                      /* For pitch shift. */
+    internal ma_resampler resampler;                             /* For pitch shift. */
     internal ma_spatializer spatializer;
     internal ma_panner panner;
     internal ma_gainer volumeGainer;                             /* This will only be used if volumeSmoothTimeInPCMFrames is > 0. */
     internal float volume;                             /* Defaults to 1. */
+    internal float oldVolume;                                    /* The volume last applied by the mixing thread. */
     internal float pitch;
     internal float oldPitch;                                     /* For determining whether or not the resampler needs to be updated to reflect the new pitch. The resampler will be updated on the mixing thread. */
     internal float oldDopplerPitch;                              /* For determining whether or not the resampler needs to be updated to take a new doppler pitch into account. */
@@ -2275,6 +2304,8 @@ internal unsafe struct ma_engine_config
     internal ma_vfs_ptr pResourceManagerVFS;                    /* A pointer to a pre-allocated VFS object to use with the resource manager. This is ignored if pResourceManager is not NULL. */
     internal IntPtr onProcess;               /* Fired at the end of each call to ma_engine_read_pcm_frames(). For engine's that manage their own internal device (the default configuration), this will be fired from the audio thread, and you do not need to call ma_engine_read_pcm_frames() manually in order to trigger this. */
     internal IntPtr pProcessUserData;                         /* User data that's passed into onProcess. */
+    internal ma_resampler_config resourceManagerResampling;  /* The resampling config to use with the resource manager. */
+    internal ma_resampler_config pitchResampling;            /* The resampling config for the pitch and Doppler effects. */
 
     internal void SetDataProc(ma_device_data_proc callback)
     {
@@ -2313,6 +2344,7 @@ internal unsafe struct ma_engine
     internal ma_mono_expansion_mode monoExpansionMode;
     internal IntPtr onProcess;
     internal IntPtr pProcessUserData;
+    internal ma_resampler_config pitchResamplingConfig;
 
     internal void SetProcessProc(ma_engine_process_proc callback)
     {
@@ -2597,6 +2629,7 @@ internal unsafe struct ma_sound_config
     internal ma_uint64 loopPointEndInPCMFrames;
     internal IntPtr endCallback;
     internal IntPtr pEndCallbackUserData;
+    internal ma_resampler_config pitchResampling;
     internal ma_resource_manager_pipeline_notifications initNotifications;
     internal ma_fence_ptr pDoneFence;                       /* Deprecated. Use initNotifications instead. Released when the resource manager has finished decoding the entire sound. Not used with streams. */
     internal ma_bool32 isLooping;                        /* Deprecated. Use the MA_SOUND_FLAG_LOOPING flag in `flags` instead. */
@@ -2616,6 +2649,9 @@ internal unsafe struct ma_sound
     internal ma_bool32 atEnd;
     internal IntPtr endCallback;
     internal IntPtr pEndCallbackUserData;
+    internal IntPtr pProcessingCache;            /* Will be null if pDataSource is null. */
+    internal ma_uint32 processingCacheFramesRemaining;
+    internal ma_uint32 processingCacheCap;
     internal ma_bool8 ownsDataSource;
 
     /*
@@ -2658,6 +2694,7 @@ internal unsafe struct ma_sound_group_config
     internal ma_uint64 loopPointEndInPCMFrames;
     internal IntPtr endCallback;
     internal IntPtr pEndCallbackUserData;
+    internal ma_resampler_config pitchResampling;
     internal ma_resource_manager_pipeline_notifications initNotifications;
     internal ma_fence_ptr pDoneFence;                       /* Deprecated. Use initNotifications instead. Released when the resource manager has finished decoding the entire sound. Not used with streams. */
     internal ma_bool32 isLooping;                        /* Deprecated. Use the MA_SOUND_FLAG_LOOPING flag in `flags` instead. */
@@ -3427,6 +3464,7 @@ internal unsafe struct ma_resource_manager_config
     internal IntPtr ppCustomDecodingBackendVTables;
     internal ma_uint32 customDecodingBackendCount;
     internal IntPtr pCustomDecodingBackendUserData;
+    internal ma_resampler_config resampling;
 
     /// <summary>
     /// Sets the ppCustomDecodingBackendVTables and customDecodingBackendCount fields. The caller is responsible for cleaning up memory by calling FreeCustomDecodingBackendVTables().
