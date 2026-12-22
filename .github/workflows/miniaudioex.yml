@@ -1,0 +1,112 @@
+# Builds the miniaudioex natives in Packages/prowl.audio and commits them to the branch it ran on.
+# To update miniaudioex, change MINIAUDIOEX_COMMIT on a branch and push it. The structs and enums in
+# Runtime/Audio/Native mirror the C headers, so update them to match in the same branch.
+
+name: Build miniaudioex
+
+"on":
+  workflow_dispatch:
+  push:
+    branches-ignore: [ main ]
+    paths: [ .github/workflows/miniaudioex.yml ]
+
+env:
+  MINIAUDIOEX_COMMIT: 9f85b56157027cc57c7cd0a13fea7fee3f1e167e # miniaudio 0.11.26
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The C runtime is linked in, so players don't need the Visual C++ redistributable.
+          - { rid: win-x64, os: windows-latest, args: -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded }
+          - { rid: win-x86, os: windows-latest, args: -A Win32 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded }
+          # Zig targets an old glibc whatever the runner has. It needs no -latomic, so all use the x86_64 platform.
+          - { rid: linux-x64, os: ubuntu-latest, zig: x86_64-linux-gnu.2.17, args: -DMINIAUDIOEX_BUILD_PLATFORM=linux_x86_64 }
+          - { rid: linux-arm64, os: ubuntu-latest, zig: aarch64-linux-gnu.2.17, args: -DMINIAUDIOEX_BUILD_PLATFORM=linux_x86_64 }
+          - { rid: linux-arm, os: ubuntu-latest, zig: arm-linux-gnueabihf.2.17, args: -DMINIAUDIOEX_BUILD_PLATFORM=linux_x86_64 }
+          - { rid: osx-x64, os: macos-latest, args: -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 }
+          - { rid: osx-arm64, os: macos-latest, args: -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 }
+          - { rid: android-arm, os: ubuntu-latest, abi: armeabi-v7a }
+          - { rid: android-arm64, os: ubuntu-latest, abi: arm64-v8a }
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: japajoe/miniaudioex
+          ref: ${{ env.MINIAUDIOEX_COMMIT }}
+
+      - name: Set up Zig
+        if: matrix.zig
+        run: |
+          pipx install ziglang==0.13.0
+          printf '#!/bin/sh\nexec "%s" -m ziglang cc -target %s "$@"\n' \
+            "$(pipx environment --value PIPX_LOCAL_VENVS)/ziglang/bin/python" '${{ matrix.zig }}' > "$RUNNER_TEMP/zigcc"
+          chmod +x "$RUNNER_TEMP/zigcc"
+          echo "CC=$RUNNER_TEMP/zigcc" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          args=(${{ matrix.args }})
+          if [[ -n '${{ matrix.abi }}' ]]; then
+            args+=("-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake"
+                   -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-21
+                   "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384 -s")
+          elif [[ -n '${{ matrix.zig }}' ]]; then
+            args+=(-DCMAKE_SHARED_LINKER_FLAGS=-s)
+          fi
+          cmake -B build -DCMAKE_BUILD_TYPE=Release "${args[@]}"
+          cmake --build build --config Release --parallel
+
+      - name: Collect
+        run: |
+          mkdir -p out/${{ matrix.rid }}/native
+          find build \( -name miniaudioex.dll -o -name libminiaudioex.so -o -name libminiaudioex.dylib \) \
+            -exec cp {} out/${{ matrix.rid }}/native/ \;
+          ls -l out/${{ matrix.rid }}/native/*miniaudioex.*
+          if grep -qi vcruntime out/${{ matrix.rid }}/native/*; then
+            echo "::error::miniaudioex.dll depends on the Visual C++ redistributable."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: miniaudioex-${{ matrix.rid }}
+          path: out
+          if-no-files-found: error
+
+  commit:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: miniaudioex-*
+          merge-multiple: true
+          path: Packages/prowl.audio/Plugins/runtimes
+
+      - name: Commit
+        run: |
+          git add Packages/prowl.audio/Plugins/runtimes
+          git diff --cached --quiet && exit 0
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+            commit -m "Build miniaudioex ${MINIAUDIOEX_COMMIT:0:10}"
+          git pull --rebase
+          git push
