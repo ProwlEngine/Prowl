@@ -186,7 +186,7 @@ public partial class Paper
     public float Pulse(float period = 1.5f)
     {
         if (period <= 0f) return 0f;
-        float phase = (Time % period) / period;
+        float phase = (float)(_time % period) / period;
         return 0.5f - 0.5f * Maths.Cos(phase * Maths.PI * 2f);
     }
 
@@ -304,10 +304,10 @@ public partial class Paper
         SetElementStorage(key, state);
 
         if (state.amp < 0.001f) return Float2.Zero;
-        float phase = Time * frequency;
+        double phase = _time * frequency;
         return new Float2(
-            Maths.Sin(phase * 1.13f) * state.amp * intensity,
-            Maths.Cos(phase * 0.97f) * state.amp * intensity);
+            (float)Math.Sin(phase * 1.13) * state.amp * intensity,
+            (float)Math.Cos(phase * 0.97) * state.amp * intensity);
     }
 
     #endregion

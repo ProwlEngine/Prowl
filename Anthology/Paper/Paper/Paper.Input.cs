@@ -172,7 +172,7 @@ public partial class Paper
     public bool IsPointerMoving => Float2.LengthSquared(PointerDelta) > 0;
 
     // Double-click tracking
-    private float[] _pointerLastClickTime = new float[s_mouseCount];
+    private double[] _pointerLastClickTime = new double[s_mouseCount];
     private Float2[] _pointerLastClickPos = new Float2[s_mouseCount];
     // Set when a press completes a double-click, so the release that follows does not re-arm the
     // window; without this a third click keeps chaining into further double-clicks.
@@ -192,11 +192,11 @@ public partial class Paper
 
     // Frame timing
     private float _deltaTime = 0.016f; // Default to 60 FPS
-    private float _time = 0f;
+    private double _time = 0; // Double so small frame times still add up in a long session
     /// <summary> Time in seconds since the last frame update, used for frame-rate-independent logic. </summary>
     public float DeltaTime => _deltaTime;
     /// <summary> Gets the accumulated time in seconds since the paper instance was initialized. </summary>
-    public float Time => _time;
+    public float Time => (float)_time;
 
     #endregion
 
