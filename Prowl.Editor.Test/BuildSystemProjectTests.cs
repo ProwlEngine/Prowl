@@ -374,6 +374,33 @@ public class BuildSystemProjectTests : EditorTestHarness
         }
     }
 
+    // A command line build blocks the main thread on the build, so assets its worker stages load must still publish.
+    [Fact]
+    public void ProcessBuild_OnTheMainThread_PublishesAssetsLoadedByStages()
+    {
+        Guid sceneGuid = CreateSceneAsset(new Scene(SceneMode.Edit), "Loaded.scene");
+        SceneAsset asset = Load<SceneAsset>(sceneGuid)!;
+        Assert.True(AssetDatabase.Unload(asset));
+
+        var pipeline = new WorkerLoadPipeline(asset);
+        var progress = new BuildProgress();
+        ProjectBuilder.ProcessBuild(Project.RootPath, pipeline, EditorRegistries.GetSettings<BuildSettings>(), Project.RootPath, progress, andRun: false);
+
+        Assert.True(pipeline.Loaded, "The worker's load never published.");
+    }
+
+    private sealed class WorkerLoadPipeline(Asset asset) : OrderProbePipeline
+    {
+        public bool Loaded { get; private set; }
+
+        public override Task<BuildResult> BuildAsync(string projectPath, BuildSettings settings, string? outputDirectory = null, BuildProgress? progress = null, CancellationToken cancellation = default)
+            => Task.Run(() =>
+            {
+                Loaded = Task.Run(asset.Load).Wait(TimeSpan.FromSeconds(10)) && asset.IsLoaded;
+                return new BuildResult { Success = Loaded };
+            });
+    }
+
     /// <summary>Exposes the protected manifest writer; the abstract members are never reached.</summary>
     private class OrderProbePipeline : BuildPipeline
     {

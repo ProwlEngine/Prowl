@@ -2,9 +2,12 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.Linq;
+using System.Reflection;
 
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Projects.Settings;
+using Prowl.Runtime;
+using Prowl.Runtime.Resources;
 
 using Xunit;
 
@@ -135,15 +138,107 @@ public class PluginTests : EditorTestHarness
         finally { old.Unload(); }
     }
 
-    // LoadAssemblies keeps its context in statics, which would make a later test's first load look like a hot reload.
+    // A script reload keeps the plugin a component holds, so its objects carry over as they are.
+    [Fact]
+    public void HotReload_OfScripts_KeepsTheLoadedPlugin()
+    {
+        string name = "Keep" + Guid.NewGuid().ToString("N")[..8];
+        CopyIntoAssets(CompileLibrary(name, $"namespace {name} {{ public class Box {{ public int V; }} }}"), Path.Combine("Plugins", name + ".dll"));
+
+        try
+        {
+            Component holder = LoadHolder(name, $"public class Holder : Prowl.Runtime.Component {{ public {name}.Box Box; }}", out Scene scene);
+            object box = Activator.CreateInstance(holder.GetType().GetField("Box")!.FieldType)!;
+            box.GetType().GetField("V")!.SetValue(box, 7);
+            holder.GetType().GetField("Box")!.SetValue(holder, box);
+
+            Component reloaded = Reload(holder, $"public class Holder : Prowl.Runtime.Component {{ public {name}.Box Box; public int Added; }}");
+
+            Assert.NotSame(holder.GetType(), reloaded.GetType());
+            Assert.Same(box, reloaded.GetType().GetField("Box")!.GetValue(reloaded));
+            scene.Dispose();
+        }
+        finally { ForgetLoadedScripts(); }
+    }
+
+    // A plugin replaced on disk reloads with the scripts, and its objects migrate onto the new build.
+    [Fact]
+    public void HotReload_AfterThePluginChanged_MigratesItsObjects()
+    {
+        string name = "Swap" + Guid.NewGuid().ToString("N")[..8];
+        string plugin = Path.Combine("Plugins", name + ".dll");
+        CopyIntoAssets(CompileLibrary(name, $"namespace {name} {{ public class Box {{ public int V; }} }}"), plugin);
+
+        try
+        {
+            Component holder = LoadHolder(name, $"public class Holder : Prowl.Runtime.Component {{ public {name}.Box Box; }}", out Scene scene);
+            Type oldBox = holder.GetType().GetField("Box")!.FieldType;
+            object box = Activator.CreateInstance(oldBox)!;
+            oldBox.GetField("V")!.SetValue(box, 7);
+            holder.GetType().GetField("Box")!.SetValue(holder, box);
+
+            CopyIntoAssets(CompileLibrary(name, $"namespace {name} {{ public class Box {{ public int V; public int W; }} }}"), plugin);
+            Component reloaded = Reload(holder, $"public class Holder : Prowl.Runtime.Component {{ public {name}.Box Box; public int Added; }}");
+
+            object migrated = reloaded.GetType().GetField("Box")!.GetValue(reloaded)!;
+            Assert.NotSame(oldBox, migrated.GetType());
+            Assert.NotNull(migrated.GetType().GetField("W"));
+            Assert.Equal(7, migrated.GetType().GetField("V")!.GetValue(migrated));
+            scene.Dispose();
+        }
+        finally { ForgetLoadedScripts(); }
+    }
+
+    private Component LoadHolder(string plugin, string source, out Scene scene)
+    {
+        WriteScript("Holder.cs", source);
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+        Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
+        ScriptAssemblyManager.LoadAssemblies(Project);
+
+        Type holderType = ScriptAssemblyManager.LiveAssemblies().Select(a => a.GetType("Holder")).First(t => t != null)!;
+        scene = new Scene(SceneMode.Edit);
+        var go = new GameObject("Holder");
+        Component holder = go.AddComponent(holderType);
+        scene.Add(go);
+        return holder;
+    }
+
+    private Component Reload(Component holder, string source)
+    {
+        WriteScript("Holder.cs", source);
+        ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
+        Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}\n{compile.Output}");
+
+        var warnings = new List<string>();
+        void Capture(LogEvent e) { if (e.Severity is LogSeverity.Error or LogSeverity.Warning) lock (warnings) warnings.Add(e.Message); }
+        Debug.OnLog += Capture;
+        try
+        {
+            MethodInfo reload = typeof(ScriptAssemblyManager).GetMethod("TryHotReload", BindingFlags.NonPublic | BindingFlags.Static)!;
+            Assert.True((bool)reload.Invoke(null, [Project])!);
+        }
+        finally { Debug.OnLog -= Capture; }
+
+        Assert.DoesNotContain(warnings, w => w.Contains("EMB3001", StringComparison.Ordinal) || w.Contains("EMB3002", StringComparison.Ordinal));
+        return holder.GameObject.GetComponents().Single();
+    }
+
+    // LoadAssemblies keeps its contexts in statics, which would make a later test's first load look like a hot reload.
     private static void ForgetLoadedScripts()
     {
-        const System.Reflection.BindingFlags Flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        const BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Static;
         Type manager = typeof(ScriptAssemblyManager);
         ((System.Collections.IList)manager.GetField("s_scriptAssemblies", Flags)!.GetValue(null)!).Clear();
         var context = (System.Runtime.Loader.AssemblyLoadContext?)manager.GetField("s_scriptContext", Flags)!.GetValue(null);
         manager.GetField("s_scriptContext", Flags)!.SetValue(null, null);
         context?.Unload();
+        ((System.Collections.IDictionary)manager.GetField("s_loadedPlugins", Flags)!.GetValue(null)!).Clear();
+        foreach (string name in new[] { "s_pluginContext", "s_retiredPluginContext" })
+        {
+            ((System.Runtime.Loader.AssemblyLoadContext?)manager.GetField(name, Flags)!.GetValue(null))?.Unload();
+            manager.GetField(name, Flags)!.SetValue(null, null);
+        }
     }
 
     // A plugin whose file name differs from its assembly name must be shipped under its ASSEMBLY name

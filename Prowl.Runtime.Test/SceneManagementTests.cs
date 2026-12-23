@@ -1163,4 +1163,58 @@ public class SceneManagementTests : RuntimeTestBase
         Assert.True(comp.IsInWorld);
         Assert.Same(world, comp.Scene);
     }
+
+    private sealed class SectionWatcher : Component
+    {
+        public readonly List<(SceneSection? from, SceneSection? to)> Changes = [];
+        public override void OnSectionChanged(SceneSection previous) => Changes.Add((previous, GameObject.Section));
+    }
+
+    [Fact]
+    public void MovingToAnotherSection_TellsEveryComponentInTheTree()
+    {
+        Scene world = CreateScene(enable: true);
+        SceneSection start = world.ActiveSection;
+        SceneSection other = world.CreateSection("Other");
+        GameObject root = world.Create("Root");
+        SectionWatcher onRoot = root.AddComponent<SectionWatcher>();
+        SectionWatcher onChild = world.Create("Child", root).AddComponent<SectionWatcher>();
+
+        root.MoveTo(other);
+
+        Assert.Equal([(start, other)], onRoot.Changes);
+        Assert.Equal([(start, other)], onChild.Changes);
+    }
+
+    [Fact]
+    public void ParentingIntoAnotherSection_TellsTheMovedTree()
+    {
+        Scene world = CreateScene(enable: true);
+        SceneSection start = world.ActiveSection;
+        SceneSection other = world.CreateSection("Other");
+        SectionWatcher mover = world.Create("Mover").AddComponent<SectionWatcher>();
+        GameObject anchor = world.Create(other, "Anchor");
+        SectionWatcher stays = anchor.AddComponent<SectionWatcher>();
+
+        mover.GameObject.SetParent(anchor);
+        mover.GameObject.SetParent(null);
+        mover.GameObject.SetParent(anchor);
+
+        Assert.Equal([(start, other)], mover.Changes);
+        Assert.Empty(stays.Changes);
+    }
+
+    [Fact]
+    public void MovingWithinTheSameSection_OrToAnotherWorld_DoesNotReportASectionChange()
+    {
+        Scene world = CreateScene(enable: true);
+        GameObject parent = world.Create("Parent");
+        SectionWatcher mover = world.Create("Mover").AddComponent<SectionWatcher>();
+
+        mover.GameObject.SetParent(parent);
+        parent.MoveTo(world.ActiveSection);
+        parent.MoveTo(CreateScene(enable: true));
+
+        Assert.Empty(mover.Changes);
+    }
 }
