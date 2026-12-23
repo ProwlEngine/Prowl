@@ -23,6 +23,9 @@ public sealed record ConvertColorSpaceOperation : ImageOperation, IInPlaceOperat
         return input with { ColorSpace = ColorSpace };
     }
 
+    /// <summary>Whether the image is already in the colour space, so its stored values keep the same curve.</summary>
+    internal override bool CanSkip(WorkingSurfaceInfo input) => input.ColorSpace == ColorSpace;
+
     /// <summary>
     /// Leaves the pixels as they are. Every colour space there is shares the sRGB primaries, and the working format
     /// holds light without a curve, so only the label, which decides the curve the result is stored with, changes.

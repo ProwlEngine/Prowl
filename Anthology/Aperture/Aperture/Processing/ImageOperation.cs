@@ -18,6 +18,13 @@ public abstract record ImageOperation
     /// <paramref name="input"/>. Throws when the input lacks something the operation needs, or a parameter is invalid.
     /// </summary>
     internal virtual WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input) => input;
+
+    /// <summary>
+    /// Whether every stored pixel of a surface described by <paramref name="input"/> comes through as it is, so only
+    /// the labels <see cref="GetOutputInfo"/> gives can change and the operation need not run. Only asked about an
+    /// input <see cref="GetOutputInfo"/> accepts.
+    /// </summary>
+    internal virtual bool CanSkip(WorkingSurfaceInfo input) => false;
 }
 
 /// <summary>An operation that rewrites each pixel from that pixel alone, so it runs in place.</summary>

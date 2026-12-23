@@ -51,15 +51,10 @@ public sealed record ResizeOperation : ImageOperation, ITransferOperation
         return input with { Width = Width, Height = Height };
     }
 
-    /// <summary>Resamples <paramref name="source"/> into <paramref name="destination"/>.</summary>
-    void ITransferOperation.Execute(WorkingSurface source, WorkingSurface destination)
-    {
-        if (source.Width == destination.Width && source.Height == destination.Height)
-        {
-            source.Pixels.CopyTo(destination.Pixels);
-            return;
-        }
+    /// <summary>Whether the image is already the new size.</summary>
+    internal override bool CanSkip(WorkingSurfaceInfo input) => input.Width == Width && input.Height == Height;
 
+    /// <summary>Resamples <paramref name="source"/> into <paramref name="destination"/>.</summary>
+    void ITransferOperation.Execute(WorkingSurface source, WorkingSurface destination) =>
         Resampling.Resize(source, destination, Filter);
-    }
 }

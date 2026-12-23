@@ -42,11 +42,13 @@ internal static class Crc32
         return table;
     }
 
-    /// <summary>Computes the checksum of a span.</summary>
-    public static uint Compute(ReadOnlySpan<byte> data)
+    /// <summary>Computes the checksum of a span, or carries one on from the data before it.</summary>
+    /// <param name="data">The bytes to add to the checksum.</param>
+    /// <param name="previous">The checksum of everything ahead of <paramref name="data"/>, zero where it comes first.</param>
+    public static uint Compute(ReadOnlySpan<byte> data, uint previous = 0)
     {
         uint[] table = s_table;
-        uint crc = 0xFFFFFFFFu;
+        uint crc = previous ^ 0xFFFFFFFFu;
         int at = 0;
 
         for (; at + 8 <= data.Length; at += 8)

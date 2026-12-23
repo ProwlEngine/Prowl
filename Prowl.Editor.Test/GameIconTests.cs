@@ -17,8 +17,7 @@ namespace Prowl.Editor.Test;
 /// <summary>The icon files a built game carries: which sizes are made and how each file lays them out.</summary>
 public class GameIconTests
 {
-    private static GameIcon.Source Solid(int size, byte r = 200, byte g = 100, byte b = 50, byte a = 255)
-        => new(size, size, TestImages.SolidPixels(size, r, g, b, a));
+    private static Aperture.Image Solid(int size) => TestImages.Solid(size, 200, 100, 50);
 
     [Theory]
     [InlineData(48, new[] { 48, 32, 16 }, new[] { 32, 16 })]
@@ -27,8 +26,10 @@ public class GameIconTests
     [InlineData(100, new[] { 100, 64, 48, 32, 16 }, new[] { 64, 32, 16 })]
     public void Images_NeverEnlargeTheSource(int source, int[] windows, int[] mac)
     {
-        Assert.Equal(windows, GameIcon.WindowsImages(Solid(source)).Select(i => i.Size));
-        Assert.Equal(mac, GameIcon.MacImages(Solid(source)).Select(i => i.Size));
+        using Aperture.Image image = Solid(source);
+
+        Assert.Equal(windows, GameIcon.WindowsImages(image).Select(i => i.Size));
+        Assert.Equal(mac, GameIcon.MacImages(image).Select(i => i.Size));
     }
 
     [Theory]
@@ -56,19 +57,28 @@ public class GameIconTests
     [Fact]
     public void WindowsImages_KeepTheSourceAtItsOwnSizeAndShrinkTheRest()
     {
-        GameIcon.Source source = Solid(48);
+        using Aperture.Image source = Solid(48);
 
         List<GameIcon.IconImage> images = GameIcon.WindowsImages(source);
 
         Assert.Equal([48, 32, 16], images.Select(i => i.Size));
-        Assert.Same(source.Pixels, images[0].Pixels);
-        Assert.All(images, i => Assert.Equal(i.Size * i.Size * 4, i.Pixels.Length));
+        Assert.All(images, i => Assert.Equal(TestImages.SolidPixels(i.Size, 200, 100, 50), i.Pixels));
+    }
+
+    [Fact]
+    public void Images_AreSrgbWhenTheSourceIsLinear()
+    {
+        using Aperture.Image linear = TestImages.Solid(32, 55, 55, 55, colorSpace: ColorSpace.LinearSrgb);
+
+        // 55 of 255 as light is 128 of 255 on the sRGB curve, whether or not the size changes.
+        Assert.All(GameIcon.WindowsImages(linear), i => Assert.Equal(TestImages.SolidPixels(i.Size, 128, 128, 128), i.Pixels));
     }
 
     [Fact]
     public void ToIco_HoldsEachImageAsAPngWithTheSizesInItsDirectory()
     {
-        List<GameIcon.IconImage> images = GameIcon.WindowsImages(Solid(300));
+        using Aperture.Image source = Solid(300);
+        List<GameIcon.IconImage> images = GameIcon.WindowsImages(source);
 
         byte[] ico = GameIcon.ToIco(images);
 
@@ -96,7 +106,8 @@ public class GameIconTests
     [Fact]
     public void ToIcns_HoldsEachImageAsAPngUnderItsSizeTypeAndTheRetinaOnes()
     {
-        List<GameIcon.IconImage> images = GameIcon.MacImages(Solid(1024));
+        using Aperture.Image source = Solid(1024);
+        List<GameIcon.IconImage> images = GameIcon.MacImages(source);
 
         byte[] icns = GameIcon.ToIcns(images);
 
@@ -124,7 +135,8 @@ public class GameIconTests
     [Fact]
     public void ToWindowResource_WritesACountThenEachImagesSizeAndPixels()
     {
-        List<GameIcon.IconImage> images = GameIcon.WindowsImages(Solid(48));
+        using Aperture.Image source = Solid(48);
+        List<GameIcon.IconImage> images = GameIcon.WindowsImages(source);
 
         byte[] resource = GameIcon.ToWindowResource(images);
 
@@ -142,12 +154,14 @@ public class GameIconTests
     [Fact]
     public void Load_WithNoIconGivesTheProwlLogo()
     {
-        GameIcon.Source logo = GameIcon.Load(default);
+        using Aperture.Image logo = GameIcon.Load(default);
 
         Assert.Equal(256, logo.Width);
         Assert.Equal(256, logo.Height);
-        Assert.Equal(256 * 256 * 4, logo.Pixels.Length);
-        Assert.Contains(Enumerable.Range(0, 256 * 256).Select(i => logo.Pixels[(i * 4) + 3]), a => a > 0);
+
+        byte[] pixels = GameIcon.WindowsImages(logo)[0].Pixels;
+        Assert.Equal(256 * 256 * 4, pixels.Length);
+        Assert.Contains(Enumerable.Range(0, 256 * 256).Select(i => pixels[(i * 4) + 3]), a => a > 0);
     }
 }
 
@@ -189,7 +203,11 @@ public class GameIconProjectTests : EditorTestHarness
         Guid guid = Assets.ImportFile("Square.png");
 
         Assert.Null(GameIcon.Problem(new AssetRef<Texture2D>(guid)));
-        Assert.Equal(32, GameIcon.Load(new AssetRef<Texture2D>(guid)).Width);
+
+        // The file says nothing of its colour, so its values come through as they are.
+        using Aperture.Image icon = GameIcon.Load(new AssetRef<Texture2D>(guid));
+        Assert.Equal(32, icon.Width);
+        Assert.Equal(TestImages.SolidPixels(32, 1, 2, 3), GameIcon.WindowsImages(icon)[0].Pixels);
     }
 
     [Fact]

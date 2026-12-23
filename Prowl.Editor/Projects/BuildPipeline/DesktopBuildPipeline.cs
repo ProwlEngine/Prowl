@@ -584,7 +584,7 @@ public class DesktopBuildPipeline : BuildPipeline
     /// </summary>
     internal static void GenerateIconFiles(IBuildContext context, DesktopPlan plan)
     {
-        GameIcon.Source source = GameIcon.Load(TryGetGeneralSettings()?.Icon ?? default);
+        using Aperture.Image source = GameIcon.Load(TryGetGeneralSettings()?.Icon ?? default);
 
         if (plan.TargetPlatform == BuildPlatforms.MacOS)
         {

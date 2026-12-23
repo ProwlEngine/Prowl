@@ -32,15 +32,10 @@ public sealed record FitMaxSizeOperation : ImageOperation, ITransferOperation
         return input with { Width = width, Height = height };
     }
 
-    /// <summary>Resamples <paramref name="source"/> to the size of <paramref name="destination"/>.</summary>
-    void ITransferOperation.Execute(WorkingSurface source, WorkingSurface destination)
-    {
-        if (source.Width == destination.Width && source.Height == destination.Height)
-        {
-            source.Pixels.CopyTo(destination.Pixels);
-            return;
-        }
+    /// <summary>Whether the image already fits.</summary>
+    internal override bool CanSkip(WorkingSurfaceInfo input) => input.Width <= MaxSize && input.Height <= MaxSize;
 
+    /// <summary>Resamples <paramref name="source"/> to the size of <paramref name="destination"/>.</summary>
+    void ITransferOperation.Execute(WorkingSurface source, WorkingSurface destination) =>
         Resampling.Resize(source, destination, Filter);
-    }
 }

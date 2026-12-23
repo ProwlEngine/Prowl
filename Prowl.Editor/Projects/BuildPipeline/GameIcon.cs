@@ -23,10 +23,7 @@ namespace Prowl.Editor.Build;
 /// </summary>
 public static class GameIcon
 {
-    /// <summary>A decoded icon source, top row first.</summary>
-    public sealed record Source(int Width, int Height, byte[] Pixels);
-
-    /// <summary>One size of the icon, top row first.</summary>
+    /// <summary>One size of the icon: sRGB RGBA8 pixels with straight alpha, top row first.</summary>
     public sealed record IconImage(int Size, byte[] Pixels);
 
     /// <summary>The window icon resource's file name beside the generated project.</summary>
@@ -79,26 +76,29 @@ public static class GameIcon
         }
     }
 
-    /// <summary>The icon texture's image, or the Prowl logo when none is set.</summary>
-    public static Source Load(AssetRef<Texture2D> icon)
+    /// <summary>The icon texture's image, or the Prowl logo when none is set. The caller disposes it.</summary>
+    public static Aperture.Image Load(AssetRef<Texture2D> icon)
     {
         if (!icon.IsEmpty)
         {
             (string? unusable, string path, _) = Resolve(icon);
             if (unusable != null) throw new InvalidOperationException(unusable);
-            return Decode(Aperture.Image.Load(path, DecodeOptions));
+
+            // A file that says nothing of its colour is taken as sRGB, as most are.
+            ColorSpace stated = Aperture.Image.Identify(path).ColorSpace;
+            return Aperture.Image.Load(path, new DecodeOptions { ColorSpace = stated == ColorSpace.Unspecified ? ColorSpace.Srgb : stated });
         }
 
         using Stream stream = EditorApplication.GetEmbeddedResource("prowl-icon.png")
             ?? throw new InvalidOperationException("The Prowl logo is missing from the editor.");
-        return Decode(Aperture.Image.Load(stream, DecodeOptions));
+        return Aperture.Image.Load(stream, new DecodeOptions { ColorSpace = ColorSpace.Srgb });
     }
 
     /// <summary>
     /// The source at each Windows size, largest first: every standard size up to the source's own, never larger, and
     /// the source's own size when it is under 256 and not a standard one.
     /// </summary>
-    public static List<IconImage> WindowsImages(Source source)
+    public static List<IconImage> WindowsImages(Aperture.Image source)
     {
         List<int> sizes = [.. s_windowsSizes.Where(s => s <= source.Width)];
         if (source.Width < 256 && !sizes.Contains(source.Width))
@@ -106,12 +106,12 @@ public static class GameIcon
             sizes.Add(source.Width);
             sizes.Sort((a, b) => b.CompareTo(a));
         }
-        return Shrink(source, sizes);
+        return [.. sizes.Select(size => Resize(source, size))];
     }
 
     /// <summary>The source at each size an icns holds, largest first, never larger than the source.</summary>
-    public static List<IconImage> MacImages(Source source)
-        => Shrink(source, [.. s_macSizes.Select(s => s.Size).Where(s => s <= source.Width)]);
+    public static List<IconImage> MacImages(Aperture.Image source)
+        => [.. s_macSizes.Where(s => s.Size <= source.Width).Select(s => Resize(source, s.Size))];
 
     /// <summary>An ico holding each image as a PNG.</summary>
     public static byte[] ToIco(IReadOnlyList<IconImage> images)
@@ -181,18 +181,6 @@ public static class GameIcon
         return stream.ToArray();
     }
 
-    private static DecodeOptions DecodeOptions => new() { TargetPixelFormat = PixelFormat.Rgba8 };
-
-    private static Source Decode(Aperture.Image image)
-    {
-        using (image)
-        {
-            byte[] pixels = new byte[image.Width * image.Height * 4];
-            image.RootFrame.CopyTo(pixels, image.Width * 4);
-            return new Source(image.Width, image.Height, pixels);
-        }
-    }
-
     // The icon texture's file on disk and its path under Assets, or the error when it can't be read as an image file.
     private static (string? Error, string Path, string Relative) Resolve(AssetRef<Texture2D> icon)
     {
@@ -218,31 +206,15 @@ public static class GameIcon
         return found;
     }
 
-    // A size that divides the largest is made from it, so a big source is read once. Any other size comes from the
-    // source, since resizing twice through misaligned pixels blurs it.
-    private static List<IconImage> Shrink(Source source, List<int> sizes)
+    private static IconImage Resize(Aperture.Image source, int size)
     {
-        if (sizes.Count == 0) return [];
-
-        byte[] largest = Resize(source.Pixels, source.Width, source.Height, sizes[0]);
-        return [.. sizes.Select(size => new IconImage(size, sizes[0] % size == 0
-            ? Resize(largest, sizes[0], sizes[0], size)
-            : Resize(source.Pixels, source.Width, source.Height, size)))];
-    }
-
-    /// <summary>Resamples sRGB RGBA8 pixels with straight alpha to a square of the given size; that size comes back as it is.</summary>
-    private static byte[] Resize(byte[] pixels, int width, int height, int size)
-    {
-        if (width == size && height == size) return pixels;
-
-        using Aperture.Image image = Aperture.Image.FromPixels(pixels, width, height, PixelFormat.Rgba8,
-            colorSpace: ColorSpace.Srgb, alpha: AlphaMode.Straight);
-        using Aperture.Image resized = ImageProcessor.Run(image,
-            [new ResizeOperation { Width = size, Height = size }, new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 }]);
-
-        byte[] result = new byte[size * size * 4];
-        resized.RootFrame.CopyTo(result, size * 4);
-        return result;
+        using Aperture.Image resized = ImageProcessor.Run(source.RootFrame,
+        [
+            new ConvertColorSpaceOperation { ColorSpace = ColorSpace.Srgb },
+            new ResizeOperation { Width = size, Height = size },
+            new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 },
+        ]);
+        return new IconImage(size, resized.RootFrame.Pixels.ToArray());
     }
 
     private static byte[] ToPng(IconImage image)

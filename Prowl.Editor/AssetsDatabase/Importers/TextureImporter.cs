@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
+using Prowl.Aperture.Processing;
 using Prowl.Echo;
 using Prowl.Editor.Projects;
 using Prowl.Runtime;
@@ -82,25 +83,8 @@ public class TextureImporter : AssetImporter
     /// <summary>A stored level as packed RGBA8, which tight sprite meshes read alpha from.</summary>
     private static byte[] Rgba8Of(Aperture.ImageFrame level)
     {
-        byte[] rgba = new byte[level.Width * level.Height * 4];
-        if (level.PixelFormat == Aperture.PixelFormat.Rgba8)
-        {
-            level.CopyTo(rgba, level.Width * 4);
-            return rgba;
-        }
-
-        // The only other stored format is L8, which is opaque grey.
-        for (int y = 0; y < level.Height; y++)
-        {
-            ReadOnlySpan<byte> row = level.GetRow(y);
-            for (int x = 0; x < level.Width; x++)
-            {
-                int at = ((y * level.Width) + x) * 4;
-                rgba[at] = rgba[at + 1] = rgba[at + 2] = row[x];
-                rgba[at + 3] = 255;
-            }
-        }
-        return rgba;
+        using Aperture.Image rgba = ImageProcessor.Run(level, [new ConvertPixelFormatOperation { Format = Aperture.PixelFormat.Rgba8 }]);
+        return rgba.RootFrame.Pixels.ToArray();
     }
 
     /// <summary>The settings a new texture starts with. Everything else follows its type until set.</summary>

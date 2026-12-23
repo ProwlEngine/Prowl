@@ -1,8 +1,6 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System.IO.Compression;
-
 namespace Prowl.Aperture.Decoders.Exr;
 
 /// <summary>
@@ -206,30 +204,8 @@ internal static class ExrCodecs
         to += width * (half ? 2 : 4);
     }
 
-    private static bool TryInflate(ReadOnlySpan<byte> source, Span<byte> destination)
-    {
-        try
-        {
-            using MemoryStream input = new(source.ToArray(), writable: false);
-            using ZLibStream inflate = new(input, CompressionMode.Decompress);
-
-            int written = 0;
-            while (written < destination.Length)
-            {
-                int read = inflate.Read(destination[written..]);
-                if (read <= 0)
-                    break;
-
-                written += read;
-            }
-
-            return written == destination.Length;
-        }
-        catch (InvalidDataException)
-        {
-            return false;
-        }
-    }
+    private static bool TryInflate(ReadOnlySpan<byte> source, Span<byte> destination) =>
+        ZLib.TryInflate(source, destination, out int written) && written == destination.Length;
 
     /// <summary>Turns each byte back from a difference into the value it stands for.</summary>
     private static void Unpredict(Span<byte> data)

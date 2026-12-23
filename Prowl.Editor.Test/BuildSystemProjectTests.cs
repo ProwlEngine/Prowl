@@ -1024,7 +1024,8 @@ public class BuildSystemProjectTests : EditorTestHarness
         string output = Path.Combine(root, "out");
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "Game"), "exe");
-        byte[] icns = GameIcon.ToIcns(GameIcon.MacImages(new GameIcon.Source(32, 32, TestImages.SolidPixels(32, 1, 2, 3))));
+        using Aperture.Image icon = TestImages.Solid(32, 1, 2, 3);
+        byte[] icns = GameIcon.ToIcns(GameIcon.MacImages(icon));
         string iconPath = Path.Combine(root, GameIcon.MacFile);
         File.WriteAllBytes(iconPath, icns);
         try

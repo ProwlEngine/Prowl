@@ -28,13 +28,12 @@ public sealed record ConvertAlphaModeOperation : ImageOperation, IInPlaceOperati
         return input with { Alpha = Alpha };
     }
 
+    /// <summary>Whether the image already has the alpha mode, or has no alpha for the modes to differ on.</summary>
+    internal override bool CanSkip(WorkingSurfaceInfo input) => input.Alpha == Alpha || !input.HasAlpha;
+
     /// <summary>Multiplies or divides the colour of every pixel by its alpha.</summary>
     void IInPlaceOperation.Execute(WorkingSurface surface)
     {
-        AlphaMode from = surface.Info.Alpha;
-        if (from == Alpha || !surface.Info.HasAlpha)
-            return;
-
         bool premultiply = Alpha == AlphaMode.Premultiplied;
         WorkingSurface.ForEachRow(surface.Height, surface.IsLarge, y => AlphaConverter.ConvertRow(surface.GetRow(y), premultiply));
     }

@@ -208,6 +208,12 @@ public static class ImageProcessor
                     break;
 
                 WorkingSurfaceInfo next = operation.GetOutputInfo(current.Info);
+                if (operation.CanSkip(current.Info))
+                {
+                    current.Info = next;
+                    continue;
+                }
+
                 if (operation is IInPlaceOperation inPlace)
                 {
                     inPlace.Execute(current);

@@ -23,6 +23,10 @@ internal static class TestImages
         return pixels;
     }
 
+    /// <summary>A square image of one color, with straight alpha. The caller disposes it.</summary>
+    public static Image Solid(int size, byte r, byte g, byte b, byte a = 255, ColorSpace colorSpace = ColorSpace.Srgb)
+        => Image.FromPixels(SolidPixels(size, r, g, b, a), size, size, PixelFormat.Rgba8, colorSpace: colorSpace, alpha: AlphaMode.Straight);
+
     /// <summary>Writes a PNG of one colour, creating the directory if it is not there yet.</summary>
     public static void WriteSolidPng(string absolutePath, int size, byte r, byte g, byte b, byte a = 255)
     {
