@@ -114,9 +114,15 @@ public sealed class GitClientTests
         using var folder = new TempFolder();
         string git = LocalGitRepository.FakeGit(folder, "start /b ping -n 40 127.0.0.1 >nul\r\necho abc", "sleep 40 &\necho abc");
 
-        Task run = new GitClient(git).ResolveCommitAsync("https://gitlab.com/acme/tool.git", null, CancellationToken.None);
-        try { await run.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken); }
+        TimeSpan grace = GitClient.s_pipeGrace;
+        GitClient.s_pipeGrace = TimeSpan.FromMilliseconds(200);
+        try
+        {
+            Task run = new GitClient(git).ResolveCommitAsync("https://gitlab.com/acme/tool.git", null, CancellationToken.None);
+            await run.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        }
         catch (PackageException) { }
+        finally { GitClient.s_pipeGrace = grace; }
     }
 
     [Fact]

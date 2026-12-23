@@ -438,7 +438,7 @@ public sealed partial class GitClient
         }
     }
 
-    private static readonly TimeSpan s_pipeGrace = TimeSpan.FromSeconds(5);
+    internal static TimeSpan s_pipeGrace = TimeSpan.FromSeconds(5);
 
     private static readonly string[] s_repositoryVariables = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
         "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX"];

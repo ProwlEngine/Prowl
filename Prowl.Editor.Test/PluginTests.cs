@@ -254,7 +254,7 @@ public class PluginTests : EditorTestHarness
         ScriptCompiler.CompileResult compile = ScriptCompiler.CompileAll(Project);
         Assert.True(compile.Success, $"Compile failed:\n{compile.Errors}");
 
-        string outDir = RunBuild(AuthorEmptyScene());
+        string outDir = RunBuild(AuthorEmptyScene(), publish: false);
         try
         {
             Assert.True(File.Exists(Path.Combine(outDir, "runtimes", "RealAsm.dll")), "Plugin should ship under its assembly name.");
@@ -274,7 +274,7 @@ public class PluginTests : EditorTestHarness
             "namespace Acme.Runtime { public static class R { public static int X => 2; } }");
         CopyIntoAssets(runtimePlugin, Path.Combine("Plugins", "Acme.Runtime.dll"));
 
-        string outDir = RunBuild(AuthorEmptyScene());
+        string outDir = RunBuild(AuthorEmptyScene(), publish: false);
         try
         {
             Assert.False(File.Exists(Path.Combine(outDir, "runtimes", "Acme.EditorTool.dll")), "Editor-only plugin must not ship.");
@@ -295,7 +295,7 @@ public class PluginTests : EditorTestHarness
         Assert.True(PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None).Single(p => p.FileName == nativeName).IsNative,
             "A fake native library should be classified as native.");
 
-        string outDir = RunBuild(AuthorEmptyScene());
+        string outDir = RunBuild(AuthorEmptyScene(), publish: false);
         try
         {
             string rid = OperatingSystem.IsLinux() ? "linux-x64" : "win-x64";

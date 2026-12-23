@@ -18,20 +18,40 @@ namespace Prowl.Editor.Test;
 
 /// <summary>The repository's own default packages, bundled as an editor carries them and used by a new project.</summary>
 [Trait("Category", "Packages")]
-public class ProwlPackageDefaultsTests : EditorTestHarness
+public class ProwlPackageDefaultsTests : EditorTestHarness, IClassFixture<ProwlPackageDefaultsTests.SharedBundle>
 {
+    /// <summary>A copy of the repository's packages and the bundle made from it. Every test reads them, so none may write to them.</summary>
+    public sealed class SharedBundle : IDisposable
+    {
+        private readonly TempFolder _temp = new();
+        internal PackageLibraries? Libraries { get; } = PackageLibraries.Load(new PackageRepo(RepoPaths.Root));
+        internal PackageRepo Repo { get; }
+        internal string Folder => _temp["bundle"];
+
+        public SharedBundle()
+        {
+            Repo = CopyRepo(_temp["repo"], RepoPaths.Root);
+            Bundler.Bundle(Repo, Folder, requireReleased: false, Libraries);
+        }
+
+        public void Dispose() => _temp.Dispose();
+    }
+
     private readonly TempFolder _temp = new();
+    private readonly SharedBundle _shared;
     private readonly PackageRepo _repo;
     private readonly BundleIndex _bundle;
-    private readonly PackageLibraries? _libraries = PackageLibraries.Load(new PackageRepo(RepoPaths.Root));
+    private readonly PackageLibraries? _libraries;
 
-    public ProwlPackageDefaultsTests()
+    public ProwlPackageDefaultsTests(SharedBundle shared)
     {
         EditorRegistries.Initialize();
         EditorRegistries.OnProjectOpened();
-        _repo = CopyRepo(_temp["repo"], RepoPaths.Root);
-        _bundle = Bundler.Bundle(_repo, _temp["bundle"], requireReleased: false, _libraries);
-        BundledPackages.Use(BundledPackages.Load(_temp["bundle"]));
+        _shared = shared;
+        _repo = shared.Repo;
+        _libraries = shared.Libraries;
+        BundledPackages.Use(BundledPackages.Load(shared.Folder));
+        _bundle = BundledPackages.Current!.Index;
     }
 
     // Outside git no package counts as released, whatever tags this checkout has.
@@ -52,9 +72,18 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         base.Dispose();
     }
 
-    private (Project, PackageManager) NewProject(HttpStub network)
+    // With only, the project lists just that one of the defaults, as installing all of them takes seconds.
+    private (Project, PackageManager) NewProject(HttpStub network, string? only = null)
     {
         Project project = Project.Create(_temp["projects"], "Defaults");
+        if (only != null)
+        {
+            string manifestPath = Path.Combine(project.PackagesPath, "manifest.json");
+            ProjectManifest manifest = ProjectManifest.Load(manifestPath);
+            foreach (string name in manifest.Dependencies.Keys.Where(n => n != only).ToList()) manifest.Dependencies.Remove(name);
+            Assert.Single(manifest.Dependencies);
+            manifest.Save(manifestPath);
+        }
         PackageManager manager = PackageManager.Attach(project, new TestPackageHost(), _temp["cache"]);
         PackageSources.Register(new ProwlSource(network));
         PackageSources.Register(new NuGetSource(new NuGetClient(handler: network)));
@@ -101,15 +130,16 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
     [Fact]
     public void SourceEditor_UsesItsOwnPackages_AndLeavesTheLock()
     {
-        (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null));
+        (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null), only: "prowl.ocean");
         PackageTestBed.Run(manager.RestoreMissing());
         string lockPath = Path.Combine(project.PackagesPath, "packages-lock.json");
         string locked = File.ReadAllText(lockPath);
         string ocean = Path.Combine(project.PackagesPath, "prowl.ocean", "Edited.cs");
 
         // As the repository's package looks to the editor rebuilt after an edit.
-        File.WriteAllText(Path.Combine(_repo.PackagesPath, "prowl.ocean", "Edited.cs"), "// edited");
-        Bundler.Bundle(_repo, _temp["bundle2"], requireReleased: false, _libraries);
+        PackageRepo repo = CopyRepo(_temp["repo"], _repo.Root);
+        File.WriteAllText(Path.Combine(repo.PackagesPath, "prowl.ocean", "Edited.cs"), "// edited");
+        Bundler.Bundle(repo, _temp["bundle2"], requireReleased: false, _libraries);
         BundledPackages.Use(BundledPackages.Load(_temp["bundle2"]));
         PackageManager.Detach();
         // An empty cache, as on a machine that never had the locked build.
@@ -139,7 +169,7 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
     public void RebuiltEditor_ReplacesTheDllsInPlace_UnlessThePackageWasEdited(bool edited)
     {
         UseBundle("first", "one");
-        (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null));
+        (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null), only: "prowl.ocean");
         PackageTestBed.Run(manager.RestoreMissing());
         string dll = Path.Combine(project.PackagesPath, "prowl.ocean", "Runtime", "Prowl.Ocean.dll");
         Assert.Equal("one", File.ReadAllText(dll));
@@ -162,16 +192,18 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
         (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null));
         PackageTestBed.Run(manager.RestoreMissing());
 
-        BundleIndex released = _bundle;
+        string bundle = _temp["bundle"];
+        PackageFiles.CopyDirectory(_shared.Folder, bundle, cancel: TestContext.Current.CancellationToken);
+        BundleIndex released = BundledPackages.Load(bundle)!.Index;
         released.FromSource = false;
         foreach (BundleEntry entry in released.Packages)
         {
             RepoPackage package = _repo.Packages().Single(p => p.Info.Name == entry.Name);
             entry.Version = package.Info.Version;
-            File.WriteAllBytes(Path.Combine(_temp["bundle"], entry.Archive), Packer.Pack(package, libraries: _libraries).Archive);
+            File.WriteAllBytes(Path.Combine(bundle, entry.Archive), Packer.Pack(package, libraries: _libraries).Archive);
         }
-        File.WriteAllText(Path.Combine(_temp["bundle"], BundleIndex.FileName), IndexJson.Write(released));
-        BundledPackages.Use(BundledPackages.Load(_temp["bundle"]));
+        File.WriteAllText(Path.Combine(bundle, BundleIndex.FileName), IndexJson.Write(released));
+        BundledPackages.Use(BundledPackages.Load(bundle));
         PackageManager.Detach();
         manager = PackageManager.Attach(project, new TestPackageHost(), _temp["cache"]);
         PackageTestBed.Run(manager.RestoreOnOpen()!);
@@ -200,7 +232,7 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
             Packages = new() { ["prowl.ocean"] = [new ReleaseEntry { Version = hotfix, ArchiveHash = Packer.Hash(release) }] },
         });
         (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(url =>
-            url.EndsWith("index.json", StringComparison.Ordinal) ? HttpStub.Json(index) : url.EndsWith($"prowl.ocean-{hotfix}.zip", StringComparison.Ordinal) ? HttpStub.Bytes(release) : null));
+            url.EndsWith("index.json", StringComparison.Ordinal) ? HttpStub.Json(index) : url.EndsWith($"prowl.ocean-{hotfix}.zip", StringComparison.Ordinal) ? HttpStub.Bytes(release) : null), only: "prowl.ocean");
         PackageTestBed.Run(manager.RestoreMissing());
 
         await manager.CheckForUpdatesAsync(cancel: TestContext.Current.CancellationToken);
@@ -304,7 +336,7 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
     [Trait("Category", "Build")]
     public async Task PlayerBuild_RunsASceneSavedBeforeOceanWasAPackage()
     {
-        (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null));
+        (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null), only: "prowl.ocean");
         project.SetActive();
         PackageTestBed.Run(manager.RestoreMissing());
         File.WriteAllText(Path.Combine(project.AssetsPath, "Report.cs"), """
