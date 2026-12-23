@@ -1196,13 +1196,23 @@ public static partial class CliEditorCommands
             isPlaying = Application.IsPlaying,
             isPaused = EditorApplication.IsPlayPaused,
             frame = Time.FrameCount,
-            errors = LogHistory.Since(since, s => s is LogSeverity.Error or LogSeverity.Exception, 50).Select(e => e.Message).ToList(),
+            errors = ErrorsSince(since),
         };
     }
+
+    private static List<string> ErrorsSince(long since)
+        => [.. LogHistory.Since(since, s => s is LogSeverity.Error or LogSeverity.Exception, 50).Select(e => e.Message)];
 
     private static void RequirePlaying()
     {
         if (!Application.IsPlaying) throw new CliException("Play mode is not running. Run 'play --action start' first.");
+    }
+
+    // There is one pointer, so a second click or scroll would take it from under the first.
+    private static void RequireFreePointer()
+    {
+        if (SimulatedInput.AimedInputPending)
+            throw new CliException("Another click or scroll is still in progress. Try again once it is done, or drop it with 'input --action clear'.");
     }
 
     public enum InputAction { Key, Mouse, Look, Clear }
@@ -1220,13 +1230,14 @@ public static partial class CliEditorCommands
         if (action != InputAction.Clear) RequirePlaying();
         long since = LogHistory.NextSeq;
         double hold = Math.Clamp(seconds, 0.01, 60);
+        List<SimulatedInput.Hold> sent = [];
 
         switch (action)
         {
             case InputAction.Key:
                 var parsed = CliRefs.SplitList(Require(keys, "keys")).Select(k => Enum.TryParse(k, ignoreCase: true, out KeyCode code)
                     ? code : throw new CliException($"No key named '{k}'. Names follow the KeyCode enum, such as W, Space, ShiftLeft, Number1, Enter.")).ToList();
-                foreach (KeyCode code in parsed) SimulatedInput.Press(code, hold);
+                foreach (KeyCode code in parsed) sent.Add(SimulatedInput.Press(code, hold));
                 break;
             case InputAction.Mouse:
                 Int2? at = null;
@@ -1234,23 +1245,24 @@ public static partial class CliEditorCommands
                 {
                     JsonArray xy = JsonNode.Parse(position) as JsonArray ?? throw new CliException("--position expects [x, y].");
                     at = new Int2((int)xy[0]!.GetValue<float>(), (int)xy[1]!.GetValue<float>());
+                    RequireFreePointer();
                 }
-                SimulatedInput.PressButton(button, hold, at);
+                sent.Add(SimulatedInput.PressButton(button, hold, at));
                 break;
             case InputAction.Look:
                 JsonArray look = JsonNode.Parse(Require(delta, "delta")) as JsonArray ?? throw new CliException("--delta expects [x, y].");
-                SimulatedInput.Look(new Float2(look[0]!.GetValue<float>(), look[1]!.GetValue<float>()), hold);
+                sent.Add(SimulatedInput.Look(new Float2(look[0]!.GetValue<float>(), look[1]!.GetValue<float>()), hold));
                 break;
             case InputAction.Clear:
                 SimulatedInput.Clear();
                 return new { cleared = true };
         }
 
-        if (wait) await CliServer.WaitUntil(() => !SimulatedInput.Busy || !Application.IsPlaying, TimeSpan.FromSeconds(hold + 10));
+        if (wait) await CliServer.WaitUntil(() => sent.All(s => s.Finished), TimeSpan.FromSeconds(hold + 10));
         return new
         {
             isPlaying = Application.IsPlaying,
-            errors = LogHistory.Since(since, s => s is LogSeverity.Error or LogSeverity.Exception, 50).Select(e => e.Message).ToList(),
+            errors = ErrorsSince(since),
         };
     }
 
@@ -1371,7 +1383,7 @@ public static partial class CliEditorCommands
         {
             package = operation.InstalledName ?? name,
             warnings = operation.Warnings,
-            errors = LogHistory.Since(since, s => s is LogSeverity.Error or LogSeverity.Exception, 50).Select(e => e.Message).ToList(),
+            errors = ErrorsSince(since),
         };
     }
 
