@@ -1122,6 +1122,38 @@ public sealed partial class LightingTests : IDisposable
         Assert.Equal(1, Stats.ShadowCopiesMade);
     }
 
+    [Theory]
+    [InlineData(false, RenderableFlags.None)]
+    [InlineData(false, RenderableFlags.Static)]
+    [InlineData(true, RenderableFlags.None)]
+    [InlineData(true, RenderableFlags.Static)]
+    public void AShadowsOnlyCaster_FollowsItsMaterialsShadowCasting(bool gpuCulling, RenderableFlags flags)
+    {
+        _harness.Options.GpuCulling = gpuCulling;
+        NewWorld();
+        Vector3 albedo = new(0.8f, 0.8f, 0.8f);
+        AddReceiver(albedo);
+        LightDesc light = ShadowSpot();
+        _world.AddLight(light);
+        Material caster = _renderer.CreateMaterial(_renderer.LoadShader(ShaderParser.Parse(CasterSource)));
+        caster.CastShadows = false;
+        _world.Add(new RenderableDesc { Mesh = _quad, Transform = Double4x4.CreateTranslation(new Double3(1, 0.5, 6)) * Double4x4.CreateScale(0.25), Flags = RenderableFlags.CastShadows | RenderableFlags.ShadowsOnly | flags }, [caster]);
+        Float4[] unshadowed = Frame();
+
+        for (int i = 0; i < 2; i++)
+        {
+            caster.CastShadows = true;
+            AssertShadowed(p => Reference.Local(light, p, s_normal, albedo, 0, 0.5f), p => SquareEdge(p, 2, 1, 2), Frame(), 0.6f);
+            caster.CastShadows = false;
+            Assert.Equal(unshadowed, Frame());
+        }
+
+        caster.CastShadows = true;
+        AssertShadowed(p => Reference.Local(light, p, s_normal, albedo, 0, 0.5f), p => SquareEdge(p, 2, 1, 2), Frame(), 0.6f);
+        caster.Dispose();
+        Assert.Equal(unshadowed, Frame());
+    }
+
     // A square only shadows see, from a provider
     private sealed class ShadowItem(GpuMesh mesh, Material material) : RenderProvider
     {

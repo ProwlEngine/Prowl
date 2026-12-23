@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
+using Prowl.Graphite.ShaderDef;
 using Prowl.Vector;
 
 using Xunit;
@@ -284,4 +285,30 @@ public sealed class GpuCullTests
         Assert.True(Red(At(100)));
     }
 
+    // An opaque quad on the left and a transparent one on the right, their shader swapped between one with no pass the
+    // view draws and one with a Forward pass
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AShaderSwappedForOneTheViewDraws_ShowsItsRenderables(bool gpu)
+    {
+        using RendererHarness harness = new(gpuCulling: gpu);
+        string source = RendererHarness.UnlitSource(exposed: false);
+        Shader drawn = harness.Renderer.LoadShader(ShaderParser.Parse(source));
+        Shader undrawn = harness.Renderer.LoadShader(ShaderParser.Parse(source.Replace("\"Forward\"", "\"Undrawn\"")));
+        Material opaque = harness.Renderer.CreateMaterial(undrawn), transparent = harness.Renderer.CreateMaterial(undrawn);
+        transparent.RenderQueue = Shader.TransparentQueue;
+        GpuMesh quad = harness.CreateQuad();
+        harness.World.Add(new RenderableDesc { Mesh = quad, Transform = Double4x4.CreateTranslation(new Double3(-4, 0, 10)) }, [opaque]);
+        harness.World.Add(new RenderableDesc { Mesh = quad, Transform = Double4x4.CreateTranslation(new Double3(4, 0, 10)) }, [transparent]);
+
+        RenderView view = harness.View();
+        for (int swap = 0; swap < 2; swap++)
+        {
+            opaque.Shader = transparent.Shader = undrawn;
+            RendererHarness.AssertAll(default, harness.Frame(view));
+            opaque.Shader = transparent.Shader = drawn;
+            RendererHarness.AssertAll(new Float3(1, 1, 1), harness.Frame(view));
+        }
+    }
 }

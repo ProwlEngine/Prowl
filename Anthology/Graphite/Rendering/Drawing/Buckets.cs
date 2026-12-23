@@ -1672,7 +1672,7 @@ internal sealed class BucketSet
         return false;
     }
 
-    /// <summary>The renderables drawing with a material.</summary>
+    /// <summary>The renderables a change to a material can affect, whether or not a pass draws them now.</summary>
     public IReadOnlyCollection<int> UsersOf(Material material) => _materialUsers.TryGetValue(material, out HashSet<int>? users) ? users : [];
 
     // Every chunk of an object is tested once per view, the first time any pass asks, and the answers are shared. A
@@ -1748,14 +1748,15 @@ internal sealed class BucketSet
         {
             MeshChunk chunk = placement.Chunks[c];
             Material? material = own ?? _world.SliceMaterials[_world.SliceBase[index] + (uint)chunk.SubMesh];
-            if (material == null || material.IsDisposed || material.Draw is not { } draw)
+            if (material == null)
                 continue;
-            if (shadows ? !draw.CastShadows : draw.Transparent)
+            // Tracked before the checks a material change can flip, so the change rebuilds renderables no pass draws yet
+            Track(material, index);
+            if (material.IsDisposed || material.Draw is not { } draw || (shadows ? !draw.CastShadows : draw.Transparent))
                 continue;
             if (!_programs.TryGet(draw, _passes[pass], out ushort program))
                 continue;
 
-            Track(material, index);
             BucketId id = new(pass, program, draw.RenderQueue, placement.Page, placement.SubMeshes[chunk.SubMesh].Topology, mirrored, placement.FirstChunk + (uint)c, own);
             if (!_buckets.TryGetValue(id, out Bucket? bucket))
             {
@@ -1806,7 +1807,6 @@ internal sealed class BucketSet
             if (chunks.Count == 0)
                 continue;
 
-            Track(material, index);
             ItemDraw item = new()
             {
                 Pass = pass,
