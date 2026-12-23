@@ -23,6 +23,7 @@ public sealed class PluginInfo
     {
         public const string EditorOnly = "editorOnly";
         public const string AutoReferenced = "autoReferenced";
+        public const string KeepWholeInNativeAot = "keepWholeInNativeAot";
         public const string AnyPlatform = "anyPlatform";
         public const string Windows = "platWindows";
         public const string Linux = "platLinux";
@@ -47,6 +48,9 @@ public sealed class PluginInfo
     /// <summary>Managed plugins only: whether user assemblies reference it automatically.</summary>
     public bool AutoReferenced { get; init; } = true;
 
+    /// <summary>Managed plugins only: whether a Native AOT build keeps every type in it, even ones no code uses.</summary>
+    public bool KeepWholeInNativeAot { get; init; } = true;
+
     /// <summary>When true the plugin applies to every player platform.</summary>
     public bool AnyPlatform { get; init; } = true;
 
@@ -69,6 +73,7 @@ public sealed class PluginInfo
     internal PluginInfo WithEditorOnly() => new()
     {
         AbsolutePath = AbsolutePath, IsNative = IsNative, EditorOnly = true, AutoReferenced = AutoReferenced,
+        KeepWholeInNativeAot = KeepWholeInNativeAot,
         AnyPlatform = AnyPlatform, Platforms = Platforms, Cpu = Cpu, CpuFromRuntimeFolder = CpuFromRuntimeFolder,
     };
 
@@ -200,6 +205,7 @@ public static class PluginScanner
         // Defaults; overridden by any values stored in the .meta companion.
         bool editorOnly = underEditor;
         bool autoReferenced = true;
+        bool keepWholeInNativeAot = true;
         bool anyPlatform = true;
         var platforms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string cpu = "x64";
@@ -216,6 +222,7 @@ public static class PluginScanner
                 {
                     if (settings.TryGet(PluginInfo.Keys.EditorOnly, out EchoObject? eo)) editorOnly = underEditor || eo.BoolValue;
                     if (settings.TryGet(PluginInfo.Keys.AutoReferenced, out EchoObject? arf)) autoReferenced = arf.BoolValue;
+                    if (settings.TryGet(PluginInfo.Keys.KeepWholeInNativeAot, out EchoObject? kw)) keepWholeInNativeAot = kw.BoolValue;
                     if (settings.TryGet(PluginInfo.Keys.AnyPlatform, out EchoObject? ap)) anyPlatform = ap.BoolValue;
                     if (settings.TryGet(PluginInfo.Keys.Windows, out EchoObject? w) && w.BoolValue) platforms.Add(BuildPlatforms.Windows);
                     if (settings.TryGet(PluginInfo.Keys.Linux, out EchoObject? l) && l.BoolValue) platforms.Add(BuildPlatforms.Linux);
@@ -245,6 +252,7 @@ public static class PluginScanner
             IsNative = isNative,
             EditorOnly = editorOnly,
             AutoReferenced = autoReferenced,
+            KeepWholeInNativeAot = keepWholeInNativeAot,
             AnyPlatform = anyPlatform,
             Platforms = platforms,
             Cpu = cpu,

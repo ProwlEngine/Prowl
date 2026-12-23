@@ -296,6 +296,29 @@ public class PluginTests : EditorTestHarness
         Assert.Equal("arm64", Assert.Single(PluginScanner.ForBuild(PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None), BuildPlatforms.Linux, "x64")).Cpu);
     }
 
+    [Theory]
+    [InlineData("none", true)]
+    [InlineData("default", true)]
+    [InlineData("without the key", true)]
+    [InlineData("off", false)]
+    public void AManagedPluginIsKeptWholeInNativeAotUnlessItsMetaTurnsThatOff(string meta, bool kept)
+    {
+        CopyIntoAssets(typeof(PluginInfo).Assembly.Location, Path.Combine("Plugins", "Managed.dll"));
+        if (meta != "none")
+        {
+            Prowl.Echo.EchoObject settings = new Importers.PluginImporter().DefaultSettings()!;
+            Assert.True(settings[PluginInfo.Keys.KeepWholeInNativeAot].BoolValue);
+            if (meta == "without the key") settings.Remove(PluginInfo.Keys.KeepWholeInNativeAot);
+            if (meta == "off") settings[PluginInfo.Keys.KeepWholeInNativeAot] = new Prowl.Echo.EchoObject(false);
+            MetaFile.Write(MetaFile.GetMetaPath(AssetAbsolutePath("Plugins/Managed.dll")), MetaFile.CreateNew("PluginImporter", 1, settings));
+        }
+
+        PluginInfo plugin = Assert.Single(PluginScanner.ScanAll(Project, Prowl.Editor.Packages.EditorOnlyPackages.None));
+
+        Assert.True(plugin.IsManaged);
+        Assert.Equal(kept, plugin.KeepWholeInNativeAot);
+    }
+
     private PluginInfo ScanNative(string folder, string meta)
     {
         string dir = Path.Combine(Project.AssetsPath, "Plugins", folder);

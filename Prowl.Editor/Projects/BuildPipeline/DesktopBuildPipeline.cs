@@ -899,12 +899,11 @@ public class DesktopBuildPipeline : BuildPipeline
         references.AddRange(gameAssemblies.Select(a => new AssemblyRef(a.Name, a.DllPath)));
 
         // A package's library has to be there to be compiled or trimmed. The engine's own are found beside Prowl.Runtime.dll.
-        List<AssemblyRef> plugins = [];
+        List<PluginInfo> plugins = [];
         if (desktopProfile.PublishAot || desktopProfile.PublishTrimmed)
             plugins.AddRange(PluginScanner.ChooseManaged(PluginScanner.ScanAll(project, _editorOnly).Where(p => p.AppliesToBuild(PlatformOf(desktopProfile.Target)))).Chosen
-                .Where(p => !File.Exists(Path.Combine(engineDir, p.Identity + ".dll")))
-                .Select(p => new AssemblyRef(p.Identity, p.AbsolutePath)));
-        references.AddRange(plugins);
+                .Where(p => !File.Exists(Path.Combine(engineDir, p.Identity + ".dll"))));
+        references.AddRange(plugins.Select(p => new AssemblyRef(p.Identity, p.AbsolutePath)));
 
         // Everything the engine reaches through reflection (serialized types, components, volume settings)
         // is rooted whole.
@@ -917,7 +916,7 @@ public class DesktopBuildPipeline : BuildPipeline
             trimmerRoots.AddRange(["Prowl.Runtime", "Echo", PlayerAssembly]);
             trimmerRoots.AddRange(gameAssemblies.Select(a => a.Name));
             // The AOT compiler looks a root up by file name, and one it cannot find fails the build.
-            trimmerRoots.AddRange(plugins.Where(p => Path.GetFileNameWithoutExtension(p.HintPath).Equals(p.Name, StringComparison.OrdinalIgnoreCase)).Select(p => p.Name));
+            trimmerRoots.AddRange(plugins.Where(p => p.KeepWholeInNativeAot && Path.GetFileNameWithoutExtension(p.AbsolutePath).Equals(p.Identity, StringComparison.OrdinalIgnoreCase)).Select(p => p.Identity));
         }
 
         var spec = new MSBuildProjectSpec

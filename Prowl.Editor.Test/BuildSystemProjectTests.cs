@@ -30,6 +30,7 @@ namespace Prowl.Editor.Test;
 public class BuildSystemProjectTests : EditorTestHarness
 {
     private readonly string _previousTarget;
+    private readonly bool _previousAot;
 
     public BuildSystemProjectTests()
     {
@@ -37,16 +38,18 @@ public class BuildSystemProjectTests : EditorTestHarness
         EditorRegistries.OnProjectOpened();
 
         _previousTarget = Profile().SelectedTargetId;
+        _previousAot = Profile().PublishAot;
     }
 
     /// <summary>
-    /// Build profiles are shared editor state that survives a project being reopened, so a test picking
-    /// a target has to put it back. Leaving Linux selected makes every later build in the run produce a
+    /// Build profiles are shared editor state that survives a project being reopened, so a test changing
+    /// one has to put it back. Leaving Linux selected makes every later build in the run produce a
     /// Linux player and fail on the executable name.
     /// </summary>
     public override void Dispose()
     {
         Profile().SelectedTargetId = _previousTarget;
+        Profile().PublishAot = _previousAot;
         base.Dispose();
     }
 
@@ -807,20 +810,18 @@ public class BuildSystemProjectTests : EditorTestHarness
         scene.Add(go);
         Guid sceneGuid = CreateSceneAsset(scene, "Main.scene");
 
-        DesktopBuildProfile profile = Profile();
-        bool wasAot = profile.PublishAot;
-        profile.PublishAot = true;
+        Profile().PublishAot = true;
         string? output = null;
         try
         {
             output = RunBuild(sceneGuid);
             string stdout = RunPlayerHeadless(output, frames: 5);
+            TestContext.Current.TestOutputHelper?.WriteLine(stdout);
             Assert.Contains("PROWL_AOT_PLUGIN|data=7", stdout);
             Assert.Contains("PROWL_AOT_PLUGIN|component=5", stdout);
         }
         finally
         {
-            profile.PublishAot = wasAot;
             if (output != null) TryDeleteDir(output);
         }
     }
@@ -1052,6 +1053,24 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         Assert.DoesNotContain("ApplicationIcon", csproj);
         Assert.DoesNotContain("prowl-icon.rgba", csproj);
+    }
+
+    [Fact]
+    public void NativeAotPlayerProject_KeepsAPluginWholeUnlessItsSettingIsOff()
+    {
+        CopyIntoAssets(CompileLibrary("Acme.Kept", "public class Kept { }"), Path.Combine("Plugins", "Acme.Kept.dll"));
+        CopyIntoAssets(CompileLibrary("Acme.Trimmed", "public class Trimmed { }"), Path.Combine("Plugins", "Acme.Trimmed.dll"));
+        EchoObject settings = new PluginImporter().DefaultSettings()!;
+        settings[PluginInfo.Keys.KeepWholeInNativeAot] = new EchoObject(false);
+        MetaFile.Write(MetaFile.GetMetaPath(AssetAbsolutePath("Plugins/Acme.Trimmed.dll")), MetaFile.CreateNew("PluginImporter", 1, settings));
+
+        Profile().PublishAot = true;
+        string csproj = PlayerCsprojFor(BuiltInTargets.WindowsX64);
+
+        Assert.Contains("<TrimmerRootAssembly Include=\"Acme.Kept\" />", csproj);
+        Assert.DoesNotContain("<TrimmerRootAssembly Include=\"Acme.Trimmed\" />", csproj);
+        // Game code can still use it.
+        Assert.Contains("<Reference Include=\"Acme.Trimmed\">", csproj);
     }
 
     [Fact]

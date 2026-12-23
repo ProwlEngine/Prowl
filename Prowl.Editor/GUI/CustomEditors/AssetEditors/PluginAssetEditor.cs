@@ -72,6 +72,10 @@ public class PluginAssetEditor : ImportSettingsEditor
             Origami.Checkbox(paper, $"{id}_auto", Bool(s, PluginInfo.Keys.AutoReferenced),
                     v => s[PluginInfo.Keys.AutoReferenced] = new EchoObject(v))
                 .LabelRight("Auto Referenced").Show();
+
+            Origami.Checkbox(paper, $"{id}_aot", Bool(s, PluginInfo.Keys.KeepWholeInNativeAot),
+                    v => s[PluginInfo.Keys.KeepWholeInNativeAot] = new EchoObject(v))
+                .LabelRight("Keep Whole in Native AOT").Show();
         }
 
         paper.Box($"{id}_sp2").Height(6);
