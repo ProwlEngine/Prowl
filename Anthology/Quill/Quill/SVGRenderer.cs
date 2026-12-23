@@ -31,6 +31,7 @@ public static class SVGRenderer
     public static void DrawToCanvas(Canvas canvas, Float2 position, SvgElement svgElement)
     {
         List<SvgElement> elements = svgElement.Flatten();
+        canvas.SaveState();
 
         for (int i = 0; i < elements.Count; i++)
         {
@@ -53,6 +54,8 @@ public static class SVGRenderer
             else if (element is SvgPolygonElement polygonElement)
                 DrawPolygon(canvas, position, polygonElement);
         }
+
+        canvas.RestoreState();
         Debug = false;
     }
 
@@ -109,7 +112,15 @@ public static class SVGRenderer
             Float2 currentPoint = i == 0 ? position : canvas.CurrentPoint;
             Float2 offset = cmd.Relative ? currentPoint : position;
 
-            Float2 cp = ReflectPoint(canvas.CurrentPoint, lastControlPoint);
+            // A smooth curve only mirrors the control point of a curve of its own kind right before it.
+            DrawType previous = i == 0 ? DrawType.MoveTo : element.DrawCommands[i - 1].Type;
+            bool mirrors = cmd.Type switch
+            {
+                DrawType.SmoothCubicCurveTo => previous is DrawType.CubicCurveTo or DrawType.SmoothCubicCurveTo,
+                DrawType.SmoothQuadraticCurveTo => previous is DrawType.QuadraticCurveTo or DrawType.SmoothQuadraticCurveTo,
+                _ => false,
+            };
+            Float2 cp = mirrors ? ReflectPoint(canvas.CurrentPoint, lastControlPoint) : canvas.CurrentPoint;
             if (Debug)
                 Console.WriteLine($"[{i}]{offset} cmd:{cmd}");
 
@@ -133,7 +144,7 @@ public static class SVGRenderer
                     break;
                 case DrawType.SmoothQuadraticCurveTo:
                     canvas.QuadraticCurveTo(cp.X, cp.Y, offset.X + cmd.Param[0], offset.Y + cmd.Param[1]);
-                    lastControlPoint = new Float2(offset.X + cmd.Param[0], offset.Y + cmd.Param[1]);
+                    lastControlPoint = cp;
                     break;
                 case DrawType.CubicCurveTo:
                     canvas.BezierCurveTo(offset.X + cmd.Param[0], offset.Y + cmd.Param[1], offset.X + cmd.Param[2], offset.Y + cmd.Param[3], offset.X + cmd.Param[4], offset.Y + cmd.Param[5]);
@@ -162,16 +173,13 @@ public static class SVGRenderer
     {
         Float2 pos = position + new Float2(element.Cx, element.Cy);
 
+        canvas.Circle(pos.X, pos.Y, element.R);
+
         if (element.FillType != SvgElement.ColorType.none)
-        {
-            canvas.CircleFilled(pos.X, pos.Y, element.R, element.Fill);
-            canvas.FillComplexAA();
-        }
-        else
-        {
-            canvas.Circle(pos.X, pos.Y, element.R);
+            canvas.Fill();
+
+        if (element.StrokeType != SvgElement.ColorType.none)
             canvas.Stroke();
-        }
     }
 
     static void DrawRect(Canvas canvas, Float2 position, SvgRectElement element)
