@@ -15,7 +15,7 @@ public sealed class GpuCullTests
     private const int Size = RendererHarness.Size;
 
     // A two unit square of one colour at a depth of its own, so each level's surface is told apart
-    private static GpuMesh Quad(RendererHarness harness, Float4 color, float z, int split = 1)
+    private static GpuMesh Quad(RendererHarness harness, Float4 color, float z, int split = 1, params SubMesh[] subMeshes)
     {
         List<Float3> positions = new();
         List<Float4> colors = new();
@@ -40,6 +40,7 @@ public sealed class GpuCullTests
                 new VertexStream { Semantic = VertexSemantic.Color, Format = VertexElementFormat.Float4, Data = MemoryMarshal.AsBytes(colors.ToArray().AsSpan()).ToArray() },
             ],
             Indices = indices.ToArray(),
+            SubMeshes = subMeshes,
         });
     }
 
@@ -90,15 +91,20 @@ public sealed class GpuCullTests
         return frames;
     }
 
+    private static void AssertSame(List<Float4[]> expected, List<Float4[]> actual)
+    {
+        for (int f = 0; f < expected.Count; f++)
+        {
+            for (int i = 0; i < Size * Size; i++)
+                Assert.True(expected[f][i] == actual[f][i], $"frame {f} pixel {i % Size},{i / Size}: expected {expected[f][i]} actual {actual[f][i]}");
+        }
+    }
+
     [Fact]
     public void TheGpuCull_DrawsWhatTheCpuCullDraws_FadesIncluded()
     {
         List<Float4[]> cpu = Render(gpu: false), gpu = Render(gpu: true);
-        for (int f = 0; f < cpu.Count; f++)
-        {
-            for (int i = 0; i < Size * Size; i++)
-                Assert.True(cpu[f][i] == gpu[f][i], $"frame {f} pixel {i % Size},{i / Size}: cpu {cpu[f][i]} gpu {gpu[f][i]}");
-        }
+        AssertSame(cpu, gpu);
 
         // The scene is not empty and differs between the frames, so the comparison means something
         Assert.Contains(cpu[0], p => p.X > 0.5f && p.Y < 0.5f);
@@ -135,6 +141,150 @@ public sealed class GpuCullTests
         Float4[] after = harness.Frame(view);
         RendererHarness.AssertAll(new Float3(1, 0, 0), after, Left);
         RendererHarness.AssertAll(remove ? default : new Float3(0, 1, 0), after, Right);
+    }
+
+    // Adds its colour to what is drawn, so a surface drawn twice is twice as bright
+    private const string Additive = """
+        Shader "Test/Additive"
+        {
+            Pass
+            {
+                Tags { "LightMode" = "Extra" }
+                Cull Off
+                ZWrite Off
+                Blend One One
+                GLSLPROGRAM
+                Vertex
+                {
+                    #include "Graphite/Vertex.glsl"
+                    void main() { gl_Position = Graphite_ObjectToClip(vertexPosition); }
+                }
+                Fragment
+                {
+                    layout(location = 0) out vec4 outColor;
+                    void main() { outColor = vec4(0.0, 0.0, 0.25, 0.0); }
+                }
+                ENDGLSL
+            }
+        }
+        """;
+
+    // A quad on the left with the extra pass alone, and one on the right whose first submesh is opaque red and whose
+    // second is transparent with the extra pass alone
+    private static void AddExtraPassQuads(RendererHarness harness)
+    {
+        Shader additive = harness.Renderer.LoadShader(ShaderParser.Parse(Additive));
+        Material extra = harness.Renderer.CreateMaterial(additive), transparentExtra = harness.Renderer.CreateMaterial(additive);
+        transparentExtra.RenderQueue = Shader.TransparentQueue;
+        Material red = harness.Renderer.CreateMaterial(harness.Renderer.LoadShader(ShaderParser.Parse(RendererHarness.UnlitSource(exposed: false))));
+        red.SetColor("_Color", new Float4(1, 0, 0, 1));
+        SubMesh whole = new() { IndexStart = 0, IndexCount = 6, Topology = PrimitiveTopology.TriangleList };
+        harness.World.Add(new RenderableDesc { Mesh = Quad(harness, default, 0), Transform = Double4x4.CreateTranslation(new Double3(-2, 0, 10)) }, [extra]);
+        harness.World.Add(new RenderableDesc { Mesh = Quad(harness, default, 0, 1, whole, whole), Transform = Double4x4.CreateTranslation(new Double3(2, 0, 10)) }, [red, transparentExtra]);
+    }
+
+    private static DrawPassFeature ExtraPass() => new(new PassType("Extra"), RenderSlot.AfterOpaques);
+
+    // The first frame draws without the extra pass, the others with it. An earlier view never draws it, in a half of the
+    // picture of its own.
+    private static List<Float4[]> RenderExtraPass(bool gpu, bool earlierView)
+    {
+        using RendererHarness harness = new(gpuCulling: gpu);
+        AddExtraPassQuads(harness);
+        RenderView view = harness.View(1);
+        RenderView[] views = [view];
+        if (earlierView)
+        {
+            RenderView earlier = harness.View(2);
+            earlier.Order = -1;
+            earlier.Viewport = new Float4(0, 0, 1, 0.5f);
+            view.Viewport = new Float4(0, 0.5f, 1, 0.5f);
+            views = [earlier, view];
+        }
+        List<Float4[]> frames = [harness.Frame(views)];
+        view.Features = new ExtensionSet<RenderFeature> { ExtraPass() };
+        frames.Add(harness.Frame(views));
+        frames.Add(harness.Frame(views));
+        return frames;
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void APassFirstDrawnAfterItsRenderablesWereAdded_DrawsEachOnce(bool earlierView)
+    {
+        List<Float4[]> cpu = RenderExtraPass(gpu: false, earlierView), gpu = RenderExtraPass(gpu: true, earlierView);
+        AssertSame(cpu, gpu);
+
+        // Both quads are there and take the extra pass, so the comparison means something
+        Assert.Contains(cpu[1], p => p.X == 0 && p.Z > 0);
+        Assert.Contains(cpu[1], p => p.X > 0.5f && p.Z > 0);
+        Assert.DoesNotContain(cpu[0], p => p.Z > 0);
+    }
+
+    // Would draw the extra pass, but is never active
+    private sealed class InactiveExtraPass() : RenderFeature(RenderSlot.AfterOpaques, passes: [new PassType("Extra")])
+    {
+        public override bool IsActive(in FeatureView view) => false;
+        public override void Setup(FeatureBuilder builder, in FeatureView view) { }
+        public override void Render(FeatureContext context) { }
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void APassNoViewSelects_IsNotBucketed_AndLeavesItsRenderablesOnTheGpu(bool worldFeature)
+    {
+        using RendererHarness harness = new();
+        AddExtraPassQuads(harness);
+        RenderView view = harness.View();
+        view.Features = new ExtensionSet<RenderFeature>();
+        ExtensionSet<RenderFeature> features = worldFeature ? harness.World.Features : view.Features;
+
+        // The buckets, the transparent items, and the renderables the CPU culled for the opaque pass
+        (int Buckets, int Transparent, int OnCpu) Counts()
+        {
+            harness.Frame(view);
+            CameraFrame camera = harness.Renderer.Frame.Camera(view)!;
+            Assert.NotNull(camera.Forward.Gpu);
+            return (camera.World.Buckets.BucketCount, camera.World.Buckets.TransparentCount, camera.Forward.InstanceCount);
+        }
+
+        (int Buckets, int Transparent, int OnCpu) unselected = Counts();
+        Assert.Equal((0, 0), (unselected.Transparent, unselected.OnCpu));
+
+        features.Add(new DrawPassFeature(new PassType("Extra"), RenderSlot.AfterOpaques, runsOn: ViewKinds.SceneView));
+        Assert.Equal(unselected, Counts());
+        features.Add(new InactiveExtraPass());
+        Assert.Equal(unselected, Counts());
+
+        // Once the view selects the pass every count rises, so the comparison means something
+        features.Add(ExtraPass());
+        (int Buckets, int Transparent, int OnCpu) selected = Counts();
+        Assert.True(selected.Buckets > unselected.Buckets);
+        Assert.Equal((1, 1), (selected.Transparent, selected.OnCpu));
+    }
+
+    // Bakes a probe, which is captured before the views and draws no extra pass, in the frame the pass first draws
+    private static byte[][] BakeExtraPass(bool gpu, bool worldFeature)
+    {
+        using RendererHarness harness = new(gpuCulling: gpu);
+        AddExtraPassQuads(harness);
+        RenderView view = harness.View();
+        view.Features = new ExtensionSet<RenderFeature>();
+        (worldFeature ? harness.World.Features : view.Features).Add(ExtraPass());
+        BakedReflectionProbe? baked = null;
+        harness.World.BakeReflectionProbe(harness.World.AddReflectionProbe(new ReflectionProbeDesc { Resolution = 16 }), result => baked = result);
+        for (int i = 0; i < 12 && baked == null; i++)
+            harness.Frame(view);
+        Assert.NotNull(baked);
+        return baked.Faces;
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void AProbeBakedAsAPassFirstDraws_HasWhatTheCpuCullDraws(bool worldFeature)
+    {
+        byte[][] cpu = BakeExtraPass(gpu: false, worldFeature), gpu = BakeExtraPass(gpu: true, worldFeature);
+        Assert.Equal(cpu, gpu);
+
+        // A half float texel with red and no green is the opaque submesh, not the sky, so the comparison means something
+        Assert.Contains(cpu, face => Array.Exists(MemoryMarshal.Cast<byte, ulong>(face).ToArray(), texel => (texel & 0xFFFF) != 0 && (texel >> 16 & 0xFFFF) == 0));
     }
 
     // A red quad behind a white wall that covers the view, then the wall moved out of view. Returns each frame's picture
@@ -182,11 +332,7 @@ public sealed class GpuCullTests
     public void OcclusionCulling_SkipsWhatIsHidden_AndDrawsItTheFrameItShows()
     {
         List<(Float4[] Picture, bool RedInView)> culled = RenderBehindWall(occlusion: true), all = RenderBehindWall(occlusion: false);
-        for (int f = 0; f < all.Count; f++)
-        {
-            for (int i = 0; i < Size * Size; i++)
-                Assert.True(all[f].Picture[i] == culled[f].Picture[i], $"frame {f} pixel {i % Size},{i / Size}: without {all[f].Picture[i]} with {culled[f].Picture[i]}");
-        }
+        AssertSame(all.ConvertAll(frame => frame.Picture), culled.ConvertAll(frame => frame.Picture));
 
         // Hidden once the wall's depth is known, back in view the frame the wall leaves
         Assert.False(culled[1].RedInView);
@@ -225,11 +371,7 @@ public sealed class GpuCullTests
     public void OcclusionCulling_OfAMeshOfSeveralChunks_DrawsWhatTheUnculledViewDraws()
     {
         List<Float4[]> culled = RenderChunkBehindWall(occlusion: true), all = RenderChunkBehindWall(occlusion: false);
-        for (int f = 0; f < all.Count; f++)
-        {
-            for (int i = 0; i < Size * Size; i++)
-                Assert.True(all[f][i] == culled[f][i], $"frame {f} pixel {i % Size},{i / Size}: without {all[f][i]} with {culled[f][i]}");
-        }
+        AssertSame(all, culled);
 
         // The wall hides the lower part, which shows the frame the wall leaves
         Assert.Contains(culled[2], p => p.X > 0.5f && p.Y > 0.5f);

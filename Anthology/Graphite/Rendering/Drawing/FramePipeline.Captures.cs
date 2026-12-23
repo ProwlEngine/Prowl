@@ -27,7 +27,7 @@ internal sealed partial class FramePipeline
         world.SkyProgram = program;
     }
 
-    private void CaptureSky(WorldFrame world, in FrameTime time)
+    private void CaptureSky(WorldFrame world)
     {
         WorldReflections reflections = world.World.Reflections;
         world.SkyCamera ??= Capturing();
@@ -52,7 +52,7 @@ internal sealed partial class FramePipeline
         for (int face = 0; face < 6; face++)
             capture.Layers[face] = new ViewLayer { View = WorldReflections.FaceView(face), Projection = WorldReflections.FaceProjection };
         world.SkyCamera.CaptureCube = scratch.AllTexture;
-        Draw(world.SkyCamera, capture, [], world, time);
+        PlanView(world.SkyCamera, capture, [], world);
         Fill(world, reflections.Sky!, scratch, null, reflections.SkyAmbient);
     }
 
@@ -71,7 +71,7 @@ internal sealed partial class FramePipeline
         _planned.Add(new PlannedInstance(PlannedKind.Fill, world, fill, $"Capture fill {_planned.Count}"));
     }
 
-    private void CaptureProbe(WorldFrame world, ProbeCapture work, in FrameTime time)
+    private void CaptureProbe(WorldFrame world, ProbeCapture work)
     {
         WorldReflections reflections = world.World.Reflections;
         ReflectionProbeDesc probe = reflections.Probe(work.Index);
@@ -101,7 +101,7 @@ internal sealed partial class FramePipeline
             for (int face = 0; face < 6; face++)
                 capture.Layers[face] = new ViewLayer { View = WorldReflections.FaceView(face), Projection = projection, Position = probe.Position };
             camera.CaptureCube = scratch.AllTexture;
-            Draw(camera, capture, [], world, time);
+            PlanView(camera, capture, [], world);
         }
         else if (faces == 1)
         {
@@ -121,7 +121,7 @@ internal sealed partial class FramePipeline
             };
             capture.Layers[0] = new ViewLayer { View = WorldReflections.FaceView(work.FirstFace), Projection = projection, Position = probe.Position };
             camera.CaptureCube = scratch.FaceTextures[work.FirstFace];
-            Draw(camera, capture, [], world, time);
+            PlanView(camera, capture, [], world);
         }
 
         if (work.Prefilter)
