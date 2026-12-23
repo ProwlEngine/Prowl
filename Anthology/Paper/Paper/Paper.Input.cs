@@ -394,9 +394,7 @@ public partial class Paper
 
             // If this press falls inside the armed window near the last click, it completes a
             // double-click. Flag it and disarm now so the matching release does not re-arm.
-            if (justPressed && _time < _pointerLastClickTime[i] &&
-                Math.Abs(PointerPos.X - _pointerLastClickPos[i].X) <= SystemInformation.DoubleClickDistance.X &&
-                Math.Abs(PointerPos.Y - _pointerLastClickPos[i].Y) <= SystemInformation.DoubleClickDistance.Y)
+            if (justPressed && IsInDoubleClickWindow(i))
             {
                 _pointerDoubleClickConsumed[i] = true;
                 _pointerLastClickTime[i] = 0.0f;
@@ -692,8 +690,15 @@ public partial class Paper
 
     /// <summary> Checks whether the specified mouse button was double-clicked within the time and distance thresholds. </summary>
     public bool IsPointerDoubleClick(PaperMouseBtn btn) =>
-        IsPointerPressed(btn) && _time < _pointerLastClickTime[(int)btn] &&
-        Float2.LengthSquared(PointerPos - _pointerLastClickPos[(int)btn]) < 2; // squared distance threshold of 2 pixels
+        IsPointerPressed(btn) && IsInDoubleClickWindow((int)btn);
+
+    // Whether the pointer is close enough to the last click, in time and distance, for a press to pair with it.
+    private bool IsInDoubleClickWindow(int button)
+    {
+        Float2 moved = PointerPos - _pointerLastClickPos[button];
+        Int2 allowed = SystemInformation.DoubleClickDistance;
+        return _time < _pointerLastClickTime[button] && Math.Abs(moved.X) <= allowed.X && Math.Abs(moved.Y) <= allowed.Y;
+    }
 
     /// <summary>
     /// Gets the position where a mouse button was clicked.
