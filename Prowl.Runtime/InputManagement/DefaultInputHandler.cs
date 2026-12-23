@@ -35,6 +35,10 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
             .Select(k => new KeyScancodes(k, ToScancodes(k)))
             .Where(k => k.Primary != Scancode.ScancodeUnknown)
     ];
+    private static readonly Dictionary<Scancode, KeyCode> s_keyByScancode = s_keys
+        .SelectMany(k => new[] { (Scancode: k.Primary, k.Key), (Scancode: k.Alternate, k.Key) })
+        .Where(p => p.Scancode != Scancode.ScancodeUnknown)
+        .ToDictionary(p => p.Scancode, p => p.Key);
     private static readonly MouseButton[] s_mouseButtons = [.. Enum.GetValues<MouseButton>().Where(b => b != MouseButton.Unknown)];
 
     // A key and the physical keys that press it. Most keys have one; the alternate is ScancodeUnknown when unused.
@@ -97,10 +101,8 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
     // The confine rect last handed to SDL, or null when none is set.
     private IntRect? _appliedConfineRect;
 
-    private Dictionary<KeyCode, bool> _wasKeyPressed = [];
-    private Dictionary<KeyCode, bool> _isKeyPressed = [];
-    private Dictionary<MouseButton, bool> _wasMousePressed = [];
-    private Dictionary<MouseButton, bool> _isMousePressed = [];
+    private readonly PressStates<KeyCode> _keys = new();
+    private readonly PressStates<MouseButton> _buttons = new();
 
     private Queue<char> _pressedChars = new();
 
@@ -112,7 +114,7 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
     public event Action<KeyCode, bool> OnKeyEvent;
     public event Action<MouseButton, float, float, bool, bool> OnMouseEvent;
 
-    public bool IsAnyKeyDown => _isKeyPressed.ContainsValue(true);
+    public bool IsAnyKeyDown => _keys.AnyHeld;
 
     /// <summary>Creates the handler for the window that <paramref name="context"/> belongs to.</summary>
     /// <param name="context">The window's Silk input context, which supplies the keyboard and the cursor.</param>
@@ -138,7 +140,7 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
 
     /// <summary>
     /// Takes the input SDL reports only through events, as they are pumped: precise wheel movement, which Silk rounds
-    /// to whole notches.
+    /// to whole notches, and each key and button press, which may be released again before the next sample.
     /// </summary>
     /// <param name="sdlEvent">The event SDL is pushing.</param>
     internal void HandleEvent(Event* sdlEvent)
@@ -148,6 +150,17 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
             // SDL's X is positive to the right, but ours is positive to the left. That's GLFW's convention, which the
             // engine used before SDL and callers still expect.
             _wheel += new Float2(-sdlEvent->Wheel.PreciseX, sdlEvent->Wheel.PreciseY);
+        }
+        else if (sdlEvent->Type == (uint)EventType.Keydown && sdlEvent->Key.WindowID == _windowId && sdlEvent->Key.Repeat == 0)
+        {
+            if (s_keyByScancode.TryGetValue(sdlEvent->Key.Keysym.Scancode, out KeyCode key))
+                _keys.AddPress(key);
+        }
+        else if (sdlEvent->Type == (uint)EventType.Mousebuttondown && sdlEvent->Button.WindowID == _windowId)
+        {
+            foreach (MouseButton button in s_mouseButtons)
+                if (ToSdlButton(button) == sdlEvent->Button.Button)
+                    _buttons.AddPress(button);
         }
     }
 
@@ -179,9 +192,9 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
         _currentMousePos = _relative ? _currentMousePos + new Int2(dx, dy) : SampleCursorPosition();
         if (!_prevMousePos.Equals(_currentMousePos))
         {
-            MouseButton held = Down(_isMousePressed, MouseButton.Left) ? MouseButton.Left
-                : Down(_isMousePressed, MouseButton.Right) ? MouseButton.Right
-                : Down(_isMousePressed, MouseButton.Middle) ? MouseButton.Middle
+            MouseButton held = _buttons.IsHeld(MouseButton.Left) ? MouseButton.Left
+                : _buttons.IsHeld(MouseButton.Right) ? MouseButton.Right
+                : _buttons.IsHeld(MouseButton.Middle) ? MouseButton.Middle
                 : MouseButton.Unknown;
             OnMouseEvent?.Invoke(held, MousePosition.X, MousePosition.Y, false, true);
         }
@@ -225,26 +238,20 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
         foreach (KeyScancodes entry in s_keys)
         {
             KeyCode key = entry.Key;
-            bool was = _isKeyPressed.GetValueOrDefault(key);
-            bool now = IsScancodeDown(keyState, numKeys, entry.Primary) || IsScancodeDown(keyState, numKeys, entry.Alternate);
+            bool held = IsScancodeDown(keyState, numKeys, entry.Primary) || IsScancodeDown(keyState, numKeys, entry.Alternate);
 
-            _wasKeyPressed[key] = was;
-            _isKeyPressed[key] = now;
-            if (was != now)
-                OnKeyEvent?.Invoke(key, now);
+            if (_keys.Update(key, held))
+                OnKeyEvent?.Invoke(key, _keys.IsHeld(key));
         }
 
         // SDL's own button state, rather than Silk's, which can leave a button stuck down if it misses a release.
         uint buttons = _sdl.GetMouseState(null, null);
         foreach (MouseButton button in s_mouseButtons)
         {
-            bool was = _isMousePressed.GetValueOrDefault(button);
-            bool now = (buttons & (1u << (ToSdlButton(button) - 1))) != 0;
+            bool held = (buttons & (1u << (ToSdlButton(button) - 1))) != 0;
 
-            _wasMousePressed[button] = was;
-            _isMousePressed[button] = now;
-            if (was != now)
-                OnMouseEvent?.Invoke(button, MousePosition.X, MousePosition.Y, now, false);
+            if (_buttons.Update(button, held))
+                OnMouseEvent?.Invoke(button, MousePosition.X, MousePosition.Y, _buttons.IsHeld(button), false);
         }
 
         _gamepads.Update();
@@ -340,22 +347,17 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
 
     public string InputString => _inputString;
 
-    // TryGetValue (not the indexer) so an unmapped key/button - e.g. KeyCode.Unknown, which isn't in
-    // the dictionaries - returns false instead of throwing KeyNotFoundException.
-    private static bool Down(Dictionary<KeyCode, bool> map, KeyCode key) => map.TryGetValue(key, out bool v) && v;
-    private static bool Down(Dictionary<MouseButton, bool> map, MouseButton btn) => map.TryGetValue(btn, out bool v) && v;
+    public bool GetKey(KeyCode key) => _keys.IsHeld(key);
 
-    public bool GetKey(KeyCode key) => Down(_isKeyPressed, key);
+    public bool GetKeyDown(KeyCode key) => _keys.IsDown(key);
 
-    public bool GetKeyDown(KeyCode key) => Down(_isKeyPressed, key) && !Down(_wasKeyPressed, key);
+    public bool GetKeyUp(KeyCode key) => _keys.IsUp(key);
 
-    public bool GetKeyUp(KeyCode key) => !Down(_isKeyPressed, key) && Down(_wasKeyPressed, key);
+    public bool GetMouseButton(int button) => _buttons.IsHeld((MouseButton)button);
 
-    public bool GetMouseButton(int button) => Down(_isMousePressed, (MouseButton)button);
+    public bool GetMouseButtonDown(int button) => _buttons.IsDown((MouseButton)button);
 
-    public bool GetMouseButtonDown(int button) => Down(_isMousePressed, (MouseButton)button) && !Down(_wasMousePressed, (MouseButton)button);
-
-    public bool GetMouseButtonUp(int button) => !Down(_isMousePressed, (MouseButton)button) && Down(_wasMousePressed, (MouseButton)button);
+    public bool GetMouseButtonUp(int button) => _buttons.IsUp((MouseButton)button);
 
     public void ApplyCursorState(bool visible, CursorLockMode mode)
     {
@@ -461,4 +463,69 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
         _gamepads.Dispose();
         Context.Dispose();
     }
+}
+
+/// <summary>
+/// The pressed state of a set of keys or buttons, sampled once per frame. Presses reported between samples are kept,
+/// so one that was already released still reads as down for a frame. Unknown inputs read as released.
+/// </summary>
+internal sealed class PressStates<T> where T : notnull
+{
+    // Enough for a double click, without playing out a long backlog after a slow frame.
+    private const int MaxPendingPresses = 2;
+
+    private struct State
+    {
+        public bool Was, Is;
+        public int PendingPresses;
+    }
+
+    private readonly Dictionary<T, State> _states = [];
+
+    /// <summary>Gets whether anything is held.</summary>
+    public bool AnyHeld
+    {
+        get
+        {
+            foreach (State state in _states.Values)
+                if (state.Is) return true;
+            return false;
+        }
+    }
+
+    /// <summary>Notes a press that happened since the last <see cref="Update"/>.</summary>
+    public void AddPress(T input)
+    {
+        ref State state = ref CollectionsMarshal.GetValueRefOrAddDefault(_states, input, out _);
+        state.PendingPresses = Math.Min(state.PendingPresses + 1, MaxPendingPresses);
+    }
+
+    /// <summary>Moves an input on to the next frame.</summary>
+    /// <param name="input">The key or button.</param>
+    /// <param name="held">Whether it is physically held right now.</param>
+    /// <returns><c>true</c> if the input was pressed or released; otherwise <c>false</c>.</returns>
+    public bool Update(T input, bool held)
+    {
+        ref State state = ref CollectionsMarshal.GetValueRefOrAddDefault(_states, input, out _);
+        state.Was = state.Is;
+
+        if (state.PendingPresses == 0)
+        {
+            state.Is = held;
+        }
+        else
+        {
+            // A press while already down has to be released first, so it waits for the frame after.
+            state.Is = !state.Was;
+            if (state.Is) state.PendingPresses--;
+        }
+
+        return state.Is != state.Was;
+    }
+
+    public bool IsHeld(T input) => _states.TryGetValue(input, out State state) && state.Is;
+
+    public bool IsDown(T input) => _states.TryGetValue(input, out State state) && state.Is && !state.Was;
+
+    public bool IsUp(T input) => _states.TryGetValue(input, out State state) && !state.Is && state.Was;
 }
