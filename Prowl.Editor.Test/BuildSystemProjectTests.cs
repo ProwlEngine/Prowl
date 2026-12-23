@@ -752,6 +752,79 @@ public class BuildSystemProjectTests : EditorTestHarness
         }
     }
 
+    /// <summary>
+    /// A NativeAOT build keeps a plugin's components and data classes whole, though no game code creates them.
+    /// </summary>
+    [Fact]
+    public void NativeAotBuild_LoadsSavedTypesFromAPlugin()
+    {
+        // The plugin is compiled as a script assembly, which can use the engine, then its scripts are removed.
+        WriteAssemblyDefinition("Source", new AssemblyDefinition { Name = "Acme.Saved" });
+        WriteScript("Source/Saved.cs", """
+            using Prowl.Runtime;
+
+            namespace Acme;
+
+            public class SavedData { public int Value; }
+
+            public class SavedComponent : Component
+            {
+                public int Value;
+
+                public override void Start() => System.Console.WriteLine($"PROWL_AOT_PLUGIN|component={Value}");
+            }
+            """);
+        ScriptCompiler.CompileResult library = ScriptCompiler.CompileAll(Project);
+        Assert.True(library.Success, $"Plugin compile failed:\n{library.Errors}\n{library.Output}");
+        CopyIntoAssets(Path.Combine(Project.ScriptAssemblyPath, "Acme.Saved.dll"), Path.Combine("Plugins", "Acme.Saved.dll"));
+        // The AOT compiler finds an assembly by its file name, so this one cannot be kept whole and must not fail the build.
+        CopyIntoAssets(CompileLibrary("Acme.Inside", "public class Inside { }"), Path.Combine("Plugins", "Renamed.dll"));
+        Directory.Delete(AssetAbsolutePath("Source"), true);
+
+        // Declares the data class and never creates one, so nothing but the plugin being kept whole keeps its constructor.
+        WriteScript("PluginDataUser.cs", """
+            using Prowl.Runtime;
+
+            public class PluginDataUser : Component
+            {
+                public Acme.SavedData? Data;
+
+                public override void Start() => System.Console.WriteLine($"PROWL_AOT_PLUGIN|data={Data?.Value ?? -1}");
+            }
+            """);
+        // In the default context so the game assembly finds it, and from memory so the file is not held open.
+        Assembly plugin = System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(File.ReadAllBytes(AssetAbsolutePath("Plugins/Acme.Saved.dll"))));
+        Type userType = CompileGameAssembly().GetType("PluginDataUser")!;
+
+        object data = Activator.CreateInstance(plugin.GetType("Acme.SavedData")!)!;
+        data.GetType().GetField("Value")!.SetValue(data, 7);
+
+        var scene = new Scene(SceneMode.Edit);
+        var go = new GameObject("Plugin");
+        userType.GetField("Data")!.SetValue(go.AddComponent(userType), data);
+        Type componentType = plugin.GetType("Acme.SavedComponent")!;
+        componentType.GetField("Value")!.SetValue(go.AddComponent(componentType), 5);
+        scene.Add(go);
+        Guid sceneGuid = CreateSceneAsset(scene, "Main.scene");
+
+        DesktopBuildProfile profile = Profile();
+        bool wasAot = profile.PublishAot;
+        profile.PublishAot = true;
+        string? output = null;
+        try
+        {
+            output = RunBuild(sceneGuid);
+            string stdout = RunPlayerHeadless(output, frames: 5);
+            Assert.Contains("PROWL_AOT_PLUGIN|data=7", stdout);
+            Assert.Contains("PROWL_AOT_PLUGIN|component=5", stdout);
+        }
+        finally
+        {
+            profile.PublishAot = wasAot;
+            if (output != null) TryDeleteDir(output);
+        }
+    }
+
     // ---------------------------------------------------------------- AssetVariantWiringTests
 
     /// <summary>Applies to everything and records what it was asked to do.</summary>
