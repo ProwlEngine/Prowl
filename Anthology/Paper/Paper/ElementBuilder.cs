@@ -1698,6 +1698,10 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     private static int StepForward(string text, int position) =>
         position + 1 < text.Length && char.IsHighSurrogate(text[position]) && char.IsLowSurrogate(text[position + 1]) ? position + 2 : Maths.Min(text.Length, position + 1);
 
+    // The start of the text, up to a length, without cutting a surrogate pair in half.
+    private static string Truncate(string text, int length) =>
+        text[..(length > 0 && char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];
+
     /// <summary>
     /// Finds the start of the previous word from the current position
     /// </summary>
@@ -1970,7 +1974,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
                                 availableLength += selectionLength;
                             }
                             if (clipText.Length > availableLength)
-                                clipText = clipText.Substring(0, Maths.Max(0, availableLength));
+                                clipText = Truncate(clipText, Maths.Max(0, availableLength));
                         }
 
                         if (!string.IsNullOrEmpty(clipText))
@@ -2343,8 +2347,15 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
             if (settings.CharFilter != null && !settings.CharFilter(e.Character, currentState.Value))
                 return;
 
-            // Check max length
-            if (settings.MaxLength > 0 && currentState.Value.Length >= settings.MaxLength && !currentState.HasSelection)
+            // The second half of a surrogate pair is only typed after its first half
+            int cursor = currentState.CursorPosition;
+            if (char.IsLowSurrogate(e.Character) && (cursor == 0 || !char.IsHighSurrogate(currentState.Value[cursor - 1])))
+                return;
+
+            // Check max length, with room for both halves of a surrogate pair
+            int added = char.IsHighSurrogate(e.Character) ? 2 : 1;
+            int replaced = currentState.HasSelection ? Maths.Abs(currentState.SelectionEnd - currentState.SelectionStart) : 0;
+            if (settings.MaxLength > 0 && currentState.Value.Length - replaced + added > settings.MaxLength)
                 return;
 
             if (currentState.HasSelection) currentState.DeleteSelection();
