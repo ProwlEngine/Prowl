@@ -146,15 +146,43 @@ public partial class Paper
         if (DeltaTime > 0f && frequency > 0f)
         {
             float omega = frequency * Maths.PI * 2f;
-            float a = -omega * omega * (state.pos - target) - 2f * damping * omega * state.vel;
-            state.vel += a * DeltaTime;
-            state.pos += state.vel * DeltaTime;
+            state = StepSpring(state.pos - target, state.vel, omega, damping, DeltaTime);
+            state.pos += target;
             if (MathF.Abs(state.pos - target) <= SettledEpsilon && MathF.Abs(state.vel) <= SettledEpsilon)
                 state = (target, 0f);
         }
 
         SetElementStorage(key, state);
         return state.pos;
+    }
+
+    // Exact solution of a damped spring after dt, so no step is long enough to make it unstable.
+    private static (float offset, float vel) StepSpring(float offset, float vel, float omega, float damping, float dt)
+    {
+        float decay = damping * omega;
+        float spread = 1f - damping * damping;
+        float c, s;
+        if (MathF.Abs(spread) < 1e-4f)
+        {
+            c = MathF.Exp(-decay * dt);
+            s = c * dt;
+        }
+        else if (spread > 0f)
+        {
+            float rate = omega * MathF.Sqrt(spread);
+            float envelope = MathF.Exp(-decay * dt);
+            c = envelope * MathF.Cos(rate * dt);
+            s = envelope * MathF.Sin(rate * dt) / rate;
+        }
+        else
+        {
+            float rate = omega * MathF.Sqrt(-spread);
+            float slow = MathF.Exp((rate - decay) * dt), fast = MathF.Exp((-rate - decay) * dt);
+            c = (slow + fast) * 0.5f;
+            s = (slow - fast) * 0.5f / rate;
+        }
+
+        return (offset * c + (vel + decay * offset) * s, vel * c - (decay * vel + omega * omega * offset) * s);
     }
 
     /// <summary>
