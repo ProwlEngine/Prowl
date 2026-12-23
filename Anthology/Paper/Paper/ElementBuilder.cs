@@ -2148,7 +2148,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
             }
         }
 
-        if (_paper.IsParentFocused && isMultiLine)
+        if (isMultiLine && !settings.ReadOnly && _paper.IsElementFocused(Handle.Data.ID))
         {
             // If a text input field is focused and its a Multi-Line input field, Then Tab navigation is disabled
             // Since we want tab to actually add the tab character
