@@ -95,6 +95,7 @@ public partial class Paper
         float WordSpacing,
         int TabSize,
         FontQuality Quality,
+        bool Ligatures,
         float Scale);
     private TextMetrics Metrics(in ElementData data)
     {
@@ -118,11 +119,12 @@ public partial class Paper
             data.WrapMode,
             data.TextAlignment,
             style.GetFontSize(),
-            style.GetLineHeight(),
-            style.GetLetterSpacing(),
+            style.GetLineHeight() * TextLineHeightScale,
+            style.GetLetterSpacing() + TextLetterSpacing,
             style.GetWordSpacing(),
             style.GetTabSize(),
-            style.GetTextQuality(),
+            TextQuality ?? style.GetTextQuality(),
+            TextLigatures,
             Canvas.FramebufferScale);
     }
 
