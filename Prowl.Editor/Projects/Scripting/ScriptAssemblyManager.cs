@@ -54,6 +54,22 @@ public static class ScriptAssemblyManager
     private static DllImportResolver? s_nativeResolver;
     private static string s_pluginLoadDir = "";
 
+    // Managed plugins load once into their own context, which every script build resolves from, so a script
+    // reload keeps their types. A plugin changed on disk starts a new context, since one holds one build per name.
+    [Prowl.Ember.ReloadIgnore]
+    private static AssemblyLoadContext? s_pluginContext;
+    [Prowl.Ember.ReloadIgnore]
+    private static readonly Dictionary<string, LoadedPlugin> s_loadedPlugins = [with(StringComparer.OrdinalIgnoreCase)];
+    private static readonly Lock s_pluginLock = new();
+
+    // The context a changed plugin replaced, kept until a reload has migrated the live graph off it.
+    [Prowl.Ember.ReloadIgnore]
+    private static AssemblyLoadContext? s_retiredPluginContext;
+    [Prowl.Ember.ReloadIgnore]
+    private static Assembly[] s_retiredPlugins = [];
+
+    private readonly record struct LoadedPlugin(string Path, DateTime Stamp, Assembly Assembly);
+
     static ScriptAssemblyManager()
     {
         RuntimeUtils.AssemblySource = LiveAssemblies;
@@ -108,8 +124,10 @@ public static class ScriptAssemblyManager
             // Sharing a name with a live script assembly without being one means it is a previous build.
             if (live.Contains(asm.GetName().Name ?? string.Empty)) continue;
 
-            // An assembly of a removed package has no live namesake, but its old context may still be pinned.
-            if (!asm.IsDynamic && AssemblyLoadContext.GetLoadContext(asm) is { Name: "ProwlScripts" } context && context != s_scriptContext) continue;
+            // An assembly of a removed package, or a plugin build a change replaced, has no live namesake, but its old context may still be pinned.
+            if (!asm.IsDynamic && AssemblyLoadContext.GetLoadContext(asm) is { } context
+                && ((context.Name == "ProwlScripts" && context != s_scriptContext) || (context.Name == "ProwlPlugins" && context != s_pluginContext)))
+                continue;
 
             yield return asm;
         }
@@ -372,17 +390,6 @@ public static class ScriptAssemblyManager
         s_nativePlugins.Clear();
         s_pluginLoadDir = Path.Combine(project.ScriptAssemblyPath, ".loaded");
 
-        // Managed plugins are still copied into this folder (see ResolveManagedPlugin) to keep their
-        // source unlocked, so clear stale copies from a previous load here now that the script
-        // assemblies no longer use it. Safe: the old context was unloaded before we got here.
-        try
-        {
-            if (Directory.Exists(s_pluginLoadDir))
-                foreach (string f in Directory.EnumerateFiles(s_pluginLoadDir))
-                    try { File.Delete(f); } catch { }
-        }
-        catch { }
-
         // The editor loads every plugin, editor only or not, so it needs no manifest.
         List<PluginInfo> plugins = PluginScanner.ScanAll(project, Packages.EditorOnlyPackages.None);
         // The one of each name the compile takes, so scripts run against what they were compiled against.
@@ -391,29 +398,112 @@ public static class ScriptAssemblyManager
         s_nativePlugins.AddRange(plugins.Where(p => p.IsNative));
 
         s_nativeResolver ??= ResolveNativePlugin;
+
+        RetireChangedPlugins();
+    }
+
+    /// <summary>Starts a fresh plugin context when a loaded plugin was changed, moved or removed.</summary>
+    private static void RetireChangedPlugins()
+    {
+        lock (s_pluginLock)
+        {
+            bool changed = s_loadedPlugins.Any(p => !s_managedPlugins.TryGetValue(p.Key, out string? path)
+                || !string.Equals(path, p.Value.Path, StringComparison.OrdinalIgnoreCase)
+                || !File.Exists(path) || File.GetLastWriteTimeUtc(path) != p.Value.Stamp);
+
+            if (changed)
+            {
+                // A reload that failed left the live scripts on the older retired context, so that one stays the source.
+                if (s_retiredPluginContext == null)
+                {
+                    s_retiredPluginContext = s_pluginContext;
+                    s_retiredPlugins = [.. s_loadedPlugins.Values.Select(p => p.Assembly)];
+                }
+                else
+                {
+                    try { s_pluginContext?.Unload(); } catch { }
+                }
+
+                s_pluginContext = null;
+                s_loadedPlugins.Clear();
+            }
+
+            // Managed plugins are copied here to keep their source unlocked. Copies a live context still maps stay locked.
+            if (s_loadedPlugins.Count == 0)
+            {
+                try
+                {
+                    if (Directory.Exists(s_pluginLoadDir))
+                        foreach (string f in Directory.EnumerateFiles(s_pluginLoadDir))
+                            try { File.Delete(f); } catch { }
+                }
+                catch { }
+            }
+        }
+    }
+
+    /// <summary>Unloads the plugin context a change replaced, once nothing live uses it.</summary>
+    private static void ReleaseRetiredPlugins()
+    {
+        lock (s_pluginLock)
+        {
+            try { s_retiredPluginContext?.Unload(); } catch { }
+            s_retiredPluginContext = null;
+            s_retiredPlugins = [];
+        }
+    }
+
+    /// <summary>Pairs each retired plugin with its current build, so a reload migrates objects of a changed plugin.</summary>
+    private static IEnumerable<(Assembly Previous, Assembly Current)> ChangedPluginPairs()
+    {
+        foreach (Assembly previous in s_retiredPlugins)
+            if (previous.GetName().Name is { } name && LoadPlugin(name) is { } current && current != previous)
+                yield return (previous, current);
     }
 
     private static Assembly? ResolveManagedPlugin(AssemblyLoadContext context, AssemblyName name)
+        => name.Name == null ? null : LoadPlugin(name.Name);
+
+    /// <summary>The loaded build of a managed plugin, loading it into the plugin context the first time it is asked for.</summary>
+    private static Assembly? LoadPlugin(string name)
     {
-        if (name.Name == null || !s_managedPlugins.TryGetValue(name.Name, out string? path) || !File.Exists(path))
+        if (!s_managedPlugins.TryGetValue(name, out string? path) || !File.Exists(path))
             return null;
 
-        try
+        lock (s_pluginLock)
         {
-            // Copy to the unlocked .loaded directory (under ScriptAssemblies, NOT under Assets, so it
-            // is never rescanned as a plugin) so the source plugin stays writable.
-            string tempDir = string.IsNullOrEmpty(s_pluginLoadDir)
-                ? Path.Combine(Path.GetDirectoryName(path)!, ".loaded")
-                : s_pluginLoadDir;
-            Directory.CreateDirectory(tempDir);
-            string tempPath = Path.Combine(tempDir, $"{name.Name}_{Guid.NewGuid():N}.dll");
-            File.Copy(path, tempPath, true);
-            return context.LoadFromAssemblyPath(tempPath);
-        }
-        catch (Exception ex)
-        {
-            Runtime.Debug.LogError($"[ScriptAssemblyManager] Failed to resolve managed plugin '{name.Name}': {ex.Message}");
-            return null;
+            if (s_loadedPlugins.TryGetValue(name, out LoadedPlugin loaded))
+                return loaded.Assembly;
+
+            try
+            {
+                if (s_pluginContext == null)
+                {
+                    s_pluginContext = new AssemblyLoadContext("ProwlPlugins", isCollectible: true);
+                    s_pluginContext.Resolving += ResolveManagedPlugin;
+                    s_pluginContext.ResolvingUnmanagedDll += ResolveNativePlugin;
+                }
+
+                // Copy to the unlocked .loaded directory (under ScriptAssemblies, NOT under Assets, so it
+                // is never rescanned as a plugin) so the source plugin stays writable.
+                string tempDir = string.IsNullOrEmpty(s_pluginLoadDir)
+                    ? Path.Combine(Path.GetDirectoryName(path)!, ".loaded")
+                    : s_pluginLoadDir;
+                Directory.CreateDirectory(tempDir);
+                string tempPath = Path.Combine(tempDir, $"{name}_{Guid.NewGuid():N}.dll");
+                DateTime stamp = File.GetLastWriteTimeUtc(path);
+                File.Copy(path, tempPath, true);
+
+                Assembly asm = s_pluginContext.LoadFromAssemblyPath(tempPath);
+                s_assemblyBytes.AddOrUpdate(asm, File.ReadAllBytes(tempPath));
+                s_loadedPlugins[name] = new LoadedPlugin(path, stamp, asm);
+                return asm;
+            }
+            catch (Exception ex)
+            {
+                Runtime.Debug.LogError($"[ScriptAssemblyManager] Failed to resolve managed plugin '{name}': {ex.Message}");
+                return null;
+            }
         }
     }
 
@@ -557,6 +647,7 @@ public static class ScriptAssemblyManager
                     if (match != null)
                         pairs.Add((oldAsm, match));
                 }
+                pairs.AddRange(ChangedPluginPairs());
                 if (pairs.Count > 0)
                     SceneHotReload.Migrate(worlds, pairs);
             }
@@ -587,6 +678,7 @@ public static class ScriptAssemblyManager
 
             // Best-effort unload the old context. No forced GC and no restart if it stays pinned.
             try { oldContext.Unload(); } catch { }
+            ReleaseRetiredPlugins();
 
             return true;
         }
@@ -610,6 +702,7 @@ public static class ScriptAssemblyManager
         {
             s_debounceDelay = TimeSpan.FromSeconds(1);
             LoadAssemblies(project);
+            ReleaseRetiredPlugins();
 
             // Echo negative-caches every type name it fails to resolve and never retries it, so any name
             // looked up before these assemblies existed is still remembered as missing.
