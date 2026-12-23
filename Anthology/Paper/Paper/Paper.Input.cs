@@ -342,7 +342,7 @@ public partial class Paper
                         {
                             // Trigger a key press event
                             _keyPrevState[i] = false;
-                            _keyRepeatTimer[i] = 0;
+                            _keyRepeatTimer[i] %= _autoRepeatRate;
                         }
                     }
                     else if (_keyPressedTime[i] >= _autoRepeatDelay)
@@ -652,7 +652,7 @@ public partial class Paper
     /// </summary>
     /// <param name="key">The key to query.</param>
     public bool IsKeyPressedOrRepeating(PaperKey key) =>
-        IsKeyPressed(key) || (_keyAutoRepeatEnabled && _keyRepeating[(int)key] && _keyRepeatTimer[(int)key] < _autoRepeatRate * 0.5);
+        IsKeyPressed(key); // A repeat is reported as a new press
 
     #endregion
 
