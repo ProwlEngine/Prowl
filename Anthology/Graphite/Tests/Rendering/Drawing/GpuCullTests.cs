@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
+using Prowl.Graphite.ShaderDef;
 using Prowl.Vector;
 
 using Xunit;
@@ -102,6 +103,38 @@ public sealed class GpuCullTests
         // The scene is not empty and differs between the frames, so the comparison means something
         Assert.Contains(cpu[0], p => p.X > 0.5f && p.Y < 0.5f);
         Assert.NotEqual(cpu[0], cpu[3]);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ARenderableWhoseLevelSharesItsMesh_CanBeRemovedOrChanged(bool gpu, bool remove)
+    {
+        using RendererHarness harness = new(gpuCulling: gpu);
+        Shader unlit = harness.Renderer.LoadShader(ShaderParser.Parse(RendererHarness.UnlitSource(exposed: false)));
+        Material red = harness.Renderer.CreateMaterial(unlit), green = harness.Renderer.CreateMaterial(unlit);
+        red.SetColor("_Color", new Float4(1, 0, 0, 1));
+        green.SetColor("_Color", new Float4(0, 1, 0, 1));
+        GpuMesh quad = harness.CreateQuad();
+        RenderableHandle Add(double x, LodSet? lods)
+            => harness.World.Add(new RenderableDesc { Mesh = quad, Lods = lods, Transform = Double4x4.CreateTranslation(new Double3(x, 0, 10)) * Double4x4.CreateScale(0.5) }, [red]);
+        Add(-2, null);
+        RenderableHandle shared = Add(2, new LodSet([new LodLevel(quad, 0.1f)]));
+        static bool Left(int pixel) => pixel % Size < Size / 2 && pixel / Size is > 4 and < 11;
+        static bool Right(int pixel) => pixel % Size >= Size / 2 && pixel / Size is > 4 and < 11;
+
+        RenderView view = harness.View();
+        RendererHarness.AssertAll(new Float3(1, 0, 0), harness.Frame(view), Right);
+
+        if (remove)
+            harness.World.Remove(shared);
+        else
+            harness.World.SetMaterials(shared, [green]);
+        Float4[] after = harness.Frame(view);
+        RendererHarness.AssertAll(new Float3(1, 0, 0), after, Left);
+        RendererHarness.AssertAll(remove ? default : new Float3(0, 1, 0), after, Right);
     }
 
     // A red quad behind a white wall that covers the view, then the wall moved out of view. Returns each frame's picture
