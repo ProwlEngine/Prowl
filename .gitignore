@@ -358,3 +358,6 @@ Wulferis_Local/
 # Keep the package sources, which **/packages/* would ignore
 !/Packages/
 !/Packages/**
+
+/Packages/**/.build/bin/
+/Packages/**/.build/obj/
