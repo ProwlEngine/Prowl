@@ -1437,6 +1437,8 @@ public class AgentFilesTests : EditorTestHarness
         Assert.DoesNotContain("<!-- prowl:skills -->", agents);
         Assert.Contains("`.claude/skills/prowl-cli/SKILL.md`:", agents);
         Assert.Contains("`.claude/skills/prowl-rendering/SKILL.md`:", agents);
+        Assert.True(File.Exists(Path.Combine(Project.RootPath, ".claude", "skills", "prowl-paper", "examples.md")));
+        Assert.DoesNotContain("examples.md", agents);
 
         // Every embedded SKILL.md frontmatter appears in the generated AGENTS.md index.
         Assembly assembly = typeof(AgentFiles).Assembly;

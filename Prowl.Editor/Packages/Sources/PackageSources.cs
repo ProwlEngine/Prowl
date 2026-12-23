@@ -198,10 +198,10 @@ public static class PackageSources
     }
 
     /// <summary>Registers the source of a scanned settings class, unless one of that kind is already there.</summary>
-    public static void RegisterScanned(Type type)
+    public static bool RegisterScanned(Type type)
     {
-        if (type.IsAbstract || !typeof(PackageSourceSettings).IsAssignableFrom(type)) return;
-        if (type.GetCustomAttribute<PackageSourceAttribute>() is not { } attribute) return;
+        if (type.IsAbstract || !typeof(PackageSourceSettings).IsAssignableFrom(type)) return false;
+        if (type.GetCustomAttribute<PackageSourceAttribute>() is not { } attribute) return false;
 
         var settings = (PackageSourceSettings)Activator.CreateInstance(type)!;
         IPackageSource source = settings.CreateSource();
@@ -212,6 +212,7 @@ public static class PackageSources
             s_descriptors.RemoveAll(d => d.SettingsType == type);
             s_descriptors.Add(new SourceDescriptor(type, attribute.Name, attribute.Order, source.Scheme));
         }
+        return true;
     }
 
     public static IPackageSource? Find(string scheme)

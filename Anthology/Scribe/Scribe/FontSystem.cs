@@ -563,6 +563,20 @@ public class FontSystem
         lineGap = font.Linegap * s;
     }
 
+    /// <summary>
+    /// The height a line of <paramref name="font"/> is laid out at, before the <see cref="TextLayoutSettings.LineHeight"/>
+    /// multiplier: its ascent to descent plus its line gap, or <paramref name="pixelSize"/> for a font with no vertical metrics.
+    /// </summary>
+    public float GetLineHeight(FontFile font, float pixelSize) => GetLineMetrics(font, pixelSize, out _, out _);
+
+    /// <summary>As <see cref="GetLineHeight"/>, also giving the scaled ascent and descent the baseline is placed from.</summary>
+    internal float GetLineMetrics(FontFile font, float pixelSize, out float ascent, out float descent)
+    {
+        GetScaledVMetrics(font, pixelSize, out ascent, out descent, out float lineGap);
+        float natural = ascent - descent + lineGap; // descent is negative
+        return natural > 0f ? natural : pixelSize;
+    }
+
     public float GetKerning(FontFile fontInfo, int leftCodepoint, int rightCodepoint, float pixelSize)
     {
         int leftGlyph = fontInfo.FindGlyphIndex(leftCodepoint);

@@ -1,5 +1,7 @@
 ﻿// This file is part of the Prowl Game Engine
-// Licensed under the MIT License. See the LICENSE file in the project root for details.
+// Ported from webgl-noise (https://github.com/stegu/webgl-noise), src/noise3Dgrad.glsl.
+// Copyright (C) 2011 Ashima Arts. All rights reserved.
+// Distributed under the MIT License. See THIRD-PARTY-NOTICES.md in the project root.
 
 namespace Prowl.Vector;
 

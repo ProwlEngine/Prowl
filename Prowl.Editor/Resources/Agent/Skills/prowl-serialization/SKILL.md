@@ -51,7 +51,7 @@ public class Weapon : Component
 
 ## Supported types
 
-Primitives, `string`, `decimal`, enums (saved as numbers, so renaming a member is safe but changing its number is not), `Guid`, `DateTime`, `TimeSpan`, nullable types, tuples, arrays, `List`, `Dictionary` with any key type, `HashSet`, `Queue`, `Stack`, nested classes and structs, and the math types `Float2`, `Float3`, `Quaternion`, `Color`.
+Primitives, `string`, `decimal`, enums (saved and hot-reload migrated by numeric value, so append new members at the end rather than inserting in the middle — renaming a member is safe, changing its number is not), `Guid`, `DateTime`, `TimeSpan`, nullable types, tuples, arrays, `List`, `Dictionary` with any key type, `HashSet`, `Queue`, `Stack`, nested classes and structs, and the math types `Float2`, `Float3`, `Quaternion`, `Color`.
 
 - **Polymorphism works.** When the value's real type differs from the field type, the type is saved with it, so a `List<BaseThing>` keeps its subclasses. An interface or abstract field only loads if that type information is there.
 - **Shared references and cycles work.** An object referenced twice in one save is written once and both fields point at the same object after loading.
@@ -84,6 +84,7 @@ Primitives, `string`, `decimal`, enums (saved as numbers, so renaming a member i
 
 - **Hooks, keeping normal fields:** implement `ISerializationCallbackReceiver` with `OnBeforeSerialize()` and `OnAfterDeserialize()`. Use it to rebuild caches after loading or to copy live state into saved fields. On a component, override `OnBeforeSerialize` and `OnAfterDeserialize` instead.
 - **Full control:** implement `ISerializable` with `Serialize(ref EchoObject compound, SerializationContext ctx)` and `Deserialize(EchoObject value, SerializationContext ctx)`. This replaces field saving completely, so write and read everything yourself.
+- Echo picks a format by interface: `CollectionFormat` handles any `ICollection<T>` that is not a non-generic `IDictionary` and does not call `ISerializable` or `ISerializationCallbackReceiver`, so custom `ISerializable` containers should avoid implementing mutable `ICollection<T>` or `IDictionary<K, V>`.
 
 ## When state resets
 

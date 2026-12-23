@@ -131,6 +131,23 @@ public static partial class ScriptCompiler
         return result;
     }
 
+    /// <summary>
+    /// Whether the editor assemblies on disk are what <see cref="CompileAll"/> would build now, read from the build
+    /// cache without compiling or restoring anything. The units found current stay cached for the next compile.
+    /// </summary>
+    public static bool IsUpToDate(Project project)
+    {
+        var editorOnly = Packages.EditorOnlyPackages.Read(project);
+        if (editorOnly.Unreadable != null) return false;
+        (List<CompilationUnit> units, string? error) = BuildPlan(project, editorOnly);
+        if (error != null) return false;
+        var compileUnits = units.Where(u => u.Scripts.Count > 0).ToList();
+        if (compileUnits.Count == 0) return true;
+        if (NuGetReferenceResolver.NeedsRestore(project)) return false;
+        return CompileUnits(project, editorOnly, compileUnits, RoslynScriptBackend.s_editorParseOptions,
+            Microsoft.CodeAnalysis.OptimizationLevel.Debug, "", unit => unit.OutputDllPath, cacheOnly: true).Success;
+    }
+
     /// <summary>The result of compiling the game assemblies a player ships.</summary>
     public readonly record struct PlayerCompileResult(CompileResult Result, List<BuildAssembly> Assemblies);
 
@@ -180,7 +197,7 @@ public static partial class ScriptCompiler
     // Compiles each unit once the units it references are done, so independent ones build in parallel.
     private static CompileResult CompileUnits(Project project, Packages.EditorOnlyPackages editorOnly, List<CompilationUnit> compileUnits,
         Microsoft.CodeAnalysis.CSharp.CSharpParseOptions parseOptions, Microsoft.CodeAnalysis.OptimizationLevel optimization,
-        string stateSuffix, Func<CompilationUnit, string> outputPath)
+        string stateSuffix, Func<CompilationUnit, string> outputPath, bool cacheOnly = false)
     {
         // Resolve NuGet references once (restores only when Directory.Build.props changed).
         Dictionary<string, List<string>> nugetRefs = NuGetReferenceResolver.Resolve(project, compileUnits);
@@ -238,12 +255,13 @@ public static partial class ScriptCompiler
                     : RoslynScriptBackend.Compile($"{project.RootPath}::{unit.Name}{stateSuffix}", unit, optimization, peerRefs,
                         nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
                         analyzers, weavers.Target.Properties, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])],
-                        stateSuffix.Length == 0 ? outputPath(unit) : null, projectAssemblies);
+                        stateSuffix.Length == 0 ? outputPath(unit) : null, projectAssemblies, cacheOnly);
                 if (outcome.Image == null) return (outcome, false);
 
                 // Written before dependents start, since their weavers read it from disk. Skipped when unchanged, unless missing.
                 string dllPath = outputPath(unit);
                 bool written = outcome.Recompiled || !File.Exists(dllPath);
+                if (cacheOnly && written) return (outcome with { Image = null }, false);
                 if (written)
                 {
                     if (stateSuffix.Length == 0) RoslynScriptBackend.ForgetCache(dllPath);
@@ -259,6 +277,8 @@ public static partial class ScriptCompiler
         // Every compile finishes before returning, so none writes after the result is read. Reported in dependency order.
         try { Task.WaitAll([.. tasks.Values]); }
         catch (AggregateException) { }
+        if (cacheOnly)
+            return new CompileResult { Success = tasks.Values.All(t => t.IsCompletedSuccessfully && t.Result is { Outcome.Image: not null }) };
 
         bool anyRecompiled = false;
         int cached = 0;
@@ -270,7 +290,7 @@ public static partial class ScriptCompiler
             foreach (Microsoft.CodeAnalysis.Diagnostic d in outcome.Diagnostics)
             {
                 string line = d.ToString();
-                string? hint = MissingReference(d, unit, compileUnits);
+                string? hint = MissingReference(d, unit, compileUnits) ?? EditorOnlyAssemblies.Hint(d, unit);
                 if (hint != null) line += " " + hint;
                 output.AppendLine(line);
 
@@ -634,7 +654,7 @@ public static partial class ScriptCompiler
         sb.AppendLine("    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>");
         sb.AppendLine("    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>");
         sb.AppendLine(CultureInfo.InvariantCulture, $"    <AssemblyName>{Xml(unit.Name)}</AssemblyName>");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"    <DefineConstants>{string.Join(';', EditorDefines)}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"    <DefineConstants>{string.Join(';', EditorDefines)}</DefineConstants>");
         sb.AppendLine("  </PropertyGroup>");
 
         sb.AppendLine("  <PropertyGroup>");
@@ -648,7 +668,8 @@ public static partial class ScriptCompiler
         if (!unit.NoEngineReferences)
         {
             AppendReference(sb, emitted, "Prowl.Runtime", Path.Combine(engineDir, "Prowl.Runtime.dll"), copyLocal: true);
-            AppendReference(sb, emitted, "Prowl.Editor", Path.Combine(engineDir, "Prowl.Editor.dll"), copyLocal: true);
+            if (unit.IsEditorOnly)
+                AppendReference(sb, emitted, "Prowl.Editor", Path.Combine(engineDir, "Prowl.Editor.dll"), copyLocal: true);
 
             foreach (string dll in Directory.EnumerateFiles(engineDir, "*.dll"))
             {
@@ -662,6 +683,7 @@ public static partial class ScriptCompiler
                 // gives the compiler two definitions of System.Object/String/etc. (CS0433 -> CS0518).
                 // Skip the native runtime libs too (coreclr/clrjit/hostfxr/... -> MSB3246 "bad image").
                 if (IsFrameworkAssembly(name)) continue;
+                if (!unit.IsEditorOnly && EditorOnlyAssemblies.Contains(name)) continue;
                 if (!IsManagedAssembly(dll)) continue;
 
                 AppendReference(sb, emitted, name, dll, copyLocal: true);
@@ -707,7 +729,10 @@ public static partial class ScriptCompiler
 
         sb.AppendLine("</Project>");
 
-        File.WriteAllText(unit.CsprojPath, sb.ToString());
+        // Left alone when unchanged, so an open IDE doesn't reload the project on every compile.
+        string csproj = sb.ToString();
+        if (!File.Exists(unit.CsprojPath) || File.ReadAllText(unit.CsprojPath) != csproj)
+            File.WriteAllText(unit.CsprojPath, csproj);
     }
 
     /// <summary>
@@ -767,12 +792,15 @@ public static partial class ScriptCompiler
     /// <summary>True if the file is a managed .NET assembly. Native libraries (coreclr.dll, clrjit.dll,
     /// hostfxr.dll, msquic.dll, …) shipped by a self-contained publish are not compile references and
     /// otherwise produce MSB3246 "bad image" warnings.</summary>
-    private static bool IsManagedAssembly(string path)
+    private static bool IsManagedAssembly(string path) => s_managedEngineDlls.GetOrAdd(path, static p =>
     {
-        try { System.Reflection.AssemblyName.GetAssemblyName(path); return true; }
+        try { System.Reflection.AssemblyName.GetAssemblyName(p); return true; }
         catch (BadImageFormatException) { return false; } // native library
         catch { return false; }
-    }
+    });
+
+    // Only asked about the engine's own folder, whose files keep their kind while the editor runs.
+    private static readonly ConcurrentDictionary<string, bool> s_managedEngineDlls = new(StringComparer.Ordinal);
 
     /// <summary>XML-escapes a value for safe interpolation into a generated .csproj.</summary>
     private static string Xml(string value) => System.Security.SecurityElement.Escape(value) ?? value;

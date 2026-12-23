@@ -377,4 +377,23 @@ public class ProwlPackageDefaultsTests : EditorTestHarness
 
         Assert.Equal(["prowl.ocean"], ProjectManifest.Load(manifestPath).Dependencies.Keys);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OfferDefaults_AddsXROnlyToAProjectThatUsesIt(bool usesXR)
+    {
+        (Project project, _) = NewProject(HttpStub.ByUrl(_ => null));
+        string manifestPath = Path.Combine(project.PackagesPath, "manifest.json");
+        ProjectManifest manifest = ProjectManifest.Load(manifestPath);
+        manifest.OfferedDefaults.Remove("prowl.xr");
+        manifest.Dependencies.Clear();
+        manifest.Save(manifestPath);
+        if (usesXR)
+            File.WriteAllText(Path.Combine(project.AssetsPath, "Head.cs"), "using Prowl.Runtime; public class Head { void Reset() => XR.Recenter(); }");
+
+        BundledPackages.Current!.OfferDefaults(project);
+
+        Assert.Equal(usesXR, ProjectManifest.Load(manifestPath).Dependencies.ContainsKey("prowl.xr"));
+    }
 }

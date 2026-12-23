@@ -85,11 +85,39 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         return map;
     });
 
-    // A dependency whose assembly the framework already has at that version or newer. Old packages list the framework's own
-    // assemblies (System.IO, System.Globalization) this way, and installing them would only add empty packages.
-    private static bool IsProvidedByEditor(string id, string range)
-        => VersionRange.TryParse(range, out VersionRange? wanted) && ProvidedVersion(id) is { } have
+    // The NuGet packages and projects the editor is built with, by package id, as its deps.json lists them.
+    internal static Func<string, NuGetVersion?> ShippedPackageVersion { get; set; } = id => s_shipped.Value.GetValueOrDefault(id);
+
+    private static readonly Lazy<Dictionary<string, NuGetVersion>> s_shipped = new(() =>
+    {
+        var map = new Dictionary<string, NuGetVersion>(StringComparer.OrdinalIgnoreCase);
+        string? deps = (AppContext.GetData("APP_CONTEXT_DEPS_FILES") as string)?.Split(Path.PathSeparator)[0];
+        try
+        {
+            if (deps == null || !File.Exists(deps) || JsonNode.Parse(File.ReadAllText(deps))?["libraries"] is not JsonObject libraries) return map;
+            foreach ((string key, JsonNode? library) in libraries)
+            {
+                if ((string?)library?["type"] is not ("package" or "project") || key.Split('/') is not [string id, string version]) continue;
+                if (NuGetVersion.TryParse(version, out NuGetVersion? parsed)) map[id] = parsed;
+            }
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        return map;
+    });
+
+    /// <summary>
+    /// Whether the editor already has a dependency: a package it ships in a version the request allows, or a framework assembly
+    /// at that version or newer. Old packages list the framework's own assemblies (System.IO, System.Globalization) this way.
+    /// </summary>
+    internal static bool IsProvidedByEditor(string id, string? version, string? range)
+    {
+        VersionRange? wanted = range != null && VersionRange.TryParse(range, out VersionRange? parsed) ? parsed : null;
+        if (ShippedPackageVersion(id) is { } shipped)
+            return wanted != null ? wanted.Satisfies(shipped)
+                : version == null || (NuGetVersion.TryParse(version, out NuGetVersion? pinned) && pinned == shipped);
+        return wanted != null && ProvidedVersion(id) is { } have
             && (!wanted.HasLowerBound || (wanted.IsMinInclusive ? have >= wanted.MinVersion.Version : have > wanted.MinVersion.Version));
+    }
 
     public string Scheme => "nuget";
 
@@ -502,7 +530,7 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
         var dependencies = new SortedDictionary<string, PackageDependency>(StringComparer.OrdinalIgnoreCase);
         foreach ((string depId, string depVersion, string depRange) in NuGetClient.ReadDependencies(nuspec, NuGetFrameworks.ScriptFramework))
         {
-            if (IsProvidedByEditor(depId, depRange)) continue;
+            if (IsProvidedByEditor(depId, null, depRange)) continue;
             dependencies[depId.ToLowerInvariant()] = new PackageDependency("nuget:" + depId.ToLowerInvariant(), NuGetClient.NormalizeVersion(depVersion), depRange);
         }
 

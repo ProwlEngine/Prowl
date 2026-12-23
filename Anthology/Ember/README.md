@@ -4,7 +4,7 @@
 
 When you recompile code at runtime, the new assembly is loaded alongside the previous one. Ember walks the live object graph from watched static fields and caller supplied roots, and for every object whose type was replaced it produces a replacement, carries its state across, and repoints every reference to it - **preserving reference identity and cycles**. Both assemblies stay loaded, correctness never depends on the previous one unloading.
 
-This idea, and some of its implementation, is based on the work by s&box engine.
+This idea, and some of its implementation, is based on the work by s&box engine. Parts of Ember are ported from s&box's hotload code, used under its MIT license (Copyright (c) 2025 Facepunch Studios Ltd); see THIRD-PARTY-NOTICES.md in the Prowl repository root.
 
 ## What it migrates
 

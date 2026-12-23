@@ -29,6 +29,7 @@ public sealed class BundleEntry
     public string? Engine { get; set; }
     public bool Core { get; set; }
     public bool NewProjects { get; set; } = true;
+    public string[] Detect { get; set; } = [];
     public string Source { get; set; } = "prowl:";
     public string? Commit { get; set; }
     public string Archive { get; set; } = "";

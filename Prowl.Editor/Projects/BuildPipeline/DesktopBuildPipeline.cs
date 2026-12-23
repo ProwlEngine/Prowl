@@ -34,6 +34,8 @@ public class DesktopBuildPipeline : BuildPipeline
     /// </summary>
     private const string PlayerAssembly = "Prowl.Player.Desktop";
 
+    private const string NoticesFile = "Prowl-THIRD-PARTY-NOTICES.md";
+
     // Steps that have no counterpart in the shared vocabulary. Stage ids are open precisely so a
     // pipeline can name its own without pushing them into the engine's list.
     private static readonly BuildStage s_planBuild = new("desktop-plan");
@@ -648,6 +650,10 @@ public class DesktopBuildPipeline : BuildPipeline
     {
         DesktopPlan plan = context.GetOutput<DesktopPlan>();
         CopyPlugins(_project, _editorOnly, plan.OutputDirectory, plan.TargetPlatform, ArchitectureOf(plan.Profile.RuntimeIdentifier), _progress, ct);
+
+        // The engine's third-party license notices have to ship with every game, so a missing file fails the build.
+        string engineDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!;
+        File.Copy(Path.Combine(engineDir, NoticesFile), Path.Combine(plan.OutputDirectory, NoticesFile), true);
         return Task.CompletedTask;
     }
 

@@ -15,7 +15,8 @@ namespace Prowl.Editor.Packages;
 
 public sealed record RepoPackage(string Folder, string Path, PackageInfo Info);
 
-public sealed record DefaultPackage(bool Core, bool NewProjects);
+/// <param name="Detect">Patterns in a project's scripts, scenes or settings that show an existing project uses it.</param>
+public sealed record DefaultPackage(bool Core, bool NewProjects, string[] Detect);
 
 /// <summary>The Packages folder of the engine repository.</summary>
 public sealed class PackageRepo
@@ -44,7 +45,8 @@ public sealed class PackageRepo
         using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(DefaultsPath));
         return doc.RootElement.GetProperty("packages").EnumerateObject().ToDictionary(
             p => p.Name,
-            p => new DefaultPackage(Flag(p.Value, "core", false), Flag(p.Value, "newProjects", true)),
+            p => new DefaultPackage(Flag(p.Value, "core", false), Flag(p.Value, "newProjects", true),
+                p.Value.TryGetProperty("detect", out JsonElement d) ? [.. d.EnumerateArray().Select(e => e.GetString()!)] : []),
             StringComparer.OrdinalIgnoreCase);
 
         static bool Flag(JsonElement e, string name, bool fallback) => e.TryGetProperty(name, out JsonElement v) ? v.GetBoolean() : fallback;

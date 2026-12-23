@@ -77,6 +77,14 @@ public static class EditorUtils
     /// <returns>The types, in assembly order.</returns>
     public static IEnumerable<Type> GetEngineTypes()
     {
+        foreach (Assembly assembly in GetEngineAssemblies())
+            foreach (Type type in RuntimeUtils.GetLoadableTypes(assembly))
+                yield return type;
+    }
+
+    /// <summary>The assemblies <see cref="GetEngineTypes"/> takes its types from, in the same order.</summary>
+    public static IEnumerable<Assembly> GetEngineAssemblies()
+    {
         // This method is faster than GetAllTypes() as it skips libraries such as Silk.NET.
         Assembly[] assemblies = [.. RuntimeUtils.AssemblySource()];
 
@@ -90,8 +98,7 @@ public static class EditorUtils
         foreach (Assembly assembly in assemblies)
         {
             if (IsFrameworkAssembly(assembly) || !IsBuiltAgainstEngine(assembly, byName, builtAgainstEngine)) continue;
-            foreach (Type type in RuntimeUtils.GetLoadableTypes(assembly))
-                yield return type;
+            yield return assembly;
         }
     }
 

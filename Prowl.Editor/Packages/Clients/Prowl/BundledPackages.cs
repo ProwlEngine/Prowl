@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 using Prowl.Editor.Projects;
 using Prowl.Runtime;
@@ -109,7 +110,7 @@ public sealed class BundledPackages
 
     /// <summary>
     /// Adds the defaults this project has not been offered yet, such as a feature that has since moved out of the engine.
-    /// Those that new projects don't get are added too, as an existing project had them built in.
+    /// Those that new projects don't get are added only where the project shows it uses them.
     /// </summary>
     public void OfferDefaults(Project project)
     {
@@ -126,6 +127,7 @@ public sealed class BundledPackages
                 // A folder of that name is the project's own package, which stays.
                 if (manifest.RemovedDefaults.Contains(entry.Name) || manifest.Dependencies.ContainsKey(entry.Name)
                     || Directory.Exists(Path.Combine(project.PackagesPath, entry.Name))) continue;
+                if (!entry.NewProjects && !Uses(project, entry.Detect)) continue;
                 manifest.Dependencies[entry.Name] = new PackageDependency(ProwlSource.Prefix + entry.Name, null, RangeFrom(entry.Version));
                 added.Add(entry.Name);
             }
@@ -139,5 +141,18 @@ public sealed class BundledPackages
             // The package manager reports a manifest it can't read.
             Debug.LogWarning($"[Packages] Could not add the default packages: {ex.Message}");
         }
+    }
+
+    private static readonly string[] s_detectedIn = [".cs", ".scene", ".prefab", ".yaml"];
+
+    private static bool Uses(Project project, string[] patterns)
+    {
+        if (patterns.Length == 0) return false;
+        var regex = new Regex(string.Join('|', patterns.Select(p => $"(?:{p})")), RegexOptions.CultureInvariant);
+        foreach (string root in new[] { project.AssetsPath, project.ProjectSettingsPath }.Where(Directory.Exists))
+            foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                if (s_detectedIn.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase) && regex.IsMatch(File.ReadAllText(file)))
+                    return true;
+        return false;
     }
 }

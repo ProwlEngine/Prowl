@@ -168,50 +168,35 @@ public static class EditorRegistries
         PackageLocales.Instance.Refresh();
         RegisterBuiltInFileIcons();
 
-        BindingFlags methodFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-
         Preferences.BeginScan();
-        foreach (Type type in EditorUtils.GetEngineTypes())
+        var loaded = new HashSet<Guid>();
+        foreach (Assembly assembly in EditorUtils.GetEngineAssemblies())
         {
-            // A single type/method with unresolvable reflection metadata (e.g. an attribute referencing
-            // a mismatched assembly version - seen from test-host assemblies like
-            // Microsoft.TestPlatform.CoreUtilities, which Prowl never intended to scan in the first
-            // place) must not abort scanning every other type in the AppDomain.
-            try
+            Module module = assembly.ManifestModule;
+            Guid mvid = assembly.IsDynamic ? Guid.Empty : module.ModuleVersionId;
+            loaded.Add(mvid);
+            if (s_scans.TryGetValue(mvid, out List<ScanRecord>? known) && Resolve(module, known) is { } resolved)
             {
-                ScanCustomEditor(type);
-                ScanPropertyEditor(type);
-                ScanAssetEditor(type);
-                ScanImporter(type);
-                ScanComponentIcon(type);
-                ScanThumbnailGenerator(type);
-                ScanSceneTool(type);
-                ScanSceneDropHandler(type);
-                EditorSlots.Scan(type);
-                ScanProjectSettings(type);
-                Preferences.Scan(type);
-                ScanAssetMenuEntry(type);
-                ScanBuildTargetProvider(type);
-                PackageSources.RegisterScanned(type);
+                foreach ((Type type, MethodInfo[] methods) in resolved)
+                    ScanType(type, methods);
+                continue;
+            }
 
-                foreach (MethodInfo method in type.GetMethods(methodFlags))
-                {
-                    MenuItemAttribute.Scan(method);
-                    CliCommands.Scan(method);
-                    ScanScriptTemplate(method);
-                    ScanFileIconMethod(method);
-                    ScanDoubleClickHandler(method);
-                    ScriptEditors.Scan(method);
-                    ScanEditorCallback(method);
-                    ScanInitializeOnLoad(method);
-                    ContextMenus.Scan(method);
-                }
-            }
-            catch (Exception ex)
+            List<ScanRecord>? found = mvid == Guid.Empty ? null : [];
+            foreach (Type type in RuntimeUtils.GetLoadableTypes(assembly))
             {
-                Debug.LogWarning($"EditorRegistries: skipped scanning '{type.FullName}': {ex.Message}");
+                (bool matched, MethodInfo[] methods) = ScanType(type, null);
+                if (type.Module != module)
+                    found = null;
+                else if (matched || methods.Length > 0)
+                    found?.Add(new ScanRecord(type.MetadataToken, [.. methods.Select(m => m.MetadataToken)]));
             }
+            if (found != null)
+                s_scans[mvid] = found;
         }
+        // A script build replaced by a reload never loads again.
+        foreach (Guid gone in s_scans.Keys.Where(k => !loaded.Contains(k)).ToList())
+            s_scans.Remove(gone);
         Preferences.EndScan();
         // Sources an editor script provides are known only now, so the saved settings are applied again.
         PackagePreferences.ApplyCurrent();
@@ -250,25 +235,78 @@ public static class EditorRegistries
 
     #region Scanners
 
-    private static void ScanCustomEditor(Type type)
+    /// <summary>The metadata tokens of a type a scanner matched, or that has attributed static methods, and of those methods.</summary>
+    private readonly record struct ScanRecord(int Type, int[] Methods);
+
+    // By module version id, so the same build of an assembly is rescanned without reflection, even after a reload
+    // loads it again. Tokens, not types, so an unloaded script context isn't kept alive.
+    private static readonly Dictionary<Guid, List<ScanRecord>> s_scans = [];
+
+    private static List<(Type Type, MethodInfo[] Methods)>? Resolve(Module module, List<ScanRecord> records)
     {
-        if (!typeof(CustomEditor).IsAssignableFrom(type) || type.IsAbstract) return;
+        try { return [.. records.Select(r => (module.ResolveType(r.Type), r.Methods.Select(m => (MethodInfo)module.ResolveMethod(m)!).ToArray()))]; }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>Runs every scanner over a type, and over <paramref name="methods"/> or, when null, its static methods.</summary>
+    private static (bool Matched, MethodInfo[] Methods) ScanType(Type type, MethodInfo[]? methods)
+    {
+        bool matched = false;
+        try
+        {
+            // Not short-circuited: a type may be several kinds of extension at once.
+            matched = ScanCustomEditor(type) | ScanPropertyEditor(type) | ScanAssetEditor(type) | ScanImporter(type)
+                | ScanComponentIcon(type) | ScanThumbnailGenerator(type) | ScanSceneTool(type) | ScanSceneDropHandler(type)
+                | EditorSlots.Scan(type) | ScanProjectSettings(type) | Preferences.Scan(type) | ScanAssetMenuEntry(type)
+                | ScanBuildTargetProvider(type) | PackageSources.RegisterScanned(type);
+
+            // Every method scanner needs an attribute, and most methods have none.
+            methods ??= [.. type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                .Where(m => m.IsDefined(typeof(Attribute), false))];
+            foreach (MethodInfo method in methods)
+            {
+                MenuItemAttribute.Scan(method);
+                CliCommands.Scan(method);
+                ScanScriptTemplate(method);
+                ScanFileIconMethod(method);
+                ScanDoubleClickHandler(method);
+                ScriptEditors.Scan(method);
+                ScanEditorCallback(method);
+                ScanInitializeOnLoad(method);
+                ContextMenus.Scan(method);
+            }
+        }
+        catch (Exception ex)
+        {
+            // A single type/method with unresolvable reflection metadata (e.g. an attribute referencing
+            // a mismatched assembly version) must not abort scanning every other type. Kept, to warn again.
+            Debug.LogWarning($"EditorRegistries: skipped scanning '{type.FullName}': {ex.Message}");
+            return (true, methods ?? []);
+        }
+        return (matched, methods);
+    }
+
+    private static bool ScanCustomEditor(Type type)
+    {
+        if (!typeof(CustomEditor).IsAssignableFrom(type) || type.IsAbstract) return false;
         Type? target = type.GetCustomAttribute<CustomEditorAttribute>()?.TargetType;
         if (target != null) s_customEditorTypes[target] = type;
+        return true;
     }
 
-    private static void ScanPropertyEditor(Type type)
+    private static bool ScanPropertyEditor(Type type)
     {
-        if (!typeof(PropertyEditor).IsAssignableFrom(type) || type.IsAbstract) return;
+        if (!typeof(PropertyEditor).IsAssignableFrom(type) || type.IsAbstract) return false;
         Type? target = type.GetCustomAttribute<CustomPropertyEditorAttribute>()?.TargetType;
         if (target != null) s_propertyEditorTypes[target] = type;
+        return true;
     }
 
-    private static void ScanAssetEditor(Type type)
+    private static bool ScanAssetEditor(Type type)
     {
-        if (!typeof(AssetImporterEditor).IsAssignableFrom(type) || type.IsAbstract) return;
+        if (!typeof(AssetImporterEditor).IsAssignableFrom(type) || type.IsAbstract) return false;
         Type? target = type.GetCustomAttribute<CustomAssetEditorAttribute>()?.TargetType;
-        if (target == null) return;
+        if (target == null) return true;
 
         // An editor may target an importer rather than an asset type, for formats whose main asset is
         // a shared type: a model imports into a PrefabAsset like any prefab, but still needs its own
@@ -277,41 +315,46 @@ public static class EditorRegistries
             s_assetEditorTypesByImporter[target.Name] = type;
         else
             s_assetEditorTypes[target] = type;
+        return true;
     }
 
-    private static void ScanImporter(Type type)
+    private static bool ScanImporter(Type type)
     {
-        if (!typeof(AssetImporter).IsAssignableFrom(type) || type.IsAbstract) return;
+        if (!typeof(AssetImporter).IsAssignableFrom(type) || type.IsAbstract) return false;
         ImporterForAttribute? attr = type.GetCustomAttribute<ImporterForAttribute>();
-        if (attr == null) return;
+        if (attr == null) return true;
         s_importersByName[type.Name] = type;
         foreach (string ext in attr.Extensions)
             s_importersByExt[NormalizeExt(ext)] = type;
+        return true;
     }
 
-    private static void ScanComponentIcon(Type type)
+    private static bool ScanComponentIcon(Type type)
     {
         ComponentIconAttribute? attr = type.GetCustomAttribute<ComponentIconAttribute>(inherit: false);
-        if (attr != null && !string.IsNullOrEmpty(attr.Icon))
+        if (attr == null) return false;
+        if (!string.IsNullOrEmpty(attr.Icon))
             s_componentIcons[type] = attr.Icon;
+        return true;
     }
 
-    private static void ScanThumbnailGenerator(Type type)
+    private static bool ScanThumbnailGenerator(Type type)
     {
-        if (type.IsAbstract || !typeof(IThumbnailGenerator).IsAssignableFrom(type)) return;
+        if (type.IsAbstract || !typeof(IThumbnailGenerator).IsAssignableFrom(type)) return false;
         CustomThumbnailGeneratorAttribute? attr = type.GetCustomAttribute<CustomThumbnailGeneratorAttribute>();
-        if (attr == null) return;
+        if (attr == null) return true;
         try { s_thumbnailGenerators[attr.TargetType] = (IThumbnailGenerator)Activator.CreateInstance(type)!; }
         catch { }
+        return true;
     }
 
-    private static void ScanSceneTool(Type type)
+    private static bool ScanSceneTool(Type type)
     {
-        if (type.IsAbstract || !typeof(SceneTool).IsAssignableFrom(type)) return;
+        if (type.IsAbstract || !typeof(SceneTool).IsAssignableFrom(type)) return false;
 
         GlobalSceneToolAttribute? global = type.GetCustomAttribute<GlobalSceneToolAttribute>();
         ComponentSceneToolAttribute? scoped = type.GetCustomAttribute<ComponentSceneToolAttribute>();
-        if (global == null && scoped == null) return;
+        if (global == null && scoped == null) return true;
 
         try
         {
@@ -327,13 +370,14 @@ public static class EditorRegistries
         {
             Debug.LogWarning($"[SceneTool] Failed to construct '{type.FullName}': {ex.Message}");
         }
+        return true;
     }
 
-    private static void ScanSceneDropHandler(Type type)
+    private static bool ScanSceneDropHandler(Type type)
     {
-        if (type.IsAbstract || !typeof(ISceneDropHandler).IsAssignableFrom(type)) return;
+        if (type.IsAbstract || !typeof(ISceneDropHandler).IsAssignableFrom(type)) return false;
         SceneDropHandlerAttribute? attr = type.GetCustomAttribute<SceneDropHandlerAttribute>();
-        if (attr == null) return;
+        if (attr == null) return true;
         try
         {
             s_dropHandlers.Add(new DropHandlerEntry
@@ -347,13 +391,14 @@ public static class EditorRegistries
         {
             Runtime.Debug.LogError($"[Editor] Drop handler '{type.Name}' could not be created: {ex.Message}");
         }
+        return true;
     }
 
-    private static void ScanProjectSettings(Type type)
+    private static bool ScanProjectSettings(Type type)
     {
-        if (type.IsAbstract || !typeof(ProjectSettingsBase).IsAssignableFrom(type)) return;
+        if (type.IsAbstract || !typeof(ProjectSettingsBase).IsAssignableFrom(type)) return false;
         ProjectSettingsAttribute? attr = type.GetCustomAttribute<ProjectSettingsAttribute>();
-        if (attr == null) return;
+        if (attr == null) return true;
         try
         {
             s_settingsEntries.Add(new SettingsEntry
@@ -370,6 +415,7 @@ public static class EditorRegistries
         {
             Runtime.Debug.LogError($"[Editor] Project settings '{type.Name}' could not be created: {ex.Message}");
         }
+        return true;
     }
 
     /// <summary>
@@ -379,9 +425,9 @@ public static class EditorRegistries
     /// The hook is only worth having if something calls it. Without this scan a platform shipped from a
     /// private assembly implements the interface and its targets never reach the registry.
     /// </remarks>
-    private static void ScanBuildTargetProvider(Type type)
+    private static bool ScanBuildTargetProvider(Type type)
     {
-        if (type.IsAbstract || type.IsInterface || !typeof(Build.IBuildTargetProvider).IsAssignableFrom(type)) return;
+        if (type.IsAbstract || type.IsInterface || !typeof(Build.IBuildTargetProvider).IsAssignableFrom(type)) return false;
 
         try
         {
@@ -391,6 +437,7 @@ public static class EditorRegistries
         {
             Runtime.Debug.LogWarning($"[Build] Target provider '{type.Name}' was skipped: {e.Message}");
         }
+        return true;
     }
 
     /// <summary>Extensions claimed by a create-asset menu entry, resolved to an importer after the scan.</summary>
@@ -407,11 +454,11 @@ public static class EditorRegistries
         [typeof(Runtime.Resources.SceneAsset)] = GUI.SceneView.EditorSceneManager.CreateDefaultContent,
     };
 
-    private static void ScanAssetMenuEntry(Type type)
+    private static bool ScanAssetMenuEntry(Type type)
     {
-        if (type.IsAbstract || !typeof(EngineObject).IsAssignableFrom(type)) return;
+        if (type.IsAbstract || !typeof(EngineObject).IsAssignableFrom(type)) return false;
         CreateAssetMenuAttribute? attr = type.GetCustomAttribute<CreateAssetMenuAttribute>();
-        if (attr == null) return;
+        if (attr == null) return false;
         var entry = new AssetMenuEntry
         {
             Type = type,
@@ -425,6 +472,7 @@ public static class EditorRegistries
             s_customAssetExtensions.Add(NormalizeExt(attr.Extension));
         s_assetMenuEntries.Add(entry);
         MenuItemAttribute.Register("Assets/Create/" + attr.Name, () => AssetCreateMenu.BeginCreateAsset(entry, AssetCreateMenu.GetCurrentFolder()), attr.Order, attr.Icon);
+        return true;
     }
 
     private static void ScanScriptTemplate(MethodInfo method)

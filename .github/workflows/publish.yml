@@ -69,6 +69,18 @@ jobs:
           dotnet pack Anthology/Publish.slnx -c Release --no-build -o artifacts/nuget
           -p:ProwlRequireReleasedPackages=true
 
+      # Every package has to carry the third-party license notices at its root.
+      - name: Check license notices
+        run: |
+          missing=0
+          for pkg in artifacts/nuget/*.nupkg; do
+            if ! unzip -l "$pkg" | grep -qE ' THIRD-PARTY-NOTICES\.md$'; then
+              echo "::error::$(basename "$pkg") does not contain THIRD-PARTY-NOTICES.md."
+              missing=1
+            fi
+          done
+          exit $missing
+
       - name: Verify packages
         run: dotnet Build/PackageTool/prowl-pkg.dll verify --strict
 

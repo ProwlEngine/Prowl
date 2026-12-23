@@ -145,6 +145,13 @@ public sealed record MSBuildProjectSpec
             sb.AppendLine("  </ItemGroup>");
         }
 
+        // A self-contained build ships the .NET runtime, whose license notices have to ship beside it. The repo's
+        // own projects get the same target from Directory.Build.targets; a generated project sits outside the repo.
+        sb.AppendLine("  <Target Name=\"ProwlPublishRuntimeNotices\" AfterTargets=\"Publish\" Condition=\"'$(SelfContained)' == 'true'\">");
+        sb.AppendLine("    <Error Condition=\"'@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App'))' == ''\" Text=\"No .NET runtime pack was resolved, so its license notices cannot ship with this self-contained build.\" />");
+        sb.AppendLine("    <Copy SourceFiles=\"@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App')->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')\" DestinationFiles=\"$(PublishDir)DOTNET-THIRD-PARTY-NOTICES.TXT\" />");
+        sb.AppendLine("  </Target>");
+
         sb.AppendLine("</Project>");
         return sb.ToString();
     }

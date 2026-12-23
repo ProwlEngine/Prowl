@@ -15,6 +15,7 @@ Prowl animation graphs are not Unity's Animator Controller. Transitions have no 
 - A Generic clip plays on another model only where bone names match exactly. A Humanoid clip plays on any humanoid. Rigs that are only arms usually fail humanoid mapping, so keep first person arms and their gun animations Generic, with the same bone names.
 - Per clip settings are keyed by the take name: `importer Models/Arms.fbx --values '{"animation.clips.Fire.loop": false, "animation.clips.Fire.name": "Shoot"}'`. Keys are `loop`, `name`, `trimStart`, `trimEnd`, `rootTravel`, `rootTurn`, `rootHeight`. For take names containing a dot, such as `mixamo.com`, pass a nested JSON object (`'{"animation": {"clips": {"mixamo.com": {"loop": false}}}}'`), which merges into `clips` without overwriting other clips.
 - **Root travel and root turn are extracted by default**, so a walk clip plays in place and its movement becomes root motion. Set `rootTravel` to false on clips whose movement should stay in the pose.
+- Sub-asset IDs (including animation clips) use file order (`SubAssetIdentity.Order`), so adding, removing, or renaming a take that sorts earlier shifts later clips' IDs and re-points saved clip references. In Blender, exporting by NLA tracks preserves order while Actions sorts by name.
 
 ## Animator
 
@@ -83,7 +84,8 @@ How a graph works:
 - Open a gate permanently with `{"op": "gate", "state": "$idle", "enter": true}`, or wire a flag into the pin to make it conditional.
 - Any State transitions ignore the source's Exit.
 - `motion.stateFinished` is true once the state has played through (`Threshold` 0.99). Wire it into Exit for one shot states like fire and reload, and set their clip node's `Looping` to `Once`.
-- A trigger is a flag parameter with `"trigger": true`. It turns itself off when a transition fires on it.
+- A trigger is a flag parameter with `"trigger": true`. It turns itself off when a transition fires on it. A trigger set while no transition can use it stays set until consumed or cleared with `ResetTrigger`.
+- A looping state needs its `Exit` wired too (not only `Enter`), because `Exit` starts open and lets the graph leave immediately for any state whose `Enter` is open.
 - **An unwired required number pin reads 0**, not the value shown in the editor. Feed constants with `motion.constFloat` and its `Value` setting.
 - `motion.floatCompare` has pins `A` and `B` and an `Op` setting that defaults to `Greater`.
 - `motion.blend1d` has a `Parameter` pin, then one pose pin per input. Each pose input's threshold is its pin value, set with the `input` op. They default to 1, so set every one.

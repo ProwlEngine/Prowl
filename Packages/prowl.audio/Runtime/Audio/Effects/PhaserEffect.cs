@@ -7,20 +7,24 @@ using Prowl.Echo;
 
 namespace Prowl.Runtime.Audio.Effects;
 
-/// <summary>Six stage phase shifter with a swept notch.</summary>
+/// <summary>Multi-stage phase shifter with swept notches.</summary>
 [MovedFrom("Prowl.Runtime")]
 public sealed class PhaserEffect : AudioEffect
 {
     [SerializeField, Tooltip("How much of the shifted signal is mixed back in.")]
     private float _depth = 1.0f;
-    [SerializeField, Range(0f, 1f), Tooltip("How much output is fed back into the input.")]
+    [SerializeField, Range(-1f, 1f), Tooltip("How much shifted output is fed back into the input. Negative values shift the resonant peaks.")]
     private float _feedback = 0.7f;
-    [SerializeField, Tooltip("Lowest frequency the sweep reaches, in hertz.")]
+    [SerializeField, Tooltip("Lowest frequency the allpass stages tune to, in hertz. Notches sit around this frequency.")]
     private float _minimum = 440.0f;
-    [SerializeField, Tooltip("Highest frequency the sweep reaches, in hertz.")]
+    [SerializeField, Tooltip("Highest frequency the allpass stages tune to, in hertz. Notches sit around this frequency.")]
     private float _maximum = 1600.0f;
     [SerializeField, Tooltip("Sweep speed in hertz.")]
     private float _rate = 5.0f;
+    [SerializeField, Range(2, 12), Tooltip("Number of allpass stages. More stages add more notches; odd counts round down to even.")]
+    private int _stages = 6;
+    [SerializeField, Range(0f, 180f), Tooltip("Sweep phase offset between adjacent channels, in degrees.")]
+    private float _stereoPhase = 90.0f;
 
     // A phaser carries allpass state and an LFO. One instance shared by every channel smears them
     // together and advances the sweep once per sample per channel.
@@ -33,21 +37,21 @@ public sealed class PhaserEffect : AudioEffect
         set { _depth = Phaser.RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Depth = value; }
     }
 
-    /// <summary>How much output is fed back into the input.</summary>
+    /// <summary>How much shifted output is fed back into the input. Negative values shift the resonant peaks.</summary>
     public float Feedback
     {
         get => _feedback;
         set { _feedback = Phaser.RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Feedback = value; }
     }
 
-    /// <summary>Lowest frequency the sweep reaches, in hertz.</summary>
+    /// <summary>Lowest frequency the allpass stages tune to, in hertz. Notches sit around this frequency.</summary>
     public float Minimum
     {
         get => _minimum;
         set { _minimum = Phaser.RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Minimum = value; }
     }
 
-    /// <summary>Highest frequency the sweep reaches, in hertz.</summary>
+    /// <summary>Highest frequency the allpass stages tune to, in hertz. Notches sit around this frequency.</summary>
     public float Maximum
     {
         get => _maximum;
@@ -61,14 +65,33 @@ public sealed class PhaserEffect : AudioEffect
         set { _rate = Phaser.RequireFinite(value, nameof(value)); foreach (Phaser phaser in _phasers) phaser.Rate = value; }
     }
 
+    /// <summary>Number of allpass stages. More stages add more notches; odd counts round down to even.</summary>
+    public int Stages
+    {
+        get => _stages;
+        set { _stages = value; foreach (Phaser phaser in _phasers) phaser.Stages = value; }
+    }
+
+    /// <summary>Sweep phase offset between adjacent channels, in degrees.</summary>
+    public float StereoPhase
+    {
+        get => _stereoPhase;
+        set
+        {
+            _stereoPhase = Phaser.RequireFinite(value, nameof(value));
+            for (int i = 0; i < _phasers.Length; i++)
+                _phasers[i].PhaseOffset = i * _stereoPhase;
+        }
+    }
+
     /// <inheritdoc/>
     protected override void OnInitialize() => Allocate(Channels);
 
     /// <inheritdoc/>
     public override void OnValidate()
     {
-        foreach (Phaser phaser in _phasers)
-            Configure(phaser);
+        for (int i = 0; i < _phasers.Length; i++)
+            Configure(_phasers[i], i);
     }
 
     /// <inheritdoc/>
@@ -112,18 +135,20 @@ public sealed class PhaserEffect : AudioEffect
         for (int i = 0; i < _phasers.Length; i++)
         {
             _phasers[i] = new Phaser();
-            Configure(_phasers[i]);
+            Configure(_phasers[i], i);
+            _phasers[i].Reset();
         }
     }
 
-    private void Configure(Phaser phaser)
+    private void Configure(Phaser phaser, int channel)
     {
         phaser.Depth = _depth;
         phaser.Feedback = _feedback;
         phaser.Minimum = _minimum;
         phaser.Maximum = _maximum;
         phaser.Rate = _rate;
-        // Last: its setter recomputes the sweep increment and the normalised sweep range.
+        phaser.Stages = _stages;
+        phaser.PhaseOffset = channel * _stereoPhase;
         phaser.SampleRate = SampleRate > 0 ? SampleRate : AudioContext.SampleRate;
     }
 }

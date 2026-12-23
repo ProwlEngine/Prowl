@@ -76,6 +76,18 @@ public class LayoutFidelityTests
         Assert.Equal(asc - desc + gap, layout.Lines[0].Height, 2);
     }
 
+    /// <summary>GetLineHeight is the height layout gives each line, so a box sized for N lines holds exactly N.</summary>
+    [Fact]
+    public void GetLineHeightIsTheHeightOfALaidOutLine()
+    {
+        var fs = CreateSystem(out FontFile font);
+        foreach (float size in new[] { 11f, 14f, 32f })
+        {
+            var layout = fs.CreateLayout("Hxg\nHxg\nHxg", Settings(font, size));
+            Assert.Equal(fs.GetLineHeight(font, size) * 3, layout.Size.Y, 3);
+        }
+    }
+
     /// <summary>
     /// A line has one baseline. Glyphs that came from a fallback font sit on it too, rather than each
     /// font placing its own glyphs at its own ascender and leaving mixed text stepped.
