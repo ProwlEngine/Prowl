@@ -1,4 +1,4 @@
-// This file is part of the Prowl Game Engine
+﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 namespace Prowl.Echo.Test;
@@ -220,6 +220,29 @@ public class FileFormatTests
         Assert.Equal("NaN", result.Get("nan").StringValue);
         Assert.Equal("Infinity", result.Get("pos_inf").StringValue);
         Assert.Equal("-Infinity", result.Get("neg_inf").StringValue);
+    }
+
+    private class Blob
+    {
+        public byte[] Data = [];
+        public byte[]? Missing;
+        public string Name = "";
+    }
+
+    [Theory]
+    [InlineData("json")]
+    [InlineData("yaml")]
+    public void TextFormats_TypedByteArrayFieldRoundtrips(string format)
+    {
+        var blob = new Blob { Data = [0, 1, 255, 128], Name = "AAEC" };
+        EchoObject written = Serializer.Serialize(blob);
+        EchoObject read = format == "json" ? EchoObject.ReadFromJson(written.WriteToJson()) : EchoObject.ReadFromYaml(written.WriteToYaml());
+
+        Blob result = Serializer.Deserialize<Blob>(read)!;
+
+        Assert.Equal(new byte[] { 0, 1, 255, 128 }, result.Data);
+        Assert.Null(result.Missing);
+        Assert.Equal("AAEC", result.Name);
     }
 
     [Fact]
