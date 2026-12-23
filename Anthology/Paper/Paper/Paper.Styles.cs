@@ -535,21 +535,20 @@ internal class ElementStyle
     #region Private Helper Methods
 
     /// <summary>
-    /// Interpolates between two colors.
+    /// Interpolates between two colors with premultiplied alpha, so a transparent end adds no color of its own.
     /// </summary>
     internal static Color InterpolateColor(Color start, Color end, float t)
     {
-        // If start is fully transparent, replace its RGB with end's RGB
-        if (start.A == 0)
-            start = new Color(end.R, end.G, end.B, 0);
+        t = Maths.Clamp(t, 0f, 1f);
+        float from = start.A * (1f - t), to = end.A * t;
+        float alpha = from + to;
+        if (alpha <= 0f) return new Color(end.R, end.G, end.B, 0f);
 
-        // If end is fully transparent, replace its RGB with start's RGB
-        if (end.A == 0)
-            end = new Color(start.R, start.G, start.B, 0);
-
-        var a = HSV.FromColor(start);
-        var b = HSV.FromColor(end);
-        return HSV.Lerp(a, b, t).ToColor();
+        return new Color(
+            (start.R * from + end.R * to) / alpha,
+            (start.G * from + end.G * to) / alpha,
+            (start.B * from + end.B * to) / alpha,
+            alpha);
     }
 
     #endregion
