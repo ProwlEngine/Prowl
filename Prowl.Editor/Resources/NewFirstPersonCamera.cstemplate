@@ -25,7 +25,7 @@ public class {[className]} : Component
 
         Float2 delta = Input.MouseDelta;
         _yaw += delta.X * Sensitivity;
-        _pitch = Math.Clamp(_pitch - delta.Y * Sensitivity, MinPitch, MaxPitch);
+        _pitch = Math.Clamp(_pitch + delta.Y * Sensitivity, MinPitch, MaxPitch);
 
         Transform.LocalEulerAngles = new Float3(_pitch, _yaw, 0f);
     }
