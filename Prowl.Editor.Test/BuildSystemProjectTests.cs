@@ -73,8 +73,8 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         try
         {
-            BuildResult first = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, outDir, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
-            BuildResult second = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, outDir, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+            BuildResult first = new DesktopBuildPipeline { SkipPublish = true }.BuildAsync(Project.RootPath, build, outDir, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+            BuildResult second = new DesktopBuildPipeline { SkipPublish = true }.BuildAsync(Project.RootPath, build, outDir, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
             Assert.True(first.Success, first.Errors);
             Assert.True(second.Success, second.Errors);
@@ -810,14 +810,14 @@ public class BuildSystemProjectTests : EditorTestHarness
     {
         Guid sceneGuid = CreateScene();
 
-        var first = new DesktopBuildPipeline();
+        var first = new DesktopBuildPipeline { SkipPublish = true };
         var firstProcessor = new RecordingProcessor();
         first.AssetProcessors.Add(firstProcessor);
         RunBuildWith(first, sceneGuid, out _);
 
         Assert.True(firstProcessor.Calls > 0);
 
-        var second = new DesktopBuildPipeline();
+        var second = new DesktopBuildPipeline { SkipPublish = true };
         var secondProcessor = new RecordingProcessor();
         second.AssetProcessors.Add(secondProcessor);
         RunBuildWith(second, sceneGuid, out _);
@@ -847,7 +847,7 @@ public class BuildSystemProjectTests : EditorTestHarness
     {
         Guid sceneGuid = CreateScene();
 
-        var pipeline = new DesktopBuildPipeline();
+        var pipeline = new DesktopBuildPipeline { SkipPublish = true };
         pipeline.AssetProcessors.Add(new RewritingProcessor());
 
         try
@@ -870,7 +870,7 @@ public class BuildSystemProjectTests : EditorTestHarness
     {
         Guid sceneGuid = CreateScene();
 
-        var pipeline = new DesktopBuildPipeline();
+        var pipeline = new DesktopBuildPipeline { SkipPublish = true };
         pipeline.AssetProcessors.Add(new RewritingProcessor());
 
         try
@@ -896,7 +896,7 @@ public class BuildSystemProjectTests : EditorTestHarness
     {
         Guid sceneGuid = CreateScene();
 
-        RunBuildWith(new DesktopBuildPipeline(), sceneGuid, out _);
+        RunBuildWith(new DesktopBuildPipeline { SkipPublish = true }, sceneGuid, out _);
 
         string cacheRoot = Path.Combine(Project.RootPath, "Library", "BuildCache");
         Assert.False(Directory.Exists(cacheRoot), "A build with no processors should not create a variant cache.");

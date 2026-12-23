@@ -67,14 +67,24 @@ internal static class StoredZip
         w.Write((ushort)0); // extra
     }
 
+    private static readonly uint[] s_crcTable = CrcTable();
+
+    private static uint[] CrcTable()
+    {
+        var table = new uint[256];
+        for (uint b = 0; b < table.Length; b++)
+        {
+            uint crc = b;
+            for (int i = 0; i < 8; i++) crc = (crc >> 1) ^ (0xEDB88320u & (uint)-(int)(crc & 1));
+            table[b] = crc;
+        }
+        return table;
+    }
+
     private static uint Crc32(byte[] data)
     {
         uint crc = uint.MaxValue;
-        foreach (byte b in data)
-        {
-            crc ^= b;
-            for (int i = 0; i < 8; i++) crc = (crc >> 1) ^ (0xEDB88320u & (uint)-(int)(crc & 1));
-        }
+        foreach (byte b in data) crc = (crc >> 8) ^ s_crcTable[(byte)(crc ^ b)];
         return ~crc;
     }
 }

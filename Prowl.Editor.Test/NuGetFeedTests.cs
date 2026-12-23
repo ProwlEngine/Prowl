@@ -15,7 +15,14 @@ public sealed class NuGetFeedTests : IDisposable
 {
     private readonly PackageTestBed _bed = new();
 
-    public void Dispose() => _bed.Dispose();
+    // NuGet asks a feed that fails 6 times, by default a second apart.
+    private readonly EnvScope _retries = new(("NUGET_ENHANCED_NETWORK_RETRY_DELAY_MILLISECONDS", "1"));
+
+    public void Dispose()
+    {
+        _retries.Dispose();
+        _bed.Dispose();
+    }
 
     private static NuGetTestFeed Feed(string host, string? login = null, bool flatSlash = true) => new(host, login, registrations: false, flatSlash);
 

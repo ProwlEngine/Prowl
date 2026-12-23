@@ -52,6 +52,12 @@ public class DesktopBuildPipeline : BuildPipeline
     private Packages.EditorOnlyPackages _editorOnly = Packages.EditorOnlyPackages.None;
 
     /// <summary>
+    /// Leaves out the `dotnet publish`, the slowest stage by far. For tests of what the other stages put in the
+    /// output; the player's own files are missing, so it cannot run.
+    /// </summary>
+    internal bool SkipPublish { get; init; }
+
+    /// <summary>
     /// Guards the staged methods against being driven without <see cref="BuildAsync"/> having set the
     /// editor state up. A clear message beats a null reference somewhere inside a stage body.
     /// </summary>
@@ -238,7 +244,7 @@ public class DesktopBuildPipeline : BuildPipeline
         else if (stage == BuildStage.ProcessAssets) yield return Step("collect assets", CollectAndVerify);
         else if (stage == s_prepareEmbedded) yield return Step("prepare embedded assets", PrepareEmbeddedAssets);
         else if (stage == BuildStage.GeneratePlayer) yield return Step("generate player", GeneratePlayer);
-        else if (stage == BuildStage.CompilePlayer) yield return Step("publish player", PublishPlayer);
+        else if (stage == BuildStage.CompilePlayer && !SkipPublish) yield return Step("publish player", PublishPlayer);
         else if (stage == BuildStage.CopyPlugins) yield return Step("copy plugins", CopyPluginsStage);
         else if (stage == s_organizeOutput) yield return Step("organize output", OrganizeOutputStage);
         else if (stage == BuildStage.WriteManifest) yield return Step("write player manifest", WritePlayerManifest);

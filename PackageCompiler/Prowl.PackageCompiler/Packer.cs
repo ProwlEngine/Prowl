@@ -32,7 +32,7 @@ public static class Packer
         foreach (string assembly in resolved?.Assemblies ?? [])
             files.Add(($"Plugins/{Path.GetFileName(assembly)}", File.ReadAllBytes(assembly)));
         files.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
-        string contentHash = Hash(files.SelectMany(f => Encoding.UTF8.GetBytes(f.Name + "\0").Concat(f.Data)).ToArray());
+        string contentHash = Hash(files);
 
         // After the hash, which names the sources, so a dev version stays the same whoever compiled it.
         string? buildHash = null;
@@ -50,7 +50,7 @@ public static class Packer
             files.AddRange(compiled);
             files.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
             compiled.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
-            buildHash = Hash(compiled.SelectMany(f => Encoding.UTF8.GetBytes(f.Name + "\0").Concat(f.Data)).ToArray());
+            buildHash = Hash(compiled);
         }
 
         int index = files.FindIndex(f => f.Name == "package.json");
@@ -83,6 +83,17 @@ public static class Packer
 
     public static string Hash(byte[] data) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(data));
 
+    private static string Hash(List<(string Name, byte[] Data)> files)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach ((string name, byte[] data) in files)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(name + "\0"));
+            hash.AppendData(data);
+        }
+        return "sha256:" + Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
     // Dot folders hold the shim projects, which never reach a user's project.
     private static void Collect(DirectoryInfo folder, string prefix, List<(string, byte[])> into)
     {
@@ -94,5 +105,12 @@ public static class Packer
 
     // Text files lose CR, so a Windows checkout packs the same bytes.
     private static byte[] Normalized(byte[] data)
-        => data.AsSpan(0, Math.Min(data.Length, 8000)).Contains((byte)0) ? data : [.. data.Where(b => b != '\r')];
+    {
+        if (data.AsSpan(0, Math.Min(data.Length, 8000)).Contains((byte)0) || !data.AsSpan().Contains((byte)'\r')) return data;
+        byte[] kept = new byte[data.Length];
+        int length = 0;
+        foreach (byte b in data)
+            if (b != '\r') kept[length++] = b;
+        return kept[..length];
+    }
 }

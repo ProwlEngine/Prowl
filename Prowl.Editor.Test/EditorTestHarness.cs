@@ -4,6 +4,8 @@
 using System.Diagnostics;
 using System.Reflection;
 
+using Microsoft.CodeAnalysis.CSharp;
+
 using Prowl.Echo;
 using Prowl.Editor.Build;
 using Prowl.Editor.Projects;
@@ -305,8 +307,11 @@ public abstract class EditorTestHarness : IDisposable
         return guid;
     }
 
-    /// <summary>Build the project to a fresh temp output directory and assert success. Returns the output path.</summary>
-    protected string RunBuild(Guid sceneGuid, AssetPackagingMode packaging = AssetPackagingMode.LooseFiles)
+    /// <summary>
+    /// Build the project to a fresh temp output directory and assert success. Returns the output path.
+    /// Without <paramref name="publish"/> the player itself is left out, see <see cref="DesktopBuildPipeline.SkipPublish"/>.
+    /// </summary>
+    protected string RunBuild(Guid sceneGuid, AssetPackagingMode packaging = AssetPackagingMode.LooseFiles, bool publish = true)
     {
         EditorRegistries.Initialize(); // idempotent - ensures BuildSettings exists
 
@@ -319,32 +324,24 @@ public abstract class EditorTestHarness : IDisposable
         string outDir = Path.Combine(Path.GetTempPath(), "ProwlTestBuildOut", Guid.NewGuid().ToString("N"));
         build.OutputDirectory = outDir;
 
-        BuildResult result = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, outDir).GetAwaiter().GetResult();
+        BuildResult result = new DesktopBuildPipeline { SkipPublish = !publish }.BuildAsync(Project.RootPath, build, outDir).GetAwaiter().GetResult();
         Assert.True(result.Success, $"Build failed: {result.Errors}");
         return result.OutputPath;
     }
 
-    /// <summary>Compile a tiny class library with a given assembly name via `dotnet build`; returns the DLL path.</summary>
+    /// <summary>Compile a tiny class library with a given assembly name, against the framework scripts compile against; returns the DLL path.</summary>
     protected static string CompileLibrary(string assemblyName, string code, string version = "1.0.0.0")
     {
         string dir = Path.Combine(Path.GetTempPath(), "ProwlTestLib", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "Lib.cs"), code);
-        File.WriteAllText(Path.Combine(dir, $"{assemblyName}.csproj"), $$"""
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup>
-                <TargetFramework>net11.0</TargetFramework>
-                <AssemblyName>{{assemblyName}}</AssemblyName>
-                <AssemblyVersion>{{version}}</AssemblyVersion>
-                <Nullable>enable</Nullable>
-                <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-              </PropertyGroup>
-            </Project>
-            """);
+        string dll = Path.Combine(dir, $"{assemblyName}.dll");
 
-        (int exit, string? stdout, string? stderr) = RunDotnet($"build \"{Path.Combine(dir, assemblyName + ".csproj")}\" -c Release", dir);
-        string dll = Path.Combine(dir, "bin", "Release", $"{assemblyName}.dll");
-        Assert.True(exit == 0 && File.Exists(dll), $"Building library '{assemblyName}' failed:\n{stdout}\n{stderr}");
+        var compilation = CSharpCompilation.Create(assemblyName,
+            [CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText($"[assembly: System.Reflection.AssemblyVersion(\"{version}\")]")],
+            ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(p => Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(p)),
+            new CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary, optimizationLevel: Microsoft.CodeAnalysis.OptimizationLevel.Release));
+        var result = compilation.Emit(dll);
+        Assert.True(result.Success, $"Building library '{assemblyName}' failed:\n{string.Join("\n", result.Diagnostics)}");
         return dll;
     }
 
