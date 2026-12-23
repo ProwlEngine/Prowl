@@ -3,6 +3,7 @@
 
 using System.Buffers.Binary;
 using System.Reflection;
+using System.Runtime.InteropServices;
 
 using Prowl.Echo;
 using Prowl.Runtime.Audio;
@@ -147,6 +148,36 @@ public class AudioTests : RuntimeTestBase
         }
 
         return MathF.Sqrt((float)(sum / (frames - from)));
+    }
+
+    #endregion
+
+    #region Native bindings
+
+    /// <summary>A mismatch means the bindings and the library are from different versions, which corrupts memory.</summary>
+    [Fact]
+    public void NativeStructs_MatchTheLibrary()
+    {
+        // These two only declare the fields that are used.
+        ma_allocation_type[] partial = [ma_allocation_type.device, ma_allocation_type.log];
+        var mismatches = new List<string>();
+        int compared = 0;
+
+        foreach (ma_allocation_type type in Enum.GetValues<ma_allocation_type>().Except(partial))
+        {
+            if (typeof(ma_allocation_type).Assembly.GetType($"Prowl.Runtime.Audio.Native.ma_{type}") is not { } managed) continue;
+
+            compared++;
+            ulong native = MiniAudioNative.ma_get_size_of_type(type);
+            if ((ulong)Marshal.SizeOf(managed) != native)
+                mismatches.Add($"{managed.Name} is {Marshal.SizeOf(managed)} bytes, not {native}");
+        }
+
+        Assert.Empty(mismatches);
+        Assert.True(compared > 20);
+
+        // The library can't report the size of a config, but the last field shows the layouts agree.
+        Assert.Equal(ma_format.f32, MiniAudioNative.ma_engine_config_init().pitchResampling.format);
     }
 
     #endregion
