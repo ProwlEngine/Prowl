@@ -548,7 +548,10 @@ public partial class Paper
         object? bgImage = data._elementStyle.GetBackgroundImage();
         if (bgImage != null)
         {
-            _canvas.DrawImage(bgImage, rect.Min.X, rect.Min.Y, rect.Size.X, rect.Size.Y);
+            if (hasRounding)
+                _canvas.DrawImageRounded(bgImage, rect.Min.X, rect.Min.Y, rect.Size.X, rect.Size.Y, rounded.X, rounded.Y, rounded.Z, rounded.W);
+            else
+                _canvas.DrawImage(bgImage, rect.Min.X, rect.Min.Y, rect.Size.X, rect.Size.Y);
         }
 
         // Draw border if needed

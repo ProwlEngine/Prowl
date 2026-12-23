@@ -2940,6 +2940,11 @@ public partial class Canvas
     /// but filled with a rounded rect, so image thumbnails clip to the given corner radius.
     /// </summary>
     public void DrawImageRounded(object texture, float x, float y, float width, float height, float radius, Color32? tint = null)
+        => DrawImageRounded(texture, x, y, width, height, radius, radius, radius, radius, tint);
+
+    /// <summary>Draws a textured rectangle with a separate radius for each corner.</summary>
+    public void DrawImageRounded(object texture, float x, float y, float width, float height,
+                                 float tlRadii, float trRadii, float brRadii, float blRadii, Color32? tint = null)
     {
         if (width <= 0 || height <= 0 || texture == null)
             return;
@@ -2954,7 +2959,7 @@ public partial class Canvas
         _state._brush.Uniforms = null;
         InvalidateDrawState();
 
-        RoundedRectFilled(x, y, width, height, radius, color);
+        RoundedRectFilled(x, y, width, height, tlRadii, trRadii, brRadii, blRadii, color);
 
         _state._brush = savedBrush;
         InvalidateDrawState();
