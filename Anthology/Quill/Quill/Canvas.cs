@@ -502,6 +502,15 @@ internal struct ProwlCanvasState
     internal Float2 _scissorExtent;
     internal Brush _brush;
 
+    // Gradient colors before global alpha, which is applied whenever either one changes.
+    internal Color32 _gradientColor1;
+    internal Color32 _gradientColor2;
+
+    // The uniforms are also held by a saved state or snapshot, so they are cloned before a write.
+    internal bool _uniformsShared;
+
+    // The texture transform was derived from the texture size rather than set by the caller.
+    internal bool _hasDefaultTextureTransform;
 
     internal Color32 _fillColor;
     internal WindingMode _fillMode;
@@ -530,6 +539,8 @@ internal struct ProwlCanvasState
             Shader = null,
             Uniforms = null
         };
+        _uniformsShared = false;
+        _hasDefaultTextureTransform = false;
         _fillColor = Color32.FromArgb(255, 0, 0, 0); // Default fill color (black)
         _fillMode = WindingMode.OddEven; // Default winding mode
         _textEffect = default;
@@ -622,7 +633,6 @@ public partial class Canvas
     // Sub paths from finished paths, reused so building a path does not allocate.
     private readonly Stack<SubPath> _freeSubPaths = new Stack<SubPath>();
     private SubPath? _currentSubPath = null;
-    private bool _isPathReady = false;
 
     // A plain array, so a save or restore is one struct copy and nothing is cleared on the way out.
     private ProwlCanvasState[] _savedStates = new ProwlCanvasState[16];
@@ -797,7 +807,6 @@ public partial class Canvas
 
         ReleaseSubPaths();
         _currentSubPath = null;
-        _isPathReady = true;
 
         _globalAlpha = 1f;
         _drawStateDirty = true;
@@ -839,6 +848,7 @@ public partial class Canvas
     {
         if (_savedStateCount == _savedStates.Length)
             Array.Resize(ref _savedStates, _savedStateCount * 2);
+        _state._uniformsShared = true;
         _savedStates[_savedStateCount++] = _state;
     }
 
@@ -853,6 +863,7 @@ public partial class Canvas
         if (_savedStateCount <= _captureStateDepth)
             _captureBroken = true;
         _state = _savedStates[--_savedStateCount];
+        UpdateGradientColors();
         InvalidateDrawState();
     }
 
@@ -950,10 +961,11 @@ public partial class Canvas
         _state._brush.Type = BrushType.None;
         _state._brush.Texture = texture;
         // Default texture transform: 1 pixel = 1 texel, starting at origin
-        if (texture != null && _state._brush.TextureTransform == Transform2D.Identity)
+        if (texture != null && (_state._hasDefaultTextureTransform || _state._brush.TextureTransform == Transform2D.Identity))
         {
             Int2 size = _renderer.GetTextureSize(texture);
             _state._brush.TextureTransform = Transform2D.CreateScale(1.0f / size.X, 1.0f / size.Y);
+            _state._hasDefaultTextureTransform = true;
             _anchorVersion++;
         }
         InvalidateDrawState();
@@ -967,6 +979,7 @@ public partial class Canvas
     public void SetBrushTextureTransform(Transform2D transform)
     {
         _state._brush.TextureTransform = _state._transform * transform;
+        _state._hasDefaultTextureTransform = false;
         InvalidateDrawState();
     }
 
@@ -978,6 +991,7 @@ public partial class Canvas
         _state._brush.Type = BrushType.None;
         _state._brush.Texture = null;
         _state._brush.TextureTransform = Transform2D.Identity;
+        _state._hasDefaultTextureTransform = false;
         InvalidateDrawState();
     }
 
@@ -1039,8 +1053,7 @@ public partial class Canvas
     /// <param name="value">The uniform value.</param>
     public void SetShaderUniform(string name, object value)
     {
-        _state._brush.Uniforms ??= new ShaderUniforms();
-        _state._brush.Uniforms.Set(name, value);
+        WritableUniforms().Set(name, value);
         InvalidateDrawState();
     }
 
@@ -1050,10 +1063,22 @@ public partial class Canvas
     /// <param name="uniforms">Dictionary of uniform names to values.</param>
     public void SetShaderUniforms(Dictionary<string, object> uniforms)
     {
-        _state._brush.Uniforms ??= new ShaderUniforms();
+        ShaderUniforms target = WritableUniforms();
         foreach (KeyValuePair<string, object> kvp in uniforms)
-            _state._brush.Uniforms.Set(kvp.Key, kvp.Value);
+            target.Set(kvp.Key, kvp.Value);
         InvalidateDrawState();
+    }
+
+    private ShaderUniforms WritableUniforms()
+    {
+        ShaderUniforms? current = _state._brush.Uniforms;
+        if (current == null || _state._uniformsShared)
+        {
+            current = current?.Clone() ?? new ShaderUniforms();
+            _state._brush.Uniforms = current;
+            _state._uniformsShared = false;
+        }
+        return current;
     }
 
     /// <summary>
@@ -1077,12 +1102,8 @@ public partial class Canvas
     /// <param name="color2">The color at the end point.</param>
     public void SetLinearBrush(float x1, float y1, float x2, float y2, Color32 color1, Color32 color2)
     {
-        color1 = PremultiplyColor(color1);
-        color2 = PremultiplyColor(color2);
-
         _state._brush.Type = BrushType.Linear;
-        _state._brush.Color1 = color1;
-        _state._brush.Color2 = color2;
+        SetGradientColors(color1, color2);
         _state._brush.Point1 = new Float2(x1, y1);
         _state._brush.Point2 = new Float2(x2, y2);
 
@@ -1101,12 +1122,8 @@ public partial class Canvas
     /// <param name="outerColor">The color at the outer edge.</param>
     public void SetRadialBrush(float centerX, float centerY, float innerRadius, float outerRadius, Color32 innerColor, Color32 outerColor)
     {
-        innerColor = PremultiplyColor(innerColor);
-        outerColor = PremultiplyColor(outerColor);
-
         _state._brush.Type = BrushType.Radial;
-        _state._brush.Color1 = innerColor;
-        _state._brush.Color2 = outerColor;
+        SetGradientColors(innerColor, outerColor);
         _state._brush.Point1 = new Float2(centerX, centerY);
         _state._brush.Point2 = new Float2(innerRadius, outerRadius); // Store radius
 
@@ -1127,18 +1144,31 @@ public partial class Canvas
     /// <param name="outerColor">The color outside the box.</param>
     public void SetBoxBrush(float centerX, float centerY, float width, float height, float radi, float feather, Color32 innerColor, Color32 outerColor)
     {
-        innerColor = PremultiplyColor(innerColor);
-        outerColor = PremultiplyColor(outerColor);
-
         _state._brush.Type = BrushType.Box;
-        _state._brush.Color1 = innerColor;
-        _state._brush.Color2 = outerColor;
+        SetGradientColors(innerColor, outerColor);
         _state._brush.Point1 = new Float2(centerX, centerY);
         _state._brush.Point2 = new Float2(width / 2, height / 2); // Store half-size
         _state._brush.CornerRadii = radi;
         _state._brush.Feather = feather;
 
         _state._brush.Transform = _state._transform;
+        InvalidateDrawState();
+    }
+
+    private void SetGradientColors(Color32 color1, Color32 color2)
+    {
+        _state._gradientColor1 = color1;
+        _state._gradientColor2 = color2;
+        UpdateGradientColors();
+    }
+
+    private void UpdateGradientColors()
+    {
+        if (_state._brush.Type == BrushType.None)
+            return;
+
+        _state._brush.Color1 = PremultiplyColor(_state._gradientColor1);
+        _state._brush.Color2 = PremultiplyColor(_state._gradientColor2);
         InvalidateDrawState();
     }
 
@@ -1301,7 +1331,14 @@ public partial class Canvas
     /// Sets the global alpha (transparency) applied to all subsequent drawing operations.
     /// </summary>
     /// <param name="alpha">The alpha value from 0 (fully transparent) to 1 (fully opaque).</param>
-    public void SetGlobalAlpha(float alpha) => _globalAlpha = alpha;
+    public void SetGlobalAlpha(float alpha)
+    {
+        if (_globalAlpha == alpha)
+            return;
+
+        _globalAlpha = alpha;
+        UpdateGradientColors();
+    }
 
     /// <summary>The alpha currently multiplied into everything drawn.</summary>
     public float GlobalAlpha => _globalAlpha;
@@ -1568,7 +1605,6 @@ public partial class Canvas
     {
         ReleaseSubPaths();
         _currentSubPath = null;
-        _isPathReady = true;
     }
 
     private void ReleaseSubPaths()
@@ -1593,9 +1629,6 @@ public partial class Canvas
     /// </remarks>
     public void MoveTo(float x, float y)
     {
-        if (!_isPathReady)
-            BeginPath();
-
         _currentSubPath = _freeSubPaths.Count > 0 ? _freeSubPaths.Pop() : new SubPath([]);
         _currentSubPath.Points.Add(new Float2(x, y));
         _subPaths.Add(_currentSubPath);
@@ -1667,10 +1700,6 @@ public partial class Canvas
     {
         Float2 center = new Float2(x, y);
 
-        // Calculate number of segments based on radius size
-        float distance = CalculateArcLength(radius, startAngle, endAngle);
-        int segments = Maths.Max(1, CurveSegments(distance));
-
         if (counterclockwise && startAngle < endAngle)
         {
             startAngle += Maths.PI * 2;
@@ -1680,17 +1709,13 @@ public partial class Canvas
             endAngle += Maths.PI * 2;
         }
 
+        // Calculate number of segments based on the length actually swept
+        float distance = radius * Maths.Abs(endAngle - startAngle);
+        int segments = Maths.Max(1, CurveSegments(distance));
+
         float step = counterclockwise ?
             (startAngle - endAngle) / segments :
             (endAngle - startAngle) / segments;
-
-        // If no path has started yet, move to the first point of the arc
-        if (!_isPathReady)
-        {
-            float firstX = x + Maths.Cos(startAngle) * radius;
-            float firstY = y + Maths.Sin(startAngle) * radius;
-            MoveTo(firstX, firstY);
-        }
 
         float startX = x + Maths.Cos(startAngle) * radius;
         float startY = y + Maths.Sin(startAngle) * radius;
@@ -1725,7 +1750,7 @@ public partial class Canvas
     /// </remarks>
     public void ArcTo(float x1, float y1, float x2, float y2, float radius)
     {
-        if (!_isPathReady)
+        if (_currentSubPath == null)
         {
             MoveTo(x1, y1);
             return;
@@ -1797,9 +1822,16 @@ public partial class Canvas
     /// <param name="y_end">The y-coordinate of the endpoint.</param>
     /// <remarks>
     /// This method creates an elliptical arc with radii (rx,ry) from current point to (x_end,y_end)
+    /// If no current position exists, this method will move to the end point without drawing an arc.
     /// </remarks>
     public void EllipticalArcTo(float rx, float ry, float xAxisRotationDegrees, bool largeArcFlag, bool sweepFlag, float x_end, float y_end)
     {
+        if (_currentSubPath == null)
+        {
+            MoveTo(x_end, y_end);
+            return;
+        }
+
         float x = CurrentPointInternal.X;
         float y = CurrentPointInternal.Y;
 
@@ -1934,7 +1966,7 @@ public partial class Canvas
     /// </remarks>
     public void BezierCurveTo(float cp1x, float cp1y, float cp2x, float cp2y, float x, float y)
     {
-        if (!_isPathReady)
+        if (_currentSubPath == null)
         {
             MoveTo(x, y);
             return;
@@ -1991,7 +2023,7 @@ public partial class Canvas
     /// </remarks>
     public void QuadraticCurveTo(float cpx, float cpy, float x, float y)
     {
-        if (!_isPathReady)
+        if (_currentSubPath == null)
         {
             MoveTo(x, y);
             return;
@@ -2308,10 +2340,11 @@ public partial class Canvas
     /// <param name="height">The height of the rectangle.</param>
     public void Rect(float x, float y, float width, float height)
     {
+        BeginPath();
+
         if (width <= 0 || height <= 0)
             return;
 
-        BeginPath();
         MoveTo(x, y);
         LineTo(x + width, y);
         LineTo(x + width, y + height);
@@ -2345,6 +2378,8 @@ public partial class Canvas
     /// <param name="blRadii">The radius of the bottom-left corner.</param>
     public void RoundedRect(float x, float y, float width, float height, float tlRadii, float trRadii, float brRadii, float blRadii)
     {
+        BeginPath();
+
         if (width <= 0 || height <= 0)
             return;
 
@@ -2355,7 +2390,6 @@ public partial class Canvas
         brRadii = Maths.Min(brRadii, maxRadius);
         blRadii = Maths.Min(blRadii, maxRadius);
 
-        BeginPath();
         // Top-left corner
         MoveTo(x + tlRadii, y);
         // Top edge and top-right corner
@@ -2389,10 +2423,10 @@ public partial class Canvas
             segments = Maths.Max(1, CurveSegments(distance));
         }
 
+        BeginPath();
+
         if (radius <= 0 || segments < 3)
             return;
-
-        BeginPath();
 
         for (int i = 0; i <= segments; i++)
         {
@@ -2423,10 +2457,10 @@ public partial class Canvas
             segments = Maths.Max(1, CurveSegments(distance));
         }
 
+        BeginPath();
+
         if (rx <= 0 || ry <= 0 || segments < 3)
             return;
-
-        BeginPath();
 
         for (int i = 0; i <= segments; i++)
         {
@@ -2457,6 +2491,8 @@ public partial class Canvas
             segments = Maths.Max(1, CurveSegments(distance));
         }
 
+        BeginPath();
+
         if (radius <= 0 || segments < 1)
             return;
 
@@ -2469,7 +2505,6 @@ public partial class Canvas
         float segmentAngle = angleRange / segments;
 
         // Start path
-        BeginPath();
         MoveTo(x, y);
 
         // Generate vertices around the arc plus the two radial endpoints

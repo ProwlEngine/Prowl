@@ -50,6 +50,7 @@ public partial class Canvas
         _captureDrawCallElements = _captureDrawCall >= 0 ? _drawCalls[_captureDrawCall].ElementCount : 0;
         _captureStateDepth = _savedStateCount;
         _captureBroken = false;
+        _state._uniformsShared = true;
         _captureState = _state;
         _captureAnchorVersion = _anchorVersion;
         _captureTextDraws = _textDraws;
