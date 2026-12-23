@@ -62,8 +62,10 @@ public sealed partial class TerrainData
             HashSet<TerrainPageKey> changed = [with(_edited.Keys)];
             changed.UnionWith(state.Edited.Keys);
             changed.RemoveWhere(key => state.Edited.TryGetValue(key, out TerrainPage? page) && _pages.TryGetValue(key, out TerrainPage? now) && ReferenceEquals(page, now));
+            List<TerrainPageArea> areas = [];
             foreach (TerrainPageKey key in changed)
             {
+                areas.Add(TerrainPageArea.Whole(key, Differing(key, state.Edited.GetValueOrDefault(key))));
                 if (state.Edited.TryGetValue(key, out TerrainPage? page))
                 {
                     _edited[key] = 0;
@@ -78,7 +80,7 @@ public sealed partial class TerrainData
             foreach ((TerrainPageKey key, ushort[] bounds) in state.Bounds)
                 Array.Copy(bounds, _entries[key].Bounds, 8);
             if (changed.Count > 0)
-                result = Region(changed);
+                result = Region(areas);
         }
         if (result != null)
             Edited?.Invoke(result);
@@ -141,22 +143,40 @@ public sealed partial class TerrainData
         return keys;
     }
 
-    // The world box the pages cover, with the reach of a bake around it as an edit reports
-    private TerrainEdited Region(IEnumerable<TerrainPageKey> keys)
+    // The layers in which the page as it stands differs from another, every layer where either is only in the package
+    private TerrainPageLayers Differing(TerrainPageKey key, TerrainPage? other)
     {
+        if (other == null || !_pages.TryGetValue(key, out TerrainPage? page) || page == null)
+            return TerrainPageLayers.All;
+        TerrainPageLayers layers = TerrainPageLayers.None;
+        if (!ReferenceEquals(page.Heights, other.Heights) || !ReferenceEquals(page.NormalAo, other.NormalAo))
+            layers |= TerrainPageLayers.Ground;
+        if (!ReferenceEquals(page.Splat, other.Splat))
+            layers |= TerrainPageLayers.Splat;
+        if (!ReferenceEquals(page.Holes, other.Holes))
+            layers |= TerrainPageLayers.Holes;
+        if (!ReferenceEquals(page.Details, other.Details))
+            layers |= TerrainPageLayers.Details;
+        return layers;
+    }
+
+    // An edit of whole pages, its box the one the finest of them cover
+    private TerrainEdited Region(List<TerrainPageArea> areas)
+    {
+        areas.Sort((a, b) => a.Key.Level != b.Key.Level ? a.Key.Level.CompareTo(b.Key.Level) : a.Key.Z != b.Key.Z ? a.Key.Z.CompareTo(b.Key.Z) : a.Key.X.CompareTo(b.Key.X));
         double minX = double.MaxValue, minZ = double.MaxValue, maxX = double.MinValue, maxZ = double.MinValue;
-        List<TerrainPageKey> list = keys.ToList();
-        foreach (TerrainPageKey key in list)
+        foreach (TerrainPageArea area in areas)
         {
-            double size = TerrainPage.Quads * SpacingAt(key.Level);
-            minX = Math.Min(minX, key.X * size);
-            minZ = Math.Min(minZ, key.Z * size);
-            maxX = Math.Max(maxX, (key.X + 1) * size);
-            maxZ = Math.Max(maxZ, (key.Z + 1) * size);
+            if (area.Key.Level != areas[0].Key.Level)
+                break;
+            double size = TerrainPage.Quads * SpacingAt(area.Key.Level);
+            minX = Math.Min(minX, area.Key.X * size);
+            minZ = Math.Min(minZ, area.Key.Z * size);
+            maxX = Math.Max(maxX, (area.Key.X + 1) * size);
+            maxZ = Math.Max(maxZ, (area.Key.Z + 1) * size);
         }
-        Double2 min = new(Position.X + Math.Max(minX, 0), Position.Z + Math.Max(minZ, 0));
+        Double2 min = new(Position.X + minX, Position.Z + minZ);
         Double2 max = new(Position.X + Math.Min(maxX, SizeX), Position.Z + Math.Min(maxZ, SizeZ));
-        list.Sort((a, b) => a.Level != b.Level ? a.Level.CompareTo(b.Level) : a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.X.CompareTo(b.X));
-        return new TerrainEdited(min, max, list);
+        return new TerrainEdited(min, max, areas);
     }
 }

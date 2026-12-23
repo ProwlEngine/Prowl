@@ -734,7 +734,7 @@ public class TerrainEditor : CustomEditor
             TerrainTab.Details => data.Edit(TerrainBrush.Detail, at, BrushSize, Math.Clamp(rate * 3f, 0f, 1f) * (shift ? -1f : 1f), layer: ActiveDetailIndex),
             _ => new TerrainEdited(default, default, []),
         };
-        return edited.Pages.Count > 0;
+        return edited.Areas.Count > 0;
     }
 
     #endregion

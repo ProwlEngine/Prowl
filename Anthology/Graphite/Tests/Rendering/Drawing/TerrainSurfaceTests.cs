@@ -161,6 +161,63 @@ public sealed class TerrainSurfaceTests : IDisposable
         Assert.True(differencePerView / brightnessPerView < 0.1, $"differencePerView {differencePerView / brightnessPerView}");
     }
 
+    // A stroke only uploads and refills what it changed, so the ground must end as a surface made after it draws it, soon after
+    [Fact]
+    public void Stroke_EndsAsAFreshSurfaceDrawsIt()
+    {
+        const int side = 513;
+        ushort[] heights = new ushort[side * side];
+        for (int i = 0; i < heights.Length; i++)
+            heights[i] = (ushort)(30000 + Math.Sin(i % side * 0.1) * 900 + Math.Cos(i / side * 0.13) * 700);
+        TerrainWeightMap Weight(byte value) => new(side, side, Enumerable.Repeat(value, side * side).ToArray());
+        MemoryStream stream = new();
+        TerrainImporter.Import(new TerrainHeightmap(side, side, heights), new TerrainImportSettings { Spacing = 1, Range = 100, Layers = [Weight(255), Weight(0)] }, stream);
+        stream.Position = 0;
+        using TerrainData data = TerrainData.Load(stream);
+
+        TerrainLayerDesc Solid(byte tone) => new()
+        {
+            Size = 4,
+            Albedo = Enumerable.Range(0, 64).Select(i => i % 4 == 3 ? (byte)128 : tone).ToArray(),
+            Surface = Enumerable.Range(0, 64).Select(i => i % 4 < 2 ? (byte)128 : (byte)230).ToArray(),
+            TileSize = 4f,
+        };
+        TerrainLayers layers = new(_harness.Renderer, [Solid(60), Solid(230)]);
+        _harness.Owned.Add(layers);
+        TerrainSurface surface = new(_harness.Renderer, data) { Layers = layers };
+        _harness.Owned.Add(surface);
+        _harness.World.Providers.Add(surface);
+        _harness.World.Environment = new EnvironmentDesc { Ambient = AmbientMode.Uniform, AmbientColor = new Float4(1, 1, 1, 1), Fog = default };
+
+        RenderView view = _harness.View();
+        Float4x4 down = new(new Float4(1, 0, 0, 0), new Float4(0, 0, -1, 0), new Float4(0, 1, 0, 0), new Float4(0, 0, 0, 1));
+        view.Camera = new ViewCamera(new ViewLayer { View = down, Projection = RendererHarness.Projection, Position = new Double3(200, 90, 200) });
+        FrameUntilFine(surface, view);
+        for (int frame = 0; frame < 40; frame++)
+            _harness.Frame(view);
+        Float4[] before = _harness.Frame(view);
+
+        for (int step = 0; step < 60; step++)
+        {
+            data.Apply(new TerrainEdit(TerrainBrush.Raise, new Double2(196 + step * 0.05, 203), 6, 0.05));
+            data.Apply(new TerrainEdit(TerrainBrush.Paint, new Double2(198 + step * 0.05, 199), 3, 0.3, Layer: 1));
+            _harness.Frame(view);
+        }
+        for (int frame = 0; frame < 15; frame++)
+            _harness.Frame(view);
+        Float4[] stroked = _harness.Frame(view);
+
+        _harness.World.Providers.Remove(surface);
+        TerrainSurface fresh = new(_harness.Renderer, data) { Layers = layers };
+        _harness.Owned.Add(fresh);
+        _harness.World.Providers.Add(fresh);
+        FrameUntilFine(fresh, view);
+        for (int frame = 0; frame < 40; frame++)
+            _harness.Frame(view);
+        RendererHarness.AssertAll(default, stroked.Zip(_harness.Frame(view), (a, b) => a - b).ToArray(), 0.01f);
+        Assert.Contains(stroked.Zip(before), p => Math.Abs(p.First.X - p.Second.X) > 0.05f);
+    }
+
     // Far from the camera the walk draws coarser nodes, so a large world takes few draws
     [Fact]
     public void Walk_DrawsFewNodesForALargeWorld()

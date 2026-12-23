@@ -24,6 +24,16 @@ public interface ITerrainInstances
 
     /// <summary>Raised with a world x and z box whose cells changed, to be placed again.</summary>
     event Action<Double2, Double2>? Changed;
+
+    /// <summary>The cells a world x and z box touches.</summary>
+    internal IEnumerable<(int X, int Z)> CellsUnder(Double2 min, Double2 max)
+    {
+        int x0 = (int)Math.Floor((min.X - Origin.X) / CellSize), x1 = (int)Math.Floor((max.X - Origin.X) / CellSize);
+        int z0 = (int)Math.Floor((min.Y - Origin.Y) / CellSize), z1 = (int)Math.Floor((max.Y - Origin.Y) / CellSize);
+        for (int z = z0; z <= z1; z++)
+            for (int x = x0; x <= x1; x++)
+                yield return (x, z);
+    }
 }
 
 /// <summary>
@@ -74,14 +84,11 @@ public sealed class TerrainTreeInstances : ITerrainInstances, IDisposable
 
     private void OnEdited(TerrainEdited edited)
     {
-        if (!edited.Heights)
+        if ((edited.Layers & (TerrainPageLayers.Ground | TerrainPageLayers.Holes)) == 0)
             return;
         Interlocked.Increment(ref _version);
-        int x0 = (int)Math.Floor((edited.Min.X - Origin.X) / CellSize), x1 = (int)Math.Floor((edited.Max.X - Origin.X) / CellSize);
-        int z0 = (int)Math.Floor((edited.Min.Y - Origin.Y) / CellSize), z1 = (int)Math.Floor((edited.Max.Y - Origin.Y) / CellSize);
-        for (int z = z0; z <= z1; z++)
-            for (int x = x0; x <= x1; x++)
-                _cells.TryRemove((x, z), out _);
+        foreach ((int, int) cell in ((ITerrainInstances)this).CellsUnder(edited.Min, edited.Max))
+            _cells.TryRemove(cell, out _);
         Changed?.Invoke(edited.Min, edited.Max);
     }
 
@@ -201,8 +208,11 @@ public sealed class TerrainDetailInstances : ITerrainInstances, IDisposable
 
     private void OnEdited(TerrainEdited edited)
     {
+        if ((edited.Layers & ~TerrainPageLayers.Splat) == 0)
+            return;
         Interlocked.Increment(ref _version);
-        _cells.Clear();
+        foreach ((int, int) cell in ((ITerrainInstances)this).CellsUnder(edited.Min, edited.Max))
+            _cells.TryRemove(cell, out _);
         Changed?.Invoke(edited.Min, edited.Max);
     }
 
@@ -237,7 +247,7 @@ public sealed class TerrainDetailInstances : ITerrainInstances, IDisposable
                     {
                         ulong h = Mix(quad + (ulong)k * 0x9E3779B97F4A7C15ul);
                         Double2 xz = new(_data.Position.X + (i + Unit(h)) * spacing, _data.Position.Z + (j + Unit(Mix(h ^ 1))) * spacing);
-                        if (!_data.TryGetHeight(xz, out double height) || !_data.TryGetNormal(xz, out Float3 normal))
+                        if (!_data.TryGetGround(xz, out double height, out Float3 normal))
                             continue;
                         float t = (float)Math.Clamp(Noise(xz.X / prototype.NoiseSize, xz.Y / prototype.NoiseSize, (ulong)p) * 0.5 + 0.5, 0, 1);
                         float width = prototype.MinWidth + (prototype.MaxWidth - prototype.MinWidth) * t;

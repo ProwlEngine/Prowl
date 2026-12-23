@@ -1,6 +1,8 @@
 using System;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 using Prowl.Vector;
@@ -32,12 +34,17 @@ internal sealed class TerrainPool : IDisposable
         public int Detail = -1;
     }
 
+    /// <summary>An area of a page to upload into its slice, its densities into the detail slot, -1 for none.</summary>
+    public readonly record struct PageUpload(int Slice, TerrainPage Page, int Detail, TerrainPageArea Area);
+
     public sealed class Snapshot
     {
         public readonly Dictionary<TerrainPageKey, int> Pages = [];
         public readonly HashSet<TerrainPageKey> Holes = [];
-        public readonly List<(int Slice, TerrainPage Page, int Detail)> Uploads = [];
-        public readonly List<TerrainPageKey> Arrived = [];
+        public readonly List<PageUpload> Uploads = [];
+
+        /// <summary>The areas of pages that came in or changed.</summary>
+        public readonly List<TerrainPageArea> Arrived = [];
         public float[]? Table;
         public float[]? DetailTable;
         public volatile bool Uploaded;
@@ -50,7 +57,7 @@ internal sealed class TerrainPool : IDisposable
     private readonly ConcurrentQueue<(TerrainPageKey Key, TerrainPage? Page)> _ready = new();
     private readonly List<(TerrainPageKey Key, double Priority)> _wanted = [];
     private readonly HashSet<TerrainPageKey> _wantedSet = [];
-    private readonly HashSet<TerrainPageKey> _refresh = [];
+    private readonly Dictionary<TerrainPageKey, TerrainPageArea> _refresh = [];
     private readonly Stack<int> _freeDetails = new();
     private readonly GraphicsDevice _device;
     private readonly byte[] _noSplat, _noHoles = new byte[TerrainPage.Samples];
@@ -100,7 +107,9 @@ internal sealed class TerrainPool : IDisposable
             int slice = _free.Pop();
             device.UpdateTexture<ushort>(Heights, page.Heights, TextureRegion.Whole(Heights, 0, (uint)slice));
             device.UpdateTexture<byte>(Normals, page.NormalAo, TextureRegion.Whole(Normals, 0, (uint)slice));
-            UploadSurface(page, slice, (data, target) => device.UpdateTexture<byte>(target.Texture, data.Span, target.Area));
+            for (int m = 0; m < SplatMaps; m++)
+                device.UpdateTexture<byte>(Splat, SplatMap(page, m), TextureRegion.Whole(Splat, 0, (uint)(slice * SplatMaps + m)));
+            device.UpdateTexture<byte>(Holes, page.Holes ?? _noHoles, TextureRegion.Whole(Holes, 0, (uint)slice));
             _resident[key] = new Slot { Slice = slice, Pinned = true, Holes = HasHoles(page) };
         }
         float[] noDetails = new float[Capacity];
@@ -140,9 +149,7 @@ internal sealed class TerrainPool : IDisposable
         Details.Name = "Graphite Terrain Details";
         for (int slot = pages - 1; slot >= 0; slot--)
             _freeDetails.Push(slot);
-        foreach (TerrainPageKey key in _resident.Keys)
-            if (key.Level == 0)
-                _refresh.Add(key);
+        Refresh(_resident.Keys.Where(key => key.Level == 0).Select(key => TerrainPageArea.Whole(key, TerrainPageLayers.Details)));
     }
 
     /// <summary>Per level a slice of the finest level's page grid, holding each resident page's pool slice, -1 for none.</summary>
@@ -158,12 +165,12 @@ internal sealed class TerrainPool : IDisposable
     /// <summary>The frame's pages, read by the walk on the render thread.</summary>
     public Snapshot Current => _current;
 
-    /// <summary>Uploads the resident ones of pages an edit replaced again on the next update, as arrivals so caches refill over them. Main thread.</summary>
-    public void Refresh(IEnumerable<TerrainPageKey> keys)
+    /// <summary>Uploads the areas an edit changed of resident pages again on the next update, as arrivals so caches refill over them. Main thread.</summary>
+    public void Refresh(IEnumerable<TerrainPageArea> areas)
     {
-        foreach (TerrainPageKey key in keys)
-            if (_resident.ContainsKey(key))
-                _refresh.Add(key);
+        foreach (TerrainPageArea area in areas)
+            if (_resident.ContainsKey(area.Key))
+                _refresh[area.Key] = _refresh.TryGetValue(area.Key, out TerrainPageArea waiting) ? waiting.Union(area) : area;
     }
 
     /// <summary>Picks, loads and assigns pages for the viewers. Main thread.</summary>
@@ -191,11 +198,11 @@ internal sealed class TerrainPool : IDisposable
 
         // Pages a skipped frame never uploaded go again
         Snapshot previous = _current;
-        List<(int Slice, TerrainPage Page, int Detail)> carried = previous.Uploaded ? [] : previous.Uploads;
+        List<PageUpload> carried = previous.Uploaded ? [] : previous.Uploads;
 
         int assigned = 0;
-        List<(int, TerrainPage, int)> uploads = [with(carried)];
-        List<TerrainPageKey> arrived = [];
+        List<PageUpload> uploads = [with(carried)];
+        List<TerrainPageArea> arrived = [];
         while (assigned < UploadsPerFrame && _ready.TryDequeue(out (TerrainPageKey Key, TerrainPage? Page) item))
         {
             _loading.Remove(item.Key);
@@ -205,19 +212,24 @@ internal sealed class TerrainPool : IDisposable
                 continue;
             Slot added = new() { Slice = slice, LastWanted = _frame, Holes = HasHoles(item.Page) };
             _resident[item.Key] = added;
-            uploads.Add((slice, item.Page, TakeDetail(item.Key, added)));
-            arrived.Add(item.Key);
+            TerrainPageArea whole = TerrainPageArea.Whole(item.Key);
+            uploads.Add(new PageUpload(slice, item.Page, TakeDetail(item.Key, added), whole));
+            arrived.Add(whole);
+            _refresh.Remove(item.Key);
             _tableChanged = true;
             assigned++;
         }
 
-        foreach (TerrainPageKey key in _refresh)
+        foreach ((TerrainPageKey key, TerrainPageArea changed) in _refresh)
         {
-            if (!_resident.TryGetValue(key, out Slot? slot) || arrived.Contains(key) || _data.GetPage(key) is not TerrainPage page)
+            if (!_resident.TryGetValue(key, out Slot? slot) || _data.GetPage(key) is not TerrainPage page)
                 continue;
-            slot.Holes = HasHoles(page);
-            uploads.Add((slot.Slice, page, TakeDetail(key, slot)));
-            arrived.Add(key);
+            if ((changed.Layers & TerrainPageLayers.Holes) != 0)
+                slot.Holes = HasHoles(page);
+            int before = slot.Detail, detail = TakeDetail(key, slot);
+            TerrainPageArea area = detail == before ? changed : TerrainPageArea.Whole(key, changed.Layers | TerrainPageLayers.Details);
+            uploads.Add(new PageUpload(slot.Slice, page, detail, area));
+            arrived.Add(changed);
         }
         _refresh.Clear();
 
@@ -351,17 +363,27 @@ internal sealed class TerrainPool : IDisposable
     /// <summary>Uploads the frame's assigned pages into their slices. Render thread, at the start of the frame.</summary>
     public void Upload(CommandBuffer cmd, Snapshot snapshot)
     {
-        foreach ((int slice, TerrainPage page, int detail) in snapshot.Uploads)
+        foreach ((int slice, TerrainPage page, int detail, TerrainPageArea area) in snapshot.Uploads)
         {
-            cmd.UpdateTexture<ushort>(Heights, page.Heights, TextureRegion.Whole(Heights, 0, (uint)slice));
-            cmd.UpdateTexture<byte>(Normals, page.NormalAo, TextureRegion.Whole(Normals, 0, (uint)slice));
-            UploadSurface(page, slice, (data, target) => cmd.UpdateTexture<byte>(target.Texture, data.Span, target.Area));
-            if (detail >= 0 && Details != null)
+            if ((area.Layers & TerrainPageLayers.Ground) != 0)
             {
-                byte[] packed = PackDetails(page);
-                int bytes = TerrainPage.Samples * 4;
+                UploadArea<ushort>(cmd, Heights, slice, page.Heights, 1, area);
+                UploadArea<byte>(cmd, Normals, slice, page.NormalAo, 4, area);
+            }
+            if ((area.Layers & TerrainPageLayers.Splat) != 0)
+                for (int m = 0; m < SplatMaps; m++)
+                    UploadArea(cmd, Splat, slice * SplatMaps + m, SplatMap(page, m), 4, area);
+            if ((area.Layers & TerrainPageLayers.Holes) != 0)
+                UploadArea<byte>(cmd, Holes, slice, page.Holes ?? _noHoles, 1, area);
+            if ((area.Layers & TerrainPageLayers.Details) != 0 && detail >= 0 && Details != null)
+            {
+                byte[] packed = ArrayPool<byte>.Shared.Rent(TerrainPage.Samples * 4);
                 for (int m = 0; m < DetailMaps; m++)
-                    cmd.UpdateTexture<byte>(Details, packed.AsSpan(m * bytes, bytes), TextureRegion.Whole(Details, 0, (uint)(detail * DetailMaps + m)));
+                {
+                    PackDetails(page, m, packed);
+                    UploadArea(cmd, Details, detail * DetailMaps + m, packed.AsSpan(0, TerrainPage.Samples * 4), 4, area);
+                }
+                ArrayPool<byte>.Shared.Return(packed);
             }
         }
         if (snapshot.DetailTable != null)
@@ -375,29 +397,35 @@ internal sealed class TerrainPool : IDisposable
         snapshot.Uploaded = true;
     }
 
-    private readonly record struct SliceTarget(Texture Texture, TextureRegion Area);
-
-    // A page's splat slices and hole slice, the defaults where it keeps none
-    private void UploadSurface(TerrainPage page, int slice, Action<ReadOnlyMemory<byte>, SliceTarget> upload)
+    // Uploads an area of a page's layer, given whole with so many values a sample, into a slice
+    private static void UploadArea<T>(CommandBuffer cmd, Texture texture, int slice, ReadOnlySpan<T> layer, int values, in TerrainPageArea area) where T : unmanaged
     {
-        byte[] splat = page.Splat ?? _noSplat;
-        int bytes = TerrainPage.Samples * 4;
-        for (int m = 0; m < SplatMaps; m++)
-            upload(splat.AsMemory(m * bytes, bytes), new SliceTarget(Splat, TextureRegion.Whole(Splat, 0, (uint)(slice * SplatMaps + m))));
-        upload(page.Holes ?? _noHoles, new SliceTarget(Holes, TextureRegion.Whole(Holes, 0, (uint)slice)));
+        int width = (area.X1 - area.X0 + 1) * values, depth = area.Z1 - area.Z0 + 1;
+        TextureRegion region = new((uint)(area.X0 + TerrainPage.Apron), (uint)(area.Z0 + TerrainPage.Apron), 0, (uint)(width / values), (uint)depth, 1, 0, (uint)slice);
+        if (width * depth == layer.Length)
+        {
+            cmd.UpdateTexture(texture, layer, region);
+            return;
+        }
+        T[] rows = ArrayPool<T>.Shared.Rent(width * depth);
+        for (int z = 0; z < depth; z++)
+            layer.Slice(TerrainPage.Index(area.X0, area.Z0 + z) * values, width).CopyTo(rows.AsSpan(z * width));
+        cmd.UpdateTexture<T>(texture, rows.AsSpan(0, width * depth), region);
+        ArrayPool<T>.Shared.Return(rows);
     }
 
-    // The page's planar densities as RGBA slices of four prototypes each
-    private byte[] PackDetails(TerrainPage page)
+    // One of a page's splat maps, all layer 0 where it keeps none
+    private ReadOnlySpan<byte> SplatMap(TerrainPage page, int map) => (page.Splat ?? _noSplat).AsSpan(map * TerrainPage.Samples * 4, TerrainPage.Samples * 4);
+
+    // Four prototypes' planar densities as the RGBA of one map
+    private static void PackDetails(TerrainPage page, int map, byte[] packed)
     {
-        byte[] packed = new byte[DetailMaps * TerrainPage.Samples * 4];
-        for (int d = 0; d < page.DetailCount; d++)
+        for (int channel = 0; channel < 4; channel++)
         {
-            int map = d >> 2, channel = d & 3;
+            int d = map * 4 + channel;
             for (int i = 0; i < TerrainPage.Samples; i++)
-                packed[(map * TerrainPage.Samples + i) * 4 + channel] = page.Details![d * TerrainPage.Samples + i];
+                packed[i * 4 + channel] = d < page.DetailCount ? page.Details![d * TerrainPage.Samples + i] : (byte)0;
         }
-        return packed;
     }
 
     public void Dispose()

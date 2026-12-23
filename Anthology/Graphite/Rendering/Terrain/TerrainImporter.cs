@@ -125,7 +125,7 @@ public static class TerrainImporter
     }
 
     // A level's view of the finest samples: sample i, j of level n is finest sample i << n, j << n, held at the world's edge
-    private readonly struct Level(TerrainHeightmap map, int level, double spacing, double metresPerUnit) : ITerrainSamples
+    private readonly struct Level(TerrainHeightmap map, int level, double spacing, double metresPerUnit)
     {
         public readonly TerrainHeightmap Map = map;
         public readonly int Number = level;
@@ -139,8 +139,6 @@ public static class TerrainImporter
         }
 
         public ushort this[int i, int j] => Map.Samples[Index(i, j)];
-
-        public double Metres(int i, int j) => this[i, j] * MetresPerUnit;
     }
 
     // The splat weights, holes and detail densities of every finest sample, which coarser levels read at the sample they stand on
@@ -205,12 +203,20 @@ public static class TerrainImporter
         byte[]? details = key.Level == 0 && surface?.Details != null ? new byte[TerrainPage.Samples * surface.DetailCount] : null;
         int finest = source.Map.Width * source.Map.Height;
         int x0 = key.X * TerrainPage.Quads, z0 = key.Z * TerrainPage.Quads;
+        const int Around = TerrainPage.Apron + TerrainBake.Reach;
+        using TerrainGrid grid = new(x0 - Around, z0 - Around, TerrainPage.Size + 2 * TerrainBake.Reach, TerrainPage.Size + 2 * TerrainBake.Reach);
+        for (int j = grid.Z; j < grid.Z + grid.Depth; j++)
+        {
+            Span<ushort> row = grid.Row(j);
+            for (int i = 0; i < row.Length; i++)
+                row[i] = source[grid.X + i, j];
+        }
+        TerrainBake.Box(grid, x0 - TerrainPage.Apron, z0 - TerrainPage.Apron, TerrainPage.Size, TerrainPage.Size, source.Spacing, source.MetresPerUnit, normalAo);
         for (int z = -TerrainPage.Apron; z <= TerrainPage.Quads + TerrainPage.Apron; z++)
             for (int x = -TerrainPage.Apron; x <= TerrainPage.Quads + TerrainPage.Apron; x++)
             {
                 int i = x0 + x, j = z0 + z, index = TerrainPage.Index(x, z);
                 heights[index] = source[i, j];
-                TerrainBake.Sample(source, i, j, source.Spacing, normalAo.AsSpan(index * 4, 4));
                 if (surface == null)
                     continue;
                 int from = source.Index(i, j);

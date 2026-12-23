@@ -1,6 +1,8 @@
 using System;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 
 using Prowl.Vector;
 
@@ -33,11 +35,43 @@ public enum TerrainBrush : byte
 /// <summary>One edit: a brush over a circle of world x and z, fading to nothing at its edge. Height is Flatten's target, Layer is Paint's layer or Detail's prototype.</summary>
 public readonly record struct TerrainEdit(TerrainBrush Brush, Double2 Center, double Radius, double Strength, double Height = 0, int Layer = 0);
 
+/// <summary>What a page keeps for each of its samples.</summary>
+[Flags]
+public enum TerrainPageLayers : byte
+{
+    None = 0,
+
+    /// <summary>The heights, normals, occlusion and cavity.</summary>
+    Ground = 1,
+    Splat = 2,
+    Holes = 4,
+    Details = 8,
+    All = Ground | Splat | Holes | Details,
+}
+
+/// <summary>The part of a page an edit changed: its first and last sample along x and z, -1 to 129, and the layers that changed there.</summary>
+public readonly record struct TerrainPageArea(TerrainPageKey Key, int X0, int Z0, int X1, int Z1, TerrainPageLayers Layers)
+{
+    private const int First = -TerrainPage.Apron, Last = TerrainPage.Quads + TerrainPage.Apron;
+
+    public static TerrainPageArea Whole(TerrainPageKey key, TerrainPageLayers layers = TerrainPageLayers.All) => new(key, First, First, Last, Last, layers);
+
+    /// <summary>The smallest area over this and another area of the same page.</summary>
+    public TerrainPageArea Union(in TerrainPageArea other) =>
+        new(Key, Math.Min(X0, other.X0), Math.Min(Z0, other.Z0), Math.Max(X1, other.X1), Math.Max(Z1, other.Z1), Layers | other.Layers);
+}
+
 /// <summary>
-/// What an edit changed: the world x and z box whose finest samples it changed, normals and occlusion included, every
-/// page of every level it rewrote, and whether heights changed or only the surface's weights, holes and densities.
+/// What an edit changed: the world x and z box over every finest quad whose ground, weights, holes or densities changed,
+/// and the changed area of every page of every level it rewrote. Normals and occlusion change beyond the box.
 /// </summary>
-public sealed record TerrainEdited(Double2 Min, Double2 Max, IReadOnlyList<TerrainPageKey> Pages, bool Heights = true);
+public sealed record TerrainEdited(Double2 Min, Double2 Max, IReadOnlyList<TerrainPageArea> Areas)
+{
+    public IEnumerable<TerrainPageKey> Pages => Areas.Select(area => area.Key);
+
+    /// <summary>Every layer the edit changed somewhere.</summary>
+    public TerrainPageLayers Layers { get; } = Areas.Aggregate(TerrainPageLayers.None, (layers, area) => layers | area.Layers);
+}
 
 public sealed partial class TerrainData
 {
@@ -55,76 +89,130 @@ public sealed partial class TerrainData
     /// normals, occlusion and cavity they reach and the quarter bounds, exactly as importing the edited heights would.
     /// Paint, Hole and Detail brushes change the splat weights, holes and detail densities, every level that keeps splat
     /// weights taking the finest sample it stands on, as the importer does. The same edits in the same order give the same bits. Pages are
-    /// replaced rather than changed, so queries on other threads see the old page or the new one whole.
+    /// replaced rather than changed, so queries on other threads see the old page or the new one whole, and only where
+    /// something in them changed, sharing the layers that did not.
     /// </summary>
     public TerrainEdited Apply(in TerrainEdit edit)
     {
         TerrainEdited result;
         lock (_editLock)
             result = Change(edit);
-        if (result.Pages.Count > 0)
+        if (result.Areas.Count > 0)
             Edited?.Invoke(result);
         return result;
     }
 
     private TerrainEdited Change(in TerrainEdit edit)
     {
-        double spacing = Header.Spacing, unit = Header.Range / 65535.0, bottom = Header.Bottom + Position.Y;
+        double spacing = Header.Spacing;
         int lastX = Header.QuadsX, lastZ = Header.QuadsZ;
         double reach = edit.Radius * (edit.Brush == TerrainBrush.Crater ? 1.5 : 1.0);
         double cx = edit.Center.X - Position.X, cz = edit.Center.Y - Position.Z;
-        int i0 = Math.Max((int)Math.Floor((cx - reach) / spacing), 0), i1 = Math.Min((int)Math.Ceiling((cx + reach) / spacing), lastX);
-        int j0 = Math.Max((int)Math.Floor((cz - reach) / spacing), 0), j1 = Math.Min((int)Math.Ceiling((cz + reach) / spacing), lastZ);
-        if (!(edit.Radius > 0) || i0 > i1 || j0 > j1)
+        Box box = new(
+            Math.Max((int)Math.Floor((cx - reach) / spacing), 0), Math.Min((int)Math.Ceiling((cx + reach) / spacing), lastX),
+            Math.Max((int)Math.Floor((cz - reach) / spacing), 0), Math.Min((int)Math.Ceiling((cz + reach) / spacing), lastZ));
+        List<TerrainPageArea> areas = [];
+        if (edit.Radius > 0 && !box.IsEmpty)
+            box = edit.Brush >= TerrainBrush.Paint ? ChangeSurface(edit, box, cx, cz, areas) : ChangeGround(edit, box, cx, cz, areas);
+        if (areas.Count == 0)
             return new TerrainEdited(edit.Center, edit.Center, []);
-        if (edit.Brush >= TerrainBrush.Paint)
-            return ChangeSurface(edit, i0, i1, j0, j1, cx, cz);
 
-        Dictionary<TerrainPageKey, TerrainPage> pages = [];
-        int width = i1 - i0 + 3, depth = j1 - j0 + 3;
-        ushort[] old = new ushort[width * depth];
-        for (int z = 0; z < depth; z++)
-            for (int x = 0; x < width; x++)
-                old[z * width + x] = Finest(i0 - 1 + x, j0 - 1 + z, pages);
+        Double2 min = new(Position.X + Math.Max(box.I0 - 1, 0) * spacing, Position.Z + Math.Max(box.J0 - 1, 0) * spacing);
+        Double2 max = new(Position.X + Math.Min(box.I1 + 1, lastX) * spacing, Position.Z + Math.Min(box.J1 + 1, lastZ) * spacing);
+        return new TerrainEdited(min, max, areas);
+    }
 
-        for (int j = j0; j <= j1; j++)
-            for (int i = i0; i <= i1; i++)
+    // Samples from the first to the last along x and z, both included
+    private readonly record struct Box(int I0, int I1, int J0, int J1)
+    {
+        public bool IsEmpty => I0 > I1 || J0 > J1;
+        public int Width => I1 - I0 + 1;
+        public int Depth => J1 - J0 + 1;
+    }
+
+    // The samples of a level standing on finest samples of a box, those past the world's edge standing on the edge
+    private Box OnLevel(in Box box, int level)
+    {
+        (int pagesX, int pagesZ) = PagesAt(level);
+        int round = (1 << level) - 1;
+        return new Box(
+            box.I0 == 0 ? -TerrainPage.Apron : (box.I0 + round) >> level, box.I1 == Header.QuadsX ? pagesX * TerrainPage.Quads + TerrainPage.Apron : box.I1 >> level,
+            box.J0 == 0 ? -TerrainPage.Apron : (box.J0 + round) >> level, box.J1 == Header.QuadsZ ? pagesZ * TerrainPage.Quads + TerrainPage.Apron : box.J1 >> level);
+    }
+
+    // A level's pages holding any sample of a box, aprons included, each with the part of the box in it as the page's own samples
+    private List<(TerrainPageKey Key, Box Part)> PagesUnder(Box box, int level)
+    {
+        const int Quads = TerrainPage.Quads, Apron = TerrainPage.Apron;
+        (int pagesX, int pagesZ) = PagesAt(level);
+        List<(TerrainPageKey, Box)> pages = [];
+        for (int pz = Math.Max((box.J0 - Apron - 1) / Quads - 1, 0); pz < pagesZ && pz * Quads - Apron <= box.J1; pz++)
+            for (int px = Math.Max((box.I0 - Apron - 1) / Quads - 1, 0); px < pagesX && px * Quads - Apron <= box.I1; px++)
             {
-                int at = (j - j0 + 1) * width + i - i0 + 1;
-                double metres = bottom + old[at] * unit;
-                double dx = i * spacing - cx, dz = j * spacing - cz;
+                Box part = new(Math.Max(box.I0 - px * Quads, -Apron), Math.Min(box.I1 - px * Quads, Quads + Apron), Math.Max(box.J0 - pz * Quads, -Apron), Math.Min(box.J1 - pz * Quads, Quads + Apron));
+                TerrainPageKey key = new(level, px, pz);
+                if (!part.IsEmpty && _entries.ContainsKey(key))
+                    pages.Add((key, part));
+            }
+        return pages;
+    }
+
+    private void Publish(TerrainPage page)
+    {
+        _edited[page.Key] = 0;
+        _pages[page.Key] = page;
+    }
+
+    // Applies a height brush, returning the box of finest samples it changed
+    private Box ChangeGround(TerrainEdit edit, Box box, double cx, double cz, List<TerrainPageArea> areas)
+    {
+        double spacing = Header.Spacing, unit = Header.Range / 65535.0, bottom = Header.Bottom + Position.Y;
+        using TerrainGrid old = new(box.I0 - 1, box.J0 - 1, box.Width + 2, box.Depth + 2);
+        Fill(old, 0);
+        using TerrainGrid after = new(box.I0, box.J0, box.Width, box.Depth);
+        TerrainBake.Rows(box.Depth, box.Width, z =>
+        {
+            int j = box.J0 + z;
+            Span<ushort> row = after.Row(j);
+            ReadOnlySpan<ushort> above = old.Row(j - 1), here = old.Row(j), below = old.Row(j + 1);
+            double dz = j * spacing - cz;
+            for (int x = 0; x < row.Length; x++)
+            {
+                double metres = bottom + here[x + 1] * unit;
+                double dx = (box.I0 + x) * spacing - cx;
                 double d = Math.Sqrt(dx * dx + dz * dz) / edit.Radius;
                 double around = 0;
                 if (edit.Brush == TerrainBrush.Smooth)
                 {
-                    for (int k = -1; k <= 1; k++)
-                        for (int l = -1; l <= 1; l++)
-                            around += old[at + k * width + l];
-                    around = bottom + around / 9 * unit;
+                    int sum = above[x] + above[x + 1] + above[x + 2] + here[x] + here[x + 1] + here[x + 2] + below[x] + below[x + 1] + below[x + 2];
+                    around = bottom + sum / 9.0 * unit;
                 }
-                double after = Brush(edit, metres, d, around);
-                ushort value = (ushort)Math.Clamp(Math.Round((after - bottom) / unit), 0, 65535);
-                if (value != old[at])
-                    SetFinest(i, j, value, pages);
+                row[x] = (ushort)Math.Clamp(Math.Round((Brush(edit, metres, d, around) - bottom) / unit), 0, 65535);
             }
+        });
 
+        Box changed = new(int.MaxValue, int.MinValue, int.MaxValue, int.MinValue);
+        for (int j = box.J0; j <= box.J1; j++)
+            if (Differing<ushort>(old.Row(j).Slice(1, box.Width), after.Row(j), out int first, out int last))
+                changed = new Box(Math.Min(changed.I0, box.I0 + first), Math.Max(changed.I1, box.I0 + last), Math.Min(changed.J0, j), j);
+        if (changed.IsEmpty)
+            return changed;
         for (int level = 0; level < Levels; level++)
-            Rebuild(level, i0, i1, j0, j1, pages);
+            Rebuild(level, after, changed, areas);
+        Bound(changed);
+        return changed;
+    }
 
-        List<TerrainPageKey> keys = [with(pages.Keys)];
-        keys.Sort((a, b) => a.Level != b.Level ? a.Level.CompareTo(b.Level) : a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.X.CompareTo(b.X));
-        foreach (TerrainPageKey key in keys)
-            Bound(key, pages);
-        foreach (TerrainPageKey key in keys)
-        {
-            _edited[key] = 0;
-            _pages[key] = pages[key];
-        }
-
-        int margin = TerrainBake.Reach + 1;
-        Double2 min = new(Position.X + Math.Max(i0 - margin, 0) * spacing, Position.Z + Math.Max(j0 - margin, 0) * spacing);
-        Double2 max = new(Position.X + Math.Min(i1 + margin, lastX) * spacing, Position.Z + Math.Min(j1 + margin, lastZ) * spacing);
-        return new TerrainEdited(min, max, keys);
+    // Where two rows first and last differ, false when they do not
+    private static bool Differing<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b, out int first, out int last) where T : IEquatable<T>
+    {
+        first = a.CommonPrefixLength(b);
+        last = a.Length - 1;
+        if (first == a.Length)
+            return false;
+        while (a[last].Equals(b[last]))
+            last--;
+        return true;
     }
 
     private static double Brush(in TerrainEdit edit, double metres, double d, double around)
@@ -146,123 +234,72 @@ public sealed partial class TerrainData
         }
     }
 
-    // A finest sample, held at the world's edge, from the page that owns it, an edit's copy where it has one
-    private ushort Finest(int i, int j, Dictionary<TerrainPageKey, TerrainPage> pages)
-    {
-        i = Math.Clamp(i, 0, Header.QuadsX);
-        j = Math.Clamp(j, 0, Header.QuadsZ);
-        (int pagesX, int pagesZ) = PagesAt(0);
-        int px = Math.Min(i / TerrainPage.Quads, pagesX - 1), pz = Math.Min(j / TerrainPage.Quads, pagesZ - 1);
-        TerrainPageKey key = new(0, px, pz);
-        TerrainPage page = pages.TryGetValue(key, out TerrainPage? copy) ? copy : GetPage(key)!;
-        return page.Heights[TerrainPage.Index(i - px * TerrainPage.Quads, j - pz * TerrainPage.Quads)];
-    }
-
-    private void SetFinest(int i, int j, ushort value, Dictionary<TerrainPageKey, TerrainPage> pages)
-    {
-        (int pagesX, int pagesZ) = PagesAt(0);
-        int px = Math.Min(i / TerrainPage.Quads, pagesX - 1), pz = Math.Min(j / TerrainPage.Quads, pagesZ - 1);
-        Editable(new TerrainPageKey(0, px, pz), pages).Heights[TerrainPage.Index(i - px * TerrainPage.Quads, j - pz * TerrainPage.Quads)] = value;
-    }
-
-    // A copy of the page to change, given the layers a surface brush writes where its level keeps them and it has none
-    private TerrainPage Editable(TerrainPageKey key, Dictionary<TerrainPageKey, TerrainPage> pages, bool surface = false)
-    {
-        if (!pages.TryGetValue(key, out TerrainPage? copy))
-        {
-            copy = GetPage(key)!.Clone();
-            pages[key] = copy;
-        }
-        if (!surface)
-            return copy;
-        bool splat = key.Level < Header.SplatLevels;
-        bool missing = splat && Header.SplatMaps > 0 && copy.Splat == null || splat && copy.Holes == null || key.Level == 0 && Header.Details > 0 && copy.Details == null;
-        if (missing)
-        {
-            byte[]? weights = copy.Splat;
-            if (splat && Header.SplatMaps > 0 && weights == null)
-            {
-                weights = new byte[TerrainPage.Samples * 4 * Header.SplatMaps];
-                for (int i = 0; i < TerrainPage.Samples; i++)
-                    weights[i * 4] = 255;
-            }
-            byte[]? holes = copy.Holes ?? (splat ? new byte[TerrainPage.Samples] : null);
-            byte[]? details = copy.Details ?? (key.Level == 0 && Header.Details > 0 ? new byte[TerrainPage.Samples * Header.Details] : null);
-            copy = new TerrainPage(key, copy.Heights, copy.NormalAo, weights, holes, details);
-            pages[key] = copy;
-        }
-        return copy;
-    }
-
-    private TerrainEdited ChangeSurface(in TerrainEdit edit, int i0, int i1, int j0, int j1, double cx, double cz)
+    // Applies a surface brush to every level that keeps its layer, each sample taking what the finest one it stands on does
+    private Box ChangeSurface(TerrainEdit edit, Box box, double cx, double cz, List<TerrainPageArea> areas)
     {
         if (edit.Brush == TerrainBrush.Paint && (Header.SplatMaps == 0 || (uint)edit.Layer >= (uint)Header.Layers) ||
             edit.Brush == TerrainBrush.Detail && (uint)edit.Layer >= (uint)Header.Details)
-            return new TerrainEdited(edit.Center, edit.Center, []);
-        double spacing = Header.Spacing;
-        double middle = edit.Brush == TerrainBrush.Hole ? 0.5 : 0.0;
-        (int pagesX, int pagesZ) = PagesAt(0);
-        Dictionary<TerrainPageKey, TerrainPage> pages = [];
-        bool changed = false;
-        for (int j = j0; j <= j1; j++)
-            for (int i = i0; i <= i1; i++)
-            {
-                double dx = (i + middle) * spacing - cx, dz = (j + middle) * spacing - cz;
-                double d = Math.Sqrt(dx * dx + dz * dz) / edit.Radius;
-                if (d >= 1)
-                    continue;
-                int px = Math.Min(i / TerrainPage.Quads, pagesX - 1), pz = Math.Min(j / TerrainPage.Quads, pagesZ - 1);
-                TerrainPage page = Editable(new TerrainPageKey(0, px, pz), pages, surface: true);
-                int index = TerrainPage.Index(i - px * TerrainPage.Quads, j - pz * TerrainPage.Quads);
-                if (Paint(page, index, edit, Soft(d) * edit.Strength))
-                {
-                    changed = true;
-                    ShareSample(page, index, i, j, pages);
-                }
-            }
-        if (!changed)
-            return new TerrainEdited(edit.Center, edit.Center, []);
-
-        if (edit.Brush != TerrainBrush.Detail)
-            for (int level = 1; level < Math.Min(Header.SplatLevels, Levels); level++)
-                RebuildSurface(level, i0, i1, j0, j1, pages);
-
-        List<TerrainPageKey> keys = [with(pages.Keys)];
-        keys.Sort((a, b) => a.Level != b.Level ? a.Level.CompareTo(b.Level) : a.Z != b.Z ? a.Z.CompareTo(b.Z) : a.X.CompareTo(b.X));
-        foreach (TerrainPageKey key in keys)
+            return box;
+        int levels = edit.Brush == TerrainBrush.Detail ? 1 : Math.Min(Header.SplatLevels, Levels);
+        for (int level = 0; level < levels; level++)
         {
-            _edited[key] = 0;
-            _pages[key] = pages[key];
+            Box on = OnLevel(box, level);
+            if (on.IsEmpty)
+                continue;
+            List<(TerrainPageKey Key, Box Part)> pages = PagesUnder(on, level);
+            TerrainPageArea?[] changed = new TerrainPageArea?[pages.Count];
+            TerrainBake.Rows(pages.Count, on.Width * on.Depth / Math.Max(pages.Count, 1), i => changed[i] = PaintPage(pages[i].Key, pages[i].Part, edit, cx, cz));
+            foreach (TerrainPageArea? area in changed)
+                if (area != null)
+                    areas.Add(area.Value);
         }
-        Double2 min = new(Position.X + i0 * spacing, Position.Z + j0 * spacing);
-        Double2 max = new(Position.X + (i1 + 1) * spacing, Position.Z + (j1 + 1) * spacing);
-        return new TerrainEdited(min, max, keys, Heights: false);
+        return box;
     }
 
-    // Copies a finest sample's surface layers into the edges and aprons of the other finest pages that hold it
-    private void ShareSample(TerrainPage owner, int index, int i, int j, Dictionary<TerrainPageKey, TerrainPage> pages)
+    // Applies a surface brush to a part of a page, returning the area it changed, null for none
+    private TerrainPageArea? PaintPage(TerrainPageKey key, Box part, in TerrainEdit edit, double cx, double cz)
     {
-        (int pagesX, int pagesZ) = PagesAt(0);
-        int px0 = Math.Max(FloorDiv(i - TerrainPage.Apron - 1, TerrainPage.Quads), 0), px1 = Math.Min(FloorDiv(i + TerrainPage.Apron, TerrainPage.Quads), pagesX - 1);
-        int pz0 = Math.Max(FloorDiv(j - TerrainPage.Apron - 1, TerrainPage.Quads), 0), pz1 = Math.Min(FloorDiv(j + TerrainPage.Apron, TerrainPage.Quads), pagesZ - 1);
-        for (int pz = pz0; pz <= pz1; pz++)
-            for (int px = px0; px <= px1; px++)
+        TerrainPage page = GetPage(key)!;
+        (TerrainPageLayers layers, byte[] old) = edit.Brush switch
+        {
+            TerrainBrush.Paint => (TerrainPageLayers.Splat, page.Splat ?? FirstLayerOnly()),
+            TerrainBrush.Hole => (TerrainPageLayers.Holes, page.Holes ?? new byte[TerrainPage.Samples]),
+            _ => (TerrainPageLayers.Details, page.Details ?? new byte[TerrainPage.Samples * Header.Details]),
+        };
+        double middle = edit.Brush == TerrainBrush.Hole ? 0.5 : 0.0, spacing = Header.Spacing;
+        int ox = key.X * TerrainPage.Quads, oz = key.Z * TerrainPage.Quads;
+        byte[]? values = null;
+        Box changed = new(int.MaxValue, int.MinValue, int.MaxValue, int.MinValue);
+        for (int z = part.J0; z <= part.J1; z++)
+        {
+            double dz = (Math.Clamp((oz + z) << key.Level, 0, Header.QuadsZ) + middle) * spacing - cz;
+            for (int x = part.I0; x <= part.I1; x++)
             {
-                TerrainPageKey key = new(0, px, pz);
-                if (key == owner.Key || !_entries.ContainsKey(key))
+                double dx = (Math.Clamp((ox + x) << key.Level, 0, Header.QuadsX) + middle) * spacing - cx;
+                double d = Math.Sqrt(dx * dx + dz * dz) / edit.Radius;
+                if (d >= 1 || !Paint(old, ref values, TerrainPage.Index(x, z), edit, Soft(d) * edit.Strength))
                     continue;
-                TerrainPage page = Editable(key, pages, surface: true);
-                int to = TerrainPage.Index(i - px * TerrainPage.Quads, j - pz * TerrainPage.Quads);
-                if (owner.Holes != null)
-                    page.Holes![to] = owner.Holes[index];
-                if (owner.Splat != null)
-                    for (int map = 0; map < owner.SplatMaps; map++)
-                        for (int c = 0; c < 4; c++)
-                            page.Splat![(map * TerrainPage.Samples + to) * 4 + c] = owner.Splat[(map * TerrainPage.Samples + index) * 4 + c];
-                if (owner.Details != null)
-                    for (int d = 0; d < owner.DetailCount; d++)
-                        page.Details![d * TerrainPage.Samples + to] = owner.Details[d * TerrainPage.Samples + index];
+                changed = new Box(Math.Min(changed.I0, x), Math.Max(changed.I1, x), Math.Min(changed.J0, z), z);
             }
+        }
+        if (values == null)
+            return null;
+        Publish(edit.Brush switch
+        {
+            TerrainBrush.Paint => page.With(splat: values),
+            TerrainBrush.Hole => page.With(holes: values),
+            _ => page.With(details: values),
+        });
+        return new TerrainPageArea(key, changed.I0, changed.J0, changed.I1, changed.J1, layers);
+    }
+
+    // The weights a page without any stands for
+    private byte[] FirstLayerOnly()
+    {
+        byte[] weights = new byte[TerrainPage.Samples * 4 * Header.SplatMaps];
+        for (int i = 0; i < TerrainPage.Samples; i++)
+            weights[i * 4] = 255;
+        return weights;
     }
 
     // Full inside seven tenths of the radius, easing to nothing at its edge
@@ -274,153 +311,151 @@ public sealed partial class TerrainData
         return t * t * (3 - 2 * t);
     }
 
-    // Applies a surface brush to one finest sample, true when it changed. Paint mixes the layer in by the amount, every
-    // other layer giving way in proportion, so the weights still add to 1.
-    private bool Paint(TerrainPage page, int index, in TerrainEdit edit, double amount)
+    // Applies a surface brush to one sample of a page's old values, true when it changed, copying them for the first that
+    // does. Paint mixes the layer in by the amount, every other layer giving way in proportion, so the weights still add to 1.
+    private bool Paint(byte[] old, ref byte[]? values, int index, in TerrainEdit edit, double amount)
     {
         switch (edit.Brush)
         {
             case TerrainBrush.Hole:
-                byte hole = edit.Strength > 0 ? (byte)1 : (byte)0;
-                if (edit.Strength == 0 || page.Holes![index] == hole)
-                    return false;
-                page.Holes[index] = hole;
-                return true;
+                return edit.Strength != 0 && Set(old, ref values, index, edit.Strength > 0 ? (byte)1 : (byte)0);
             case TerrainBrush.Detail:
-            {
-                int at = edit.Layer * TerrainPage.Samples + index;
-                byte after = (byte)Math.Clamp((int)Math.Round(page.Details![at] + amount * 255), 0, 255);
-                bool differs = after != page.Details[at];
-                page.Details[at] = after;
-                return differs;
-            }
+                int density = edit.Layer * TerrainPage.Samples + index;
+                return Set(old, ref values, density, (byte)Math.Clamp((int)Math.Round(old[density] + amount * 255), 0, 255));
             default:
-            {
                 double a = Math.Clamp(amount, 0, 1);
-                if (a <= 0)
-                    return false;
-                byte[] splat = page.Splat!;
                 bool differs = false;
-                for (int layer = 0; layer < Header.Layers; layer++)
+                for (int layer = 0; a > 0 && layer < Header.Layers; layer++)
                 {
                     int at = ((layer >> 2) * TerrainPage.Samples + index) * 4 + (layer & 3);
-                    double weight = splat[at] / 255.0 * (1 - a) + (layer == edit.Layer ? a : 0);
-                    byte value = (byte)Math.Round(weight * 255);
-                    differs |= value != splat[at];
-                    splat[at] = value;
+                    double weight = old[at] / 255.0 * (1 - a) + (layer == edit.Layer ? a : 0);
+                    differs |= Set(old, ref values, at, (byte)Math.Round(weight * 255));
                 }
                 return differs;
+        }
+    }
+
+    private static bool Set(byte[] old, ref byte[]? values, int index, byte value)
+    {
+        if (old[index] == value)
+            return false;
+        values ??= (byte[])old.Clone();
+        values[index] = value;
+        return true;
+    }
+
+    // Reads a box of a level's samples from its pages, held at the world's edge
+    private void Fill(in TerrainGrid grid, int level)
+    {
+        const int Quads = TerrainPage.Quads;
+        (int pagesX, int pagesZ) = PagesAt(level);
+        int lastX = pagesX * Quads, lastZ = pagesZ * Quads;
+        for (int px = Math.Clamp(grid.X / Quads, 0, pagesX - 1); px < pagesX && (px * Quads < grid.X + grid.Width || px == 0); px++)
+        {
+            // The columns the page fills: its own, and past the world's edge those its edge sample is held over
+            int from = px == 0 ? grid.X : Math.Max(px * Quads, grid.X);
+            int to = px == pagesX - 1 ? grid.X + grid.Width : Math.Min((px + 1) * Quads, grid.X + grid.Width);
+            int inside = Math.Clamp(from, 0, lastX), end = Math.Clamp(to, 0, lastX + 1);
+            TerrainPage? page = null;
+            for (int j = grid.Z; j < grid.Z + grid.Depth; j++)
+            {
+                int z = Math.Clamp(j, 0, lastZ), pz = Math.Min(z / Quads, pagesZ - 1);
+                if (page == null || page.Key.Z != pz)
+                    page = GetPage(new TerrainPageKey(level, px, pz))!;
+                ReadOnlySpan<ushort> heights = page.Heights.AsSpan(TerrainPage.Index(0, z - pz * Quads), Quads + 1);
+                Span<ushort> row = grid.Row(j)[(from - grid.X)..(to - grid.X)];
+                if (inside > from)
+                    row[..Math.Min(inside - from, row.Length)].Fill(heights[0]);
+                if (end > inside)
+                    heights[(inside - px * Quads)..(end - px * Quads)].CopyTo(row[(inside - from)..]);
+                if (to > end)
+                    row[Math.Max(end - from, 0)..].Fill(heights[Quads]);
             }
         }
     }
 
-    // A coarser level's splat weights and holes over the edited finest box, aprons included, each the finest sample it stands on
-    private void RebuildSurface(int level, int i0, int i1, int j0, int j1, Dictionary<TerrainPageKey, TerrainPage> pages)
-    {
-        (int pagesX, int pagesZ) = PagesAt(level);
-        (int finestX, int finestZ) = PagesAt(0);
-        int edgeX = pagesX * TerrainPage.Quads + TerrainPage.Apron, edgeZ = pagesZ * TerrainPage.Quads + TerrainPage.Apron;
-        int li0 = Math.Max((i0 >> level) - 1, -TerrainPage.Apron), lj0 = Math.Max((j0 >> level) - 1, -TerrainPage.Apron);
-        int li1 = Math.Min(i1 == Header.QuadsX ? edgeX : ((i1 + (1 << level) - 1) >> level) + 1, edgeX);
-        int lj1 = Math.Min(j1 == Header.QuadsZ ? edgeZ : ((j1 + (1 << level) - 1) >> level) + 1, edgeZ);
-        int px0 = Math.Max(FloorDiv(li0 - TerrainPage.Quads - TerrainPage.Apron, TerrainPage.Quads) + 1, 0), px1 = Math.Min(FloorDiv(li1 + TerrainPage.Apron, TerrainPage.Quads), pagesX - 1);
-        int pz0 = Math.Max(FloorDiv(lj0 - TerrainPage.Quads - TerrainPage.Apron, TerrainPage.Quads) + 1, 0), pz1 = Math.Min(FloorDiv(lj1 + TerrainPage.Apron, TerrainPage.Quads), pagesZ - 1);
-        for (int pz = pz0; pz <= pz1; pz++)
-            for (int px = px0; px <= px1; px++)
-            {
-                TerrainPageKey key = new(level, px, pz);
-                if (!_entries.ContainsKey(key))
-                    continue;
-                int ox = px * TerrainPage.Quads, oz = pz * TerrainPage.Quads;
-                int x0 = Math.Max(li0 - ox, -TerrainPage.Apron), x1 = Math.Min(li1 - ox, TerrainPage.Quads + TerrainPage.Apron);
-                int z0 = Math.Max(lj0 - oz, -TerrainPage.Apron), z1 = Math.Min(lj1 - oz, TerrainPage.Quads + TerrainPage.Apron);
-                if (x0 > x1 || z0 > z1)
-                    continue;
-                TerrainPage page = Editable(key, pages, surface: true);
-                for (int z = z0; z <= z1; z++)
-                    for (int x = x0; x <= x1; x++)
-                    {
-                        int i = Math.Clamp((ox + x) << level, 0, Header.QuadsX), j = Math.Clamp((oz + z) << level, 0, Header.QuadsZ);
-                        int fx = Math.Min(i / TerrainPage.Quads, finestX - 1), fz = Math.Min(j / TerrainPage.Quads, finestZ - 1);
-                        TerrainPageKey finestKey = new(0, fx, fz);
-                        TerrainPage finest = pages.TryGetValue(finestKey, out TerrainPage? edited) ? edited : GetPage(finestKey)!;
-                        int from = TerrainPage.Index(i - fx * TerrainPage.Quads, j - fz * TerrainPage.Quads), to = TerrainPage.Index(x, z);
-                        page.Holes![to] = finest.Holes?[from] ?? 0;
-                        for (int map = 0; map < page.SplatMaps; map++)
-                            for (int c = 0; c < 4; c++)
-                                page.Splat![(map * TerrainPage.Samples + to) * 4 + c] = finest.Splat?[(map * TerrainPage.Samples + from) * 4 + c] ?? (byte)(map == 0 && c == 0 ? 255 : 0);
-                    }
-            }
-    }
-
-    // A level's samples over the edited finest box: heights copied from the finest samples they stand on, then every
+    // A level's samples over the changed finest box: heights taken from the finest samples they stand on, then every
     // sample whose normal, occlusion or cavity reads one of them baked again, aprons included
-    private void Rebuild(int level, int i0, int i1, int j0, int j1, Dictionary<TerrainPageKey, TerrainPage> pages)
+    private void Rebuild(int level, in TerrainGrid finest, in Box changed, List<TerrainPageArea> areas)
     {
+        Box on = OnLevel(changed, level);
+        if (on.IsEmpty)
+            return;
         (int pagesX, int pagesZ) = PagesAt(level);
-        int edgeX = pagesX * TerrainPage.Quads + TerrainPage.Apron, edgeZ = pagesZ * TerrainPage.Quads + TerrainPage.Apron;
-        int margin = TerrainBake.Reach + 1;
-        int li0 = (i0 >> level) - margin, lj0 = (j0 >> level) - margin;
-        int li1 = i1 == Header.QuadsX ? edgeX : ((i1 + (1 << level) - 1) >> level) + margin;
-        int lj1 = j1 == Header.QuadsZ ? edgeZ : ((j1 + (1 << level) - 1) >> level) + margin;
-        li0 = Math.Max(li0, -TerrainPage.Apron);
-        lj0 = Math.Max(lj0, -TerrainPage.Apron);
-        li1 = Math.Min(li1, edgeX);
-        lj1 = Math.Min(lj1, edgeZ);
+        const int Reach = TerrainBake.Reach;
+        Box baked = new(
+            Math.Max(on.I0 - Reach, -TerrainPage.Apron), Math.Min(on.I1 + Reach, pagesX * TerrainPage.Quads + TerrainPage.Apron),
+            Math.Max(on.J0 - Reach, -TerrainPage.Apron), Math.Min(on.J1 + Reach, pagesZ * TerrainPage.Quads + TerrainPage.Apron));
+        using TerrainGrid grid = new(baked.I0 - Reach, baked.J0 - Reach, baked.Width + 2 * Reach, baked.Depth + 2 * Reach);
+        Fill(grid, level);
+        int x0 = changed.I0 == 0 ? grid.X : on.I0, x1 = changed.I1 == Header.QuadsX ? grid.X + grid.Width - 1 : on.I1;
+        int z0 = changed.J0 == 0 ? grid.Z : on.J0, z1 = changed.J1 == Header.QuadsZ ? grid.Z + grid.Depth - 1 : on.J1;
+        for (int z = z0; z <= z1; z++)
+        {
+            Span<ushort> row = grid.Row(z);
+            ReadOnlySpan<ushort> from = finest.Row(Math.Clamp(z << level, 0, Header.QuadsZ));
+            for (int x = x0; x <= x1; x++)
+                row[x - grid.X] = from[Math.Clamp(x << level, 0, Header.QuadsX) - finest.X];
+        }
 
-        Grid grid = new(li0 - margin, lj0 - margin, li1 - li0 + 1 + 2 * margin, lj1 - lj0 + 1 + 2 * margin);
-        double unit = Header.Range / 65535.0;
-        for (int z = 0; z < grid.Depth; z++)
-            for (int x = 0; x < grid.Width; x++)
-                grid.Samples[z * grid.Width + x] = Finest((grid.X + x) << level, (grid.Z + z) << level, pages);
-        grid.Unit = unit;
+        byte[] normalAo = ArrayPool<byte>.Shared.Rent(baked.Width * baked.Depth * 4);
+        TerrainBake.Box(grid, baked.I0, baked.J0, baked.Width, baked.Depth, SpacingAt(level), Header.Range / 65535.0, normalAo);
+        foreach ((TerrainPageKey key, Box part) in PagesUnder(baked, level))
+            if (Replace(key, part, grid, baked, normalAo) is { } area)
+                areas.Add(area);
+        ArrayPool<byte>.Shared.Return(normalAo);
+    }
 
-        double spacing = SpacingAt(level);
-        int px0 = Math.Max(FloorDiv(li0 - TerrainPage.Quads - TerrainPage.Apron, TerrainPage.Quads) + 1, 0), px1 = Math.Min(FloorDiv(li1 + TerrainPage.Apron, TerrainPage.Quads), pagesX - 1);
-        int pz0 = Math.Max(FloorDiv(lj0 - TerrainPage.Quads - TerrainPage.Apron, TerrainPage.Quads) + 1, 0), pz1 = Math.Min(FloorDiv(lj1 + TerrainPage.Apron, TerrainPage.Quads), pagesZ - 1);
-        for (int pz = pz0; pz <= pz1; pz++)
-            for (int px = px0; px <= px1; px++)
+    // Puts a part of a page's baked samples in place, returning the area that differs, null when the page stays as it was
+    private TerrainPageArea? Replace(TerrainPageKey key, in Box part, in TerrainGrid grid, in Box baked, byte[] normalAo)
+    {
+        TerrainPage page = GetPage(key)!;
+        int ox = key.X * TerrainPage.Quads, oz = key.Z * TerrainPage.Quads;
+        ushort[]? heights = null;
+        byte[]? normals = null;
+        Box changed = new(int.MaxValue, int.MinValue, int.MaxValue, int.MinValue);
+        for (int z = part.J0; z <= part.J1; z++)
+        {
+            int to = TerrainPage.Index(part.I0, z);
+            ReadOnlySpan<ushort> height = grid.Row(oz + z).Slice(ox + part.I0 - grid.X, part.Width);
+            ReadOnlySpan<byte> normal = normalAo.AsSpan(((oz + z - baked.J0) * baked.Width + ox + part.I0 - baked.I0) * 4, part.Width * 4);
+            if (Differing(page.Heights.AsSpan(to, part.Width), height, out int first, out int last))
             {
-                TerrainPageKey key = new(level, px, pz);
-                if (!_entries.ContainsKey(key))
-                    continue;
-                int ox = px * TerrainPage.Quads, oz = pz * TerrainPage.Quads;
-                int x0 = Math.Max(li0 - ox, -TerrainPage.Apron), x1 = Math.Min(li1 - ox, TerrainPage.Quads + TerrainPage.Apron);
-                int z0 = Math.Max(lj0 - oz, -TerrainPage.Apron), z1 = Math.Min(lj1 - oz, TerrainPage.Quads + TerrainPage.Apron);
-                if (x0 > x1 || z0 > z1)
-                    continue;
-                TerrainPage page = Editable(key, pages);
-                for (int z = z0; z <= z1; z++)
-                    for (int x = x0; x <= x1; x++)
-                    {
-                        int index = TerrainPage.Index(x, z);
-                        page.Heights[index] = grid.Samples[(oz + z - grid.Z) * grid.Width + ox + x - grid.X];
-                        TerrainBake.Sample(grid, ox + x, oz + z, spacing, page.NormalAo.AsSpan(index * 4, 4));
-                    }
+                height.CopyTo((heights ??= (ushort[])page.Heights.Clone()).AsSpan(to));
+                changed = new Box(Math.Min(changed.I0, part.I0 + first), Math.Max(changed.I1, part.I0 + last), Math.Min(changed.J0, z), z);
             }
+            if (Differing(page.NormalAo.AsSpan(to * 4, part.Width * 4), normal, out first, out last))
+            {
+                normal.CopyTo((normals ??= (byte[])page.NormalAo.Clone()).AsSpan(to * 4));
+                changed = new Box(Math.Min(changed.I0, part.I0 + first / 4), Math.Max(changed.I1, part.I0 + last / 4), Math.Min(changed.J0, z), z);
+            }
+        }
+        if (changed.IsEmpty)
+            return null;
+        Publish(page.With(heights, normals));
+        return new TerrainPageArea(key, changed.I0, changed.J0, changed.I1, changed.J1, TerrainPageLayers.Ground);
     }
 
-    // Rewrites a page's quarter bounds, the finest from its samples and coarser ones from the pages below, done finest first
-    private void Bound(TerrainPageKey key, Dictionary<TerrainPageKey, TerrainPage> pages)
+    // Rewrites the quarter bounds over a box of finest samples, the finest pages' from their samples and each coarser one's from the pages below
+    private void Bound(in Box box)
     {
-        TerrainPageEntry entry = _entries[key];
-        ushort[] bounds = new ushort[8];
-        if (key.Level == 0)
-            TerrainBake.FinestBounds(pages[key], bounds);
-        else
-            TerrainBake.CoarseBounds(key, Header, (x, z) => _entries.TryGetValue(new TerrainPageKey(key.Level - 1, x, z), out TerrainPageEntry below) ? below.Bounds : null, bounds);
-        Array.Copy(bounds, entry.Bounds, 8);
-    }
-
-    private static int FloorDiv(int a, int b) => (int)Math.Floor(a / (double)b);
-
-    // A box of a level's samples in metres above the bottom, which a bake reads in place of the pages
-    private struct Grid(int x, int z, int width, int depth) : ITerrainSamples
-    {
-        public readonly int X = x, Z = z, Width = width, Depth = depth;
-        public readonly ushort[] Samples = new ushort[width * depth];
-        public double Unit;
-
-        public readonly double Metres(int i, int j) => Samples[(j - Z) * Width + i - X] * Unit;
+        const int Quads = TerrainPage.Quads;
+        (int pagesX, int pagesZ) = PagesAt(0);
+        int px0 = Math.Max((box.I0 + Quads - 1) / Quads - 1, 0), px1 = Math.Min(box.I1 / Quads, pagesX - 1);
+        int pz0 = Math.Max((box.J0 + Quads - 1) / Quads - 1, 0), pz1 = Math.Min(box.J1 / Quads, pagesZ - 1);
+        Span<ushort> bounds = stackalloc ushort[8];
+        for (int level = 0; level < Levels; level++)
+            for (int z = pz0 >> level; z <= pz1 >> level; z++)
+                for (int x = px0 >> level; x <= px1 >> level; x++)
+                {
+                    TerrainPageKey key = new(level, x, z);
+                    if (!_entries.TryGetValue(key, out TerrainPageEntry entry))
+                        continue;
+                    if (level == 0)
+                        TerrainBake.FinestBounds(GetPage(key)!, bounds);
+                    else
+                        TerrainBake.CoarseBounds(key, Header, (bx, bz) => _entries.TryGetValue(new TerrainPageKey(key.Level - 1, bx, bz), out TerrainPageEntry below) ? below.Bounds : null, bounds);
+                    bounds.CopyTo(entry.Bounds);
+                }
     }
 }

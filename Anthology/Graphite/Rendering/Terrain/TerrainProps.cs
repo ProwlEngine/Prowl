@@ -45,7 +45,7 @@ public sealed class TerrainProps : IDisposable
         source.Changed += OnChanged;
     }
 
-    private readonly record struct Placed(ulong Id, int Prototype, RenderableHandle Handle);
+    private readonly record struct Placed(TerrainInstance Instance, RenderableHandle Handle);
 
     /// <summary>Metres around the viewer whose cells are placed.</summary>
     public double Range { get; set; } = 400;
@@ -118,7 +118,7 @@ public sealed class TerrainProps : IDisposable
     {
         foreach (List<Placed> list in _placed.Values)
         {
-            int index = list.FindIndex(p => p.Id == id);
+            int index = list.FindIndex(p => p.Instance.Id == id);
             if (index >= 0)
             {
                 handle = list[index].Handle;
@@ -144,34 +144,42 @@ public sealed class TerrainProps : IDisposable
 
     private void OnChanged(Double2 min, Double2 max)
     {
-        double size = _source.CellSize;
-        int x0 = (int)Math.Floor((min.X - _source.Origin.X) / size), x1 = (int)Math.Floor((max.X - _source.Origin.X) / size);
-        int z0 = (int)Math.Floor((min.Y - _source.Origin.Y) / size), z1 = (int)Math.Floor((max.Y - _source.Origin.Y) / size);
-        for (int z = z0; z <= z1; z++)
-            for (int x = x0; x <= x1; x++)
-            {
-                _building.Remove((x, z));
-                if (_placed.TryGetValue((x, z), out List<Placed>? old))
-                    Replace((x, z), old, _source.Cell(x, z));
-            }
+        List<(int X, int Z)> changed = [];
+        foreach ((int, int) cell in _source.CellsUnder(min, max))
+        {
+            _building.Remove(cell);
+            if (_placed.ContainsKey(cell))
+                changed.Add(cell);
+        }
+        IReadOnlyList<TerrainInstance>[] built = new IReadOnlyList<TerrainInstance>[changed.Count];
+        if (built.Length > 1)
+            Parallel.For(0, built.Length, i => built[i] = _source.Cell(changed[i].X, changed[i].Z));
+        else if (built.Length == 1)
+            built[0] = _source.Cell(changed[0].X, changed[0].Z);
+        for (int i = 0; i < built.Length; i++)
+            Replace(changed[i], _placed[changed[i]], built[i]);
     }
 
     // Moves the instances that stay, adds the new ones and removes the gone ones
     private void Replace((int, int) cell, List<Placed> old, IReadOnlyList<TerrainInstance> instances)
     {
+        if (SameInstances(old, instances))
+        {
+            for (int i = 0; i < old.Count; i++)
+                old[i] = Move(old[i], instances[i]);
+            return;
+        }
         Dictionary<ulong, Placed> before = [with(old.Count)];
         foreach (Placed placed in old)
-            before[placed.Id] = placed;
+            before[placed.Instance.Id] = placed;
         List<Placed> list = [with(instances.Count)];
         foreach (TerrainInstance instance in instances)
         {
             if (before.Remove(instance.Id, out Placed kept))
             {
-                if (kept.Prototype == instance.Prototype)
+                if (kept.Instance.Prototype == instance.Prototype)
                 {
-                    _world.SetTransform(kept.Handle, Transform(instance));
-                    _world.SetColor(kept.Handle, instance.Color);
-                    list.Add(kept);
+                    list.Add(Move(kept, instance));
                     continue;
                 }
                 _world.Remove(kept.Handle);
@@ -183,6 +191,27 @@ public sealed class TerrainProps : IDisposable
             _world.Remove(gone.Handle);
         Count += list.Count - old.Count;
         _placed[cell] = list;
+    }
+
+    private static bool SameInstances(List<Placed> old, IReadOnlyList<TerrainInstance> instances)
+    {
+        if (old.Count != instances.Count)
+            return false;
+        for (int i = 0; i < old.Count; i++)
+            if (old[i].Instance.Id != instances[i].Id || old[i].Instance.Prototype != instances[i].Prototype)
+                return false;
+        return true;
+    }
+
+    // Gives a placed instance's renderable its new place and tint where they changed
+    private Placed Move(in Placed placed, in TerrainInstance instance)
+    {
+        if (placed.Instance == instance)
+            return placed;
+        _world.SetTransform(placed.Handle, Transform(instance));
+        if (placed.Instance.Color != instance.Color)
+            _world.SetColor(placed.Handle, instance.Color);
+        return placed with { Instance = instance };
     }
 
     private Placed? Add(in TerrainInstance instance)
@@ -199,7 +228,7 @@ public sealed class TerrainProps : IDisposable
             Transform = Transform(instance),
             Color = instance.Color,
         }, kind.Materials);
-        return new Placed(instance.Id, instance.Prototype, handle);
+        return new Placed(instance, handle);
     }
 
     private static Double4x4 Transform(in TerrainInstance instance)

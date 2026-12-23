@@ -27,7 +27,7 @@ internal sealed class TerrainCache : IDisposable
     {
         public long X, Z;
         public bool Placed;
-        public readonly Queue<(long X, long Z, int W, int H)> Work = new();
+        public readonly List<(long X, long Z, int W, int H)> Work = [];
     }
 
     public sealed class Frame
@@ -104,13 +104,13 @@ internal sealed class TerrainCache : IDisposable
     /// Moves each slot's levels to its viewer, null for an unused slot, queues what they gained and what arriving pages
     /// cover, and picks the frame's fills. Main thread.
     /// </summary>
-    public void Update(IReadOnlyList<Double2?> viewers, TerrainData data, IReadOnlyList<TerrainPageKey> arrived)
+    public void Update(IReadOnlyList<Double2?> viewers, TerrainData data, TerrainPool.Snapshot pages)
     {
         Frame frame = new(LevelCount, Slots);
         for (int slot = 0; slot < Slots; slot++)
         {
             if (viewers[slot] is { } viewer)
-                Place(_levels[slot], viewer, data, arrived);
+                Place(_levels[slot], viewer, data, pages);
         }
 
         // Coarse levels first across the slots, rectangles split into bands of rows to fit the budget
@@ -140,7 +140,7 @@ internal sealed class TerrainCache : IDisposable
         Current = frame;
     }
 
-    private void Place(Level[] levels, Double2 viewer, TerrainData data, IReadOnlyList<TerrainPageKey> arrived)
+    private void Place(Level[] levels, Double2 viewer, TerrainData data, TerrainPool.Snapshot pages)
     {
         for (int i = 0; i < LevelCount; i++)
         {
@@ -151,54 +151,75 @@ internal sealed class TerrainCache : IDisposable
             if (!level.Placed || Math.Abs(x - level.X) >= Size || Math.Abs(z - level.Z) >= Size)
             {
                 level.Work.Clear();
-                level.Work.Enqueue((x, z, Size, Size));
+                level.Work.Add((x, z, Size, Size));
             }
             else
             {
                 long dx = x - level.X, dz = z - level.Z;
                 if (dx != 0)
-                    level.Work.Enqueue((dx > 0 ? level.X + Size : x, z, (int)Math.Abs(dx), Size));
+                    Queue(level.Work, (dx > 0 ? level.X + Size : x, z, (int)Math.Abs(dx), Size));
                 if (dz != 0)
-                    level.Work.Enqueue((x, dz > 0 ? level.Z + Size : z, Size, (int)Math.Abs(dz)));
+                    Queue(level.Work, (x, dz > 0 ? level.Z + Size : z, Size, (int)Math.Abs(dz)));
             }
             level.X = x;
             level.Z = z;
             level.Placed = true;
 
-            foreach (TerrainPageKey key in arrived)
-            {
-                double span = TerrainPage.Quads * data.SpacingAt(key.Level) / texel;
-                long px0 = Math.Max((long)Math.Floor(key.X * span), x), pz0 = Math.Max((long)Math.Floor(key.Z * span), z);
-                long px1 = Math.Min((long)Math.Ceiling((key.X + 1) * span), x + Size), pz1 = Math.Min((long)Math.Ceiling((key.Z + 1) * span), z + Size);
-                if (px1 > px0 && pz1 > pz0)
-                    level.Work.Enqueue((px0, pz0, (int)(px1 - px0), (int)(pz1 - pz0)));
-            }
+            foreach (TerrainPageArea area in pages.Arrived)
+                if ((area.Layers & (TerrainPageLayers.Ground | TerrainPageLayers.Splat)) != 0)
+                    Refill(level, texel, data, area, pages.Pages);
         }
+    }
+
+    // Queues the texels under a page's area, leaving out the quarters whose finer page is resident, as those texels read that one
+    private void Refill(Level level, double texel, TerrainData data, in TerrainPageArea area, Dictionary<TerrainPageKey, int> resident)
+    {
+        const int Quads = TerrainPage.Quads, Half = Quads / 2;
+        TerrainPageKey key = area.Key;
+        double scale = data.SpacingAt(key.Level) / texel;
+        int x0 = Math.Max(area.X0 - 1, 0), x1 = Math.Min(area.X1 + 1, Quads), z0 = Math.Max(area.Z0 - 1, 0), z1 = Math.Min(area.Z1 + 1, Quads);
+        for (int q = 0; q < 4; q++)
+        {
+            int qx = q & 1, qz = q >> 1;
+            if (key.Level > 0 && resident.ContainsKey(new TerrainPageKey(key.Level - 1, key.X * 2 + qx, key.Z * 2 + qz)))
+                continue;
+            long px0 = Math.Max((long)Math.Floor((key.X * Quads + Math.Max(x0, qx * Half)) * scale), level.X), px1 = Math.Min((long)Math.Ceiling((key.X * Quads + Math.Min(x1, (qx + 1) * Half)) * scale), level.X + Size);
+            long pz0 = Math.Max((long)Math.Floor((key.Z * Quads + Math.Max(z0, qz * Half)) * scale), level.Z), pz1 = Math.Min((long)Math.Ceiling((key.Z * Quads + Math.Min(z1, (qz + 1) * Half)) * scale), level.Z + Size);
+            if (px1 > px0 && pz1 > pz0)
+                Queue(level.Work, (px0, pz0, (int)(px1 - px0), (int)(pz1 - pz0)));
+        }
+    }
+
+    // Adds a rectangle, taking in the ones waiting that cost less to fill with it than apart
+    private static void Queue(List<(long X, long Z, int W, int H)> work, (long X, long Z, int W, int H) added)
+    {
+        for (int i = work.Count - 1; i >= 0; i--)
+        {
+            (long X, long Z, int W, int H) waiting = work[i];
+            long x = Math.Min(added.X, waiting.X), z = Math.Min(added.Z, waiting.Z);
+            long w = Math.Max(added.X + added.W, waiting.X + waiting.W) - x, h = Math.Max(added.Z + added.H, waiting.Z + waiting.H) - z;
+            if (w * h > (long)added.W * added.H + (long)waiting.W * waiting.H)
+                continue;
+            added = (x, z, (int)w, (int)h);
+            work.RemoveAt(i);
+            i = work.Count;
+        }
+        work.Add(added);
     }
 
     private int Take(Frame frame, int slot, int index, Level level, int budget)
     {
-        while (budget > 0 && level.Work.TryPeek(out (long X, long Z, int W, int H) queued))
+        while (budget > 0 && level.Work.Count > 0)
         {
-            (long X, long Z, int W, int H) work = Clip(queued, level);
+            (long X, long Z, int W, int H) work = Clip(level.Work[0], level);
+            level.Work.RemoveAt(0);
             if (work.W <= 0 || work.H <= 0)
-            {
-                level.Work.Dequeue();
                 continue;
-            }
             int rows = Math.Min(work.H, Math.Max(budget / Math.Max(work.W, 1), 1));
             frame.Fills.Add((slot, index, work.X, work.Z, work.W, rows));
             budget -= work.W * rows;
-            level.Work.Dequeue();
             if (rows < work.H)
-            {
-                Queue<(long, long, int, int)> rest = new();
-                rest.Enqueue((work.X, work.Z + rows, work.W, work.H - rows));
-                while (level.Work.Count > 0)
-                    rest.Enqueue(level.Work.Dequeue());
-                foreach ((long, long, int, int) item in rest)
-                    level.Work.Enqueue(item);
-            }
+                level.Work.Insert(0, (work.X, work.Z + rows, work.W, work.H - rows));
         }
         return budget;
     }

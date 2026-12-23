@@ -88,8 +88,8 @@ public sealed class TerrainSurface : RenderProvider, IDisposable
         data.Edited += OnEdited;
     }
 
-    // Edited pages upload again where resident, refilling the cache over them
-    private void OnEdited(TerrainEdited edited) => _pool.Refresh(edited.Pages);
+    // Edited areas upload again where resident, refilling the cache over them
+    private void OnEdited(TerrainEdited edited) => _pool.Refresh(edited.Areas);
 
     public TerrainData Data { get; }
 
@@ -265,7 +265,7 @@ public sealed class TerrainSurface : RenderProvider, IDisposable
         if (cached)
         {
             _cache!.Budget = Math.Max(CacheBudget, 1024);
-            _cache.Update(slotViewers, Data, _snapshot.Arrived);
+            _cache.Update(slotViewers, Data, _snapshot);
         }
         _cacheFrame = cached ? _cache?.Current : null;
         UpdateGrass(slotFrustums);

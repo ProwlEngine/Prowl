@@ -70,8 +70,9 @@ public sealed class TerrainPage
     public float Density(int prototype, int index) =>
         Details != null && (uint)prototype < (uint)DetailCount ? Details[prototype * Samples + index] / 255f : 0f;
 
-    /// <summary>A copy whose layers can change without touching this one.</summary>
-    public TerrainPage Clone() => new(Key, (ushort[])Heights.Clone(), (byte[])NormalAo.Clone(), (byte[]?)Splat?.Clone(), (byte[]?)Holes?.Clone(), (byte[]?)Details?.Clone());
+    /// <summary>The page with some of its layers replaced, sharing the rest.</summary>
+    public TerrainPage With(ushort[]? heights = null, byte[]? normalAo = null, byte[]? splat = null, byte[]? holes = null, byte[]? details = null) =>
+        new(Key, heights ?? Heights, normalAo ?? NormalAo, splat ?? Splat, holes ?? Holes, details ?? Details);
 }
 
 /// <summary>

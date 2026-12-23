@@ -107,7 +107,7 @@ public sealed partial class TerrainData : IDisposable
     }
 
     /// <summary>The page, loading it if needed, or null where the package has none.</summary>
-    public TerrainPage? GetPage(TerrainPageKey key) => _pages.GetOrAdd(key, Read);
+    public TerrainPage? GetPage(TerrainPageKey key) => _pages.TryGetValue(key, out TerrainPage? page) ? page : _pages.GetOrAdd(key, Read);
 
     /// <summary>Lets go of a loaded page, unless an edit changed it.</summary>
     public void Unload(TerrainPageKey key)
@@ -235,10 +235,26 @@ public sealed partial class TerrainData : IDisposable
             normal = Float3.Normalize(new Float3((float)nx, (float)Math.Sqrt(Math.Max(0.0, 1.0 - nx * nx - nz * nz)), (float)nz));
             return true;
         }
+        normal = NormalOf(cell, level);
+        return true;
+    }
+
+    /// <summary>The ground height at a world x and z with its triangle's normal, false outside the world or over a hole.</summary>
+    internal bool TryGetGround(Double2 xz, out double height, out Float3 normal)
+    {
+        (height, normal) = (0, new Float3(0f, 1f, 0f));
+        if (!TryCell(xz, 0, out Cell cell) || cell.Hole)
+            return false;
+        height = Metres(TerrainTriangles.Height(cell.H00, cell.H10, cell.H01, cell.H11, cell.Fx, cell.Fz));
+        normal = NormalOf(cell, 0);
+        return true;
+    }
+
+    private Float3 NormalOf(in Cell cell, int level)
+    {
         double scale = Header.Range / 65535.0;
         (double x, double y, double z) = TerrainTriangles.Normal(cell.H00 * scale, cell.H10 * scale, cell.H01 * scale, cell.H11 * scale, cell.Fx, cell.Fz, SpacingAt(level));
-        normal = new Float3((float)x, (float)y, (float)z);
-        return true;
+        return new Float3((float)x, (float)y, (float)z);
     }
 
     /// <summary>The baked ambient occlusion at a world x and z, 1 for open sky.</summary>

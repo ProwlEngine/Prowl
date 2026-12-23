@@ -13,6 +13,8 @@ public sealed class TerrainEditTests
 {
     private const int Size = 300;
 
+    private static readonly TerrainHeightmap s_rolling = Rolling();
+
     // Layer 0 below 25 m and layer 1 above, two more layers left empty, and one detail prototype grown nowhere
     private static readonly TerrainImportSettings s_settings = new()
     {
@@ -23,7 +25,7 @@ public sealed class TerrainEditTests
         Details = [Weights((x, z) => 0)],
     };
 
-    private static bool Low(int x, int z) => Rolling().Samples[z * Size + x] * 0.01 - 100.0 < 25.0;
+    private static bool Low(int x, int z) => s_rolling.Samples[z * Size + x] * 0.01 - 100.0 < 25.0;
 
     private static TerrainWeightMap Weights(Func<int, int, byte> value)
     {
@@ -154,6 +156,41 @@ public sealed class TerrainEditTests
                 Assert.Equal((minA, maxA), (minB, maxB));
             }
         }
+    }
+
+    // Brushes over the world's edges leave every level as importing the edited terrain gives it, aprons past the edge included
+    [Fact]
+    public void EditsAtTheEdges_MatchImportingThem()
+    {
+        using TerrainData data = Load(Rolling());
+        foreach (Double2 at in (Double2[])[new(0, 0), new(299, 299), new(0, 200), new(128, 299)])
+        {
+            data.Apply(new TerrainEdit(TerrainBrush.Raise, at, 14, 5));
+            data.Apply(new TerrainEdit(TerrainBrush.Paint, at, 11, 0.7, Layer: 2));
+            data.Apply(new TerrainEdit(TerrainBrush.Hole, at, 6, 1));
+            data.Apply(new TerrainEdit(TerrainBrush.Detail, at, 9, 0.6));
+        }
+        TerrainExport export = data.Export();
+        MemoryStream stream = new();
+        TerrainImporter.Import(export.Heights, export.Settings, stream);
+        stream.Position = 0;
+        using TerrainData fresh = TerrainData.Load(stream);
+        AssertSamePages(data, fresh);
+    }
+
+    [Fact]
+    public void Edit_ReportsOnlyWhatItChanged()
+    {
+        using TerrainData data = Load(Rolling());
+        TerrainPage before = data.GetPage(new TerrainPageKey(0, 0, 0))!;
+        TerrainEdited painted = data.Apply(new TerrainEdit(TerrainBrush.Paint, new Double2(60, 60), 5, 1, Layer: 2));
+        TerrainPageArea area = painted.Areas.Single(a => a.Key.Level == 0);
+        Assert.Equal(TerrainPageLayers.Splat, painted.Layers);
+        Assert.InRange(area.X0, 54, 60);
+        Assert.InRange(area.X1, 60, 66);
+        Assert.Same(before.Heights, data.GetPage(new TerrainPageKey(0, 0, 0))!.Heights);
+
+        Assert.Empty(data.Apply(new TerrainEdit(TerrainBrush.Raise, new Double2(60, 60), 5, 0)).Areas);
     }
 
     [Fact]
