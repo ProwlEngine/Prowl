@@ -2000,11 +2000,11 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
                 }
                 break;
 
-            case PaperKey.Enter when state.IsMultiLine:
+            case PaperKey.Enter when state.IsMultiLine && !settings.ReadOnly:
                 if (state.HasSelection) state.DeleteSelection();
 
-                // Check read-only and max length
-                if (!settings.ReadOnly && (settings.MaxLength == 0 || state.Value.Length < settings.MaxLength))
+                // Check max length
+                if (settings.MaxLength == 0 || state.Value.Length < settings.MaxLength)
                 {
                     state.Value = state.Value.Insert(state.CursorPosition, "\n");
                     state.CursorPosition++;
