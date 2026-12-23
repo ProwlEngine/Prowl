@@ -47,6 +47,7 @@ public partial class Paper
     // Keyboard state tracking
     private bool[] _keyCurState = new bool[s_keyCount];
     private bool[] _keyPrevState = new bool[s_keyCount];
+    private int[] _keyPendingChanges = new int[s_keyCount]; // Changes that arrived before a frame saw the last one
     private float[] _keyPressedTime = new float[s_keyCount];
     /// <summary> Gets the most recently pressed key, or PaperKey.Unknown if no key has been pressed since the last reset. </summary>
     public PaperKey LastKeyPressed { get; private set; } = PaperKey.Unknown;
@@ -94,6 +95,7 @@ public partial class Paper
     // Mouse state tracking
     private bool[] _pointerCurState = new bool[s_mouseCount];
     private bool[] _pointerPrevState = new bool[s_mouseCount];
+    private int[] _pointerPendingChanges = new int[s_mouseCount]; // Changes that arrived before a frame saw the last one
     private float[] _pointerPressedTime = new float[s_mouseCount];
     private Float2[] _pointerClickPos = new Float2[s_mouseCount];
     public PaperMouseBtn LastButtonPressed { get; private set; } = PaperMouseBtn.Unknown;
@@ -369,7 +371,7 @@ public partial class Paper
         // Update keyboard state
         for (int i = 0; i < _keyCurState.Length; ++i)
         {
-            _keyPrevState[i] = _keyCurState[i];
+            AdvanceState(ref _keyPrevState[i], ref _keyCurState[i], ref _keyPendingChanges[i]);
 
             if (!_keyCurState[i])
             {
@@ -412,7 +414,7 @@ public partial class Paper
                 }
             }
 
-            _pointerPrevState[i] = _pointerCurState[i];
+            AdvanceState(ref _pointerPrevState[i], ref _pointerCurState[i], ref _pointerPendingChanges[i]);
 
             if (!_pointerCurState[i])
                 _pointerPressedTime[i] = 0.0f;
@@ -439,6 +441,7 @@ public partial class Paper
         {
             _keyCurState[i] = false;
             _keyPrevState[i] = false;
+            _keyPendingChanges[i] = 0;
             _keyPressedTime[i] = 0;
         }
 
@@ -449,6 +452,7 @@ public partial class Paper
         {
             _pointerCurState[i] = false;
             _pointerPrevState[i] = false;
+            _pointerPendingChanges[i] = 0;
             _pointerPressedTime[i] = 0;
             _pointerClickPos[i] = Float2.Zero;
             _pointerLastClickTime[i] = 0;
@@ -466,6 +470,26 @@ public partial class Paper
 
     #region Input State Management
 
+    // Takes a reported state, holding it back when the change before it has not been through a frame yet.
+    private static void ReportState(bool previous, ref bool current, ref int pendingChanges, bool state)
+    {
+        bool latest = current ^ (pendingChanges & 1) != 0;
+        if (state == latest) return;
+
+        if (current != previous) pendingChanges++;
+        else current = state;
+    }
+
+    // Ends a frame for one key or button, moving on to the next held back change if there is one.
+    private static void AdvanceState(ref bool previous, ref bool current, ref int pendingChanges)
+    {
+        previous = current;
+        if (pendingChanges == 0) return;
+
+        current = !current;
+        pendingChanges--;
+    }
+
     /// <summary>
     /// Sets the state of a keyboard key.
     /// </summary>
@@ -482,8 +506,7 @@ public partial class Paper
             _keyRepeatTimer[index] = 0;
         }
 
-        _keyPrevState[index] = _keyCurState[index];
-        _keyCurState[index] = isKeyDown;
+        ReportState(_keyPrevState[index], ref _keyCurState[index], ref _keyPendingChanges[index], isKeyDown);
 
         if (isKeyDown)
             LastKeyPressed = key;
@@ -524,8 +547,7 @@ public partial class Paper
 
         if (!isPointerMove)
         {
-            _pointerPrevState[index] = _pointerCurState[index];
-            _pointerCurState[index] = isPointerBtnDown;
+            ReportState(_pointerPrevState[index], ref _pointerCurState[index], ref _pointerPendingChanges[index], isPointerBtnDown);
             _pointerClickPos[index] = new Float2(x, y);
         }
         else
