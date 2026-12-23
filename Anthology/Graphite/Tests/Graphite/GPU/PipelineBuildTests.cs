@@ -27,6 +27,23 @@ public abstract class PipelineBuildTests<T> : GraphicsDeviceTestBase<T> where T 
         Assert.Equal(before + 1, GD.Counters.Snapshot().Live(AllocBin.Pipeline));
     }
 
+    // Drivers that crash on reloaded data must save and load none
+    [Fact]
+    public void PipelineCacheData_ReloadedByANewDevice_DrawsTheSame()
+    {
+        GraphicsProgram program = Program(GD);
+        (Texture target, Framebuffer fb) = Target(GD);
+        Draw(GD, program, fb);
+        Color expected = ReadTexture(GD, target)[0, 0];
+
+        using GraphicsDevice reloaded = GraphicsDevice.CreateVulkan(new GraphicsDeviceOptions(true) { PipelineCacheData = GD.GetPipelineCacheData() });
+        GraphicsProgram again = Program(reloaded);
+        (Texture target2, Framebuffer fb2) = Target(reloaded);
+        Draw(reloaded, again, fb2);
+
+        Assert.Equal(expected, ReadTexture(reloaded, target2)[0, 0]);
+    }
+
     private static TexelData<Color> ReadTexture(GraphicsDevice device, Texture texture)
     {
         uint size = Size * Size * 16;

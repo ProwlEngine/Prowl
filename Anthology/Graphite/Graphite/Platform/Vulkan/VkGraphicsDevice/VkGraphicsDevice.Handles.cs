@@ -1,3 +1,6 @@
+using System;
+
+using Silk.NET.Core;
 using Silk.NET.Vulkan;
 
 using VkApi = Silk.NET.Vulkan.Vk;
@@ -61,9 +64,26 @@ internal unsafe partial class VkGraphicsDevice
     /// <summary>Whether storage images in a descriptor table can be written while the table is bound.</summary>
     internal bool StorageImageUpdateAfterBind => _enabledVulkan12Features.DescriptorBindingStorageImageUpdateAfterBind;
 
+    private const uint IntelVendorId = 0x8086;
+
+    /// <summary>Whether the driver pipeline cache can be saved on exit and reloaded on the next launch.</summary>
+    private bool UsePipelineCache
+    {
+        get
+        {
+            // Intel UHD 630 driver version 26.20.100.7642 crashes when reloading from a saved pipeline (in vkCreateGraphicsPipelines).
+            if (OperatingSystem.IsWindows() && _physicalDeviceProperties.VendorID == IntelVendorId && _physicalDeviceProperties.ApiVersion < new Version32(1, 2, 0))
+                return false;
+            return true;
+        }
+    }
+
     // The cache can grow between the size query and the copy when another thread builds a pipeline, so retry.
     public override byte[] GetPipelineCacheData()
     {
+        if (!UsePipelineCache)
+            return [];
+
         while (true)
         {
             nuint size = 0;

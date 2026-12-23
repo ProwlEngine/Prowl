@@ -76,12 +76,13 @@ internal unsafe partial class VkGraphicsDevice : GraphicsDevice
             _mainSwapchain = new VkSwapchain(this, in desc, surface);
         }
 
-        fixed (byte* initialData = options.PipelineCacheData)
+        byte[]? savedPipelines = UsePipelineCache ? options.PipelineCacheData : null;
+        fixed (byte* initialData = savedPipelines)
         {
             PipelineCacheCreateInfo pcCI = new()
             {
                 SType = StructureType.PipelineCacheCreateInfo,
-                InitialDataSize = (nuint)(options.PipelineCacheData?.Length ?? 0),
+                InitialDataSize = (nuint)(savedPipelines?.Length ?? 0),
                 PInitialData = initialData,
             };
             _vk.CreatePipelineCache(_device, in pcCI, null, out _driverPipelineCache).CheckResult();

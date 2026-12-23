@@ -288,7 +288,7 @@ public abstract partial class GraphicsDevice : IDisposable
     /// Contents of the driver pipeline cache, to save and pass back through <see cref="GraphicsDeviceOptions.PipelineCacheData"/>
     /// on the next run.
     /// </summary>
-    /// <returns>Opaque cache bytes, empty when the backend keeps none.</returns>
+    /// <returns>Opaque cache bytes, empty when the backend keeps none or the driver cannot reload them.</returns>
     public virtual byte[] GetPipelineCacheData() => [];
 
     /// <summary>

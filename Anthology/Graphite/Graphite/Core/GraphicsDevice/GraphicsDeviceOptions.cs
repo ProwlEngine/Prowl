@@ -38,6 +38,7 @@ public struct GraphicsDeviceOptions
     /// <summary>
     /// Driver pipeline cache contents from an earlier <see cref="GraphicsDevice.GetPipelineCacheData"/>, so pipelines
     /// built in an earlier run build fast. The driver ignores data from another device or driver version.
+    /// Unused on drivers known to crash on reloaded data.
     /// </summary>
     public byte[]? PipelineCacheData;
 
