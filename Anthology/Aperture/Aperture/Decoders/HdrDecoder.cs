@@ -152,7 +152,7 @@ public sealed class HdrDecoder : DecoderBase
     private const int MaxHeaderLines = 256;
 
     /// <inheritdoc />
-    protected override bool ParseHeader(ReadOnlySpan<byte> data, out ImageInfo? info, out ApertureError error) =>
+    protected override bool ParseHeader(ReadOnlySpan<byte> data, DecodeOptions options, out ImageInfo? info, out ApertureError error) =>
         TryParse(data, out info, out _, out _, out error);
 
     private static bool TryParse(ReadOnlySpan<byte> data, out ImageInfo? info, out int dataOffset,
