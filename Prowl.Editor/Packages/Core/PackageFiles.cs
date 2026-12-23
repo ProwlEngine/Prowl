@@ -143,10 +143,11 @@ public static class PackageFiles
     // A .git may be a folder (a clone) or a file (a worktree or submodule).
     private static FileSystemEnumerable<string> FilesOutsideGit(string folder)
         => new(folder, (ref FileSystemEntry entry) => entry.ToFullPath(),
-            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false })
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
         {
-            ShouldRecursePredicate = (ref FileSystemEntry entry) => !entry.FileName.Equals(GitName, StringComparison.OrdinalIgnoreCase),
-            ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory && !entry.FileName.Equals(GitName, StringComparison.OrdinalIgnoreCase),
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => !entry.FileName.Equals(GitName, StringComparison.OrdinalIgnoreCase) && !FileLinks.IsLink(ref entry),
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory && !entry.FileName.Equals(GitName, StringComparison.OrdinalIgnoreCase)
+                && !FileLinks.IsLink(ref entry),
         };
 
     private const string GitName = ".git";
@@ -269,8 +270,13 @@ public static class PackageFiles
         if (!Directory.Exists(folder)) return;
         // Git writes objects read only, and on Unix a read only folder keeps its contents, so attributes are cleared top down.
         ClearReadOnly(folder);
-        foreach (string entry in Directory.EnumerateFileSystemEntries(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
-            ClearReadOnly(entry);
+        var entries = new FileSystemEnumerable<string>(folder, (ref FileSystemEntry entry) => entry.ToFullPath(),
+            new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })
+        {
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => !FileLinks.IsLink(ref entry),
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => !FileLinks.IsLink(ref entry),
+        };
+        foreach (string entry in entries) ClearReadOnly(entry);
         Directory.Delete(folder, recursive: true);
     }
 
@@ -359,10 +365,10 @@ public static class PackageFiles
         var entries = new FileSystemEnumerable<(string Path, bool IsDirectory)>(source, (ref FileSystemEntry entry) => (entry.ToFullPath(), entry.IsDirectory),
             new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false })
         {
-            ShouldRecursePredicate = (ref FileSystemEntry entry) => (entry.Attributes & FileAttributes.ReparsePoint) == 0
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => !FileLinks.IsLink(ref entry)
                 && (leaveOut == null || !leaveOut(entry.FileName.ToString()))
                 && (skip == null || !string.Equals(entry.ToFullPath(), skip, PathComparison)),
-            ShouldIncludePredicate = (ref FileSystemEntry entry) => !(entry.IsDirectory && (entry.Attributes & FileAttributes.ReparsePoint) != 0)
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => !(entry.IsDirectory && FileLinks.IsLink(ref entry))
                 && (leaveOut == null || !leaveOut(entry.FileName.ToString()))
                 && (skip == null || !string.Equals(entry.ToFullPath(), skip, PathComparison)),
         };

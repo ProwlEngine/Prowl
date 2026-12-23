@@ -2295,7 +2295,7 @@ public class EditorAssetBackend : AssetBackend
             string directoryName = Path.GetFileName(directory);
             if (directoryName.StartsWith('.')) continue;
             // Junctions and symlinks can cycle back into an ancestor
-            if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) continue;
+            if (FileLinks.IsLinkedFolder(directory)) continue;
 
             CopyFolder(directory, Path.Combine(destinationAbsolute, directoryName), files);
         }
