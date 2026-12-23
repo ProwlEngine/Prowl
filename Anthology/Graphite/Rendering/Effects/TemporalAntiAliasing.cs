@@ -15,7 +15,8 @@ public sealed class TemporalAntiAliasing : RenderFeature
 {
     private static readonly PropertyID s_history = "_History", s_motion = "_Motion", s_reactive = "_Reactive", s_depth = "_Depth",
         s_resolution = "_Resolution", s_historyValid = "_HistoryValid", s_blendFactor = "_BlendFactor", s_motionBlendFactor = "_MotionBlendFactor",
-        s_reactiveBlendFactor = "_ReactiveBlendFactor", s_motionScale = "_MotionScale", s_resolved = "_Resolved", s_sharpness = "_Sharpness";
+        s_reactiveBlendFactor = "_ReactiveBlendFactor", s_motionScale = "_MotionScale", s_resolved = "_Resolved", s_sharpness = "_Sharpness",
+        s_skyDistance = "_SkyDistance", s_skyDistanceScale = "_SkyDistanceScale";
 
     private readonly SharedPrograms _resources;
     private readonly FullscreenProgram _resolve, _reactiveResolve, _sharpen;
@@ -28,7 +29,7 @@ public sealed class TemporalAntiAliasing : RenderFeature
         public TextureHandle Texture;
     }
 
-    private readonly record struct Settings(float BlendFactor, float MotionBlendFactor, float ReactiveBlendFactor, float MotionScale, float Sharpness);
+    private readonly record struct Settings(float BlendFactor, float MotionBlendFactor, float ReactiveBlendFactor, float MotionScale, float Sharpness, Texture? SkyDistance, float SkyDistanceScale);
 
     public TemporalAntiAliasing(Renderer renderer) : base(RenderSlot.Upscale, group: FeatureGroup.AntiAliasing, sceneReads: SceneTargets.Motion | SceneTargets.Reactive)
     {
@@ -50,6 +51,15 @@ public sealed class TemporalAntiAliasing : RenderFeature
     /// <summary>How much faster motion tightens the history's clip.</summary>
     public float MotionScale { get; set; } = 2;
 
+    /// <summary>
+    /// How far what fills the sky is, such as clouds, in red, so it follows the camera's movement and not only its turning.
+    /// Null for a sky without end.
+    /// </summary>
+    public Texture? SkyDistance { get; set; }
+
+    /// <summary>How many meters one unit of <see cref="SkyDistance"/> stands for.</summary>
+    public float SkyDistanceScale { get; set; } = 1;
+
     /// <summary>Sharpening after the resolve, 0 for none to 1 for strong.</summary>
     public float Sharpness { get; set; } = 0.025f;
 
@@ -63,7 +73,7 @@ public sealed class TemporalAntiAliasing : RenderFeature
     public override float JitterMipBias => MipBias;
 
     public override void Extract()
-        => _settings = new Settings(Math.Clamp(BlendFactor, 0, 0.99f), Math.Clamp(MotionBlendFactor, 0, 0.99f), Math.Clamp(ReactiveBlendFactor, 0, 0.99f), Math.Max(MotionScale, 0), Math.Clamp(Sharpness, 0, 1));
+        => _settings = new Settings(Math.Clamp(BlendFactor, 0, 0.99f), Math.Clamp(MotionBlendFactor, 0, 0.99f), Math.Clamp(ReactiveBlendFactor, 0, 0.99f), Math.Max(MotionScale, 0), Math.Clamp(Sharpness, 0, 1), SkyDistance, SkyDistanceScale);
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
     {
@@ -90,6 +100,8 @@ public sealed class TemporalAntiAliasing : RenderFeature
         _properties.SetFloat(s_motionBlendFactor, _settings.MotionBlendFactor);
         _properties.SetFloat(s_reactiveBlendFactor, _settings.ReactiveBlendFactor);
         _properties.SetFloat(s_motionScale, _settings.MotionScale);
+        _properties.SetTexture(s_skyDistance, _settings.SkyDistance ?? context.Depth!, context.PointClamp);
+        _properties.SetFloat(s_skyDistanceScale, _settings.SkyDistance != null ? _settings.SkyDistanceScale : 0);
         context.Fullscreen(context.Reactive != null ? _reactiveResolve : _resolve, history, _properties);
 
         // Sharpened on the way out, after the history took the resolve, so sharpening never feeds back

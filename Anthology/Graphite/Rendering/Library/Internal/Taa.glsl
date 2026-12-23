@@ -47,6 +47,9 @@ uniform float _BlendFactor;
 uniform float _MotionBlendFactor;
 uniform float _ReactiveBlendFactor;
 uniform float _MotionScale;
+// How far what sky pixels show is, in units of the scale, which is 0 without one
+uniform GRAPHITE_SCREEN_TEXTURE _SkyDistance;
+uniform float _SkyDistanceScale;
 
 // Catmull Rom history in four bilinear taps per row, sharper than bilinear
 vec4 Taa_SampleHistory(vec2 uv, vec2 texelSize)
@@ -98,11 +101,18 @@ vec2 Taa_Motion(vec2 uv, vec2 texelSize)
     if (nearest > 0.0)
         return Graphite_Sample(_Motion, nearestUV).rg;
     Graphite_ViewData view = Graphite_PostView();
+    // Last frame's view projection has no jitter, so this frame's comes off
+    vec2 still = uv - view.jitter.xy * vec2(0.5, -0.5);
+    if (_SkyDistanceScale > 0.0)
+    {
+        vec3 near = Graphite_RelativeFromDepth(view, uv, 1.0), along = normalize(Graphite_RelativeFromDepth(view, uv, 0.5) - near);
+        return still - Graphite_PreviousUV(view, near + along * (Graphite_Sample(_SkyDistance, uv).r * _SkyDistanceScale));
+    }
     vec4 previous = view.previousViewProjection * view.inverseViewProjection * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
     if (abs(previous.w) < 1e-8)
         return vec2(0.0);
     vec2 previousUV = Graphite_ClipToUV(previous);
-    return uv - previousUV;
+    return still - previousUV;
 }
 
 void main()
