@@ -1969,8 +1969,8 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
                                 int selectionLength = Maths.Abs(state.SelectionEnd - state.SelectionStart);
                                 availableLength += selectionLength;
                             }
-                            if (availableLength > 0 && clipText.Length > availableLength)
-                                clipText = clipText.Substring(0, availableLength);
+                            if (clipText.Length > availableLength)
+                                clipText = clipText.Substring(0, Maths.Max(0, availableLength));
                         }
 
                         if (!string.IsNullOrEmpty(clipText))
