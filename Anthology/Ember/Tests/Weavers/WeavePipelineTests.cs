@@ -59,6 +59,25 @@ public class WeavePipelineTests : WeaverTestBase
         Assert.Equal(["A0", "B1", "C2"], woven.GetType("Thing").Fields.Select(f => f.Name));
     }
 
+    [Weaver]
+    private sealed class ResolvesItsOwnAssembly : IWeaver
+    {
+        public AssemblyDefinition? Resolved;
+
+        public void Execute(WeaveContext context) => Resolved = context.Module.AssemblyResolver.Resolve(context.Module.Assembly.Name);
+    }
+
+    [Fact]
+    public void TheWovenAssemblyResolvesToItself()
+    {
+        var weaver = new ResolvesItsOwnAssembly();
+        WeaveResult result = WeavePipeline.Run(Emit("Target", Thing), Target(), [weaver]);
+
+        Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+        Assert.NotNull(weaver.Resolved);
+        Assert.NotNull(weaver.Resolved!.MainModule.GetType("Thing"));
+    }
+
     [Fact]
     public void WovenAssemblyKeepsItsDebugInfo()
     {
@@ -87,6 +106,22 @@ public class WeavePipelineTests : WeaverTestBase
     {
         public bool Ran;
         public void Execute(WeaveContext context) => Ran = true;
+    }
+
+    private sealed class Breaks : IWeaver
+    {
+        public void Execute(WeaveContext context) => throw new InvalidOperationException("weaver bug");
+    }
+
+    [Fact]
+    public void AWeaverThatThrowsSaysWhatWasThrownAndWhere()
+    {
+        WeaveResult result = WeavePipeline.Run(Emit("Target", "public class Probe { }"), Target(), [new Breaks()]);
+
+        WeaveDiagnostic error = Assert.Single(result.Diagnostics);
+        Assert.Contains(nameof(InvalidOperationException), error.Message);
+        Assert.Contains($"{nameof(Breaks)}.{nameof(IWeaver.Execute)}", error.Message);
+        Assert.DoesNotContain("\n", error.Message);
     }
 
     [Fact]
