@@ -197,7 +197,7 @@ public partial class Paper
             CollectNavCandidates(new ElementHandle(this, child), layer);
     }
 
-    private static Rect ScreenRectOf(ElementHandle handle)
+    internal static Rect ScreenRectOf(ElementHandle handle)
     {
         ref ElementData data = ref handle.Data;
         return data._isIdentityWorldTransform ? data.LayoutRect : TransformBoundsAABB(data._worldTransform, data.LayoutRect);

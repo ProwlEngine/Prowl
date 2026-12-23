@@ -4,6 +4,7 @@
 using Prowl.PaperUI;
 using Prowl.Quill;
 using Prowl.Vector;
+using Prowl.Vector.Spatial;
 
 namespace Tests;
 
@@ -59,6 +60,61 @@ public class TransformTests
         // at 100..200.
         Assert.Equal("child", HoveredAt(paper, 250, 50, Trees.NestedTranslations));
         Assert.NotEqual("child", HoveredAt(paper, 150, 50, Trees.NestedTranslations));
+    }
+
+    /// <summary>A child's scale applies inside its parent's translation, so it does not scale the translation.</summary>
+    [Fact]
+    public void A_scaled_child_of_a_translated_parent_is_hit_where_it_is_drawn()
+    {
+        // The child doubles to 200 by 200, then moves by (100, 50). The opposite order puts it at 200..400, 100..300.
+        AssertChildPlacement(new Rect(100, 50, 300, 250), hit: new Float2(120, 70), miss: new Float2(350, 280),
+            (p, draw) =>
+            {
+                using (Row(p, "parent").Width(200).Height(200).Translate(100, 50).Enter())
+                using (Box(p, "child").Width(100).Height(100).TransformOrigin(0, 0).Scale(2, 2).Enter())
+                    p.Draw(draw);
+            });
+    }
+
+    /// <summary>A child's translation follows its parent's rotated axes.</summary>
+    [Fact]
+    public void A_translated_child_of_a_rotated_parent_is_hit_where_it_is_drawn()
+    {
+        // A quarter turn about (100, 100) maps (x, y) to (200 - y, x), so moving right moves the child
+        // down the screen. The opposite order puts it at 250..300, 0..50.
+        AssertChildPlacement(new Rect(150, 100, 200, 150), hit: new Float2(175, 125), miss: new Float2(275, 25),
+            (p, draw) =>
+            {
+                using (Row(p, "parent").Width(200).Height(200).TransformOrigin(0.5f, 0.5f).Rotate(90).Enter())
+                using (Box(p, "child").Width(50).Height(50).Translate(100, 0).Enter())
+                    p.Draw(draw);
+            });
+    }
+
+    /// <summary>Checks that the canvas transform, screen rect and hit test all put "child" at the same place.</summary>
+    private static void AssertChildPlacement(Rect expected, Float2 hit, Float2 miss, Action<Paper, Action<Canvas, Rect>> tree)
+    {
+        var paper = NewPaper();
+        Transform2D? drawn = null;
+        Run(paper, p => tree(p, (canvas, _) => drawn = canvas.GetTransform()));
+
+        Assert.True(drawn.HasValue, "the child was not drawn");
+        ref var child = ref Data(paper, "child");
+        Float2 a = drawn.Value.TransformPoint(child.LayoutRect.Min);
+        Float2 b = drawn.Value.TransformPoint(child.LayoutRect.Max);
+        AssertRect(expected, new Rect(MathF.Min(a.X, b.X), MathF.Min(a.Y, b.Y), MathF.Max(a.X, b.X), MathF.Max(a.Y, b.Y)));
+
+        AssertRect(expected, Paper.ScreenRectOf(paper.FindElementHandleByID(Ids["child"])));
+        Assert.True(paper.HitsElement(hit));
+        Assert.False(paper.HitsElement(miss));
+    }
+
+    private static void AssertRect(Rect expected, Rect actual)
+    {
+        Assert.Equal(expected.Min.X, actual.Min.X, 0.01f);
+        Assert.Equal(expected.Min.Y, actual.Min.Y, 0.01f);
+        Assert.Equal(expected.Max.X, actual.Max.X, 0.01f);
+        Assert.Equal(expected.Max.Y, actual.Max.Y, 0.01f);
     }
 
     /// <summary>Scaling about the origin moves the far edge, so a point outside the box falls in.</summary>
