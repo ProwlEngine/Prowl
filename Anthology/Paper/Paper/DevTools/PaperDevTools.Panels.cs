@@ -73,7 +73,7 @@ public sealed partial class PaperDevTools
     private int Walk(ElementHandle h, int depth, int parentSnap)
     {
         ref ElementData d = ref h.Data;
-        if (d.ID == _panelId || d.ID == _overlayId) return -1; // skip DevTools' own subtree
+        if (IsOwnElement(d.ID)) return -1; // skip DevTools' own subtree
 
         var n = new Node
         {
@@ -439,7 +439,7 @@ public sealed partial class PaperDevTools
 
     internal void RecordLayout(int id, int parent, long ticks)
     {
-        if (id == _panelId || id == _overlayId) return;
+        if (IsOwnElement(id)) return;
         _layoutTimes.Add(new RTime { Id = id, Parent = parent, Ms = ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency });
     }
 
@@ -461,7 +461,7 @@ public sealed partial class PaperDevTools
     /// <summary>Called from Paper's render pass (deep-profile only) with a subtree's inclusive time.</summary>
     internal void RecordRender(int id, int parent, long ticks)
     {
-        if (id == _panelId || id == _overlayId) return; // don't profile DevTools' own chrome
+        if (IsOwnElement(id)) return; // don't profile DevTools' own chrome
         _renderTimes.Add(new RTime { Id = id, Parent = parent, Ms = ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency });
     }
 

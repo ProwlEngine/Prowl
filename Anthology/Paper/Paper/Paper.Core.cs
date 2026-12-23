@@ -184,6 +184,9 @@ public partial class Paper
 
         _canvas.BeginFrame(_width, _height, DisplayFramebufferScale.X);
 
+        _layoutValid = false;
+        _layeredElements.Clear();
+
         _elementStack.Clear();
         _viewportStack.Clear();
 
@@ -240,8 +243,8 @@ public partial class Paper
         t = _devTools.Phase("Culling", t);
 
         // Collect layered elements for independent hit testing
-        _layeredElements.Clear();
         CollectLayeredElements(_rootElementHandle);
+        _layoutValid = true;
         t = _devTools.Phase("Layered", t);
 
         // Reset rendering state
@@ -888,6 +891,7 @@ public partial class Paper
             throw new Exception($"Element already exists with this ID: {stringID}:{intID}:{lineID} = {storageHash} Parent: {CurrentParent.Data.ID}\nPlease use a different ID.");
 
         ElementHandle handle = CreateElement(storageHash);
+        handle.Data.Key = stringID;
 
         ElementBuilder builder;
         if (_builderCount < _builders.Count)
