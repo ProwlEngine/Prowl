@@ -871,7 +871,7 @@ public partial class Paper
 
                     var pressEvt = new ClickEvent(activeElement, data.LayoutRect, PointerPos, leftMousePressed ? PaperMouseBtn.Left : PaperMouseBtn.Right, ClickPhase.Press);
                     data.OnPress?.Invoke(pressEvt);
-                    PropagateClickToHookedChildren(activeElement, ClickPhase.Press);
+                    PropagateClickToHookedChildren(activeElement, ClickPhase.Press, pressEvt.Button);
                     BubbleEventToParents(activeElement, pressEvt);
 
                     if (data.IsFocusable)
@@ -908,14 +908,14 @@ public partial class Paper
                     {
                         var clickEvt = new ClickEvent(activeElement, data.LayoutRect, PointerPos, PaperMouseBtn.Left, ClickPhase.Click);
                         data.OnClick?.Invoke(clickEvt);
-                        PropagateClickToHookedChildren(activeElement, ClickPhase.Click);
+                        PropagateClickToHookedChildren(activeElement, ClickPhase.Click, PaperMouseBtn.Left);
                         BubbleEventToParents(activeElement, clickEvt);
                     }
 
                     // Release event
                     var releaseEvt = new ClickEvent(activeElement, data.LayoutRect, PointerPos, leftMouseReleased ? PaperMouseBtn.Left : PaperMouseBtn.Right, ClickPhase.Release);
                     data.OnRelease?.Invoke(releaseEvt);
-                    PropagateClickToHookedChildren(activeElement, ClickPhase.Release);
+                    PropagateClickToHookedChildren(activeElement, ClickPhase.Release, releaseEvt.Button);
                     BubbleEventToParents(activeElement, releaseEvt);
 
                     // If released over the same element that was pressed AND not dragging, it's a right click
@@ -923,7 +923,7 @@ public partial class Paper
                     {
                         var rightClickEvt = new ClickEvent(activeElement, data.LayoutRect, PointerPos, PaperMouseBtn.Right, ClickPhase.RightClick);
                         data.OnRightClick?.Invoke(rightClickEvt);
-                        PropagateClickToHookedChildren(activeElement, ClickPhase.RightClick);
+                        PropagateClickToHookedChildren(activeElement, ClickPhase.RightClick, PaperMouseBtn.Right);
                         BubbleEventToParents(activeElement, rightClickEvt);
                     }
                 }
@@ -945,7 +945,7 @@ public partial class Paper
 
                     var dblClickEvt = new ClickEvent(hoveredElement, data.LayoutRect, PointerPos, PaperMouseBtn.Left, ClickPhase.DoubleClick);
                     data.OnDoubleClick?.Invoke(dblClickEvt);
-                    PropagateClickToHookedChildren(hoveredElement, ClickPhase.DoubleClick);
+                    PropagateClickToHookedChildren(hoveredElement, ClickPhase.DoubleClick, PaperMouseBtn.Left);
                     BubbleEventToParents(hoveredElement, dblClickEvt);
                 }
             }
@@ -961,7 +961,7 @@ public partial class Paper
 
                 var heldEvt = new ClickEvent(activeElement, data.LayoutRect, PointerPos, PaperMouseBtn.Left, ClickPhase.Held);
                 data.OnHeld?.Invoke(heldEvt);
-                PropagateClickToHookedChildren(activeElement, ClickPhase.Held);
+                PropagateClickToHookedChildren(activeElement, ClickPhase.Held, PaperMouseBtn.Left);
                 BubbleEventToParents(activeElement, heldEvt);
 
                 if (IsPointerMoving)
@@ -1009,7 +1009,7 @@ public partial class Paper
     /// <summary>
     /// Propagates a click event to hooked children of an element.
     /// </summary>
-    private void PropagateClickToHookedChildren(in ElementHandle element, ClickPhase phase, PaperMouseBtn button = PaperMouseBtn.Left)
+    private void PropagateClickToHookedChildren(in ElementHandle element, ClickPhase phase, PaperMouseBtn button)
     {
         PropagateEventToHookedChildren(element, (PointerPos, button, phase), static (child, s) =>
         {
