@@ -1,0 +1,23 @@
+{
+  "name": "Prowl.Networking",
+  "references": [
+    "Prowl.Animation",
+    "Prowl.Audio"
+  ],
+  "includePlatforms": [
+
+  ],
+  "excludePlatforms": [
+
+  ],
+  "allowUnsafeCode": true,
+  "autoReferenced": true,
+  "overrideReferences": false,
+  "precompiledReferences": [
+
+  ],
+  "defineConstraints": [
+
+  ],
+  "noEngineReferences": false
+}

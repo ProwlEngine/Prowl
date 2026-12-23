@@ -18,6 +18,9 @@
     <Project Path="Packages/prowl.modeling/.build/Prowl.Modeling.csproj" />
     <Project Path="Packages/prowl.navigation/.build/Prowl.Navigation.Editor.csproj" />
     <Project Path="Packages/prowl.navigation/.build/Prowl.Navigation.csproj" />
+    <Project Path="Packages/prowl.networking/.build/Prowl.Networking.Editor.csproj" />
+    <Project Path="Packages/prowl.networking/.build/Prowl.Networking.csproj" />
+    <Project Path="Packages/prowl.networking/.weaver/Prowl.Networking.Weaver.csproj" />
     <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.Editor.csproj" />
     <Project Path="Packages/prowl.ocean/.build/Prowl.Ocean.csproj" />
     <Project Path="Packages/prowl.terrain/.build/Prowl.Terrain.Editor.csproj" />

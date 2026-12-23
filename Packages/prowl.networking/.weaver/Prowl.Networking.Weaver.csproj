@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <RootNamespace>Prowl.Networking.Codegen</RootNamespace>
+    <OutDir>$(MSBuildThisFileDirectory)../Weavers/</OutDir>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>embedded</DebugType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../Anthology/Ember/Weavers/Prowl.Ember.Weavers.csproj" Private="false" />
+    <ProjectReference Include="../../../Prowl.Runtime/Prowl.Runtime.csproj" Private="false" />
+  </ItemGroup>
+  <!-- The package assembly the weaver reads its types from, copied beside it. A package build passes its own fresh
+       compile output so the weaver can be built and run on it without a project reference cycle. -->
+  <ItemGroup Condition="'$(WeaverPackageAssembly)' != ''">
+    <Reference Include="$(WeaverPackageAssembly)" Private="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(WeaverPackageAssembly)' == ''">
+    <ProjectReference Include="../.build/Prowl.Networking.csproj" Private="false" />
+  </ItemGroup>
+  <!-- Only the package assembly goes beside the weaver: everything it builds on is already loaded by the host. -->
+  <Target Name="CopyNoDependencies" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CopyPackageAssembly" AfterTargets="Build">
+    <Copy SourceFiles="@(ReferencePath)" Condition="'%(Filename)' == 'Prowl.Networking'" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

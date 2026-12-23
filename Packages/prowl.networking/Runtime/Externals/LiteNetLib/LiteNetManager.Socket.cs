@@ -1,0 +1,732 @@
+using System.Runtime.InteropServices;
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using LiteNetLib.Utils;
+
+namespace LiteNetLib
+{
+    public partial class LiteNetManager
+    {
+        protected Socket _udpSocketv4;
+        private Socket _udpSocketv6;
+        private Thread _receiveThread;
+        private IPEndPoint _bufferEndPointv4;
+        private IPEndPoint _bufferEndPointv6;
+        private byte[] _nativeReceiveAddressV4;
+        private byte[] _nativeReceiveAddressV6;
+
+        private readonly SocketAddress _sockAddrCacheV4 = new SocketAddress(AddressFamily.InterNetwork);
+        private readonly SocketAddress _sockAddrCacheV6 = new SocketAddress(AddressFamily.InterNetworkV6);
+
+        private const int SioUdpConnreset = -1744830452; //SIO_UDP_CONNRESET = IOC_IN | IOC_VENDOR | 12
+        private static readonly IPAddress MulticastAddressV6 = IPAddress.Parse("ff02::1");
+        public static readonly bool IPv6Support;
+
+        // special case in iOS (and possibly android that should be resolved in unity)
+        internal bool NotConnected;
+
+        /// <summary>
+        /// Poll timeout in microseconds. Increasing can slightly increase performance in cost of slow NetManager.Stop(Socket.Close)
+        /// </summary>
+        public int ReceivePollingTime = 50000; //0.05 second
+
+        public short Ttl
+        {
+            get
+            {
+                return _udpSocketv4.Ttl;
+            }
+            internal set
+            {
+                _udpSocketv4.Ttl = value;
+            }
+        }
+
+        static LiteNetManager()
+        {
+            IPv6Support = Socket.OSSupportsIPv6;
+        }
+
+        private bool ProcessError(SocketException ex) => ProcessError(ex.SocketErrorCode);
+
+        private bool ProcessError(SocketError error)
+        {
+            switch (error)
+            {
+                case SocketError.NotConnected:
+                    NotConnected = true;
+                    return true;
+                case SocketError.Interrupted:
+                case SocketError.NotSocket:
+                case SocketError.OperationAborted:
+                    return true;
+                case SocketError.ConnectionReset:
+                case SocketError.MessageSize:
+                case SocketError.TimedOut:
+                case SocketError.NetworkReset:
+                case SocketError.WouldBlock:
+                    break;
+                default:
+                    NetDebug.WriteError($"[R]Error code: {(int)error} - {error}");
+                    CreateEvent(NetEvent.EType.Error, errorCode: error);
+                    break;
+            }
+            return false;
+        }
+
+        private void ManualReceive(Socket socket, EndPoint bufferEndPoint)
+        {
+            //Reading data
+            try
+            {
+                // Available may be zero for a queued empty datagram. Drain it so it
+                // cannot prevent subsequent packets from being read (notably on Linux).
+                while (socket.Available > 0 || socket.Poll(0, SelectMode.SelectRead))
+                {
+                    if (UseNativeSockets)
+                    {
+                        var address = socket.AddressFamily == AddressFamily.InterNetwork
+                            ? _nativeReceiveAddressV4
+                            : _nativeReceiveAddressV6;
+                        if (!NativeReceiveFrom(socket, address))
+                            return;
+                    }
+                    else
+                    {
+                        ReceiveFrom(socket, ref bufferEndPoint);
+                    }
+                }
+            }
+            catch (SocketException ex)
+            {
+                ProcessError(ex);
+            }
+            catch (ObjectDisposedException)
+            {
+
+            }
+            catch (Exception e)
+            {
+                //protects socket receive thread
+                NetDebug.WriteError("[NM] SocketReceiveThread error: " + e);
+            }
+        }
+
+        private void NativeReceiveLogic()
+        {
+            byte[] addrBuffer4 = new byte[NativeSocket.IPv4AddrSize];
+            byte[] addrBuffer6 = new byte[NativeSocket.IPv6AddrSize];
+            var socketv4 = _udpSocketv4;
+            var socketV6 = _udpSocketv6;
+            bool ready4 = false, ready6 = false;
+
+            while (_isRunning)
+            {
+                try
+                {
+                    if (socketV6 == null)
+                    {
+                        if (NativeReceiveFrom(socketv4, addrBuffer4) == false)
+                            return;
+                        continue;
+                    }
+                    bool messageReceived = false;
+                    if (socketv4.Available != 0 || ready4)
+                    {
+                        if (NativeReceiveFrom(socketv4, addrBuffer4) == false)
+                            return;
+                        messageReceived = true;
+                    }
+                    if (socketV6.Available != 0 || ready6)
+                    {
+                        if (NativeReceiveFrom(socketV6, addrBuffer6) == false)
+                            return;
+                        messageReceived = true;
+                    }
+
+                    ready4 = ready6 = false;
+
+                    if (messageReceived)
+                        continue;
+
+                    if (NativeSocket.Poll(socketv4.Handle, socketV6.Handle, ReceivePollingTime / 1000, out ready4, out ready6) < 0)
+                    {
+                        var error = NativeSocket.GetSocketError();
+                        if (error != SocketError.Interrupted)
+                            throw new SocketException((int)error);
+                    }
+                }
+                catch (SocketException ex)
+                {
+                    if (ProcessError(ex))
+                        return;
+                }
+                catch (ObjectDisposedException)
+                {
+                    //socket closed
+                    return;
+                }
+                catch (ThreadAbortException)
+                {
+                    //thread closed
+                    return;
+                }
+                catch (Exception e)
+                {
+                    //protects socket receive thread
+                    NetDebug.WriteError("[NM] SocketReceiveThread error: " + e);
+                }
+            }
+        }
+
+        private bool NativeReceiveFrom(Socket socket, byte[] address)
+        {
+            var packet = PoolGetPacket(NetConstants.MaxPacketSize);
+            int addressSize = address.Length;
+            int received;
+            SocketError error = SocketError.Success;
+            try
+            {
+                received = NativeSocket.RecvFrom(socket.Handle, packet.RawData,
+                    NetConstants.MaxPacketSize, address, ref addressSize);
+                if (received == -1)
+                    error = NativeSocket.GetSocketError();
+            }
+            catch
+            {
+                PoolRecycle(packet);
+                throw;
+            }
+
+            if (received <= 0)
+            {
+                // Zero is an empty UDP datagram. Neither it nor a failed receive owns the rent.
+                PoolRecycle(packet);
+                return received == 0 || !ProcessError(error);
+            }
+
+            var family = socket.AddressFamily;
+            int expectedSize = family == AddressFamily.InterNetwork
+                ? NativeSocket.IPv4AddrSize
+                : NativeSocket.IPv6AddrSize;
+            short expectedFamily = NativeSocket.UnixMode && family == AddressFamily.InterNetworkV6
+                ? (short)NativeSocket.AF_INET6
+                : (short)family;
+            if (addressSize != expectedSize || BitConverter.ToInt16(address, 0) != expectedFamily)
+            {
+                PoolRecycle(packet);
+                return true;
+            }
+
+            IPEndPoint endPoint;
+            try
+            {
+                if (TryGetNativePeer(new NativeEndPoint(address, family), out var peer))
+                    endPoint = peer;
+                else
+                {
+                    // Unknown senders need an independent endpoint: connection requests and
+                    // delayed events may retain it after this scratch buffer is overwritten.
+                    var ip = family == AddressFamily.InterNetwork
+                        ? new IPAddress((long)(uint)(address[4] | address[5] << 8 | address[6] << 16 | address[7] << 24))
+                        : new IPAddress(new ReadOnlySpan<byte>(address, 8, 16), BitConverter.ToUInt32(address, 24));
+                    endPoint = new IPEndPoint(ip, (address[2] << 8) | address[3]);
+                }
+            }
+            catch
+            {
+                PoolRecycle(packet);
+                throw;
+            }
+
+            packet.Size = received;
+            // Ownership passes to the protocol/event pipeline, including if a callback throws.
+            OnMessageReceived(packet, endPoint);
+            return true;
+        }
+
+        private int ReceiveFrom(Socket s, ref EndPoint bufferEndPoint)
+        {
+            var packet = PoolGetPacket(NetConstants.MaxPacketSize);
+            var sockAddr = s.AddressFamily == AddressFamily.InterNetwork ? _sockAddrCacheV4 : _sockAddrCacheV6;
+            packet.Size = s.ReceiveFrom(new Span<byte>(packet.RawData, 0, NetConstants.MaxPacketSize), SocketFlags.None, sockAddr);
+            OnMessageReceived(packet, TryGetPeer(sockAddr, out var peer) ? peer : (IPEndPoint)bufferEndPoint.Create(sockAddr));
+            return packet.Size;
+        }
+
+        private void ReceiveLogic()
+        {
+            EndPoint bufferEndPoint4 = new IPEndPoint(IPAddress.Any, 0);
+            EndPoint bufferEndPoint6 = new IPEndPoint(IPAddress.IPv6Any, 0);
+            var selectReadList = new List<Socket>(2);
+            var socketv4 = _udpSocketv4;
+            var socketV6 = _udpSocketv6;
+
+            while (_isRunning)
+            {
+                //Reading data
+                try
+                {
+                    if (socketV6 == null)
+                    {
+                        if (socketv4.Available == 0 && !socketv4.Poll(ReceivePollingTime, SelectMode.SelectRead))
+                            continue;
+                        ReceiveFrom(socketv4, ref bufferEndPoint4);
+                    }
+                    else
+                    {
+                        bool messageReceived = false;
+                        if (socketv4.Available != 0 || selectReadList.Contains(socketv4))
+                        {
+                            ReceiveFrom(socketv4, ref bufferEndPoint4);
+                            messageReceived = true;
+                        }
+                        if (socketV6.Available != 0 || selectReadList.Contains(socketV6))
+                        {
+                            ReceiveFrom(socketV6, ref bufferEndPoint6);
+                            messageReceived = true;
+                        }
+
+                        selectReadList.Clear();
+
+                        if (messageReceived)
+                            continue;
+
+                        selectReadList.Add(socketv4);
+                        selectReadList.Add(socketV6);
+                        Socket.Select(selectReadList, null, null, ReceivePollingTime);
+                    }
+                    //NetDebug.Write(NetLogLevel.Trace, $"[R]Received data from {bufferEndPoint}, result: {packet.Size}");
+                }
+                catch (SocketException ex)
+                {
+                    if (ProcessError(ex))
+                        return;
+                }
+                catch (ObjectDisposedException)
+                {
+                    //socket closed
+                    return;
+                }
+                catch (ThreadAbortException)
+                {
+                    //thread closed
+                    return;
+                }
+                catch (Exception e)
+                {
+                    //protects socket receive thread
+                    NetDebug.WriteError("[NM] SocketReceiveThread error: " + e);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Start logic thread and listening on selected port
+        /// </summary>
+        /// <param name="addressIPv4">bind to specific ipv4 address</param>
+        /// <param name="addressIPv6">bind to specific ipv6 address</param>
+        /// <param name="port">port to listen</param>
+        /// <param name="manualMode">
+        /// When <see langword="true"/>, disables internal background threads. <br/>
+        /// You must manually call <see cref="PollEvents"/> and <see cref="ManualUpdate"/>. <br/> <br/>
+        /// Can be used when e.g. 10,000 instances are running on the same machine, reducing the amount of threads used.
+        /// </param>
+        public bool Start(IPAddress addressIPv4, IPAddress addressIPv6, int port, bool manualMode)
+        {
+            if (IsRunning && NotConnected == false)
+                return false;
+
+            NotConnected = false;
+            _manualMode = manualMode;
+            UseNativeSockets = UseNativeSockets && NativeSocket.IsSupported;
+            _udpSocketv4 = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            if (!BindSocket(_udpSocketv4, new IPEndPoint(addressIPv4, port)))
+                return false;
+
+            LocalPort = ((IPEndPoint)_udpSocketv4.LocalEndPoint).Port;
+
+
+            _isRunning = true;
+            if (_manualMode)
+            {
+                _bufferEndPointv4 = new IPEndPoint(IPAddress.Any, 0);
+                if (UseNativeSockets)
+                {
+                    _nativeReceiveAddressV4 ??= new byte[NativeSocket.IPv4AddrSize];
+                    _nativeReceiveAddressV6 ??= new byte[NativeSocket.IPv6AddrSize];
+                }
+            }
+
+            //Check IPv6 support
+            if (IPv6Support && IPv6Enabled)
+            {
+                _udpSocketv6 = new Socket(AddressFamily.InterNetworkV6, SocketType.Dgram, ProtocolType.Udp);
+                //Use one port for two sockets
+                if (BindSocket(_udpSocketv6, new IPEndPoint(addressIPv6, LocalPort)))
+                {
+                    if (_manualMode)
+                        _bufferEndPointv6 = new IPEndPoint(IPAddress.IPv6Any, 0);
+                }
+                else
+                {
+                    _udpSocketv6 = null;
+                }
+            }
+
+            if (!manualMode)
+            {
+                ThreadStart ts = ReceiveLogic;
+                if (UseNativeSockets)
+                    ts = NativeReceiveLogic;
+                _receiveThread = new Thread(ts)
+                {
+                    Name = $"ReceiveThread({LocalPort})",
+                    IsBackground = true
+                };
+                _receiveThread.Start();
+                if (_logicThread == null && !ManualLogic)
+                {
+                    _logicThread = new Thread(UpdateLogic) { Name = "LogicThread", IsBackground = true };
+                    _logicThread.Start();
+                }
+            }
+
+            return true;
+        }
+
+        private bool BindSocket(Socket socket, IPEndPoint ep)
+        {
+            //Setup socket
+            socket.ReceiveTimeout = 500;
+            socket.SendTimeout = 500;
+            socket.ReceiveBufferSize = NetConstants.SocketBufferSize;
+            socket.SendBufferSize = NetConstants.SocketBufferSize;
+            socket.Blocking = true;
+
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                try
+                {
+                    socket.IOControl(SioUdpConnreset, new byte[] { 0 }, null);
+                }
+                catch
+                {
+                    //ignored
+                }
+            }
+
+            try
+            {
+                socket.ExclusiveAddressUse = !ReuseAddress;
+                socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, ReuseAddress);
+                socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.DontRoute, DontRoute);
+            }
+            catch
+            {
+                //Unity with IL2CPP throws an exception here, it doesn't matter in most cases so just ignore it
+            }
+            if (ep.AddressFamily == AddressFamily.InterNetwork)
+            {
+                Ttl = NetConstants.SocketTTL;
+
+                try { socket.EnableBroadcast = true; }
+                catch (SocketException e)
+                {
+                    NetDebug.WriteError($"[B]Broadcast error: {e.SocketErrorCode}");
+                }
+
+                if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+                {
+                    try { socket.DontFragment = true; }
+                    catch (SocketException e)
+                    {
+                        NetDebug.WriteError($"[B]DontFragment error: {e.SocketErrorCode}");
+                    }
+                }
+            }
+            //Bind
+            try
+            {
+                socket.Bind(ep);
+                NetDebug.Write(NetLogLevel.Trace, $"[B]Successfully binded to port: {((IPEndPoint)socket.LocalEndPoint).Port}, AF: {socket.AddressFamily}");
+
+                //join multicast
+                if (ep.AddressFamily == AddressFamily.InterNetworkV6)
+                {
+                    try
+                    {
+                        socket.SetSocketOption(
+                            SocketOptionLevel.IPv6,
+                            SocketOptionName.AddMembership,
+                            new IPv6MulticastOption(MulticastAddressV6));
+                    }
+                    catch (Exception)
+                    {
+                        // Unity3d throws exception - ignored
+                    }
+                }
+            }
+            catch (SocketException bindException)
+            {
+                switch (bindException.SocketErrorCode)
+                {
+                    //IPv6 bind fix
+                    case SocketError.AddressAlreadyInUse:
+                        if (socket.AddressFamily == AddressFamily.InterNetworkV6)
+                        {
+                            try
+                            {
+                                //Set IPv6Only
+                                socket.DualMode = false;
+                                socket.Bind(ep);
+                            }
+                            catch (SocketException ex)
+                            {
+                                //because its fixed in 2018_3
+                                NetDebug.WriteError($"[B]Bind exception: {ex}, errorCode: {ex.SocketErrorCode}");
+                                return false;
+                            }
+                            return true;
+                        }
+                        break;
+                    //hack for iOS (Unity3D)
+                    case SocketError.AddressFamilyNotSupported:
+                        return true;
+                }
+                NetDebug.WriteError($"[B]Bind exception: {bindException}, errorCode: {bindException.SocketErrorCode}");
+                return false;
+            }
+            return true;
+        }
+
+        internal int SendRawAndRecycle(NetPacket packet, IPEndPoint remoteEndPoint)
+        {
+            int result = SendRaw(packet.RawData, 0, packet.Size, remoteEndPoint);
+            PoolRecycle(packet);
+            return result;
+        }
+
+        internal int SendRaw(NetPacket packet, IPEndPoint remoteEndPoint) =>
+            SendRaw(packet.RawData, 0, packet.Size, remoteEndPoint);
+
+        internal int SendRaw(byte[] message, int start, int length, IPEndPoint remoteEndPoint)
+        {
+            if (!_isRunning)
+                return 0;
+
+            NetPacket expandedPacket = null;
+            if (_extraPacketLayer != null)
+            {
+                expandedPacket = PoolGetPacket(length + _extraPacketLayer.ExtraPacketSizeForLayer);
+                Buffer.BlockCopy(message, start, expandedPacket.RawData, 0, length);
+                start = 0;
+                _extraPacketLayer.ProcessOutBoundPacket(ref remoteEndPoint, ref expandedPacket.RawData, ref start, ref length);
+                message = expandedPacket.RawData;
+            }
+
+#if DEBUG || SIMULATE_NETWORK
+            if (HandleSimulateOutboundPacketLoss())
+            {
+                if (expandedPacket != null)
+                    PoolRecycle(expandedPacket);
+                return length; // Simulate successful send; 0 reads as a socket failure and stops MTU discovery
+            }
+
+            if (HandleSimulateOutboundLatency(message, start, length, remoteEndPoint))
+            {
+                if (expandedPacket != null)
+                    PoolRecycle(expandedPacket);
+                return length; // Simulate successful send
+            }
+#endif
+
+            return SendRawCoreWithCleanup(message, start, length, remoteEndPoint, expandedPacket);
+        }
+
+        private int SendRawCoreWithCleanup(byte[] message, int start, int length, IPEndPoint remoteEndPoint, NetPacket expandedPacket)
+        {
+            try
+            {
+                return SendRawCore(message, start, length, remoteEndPoint);
+            }
+            finally
+            {
+                if (expandedPacket != null)
+                    PoolRecycle(expandedPacket);
+            }
+        }
+
+        // Core socket sending logic without simulation - used by both SendRaw and delayed packet processing
+        internal int SendRawCore(byte[] message, int start, int length, IPEndPoint remoteEndPoint)
+        {
+            if (!_isRunning)
+                return 0;
+
+            var socket = _udpSocketv4;
+            if (remoteEndPoint.AddressFamily == AddressFamily.InterNetworkV6 && IPv6Support)
+            {
+                socket = _udpSocketv6;
+                if (socket == null)
+                    return 0;
+            }
+
+            int result;
+            try
+            {
+                if (UseNativeSockets && remoteEndPoint is LiteNetPeer peer)
+                {
+                    unsafe
+                    {
+                        fixed (byte* dataWithOffset = &message[start])
+                            result = NativeSocket.SendTo(socket.Handle, dataWithOffset, length, peer.NativeAddress, peer.NativeAddress.Length);
+                    }
+                    if (result == -1)
+                        throw NativeSocket.GetSocketException();
+                }
+                else
+                {
+                    result = socket.SendTo(new ReadOnlySpan<byte>(message, start, length), SocketFlags.None, remoteEndPoint.Serialize());
+                }
+                //NetDebug.WriteForce("[S]Send packet to {0}, result: {1}", remoteEndPoint, result);
+            }
+            catch (SocketException ex)
+            {
+                switch (ex.SocketErrorCode)
+                {
+                    case SocketError.NoBufferSpaceAvailable:
+                    case SocketError.Interrupted:
+                        return 0;
+                    case SocketError.MessageSize:
+                        NetDebug.Write(NetLogLevel.Trace, $"[SRD] 10040, datalen: {length}");
+                        return 0;
+
+                    case SocketError.HostUnreachable:
+                    case SocketError.NetworkUnreachable:
+                    case SocketError.AddressNotAvailable:
+                        if (DisconnectOnUnreachable && remoteEndPoint is LiteNetPeer peer)
+                        {
+                            DisconnectPeerForce(
+                                peer,
+                                ex.SocketErrorCode == SocketError.HostUnreachable
+                                    ? DisconnectReason.HostUnreachable
+                                    : DisconnectReason.NetworkUnreachable,
+                                ex.SocketErrorCode,
+                                null);
+                        }
+
+                        CreateEvent(NetEvent.EType.Error, remoteEndPoint: remoteEndPoint, errorCode: ex.SocketErrorCode);
+                        return -1;
+
+                    case SocketError.Shutdown:
+                        CreateEvent(NetEvent.EType.Error, remoteEndPoint: remoteEndPoint, errorCode: ex.SocketErrorCode);
+                        return -1;
+
+                    default:
+                        NetDebug.WriteError($"[S] {ex}");
+                        return -1;
+                }
+            }
+            catch (Exception ex)
+            {
+                NetDebug.WriteError($"[S] {ex}");
+                return 0;
+            }
+
+            if (result <= 0)
+                return 0;
+
+            if (EnableStatistics)
+            {
+                Statistics.IncrementPacketsSent();
+                Statistics.AddBytesSent(length);
+            }
+
+            return result;
+        }
+
+        public bool SendBroadcast(NetDataWriter writer, int port) =>
+            SendBroadcast(writer.Data, 0, writer.Length, port);
+
+        public bool SendBroadcast(byte[] data, int port) =>
+            SendBroadcast(data, 0, data.Length, port);
+
+        public bool SendBroadcast(byte[] data, int start, int length, int port)
+        {
+            if (!IsRunning)
+                return false;
+
+            NetPacket packet;
+            if (_extraPacketLayer != null)
+            {
+                var headerSize = NetPacket.GetHeaderSize(PacketProperty.Broadcast);
+                packet = PoolGetPacket(headerSize + length + _extraPacketLayer.ExtraPacketSizeForLayer);
+                packet.Property = PacketProperty.Broadcast;
+                Buffer.BlockCopy(data, start, packet.RawData, headerSize, length);
+                var checksumComputeStart = 0;
+                int preCrcLength = length + headerSize;
+                IPEndPoint emptyEp = null;
+                _extraPacketLayer.ProcessOutBoundPacket(ref emptyEp, ref packet.RawData, ref checksumComputeStart, ref preCrcLength);
+            }
+            else
+            {
+                packet = PoolGetWithData(PacketProperty.Broadcast, data, start, length);
+            }
+
+            bool broadcastSuccess = false;
+            bool multicastSuccess = false;
+            try
+            {
+                broadcastSuccess = _udpSocketv4.SendTo(
+                    packet.RawData,
+                    0,
+                    packet.Size,
+                    SocketFlags.None,
+                    new IPEndPoint(IPAddress.Broadcast, port)) > 0;
+
+                if (_udpSocketv6 != null)
+                {
+                    multicastSuccess = _udpSocketv6.SendTo(
+                        packet.RawData,
+                        0,
+                        packet.Size,
+                        SocketFlags.None,
+                        new IPEndPoint(MulticastAddressV6, port)) > 0;
+                }
+            }
+            catch (SocketException ex)
+            {
+                if (ex.SocketErrorCode == SocketError.HostUnreachable)
+                    return broadcastSuccess;
+                NetDebug.WriteError($"[S][MCAST] {ex}");
+                return broadcastSuccess;
+            }
+            catch (Exception ex)
+            {
+                NetDebug.WriteError($"[S][MCAST] {ex}");
+                return broadcastSuccess;
+            }
+            finally
+            {
+                PoolRecycle(packet);
+            }
+
+            return broadcastSuccess || multicastSuccess;
+        }
+
+        private void CloseSocket()
+        {
+            _isRunning = false;
+            if (_receiveThread != null && _receiveThread != Thread.CurrentThread)
+                _receiveThread.Join();
+            _receiveThread = null;
+            _udpSocketv4?.Close();
+            _udpSocketv6?.Close();
+            _udpSocketv4 = null;
+            _udpSocketv6 = null;
+        }
+    }
+}
