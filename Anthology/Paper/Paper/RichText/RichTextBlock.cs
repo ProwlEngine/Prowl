@@ -20,6 +20,7 @@ public struct RichTextSettings
     public float WordSpacing;
     public int TabSize;
     public FontQuality Quality;
+    public bool NoLigatures;
     public Color Color;
     public float MaxWidth;
     public TextWrapMode WrapMode;
@@ -108,6 +109,7 @@ public sealed class RichTextBlock
             Alignment = settings.Alignment,
             MaxWidth = settings.MaxWidth,
             Quality = settings.Quality,
+            NoLigatures = settings.NoLigatures,
             // Font, size and decoration for each character, so a bold or resized run shapes, kerns and
             // lines up as itself rather than being stretched afterwards.
             Customizer = _parser.Styles.Count > 0 || _parser.Sizes.Count > 0 ? _customizer : null
@@ -131,6 +133,7 @@ public sealed class RichTextBlock
         && a.WordSpacing == b.WordSpacing
         && a.TabSize == b.TabSize
         && a.Quality == b.Quality
+        && a.NoLigatures == b.NoLigatures
         && a.MaxWidth == b.MaxWidth
         && a.WrapMode == b.WrapMode
         && a.Alignment == b.Alignment;

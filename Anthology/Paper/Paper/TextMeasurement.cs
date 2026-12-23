@@ -39,6 +39,16 @@ public static class TextMeasurement
         // (scaled by FramebufferScale). The layout engine works in logical units.
         float invScale = 1.0f / canvas.FramebufferScale;
 
+        TextLayoutSettings settings = TextLayoutSettings.Default;
+
+        settings.WordSpacing = element._elementStyle.GetWordSpacing();
+        settings.LetterSpacing = element._elementStyle.GetLetterSpacing();
+        settings.LineHeight = element._elementStyle.GetLineHeight();
+        settings.TabSize = element._elementStyle.GetTabSize();
+        settings.PixelSize = element._elementStyle.GetFontSize();
+        settings.Quality = element._elementStyle.GetTextQuality();
+        gui.ApplyTextDefaults(ref settings);
+
         if (element.DrawsRichText)
         {
             // Everything the canvas lays out is in physical pixels, so scale in and back out.
@@ -49,18 +59,20 @@ public static class TextMeasurement
             // out otherwise keeps the block from laying out again every time the element resizes.
             bool dependsOnWidth = wraps || alignment != Scribe.TextAlignment.Left;
             bool usesWidth = dependsOnWidth && availableWidth > 0f && float.IsFinite(availableWidth);
+            TextLayoutSettings scaled = Scaled(settings, scale);
             var rich = new RichText.RichTextSettings {
                 Regular = element.Font,
                 Bold = element.FontBold,
                 Italic = element.FontItalic,
                 BoldItalic = element.FontBoldItalic,
                 Mono = element.FontMono,
-                PixelSize = element._elementStyle.GetFontSize() * scale,
-                Quality = element._elementStyle.GetTextQuality(),
-                LineHeight = element._elementStyle.GetLineHeight(),
-                LetterSpacing = element._elementStyle.GetLetterSpacing() * scale,
-                WordSpacing = element._elementStyle.GetWordSpacing() * scale,
-                TabSize = element._elementStyle.GetTabSize(),
+                PixelSize = scaled.PixelSize,
+                Quality = scaled.Quality,
+                NoLigatures = scaled.NoLigatures,
+                LineHeight = scaled.LineHeight,
+                LetterSpacing = scaled.LetterSpacing,
+                WordSpacing = scaled.WordSpacing,
+                TabSize = scaled.TabSize,
                 Color = element._elementStyle.GetTextColor(),
                 WrapMode = element.WrapMode,
                 MaxWidth = usesWidth ? availableWidth * scale : 0f,
@@ -80,22 +92,12 @@ public static class TextMeasurement
             return Memo(ref element, block.Size * invScale, availableWidth, !dependsOnWidth);
         }
 
-        TextLayoutSettings settings = TextLayoutSettings.Default;
-
-        settings.WordSpacing = element._elementStyle.GetWordSpacing();
-        settings.LetterSpacing = element._elementStyle.GetLetterSpacing();
-        settings.LineHeight = element._elementStyle.GetLineHeight();
-        settings.TabSize = element._elementStyle.GetTabSize();
-        settings.PixelSize = element._elementStyle.GetFontSize();
-        settings.Quality = element._elementStyle.GetTextQuality();
-
         settings.Alignment = ToScribeAlignment(element.TextAlignment);
 
         settings.Font = element.Font;
         settings.WrapMode = element.WrapMode;
         settings.MaxWidth = availableWidth;
         settings.Customizer = TextMask.For(element.MaskChar);
-        gui.ApplyTextDefaults(ref settings);
 
         // Left aligned text with no wrap or truncation lays out the same at any element width,
         // so its key leaves the width out and a resize never lays it out again.
