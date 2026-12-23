@@ -35,7 +35,8 @@ public sealed class WebpDecoder : DecoderBase
     {
         image = null;
 
-        if (!WebPContainer.TryRead(data, options.MaxFrames, out int width, out int height,
+        int wanted = options.DecodeAllFrames ? Math.Max(1, options.MaxFrames) : 1;
+        if (!WebPContainer.TryRead(data, wanted, out int width, out int height,
                                    out bool hasAlpha, out List<WebPFrame> frames, out error))
             return false;
 
