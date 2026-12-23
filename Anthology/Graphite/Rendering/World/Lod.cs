@@ -134,6 +134,7 @@ internal sealed class LodState
     private byte[] _from = [];
     private double[] _start = [];
     private uint[] _drawn = [];
+    private int[] _generation = [];
     private uint _stamp = 1;
 
     /// <summary>Starts a cull: choices of the last one are what a renderable seen there holds.</summary>
@@ -147,8 +148,18 @@ internal sealed class LodState
             Array.Resize(ref _from, capacity);
             Array.Resize(ref _start, capacity);
             Array.Resize(ref _drawn, capacity);
+            Array.Resize(ref _generation, capacity);
         }
         _stamp++;
+    }
+
+    /// <summary>Forgets what an earlier renderable of the index left. Before the cull reads or keeps anything of one.</summary>
+    public void Claim(int index, int generation)
+    {
+        if (_generation[index] == generation)
+            return;
+        _generation[index] = generation;
+        _seen[index] = _drawn[index] = 0;
     }
 
     /// <summary>

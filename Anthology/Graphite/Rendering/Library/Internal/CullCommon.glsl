@@ -51,6 +51,9 @@ layout(set = 0, binding = 9, std430) buffer Cull_Records { uint records[]; };
 layout(set = 0, binding = 9, std430) readonly buffer Cull_Records { uint records[]; };
 #endif
 layout(set = 0, binding = 10, std430) buffer Cull_Instances { uint instances[]; };
+
+// Per renderable the view's LOD state: from the low byte up the level it kept, the one it drew, the one it fades out of
+// and its generation, then the stamps of the culls that kept and drew it, and when its fade started
 layout(set = 0, binding = 12, std430) buffer Cull_State { uvec4 states[]; };
 
 // Per renderable: whether it was found in view last frame, whether this frame's early phase drew it or left it to the
@@ -362,10 +365,14 @@ uint Cull(uint index)
     bool keeps = view.counts.w != 0u, kept = false;
     uint stamp = view.counts.z;
     uvec4 state = keeps ? states[index] : uvec4(0u);
+    // What an earlier renderable of the index left, told by the generation in the top bits, is not this one's
+    uint generation = bitfieldExtract(object.z, 8, 8);
+    if (state.x >> 24 != generation)
+        state = uvec4(generation << 24, 0u, 0u, 0u);
     uint level = 0u, keptLevel = 0u;
     if (levels > 1u)
     {
-        int chosen = view.levels.y >= 0 ? view.levels.y : bitfieldExtract(int(object.z), 0, 16);
+        int chosen = view.levels.y >= 0 ? view.levels.y : bitfieldExtract(int(object.z), 0, 8);
         if (chosen < 0)
         {
             // A level coarser than the one the view last kept waits until the size falls the hysteresis share under its own
@@ -429,7 +436,7 @@ uint Cull(uint index)
         if (kept)
             state = uvec4((state.x & ~0xFFu) | keptLevel, stamp, state.z, state.w);
         if (fadeView)
-            state = uvec4((state.x & 0xFFu) | drawn << 8 | from << 16, state.y, drawnStamp, floatBitsToUint(start));
+            state = uvec4((state.x & 0xFF0000FFu) | drawn << 8 | from << 16, state.y, drawnStamp, floatBitsToUint(start));
         states[index] = state;
     }
     return 0x80000000u | level | uint(outgoing + 1) << 8 | fade << 16 | meshlets;

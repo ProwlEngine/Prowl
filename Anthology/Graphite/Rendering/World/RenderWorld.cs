@@ -1010,13 +1010,16 @@ public sealed partial class RenderWorld : IDisposable
         private void SetSettled(int index, bool settled)
         {
             Settled[index] = settled;
-            Span<uint> cull = CullObjects.Edit((uint)index);
-            ushort forcedLod = (ushort)ForcedLod[index];
-            cull[2] = forcedLod | (uint)CullFlags(index) << 16;
+            CullObjects.Edit((uint)index)[2] = CullWord(index);
         }
 
-        // The flags the GPU cull reads, a settled caster's as static so shadow views split them as the CPU does
-        private RenderableFlags CullFlags(int index) => Settled[index] ? Flags[index] | RenderableFlags.Static : Flags[index];
+        // The third word the GPU cull reads, a settled caster's flags as static so shadow views split them as the CPU does.
+        // Half the generation, as every live one is odd.
+        private uint CullWord(int index)
+        {
+            RenderableFlags flags = Settled[index] ? Flags[index] | RenderableFlags.Static : Flags[index];
+            return (byte)ForcedLod[index] | (uint)(byte)(Generation[index] >> 1) << 8 | (uint)flags << 16;
+        }
         public bool[] Mirrored = [];
         public TransparentOrder[] Sort = [];
         public AABB?[] BoundsOverride = [];
@@ -1036,7 +1039,8 @@ public sealed partial class RenderWorld : IDisposable
 
         /// <summary>
         /// What the GPU cull reads of each renderable, 4 words: its shape's first word in <see cref="CullShapes"/> plus one,
-        /// 0 for none, then its LOD bias, its forced level in 16 bits under its flags, and its layer mask. See Graphite/Internal/Cull.glsl.
+        /// 0 for none, then its LOD bias, its forced level in 8 bits, half its generation in 8 and its flags in 16, and
+        /// its layer mask. See Graphite/Internal/Cull.glsl.
         /// </summary>
         public GpuTable CullObjects { get; }
 
@@ -1177,10 +1181,9 @@ public sealed partial class RenderWorld : IDisposable
             ForcedLod[index] = host._forcedLod[index];
             Span<uint> cull = CullObjects.Edit((uint)index);
             cull[1] = BitConverter.SingleToUInt32Bits(LodBias[index]);
-            ushort forcedLod = (ushort)ForcedLod[index];
             if (added || (Flags[index] & RenderableFlags.Static) != 0)
                 Settled[index] = false;
-            cull[2] = forcedLod | (uint)CullFlags(index) << 16;
+            cull[2] = CullWord(index);
             cull[3] = LayerMask[index];
             BoundsOverride[index] = host._hasBoundsOverride[index] ? host._boundsOverride[index] : null;
 
