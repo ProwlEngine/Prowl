@@ -672,9 +672,9 @@ public partial class Paper
         }
         else
         {
-            // Same order the walks used to combine in: this element's own transform, then
-            // everything above it.
-            data._worldTransform = hasLocal ? data._localTransform * parentWorld : parentWorld;
+            // Same order as Canvas.TransformBy: a point goes through this element's own transform
+            // first, then everything above it.
+            data._worldTransform = hasLocal ? parentWorld * data._localTransform : parentWorld;
             data._worldInverse = data._worldTransform.Inverse();
         }
 
