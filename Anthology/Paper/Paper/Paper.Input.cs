@@ -459,6 +459,8 @@ public partial class Paper
             _pointerDoubleClickConsumed[i] = false;
         }
 
+        _activeElementId = 0;
+        _activeIsDragging = false;
         LastButtonPressed = PaperMouseBtn.Unknown;
         PreviousPointerPos = _pointerPos;
         _pointerPos = Float2.Zero;
