@@ -36,40 +36,37 @@
 using System;
 using System.Diagnostics;
 
+using Prowl.Vector;
+
 namespace Prowl.Quill.External
 {
 
     namespace LibTessDotNet
     {
-        internal class Mesh : MeshUtils.Pooled<Mesh>
+        internal class Mesh
         {
             internal MeshUtils.Vertex _vHead;
             internal MeshUtils.Face _fHead;
             internal MeshUtils.Edge _eHead, _eHeadSym;
 
-            public Mesh() => Initialize();
+            public bool IsEmpty { get; private set; } = true;
 
-            public bool IsInitialized { get; private set; } = false;
-
-            public void Initialize()
+            /// <summary>Starts an empty mesh.</summary>
+            private void Begin()
             {
-                if (IsInitialized)
-                    return;
-
                 MeshUtils.Vertex v = _vHead = MeshUtils.Vertex.Create();
                 MeshUtils.Face f = _fHead = MeshUtils.Face.Create();
 
-                var pair = MeshUtils.EdgePair.Create();
-                MeshUtils.Edge e = _eHead = pair._e;
-                MeshUtils.Edge eSym = _eHeadSym = pair._eSym;
+                MeshUtils.Edge e = _eHead = MeshUtils.Edge.Create();
+                MeshUtils.Edge eSym = _eHeadSym = MeshUtils.Edge.Create();
+                e._isSecond = false;
+                eSym._isSecond = true;
 
                 v._next = v._prev = v;
                 v._anEdge = null;
 
                 f._next = f._prev = f;
                 f._anEdge = null;
-                f._trail = null;
-                f._marked = false;
                 f._inside = false;
 
                 e._next = e;
@@ -89,34 +86,53 @@ namespace Prowl.Quill.External
                 eSym._lface = null;
                 eSym._winding = 0;
                 eSym._activeRegion = null;
-                IsInitialized = true;
             }
 
-            public override void Reset()
+            /// <summary>Empties the mesh and takes back its parts.</summary>
+            public void Release()
             {
-                _vHead = null;
-                _fHead = null;
-                _eHead = _eHeadSym = null;
-                IsInitialized = false;
+                IsEmpty = true;
+                MeshUtils.Vertex.ReleaseAll();
+                MeshUtils.Face.ReleaseAll();
+                MeshUtils.Edge.ReleaseAll();
             }
 
-            public override void OnFree()
+            /// <summary>Adds a closed loop of edges through the points, with a face on either side.</summary>
+            public void AddLoop(ReadOnlySpan<Float2> points)
             {
-                for (MeshUtils.Face f = _fHead._next, fNext = _fHead; f != _fHead; f = fNext)
+                if (IsEmpty)
+                    Begin();
+                IsEmpty = false;
+
+                MeshUtils.Edge first = null, last = null;
+                foreach (Float2 point in points)
                 {
-                    fNext = f._next;
-                    f.Free();
+                    MeshUtils.Edge e = MeshUtils.MakeEdge(_eHead);
+                    MeshUtils.MakeVertex(e, _vHead);
+                    e._org._s = point.X;
+                    e._org._t = point.Y;
+                    e._winding = 1;
+                    e._sym._winding = -1;
+
+                    if (first == null)
+                        first = e;
+                    else
+                        Link(last, e);
+                    last = e;
                 }
-                for (MeshUtils.Vertex v = _vHead._next, vNext = _vHead; v != _vHead; v = vNext)
-                {
-                    vNext = v._next;
-                    v.Free();
-                }
-                for (MeshUtils.Edge e = _eHead._next, eNext = _eHead; e != _eHead; e = eNext)
-                {
-                    eNext = e._next;
-                    e.Free();
-                }
+                Link(last, first);
+
+                MeshUtils.MakeFace(first, _fHead);
+                MeshUtils.MakeFace(first._sym, _fHead);
+            }
+
+            private static void Link(MeshUtils.Edge e, MeshUtils.Edge next)
+            {
+                e._sym._org = next._org;
+                e._lnext = next;
+                next._sym._lnext = e._sym;
+                next._onext = e._sym;
+                e._sym._onext = next;
             }
 
             /// <summary>
@@ -403,53 +419,6 @@ namespace Prowl.Quill.External
                 fNext._prev = fPrev;
                 fPrev._next = fNext;
 
-                fZap.Free();
-            }
-
-            public void MergeConvexFaces(int maxVertsPerFace)
-            {
-                for (MeshUtils.Face f = _fHead._next; f != _fHead; f = f._next)
-                {
-                    // Skip faces which are outside the result
-                    if (!f._inside)
-                    {
-                        continue;
-                    }
-
-                    MeshUtils.Edge eCur = f._anEdge;
-                    MeshUtils.Vertex vStart = eCur._org;
-
-                    while (true)
-                    {
-                        MeshUtils.Edge eNext = eCur._lnext;
-                        MeshUtils.Edge eSym = eCur._sym;
-
-                        if (eSym != null && eSym._lface != null && eSym._lface._inside)
-                        {
-                            // Try to merge the neighbour faces if the resulting polygons
-                            // does not exceed maximum number of vertices.
-                            int curNv = f.VertsCount;
-                            int symNv = eSym._lface.VertsCount;
-                            if ((curNv + symNv - 2) <= maxVertsPerFace)
-                            {
-                                // Merge if the resulting poly is convex.
-                                if (Geom.VertCCW(eCur._Lprev._org, eCur._org, eSym._lnext._lnext._org) &&
-                                    Geom.VertCCW(eSym._Lprev._org, eSym._org, eCur._lnext._lnext._org))
-                                {
-                                    eNext = eSym._lnext;
-                                    Delete(eSym);
-                                    eCur = null;
-                                }
-                            }
-                        }
-
-                        if (eCur != null && eCur._lnext._org == vStart)
-                            break;
-
-                        // Continue to next edge.
-                        eCur = eNext;
-                    }
-                }
             }
 
             [Conditional("DEBUG")]

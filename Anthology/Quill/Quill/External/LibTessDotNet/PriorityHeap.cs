@@ -47,17 +47,14 @@ namespace LibTessDotNet
         internal int _handle;
     }
 
-    internal class PriorityHeap<TValue> where TValue : class
+    internal class PriorityHeap
     {
-        public delegate bool LessOrEqual(TValue lhs, TValue rhs);
-
         protected class HandleElem
         {
-            internal TValue _key;
+            internal MeshUtils.Vertex _key;
             internal int _node;
         }
 
-        private LessOrEqual _leq;
         private int[] _nodes;
         private HandleElem[] _handles;
         private int _size, _max;
@@ -66,10 +63,8 @@ namespace LibTessDotNet
 
         public bool Empty { get { return _size == 0; } }
 
-        public PriorityHeap(int initialSize, LessOrEqual leq)
+        public PriorityHeap(int initialSize)
         {
-            _leq = leq;
-
             _nodes = new int[initialSize + 1];
             _handles = new HandleElem[initialSize + 1];
 
@@ -82,6 +77,16 @@ namespace LibTessDotNet
             _handles[1] = new HandleElem { _key = null };
         }
 
+        /// <summary>Empties the heap for a new run, keeping its arrays.</summary>
+        public void Reset()
+        {
+            _handles[1]._key = null;
+            _size = 0;
+            _freeList = 0;
+            _initialized = false;
+            _nodes[1] = 1;
+        }
+
         private void FloatDown(int curr)
         {
             int child;
@@ -91,7 +96,7 @@ namespace LibTessDotNet
             while (true)
             {
                 child = curr << 1;
-                if (child < _size && _leq(_handles[_nodes[child + 1]]._key, _handles[_nodes[child]]._key))
+                if (child < _size && Geom.VertLeq(_handles[_nodes[child + 1]]._key, _handles[_nodes[child]]._key))
                 {
                     ++child;
                 }
@@ -99,7 +104,7 @@ namespace LibTessDotNet
                 Debug.Assert(child <= _max);
 
                 hChild = _nodes[child];
-                if (child > _size || _leq(_handles[hCurr]._key, _handles[hChild]._key))
+                if (child > _size || Geom.VertLeq(_handles[hCurr]._key, _handles[hChild]._key))
                 {
                     _nodes[curr] = hCurr;
                     _handles[hCurr]._node = curr;
@@ -122,7 +127,7 @@ namespace LibTessDotNet
             {
                 parent = curr >> 1;
                 hParent = _nodes[parent];
-                if (parent == 0 || _leq(_handles[hParent]._key, _handles[hCurr]._key))
+                if (parent == 0 || Geom.VertLeq(_handles[hParent]._key, _handles[hCurr]._key))
                 {
                     _nodes[curr] = hCurr;
                     _handles[hCurr]._node = curr;
@@ -143,7 +148,7 @@ namespace LibTessDotNet
             _initialized = true;
         }
 
-        public PQHandle Insert(TValue value)
+        public PQHandle Insert(MeshUtils.Vertex value)
         {
             int curr = ++_size;
             if ((curr * 2) > _max)
@@ -184,12 +189,12 @@ namespace LibTessDotNet
             return new PQHandle { _handle = free };
         }
 
-        public TValue ExtractMin()
+        public MeshUtils.Vertex ExtractMin()
         {
             Debug.Assert(_initialized);
 
             int hMin = _nodes[1];
-            TValue min = _handles[hMin]._key;
+            MeshUtils.Vertex min = _handles[hMin]._key;
 
             if (_size > 0)
             {
@@ -209,7 +214,7 @@ namespace LibTessDotNet
             return min;
         }
 
-        public TValue Minimum()
+        public MeshUtils.Vertex Minimum()
         {
             Debug.Assert(_initialized);
             return _handles[_nodes[1]]._key;
@@ -228,7 +233,7 @@ namespace LibTessDotNet
 
             if (curr <= --_size)
             {
-                if (curr <= 1 || _leq(_handles[_nodes[curr >> 1]]._key, _handles[_nodes[curr]]._key))
+                if (curr <= 1 || Geom.VertLeq(_handles[_nodes[curr >> 1]]._key, _handles[_nodes[curr]]._key))
                 {
                     FloatDown(curr);
                 }

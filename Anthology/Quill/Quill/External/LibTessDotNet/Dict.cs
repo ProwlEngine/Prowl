@@ -33,6 +33,7 @@
 
 #nullable disable
 
+using System.Collections.Generic;
 namespace Prowl.Quill.External
 {
 
@@ -55,6 +56,9 @@ namespace LibTessDotNet
         private LessOrEqual _leq;
         Node _head;
 
+        private readonly List<Node> _nodes = [];
+        private int _used;
+
         public Dict(LessOrEqual leq)
         {
             _leq = leq;
@@ -62,6 +66,21 @@ namespace LibTessDotNet
             _head = new Node { _key = null };
             _head._prev = _head;
             _head._next = _head;
+        }
+
+        /// <summary>Empties the dictionary, making every node it handed out available again.</summary>
+        public void Reset()
+        {
+            _used = 0;
+            _head._prev = _head;
+            _head._next = _head;
+        }
+
+        private Node RentNode()
+        {
+            if (_used == _nodes.Count)
+                _nodes.Add(new Node());
+            return _nodes[_used++];
         }
 
         public Node Insert(TValue key)
@@ -75,11 +94,9 @@ namespace LibTessDotNet
                 node = node._prev;
             } while (node._key != null && !_leq(node._key, key));
 
-                var newNode = new Node
-                {
-                    _key = key,
-                    _next = node._next
-                };
+                Node newNode = RentNode();
+                newNode._key = key;
+                newNode._next = node._next;
                 node._next._prev = newNode;
             newNode._prev = node;
             node._next = newNode;

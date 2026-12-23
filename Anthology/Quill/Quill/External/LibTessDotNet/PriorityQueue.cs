@@ -42,11 +42,10 @@ namespace Prowl.Quill.External
 
     namespace LibTessDotNet
     {
-        internal class PriorityQueue<TValue> where TValue : class
+        internal class PriorityQueue
         {
-            private PriorityHeap<TValue>.LessOrEqual _leq;
-            private PriorityHeap<TValue> _heap;
-            private TValue[] _keys;
+            private PriorityHeap _heap;
+            private MeshUtils.Vertex[] _keys;
             private int[] _order;
 
             private int _size, _max;
@@ -54,22 +53,35 @@ namespace Prowl.Quill.External
 
             public bool Empty { get { return _size == 0 && _heap.Empty; } }
 
-            public PriorityQueue(int initialSize, PriorityHeap<TValue>.LessOrEqual leq)
+            public PriorityQueue(int initialSize)
             {
-                _leq = leq;
-                _heap = new PriorityHeap<TValue>(initialSize, leq);
+                _heap = new PriorityHeap(initialSize);
 
-                _keys = new TValue[initialSize];
+                _keys = new MeshUtils.Vertex[initialSize];
 
                 _size = 0;
                 _max = initialSize;
                 _initialized = false;
             }
 
-            class StackItem
+            /// <summary>Empties the queue for a new run, keeping its arrays.</summary>
+            public void Reset(int initialSize)
+            {
+                if (_keys.Length < initialSize)
+                    _keys = new MeshUtils.Vertex[initialSize];
+
+                _heap.Reset();
+                _size = 0;
+                _max = _keys.Length;
+                _initialized = false;
+            }
+
+            struct StackItem
             {
                 internal int _p, _r;
             };
+
+            private readonly Stack<StackItem> _sortStack = new Stack<StackItem>();
 
             static void Swap(ref int a, ref int b)
             {
@@ -80,13 +92,14 @@ namespace Prowl.Quill.External
 
             public void Init()
             {
-                var stack = new Stack<StackItem>();
+                Stack<StackItem> stack = _sortStack;
                 int p, r, i, j, piv;
                 uint seed = 2016473283;
 
                 p = 0;
                 r = _size - 1;
-                _order = new int[_size + 1];
+                if (_order == null || _order.Length < _size + 1)
+                    _order = new int[Math.Max(_size + 1, _keys.Length + 1)];
                 for (piv = 0, i = p; i <= r; ++piv, ++i)
                 {
                     _order[i] = piv;
@@ -110,8 +123,8 @@ namespace Prowl.Quill.External
                         j = r + 1;
                         do
                         {
-                            do { ++i; } while (!_leq(_keys[_order[i]], _keys[piv]));
-                            do { --j; } while (!_leq(_keys[piv], _keys[_order[j]]));
+                            do { ++i; } while (!Geom.VertLeq(_keys[_order[i]], _keys[piv]));
+                            do { --j; } while (!Geom.VertLeq(_keys[piv], _keys[_order[j]]));
                             Swap(ref _order[i], ref _order[j]);
                         } while (i < j);
                         Swap(ref _order[i], ref _order[j]);
@@ -129,7 +142,7 @@ namespace Prowl.Quill.External
                     for (i = p + 1; i <= r; ++i)
                     {
                         piv = _order[i];
-                        for (j = i; j > p && !_leq(_keys[piv], _keys[_order[j - 1]]); --j)
+                        for (j = i; j > p && !Geom.VertLeq(_keys[piv], _keys[_order[j - 1]]); --j)
                         {
                             _order[j] = _order[j - 1];
                         }
@@ -142,7 +155,7 @@ namespace Prowl.Quill.External
                 r = _size - 1;
                 for (i = p; i < r; ++i)
                 {
-                    Debug.Assert(_leq(_keys[_order[i + 1]], _keys[_order[i]]), "Wrong sort");
+                    Debug.Assert(Geom.VertLeq(_keys[_order[i + 1]], _keys[_order[i]]), "Wrong sort");
                 }
 #endif
 
@@ -151,7 +164,7 @@ namespace Prowl.Quill.External
                 _heap.Init();
             }
 
-            public PQHandle Insert(TValue value)
+            public PQHandle Insert(MeshUtils.Vertex value)
             {
                 if (_initialized)
                 {
@@ -169,7 +182,7 @@ namespace Prowl.Quill.External
                 return new PQHandle { _handle = -(curr + 1) };
             }
 
-            public TValue ExtractMin()
+            public MeshUtils.Vertex ExtractMin()
             {
                 Debug.Assert(_initialized);
 
@@ -177,11 +190,11 @@ namespace Prowl.Quill.External
                 {
                     return _heap.ExtractMin();
                 }
-                TValue sortMin = _keys[_order[_size - 1]];
+                MeshUtils.Vertex sortMin = _keys[_order[_size - 1]];
                 if (!_heap.Empty)
                 {
-                    TValue heapMin = _heap.Minimum();
-                    if (_leq(heapMin, sortMin))
+                    MeshUtils.Vertex heapMin = _heap.Minimum();
+                    if (Geom.VertLeq(heapMin, sortMin))
                         return _heap.ExtractMin();
                 }
                 do
@@ -192,7 +205,7 @@ namespace Prowl.Quill.External
                 return sortMin;
             }
 
-            public TValue Minimum()
+            public MeshUtils.Vertex Minimum()
             {
                 Debug.Assert(_initialized);
 
@@ -200,11 +213,11 @@ namespace Prowl.Quill.External
                 {
                     return _heap.Minimum();
                 }
-                TValue sortMin = _keys[_order[_size - 1]];
+                MeshUtils.Vertex sortMin = _keys[_order[_size - 1]];
                 if (!_heap.Empty)
                 {
-                    TValue heapMin = _heap.Minimum();
-                    if (_leq(heapMin, sortMin))
+                    MeshUtils.Vertex heapMin = _heap.Minimum();
+                    if (Geom.VertLeq(heapMin, sortMin))
                         return heapMin;
                 }
                 return sortMin;

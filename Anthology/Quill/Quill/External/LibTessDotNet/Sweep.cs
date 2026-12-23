@@ -34,6 +34,7 @@
 #nullable disable
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 
 using Real = System.Single;
@@ -50,6 +51,26 @@ namespace LibTessDotNet
             internal Dict<ActiveRegion>.Node _nodeUp;
             internal int _windingNumber;
             internal bool _inside, _sentinel, _dirty, _fixUpperEdge;
+        }
+
+        // Regions live until the sweep ends, since deleted ones can still be looked at on the way.
+        private readonly List<ActiveRegion> _regions = [];
+        private readonly ActiveRegion _searchRegion = new ActiveRegion();
+        private readonly MeshUtils.Vertex _intersection = new MeshUtils.Vertex();
+        private int _usedRegions;
+
+        private ActiveRegion RentRegion()
+        {
+            if (_usedRegions == _regions.Count)
+                _regions.Add(new ActiveRegion());
+
+            ActiveRegion reg = _regions[_usedRegions++];
+            reg._windingNumber = 0;
+            reg._inside = false;
+            reg._sentinel = false;
+            reg._dirty = false;
+            reg._fixUpperEdge = false;
+            return reg;
         }
 
         private static ActiveRegion RegionBelow(ActiveRegion reg)
@@ -169,10 +190,8 @@ namespace LibTessDotNet
         /// </summary>
         private ActiveRegion AddRegionBelow(ActiveRegion regAbove, MeshUtils.Edge eNewUp)
         {
-                var regNew = new ActiveRegion
-                {
-                    _eUp = eNewUp
-                };
+                ActiveRegion regNew = RentRegion();
+                regNew._eUp = eNewUp;
                 regNew._nodeUp = _dict.InsertBefore(regAbove._nodeUp, regNew);
             regNew._fixUpperEdge = false;
             regNew._sentinel = false;
@@ -337,47 +356,6 @@ namespace LibTessDotNet
         private static void SpliceMergeVertices(MeshUtils.Edge e1, MeshUtils.Edge e2)
         {
             Mesh.Splice(e1, e2);
-        }
-
-        /// <summary>
-        /// Find some weights which describe how the intersection vertex is
-        /// a linear combination of "org" and "dest".  Each of the two edges
-        /// which generated "isect" is allocated 50% of the weight; each edge
-        /// splits the weight between its org and dst according to the
-        /// relative distance to "isect".
-        /// </summary>
-        private static void VertexWeights(MeshUtils.Vertex isect, MeshUtils.Vertex org, MeshUtils.Vertex dst, out Real w0, out Real w1)
-        {
-                float t1 = Geom.VertL1dist(org, isect);
-                float t2 = Geom.VertL1dist(dst, isect);
-
-            w0 = (t2 / (t1 + t2)) / 2.0f;
-            w1 = (t1 / (t1 + t2)) / 2.0f;
-
-            isect._coords.X += w0 * org._coords.X + w1 * dst._coords.X;
-            isect._coords.Y += w0 * org._coords.Y + w1 * dst._coords.Y;
-            isect._coords.Z += w0 * org._coords.Z + w1 * dst._coords.Z;
-        }
-
-        /// <summary>
-        /// We've computed a new intersection point, now we need a "data" pointer
-        /// from the user so that we can refer to this new vertex in the
-        /// rendering callbacks.
-        /// </summary>
-        private void GetIntersectData(MeshUtils.Vertex isect, MeshUtils.Vertex orgUp, MeshUtils.Vertex dstUp, MeshUtils.Vertex orgLo, MeshUtils.Vertex dstLo)
-        {
-            isect._coords = Vec3.Zero;
-                VertexWeights(isect, orgUp, dstUp, out float w0, out float w1);
-                VertexWeights(isect, orgLo, dstLo, out float w2, out float w3);
-
-            if (_combineCallback != null)
-            {
-                isect._data = _combineCallback(
-                    isect._coords,
-                    new object[] { orgUp._data, dstUp._data, orgLo._data, dstLo._data },
-                    new Real[] { w0, w1, w2, w3 }
-                );
-            }
         }
 
         /// <summary>
@@ -559,7 +537,7 @@ namespace LibTessDotNet
 
             // At this point the edges intersect, at least marginally
 
-            var isect = MeshUtils.Vertex.Create();
+            MeshUtils.Vertex isect = _intersection;
             Geom.EdgeIntersect(dstUp, orgUp, dstLo, orgLo, isect);
             // The following properties are guaranteed:
             Debug.Assert(Math.Min(orgUp._t, dstUp._t) <= isect._t);
@@ -665,7 +643,6 @@ namespace LibTessDotNet
             {
                 throw new InvalidOperationException("PQHandle should not be invalid");
             }
-            GetIntersectData(eUp._org, orgUp, dstUp, orgLo, dstLo);
             RegionAbove(regUp)._dirty = regUp._dirty = regLo._dirty = true;
             return false;
         }
@@ -906,11 +883,9 @@ namespace LibTessDotNet
         /// </summary>
         private void ConnectLeftVertex(MeshUtils.Vertex vEvent)
         {
-                var tmp = new ActiveRegion
-                {
-                    // Get a pointer to the active region containing vEvent
-                    _eUp = vEvent._anEdge._sym
-                };
+                // Get a pointer to the active region containing vEvent
+                ActiveRegion tmp = _searchRegion;
+                tmp._eUp = vEvent._anEdge._sym;
                 ActiveRegion regUp = _dict.Find(tmp).Key;
                 ActiveRegion regLo = RegionBelow(regUp);
             if (regLo == null)
@@ -1026,15 +1001,9 @@ namespace LibTessDotNet
             e._Dst._t = t;
             _event = e._Dst; // initialize it
 
-                var reg = new ActiveRegion
-                {
-                    _eUp = e,
-                    _windingNumber = 0,
-                    _inside = false,
-                    _fixUpperEdge = false,
-                    _sentinel = true,
-                    _dirty = false
-                };
+                ActiveRegion reg = RentRegion();
+                reg._eUp = e;
+                reg._sentinel = true;
                 reg._nodeUp = _dict.Insert(reg);
         }
 
@@ -1044,7 +1013,8 @@ namespace LibTessDotNet
         /// </summary>
         private void InitEdgeDict()
         {
-            _dict = new Dict<ActiveRegion>(EdgeLeq);
+            _dict ??= new Dict<ActiveRegion>(EdgeLeq);
+            ResetEdgeDict();
 
             AddSentinel(-SentinelCoord, SentinelCoord, -SentinelCoord);
             AddSentinel(-SentinelCoord, SentinelCoord, +SentinelCoord);
@@ -1069,7 +1039,13 @@ namespace LibTessDotNet
                 DeleteRegion(reg);
             }
 
-            _dict = null;
+            ResetEdgeDict();
+        }
+
+        private void ResetEdgeDict()
+        {
+            _dict.Reset();
+            _usedRegions = 0;
         }
 
         /// <summary>
@@ -1130,7 +1106,10 @@ namespace LibTessDotNet
             // Make sure there is enough space for sentinels.
             vertexCount += 8;
     
-            _pq = new PriorityQueue<MeshUtils.Vertex>(vertexCount, Geom.VertLeq);
+            if (_pq == null)
+                _pq = new PriorityQueue(vertexCount);
+            else
+                _pq.Reset(vertexCount);
 
             vHead = _mesh._vHead;
             for( v = vHead._next; v != vHead; v = v._next ) {
@@ -1141,11 +1120,6 @@ namespace LibTessDotNet
                 }
             }
             _pq.Init();
-        }
-
-        private void DonePriorityQ()
-        {
-            _pq = null;
         }
 
         /// <summary>
@@ -1232,7 +1206,6 @@ namespace LibTessDotNet
             }
 
             DoneEdgeDict();
-            DonePriorityQ();
 
             RemoveDegenerateFaces();
             _mesh.Check();

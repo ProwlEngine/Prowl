@@ -44,193 +44,61 @@ namespace Prowl.Quill.External
 {
     namespace LibTessDotNet
 {
-    internal struct Vec3
-    {
-        public static readonly Vec3 Zero = new Vec3();
-
-        public Real X, Y, Z;
-
-        public Real this[int index]
-        {
-            get
-            {
-                if (index == 0) return X;
-                if (index == 1) return Y;
-                if (index == 2) return Z;
-                throw new IndexOutOfRangeException();
-            }
-            set
-            {
-                if (index == 0) X = value;
-                else if (index == 1) Y = value;
-                else if (index == 2) Z = value;
-                else throw new IndexOutOfRangeException();
-            }
-        }
-
-        public static void Sub(ref Vec3 lhs, ref Vec3 rhs, out Vec3 result)
-        {
-            result.X = lhs.X - rhs.X;
-            result.Y = lhs.Y - rhs.Y;
-            result.Z = lhs.Z - rhs.Z;
-        }
-
-        public static void Neg(ref Vec3 v)
-        {
-            v.X = -v.X;
-            v.Y = -v.Y;
-            v.Z = -v.Z;
-        }
-
-        public static void Dot(ref Vec3 u, ref Vec3 v, out Real dot)
-        {
-            dot = u.X * v.X + u.Y * v.Y + u.Z * v.Z;
-        }
-
-        public static void Normalize(ref Vec3 v)
-        {
-                float len = v.X * v.X + v.Y * v.Y + v.Z * v.Z;
-            Debug.Assert(len >= 0.0f);
-            len = 1.0f / (Real)Math.Sqrt(len);
-            v.X *= len;
-            v.Y *= len;
-            v.Z *= len;
-        }
-
-        public static int LongAxis(ref Vec3 v)
-        {
-            int i = 0;
-            if (Math.Abs(v.Y) > Math.Abs(v.X)) i = 1;
-            if (Math.Abs(v.Z) > Math.Abs(i == 0 ? v.X : v.Y)) i = 2;
-            return i;
-        }
-
-        public override string ToString()
-        {
-            return string.Format(CultureInfo.InvariantCulture, "{0}, {1}, {2}", X, Y, Z);
-        }
-    }
-
     internal static class MeshUtils
     {
         public const int Undef = ~0;
 
+        /// <summary>Mesh parts that are handed out one by one and all taken back at once.</summary>
         public abstract class Pooled<T> where T : Pooled<T>, new()
         {
-            private static Stack<T> s_stack;
-
-            public abstract void Reset();
-            public virtual void OnFree() {}
+            [ThreadStatic] private static T[] s_items;
+            [ThreadStatic] private static int s_used;
 
             public static T Create()
             {
-                if (s_stack != null && s_stack.Count > 0)
-                {   
-                    return s_stack.Pop();
+                T[] items = s_items;
+                int index = s_used;
+                if (items == null || index == items.Length)
+                {
+                    Array.Resize(ref items, Math.Max(64, index * 2));
+                    s_items = items;
                 }
-                return new T();
+                s_used = index + 1;
+                return items[index] ??= new T();
             }
 
-            public void Free()
-            {
-                OnFree();
-                Reset();
-                if (s_stack == null)
-                {
-                    s_stack = new Stack<T>();
-                }
-                s_stack.Push((T)this);
-            }
+            public static void ReleaseAll() => s_used = 0;
         }
 
-        public class Vertex : Pooled<Vertex>
+        public sealed class Vertex : Pooled<Vertex>
         {
             internal Vertex _prev, _next;
             internal Edge _anEdge;
 
-            internal Vec3 _coords;
             internal Real _s, _t;
             internal PQHandle _pqHandle;
             internal int _n;
-            internal object _data;
 
-            public override void Reset()
-            {
-                _prev = _next = null;
-                _anEdge = null;
-                _coords = Vec3.Zero;
-                _s = 0;
-                _t = 0;
-                _pqHandle = new PQHandle();
-                _n = 0;
-                _data = null;
-            }
         }
 
-        public class Face : Pooled<Face>
+        public sealed class Face : Pooled<Face>
         {
             internal Face _prev, _next;
             internal Edge _anEdge;
 
-            internal Face _trail;
-            internal int _n;
-            internal bool _marked, _inside;
+            internal bool _inside;
 
-            internal int VertsCount
-            {
-                get
-                {
-                    int n = 0;
-                        Edge eCur = _anEdge;
-                    do {
-                        n++;
-                        eCur = eCur._lnext;
-                    } while (eCur != _anEdge);
-                    return n;
-                }
-            }
-
-            public override void Reset()
-            {
-                _prev = _next = null;
-                _anEdge = null;
-                _trail = null;
-                _n = 0;
-                _marked = false;
-                _inside = false;
-            }
         }
 
-        public struct EdgePair
+        public sealed class Edge : Pooled<Edge>
         {
-            internal Edge _e, _eSym;
-
-            public static EdgePair Create()
-            {
-                    var pair = new MeshUtils.EdgePair
-                    {
-                        _e = MeshUtils.Edge.Create()
-                    };
-                    pair._e._pair = pair;
-                pair._eSym = MeshUtils.Edge.Create();
-                pair._eSym._pair = pair;
-                return pair;
-            }
-
-            public void Reset()
-            {
-                _e = _eSym = null;
-            }
-        }
-
-        public class Edge : Pooled<Edge>
-        {
-            internal EdgePair _pair;
+            internal bool _isSecond;
             internal Edge _next, _sym, _onext, _lnext;
             internal Vertex _org;
             internal Face _lface;
             internal Tess.ActiveRegion _activeRegion;
             internal int _winding;
+            internal int _corner, _cornerEnd;
 
             internal Face _Rface { get { return _sym._lface; } set { _sym._lface = value; } }
             internal Vertex _Dst { get { return _sym._org; }  set { _sym._org = value; } }
@@ -244,21 +112,12 @@ namespace Prowl.Quill.External
 
             internal static void EnsureFirst(ref Edge e)
             {
-                if (e == e._pair._eSym)
+                if (e._isSecond)
                 {
                     e = e._sym;
                 }
             }
 
-            public override void Reset()
-            {
-                _pair.Reset();
-                _next = _sym = _onext = _lnext = null;
-                _org = null;
-                _lface = null;
-                _activeRegion = null;
-                _winding = 0;
-            }
         }
 
         /// <summary>
@@ -270,9 +129,10 @@ namespace Prowl.Quill.External
         {
             Debug.Assert(eNext != null);
 
-            var pair = EdgePair.Create();
-                Edge e = pair._e;
-                Edge eSym = pair._eSym;
+                Edge e = Edge.Create();
+                Edge eSym = Edge.Create();
+            e._isSecond = false;
+            eSym._isSecond = true;
 
             // Make sure eNext points to the first edge of the edge pair
             Edge.EnsureFirst(ref eNext);
@@ -370,8 +230,6 @@ namespace Prowl.Quill.External
             fNext._prev = fNew;
 
             fNew._anEdge = eOrig;
-            fNew._trail = null;
-            fNew._marked = false;
 
             // The new face is marked "inside" if the old one was. This is a
             // convenience for the common case where a face has been split in two.
@@ -400,7 +258,6 @@ namespace Prowl.Quill.External
             eNext._sym._next = ePrev;
             ePrev._sym._next = eNext;
 
-            eDel.Free();
         }
 
         /// <summary>
@@ -424,7 +281,6 @@ namespace Prowl.Quill.External
             vNext._prev = vPrev;
             vPrev._next = vNext;
 
-            vDel.Free();
         }
 
         /// <summary>
@@ -448,22 +304,6 @@ namespace Prowl.Quill.External
             fNext._prev = fPrev;
             fPrev._next = fNext;
 
-            fDel.Free();
-        }
-
-        /// <summary>
-        /// Return signed area of face.
-        /// </summary>
-        public static Real FaceArea(Face f)
-        {
-            Real area = 0;
-                Edge e = f._anEdge;
-            do
-            {
-                area += (e._org._s - e._Dst._s) * (e._org._t + e._Dst._t);
-                e = e._lnext;
-            } while (e != f._anEdge);
-            return area;
         }
     }
 }

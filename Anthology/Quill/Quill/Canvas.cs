@@ -4,7 +4,6 @@ using System.Drawing;
 using System.Linq;
 using System.Runtime.InteropServices;
 
-using Prowl.Quill.External.LibTessDotNet;
 using Prowl.Scribe;
 using Prowl.Scribe.Internal;
 using Prowl.Vector;
@@ -2058,91 +2057,6 @@ public partial class Canvas
             FillSubPath(subPath);
     }
 
-    /// <summary>
-    /// Fills complex paths with anti-aliasing using tessellation.
-    /// Combines FillComplex with an outline stroke for smooth edges.
-    /// </summary>
-    public void FillComplexAA()
-    {
-        FillComplex();
-
-        if (!_antiAlias)
-            return;
-
-        // Stroke with same color as Fill
-        SaveState();
-        SetStrokeColor(_state._fillColor);
-        SetStrokeWidth(1);
-        SetStrokeScale(1f);
-        SetStrokeJoint(JointStyle.Bevel);
-        SetStrokeCap(EndCapStyle.Butt);
-
-        Stroke();
-
-        RestoreState();
-    }
-
-    // Scratch Buffers for FillComplex
-    private readonly ScratchBuffer<Float2> _fillPoints = new();
-    private readonly ScratchBuffer<ContourVertex> _fillContours = new();
-    private readonly Tess _tess = new Tess() { UsePooling = true };
-
-    /// <summary>
-    /// Fills complex or self-intersecting paths using LibTess tessellation.
-    /// Supports both OddEven and NonZero winding rules.
-    /// </summary>
-    public void FillComplex()
-    {
-        if (_subPaths.Count == 0)
-            return;
-
-        _tessellations++;
-        var tess = _tess;
-    
-        foreach (SubPath path in _subPaths)
-        {
-            var points = _fillPoints.GetSpanFrom(path.Points);
-            var contours = _fillContours.GetSpan(points.Length);
-
-            for (int i = 0; i < points.Length; i++)
-            {
-                // True pixel-space positions: geometric-fringe AA centres coverage on the real
-                // edge, so no half-pixel grid nudge is needed (and it would offset the fill
-                // relative to strokes and convex fills, which use true positions too).
-                var v = TransformPoint(points[i]);
-                contours[i] = new ContourVertex() { Position = new Vec3() { X = v.X, Y = v.Y } };
-            }
-
-            tess.AddContour(contours, ContourOrientation.Original);
-        }
-        tess.Tessellate(_state._fillMode == WindingMode.OddEven ? WindingRule.EvenOdd : WindingRule.NonZero, ElementType.Polygons, 3);
-
-        var indices = tess.Elements;
-        var vertices = tess.Vertices;
-
-        // Create vertices and triangles
-        uint startVertexIndex = (uint)_vertices._count;
-        _vertices.Reserve(vertices.Length);
-        _indices.Reserve(indices.Length);
-        for (int i = 0; i < vertices.Length; i++)
-        {
-            ContourVertex vertex = vertices[i];
-            Float2 pos = new Float2(vertex.Position.X, vertex.Position.Y);
-            // uv.x = 1 -> full coverage. FillComplex itself has no fringe; FillComplexAA adds a
-            // fringed outline via Stroke().
-            AddVertex(new Vertex(pos, new Float2(1f, 1f), _state._fillColor));
-        }
-        // Create triangles
-        for (int i = 0; i < indices.Length; i += 3)
-        {
-            uint v1 = (uint)(startVertexIndex + indices[i]);
-            uint v2 = (uint)(startVertexIndex + indices[i + 1]);
-            uint v3 = (uint)(startVertexIndex + indices[i + 2]);
-            AddTriangle(v1, v3, v2);
-        }
-    }
-
-
     private void FillSubPath(SubPath subPath)
     {
         if (subPath.Points.Count < 3)
@@ -3204,11 +3118,14 @@ public partial class Canvas
     /// </summary>
     public void Dispose()
     {
-        _fillPoints.Dispose();
-        _fillContours.Dispose();
         _fillRing.Dispose();
         _fillMiters.Dispose();
         _fillEdges.Dispose();
+        _cornerDirections.Dispose();
+        _cornerMiters.Dispose();
+        _corePoints.Dispose();
+        _sweepOrder.Dispose();
+        _sweepStack.Dispose();
         _renderer?.Dispose();
     }
 }
