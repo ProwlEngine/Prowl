@@ -477,7 +477,7 @@ public sealed class PngDecoder : DecoderBase
     }
 
     /// <inheritdoc />
-    protected override bool ParseHeader(ReadOnlySpan<byte> data, out ImageInfo? info, out ApertureError error)
+    protected override bool ParseHeader(ReadOnlySpan<byte> data, DecodeOptions options, out ImageInfo? info, out ApertureError error)
     {
         info = null;
 
@@ -500,7 +500,8 @@ public sealed class PngDecoder : DecoderBase
             return false;
         }
 
-        if (Crc32.Compute(data.Slice(12, 4 + 13)) != BinaryPrimitives.ReadUInt32BigEndian(data[29..]))
+        if (options.ValidateChecksums &&
+            Crc32.Compute(data.Slice(12, 4 + 13)) != BinaryPrimitives.ReadUInt32BigEndian(data[29..]))
         {
             error = ApertureError.ChecksumMismatch;
             return false;
