@@ -359,7 +359,7 @@ public static class ThumbnailGenerator
     }
 
     /// <summary>Crops a straight-alpha image, scales it to fit a transparent thumbnail square, and premultiplies it.</summary>
-    private static Image FitToSquare(ImageFrame source, CropOperation crop)
+    internal static Image FitToSquare(ImageFrame source, CropOperation crop)
     {
         int size = ThumbnailSize;
         int croppedWidth = source.Width - crop.Left - crop.Right, croppedHeight = source.Height - crop.Top - crop.Bottom;
@@ -380,6 +380,8 @@ public static class ThumbnailGenerator
             },
             crop,
             new ResizeOperation { Width = width, Height = height, Filter = ResizeFilter.Box },
+            // Clips highlights before premultiplying, or a translucent one would come out brighter than its alpha allows.
+            new ClampOperation { MaxMagnitude = 1f },
             // Pads the shorter axis, which centres the picture on the square.
             new CropOperation { Left = -left, Right = left + width - size, Top = -top, Bottom = top + height - size });
     }

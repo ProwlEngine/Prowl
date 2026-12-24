@@ -39,6 +39,10 @@ public abstract class Texture : Asset
 
     private TextureFormat _format;
     private bool _srgb;
+
+    /// <summary>Whether the texture was asked to hold sRGB colour in a format without an sRGB form, and so holds it as linear light.</summary>
+    private protected bool LinearColourUnchecked { get; private set; }
+
     private uint _mipCount = 1;
     private FilterMode _filter = FilterMode.Bilinear;
     private WrapMode _wrapU, _wrapV, _wrapW;
@@ -102,6 +106,7 @@ public abstract class Texture : Asset
             throw new FormatException($"Invalid texture format {(int)format}");
         if (GraphicsFormats.IsCompressed(format) && !SupportsCompressed)
             throw new NotSupportedException($"{GetType().Name} cannot hold the compressed format {format}.");
+        LinearColourUnchecked = srgb && !GraphicsFormats.SupportsSrgb(format);
         srgb &= GraphicsFormats.SupportsSrgb(format);
         if (_format != format || _srgb != srgb) ReplaceGpu(null);
         _format = format;
@@ -256,7 +261,11 @@ public abstract class Texture : Asset
             GTexture texture = _gpu;
             Graphics.RunNow(cmd => cmd.GenerateMipmaps(texture), "Mipmaps");
         }
+        OnMipmapsGenerated();
     }
+
+    /// <summary>Called once the GPU has filled every level below level 0.</summary>
+    private protected virtual void OnMipmapsGenerated() { }
 
     /// <summary>The size of a mip level along an axis.</summary>
     private protected static uint MipSize(uint size, uint mip) => Math.Max(1u, size >> (int)mip);

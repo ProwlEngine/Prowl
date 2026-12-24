@@ -21,7 +21,10 @@ public sealed class Texture2D : Texture, ISerializable
     private uint _width;
     private uint _height;
 
-    /// <summary>The levels as stored of a texture the GPU holds in another format, which a readback can no longer return.</summary>
+    /// <summary>
+    /// The levels as set of a texture the GPU holds in another format, which a readback can no longer return exactly.
+    /// Holds no level the GPU has written since; those are read back.
+    /// </summary>
     [NotHeld] private byte[][]? _expandedLevels;
 
     private protected override bool SupportsCompressed => true;
@@ -38,6 +41,15 @@ public sealed class Texture2D : Texture, ISerializable
     /// image sets it when the image says its alpha is premultiplied. The UI uses it to blend the texture correctly.
     /// </summary>
     public bool IsPremultiplied { get; init; }
+
+    /// <summary>
+    /// Whether this texture holds colour as linear light because its format has no sRGB form, as a high dynamic range
+    /// image does. The UI uses it to encode the texture for display, which data in the same format must not be.
+    /// </summary>
+    public bool HoldsLinearColour { get { EnsureLoaded(); return LinearColourUnchecked; } }
+
+    /// <summary>Whether the texture belongs to a <see cref="RenderTexture"/>, so the GPU may change its texels at any time.</summary>
+    internal bool IsRenderTarget { get; init; }
 
     public Texture2D() : base(TextureFormat.RGBA8, false, WrapMode.Repeat) { }
 
@@ -149,7 +161,12 @@ public sealed class Texture2D : Texture, ISerializable
             Upload(kept[mip], 0, 0, 0, w, h, 1, mip);
         }
 
-        _expandedLevels = ConvertsOnUpload ? kept : null;
+        _expandedLevels = ConvertsOnUpload && !IsRenderTarget ? kept : null;
+    }
+
+    private protected override void OnMipmapsGenerated()
+    {
+        if (_expandedLevels is { Length: > 1 }) _expandedLevels = [_expandedLevels[0]];
     }
 
     /// <summary>Reads the entire <see cref="Texture2D"/> back, its first row at V 0. Waits for the GPU.</summary>
@@ -320,6 +337,7 @@ public sealed class Texture2D : Texture, ISerializable
         compoundTag.Add("Height", new(Height));
         compoundTag.Add("Format", new((int)Format));
         compoundTag.Add("Srgb", new(Srgb));
+        compoundTag.Add("LinearColour", new(HoldsLinearColour));
         compoundTag.Add("Filter", new((int)Filter));
         compoundTag.Add("WrapU", new((int)WrapU));
         compoundTag.Add("WrapV", new((int)WrapV));
@@ -337,7 +355,8 @@ public sealed class Texture2D : Texture, ISerializable
         uint height = value["Height"].UIntValue;
         EchoObject mips = value["Mips"];
 
-        SetFormat((TextureFormat)value["Format"].IntValue, value.Get("Srgb")?.BoolValue ?? false);
+        bool colour = value.Get("Srgb")?.BoolValue == true || value.Get("LinearColour")?.BoolValue == true;
+        SetFormat((TextureFormat)value["Format"].IntValue, colour);
         Resize(width, height, (uint)Math.Max(1, mips.Count));
         DeserializeHeader(value);
 

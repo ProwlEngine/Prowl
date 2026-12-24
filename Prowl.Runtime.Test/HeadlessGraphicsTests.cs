@@ -65,6 +65,12 @@ public class HeadlessGraphicsTests
         CompileEveryPass(Shader.LoadDefault(shader));
     }
 
+    [Fact]
+    public void ThePaperCanvasShader_EveryPassCompiles()
+    {
+        CompileEveryPass(Shader.FromSource(EmbeddedResources.ReadAllText("Assets/Defaults/Shaders/PaperCanvas.shader")));
+    }
+
     private const string GridInclude = "float GridShade(vec3 p) { return fract(p.x); }";
     private const string MultiLineGridInclude = "float GridA() { return 1.0; }\nfloat GridB() { return 2.0; }\nfloat GridC() { return 3.0; }\nfloat GridShade(vec3 p) { return fract(p.x); }\n";
 

@@ -235,6 +235,24 @@ public class TextureTests
     }
 
     [Theory]
+    [InlineData(TextureFormat.RGBA8, true, false)]
+    [InlineData(TextureFormat.BC7, true, false)]
+    [InlineData(TextureFormat.BC6H, true, true)]
+    [InlineData(TextureFormat.RGBA16Float, true, true)]
+    [InlineData(TextureFormat.RGBA16Float, false, false)]
+    public void HoldsLinearColour_OnlyForColourWithoutAnSrgbForm(TextureFormat format, bool srgb, bool expected)
+    {
+        using Aperture.Image image = Aperture.Image.FromPixels(new byte[4 * 4 * 8], 4, 4, Aperture.PixelFormat.Rgba16);
+        Texture2D texture = Texture2D.FromImage(image, srgb: srgb, format: format);
+
+        Assert.Equal(expected, texture.HoldsLinearColour);
+
+        Texture2D loaded = Serializer.Deserialize<Texture2D>(Serializer.Serialize(texture))!;
+        Assert.Equal(expected, loaded.HoldsLinearColour);
+        Assert.Equal(texture.Srgb, loaded.Srgb);
+    }
+
+    [Theory]
     [InlineData(TextureFormat.R16, Aperture.PixelFormat.L16)]
     [InlineData(TextureFormat.RGBA16, Aperture.PixelFormat.Rgba16)]
     [InlineData(TextureFormat.RGBA16Float, Aperture.PixelFormat.RgbaF16)]

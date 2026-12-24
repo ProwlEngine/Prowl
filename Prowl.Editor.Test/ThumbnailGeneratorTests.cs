@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using Prowl.Aperture;
+using Prowl.Aperture.Processing;
 using Prowl.Editor.Thumbnails;
 
 using Xunit;
@@ -67,6 +68,20 @@ public class ThumbnailGeneratorTests
         Assert.Equal([0, 0, 0, 0], At(thumbnail, Size / 2, 0));
         Assert.Equal([0, 0, 0, 0], At(thumbnail, Size / 2, Size - 1));
         Assert.Equal([100, 50, 25, 128], At(thumbnail, Size / 2, Size / 2));
+    }
+
+    [Fact]
+    public void FitToSquare_ClipsTranslucentHighlightsToTheirAlpha()
+    {
+        // Light four times what a display shows, at half alpha.
+        float[] texel = [4f, 4f, 4f, 0.5f];
+        float[] pixels = [.. texel, .. texel, .. texel, .. texel];
+        using Image source = Image.FromPixels(System.Runtime.InteropServices.MemoryMarshal.AsBytes<float>(pixels), 2, 2,
+            PixelFormat.RgbaF32, colorSpace: ColorSpace.LinearSrgb, alpha: AlphaMode.Straight);
+
+        using Image thumbnail = ThumbnailGenerator.FitToSquare(source.RootFrame, new CropOperation());
+
+        Assert.Equal([128, 128, 128, 128], At(thumbnail, Size / 2, Size / 2));
     }
 
     [Fact]
