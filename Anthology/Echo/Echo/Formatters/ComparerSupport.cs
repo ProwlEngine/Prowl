@@ -1,6 +1,9 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Collections;
+using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace Prowl.Echo.Formatters;
@@ -9,14 +12,31 @@ namespace Prowl.Echo.Formatters;
 // comparer (e.g. StringComparer.OrdinalIgnoreCase) comes back with the default comparer.
 internal static class ComparerSupport
 {
-    public static object? GetComparer(object collection)
-        => collection.GetType().GetProperty("Comparer")?.GetValue(collection);
-
-    // A tag describing the comparer, or null when it is the element type's default (nothing to store).
-    public static EchoObject? Serialize(object? comparer, Type elementType, SerializationContext ctx)
+    // A tag describing the collection's comparer, or null when it has none or the element type's default (nothing to store).
+    // Native AOT only keeps the Comparer getters because of the dependencies declared here.
+    [DynamicDependency("Comparer", typeof(Dictionary<,>))]
+    [DynamicDependency("Comparer", typeof(HashSet<>))]
+    [DynamicDependency("Comparer", typeof(SortedDictionary<,>))]
+    [DynamicDependency("Comparer", typeof(SortedList<,>))]
+    [DynamicDependency("Comparer", typeof(ConcurrentDictionary<,>))]
+#if NET9_0_OR_GREATER
+    [DynamicDependency("Comparer", typeof(OrderedDictionary<,>))]
+#endif
+    public static EchoObject? Serialize(object collection, Type elementType, SerializationContext ctx)
     {
-        if (comparer == null || IsDefault(comparer, elementType))
+        object? comparer;
+        try
+        {
+            comparer = collection.GetType().GetProperty("Comparer")?.GetValue(collection);
+            if (comparer == null || IsDefault(comparer, elementType))
+                return null;
+        }
+        catch (Exception ex)
+        {
+            // Only the comparer is lost, not the entries.
+            ctx.ReportError(SerializationErrorKind.Field, $"Failed to read the comparer of {collection.GetType()}, keeping its entries without it", collection, ex);
             return null;
+        }
 
         string? known = KnownName(comparer);
         if (known != null)
@@ -54,13 +74,15 @@ internal static class ComparerSupport
             ?? throw new InvalidOperationException($"Failed to create instance of type: {targetType}");
     }
 
+    // Only looks up a default the comparer could be, since Native AOT may have no code for the other one.
     private static bool IsDefault(object comparer, Type elementType)
-    {
-        object? eqDefault = typeof(EqualityComparer<>).MakeGenericType(elementType).GetProperty(nameof(EqualityComparer<>.Default))!.GetValue(null);
-        if (ReferenceEquals(comparer, eqDefault)) return true;
-        object? cmpDefault = typeof(Comparer<>).MakeGenericType(elementType).GetProperty(nameof(Comparer<>.Default))!.GetValue(null);
-        return ReferenceEquals(comparer, cmpDefault);
-    }
+        => (comparer is IEqualityComparer && ReferenceEquals(comparer, DefaultOf(typeof(EqualityComparer<>), elementType)))
+        || (comparer is IComparer && ReferenceEquals(comparer, DefaultOf(typeof(Comparer<>), elementType)));
+
+    [DynamicDependency("Default", typeof(EqualityComparer<>))]
+    [DynamicDependency("Default", typeof(Comparer<>))]
+    private static object? DefaultOf(Type comparerType, Type elementType)
+        => comparerType.MakeGenericType(elementType).GetProperty("Default")!.GetValue(null);
 
     private static string? KnownName(object comparer)
     {
