@@ -415,7 +415,7 @@ public class GameViewPanel : DockPanel
                 Application.IsGameplayExecuting = scene.IsPlaying && !scene.Paused;
                 try
                 {
-                    PaperInputBridge.Pump(_gamePaper!, pointerInRT, hovered && pointerInside);
+                    PaperInputBridge.Pump(_gamePaper!, pointerInRT, hovered && pointerInside || Input.TouchCount > 0);
 
                     // Counted as UI, the same as in a build, not as the editor drawing it.
                     using (FrameStats.UI.Scope())

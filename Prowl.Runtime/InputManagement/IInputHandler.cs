@@ -184,6 +184,22 @@ public interface IInputHandler
     bool GetMouseButtonUp(int button);
 
     /// <summary>
+    /// The number of fingers on the screen, including any that lifted this frame. Zero for a handler without touch input.
+    /// </summary>
+    int TouchCount => 0;
+
+    /// <summary>Returns a finger on the screen, as of this frame, in the same space as <see cref="MousePosition"/>.</summary>
+    /// <param name="index">From 0 to <see cref="TouchCount"/> - 1.</param>
+    /// <returns>The touch, or a default one when the index is out of range.</returns>
+    Touch GetTouch(int index) => default;
+
+    /// <summary>
+    /// Whether the mouse is following the first finger on a touch screen rather than a real mouse. Stays <c>true</c>
+    /// after the finger lifts, until a mouse is used.
+    /// </summary>
+    bool IsMouseFromTouch => false;
+
+    /// <summary>
     /// Applies the cursor visibility and lock mode that <see cref="Input"/> has decided on. Called by
     /// <see cref="Input"/> whenever either changes; <see cref="Input"/> owns the state and has already checked
     /// the lock context, so the handler only makes the platform match it. Calling it with the current state
