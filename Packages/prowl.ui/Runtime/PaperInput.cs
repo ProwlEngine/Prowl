@@ -20,7 +20,8 @@ namespace Prowl.Runtime.GUI;
 /// <remarks>
 /// Each pointer reaches the nearest surface its ray lands on something drawn or interactive. A surface pressed is held by
 /// that pointer until its buttons are all up, the pointer projected onto its plane wherever it goes so drags keep
-/// tracking, and no other pointer reaches it meanwhile. A surface no pointer reaches sees its pointer go absent. A press
+/// tracking, and no other pointer reaches it meanwhile. Fingers on a touch screen go through the <see cref="MousePaperPointer"/>,
+/// any number at once, each to the surface it landed on. A surface no pointer reaches sees its pointer go absent. A press
 /// on a surface moves the keyboard to it. A press on none only lets go of a text field, so menu focus survives clicks in
 /// the game. Keys and the gamepad go to the surface last pressed, or to the screen surface on top when none was.
 /// </remarks>
@@ -33,6 +34,7 @@ public sealed class PaperInput : Component
 
     [SerializeIgnore] private PaperSurface? _focused;
     [SerializeIgnore] private readonly Dictionary<PaperSurface, PaperPointer> _holders = [];
+    [SerializeIgnore] private readonly Dictionary<long, PaperSurface> _fingers = []; // The surface each finger landed on
     [SerializeIgnore] private HashSet<PaperSurface> _reached = [], _reachedLast = [];
 
     /// <summary>Whether the first gamepad's d-pad, left stick, A and B move focus, confirm and back out on the surface keys go to.</summary>
@@ -68,8 +70,11 @@ public sealed class PaperInput : Component
         s_active.Remove(this);
         foreach (PaperSurface surface in _reachedLast)
             if (surface.IsValid()) surface.Paper.SetPointerAbsent();
+        foreach (PaperSurface surface in _fingers.Values)
+            if (surface.IsValid()) surface.Paper.CancelTouches();
         _reachedLast.Clear();
         _holders.Clear();
+        _fingers.Clear();
         Focus(null);
     }
 
@@ -82,6 +87,8 @@ public sealed class PaperInput : Component
         foreach (PaperPointer pointer in PaperPointer.Active)
             if (pointer.IsValid() && pointer.EnabledInHierarchy && ReferenceEquals(pointer.GameObject.Scene, scene))
                 Step(scene, pointer);
+
+        StepTouches(scene);
 
         foreach (PaperSurface surface in _reachedLast)
             if (surface.IsValid() && !_reached.Contains(surface)) surface.Paper.SetPointerAbsent();
@@ -124,6 +131,51 @@ public sealed class PaperInput : Component
             _stickRepeatAt = now + 0.12f;
             paper.Navigate(held);
         }
+    }
+
+    // Each finger holds the surface it lands on until it lifts. They look through the same camera as the mouse.
+    private void StepTouches(Scene scene)
+    {
+        if (Input.TouchCount > 0 && MouseOf(scene) is { } mouse)
+        {
+            for (int i = 0; i < Input.TouchCount; i++)
+                StepTouch(scene, mouse, Input.GetTouch(i));
+        }
+        else if (_fingers.Count > 0)
+        {
+            foreach (PaperSurface surface in _fingers.Values)
+                if (surface.IsValid()) PaperInputBridge.CancelLostTouches(surface.Paper);
+            _fingers.Clear();
+        }
+    }
+
+    private void StepTouch(Scene scene, MousePaperPointer mouse, in Touch touch)
+    {
+        if (!mouse.TryLookThrough(touch.Position, out Camera camera, out Float2 screenPoint, out Ray ray)) return;
+
+        if (touch.Phase == TouchPhase.Began)
+        {
+            if (!PaperSurface.RaycastScreen(scene, camera, screenPoint, out PaperSurface? hit, out _)
+                && (!PaperSurface.Raycast(scene, ray, out hit, out _, out float distance) || distance > mouse.MaxDistance)) return;
+            if (!hit.IsValid() || _holders.TryGetValue(hit, out PaperPointer? holder) && !ReferenceEquals(holder, mouse) && holder.IsValid()) return;
+            _fingers[touch.Id] = hit;
+            Focus(hit);
+        }
+
+        if (!_fingers.TryGetValue(touch.Id, out PaperSurface? surface)) return;
+        if (surface.IsValid() && (surface.TryProjectScreen(camera, screenPoint, out Float2 point) || surface.TryProjectRay(ray, out point, out _)))
+            PaperInputBridge.FeedTouch(surface.Paper, touch, point);
+        else if (surface.IsValid() && touch.Phase == TouchPhase.Ended)
+            surface.Paper.TouchCancel(touch.Id);
+
+        if (touch.Phase == TouchPhase.Ended) _fingers.Remove(touch.Id);
+    }
+
+    private static MousePaperPointer? MouseOf(Scene scene)
+    {
+        foreach (PaperPointer pointer in PaperPointer.Active)
+            if (pointer is MousePaperPointer mouse && mouse.IsValid() && mouse.EnabledInHierarchy && ReferenceEquals(mouse.GameObject.Scene, scene)) return mouse;
+        return null;
     }
 
     private void Step(Scene scene, PaperPointer pointer)
@@ -181,13 +233,17 @@ public sealed class PaperInput : Component
         if (target.IsValid())
         {
             Paper paper = target.Paper;
-            paper.PointerKind = pointer.Kind;
-            paper.DragThreshold = new Float2(pointer.DragThreshold, pointer.DragThreshold);
-            paper.SetPointerState(PaperMouseBtn.Unknown, point.X, point.Y, false, true);
-            for (int i = 0; i < PaperPointer.s_buttons.Length; i++)
+            // A mouse that follows a finger reports what it reached, but the surface is fed the finger itself
+            if (pointer is not MousePaperPointer || !Input.IsMouseFromTouch)
             {
-                if (down[i]) paper.SetPointerState(PaperPointer.s_buttons[i], point.X, point.Y, true, false);
-                if (up[i]) paper.SetPointerState(PaperPointer.s_buttons[i], point.X, point.Y, false, false);
+                paper.PointerKind = pointer.Kind;
+                paper.DragThreshold = new Float2(pointer.DragThreshold, pointer.DragThreshold);
+                paper.SetPointerState(PaperMouseBtn.Unknown, point.X, point.Y, false, true);
+                for (int i = 0; i < PaperPointer.s_buttons.Length; i++)
+                {
+                    if (down[i]) paper.SetPointerState(PaperPointer.s_buttons[i], point.X, point.Y, true, false);
+                    if (up[i]) paper.SetPointerState(PaperPointer.s_buttons[i], point.X, point.Y, false, false);
+                }
             }
             float scroll = pointer.Scroll;
             if (Maths.Abs(scroll) > 0.0001f) paper.SetPointerWheel(scroll);
@@ -386,13 +442,36 @@ public sealed class MousePaperPointer : PaperPointer
             return viewport.ReceivesInput;
         }
 
+        Int2 mouse = Input.MousePosition;
+        position = ToFramebuffer(new Float2(mouse.X, mouse.Y), out size);
+        return true;
+    }
+
+    private static Float2 ToFramebuffer(Float2 windowPoint, out Float2 size)
+    {
         Int2 framebuffer = Window.FramebufferSize;
         Int2 window = Window.Size;
         size = new Float2(framebuffer.X, framebuffer.Y);
-        Int2 mouse = Input.MousePosition;
         float sx = window.X > 0 ? (float)framebuffer.X / window.X : 1f;
         float sy = window.Y > 0 ? (float)framebuffer.Y / window.Y : 1f;
-        position = new Float2(mouse.X * sx, mouse.Y * sy);
+        return new Float2(windowPoint.X * sx, windowPoint.Y * sy);
+    }
+
+    /// <summary>What a finger at a position <see cref="Input.GetTouch"/> reports points at, through the same camera as the mouse.</summary>
+    internal bool TryLookThrough(Float2 touchPosition, out Camera camera, out Float2 screenPoint, out Ray ray)
+    {
+        screenPoint = Float2.Zero;
+        ray = default;
+        camera = LookingThrough()!;
+        if (camera.IsNotValid()) return false;
+
+        // A host viewport already reports touches in its own pixels
+        Float2 position = touchPosition, size;
+        if (GameObject.Scene.Input.Viewport is { } viewport) size = viewport.ReferenceSize;
+        else position = ToFramebuffer(touchPosition, out size);
+
+        screenPoint = new Float2(position.X / Maths.Max(size.X, 1f), position.Y / Maths.Max(size.Y, 1f));
+        ray = camera.ScreenPointToRay(position, size);
         return true;
     }
 }
