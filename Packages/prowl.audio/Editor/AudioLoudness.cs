@@ -237,7 +237,9 @@ internal static class AudioLoudness
         return 1.0 + k / HighPassQ + k * k;
     }
 
-    // Channel weights per ITU-R BS.1770-4 (WAV channel order), with mono weighted as dual-mono
+    // Channel weights per ITU-R BS.1770-4 (Microsoft/WAV order). miniaudio's decoder uses
+    // ma_decoder_config_init_default (pChannelMapOut = NULL), so it shuffles Vorbis/FLAC surround
+    // formats into Microsoft/WAV order before GetSampleData returns. Mono is weighted as dual-mono
     // (2.0) because miniaudio upmixes mono to both stereo channels at full level.
     private static double ChannelWeight(int channels, int channel)
     {
