@@ -30,6 +30,7 @@ namespace Prowl.Editor.Test;
 public class BuildSystemProjectTests : EditorTestHarness
 {
     private readonly string _previousTarget;
+    private readonly bool _previousAot;
 
     public BuildSystemProjectTests()
     {
@@ -37,16 +38,18 @@ public class BuildSystemProjectTests : EditorTestHarness
         EditorRegistries.OnProjectOpened();
 
         _previousTarget = Profile().SelectedTargetId;
+        _previousAot = Profile().PublishAot;
     }
 
     /// <summary>
-    /// Build profiles are shared editor state that survives a project being reopened, so a test picking
-    /// a target has to put it back. Leaving Linux selected makes every later build in the run produce a
+    /// Build profiles are shared editor state that survives a project being reopened, so a test changing
+    /// one has to put it back. Leaving Linux selected makes every later build in the run produce a
     /// Linux player and fail on the executable name.
     /// </summary>
     public override void Dispose()
     {
         Profile().SelectedTargetId = _previousTarget;
+        Profile().PublishAot = _previousAot;
         base.Dispose();
     }
 
@@ -793,6 +796,77 @@ public class BuildSystemProjectTests : EditorTestHarness
         }
     }
 
+    /// <summary>
+    /// A NativeAOT build keeps a plugin's components and data classes whole, though no game code creates them.
+    /// </summary>
+    [Fact]
+    public void NativeAotBuild_LoadsSavedTypesFromAPlugin()
+    {
+        // The plugin is compiled as a script assembly, which can use the engine, then its scripts are removed.
+        WriteAssemblyDefinition("Source", new AssemblyDefinition { Name = "Acme.Saved" });
+        WriteScript("Source/Saved.cs", """
+            using Prowl.Runtime;
+
+            namespace Acme;
+
+            public class SavedData { public int Value; }
+
+            public class SavedComponent : Component
+            {
+                public int Value;
+
+                public override void Start() => System.Console.WriteLine($"PROWL_AOT_PLUGIN|component={Value}");
+            }
+            """);
+        ScriptCompiler.CompileResult library = ScriptCompiler.CompileAll(Project);
+        Assert.True(library.Success, $"Plugin compile failed:\n{library.Errors}\n{library.Output}");
+        CopyIntoAssets(Path.Combine(Project.ScriptAssemblyPath, "Acme.Saved.dll"), Path.Combine("Plugins", "Acme.Saved.dll"));
+        // The AOT compiler finds an assembly by its file name, so this one cannot be kept whole and must not fail the build.
+        CopyIntoAssets(CompileLibrary("Acme.Inside", "public class Inside { }"), Path.Combine("Plugins", "Renamed.dll"));
+        Directory.Delete(AssetAbsolutePath("Source"), true);
+
+        // Declares the data class and never creates one, so nothing but the plugin being kept whole keeps its constructor.
+        WriteScript("PluginDataUser.cs", """
+            using Prowl.Runtime;
+
+            public class PluginDataUser : Component
+            {
+                public Acme.SavedData? Data;
+
+                public override void Start() => System.Console.WriteLine($"PROWL_AOT_PLUGIN|data={Data?.Value ?? -1}");
+            }
+            """);
+        // In the default context so the game assembly finds it, and from memory so the file is not held open.
+        Assembly plugin = System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(File.ReadAllBytes(AssetAbsolutePath("Plugins/Acme.Saved.dll"))));
+        Type userType = CompileGameAssembly().GetType("PluginDataUser")!;
+
+        object data = Activator.CreateInstance(plugin.GetType("Acme.SavedData")!)!;
+        data.GetType().GetField("Value")!.SetValue(data, 7);
+
+        var scene = new Scene(SceneMode.Edit);
+        var go = new GameObject("Plugin");
+        userType.GetField("Data")!.SetValue(go.AddComponent(userType), data);
+        Type componentType = plugin.GetType("Acme.SavedComponent")!;
+        componentType.GetField("Value")!.SetValue(go.AddComponent(componentType), 5);
+        scene.Add(go);
+        Guid sceneGuid = CreateSceneAsset(scene, "Main.scene");
+
+        Profile().PublishAot = true;
+        string? output = null;
+        try
+        {
+            output = RunBuild(sceneGuid);
+            string stdout = RunPlayerHeadless(output, frames: 5);
+            TestContext.Current.TestOutputHelper?.WriteLine(stdout);
+            Assert.Contains("PROWL_AOT_PLUGIN|data=7", stdout);
+            Assert.Contains("PROWL_AOT_PLUGIN|component=5", stdout);
+        }
+        finally
+        {
+            if (output != null) TryDeleteDir(output);
+        }
+    }
+
     // ---------------------------------------------------------------- AssetVariantWiringTests
 
     /// <summary>Applies to everything and records what it was asked to do.</summary>
@@ -1020,6 +1094,24 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         Assert.DoesNotContain("ApplicationIcon", csproj);
         Assert.DoesNotContain("prowl-icon.rgba", csproj);
+    }
+
+    [Fact]
+    public void NativeAotPlayerProject_KeepsAPluginWholeUnlessItsSettingIsOff()
+    {
+        CopyIntoAssets(CompileLibrary("Acme.Kept", "public class Kept { }"), Path.Combine("Plugins", "Acme.Kept.dll"));
+        CopyIntoAssets(CompileLibrary("Acme.Trimmed", "public class Trimmed { }"), Path.Combine("Plugins", "Acme.Trimmed.dll"));
+        EchoObject settings = new PluginImporter().DefaultSettings()!;
+        settings[PluginInfo.Keys.KeepWholeInNativeAot] = new EchoObject(false);
+        MetaFile.Write(MetaFile.GetMetaPath(AssetAbsolutePath("Plugins/Acme.Trimmed.dll")), MetaFile.CreateNew("PluginImporter", 1, settings));
+
+        Profile().PublishAot = true;
+        string csproj = PlayerCsprojFor(BuiltInTargets.WindowsX64);
+
+        Assert.Contains("<TrimmerRootAssembly Include=\"Acme.Kept\" />", csproj);
+        Assert.DoesNotContain("<TrimmerRootAssembly Include=\"Acme.Trimmed\" />", csproj);
+        // Game code can still use it.
+        Assert.Contains("<Reference Include=\"Acme.Trimmed\">", csproj);
     }
 
     [Fact]
