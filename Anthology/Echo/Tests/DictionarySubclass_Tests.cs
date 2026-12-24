@@ -96,6 +96,8 @@ public class DictionarySubclass_Tests
 
     public class Holder { public Tags? Declared; public Dictionary<string, int>? AsBase; }
 
+    public class RawEntriesSlots : Dictionary<int, string> { public string Name = ""; public EchoObject? entries; }
+
     [Fact]
     public void NonGenericSubclass_SavedAsPlainObject_StillReadsItsFields()
     {
@@ -106,6 +108,30 @@ public class DictionarySubclass_Tests
         Assert.Empty(back);
         Assert.Equal("x", back.Name);
         Assert.Equal([5], back.entries);
+
+        // An EchoObject field holding a list is written bare (not wrapped in "$values"), so legacy saves must still fall back.
+        EchoObject rawWithName = EchoObject.ReadFromString("""{ "$id": 1, "Name": "x", "entries": [ 5 ] }""");
+        RawEntriesSlots rawBack = Serializer.Deserialize<RawEntriesSlots>(rawWithName)!;
+        Assert.Empty(rawBack);
+        Assert.Equal("x", rawBack.Name);
+        Assert.Equal(5, Assert.Single(rawBack.entries!.List).IntValue);
+
+        EchoObject rawEmptyWithName = EchoObject.ReadFromString("""{ "$id": 1, "Name": "x", "entries": [] }""");
+        RawEntriesSlots rawEmptyBack = Serializer.Deserialize<RawEntriesSlots>(rawEmptyWithName)!;
+        Assert.Empty(rawEmptyBack);
+        Assert.Equal("x", rawEmptyBack.Name);
+        Assert.Empty(rawEmptyBack.entries!.List);
+
+        EchoObject rawOnly = EchoObject.ReadFromString("""{ "$id": 1, "entries": [ 5 ] }""");
+        RawEntriesSlots rawOnlyBack = Serializer.Deserialize<RawEntriesSlots>(rawOnly)!;
+        Assert.Empty(rawOnlyBack);
+        Assert.Equal(5, Assert.Single(rawOnlyBack.entries!.List).IntValue);
+
+        // DeserializeInto preserves legacy field loading on existing non-generic dictionary instances.
+        var target = new RawEntriesSlots();
+        Serializer.DeserializeInto(rawWithName, target);
+        Assert.Equal("x", target.Name);
+        Assert.Equal(5, Assert.Single(target.entries!.List).IntValue);
     }
 
     [Fact]

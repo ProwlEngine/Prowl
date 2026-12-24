@@ -71,6 +71,7 @@ public static class Serializer
     public static void ClearCache()
     {
         s_formatCache.Clear();
+        CollectionReferences.ClearCache();
         DictionaryFormat.ClearCache();
         ReflectionUtils.ClearCache();
         TypeNameRegistry.ClearCache();
@@ -274,7 +275,7 @@ public static class Serializer
         {
             EchoObject data = ExtractTypeEnvelope(value, target.GetType(), out _, out _);
             ISerializationFormat format = GetFormatForType(target.GetType());
-            if (format is AnyObjectFormat)
+            if (format is AnyObjectFormat || CollectionReferences.IsLegacyObjectForDeserializeInto(format, target.GetType(), data))
                 AnyObjectFormat.DeserializeInto(data, target, context);
         }
         finally

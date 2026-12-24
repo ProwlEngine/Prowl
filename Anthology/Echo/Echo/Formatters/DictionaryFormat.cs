@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Prowl.Echo.Formatters;
 
@@ -20,8 +21,7 @@ internal sealed class DictionaryFormat : ISerializationFormat
     // already save them another way is left to the other formats.
     private static bool InheritsEntries(Type type)
     {
-        if (type.IsAssignableTo(typeof(ISerializable)) || type.IsAssignableTo(typeof(ISerializationCallbackReceiver)) ||
-            type.IsDefined(typeof(FixedEchoStructureAttribute), true))
+        if (CollectionReferences.HasCustomSerialization(type))
             return false;
 
         Type? root = null;
@@ -69,42 +69,55 @@ internal sealed class DictionaryFormat : ISerializationFormat
         return CollectionReferences.WrapCompoundBody(compound, id);
     }
 
+    // For non-generic subclasses, reject legacy plain-object saves that happen to have a list-shaped "entries" field.
+    internal static bool TryGetEntries(EchoObject value, bool isGenericTarget, [NotNullWhen(true)] out List<EchoObject>? entries)
+    {
+        entries = null;
+        if (value.TagType != EchoType.Compound || !value.TryGet("entries", out EchoObject? entriesTag) || entriesTag.TagType != EchoType.List)
+            return false;
+        if (!isGenericTarget && !IsDictionaryEntriesBody(value, entriesTag.List))
+            return false;
+        entries = entriesTag.List;
+        return true;
+    }
+
+    private static bool IsDictionaryEntriesBody(EchoObject value, List<EchoObject> entries)
+    {
+        foreach (string key in value.Tags.Keys)
+            if (key is not ("entries" or "$id" or "$type" or "$comparer"))
+                return false;
+        foreach (EchoObject entry in entries)
+            if (entry.TagType != EchoType.Compound || !entry.Contains("key") || !entry.Contains("value"))
+                return false;
+        return true;
+    }
+
     public object? Deserialize(EchoObject value, Type targetType, SerializationContext context)
     {
-        List<EchoObject>? entries = null;
-        if (value.TagType == EchoType.Compound && value.TryGet("entries", out EchoObject? entriesTag) && entriesTag.TagType == EchoType.List)
-            entries = entriesTag.List;
+        if (CollectionReferences.TryReadReference(value, context, out object? existing))
+            return existing;
+
+        TryGetEntries(value, targetType.IsGenericType, out List<EchoObject>? entries);
 
         // Without entries, the data of a non-generic subclass is its plain fields.
         if (entries == null && !targetType.IsGenericType)
-            return new AnyObjectFormat().Deserialize(value, targetType, context);
-
-        if (CollectionReferences.TryReadReference(value, context, out object? existing))
-            return existing;
+            return CollectionReferences.s_sharedAnyObject.Deserialize(value, targetType, context);
 
         Type[] typeArgs = GetTypeArgs(targetType);
         Type keyType = typeArgs[0], valueType = typeArgs[1];
 
-        object? comparer = ComparerSupport.Deserialize(value.Get("$comparer"), context);
-        IDictionary dict;
-        try
-        {
-            dict = (IDictionary)ComparerSupport.CreateCollection(targetType, comparer);
-        }
-        catch (Exception ex) when (!targetType.IsGenericType)
-        {
-            // Reads as null like any other object that can't be created, so a collection holding it keeps the rest.
-            context.ReportError(SerializationErrorKind.Instance, $"Failed to create instance of type: {targetType}", null, ex);
-            return null;
-        }
+        object? comparer = ComparerSupport.Deserialize(value.TagType == EchoType.Compound ? value.Get("$comparer") : null, context);
+        IDictionary? dict = (IDictionary?)CollectionReferences.TryCreateCollection(targetType, context, ComparerSupport.CreateCollection, comparer);
+        if (dict == null) return null;
         CollectionReferences.Register(value, dict, context);
+        dict.Clear();
 
         // Current form (and the legacy non-string-key form): an "entries" list of {key,value} compounds.
         if (entries != null)
         {
             foreach (EchoObject entry in entries)
             {
-                if (!entry.TryGet("key", out EchoObject? keyTag) || !entry.TryGet("value", out EchoObject? valueTag))
+                if (entry.TagType != EchoType.Compound || !entry.TryGet("key", out EchoObject? keyTag) || !entry.TryGet("value", out EchoObject? valueTag))
                     throw new InvalidOperationException("Invalid dictionary entry format");
 
                 object? key = Serializer.Deserialize(keyTag, keyType, context);
