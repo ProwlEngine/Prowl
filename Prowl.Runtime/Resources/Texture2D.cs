@@ -226,8 +226,9 @@ public sealed class Texture2D : Texture, ISerializable
     /// </summary>
     /// <param name="mip">The mip level to read.</param>
     /// <param name="colour">
-    /// Whether the bytes are wanted as sRGB colour. Formats wider than 8 bits hold colour as linear light, so it is
-    /// encoded when this is set. 8 bit formats and compressed ones other than BC6H always return what they store.
+    /// Whether the bytes are wanted as sRGB colour. Formats wider than 8 bits hold colour as linear light, and so does any
+    /// texture that <see cref="HoldsLinearColour"/>, so it is encoded when this is set. Other 8 bit and compressed
+    /// textures always return what they store.
     /// </param>
     /// <returns>The texels, or <c>null</c>.</returns>
     public byte[]? GetMipRgba8(uint mip = 0, bool colour = false) => GetMipRgba8(out _, mip, colour);
@@ -244,6 +245,11 @@ public sealed class Texture2D : Texture, ISerializable
         EnsureLoaded();
         colorSpace = Srgb ? ColorSpace.Srgb : ColorSpace.LinearSrgb;
         if (Format == TextureFormat.RGBA8) return GetMipData(mip);
+        if (colour && LinearColourUnchecked)
+        {
+            colorSpace = ColorSpace.Srgb;
+            return NarrowToRgba8(mip, colorSpace);
+        }
         if (Format == TextureFormat.R8) return GreyFromRed(GetMipData(mip));
         if (!GraphicsFormats.IsCompressed(Format) || Format == TextureFormat.BC6H)
         {

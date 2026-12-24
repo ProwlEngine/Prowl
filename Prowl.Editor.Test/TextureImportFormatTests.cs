@@ -226,6 +226,22 @@ public class TextureImportFormatTests
     public void SixteenBitSources_AreKeptWhereItMatters(TextureImportType type, TextureCompression compression, TextureFormat expected)
         => Assert.Equal(expected, TextureImporter.FormatFor(TextureImportFormat.Automatic, compression, type, Source(Aperture.PixelFormat.Rgb16)));
 
+    [Theory]
+    [InlineData(false, false, 1)]  // BC7
+    [InlineData(true, false, 1)]   // BC6H
+    [InlineData(true, true, 0)]    // RGBA16Float, which has no blocks to straddle
+    public void MisalignedSlices_FollowTheFormatTheSourceGets(bool hdr, bool hasAlpha, int expected)
+    {
+        Aperture.ImageInfo source = new() { Format = Aperture.ImageFormat.Exr, Width = 16, Height = 16, HasAlpha = hasAlpha, IsHdr = hdr };
+        SpriteImportSettings sprite = new() { Mode = SpriteMode.Multiple };
+        sprite.Slices.Add(new SpriteSliceData { Rect = new SpriteRect(1, 0, 4, 4) });
+        EchoObject settings = EchoObject.NewCompound();
+        settings[TextureImportSettings.Keys.Type] = new EchoObject((int)TextureImportType.Sprite);
+        settings[TextureImportSettings.Keys.Compression] = new EchoObject((int)TextureCompression.Balanced);
+
+        Assert.Equal(expected, Inspector.TextureAssetEditor.MisalignedSlices(sprite, TextureImportSettings.Read(settings, "Sheet.exr"), source));
+    }
+
     [Fact]
     public void AnExplicitFormatBeatsTheSource()
         => Assert.Equal(TextureFormat.BC7, TextureImporter.FormatFor(TextureImportFormat.BC7, TextureCompression.Balanced, TextureImportType.Default, Source(Aperture.PixelFormat.RgbF32, hdr: true)));
