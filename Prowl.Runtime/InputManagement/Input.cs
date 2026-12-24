@@ -184,6 +184,23 @@ public static class Input
     public static float MouseWheelDeltaX => Current.MouseWheelDeltaX;
 
     /// <summary>
+    /// The number of fingers on the screen, including any that lifted this frame. The first finger also moves the
+    /// mouse and holds its left button, so single touch works without reading touches. See <see cref="IsMouseFromTouch"/>.
+    /// </summary>
+    public static int TouchCount => Current.TouchCount;
+
+    /// <summary>Returns a finger on the screen, as of this frame.</summary>
+    /// <param name="index">From 0 to <see cref="TouchCount"/> - 1. A finger's index can change, its <see cref="Touch.Id"/> does not.</param>
+    /// <returns>The touch, or a default one when the index is out of range.</returns>
+    public static Touch GetTouch(int index) => Current.GetTouch(index);
+
+    /// <summary>
+    /// Whether the mouse is following the first finger on a touch screen rather than a real mouse. Stays <c>true</c>
+    /// after the finger lifts, until a mouse is used.
+    /// </summary>
+    public static bool IsMouseFromTouch => Current.IsMouseFromTouch;
+
+    /// <summary>
     /// Removes and returns the next character typed this frame, or <c>null</c> once none are left. Each
     /// character is returned only once, so if more than one consumer reads this they will each miss
     /// characters; prefer <see cref="InputString"/> for text input. Characters not read by the end of the frame

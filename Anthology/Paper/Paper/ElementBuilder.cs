@@ -836,6 +836,35 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     public ElementBuilder OnHeld<T>(T capturedValue, Action<T, ClickEvent> handler) =>
         OnHeld(StateHandler<T, ClickEvent>.Rent(_paper, capturedValue, handler));
 
+    /// <summary>
+    /// Sets a callback that runs once the element has been pressed and held still for <see cref="Paper.LongPressTime"/>.
+    /// Letting go afterwards does not click it. Without one, a finger held on an element with a right click handler right
+    /// clicks it.
+    /// </summary>
+    public ElementBuilder OnLongPress(Action<ClickEvent> handler)
+    {
+        Handle.Data.OnLongPress += handler;
+        return this;
+    }
+
+    /// <summary>Sets a callback that runs once the element has been pressed and held still, with a captured value.</summary>
+    public ElementBuilder OnLongPress<T>(T capturedValue, Action<T, ClickEvent> handler) =>
+        OnLongPress(StateHandler<T, ClickEvent>.Rent(_paper, capturedValue, handler));
+
+    /// <summary>
+    /// Sets a callback that runs while two fingers pan, pinch and turn on the element or its children. What the fingers
+    /// pressed lets go when the gesture starts.
+    /// </summary>
+    public ElementBuilder OnGesture(Action<GestureEvent> handler)
+    {
+        Handle.Data.OnGesture += handler;
+        return this;
+    }
+
+    /// <summary>Sets a callback that runs while two fingers pan, pinch and turn on the element, with a captured value.</summary>
+    public ElementBuilder OnGesture<T>(T capturedValue, Action<T, GestureEvent> handler) =>
+        OnGesture(StateHandler<T, GestureEvent>.Rent(_paper, capturedValue, handler));
+
     /// <summary>Sets a callback that runs when the element is clicked.</summary>
     public ElementBuilder OnClick(Action<ClickEvent> handler)
     {

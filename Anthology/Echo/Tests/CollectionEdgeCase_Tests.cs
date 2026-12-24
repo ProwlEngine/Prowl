@@ -73,6 +73,54 @@ public class CollectionEdgeCase_Tests
         Assert.Contains("HELLO", Roundtrip(s));
     }
 
+    // Stands in for Native AOT, where reading a comparer throws when no code was generated for the getter.
+    private class UnreadableComparerDictionary<TKey, TValue> : Dictionary<TKey, TValue> where TKey : notnull
+    {
+        public new IEqualityComparer<TKey> Comparer => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void Dictionary_UnreadableComparer_KeepsEntriesAndReportsIt()
+    {
+        var d = new UnreadableComparerDictionary<string, int> { ["a"] = 1, ["b"] = 2 };
+        var ctx = new SerializationContext();
+
+        var echo = Serializer.Serialize(d, ctx);
+        var back = Serializer.Deserialize<UnreadableComparerDictionary<string, int>>(echo)!;
+
+        Assert.Equal(2, back.Count);
+        Assert.Equal(1, back["a"]);
+        Assert.Equal(2, back["b"]);
+        Assert.Same(d, Assert.Single(ctx.Errors).Target);
+    }
+
+    public class KeyComparer : IEqualityComparer<int>
+    {
+        public bool Equals(int a, int b) => a % 10 == b % 10;
+        public int GetHashCode(int value) => value % 10;
+    }
+
+    [Fact]
+    public void ValueTypeKey_CustomComparer_Preserved()
+    {
+        Assert.True(Roundtrip(new Dictionary<int, int>(new KeyComparer()) { [1] = 1 }).ContainsKey(11));
+        Assert.Contains(11, Roundtrip(new HashSet<int>(new KeyComparer()) { 1 }));
+    }
+
+    [Fact]
+    public void DefaultComparer_IsNotWritten()
+    {
+        object[] collections =
+        [
+            new Dictionary<string, int> { ["a"] = 1 }, new Dictionary<Key, int> { [Key.X] = 1 }, new Dictionary<string, int>(),
+            new SortedDictionary<string, int> { ["a"] = 1 }, new SortedDictionary<int, int> { [1] = 1 },
+            new HashSet<string> { "a" }, new HashSet<Key> { Key.X },
+        ];
+
+        foreach (object collection in collections)
+            Assert.False(Serializer.Serialize(collection.GetType(), collection).Contains("$comparer"), collection.GetType().ToString());
+    }
+
     [Fact]
     public void Stack_PreservesOrder()
     {

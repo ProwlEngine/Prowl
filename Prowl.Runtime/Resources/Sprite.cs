@@ -32,7 +32,7 @@ public enum SpriteAlignment
 /// in top-left display space is responsible for converting.
 /// </summary>
 [FixedEchoStructure]
-public struct SpriteRect
+public struct SpriteRect : ISerializable
 {
     public int X;
     public int Y;
@@ -51,6 +51,29 @@ public struct SpriteRect
     public readonly int MaxY => Y + Height;
 
     public override readonly string ToString() => $"({X}, {Y}, {Width}, {Height})";
+
+    // Echo's own reading and writing of a fixed structure orders the fields by metadata token, which Native AOT
+    // does not have. Saved sprites depend on this order.
+    public readonly void Serialize(ref EchoObject value, SerializationContext ctx)
+    {
+        value = EchoObject.NewList();
+        value.ListAdd(new EchoObject(X));
+        value.ListAdd(new EchoObject(Y));
+        value.ListAdd(new EchoObject(Width));
+        value.ListAdd(new EchoObject(Height));
+    }
+
+    public void Deserialize(EchoObject value, SerializationContext ctx)
+    {
+        List<EchoObject> values = value.List;
+        if (values.Count != 4)
+            throw new InvalidOperationException($"Expected 4 values for a sprite rect but got {values.Count}.");
+
+        X = values[0].IntValue;
+        Y = values[1].IntValue;
+        Width = values[2].IntValue;
+        Height = values[3].IntValue;
+    }
 }
 
 /// <summary>

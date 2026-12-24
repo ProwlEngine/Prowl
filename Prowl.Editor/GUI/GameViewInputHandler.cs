@@ -88,10 +88,13 @@ public class GameViewInputHandler : IInputHandler
     private static Int2 ToViewport(Int2 windowPos)
     {
         if (!TryGetViewport(out GameViewport vp)) return windowPos;
-        float x = (windowPos.X - vp.DisplayOrigin.X) * (vp.RenderSize.X / vp.DisplaySize.X);
-        float y = (windowPos.Y - vp.DisplayOrigin.Y) * (vp.RenderSize.Y / vp.DisplaySize.Y);
-        return new Int2((int)MathF.Round(x), (int)MathF.Round(y));
+        Float2 mapped = ToViewport(new Float2(windowPos.X, windowPos.Y), vp);
+        return new Int2((int)MathF.Round(mapped.X), (int)MathF.Round(mapped.Y));
     }
+
+    private static Float2 ToViewport(Float2 windowPos, in GameViewport vp) => new(
+        (windowPos.X - vp.DisplayOrigin.X) * (vp.RenderSize.X / vp.DisplaySize.X),
+        (windowPos.Y - vp.DisplayOrigin.Y) * (vp.RenderSize.Y / vp.DisplaySize.Y));
 
     // Inverse of ToViewport, so warping the cursor takes coordinates in the same space reads report.
     private static Int2 FromViewport(Int2 viewportPos)
@@ -155,6 +158,58 @@ public class GameViewInputHandler : IInputHandler
     public bool GetMouseButton(int button) => (!ShouldFilter && _real.GetMouseButton(button)) || SimulatedInput.GetMouseButton(button);
     public bool GetMouseButtonDown(int button) => (!ShouldFilter && _real.GetMouseButtonDown(button)) || SimulatedInput.GetMouseButtonDown(button);
     public bool GetMouseButtonUp(int button) => (!ShouldFilter && _real.GetMouseButtonUp(button)) || SimulatedInput.GetMouseButtonUp(button);
+
+    // The Game View only counts as hovered a few frames after a finger lands on it, as there is no hover before a touch.
+    // Until then the finger waits here.
+    private const int MaxTouchWait = 4;
+    private record struct WaitingTouch(Touch Touch, int Frames);
+    private readonly List<WaitingTouch> _waitingTouches = [];
+    private readonly TouchStates _gameTouches = new();
+
+    // Called each frame from BeginGui, after the window samples input.
+    internal void UpdateTouches()
+    {
+        for (int i = 0; i < _real.TouchCount; i++)
+        {
+            Touch touch = _real.GetTouch(i);
+            if (touch.Phase == TouchPhase.Began) _waitingTouches.Add(new WaitingTouch(touch, 0));
+            else if (touch.Phase == TouchPhase.Ended) _gameTouches.Up(touch.Id, touch.Position);
+            else _gameTouches.Move(touch.Id, touch.Position);
+        }
+
+        for (int i = _waitingTouches.Count - 1; i >= 0; i--)
+        {
+            (Touch touch, int frames) = _waitingTouches[i];
+            for (int real = 0; real < _real.TouchCount; real++)
+                if (_real.GetTouch(real).Id == touch.Id) touch = _real.GetTouch(real);
+
+            if (IsGameViewFocused)
+            {
+                _gameTouches.Down(touch.Id, touch.StartPosition);
+                if (touch.Phase == TouchPhase.Ended) _gameTouches.Up(touch.Id, touch.Position);
+                _waitingTouches.RemoveAt(i);
+            }
+            else if (frames >= MaxTouchWait) _waitingTouches.RemoveAt(i);
+            else _waitingTouches[i] = new WaitingTouch(touch, frames + 1);
+        }
+
+        _gameTouches.Update();
+    }
+
+    // Gameplay sees the fingers that landed on the game view, wherever they go after, in its own space.
+    public int TouchCount => Runtime.Application.IsGameplayExecuting ? _gameTouches.Count : _real.TouchCount;
+    public Touch GetTouch(int index)
+    {
+        Touch touch = Runtime.Application.IsGameplayExecuting ? _gameTouches[index] : _real.GetTouch(index);
+        if (!TryGetViewport(out GameViewport vp)) return touch;
+        return touch with
+        {
+            Position = ToViewport(touch.Position, vp),
+            PreviousPosition = ToViewport(touch.PreviousPosition, vp),
+            StartPosition = ToViewport(touch.StartPosition, vp),
+        };
+    }
+    public bool IsMouseFromTouch => _real.IsMouseFromTouch && SimulatedPointer == null;
 
     public void ApplyCursorState(bool visible, CursorLockMode mode)
     {

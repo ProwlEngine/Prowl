@@ -22,9 +22,10 @@ public abstract class DecoderBase : IImageDecoder
     /// <summary>
     /// Reads the container header. Implementations must treat every field as hostile: bounds
     /// check before indexing, reject impossible geometry, and never loop on a value the file
-    /// controls without a hard cap.
+    /// controls without a hard cap. The options are those of the decode the header is read for,
+    /// or <see cref="DecodeOptions.Default"/> when only identifying.
     /// </summary>
-    protected abstract bool ParseHeader(ReadOnlySpan<byte> data, out ImageInfo? info, out ApertureError error);
+    protected abstract bool ParseHeader(ReadOnlySpan<byte> data, DecodeOptions options, out ImageInfo? info, out ApertureError error);
 
     /// <summary>
     /// Decodes pixels. The base implementation reports <see cref="ApertureError.NotImplemented"/>;
@@ -39,7 +40,12 @@ public abstract class DecoderBase : IImageDecoder
     }
 
     /// <inheritdoc />
-    public bool TryIdentify(ReadOnlySpan<byte> data, out ImageInfo? info, out ApertureError error)
+    public bool TryIdentify(ReadOnlySpan<byte> data, out ImageInfo? info, out ApertureError error) =>
+        TryIdentify(data, DecodeOptions.Default, out info, out error);
+
+    /// <summary>Reads the header under the given options.</summary>
+    private bool TryIdentify(ReadOnlySpan<byte> data, DecodeOptions options, out ImageInfo? info,
+                             out ApertureError error)
     {
         info = null;
         error = ApertureError.None;
@@ -49,7 +55,7 @@ public abstract class DecoderBase : IImageDecoder
             return false;
         }
 
-        if (!ParseHeader(data, out info, out error))
+        if (!ParseHeader(data, options, out info, out error))
         {
             info = null;
             if (error == ApertureError.None)
@@ -66,7 +72,7 @@ public abstract class DecoderBase : IImageDecoder
         ArgumentNullException.ThrowIfNull(options);
         image = null;
 
-        if (!TryIdentify(data, out ImageInfo? info, out error))
+        if (!TryIdentify(data, options, out ImageInfo? info, out error))
             return false;
 
         if (!options.IsWithinLimits(info!.Width, info.Height, Math.Max(1, info.PreferredPixelFormat.BytesPerPixel()), out error))

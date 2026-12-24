@@ -30,6 +30,7 @@ namespace Prowl.Editor.Test;
 public class BuildSystemProjectTests : EditorTestHarness
 {
     private readonly string _previousTarget;
+    private readonly bool _previousAot;
 
     public BuildSystemProjectTests()
     {
@@ -37,16 +38,18 @@ public class BuildSystemProjectTests : EditorTestHarness
         EditorRegistries.OnProjectOpened();
 
         _previousTarget = Profile().SelectedTargetId;
+        _previousAot = Profile().PublishAot;
     }
 
     /// <summary>
-    /// Build profiles are shared editor state that survives a project being reopened, so a test picking
-    /// a target has to put it back. Leaving Linux selected makes every later build in the run produce a
+    /// Build profiles are shared editor state that survives a project being reopened, so a test changing
+    /// one has to put it back. Leaving Linux selected makes every later build in the run produce a
     /// Linux player and fail on the executable name.
     /// </summary>
     public override void Dispose()
     {
         Profile().SelectedTargetId = _previousTarget;
+        Profile().PublishAot = _previousAot;
         base.Dispose();
     }
 
@@ -735,10 +738,12 @@ public class BuildSystemProjectTests : EditorTestHarness
                 public Texture2D? MyTexture;
                 public List<int> Numbers = new();
                 public Dictionary<string, float> Named = new();
+                public MinMaxCurve Size = new();
+                public Prowl.PaperUI.BoxShadow Shadow = default;
 
                 public override void Start()
                 {
-                    System.Console.WriteLine($"PROWL_AOT|tex={MyTexture.IsValid()}|width={(MyTexture.IsValid() ? MyTexture.Width : 0)}|numbers={string.Join(",", Numbers)}|named={(Named.TryGetValue("a", out float a) ? a : -1)}");
+                    System.Console.WriteLine($"PROWL_AOT|tex={MyTexture.IsValid()}|width={(MyTexture.IsValid() ? MyTexture.Width : 0)}|numbers={string.Join(",", Numbers)}|named={(Named.TryGetValue("a", out float a) ? a : -1)}|curve={Size.Curve?.Count ?? -1}|blur={Shadow.Blur}");
                 }
             }
             """);
@@ -755,6 +760,8 @@ public class BuildSystemProjectTests : EditorTestHarness
         compType.GetField("MyTexture")!.SetValue(comp, AssetDatabase.Get<Texture2D>(texGuid));
         compType.GetField("Numbers")!.SetValue(comp, new List<int> { 1, 2, 3 });
         compType.GetField("Named")!.SetValue(comp, new Dictionary<string, float> { ["a"] = 2.5f });
+        compType.GetField("Size")!.SetValue(comp, new MinMaxCurve(new Prowl.Vector.AnimationCurve([new(0f, 0f), new(0.5f, 1f), new(1f, 0f)])));
+        compType.GetField("Shadow")!.SetValue(comp, new Prowl.PaperUI.BoxShadow(0f, 0f, 12f, 0f, default));
         scene.Add(go);
         Guid sceneGuid = CreateSceneAsset(scene, "Main.scene");
 
@@ -779,12 +786,84 @@ public class BuildSystemProjectTests : EditorTestHarness
                 "A NativeAOT build did not ship the .NET runtime's license notices.");
 
             string stdout = RunPlayerHeadless(result.OutputPath, frames: 5);
-            Assert.Contains($"PROWL_AOT|tex=True|width={TexSize}|numbers=1,2,3|named=2.5", stdout);
+            TestContext.Current.TestOutputHelper?.WriteLine(stdout);
+            Assert.Contains($"PROWL_AOT|tex=True|width={TexSize}|numbers=1,2,3|named=2.5|curve=3|blur=12", stdout);
         }
         finally
         {
             profile.PublishAot = wasAot;
             try { if (Directory.Exists(buildOut)) Directory.Delete(buildOut, true); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// A NativeAOT build keeps a plugin's components and data classes whole, though no game code creates them.
+    /// </summary>
+    [Fact]
+    public void NativeAotBuild_LoadsSavedTypesFromAPlugin()
+    {
+        // The plugin is compiled as a script assembly, which can use the engine, then its scripts are removed.
+        WriteAssemblyDefinition("Source", new AssemblyDefinition { Name = "Acme.Saved" });
+        WriteScript("Source/Saved.cs", """
+            using Prowl.Runtime;
+
+            namespace Acme;
+
+            public class SavedData { public int Value; }
+
+            public class SavedComponent : Component
+            {
+                public int Value;
+
+                public override void Start() => System.Console.WriteLine($"PROWL_AOT_PLUGIN|component={Value}");
+            }
+            """);
+        ScriptCompiler.CompileResult library = ScriptCompiler.CompileAll(Project);
+        Assert.True(library.Success, $"Plugin compile failed:\n{library.Errors}\n{library.Output}");
+        CopyIntoAssets(Path.Combine(Project.ScriptAssemblyPath, "Acme.Saved.dll"), Path.Combine("Plugins", "Acme.Saved.dll"));
+        // The AOT compiler finds an assembly by its file name, so this one cannot be kept whole and must not fail the build.
+        CopyIntoAssets(CompileLibrary("Acme.Inside", "public class Inside { }"), Path.Combine("Plugins", "Renamed.dll"));
+        Directory.Delete(AssetAbsolutePath("Source"), true);
+
+        // Declares the data class and never creates one, so nothing but the plugin being kept whole keeps its constructor.
+        WriteScript("PluginDataUser.cs", """
+            using Prowl.Runtime;
+
+            public class PluginDataUser : Component
+            {
+                public Acme.SavedData? Data;
+
+                public override void Start() => System.Console.WriteLine($"PROWL_AOT_PLUGIN|data={Data?.Value ?? -1}");
+            }
+            """);
+        // In the default context so the game assembly finds it, and from memory so the file is not held open.
+        Assembly plugin = System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(File.ReadAllBytes(AssetAbsolutePath("Plugins/Acme.Saved.dll"))));
+        Type userType = CompileGameAssembly().GetType("PluginDataUser")!;
+
+        object data = Activator.CreateInstance(plugin.GetType("Acme.SavedData")!)!;
+        data.GetType().GetField("Value")!.SetValue(data, 7);
+
+        var scene = new Scene(SceneMode.Edit);
+        var go = new GameObject("Plugin");
+        userType.GetField("Data")!.SetValue(go.AddComponent(userType), data);
+        Type componentType = plugin.GetType("Acme.SavedComponent")!;
+        componentType.GetField("Value")!.SetValue(go.AddComponent(componentType), 5);
+        scene.Add(go);
+        Guid sceneGuid = CreateSceneAsset(scene, "Main.scene");
+
+        Profile().PublishAot = true;
+        string? output = null;
+        try
+        {
+            output = RunBuild(sceneGuid);
+            string stdout = RunPlayerHeadless(output, frames: 5);
+            TestContext.Current.TestOutputHelper?.WriteLine(stdout);
+            Assert.Contains("PROWL_AOT_PLUGIN|data=7", stdout);
+            Assert.Contains("PROWL_AOT_PLUGIN|component=5", stdout);
+        }
+        finally
+        {
+            if (output != null) TryDeleteDir(output);
         }
     }
 
@@ -1015,6 +1094,24 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         Assert.DoesNotContain("ApplicationIcon", csproj);
         Assert.DoesNotContain("prowl-icon.rgba", csproj);
+    }
+
+    [Fact]
+    public void NativeAotPlayerProject_KeepsAPluginWholeUnlessItsSettingIsOff()
+    {
+        CopyIntoAssets(CompileLibrary("Acme.Kept", "public class Kept { }"), Path.Combine("Plugins", "Acme.Kept.dll"));
+        CopyIntoAssets(CompileLibrary("Acme.Trimmed", "public class Trimmed { }"), Path.Combine("Plugins", "Acme.Trimmed.dll"));
+        EchoObject settings = new PluginImporter().DefaultSettings()!;
+        settings[PluginInfo.Keys.KeepWholeInNativeAot] = new EchoObject(false);
+        MetaFile.Write(MetaFile.GetMetaPath(AssetAbsolutePath("Plugins/Acme.Trimmed.dll")), MetaFile.CreateNew("PluginImporter", 1, settings));
+
+        Profile().PublishAot = true;
+        string csproj = PlayerCsprojFor(BuiltInTargets.WindowsX64);
+
+        Assert.Contains("<TrimmerRootAssembly Include=\"Acme.Kept\" />", csproj);
+        Assert.DoesNotContain("<TrimmerRootAssembly Include=\"Acme.Trimmed\" />", csproj);
+        // Game code can still use it.
+        Assert.Contains("<Reference Include=\"Acme.Trimmed\">", csproj);
     }
 
     [Fact]

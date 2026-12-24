@@ -465,7 +465,12 @@ public abstract class Game
         return new Float2(p.X * csFbWin / cs, p.Y * csFbWin / cs);
     }
 
-    private void UpdatePaperInput() => PaperInputBridge.Pump(_paper, GetPaperMousePosition());
+    private void UpdatePaperInput()
+    {
+        // Paper's canvas covers the whole window, whatever scale it is drawn at.
+        float touchScale = _paper.Width / Math.Max(1, Window.Size.X);
+        PaperInputBridge.Pump(_paper, GetPaperMousePosition(), true, touchScale);
+    }
 
 
     /// <summary>Closes the window. In the editor this closes the editor itself, so gameplay code uses <see cref="Application.Quit"/>.</summary>

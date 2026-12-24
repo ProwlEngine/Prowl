@@ -24,7 +24,7 @@ internal sealed class HashSetFormat : ISerializationFormat
             tags.Add(Serializer.Serialize(elementType, item, context));
 
         EchoObject body = CollectionReferences.WrapListBody(new EchoObject(tags), id);
-        EchoObject? comparerTag = ComparerSupport.Serialize(ComparerSupport.GetComparer(value), elementType, context);
+        EchoObject? comparerTag = ComparerSupport.Serialize(value, elementType, context);
         if (comparerTag != null) body["$comparer"] = comparerTag;
         return body;
     }

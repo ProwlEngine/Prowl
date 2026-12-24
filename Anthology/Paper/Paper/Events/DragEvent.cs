@@ -32,6 +32,11 @@ public class DragEvent : ElementEvent
     /// <summary> The distance since the drag started in screen pixels, whatever the element is transformed by. </summary>
     public Float2 ScreenTotalDelta => _totalScreen;
 
+    /// <summary> How fast the pointer has been moving lately, in the element's layout space per second. When the drag ends, the speed it was let go at. </summary>
+    public Float2 Velocity => ToLocalVector(ScreenVelocity);
+    /// <summary> How fast the pointer has been moving lately, in screen pixels per second. </summary>
+    public Float2 ScreenVelocity { get; init; }
+
     /// <summary> Gets the phase of the drag operation (Start, Dragging, or End) that this event represents. </summary>
     public DragPhase Phase { get; }
 

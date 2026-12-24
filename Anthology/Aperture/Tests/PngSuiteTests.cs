@@ -50,6 +50,33 @@ public class PngSuiteTests
     }
 
     [Theory]
+    [InlineData(29)]    // the header chunk's checksum
+    [InlineData(-4)]    // the end chunk's checksum
+    public void WrongChecksum_IsRefusedUnlessValidationIsOff(int offset)
+    {
+        byte[] data = File.ReadAllBytes(TestFiles.PngSuite("basn2c08.png"));
+        using Image expected = Image.Load(data);
+        data[offset < 0 ? data.Length + offset : offset] ^= 0xFF;
+
+        Assert.False(Image.TryLoad(data, null, out Image? refused, out ApertureError error));
+        Assert.Null(refused);
+        Assert.Equal(ApertureError.ChecksumMismatch, error);
+
+        using Image actual = Image.Load(data, new DecodeOptions { ValidateChecksums = false });
+        Assert.True(expected.Pixels.SequenceEqual(actual.Pixels));
+    }
+
+    [Fact]
+    public void Identify_WrongHeaderChecksum_IsRefused()
+    {
+        byte[] data = File.ReadAllBytes(TestFiles.PngSuite("basn2c08.png"));
+        data[29] ^= 0xFF;
+
+        Assert.False(Image.TryIdentify(data, out _, out ApertureError error));
+        Assert.Equal(ApertureError.ChecksumMismatch, error);
+    }
+
+    [Theory]
     [MemberData(nameof(InterlacedPairs))]
     public void InterlacedFile_MatchesItsNonInterlacedTwin(string file)
     {

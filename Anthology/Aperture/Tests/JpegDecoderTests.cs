@@ -91,6 +91,48 @@ public class JpegDecoderTests
     }
 
     [Theory]
+    [InlineData(ExifOrientation.TopLeft)]
+    [InlineData(ExifOrientation.TopRight)]
+    [InlineData(ExifOrientation.BottomRight)]
+    [InlineData(ExifOrientation.BottomLeft)]
+    [InlineData(ExifOrientation.LeftTop)]
+    [InlineData(ExifOrientation.RightTop)]
+    [InlineData(ExifOrientation.RightBottom)]
+    [InlineData(ExifOrientation.LeftBottom)]
+    public void Load_BottomFirst_ReversesTheRowsOfTheTurnedPicture(ExifOrientation orientation)
+    {
+        byte[] data = WithOrientation(File.ReadAllBytes(TestFiles.Ijg("testorig.jpg")), orientation);
+        using Image top = Image.Load(data, new DecodeOptions { ApplyExifOrientation = true });
+        using Image bottom = Image.Load(data, new DecodeOptions { ApplyExifOrientation = true, RowOrder = RowOrder.BottomFirst });
+
+        bool swapsAxes = orientation >= ExifOrientation.LeftTop;
+        Assert.Equal(orientation, top.Info.Orientation);
+        Assert.Equal(swapsAxes ? Height : Width, top.Width);
+        Assert.Equal(top.Width, bottom.Width);
+        Assert.Equal(top.Height, bottom.Height);
+        Assert.Equal(RowOrder.BottomFirst, bottom.RootFrame.RowOrder);
+
+        for (int y = 0; y < top.Height; y++)
+            Assert.True(top.RootFrame.GetRow(y).SequenceEqual(bottom.RootFrame.GetRow(top.Height - 1 - y)));
+    }
+
+    /// <summary>Adds an Exif block holding nothing but an orientation, straight after the start marker.</summary>
+    private static byte[] WithOrientation(byte[] jpeg, ExifOrientation orientation)
+    {
+        byte[] exif =
+        [
+            0xFF, 0xE1, 0, 34,                              // APP1 and its length
+            .. "Exif\0\0"u8,
+            .. "II"u8, 42, 0, 8, 0, 0, 0,                   // little endian TIFF, directory at 8
+            1, 0,                                           // one entry
+            0x12, 0x01, 3, 0, 1, 0, 0, 0, (byte)orientation, 0, 0, 0,
+            0, 0, 0, 0,                                     // no further directory
+        ];
+
+        return [.. jpeg[..2], .. exif, .. jpeg[2..]];
+    }
+
+    [Theory]
     [InlineData("testorig.jpg")]
     [InlineData("testprog.jpg")]
     public void Load_Truncated_FailsUnlessAllowed(string file)

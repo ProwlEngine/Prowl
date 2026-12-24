@@ -573,7 +573,11 @@ public partial class EditorApplication : Game
     public override void BeginGui(Paper paper)
     {
         ShortcutManager.BeginFrame();
-        (Input.Current as GameViewInputHandler)?.UpdateSuppressedKeys();
+        if (Input.Current is GameViewInputHandler gameInput)
+        {
+            gameInput.UpdateSuppressedKeys();
+            gameInput.UpdateTouches();
+        }
 
         // Flush undo system FIRST Paper callbacks fired in the previous frame's EndFrame(),
         // so mutations from OnValueChanged are now visible. FlushFrame compares the Snapshot

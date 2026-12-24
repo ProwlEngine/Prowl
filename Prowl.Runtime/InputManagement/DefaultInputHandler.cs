@@ -103,6 +103,14 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
 
     private readonly PressStates<KeyCode> _keys = new();
     private readonly PressStates<MouseButton> _buttons = new();
+    private readonly TouchStates _touches = new();
+
+    // The id SDL gives mouse events it makes from a finger, and the touch device it gives finger events made from a mouse.
+    private const uint TouchMouseId = uint.MaxValue;
+    private const long MouseTouchId = -1;
+
+    // Whether the last mouse event came from a finger, and the same as of the last sample.
+    private bool _mouseEventsFromTouch, _mouseFromTouch;
 
     private Queue<char> _pressedChars = new();
 
@@ -140,11 +148,13 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
 
     /// <summary>
     /// Takes the input SDL reports only through events, as they are pumped: precise wheel movement, which Silk rounds
-    /// to whole notches, and each key and button press, which may be released again before the next sample.
+    /// to whole notches, fingers on a touch screen, and each key, mouse and gamepad button press, which may be released again before the next sample.
     /// </summary>
     /// <param name="sdlEvent">The event SDL is pushing.</param>
     internal void HandleEvent(Event* sdlEvent)
     {
+        NoteMouseSource(sdlEvent);
+
         if (sdlEvent->Type == (uint)EventType.Mousewheel && sdlEvent->Wheel.WindowID == _windowId)
         {
             // SDL's X is positive to the right, but ours is positive to the left. That's GLFW's convention, which the
@@ -162,6 +172,40 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
                 if (ToSdlButton(button) == sdlEvent->Button.Button)
                     _buttons.AddPress(button);
         }
+        else if (sdlEvent->Type is (uint)EventType.Fingerdown or (uint)EventType.Fingermotion or (uint)EventType.Fingerup)
+        {
+            HandleFinger((EventType)sdlEvent->Type, sdlEvent->Tfinger);
+        }
+        else if (sdlEvent->Type == (uint)EventType.Controllerbuttondown)
+        {
+            _gamepads.AddPress(sdlEvent->Cbutton.Which, (GameControllerButton)sdlEvent->Cbutton.Button);
+        }
+    }
+
+    private void NoteMouseSource(Event* sdlEvent)
+    {
+        uint? source = (EventType)sdlEvent->Type switch
+        {
+            EventType.Mousemotion => sdlEvent->Motion.Which,
+            EventType.Mousebuttondown or EventType.Mousebuttonup => sdlEvent->Button.Which,
+            _ => null,
+        };
+        if (source is { } which) _mouseEventsFromTouch = which == TouchMouseId;
+    }
+
+    private void HandleFinger(EventType type, TouchFingerEvent finger)
+    {
+        // Trackpads report fingers too, but by where they are on the pad rather than the screen.
+        if (finger.WindowID != _windowId || finger.TouchId == MouseTouchId
+            || _sdl.GetTouchDeviceType(finger.TouchId) != TouchDeviceType.Direct) return;
+
+        int width = 0, height = 0;
+        _sdl.GetWindowSize(_window, &width, &height);
+        var position = new Float2(finger.X * width, finger.Y * height);
+
+        if (type == EventType.Fingerdown) _touches.Down(finger.FingerId, position);
+        else if (type == EventType.Fingerup) _touches.Up(finger.FingerId, position);
+        else _touches.Move(finger.FingerId, position);
     }
 
     /// <summary>
@@ -254,6 +298,8 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
                 OnMouseEvent?.Invoke(button, MousePosition.X, MousePosition.Y, _buttons.IsHeld(button), false);
         }
 
+        _touches.Update();
+        _mouseFromTouch = _mouseEventsFromTouch;
         _gamepads.Update();
     }
 
@@ -358,6 +404,12 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
     public bool GetMouseButtonDown(int button) => _buttons.IsDown((MouseButton)button);
 
     public bool GetMouseButtonUp(int button) => _buttons.IsUp((MouseButton)button);
+
+    public int TouchCount => _touches.Count;
+
+    public Touch GetTouch(int index) => _touches[index];
+
+    public bool IsMouseFromTouch => _mouseFromTouch;
 
     public void ApplyCursorState(bool visible, CursorLockMode mode)
     {
@@ -498,6 +550,13 @@ internal sealed class PressStates<T> where T : notnull
     {
         ref State state = ref CollectionsMarshal.GetValueRefOrAddDefault(_states, input, out _);
         state.PendingPresses = Math.Min(state.PendingPresses + 1, MaxPendingPresses);
+    }
+
+    /// <summary>Forgets presses that have not been through an <see cref="Update"/>.</summary>
+    public void DropPresses(T input)
+    {
+        if (_states.ContainsKey(input))
+            CollectionsMarshal.GetValueRefOrAddDefault(_states, input, out _).PendingPresses = 0;
     }
 
     /// <summary>Moves an input on to the next frame.</summary>

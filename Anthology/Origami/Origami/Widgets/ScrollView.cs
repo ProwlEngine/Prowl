@@ -195,6 +195,7 @@ public sealed class ScrollViewBuilder
 
                 // A tilting wheel or trackpad scrolls sideways directly. Shift+wheel, or the wheel on a
                 // horizontal only view, turns vertical scrolling sideways too.
+                TouchOf(outerHandle).Fling = Float2.Zero;
                 float dx = e.DeltaX * (_wheelStep != 0 ? _wheelStep : SystemInformation.WheelDeltaPixelMultiplier.X);
                 float dy = e.Delta * (_wheelStep != 0 ? _wheelStep : SystemInformation.WheelDeltaPixelMultiplier.Y);
                 if (shift || !_vertical) { dx += dy; dy = 0f; }
@@ -220,32 +221,34 @@ public sealed class ScrollViewBuilder
             })
             // A touch or ray pointer scrolls by dragging the content itself. Drags bubble up from whatever the press
             // landed on, and a press that became a drag no longer clicks, so a tap still presses a button inside.
+            .OnPress(e =>
+            {
+                if (outerHandle.IsValid) TouchOf(outerHandle).Fling = Float2.Zero;
+            })
             .OnDragStart(e =>
             {
-                if (!outerHandle.IsValid || _paper.PointerKind == PaperPointerKind.Mouse) return;
+                if (!outerHandle.IsValid || _paper.PointerKind == PaperPointerKind.Mouse && _paper.CurrentTouchId == null) return;
                 if (_paper.GetElementStorage(outerHandle, "barDrag", 0f) > 0.5f) return;
-                _paper.SetElementStorage(outerHandle, "contentDrag", 1f);
+                ContentTouch touch = TouchOf(outerHandle);
+                if (touch.Dragging) return;
+                touch.Dragging = true;
+                touch.Finger = _paper.CurrentTouchId;
             })
             .OnDragging(e =>
             {
-                if (!outerHandle.IsValid || _paper.GetElementStorage(outerHandle, "contentDrag", 0f) < 0.5f) return;
-                if (_horizontal)
-                {
-                    float contentW = _paper.GetElementStorage(outerHandle, "contentW", _width);
-                    float scroll = _paper.GetElementStorage(outerHandle, "scrollX", 0f) - (float)e.ScreenDelta.X;
-                    _paper.SetElementStorage(outerHandle, "scrollX", Clamp(scroll, 0f, MathF.Max(0f, contentW - _width)));
-                }
-                if (_vertical)
-                {
-                    float contentH = _paper.GetElementStorage(outerHandle, "contentH", _height);
-                    float scroll = _paper.GetElementStorage(outerHandle, "scrollY", 0f) - (float)e.ScreenDelta.Y;
-                    _paper.SetElementStorage(outerHandle, "scrollY", Clamp(scroll, 0f, MathF.Max(0f, contentH - _height)));
-                }
+                if (!outerHandle.IsValid) return;
+                ContentTouch touch = TouchOf(outerHandle);
+                if (!touch.Dragging) return;
+                if (touch.Finger == _paper.CurrentTouchId) ScrollContent(outerHandle, e.ScreenDelta);
                 e.StopPropagation();
             })
             .OnDragEnd(e =>
             {
-                if (outerHandle.IsValid) _paper.SetElementStorage(outerHandle, "contentDrag", 0f);
+                if (!outerHandle.IsValid) return;
+                ContentTouch touch = TouchOf(outerHandle);
+                if (!touch.Dragging || touch.Finger != _paper.CurrentTouchId) return;
+                touch.Dragging = false;
+                touch.Fling = Float2.Length(e.ScreenVelocity) > MinFlingSpeed ? e.ScreenVelocity : Float2.Zero;
             });
 
         using (outer.Enter())
@@ -255,6 +258,7 @@ public sealed class ScrollViewBuilder
             // Apply pending programmatic scroll.
             if (pending.HasValue)
             {
+                TouchOf(outerHandle).Fling = Float2.Zero;
                 _paper.SetElementStorage(outerHandle, "scrollX", MathF.Max(0f, (float)pending.Value.X));
                 _paper.SetElementStorage(outerHandle, "scrollY", MathF.Max(0f, (float)pending.Value.Y));
             }
@@ -276,6 +280,8 @@ public sealed class ScrollViewBuilder
                 if (span.X < curY) _paper.SetElementStorage(outerHandle, "scrollY", MathF.Max(0f, (float)span.X));
                 else if (span.Y > curY + viewH) _paper.SetElementStorage(outerHandle, "scrollY", (float)span.Y - viewH);
             }
+
+            StepFling(outerHandle);
 
             float scrollX = _paper.GetElementStorage(outerHandle, "scrollX", 0f);
             float scrollY = _paper.GetElementStorage(outerHandle, "scrollY", 0f);
@@ -469,6 +475,60 @@ public sealed class ScrollViewBuilder
         thumb.OnDragEnd(e => _paper.SetElementStorage(capturedHandle, "barDrag", 0f));
     }
 
+    // Speeds in pixels per second, below which letting go does not throw the content and a throw has come to rest.
+    private const float MinFlingSpeed = 80f, RestSpeed = 12f;
+    // How quickly a throw slows down, per second.
+    private const float FlingFriction = 3f;
+
+    // The finger dragging the content, and the speed it was thrown at.
+    private sealed class ContentTouch
+    {
+        public bool Dragging;
+        public long? Finger; // Null for a pointer that is not a finger, such as a ray
+        public Float2 Fling;
+
+        public bool Flinging => Fling.X != 0f || Fling.Y != 0f;
+    }
+
+    private ContentTouch TouchOf(ElementHandle outerHandle)
+    {
+        ContentTouch? touch = _paper.GetElementStorage<ContentTouch?>(outerHandle, "contentTouch", null);
+        if (touch == null)
+        {
+            touch = new ContentTouch();
+            _paper.SetElementStorage(outerHandle, "contentTouch", touch);
+        }
+        return touch;
+    }
+
+    private void StepFling(ElementHandle outerHandle)
+    {
+        ContentTouch touch = TouchOf(outerHandle);
+        if (!touch.Flinging) return;
+
+        float kept = MathF.Exp(-FlingFriction * _paper.DeltaTime);
+        bool moved = ScrollContent(outerHandle, touch.Fling * ((1f - kept) / FlingFriction));
+        touch.Fling *= kept;
+        if (!moved || Float2.Length(touch.Fling) < RestSpeed) touch.Fling = Float2.Zero;
+    }
+
+    /// <summary>Moves the content by a screen distance, as far as it goes. Returns whether it moved.</summary>
+    private bool ScrollContent(ElementHandle outerHandle, Float2 delta)
+    {
+        bool movedX = _horizontal && ScrollAxis(outerHandle, "scrollX", "contentW", _width, delta.X);
+        bool movedY = _vertical && ScrollAxis(outerHandle, "scrollY", "contentH", _height, delta.Y);
+        return movedX || movedY;
+    }
+
+    private bool ScrollAxis(ElementHandle outerHandle, string scrollKey, string contentKey, float view, float delta)
+    {
+        float content = _paper.GetElementStorage(outerHandle, contentKey, view);
+        float previous = _paper.GetElementStorage(outerHandle, scrollKey, 0f);
+        float scroll = Clamp(previous - delta, 0f, MathF.Max(0f, content - view));
+        _paper.SetElementStorage(outerHandle, scrollKey, scroll);
+        return scroll != previous;
+    }
+
     // Kept in element storage as one object per axis and updated in place, so easing a scroll view
     // neither builds keys nor boxes floats every frame.
     private sealed class ScrollEase
@@ -481,14 +541,20 @@ public sealed class ScrollViewBuilder
         float duration = 0.33f * _paper.TransitionScale;
         if (!_smoothScroll || duration <= 0f) return target;
 
-        // Content held under a finger follows it exactly
-        if (_paper.GetElementStorage(outerHandle, "contentDrag", 0f) > 0.5f) duration = 0f;
-
         ScrollEase? ease = _paper.GetElementStorage<ScrollEase?>(outerHandle, key, null);
         if (ease == null)
         {
             ease = new ScrollEase { Target = target, Start = target, Time = duration, Value = target };
             _paper.SetElementStorage(outerHandle, key, ease);
+        }
+
+        // Content held or thrown by a finger follows it exactly
+        ContentTouch touch = TouchOf(outerHandle);
+        if (touch.Dragging || touch.Flinging)
+        {
+            ease.Target = ease.Start = ease.Value = target;
+            ease.Time = duration;
+            return target;
         }
 
         if (target != ease.Target)

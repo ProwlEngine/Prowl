@@ -47,7 +47,7 @@ internal sealed class DictionaryFormat : ISerializationFormat
         var compound = EchoObject.NewCompound();
         compound["entries"] = new EchoObject(entries);
 
-        EchoObject? comparerTag = ComparerSupport.Serialize(ComparerSupport.GetComparer(dict), keyType, context);
+        EchoObject? comparerTag = ComparerSupport.Serialize(dict, keyType, context);
         if (comparerTag != null) compound["$comparer"] = comparerTag;
 
         return CollectionReferences.WrapCompoundBody(compound, id);
