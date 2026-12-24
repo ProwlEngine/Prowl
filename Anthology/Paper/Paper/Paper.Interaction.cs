@@ -19,7 +19,7 @@ public partial class Paper
     /// <summary>
     /// Checks if an element is currently active (pressed).
     /// </summary>
-    public bool IsElementActive(int id) => _activeElementId == id || IsHookedToActiveParent(id);
+    public bool IsElementActive(int id) => IsPressed(id) || IsHookedToActiveParent(id);
 
     /// <summary>
     /// Checks if an element has input focus.
@@ -30,7 +30,7 @@ public partial class Paper
     /// Checks if an element is currently being dragged.
     /// </summary>
     public bool IsElementDragging(int id) =>
-        (_activeIsDragging && _activeElementId == id) || IsHookedToDraggingParent(id);
+        IsPressDragging(id) || IsHookedToDraggingParent(id);
 
     /// <summary>
     /// Checks if the current parent element is hovered.
@@ -38,7 +38,7 @@ public partial class Paper
     public bool IsParentHovered => IsElementHovered(CurrentParent.Data.ID);
 
     /// <summary> Whether the current parent element is active. </summary>
-    public bool IsParentActive => _activeElementId == CurrentParent.Data.ID;
+    public bool IsParentActive => IsPressed(CurrentParent.Data.ID);
 
     /// <summary>
     /// Checks if the current parent element has input focus.
@@ -135,7 +135,7 @@ public partial class Paper
             ElementHandle parent = current.GetParentHandle();
             if (!parent.IsValid) return false;
 
-            if (_activeElementId == parent.Data.ID)
+            if (IsPressed(parent.Data.ID))
                 return true;
 
             current = parent;
@@ -180,7 +180,7 @@ public partial class Paper
         ElementHandle parent = childElement.GetParentHandle();
         if (!parent.IsValid) return false;
 
-        return _activeIsDragging && _activeElementId == parent.Data.ID;
+        return IsPressDragging(parent.Data.ID);
     }
 
     #endregion
@@ -276,7 +276,7 @@ public partial class Paper
     }
 
     /// <summary> Indicates whether the UI currently has a hovered or active (pressed) element, and therefore wants to capture the pointer. The host can check this to decide whether to forward pointer events to the UI or handle them elsewhere. </summary>
-    public bool WantsCapturePointer => _theHoveredElementId != 0 || _activeElementId != 0;
+    public bool WantsCapturePointer => _theHoveredElementId != 0 || _activeElementId != 0 || AnyTouchPresses;
 
     /// <summary> When set to true, suppresses keyboard navigation (Tab/Shift+Tab) for the current frame. Automatically reset to false at the end of each frame. </summary>
     public bool SkipKeyboardNavigation = false;
@@ -325,8 +325,9 @@ public partial class Paper
             }
         }
 
-        // Process mouse button events
-        HandleMouseEvents();
+        // Process mouse button and touch events
+        HandlePress(PointerTouch);
+        HandleTouches();
 
         // Navigation requests and built-in navigation keys, then key events for the focused element
         HandleNavigation();
@@ -439,7 +440,7 @@ public partial class Paper
         if (data.OnClick != null || data.OnPress != null || data.OnRelease != null || data.OnDoubleClick != null ||
             data.OnRightClick != null || data.OnHeld != null || data.OnDragStart != null || data.OnDragging != null ||
             data.OnDragEnd != null || data.OnScroll != null || data.OnHover != null || data.OnEnter != null ||
-            data.OnLeave != null)
+            data.OnLeave != null || data.OnLongPress != null || data.OnGesture != null)
             return true;
 
         if (!string.IsNullOrEmpty(data.Paragraph) || data._renderCommands is { Count: > 0 } || data._foregroundRenderCommands is { Count: > 0 })
@@ -732,6 +733,8 @@ public partial class Paper
                     data.OnRightClick?.Invoke(click);
                 else if (click.Phase == ClickPhase.Held)
                     data.OnHeld?.Invoke(click);
+                else if (click.Phase == ClickPhase.LongPress)
+                    data.OnLongPress?.Invoke(click);
                 break;
             default:
                 // ElementEvent base (hover/enter/leave) - handled separately
@@ -845,166 +848,171 @@ public partial class Paper
     }
 
     /// <summary>
-    /// Handles mouse button events including clicks, drags, and releases.
+    /// Handles a press by the pointer or a finger, from going down through dragging to the click when it lets go.
     /// </summary>
-    private void HandleMouseEvents()
+    /// <param name="touch">The finger to handle, or null for the mouse.</param>
+    private void HandlePress(Touch? touch)
     {
-        bool leftMousePressed = IsPointerPressed(PaperMouseBtn.Left);
-        bool rightMousePressed = IsPointerPressed(PaperMouseBtn.Right);
-        bool leftMouseReleased = IsPointerReleased(PaperMouseBtn.Left);
-        bool rightMouseReleased = IsPointerReleased(PaperMouseBtn.Right);
+        _currentTouch = touch;
+        bool readsRight = touch == null || touch.IsPointer;
+        bool leftPressed = IsPointerPressed(PaperMouseBtn.Left);
+        bool rightPressed = readsRight && IsPointerPressed(PaperMouseBtn.Right);
+        bool leftReleased = IsPointerReleased(PaperMouseBtn.Left);
+        bool rightReleased = readsRight && IsPointerReleased(PaperMouseBtn.Right);
 
-        // Handle press
-        if (leftMousePressed || rightMousePressed)
+        if (leftPressed || rightPressed)
         {
             _navigationActive = false;
+            _velocity = default;
             if (_theHoveredElementId != 0)
             {
                 _activeElementId = _theHoveredElementId;
                 _dragStartPos = PointerPos;
                 _activeIsDragging = false;
+                _longPressed = false;
 
                 ElementHandle activeElement = FindElementByID(_activeElementId);
                 if (activeElement.IsValid)
                 {
-                    ref ElementData data = ref activeElement.Data;
+                    RaiseClick(activeElement, leftPressed ? PaperMouseBtn.Left : PaperMouseBtn.Right, ClickPhase.Press);
 
-                    var pressEvt = new ClickEvent(activeElement, data.LayoutRect, PointerPos, leftMousePressed ? PaperMouseBtn.Left : PaperMouseBtn.Right, ClickPhase.Press);
-                    data.OnPress?.Invoke(pressEvt);
-                    PropagateClickToHookedChildren(activeElement, ClickPhase.Press, pressEvt.Button);
-                    BubbleEventToParents(activeElement, pressEvt);
-
-                    if (data.IsFocusable)
+                    if (activeElement.Data.IsFocusable)
                         ChangeFocus(activeElement, FocusOrigin.Pointer);
                 }
             }
         }
-        // Handle release
-        else if (leftMouseReleased || rightMouseReleased)
+        else if (leftReleased || rightReleased)
         {
             if (_activeElementId != 0)
             {
                 ElementHandle activeElement = FindElementByID(_activeElementId);
-
                 if (activeElement.IsValid)
                 {
-                    ref ElementData data = ref activeElement.Data;
+                    // A click needs to let go of what it pressed without having dragged it
+                    bool clicks = _theHoveredElementId == _activeElementId && !_activeIsDragging && !_longPressed && touch is not { Canceled: true };
 
-                    // Handle drag end if element was being dragged
                     if (_activeIsDragging)
-                    {
-                        Float2 startPos = _dragStartPos;
-                        Float2 endPos = PointerPos;
-                        Float2 delta = endPos - startPos;
-
-                        var dragEndEvt = new DragEvent(activeElement, data.LayoutRect, PointerPos, startPos, PointerDelta, delta, DragPhase.End);
-                        data.OnDragEnd?.Invoke(dragEndEvt);
-                        PropagateDragToHookedChildren(activeElement, startPos, PointerDelta, delta, DragPhase.End);
-                        BubbleEventToParents(activeElement, dragEndEvt);
-                    }
-
-                    // If released over the same element that was pressed AND not dragging, it's a click
-                    if (leftMouseReleased && _theHoveredElementId == _activeElementId && !_activeIsDragging)
-                    {
-                        var clickEvt = new ClickEvent(activeElement, data.LayoutRect, PointerPos, PaperMouseBtn.Left, ClickPhase.Click);
-                        data.OnClick?.Invoke(clickEvt);
-                        PropagateClickToHookedChildren(activeElement, ClickPhase.Click, PaperMouseBtn.Left);
-                        BubbleEventToParents(activeElement, clickEvt);
-                    }
-
-                    // Release event
-                    var releaseEvt = new ClickEvent(activeElement, data.LayoutRect, PointerPos, leftMouseReleased ? PaperMouseBtn.Left : PaperMouseBtn.Right, ClickPhase.Release);
-                    data.OnRelease?.Invoke(releaseEvt);
-                    PropagateClickToHookedChildren(activeElement, ClickPhase.Release, releaseEvt.Button);
-                    BubbleEventToParents(activeElement, releaseEvt);
-
-                    // If released over the same element that was pressed AND not dragging, it's a right click
-                    if (rightMouseReleased && _theHoveredElementId == _activeElementId && !_activeIsDragging)
-                    {
-                        var rightClickEvt = new ClickEvent(activeElement, data.LayoutRect, PointerPos, PaperMouseBtn.Right, ClickPhase.RightClick);
-                        data.OnRightClick?.Invoke(rightClickEvt);
-                        PropagateClickToHookedChildren(activeElement, ClickPhase.RightClick, PaperMouseBtn.Right);
-                        BubbleEventToParents(activeElement, rightClickEvt);
-                    }
+                        RaiseDragEnd(activeElement);
+                    if (leftReleased && clicks)
+                        RaiseClick(activeElement, PaperMouseBtn.Left, ClickPhase.Click);
+                    RaiseClick(activeElement, leftReleased ? PaperMouseBtn.Left : PaperMouseBtn.Right, ClickPhase.Release);
+                    if (rightReleased && clicks)
+                        RaiseClick(activeElement, PaperMouseBtn.Right, ClickPhase.RightClick);
                 }
 
                 _activeElementId = 0;
                 _activeIsDragging = false;
             }
         }
-
-        // Handle double-click
-        if (IsPointerDoubleClick(PaperMouseBtn.Left))
+        else if (IsPointerDown(PaperMouseBtn.Left))
         {
-            if (_theHoveredElementId != 0)
-            {
-                ElementHandle hoveredElement = FindElementByID(_theHoveredElementId);
-                if (hoveredElement.IsValid)
-                {
-                    ref ElementData data = ref hoveredElement.Data;
-
-                    var dblClickEvt = new ClickEvent(hoveredElement, data.LayoutRect, PointerPos, PaperMouseBtn.Left, ClickPhase.DoubleClick);
-                    data.OnDoubleClick?.Invoke(dblClickEvt);
-                    PropagateClickToHookedChildren(hoveredElement, ClickPhase.DoubleClick, PaperMouseBtn.Left);
-                    BubbleEventToParents(hoveredElement, dblClickEvt);
-                }
-            }
+            _velocity.Add(PointerDelta, DeltaTime);
         }
 
-        // Handle held + dragging
+        if (IsPointerDoubleClick(PaperMouseBtn.Left) && _theHoveredElementId != 0)
+        {
+            ElementHandle hoveredElement = FindElementByID(_theHoveredElementId);
+            if (hoveredElement.IsValid)
+                RaiseClick(hoveredElement, PaperMouseBtn.Left, ClickPhase.DoubleClick);
+        }
+
         if (IsPointerDown(PaperMouseBtn.Left) && _activeElementId != 0)
         {
             ElementHandle activeElement = FindElementByID(_activeElementId);
             if (activeElement.IsValid)
             {
-                ref ElementData data = ref activeElement.Data;
-
-                var heldEvt = new ClickEvent(activeElement, data.LayoutRect, PointerPos, PaperMouseBtn.Left, ClickPhase.Held);
-                data.OnHeld?.Invoke(heldEvt);
-                PropagateClickToHookedChildren(activeElement, ClickPhase.Held, PaperMouseBtn.Left);
-                BubbleEventToParents(activeElement, heldEvt);
-
+                RaiseClick(activeElement, PaperMouseBtn.Left, ClickPhase.Held);
                 if (IsPointerMoving)
-                {
-                    bool wasDragging = _activeIsDragging;
-                    Float2 startPos = _dragStartPos;
-                    Float2 currentPos = PointerPos;
-
-                    // Total movement since the initial click; TotalDelta always measures from there.
-                    Float2 totalDelta = currentPos - startPos;
-                    Float2 threshold = DragThreshold;
-                    bool dragExceedsThreshold = Math.Abs(totalDelta.X) > threshold.X || Math.Abs(totalDelta.Y) > threshold.Y;
-
-                    // Only start dragging if we've moved beyond the threshold
-                    if (!wasDragging && dragExceedsThreshold)
-                    {
-                        // First drag frame: report the movement accumulated since the click
-                        // (including the threshold pixels) rather than just this frame's delta, so
-                        // the drag begins from the original press position with nothing lost.
-                        var dragStartEvt = new DragEvent(activeElement, data.LayoutRect, PointerPos, startPos, totalDelta, totalDelta, DragPhase.Start);
-                        data.OnDragStart?.Invoke(dragStartEvt);
-                        PropagateDragToHookedChildren(activeElement, startPos, totalDelta, totalDelta, DragPhase.Start);
-                        BubbleEventToParents(activeElement, dragStartEvt);
-
-                        _activeIsDragging = true;
-                    }
-
-                    // Don't fire the Dragging event until after the DragStart event has been fired.
-                    if (wasDragging || dragExceedsThreshold)
-                    {
-                        // Per-frame delta. On the frame the drag starts it spans the whole distance from
-                        // the initial click; on later frames it is just the movement since last frame.
-                        Float2 frameDelta = wasDragging ? PointerDelta : totalDelta;
-
-                        var draggingEvt = new DragEvent(activeElement, data.LayoutRect, PointerPos, startPos, frameDelta, totalDelta, DragPhase.Dragging);
-                        data.OnDragging?.Invoke(draggingEvt);
-                        PropagateDragToHookedChildren(activeElement, startPos, frameDelta, totalDelta, DragPhase.Dragging);
-                        BubbleEventToParents(activeElement, draggingEvt);
-                    }
-                }
+                    HandleDrag(activeElement);
+                HandleLongPress(activeElement);
             }
         }
+        _currentTouch = null;
     }
+
+    private void HandleDrag(in ElementHandle activeElement)
+    {
+        // Total movement since the initial click; TotalDelta always measures from there.
+        Float2 totalDelta = PointerPos - _dragStartPos;
+
+        // Per-frame delta. On the frame the drag starts it spans the whole distance from the initial click,
+        // threshold included, so nothing is lost. On later frames it is just the movement since last frame.
+        Float2 frameDelta = PointerDelta;
+
+        if (!_activeIsDragging)
+        {
+            Float2 threshold = _currentTouch != null ? new Float2(TouchDragThreshold, TouchDragThreshold) : DragThreshold;
+            if (Math.Abs(totalDelta.X) <= threshold.X && Math.Abs(totalDelta.Y) <= threshold.Y)
+                return;
+
+            frameDelta = totalDelta;
+            RaiseDrag(activeElement, frameDelta, totalDelta, DragPhase.Start);
+            _activeIsDragging = true;
+        }
+
+        RaiseDrag(activeElement, frameDelta, totalDelta, DragPhase.Dragging);
+    }
+
+    private void HandleLongPress(in ElementHandle activeElement)
+    {
+        if (_longPressed || _activeIsDragging || !IsPointerHeld(PaperMouseBtn.Left, LongPressTime))
+            return;
+
+        // Only counts when something listens, so a slow press on a plain button still clicks.
+        if (PressPathHas(activeElement, static (in ElementData data) => data.OnLongPress != null))
+        {
+            _longPressed = true;
+            RaiseClick(activeElement, PaperMouseBtn.Left, ClickPhase.LongPress);
+        }
+        else if (_currentTouch is { } touch && PressPathHas(activeElement, static (in ElementData data) => data.OnRightClick != null))
+        {
+            RaiseClick(activeElement, PaperMouseBtn.Right, ClickPhase.RightClick);
+            _activeElementId = 0;
+            RaiseClick(activeElement, PaperMouseBtn.Left, ClickPhase.Release);
+            if (touch.IsPointer) _pointerDoubleClickConsumed[(int)PaperMouseBtn.Left] = true;
+        }
+    }
+
+    private delegate bool ElementTest(in ElementData data);
+
+    /// <summary>Whether a press event on an element would reach one that passes the test.</summary>
+    private bool PressPathHas(ElementHandle element, ElementTest test)
+    {
+        foreach (int childIndex in element.Data.ChildIndices)
+        {
+            ref ElementData child = ref new ElementHandle(this, childIndex).Data;
+            if (child.IsHookedToParent && test(child)) return true;
+        }
+
+        while (element.IsValid)
+        {
+            ref ElementData data = ref element.Data;
+            if (test(data)) return true;
+            if (data.StopPropagation) return false;
+            element = element.GetParentHandle();
+        }
+        return false;
+    }
+
+    private void RaiseClick(in ElementHandle element, PaperMouseBtn button, ClickPhase phase)
+    {
+        ref ElementData data = ref element.Data;
+        var evt = new ClickEvent(element, data.LayoutRect, PointerPos, button, phase);
+        InvokeHandler(data, evt);
+        PropagateClickToHookedChildren(element, phase, button);
+        BubbleEventToParents(element, evt);
+    }
+
+    private void RaiseDrag(in ElementHandle element, Float2 delta, Float2 totalDelta, DragPhase phase)
+    {
+        ref ElementData data = ref element.Data;
+        var evt = new DragEvent(element, data.LayoutRect, PointerPos, _dragStartPos, delta, totalDelta, phase) { ScreenVelocity = _velocity.Value };
+        InvokeHandler(data, evt);
+        PropagateDragToHookedChildren(element, _dragStartPos, delta, totalDelta, phase);
+        BubbleEventToParents(element, evt);
+    }
+
+    private void RaiseDragEnd(in ElementHandle element) => RaiseDrag(element, PointerDelta, PointerPos - _dragStartPos, DragPhase.End);
 
     /// <summary>
     /// Propagates a click event to hooked children of an element.
@@ -1024,10 +1032,10 @@ public partial class Paper
     /// </summary>
     private void PropagateDragToHookedChildren(in ElementHandle element, Float2 startPos, Float2 delta, Float2 totalDelta, DragPhase phase)
     {
-        PropagateEventToHookedChildren(element, (PointerPos, startPos, delta, totalDelta, phase), static (child, s) =>
+        PropagateEventToHookedChildren(element, (PointerPos, startPos, delta, totalDelta, phase, velocity: _velocity.Value), static (child, s) =>
         {
             ref ElementData childData = ref child.Data;
-            var evt = new DragEvent(child, childData.LayoutRect, s.PointerPos, s.startPos, s.delta, s.totalDelta, s.phase);
+            var evt = new DragEvent(child, childData.LayoutRect, s.PointerPos, s.startPos, s.delta, s.totalDelta, s.phase) { ScreenVelocity = s.velocity };
             InvokeHandler(childData, evt);
         });
     }

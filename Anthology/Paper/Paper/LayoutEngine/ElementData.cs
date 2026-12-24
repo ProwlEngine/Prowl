@@ -43,12 +43,14 @@ public struct ElementData
     public Action<ClickEvent> OnDoubleClick;
     public Action<ClickEvent> OnRightClick;
     public Action<ClickEvent> OnHeld;
+    public Action<ClickEvent> OnLongPress;
 
     public Action<DragEvent> OnDragStart;
     public Action<DragEvent> OnDragging;
     public Action<DragEvent> OnDragEnd;
 
     public Action<ScrollEvent> OnScroll;
+    public Action<GestureEvent> OnGesture;
     public Action<ElementEvent> OnHover;
     public Action<ElementEvent> OnEnter;
     public Action<ElementEvent> OnLeave;

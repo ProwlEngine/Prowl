@@ -132,6 +132,8 @@ public sealed partial class PaperDevTools
         if (d.OnClick != null || d.OnPress != null || d.OnRelease != null) list.Add("click");
         if (d.OnDragStart != null || d.OnDragging != null) list.Add("drag");
         if (d.OnScroll != null) list.Add("scroll");
+        if (d.OnLongPress != null) list.Add("long press");
+        if (d.OnGesture != null) list.Add("gesture");
         if (d.OnHover != null || d.OnEnter != null || d.OnLeave != null) list.Add("hover");
         if (d.OnKeyPressed != null || d.OnTextInput != null) list.Add("key");
         if (d.OnFocusChange != null) list.Add("focus");

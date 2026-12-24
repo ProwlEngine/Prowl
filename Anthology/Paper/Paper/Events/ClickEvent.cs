@@ -7,7 +7,7 @@ using Prowl.Vector.Geometry;
 
 namespace Prowl.PaperUI.Events;
 
-/// <summary> Defines the stage or type of a click interaction: Press, Release, Click, DoubleClick, RightClick, or Held. </summary>
+/// <summary> Defines the stage or type of a click interaction. </summary>
 public enum ClickPhase
 {
     Click,
@@ -16,7 +16,9 @@ public enum ClickPhase
     DoubleClick,
     RightClick,
     /// <summary> The phase during which a mouse button is continuously held down after the initial press. </summary>
-    Held
+    Held,
+    /// <summary> A press held still for <see cref="Paper.LongPressTime"/>. </summary>
+    LongPress
 }
 
 /// <summary> Represents a mouse click event raised by a UI element, including the button and click phase. </summary>

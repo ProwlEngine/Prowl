@@ -358,6 +358,9 @@ public partial class Paper
             if (_pointerCurState[i])
                 _pointerPressedTime[i] += _deltaTime;
 
+        foreach (Touch touch in _touches)
+            touch.Duration += _deltaTime;
+
         _capturedKeyboard = false;
         _wrapPointer = false;
 
@@ -418,6 +421,8 @@ public partial class Paper
                 _pointerPressedTime[i] = 0.0f;
         }
 
+        AdvanceTouches();
+
         // Reset transient values
         PointerWheel = 0;
         PointerWheelX = 0;
@@ -457,6 +462,7 @@ public partial class Paper
             _pointerDoubleClickConsumed[i] = false;
         }
 
+        ClearTouches();
         _activeElementId = 0;
         _activeIsDragging = false;
         LastButtonPressed = PaperMouseBtn.Unknown;
@@ -696,7 +702,8 @@ public partial class Paper
     private bool IsInDoubleClickWindow(int button)
     {
         Float2 moved = PointerPos - _pointerLastClickPos[button];
-        Int2 allowed = SystemInformation.DoubleClickDistance;
+        Int2 system = SystemInformation.DoubleClickDistance;
+        Float2 allowed = PointerKind == PaperPointerKind.Touch ? new Float2(DoubleTapDistance, DoubleTapDistance) : new Float2(system.X, system.Y);
         return _time < _pointerLastClickTime[button] && Math.Abs(moved.X) <= allowed.X && Math.Abs(moved.Y) <= allowed.Y;
     }
 
