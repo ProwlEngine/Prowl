@@ -40,7 +40,6 @@ public static class ThumbnailGenerator
     {
         public Guid Guid;
         public Asset Asset;
-        public string? SourceFilePath;
         // Stopwatch timestamp when this job first started waiting on dependencies (0 = not waiting yet).
         public long FirstWaitTimestamp;
         public Task<Image>? Result;
@@ -62,9 +61,8 @@ public static class ThumbnailGenerator
     /// </summary>
     /// <param name="guid">The GUID the thumbnail is stored under.</param>
     /// <param name="asset">The asset to generate a thumbnail for, loaded or not.</param>
-    /// <param name="sourceFilePath">The absolute path of the asset's source file, or <c>null</c> if it has none.</param>
     /// <remarks>No-op if the guid is empty, the asset is null, the guid is already queued, or a thumbnail file already exists on disk.</remarks>
-    public static void Enqueue(Guid guid, Asset asset, string? sourceFilePath = null)
+    public static void Enqueue(Guid guid, Asset asset)
     {
         if (guid == Guid.Empty || asset.IsNotValid()) return;
         if (s_queued.Contains(guid)) return;
@@ -75,7 +73,7 @@ public static class ThumbnailGenerator
         if (File.Exists(GetThumbnailPath(guid, db.ThumbnailsPath))) return;
 
         s_queued.Add(guid);
-        s_queue.Enqueue(new ThumbnailJob { Guid = guid, Asset = asset, SourceFilePath = sourceFilePath });
+        s_queue.Enqueue(new ThumbnailJob { Guid = guid, Asset = asset });
     }
 
     /// <summary> Advances thumbnail generation by one frame. Finishes the job in flight once its pixels arrive, otherwise starts the next queued job, waiting for its asset dependencies to load (up to a time budget). Call once per frame. </summary>
@@ -120,7 +118,7 @@ public static class ThumbnailGenerator
     private static void TryStart(EditorAssetBackend db)
     {
         ThumbnailJob job = s_active!;
-        if (job.Stale || job.Asset.IsDisposed)
+        if (job.Stale || job.Asset.IsDisposed || db.GuidToPathIncludingSubAssets(job.Guid) == null)
         {
             s_active = null;
             AssetDatabase.ReleaseAll(job);
@@ -152,7 +150,10 @@ public static class ThumbnailGenerator
 
         try
         {
-            job.Result = gen.Generate(job.Asset, job.SourceFilePath);
+            // The path is looked up rather than saved in the job, as the file may have moved since. A texture inside another asset
+            // has no image file of its own.
+            string? sourceFile = job.Asset is Texture2D && db.GuidToPath(job.Guid) is { } path ? Project.Current?.GetAbsolutePath(path) : null;
+            job.Result = gen.Generate(job.Asset, sourceFile);
         }
         catch (Exception ex)
         {
