@@ -735,10 +735,12 @@ public class BuildSystemProjectTests : EditorTestHarness
                 public Texture2D? MyTexture;
                 public List<int> Numbers = new();
                 public Dictionary<string, float> Named = new();
+                public MinMaxCurve Size = new();
+                public Prowl.PaperUI.BoxShadow Shadow = default;
 
                 public override void Start()
                 {
-                    System.Console.WriteLine($"PROWL_AOT|tex={MyTexture.IsValid()}|width={(MyTexture.IsValid() ? MyTexture.Width : 0)}|numbers={string.Join(",", Numbers)}|named={(Named.TryGetValue("a", out float a) ? a : -1)}");
+                    System.Console.WriteLine($"PROWL_AOT|tex={MyTexture.IsValid()}|width={(MyTexture.IsValid() ? MyTexture.Width : 0)}|numbers={string.Join(",", Numbers)}|named={(Named.TryGetValue("a", out float a) ? a : -1)}|curve={Size.Curve?.Count ?? -1}|blur={Shadow.Blur}");
                 }
             }
             """);
@@ -755,6 +757,8 @@ public class BuildSystemProjectTests : EditorTestHarness
         compType.GetField("MyTexture")!.SetValue(comp, AssetDatabase.Get<Texture2D>(texGuid));
         compType.GetField("Numbers")!.SetValue(comp, new List<int> { 1, 2, 3 });
         compType.GetField("Named")!.SetValue(comp, new Dictionary<string, float> { ["a"] = 2.5f });
+        compType.GetField("Size")!.SetValue(comp, new MinMaxCurve(new Prowl.Vector.AnimationCurve([new(0f, 0f), new(0.5f, 1f), new(1f, 0f)])));
+        compType.GetField("Shadow")!.SetValue(comp, new Prowl.PaperUI.BoxShadow(0f, 0f, 12f, 0f, default));
         scene.Add(go);
         Guid sceneGuid = CreateSceneAsset(scene, "Main.scene");
 
@@ -779,7 +783,8 @@ public class BuildSystemProjectTests : EditorTestHarness
                 "A NativeAOT build did not ship the .NET runtime's license notices.");
 
             string stdout = RunPlayerHeadless(result.OutputPath, frames: 5);
-            Assert.Contains($"PROWL_AOT|tex=True|width={TexSize}|numbers=1,2,3|named=2.5", stdout);
+            TestContext.Current.TestOutputHelper?.WriteLine(stdout);
+            Assert.Contains($"PROWL_AOT|tex=True|width={TexSize}|numbers=1,2,3|named=2.5|curve=3|blur=12", stdout);
         }
         finally
         {

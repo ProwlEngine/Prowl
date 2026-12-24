@@ -916,15 +916,15 @@ public class DesktopBuildPipeline : BuildPipeline
                 .Where(p => !File.Exists(Path.Combine(engineDir, p.Identity + ".dll")))
                 .Select(p => new AssemblyRef(p.Identity, p.AbsolutePath)));
 
-        // Everything the engine reaches through reflection (serialized types, components, volume settings)
-        // is rooted whole.
+        // These hold members only reflection reaches (serialized types, components, volume settings), so they
+        // are rooted whole.
         if (desktopProfile.PublishAot)
         {
             properties["PublishAot"] = "true";
             properties["SelfContained"] = "true";
             properties["IlcTrimMetadata"] = "false";
             properties.Remove("IncludeNativeLibrariesForSelfExtract");
-            trimmerRoots.AddRange(["Prowl.Runtime", "Echo", PlayerAssembly]);
+            trimmerRoots.AddRange(["Prowl.Runtime", "Echo", "Vector", "Paper", PlayerAssembly]);
             trimmerRoots.AddRange(gameAssemblies.Select(a => a.Name));
         }
 
