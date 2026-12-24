@@ -59,17 +59,17 @@ public class AudioLoudnessTests
     public void ComputeNormalizationGain_HitsTargetForQuietAndLoudClips()
     {
         float[] quiet = MakeSine(1000f, 0.05f, TestSampleRate, 2, TestSampleRate);
-        float quietGain = AudioLoudness.ComputeNormalizationGain(quiet, 2, TestSampleRate, -23.0f, -1.0f, out float quietLufs, out bool quietLimited);
+        float quietLufs = AudioLoudness.MeasureIntegratedLufs(quiet, 2, TestSampleRate);
+        float quietGain = AudioLoudness.ComputeNormalizationGain(quiet, 2, TestSampleRate, -23.0f);
 
         Assert.True(quietGain > 1.0f);
-        Assert.False(quietLimited);
         Assert.InRange(quietLufs + 20f * MathF.Log10(quietGain), -23.05f, -22.95f);
 
         float[] loud = MakeSine(1000f, 0.8f, TestSampleRate, 2, TestSampleRate);
-        float loudGain = AudioLoudness.ComputeNormalizationGain(loud, 2, TestSampleRate, -23.0f, -1.0f, out float loudLufs, out bool loudLimited);
+        float loudLufs = AudioLoudness.MeasureIntegratedLufs(loud, 2, TestSampleRate);
+        float loudGain = AudioLoudness.ComputeNormalizationGain(loud, 2, TestSampleRate, -23.0f);
 
         Assert.True(loudGain < 1.0f);
-        Assert.False(loudLimited);
         Assert.InRange(loudLufs + 20f * MathF.Log10(loudGain), -23.05f, -22.95f);
     }
 
@@ -82,11 +82,12 @@ public class AudioLoudnessTests
         samples[frames] = 0.5f;
         samples[frames + 1] = 0.5f;
 
-        float gain = AudioLoudness.ComputeNormalizationGain(samples, 2, TestSampleRate, -14.0f, -1.0f, out _, out bool peakLimited);
+        float lufs = AudioLoudness.MeasureIntegratedLufs(samples, 2, TestSampleRate);
+        float gain = AudioLoudness.ComputeNormalizationGain(samples, 2, TestSampleRate, -14.0f);
         float peak = AudioLoudness.MeasureSamplePeak(samples);
-        float ceiling = MathF.Pow(10f, -1.0f / 20f);
+        float ceiling = MathF.Pow(10f, AudioLoudness.DefaultPeakCeilingDbfs / 20f);
 
-        Assert.True(peakLimited);
+        Assert.True(lufs + 20f * MathF.Log10(gain) < -14.0f);
         Assert.InRange(peak * gain, ceiling - 1e-3f, ceiling + 1e-3f);
     }
 
@@ -98,11 +99,11 @@ public class AudioLoudnessTests
         samples[TestSampleRate] = 0.99f;
         samples[TestSampleRate + 1] = 0.99f;
 
-        float gain = AudioLoudness.ComputeNormalizationGain(samples, 2, TestSampleRate, -23.0f, -1.0f, out float lufs, out bool peakLimited);
-        float ceiling = MathF.Pow(10f, -1.0f / 20f);
+        float lufs = AudioLoudness.MeasureIntegratedLufs(samples, 2, TestSampleRate);
+        float gain = AudioLoudness.ComputeNormalizationGain(samples, 2, TestSampleRate, -23.0f);
+        float ceiling = MathF.Pow(10f, AudioLoudness.DefaultPeakCeilingDbfs / 20f);
 
         Assert.InRange(lufs, -23.2f, -22.8f);
-        Assert.True(peakLimited);
         Assert.True(gain < 1.0f);
         Assert.InRange(0.99f * gain, ceiling - 1e-3f, ceiling + 1e-3f);
     }
@@ -113,10 +114,10 @@ public class AudioLoudnessTests
         int frames = TestSampleRate / 25; // 40 ms (< 400 ms block)
         float[] samples = MakeSine(1000f, 0.05f, frames, 1, TestSampleRate);
 
-        float gain = AudioLoudness.ComputeNormalizationGain(samples, 1, TestSampleRate, -23.0f, -1.0f, out float lufs, out bool peakLimited);
+        float lufs = AudioLoudness.MeasureIntegratedLufs(samples, 1, TestSampleRate);
+        float gain = AudioLoudness.ComputeNormalizationGain(samples, 1, TestSampleRate, -23.0f);
 
         Assert.True(float.IsFinite(lufs));
-        Assert.False(peakLimited);
         Assert.InRange(lufs + 20f * MathF.Log10(gain), -23.05f, -22.95f);
     }
 
@@ -172,10 +173,7 @@ public class AudioLoudnessTests
         Assert.Equal(float.NegativeInfinity, AudioLoudness.MeasureIntegratedLufs(silence, 1, 0));
         Assert.Equal(float.NegativeInfinity, AudioLoudness.MeasureIntegratedLufs(silence, 1, TestSampleRate));
 
-        float gain = AudioLoudness.ComputeNormalizationGain(silence, 1, TestSampleRate, -23.0f, -1.0f, out float lufs, out bool limited);
-        Assert.Equal(1.0f, gain);
-        Assert.Equal(float.NegativeInfinity, lufs);
-        Assert.False(limited);
+        Assert.Equal(1.0f, AudioLoudness.ComputeNormalizationGain(silence, 1, TestSampleRate, -23.0f));
     }
 
     [Fact]
@@ -203,6 +201,16 @@ public class AudioLoudnessTests
             AudioLoudness.MeasureIntegratedLufs(Solo(6, 4), 6, TestSampleRate)
             - AudioLoudness.MeasureIntegratedLufs(Solo(6, 0), 6, TestSampleRate),
             1.35f, 1.65f);
+
+        Assert.Equal(float.NegativeInfinity, AudioLoudness.MeasureIntegratedLufs(Solo(7, 3), 7, TestSampleRate));
+        Assert.InRange(
+            AudioLoudness.MeasureIntegratedLufs(Solo(7, 5), 7, TestSampleRate)
+            - AudioLoudness.MeasureIntegratedLufs(Solo(7, 0), 7, TestSampleRate),
+            1.35f, 1.65f);
+        Assert.InRange(
+            AudioLoudness.MeasureIntegratedLufs(Solo(7, 4), 7, TestSampleRate)
+            - AudioLoudness.MeasureIntegratedLufs(Solo(7, 0), 7, TestSampleRate),
+            -0.05f, 0.05f);
 
         Assert.Equal(float.NegativeInfinity, AudioLoudness.MeasureIntegratedLufs(Solo(8, 3), 8, TestSampleRate));
         Assert.InRange(
@@ -232,13 +240,15 @@ public class AudioLoudnessTests
     }
 
     [Fact]
-    public void ExtremeTargetValues_ReturnNeutralGain()
+    public void ExtremeTargetValues_StaySafe()
     {
         float[] samples = MakeSine(1000f, 0.1f, TestSampleRate, 1, TestSampleRate);
+        float ceiling = MathF.Pow(10f, AudioLoudness.DefaultPeakCeilingDbfs / 20f);
 
-        Assert.Equal(1.0f, AudioLoudness.ComputeNormalizationGain(samples, 1, TestSampleRate, float.NaN, -1.0f, out _, out bool nanLimited));
-        Assert.False(nanLimited);
-        Assert.Equal(1.0f, AudioLoudness.ComputeNormalizationGain(samples, 1, TestSampleRate, 10000f, 10000f, out _, out bool infLimited));
-        Assert.False(infLimited);
+        Assert.Equal(1.0f, AudioLoudness.ComputeNormalizationGain(samples, 1, TestSampleRate, float.NaN));
+        Assert.Equal(1.0f, AudioLoudness.ComputeNormalizationGain(samples, 1, TestSampleRate, float.PositiveInfinity));
+
+        float cappedGain = AudioLoudness.ComputeNormalizationGain(samples, 1, TestSampleRate, 10000f);
+        Assert.InRange(0.1f * cappedGain, ceiling - 1e-3f, ceiling + 1e-3f);
     }
 }

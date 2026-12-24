@@ -31,11 +31,10 @@ internal static class AudioLoudness
     private const double AbsoluteGateLufs = -70.0;
     private const double RelativeGateOffsetLu = -10.0;
 
-    // High-pass a0 at 48 kHz (BS.1770-4 Table 2 leaves the numerator [1, -2, 1] unnormalized here).
-    private const double ReferenceSampleRate = 48000.0;
+    // High-pass a0 at 48 kHz (1 + k/Q + k^2 for BS.1770-4 Table 2, whose numerator [1, -2, 1] is unnormalized).
+    private const double ReferenceHighPassA0 = 1.0049948987146884;
     private const double HighPassFrequency = 38.13547087602444;
     private const double HighPassQ = 0.5003270373238773;
-    private static readonly double s_referenceHighPassA0 = ComputeHighPassA0(ReferenceSampleRate, HighPassFrequency);
 
     /// <summary>
     /// Measures the integrated loudness of interleaved floating-point samples in LUFS.
@@ -181,61 +180,22 @@ internal static class AudioLoudness
     /// <param name="targetLufs">Desired integrated loudness in LUFS.</param>
     public static float ComputeNormalizationGain(ReadOnlySpan<float> samples, int channels, int sampleRate, float targetLufs)
     {
-        return ComputeNormalizationGain(samples, channels, sampleRate, targetLufs, DefaultPeakCeilingDbfs, out _, out _);
-    }
-
-    /// <summary>
-    /// Computes the linear playback gain required to bring <paramref name="samples"/> to
-    /// <paramref name="targetLufs"/> without exceeding <paramref name="peakCeilingDbfs"/>.
-    /// Returns 1 when the clip is too quiet to measure or invalid.
-    /// </summary>
-    /// <param name="samples">Interleaved floating-point samples across all channels.</param>
-    /// <param name="channels">Number of interleaved channels.</param>
-    /// <param name="sampleRate">Sample rate in hertz.</param>
-    /// <param name="targetLufs">Desired integrated loudness in LUFS.</param>
-    /// <param name="peakCeilingDbfs">Maximum allowed sample peak level in dBFS.</param>
-    /// <param name="integratedLufs">Measured integrated loudness of the unscaled samples, in LUFS.</param>
-    /// <param name="peakLimited">True when the peak ceiling prevented reaching <paramref name="targetLufs"/>.</param>
-    public static float ComputeNormalizationGain(
-        ReadOnlySpan<float> samples,
-        int channels,
-        int sampleRate,
-        float targetLufs,
-        float peakCeilingDbfs,
-        out float integratedLufs,
-        out bool peakLimited)
-    {
-        integratedLufs = MeasureIntegratedLufs(samples, channels, sampleRate);
+        float integratedLufs = MeasureIntegratedLufs(samples, channels, sampleRate);
         float peak = MeasureSamplePeak(samples);
 
-        if (!float.IsFinite(integratedLufs) || peak <= 0.0f || !float.IsFinite(targetLufs) || !float.IsFinite(peakCeilingDbfs))
+        if (!float.IsFinite(integratedLufs) || peak <= 0.0f || !float.IsFinite(targetLufs))
         {
-            peakLimited = false;
             return 1.0f;
         }
 
         double wantedDb = targetLufs - integratedLufs;
-        double allowedDb = peakCeilingDbfs - 20.0 * Math.Log10(peak);
-        peakLimited = allowedDb < wantedDb;
+        double allowedDb = DefaultPeakCeilingDbfs - 20.0 * Math.Log10(peak);
         double gainDb = Math.Min(wantedDb, allowedDb);
-
         float gain = (float)Math.Pow(10.0, gainDb / 20.0);
-        if (!float.IsFinite(gain))
-        {
-            peakLimited = false;
-            return 1.0f;
-        }
-
-        return gain;
+        return float.IsFinite(gain) ? gain : 1.0f;
     }
 
     private static double PowerToLufs(double meanPower) => LufsOffset + 10.0 * Math.Log10(meanPower);
-
-    private static double ComputeHighPassA0(double sampleRate, double frequency)
-    {
-        double k = Math.Tan(Math.PI * frequency / sampleRate);
-        return 1.0 + k / HighPassQ + k * k;
-    }
 
     // Channel weights per ITU-R BS.1770-4 (Microsoft/WAV order). miniaudio's decoder uses
     // ma_decoder_config_init_default (pChannelMapOut = NULL), so it shuffles Vorbis/FLAC surround
@@ -251,6 +211,12 @@ internal static class AudioLoudness
             {
                 3 => 0.0,
                 4 or 5 => 1.41,
+                _ => 1.0,
+            },
+            7 => channel switch
+            {
+                3 => 0.0,
+                5 or 6 => 1.41,
                 _ => 1.0,
             },
             8 => channel switch
@@ -291,7 +257,7 @@ internal static class AudioLoudness
             k = Math.Tan(Math.PI * f0 / sampleRate);
             a0 = 1.0 + k / HighPassQ + k * k;
             // Scale numerator by a0(48 kHz) / a0(rate) to keep passband gain matched to Table 2 at all rates.
-            double hpScale = s_referenceHighPassA0 / a0;
+            double hpScale = ReferenceHighPassA0 / a0;
             _highPass = new Biquad(
                 hpScale,
                 -2.0 * hpScale,

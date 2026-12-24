@@ -278,10 +278,12 @@ public class AudioClipAssetEditor : ImportSettingsEditor
             {
                 _loudness = new LoudnessStats("Muted", "Playback gain is 0.", "-\u221e dB", "Non-destructive playback gain is set to silence.");
             }
-
-            // samples is freshly decoded by GetSampleData and read-only in both the background pass
-            // and the envelope loop below, so running them concurrently is safe.
-            _ = Task.Run(() => _loudness = BuildLoudnessStats(samples, channels, sampleRate, playbackGain));
+            else
+            {
+                // samples is freshly decoded by GetSampleData and read-only in both the background pass
+                // and the envelope loop below, so running them concurrently is safe.
+                _ = Task.Run(() => _loudness = BuildLoudnessStats(samples, channels, sampleRate, playbackGain));
+            }
 
             for (int lane = 0; lane < Lanes; lane++)
             {
@@ -320,37 +322,29 @@ public class AudioClipAssetEditor : ImportSettingsEditor
         }
     }
 
-    private static LoudnessStats BuildLoudnessStats(float[] samples, int channels, int sampleRate, float playbackGain)
+    private static LoudnessStats? BuildLoudnessStats(float[] samples, int channels, int sampleRate, float playbackGain)
     {
         float rawLufs = AudioLoudness.MeasureIntegratedLufs(samples, channels, sampleRate);
-
-        if (playbackGain == 0.0f)
-        {
-            string tooltip = float.IsFinite(rawLufs)
-                ? $"Playback gain is 0 (source {rawLufs:F1} LUFS)."
-                : "Playback gain is 0.";
-            return new LoudnessStats("Muted", tooltip, "-\u221e dB", "Non-destructive playback gain is set to silence.");
-        }
-
         if (!float.IsFinite(rawLufs))
         {
-            return new LoudnessStats("", "", "", "");
+            return null;
         }
 
+        string monoNote = channels == 1 ? " Mono is measured as dual-mono to match stereo playback." : "";
         float gainDb = 20.0f * MathF.Log10(playbackGain);
         float effectiveLufs = rawLufs + gainDb;
         string loudness = $"{effectiveLufs:F1} LUFS";
 
         if (playbackGain == 1.0f)
         {
-            return new LoudnessStats(loudness, "Integrated loudness (ITU-R BS.1770) of the imported clip.", "", "");
+            return new LoudnessStats(loudness, $"Integrated loudness (ITU-R BS.1770) of the imported clip.{monoNote}", "", "");
         }
 
         float rawPeak = AudioLoudness.MeasureSamplePeak(samples);
         bool peakLimited = rawPeak > 0.0f
             && MathF.Abs(20.0f * MathF.Log10(rawPeak * playbackGain) - AudioLoudness.DefaultPeakCeilingDbfs) <= 0.01f;
         string gainChip = peakLimited ? $"{gainDb:+0.0;-0.0;0.0} dB (peak cap)" : $"{gainDb:+0.0;-0.0;0.0} dB";
-        string loudnessTooltip = $"Effective integrated loudness: {effectiveLufs:F1} LUFS (source {rawLufs:F1} LUFS, playback gain {gainDb:+0.0;-0.0;0.0} dB).";
+        string loudnessTooltip = $"Effective integrated loudness: {effectiveLufs:F1} LUFS (source {rawLufs:F1} LUFS, playback gain {gainDb:+0.0;-0.0;0.0} dB).{monoNote}";
         string gainTooltip = peakLimited
             ? "Playback gain applied from loudness normalization, capped to keep sample peaks at or below -1 dBFS."
             : "Non-destructive playback gain applied from loudness normalization.";
@@ -655,14 +649,13 @@ public class AudioClipAssetEditor : ImportSettingsEditor
                 "The encoding of the imported audio data. PCM is uncompressed, while compressed formats like MP3 can reduce the file size at the cost of a small loss in quality.");
             EditorGUI.StatChip(paper, $"{id}_st_size", view.Stored, font,
                 "The size of the imported audio data. This varies depending on the channel count, duration, sample rate and encoding.");
-            LoudnessStats? loudness = view.Loudness;
-            if (loudness is { Loudness.Length: > 0 })
+            if (view.Loudness is { } loudness)
             {
                 EditorGUI.StatChip(paper, $"{id}_st_lufs", loudness.Loudness, font, loudness.LoudnessTooltip);
-            }
-            if (loudness is { GainChip.Length: > 0 })
-            {
-                EditorGUI.StatChip(paper, $"{id}_st_gain", loudness.GainChip, font, loudness.GainTooltip);
+                if (loudness.GainChip.Length > 0)
+                {
+                    EditorGUI.StatChip(paper, $"{id}_st_gain", loudness.GainChip, font, loudness.GainTooltip);
+                }
             }
             paper.Box($"{id}_st_pad").Height(1).IsNotInteractable();
         }
