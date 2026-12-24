@@ -877,7 +877,7 @@ internal sealed class DrawList
 }
 
 /// <summary>
-/// The persistent draw buckets of one world. A bucket is one indirect command: a mesh chunk drawn by one program, with
+/// The persistent draw buckets of one world. A bucket is one indirect command: a mesh chunk drawn by one program, for
 /// the objects that use it. Buckets change only when renderables, their meshes, materials or flags change, never when
 /// objects move. Per view, culling and a compaction turn them into a <see cref="DrawList"/> per pass. Transparent
 /// submeshes are items instead, sorted per view back to front.
@@ -893,7 +893,7 @@ internal sealed class BucketSet
 
     internal readonly record struct BucketId(int Pass, ushort Program, int Queue, int Page, PrimitiveTopology Topology, bool Mirrored, uint Chunk, Material? Own);
 
-    private readonly record struct Membership(Bucket Bucket, int Position, int Pass, byte Level);
+    private readonly record struct Membership(Bucket Bucket, int Pass, byte Level);
 
     // A run of an object's memberships of one pass and level, so a build reads only those it draws
     private readonly record struct MemberRange(int Pass, byte Level, int Start, int Count);
@@ -946,7 +946,8 @@ internal sealed class BucketSet
         /// <summary>The material its level draws with in place of the renderable's, whose slot its commands carry, or null.</summary>
         public Material? Own;
         public ulong Key;
-        public int[] Objects = new int[4];
+
+        /// <summary>The memberships in it, a renderable having one for each of its levels that draws through it.</summary>
         public int Count;
 
         /// <summary>Its place in its pass's order, and the objects a sparse build found in it.</summary>
@@ -1778,7 +1779,8 @@ internal sealed class BucketSet
                 bucket.Key = Key(bucket);
                 _orderDirty[pass] = true;
             }
-            Join(bucket, index, level);
+            Members(index).Add(new Membership(bucket, pass, (byte)level));
+            bucket.Count++;
         }
     }
 
@@ -1834,15 +1836,6 @@ internal sealed class BucketSet
         }
     }
 
-    private void Join(Bucket bucket, int index, int level)
-    {
-        if (bucket.Count == bucket.Objects.Length)
-            Array.Resize(ref bucket.Objects, bucket.Objects.Length * 2);
-        bucket.Objects[bucket.Count] = index;
-        Members(index).Add(new Membership(bucket, bucket.Count, bucket.Pass, (byte)level));
-        bucket.Count++;
-    }
-
     private void RemoveObject(int index)
     {
         if (GpuCulling)
@@ -1867,21 +1860,6 @@ internal sealed class BucketSet
         foreach (Membership membership in members)
         {
             Bucket bucket = membership.Bucket;
-            int last = bucket.Count - 1;
-            if (membership.Position != last)
-            {
-                int moved = bucket.Objects[last];
-                bucket.Objects[membership.Position] = moved;
-                List<Membership> movedMembers = _members[moved];
-                for (int m = 0; m < movedMembers.Count; m++)
-                {
-                    if (movedMembers[m].Bucket == bucket && movedMembers[m].Position == last)
-                    {
-                        movedMembers[m] = movedMembers[m] with { Position = membership.Position };
-                        break;
-                    }
-                }
-            }
             bucket.Count--;
 
             if (bucket.Count == 0)
