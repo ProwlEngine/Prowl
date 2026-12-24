@@ -111,5 +111,5 @@ internal static class TextureImportProcessing
     }
 
     /// <summary>Whether the settings make the texture colour, filtered as light, rather than data.</summary>
-    private static bool IsColour(TextureImportSettings settings) => settings.Srgb && settings.Type != TextureImportType.NormalMap;
+    internal static bool IsColour(TextureImportSettings settings) => settings.Srgb && settings.Type != TextureImportType.NormalMap;
 }

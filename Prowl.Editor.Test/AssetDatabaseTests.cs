@@ -782,6 +782,26 @@ public class AssetDatabaseTests : EditorTestHarness
         }, TimeSpan.FromSeconds(20)));
     }
 
+    // The inspector hides the sRGB setting for a normal map, but the meta keeps what an earlier type was given.
+    [Theory]
+    [InlineData(TextureCompression.Balanced)]  // BC5, which has no sRGB form
+    [InlineData(TextureCompression.None)]      // RGBA8, which has
+    public void ANormalMapThatKeptAnSrgbSetting_IsStillData(TextureCompression compression)
+    {
+        TestImages.WriteSolidPng(AssetAbsolutePath("Bumps.png"), 4, 128, 128, 255);
+        EchoObject settings = new TextureImporter().DefaultSettings()!;
+        settings[TextureImportSettings.Keys.Type] = new EchoObject((int)TextureImportType.NormalMap);
+        settings[TextureImportSettings.Keys.Srgb] = new EchoObject(true);
+        settings[TextureImportSettings.Keys.Compression] = new EchoObject((int)compression);
+        MetaFile.Write(AssetAbsolutePath("Bumps.png.meta"), MetaFile.CreateNew(nameof(TextureImporter), defaultSettings: settings));
+
+        Texture2D texture = Load<Texture2D>(Assets.ImportFile("Bumps.png"))!;
+
+        Assert.Equal(compression == TextureCompression.None ? TextureFormat.RGBA8 : TextureFormat.BC5, texture.Format);
+        Assert.False(texture.Srgb);
+        Assert.False(texture.HoldsLinearColour);
+    }
+
     // A moved script keeps its content and timestamp, so nothing else asks for a recompile - but the
     // generated csproj still points at the old path and the owning assembly may have changed.
     [Fact]

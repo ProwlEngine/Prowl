@@ -29,7 +29,8 @@ public sealed record FitMaxSizeOperation : ImageOperation, ITransferOperation
         while (width > MaxSize || height > MaxSize)
             (width, height) = Resampling.HalfSize(width, height);
 
-        return input with { Width = width, Height = height };
+        // Lanczos overshoots, so it can take colour past one.
+        return input with { Width = width, Height = height, Unbounded = input.Unbounded || Filter == ResizeFilter.Lanczos };
     }
 
     /// <summary>Whether the image already fits.</summary>

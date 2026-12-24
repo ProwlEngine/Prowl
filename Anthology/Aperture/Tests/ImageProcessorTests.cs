@@ -266,6 +266,31 @@ public class ImageProcessorTests
         }
     }
 
+    [Fact]
+    public void Clamp_LimitsWhatLanczosOvershootsFromBytes()
+    {
+        // A hard edge between black and white, which Lanczos rings on either side of.
+        byte[] edge = new byte[64];
+        Array.Fill(edge, (byte)255, 32, 32);
+        using Image image = Image.FromPixels(edge, 64, 1, PixelFormat.L8, colorSpace: ColorSpace.LinearSrgb);
+
+        foreach (ImageOperation shrink in new ImageOperation[]
+                 {
+                     new ResizeOperation { Width = 32, Height = 1, Filter = ResizeFilter.Lanczos },
+                     new FitMaxSizeOperation { MaxSize = 32, Filter = ResizeFilter.Lanczos },
+                 })
+        {
+            Assert.True(Brightest(shrink) > 1f);
+            Assert.Equal(1f, Brightest(shrink, new ClampOperation { MaxMagnitude = 1f }));
+        }
+
+        float Brightest(params ImageOperation[] operations)
+        {
+            using Image result = ImageProcessor.Run(image, new OutputSpecification { PixelFormat = PixelFormat.LF32 }, operations);
+            return result.RootFrame.AsSpan<float>().ToArray().Max();
+        }
+    }
+
     // ---- Lanczos -----------------------------------------------------------------------
 
     [Theory]

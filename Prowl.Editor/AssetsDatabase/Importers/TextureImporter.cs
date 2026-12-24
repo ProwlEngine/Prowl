@@ -52,7 +52,7 @@ public class TextureImporter : AssetImporter
         TextureFormat format = FormatFor(s.Format, s.Compression, s.Type, info, IsOpaqueColour(s, info));
         using Aperture.Image levels = TextureImportProcessing.Process(data, s, format);
 
-        Texture2D texture = Texture2D.FromMipChain(levels.Frames, s.Srgb, format, QualityOf(s.Compression));
+        Texture2D texture = Texture2D.FromMipChain(levels.Frames, TextureImportProcessing.IsColour(s), format, QualityOf(s.Compression));
         texture.Name = ctx.FileName;
         texture.Filter = s.Filter;
         texture.WrapU = s.WrapU;
