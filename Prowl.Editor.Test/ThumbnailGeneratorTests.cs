@@ -73,15 +73,15 @@ public class ThumbnailGeneratorTests
     [Fact]
     public void FitToSquare_ClipsTranslucentHighlightsToTheirAlpha()
     {
-        // Light four times what a display shows, at half alpha.
-        float[] texel = [4f, 4f, 4f, 0.5f];
+        // Light four times what a display shows, at two fifths alpha.
+        float[] texel = [4f, 4f, 4f, 0.4f];
         float[] pixels = [.. texel, .. texel, .. texel, .. texel];
         using Image source = Image.FromPixels(System.Runtime.InteropServices.MemoryMarshal.AsBytes<float>(pixels), 2, 2,
             PixelFormat.RgbaF32, colorSpace: ColorSpace.LinearSrgb, alpha: AlphaMode.Straight);
 
         using Image thumbnail = ThumbnailGenerator.FitToSquare(source.RootFrame, new CropOperation());
 
-        Assert.Equal([128, 128, 128, 128], At(thumbnail, Size / 2, Size / 2));
+        Assert.Equal([102, 102, 102, 102], At(thumbnail, Size / 2, Size / 2));
     }
 
     [Fact]

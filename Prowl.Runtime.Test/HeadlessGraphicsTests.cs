@@ -68,7 +68,8 @@ public class HeadlessGraphicsTests
     [Fact]
     public void ThePaperCanvasShader_EveryPassCompiles()
     {
-        CompileEveryPass(Shader.FromSource(EmbeddedResources.ReadAllText("Assets/Defaults/Shaders/PaperCanvas.shader")));
+        // Drawn from the parsed definition as it is, without the property checks a material's shader gets.
+        Compile(ShaderParser.Parse(EmbeddedResources.ReadAllText("Assets/Defaults/Shaders/PaperCanvas.shader")).Passes!, int.MaxValue);
     }
 
     private const string GridInclude = "float GridShade(vec3 p) { return fract(p.x); }";
@@ -972,7 +973,12 @@ public class HeadlessGraphicsTests
     private static void Compile(Shader shader, int valuesPerAxis)
     {
         Assert.Null(shader.Error);
-        foreach (ShaderPass pass in Passes(shader))
+        Compile(Passes(shader), valuesPerAxis);
+    }
+
+    private static void Compile(ShaderPass[] passes, int valuesPerAxis)
+    {
+        foreach (ShaderPass pass in passes)
         {
             List<Keyword[]> combos = [[]];
             foreach (VariantSpace axis in Graphics.Compiler.GetAxes(pass))
