@@ -152,6 +152,22 @@ public class TextureImportFormatTests
         Assert.Equal("stale", sprite.Name);
     }
 
+    [Theory]
+    [InlineData(Prowl.Aperture.RowOrder.BottomFirst)]
+    [InlineData(Prowl.Aperture.RowOrder.TopFirst)]
+    public void SpriteAlpha_IsTheRectsOwnStoredAlpha(Prowl.Aperture.RowOrder rowOrder)
+    {
+        // Alpha counts up from the picture's bottom left, on a colour texture so an sRGB curve would show.
+        byte[] pixels = new byte[4 * 3 * 4];
+        for (int y = 0; y < 3; y++)
+            for (int x = 0; x < 4; x++)
+                pixels[((((rowOrder == Prowl.Aperture.RowOrder.BottomFirst ? y : 2 - y) * 4) + x) * 4) + 3] = (byte)((y * 40) + (x * 10) + 5);
+        using Prowl.Aperture.Image image = Prowl.Aperture.Image.FromPixels(pixels, 4, 3, Prowl.Aperture.PixelFormat.Rgba8,
+            colorSpace: Prowl.Aperture.ColorSpace.Srgb, alpha: Prowl.Aperture.AlphaMode.Straight, rowOrder: rowOrder);
+
+        Assert.Equal([55, 65, 95, 105], SpriteBuilder.AlphaOf(image.RootFrame, new SpriteRect(1, 1, 2, 2)));
+    }
+
     private static EchoObject SpriteSettings(SpriteMode mode)
     {
         EchoObject settings = EchoObject.NewCompound();

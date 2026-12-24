@@ -862,6 +862,84 @@ public class ImageProcessorTests
         Assert.Equal([10, 20, 30, 40], result.RootFrame.Pixels.ToArray());
     }
 
+    // ---- Crop --------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(RowOrder.TopFirst, true)]
+    [InlineData(RowOrder.TopFirst, false)]
+    [InlineData(RowOrder.BottomFirst, true)]
+    [InlineData(RowOrder.BottomFirst, false)]
+    public void Crop_TrimsTheSidesOfThePictureWhicheverRowIsStoredFirst(RowOrder rowOrder, bool first)
+    {
+        // Four columns and three rows, with padding at the end of each row that must not be read.
+        byte[] rows = rowOrder == RowOrder.TopFirst
+            ? [11, 12, 13, 14, 99, 21, 22, 23, 24, 99, 31, 32, 33, 34, 99]
+            : [31, 32, 33, 34, 99, 21, 22, 23, 24, 99, 11, 12, 13, 14, 99];
+        using Image image = Image.FromPixels(rows, 4, 3, PixelFormat.L8, 5, colorSpace: ColorSpace.Srgb, rowOrder: rowOrder);
+        CropOperation crop = new() { Left = 1, Bottom = 1 };
+        // A crop that comes first reads only its own pixels from the image, which takes a path of its own.
+
+        using Image result = ImageProcessor.Run(image, new OutputSpecification { RowOrder = RowOrder.TopFirst }, first ? [crop] : [Identity, crop]);
+
+        Assert.Equal((3, 2), (result.Width, result.Height));
+        Assert.Equal([12, 13, 14, 22, 23, 24], result.RootFrame.Pixels.ToArray());
+    }
+
+    [Theory]
+    [InlineData(RowOrder.TopFirst)]
+    [InlineData(RowOrder.BottomFirst)]
+    public void Crop_PadsWithTransparencyWhereNegative(RowOrder rowOrder)
+    {
+        using Image image = Image.FromPixels(new byte[] { 9, 8, 7 }, 1, 1, PixelFormat.Rgb8, colorSpace: ColorSpace.Srgb, rowOrder: rowOrder);
+
+        using Image result = ImageProcessor.Run(image, Store8 with { RowOrder = RowOrder.TopFirst }, new CropOperation { Left = -1, Right = -1, Top = -2, Bottom = -1 });
+
+        Assert.Equal(Filled(3, 4, (x, y) => (x, y) == (1, 2) ? [9, 8, 7, 255] : [0, 0, 0, 0]), result.RootFrame.Pixels.ToArray());
+    }
+
+    [Theory]
+    [InlineData(10, -8, 1, 1)]
+    [InlineData(-8, 10, 1, 1)]
+    [InlineData(1, 1, 10, -8)]
+    [InlineData(int.MaxValue, -int.MaxValue, 1, 1)]
+    public void Crop_IsAllTransparentWhereItMissesTheImage(int left, int right, int top, int bottom)
+    {
+        byte[] solid = Filled(4, 4, (_, _) => [1, 2, 3, 255]);
+
+        byte[] result = Run(solid, 4, 4, ColorSpace.Srgb, new CropOperation { Left = left, Right = right, Top = top, Bottom = bottom });
+
+        Assert.NotEmpty(result);
+        Assert.All(result, value => Assert.Equal(0, value));
+    }
+
+    [Fact]
+    public void Crop_RefusesToPadAFormatWithoutAlpha()
+    {
+        using Image image = Image.FromPixels(new byte[] { 9, 8, 7 }, 1, 1, PixelFormat.Rgb8, colorSpace: ColorSpace.Srgb);
+
+        Assert.Throws<InvalidOperationException>(() => ImageProcessor.Run(image, new(), new CropOperation { Right = -1 }));
+    }
+
+    [Theory]
+    [InlineData(2, 2, 0, 0)]
+    [InlineData(0, 0, 0, 5)]
+    [InlineData(int.MinValue, 0, 0, 0)]
+    public void Crop_RefusesToLeaveNothingOrTooMuch(int left, int right, int top, int bottom)
+    {
+        using Image image = Rgba8(new byte[4 * 4 * 4], 4, 4, ColorSpace.Srgb);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImageProcessor.Run(image, new(), new CropOperation { Left = left, Right = right, Top = top, Bottom = bottom }));
+    }
+
+    [Fact]
+    public void Crop_OfNothingStaysOnTheFastPath()
+    {
+        using Image image = Rgba8(new byte[4 * 4 * 4], 4, 4, ColorSpace.Srgb);
+
+        Assert.True(TakesFastPath(image, [new CropOperation()]));
+        Assert.False(TakesFastPath(image, [new CropOperation { Left = 1 }]));
+    }
+
     // ---- Row order ---------------------------------------------------------------------
 
     [Theory]

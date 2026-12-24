@@ -70,8 +70,8 @@ Set `TargetAlpha` to `Premultiplied` to get that instead, or to `Unspecified` to
 file stores, in which case each frame's `Alpha` says which it is.
 
 `ColorSpace` and `Alpha` only relabel: they say what the file holds when the file is wrong or
-silent, and `Unspecified`, their default, keeps what the file says. `FallbackColorSpace` is only
-used only when the file is silent, as a PNG with no colour information is.
+silent, and `Unspecified`, their default, keeps what the file says. `FallbackColorSpace` is used
+only when the file is silent, as a PNG with no colour information is.
 
 ```csharp
 using Image image = Image.Load(bytes, new DecodeOptions
@@ -216,6 +216,7 @@ The list of operations:
 | --------- | ------------ |
 | `ResizeOperation` | Resamples to an exact size, with an area, box or Lanczos filter |
 | `FitMaxSizeOperation` | Shrinks until neither side exceeds a limit, to the sizes a mip chain would have |
+| `CropOperation` | Trims pixels from each side, or pads with transparency |
 | `MixChannelsOperation` | Rewrites each pixel through a 4x4 matrix and an offset; `ChannelMatrix` has presets such as `InvertGreen` and `OpaqueAlpha` |
 | `ComputeAlphaFromLuminanceOperation` | Sets alpha to the brightness of the colour, so a grey pixel's alpha is its sRGB or linear grey value |
 | `ComputeNormalsFromHeightOperation` | Builds a tangent space normal map from a height map |

@@ -72,18 +72,10 @@ public class TextureImporter : AssetImporter
         foreach (KeyValuePair<string, Texture2D> kv in spriteSettings.SecondaryTextures)
             if (kv.Value.IsValid()) ctx.AddDependency(kv.Value.AssetID);
 
-        foreach ((SpriteSliceData? slice, Sprite? sprite) in SpriteBuilder.Build(texture, spriteSettings, info.Width, info.Height,
-                     spriteSettings.GenerateTightMesh ? Rgba8Of(levels.RootFrame) : null))
+        foreach ((SpriteSliceData? slice, Sprite? sprite) in SpriteBuilder.Build(texture, spriteSettings, info.Width, info.Height, levels.RootFrame))
             ctx.AddSubAsset(slice.Name, sprite, SpriteBuilder.IdentityOf(spriteSettings, slice));
 
         return true;
-    }
-
-    /// <summary>A stored level as packed RGBA8, which tight sprite meshes read alpha from.</summary>
-    private static byte[] Rgba8Of(Aperture.ImageFrame level)
-    {
-        using Aperture.Image rgba = ImageProcessor.Run(level, new OutputSpecification { PixelFormat = Aperture.PixelFormat.Rgba8 });
-        return rgba.RootFrame.Pixels.ToArray();
     }
 
     /// <summary>The settings a new texture starts with. Everything else follows its type until set.</summary>
@@ -618,9 +610,15 @@ public static class TextureSpriteMeta
         try
         {
             using Aperture.Image image = Aperture.Image.Load(AbsolutePath(textureGuid), Texture2D.DecodeToUploadLayout);
-            byte[] rgba = new byte[image.Width * image.Height * 4];
-            image.RootFrame.CopyTo(rgba, image.Width * 4);
-            return SpriteBuilder.AlphaOf(rgba);
+            // An animation's first frame may cover only part of the canvas slices are drawn on.
+            Aperture.ImageFrame frame = image.RootFrame;
+            return SpriteBuilder.AlphaOf(frame, new CropOperation
+            {
+                Left = -frame.OffsetX,
+                Right = frame.OffsetX + frame.Width - image.Width,
+                Top = -frame.OffsetY,
+                Bottom = frame.OffsetY + frame.Height - image.Height,
+            });
         }
         catch (Exception ex)
         {
@@ -876,7 +874,8 @@ public static class SpriteSlicer
     {
         try
         {
-            return tex.GetMipRgba8() is byte[] rgba ? SpriteBuilder.AlphaOf(rgba) : null;
+            using Aperture.Image? image = tex.GetMipImage();
+            return image != null ? SpriteBuilder.AlphaOf(image.RootFrame, new SpriteRect(0, 0, image.Width, image.Height)) : null;
         }
         catch (Exception ex)
         {
@@ -1003,29 +1002,31 @@ public static class SpriteBuilder
 
     /// <summary>Builds Sprite sub-assets for a texture that is its own source, reading tight mesh alpha back from it.</summary>
     public static List<(SpriteSliceData slice, Sprite sprite)> Build(Texture2D tex, SpriteImportSettings s)
-        => Build(tex, s, (int)tex.Width, (int)tex.Height, s.GenerateTightMesh ? tex.GetMipRgba8() : null);
+    {
+        using Aperture.Image? pixels = s.GenerateTightMesh ? tex.GetMipImage() : null;
+        return Build(tex, s, (int)tex.Width, (int)tex.Height, pixels?.RootFrame);
+    }
 
     /// <summary>
     /// Builds Sprite sub-assets from the texture and its sprite settings. Slices, borders and pivots are authored in the
     /// source image's pixels and scaled to the imported size, so a Max Size limit changes neither where a sprite cuts
-    /// nor how large it is in the world. Single mode always covers the whole texture. <paramref name="pixels"/> are the
-    /// imported RGBA8 texels tight meshes trace.
+    /// nor how large it is in the world. Single mode always covers the whole texture. <paramref name="pixels"/> is the
+    /// imported image tight meshes trace, the size of the texture, or null to give every sprite a quad.
     /// </summary>
-    public static List<(SpriteSliceData slice, Sprite sprite)> Build(Texture2D tex, SpriteImportSettings s, int sourceWidth, int sourceHeight, byte[]? pixels)
+    public static List<(SpriteSliceData slice, Sprite sprite)> Build(Texture2D tex, SpriteImportSettings s, int sourceWidth, int sourceHeight, Aperture.ImageFrame? pixels)
     {
         var result = new List<(SpriteSliceData, Sprite)>();
         int texW = (int)tex.Width, texH = (int)tex.Height;
         if (texW <= 0 || texH <= 0 || sourceWidth <= 0 || sourceHeight <= 0) return result;
 
         float sx = texW / (float)sourceWidth, sy = texH / (float)sourceHeight;
-        byte[]? alpha = s.GenerateTightMesh && pixels != null ? AlphaOf(pixels) : null;
         int clampedCount = 0;
 
         foreach (SpriteSliceData slice in ResolveSlices(s, sourceWidth, sourceHeight, tex.Name))
         {
             SpriteRect source = ClampToTexture(slice.Rect, sourceWidth, sourceHeight);
             if (!SameRect(source, slice.Rect)) clampedCount++;
-            result.Add((slice, BuildOne(tex, s, slice, source, Scale(source, sx, sy, texW, texH), sx, sy, texW, texH, alpha)));
+            result.Add((slice, BuildOne(tex, s, slice, source, Scale(source, sx, sy, texW, texH), sx, sy, texW, texH, pixels)));
         }
 
         // Replacing the source image with a smaller one leaves the stored rects describing the old
@@ -1039,13 +1040,19 @@ public static class SpriteBuilder
         return result;
     }
 
-    /// <summary>The alpha channel of RGBA8 texels.</summary>
-    public static byte[] AlphaOf(byte[] rgba)
+    /// <summary>The 8 bit alpha of the part of an image inside a rect, bottom row first.</summary>
+    internal static byte[] AlphaOf(Aperture.ImageFrame image, SpriteRect rect)
+        => AlphaOf(image, new CropOperation { Left = rect.X, Right = image.Width - rect.MaxX, Top = image.Height - rect.MaxY, Bottom = rect.Y });
+
+    /// <summary>The 8 bit alpha of a cropped image, bottom row first.</summary>
+    internal static byte[] AlphaOf(Aperture.ImageFrame image, CropOperation crop)
     {
-        byte[] alpha = new byte[rgba.Length / 4];
-        for (int i = 0; i < alpha.Length; i++)
-            alpha[i] = rgba[(i * 4) + 3];
-        return alpha;
+        // Linear, so the alpha that ends up in the grey channel is stored as it is.
+        using Aperture.Image alpha = ImageProcessor.Run(image,
+            new OutputSpecification { PixelFormat = Aperture.PixelFormat.L8, ColorSpace = Aperture.ColorSpace.LinearSrgb, RowOrder = Aperture.RowOrder.BottomFirst },
+            crop,
+            new MixChannelsOperation { Matrix = ChannelMatrix.RedFrom(3) });
+        return alpha.RootFrame.Pixels.ToArray();
     }
 
     /// <summary>A source pixel rect in the imported texture's pixels, never empty.</summary>
@@ -1097,7 +1104,7 @@ public static class SpriteBuilder
     /// imported texture. Pixel sizes scale with it so the sprite keeps its world size.
     /// </summary>
     private static Sprite BuildOne(Texture2D tex, SpriteImportSettings s, SpriteSliceData slice, SpriteRect source, SpriteRect rect,
-        float sx, float sy, int texW, int texH, byte[]? alpha)
+        float sx, float sy, int texW, int texH, Aperture.ImageFrame? pixels)
     {
         Float4 border = slice.Border;
         var sprite = new Sprite
@@ -1111,10 +1118,9 @@ public static class SpriteBuilder
             SecondaryTextures = [with(s.SecondaryTextures)],
         };
 
-        if (s.GenerateTightMesh && alpha != null && rect.Width > 0 && rect.Height > 0)
+        if (s.GenerateTightMesh && pixels != null && rect.Width > 0 && rect.Height > 0)
         {
-            byte[] rectAlpha = ExtractRectAlpha(alpha, texW, texH, rect);
-            SpriteMeshTracer.TracedMesh traced = SpriteMeshTracer.Generate(rectAlpha, rect.Width, rect.Height,
+            SpriteMeshTracer.TracedMesh traced = SpriteMeshTracer.Generate(AlphaOf(pixels, rect), rect.Width, rect.Height,
                 s.TightMeshAlphaThreshold, s.TightMeshDetail, s.TightMeshExtrude);
             sprite.BuildTightGeometry(traced, texW, texH);
         }
@@ -1138,24 +1144,6 @@ public static class SpriteBuilder
             return new Float2(slice.CustomPivot.X / w, slice.CustomPivot.Y / h);
         }
         return slice.CustomPivot;
-    }
-
-    private static byte[] ExtractRectAlpha(byte[] fullAlpha, int texW, int texH, SpriteRect rect)
-    {
-        int rw = rect.Width, rh = rect.Height;
-        byte[] a = new byte[rw * rh];
-        for (int ly = 0; ly < rh; ly++)
-        {
-            int sy = rect.Y + ly;
-            if (sy < 0 || sy >= texH) continue;
-            for (int lx = 0; lx < rw; lx++)
-            {
-                int sx = rect.X + lx;
-                if (sx < 0 || sx >= texW) continue;
-                a[ly * rw + lx] = fullAlpha[sy * texW + sx];
-            }
-        }
-        return a;
     }
 }
 

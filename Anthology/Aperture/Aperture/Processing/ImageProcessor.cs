@@ -220,10 +220,12 @@ public static class ImageProcessor
     private static void AddProcessed(List<ImageFrame> frames, ImageFrame surface, int slice, WorkingSurfaceInfo info,
                                      ImageOperation[] operations, OutputSpecification output)
     {
-        WorkingSurface current = ToWorking(surface, info);
+        // Cropping first needs only the pixels it keeps, so many small pieces of a large image stay cheap to cut.
+        CropOperation? crop = operations is [CropOperation { Pads: false } first, ..] ? first : null;
+        WorkingSurface current = ToWorking(surface, info, crop);
         try
         {
-            foreach (ImageOperation operation in operations)
+            foreach (ImageOperation operation in crop is null ? operations : operations[1..])
             {
                 AlphaMode wanted = InputFor(operation, current.Info).Alpha;
                 if (wanted != current.Info.Alpha)
@@ -308,21 +310,26 @@ public static class ImageProcessor
         }
     }
 
-    /// <summary>Converts a frame into the working format, removing the sRGB curve when the frame has one.</summary>
-    private static WorkingSurface ToWorking(ImageFrame frame, WorkingSurfaceInfo info)
+    /// <summary>
+    /// Converts a frame, or only the part of it inside <paramref name="crop"/>, into the working format, removing the
+    /// sRGB curve when the frame has one.
+    /// </summary>
+    private static WorkingSurface ToWorking(ImageFrame frame, WorkingSurfaceInfo info, CropOperation? crop)
     {
-        WorkingSurface surface = WorkingSurface.Create(info);
+        WorkingSurface surface = WorkingSurface.Create(crop?.GetOutputInfo(info) ?? info);
         PixelFormat format = frame.PixelFormat;
         ColorSpace from = info.ColorSpace;
         ColorSpace to = from == ColorSpace.Srgb ? ColorSpace.LinearSrgb : from;
         Memory<byte> pixels = frame.PixelMemory;
-        int stride = frame.Stride, width = frame.Width;
+        int stride = frame.Stride, width = surface.Width;
+        int start = crop is null ? 0 : (crop.FirstRow(info.RowOrder) * stride) + (crop.Left * format.BytesPerPixel());
+        int rowBytes = width * format.BytesPerPixel();
         float[] buffer = surface.Buffer;
 
-        WorkingSurface.ForEachRow(frame.Height, surface.IsLarge, y =>
+        WorkingSurface.ForEachRow(surface.Height, surface.IsLarge, y =>
         {
             Span<byte> row = MemoryMarshal.AsBytes(buffer.AsSpan(y * width * 4, width * 4));
-            PixelConverter.ConvertRow(pixels.Span.Slice(y * stride, stride), format, from, row, PixelFormat.RgbaF32, to, width);
+            PixelConverter.ConvertRow(pixels.Span.Slice(start + (y * stride), rowBytes), format, from, row, PixelFormat.RgbaF32, to, width);
         });
 
         return surface;

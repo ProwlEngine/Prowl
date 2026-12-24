@@ -355,19 +355,21 @@ public static class ThumbnailGenerator
         using Image image = Image.Load(filePath);
 
         // Only the first picture is shown, so an animated image, an array or a multi-entry icon still gets one.
-        return FitToSquare(image.RootFrame);
+        return FitToSquare(image.RootFrame, new CropOperation());
     }
 
-    /// <summary>Scales a straight-alpha image to fit a transparent thumbnail square, and premultiplies it.</summary>
-    private static Image FitToSquare(ImageFrame source)
+    /// <summary>Crops a straight-alpha image, scales it to fit a transparent thumbnail square, and premultiplies it.</summary>
+    private static Image FitToSquare(ImageFrame source, CropOperation crop)
     {
         int size = ThumbnailSize;
-        double scale = Math.Min((double)size / source.Width, (double)size / source.Height);
-        int width = Math.Clamp((int)Math.Round(source.Width * scale), 1, size);
-        int height = Math.Clamp((int)Math.Round(source.Height * scale), 1, size);
+        int croppedWidth = source.Width - crop.Left - crop.Right, croppedHeight = source.Height - crop.Top - crop.Bottom;
+        double scale = Math.Min((double)size / croppedWidth, (double)size / croppedHeight);
+        int width = Math.Clamp((int)Math.Round(croppedWidth * scale), 1, size);
+        int height = Math.Clamp((int)Math.Round(croppedHeight * scale), 1, size);
+        int left = (size - width) / 2, top = (size - height) / 2;
 
         // Resizing weights colour by straight alpha, so the colour of transparent pixels doesn't bleed into the edges.
-        using Image fitted = ImageProcessor.Run(source,
+        return ImageProcessor.Run(source,
             new OutputSpecification
             {
                 PixelFormat = PixelFormat.Rgba8,
@@ -376,19 +378,10 @@ public static class ThumbnailGenerator
                 BlendSpace = ColorSpace.Srgb, // the UI blends the stored values
                 RowOrder = RowOrder.TopFirst,
             },
-            new ResizeOperation { Width = width, Height = height, Filter = ResizeFilter.Box });
-
-        return CentredOnSquare(fitted.RootFrame, size);
-    }
-
-    /// <summary>Centres RGBA8 pixels on a transparent square of the given size, which they fit inside.</summary>
-    private static Image CentredOnSquare(ImageFrame frame, int size)
-    {
-        byte[] pixels = new byte[size * size * 4];
-        int left = (size - frame.Width) / 2, top = (size - frame.Height) / 2;
-        for (int y = 0; y < frame.Height; y++)
-            frame.GetRow(y)[..(frame.Width * 4)].CopyTo(pixels.AsSpan((((top + y) * size) + left) * 4));
-        return Image.FromPixels(pixels, size, size, PixelFormat.Rgba8);
+            crop,
+            new ResizeOperation { Width = width, Height = height, Filter = ResizeFilter.Box },
+            // Pads the shorter axis, which centres the picture on the square.
+            new CropOperation { Left = -left, Right = left + width - size, Top = -top, Bottom = top + height - size });
     }
 
     /// <summary>Renders a preview of an asset into a thumbnail. The task completes frames later, once the GPU has drawn and read it back.</summary>
@@ -540,13 +533,9 @@ public static class ThumbnailGenerator
         int rx = Math.Clamp(rectX, 0, width - 1), ry = Math.Clamp(rectY, 0, height - 1);
         int rw = Math.Clamp(rectWidth, 1, width - rx), rh = Math.Clamp(rectHeight, 1, height - ry);
 
-        // Copying the rect's rows from its top down also flips them, since thumbnails hold their top row first.
-        byte[] cropped = new byte[rw * rh * 4];
-        for (int y = 0; y < rh; y++)
-            pixels.Slice((((ry + rh - 1 - y) * width) + rx) * 4, rw * 4).CopyTo(cropped.AsSpan(y * rw * 4));
-
         // Labelled sRGB whatever the texture holds, so its stored values are shown as they are.
-        using Image image = Image.FromPixels(cropped, rw, rh, PixelFormat.Rgba8, colorSpace: ColorSpace.Srgb, alpha: AlphaMode.Straight);
-        return FitToSquare(image.RootFrame);
+        using Image image = Image.FromPixels(pixels, width, height, PixelFormat.Rgba8, colorSpace: ColorSpace.Srgb,
+            alpha: AlphaMode.Straight, rowOrder: RowOrder.BottomFirst);
+        return FitToSquare(image.RootFrame, new CropOperation { Left = rx, Right = width - rx - rw, Top = height - ry - rh, Bottom = ry });
     }
 }
