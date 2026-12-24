@@ -337,7 +337,7 @@ public class ProwlPackageDefaultsTests : EditorTestHarness, IClassFixture<ProwlP
     public async Task PlayerBuild_RunsASceneSavedBeforeOceanWasAPackage()
     {
         (Project project, PackageManager manager) = NewProject(HttpStub.ByUrl(_ => null), only: "prowl.ocean");
-        project.SetActive();
+        project.SetActive(addToRecent: false);
         PackageTestBed.Run(manager.RestoreMissing());
         File.WriteAllText(Path.Combine(project.AssetsPath, "Report.cs"), """
             public class Report : Prowl.Runtime.Component
