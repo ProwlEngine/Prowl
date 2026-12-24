@@ -504,11 +504,8 @@ public sealed class LightmapBakeService
         if (w <= 0 || h <= 0) return null;
         try
         {
-            if (tex.GetMipRgba8(colour: true) is not byte[] rgba) return null; // unsupported albedo format -> flat colour
-
-            // Wide formats come back sRGB encoded, 8 bit and compressed ones as they are stored.
-            bool encoded = tex.Srgb || GraphicsFormats.BytesPerTexel(tex.Format) > 1 && tex.Format != Runtime.TextureFormat.RGBA8;
-            return bake.CreateTextureRGBA(name, w, h, rgba, encoded ? 2.2f : 1f);
+            if (tex.GetMipRgba8(out ColorSpace colorSpace, colour: true) is not byte[] rgba) return null; // unsupported albedo format -> flat colour
+            return bake.CreateTextureRGBA(name, w, h, rgba, colorSpace == ColorSpace.Srgb ? 2.2f : 1f);
         }
         catch { return null; }
     }

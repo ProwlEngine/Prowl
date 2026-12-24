@@ -121,15 +121,16 @@ public abstract class Texture : Asset
 
     /// <summary>
     /// The format the GPU holds the texels in. The texture's own where the GPU supports it, otherwise RGBA8 for a
-    /// compressed format and half floats for a 16 bit normalized one, unless compute kernels write it, since they name
+    /// compressed format and half floats for BC6H or a 16 bit normalized one, unless compute kernels write it, since they name
     /// the exact format. Headless nothing is uploaded, so nothing is converted.
     /// </summary>
     private protected TextureFormat UploadFormat
     {
         get
         {
-            TextureFormat? substitute = GraphicsFormats.IsCompressed(_format) ? TextureFormat.RGBA8
-                : RandomWrite ? null : GraphicsFormats.HalfFloatFor(_format);
+            TextureFormat? substitute = _format == TextureFormat.BC6H ? TextureFormat.RGBA16Float
+                : (GraphicsFormats.IsCompressed(_format) ? TextureFormat.RGBA8
+                : (RandomWrite ? null : GraphicsFormats.HalfFloatFor(_format)));
             return substitute is not { } other || Graphics.Device == null || GpuSupports(GraphicsFormats.ToPixelFormat(_format, _srgb), Usage) ? _format : other;
         }
     }
@@ -219,7 +220,7 @@ public abstract class Texture : Asset
     {
         if (_gpu == null) return;
         if (GraphicsFormats.IsCompressed(_format) && !Graphite.FormatSizeHelpers.IsCompressed(_gpu.Format))
-            data = Aperture.TextureDecoder.Decode(data, (int)width, (int)height, GraphicsFormats.ToApertureTextureFormat(_format, _srgb));
+            data = Aperture.TextureDecoder.Decode(data, (int)width, (int)height, GraphicsFormats.ToApertureTextureFormat(_format, _srgb), GraphicsFormats.ToAperturePixelFormat(UploadFormat));
         else if (HoldsHalfFloats)
             data = GraphicsFormats.UNorm16ToHalf(data);
         Graphics.Device!.UpdateTexture<byte>(_gpu, data, new Graphite.TextureRegion(x, y, z, width, height, depth, mip, layer));

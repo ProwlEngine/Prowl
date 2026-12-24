@@ -52,8 +52,7 @@ internal static class TextureImportProcessing
     /// <returns>The specification.</returns>
     private static OutputSpecification OutputFor(TextureImportSettings settings, TextureFormat format) => new()
     {
-        // Compressed formats are encoded from RGBA8.
-        PixelFormat = GraphicsFormats.IsCompressed(format) ? PixelFormat.Rgba8 : GraphicsFormats.ToAperturePixelFormat(format),
+        PixelFormat = GraphicsFormats.GetDecompressedPixelFormat(format),
         ColorSpace = IsColour(settings) && GraphicsFormats.SupportsSrgb(format) ? ColorSpace.Srgb : ColorSpace.LinearSrgb,
         Alpha = AlphaMode.Straight,
     };

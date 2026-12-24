@@ -58,7 +58,7 @@ public class EnumDropdownTests
     [Fact]
     public void TextureFormatsAreInDeclarationOrderWithSpacedAstcLabels()
         => Assert.Equal(
-            ["Automatic", "RGBA8", "R8", "R16", "RGBA16", "RGBA16Float", "R32Float", "RGBA32Float", "BC1", "BC3", "BC4", "BC5", "BC7",
+            ["Automatic", "RGBA8", "R8", "R16", "RGBA16", "RGBA16Float", "R32Float", "RGBA32Float", "BC1", "BC3", "BC4", "BC5", "BC6H", "BC7",
              "ASTC 4x4", "ASTC 5x5", "ASTC 6x6", "ASTC 8x8", "ASTC 10x10", "ASTC 12x12"],
             EditorGUI.GetEnumDropdownLabels<TextureImportFormat>());
 }

@@ -50,12 +50,14 @@ public class TextureTests
         Assert.True(new Texture2D(4, 4, TextureFormat.BC3, srgb: true).Srgb);
         Assert.False(new Texture2D(4, 4, TextureFormat.RGBA16Float, srgb: true).Srgb);
         Assert.False(new Texture2D(4, 4, TextureFormat.BC5, srgb: true).Srgb);
+        Assert.False(new Texture2D(4, 4, TextureFormat.BC6H, srgb: true).Srgb);
     }
 
     [Theory]
     [InlineData(TextureFormat.RGBA8, 13u, 7u, 13 * 7 * 4)]
     [InlineData(TextureFormat.BC1, 13u, 7u, 4 * 2 * 8)]
     [InlineData(TextureFormat.BC5, 1u, 1u, 16)]
+    [InlineData(TextureFormat.BC6H, 13u, 7u, 4 * 2 * 16)]
     [InlineData(TextureFormat.BC7, 13u, 7u, 4 * 2 * 16)]
     [InlineData(TextureFormat.ASTC6x6, 13u, 7u, 3 * 2 * 16)]
     [InlineData(TextureFormat.ASTC12x12, 1u, 1u, 16)]
@@ -238,6 +240,7 @@ public class TextureTests
     [InlineData(TextureFormat.RGBA16Float, Aperture.PixelFormat.RgbaF16)]
     [InlineData(TextureFormat.R32Float, Aperture.PixelFormat.LF32)]
     [InlineData(TextureFormat.RGBA32Float, Aperture.PixelFormat.RgbaF32)]
+    [InlineData(TextureFormat.BC6H, Aperture.PixelFormat.RgbF16)]
     public void WideFormats_TakeImagesAndReadBackAtTheirPrecision(TextureFormat format, Aperture.PixelFormat pixels)
     {
         using Aperture.Image image = Aperture.Image.FromPixels(new byte[8 * 4 * 6], 8, 4, Aperture.PixelFormat.Rgb16);
@@ -251,6 +254,23 @@ public class TextureTests
         Assert.Equal((4, 2, pixels), (read.Width, read.Height, read.PixelFormat));
         Assert.Equal(Aperture.ColorSpace.LinearSrgb, read.ColorSpace);
         Assert.Equal(8 * 4 * 4, texture.GetMipRgba8(colour: true)!.Length);
+    }
+
+    [Theory]
+    [InlineData(TextureFormat.RGBA8, true, true, Aperture.ColorSpace.Srgb)]
+    [InlineData(TextureFormat.RGBA8, false, true, Aperture.ColorSpace.LinearSrgb)]
+    [InlineData(TextureFormat.R8, false, true, Aperture.ColorSpace.LinearSrgb)]
+    [InlineData(TextureFormat.BC7, true, false, Aperture.ColorSpace.Srgb)]
+    [InlineData(TextureFormat.BC7, false, true, Aperture.ColorSpace.LinearSrgb)]
+    [InlineData(TextureFormat.BC6H, true, true, Aperture.ColorSpace.Srgb)]
+    [InlineData(TextureFormat.BC6H, true, false, Aperture.ColorSpace.LinearSrgb)]
+    [InlineData(TextureFormat.RGBA16Float, true, true, Aperture.ColorSpace.Srgb)]
+    [InlineData(TextureFormat.RGBA16Float, true, false, Aperture.ColorSpace.LinearSrgb)]
+    public void Rgba8Readback_SaysHowItsBytesHoldColour(TextureFormat format, bool srgb, bool colour, Aperture.ColorSpace expected)
+    {
+        new Texture2D(4, 4, format, srgb: srgb).GetMipRgba8(out Aperture.ColorSpace colorSpace, colour: colour);
+
+        Assert.Equal(expected, colorSpace);
     }
 
     [Fact]

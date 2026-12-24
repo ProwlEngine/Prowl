@@ -192,6 +192,32 @@ public class TextureImportFormatTests
         => Assert.Equal(expected, TextureImporter.FormatFor(TextureImportFormat.Automatic, compression, type, Source(Aperture.PixelFormat.RgbF32, hdr: true)));
 
     [Theory]
+    [InlineData(TextureImportType.Default, TextureCompression.Balanced, TextureFormat.BC6H)]
+    [InlineData(TextureImportType.Cookie, TextureCompression.Fast, TextureFormat.BC6H)]
+    [InlineData(TextureImportType.Default, TextureCompression.None, TextureFormat.RGBA16Float)]
+    [InlineData(TextureImportType.LookupTable, TextureCompression.Balanced, TextureFormat.RGBA16Float)]
+    [InlineData(TextureImportType.SingleChannel, TextureCompression.Balanced, TextureFormat.R32Float)]
+    [InlineData(TextureImportType.NormalMap, TextureCompression.Balanced, TextureFormat.BC5)]
+    public void HighDynamicRangeColourWithoutAlpha_IsCompressedToBC6H(TextureImportType type, TextureCompression compression, TextureFormat expected)
+        => Assert.Equal(expected, TextureImporter.FormatFor(TextureImportFormat.Automatic, compression, type, Source(Aperture.PixelFormat.RgbF32, hdr: true), opaqueColour: true));
+
+    [Theory]
+    [InlineData(true, false, TextureAlphaSource.Input, true)]
+    [InlineData(true, true, TextureAlphaSource.Input, false)]
+    [InlineData(true, true, TextureAlphaSource.None, true)]
+    [InlineData(true, false, TextureAlphaSource.FromGrayscale, false)]
+    [InlineData(false, false, TextureAlphaSource.Input, false)]  // data, which may go below zero
+    public void OpaqueColour_IsColourThatEndsUpWithoutAlpha(bool srgb, bool sourceHasAlpha, TextureAlphaSource alpha, bool expected)
+    {
+        EchoObject settings = EchoObject.NewCompound();
+        settings[TextureImportSettings.Keys.Srgb] = new EchoObject(srgb);
+        settings[TextureImportSettings.Keys.AlphaSource] = new EchoObject((int)alpha);
+        Aperture.ImageInfo source = new() { Format = Aperture.ImageFormat.Exr, Width = 4, Height = 4, HasAlpha = sourceHasAlpha, IsHdr = true };
+
+        Assert.Equal(expected, TextureImporter.IsOpaqueColour(TextureImportSettings.Read(settings, "Sky.exr"), source));
+    }
+
+    [Theory]
     [InlineData(TextureImportType.Default, TextureCompression.Balanced, TextureFormat.BC7)]
     [InlineData(TextureImportType.Default, TextureCompression.None, TextureFormat.RGBA8)]
     [InlineData(TextureImportType.LookupTable, TextureCompression.None, TextureFormat.RGBA16)]
@@ -222,6 +248,25 @@ public class TextureImportFormatTests
             Assert.Equal(4f, (float)texel[1], 0.1f);
             Assert.Equal(2f, (float)texel[2], 0.1f);
             Assert.Equal(1f, (float)texel[3]);
+        }
+    }
+
+    [Fact]
+    public void HighDynamicRangePixels_SurviveBC6HInEveryLevel()
+    {
+        byte[] file = [.. "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 2\n"u8, 128, 64, 32, 132, 128, 64, 32, 132, 128, 64, 32, 132, 128, 64, 32, 132];
+
+        using Aperture.Image levels = TextureImportProcessing.Process(file, TextureImportSettings.Read(null, "Sky.hdr"), TextureFormat.BC6H);
+
+        Assert.Equal(2, levels.Frames.Count);
+        foreach (Aperture.ImageFrame level in levels.Frames)
+        {
+            byte[] blocks = Aperture.TextureEncoder.Encode(level, Aperture.TextureFormat.Bc6hUf16);
+            byte[] back = Aperture.TextureDecoder.Decode(blocks, level.Width, level.Height, Aperture.TextureFormat.Bc6hUf16, Aperture.PixelFormat.RgbF32);
+            float[] texel = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(back)[..3].ToArray();
+            Assert.Equal(8f, texel[0], 0.1f);
+            Assert.Equal(4f, texel[1], 0.1f);
+            Assert.Equal(2f, texel[2], 0.1f);
         }
     }
 

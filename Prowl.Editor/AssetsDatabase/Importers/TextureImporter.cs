@@ -39,7 +39,7 @@ public class TextureImporter : AssetImporter
     // 8: block compression, Balanced by default
     // 9: texture types with their own processing, CPU mip chains, max size
     // 10: Aperture's processing pipeline, BC7 by default
-    // 11: high dynamic range and 16 bit formats, colour linear in formats without an sRGB form
+    // 11: high dynamic range and 16 bit formats, BC6H
     /// <summary> The import-format version. Incremented when the importer's output changes, triggering reimport of all assets using this importer. </summary>
     public override int Version => 11;
 
@@ -49,7 +49,7 @@ public class TextureImporter : AssetImporter
 
         byte[] data = File.ReadAllBytes(ctx.AbsolutePath);
         Aperture.ImageInfo info = Aperture.Image.Identify(data);
-        TextureFormat format = FormatFor(s.Format, s.Compression, s.Type, info);
+        TextureFormat format = FormatFor(s.Format, s.Compression, s.Type, info, IsOpaqueColour(s, info));
         using Aperture.Image levels = TextureImportProcessing.Process(data, s, format);
 
         Texture2D texture = Texture2D.FromMipChain(levels.Frames, s.Srgb, format, QualityOf(s.Compression));
@@ -90,18 +90,29 @@ public class TextureImporter : AssetImporter
     /// The format a texture is stored in. Automatic keeps lookup tables exact and gives normal maps BC5, single channel
     /// textures BC4, and everything else BC7. No compression stores RGBA8, or R8 for a single channel. A
     /// <paramref name="source"/> those would clip or round where it matters gets a wider format instead: a high dynamic
-    /// range one RGBA16Float, or R32Float for a single channel, and one past 8 bits RGBA16 for a lookup table and R16
-    /// for an uncompressed single channel. Normal maps and lightmaps stay within 0 to 1, so their source never matters.
+    /// range one BC6H if that loses nothing, otherwise RGBA16Float, or R32Float for a single channel, and one past 8 bits
+    /// RGBA16 for a lookup table and R16 for an uncompressed single channel. Normal maps and lightmaps stay within 0 to 1,
+    /// so their source never matters.
     /// </summary>
+    /// <param name="format">The format the settings ask for.</param>
+    /// <param name="compression">The compression the settings ask for.</param>
+    /// <param name="type">What the texture holds.</param>
+    /// <param name="source">What the source image says about itself, if known.</param>
+    /// <param name="opaqueColour">Whether the texture is colour without alpha. BC6H holds neither alpha nor values below zero, which data may have.</param>
+    /// <returns>The format to store.</returns>
     public static TextureFormat FormatFor(TextureImportFormat format, TextureCompression compression, TextureImportType type,
-        Aperture.ImageInfo? source = null)
+        Aperture.ImageInfo? source = null, bool opaqueColour = false)
     {
         bool automatic = compression == TextureCompression.None || format == TextureImportFormat.Automatic;
         if (automatic && source != null && type is not (TextureImportType.NormalMap or TextureImportType.Lightmap))
         {
             bool single = type == TextureImportType.SingleChannel;
             if (source.IsHdr)
-                return single ? TextureFormat.R32Float : TextureFormat.RGBA16Float;
+            {
+                return single ? TextureFormat.R32Float
+                    : opaqueColour && compression != TextureCompression.None && type != TextureImportType.LookupTable ? TextureFormat.BC6H
+                    : TextureFormat.RGBA16Float;
+            }
             if (Aperture.PixelFormatInfo.BytesPerChannel(source.PreferredPixelFormat) > 1)
             {
                 if (type == TextureImportType.LookupTable) return TextureFormat.RGBA16;
@@ -132,6 +143,7 @@ public class TextureImporter : AssetImporter
             TextureImportFormat.BC3 => TextureFormat.BC3,
             TextureImportFormat.BC4 => TextureFormat.BC4,
             TextureImportFormat.BC5 => TextureFormat.BC5,
+            TextureImportFormat.BC6H => TextureFormat.BC6H,
             TextureImportFormat.BC7 => TextureFormat.BC7,
             TextureImportFormat.ASTC4x4 => TextureFormat.ASTC4x4,
             TextureImportFormat.ASTC5x5 => TextureFormat.ASTC5x5,
@@ -141,6 +153,10 @@ public class TextureImporter : AssetImporter
             _ => TextureFormat.ASTC12x12,
         };
     }
+
+    /// <summary>Whether the imported texture is colour, rather than data, and every pixel of it opaque.</summary>
+    internal static bool IsOpaqueColour(TextureImportSettings settings, Aperture.ImageInfo source)
+        => settings.Srgb && (settings.AlphaSource == TextureAlphaSource.None || (settings.AlphaSource != TextureAlphaSource.FromGrayscale && !source.HasAlpha));
 
     private static Aperture.TextureEncodeQuality QualityOf(TextureCompression compression) => compression switch
     {
@@ -309,6 +325,7 @@ public enum TextureImportFormat
     BC3 = 3,
     BC4 = 4,
     BC5 = 5,
+    [InspectorName("BC6H")] BC6H = 19,
     BC7 = 13,
     [InspectorName("ASTC 4x4")] ASTC4x4 = 6,
     [InspectorName("ASTC 5x5")] ASTC5x5 = 7,

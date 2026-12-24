@@ -182,8 +182,8 @@ public sealed class Texture2D : Texture, ISerializable
     }
 
     /// <summary>
-    /// One mip level as an image at the texture's own precision, compressed blocks expanded to RGBA8, its first row at
-    /// V 0. Single channel formats give a grey image. A texture that is not sRGB is labelled linear, as it samples.
+    /// One mip level as an image at the texture's own precision, compressed blocks expanded to RGBA8, or to half floats
+    /// for BC6H, its first row at V 0. Single channel formats give a grey image. A texture that is not sRGB is labelled linear, as it samples.
     /// Null for formats holding other channel layouts. Waits for the GPU.
     /// </summary>
     /// <param name="mip">The mip level to read.</param>
@@ -192,12 +192,11 @@ public sealed class Texture2D : Texture, ISerializable
     {
         EnsureLoaded();
         int width = (int)MipSize(_width, mip), height = (int)MipSize(_height, mip);
-        bool compressed = GraphicsFormats.IsCompressed(Format);
-        PixelFormat pixels = compressed ? PixelFormat.Rgba8 : GraphicsFormats.ToAperturePixelFormat(Format);
+        PixelFormat pixels = GraphicsFormats.GetDecompressedPixelFormat(Format);
         if (pixels == PixelFormat.Unknown) return null;
 
         byte[] data = GetMipData(mip);
-        if (compressed) data = TextureDecoder.Decode(data, width, height, GraphicsFormats.ToApertureTextureFormat(Format, Srgb));
+        if (GraphicsFormats.IsCompressed(Format)) data = TextureDecoder.Decode(data, width, height, GraphicsFormats.ToApertureTextureFormat(Format, Srgb), pixels);
         return Aperture.Image.FromPixels(data, width, height, pixels,
             colorSpace: Srgb ? ColorSpace.Srgb : ColorSpace.LinearSrgb,
             alpha: IsPremultiplied ? AlphaMode.Premultiplied : AlphaMode.Straight, rowOrder: RowOrder.BottomFirst);
@@ -211,19 +210,33 @@ public sealed class Texture2D : Texture, ISerializable
     /// <param name="mip">The mip level to read.</param>
     /// <param name="colour">
     /// Whether the bytes are wanted as sRGB colour. Formats wider than 8 bits hold colour as linear light, so it is
-    /// encoded when this is set. 8 bit and compressed formats always return what they store.
+    /// encoded when this is set. 8 bit formats and compressed ones other than BC6H always return what they store.
     /// </param>
     /// <returns>The texels, or <c>null</c>.</returns>
-    public byte[]? GetMipRgba8(uint mip = 0, bool colour = false)
+    public byte[]? GetMipRgba8(uint mip = 0, bool colour = false) => GetMipRgba8(out _, mip, colour);
+
+    /// <inheritdoc cref="GetMipRgba8(uint, bool)"/>
+    /// <param name="colorSpace">
+    /// How the returned bytes hold colour, which is not always how the texture does: sRGB when it stores sRGB or
+    /// <paramref name="colour"/> had its linear light encoded, otherwise linear.
+    /// </param>
+    /// <param name="mip">The mip level to read.</param>
+    /// <param name="colour">Whether the bytes are wanted as sRGB colour, as in the other overload.</param>
+    public byte[]? GetMipRgba8(out ColorSpace colorSpace, uint mip = 0, bool colour = false)
     {
         EnsureLoaded();
+        colorSpace = Srgb ? ColorSpace.Srgb : ColorSpace.LinearSrgb;
         if (Format == TextureFormat.RGBA8) return GetMipData(mip);
         if (Format == TextureFormat.R8) return GreyFromRed(GetMipData(mip));
-        if (!GraphicsFormats.IsCompressed(Format)) return NarrowToRgba8(mip, colour);
+        if (!GraphicsFormats.IsCompressed(Format) || Format == TextureFormat.BC6H)
+        {
+            colorSpace = colour ? ColorSpace.Srgb : ColorSpace.LinearSrgb;
+            return NarrowToRgba8(mip, colorSpace);
+        }
         return Aperture.TextureDecoder.Decode(GetMipData(mip), (int)MipSize(_width, mip), (int)MipSize(_height, mip), GraphicsFormats.ToApertureTextureFormat(Format, Srgb));
     }
 
-    private byte[]? NarrowToRgba8(uint mip, bool colour)
+    private byte[]? NarrowToRgba8(uint mip, ColorSpace colorSpace)
     {
         using Aperture.Image? wide = GetMipImage(mip);
         if (wide == null) return null;
@@ -231,7 +244,7 @@ public sealed class Texture2D : Texture, ISerializable
         using Aperture.Image narrow = ImageProcessor.Run(wide.RootFrame, new OutputSpecification
         {
             PixelFormat = PixelFormat.Rgba8,
-            ColorSpace = colour ? ColorSpace.Srgb : ColorSpace.LinearSrgb,
+            ColorSpace = colorSpace,
         });
         return narrow.RootFrame.Pixels.ToArray();
     }
@@ -381,7 +394,7 @@ public sealed class Texture2D : Texture, ISerializable
     {
         ArgumentNullException.ThrowIfNull(image);
 
-        PixelFormat pixels = GraphicsFormats.IsCompressed(format) ? PixelFormat.Rgba8 : GraphicsFormats.ToAperturePixelFormat(format);
+        PixelFormat pixels = GraphicsFormats.GetDecompressedPixelFormat(format);
         if (pixels == PixelFormat.Unknown)
             throw new NotSupportedException($"An image cannot be stored as {format}.");
 

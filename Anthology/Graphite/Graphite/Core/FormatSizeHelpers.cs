@@ -96,6 +96,8 @@ public static class FormatSizeHelpers
             case PixelFormat.BC4_SNorm:
             case PixelFormat.BC5_UNorm:
             case PixelFormat.BC5_SNorm:
+            case PixelFormat.BC6H_UFloat:
+            case PixelFormat.BC6H_SFloat:
             case PixelFormat.BC7_UNorm:
             case PixelFormat.BC7_UNorm_SRgb:
             case PixelFormat.ETC2_R8_G8_B8_UNorm:
