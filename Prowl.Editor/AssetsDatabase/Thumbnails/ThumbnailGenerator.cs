@@ -529,7 +529,7 @@ public static class ThumbnailGenerator
         int tw = (int)tex.Width, th = (int)tex.Height;
         if (tw <= 0 || th <= 0) throw new InvalidOperationException("The texture is empty.");
 
-        byte[] src = ReadTextureRgba(tex, tw, th)
+        byte[] src = tex.GetMipRgba8(colour: true)
             ?? throw new NotSupportedException($"Thumbnails of {tex.Format} textures are not supported.");
         return GenerateForPixels(src, tw, th, rectX, rectY, rectWidth, rectHeight);
     }
@@ -551,27 +551,6 @@ public static class ThumbnailGenerator
         // Labelled sRGB whatever the texture holds, so its stored values are shown as they are.
         using Image image = Image.FromPixels(cropped, rw, rh, PixelFormat.Rgba8, colorSpace: ColorSpace.Srgb, alpha: AlphaMode.Straight);
         return FitToSquare(image.RootFrame);
-    }
-
-    private static byte[]? ReadTextureRgba(Texture2D tex, int tw, int th)
-    {
-        int count = tw * th;
-        byte[] outp = new byte[count * 4];
-        if (tex.GetMipRgba8() is byte[] expanded)
-        {
-            expanded.AsSpan(0, outp.Length).CopyTo(outp);
-        }
-        else if (tex.Format == Runtime.TextureFormat.RGBA16)
-        {
-            ushort[] s = new ushort[count * 4];
-            tex.GetData(s.AsMemory());
-            for (int i = 0; i < count * 4; i++) outp[i] = (byte)(s[i] >> 8);
-        }
-        else
-        {
-            return null;
-        }
-        return outp;
     }
 
     /// <summary>Multiplies a straight-alpha RGBA8 frame's colour by its alpha in place.</summary>

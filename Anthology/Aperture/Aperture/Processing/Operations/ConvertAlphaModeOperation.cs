@@ -25,7 +25,9 @@ public sealed record ConvertAlphaModeOperation : ImageOperation, IInPlaceOperati
         // Without alpha every pixel is opaque, where the two modes agree.
         if (input.HasAlpha)
             input.RequireAlpha("Converting the alpha mode");
-        return input with { Alpha = Alpha };
+
+        // Dividing by alpha takes colour stored brighter than its alpha past one.
+        return input with { Alpha = Alpha, Unbounded = input.Unbounded || (Alpha == AlphaMode.Straight && !CanSkip(input)) };
     }
 
     /// <summary>Whether the image already has the alpha mode, or has no alpha for the modes to differ on.</summary>

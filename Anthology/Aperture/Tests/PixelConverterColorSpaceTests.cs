@@ -158,4 +158,15 @@ public class PixelConverterColorSpaceTests
             Assert.Equal(expected, actual);
         });
     }
+
+    [Fact]
+    public void FloatToHalf_KeepsFiniteValuesFinite()
+    {
+        float[] source = [1e6f, -1e6f, 2.5f, float.PositiveInfinity];
+        byte[] result = new byte[8];
+
+        PixelConverter.ConvertRow(MemoryMarshal.AsBytes<float>(source), PixelFormat.RgbaF32, result, PixelFormat.RgbaF16, 1);
+
+        Assert.Equal([Half.MaxValue, Half.MinValue, (Half)2.5f, Half.PositiveInfinity], MemoryMarshal.Cast<byte, Half>(result).ToArray());
+    }
 }

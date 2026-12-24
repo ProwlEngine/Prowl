@@ -27,12 +27,12 @@ internal static class TerrainTextures
     /// The texture's texels resampled to the size, read from the smallest mip still at least that big, or null while it
     /// loads or has a format without four channels.
     /// </summary>
-    public static byte[]? Read(Texture2D texture, int size)
+    public static byte[]? Read(Texture2D texture, int size, bool colour = false)
     {
         uint mip = 0;
         while (mip + 1 < texture.MipCount && Math.Min(texture.Width >> (int)(mip + 1), texture.Height >> (int)(mip + 1)) >= size)
             mip++;
-        if (texture.GetMipRgba8(mip) is not { } texels)
+        if (texture.GetMipRgba8(mip, colour) is not { } texels)
             return null;
         int width = Math.Max((int)texture.Width >> (int)mip, 1), height = Math.Max((int)texture.Height >> (int)mip, 1);
         return width == size && height == size ? texels : Resample(texels, width, height, size);

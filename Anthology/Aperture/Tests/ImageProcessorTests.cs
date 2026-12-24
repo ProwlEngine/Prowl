@@ -1,6 +1,8 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Runtime.InteropServices;
+
 using Prowl.Aperture.Processing;
 
 namespace Prowl.Aperture.Tests;
@@ -173,6 +175,95 @@ public class ImageProcessorTests
         Assert.Equal(2 * 4, fitted.Length);
         Assert.Equal(0, fitted[0]);
         Assert.InRange(fitted[4], 101, 103);
+    }
+
+    // ---- Clamp -------------------------------------------------------------------------
+
+    [Fact]
+    public void Clamp_KeepsExtremeValuesAndNaNsOutOfTheMips()
+    {
+        // Wide enough for whole vectors and a remainder, with bad values in both.
+        const int Width = 13;
+        float[] pixels = new float[Width * 4];
+        Array.Fill(pixels, 1f);
+        (pixels[0], pixels[5], pixels[10], pixels[14]) = (float.PositiveInfinity, float.NegativeInfinity, float.NaN, 1e6f);
+        pixels[^2] = float.NaN;
+        using Image image = Image.FromPixels(MemoryMarshal.AsBytes<float>(pixels), Width, 1, PixelFormat.RgbaF32,
+                                             colorSpace: ColorSpace.LinearSrgb, alpha: AlphaMode.Straight);
+
+        using Image result = ImageProcessor.Run(image, [new ClampOperation(), new BuildMipChainOperation()]);
+
+        float[] expected = [.. pixels];
+        (expected[0], expected[5], expected[10], expected[14], expected[^2]) = (65504f, -65504f, 0f, 65504f, 0f);
+        Assert.Equal(expected, result.RootFrame.AsSpan<float>().ToArray());
+        foreach (ImageFrame level in result.Frames)
+            Assert.All(level.AsSpan<float>().ToArray(), value => Assert.True(float.IsFinite(value)));
+    }
+
+    [Fact]
+    public void Clamp_LetsInfinitiesFadeDownTheMips()
+    {
+        // A whole block of them, whose sum would overflow if they became the largest float.
+        const int Size = 64;
+        float[] pixels = new float[Size * Size];
+        pixels[0] = pixels[1] = pixels[Size] = pixels[Size + 1] = float.PositiveInfinity;
+        using Image image = Image.FromPixels(MemoryMarshal.AsBytes<float>(pixels), Size, Size, PixelFormat.LF32,
+                                             colorSpace: ColorSpace.LinearSrgb);
+
+        using Image result = ImageProcessor.Run(image, [new ClampOperation(), new BuildMipChainOperation()]);
+
+        Assert.Equal(65504f * 4 / (Size * Size), result.Frames[^1].AsSpan<float>()[0], 0.01f);
+    }
+
+    [Fact]
+    public void Clamp_LimitsEveryValueToTheMagnitude()
+    {
+        float[] pixels = [float.PositiveInfinity, float.NegativeInfinity, float.NaN, 5f, -5f, 1.5f];
+        using Image image = Image.FromPixels(MemoryMarshal.AsBytes<float>(pixels), 6, 1, PixelFormat.LF32, colorSpace: ColorSpace.LinearSrgb);
+
+        using Image result = ImageProcessor.Run(image, [new ClampOperation { MaxMagnitude = 2f }]);
+
+        Assert.Equal([2f, -2f, 0f, 2f, -2f, 1.5f], result.RootFrame.AsSpan<float>().ToArray());
+    }
+
+    [Theory]
+    [InlineData(-1f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void Clamp_RefusesAMagnitudeThatIsNegativeOrNotFinite(float value)
+    {
+        using Image image = Image.FromPixels(new byte[4], 1, 1, PixelFormat.Rgba8, colorSpace: ColorSpace.Srgb);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => ImageProcessor.Run(image, [new ClampOperation { MaxMagnitude = value }]));
+    }
+
+    [Theory]
+    [InlineData(PixelFormat.Rgba8)]
+    [InlineData(PixelFormat.Rgb8)]
+    public void Clamp_LeavesBytesOnTheirFastPath(PixelFormat format)
+    {
+        WorkingSurfaceInfo info = new(8, 8, ColorSpace.Srgb, AlphaMode.Straight, RowOrder.TopFirst) { HasColor = true, HasAlpha = format.HasAlpha() };
+
+        Assert.NotNull(ByteMipChain.Match([new ClampOperation(), new BuildMipChainOperation()], info, format));
+    }
+
+    [Fact]
+    public void Clamp_RunsOnBytesThatCanPassTheLimit()
+    {
+        // Below one, after a mix that brightens, and after dividing colour by a smaller alpha.
+        ChannelMatrix brighten = new(System.Numerics.Matrix4x4.CreateScale(4f), System.Numerics.Vector4.Zero);
+        using Image white = Image.FromPixels(new byte[] { 255, 255, 255, 51 }, 1, 1, PixelFormat.Rgba8,
+                                             colorSpace: ColorSpace.LinearSrgb, alpha: AlphaMode.Premultiplied);
+
+        Assert.Equal(0.5f, Red(new ClampOperation { MaxMagnitude = 0.5f }));
+        Assert.Equal(2f, Red(new MixChannelsOperation { Matrix = brighten }, new ClampOperation { MaxMagnitude = 2f }));
+        Assert.Equal(2f, Red(new ConvertAlphaModeOperation { Alpha = AlphaMode.Straight }, new ClampOperation { MaxMagnitude = 2f }));
+
+        float Red(params ImageOperation[] operations)
+        {
+            using Image result = ImageProcessor.Run(white, [.. operations, new ConvertPixelFormatOperation { Format = PixelFormat.RgbaF32 }]);
+            return result.RootFrame.AsSpan<float>()[0];
+        }
     }
 
     // ---- Lanczos -----------------------------------------------------------------------

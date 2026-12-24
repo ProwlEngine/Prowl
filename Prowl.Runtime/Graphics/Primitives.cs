@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Runtime.InteropServices;
 
 using GFilter = Prowl.Graphite.FilterMode;
 using GPixelFormat = Prowl.Graphite.PixelFormat;
@@ -138,8 +139,9 @@ public static class GraphicsFormats
     /// <summary>Whether the format holds compressed blocks rather than single texels.</summary>
     public static bool IsCompressed(TextureFormat format) => format is >= TextureFormat.BC1 and <= TextureFormat.ASTC12x12 or TextureFormat.BC7;
 
-    /// <summary>The Aperture layout a compressed format encodes and decodes through.</summary>
-    public static Aperture.TextureFormat ToAperture(TextureFormat format, bool srgb = false) => format switch
+    /// <summary>Converts the <see cref="TextureFormat"/> to the equivalent Aperture <see cref="Aperture.TextureFormat"/>, or
+    /// throws if the input format is not a compressed format.</summary>
+    public static Aperture.TextureFormat ToApertureTextureFormat(TextureFormat format, bool srgb = false) => format switch
     {
         TextureFormat.BC1 => srgb ? Aperture.TextureFormat.Bc1UnormSrgb : Aperture.TextureFormat.Bc1Unorm,
         TextureFormat.BC3 => srgb ? Aperture.TextureFormat.Bc3UnormSrgb : Aperture.TextureFormat.Bc3Unorm,
@@ -154,6 +156,60 @@ public static class GraphicsFormats
         TextureFormat.ASTC12x12 => srgb ? Aperture.TextureFormat.Astc12x12UnormSrgb : Aperture.TextureFormat.Astc12x12Unorm,
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, "Not a compressed format."),
     };
+
+    /// <summary>
+    /// Converts the <see cref="TextureFormat"/> to the equivalent Aperture <see cref="Aperture.PixelFormat"/>, or
+    /// returns <see cref="Aperture.PixelFormat.Unknown"/> if there is no exact equivalent.
+    /// </summary>
+    public static Aperture.PixelFormat ToAperturePixelFormat(TextureFormat format) => format switch
+    {
+        TextureFormat.RGBA8 => Aperture.PixelFormat.Rgba8,
+        TextureFormat.R8 => Aperture.PixelFormat.L8,
+        TextureFormat.R16 => Aperture.PixelFormat.L16,
+        TextureFormat.RGBA16 => Aperture.PixelFormat.Rgba16,
+        TextureFormat.RGBA16Float => Aperture.PixelFormat.RgbaF16,
+        TextureFormat.R32Float => Aperture.PixelFormat.LF32,
+        TextureFormat.RGBA32Float => Aperture.PixelFormat.RgbaF32,
+        _ => Aperture.PixelFormat.Unknown,
+    };
+
+    /// <summary>
+    /// The largest value an image keeps when stored as <paramref name="format"/>. 32 bit floats hold data such as
+    /// heights and candela, so only values too large to be real are cut; anything else is cut to what a half float holds.
+    /// </summary>
+    internal static float MaxMagnitude(TextureFormat format)
+        => format is TextureFormat.R32Float or TextureFormat.RGBA32Float ? 1e9f : (float)Half.MaxValue;
+
+    /// <summary>The half float format that stands in for a 16 bit normalized one on a GPU without it, or null for any other format.</summary>
+    internal static TextureFormat? HalfFloatFor(TextureFormat format) => format switch
+    {
+        TextureFormat.R16 => TextureFormat.R16Float,
+        TextureFormat.RG16 => TextureFormat.RG16Float,
+        TextureFormat.RGBA16 => TextureFormat.RGBA16Float,
+        _ => null,
+    };
+
+    /// <summary>16 bit normalized channels as half floats from 0 to 1.</summary>
+    internal static byte[] UNorm16ToHalf(ReadOnlySpan<byte> data)
+    {
+        ReadOnlySpan<ushort> from = MemoryMarshal.Cast<byte, ushort>(data);
+        byte[] result = new byte[from.Length * 2];
+        Span<Half> to = MemoryMarshal.Cast<byte, Half>(result.AsSpan());
+        for (int i = 0; i < from.Length; i++)
+            to[i] = (Half)(from[i] / 65535f);
+        return result;
+    }
+
+    /// <summary>Half floats as 16 bit normalized channels, clamped to 0 to 1.</summary>
+    internal static byte[] HalfToUNorm16(ReadOnlySpan<byte> data)
+    {
+        ReadOnlySpan<Half> from = MemoryMarshal.Cast<byte, Half>(data);
+        byte[] result = new byte[from.Length * 2];
+        Span<ushort> to = MemoryMarshal.Cast<byte, ushort>(result.AsSpan());
+        for (int i = 0; i < from.Length; i++)
+            to[i] = (ushort)((Math.Clamp((float)from[i], 0f, 1f) * 65535f) + 0.5f);
+        return result;
+    }
 
     /// <summary>Bytes a tightly packed area of the format takes, edge blocks counted whole.</summary>
     public static long DataSize(TextureFormat format, uint width, uint height, uint depth = 1)

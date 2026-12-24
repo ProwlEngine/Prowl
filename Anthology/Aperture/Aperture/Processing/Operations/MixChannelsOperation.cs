@@ -79,6 +79,7 @@ public sealed record MixChannelsOperation : ImageOperation, IInPlaceOperation
         {
             HasColor = red != green || green != blue,
             HasAlpha = alpha != (Vector4.Zero, 1f),
+            Unbounded = true,
         };
     }
 

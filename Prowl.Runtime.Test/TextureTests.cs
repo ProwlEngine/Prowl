@@ -217,4 +217,51 @@ public class TextureTests
 
         Assert.Equal(premultiplied, texture.IsPremultiplied);
     }
+
+    /// <summary>A 2 by 2 Radiance file whose every pixel is 8, 4 and 2.</summary>
+    private static byte[] HdrFile()
+        => [.. "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 2\n"u8, 128, 64, 32, 132, 128, 64, 32, 132, 128, 64, 32, 132, 128, 64, 32, 132];
+
+    [Fact]
+    public void FromStream_KeepsHighDynamicRangeAsLinearHalfFloats()
+    {
+        Texture2D texture = Texture2D.FromStream(new System.IO.MemoryStream(HdrFile()), mipmaps: true, srgb: true);
+
+        Assert.Equal(TextureFormat.RGBA16Float, texture.Format);
+        Assert.False(texture.Srgb);
+        Assert.Equal(2u, texture.MipCount);
+    }
+
+    [Theory]
+    [InlineData(TextureFormat.R16, Aperture.PixelFormat.L16)]
+    [InlineData(TextureFormat.RGBA16, Aperture.PixelFormat.Rgba16)]
+    [InlineData(TextureFormat.RGBA16Float, Aperture.PixelFormat.RgbaF16)]
+    [InlineData(TextureFormat.R32Float, Aperture.PixelFormat.LF32)]
+    [InlineData(TextureFormat.RGBA32Float, Aperture.PixelFormat.RgbaF32)]
+    public void WideFormats_TakeImagesAndReadBackAtTheirPrecision(TextureFormat format, Aperture.PixelFormat pixels)
+    {
+        using Aperture.Image image = Aperture.Image.FromPixels(new byte[8 * 4 * 6], 8, 4, Aperture.PixelFormat.Rgb16);
+
+        Texture2D texture = Texture2D.FromImage(image, mipmaps: true, srgb: true, format);
+        Assert.Equal(format, texture.Format);
+        Assert.False(texture.Srgb);
+        Assert.Equal(4u, texture.MipCount);
+
+        using Aperture.Image read = texture.GetMipImage(1)!;
+        Assert.Equal((4, 2, pixels), (read.Width, read.Height, read.PixelFormat));
+        Assert.Equal(Aperture.ColorSpace.LinearSrgb, read.ColorSpace);
+        Assert.Equal(8 * 4 * 4, texture.GetMipRgba8(colour: true)!.Length);
+    }
+
+    [Fact]
+    public void UNorm16_SurvivesHalfFloatsToWithinTheirPrecision()
+    {
+        ushort[] values = [0, 1, 1000, 32768, 65534, 65535];
+        byte[] half = GraphicsFormats.UNorm16ToHalf(System.Runtime.InteropServices.MemoryMarshal.AsBytes<ushort>(values));
+        ushort[] back = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, ushort>(GraphicsFormats.HalfToUNorm16(half)).ToArray();
+
+        Assert.Equal(0, back[0]);
+        Assert.Equal(65535, back[5]);
+        for (int i = 0; i < values.Length; i++) Assert.InRange(back[i], values[i] - 16, values[i] + 16);
+    }
 }

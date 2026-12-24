@@ -60,6 +60,12 @@ internal readonly record struct WorkingSurfaceInfo(int Width, int Height,
     /// <summary>Whether alpha can be other than opaque, so storing the surface takes an alpha channel.</summary>
     public bool HasAlpha { get; init; }
 
+    /// <summary>
+    /// Whether values can be more than one either side of zero, or NaN. Integer formats hold none, but some operations
+    /// make them.
+    /// </summary>
+    public bool Unbounded { get; init; }
+
     /// <summary>Throws unless the colour space is known, naming the operation that needs it.</summary>
     public void RequireColorSpace(string operation)
     {

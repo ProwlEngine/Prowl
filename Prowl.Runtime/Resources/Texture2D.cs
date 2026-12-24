@@ -21,7 +21,7 @@ public sealed class Texture2D : Texture, ISerializable
     private uint _width;
     private uint _height;
 
-    /// <summary>The compressed levels of a texture the GPU holds expanded, which a readback can no longer return.</summary>
+    /// <summary>The levels as stored of a texture the GPU holds in another format, which a readback can no longer return.</summary>
     [NotHeld] private byte[][]? _expandedLevels;
 
     private protected override bool SupportsCompressed => true;
@@ -149,7 +149,7 @@ public sealed class Texture2D : Texture, ISerializable
             Upload(kept[mip], 0, 0, 0, w, h, 1, mip);
         }
 
-        _expandedLevels = DecodesOnUpload ? kept : null;
+        _expandedLevels = ConvertsOnUpload ? kept : null;
     }
 
     /// <summary>Reads the entire <see cref="Texture2D"/> back, its first row at V 0. Waits for the GPU.</summary>
@@ -182,16 +182,58 @@ public sealed class Texture2D : Texture, ISerializable
     }
 
     /// <summary>
-    /// One mip level as RGBA8, compressed blocks expanded on the CPU and R8 repeated into grey, its first row at V 0.
+    /// One mip level as an image at the texture's own precision, compressed blocks expanded to RGBA8, its first row at
+    /// V 0. Single channel formats give a grey image. A texture that is not sRGB is labelled linear, as it samples.
     /// Null for formats holding other channel layouts. Waits for the GPU.
     /// </summary>
-    public byte[]? GetMipRgba8(uint mip = 0)
+    /// <param name="mip">The mip level to read.</param>
+    /// <returns>The level, which the caller disposes, or <c>null</c>.</returns>
+    public Aperture.Image? GetMipImage(uint mip = 0)
+    {
+        EnsureLoaded();
+        int width = (int)MipSize(_width, mip), height = (int)MipSize(_height, mip);
+        bool compressed = GraphicsFormats.IsCompressed(Format);
+        PixelFormat pixels = compressed ? PixelFormat.Rgba8 : GraphicsFormats.ToAperturePixelFormat(Format);
+        if (pixels == PixelFormat.Unknown) return null;
+
+        byte[] data = GetMipData(mip);
+        if (compressed) data = TextureDecoder.Decode(data, width, height, GraphicsFormats.ToApertureTextureFormat(Format, Srgb));
+        return Aperture.Image.FromPixels(data, width, height, pixels,
+            colorSpace: Srgb ? ColorSpace.Srgb : ColorSpace.LinearSrgb,
+            alpha: IsPremultiplied ? AlphaMode.Premultiplied : AlphaMode.Straight, rowOrder: RowOrder.BottomFirst);
+    }
+
+    /// <summary>
+    /// One mip level as RGBA8, compressed blocks expanded on the CPU and single channels repeated into grey, its first
+    /// row at V 0. Wider formats are rounded to 8 bits and clipped to 0 to 1; <see cref="GetMipImage"/> keeps them whole.
+    /// Null for formats holding other channel layouts. Waits for the GPU.
+    /// </summary>
+    /// <param name="mip">The mip level to read.</param>
+    /// <param name="colour">
+    /// Whether the bytes are wanted as sRGB colour. Formats wider than 8 bits hold colour as linear light, so it is
+    /// encoded when this is set. 8 bit and compressed formats always return what they store.
+    /// </param>
+    /// <returns>The texels, or <c>null</c>.</returns>
+    public byte[]? GetMipRgba8(uint mip = 0, bool colour = false)
     {
         EnsureLoaded();
         if (Format == TextureFormat.RGBA8) return GetMipData(mip);
         if (Format == TextureFormat.R8) return GreyFromRed(GetMipData(mip));
-        if (!GraphicsFormats.IsCompressed(Format)) return null;
-        return Aperture.TextureDecoder.Decode(GetMipData(mip), (int)MipSize(_width, mip), (int)MipSize(_height, mip), GraphicsFormats.ToAperture(Format, Srgb));
+        if (!GraphicsFormats.IsCompressed(Format)) return NarrowToRgba8(mip, colour);
+        return Aperture.TextureDecoder.Decode(GetMipData(mip), (int)MipSize(_width, mip), (int)MipSize(_height, mip), GraphicsFormats.ToApertureTextureFormat(Format, Srgb));
+    }
+
+    private byte[]? NarrowToRgba8(uint mip, bool colour)
+    {
+        using Aperture.Image? wide = GetMipImage(mip);
+        if (wide == null) return null;
+
+        using Aperture.Image narrow = ImageProcessor.Run(wide.RootFrame,
+        [
+            new ConvertColorSpaceOperation { ColorSpace = colour ? ColorSpace.Srgb : ColorSpace.LinearSrgb },
+            new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 },
+        ]);
+        return narrow.RootFrame.Pixels.ToArray();
     }
 
     private static byte[] GreyFromRed(byte[] red)
@@ -255,7 +297,7 @@ public sealed class Texture2D : Texture, ISerializable
 
     protected internal override long EstimateBytes()
         => (long)((GraphicsFormats.DataSize(FormatUnchecked, _width, _height)
-            + (_expandedLevels != null ? GraphicsFormats.DataSize(TextureFormat.RGBA8, _width, _height) : 0))
+            + (_expandedLevels != null ? GraphicsFormats.DataSize(UploadFormat, _width, _height) : 0))
             * (MipCountUnchecked > 1 ? 4.0 / 3.0 : 1.0));
 
     public void Serialize(ref EchoObject compoundTag, SerializationContext ctx)
@@ -322,47 +364,52 @@ public sealed class Texture2D : Texture, ISerializable
     /// Creates a <see cref="Texture2D"/> from a decoded image in any pixel format, its rows uploaded in the order the
     /// image holds them. With mipmaps it filters Trilinear, without Bilinear. A colour texture keeps the colour space
     /// the image states, taking it as sRGB where it states none; a data texture, such as a normal map or a mask, reads
-    /// the image as stored. A compressed <paramref name="format"/> builds the mips on the CPU and compresses every
-    /// level at <paramref name="quality"/>. The alpha is kept as the image holds it, and
+    /// the image as stored. Colour is stored as linear light in a <paramref name="format"/> without an sRGB form, so it
+    /// samples the same in any format. Every format but RGBA8 builds its mips on the CPU, and a compressed one encodes
+    /// each level at <paramref name="quality"/>. The alpha is kept as the image holds it, and
     /// <see cref="IsPremultiplied"/> says whether it is premultiplied.
     /// </summary>
     /// <param name="image">The image to upload. Only its first frame is read.</param>
     /// <param name="mipmaps">Whether the texture has a full mip chain.</param>
     /// <param name="srgb">Whether the texture holds colour, decoded when sampled, rather than data.</param>
-    /// <param name="format">The format to store: RGBA8 or a compressed format.</param>
+    /// <param name="format">The format to store: a compressed one, or one <see cref="GraphicsFormats.ToAperturePixelFormat"/> knows.</param>
     /// <param name="quality">How hard a compressed format searches for the best encoding.</param>
     /// <returns>The new texture.</returns>
-    /// <exception cref="NotSupportedException"><paramref name="format"/> is neither RGBA8 nor compressed.</exception>
+    /// <exception cref="NotSupportedException">Images cannot be stored as <paramref name="format"/>.</exception>
     public static Texture2D FromImage(Aperture.Image image, bool mipmaps = false, bool srgb = true,
         TextureFormat format = TextureFormat.RGBA8, TextureEncodeQuality quality = TextureEncodeQuality.Balanced)
     {
         ArgumentNullException.ThrowIfNull(image);
 
-        bool compressed = GraphicsFormats.IsCompressed(format);
-        if (format != TextureFormat.RGBA8 && !compressed)
+        PixelFormat pixels = GraphicsFormats.IsCompressed(format) ? PixelFormat.Rgba8 : GraphicsFormats.ToAperturePixelFormat(format);
+        if (pixels == PixelFormat.Unknown)
             throw new NotSupportedException($"An image cannot be stored as {format}.");
 
         ImageFrame root = image.RootFrame;
-        ColorSpace stored = srgb ? ColorSpace.Srgb : ColorSpace.LinearSrgb;
+        ColorSpace stored = srgb && GraphicsFormats.SupportsSrgb(format) ? ColorSpace.Srgb : ColorSpace.LinearSrgb;
         bool premultiplied = root.Alpha == AlphaMode.Premultiplied;
         ColorSpace meaning = !srgb ? ColorSpace.LinearSrgb
                            : root.ColorSpace == ColorSpace.Unspecified ? ColorSpace.Srgb
                            : root.ColorSpace;
 
         // RGBA8 that already means what the texture stores goes up as it is.
-        if (!compressed && root.PixelFormat == PixelFormat.Rgba8 && meaning == stored)
+        if (format == TextureFormat.RGBA8 && root.PixelFormat == PixelFormat.Rgba8 && meaning == stored)
             return Upload(root.Pixels, image.Width, image.Height, mipmaps, srgb, premultiplied);
 
         using Aperture.Image source = Aperture.Image.FromPixels(root.Pixels, root.Width, root.Height, root.PixelFormat,
             root.Stride, colorSpace: meaning, alpha: root.Alpha, rowOrder: root.RowOrder);
 
-        List<ImageOperation> operations = [new ConvertColorSpaceOperation { ColorSpace = stored }];
-        if (compressed && mipmaps)
+        List<ImageOperation> operations =
+        [
+            new ClampOperation { MaxMagnitude = GraphicsFormats.MaxMagnitude(format) },
+            new ConvertColorSpaceOperation { ColorSpace = stored },
+        ];
+        if (format != TextureFormat.RGBA8 && mipmaps)
             operations.Add(new BuildMipChainOperation());
-        operations.Add(new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 });
+        operations.Add(new ConvertPixelFormatOperation { Format = pixels });
         using Aperture.Image result = ImageProcessor.Run(source, operations);
 
-        if (!compressed)
+        if (format == TextureFormat.RGBA8)
             return Upload(result.RootFrame.Pixels, result.Width, result.Height, mipmaps, srgb, premultiplied);
 
         return FromMipChain(result.Frames, srgb, format, quality);
@@ -391,9 +438,10 @@ public sealed class Texture2D : Texture, ISerializable
 
     /// <summary>
     /// Creates a <see cref="Texture2D"/> from a mip chain, one frame a level, level 0 first, and stores it as
-    /// <paramref name="format"/>. RGBA8 stores <see cref="PixelFormat.Rgba8"/> frames and R8 stores
-    /// <see cref="PixelFormat.L8"/> frames as they are; a compressed format takes frames in any pixel format and
-    /// encodes every one at <paramref name="quality"/>. With more than one level it filters Trilinear.
+    /// <paramref name="format"/>. An uncompressed format stores frames in the pixel format
+    /// <see cref="GraphicsFormats.ToAperturePixelFormat"/> gives as they are, so colour for one without an sRGB form has to
+    /// be linear already; a compressed format takes frames in any pixel format and encodes every one at
+    /// <paramref name="quality"/>. With more than one level it filters Trilinear.
     /// <see cref="IsPremultiplied"/> is set when the levels say their alpha is premultiplied.
     /// </summary>
     /// <param name="levels">The levels, level 0 first, all in one pixel format.</param>
@@ -405,7 +453,7 @@ public sealed class Texture2D : Texture, ISerializable
     /// There are no levels, they differ in pixel format, or <paramref name="format"/> is uncompressed and they are not
     /// in its pixel format.
     /// </exception>
-    /// <exception cref="NotSupportedException"><paramref name="format"/> is not RGBA8, R8 or compressed.</exception>
+    /// <exception cref="NotSupportedException">Images cannot be stored as <paramref name="format"/>.</exception>
     public static Texture2D FromMipChain(IReadOnlyList<ImageFrame> levels, bool srgb, TextureFormat format,
         TextureEncodeQuality quality = TextureEncodeQuality.Balanced)
     {
@@ -421,14 +469,10 @@ public sealed class Texture2D : Texture, ISerializable
         }
 
         bool compressed = GraphicsFormats.IsCompressed(format);
-        PixelFormat? uncompressed = format switch
-        {
-            TextureFormat.RGBA8 => PixelFormat.Rgba8,
-            TextureFormat.R8 => PixelFormat.L8,
-            _ when compressed => null,
-            _ => throw new NotSupportedException($"A mip chain cannot be stored as {format}."),
-        };
-        if (uncompressed is { } needed && source != needed)
+        PixelFormat needed = compressed ? source : GraphicsFormats.ToAperturePixelFormat(format);
+        if (needed == PixelFormat.Unknown)
+            throw new NotSupportedException($"A mip chain cannot be stored as {format}.");
+        if (source != needed)
             throw new ArgumentException($"{format} stores {needed} levels, not {source}.", nameof(levels));
 
         Texture2D texture = new((uint)levels[0].Width, (uint)levels[0].Height, format, false, srgb)
@@ -445,7 +489,7 @@ public sealed class Texture2D : Texture, ISerializable
                 ImageFrame level = levels[mip];
                 if (compressed)
                 {
-                    stored[mip] = TextureEncoder.Encode(level, GraphicsFormats.ToAperture(format, srgb), options);
+                    stored[mip] = TextureEncoder.Encode(level, GraphicsFormats.ToApertureTextureFormat(format, srgb), options);
                 }
                 else
                 {
@@ -466,20 +510,43 @@ public sealed class Texture2D : Texture, ISerializable
         }
     }
 
-    /// <summary>Creates a <see cref="Texture2D"/> by decoding an image from a <see cref="Stream"/>.</summary>
+    /// <summary>
+    /// Creates a <see cref="Texture2D"/> by decoding an image from a <see cref="Stream"/>: RGBA16Float for a high dynamic
+    /// range image, which keeps values past 1, and RGBA8 for any other.
+    /// </summary>
     public static Texture2D FromStream(Stream stream, bool mipmaps = false, bool srgb = true)
     {
         ArgumentNullException.ThrowIfNull(stream);
 
-        using Aperture.Image image = Aperture.Image.Load(stream, DecodeToUploadLayout);
-        return FromImage(image, mipmaps, srgb);
+        using MemoryStream buffer = new();
+        stream.CopyTo(buffer);
+        ReadOnlySpan<byte> data = buffer.GetBuffer().AsSpan(0, (int)buffer.Length);
+
+        ImageInfo info = Aperture.Image.Identify(data);
+        using Aperture.Image image = Aperture.Image.Load(data, DecodeOptionsFor(info));
+        return FromImage(image, mipmaps, srgb, FormatFor(info));
     }
 
-    /// <summary>Creates a <see cref="Texture2D"/> by decoding an image file.</summary>
+    /// <summary>
+    /// Creates a <see cref="Texture2D"/> by decoding an image file: RGBA16Float for a high dynamic range image, which
+    /// keeps values past 1, and RGBA8 for any other.
+    /// </summary>
     public static Texture2D FromFile(string file, bool mipmaps = false, bool srgb = true)
     {
-        using Aperture.Image image = Aperture.Image.Load(file, DecodeToUploadLayout);
-        return FromImage(image, mipmaps, srgb);
+        ImageInfo info = Aperture.Image.Identify(file);
+        using Aperture.Image image = Aperture.Image.Load(file, DecodeOptionsFor(info));
+        return FromImage(image, mipmaps, srgb, FormatFor(info));
+    }
+
+    private static TextureFormat FormatFor(ImageInfo info) => info.IsHdr ? TextureFormat.RGBA16Float : TextureFormat.RGBA8;
+
+    /// <summary>Decodes 8 bit images straight to the upload layout, and wider ones as stored so any conversion starts from full precision.</summary>
+    private static DecodeOptions DecodeOptionsFor(ImageInfo info)
+    {
+        DecodeOptions options = DecodeToUploadLayout;
+        if (info.PreferredPixelFormat.BytesPerChannel() > 1)
+            options.TargetPixelFormat = PixelFormat.Unknown;
+        return options;
     }
 
     /// <summary>

@@ -6,6 +6,9 @@ using System.Collections.Generic;
 
 using Prowl.Aperture;
 using Prowl.Aperture.Processing;
+using Prowl.Runtime;
+
+using TextureFormat = Prowl.Runtime.TextureFormat;
 
 namespace Prowl.Editor.Importers;
 
@@ -19,13 +22,13 @@ public static class TextureImportProcessing
     /// <param name="data">The encoded source image.</param>
     /// <param name="info">What <see cref="Image.Identify(ReadOnlySpan{byte})"/> says about <paramref name="data"/>.</param>
     /// <param name="settings">The texture's import settings.</param>
-    /// <param name="storage">The pixel format to produce the levels in.</param>
+    /// <param name="format">The format the texture stores the levels in.</param>
     /// <returns>The levels, which the caller disposes.</returns>
-    public static Image Process(ReadOnlySpan<byte> data, ImageInfo info, TextureImportSettings settings, PixelFormat storage)
+    public static Image Process(ReadOnlySpan<byte> data, ImageInfo info, TextureImportSettings settings, TextureFormat format)
     {
         // Only the first picture is imported, so an animated image, an array or a multi-entry icon still imports.
         using Image decoded = Image.Load(data, DecodeOptionsFor(info, settings));
-        return ImageProcessor.Run(decoded.RootFrame, OperationsFor(settings, storage));
+        return ImageProcessor.Run(decoded.RootFrame, OperationsFor(settings, format));
     }
 
     /// <summary>
@@ -46,13 +49,20 @@ public static class TextureImportProcessing
 
     /// <summary>The operations that turn a decoded source into the levels <paramref name="settings"/> asks for.</summary>
     /// <param name="settings">The texture's import settings.</param>
-    /// <param name="storage">The pixel format the operations end by storing, sRGB or linear as the settings say.</param>
+    /// <param name="format">
+    /// The format the texture stores the levels in. Colour ends as sRGB where the format has an sRGB form and as linear
+    /// light where it has not, since the GPU does not decode those.
+    /// </param>
     /// <returns>The operations.</returns>
-    public static List<ImageOperation> OperationsFor(TextureImportSettings settings, PixelFormat storage)
+    public static List<ImageOperation> OperationsFor(TextureImportSettings settings, TextureFormat format)
     {
+        // Compressed formats are encoded from RGBA8.
+        PixelFormat storage = GraphicsFormats.IsCompressed(format) ? PixelFormat.Rgba8 : GraphicsFormats.ToAperturePixelFormat(format);
+        bool srgb = IsColour(settings) && GraphicsFormats.SupportsSrgb(format);
         List<ImageOperation> operations =
         [
-            new ConvertColorSpaceOperation { ColorSpace = IsColour(settings) ? ColorSpace.Srgb : ColorSpace.LinearSrgb },
+            new ClampOperation { MaxMagnitude = GraphicsFormats.MaxMagnitude(format) },
+            new ConvertColorSpaceOperation { ColorSpace = srgb ? ColorSpace.Srgb : ColorSpace.LinearSrgb },
             new ConvertAlphaModeOperation { Alpha = AlphaMode.Straight },
         ];
         bool dilate = false;

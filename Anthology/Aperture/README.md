@@ -223,6 +223,7 @@ The list of operations:
 | `ConvertAlphaModeOperation` | Converts between straight and premultiplied alpha |
 | `ComputeNormalsFromHeightOperation` | Builds a tangent space normal map from a height map |
 | `RenormalizeOperation` | Rebuilds each pixel of a normal map at unit length |
+| `ClampOperation` | Limits very large values (including infinities) and zeros NaNs, so extreme values do not spread through resizing and mips |
 | `DilateTransparentOperation` | Spreads the colour of visible pixels into invisible ones, so filtering does not pull in stray colour |
 | `BuildMipChainOperation` | Builds a full mip chain, with a box or Lanczos filter, optionally keeping alpha-test coverage |
 | `ConvertPixelFormatOperation` | Stores the result in a chosen pixel format |

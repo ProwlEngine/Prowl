@@ -39,19 +39,18 @@ public class TextureImporter : AssetImporter
     // 8: block compression, Balanced by default
     // 9: texture types with their own processing, CPU mip chains, max size
     // 10: Aperture's processing pipeline, BC7 by default
+    // 11: high dynamic range and 16 bit formats, colour linear in formats without an sRGB form
     /// <summary> The import-format version. Incremented when the importer's output changes, triggering reimport of all assets using this importer. </summary>
-    public override int Version => 10;
+    public override int Version => 11;
 
     public override bool Import(ImportContext ctx)
     {
         TextureImportSettings s = TextureImportSettings.Read(ctx.Settings, ctx.AbsolutePath);
 
-        // R8 stores L8 levels; every other format stores or compresses RGBA8 levels.
-        TextureFormat format = FormatFor(s.Format, s.Compression, s.Type);
         byte[] data = File.ReadAllBytes(ctx.AbsolutePath);
         Aperture.ImageInfo info = Aperture.Image.Identify(data);
-        using Aperture.Image levels = TextureImportProcessing.Process(data, info, s,
-            format == TextureFormat.R8 ? Aperture.PixelFormat.L8 : Aperture.PixelFormat.Rgba8);
+        TextureFormat format = FormatFor(s.Format, s.Compression, s.Type, info);
+        using Aperture.Image levels = TextureImportProcessing.Process(data, info, s, format);
 
         Texture2D texture = Texture2D.FromMipChain(levels.Frames, s.Srgb, format, QualityOf(s.Compression));
         texture.Name = ctx.FileName;
@@ -97,11 +96,27 @@ public class TextureImporter : AssetImporter
 
     /// <summary>
     /// The format a texture is stored in. Automatic keeps lookup tables exact and gives normal maps BC5, single channel
-    /// textures BC4, and everything else BC7. No compression stores RGBA8, or R8
-    /// for a single channel.
+    /// textures BC4, and everything else BC7. No compression stores RGBA8, or R8 for a single channel. A
+    /// <paramref name="source"/> those would clip or round where it matters gets a wider format instead: a high dynamic
+    /// range one RGBA16Float, or R32Float for a single channel, and one past 8 bits RGBA16 for a lookup table and R16
+    /// for an uncompressed single channel. Normal maps and lightmaps stay within 0 to 1, so their source never matters.
     /// </summary>
-    public static TextureFormat FormatFor(TextureImportFormat format, TextureCompression compression, TextureImportType type)
+    public static TextureFormat FormatFor(TextureImportFormat format, TextureCompression compression, TextureImportType type,
+        Aperture.ImageInfo? source = null)
     {
+        bool automatic = compression == TextureCompression.None || format == TextureImportFormat.Automatic;
+        if (automatic && source != null && type is not (TextureImportType.NormalMap or TextureImportType.Lightmap))
+        {
+            bool single = type == TextureImportType.SingleChannel;
+            if (source.IsHdr)
+                return single ? TextureFormat.R32Float : TextureFormat.RGBA16Float;
+            if (Aperture.PixelFormatInfo.BytesPerChannel(source.PreferredPixelFormat) > 1)
+            {
+                if (type == TextureImportType.LookupTable) return TextureFormat.RGBA16;
+                if (single && compression == TextureCompression.None) return TextureFormat.R16;
+            }
+        }
+
         if (compression == TextureCompression.None)
             return type == TextureImportType.SingleChannel ? TextureFormat.R8 : TextureFormat.RGBA8;
 
@@ -116,6 +131,11 @@ public class TextureImporter : AssetImporter
             },
             TextureImportFormat.RGBA8 => TextureFormat.RGBA8,
             TextureImportFormat.R8 => TextureFormat.R8,
+            TextureImportFormat.R16 => TextureFormat.R16,
+            TextureImportFormat.RGBA16 => TextureFormat.RGBA16,
+            TextureImportFormat.RGBA16Float => TextureFormat.RGBA16Float,
+            TextureImportFormat.R32Float => TextureFormat.R32Float,
+            TextureImportFormat.RGBA32Float => TextureFormat.RGBA32Float,
             TextureImportFormat.BC1 => TextureFormat.BC1,
             TextureImportFormat.BC3 => TextureFormat.BC3,
             TextureImportFormat.BC4 => TextureFormat.BC4,
@@ -288,6 +308,11 @@ public enum TextureImportFormat
     Automatic = 0,
     RGBA8 = 1,
     R8 = 12,
+    R16 = 14,
+    RGBA16 = 15,
+    [InspectorName("RGBA16Float")] RGBA16Float = 16,
+    [InspectorName("R32Float")] R32Float = 17,
+    [InspectorName("RGBA32Float")] RGBA32Float = 18,
     BC1 = 2,
     BC3 = 3,
     BC4 = 4,
@@ -851,18 +876,7 @@ public static class SpriteSlicer
     {
         try
         {
-            if (tex.GetMipRgba8() is byte[] expanded)
-                return SpriteBuilder.AlphaOf(expanded);
-
-            if (tex.Format != TextureFormat.RGBA16)
-                return null;
-
-            int count = (int)tex.Width * (int)tex.Height;
-            ushort[] rgba = new ushort[count * 4];
-            tex.GetData<ushort>(rgba.AsMemory());
-            byte[] alpha = new byte[count];
-            for (int i = 0; i < count; i++) alpha[i] = (byte)(rgba[i * 4 + 3] >> 8);
-            return alpha;
+            return tex.GetMipRgba8() is byte[] rgba ? SpriteBuilder.AlphaOf(rgba) : null;
         }
         catch (Exception ex)
         {

@@ -128,6 +128,7 @@ public static class ImageProcessor
         {
             HasColor = frame.PixelFormat.ChannelCount() >= 3,
             HasAlpha = frame.PixelFormat.HasAlpha(),
+            Unbounded = frame.PixelFormat.IsFloatingPoint(),
         };
 
     /// <summary>The source's format, once it is known to hold every channel the result needs.</summary>
