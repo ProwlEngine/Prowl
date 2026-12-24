@@ -701,13 +701,15 @@ public sealed class NodeGraphBuilder
             // Sideways scrolling, from a tilting wheel or a trackpad, pans instead of zooming.
             s.PanX += e.PixelDelta.X;
             if (e.Delta == 0f) return;
-            float nz = Math.Clamp(s.Zoom * MathF.Exp(e.Delta * 0.14f), _minZoom, _maxZoom);
-            if (nz == s.Zoom) return;
-            float lx = (float)e.PointerPosition.X - s.ScreenX;
-            float ly = (float)e.PointerPosition.Y - s.ScreenY;
-            s.PanX = lx - (lx - s.PanX) / s.Zoom * nz;
-            s.PanY = ly - (ly - s.PanY) / s.Zoom * nz;
-            s.Zoom = nz;
+            ZoomAt(s, e.PointerPosition, MathF.Exp(e.Delta * 0.14f));
+        });
+
+        // Two fingers pan and pinch the view, whatever they landed on.
+        container.OnGesture(st, (s, e) =>
+        {
+            s.PanX += e.ScreenPan.X;
+            s.PanY += e.ScreenPan.Y;
+            ZoomAt(s, e.PointerPosition, e.Scale);
         });
 
         // Middle-mouse pan (Paper drag is left-only), and keyboard, scoped to when the graph is hovered.
@@ -1743,6 +1745,17 @@ public sealed class NodeGraphBuilder
                 _onNodeContext?.Invoke(node, pos);
         });
         card.OnDoubleClick(st, (state, e) => _onNodeDoubleClick?.Invoke(node));
+    }
+
+    /// <summary>Zooms by a factor, keeping what is under a screen point where it is.</summary>
+    private void ZoomAt(GraphState st, Float2 screenPoint, float factor)
+    {
+        float zoom = Math.Clamp(st.Zoom * factor, _minZoom, _maxZoom);
+        float x = screenPoint.X - st.ScreenX;
+        float y = screenPoint.Y - st.ScreenY;
+        st.PanX = x - (x - st.PanX) / st.Zoom * zoom;
+        st.PanY = y - (y - st.PanY) / st.Zoom * zoom;
+        st.Zoom = zoom;
     }
 
     private void WireBackgroundEvents(ElementBuilder bg, GraphState st, Dictionary<string, NodeLayout> layouts)
