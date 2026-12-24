@@ -296,6 +296,7 @@ public sealed class PsdDecoder : DecoderBase
             IsHdr = depth == 32,
             ColorModel = model,
             PreferredPixelFormat = natural,
+            ColorSpace = natural.IsFloatingPoint() ? ColorSpace.LinearSrgb : ColorSpace.Unspecified, // floats hold linear light
             FrameCount = 1,
             Compression = version == 2 ? "Large document (PSB)" : "Photoshop document (PSD)",
         };

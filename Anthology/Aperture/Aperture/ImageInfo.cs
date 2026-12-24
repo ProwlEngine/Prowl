@@ -36,7 +36,8 @@ public sealed class ImageInfo
 
     /// <summary>
     /// What the file says its colour values mean, <see cref="ColorSpace.Unspecified"/> when it
-    /// says nothing. Unaffected by <see cref="DecodeOptions.ColorSpace"/>.
+    /// says nothing. Floating point files are reported as linear.
+    /// Unaffected by <see cref="DecodeOptions.ColorSpace"/> and <see cref="DecodeOptions.FallbackColorSpace"/>.
     /// </summary>
     public ColorSpace ColorSpace { get; init; }
 

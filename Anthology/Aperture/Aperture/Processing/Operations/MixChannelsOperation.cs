@@ -54,13 +54,26 @@ public readonly record struct ChannelMatrix(Matrix4x4 Matrix, Vector4 Offset)
 
 /// <summary>
 /// Replaces every pixel with a linear mix of its channels. Covers making an image opaque, inverting a channel
-/// and moving a channel into red; see the presets on <see cref="ChannelMatrix"/>. A mix that
-/// gives a grey image colour, or an opaque one alpha, needs a <see cref="ConvertPixelFormatOperation"/> to store the result.
+/// and moving a channel into red; see the presets on <see cref="ChannelMatrix"/>. The mix sees colour that is not
+/// multiplied by alpha, however the image is stored. One that gives a grey image colour, or an opaque one alpha, needs
+/// an <see cref="OutputSpecification.PixelFormat"/> that can hold the result.
 /// </summary>
 public sealed record MixChannelsOperation : ImageOperation, IInPlaceOperation
 {
     /// <summary>The mix to apply.</summary>
     public required ChannelMatrix Matrix { get; init; }
+
+    /// <summary>
+    /// Colours mixed only with each other come out the same whether or not alpha is multiplied in. Anything that
+    /// adds alpha or a constant to them, or changes alpha, does not.
+    /// </summary>
+    internal override WorkingSurfaceInfo GetInputInfo(WorkingSurfaceInfo input)
+    {
+        Matrix4x4 m = Matrix.Matrix;
+        bool mixesAlpha = m.M14 != 0 || m.M24 != 0 || m.M34 != 0 || Matrix.Offset != Vector4.Zero
+                          || new Vector4(m.M41, m.M42, m.M43, m.M44) != Vector4.UnitW;
+        return mixesAlpha ? input.WithStraightAlpha() : input;
+    }
 
     /// <summary>
     /// The same size and meaning, with colour where the mix can give red, green and blue different values, and alpha

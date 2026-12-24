@@ -352,13 +352,7 @@ public static class ThumbnailGenerator
     /// <summary>Decodes an image file, scales it to fit a transparent thumbnail square, and premultiplies it.</summary>
     internal static Image GenerateForTextureFile(string filePath)
     {
-        // A file that says nothing of its colour is taken as sRGB, as most are. Alpha decodes straight, as the resize
-        // below needs.
-        ImageInfo info = Image.Identify(filePath);
-        using Image image = Image.Load(filePath, new DecodeOptions
-        {
-            ColorSpace = info.ColorSpace == ColorSpace.Unspecified ? ColorSpace.Srgb : ColorSpace.Unspecified,
-        });
+        using Image image = Image.Load(filePath);
 
         // Only the first picture is shown, so an animated image, an array or a multi-entry icon still gets one.
         return FitToSquare(image.RootFrame);
@@ -374,12 +368,15 @@ public static class ThumbnailGenerator
 
         // Resizing weights colour by straight alpha, so the colour of transparent pixels doesn't bleed into the edges.
         using Image fitted = ImageProcessor.Run(source,
-        [
-            new ConvertColorSpaceOperation { ColorSpace = ColorSpace.Srgb },
-            new ResizeOperation { Width = width, Height = height, Filter = ResizeFilter.Box },
-            new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 },
-        ]);
-        Premultiply(fitted.RootFrame);
+            new OutputSpecification
+            {
+                PixelFormat = PixelFormat.Rgba8,
+                ColorSpace = ColorSpace.Srgb,
+                Alpha = AlphaMode.Premultiplied,
+                BlendSpace = ColorSpace.Srgb, // the UI blends the stored values
+                RowOrder = RowOrder.TopFirst,
+            },
+            new ResizeOperation { Width = width, Height = height, Filter = ResizeFilter.Box });
 
         return CentredOnSquare(fitted.RootFrame, size);
     }
@@ -487,10 +484,10 @@ public static class ThumbnailGenerator
                 return;
             }
 
-            // Render targets hold their bottom row first, thumbnails top first
-            FlipVertical(pixels, w, h);
-            // The preview draws premultiplied colour, which is how thumbnails are stored
-            _completion.TrySetResult(Image.FromPixels(pixels, w, h, PixelFormat.Rgba8));
+            // Render targets hold their bottom row first, thumbnails top first. The preview draws premultiplied
+            // colour, which is how thumbnails are stored.
+            using Image drawn = Image.FromPixels(pixels, w, h, PixelFormat.Rgba8, alpha: AlphaMode.Premultiplied, rowOrder: RowOrder.BottomFirst);
+            _completion.TrySetResult(ImageProcessor.Run(drawn, new OutputSpecification { RowOrder = RowOrder.TopFirst }));
         }
 
         /// <summary>Ends the capture and faults its task with the given exception.</summary>
@@ -551,37 +548,5 @@ public static class ThumbnailGenerator
         // Labelled sRGB whatever the texture holds, so its stored values are shown as they are.
         using Image image = Image.FromPixels(cropped, rw, rh, PixelFormat.Rgba8, colorSpace: ColorSpace.Srgb, alpha: AlphaMode.Straight);
         return FitToSquare(image.RootFrame);
-    }
-
-    /// <summary>Multiplies a straight-alpha RGBA8 frame's colour by its alpha in place.</summary>
-    internal static void Premultiply(ImageFrame frame)
-    {
-        for (int y = 0; y < frame.Height; y++)
-        {
-            Span<byte> row = frame.GetRow(y)[..(frame.Width * 4)];
-            for (int i = 0; i < row.Length; i += 4)
-            {
-                int alpha = row[i + 3];
-                if (alpha == 255) continue;
-                for (int channel = 0; channel < 3; channel++)
-                    row[i + channel] = (byte)(((row[i + channel] * alpha) + 127) / 255);
-            }
-        }
-    }
-
-    /// <summary>Flip RGBA pixel data vertically in-place.</summary>
-    internal static void FlipVertical(byte[] pixels, int width, int height)
-    {
-        int stride = width * 4;
-        byte[] row = new byte[stride];
-        for (int y = 0; y < height / 2; y++)
-        {
-            int topOffset = y * stride;
-            int botOffset = (height - 1 - y) * stride;
-            // Swap rows
-            Buffer.BlockCopy(pixels, topOffset, row, 0, stride);
-            Buffer.BlockCopy(pixels, botOffset, pixels, topOffset, stride);
-            Buffer.BlockCopy(row, 0, pixels, botOffset, stride);
-        }
     }
 }

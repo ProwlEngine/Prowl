@@ -50,7 +50,7 @@ public class TextureImporter : AssetImporter
         byte[] data = File.ReadAllBytes(ctx.AbsolutePath);
         Aperture.ImageInfo info = Aperture.Image.Identify(data);
         TextureFormat format = FormatFor(s.Format, s.Compression, s.Type, info);
-        using Aperture.Image levels = TextureImportProcessing.Process(data, info, s, format);
+        using Aperture.Image levels = TextureImportProcessing.Process(data, s, format);
 
         Texture2D texture = Texture2D.FromMipChain(levels.Frames, s.Srgb, format, QualityOf(s.Compression));
         texture.Name = ctx.FileName;
@@ -82,7 +82,7 @@ public class TextureImporter : AssetImporter
     /// <summary>A stored level as packed RGBA8, which tight sprite meshes read alpha from.</summary>
     private static byte[] Rgba8Of(Aperture.ImageFrame level)
     {
-        using Aperture.Image rgba = ImageProcessor.Run(level, [new ConvertPixelFormatOperation { Format = Aperture.PixelFormat.Rgba8 }]);
+        using Aperture.Image rgba = ImageProcessor.Run(level, new OutputSpecification { PixelFormat = Aperture.PixelFormat.Rgba8 });
         return rgba.RootFrame.Pixels.ToArray();
     }
 

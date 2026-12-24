@@ -195,7 +195,7 @@ public class TextureImportFormatTests
         TextureImportSettings settings = TextureImportSettings.Read(null, "Sky.hdr");
         Assert.True(settings.Srgb);
 
-        using Aperture.Image levels = TextureImportProcessing.Process(file, Aperture.Image.Identify(file), settings, TextureFormat.RGBA16Float);
+        using Aperture.Image levels = TextureImportProcessing.Process(file, settings, TextureFormat.RGBA16Float);
 
         Assert.Equal(2, levels.Frames.Count);
         foreach (Aperture.ImageFrame level in levels.Frames)
@@ -217,7 +217,7 @@ public class TextureImportFormatTests
         // One texel of 524288 among three black ones.
         byte[] file = [.. "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 2\n"u8, 128, 128, 128, 148, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
-        using Aperture.Image levels = TextureImportProcessing.Process(file, Aperture.Image.Identify(file), TextureImportSettings.Read(null, "Sky.hdr"), format);
+        using Aperture.Image levels = TextureImportProcessing.Process(file, TextureImportSettings.Read(null, "Sky.hdr"), format);
 
         float smallest = format == TextureFormat.RGBA16Float
             ? (float)levels.Frames[1].AsSpan<System.Half>()[0] : levels.Frames[1].AsSpan<float>()[0];
@@ -233,8 +233,31 @@ public class TextureImportFormatTests
         using Aperture.Image grey = Aperture.Image.FromPixels(new byte[] { 188, 188, 188, 255 }, 1, 1, Aperture.PixelFormat.Rgba8);
         byte[] png = grey.Encode(new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png });
 
-        using Aperture.Image levels = TextureImportProcessing.Process(png, Aperture.Image.Identify(png), TextureImportSettings.Read(null, "Bricks.png"), format);
+        using Aperture.Image levels = TextureImportProcessing.Process(png, TextureImportSettings.Read(null, "Bricks.png"), format);
 
         Assert.InRange(levels.RootFrame.Pixels[0], expected - 1, expected + 1);
+    }
+
+    [Theory]
+    [InlineData(TextureFormat.RGBA8)]
+    [InlineData(TextureFormat.BC4)]  // linear, but the mask is still the grey the artist painted
+    [InlineData(TextureFormat.RGBA16)]
+    [InlineData(TextureFormat.RGBA16Float)]
+    public void AlphaFromGrayscale_IsTheSrgbGreyInEveryFormat(TextureFormat format)
+    {
+        using Aperture.Image grey = Aperture.Image.FromPixels(new byte[] { 128, 128, 128, 255 }, 1, 1, Aperture.PixelFormat.Rgba8);
+        byte[] png = grey.Encode(new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png });
+        EchoObject settings = EchoObject.NewCompound();
+        settings[TextureImportSettings.Keys.AlphaSource] = new EchoObject((int)TextureAlphaSource.FromGrayscale);
+
+        using Aperture.Image levels = TextureImportProcessing.Process(png, TextureImportSettings.Read(settings, "Mask.png"), format);
+
+        float alpha = levels.PixelFormat switch
+        {
+            Aperture.PixelFormat.Rgba8 => levels.RootFrame.Pixels[3] / 255f,
+            Aperture.PixelFormat.Rgba16 => levels.RootFrame.AsSpan<ushort>()[3] / 65535f,
+            _ => (float)levels.RootFrame.AsSpan<System.Half>()[3],
+        };
+        Assert.Equal(128 / 255f, alpha, 0.002f);
     }
 }

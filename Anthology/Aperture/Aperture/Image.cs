@@ -26,8 +26,7 @@ public sealed partial class Image : IDisposable
     public required PixelFormat PixelFormat { get; init; }
 
     /// <summary>
-    /// What the colour values of every frame mean, <see cref="ColorSpace.Unspecified"/> when the
-    /// source does not say.
+    /// What the colour values of every frame mean.
     /// </summary>
     public ColorSpace ColorSpace { get; init; }
 

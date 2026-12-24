@@ -479,17 +479,9 @@ public sealed class LightmapBakeService
         try
         {
             // A file that says nothing of its colour is taken as sRGB; a linear one, as EXR and HDR are, is encoded.
-            ImageInfo info = Aperture.Image.Identify(abs);
-            using Aperture.Image source = Aperture.Image.Load(abs, new DecodeOptions
-            {
-                ColorSpace = info.ColorSpace == ColorSpace.Unspecified ? ColorSpace.Srgb : ColorSpace.Unspecified,
-                RowOrder = RowOrder.BottomFirst,
-            });
+            using Aperture.Image source = Aperture.Image.Load(abs, new DecodeOptions { RowOrder = RowOrder.BottomFirst });
             using Aperture.Image img = ImageProcessor.Run(source.RootFrame,
-            [
-                new ConvertColorSpaceOperation { ColorSpace = ColorSpace.Srgb },
-                new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 },
-            ]);
+                new OutputSpecification { PixelFormat = PixelFormat.Rgba8, ColorSpace = ColorSpace.Srgb });
 
             byte[] rgba = img.RootFrame.Pixels.ToArray();
             return bake.CreateTextureRGBA(name, img.Width, img.Height, rgba, 2.2f);

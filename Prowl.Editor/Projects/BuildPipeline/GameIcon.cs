@@ -84,9 +84,7 @@ public static class GameIcon
             (string? unusable, string path, _) = Resolve(icon);
             if (unusable != null) throw new InvalidOperationException(unusable);
 
-            // A file that says nothing of its colour is taken as sRGB, as most are.
-            ColorSpace stated = Aperture.Image.Identify(path).ColorSpace;
-            return Aperture.Image.Load(path, new DecodeOptions { ColorSpace = stated == ColorSpace.Unspecified ? ColorSpace.Srgb : stated });
+            return Aperture.Image.Load(path);
         }
 
         using Stream stream = EditorApplication.GetEmbeddedResource("prowl-icon.png")
@@ -209,11 +207,8 @@ public static class GameIcon
     private static IconImage Resize(Aperture.Image source, int size)
     {
         using Aperture.Image resized = ImageProcessor.Run(source.RootFrame,
-        [
-            new ConvertColorSpaceOperation { ColorSpace = ColorSpace.Srgb },
-            new ResizeOperation { Width = size, Height = size },
-            new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 },
-        ]);
+            new OutputSpecification { PixelFormat = PixelFormat.Rgba8, ColorSpace = ColorSpace.Srgb },
+            new ResizeOperation { Width = size, Height = size });
         return new IconImage(size, resized.RootFrame.Pixels.ToArray());
     }
 

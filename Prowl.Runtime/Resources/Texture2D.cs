@@ -228,11 +228,11 @@ public sealed class Texture2D : Texture, ISerializable
         using Aperture.Image? wide = GetMipImage(mip);
         if (wide == null) return null;
 
-        using Aperture.Image narrow = ImageProcessor.Run(wide.RootFrame,
-        [
-            new ConvertColorSpaceOperation { ColorSpace = colour ? ColorSpace.Srgb : ColorSpace.LinearSrgb },
-            new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 },
-        ]);
+        using Aperture.Image narrow = ImageProcessor.Run(wide.RootFrame, new OutputSpecification
+        {
+            PixelFormat = PixelFormat.Rgba8,
+            ColorSpace = colour ? ColorSpace.Srgb : ColorSpace.LinearSrgb,
+        });
         return narrow.RootFrame.Pixels.ToArray();
     }
 
@@ -399,15 +399,10 @@ public sealed class Texture2D : Texture, ISerializable
         using Aperture.Image source = Aperture.Image.FromPixels(root.Pixels, root.Width, root.Height, root.PixelFormat,
             root.Stride, colorSpace: meaning, alpha: root.Alpha, rowOrder: root.RowOrder);
 
-        List<ImageOperation> operations =
-        [
-            new ClampOperation { MaxMagnitude = GraphicsFormats.MaxMagnitude(format) },
-            new ConvertColorSpaceOperation { ColorSpace = stored },
-        ];
+        List<ImageOperation> operations = [new ClampOperation { MaxMagnitude = GraphicsFormats.MaxMagnitude(format) }];
         if (format != TextureFormat.RGBA8 && mipmaps)
             operations.Add(new BuildMipChainOperation());
-        operations.Add(new ConvertPixelFormatOperation { Format = pixels });
-        using Aperture.Image result = ImageProcessor.Run(source, operations);
+        using Aperture.Image result = ImageProcessor.Run(source, new OutputSpecification { PixelFormat = pixels, ColorSpace = stored }, operations);
 
         if (format == TextureFormat.RGBA8)
             return Upload(result.RootFrame.Pixels, result.Width, result.Height, mipmaps, srgb, premultiplied);

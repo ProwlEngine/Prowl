@@ -79,4 +79,15 @@ public class ThumbnailGeneratorTests
         Assert.Equal([10, 20, 30, 255], At(thumbnail, 0, 0));
         Assert.Equal([10, 20, 30, 255], At(thumbnail, Size - 1, Size - 1));
     }
+
+    [Fact]
+    public void GenerateForPixels_PremultipliesTheStoredValues()
+    {
+        byte[] pixels = Pixels(4, 4, (_, _) => [255, 255, 255, 128]);
+
+        using Image thumbnail = ThumbnailGenerator.GenerateForPixels(pixels, 4, 4, 0, 0, 4, 4);
+
+        // Half of 255, as the UI blends sRGB values, rather than the 188 half the light is stored as.
+        Assert.Equal([128, 128, 128, 128], At(thumbnail, Size / 2, Size / 2));
+    }
 }
