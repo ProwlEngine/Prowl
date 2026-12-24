@@ -33,8 +33,7 @@ internal sealed unsafe class SdlGamepads : IDisposable
     {
         [ReloadIgnore] public GameController* Controller;
         public int InstanceId;
-        public readonly bool[] Now = new bool[s_buttonMap.Length];
-        public readonly bool[] Was = new bool[s_buttonMap.Length];
+        public readonly PressStates<GamepadButton> Buttons = new();
         public ushort LowRumble, HighRumble;
         public long RumbleSentAt;
     }
@@ -106,9 +105,10 @@ internal sealed unsafe class SdlGamepads : IDisposable
             if (pad == null) continue;
             for (int i = 0; i < s_buttonMap.Length; i++)
             {
-                pad.Was[i] = pad.Now[i];
-                pad.Now[i] = _reading && s_buttonMap[i] != GameControllerButton.Invalid
-                    && _sdl.GameControllerGetButton(pad.Controller, s_buttonMap[i]) != 0;
+                var button = (GamepadButton)i;
+                if (!_reading) pad.Buttons.DropPresses(button);
+                pad.Buttons.Update(button, _reading && s_buttonMap[i] != GameControllerButton.Invalid
+                    && _sdl.GameControllerGetButton(pad.Controller, s_buttonMap[i]) != 0);
             }
 
             if ((pad.LowRumble != 0 || pad.HighRumble != 0) && now - pad.RumbleSentAt >= RumbleRenewMs)
@@ -116,26 +116,36 @@ internal sealed unsafe class SdlGamepads : IDisposable
         }
     }
 
+    /// <summary>Notes a button press as SDL reports it, since it may be released again before the next <see cref="Update"/>.</summary>
+    /// <param name="instanceId">SDL's id of the pad.</param>
+    /// <param name="button">SDL's button.</param>
+    public void AddPress(int instanceId, GameControllerButton button)
+    {
+        int mapped = Array.IndexOf(s_buttonMap, button);
+        if (mapped >= 0 && Get(FindByInstance(instanceId)) is { } pad)
+            pad.Buttons.AddPress((GamepadButton)mapped);
+    }
+
     /// <summary>Returns whether a button is held, as of the last <see cref="Update"/>.</summary>
     /// <param name="slot">The gamepad slot.</param>
     /// <param name="button">The button.</param>
     /// <returns><c>true</c> if the pad is connected and the button is held; otherwise <c>false</c>.</returns>
     public bool GetButton(int slot, GamepadButton button)
-        => Get(slot) is { } pad && IsMapped(button) && pad.Now[(int)button];
+        => Get(slot) is { } pad && pad.Buttons.IsHeld(button);
 
     /// <summary>Returns whether a button went down in the last <see cref="Update"/>.</summary>
     /// <param name="slot">The gamepad slot.</param>
     /// <param name="button">The button.</param>
     /// <returns><c>true</c> if the pad is connected and the button was just pressed; otherwise <c>false</c>.</returns>
     public bool GetButtonDown(int slot, GamepadButton button)
-        => Get(slot) is { } pad && IsMapped(button) && pad.Now[(int)button] && !pad.Was[(int)button];
+        => Get(slot) is { } pad && pad.Buttons.IsDown(button);
 
     /// <summary>Returns whether a button was released in the last <see cref="Update"/>.</summary>
     /// <param name="slot">The gamepad slot.</param>
     /// <param name="button">The button.</param>
     /// <returns><c>true</c> if the pad is connected and the button was just released; otherwise <c>false</c>.</returns>
     public bool GetButtonUp(int slot, GamepadButton button)
-        => Get(slot) is { } pad && IsMapped(button) && !pad.Now[(int)button] && pad.Was[(int)button];
+        => Get(slot) is { } pad && pad.Buttons.IsUp(button);
 
     /// <summary>Returns a stick's position, each axis from -1 to 1, with positive X right and positive Y down.</summary>
     /// <param name="slot">The gamepad slot.</param>
@@ -203,8 +213,6 @@ internal sealed unsafe class SdlGamepads : IDisposable
     }
 
     private Pad? Get(int slot) => slot >= 0 && slot < _slots.Count ? _slots[slot] : null;
-
-    private static bool IsMapped(GamepadButton button) => button >= 0 && (int)button < s_buttonMap.Length;
 
     /// <summary>Puts a pad in the lowest free slot, adding a slot if none is free.</summary>
     private void Claim(Pad pad)

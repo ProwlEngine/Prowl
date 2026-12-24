@@ -140,7 +140,7 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
 
     /// <summary>
     /// Takes the input SDL reports only through events, as they are pumped: precise wheel movement, which Silk rounds
-    /// to whole notches, and each key and button press, which may be released again before the next sample.
+    /// to whole notches, and each key, mouse and gamepad button press, which may be released again before the next sample.
     /// </summary>
     /// <param name="sdlEvent">The event SDL is pushing.</param>
     internal void HandleEvent(Event* sdlEvent)
@@ -161,6 +161,10 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
             foreach (MouseButton button in s_mouseButtons)
                 if (ToSdlButton(button) == sdlEvent->Button.Button)
                     _buttons.AddPress(button);
+        }
+        else if (sdlEvent->Type == (uint)EventType.Controllerbuttondown)
+        {
+            _gamepads.AddPress(sdlEvent->Cbutton.Which, (GameControllerButton)sdlEvent->Cbutton.Button);
         }
     }
 
@@ -498,6 +502,13 @@ internal sealed class PressStates<T> where T : notnull
     {
         ref State state = ref CollectionsMarshal.GetValueRefOrAddDefault(_states, input, out _);
         state.PendingPresses = Math.Min(state.PendingPresses + 1, MaxPendingPresses);
+    }
+
+    /// <summary>Forgets presses that have not been through an <see cref="Update"/>.</summary>
+    public void DropPresses(T input)
+    {
+        if (_states.ContainsKey(input))
+            CollectionsMarshal.GetValueRefOrAddDefault(_states, input, out _).PendingPresses = 0;
     }
 
     /// <summary>Moves an input on to the next frame.</summary>
