@@ -11,10 +11,10 @@ internal sealed class ExecutionPool<TDesc, TResource>(
     where TDesc : notnull
     where TResource : class
 {
-    // A description not rented for this many executions loses its free entries, so sizes a resized view left behind are freed within frames
+    // A description not rented for this many executions that rent from this pool loses its free entries; an idle pool keeps them until later rents occur
     internal const ulong RetentionExecutions = 4;
 
-    // Spare entries of a description still being rented last longer, as a GPU that falls behind for a moment needs them again
+    // Spare entries of a description still being rented last this many executions that rent from this pool, as a GPU that falls behind for a moment needs them again
     internal const ulong SpareRetentionExecutions = 480;
 
     private readonly GraphicsDevice _device = device;
@@ -24,7 +24,8 @@ internal sealed class ExecutionPool<TDesc, TResource>(
     private readonly object _lock = new();
     private readonly Dictionary<TDesc, FreeList> _free = [];
     private readonly List<Entry> _rented = [];
-    private ulong _lastEvictionExecutionId;
+    private ulong _lastRentingExecutionId;
+    private ulong _tick;
     private bool _disposed;
 
     public TResource Rent(in TDesc desc, ulong executionId)
@@ -35,9 +36,17 @@ internal sealed class ExecutionPool<TDesc, TResource>(
                 throw new RenderException($"Cannot rent from a disposed {_name} pool.");
 
             ReclaimCompleted();
+            bool newExecution = executionId > _lastRentingExecutionId;
+            if (newExecution)
+            {
+                _lastRentingExecutionId = executionId;
+                _tick++;
+            }
+
             FreeList free = FreeListOf(desc);
-            free.LastRentedExecutionId = Math.Max(free.LastRentedExecutionId, executionId);
-            EvictUnused(executionId);
+            free.LastRentedTick = _tick;
+            if (newExecution)
+                EvictUnused();
 
             Entry entry;
             if (free.Entries.Count > 0)
@@ -51,6 +60,7 @@ internal sealed class ExecutionPool<TDesc, TResource>(
             }
 
             entry.LastRentedExecutionId = executionId;
+            entry.LastRentedTick = _tick;
             _rented.Add(entry);
             return entry.Resource;
         }
@@ -76,19 +86,15 @@ internal sealed class ExecutionPool<TDesc, TResource>(
         return free;
     }
 
-    private void EvictUnused(ulong executionId)
+    private void EvictUnused()
     {
-        if (executionId == _lastEvictionExecutionId)
-            return;
-
-        _lastEvictionExecutionId = executionId;
         foreach ((TDesc desc, FreeList free) in _free)
         {
-            bool unused = free.LastRentedExecutionId + RetentionExecutions < executionId;
+            bool unused = free.LastRentedTick + RetentionExecutions < _tick;
             for (int i = free.Entries.Count - 1; i >= 0; i--)
             {
                 Entry entry = free.Entries[i];
-                if (!unused && entry.LastRentedExecutionId + SpareRetentionExecutions >= executionId)
+                if (!unused && entry.LastRentedTick + SpareRetentionExecutions >= _tick)
                     continue;
 
                 free.Entries.RemoveAt(i);
@@ -122,7 +128,7 @@ internal sealed class ExecutionPool<TDesc, TResource>(
     private sealed class FreeList
     {
         public readonly List<Entry> Entries = [];
-        public ulong LastRentedExecutionId;
+        public ulong LastRentedTick;
     }
 
     private sealed class Entry(TResource resource, TDesc desc)
@@ -130,5 +136,6 @@ internal sealed class ExecutionPool<TDesc, TResource>(
         public TResource Resource { get; } = resource;
         public TDesc Desc { get; } = desc;
         public ulong LastRentedExecutionId;
+        public ulong LastRentedTick;
     }
 }
