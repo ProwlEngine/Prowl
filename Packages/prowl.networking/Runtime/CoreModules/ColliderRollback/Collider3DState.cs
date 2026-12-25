@@ -7,7 +7,8 @@ namespace Prowl.Networking.Modules
     {
         public Float3 position;
         public Quaternion rotation;
-        public Float3 scale;
+        /// <summary>The scale and skew, applied before the rotation. See <see cref="Transform.WorldStretch"/>.</summary>
+        public Float3x3 stretch;
         public bool enabled;
 
         public Collider3DState(Collider collider)
@@ -15,7 +16,7 @@ namespace Prowl.Networking.Modules
             var trs = collider.Transform;
             position = trs.Position;
             rotation = trs.Rotation;
-            scale = trs.LossyScale;
+            stretch = trs.WorldStretch;
             enabled = collider.EnabledInHierarchy;
         }
 
@@ -25,7 +26,10 @@ namespace Prowl.Networking.Modules
             {
                 position = Maths.Lerp(position, stateB.position, tickFraction),
                 rotation = Quaternion.Slerp(rotation, stateB.rotation, tickFraction),
-                scale = Maths.Lerp(scale, stateB.scale, tickFraction),
+                stretch = new Float3x3(
+                    Maths.Lerp(stretch.C0, stateB.stretch.C0, tickFraction),
+                    Maths.Lerp(stretch.C1, stateB.stretch.C1, tickFraction),
+                    Maths.Lerp(stretch.C2, stateB.stretch.C2, tickFraction)),
                 enabled = tickFraction < 0.5f ? enabled : stateB.enabled
             };
         }

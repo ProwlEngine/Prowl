@@ -502,6 +502,36 @@ public class PhysicsTests : RuntimeTestBase
         Assert.Equal(1f, size.Z, 0.01f);
     }
 
+    // A quarter turn swaps the axes a stretched parent lands on, with no skew, so the shape should match the mesh.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Collider_BodyTurnedUnderAStretchedParent_MatchesTheMesh(bool onChild)
+    {
+        Scene scene = CreatePhysicsScene();
+        GameObject parent = CreateGameObject("Parent");
+        parent.Transform.LocalScale = new Float3(4, 1, 1);
+        GameObject body = CreateGameObject("Body");
+        body.SetParent(parent, false);
+        body.Transform.LocalRotation = Quaternion.FromEuler(new Float3(0, 0, 90));
+        body.AddComponent<Rigidbody3D>().AffectedByGravity = false;
+
+        GameObject owner = body;
+        if (onChild)
+        {
+            owner = CreateGameObject("Child");
+            owner.SetParent(body, false);
+            owner.Transform.LocalPosition = new Float3(0, 2, 0);
+        }
+        BoxCollider box = owner.AddComponent<BoxCollider>();
+        if (!onChild) box.Center = new Float3(0, 2, 0);
+        scene.Add(parent);
+
+        var bounds = Assert.Single(box.AttachedBody.Shapes).WorldBoundingBox;
+        Assert.True(Float3.Distance(bounds.Min.ToProwl(), new Float3(-10f, -0.5f, -0.5f)) < 1e-3f, $"min {bounds.Min}");
+        Assert.True(Float3.Distance(bounds.Max.ToProwl(), new Float3(-6f, 0.5f, 0.5f)) < 1e-3f, $"max {bounds.Max}");
+    }
+
     // Flattening a rotated child leaves none of its axes at zero, though the shape has no volume.
     [Fact]
     public void Collider_RotatedUnderAZeroScale_KeepsVolume()

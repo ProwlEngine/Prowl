@@ -120,7 +120,7 @@ namespace Prowl.Networking.Modules
         }
 
         /// <summary>A sphere around the collider's origin that holds its shape, in world units.</summary>
-        public static float BoundingRadius(this Collider collider, Float3 scale)
+        public static float BoundingRadius(this Collider collider, Float3x3 stretch)
         {
             float local = collider switch
             {
@@ -133,8 +133,13 @@ namespace Prowl.Networking.Modules
                 _ => 1e4f
             };
 
-            float maxScale = Maths.Max(Maths.Abs(scale.X), Maths.Max(Maths.Abs(scale.Y), Maths.Abs(scale.Z)));
-            return (local + Float3.Length(collider.Center)) * maxScale;
+            // No direction is stretched further than this, and it is exactly the largest scale when there is no skew.
+            float maxStretch = Maths.Sqrt(LargestColumnSum(stretch) * LargestColumnSum(Float3x3.Transpose(stretch)));
+            return (local + Float3.Length(collider.Center)) * maxStretch;
         }
+
+        static float LargestColumnSum(Float3x3 m) => Maths.Max(AbsSum(m.C0), Maths.Max(AbsSum(m.C1), AbsSum(m.C2)));
+
+        static float AbsSum(Float3 v) => Maths.Abs(v.X) + Maths.Abs(v.Y) + Maths.Abs(v.Z);
     }
 }

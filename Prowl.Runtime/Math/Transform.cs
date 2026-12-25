@@ -128,6 +128,25 @@ public class Transform : ISerializationCallbackReceiver
         }
     }
 
+    /// <summary>
+    /// The scale and skew left in <see cref="LocalToWorldMatrix"/> once <see cref="Position"/> and <see cref="Rotation"/>
+    /// are taken out, along this transform's own axes. Unlike <see cref="LossyScale"/> it stays right when an ancestor
+    /// with a non-uniform scale is turned relative to this transform. Otherwise it is exactly that scale.
+    /// </summary>
+    public Float3x3 WorldStretch
+    {
+        get
+        {
+            for (Transform p = Parent; p != null; p = p.Parent)
+            {
+                Float3 scale = p.LocalScale;
+                if (scale.X != scale.Y || scale.Y != scale.Z)
+                    return new Float3x3(Float4x4.CreateFromQuaternion(Quaternion.Inverse(Rotation)) * LocalToWorldMatrix);
+            }
+            return Float3x3.Scale(LossyScale);
+        }
+    }
+
     #endregion
 
     public Float3 Right

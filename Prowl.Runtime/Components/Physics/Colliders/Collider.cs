@@ -265,11 +265,12 @@ public abstract class Collider : Component
         if (rb.IsValid())
         {
             // A Jitter body carries no scale, so the body's own goes into the shape. A skew from above the body is left
-            // out, as it would change with every turn of the body and a rigid shape can't.
+            // out, as it would change with every turn of the body and a rigid shape can't. What stays is how far each
+            // of the body's axes is stretched, as the body is turned when the shape is built.
             objectToBody = Float4x4.Identity;
             for (Transform t = Transform; t != null && t != rb.Transform; t = t.Parent)
                 objectToBody = Float4x4.CreateTRS(t.LocalPosition, t.LocalRotation, t.LocalScale) * objectToBody;
-            objectToBody = Float4x4.CreateScale(rb.Transform.LossyScale) * objectToBody;
+            objectToBody = Float4x4.CreateScale(AxisScale(rb.Transform.WorldStretch)) * objectToBody;
         }
         else
         {
@@ -278,6 +279,12 @@ public abstract class Collider : Component
 
         return objectToBody * Float4x4.CreateTRS(_center, Quaternion.FromEuler(_rotation), Float3.One);
     }
+
+    // The length of each stretched axis, negative where the axis is mirrored.
+    private static Float3 AxisScale(Float3x3 stretch) => new(
+        stretch.C0.X < 0f ? -Float3.Length(stretch.C0) : Float3.Length(stretch.C0),
+        stretch.C1.Y < 0f ? -Float3.Length(stretch.C1) : Float3.Length(stretch.C1),
+        stretch.C2.Z < 0f ? -Float3.Length(stretch.C2) : Float3.Length(stretch.C2));
 
     /// <summary>
     /// Keeps a zero scale from flattening a shape to no volume, which Jitter can't handle. Each axis is made to reach
