@@ -273,7 +273,21 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
         Float3 x = scale.X != 0f ? C0.XYZ / scale.X : Float3.UnitX;
         Float3 y = scale.Y != 0f ? C1.XYZ / scale.Y : Float3.UnitY;
         Float3 z = scale.Z != 0f ? C2.XYZ / scale.Z : Float3.UnitZ;
-        rotation = Quaternion.Normalize(Quaternion.FromMatrix(new Float3x3(x, y, z)));
+        rotation = scale.X != 0f && scale.Y != 0f && scale.Z != 0f ? Quaternion.Normalize(Quaternion.FromMatrix(new Float3x3(x, y, z))) : FlattenedRotation(x, y, z, scale);
+    }
+
+    /// <summary>The rotation with the axes that have a scale, as one of zero leaves nothing of its axis in the matrix.</summary>
+    private static Quaternion FlattenedRotation(Float3 x, Float3 y, Float3 z, Float3 scale)
+    {
+        int flat = (scale.X == 0f ? 1 : 0) + (scale.Y == 0f ? 1 : 0) + (scale.Z == 0f ? 1 : 0);
+        if (flat > 1)
+            return scale.X != 0f ? Quaternion.FromToRotation(Float3.UnitX, x) : scale.Y != 0f ? Quaternion.FromToRotation(Float3.UnitY, y) : Quaternion.FromToRotation(Float3.UnitZ, z);
+
+        // The one missing is square to the other two
+        if (scale.X == 0f) x = Float3.Cross(y, z);
+        else if (scale.Y == 0f) y = Float3.Cross(z, x);
+        else z = Float3.Cross(x, y);
+        return Quaternion.Normalize(Quaternion.FromMatrix(new Float3x3(x, y, z)));
     }
 
     /// <summary>

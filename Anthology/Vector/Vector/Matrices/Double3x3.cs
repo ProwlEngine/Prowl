@@ -336,10 +336,7 @@ public partial struct Double3x3 : System.IEquatable<Double3x3>, IFormattable
     public static Double2 TransformNormal(Double2 normal, Double3x3 matrix)
     {
         // Extract the upper-left 2x2 portion for rotation/scale
-        Double2x2 upperLeft = new Double2x2(
-            matrix.C0.X, matrix.C0.Y,
-            matrix.C1.X, matrix.C1.Y
-        );
+        Double2x2 upperLeft = new Double2x2(matrix.C0.XY, matrix.C1.XY);
         return Double2x2.TransformNormal(normal, upperLeft);
     }
 

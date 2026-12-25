@@ -69,7 +69,8 @@ public struct Transform2D : IEquatable<Transform2D>, IFormattable
     /// </summary>
     public Float2 Scale
     {
-        get => new Float2(Maths.Sqrt(A * A + B * B), Maths.Sqrt(C * C + D * D));
+        // Mirrored when the determinant is negative, which goes to Y as Rotation is where X points
+        get => new Float2(Maths.Sqrt(A * A + B * B), A * D - B * C < 0f ? -Maths.Sqrt(C * C + D * D) : Maths.Sqrt(C * C + D * D));
         set
         {
             // Preserve rotation and translation

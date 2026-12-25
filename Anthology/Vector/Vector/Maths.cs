@@ -335,28 +335,28 @@ public static partial class Maths
 
     /// <summary>Returns the arctangent of y/x in radians.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static float Atan2(float x, float y) => MathF.Atan2(x, y);
+    public static float Atan2(float y, float x) => MathF.Atan2(y, x);
     /// <summary>Returns the arctangent of y/x in radians.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static double Atan2(double x, double y) => Math.Atan2(x, y);
+    public static double Atan2(double y, double x) => Math.Atan2(y, x);
     /// <summary>Returns the componentwise arctangent of y/x for each component.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 Atan2(Float2 x, Float2 y) => new Float2(Atan2(x.X, y.X), Atan2(x.Y, y.Y));
+    public static Float2 Atan2(Float2 y, Float2 x) => new Float2(Atan2(y.X, x.X), Atan2(y.Y, x.Y));
     /// <summary>Returns the componentwise arctangent of y/x for each component.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float3 Atan2(Float3 x, Float3 y) => new Float3(Atan2(x.X, y.X), Atan2(x.Y, y.Y), Atan2(x.Z, y.Z));
+    public static Float3 Atan2(Float3 y, Float3 x) => new Float3(Atan2(y.X, x.X), Atan2(y.Y, x.Y), Atan2(y.Z, x.Z));
     /// <summary>Returns the componentwise arctangent of y/x for each component.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 Atan2(Float4 x, Float4 y) => new Float4(Atan2(x.X, y.X), Atan2(x.Y, y.Y), Atan2(x.Z, y.Z), Atan2(x.W, y.W));
+    public static Float4 Atan2(Float4 y, Float4 x) => new Float4(Atan2(y.X, x.X), Atan2(y.Y, x.Y), Atan2(y.Z, x.Z), Atan2(y.W, x.W));
     /// <summary>Returns the componentwise arctangent of y/x for each component.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Double2 Atan2(Double2 x, Double2 y) => new Double2(Atan2(x.X, y.X), Atan2(x.Y, y.Y));
+    public static Double2 Atan2(Double2 y, Double2 x) => new Double2(Atan2(y.X, x.X), Atan2(y.Y, x.Y));
     /// <summary>Returns the componentwise arctangent of y/x for each component.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Double3 Atan2(Double3 x, Double3 y) => new Double3(Atan2(x.X, y.X), Atan2(x.Y, y.Y), Atan2(x.Z, y.Z));
+    public static Double3 Atan2(Double3 y, Double3 x) => new Double3(Atan2(y.X, x.X), Atan2(y.Y, x.Y), Atan2(y.Z, x.Z));
     /// <summary>Returns the componentwise arctangent of y/x for each component.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Double4 Atan2(Double4 x, Double4 y) => new Double4(Atan2(x.X, y.X), Atan2(x.Y, y.Y), Atan2(x.Z, y.Z), Atan2(x.W, y.W));
+    public static Double4 Atan2(Double4 y, Double4 x) => new Double4(Atan2(y.X, x.X), Atan2(y.Y, x.Y), Atan2(y.Z, x.Z), Atan2(y.W, x.W));
 
 
     /// <summary>Returns the cos of float x.</summary>
@@ -515,14 +515,14 @@ public static partial class Maths
     public static Double4 Log(Double4 x) => new Double4(Log(x.X), Log(x.Y), Log(x.Z), Log(x.W));
 
 
-    /// <summary>Splits a floating-point value into integer and fractional parts.</summary>
+    /// <summary>Splits a floating-point value into its floor and the fractional part above it, so -1.25 is -2 and 0.75.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float ModF(float x, out float integerPart)
     {
         integerPart = Floor(x);
         return x - integerPart;
     }
-    /// <summary>Splits a floating-point value into integer and fractional parts.</summary>
+    /// <summary>Splits a floating-point value into its floor and the fractional part above it, so -1.25 is -2 and 0.75.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double ModF(double x, out double integerPart)
     {
@@ -1933,11 +1933,11 @@ public static partial class Maths
     }
 
     /// <summary>
-    /// Gradually changes an angle given in degrees towards a desired goal angle over time.
+    /// Gradually changes an angle given in radians towards a desired goal angle over time.
     /// </summary>
-    /// <param name="current"> The current angle, in degrees. </param>
-    /// <param name="target"> The target angle, in degrees. </param>
-    /// <param name="currentVelocity"> The initial angular velocity, in degrees per second, to move the
+    /// <param name="current"> The current angle, in radians. </param>
+    /// <param name="target"> The target angle, in radians. </param>
+    /// <param name="currentVelocity"> The initial angular velocity, in radians per second, to move the
     /// <paramref name="current"/> value towards the <paramref name="target"/> value. This method updates
     /// <paramref name="currentVelocity"/> based on the initial angular velocity and and the damping. </param>
     /// <param name="smoothTime"> The approximate time it takes for the current value to reach the target value. The

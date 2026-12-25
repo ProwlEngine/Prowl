@@ -690,11 +690,11 @@ public static partial class GeometryGenerator
         foreach (int[] face in faces)
         {
             geometryData.AddFace(
-                vertices[face[0]],
-                vertices[face[1]],
-                vertices[face[2]],
+                vertices[face[4]],
                 vertices[face[3]],
-                vertices[face[4]]
+                vertices[face[2]],
+                vertices[face[1]],
+                vertices[face[0]]
             );
         }
 

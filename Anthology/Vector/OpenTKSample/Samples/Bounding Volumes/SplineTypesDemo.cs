@@ -34,7 +34,7 @@ public class SplineTypesDemo : IDemo
 
         // Create different spline types
         var linearSpline = Spline.CreateLinear(animatedPoints);
-        var catmullRomSpline = Spline.CreateCatmullRom(animatedPoints, false, 0.5f);
+        var catmullRomSpline = Spline.CreateCatmullRom(animatedPoints);
         var bezierSpline = Spline.CreateBezier(animatedPoints);
 
         // Offset each spline along Z-axis for comparison

@@ -362,10 +362,7 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
     public static Float2 TransformNormal(Float2 normal, Float3x3 matrix)
     {
         // Extract the upper-left 2x2 portion for rotation/scale
-        Float2x2 upperLeft = new Float2x2(
-            matrix.C0.X, matrix.C0.Y,
-            matrix.C1.X, matrix.C1.Y
-        );
+        Float2x2 upperLeft = new Float2x2(matrix.C0.XY, matrix.C1.XY);
         return Float2x2.TransformNormal(normal, upperLeft);
     }
 

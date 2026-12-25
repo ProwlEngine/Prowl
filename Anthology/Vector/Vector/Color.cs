@@ -112,7 +112,7 @@ public struct Color : IEquatable<Color>
     public static Color DarkSalmon => new Color(0.913725555f, 0.588235319f, 0.478431404f, 1.000000000f);
 
     /// <summary>Gets a color representing <c>DarkSeaGreen</c></summary>
-    public static Color DarkSeaGreen => new Color(0.560784340f, 0.737254918f, 0.545098066f, 1.000000000f);
+    public static Color DarkSeaGreen => new Color(0.560784340f, 0.737254918f, 0.560784340f, 1.000000000f);
 
     /// <summary>Gets a color representing <c>DarkSlateBlue</c></summary>
     public static Color DarkSlateBlue => new Color(0.282352954f, 0.239215702f, 0.545098066f, 1.000000000f);
@@ -610,10 +610,18 @@ public struct Color : IEquatable<Color>
         return Gamma(linear, 2.2f);
     }
 
+    /// <summary>A hue in degrees taken into the range from 0 up to, but not including, 360.</summary>
+    private static float WrapHue(float hue)
+    {
+        hue %= 360f;
+        if (hue < 0f) hue += 360f;
+        return hue < 360f ? hue : 0f; // Adding to a tiny negative one rounds to 360
+    }
+
     /// <summary>Converts HSL to RGB color space.</summary>
     public static Color HSLToRGB(Color hsla)
     {
-        float h = hsla.R, s = hsla.G, l = hsla.B;
+        float h = WrapHue(hsla.R), s = hsla.G, l = hsla.B;
 
         if (s <= 0f)
         {
@@ -675,7 +683,7 @@ public struct Color : IEquatable<Color>
     /// <summary>Converts HSV to RGB color space.</summary>
     public static Color HSVToRGB(Color hsva)
     {
-        float h = hsva.R, s = hsva.G, v = hsva.B;
+        float h = WrapHue(hsva.R), s = hsva.G, v = hsva.B;
 
         if (s <= 0f)
         {
@@ -738,7 +746,7 @@ public struct Color : IEquatable<Color>
 
     public static implicit operator Float4(Color c) => new Float4(c.R, c.G, c.B, c.A);
     public static implicit operator System.Numerics.Vector4(Color c) => new System.Numerics.Vector4((float)c.R, (float)c.G, (float)c.B, (float)c.A);
-    public static implicit operator System.Drawing.Color(Color c) => System.Drawing.Color.FromArgb((int)(c.A * 255), (int)(c.R * 255), (int)(c.G * 255), (int)(c.B * 255));
+    public static implicit operator System.Drawing.Color(Color c) => (Color32)c;
 
     public static implicit operator Color(Float4 v) => new Color(v.X, v.Y, v.Z, v.W);
     public static implicit operator Color(System.Numerics.Vector4 v) => new Color(v.X, v.Y, v.Z, v.W);
