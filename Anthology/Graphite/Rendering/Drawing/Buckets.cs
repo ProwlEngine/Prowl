@@ -971,11 +971,33 @@ internal sealed class BucketSet
         public uint Chunk => Id.Chunk;
     }
 
+    /// <summary>A pass's buckets by key, and what changed since they were last put in order.</summary>
+    private sealed class PassOrder
+    {
+        public List<Bucket> Sorted = [];
+        public List<Bucket> Merged = [];
+        public readonly List<Bucket> Added = [];
+        public bool Dirty;
+        public bool KeysChanged;
+        private int _roomForAdded = 256;
+
+        /// <summary>Takes a new bucket. Passes nothing draws are never put in order, so emptied buckets leave here as well.</summary>
+        public void Add(Bucket bucket)
+        {
+            if (Added.Count >= _roomForAdded)
+            {
+                Added.RemoveAll(static b => b.Count == 0);
+                _roomForAdded = Math.Max(256, Added.Count * 2);
+            }
+            Added.Add(bucket);
+            Dirty = true;
+        }
+    }
+
     private readonly RenderWorld.RenderSide _world;
     private readonly DrawPrograms _programs;
     private readonly Dictionary<BucketId, Bucket> _buckets = [];
-    private readonly List<List<Bucket>> _ordered = [[], [], []];
-    private readonly List<bool> _orderDirty = [true, true, true];
+    private readonly List<PassOrder> _orders = [new(), new(), new()];
     private List<Membership>[] _members = [];
     private MemberRange[]?[] _ranges = [];
     private readonly Dictionary<Material, HashSet<int>> _materialUsers = [];
@@ -1051,8 +1073,7 @@ internal sealed class BucketSet
 
         pass = _passes.Count;
         _passes.Add(type);
-        _ordered.Add([]);
-        _orderDirty.Add(true);
+        _orders.Add(new PassOrder());
         for (int index = 0; index < _world.Capacity; index++)
         {
             if (!_world.Alive[index])
@@ -1083,7 +1104,7 @@ internal sealed class BucketSet
     public IReadOnlyList<Bucket> Ordered(int pass)
     {
         Order(pass);
-        return _ordered[pass];
+        return _orders[pass].Sorted;
     }
 
     /// <summary>
@@ -1125,8 +1146,8 @@ internal sealed class BucketSet
         RankQueues();
         foreach (Bucket bucket in _buckets.Values)
             bucket.Key = Key(bucket);
-        for (int i = 0; i < _orderDirty.Count; i++)
-            _orderDirty[i] = true;
+        foreach (PassOrder order in _orders)
+            order.KeysChanged = order.Dirty = true;
         _ranksDirty = false;
     }
 
@@ -1255,7 +1276,7 @@ internal sealed class BucketSet
         // instances start where the ones before it end, each given room for all its bucket's renderables, so the GPU
         // needs no pass to count them first.
         int words = 0;
-        foreach (Bucket bucket in _ordered[pass])
+        foreach (Bucket bucket in _orders[pass].Sorted)
         {
             if (LeftToGBuffer(pass, bucket.Program, lit))
                 continue;
@@ -1265,7 +1286,7 @@ internal sealed class BucketSet
         }
         if (segment.Fades)
         {
-            foreach (Bucket bucket in _ordered[pass])
+            foreach (Bucket bucket in _orders[pass].Sorted)
             {
                 if (FadeProgram(bucket) < 0 || LeftToGBuffer(pass, bucket.Program, lit))
                     continue;
@@ -1776,7 +1797,7 @@ internal sealed class BucketSet
                 _programs.Acquire(program);
                 UseQueue(bucket.Queue, 1);
                 bucket.Key = Key(bucket);
-                _orderDirty[pass] = true;
+                _orders[pass].Add(bucket);
             }
             Join(bucket, index, level);
         }
@@ -1892,7 +1913,7 @@ internal sealed class BucketSet
                 _programs.Release(bucket.Program);
                 if (bucket.FadeProgram >= 0)
                     _programs.Release((ushort)bucket.FadeProgram);
-                _orderDirty[bucket.Pass] = true;
+                _orders[bucket.Pass].Dirty = true;
             }
         }
         members.Clear();
@@ -2059,20 +2080,41 @@ internal sealed class BucketSet
 
     private void Order(int pass)
     {
-        if (!_orderDirty[pass])
+        PassOrder order = _orders[pass];
+        if (!order.Dirty)
             return;
 
-        List<Bucket> ordered = _ordered[pass];
-        ordered.Clear();
-        foreach (Bucket bucket in _buckets.Values)
+        // Buckets whose keys hold stay in order, so only the new ones are sorted, then merged in as the emptied ones drop out
+        order.Added.Sort(s_compareBuckets);
+        if (order.KeysChanged)
+            order.Sorted.Sort(s_compareBuckets);
+        order.Merged.Clear();
+        int next = 0;
+        foreach (Bucket bucket in order.Sorted)
         {
-            if (bucket.Pass == pass)
-                ordered.Add(bucket);
+            if (bucket.Count == 0)
+                continue;
+            for (; next < order.Added.Count && s_compareBuckets(order.Added[next], bucket) < 0; next++)
+                Place(order.Merged, order.Added[next]);
+            Place(order.Merged, bucket);
         }
-        ordered.Sort((a, b) => a.Key != b.Key ? a.Key.CompareTo(b.Key) : a.Chunk.CompareTo(b.Chunk));
-        for (int i = 0; i < ordered.Count; i++)
-            ordered[i].OrderIndex = i;
-        _orderDirty[pass] = false;
+        for (; next < order.Added.Count; next++)
+            Place(order.Merged, order.Added[next]);
+
+        (order.Sorted, order.Merged) = (order.Merged, order.Sorted);
+        order.Merged.Clear();
+        order.Added.Clear();
+        order.Dirty = order.KeysChanged = false;
+    }
+
+    private static readonly Comparison<Bucket> s_compareBuckets = static (a, b) => a.Key != b.Key ? a.Key.CompareTo(b.Key) : a.Chunk.CompareTo(b.Chunk);
+
+    private static void Place(List<Bucket> ordered, Bucket bucket)
+    {
+        if (bucket.Count == 0)
+            return;
+        bucket.OrderIndex = ordered.Count;
+        ordered.Add(bucket);
     }
 
     private void UseQueue(int queue, int delta)
