@@ -571,6 +571,47 @@ public class PhysicsTests : RuntimeTestBase
         Assert.False(scene.Physics.CheckSphere(new Float3(0.7f, 0, 0), 0.05f));
     }
 
+    private void AssertWorldSize(Collider collider, Float3 scale, Float3 expected)
+    {
+        GameObject go = CreateGameObject();
+        go.Transform.LocalScale = scale;
+        go.AddComponent(collider);
+        CreatePhysicsScene().Add(go);
+
+        var bounds = Assert.Single(collider.AttachedBody.Shapes).WorldBoundingBox;
+        Float3 size = (bounds.Max - bounds.Min).ToProwl();
+        Assert.True(Float3.Distance(size, expected) < 1e-4f, $"{collider.GetType().Name}: expected {expected}, was {size}");
+    }
+
+    [Fact]
+    public void BoxCollider_MinimumSize_IsInWorldUnitsOnEachAxis()
+        => AssertWorldSize(new BoxCollider { Size = new Float3(0.005f, 0f, 0.02f) }, new Float3(100f, 10f, 1f), new Float3(0.5f, 0.01f, 0.02f));
+
+    [Theory]
+    [InlineData(0.01f)]
+    [InlineData(100f)]
+    [InlineData(-100f)]
+    public void Colliders_ZeroSize_AreOneCentimetreAtAnyScale(float uniformScale)
+    {
+        Float3 scale = Float3.One * uniformScale;
+        AssertWorldSize(new BoxCollider { Size = Float3.Zero }, scale, new Float3(0.01f, 0.01f, 0.01f));
+        AssertWorldSize(new SphereCollider { Radius = 0f }, scale, new Float3(0.02f, 0.02f, 0.02f));
+        AssertWorldSize(new CapsuleCollider { Radius = 0f, Height = 0f }, scale, new Float3(0.02f, 0.03f, 0.02f));
+        AssertWorldSize(new CylinderCollider { Radius = 0f, Height = 0f }, scale, new Float3(0.02f, 0.01f, 0.02f));
+        AssertWorldSize(new ConeCollider { Radius = 0f, Height = 0f }, scale, new Float3(0.02f, 0.01f, 0.02f));
+    }
+
+    // One radius covers several axes, so raising it for a squashed axis would blow up the others.
+    [Fact]
+    public void RoundColliders_SquashedOnOneAxis_KeepTheirOtherAxes()
+    {
+        var scale = new Float3(1f, 1f, 0.001f);
+        AssertWorldSize(new SphereCollider(), scale, new Float3(1f, 1f, 0.001f));
+        AssertWorldSize(new CapsuleCollider(), scale, new Float3(1f, 2f, 0.001f));
+        AssertWorldSize(new CylinderCollider(), scale, new Float3(1f, 2f, 0.001f));
+        AssertWorldSize(new ConeCollider(), scale, new Float3(1f, 2f, 0.001f));
+    }
+
     [Fact]
     public void Collider_Center_OffsetsShape()
     {
