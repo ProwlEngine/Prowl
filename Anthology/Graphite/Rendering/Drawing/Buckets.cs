@@ -265,6 +265,13 @@ internal sealed class DrawPrograms
         return writes;
     }
 
+    /// <summary>Whether a program's pass may set its fragments nearer than its geometry. One promising depth_less never does, as depth is reversed.</summary>
+    public bool DrawsNearer(ushort id)
+    {
+        DrawProgram program = _programs[id];
+        return WritesFragmentDepth(id) && !program.Shader.Definition.Passes![program.PassIndex].Source.Contains("depth_less", StringComparison.Ordinal);
+    }
+
     public DrawProgram this[ushort id] => _programs[id];
 
     /// <summary>Ids in use.</summary>
@@ -1370,14 +1377,14 @@ internal sealed class BucketSet
     }
 
     /// <summary>
-    /// Fills the late prepass of a view that culls what is hidden: the prepass's GPU commands again, with instances of
-    /// their own, for the renderables its late cull finds in view.
+    /// Fills the late part of a pass of a view that culls what is hidden: the pass's GPU commands again, with instances
+    /// of their own, for the renderables its late cull finds in view.
     /// </summary>
-    public void BuildLate(DrawList list, EarlyDepth? lit)
+    public void BuildLate(int pass, DrawList list, EarlyDepth? lit)
     {
         list.Clear();
         if (_gpuView is { } view)
-            AppendGpu(0, list, view, lit);
+            AppendGpu(pass, list, view, lit);
     }
 
     /// <summary>

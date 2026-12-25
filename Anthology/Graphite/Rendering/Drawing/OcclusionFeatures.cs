@@ -5,7 +5,7 @@ using Prowl.Graphite.ShaderDef;
 namespace Prowl.Graphite.Rendering;
 
 /// <summary>
-/// Builds the farthest depth pyramid of a view that culls what is hidden, once its early prepass is drawn, in two
+/// Builds the farthest depth pyramid of a view that culls what is hidden, once its early part is drawn, in two
 /// dispatches, and publishes it as <see cref="Output"/> for <see cref="OcclusionCullFeature"/>. Levels 1 to
 /// <see cref="CameraFrame.OcclusionLevels"/> lie side by side in one texture, see Graphite/Internal/OcclusionLevels.glsl.
 /// </summary>
@@ -38,12 +38,15 @@ public sealed class OcclusionHiZFeature : RenderFeature
         return packed;
     }
 
-    internal OcclusionHiZFeature(RendererResources resources) : base(RenderSlot.Prepass, 10, runsOn: ViewKinds.All)
+    private readonly bool _inGBuffer;
+
+    internal OcclusionHiZFeature(RendererResources resources, bool inGBuffer) : base(inGBuffer ? RenderSlot.GBuffer : RenderSlot.Prepass, 10, runsOn: ViewKinds.All)
     {
         _resources = resources;
+        _inGBuffer = inGBuffer;
     }
 
-    public override bool HasWork(in FeatureView view) => view.Occludes;
+    public override bool HasWork(in FeatureView view) => view.Occludes && view.OccludesInGBuffer == _inGBuffer;
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
     {
@@ -77,7 +80,7 @@ public sealed class OcclusionHiZFeature : RenderFeature
 
 /// <summary>
 /// The late GPU cull of a view that culls what is hidden: tests what the early cull found in the frustum against the
-/// farthest depth pyramid, and adds what it left out and is in view to the late prepass and the passes after it. See
+/// farthest depth pyramid, and adds what it left out and is in view to the late part and the passes after it. See
 /// Graphite/Internal/CullLate.glsl.
 /// </summary>
 public sealed class OcclusionCullFeature : RenderFeature
@@ -89,12 +92,15 @@ public sealed class OcclusionCullFeature : RenderFeature
         public TextureHandle HiZ;
     }
 
-    internal OcclusionCullFeature(RendererResources resources) : base(RenderSlot.Prepass, 20, runsOn: ViewKinds.All)
+    private readonly bool _inGBuffer;
+
+    internal OcclusionCullFeature(RendererResources resources, bool inGBuffer) : base(inGBuffer ? RenderSlot.GBuffer : RenderSlot.Prepass, 20, runsOn: ViewKinds.All)
     {
         _resources = resources;
+        _inGBuffer = inGBuffer;
     }
 
-    public override bool HasWork(in FeatureView view) => view.Occludes;
+    public override bool HasWork(in FeatureView view) => view.Occludes && view.OccludesInGBuffer == _inGBuffer;
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
     {
@@ -106,15 +112,28 @@ public sealed class OcclusionCullFeature : RenderFeature
         => context.CullLate(context.Get(context.GetViewState<State>().HiZ).ColorTextures[0], _resources.PointClamp);
 }
 
-/// <summary>Draws the prepass of the renderables a view's late cull found in view, after <see cref="OcclusionCullFeature"/>.</summary>
-public sealed class LatePrepassFeature : RenderFeature
+/// <summary>Draws the renderables a view's late cull found in view, after <see cref="OcclusionCullFeature"/>.</summary>
+public abstract class LateDrawFeature : RenderFeature
 {
-    /// <summary>Its order in the Prepass slot. Renderables drawn before it in a view that culls what is hidden miss the late cull's.</summary>
+    /// <summary>Its order in its slot. Renderables drawn before it in a view that culls what is hidden miss the late cull's.</summary>
     public const int LateOrder = 30;
 
-    internal LatePrepassFeature() : base(RenderSlot.Prepass, LateOrder, runsOn: ViewKinds.All) { }
+    private protected LateDrawFeature(RenderSlot slot) : base(slot, LateOrder, runsOn: ViewKinds.All) { }
 
-    public override bool HasWork(in FeatureView view) => view.Occludes;
+    /// <summary>Whether a feature runs before the late part of a view that culls what is hidden.</summary>
+    internal static bool RunsBefore(RenderFeature feature, CameraFrame camera)
+    {
+        RenderSlot slot = camera.OccludesInGBuffer ? RenderSlot.GBuffer : RenderSlot.Prepass;
+        return feature.Slot < slot || feature.Slot == slot && feature.Order < LateOrder;
+    }
+}
+
+/// <summary>Draws the late part of a prepass, see <see cref="LateDrawFeature"/>.</summary>
+public sealed class LatePrepassFeature : LateDrawFeature
+{
+    internal LatePrepassFeature() : base(RenderSlot.Prepass) { }
+
+    public override bool HasWork(in FeatureView view) => view.Occludes && !view.OccludesInGBuffer;
 
     public override void Setup(FeatureBuilder builder, in FeatureView view)
     {

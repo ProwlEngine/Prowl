@@ -6,7 +6,7 @@ struct CullList
 {
     uint pass;
     uint commandBase;      // the list's first GPU command in the view's commands
-    uint role;             // which phase fills the list: 0 both, CullEarlyRole the early alone, CullLateRole the late alone
+    uint role;             // which phase fills the list: 0 both, else one of the roles below
     uint meshlets;         // whether chunks with meshlets the list draws go on to the meshlet cull
     uint mapBase;         // where the list's bucket to command map starts
     uint fades;            // whether the list draws cross fades
@@ -78,7 +78,11 @@ const float MaxMeshletShare = 0.5;
 const uint MeshletBit = 1u << 24;
 
 const uint StaticFlag = 1u, StaticOnly = 1u, None = 0xFFu;
-const uint CullEarlyRole = 1u, CullLateRole = 2u;
+// The lists a phase fills alone: the early one, the late one, and the early one with all in the frustum, hidden or not
+const uint CullEarlyRole = 1u, CullLateRole = 2u, CullWholeRole = 3u;
+
+// What a phase draws: renderables in view last frame, those the early phase leaves to the late one, and those the late one found
+const uint DrawSeen = 0u, DrawUnseen = 1u, DrawFound = 2u;
 const uint VisibleBit = 0x80000000u, CandidateBit = 0x40000000u, EarlyBit = 0x20000000u;
 
 uint LayerPlanes(uint layer) { return view.layerPlanes[layer / 4u][layer % 4u]; }
@@ -314,13 +318,18 @@ void Emit(CullList list, uint shape, uint passes, uint level, uint index, bool f
     }
 }
 
-void EmitLists(uint index, uint shape, uint level, int outgoing, uint fade, uint skipRole, bool meshlets)
+bool Fills(uint draw, uint role)
+{
+    return draw == DrawSeen ? role != CullLateRole : draw == DrawUnseen ? role == CullWholeRole : role == 0u || role == CullLateRole;
+}
+
+void EmitLists(uint index, uint shape, uint level, int outgoing, uint fade, uint draw, bool meshlets)
 {
     uint passes = (shapes[shape] >> 8) & 0xFFu;
     for (uint l = 0u; l < view.counts.y; l++)
     {
         CullList list = view.lists[l];
-        if (list.role == skipRole)
+        if (!Fills(draw, list.role))
             continue;
         bool fading = outgoing >= 0 && list.fades != 0u;
         Emit(list, shape, passes, level, index, fading, false, fade, meshlets);

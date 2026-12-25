@@ -25,6 +25,9 @@ internal sealed class CameraFrame : IDisposable
 
     /// <summary>The prepass of renderables the late cull finds in view, in a view that culls what is hidden.</summary>
     public readonly DrawList PrepassLate = new();
+
+    /// <summary>The same of the GBuffer pass, in a view whose GBuffer pass is what hides.</summary>
+    public readonly DrawList GBufferLate = new();
     public readonly DrawList Forward = new();
     public readonly DrawList Transparent = new();
     public readonly SceneDrawer Drawer;
@@ -227,6 +230,9 @@ internal sealed class CameraFrame : IDisposable
 
     /// <summary>Whether the view culls what is hidden this frame, see Graphite/Internal/CullLate.glsl.</summary>
     public bool Occludes;
+
+    /// <summary>Whether a view that culls what is hidden does so with its GBuffer pass, as its prepass leaves surfaces out.</summary>
+    public bool OccludesInGBuffer;
 
     /// <summary>Whether the GPU cull keeps the frustum, LOD origin and occlusion of the frame culling was frozen on.</summary>
     public bool CullFrozen;
@@ -450,7 +456,8 @@ internal sealed class CameraFrame : IDisposable
         Drawer = new SceneDrawer(frame, this);
         Build = new ViewGraph(frame, this, frame.Graph);
         View.ViewId = viewId;
-        Lists = [Prepass, Forward, Transparent, PrepassLate];
+        Lists = [Prepass, Forward, Transparent, PrepassLate, GBufferLate];
+        _ownLists = Lists.Count;
         ViewTable = new TableRing(device, ProgramCache.ViewLayout, $"View table {viewId}");
         _tables = new TableHost(device, frame.Store, $"Graphite.Camera{viewId}");
         Instances = _tables.Array("Instances");
@@ -650,11 +657,13 @@ internal sealed class CameraFrame : IDisposable
         return null;
     }
 
+    private readonly int _ownLists;
+
     /// <summary>Forgets which pass lists the view draws, keeping what they hold for when it asks for them again.</summary>
     public void ResetPassLists()
     {
         PassLists.Clear();
-        Lists.RemoveRange(4, Lists.Count - 4);
+        Lists.RemoveRange(_ownLists, Lists.Count - _ownLists);
     }
 
     /// <summary>Queues the frame's commands, draw records, instances and view blocks, the lists one after another.</summary>
@@ -902,7 +911,8 @@ internal sealed class CameraFrame : IDisposable
             if (Lists[l].Gpu is not { } segment || slot == MaxCullLists)
                 continue;
             int at = 184 + slot * 8;
-            uint role = !Occludes ? 0u : Lists[l] == Prepass ? 1u : Lists[l] == PrepassLate ? 2u : 0u;
+            uint role = !Occludes ? 0u : Lists[l] == PrepassLate || Lists[l] == GBufferLate ? 2u : Lists[l] == Prepass ? OccludesInGBuffer ? 3u : 1u
+                : OccludesInGBuffer && Lists[l] == FindList(PassType.GBuffer) ? 1u : 0u;
             (_cullWords[at], _cullWords[at + 1], _cullWords[at + 2]) = ((uint)segment.Pass, (uint)(CommandBases[l] + segment.FirstCommand), role);
             _cullWords[at + 3] = MeshletCalls.Count > 0 && MeshletLists.Contains(Lists[l]) ? 1u : 0;
             (_cullWords[at + 4], _cullWords[at + 5], _cullWords[at + 6]) = ((uint)mapBase, segment.Fades ? 1u : 0, segment.Fades ? (uint)(segment.MapLength / 2) : 0);

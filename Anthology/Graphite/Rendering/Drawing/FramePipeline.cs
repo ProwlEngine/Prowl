@@ -947,10 +947,16 @@ internal sealed partial class FramePipeline : IDisposable
         }
     }
 
-    // A feature drawing the view's renderables before its late prepass would miss the ones only the late cull finds
-    private static bool DrawsBeforeLatePrepass(CameraFrame camera) => camera.Selected.Exists(static feature =>
-        (feature.Slot < RenderSlot.Prepass || feature.Slot == RenderSlot.Prepass && feature.Order < LatePrepassFeature.LateOrder)
-        && Array.Exists(feature.PassArray, static type => type != PassType.Prepass));
+    // A feature drawing the view's renderables before what the late cull finds is drawn would miss those
+    private static bool DrawsBeforeLate(CameraFrame camera)
+    {
+        foreach (RenderFeature feature in camera.Selected)
+        {
+            if (LateDrawFeature.RunsBefore(feature, camera) && Array.Exists(feature.PassArray, type => type != PassType.Prepass && !(camera.OccludesInGBuffer && type == PassType.GBuffer)))
+                return true;
+        }
+        return false;
+    }
 
     // A prepass setting its own fragment depth may write it nearer than its geometry, hiding what is behind it
     private bool SetsDepthInPrepass(DrawList prepass)
@@ -983,7 +989,7 @@ internal sealed partial class FramePipeline : IDisposable
         bool drawsPrepass = camera.Selected.Exists(static feature => feature is DrawPassFeature { Type: var type } && type == PassType.Prepass);
         LodView lod = shadow ? camera.OwnLod : LodView.Of(view, world.World._lodSnapshot, camera.LodState, time.Time, drawsPrepass);
         Array.Fill(camera.Roots, SpatialRoots.None);
-        camera.Occludes = false;
+        camera.Occludes = camera.OccludesInGBuffer = false;
         camera.CullFrozen = false;
         Array.Clear(camera.BinCounts);
         camera.BinSphereList.Clear();
@@ -998,6 +1004,7 @@ internal sealed partial class FramePipeline : IDisposable
             camera.Forward.Clear();
             camera.Transparent.Clear();
             camera.PrepassLate.Clear();
+            camera.GBufferLate.Clear();
             foreach ((PassType type, DrawList list) in camera.PassLists)
                 world.Buckets.Build(world.Buckets.Pass(type), frustum, list, camera.Sink.For(list));
         }
@@ -1018,13 +1025,14 @@ internal sealed partial class FramePipeline : IDisposable
             if (drawsPrepass)
                 DepthEqualAfterPrepass(camera.Forward);
             bool cameraKind = view.Kind is ViewKind.Game or ViewKind.SceneView or ViewKind.Preview or ViewKind.RenderTexture;
-            camera.Occludes = OcclusionCulling && view.OcclusionCulling && cameraKind && drawsPrepass && layers == 1 && camera.Prepass.Gpu != null
-                && (lit == null || view.EarlyDepth == EarlyDepth.All) && !DrawsBeforeLatePrepass(camera) && !SetsDepthInPrepass(camera.Prepass);
+            bool mayOcclude = OcclusionCulling && view.OcclusionCulling && cameraKind && layers == 1, inGBuffer = lit is not null and not EarlyDepth.All;
+            camera.Occludes = mayOcclude && !inGBuffer && drawsPrepass && camera.Prepass.Gpu != null && !DrawsBeforeLate(camera) && !SetsDepthInPrepass(camera.Prepass);
             camera.CullFrozen = FreezeCulling && cameraKind;
             if (camera.Occludes && !camera.CullFrozen)
-                world.Buckets.BuildLate(camera.PrepassLate, lit);
+                world.Buckets.BuildLate(0, camera.PrepassLate, lit);
             else
                 camera.PrepassLate.Clear();
+            camera.GBufferLate.Clear();
             camera.Displaces = false;
             foreach ((PassType type, DrawList list) in camera.PassLists)
             {
@@ -1032,8 +1040,16 @@ internal sealed partial class FramePipeline : IDisposable
                 if (type != PassType.GBuffer)
                     continue;
                 camera.Displaces = KeepsHeight(list);
+                camera.OccludesInGBuffer = mayOcclude && inGBuffer && list.Gpu != null && !list.Calls.Exists(call => DrawPrograms.DrawsNearer(call.Program));
+                camera.OccludesInGBuffer = camera.OccludesInGBuffer && !DrawsBeforeLate(camera);
+                camera.Occludes |= camera.OccludesInGBuffer;
+                if (camera.OccludesInGBuffer && !camera.CullFrozen)
+                    world.Buckets.BuildLate(world.Buckets.Pass(type), camera.GBufferLate, null);
                 if (drawsPrepass)
+                {
                     DepthEqualAfterEarlyDepth(list, view.EarlyDepth);
+                    DepthEqualAfterEarlyDepth(camera.GBufferLate, view.EarlyDepth);
+                }
             }
             world.Buckets.BuildTransparent(frustum, camera.Transparent, sink.For(camera.Transparent)?.Sorted);
 

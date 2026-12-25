@@ -147,9 +147,7 @@ public sealed class GBufferFeature : RenderFeature
         RenderTexture scene = context.Get(state.Scene);
         context.CopyBack(scene);
         bool ownNormal = own.Length > GBufferRead.OwnNormal, ownMotion = own.Length > GBufferRead.OwnMotion;
-        Texture normal = ownNormal ? own[GBufferRead.OwnNormal] : scene.ColorTextures[SceneTarget.Normals];
-        Framebuffer framebuffer = state.Sets.Get(_resources.Factory, context.View.LayerCount, scene.DepthTexture,
-            own[0], normal, own[1], own[2], own[3], own[4], ownMotion ? own[GBufferRead.OwnMotion] : scene.ColorTextures[SceneTarget.Motion]);
+        Framebuffer framebuffer = Targets(_resources, state.Sets, context, own, scene);
 
         // The GBuffer's own targets start undefined but for Surface, whose clear says no surface. The scene's are kept.
         TargetLoadStoreOps ops = new TargetLoadStoreOps(new AttachmentOps(LoadAction.DontCare, StoreAction.Store), AttachmentOps.Loaded)
@@ -161,6 +159,56 @@ public sealed class GBufferFeature : RenderFeature
         context.Command.SetFramebuffer(framebuffer, ops);
         context.Command.SetFullViewport();
         context.DrawPass(PassType.GBuffer);
+    }
+
+    /// <summary>The framebuffer of a GBuffer pass over the GBuffer's own targets and the scene's.</summary>
+    internal static Framebuffer Targets(RendererResources resources, TargetSets sets, FeatureContext context, Texture[] own, RenderTexture scene)
+    {
+        Texture normal = own.Length > GBufferRead.OwnNormal ? own[GBufferRead.OwnNormal] : scene.ColorTextures[SceneTarget.Normals];
+        return sets.Get(resources.Factory, context.View.LayerCount, scene.DepthTexture,
+            own[0], normal, own[1], own[2], own[3], own[4], GBufferRead.Motion(own, scene));
+    }
+}
+
+/// <summary>Draws the late part of a GBuffer pass over its early one, see <see cref="LateDrawFeature"/>.</summary>
+public sealed class LateGBufferFeature : LateDrawFeature
+{
+    private sealed class State : IDisposable
+    {
+        public TextureHandle Target, Scene;
+        public readonly TargetSets Sets = new();
+
+        public void Dispose() => Sets.Dispose();
+    }
+
+    private readonly RendererResources _resources;
+
+    internal LateGBufferFeature(RendererResources resources) : base(RenderSlot.GBuffer)
+    {
+        _resources = resources;
+        Paths = RenderPaths.Deferred;
+    }
+
+    public override bool HasWork(in FeatureView view) => view.OccludesInGBuffer;
+
+    public override void Setup(FeatureBuilder builder, in FeatureView view)
+    {
+        State state = builder.GetViewState<State>();
+        builder.DrawsRenderables();
+        state.Target = builder.WritePublished(RendererOutputs.GBuffer);
+        state.Scene = builder.WriteSceneTargets();
+    }
+
+    public override void Render(FeatureContext context)
+    {
+        State state = context.GetViewState<State>();
+        state.Sets.Age();
+        RenderTexture scene = context.Get(state.Scene);
+        context.CopyBack(scene);
+        context.Command.SetFramebuffer(GBufferFeature.Targets(_resources, state.Sets, context, context.Get(state.Target).ColorTextures, scene),
+            new TargetLoadStoreOps(AttachmentOps.Loaded, AttachmentOps.Loaded));
+        context.Command.SetFullViewport();
+        context.DrawGBufferLate();
     }
 }
 

@@ -743,7 +743,7 @@ public sealed class Renderer : IDisposable
     /// <summary>
     /// Whether camera views cull what is hidden: renderables in view last frame draw their depth first, the rest are
     /// tested against it on the GPU and only those in view draw. Applies to mono camera views that cull on the GPU and
-    /// draw their prepass, deferred ones only with EarlyDepth All. Starts at <see cref="RendererOptions.OcclusionCulling"/>.
+    /// draw their prepass, or their GBuffer pass where the prepass leaves surfaces out. Starts at <see cref="RendererOptions.OcclusionCulling"/>.
     /// </summary>
     public bool OcclusionCulling
     {

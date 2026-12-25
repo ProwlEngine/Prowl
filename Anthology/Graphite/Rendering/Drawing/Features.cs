@@ -182,6 +182,9 @@ public readonly struct FeatureView
     /// <summary>Whether the view culls what is hidden this frame, drawing its prepass in an early and a late part.</summary>
     internal bool Occludes { get; init; }
 
+    /// <summary>Whether it is the GBuffer pass that such a view draws in two parts.</summary>
+    internal bool OccludesInGBuffer { get; init; }
+
     /// <summary>A texture sized as a part of the colour's resolution, an array on layered views.</summary>
     public GraphTextureDesc Texture(PixelFormat format, float scale = 1)
         => SharedTexture(format, scale) with { ArrayLayers = LayerCount > 1 ? (uint)LayerCount : 0 };
@@ -1080,6 +1083,10 @@ public sealed class FeatureBuilder
         return _graph.Read(texture);
     }
 
+    /// <summary>Draws onto a texture an earlier feature of the view published, which later ones then read.</summary>
+    internal TextureHandle WritePublished(string name)
+        => View.Published[name] = _graph.Write(View.Published[name], TextureState.Attachment | TextureState.Sampled);
+
     /// <summary>Reads the world's scene SDF, built this frame before the views, or null while the world has none. See Graphite/SceneSdf.glsl.</summary>
     public SceneSdfInputs? ReadSceneSdf()
     {
@@ -1256,6 +1263,9 @@ public sealed class FeatureContext
     /// <summary>Draws the prepass of the renderables the late cull found in view onto the current output.</summary>
     internal void DrawPrepassLate() => Drawer.DrawList(Command, _pass.Camera.PrepassLate);
 
+    /// <summary>Draws the GBuffer pass of the renderables the late cull found in view onto the current output.</summary>
+    internal void DrawGBufferLate() => Drawer.DrawList(Command, _pass.Camera.GBufferLate);
+
     /// <summary>Records the view's late GPU cull against its farthest depth pyramid.</summary>
     internal void CullLate(Texture hiZ, Sampler point) => _pass.Frame.GpuCull.RecordLate(Command, _pass.Camera, hiZ, point);
 
@@ -1265,13 +1275,12 @@ public sealed class FeatureContext
     /// <summary>Draws the visible transparent renderables back to front onto the current output.</summary>
     public void DrawTransparent() => Drawer.DrawList(Command, AfterLateCull(_pass.Camera.Transparent));
 
-    // In a view that culls what is hidden, the lists but the early prepass are complete once the late prepass is drawn
+    // In a view that culls what is hidden, the lists but those of its early part are complete once its late part is drawn
     private DrawList AfterLateCull(DrawList list)
     {
-        RenderFeature feature = _pass.Feature;
-        bool early = feature.Slot < RenderSlot.Prepass || feature.Slot == RenderSlot.Prepass && feature.Order < LatePrepassFeature.LateOrder;
-        if (early && _pass.Camera.Occludes && list != _pass.Camera.Prepass)
-            throw new InvalidOperationException($"{_pass.Name} draws renderables before the late prepass of a view that culls what is hidden, which would miss the ones its late cull finds. Draw them after Prepass order {LatePrepassFeature.LateOrder}.");
+        CameraFrame camera = _pass.Camera;
+        if (camera.Occludes && LateDrawFeature.RunsBefore(_pass.Feature, camera) && list != camera.Prepass && !(camera.OccludesInGBuffer && list == camera.FindList(PassType.GBuffer)))
+            throw new InvalidOperationException($"{_pass.Name} draws renderables before a view that culls what is hidden drew the ones its late cull finds, which it would miss. Draw them after {(camera.OccludesInGBuffer ? RenderSlot.GBuffer : RenderSlot.Prepass)} order {LateDrawFeature.LateOrder}.");
         return list;
     }
 
@@ -1857,10 +1866,13 @@ internal static class FeatureSelection
             new VolumetricFogFeature(renderer),
             new VolumetricFogSkyFeature(renderer),
             new DrawPassFeature(PassType.Prepass, RenderSlot.Prepass, group: FeatureGroup.Prepass, runsOn: ViewKinds.All),
-            new OcclusionHiZFeature(resources),
-            new OcclusionCullFeature(resources),
+            new OcclusionHiZFeature(resources, inGBuffer: false),
+            new OcclusionCullFeature(resources, inGBuffer: false),
             new LatePrepassFeature(),
             new GBufferFeature(resources),
+            new OcclusionHiZFeature(resources, inGBuffer: true),
+            new OcclusionCullFeature(resources, inGBuffer: true),
+            new LateGBufferFeature(resources),
             new GBufferDecalsFeature(resources),
             new DisplacementFeature(renderer),
             new HiZFeature(resources, afterOpaques: false),

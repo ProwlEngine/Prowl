@@ -18,17 +18,18 @@ Compute
         uint index = gl_GlobalInvocationID.x;
         if (index >= view.counts.x)
             return;
-        uint result = Cull(index);
+        uint result = Cull(index), draw = DrawSeen;
         if (view.occlusion.x != 0u)
         {
             // A frozen cull draws what was in view when it froze and keeps it so
             bool seen = view.occlusion.w == 2u || (occlusion[index] & VisibleBit) != 0u;
             if (view.occlusion.w == 0u)
                 occlusion[index] = result == 0u ? 0u : (seen ? EarlyBit : CandidateBit) | (result & 0xFFFFFFu);
-            if (!seen)
+            if (!seen && view.occlusion.w != 0u)
                 return;
+            draw = seen ? DrawSeen : DrawUnseen;
         }
         if (result != 0u)
-            EmitLists(index, objects[index].x - 1u, result & 0xFFu, int((result >> 8) & 0xFFu) - 1, (result >> 16) & 0xFFu, CullLateRole, (result & MeshletBit) != 0u);
+            EmitLists(index, objects[index].x - 1u, result & 0xFFu, int((result >> 8) & 0xFFu) - 1, (result >> 16) & 0xFFu, draw, (result & MeshletBit) != 0u);
     }
 }

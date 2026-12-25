@@ -170,7 +170,7 @@ internal sealed class ViewGraph
         _readBeforeCopy = SceneCopies.None;
         Camera.Info = Camera.Info.Culled(Camera.SceneColorUsed, Camera.SceneDepthUsed, Camera.BackDepthUsed, Camera.Shadows.FirstCascade() != null,
             Camera.BinCounts[SpatialIndex.DecalsSet] > 0, Camera.Displaces && Camera.Info.DisplacementCell > 0 && Camera.Selected.Exists(static feature => feature.Group == FeatureGroup.Displacement))
-            with { Occludes = Camera.Occludes && !Camera.CullFrozen };
+            with { Occludes = Camera.Occludes && !Camera.CullFrozen, OccludesInGBuffer = Camera.OccludesInGBuffer && !Camera.CullFrozen };
         View = Camera.Info;
 
         Frame.SpatialBins.Add(this);

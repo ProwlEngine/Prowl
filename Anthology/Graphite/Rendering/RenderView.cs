@@ -171,7 +171,8 @@ public sealed class RenderView : IDisposable
 
     /// <summary>
     /// Whether the view culls what is hidden behind what it saw last frame, while <see cref="Renderer.OcclusionCulling"/>
-    /// is on. Only mono views that cull on the GPU and draw their prepass do, deferred ones with EarlyDepth All.
+    /// is on. Only mono views that cull on the GPU do, behind what their prepass drew, or their GBuffer pass in deferred views
+    /// whose prepass leaves surfaces out.
     /// </summary>
     public bool OcclusionCulling { get; set; } = true;
 
