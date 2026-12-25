@@ -29,6 +29,27 @@ internal static class MeshletBuilder
     public const int MaxTriangles = 124;
     public const int MaxVertices = 64;
 
+    // The working room of one thread, kept between chunks
+    private sealed class Scratch
+    {
+        public readonly Dictionary<uint, int> Local = [];
+        public readonly List<int> Candidates = [];
+        public readonly List<int> Members = new(MaxTriangles);
+        public int[] Corners = [], AroundStart = [], Around = [], Fill = [], InMeshlet = [], Listed = [];
+        public Float3[] Centroids = [];
+        public bool[] Used = [];
+        public uint[] Ordered = [];
+
+        public static Span<T> Room<T>(ref T[] room, int count)
+        {
+            if (room.Length < count)
+                room = new T[Math.Max(count, room.Length * 2)];
+            return room.AsSpan(0, count);
+        }
+    }
+
+    [ThreadStatic] private static Scratch? s_scratch;
+
     /// <summary>
     /// Reorders <paramref name="indices"/>, a triangle list, into meshlet order and adds its meshlets to
     /// <paramref name="into"/>, boxes grown by <paramref name="displacement"/>. Adds none when it fits in one.
@@ -40,36 +61,41 @@ internal static class MeshletBuilder
             return;
 
         // Vertices of the chunk numbered densely, and the triangles around each
-        Dictionary<uint, int> local = new(triangles);
-        int[] corners = new int[triangles * 3];
+        Scratch scratch = s_scratch ??= new Scratch();
+        Dictionary<uint, int> local = scratch.Local;
+        local.Clear();
+        Span<int> corners = Scratch.Room(ref scratch.Corners, triangles * 3);
         for (int i = 0; i < corners.Length; i++)
         {
-            if (!local.TryGetValue(indices[i], out int v))
-                local[indices[i]] = v = local.Count;
+            ref int v = ref CollectionsMarshal.GetValueRefOrAddDefault(local, indices[i], out bool known);
+            if (!known)
+                v = local.Count - 1;
             corners[i] = v;
         }
         int vertices = local.Count;
-        int[] aroundStart = new int[vertices + 1];
+        Span<int> aroundStart = Scratch.Room(ref scratch.AroundStart, vertices + 1);
+        aroundStart.Clear();
         foreach (int v in corners)
             aroundStart[v + 1]++;
         for (int v = 0; v < vertices; v++)
             aroundStart[v + 1] += aroundStart[v];
-        int[] around = new int[corners.Length];
-        int[] fill = (int[])aroundStart.Clone();
+        Span<int> around = Scratch.Room(ref scratch.Around, corners.Length);
+        Span<int> fill = Scratch.Room(ref scratch.Fill, vertices + 1);
+        aroundStart.CopyTo(fill);
         for (int i = 0; i < corners.Length; i++)
             around[fill[corners[i]]++] = i / 3;
 
-        Float3[] centroids = new Float3[triangles];
+        Span<Float3> centroids = Scratch.Room(ref scratch.Centroids, triangles);
         for (int t = 0; t < triangles; t++)
             centroids[t] = (Position(positions, indices[t * 3]) + Position(positions, indices[t * 3 + 1]) + Position(positions, indices[t * 3 + 2])) / 3f;
 
-        bool[] used = new bool[triangles];
-        int[] inMeshlet = new int[vertices], listed = new int[triangles];
-        Array.Fill(inMeshlet, -1);
-        Array.Fill(listed, -1);
-        uint[] ordered = new uint[indices.Length];
-        List<int> candidates = [];
-        List<int> members = new(MaxTriangles);
+        Span<bool> used = Scratch.Room(ref scratch.Used, triangles);
+        used.Clear();
+        Span<int> inMeshlet = Scratch.Room(ref scratch.InMeshlet, vertices), listed = Scratch.Room(ref scratch.Listed, triangles);
+        inMeshlet.Fill(-1);
+        listed.Fill(-1);
+        Span<uint> ordered = Scratch.Room(ref scratch.Ordered, triangles * 3);
+        List<int> candidates = scratch.Candidates, members = scratch.Members;
         int written = 0, seed = 0, meshlet = 0, start = into.Count;
 
         while (written < triangles)
@@ -161,7 +187,7 @@ internal static class MeshletBuilder
     }
 
     // Vertices of triangle t not yet in the meshlet
-    private static int New(int[] corners, int[] inMeshlet, int t, int meshlet)
+    private static int New(ReadOnlySpan<int> corners, ReadOnlySpan<int> inMeshlet, int t, int meshlet)
     {
         int added = 0;
         for (int c = 0; c < 3; c++)
