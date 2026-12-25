@@ -54,10 +54,10 @@ public static class AudioImportKeys
     /// <summary> Key for the sample-rate override import setting. </summary>
     public const string SampleRateOverride = "sampleRateOverride";
 
-    /// <summary> Key for the <see cref="AudioLoudnessNormalization"/> import setting. </summary>
+    /// <summary> Key for the <see cref="AudioLoudnessNormalization"/> import setting (0 = Off, 1 = Sfx, 2 = Dialogue, 3 = Music, 4 = Custom). </summary>
     public const string NormalizeLoudness = "normalizeLoudness";
 
-    /// <summary> Key for the target integrated loudness in LUFS. </summary>
+    /// <summary> Key for the target integrated loudness in LUFS, used when <see cref="NormalizeLoudness"/> is <see cref="AudioLoudnessNormalization.Custom"/>. </summary>
     public const string TargetLufs = "targetLufs";
 }
 
@@ -171,11 +171,6 @@ public class AudioImporter : AssetImporter
         if (settings == null || !settings.TryGet(AudioImportKeys.NormalizeLoudness, out EchoObject? value) || value == null)
         {
             return AudioLoudnessNormalization.Off;
-        }
-
-        if (value.TagType == EchoType.Bool)
-        {
-            return value.BoolValue ? AudioLoudnessNormalization.Custom : AudioLoudnessNormalization.Off;
         }
 
         if (value.TagType is EchoType.Byte or EchoType.SByte or EchoType.Short or EchoType.UShort

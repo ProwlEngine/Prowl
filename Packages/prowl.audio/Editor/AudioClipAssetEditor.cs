@@ -92,13 +92,8 @@ public class AudioClipAssetEditor : ImportSettingsEditor
 
         AudioLoudnessNormalization loudnessMode = AudioImporter.ReadLoudnessMode(settings);
         EditorGUI.EnumRow(paper, $"{id}_norm", "Normalize Loudness", loudnessMode,
-            v =>
-            {
-                if (v == AudioLoudnessNormalization.Custom && AudioImporter.PresetTargetLufs(loudnessMode) is float previous)
-                    settings[AudioImportKeys.TargetLufs] = new EchoObject(previous);
-                settings[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)v);
-            },
-            tooltip: "Measure integrated loudness (ITU-R BS.1770) on import and store a non-destructive playback gain without re-encoding the clip. Presets balance SFX (-20 LUFS), Dialogue (-23 LUFS, EBU R128 / ASWG anchor), and Music (-26 LUFS). Gains stop at -1 dBFS peak.");
+            v => settings[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)v),
+            tooltip: "Measure integrated loudness (ITU-R BS.1770) on import and store a non-destructive playback gain without re-encoding the clip. Gains stop at -1 dBFS peak.");
 
         if (loudnessMode == AudioLoudnessNormalization.Custom)
         {
