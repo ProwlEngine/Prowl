@@ -125,6 +125,11 @@ public class SplineTests
         loop.SetCustomUpVectors([Float3.UnitY, -Float3.UnitY, Float3.UnitY]);
         TestUtil.AssertClose(-Float3.UnitY, loop.EvaluateFrame(1 / 3f, UpVectorMethod.Custom).Up, 1e-3f);
         TestUtil.AssertClose(Float3.UnitY, loop.EvaluateFrame(1, UpVectorMethod.Custom).Up);
+
+        // Except for a Bezier, which ends on its last point
+        var bezier = new Spline([Float3.Zero, Float3.UnitZ, Float3.UnitZ * 2, Float3.UnitZ * 3], SplineType.Bezier, closed: true);
+        bezier.SetCustomUpVectors([Float3.UnitY, Float3.UnitY, Float3.UnitX, Float3.UnitX]);
+        TestUtil.AssertClose(Float3.UnitX, bezier.EvaluateFrame(1, UpVectorMethod.Custom).Up);
     }
 
     [Fact]

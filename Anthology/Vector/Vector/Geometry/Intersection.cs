@@ -64,7 +64,8 @@ public static class Intersection
         Float3 pvec = Float3.Cross(rayDir, edge2);
         float det = Float3.Dot(edge1, pvec);
 
-        if (Maths.Abs(det) < TINY) // Ray is parallel to triangle plane or backface culling if det < Epsilon
+        // Against the lengths that went into it, as a ray along the plane of a slanted triangle rarely comes to exactly zero
+        if (det * det <= 1e-12f * Float3.LengthSquared(rayDir) * Float3.LengthSquared(edge1) * Float3.LengthSquared(edge2))
             return false;
 
         float invDet = 1.0f / det;
@@ -1126,22 +1127,18 @@ public static class Intersection
         Float3 edge2 = v2 - v0; // v2 - v0
         Float3 pv = point - v0;
     
-        float d00 = Float3.Dot(edge1, edge1);
-        float d01 = Float3.Dot(edge1, edge2);
-        float d11 = Float3.Dot(edge2, edge2);
-        float d20 = Float3.Dot(pv, edge1);
-        float d21 = Float3.Dot(pv, edge2);
-    
-        float denom = d00 * d11 - d01 * d01;
-        if (denom <= 1e-12f * d00 * d11) // Triangle is degenerate
+        // From cross products, as the same from dot products is the difference of nearly equal numbers for a thin triangle
+        Float3 normal = Float3.Cross(edge1, edge2);
+        float denom = Float3.LengthSquared(normal);
+        if (denom <= 1e-12f * Float3.LengthSquared(edge1) * Float3.LengthSquared(edge2)) // Triangle is degenerate
         {
             u = 0.0f; v = 0.0f;
             return;
         }
     
         float invDenom = 1.0f / denom;
-        u = (d11 * d20 - d01 * d21) * invDenom;
-        v = (d00 * d21 - d01 * d20) * invDenom;
+        u = Float3.Dot(Float3.Cross(pv, edge2), normal) * invDenom;
+        v = Float3.Dot(Float3.Cross(edge1, pv), normal) * invDenom;
     }
     
     /// <summary>

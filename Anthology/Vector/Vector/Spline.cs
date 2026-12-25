@@ -433,8 +433,9 @@ public struct Spline : IEquatable<Spline>, IFormattable
         if (CustomUpVectors.Length == 1)
             return CustomUpVectors[0];
 
-        // Interpolate between custom up vectors based on control point positions, going back to the first in a loop
-        int index = GetSegment(t, IsClosed ? CustomUpVectors.Length : CustomUpVectors.Length - 1, out float localT);
+        // Interpolate between custom up vectors based on control point positions, going back to the first in a loop.
+        // A Bezier ends on its last point even when marked as closed.
+        int index = GetSegment(t, IsClosed && Type != SplineType.Bezier ? CustomUpVectors.Length : CustomUpVectors.Length - 1, out float localT);
         return Float3.Slerp(CustomUpVectors[index], CustomUpVectors[(index + 1) % CustomUpVectors.Length], localT);
     }
 

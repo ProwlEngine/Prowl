@@ -37,6 +37,26 @@ public class IntersectionTests
     }
 
     [Fact]
+    public void RayAlongThePlaneOfASlantedTriangle()
+    {
+        // Past the triangle and heading away, where rounding leaves the two not quite parallel
+        Float3 b = new(0.3f, -0.1f, -0.4f), c = new(0.1f, -0.2f, 0.8f), direction = Float3.Normalize(c - b);
+        Assert.False(RayTriangle(direction * 5, direction, Float3.Zero, b, c, out _, out _, out _));
+    }
+
+    [Fact]
+    public void BarycentricOfThinTriangles()
+    {
+        // With its corners on a line there are none
+        var along = new Float3(0.7f, 0.1f, 0.1f);
+        PointTriangleBarycentric(Float3.UnitX, Float3.Zero, along, along * 3, out float u, out float v);
+        Assert.Equal((0f, 0f), (u, v));
+
+        PointTriangleBarycentric(new Float3(0.5f, 0.00025f, 0), Float3.Zero, Float3.UnitX, new Float3(1, 0.001f, 0), out u, out v);
+        TestUtil.AssertClose(new Float2(0.25f, 0.25f), new Float2(u, v));
+    }
+
+    [Fact]
     public void RayAgainstBox()
     {
         Float3 min = new(-1), max = new(1);
