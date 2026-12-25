@@ -286,7 +286,8 @@ public static class Graphics
     /// <summary>The options the device opens with: frames in flight, the pipeline cache from the last run, validation, and what modules need.</summary>
     private static (GraphicsDeviceOptions, VulkanDeviceOptions) CreateDeviceOptions()
     {
-        GraphicsDeviceOptions options = new() { MaxFramesInFlight = 2, PipelineCacheData = LoadPipelineCache() };
+        // A frame runs as two executions, the views and then the UI with the present, so a third is what lets the next frame be recorded while this one draws
+        GraphicsDeviceOptions options = new() { MaxFramesInFlight = 3, PipelineCacheData = LoadPipelineCache() };
 #if DEBUG
         options.VulkanValidationLayers = Environment.GetEnvironmentVariable("PROWL_VULKAN_VALIDATION") == "1";
 #endif
