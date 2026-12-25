@@ -243,6 +243,16 @@ internal sealed class GeometryPage(RangeAllocator vertexWords, RangeAllocator in
 
     /// <summary>Frames it has held nothing as the last page.</summary>
     public int IdleFrames;
+
+    private readonly Dictionary<PrimitiveTopology, VertexSource> _sources = [];
+
+    /// <summary>Its index buffer as draws of a topology bind it.</summary>
+    public VertexSource Source(PrimitiveTopology topology)
+    {
+        if (!_sources.TryGetValue(topology, out VertexSource? source))
+            _sources[topology] = source = new VertexSource(topology).SetIndexBuffer(Indices, IndexFormat.UInt32, Indices.SizeInBytes / 4);
+        return source;
+    }
 }
 
 /// <summary>

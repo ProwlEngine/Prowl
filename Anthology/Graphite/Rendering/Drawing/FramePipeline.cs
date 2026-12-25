@@ -53,7 +53,6 @@ internal sealed partial class FramePipeline : IDisposable
     /// <summary>Bins each view's lights, decals and probes by screen tile and depth before its features draw.</summary>
     internal SpatialBinPass SpatialBins { get; }
     private readonly Dictionary<int, CameraFrame> _cameras = [];
-    private readonly Dictionary<(int Page, PrimitiveTopology Topology), VertexSource> _vertexSources = [];
     private readonly List<PlannedInstance> _planned = [];
     private readonly RenderStore _store;
     private readonly FrameGraph _graph;
@@ -246,17 +245,6 @@ internal sealed partial class FramePipeline : IDisposable
                     throw new InvalidOperationException($"The draws of view {id} read '{RendererOutputs.Cascades}', which no earlier feature of the view published.");
             }
         }
-    }
-
-    public VertexSource VertexSource(int page, PrimitiveTopology topology)
-    {
-        DeviceBuffer indices = Geometry.Pages[page].Indices;
-        if (!_vertexSources.TryGetValue((page, topology), out VertexSource? source))
-        {
-            source = new VertexSource(topology).SetIndexBuffer(indices, IndexFormat.UInt32, indices.SizeInBytes / 4);
-            _vertexSources[(page, topology)] = source;
-        }
-        return source;
     }
 
     private int _drawCalls, _drawCommands, _shadowDrawCalls, _shadowDrawCommands;

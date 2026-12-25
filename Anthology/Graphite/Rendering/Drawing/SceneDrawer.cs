@@ -171,7 +171,7 @@ internal sealed class SceneDrawer(FramePipeline frame, CameraFrame camera)
             if (group)
                 cmd.PushDebugGroup(shader.Name, DebugGroups.DrawCall(camera.World.World, shader, program, list, call));
             cmd.SetShader(program);
-            cmd.SetVertexSource(frame.VertexSource(call.Page, call.Topology));
+            cmd.SetVertexSource(page.Source(call.Topology));
             cmd.SetDescriptorTable(GraphiteBindings.FrameSet, frame.Resources.TextureTable);
             cmd.SetDescriptorTable(GraphiteBindings.ViewSet, _viewTable);
             _properties.SetBuffer(GraphiteBindings.MaterialsName, table.Records.Buffer);
