@@ -322,6 +322,20 @@ public abstract class Collider : Component
     }
 
     /// <summary>
+    /// The local size on each axis that corresponds to the minimum length, in world space.
+    /// </summary>
+    protected Float3 MinLocalSize()
+    {
+        const float MinWorldSize = 0.01f;
+        // Measured along the shape's own axes, which the scale isn't lined up with when the shape is rotated.
+        Float4x4 matrix = EnsureVolume(ShapeToBody(IsClaimed ? _attachedRigidbody3D : FindOwningRigidbody()));
+        return new Float3(
+            MinWorldSize / Float3.Length(matrix.C0.XYZ),
+            MinWorldSize / Float3.Length(matrix.C1.XYZ),
+            MinWorldSize / Float3.Length(matrix.C2.XYZ));
+    }
+
+    /// <summary>
     /// Create the Jitter Physics RigidBodyShapes in the space of the attached Rigidbody3D.
     /// </summary>
     public RigidBodyShape[] CreateTransformedShapes()

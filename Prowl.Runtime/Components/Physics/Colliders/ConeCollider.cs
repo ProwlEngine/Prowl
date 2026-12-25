@@ -19,7 +19,11 @@ public sealed class ConeCollider : Collider
 
     public float Height { get => _height; set { _height = value; Rebuild(); } }
 
-    public override RigidBodyShape[] CreateShapes() => [new ConeShape(Maths.Max(_radius, 0.01f), Maths.Max(_height, 0.01f))];
+    public override RigidBodyShape[] CreateShapes()
+    {
+        Float3 min = MinLocalSize();
+        return [new ConeShape(Maths.Max(_radius, Maths.Min(min.X, min.Z)), Maths.Max(_height, min.Y))];
+    }
 
     public override void DrawGizmosSelected()
     {

@@ -19,8 +19,12 @@ public sealed class CylinderCollider : Collider
 
     public float Height { get => _height; set { _height = value; Rebuild(); } }
 
-    // CylinderShape takes (height, radius) in that order.
-    public override RigidBodyShape[] CreateShapes() => [new CylinderShape(Maths.Max(_height, 0.01f), Maths.Max(_radius, 0.01f))];
+    public override RigidBodyShape[] CreateShapes()
+    {
+        Float3 min = MinLocalSize();
+        // CylinderShape takes (height, radius) in that order.
+        return [new CylinderShape(Maths.Max(_height, min.Y), Maths.Max(_radius, Maths.Min(min.X, min.Z)))];
+    }
 
     public override void DrawGizmosSelected()
     {

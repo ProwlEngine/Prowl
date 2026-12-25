@@ -19,13 +19,23 @@ public sealed class CapsuleCollider : Collider
 
     public float Height { get => _height; set { _height = value; Rebuild(); } }
 
-    private float SegmentLength => Maths.Max(Maths.Max(_height, 0.01f) - Maths.Max(_radius, 0.01f) * 2.0f, 0.01f);
+    private (float Radius, float SegmentLength) ClampedSize()
+    {
+        // The caps make the radius count along the height too.
+        Float3 min = MinLocalSize();
+        float radius = Maths.Max(_radius, Maths.Min(min.X, Maths.Min(min.Y, min.Z)));
+        return (radius, Maths.Max(_height - radius * 2.0f, min.Y));
+    }
 
-    public override RigidBodyShape[] CreateShapes() => [new CapsuleShape(Maths.Max(_radius, 0.01f), SegmentLength)];
+    public override RigidBodyShape[] CreateShapes()
+    {
+        (float radius, float segmentLength) = ClampedSize();
+        return [new CapsuleShape(radius, segmentLength)];
+    }
 
     public override void DrawGizmosSelected()
     {
-        float halfSegment = SegmentLength * 0.5f;
+        float halfSegment = ClampedSize().SegmentLength * 0.5f;
         Debug.PushMatrix(GizmoMatrix);
         Debug.DrawWireCapsule(new Float3(0, -halfSegment, 0), new Float3(0, halfSegment, 0), _radius, Color.Green);
         Debug.PopMatrix();
