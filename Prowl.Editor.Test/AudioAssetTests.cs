@@ -318,7 +318,7 @@ public class AudioAssetTests : EditorTestHarness
         byte[] source = SineWav(0.05f);
         Guid guid = ImportBytes("QuietNorm.wav", source);
 
-        AudioClip clip = Reimport(guid, "QuietNorm.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject(true));
+        AudioClip clip = Reimport(guid, "QuietNorm.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)AudioLoudnessNormalization.Dialogue));
 
         Assert.True(clip.PlaybackGain > 1.0f);
         Assert.Equal((ulong)source.Length, clip.DataSize);
@@ -340,7 +340,7 @@ public class AudioAssetTests : EditorTestHarness
 
         AudioClip first = Reimport(guid, "TargetChange.wav", s =>
         {
-            s[AudioImportKeys.NormalizeLoudness] = new EchoObject(true);
+            s[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)AudioLoudnessNormalization.Custom);
             s[AudioImportKeys.TargetLufs] = new EchoObject(-23.0f);
         });
 
@@ -365,10 +365,10 @@ public class AudioAssetTests : EditorTestHarness
         byte[] source = SineWav(0.05f);
         Guid guid = ImportBytes("ToggleOff.wav", source);
 
-        AudioClip clip = Reimport(guid, "ToggleOff.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject(true));
+        AudioClip clip = Reimport(guid, "ToggleOff.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)AudioLoudnessNormalization.Dialogue));
         Assert.True(clip.PlaybackGain > 1.0f);
 
-        clip = Reimport(guid, "ToggleOff.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject(false));
+        clip = Reimport(guid, "ToggleOff.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)AudioLoudnessNormalization.Off));
         Assert.Equal(1.0f, clip.PlaybackGain);
     }
 
@@ -381,7 +381,7 @@ public class AudioAssetTests : EditorTestHarness
         AudioClip clip = Reimport(guid, "MonoNorm.wav", s =>
         {
             s[AudioImportKeys.ForceMono] = new EchoObject(true);
-            s[AudioImportKeys.NormalizeLoudness] = new EchoObject(true);
+            s[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)AudioLoudnessNormalization.Custom);
             s[AudioImportKeys.TargetLufs] = new EchoObject(-23.0f);
         });
 
@@ -394,7 +394,7 @@ public class AudioAssetTests : EditorTestHarness
         Guid stereoGuid = ImportBytes("StereoNormMatch.wav", source);
         AudioClip stereo = Reimport(stereoGuid, "StereoNormMatch.wav", s =>
         {
-            s[AudioImportKeys.NormalizeLoudness] = new EchoObject(true);
+            s[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)AudioLoudnessNormalization.Custom);
             s[AudioImportKeys.TargetLufs] = new EchoObject(-23.0f);
         });
         Assert.InRange(clip.PlaybackGain - stereo.PlaybackGain, -0.02f, 0.02f);
@@ -405,11 +405,11 @@ public class AudioAssetTests : EditorTestHarness
     {
         using var silentSource = AudioClip.Create("Silent", new float[SourceRate], 1, SourceRate);
         Guid silentGuid = ImportBytes("Silent.wav", silentSource.GetEncodedData());
-        AudioClip silent = Reimport(silentGuid, "Silent.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject(true));
+        AudioClip silent = Reimport(silentGuid, "Silent.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)AudioLoudnessNormalization.Dialogue));
         Assert.Equal(1.0f, silent.PlaybackGain);
 
         Guid badGuid = ImportBytes("BadNorm.wav", [1, 2, 3, 4, 5, 6, 7, 8]);
-        AudioClip bad = Reimport(badGuid, "BadNorm.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject(true));
+        AudioClip bad = Reimport(badGuid, "BadNorm.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)AudioLoudnessNormalization.Dialogue));
         Assert.Equal(1.0f, bad.PlaybackGain);
         Assert.Equal(8ul, bad.DataSize);
     }
@@ -422,7 +422,7 @@ public class AudioAssetTests : EditorTestHarness
 
         AudioClip stringTag = Reimport(guid, "ClampNorm.wav", s =>
         {
-            s[AudioImportKeys.NormalizeLoudness] = new EchoObject(true);
+            s[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)AudioLoudnessNormalization.Custom);
             s[AudioImportKeys.TargetLufs] = new EchoObject("bad");
         });
         float rawLufs = AudioLoudness.MeasureIntegratedLufs(stringTag.GetSampleData(), stringTag.Channels, stringTag.SampleRate);
@@ -433,6 +433,30 @@ public class AudioAssetTests : EditorTestHarness
 
         AudioClip intTag = Reimport(guid, "ClampNorm.wav", s => s[AudioImportKeys.TargetLufs] = new EchoObject(-18));
         Assert.InRange(rawLufs + 20f * MathF.Log10(intTag.PlaybackGain), -18.1f, -17.9f);
+    }
+
+    [Fact]
+    public void NormalizeLoudness_PresetsTargetExpectedLufs_AndInvalidModeStaysOff()
+    {
+        byte[] source = SineWav(0.02f);
+        Guid guid = ImportBytes("PresetNorm.wav", source);
+        var loaded = (AudioClip)AssetDatabase.Load<Asset>(guid)!;
+        float rawLufs = AudioLoudness.MeasureIntegratedLufs(loaded.GetSampleData(), loaded.Channels, loaded.SampleRate);
+
+        AudioClip sfx = Reimport(guid, "PresetNorm.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)AudioLoudnessNormalization.Sfx));
+        Assert.InRange(rawLufs + 20f * MathF.Log10(sfx.PlaybackGain), -20.1f, -19.9f);
+
+        AudioClip dialogue = Reimport(guid, "PresetNorm.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)AudioLoudnessNormalization.Dialogue));
+        Assert.InRange(rawLufs + 20f * MathF.Log10(dialogue.PlaybackGain), -23.1f, -22.9f);
+
+        AudioClip music = Reimport(guid, "PresetNorm.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)AudioLoudnessNormalization.Music));
+        Assert.InRange(rawLufs + 20f * MathF.Log10(music.PlaybackGain), -26.1f, -25.9f);
+
+        AudioClip outOfRange = Reimport(guid, "PresetNorm.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject(99));
+        Assert.Equal(1.0f, outOfRange.PlaybackGain);
+
+        AudioClip badMode = Reimport(guid, "PresetNorm.wav", s => s[AudioImportKeys.NormalizeLoudness] = new EchoObject("bad"));
+        Assert.Equal(1.0f, badMode.PlaybackGain);
     }
 
     #endregion

@@ -15,6 +15,28 @@ public enum AudioAssetEncoding
     Pcm16 = 1,
 }
 
+/// <summary>Loudness normalization preset applied to an imported audio clip.</summary>
+public enum AudioLoudnessNormalization
+{
+    /// <summary>Leave the clip at its authored level.</summary>
+    Off = 0,
+
+    /// <summary>Normalize sound effects to -20 LUFS so impacts and gameplay cues cut through.</summary>
+    [InspectorName("SFX (-20 LUFS)")]
+    Sfx = 1,
+
+    /// <summary>Normalize dialogue to -23 LUFS (EBU R128 / ASWG anchor).</summary>
+    [InspectorName("Dialogue (-23 LUFS)")]
+    Dialogue = 2,
+
+    /// <summary>Normalize music to -26 LUFS so it sits cleanly under dialogue and SFX.</summary>
+    [InspectorName("Music (-26 LUFS)")]
+    Music = 3,
+
+    /// <summary>Normalize to a custom target LUFS value.</summary>
+    Custom = 4,
+}
+
 /// <summary>
 /// Imports audio files (.wav, .mp3, .ogg, .flac) into AudioClip assets.
 /// </summary>
@@ -32,7 +54,7 @@ public static class AudioImportKeys
     /// <summary> Key for the sample-rate override import setting. </summary>
     public const string SampleRateOverride = "sampleRateOverride";
 
-    /// <summary> Key for the non-destructive loudness normalization toggle. </summary>
+    /// <summary> Key for the <see cref="AudioLoudnessNormalization"/> import setting. </summary>
     public const string NormalizeLoudness = "normalizeLoudness";
 
     /// <summary> Key for the target integrated loudness in LUFS. </summary>
@@ -52,7 +74,7 @@ public class AudioImporter : AssetImporter
         settings[AudioImportKeys.Encoding] = new EchoObject((int)AudioAssetEncoding.KeepOriginal);
         settings[AudioImportKeys.ForceMono] = new EchoObject(false);
         settings[AudioImportKeys.SampleRateOverride] = new EchoObject(0);
-        settings[AudioImportKeys.NormalizeLoudness] = new EchoObject(false);
+        settings[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)AudioLoudnessNormalization.Off);
         settings[AudioImportKeys.TargetLufs] = new EchoObject(AudioLoudness.DefaultTargetLufs);
         return settings;
     }
@@ -76,8 +98,7 @@ public class AudioImporter : AssetImporter
             var loadType = (AudioAssetEncoding)ReadInt(ctx, AudioImportKeys.Encoding, (int)AudioAssetEncoding.KeepOriginal);
             bool forceMono = ReadBool(ctx, AudioImportKeys.ForceMono, false);
             int sampleRateOverride = ReadInt(ctx, AudioImportKeys.SampleRateOverride, 0);
-            bool normalizeLoudness = ReadBool(ctx, AudioImportKeys.NormalizeLoudness, false);
-            float targetLufs = SanitizeTargetLufs(ReadFloat(ctx.Settings, AudioImportKeys.TargetLufs, AudioLoudness.DefaultTargetLufs));
+            AudioLoudnessNormalization loudnessMode = ReadLoudnessMode(ctx.Settings);
 
             var clip = new AudioClip(data);
 
@@ -105,8 +126,10 @@ public class AudioImporter : AssetImporter
 
             // Worked out here so it ships with the asset. Otherwise the first thing at runtime to ask
             // how long the clip is decodes the whole file to find out, on whatever thread asked.
-            if (normalizeLoudness)
+            if (loudnessMode != AudioLoudnessNormalization.Off)
             {
+                float targetLufs = PresetTargetLufs(loudnessMode)
+                    ?? SanitizeTargetLufs(ReadFloat(ctx.Settings, AudioImportKeys.TargetLufs, AudioLoudness.DefaultTargetLufs));
                 // GetSampleData records the format alongside decoding, avoiding a second decode.
                 float[] samples = clip.GetSampleData();
                 if (samples.Length > 0)
@@ -134,6 +157,36 @@ public class AudioImporter : AssetImporter
 
     private static bool ReadBool(ImportContext ctx, string key, bool fallback)
         => ctx.Settings != null && ctx.Settings.TryGet(key, out EchoObject? value) && value != null ? value.BoolValue : fallback;
+
+    internal static float? PresetTargetLufs(AudioLoudnessNormalization mode) => mode switch
+    {
+        AudioLoudnessNormalization.Sfx => -20.0f,
+        AudioLoudnessNormalization.Dialogue => -23.0f,
+        AudioLoudnessNormalization.Music => -26.0f,
+        _ => null,
+    };
+
+    internal static AudioLoudnessNormalization ReadLoudnessMode(EchoObject? settings)
+    {
+        if (settings == null || !settings.TryGet(AudioImportKeys.NormalizeLoudness, out EchoObject? value) || value == null)
+        {
+            return AudioLoudnessNormalization.Off;
+        }
+
+        if (value.TagType == EchoType.Bool)
+        {
+            return value.BoolValue ? AudioLoudnessNormalization.Custom : AudioLoudnessNormalization.Off;
+        }
+
+        if (value.TagType is EchoType.Byte or EchoType.SByte or EchoType.Short or EchoType.UShort
+            or EchoType.Int or EchoType.UInt or EchoType.Long or EchoType.ULong)
+        {
+            var mode = (AudioLoudnessNormalization)value.IntValue;
+            return System.Enum.IsDefined(mode) ? mode : AudioLoudnessNormalization.Off;
+        }
+
+        return AudioLoudnessNormalization.Off;
+    }
 
     internal static float SanitizeTargetLufs(float value)
         => float.IsFinite(value)

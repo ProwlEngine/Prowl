@@ -90,12 +90,17 @@ public class AudioClipAssetEditor : ImportSettingsEditor
         if (Bool(settings, AudioImportKeys.ForceMono) || Int(settings, AudioImportKeys.SampleRateOverride) > 0)
             EditorGUI.Note(paper, $"{id}_convnote", "Mono and resampled clips are always stored as 16-bit PCM.");
 
-        bool normalize = Bool(settings, AudioImportKeys.NormalizeLoudness);
-        EditorGUI.SettingsToggle(paper, $"{id}_norm", "Normalize Loudness", normalize,
-            v => settings[AudioImportKeys.NormalizeLoudness] = new EchoObject(v), separator: false,
-            tooltip: "Measure integrated loudness (ITU-R BS.1770) on import and store a non-destructive playback gain to match the target LUFS without re-encoding the clip.");
+        AudioLoudnessNormalization loudnessMode = AudioImporter.ReadLoudnessMode(settings);
+        EditorGUI.EnumRow(paper, $"{id}_norm", "Normalize Loudness", loudnessMode,
+            v =>
+            {
+                if (v == AudioLoudnessNormalization.Custom && AudioImporter.PresetTargetLufs(loudnessMode) is float previous)
+                    settings[AudioImportKeys.TargetLufs] = new EchoObject(previous);
+                settings[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)v);
+            },
+            tooltip: "Measure integrated loudness (ITU-R BS.1770) on import and store a non-destructive playback gain without re-encoding the clip. Presets balance SFX (-20 LUFS), Dialogue (-23 LUFS, EBU R128 / ASWG anchor), and Music (-26 LUFS). Gains stop at -1 dBFS peak.");
 
-        if (normalize)
+        if (loudnessMode == AudioLoudnessNormalization.Custom)
         {
             float targetLufs = AudioImporter.SanitizeTargetLufs(
                 AudioImporter.ReadFloat(settings, AudioImportKeys.TargetLufs, AudioLoudness.DefaultTargetLufs));
@@ -104,7 +109,7 @@ public class AudioClipAssetEditor : ImportSettingsEditor
                     v => settings[AudioImportKeys.TargetLufs] = new EchoObject(MathF.Round(v, 1)),
                     AudioLoudness.MinTargetLufs, AudioLoudness.MaxTargetLufs)
                     .Format("0.0").Step(0.1f).ValueWidth(78f).Show(),
-                tooltip: "Target integrated loudness in LUFS (-23 for SFX and general audio, -20 to -16 for music). Gains stop at -1 dBFS peak to prevent clipping.");
+                tooltip: "Target integrated loudness in LUFS. Gains stop at -1 dBFS peak to prevent clipping.");
         }
 
         DrawApplyRevertBar(paper, id, entry, asset);
