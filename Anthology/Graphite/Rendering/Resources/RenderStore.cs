@@ -18,8 +18,10 @@ internal sealed class RenderStore : IDisposable
     {
         cmd.RecordFullBarrier();
         foreach ((DeviceBuffer from, DeviceBuffer to) in _resizes)
+        {
             cmd.CopyBuffer(from, 0, to, 0, Math.Min(from.SizeInBytes, to.SizeInBytes));
-        cmd.RecordFullBarrier();
+            cmd.RecordFullBarrier();
+        }
         foreach ((DeviceBuffer from, _) in _resizes)
             _retired.Add(from);
         _resizes.Clear();

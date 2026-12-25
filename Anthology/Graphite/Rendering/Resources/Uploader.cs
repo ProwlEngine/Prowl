@@ -91,6 +91,18 @@ internal sealed class Uploader : IDisposable
         _wordCount += (uint)words.Length;
     }
 
+    /// <summary>Sends the writes queued for a buffer to the one it was resized into.</summary>
+    public void Redirect(DeviceBuffer from, DeviceBuffer to)
+    {
+        foreach (Destination destination in _order)
+        {
+            if (destination.Buffer == from)
+                destination.Buffer = to;
+        }
+        if (_destinations.Remove(from, out Destination? current))
+            _destinations[to] = current;
+    }
+
     /// <summary>
     /// Orders the writes queued from here after the ones before, so a word written on both sides ends as the later
     /// write. Writes between two fences land in any order.
@@ -308,11 +320,12 @@ internal sealed class GpuTable
         bool resized = false;
         if (_count * StrideWords * 4 > Buffer.SizeInBytes)
         {
+            DeviceBuffer old = Buffer;
             Buffer = _persistent.Resolve(_device, _store, (uint)_dirtyFlags.Length * StrideWords * 4);
-            uploader.Write(Buffer, 0, _words.AsSpan(0, (int)(_count * StrideWords)));
+            uploader.Redirect(old, Buffer);
             resized = true;
         }
-        else if (_dirty.Count > 0)
+        if (_dirty.Count > 0)
         {
             _dirty.Sort();
             int start = 0;
