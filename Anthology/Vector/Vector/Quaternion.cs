@@ -191,65 +191,51 @@ public struct Quaternion : IEquatable<Quaternion>, IFormattable
         return result;
     }
 
+    /// <summary>
+    /// Converts a rotation to Euler angles in degrees, each in the range [0, 360).
+    /// When X is straight up or down, Y and Z turn about the same axis, so Z is 0 and Y holds the whole turn.
+    /// </summary>
     public static Float3 ToEuler(Quaternion q)
     {
-        float cutoff = (1.0f - 2.0f * float.Epsilon) * (1.0f - 2.0f * float.Epsilon);
+        // Doubles, as close to the poles the terms below nearly cancel.
+        double x = q.X, y = q.Y, z = q.Z, w = q.W;
+        double length = Math.Sqrt(x * x + y * y + z * z + w * w);
+        if (length == 0.0)
+            return Float3.Zero;
+        x /= length;
+        y /= length;
+        z /= length;
+        w /= length;
 
-        Float4 qv = new Float4(q.X, q.Y, q.Z, q.W);
+        // Elements of the rotation matrix. The Y and Z pairs are both scaled by cos(X).
+        double sinX = 2.0 * (w * x - y * z);
+        double sinY = 2.0 * (x * z + w * y);
+        double cosY = 1.0 - 2.0 * (x * x + y * y);
+        double sinZ = 2.0 * (x * y + w * z);
+        double cosZ = 1.0 - 2.0 * (x * x + z * z);
+        double cosX = Math.Sqrt(sinZ * sinZ + cosZ * cosZ);
 
-        Float4 d1 = qv * (qv.W * 2.0f);
-        Float4 d2 = new Float4(qv.X * qv.Y * 2.0f, qv.Y * qv.Z * 2.0f, qv.Z * qv.X * 2.0f, qv.W * qv.W * 2.0f);
-        Float4 d3 = new Float4(qv.X * qv.X, qv.Y * qv.Y, qv.Z * qv.Z, qv.W * qv.W);
+        // Atan2 rather than Asin, which loses precision as sinX nears 1.
+        double eulerX = Math.Atan2(sinX, cosX);
+        double eulerY, eulerZ;
 
-        Float3 euler = Float3.Zero;
-        float y1 = d2.Y - d1.X;
-
-        if (y1 * y1 < cutoff)
+        // Float components are only good to about 1e-7, so below this the Y and Z pairs are mostly rounding noise.
+        if (cosX > 1e-6)
         {
-            float x1 = d2.X + d1.Z;
-            float x2 = d3.Y + d3.W - d3.X - d3.Z;
-            float z1 = d2.Z + d1.Y;
-            float z2 = d3.Z + d3.W - d3.X - d3.Y;
-
-            euler = new Float3(
-                Maths.Atan2(x1, x2),
-                -Maths.Asin(y1),
-                Maths.Atan2(z1, z2)
-            );
+            eulerY = Math.Atan2(sinY, cosY);
+            eulerZ = Math.Atan2(sinZ, cosZ);
         }
         else
         {
-            y1 = Maths.Clamp(y1, -1.0f, 1.0f);
-
-            Float4 abcd = new Float4(d2.Z, d1.Y, d2.Y, d1.X);
-            float x1 = 2.0f * (abcd.X * abcd.W + abcd.Y * abcd.Z);
-
-            Float4 x = new Float4(
-                abcd.X * abcd.X * -1.0f,
-                abcd.Y * abcd.Y * 1.0f,
-                abcd.Z * abcd.Z * -1.0f,
-                abcd.W * abcd.W * 1.0f
-            );
-
-            float x2 = (x.X + x.Y) + (x.Z + x.W);
-            euler = new Float3(
-                Maths.Atan2(x1, x2),
-                -Maths.Asin(y1),
-                0.0f
-            );
+            eulerY = Math.Atan2(2.0 * (w * y - x * z), 1.0 - 2.0 * (y * y + z * z));
+            eulerZ = 0.0;
         }
 
-        // Convert from radians to degrees
-        euler *= (float)Maths.Rad2Deg;
-
-        // Reorder YZX
-        euler = new Float3(euler.Y, euler.Z, euler.X);
-
-        euler.X = NormalizeAngle(euler.X);
-        euler.Y = NormalizeAngle(euler.Y);
-        euler.Z = NormalizeAngle(euler.Z);
-
-        return euler;
+        const double RadToDeg = 180.0 / Math.PI;
+        return new Float3(
+            NormalizeAngle((float)(eulerX * RadToDeg)),
+            NormalizeAngle((float)(eulerY * RadToDeg)),
+            NormalizeAngle((float)(eulerZ * RadToDeg)));
     }
 
     private static float NormalizeAngle(float angle)
@@ -258,7 +244,8 @@ public struct Quaternion : IEquatable<Quaternion>, IFormattable
         angle %= 360;
         if (angle < 0)
             angle += 360;
-        return angle;
+        // Adding 360 to a tiny negative angle rounds to exactly 360.
+        return angle >= 360 ? 0 : angle;
     }
 
     /// <summary>Creates a quaternion representing a rotation around an axis by an angle.</summary>
