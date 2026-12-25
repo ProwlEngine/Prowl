@@ -633,11 +633,13 @@ public class AudioClipAssetEditor : ImportSettingsEditor
         canvas.Stroke();
     }
 
-    /// <summary>The chip strip with the clip's format, length and stored size.</summary>
+    /// <summary>The chip strip with the clip's format, length, stored size, and loudness.</summary>
     private static void DrawStats(Paper paper, string id, OrigamiMetrics m, Scribe.FontFile font, ClipView view)
     {
+        LoudnessStats? loudness = view.Loudness;
+
         using (paper.Row($"{id}_stats").Height(UnitValue.Auto)
-            .Margin(m.PaddingLarge, m.PaddingLarge, 0, m.SpacingLarge).Gap(m.SpacingMedium).Enter())
+            .Margin(m.PaddingLarge, m.PaddingLarge, 0, loudness != null ? m.Spacing : m.SpacingLarge).Gap(m.SpacingMedium).Enter())
         {
             EditorGUI.StatChip(paper, $"{id}_st_layout", view.Layout, font,
                 "The number of channels in the imported clip.");
@@ -649,15 +651,21 @@ public class AudioClipAssetEditor : ImportSettingsEditor
                 "The encoding of the imported audio data. PCM is uncompressed, while compressed formats like MP3 can reduce the file size at the cost of a small loss in quality.");
             EditorGUI.StatChip(paper, $"{id}_st_size", view.Stored, font,
                 "The size of the imported audio data. This varies depending on the channel count, duration, sample rate and encoding.");
-            if (view.Loudness is { } loudness)
+            paper.Box($"{id}_st_pad").Height(1).IsNotInteractable();
+        }
+
+        if (loudness != null)
+        {
+            using (paper.Row($"{id}_loudness_stats").Height(UnitValue.Auto)
+                .Margin(m.PaddingLarge, m.PaddingLarge, 0, m.SpacingLarge).Gap(m.SpacingMedium).Enter())
             {
                 EditorGUI.StatChip(paper, $"{id}_st_lufs", loudness.Loudness, font, loudness.LoudnessTooltip);
                 if (loudness.GainChip.Length > 0)
                 {
                     EditorGUI.StatChip(paper, $"{id}_st_gain", loudness.GainChip, font, loudness.GainTooltip);
                 }
+                paper.Box($"{id}_st_lufs_pad").Height(1).IsNotInteractable();
             }
-            paper.Box($"{id}_st_pad").Height(1).IsNotInteractable();
         }
     }
 
