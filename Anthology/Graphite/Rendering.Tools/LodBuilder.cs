@@ -273,9 +273,10 @@ public static class LodBuilder
         for (int s = 0; s < layout.SubMeshes.Length; s++)
         {
             SubMesh sub = layout.SubMeshes[s];
-            for (uint i = sub.IndexStart; i + 2 < sub.IndexStart + sub.IndexCount; i += 3)
+            ReadOnlySpan<uint> indices = layout.Indices.Slice((int)sub.IndexStart, (int)sub.IndexCount);
+            for (int i = 0; i + 2 < indices.Length; i += 3)
             {
-                uint a = layout.Indices[i], b = layout.Indices[i + 1], c = layout.Indices[i + 2];
+                (uint a, uint b, uint c) = (indices[i], indices[i + 1], indices[i + 2]);
                 if (vertices[a] == vertices[b] || vertices[b] == vertices[c] || vertices[a] == vertices[c])
                     continue;
                 GeometryData.Face? face = mesh.AddFace(vertices[a], vertices[b], vertices[c]);

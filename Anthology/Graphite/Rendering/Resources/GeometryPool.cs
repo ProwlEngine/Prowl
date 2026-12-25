@@ -191,8 +191,8 @@ internal sealed class MeshPlacement
     /// <summary>Index of the mesh's first chunk in the chunk table.</summary>
     public uint FirstChunk => ChunkRange.Offset;
 
-    /// <summary>The mesh's meshlets and their range in the meshlet table. Copies and transient placements have none.</summary>
-    public Meshlet[] Meshlets = [];
+    /// <summary>How many meshlets the mesh has and their range in the meshlet table. Copies and transient placements have none.</summary>
+    public int MeshletCount;
     public RangeAllocation MeshletRange;
 }
 
@@ -388,7 +388,7 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                 if (mesh.IsDisposed)
                     continue;
 
-                long bytes = ((long)layout.VertexWords + layout.BlendWords + layout.Indices.Length) * 4;
+                long bytes = ((long)layout.VertexWords + layout.BlendWords + layout.IndexCount) * 4;
                 if (spent > 0 && spent + bytes > budgetBytes)
                     break;
 
@@ -410,11 +410,13 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                 else
                 {
                     Release(mesh, lastDispatched);
-                    placement = Place(layout.StreamsPresent, layout.VertexCount, (uint)layout.Indices.Length, layout.Chunks, layout.SubMeshes, layout.Bounds, layout.BlendFrames);
+                    placement = Place(layout.StreamsPresent, layout.VertexCount, (uint)layout.IndexCount, layout.Chunks, layout.SubMeshes, layout.Bounds, layout.BlendFrames);
                 }
                 placement.BlendShapes = layout.BlendShapes;
                 PlaceMeshlets(placement, layout.Meshlets);
                 Write(uploader, placement, layout);
+                if (layout.VertexSource == null)
+                    layout.Release();
                 WriteChunks(mesh.Id, placement);
                 WriteMesh(mesh.Id, placement);
                 mesh.Placement = placement;
@@ -484,7 +486,7 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                 page.VertexWords.Free(placement.Vertices);
             page.IndexSpace.Free(placement.Indices);
             _chunkSpace.Free(placement.ChunkRange);
-            if (placement.Meshlets.Length > 0)
+            if (placement.MeshletCount > 0)
                 _meshletSpace.Free(placement.MeshletRange);
             _retiringRanges.RemoveAt(i);
         }
@@ -537,7 +539,7 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
     // Indices and chunks in the page of the source's vertices, which this placement reads, or null when the page is full
     private MeshPlacement? PlaceShared(MeshPlacement source, MeshLayout layout)
     {
-        if (!Pages[source.Page].IndexSpace.TryAllocate(Math.Max(1, (uint)layout.Indices.Length), 1, out RangeAllocation indices))
+        if (!Pages[source.Page].IndexSpace.TryAllocate(Math.Max(1, (uint)layout.IndexCount), 1, out RangeAllocation indices))
             return null;
         if (!_chunkSpace.TryAllocate((uint)Math.Max(1, layout.Chunks.Length), 1, out RangeAllocation chunkRange))
             throw new InvalidOperationException("The chunk table is full.");
@@ -557,13 +559,13 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
         };
     }
 
-    private void PlaceMeshlets(MeshPlacement placement, Meshlet[] meshlets)
+    private void PlaceMeshlets(MeshPlacement placement, ReadOnlySpan<Meshlet> meshlets)
     {
         if (meshlets.Length == 0)
             return;
         if (!_meshletSpace.TryAllocate((uint)meshlets.Length, 1, out RangeAllocation range))
             throw new InvalidOperationException("The meshlet table is full.");
-        placement.Meshlets = meshlets;
+        placement.MeshletCount = meshlets.Length;
         placement.MeshletRange = range;
         for (int m = 0; m < meshlets.Length; m++)
         {
@@ -690,8 +692,8 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
         GeometryPage page = Pages[placement.Page];
         for (int s = 0; s < MeshLayout.StreamCount && !placement.SharesVertices; s++)
         {
-            if (layout.Streams[s] is { } stream)
-                uploader.Write(page.Vertices, placement.StreamOffsets[s], stream);
+            if (layout.Streams[s] != null)
+                uploader.Write(page.Vertices, placement.StreamOffsets[s], layout.Stream(s));
         }
 
         for (int f = 0; f < layout.BlendFrames.Length; f++)
@@ -706,7 +708,7 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                 uploader.Write(page.Vertices, placed.Tangents, frame.Tangents);
         }
 
-        if (layout.Indices.Length > 0)
+        if (layout.IndexCount > 0)
             uploader.Write(page.Indices, placement.IndexBase, layout.Indices);
     }
 
@@ -730,8 +732,8 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                 IndexCount = chunk.IndexCount,
                 Mesh = (uint)meshId,
                 SubMesh = (uint)chunk.SubMesh,
-                FirstMeshlet = chunk.MeshletCount > 0 && placement.Meshlets.Length > 0 ? placement.MeshletRange.Offset + (uint)chunk.FirstMeshlet : 0,
-                MeshletCount = placement.Meshlets.Length > 0 ? (uint)chunk.MeshletCount : 0,
+                FirstMeshlet = chunk.MeshletCount > 0 && placement.MeshletCount > 0 ? placement.MeshletRange.Offset + (uint)chunk.FirstMeshlet : 0,
+                MeshletCount = placement.MeshletCount > 0 ? (uint)chunk.MeshletCount : 0,
             });
         }
     }

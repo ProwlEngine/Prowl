@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -122,7 +123,8 @@ internal readonly record struct MeshChunk(int SubMesh, uint IndexStart, uint Ind
 
 /// <summary>
 /// A mesh converted to the canonical streams and split into chunks, ready to copy into a geometry page. Each stream
-/// is a run of 32 bit words; positions are their own stream so depth only passes read 12 bytes a vertex.
+/// is a run of 32 bit words; positions are their own stream so depth only passes read 12 bytes a vertex. Its big arrays
+/// are borrowed and may be longer than what they hold, and go back with <see cref="Release"/>.
 /// </summary>
 internal sealed class MeshLayout
 {
@@ -139,19 +141,26 @@ internal sealed class MeshLayout
 
     public uint VertexCount { get; }
 
-    /// <summary>Canonical data per stream, null for streams the mesh does not supply.</summary>
+    /// <summary>Canonical data per stream, null for streams the mesh does not supply, see <see cref="Stream"/>.</summary>
     public uint[]?[] Streams { get; } = new uint[StreamCount][];
 
     /// <summary>Bit per <see cref="VertexSemantic"/> the mesh supplies.</summary>
     public uint StreamsPresent { get; }
 
-    public uint[] Indices { get; }
+    public ReadOnlySpan<uint> Indices => _indices.AsSpan(0, IndexCount);
+    public int IndexCount { get; }
     public SubMesh[] SubMeshes { get; }
     public MeshChunk[] Chunks { get; }
     public AABB Bounds { get; }
 
     /// <summary>Every chunk's meshlets, chunk by chunk, see <see cref="MeshletBuilder"/>.</summary>
-    public Meshlet[] Meshlets { get; } = [];
+    public ReadOnlySpan<Meshlet> Meshlets => _meshlets.AsSpan(0, MeshletCount);
+    public int MeshletCount { get; }
+
+    private uint[] _indices;
+    private Meshlet[] _meshlets;
+
+    [ThreadStatic] private static List<Meshlet>? s_meshlets;
 
     /// <summary>Total words of vertex data across the present streams.</summary>
     public uint VertexWords { get; }
@@ -166,6 +175,23 @@ internal sealed class MeshLayout
     /// <summary>Total words of the blend shape frames.</summary>
     public uint BlendWords { get; }
 
+    /// <summary>The words of a stream the mesh supplies.</summary>
+    public ReadOnlySpan<uint> Stream(int stream) => Streams[stream].AsSpan(0, (int)(s_wordsPerVertex[stream] * VertexCount));
+
+    /// <summary>Gives the borrowed arrays back once nothing reads the layout again.</summary>
+    public void Release()
+    {
+        foreach (uint[]? stream in Streams)
+        {
+            if (stream != null)
+                ArrayPool<uint>.Shared.Return(stream);
+        }
+        Array.Clear(Streams);
+        ArrayPool<uint>.Shared.Return(_indices);
+        ArrayPool<Meshlet>.Shared.Return(_meshlets);
+        (_indices, _meshlets) = ([], []);
+    }
+
     public MeshLayout(MeshData data)
     {
         ArgumentNullException.ThrowIfNull(data);
@@ -179,10 +205,12 @@ internal sealed class MeshLayout
             if (Streams[(int)stream.Semantic] != null)
                 throw new ArgumentException($"The mesh supplies the {stream.Semantic} stream twice.");
 
-            uint[] canonical = Convert(stream, data.VertexCount);
+            uint words = WordsPerVertex(stream.Semantic) * data.VertexCount;
+            uint[] canonical = ArrayPool<uint>.Shared.Rent((int)words);
+            Convert(stream, data.VertexCount, canonical);
             Streams[(int)stream.Semantic] = canonical;
             StreamsPresent |= 1u << (int)stream.Semantic;
-            VertexWords += (uint)canonical.Length;
+            VertexWords += words;
         }
 
         foreach (VertexSemantic semantic in data.GpuStreams)
@@ -198,7 +226,9 @@ internal sealed class MeshLayout
         if (positions == null && data.Bounds == null)
             throw new ArgumentException("A mesh whose positions the GPU writes needs Bounds.");
 
-        Indices = data.Indices.ToArray();
+        IndexCount = data.Indices.Length;
+        _indices = ArrayPool<uint>.Shared.Rent(IndexCount);
+        data.Indices.Span.CopyTo(_indices);
         foreach (uint index in Indices)
         {
             if (index >= data.VertexCount)
@@ -207,7 +237,7 @@ internal sealed class MeshLayout
 
         SubMeshes = data.SubMeshes.Length > 0
             ? (SubMesh[])data.SubMeshes.Clone()
-            : [new SubMesh { IndexStart = 0, IndexCount = (uint)Indices.Length, Topology = PrimitiveTopology.TriangleList }];
+            : [new SubMesh { IndexStart = 0, IndexCount = (uint)IndexCount, Topology = PrimitiveTopology.TriangleList }];
 
         List<MeshChunk> chunks = [];
         List<bool> splits = [];
@@ -215,14 +245,14 @@ internal sealed class MeshLayout
         for (int s = 0; s < SubMeshes.Length; s++)
         {
             SubMesh sub = SubMeshes[s];
-            if ((ulong)sub.IndexStart + sub.IndexCount > (ulong)Indices.Length)
-                throw new ArgumentException($"Submesh {s} reaches past the {Indices.Length} indices.");
+            if ((ulong)sub.IndexStart + sub.IndexCount > (ulong)IndexCount)
+                throw new ArgumentException($"Submesh {s} reaches past the {IndexCount} indices.");
 
             uint chunkIndices = ChunkIndexCount(sub.Topology);
             for (uint start = 0; start < sub.IndexCount; start += chunkIndices)
             {
                 uint count = Math.Min(chunkIndices, sub.IndexCount - start);
-                AABB chunkBounds = positions != null ? BoundsOf(positions, Indices.AsSpan((int)(sub.IndexStart + start), (int)count)) : data.Bounds!.Value;
+                AABB chunkBounds = positions != null ? BoundsOf(positions, _indices.AsSpan((int)(sub.IndexStart + start), (int)count)) : data.Bounds!.Value;
                 chunkBounds = new AABB { Min = chunkBounds.Min - data.Displacement, Max = chunkBounds.Max + data.Displacement };
                 chunks.Add(new MeshChunk(s, sub.IndexStart + start, count, chunkBounds));
                 splits.Add(positions != null && sub.Topology == PrimitiveTopology.TriangleList);
@@ -231,29 +261,30 @@ internal sealed class MeshLayout
         }
 
         // Each chunk's meshlets, built side by side as chunks share no indices
-        List<Meshlet>[] perChunk = new List<Meshlet>[chunks.Count];
-        void Split(int c)
+        List<Meshlet> meshlets = s_meshlets ??= [];
+        meshlets.Clear();
+        void Split(int c, List<Meshlet> into)
         {
-            perChunk[c] = [];
             if (splits[c])
-                MeshletBuilder.Build(Indices.AsSpan((int)chunks[c].IndexStart, (int)chunks[c].IndexCount), positions!, data.Displacement, perChunk[c]);
+                MeshletBuilder.Build(_indices.AsSpan((int)chunks[c].IndexStart, (int)chunks[c].IndexCount), positions!, data.Displacement, into);
         }
-        if (chunks.Count > 2)
-            System.Threading.Tasks.Parallel.For(0, chunks.Count, Split);
-        else
-        {
-            for (int c = 0; c < chunks.Count; c++)
-                Split(c);
-        }
-        List<Meshlet> meshlets = [];
+        List<Meshlet>[]? perChunk = chunks.Count > 2 ? new List<Meshlet>[chunks.Count] : null;
+        if (perChunk != null)
+            System.Threading.Tasks.Parallel.For(0, chunks.Count, c => Split(c, perChunk[c] = []));
         for (int c = 0; c < chunks.Count; c++)
         {
-            chunks[c] = chunks[c] with { FirstMeshlet = meshlets.Count, MeshletCount = perChunk[c].Count };
-            meshlets.AddRange(perChunk[c]);
+            int first = meshlets.Count;
+            if (perChunk != null)
+                meshlets.AddRange(perChunk[c]);
+            else
+                Split(c, meshlets);
+            chunks[c] = chunks[c] with { FirstMeshlet = first, MeshletCount = meshlets.Count - first };
         }
 
         Chunks = [.. chunks];
-        Meshlets = [.. meshlets];
+        MeshletCount = meshlets.Count;
+        _meshlets = ArrayPool<Meshlet>.Shared.Rent(MeshletCount);
+        meshlets.CopyTo(_meshlets);
         Bounds = chunks.Count > 0 ? bounds : new AABB(Float3.Zero, Float3.Zero);
         if (VertexSource != null)
             VertexWords = 0;
@@ -316,19 +347,25 @@ internal sealed class MeshLayout
 
     internal static uint[] Convert(in VertexStream stream, uint vertexCount)
     {
+        uint[] output = new uint[WordsPerVertex(stream.Semantic) * vertexCount];
+        Convert(stream, vertexCount, output);
+        return output;
+    }
+
+    private static void Convert(in VertexStream stream, uint vertexCount, Span<uint> output)
+    {
         uint words = WordsPerVertex(stream.Semantic);
         uint sourceSize = stream.Format.GetSizeInBytes();
         if ((ulong)stream.Data.Length < (ulong)sourceSize * vertexCount)
             throw new ArgumentException($"The {stream.Semantic} stream holds {stream.Data.Length} bytes but {vertexCount} vertices of {stream.Format} need {sourceSize * vertexCount}.");
 
-        uint[] output = new uint[words * vertexCount];
         ReadOnlySpan<byte> source = stream.Data.Span;
         Kind kind = KindOf(stream.Semantic);
 
         if (kind == Kind.Float && IsFloat32(stream.Format) && ComponentsOf(stream.Format) == words)
         {
             MemoryMarshal.Cast<byte, uint>(source[..(int)(words * 4 * vertexCount)]).CopyTo(output);
-            return output;
+            return;
         }
 
         Span<float> components = stackalloc float[4];
@@ -356,8 +393,6 @@ internal sealed class MeshLayout
                     break;
             }
         }
-
-        return output;
     }
 
     private enum Kind { Float, Unorm8x4, Uint16x4, Unorm16x4 }
