@@ -282,7 +282,7 @@ vec3 CloudWindPoint(vec3 p, vec3 cam, out float ground2)
 
 uniform sampler2D _CloudMapsPrevious;
 uniform vec4 _CloudMapWindow;   // the first lattice texel of the square now, then last frame's
-uniform vec2 _CloudMapState;    // 1 when last frame's map holds, texel size
+uniform vec3 _CloudMapState;    // 1 when last frame's map holds, texel size, which blocks are drawn again, -1 for none
 uniform float _CloudMapSize;    // texels along each side, a power of two
 
 void main()
@@ -291,7 +291,9 @@ void main()
     ivec2 texel = ivec2(gl_FragCoord.xy);
     ivec2 first = ivec2(_CloudMapWindow.xy), previous = ivec2(_CloudMapWindow.zw);
     ivec2 lattice = first + ((texel - first) & (size - 1));
-    if (_CloudMapState.x > 0.5 && all(greaterThanEqual(lattice, previous)) && all(lessThan(lattice, previous + size)))
+    ivec2 block = texel >> 3;
+    bool again = ((block.x + block.y * 5) & 15) == int(_CloudMapState.z);
+    if (_CloudMapState.x > 0.5 && !again && all(greaterThanEqual(lattice, previous)) && all(lessThan(lattice, previous + size)))
     {
         outColor = texelFetch(_CloudMapsPrevious, texel, 0);
         return;
