@@ -108,9 +108,9 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
     /// <param name="f4x4">Float4x4 to extract a Float3x3 from.</param>
     public Float3x3(Float4x4 f4x4)
     {
-        C0 = f4x4.C0.XYZ;
-        C1 = f4x4.C1.XYZ;
-        C2 = f4x4.C2.XYZ;
+        C0 = (Float3)f4x4.C0;
+        C1 = (Float3)f4x4.C1;
+        C2 = (Float3)f4x4.C2;
     }
 
     #endregion

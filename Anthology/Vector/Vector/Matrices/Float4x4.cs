@@ -3,6 +3,7 @@
 
 using System;
 using System.Globalization;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -239,12 +240,7 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     /// <summary>Returns a Float4x4 translation matrix.</summary>
     public static Float4x4 CreateTranslation(Float3 vector)
     {
-        return new Float4x4(
-            1.0f, 0.0f, 0.0f, vector.X,
-            0.0f, 1.0f, 0.0f, vector.Y,
-            0.0f, 0.0f, 1.0f, vector.Z,
-            0.0f, 0.0f, 0.0f, 1.0f
-        );
+        return new Float4x4(Float4.UnitX, Float4.UnitY, Float4.UnitZ, new Float4(vector, 1.0f));
     }
 
     /// <summary>
@@ -295,10 +291,9 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     /// </summary>
     /// <param name="quaternion">The source Quaternion.</param>
     /// <returns>The rotation matrix.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Float4x4 CreateFromQuaternion(Quaternion quaternion)
     {
-        Float4x4 result = default;
-
         float xx = (float)(quaternion.X * quaternion.X);
         float yy = (float)(quaternion.Y * quaternion.Y);
         float zz = (float)(quaternion.Z * quaternion.Z);
@@ -310,22 +305,13 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
         float yz = (float)(quaternion.Y * quaternion.Z);
         float wx = (float)(quaternion.X * quaternion.W);
 
-        result.C0.X = 1.0f - 2.0f * (yy + zz);
-        result.C0.Y = 2.0f * (xy + wz);
-        result.C0.Z = 2.0f * (xz - wy);
-        result.C0.W = 0.0f;
-        result.C1.X = 2.0f * (xy - wz);
-        result.C1.Y = 1.0f - 2.0f * (zz + xx);
-        result.C1.Z = 2.0f * (yz + wx);
-        result.C1.W = 0.0f;
-        result.C2.X = 2.0f * (xz + wy);
-        result.C2.Y = 2.0f * (yz - wx);
-        result.C2.Z = 1.0f - 2.0f * (yy + xx);
-        result.C2.W = 0.0f;
-
-        result.C3 = new Float4(0.0f, 0.0f, 0.0f, 1.0f);
-
-        return result;
+        // Whole columns at once, as setting them one component at a time is much slower
+        return new Float4x4(
+            new Float4(1.0f - 2.0f * (yy + zz), 2.0f * (xy + wz), 2.0f * (xz - wy), 0.0f),
+            new Float4(2.0f * (xy - wz), 1.0f - 2.0f * (zz + xx), 2.0f * (yz + wx), 0.0f),
+            new Float4(2.0f * (xz + wy), 2.0f * (yz - wx), 1.0f - 2.0f * (yy + xx), 0.0f),
+            Float4.UnitW
+        );
     }
 
     /// <summary> Creates a Left-Handed view matrix from an eye position, a forward direction, and an up vector. </summary>
@@ -446,12 +432,7 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     /// <summary>Returns the transpose of a Float4x4 matrix.</summary>
     /// <param name="m">The matrix to transpose.</param>
     /// <returns>The transposed matrix (Float4x4).</returns>
-    public static Float4x4 Transpose(Float4x4 m) => new Float4x4(
-            new Float4(m.C0.X, m.C1.X, m.C2.X, m.C3.X),
-            new Float4(m.C0.Y, m.C1.Y, m.C2.Y, m.C3.Y),
-            new Float4(m.C0.Z, m.C1.Z, m.C2.Z, m.C3.Z),
-            new Float4(m.C0.W, m.C1.W, m.C2.W, m.C3.W)
-        );
+    public static Float4x4 Transpose(Float4x4 m) => FromRowsAsColumns(Matrix4x4.Transpose(ColumnsAsRows(m)));
 
     /// <summary>Transforms a 3D point using a 4x4 matrix (treating point as homogeneous with w=1).</summary>
     /// <param name="point">The 3D point to transform.</param>
@@ -460,14 +441,13 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     public static Float3 TransformPoint(Float3 point, Float4x4 matrix)
     {
         // Treat point as homogeneous coordinates (x, y, z, 1)
-        Float4 homogeneous = new Float4(point.X, point.Y, point.Z, 1.0f);
-        Float4 transformed = matrix * homogeneous;
+        Float4 transformed = matrix.C0 * point.X + matrix.C1 * point.Y + matrix.C2 * point.Z + matrix.C3;
 
         // Perform perspective divide
         if (Maths.Abs(transformed.W) > float.Epsilon)
-            return new Float3(transformed.X / transformed.W, transformed.Y / transformed.W, transformed.Z / transformed.W);
+            return (Float3)(transformed / transformed.W);
         else
-            return new Float3(transformed.X, transformed.Y, transformed.Z);
+            return (Float3)transformed;
     }
 
     /// <summary>Transforms a 4D point using a 4x4 matrix (direct multiplication).</summary>
@@ -626,23 +606,13 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     #region Casting
 
     // System.Numerics Casts
-    public static implicit operator System.Numerics.Matrix4x4(Float4x4 m)
-    {
-        return new System.Numerics.Matrix4x4(
-            m.C0.X, m.C1.X, m.C2.X, m.C3.X,
-            m.C0.Y, m.C1.Y, m.C2.Y, m.C3.Y,
-            m.C0.Z, m.C1.Z, m.C2.Z, m.C3.Z,
-            m.C0.W, m.C1.W, m.C2.W, m.C3.W);
-    }
+    public static implicit operator Matrix4x4(Float4x4 m) => Matrix4x4.Transpose(ColumnsAsRows(m));
 
-    public static implicit operator Float4x4(System.Numerics.Matrix4x4 m)
-    {
-        return new Float4x4(
-            m.M11, m.M12, m.M13, m.M14,
-            m.M21, m.M22, m.M23, m.M24,
-            m.M31, m.M32, m.M33, m.M34,
-            m.M41, m.M42, m.M43, m.M44);
-    }
+    public static implicit operator Float4x4(Matrix4x4 m) => FromRowsAsColumns(Matrix4x4.Transpose(m));
+
+    // Float4x4 is stored by column and Matrix4x4 by row, so reading one as the other gives the transpose for free.
+    private static unsafe Matrix4x4 ColumnsAsRows(Float4x4 m) => *(Matrix4x4*)&m;
+    private static unsafe Float4x4 FromRowsAsColumns(Matrix4x4 m) => *(Float4x4*)&m;
 
 
     public static explicit operator Float4x4(Double4x4 m)
@@ -654,9 +624,9 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
 
 
     #region Equals and GetHashCode
-    public static bool operator ==(Float4x4 lhs, Float4x4 rhs) => lhs.C0 == rhs.C0 && lhs.C1 == rhs.C1 && lhs.C2 == rhs.C2 && lhs.C3 == rhs.C3;
+    public static bool operator ==(Float4x4 lhs, Float4x4 rhs) => ColumnsAsRows(lhs) == ColumnsAsRows(rhs);
     public static bool operator !=(Float4x4 lhs, Float4x4 rhs) => !(lhs == rhs);
-    public bool Equals(Float4x4 rhs) => this.C0.Equals(rhs.C0) && this.C1.Equals(rhs.C1) && this.C2.Equals(rhs.C2) && this.C3.Equals(rhs.C3);
+    public bool Equals(Float4x4 rhs) => this == rhs;
     public override bool Equals(object? o) => o is Float4x4 converted && Equals(converted);
     public override int GetHashCode()
     {
