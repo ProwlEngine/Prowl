@@ -311,6 +311,7 @@ public sealed class Renderer : IDisposable
         _materials = new MaterialSystem(device, _store, Textures) { Reporter = Report };
         _globals = new GlobalRegistry(device, _store, Textures) { Reporter = Report };
         _programs.Reporter = Report;
+        _uploadBudget = _options.UploadBudgetPerFrame;
         _frame = new FramePipeline(device, _store, compiler, _uploader, _geometry, _materials, _globals, _programs, Resources, this, Report, _options.Compile) { OcclusionCulling = _options.OcclusionCulling, Meshlets = _options.Meshlets, ShadowMeshlets = _options.ShadowMeshlets };
         ColorPrecision = _options.ColorPrecision;
         ShadowPrecision = _options.ShadowPrecision;
@@ -408,6 +409,18 @@ public sealed class Renderer : IDisposable
     }
 
     internal void RemoveWorld(RenderWorld world) => _removedWorlds.Add(world);
+
+    /// <summary>
+    /// Bytes of mesh data uploaded a frame before the rest waits for the next, at least one mesh always. Starts at
+    /// <see cref="RendererOptions.UploadBudgetPerFrame"/>. Host thread.
+    /// </summary>
+    public long UploadBudgetPerFrame
+    {
+        get => Volatile.Read(ref _uploadBudget);
+        set => Volatile.Write(ref _uploadBudget, value);
+    }
+
+    private long _uploadBudget;
 
     /// <summary>A new view of a world, drawn in the frames it is submitted in until disposed. Host thread.</summary>
     public RenderView CreateView(RenderWorld world, string? name = null)
@@ -1148,7 +1161,7 @@ public sealed class Renderer : IDisposable
         _globals.Reclaim(completed);
 
         _changedMeshes.Clear();
-        _geometry.Apply(_uploader, _lastDispatched, _options.UploadBudgetPerFrame, _changedMeshes);
+        _geometry.Apply(_uploader, _lastDispatched, UploadBudgetPerFrame, _changedMeshes);
         foreach (WorldFrame world in _worlds.Values)
         {
             world.World.Render.Update(_changedMeshes, _changedMaterials);
