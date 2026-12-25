@@ -56,8 +56,8 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
     }
 
     // The world's cloud shadow map, which every view reads: cascades side by side, each square to the sun around where a
-    // camera was when it was drawn, the smallest first. The first camera drawn each frame draws half of them again, in
-    // ShadowPass, the even cascades or the odd ones by Turn. Blur holds one cascade between the two passes of its blur
+    // camera was when it was drawn, the smallest first. The first camera drawn each frame draws one of them again, in
+    // ShadowPass, the cascade whose Turn it is. Blur holds one cascade between the two passes of its blur
     private sealed class Shadows(RenderTexture map, RenderTexture blur, int resolution)
     {
         public readonly RenderTexture Map = map, Blur = blur;
@@ -454,8 +454,8 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
         context.Fullscreen(_composite, _properties);
     }
 
-    // The first camera draws half the cascades of the shadow map each frame, every other cascade in turn, so each is at
-    // most a frame old and the wind carries it on from where it was drawn, read along the sun's direction it was drawn
+    // The first camera draws one cascade of the shadow map each frame, each in turn, so each is at most three frames old
+    // and the wind carries it on from where it was drawn, read along the sun's direction it was drawn
     // with. All of them are drawn when the settings change.
     // They lie around the shadow centre, or around the camera without one. Each cascade reaches a third as far as the
     // next, the last as far as the clouds
@@ -479,7 +479,7 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
         bool all = shadows.Epoch != s.Epoch;
         for (int c = 0; c < ShadowCascades; c++)
         {
-            if (!all && (c & 1) != shadows.Turn)
+            if (!all && c != shadows.Turn)
                 continue;
             float half = s.Reach / MathF.Pow(3f, ShadowCascades - 1 - c);
             float height = half * sunHigh + (clouds + half * half / (2f * s.Shape.W)) * sunLow;
@@ -496,7 +496,7 @@ public sealed class VolumetricCloudsFeature : RenderFeature, IDisposable
             BlurCascade(context, map, context.Get(state.ShadowBlur), c, shadows.Resolution);
         }
         shadows.Epoch = s.Epoch;
-        shadows.Turn ^= 1;
+        shadows.Turn = (shadows.Turn + 1) % ShadowCascades;
     }
 
     // Binds the shadow map for the march, every cascade's place and how far the wind carried it since it was drawn
