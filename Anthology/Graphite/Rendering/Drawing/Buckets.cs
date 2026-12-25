@@ -837,6 +837,34 @@ internal sealed class DrawList
         return _gpu;
     }
 
+    /// <summary>Adds another list's commands, records and calls after this one's.</summary>
+    public void Append(DrawList other)
+    {
+        int first = CommandCount, count = other.CommandCount;
+        if (Commands.Length < first + count)
+        {
+            int length = Math.Max(first + count, Commands.Length * 2);
+            Array.Resize(ref Commands, length);
+            Array.Resize(ref Records, length);
+        }
+        Array.Copy(other.Commands, 0, Commands, first, count);
+        Array.Copy(other.Records, 0, Records, first, count);
+        CommandCount += count;
+        if (first > 0)
+        {
+            foreach (ref IndirectDrawIndexedArguments command in Commands.AsSpan(first, count))
+                command.FirstInstance += (uint)first;
+        }
+        foreach (DrawCall call in other.Calls)
+        {
+            if (Calls.Count > 0 && Calls[^1] is var last && last with { FirstCommand = 0, CommandCount = 0 } == call with { FirstCommand = 0, CommandCount = 0 }
+                && last.FirstCommand + last.CommandCount == first + call.FirstCommand)
+                Calls[^1] = last with { CommandCount = last.CommandCount + call.CommandCount };
+            else
+                Calls.Add(call with { FirstCommand = first + call.FirstCommand });
+        }
+    }
+
     public void AddInstance(uint objectIndex)
     {
         if (InstanceCount == Instances.Length)
@@ -994,6 +1022,22 @@ internal sealed class BucketSet
         }
     }
 
+    /// <summary>The commands the GPU cull fills for a pass, the same for every view drawing it alike until a bucket changes.</summary>
+    private sealed class Segment
+    {
+        public readonly DrawList List = new();
+        public readonly List<(int Command, Material Own)> OwnMaterials = [];
+        public uint[] Map = [];
+        public int MapLength;
+        public uint Words;
+        public int Version = -1;
+    }
+
+    private readonly Dictionary<(int Pass, EarlyDepth? Lit, bool Fades), Segment> _segments = [];
+
+    // Counts up whenever a bucket gains or loses a renderable or changes its place
+    private int _version;
+
     private readonly RenderWorld.RenderSide _world;
     private readonly DrawPrograms _programs;
     private readonly Dictionary<BucketId, Bucket> _buckets = [];
@@ -1148,6 +1192,7 @@ internal sealed class BucketSet
             bucket.Key = Key(bucket);
         foreach (PassOrder order in _orders)
             order.KeysChanged = order.Dirty = true;
+        _version++;
         _ranksDirty = false;
     }
 
@@ -1255,18 +1300,38 @@ internal sealed class BucketSet
         return pass == 1 || !_programs.EarlyDepthDraws(program, early);
     }
 
-    // A command for every bucket of the pass with no instances, then a fade command for each that can fade when the view
-    // fades, which the GPU cull fills
     private void AppendGpu(int pass, DrawList list, in GpuCullView view, EarlyDepth? lit)
     {
-        Order(pass);
+        bool fades = Fades(pass) && view.Lod.FadeSeconds > 0 && view.Lod.State != null;
+        if (!_segments.TryGetValue((pass, lit, fades), out Segment? built))
+            _segments[(pass, lit, fades)] = built = new Segment();
+        if (built.Version != _version)
+            BuildSegment(built, pass, lit, fades);
+        foreach ((int command, Material own) in built.OwnMaterials)
+            built.List.Records[command].SubMesh = own.Slot;
+
         GpuSegment segment = list.StartGpu();
         segment.Pass = pass;
         segment.FirstCommand = list.CommandCount;
-        segment.Fades = Fades(pass) && view.Lod.FadeSeconds > 0 && view.Lod.State != null;
+        segment.CommandCount = built.List.CommandCount;
+        segment.Fades = fades;
         segment.View = view;
+        segment.Map = built.Map;
+        segment.MapLength = built.MapLength;
+        segment.Words = built.Words;
+        list.Append(built.List);
+    }
+
+    // A command for every bucket of the pass with no instances, then a fade command for each that can fade when the view
+    // fades, which the GPU cull fills
+    private void BuildSegment(Segment segment, int pass, EarlyDepth? lit, bool fades)
+    {
+        Order(pass);
+        DrawList list = segment.List;
+        list.Clear();
+        segment.OwnMaterials.Clear();
         // A fading list's map has a second half, the fade command of each bucket that has one
-        segment.MapLength = segment.Fades ? _gpuIds * 2 : _gpuIds;
+        segment.MapLength = fades ? _gpuIds * 2 : _gpuIds;
         if (segment.Map.Length < segment.MapLength)
             segment.Map = new uint[Math.Max(segment.MapLength, segment.Map.Length * 2)];
         Array.Fill(segment.Map, uint.MaxValue, 0, segment.MapLength);
@@ -1280,24 +1345,28 @@ internal sealed class BucketSet
         {
             if (LeftToGBuffer(pass, bucket.Program, lit))
                 continue;
-            segment.Map[bucket.GpuId] = (uint)(list.CommandCount - segment.FirstCommand);
+            segment.Map[bucket.GpuId] = (uint)list.CommandCount;
+            if (bucket.Own != null)
+                segment.OwnMaterials.Add((list.CommandCount, bucket.Own));
             Emit(list, bucket, bucket.Program, words, 0);
             words += bucket.Count;
         }
-        if (segment.Fades)
+        if (fades)
         {
             foreach (Bucket bucket in _orders[pass].Sorted)
             {
                 if (FadeProgram(bucket) < 0 || LeftToGBuffer(pass, bucket.Program, lit))
                     continue;
                 segment.Map[bucket.GpuId] |= 1u << 31;
-                segment.Map[_gpuIds + bucket.GpuId] = (uint)(list.CommandCount - segment.FirstCommand);
+                segment.Map[_gpuIds + bucket.GpuId] = (uint)list.CommandCount;
+                if (bucket.Own != null)
+                    segment.OwnMaterials.Add((list.CommandCount, bucket.Own));
                 Emit(list, bucket, (ushort)bucket.FadeProgram, words, 0);
                 words += bucket.Count;
             }
         }
         segment.Words = (uint)words;
-        segment.CommandCount = list.CommandCount - segment.FirstCommand;
+        segment.Version = _version;
     }
 
     /// <summary>
@@ -1862,6 +1931,7 @@ internal sealed class BucketSet
         bucket.Objects[bucket.Count] = index;
         Members(index).Add(new Membership(bucket, bucket.Count, bucket.Pass, (byte)level));
         bucket.Count++;
+        _version++;
     }
 
     private void RemoveObject(int index)
@@ -1904,6 +1974,7 @@ internal sealed class BucketSet
                 }
             }
             bucket.Count--;
+            _version++;
 
             if (bucket.Count == 0)
             {
