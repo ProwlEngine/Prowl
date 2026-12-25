@@ -683,19 +683,20 @@ internal sealed class CameraFrame : IDisposable
         {
             DrawList list = Lists[l];
             CommandBases[l] = commandBase;
-            int gpuFirst = list.Gpu?.FirstCommand ?? int.MaxValue, gpuEnd = list.Gpu is { } gpu ? gpu.FirstCommand + gpu.CommandCount : 0;
-            for (int i = 0; i < list.CommandCount; i++)
+            Span<IndirectDrawIndexedArguments> placedCommands = _commands.AsSpan(commandBase, list.CommandCount);
+            Span<DrawRecord> placedRecords = _records.AsSpan(commandBase, list.CommandCount);
+            list.Commands.AsSpan(0, list.CommandCount).CopyTo(placedCommands);
+            list.Records.AsSpan(0, list.CommandCount).CopyTo(placedRecords);
+            if (commandBase > 0)
             {
-                IndirectDrawIndexedArguments command = list.Commands[i];
-                DrawRecord record = list.Records[i];
-                command.FirstInstance += (uint)commandBase;
-                if (i >= gpuFirst && i < gpuEnd)
-                    record.FirstInstance += gpuBase;
-                else if ((record.Flags & DrawRecord.SharedObject) == 0)
-                    record.FirstInstance += (uint)instanceBase;
-                _commands[commandBase + i] = command;
-                _records[commandBase + i] = record;
+                foreach (ref IndirectDrawIndexedArguments command in placedCommands)
+                    command.FirstInstance += (uint)commandBase;
             }
+            int gpuFirst = list.Gpu?.FirstCommand ?? list.CommandCount, gpuCount = list.Gpu?.CommandCount ?? 0;
+            Shift(placedRecords[..gpuFirst], (uint)instanceBase);
+            foreach (ref DrawRecord record in placedRecords.Slice(gpuFirst, gpuCount))
+                record.FirstInstance += gpuBase;
+            Shift(placedRecords[(gpuFirst + gpuCount)..], (uint)instanceBase);
             Array.Copy(list.Instances, 0, _instances, instanceBase, list.InstanceCount);
             commandBase += list.CommandCount;
             instanceBase += list.InstanceCount;
@@ -717,6 +718,15 @@ internal sealed class CameraFrame : IDisposable
         }
         ViewBlocks.Write<ViewBlock>(uploader, blocks);
         PrepareCull(uploader);
+    }
+
+    private static void Shift(Span<DrawRecord> records, uint instances)
+    {
+        foreach (ref DrawRecord record in records)
+        {
+            if ((record.Flags & DrawRecord.SharedObject) == 0)
+                record.FirstInstance += instances;
+        }
     }
 
     // The lists a view culls by meshlet: its prepass and the opaque lists drawn over it, or a shadow view's casters when
