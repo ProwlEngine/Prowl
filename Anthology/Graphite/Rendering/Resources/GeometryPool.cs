@@ -239,11 +239,15 @@ internal sealed class GeometryPage(RangeAllocator vertexWords, RangeAllocator in
     public PersistentBuffer IndexBuffer { get; } = indexBuffer;
     public DeviceBuffer Vertices => VertexBuffer.Buffer!;
     public DeviceBuffer Indices => IndexBuffer.Buffer!;
+    public bool Empty => VertexWords.Used == 0 && IndexSpace.Used == 0;
+
+    /// <summary>Frames it has held nothing as the last page.</summary>
+    public int IdleFrames;
 }
 
 /// <summary>
 /// All geometry, in fixed size pages that are never grown or copied, so draws of different meshes in one page merge into
-/// one indirect call. Creation, data changes and disposal are queued from any thread and applied on the render thread,
+/// one indirect call. The last pages are given back once they have been empty for a while. Creation, data changes and disposal are queued from any thread and applied on the render thread,
 /// and freed ranges and ids wait until the GPU retires the frame that freed them. Chunk and mesh records live in two
 /// tables every pass can read.
 /// </summary>
@@ -254,6 +258,9 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
 
     /// <summary>Indices per page, 32 MB.</summary>
     public const uint DefaultPageIndices = 8u << 20;
+
+    /// <summary>Frames an empty last page is kept before its memory is given back.</summary>
+    public const int IdlePageFrames = 120;
 
     private const uint StreamAlignment = 4;
     private const uint MaxChunks = 1u << 26;
@@ -481,6 +488,14 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                 _freeIds.Push(_retiringIds[i].Id);
             _retiringIds.RemoveAt(i);
         }
+
+        // Only from the end, as placements hold their page's index
+        while (Pages.Count > 0 && Pages[^1] is { Empty: true } last && ++last.IdleFrames > IdlePageFrames)
+        {
+            last.VertexBuffer.Release(store);
+            last.IndexBuffer.Release(store);
+            Pages.RemoveAt(Pages.Count - 1);
+        }
     }
 
     // A mesh that draws another's vertices is placed again whenever that one is
@@ -598,6 +613,8 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
             page.VertexWords.TryAllocate(vertexWords, StreamAlignment, out vertices);
             page.IndexSpace.TryAllocate(indexCount, 1, out indices);
         }
+
+        Pages[pageIndex].IdleFrames = 0;
 
         if (!_chunkSpace.TryAllocate((uint)Math.Max(1, chunks.Length), 1, out RangeAllocation chunkRange))
             throw new InvalidOperationException("The chunk table is full.");
