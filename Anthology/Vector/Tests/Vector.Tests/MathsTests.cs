@@ -19,6 +19,16 @@ public class MathsTests
     }
 
     [Fact]
+    public void MatrixFromQuaternion_RotatesLikeTheQuaternion()
+    {
+        var rotation = Quaternion.AxisAngle(Float3.Normalize(new Float3(1f, 2f, 3f)), 0.7f);
+        var point = new Float3(1f, -2f, 0.5f);
+
+        TestUtil.AssertClose(rotation * point, Float3x3.FromQuaternion(rotation) * point);
+        TestUtil.AssertClose(rotation * point, (new Float4x4(rotation, Float3.Zero) * new Float4(point, 1f)).XYZ);
+    }
+
+    [Fact]
     public void SmoothDamp_GivesExpectedValues()
     {
         float currentVelocity = 0;
