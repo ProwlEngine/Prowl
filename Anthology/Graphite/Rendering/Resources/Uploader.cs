@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -16,6 +17,11 @@ internal sealed class Uploader : IDisposable
     public const uint MaxItemWords = 4096;
 
     private const uint MaxGroupsPerDispatch = 65535;
+
+    /// <summary>Recordings after which buffers far bigger than any of them needed are given back.</summary>
+    internal const int TrimFrames = 600;
+
+    private const uint MinWords = 1 << 16;
 
     private static readonly PropertyID s_items = "Items", s_source = "Source", s_destination = "Destination";
 
@@ -47,10 +53,13 @@ internal sealed class Uploader : IDisposable
     private readonly Stack<Destination> _spare = new();
     private readonly List<SlotBuffers> _slots = [];
     private readonly PropertySet _properties = new();
-    private uint[] _words = new uint[1 << 16];
+    private uint[] _words = new uint[MinWords];
     private uint _wordCount;
     private int _itemCount;
     private int _epoch;
+    private uint _peakWords;
+    private uint _wantedWords = uint.MaxValue;
+    private int _recorded;
 
     public Uploader(GraphicsDevice device, LazyCompute scatter)
     {
@@ -63,6 +72,18 @@ internal sealed class Uploader : IDisposable
 
     /// <summary>Words queued this frame.</summary>
     public uint QueuedWords => _wordCount;
+
+    /// <summary>Bytes held on the CPU and in every slot's upload buffers.</summary>
+    internal long HeldBytes
+    {
+        get
+        {
+            long bytes = _words.Length * 4L;
+            foreach (SlotBuffers slot in _slots)
+                bytes += (slot.Items?.SizeInBytes ?? 0) + (slot.Source?.SizeInBytes ?? 0);
+            return bytes;
+        }
+    }
 
     /// <summary>Queues words to land at a word offset of a buffer created with StructuredBufferReadWrite usage.</summary>
     public void Write(DeviceBuffer destination, uint destinationWord, ReadOnlySpan<uint> words)
@@ -129,6 +150,7 @@ internal sealed class Uploader : IDisposable
             return;
 
         SlotBuffers slot = Slot(task.RingSlot);
+        Trim(slot);
         EnsureCapacity(ref slot.Items, (uint)_itemCount * 4, "Upload items");
         EnsureCapacity(ref slot.Source, _wordCount, "Upload words");
 
@@ -204,6 +226,25 @@ internal sealed class Uploader : IDisposable
             slot.Source?.Dispose();
         }
         _slots.Clear();
+    }
+
+    // Buffers are kept at twice what the busiest of the last recordings took once they are far over it
+    private void Trim(SlotBuffers slot)
+    {
+        _peakWords = Math.Max(_peakWords, _wordCount);
+        if (++_recorded == TrimFrames)
+        {
+            _wantedWords = BitOperations.RoundUpToPowerOf2(Math.Max(_peakWords * 2, MinWords));
+            (_recorded, _peakWords) = (0, 0);
+            if (_words.Length / 4 >= _wantedWords)
+                Array.Resize(ref _words, (int)_wantedWords);
+        }
+
+        if (slot.Source is not { } source || source.SizeInBytes / 16 < Math.Max(_wantedWords, _wordCount))
+            return;
+        source.Dispose();
+        slot.Items?.Dispose();
+        (slot.Source, slot.Items) = (null, null);
     }
 
     private SlotBuffers Slot(uint ringSlot)
