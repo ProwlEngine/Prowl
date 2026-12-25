@@ -475,6 +475,50 @@ public class PhysicsTests : RuntimeTestBase
         Assert.True(scene.Physics.CheckSphere(new Float3(1.5f, 0, 0), 0.1f));
     }
 
+    // A cube turned 45 degrees and then stretched 4x along X, as a mesh with the same transform would be drawn.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Collider_RotatedUnderNonUniformScale_MatchesTheMesh(bool dynamic, bool onRotatedChild)
+    {
+        Scene scene = CreatePhysicsScene();
+        GameObject go = CreateGameObject("Scaled");
+        go.Transform.LocalScale = new Float3(4, 1, 1);
+        if (dynamic) go.AddComponent<Rigidbody3D>().AffectedByGravity = false;
+
+        GameObject child = CreateGameObject("Child");
+        child.SetParent(go, false);
+        BoxCollider box = child.AddComponent<BoxCollider>();
+        if (onRotatedChild) child.Transform.LocalRotation = Quaternion.FromEuler(new Float3(0, 0, 45));
+        else box.Rotation = new Float3(0, 0, 45);
+        scene.Add(go);
+
+        RigidBodyShape shape = Assert.Single(box.AttachedBody.Shapes);
+        Float3 size = (shape.WorldBoundingBox.Max - shape.WorldBoundingBox.Min).ToProwl();
+        Assert.Equal(4f * MathF.Sqrt(2f), size.X, 0.01f);
+        Assert.Equal(MathF.Sqrt(2f), size.Y, 0.01f);
+        Assert.Equal(1f, size.Z, 0.01f);
+    }
+
+    // Flattening a rotated child leaves none of its axes at zero, though the shape has no volume.
+    [Fact]
+    public void Collider_RotatedUnderAZeroScale_KeepsVolume()
+    {
+        Scene scene = CreatePhysicsScene();
+        GameObject parent = CreateGameObject("Parent");
+        parent.Transform.LocalScale = new Float3(1, 0, 1);
+        GameObject child = CreateGameObject("Child");
+        child.SetParent(parent, false);
+        child.Transform.LocalRotation = Quaternion.FromEuler(new Float3(20, 30, 45));
+        BoxCollider box = child.AddComponent<BoxCollider>();
+        scene.Add(parent);
+
+        var shape = Assert.IsType<TransformedShape>(Assert.Single(box.AttachedBody.Shapes), exactMatch: false);
+        Assert.True(MathF.Abs(shape.Transformation.Determinant()) > 1e-5f);
+    }
+
     [Fact]
     public void Rigidbody_MovePosition_TeleportsBody_AndShapeFollows()
     {

@@ -143,6 +143,26 @@ public class NavMeshCollectorTests : RuntimeTestBase
         Assert.True(posDiagonal ^ negDiagonal, $"Expected exactly one diagonal walkable (got +Z:{posDiagonal}, -Z:{negDiagonal}).");
     }
 
+    // Matches where physics puts the collider: turned first, then stretched along the object's X.
+    [Fact]
+    public void RotatedBoxCollider_UnderNonUniformScale_CollectsSkewed()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject go = CreateGameObject("Skewed");
+        go.Transform.LocalScale = new Float3(4, 1, 1);
+        go.AddComponent<BoxCollider>().Rotation = new Float3(0, 0, 45);
+        scene.Add(go);
+
+        List<NavMeshGeometrySource> sources = [];
+        NavMeshGeometryCollector.Collect(scene.Objects.Where(o => o.EnabledInHierarchy), NavMeshCollectGeometry.PhysicsColliders,
+            LayerMask.Everything, 0.25f, NavMeshAreas.Walkable, sources);
+
+        NavMeshGeometrySource source = Assert.Single(sources);
+        List<Float3> corners = source.Vertices.Select(v => Float4x4.TransformPoint(v, source.Transform)).ToList();
+        Assert.Equal(4f * 1.41421f, corners.Max(v => v.X) - corners.Min(v => v.X), 0.01f);
+        Assert.Equal(1.41421f, corners.Max(v => v.Y) - corners.Min(v => v.Y), 0.01f);
+    }
+
     /// <summary>An agent's own geometry, and geometry on its children, stay out of the bake.</summary>
     [Fact]
     public void Collect_SkipsAgentsAndTheirChildren()

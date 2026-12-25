@@ -207,8 +207,7 @@ public sealed class MeshCollider : Collider
         Mesh? m = SourceMesh();
         if (m.IsNotValid()) return;
 
-        Float4x4 matrix = Float4x4.CreateTRS(Transform.Position, Transform.Rotation * Quaternion.FromEuler(Rotation), Transform.LossyScale);
-        Debug.PushMatrix(matrix);
+        Debug.PushMatrix(GizmoMatrix);
 
         if (_convex) DrawConvexHullGizmo(m);
         else DrawMeshWireframeGizmo(m);
@@ -228,9 +227,9 @@ public sealed class MeshCollider : Collider
             if (i0 >= vertices.Length || i1 >= vertices.Length || i2 >= vertices.Length)
                 continue;
 
-            Float3 v0 = vertices[i0] + Center;
-            Float3 v1 = vertices[i1] + Center;
-            Float3 v2 = vertices[i2] + Center;
+            Float3 v0 = vertices[i0];
+            Float3 v1 = vertices[i1];
+            Float3 v2 = vertices[i2];
 
             Debug.DrawLine(v0, v1, Color.Green);
             Debug.DrawLine(v1, v2, Color.Green);
@@ -253,9 +252,9 @@ public sealed class MeshCollider : Collider
         foreach (JTriangle tri in _cachedHullTris)
         {
             // Hull vertices are CoM-centered; add Shift to convert back to mesh-local space.
-            Float3 a = new Float3(tri.V0.X + shift.X, tri.V0.Y + shift.Y, tri.V0.Z + shift.Z) + Center;
-            Float3 b = new Float3(tri.V1.X + shift.X, tri.V1.Y + shift.Y, tri.V1.Z + shift.Z) + Center;
-            Float3 c = new Float3(tri.V2.X + shift.X, tri.V2.Y + shift.Y, tri.V2.Z + shift.Z) + Center;
+            Float3 a = new Float3(tri.V0.X + shift.X, tri.V0.Y + shift.Y, tri.V0.Z + shift.Z);
+            Float3 b = new Float3(tri.V1.X + shift.X, tri.V1.Y + shift.Y, tri.V1.Z + shift.Z);
+            Float3 c = new Float3(tri.V2.X + shift.X, tri.V2.Y + shift.Y, tri.V2.Z + shift.Z);
 
             Debug.DrawLine(a, b, Color.Green);
             Debug.DrawLine(b, c, Color.Green);

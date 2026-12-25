@@ -25,18 +25,27 @@ public abstract class Collider : Component
         set { _center = value; Rebuild(); }
     }
 
-    /// <summary>Euler rotation of the shape relative to the GameObject, in degrees.</summary>
+    /// <summary>
+    /// Euler rotation of the shape relative to the GameObject, in degrees. It is applied before the GameObject's
+    /// scale, so a non-uniform scale skews a rotated shape just as it would skew a mesh.
+    /// </summary>
     public Float3 Rotation
     {
         get => _rotation;
         set { _rotation = value; Rebuild(); }
     }
 
-    protected Float4x4 GizmoMatrix =>
-        Float4x4.CreateTRS(
-            Float4x4.TransformPoint(_center, Float4x4.CreateTRS(Transform.Position, Transform.Rotation, Transform.LossyScale)),
-            Transform.Rotation * Quaternion.FromEuler(_rotation),
-            Transform.LossyScale);
+    /// <summary>Places the shape in world space, where physics has it.</summary>
+    protected Float4x4 GizmoMatrix
+    {
+        get
+        {
+            Rigidbody3D rb = FindOwningRigidbody();
+            return rb.IsValid()
+                ? Float4x4.CreateTRS(rb.Transform.Position, rb.Transform.Rotation, Float3.One) * ShapeToBody(rb)
+                : ShapeToBody(null);
+        }
+    }
 
     /// <summary>
     /// The Jitter2 rigidbody this collider is currently attached to.
@@ -248,24 +257,68 @@ public abstract class Collider : Component
     protected virtual RigidBodyShape[] CreateBakedShapes(Float4x4 transform) => null;
 
     /// <summary>
-    /// The collider's world-space scale, clamped away from zero so shapes stay non-degenerate.
+    /// Maps the collider's shape into the unscaled space of <paramref name="rb"/>, or into world space when there is none.
     /// </summary>
-    private Float3 CumulativeScale()
+    private Float4x4 ShapeToBody(Rigidbody3D rb)
     {
-        Float3 scale = Float3.One;
-        for (Transform current = Transform; current != null; current = current.Parent)
-            scale *= current.LocalScale;
+        Float4x4 objectToBody;
+        if (rb.IsValid())
+        {
+            // A Jitter body carries no scale, so the body's own goes into the shape. A skew from above the body is left
+            // out, as it would change with every turn of the body and a rigid shape can't.
+            objectToBody = Float4x4.Identity;
+            for (Transform t = Transform; t != null && t != rb.Transform; t = t.Parent)
+                objectToBody = Float4x4.CreateTRS(t.LocalPosition, t.LocalRotation, t.LocalScale) * objectToBody;
+            objectToBody = Float4x4.CreateScale(rb.Transform.LossyScale) * objectToBody;
+        }
+        else
+        {
+            objectToBody = Transform.LocalToWorldMatrix;
+        }
 
-        return new Float3(ClampScale(scale.X), ClampScale(scale.Y), ClampScale(scale.Z));
+        return objectToBody * Float4x4.CreateTRS(_center, Quaternion.FromEuler(_rotation), Float3.One);
     }
 
-    // Clamps magnitude rather than value, so a mirrored (negative) axis stays mirrored instead of
-    // flipping to a tiny positive one.
-    private static float ClampScale(float value)
+    /// <summary>
+    /// Keeps a zero scale from flattening a shape to no volume, which Jitter can't handle. Each axis is made to reach
+    /// a minimum distance out of the plane or line of the axes before it, and is left alone if it already does.
+    /// </summary>
+    private static Float4x4 EnsureVolume(Float4x4 matrix)
     {
-        const float MinScale = 1e-4f;
-        if (value <= -MinScale || value >= MinScale) return value;
-        return value < 0.0f ? -MinScale : MinScale;
+        Float3 x = matrix.C0.XYZ, y = matrix.C1.XYZ, z = matrix.C2.XYZ;
+
+        // The axis a flattened one stood on is lost, so it is recovered from the other two where they allow it.
+        Float3 dirX = Extend(ref x, x, Perpendicular(y, z));
+        Float3 dirY = Extend(ref y, y - dirX * Float3.Dot(y, dirX), Perpendicular(z, dirX));
+        Float3 dirZ = Float3.Cross(dirX, dirY);
+        Extend(ref z, dirZ * Float3.Dot(z, dirZ), dirZ);
+
+        return new Float4x4(new Float4(x, 0f), new Float4(y, 0f), new Float4(z, 0f), matrix.C3);
+    }
+
+    // Lengthens an axis until the part of it that is clear of the earlier axes reaches the minimum, and returns that
+    // part's direction. The sign is kept, so a mirrored axis stays mirrored.
+    private static Float3 Extend(ref Float3 axis, Float3 clear, Float3 fallback)
+    {
+        const float MinExtent = 1e-4f;
+        float length = Float3.Length(clear);
+        if (length >= MinExtent) return clear / length;
+
+        Float3 direction = Float3.Dot(clear, fallback) < 0f ? -fallback : fallback;
+        axis += direction * MinExtent - clear;
+        return direction;
+    }
+
+    // A unit vector perpendicular to b, and to a as well unless the two are parallel or either is zero.
+    private static Float3 Perpendicular(Float3 a, Float3 b)
+    {
+        Float3 unitA = Float3.Normalize(a), unitB = Float3.Normalize(b);
+        Float3 cross = Float3.Cross(unitA, unitB);
+        if (Float3.LengthSquared(cross) > 1e-6f) return Float3.Normalize(cross);
+
+        Float3 along = Float3.LengthSquared(unitB) > 0f ? unitB : unitA;
+        if (Float3.LengthSquared(along) == 0f) return Float3.UnitX;
+        return Float3.Normalize(Float3.Cross(along, Maths.Abs(along.X) < 0.9f ? Float3.UnitX : Float3.UnitY));
     }
 
     /// <summary>
@@ -280,30 +333,15 @@ public abstract class Collider : Component
 
     /// <summary>
     /// The collider's shapes in the space of <paramref name="rb"/>, or in world space for the static
-    /// rigidbody when there is none.
+    /// rigidbody when there is none. Colliders that bake the transform into their geometry take
+    /// precedence over the TransformedShape wrapper.
     /// </summary>
     private RigidBodyShape[] PlaceShapes(Rigidbody3D rb)
     {
-        Float3 cumulativeScale = CumulativeScale();
-        Float3 worldCenter = Transform.TransformPoint(_center);
-        Quaternion worldRotation = Transform.Rotation * Quaternion.FromEuler(_rotation);
-        if (rb.IsNotValid()) return BuildShapes(worldCenter, worldRotation, cumulativeScale);
+        Float4x4 matrix = EnsureVolume(ShapeToBody(rb));
+        if (rb.IsValid()) matrix.C3 -= new Float4(rb.AppliedCenterOfMass, 0f);
 
-        // A Jitter body carries no scale, so its shape offsets are plain world-space distances rotated
-        // into body space. InverseTransformPoint would also divide out the body's scale and pull the
-        // shape toward the origin.
-        Quaternion inverseBodyRotation = Quaternion.Inverse(rb.Transform.Rotation);
-        Float3 rbLocalCenter = inverseBodyRotation * (worldCenter - rb.Transform.Position) - rb.AppliedCenterOfMass;
-        return BuildShapes(rbLocalCenter, inverseBodyRotation * worldRotation, cumulativeScale);
-    }
-
-    /// <summary>
-    /// Places the collider's shapes at the given pose and scale, letting colliders that bake the
-    /// transform into their geometry take precedence over the TransformedShape wrapper.
-    /// </summary>
-    private RigidBodyShape[] BuildShapes(Float3 translation, Quaternion rotation, Float3 scale)
-    {
-        RigidBodyShape[] baked = CreateBakedShapes(Float4x4.CreateTRS(translation, rotation, scale));
+        RigidBodyShape[] baked = CreateBakedShapes(matrix);
         if (baked != null)
             return baked;
 
@@ -311,15 +349,14 @@ public abstract class Collider : Component
         if (shapes == null)
             return null;
 
-        if (translation.Equals(Float3.Zero) && scale.Equals(Float3.One) && rotation == Quaternion.Identity)
+        if (matrix == Float4x4.Identity)
             return shapes;
 
-        Float4x4 linear = Float4x4.CreateTRS(Float3.Zero, rotation, scale);
-        JVector jTranslation = translation.ToJitter();
+        JVector jTranslation = matrix.C3.XYZ.ToJitter();
         var jLinear = new JMatrix(
-            linear[0, 0], linear[0, 1], linear[0, 2],
-            linear[1, 0], linear[1, 1], linear[1, 2],
-            linear[2, 0], linear[2, 1], linear[2, 2]);
+            matrix[0, 0], matrix[0, 1], matrix[0, 2],
+            matrix[1, 0], matrix[1, 1], matrix[1, 2],
+            matrix[2, 0], matrix[2, 1], matrix[2, 2]);
 
         var transformedShapes = new RigidBodyShape[shapes.Length];
         for (int i = 0; i < shapes.Length; i++)
