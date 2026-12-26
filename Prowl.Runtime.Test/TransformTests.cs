@@ -154,6 +154,33 @@ public class TransformTests : RuntimeTestBase
     }
 
     [Fact]
+    public void WorldStretch_WithPositionAndRotation_RebuildsTheWorldMatrix()
+    {
+        Transform parent = NewTransform("Parent");
+        parent.LocalRotation = Quaternion.FromEuler(new Float3(10, 20, 30));
+        parent.LocalScale = new Float3(4, 1, -2);
+        Transform child = NewTransform("Child");
+        child.Parent = parent;
+        child.SetLocalTransform(new Float3(1, 2, 3), Quaternion.FromEuler(new Float3(40, 50, 60)), new Float3(1, 3, 2));
+
+        var point = new Float3(0.5f, -1f, 2f);
+        AssertVec(child.TransformPoint(point), child.Position + child.Rotation * (child.WorldStretch * point), 3);
+    }
+
+    [Fact]
+    public void WorldStretch_UnderUniformParents_IsExactlyTheLossyScale()
+    {
+        Transform parent = NewTransform("Parent");
+        parent.LocalRotation = Quaternion.FromEuler(new Float3(10, 20, 30));
+        parent.LocalScale = new Float3(3, 3, 3);
+        Transform child = NewTransform("Child");
+        child.Parent = parent;
+        child.SetLocalTransform(Float3.Zero, Quaternion.FromEuler(new Float3(40, 50, 60)), new Float3(1, 2, 0.1f));
+
+        Assert.Equal(Float3x3.Scale(child.LossyScale), child.WorldStretch);
+    }
+
+    [Fact]
     public void SetWorldPositionOnChild_PreservedOnReadback()
     {
         Transform parent = NewTransform("Parent");

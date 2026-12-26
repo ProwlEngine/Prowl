@@ -53,7 +53,11 @@ public sealed class BoxCollider : Collider
         Size = box.Max - box.Min;
     }
 
-    public override RigidBodyShape[] CreateShapes() => [new BoxShape(Maths.Max(_size.X, 0.01f), Maths.Max(_size.Y, 0.01f), Maths.Max(_size.Z, 0.01f))];
+    public override RigidBodyShape[] CreateShapes()
+    {
+        Float3 min = MinLocalSize();
+        return [new BoxShape(Maths.Max(_size.X, min.X), Maths.Max(_size.Y, min.Y), Maths.Max(_size.Z, min.Z))];
+    }
 
     public override void DrawGizmosSelected()
     {

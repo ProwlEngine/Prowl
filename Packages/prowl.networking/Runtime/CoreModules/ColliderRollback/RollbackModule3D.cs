@@ -445,14 +445,12 @@ namespace Prowl.Networking.Modules
 
         static Float3 ToHistoricalLocalPoint(Collider3DState state, Quaternion invRotation, Float3 point)
         {
-            var p = invRotation * (point - state.position);
-            return new Float3(p.X / state.scale.X, p.Y / state.scale.Y, p.Z / state.scale.Z);
+            return state.stretch.Invert() * (invRotation * (point - state.position));
         }
 
         static Float3 ToHistoricalLocalVector(Collider3DState state, Quaternion invRotation, Float3 vector)
         {
-            var v = invRotation * vector;
-            return new Float3(v.X / state.scale.X, v.Y / state.scale.Y, v.Z / state.scale.Z);
+            return state.stretch.Invert() * (invRotation * vector);
         }
 
         private static void TransformPos(Float3 origin, Collider3DState state, Transform trs, out Float3 transformedOrigin)
@@ -482,8 +480,8 @@ namespace Prowl.Networking.Modules
         {
             var localPoint = trs.InverseTransformPoint(point);
             var localNormal = trs.InverseTransformVector(normal);
-            point = state.position + state.rotation * (localPoint * state.scale);
-            normal = Float3.Normalize(state.rotation * (localNormal * state.scale));
+            point = state.position + state.rotation * (state.stretch * localPoint);
+            normal = Float3.Normalize(state.rotation * (state.stretch * localNormal));
         }
     }
 }
