@@ -33,6 +33,38 @@ public sealed class AudioClip : Asset, ISerializable
     private int _channels;
     private int _sampleRate;
     private ulong _frameCount;
+    private float _playbackGain = 1.0f;
+
+    /// <summary>
+    /// Linear playback gain applied when this clip plays. 1 plays the clip as authored, below 1
+    /// attenuates, and above 1 amplifies. Set by the importer when loudness normalization is enabled.
+    /// </summary>
+    public float PlaybackGain
+    {
+        get { EnsureLoaded(); return _playbackGain; }
+        set
+        {
+            EnsureLoaded();
+            _playbackGain = SanitizePlaybackGain(value);
+        }
+    }
+
+    private static float SanitizePlaybackGain(float value)
+        => float.IsFinite(value) && value >= 0.0f ? value : 1.0f;
+
+    private static float ReadPlaybackGain(EchoObject? value)
+    {
+        if (value == null)
+        {
+            return 1.0f;
+        }
+
+        return value.TagType is EchoType.Float or EchoType.Double or EchoType.Byte or EchoType.SByte
+            or EchoType.Short or EchoType.UShort or EchoType.Int or EchoType.UInt
+            or EchoType.Long or EchoType.ULong or EchoType.Decimal
+            ? SanitizePlaybackGain(value.FloatValue)
+            : 1.0f;
+    }
 
     /// <summary>
     /// If the constructor with 'string filePath' overloaded is used this will contain the file path, or string.Empty otherwise.
@@ -603,6 +635,11 @@ public sealed class AudioClip : Asset, ISerializable
             compound.Add("FrameCount", new EchoObject((long)_frameCount));
         }
 
+        if (_playbackGain != 1.0f)
+        {
+            compound.Add("PlaybackGain", new EchoObject(_playbackGain));
+        }
+
         // Check if this is a file-based clip
         bool isFileBased = !string.IsNullOrEmpty(_filePath);
         compound.Add("IsFileBased", new EchoObject(isFileBased));
@@ -681,6 +718,7 @@ public sealed class AudioClip : Asset, ISerializable
 
             if (audioData == null || audioData.Length == 0)
             {
+                _playbackGain = 1.0f;
                 ReleaseHandle();
                 return;
             }
@@ -704,5 +742,7 @@ public sealed class AudioClip : Asset, ISerializable
             _frameCount = (ulong)(value.Get("FrameCount")?.LongValue ?? 0);
             _infoLoaded = true;
         }
+
+        _playbackGain = ReadPlaybackGain(value.Get("PlaybackGain"));
     }
 }

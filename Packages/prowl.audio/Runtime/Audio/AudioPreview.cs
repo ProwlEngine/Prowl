@@ -226,6 +226,7 @@ public static class AudioPreview
 
         MiniAudioExNative.ma_ex_audio_source_stop(s_source);
         MiniAudioExNative.ma_ex_audio_source_set_loop(s_source, 0);
+        MiniAudioExNative.ma_ex_audio_source_set_volume(s_source, clip.PlaybackGain);
 
         // Held for as long as the voice can read it, because auditioning a clip and then reimporting
         // it is an ordinary thing to do and disposing the clip frees the buffer the decoder is on.

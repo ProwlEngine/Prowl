@@ -3,6 +3,7 @@
 
 using System;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 
 using Prowl.Echo;
 using Prowl.Editor.GUI;
@@ -89,6 +90,23 @@ public class AudioClipAssetEditor : ImportSettingsEditor
         if (Bool(settings, AudioImportKeys.ForceMono) || Int(settings, AudioImportKeys.SampleRateOverride) > 0)
             EditorGUI.Note(paper, $"{id}_convnote", "Mono and resampled clips are always stored as 16-bit PCM.");
 
+        AudioLoudnessNormalization loudnessMode = AudioImporter.ReadLoudnessMode(settings);
+        EditorGUI.EnumRow(paper, $"{id}_norm", "Normalize Loudness", loudnessMode,
+            v => settings[AudioImportKeys.NormalizeLoudness] = new EchoObject((int)v),
+            tooltip: "Measure integrated loudness (ITU-R BS.1770) on import and store a non-destructive playback gain without re-encoding the clip. Gains stop at -1 dBFS peak.");
+
+        if (loudnessMode == AudioLoudnessNormalization.Custom)
+        {
+            float targetLufs = AudioImporter.SanitizeTargetLufs(
+                AudioImporter.ReadFloat(settings, AudioImportKeys.TargetLufs, AudioLoudness.DefaultTargetLufs));
+            EditorGUI.Row(paper, $"{id}_lufs", "Target Loudness (LUFS)", () =>
+                Origami.Slider(paper, $"{id}_lufs_v", targetLufs,
+                    v => settings[AudioImportKeys.TargetLufs] = new EchoObject(MathF.Round(v, 1)),
+                    AudioLoudness.MinTargetLufs, AudioLoudness.MaxTargetLufs)
+                    .Format("0.0").Step(0.1f).ValueWidth(78f).Show(),
+                tooltip: "Target integrated loudness in LUFS. Gains stop at -1 dBFS peak to prevent clipping.");
+        }
+
         DrawApplyRevertBar(paper, id, entry, asset);
     }
 
@@ -145,6 +163,8 @@ public class AudioClipAssetEditor : ImportSettingsEditor
     // Space between the card's edge and the waveform, which clicks to seek are measured inside of.
     private const float WaveformInset = 6.0f;
 
+    private sealed record LoudnessStats(string Loudness, string LoudnessTooltip, string GainChip, string GainTooltip);
+
     // Everything the inspector shows about one clip. The type is private, so its members are not
     // public API and carry plain comments rather than XML docs.
     private sealed class ClipView
@@ -162,6 +182,11 @@ public class AudioClipAssetEditor : ImportSettingsEditor
 
         // The text of the stat chips, worked out once so drawing them allocates nothing.
         public readonly string Layout = "", Rate = "", Duration = "", Encoding = "", Stored = "";
+
+        // Filled in on a background thread so selecting a long music clip does not add BS.1770
+        // filtering to the UI thread; published as one immutable snapshot.
+        private volatile LoudnessStats? _loudness;
+        public LoudnessStats? Loudness => _loudness;
 
         // The clip this view shows, and its length in seconds.
         public readonly AudioClip Clip;
@@ -247,6 +272,19 @@ public class AudioClipAssetEditor : ImportSettingsEditor
             Encoding = AudioEncoding.DescribeEncoding(clip);
             Stored = EditorUtils.FormatFileSize((long)clip.DataSize);
 
+            float playbackGain = clip.PlaybackGain;
+            int sampleRate = clip.SampleRate;
+            if (playbackGain == 0.0f)
+            {
+                _loudness = new LoudnessStats("Muted", "Playback gain is 0.", "-\u221e dB", "Non-destructive playback gain is set to silence.");
+            }
+            else
+            {
+                // samples is freshly decoded by GetSampleData and read-only in both the background pass
+                // and the envelope loop below, so running them concurrently is safe.
+                _ = Task.Run(() => _loudness = BuildLoudnessStats(samples, channels, sampleRate, playbackGain));
+            }
+
             for (int lane = 0; lane < Lanes; lane++)
             {
                 // A stereo lane reads its own channel; a single lane takes in every channel.
@@ -265,7 +303,9 @@ public class AudioClipAssetEditor : ImportSettingsEditor
                     {
                         for (int channel = firstChannel; channel < firstChannel + channelCount; channel++)
                         {
-                            float sample = samples[frame * channels + channel];
+                            float sample = samples[frame * channels + channel] * playbackGain;
+                            if (!float.IsFinite(sample))
+                                sample = 0.0f;
                             lo = Math.Min(lo, sample);
                             hi = Math.Max(hi, sample);
                             sumSquares += sample * sample;
@@ -280,6 +320,35 @@ public class AudioClipAssetEditor : ImportSettingsEditor
                 }
             }
         }
+    }
+
+    private static LoudnessStats? BuildLoudnessStats(float[] samples, int channels, int sampleRate, float playbackGain)
+    {
+        float rawLufs = AudioLoudness.MeasureIntegratedLufs(samples, channels, sampleRate);
+        if (!float.IsFinite(rawLufs))
+        {
+            return null;
+        }
+
+        string monoNote = channels == 1 ? " Mono is measured as dual-mono to match stereo playback." : "";
+        float gainDb = 20.0f * MathF.Log10(playbackGain);
+        float effectiveLufs = rawLufs + gainDb;
+        string loudness = $"{effectiveLufs:F1} LUFS";
+
+        if (playbackGain == 1.0f)
+        {
+            return new LoudnessStats(loudness, $"Integrated loudness (ITU-R BS.1770) of the imported clip.{monoNote}", "", "");
+        }
+
+        float rawPeak = AudioLoudness.MeasureSamplePeak(samples);
+        bool peakLimited = rawPeak > 0.0f
+            && MathF.Abs(20.0f * MathF.Log10(rawPeak * playbackGain) - AudioLoudness.DefaultPeakCeilingDbfs) <= 0.01f;
+        string gainChip = peakLimited ? $"{gainDb:+0.0;-0.0;0.0} dB (peak cap)" : $"{gainDb:+0.0;-0.0;0.0} dB";
+        string loudnessTooltip = $"Effective integrated loudness: {effectiveLufs:F1} LUFS (source {rawLufs:F1} LUFS, playback gain {gainDb:+0.0;-0.0;0.0} dB).{monoNote}";
+        string gainTooltip = peakLimited
+            ? "Playback gain applied from loudness normalization, capped to keep sample peaks at or below -1 dBFS."
+            : "Non-destructive playback gain applied from loudness normalization.";
+        return new LoudnessStats(loudness, loudnessTooltip, gainChip, gainTooltip);
     }
 
     /// <summary>The waveform card, drawn on the canvas in one pass.</summary>
@@ -564,11 +633,13 @@ public class AudioClipAssetEditor : ImportSettingsEditor
         canvas.Stroke();
     }
 
-    /// <summary>The chip strip with the clip's format, length and stored size.</summary>
+    /// <summary>The chip strip with the clip's format, length, stored size, and loudness.</summary>
     private static void DrawStats(Paper paper, string id, OrigamiMetrics m, Scribe.FontFile font, ClipView view)
     {
+        LoudnessStats? loudness = view.Loudness;
+
         using (paper.Row($"{id}_stats").Height(UnitValue.Auto)
-            .Margin(m.PaddingLarge, m.PaddingLarge, 0, m.SpacingLarge).Gap(m.SpacingMedium).Enter())
+            .Margin(m.PaddingLarge, m.PaddingLarge, 0, loudness != null ? m.Spacing : m.SpacingLarge).Gap(m.SpacingMedium).Enter())
         {
             EditorGUI.StatChip(paper, $"{id}_st_layout", view.Layout, font,
                 "The number of channels in the imported clip.");
@@ -581,6 +652,20 @@ public class AudioClipAssetEditor : ImportSettingsEditor
             EditorGUI.StatChip(paper, $"{id}_st_size", view.Stored, font,
                 "The size of the imported audio data. This varies depending on the channel count, duration, sample rate and encoding.");
             paper.Box($"{id}_st_pad").Height(1).IsNotInteractable();
+        }
+
+        if (loudness != null)
+        {
+            using (paper.Row($"{id}_loudness_stats").Height(UnitValue.Auto)
+                .Margin(m.PaddingLarge, m.PaddingLarge, 0, m.SpacingLarge).Gap(m.SpacingMedium).Enter())
+            {
+                EditorGUI.StatChip(paper, $"{id}_st_lufs", loudness.Loudness, font, loudness.LoudnessTooltip);
+                if (loudness.GainChip.Length > 0)
+                {
+                    EditorGUI.StatChip(paper, $"{id}_st_gain", loudness.GainChip, font, loudness.GainTooltip);
+                }
+                paper.Box($"{id}_st_lufs_pad").Height(1).IsNotInteractable();
+            }
         }
     }
 
