@@ -469,6 +469,7 @@
   "build.platform": "平台",
   "build.configuration": "配置",
   "build.output_dir": "输出目录",
+  "build.output_name": "输出名称",
   "build.asset_packaging": "资产打包",
   "build.asset_export": "资产导出",
   "build.max_pak_size": "最大 Pak 大小 (MB)",

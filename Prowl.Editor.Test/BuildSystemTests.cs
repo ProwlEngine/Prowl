@@ -842,6 +842,53 @@ public class BuildSystemTests : IDisposable
         Assert.All(desktop, t => Assert.Equal("desktop", t.Family));
     }
 
+    [Fact]
+    public void BuildSettings_OutputName_DefaultsToProductNameAndResets()
+    {
+        var settings = new BuildSettings();
+        Assert.Equal("$(ProductName)", settings.OutputName);
+
+        settings.OutputName = "CustomName";
+        settings.ResetToDefaults();
+        Assert.Equal("$(ProductName)", settings.OutputName);
+    }
+
+    [Theory]
+    [InlineData("$(ProductName)", BuildConfiguration.Release, "Starfighter")]
+    [InlineData("$(CompanyName)_$(ProductName)_$(Version)_$(ProjectName)_$(Configuration)", BuildConfiguration.Release, "Acme_Starfighter_1.2.3_SpaceProj_Release")]
+    [InlineData("$(companyname)-$(PRODUCTNAME)-v$(VeRsIoN) ($(projectName)) [$(configuration)]", BuildConfiguration.Debug, "Acme-Starfighter-v1.2.3 (SpaceProj) [Debug]")]
+    [InlineData("CustomRunner.exe", BuildConfiguration.Release, "CustomRunner")]
+    [InlineData("$(ProductName).EXE", BuildConfiguration.Release, "Starfighter")]
+    [InlineData("", BuildConfiguration.Release, "Starfighter")]
+    [InlineData("   ", BuildConfiguration.Release, "Starfighter")]
+    [InlineData("Game: Part 1/2?", BuildConfiguration.Release, "Game_ Part 1_2_")]
+    public void BuildSettings_ResolveOutputName_ExpandsCaseInvariantHooksAndSanitizes(string template, BuildConfiguration config, string expected)
+    {
+        var general = new GeneralSettings
+        {
+            CompanyName = "Acme",
+            ProductName = "Starfighter",
+            Version = "1.2.3",
+        };
+        var settings = new BuildSettings { Config = config, OutputName = template };
+
+        Assert.Equal(expected, settings.ResolveOutputName("SpaceProj", general));
+    }
+
+    [Fact]
+    public void BuildSettings_ResolveOutputName_FallsBackToProjectNameWhenEmpty()
+    {
+        var general = new GeneralSettings
+        {
+            CompanyName = "",
+            ProductName = "",
+            Version = "",
+        };
+        var settings = new BuildSettings();
+
+        Assert.Equal("SpaceProj", settings.ResolveOutputName("SpaceProj", general));
+    }
+
     private sealed class PrivateConsoleProvider : IBuildTargetProvider
     {
         public IEnumerable<PlatformTarget> GetTargets()
