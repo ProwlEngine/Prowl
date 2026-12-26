@@ -8,22 +8,22 @@ namespace Prowl.Aperture.Processing;
 /// <summary>
 /// Fills the colour of fully transparent pixels from their visible neighbours, a ring further each pass, so filtering
 /// and compression across an edge do not pull in whatever colour the invisible pixels held. Pixels still unfilled
-/// after <see cref="MaxPasses"/> take the average colour of every visible pixel. Alpha is untouched. The image needs
-/// straight alpha, since premultiplied transparent pixels are black by definition; convert it with an
-/// <see cref="ConvertAlphaModeOperation"/> first.
+/// after <see cref="MaxPasses"/> take the average colour of every visible pixel. Alpha is untouched. Store the result
+/// with straight alpha, since premultiplying turns transparent pixels black again.
 /// </summary>
 public sealed record DilateTransparentOperation : ImageOperation, ITransferOperation
 {
     /// <summary>How many rings to fill from the visible pixels before falling back to the average.</summary>
     public int MaxPasses { get; init; } = 16;
 
-    /// <summary>The same size and meaning; needs straight alpha.</summary>
+    /// <summary>Premultiplied transparent pixels have no colour to fill.</summary>
+    internal override WorkingSurfaceInfo GetInputInfo(WorkingSurfaceInfo input) => input.WithStraightAlpha();
+
+    /// <summary>The same size and meaning; needs a known alpha mode.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(MaxPasses);
         input.RequireAlpha("Dilating transparent pixels");
-        if (input.Alpha != AlphaMode.Straight)
-            throw new InvalidOperationException("Dilating transparent pixels needs straight alpha. Convert it with a ConvertAlphaModeOperation first.");
         return input;
     }
 

@@ -49,9 +49,7 @@ public static class TextureEncoder
     /// <param name="format">The block compressed layout to encode to.</param>
     /// <returns>The working layout, or <see cref="PixelFormat.Unknown"/> where <paramref name="format"/> cannot be encoded.</returns>
     public static PixelFormat GetSourceFormat(TextureFormat format) =>
-        !CanEncode(format) ? PixelFormat.Unknown
-        : format is TextureFormat.Bc6hUf16 or TextureFormat.Bc6hSf16 ? PixelFormat.RgbF16
-        : PixelFormat.Rgba8;
+        !CanEncode(format) ? PixelFormat.Unknown : (format is TextureFormat.Bc6hUf16 or TextureFormat.Bc6hSf16 ? PixelFormat.RgbF16 : PixelFormat.Rgba8);
 
     /// <summary>Pixels a block of <paramref name="format"/> covers, and the bytes it takes.</summary>
     /// <param name="format">The layout to describe.</param>

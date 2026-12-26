@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Runtime.InteropServices;
 
 using GFilter = Prowl.Graphite.FilterMode;
 using GPixelFormat = Prowl.Graphite.PixelFormat;
@@ -14,7 +15,7 @@ namespace Prowl.Runtime;
 /// A texture's texel format, a subset of Graphite's pixel formats. The numbers are stored in assets, so they never
 /// change. Float formats hold floats of that many bits, plain ones normalized unsigned values. BC and ASTC formats
 /// hold compressed blocks the GPU samples directly: BC1 is RGB with cutout alpha, BC3 RGBA, BC4 red, BC5 red and
-/// green, BC7 is full RGBA and ASTC RGBA at the block size its name gives.
+/// green, BC6H RGB in unsigned half floats, BC7 is full RGBA and ASTC RGBA at the block size its name gives.
 /// </summary>
 public enum TextureFormat : byte
 {
@@ -45,6 +46,7 @@ public enum TextureFormat : byte
     BC3 = 24,
     BC4 = 25,
     BC5 = 26,
+    [InspectorName("BC6H")] BC6H = 34,
     BC7 = 33,
     [InspectorName("ASTC 4x4")] ASTC4x4 = 27,
     [InspectorName("ASTC 5x5")] ASTC5x5 = 28,
@@ -97,6 +99,7 @@ public static class GraphicsFormats
         TextureFormat.BC3 => srgb ? GPixelFormat.BC3_UNorm_SRgb : GPixelFormat.BC3_UNorm,
         TextureFormat.BC4 => GPixelFormat.BC4_UNorm,
         TextureFormat.BC5 => GPixelFormat.BC5_UNorm,
+        TextureFormat.BC6H => GPixelFormat.BC6H_UFloat,
         TextureFormat.BC7 => srgb ? GPixelFormat.BC7_UNorm_SRgb : GPixelFormat.BC7_UNorm,
         TextureFormat.ASTC4x4 => srgb ? GPixelFormat.ASTC_4x4_UNorm_SRgb : GPixelFormat.ASTC_4x4_UNorm,
         TextureFormat.ASTC5x5 => srgb ? GPixelFormat.ASTC_5x5_UNorm_SRgb : GPixelFormat.ASTC_5x5_UNorm,
@@ -136,15 +139,17 @@ public static class GraphicsFormats
         or >= TextureFormat.ASTC4x4 and <= TextureFormat.ASTC12x12;
 
     /// <summary>Whether the format holds compressed blocks rather than single texels.</summary>
-    public static bool IsCompressed(TextureFormat format) => format is >= TextureFormat.BC1 and <= TextureFormat.ASTC12x12 or TextureFormat.BC7;
+    public static bool IsCompressed(TextureFormat format) => format is >= TextureFormat.BC1 and <= TextureFormat.ASTC12x12 or TextureFormat.BC6H or TextureFormat.BC7;
 
-    /// <summary>The Aperture layout a compressed format encodes and decodes through.</summary>
-    public static Aperture.TextureFormat ToAperture(TextureFormat format, bool srgb = false) => format switch
+    /// <summary>Converts the <see cref="TextureFormat"/> to the equivalent Aperture <see cref="Aperture.TextureFormat"/>, or
+    /// throws if the input format is not a compressed format.</summary>
+    public static Aperture.TextureFormat ToApertureTextureFormat(TextureFormat format, bool srgb = false) => format switch
     {
         TextureFormat.BC1 => srgb ? Aperture.TextureFormat.Bc1UnormSrgb : Aperture.TextureFormat.Bc1Unorm,
         TextureFormat.BC3 => srgb ? Aperture.TextureFormat.Bc3UnormSrgb : Aperture.TextureFormat.Bc3Unorm,
         TextureFormat.BC4 => Aperture.TextureFormat.Bc4Unorm,
         TextureFormat.BC5 => Aperture.TextureFormat.Bc5Unorm,
+        TextureFormat.BC6H => Aperture.TextureFormat.Bc6hUf16,
         TextureFormat.BC7 => srgb ? Aperture.TextureFormat.Bc7UnormSrgb : Aperture.TextureFormat.Bc7Unorm,
         TextureFormat.ASTC4x4 => srgb ? Aperture.TextureFormat.Astc4x4UnormSrgb : Aperture.TextureFormat.Astc4x4Unorm,
         TextureFormat.ASTC5x5 => srgb ? Aperture.TextureFormat.Astc5x5UnormSrgb : Aperture.TextureFormat.Astc5x5Unorm,
@@ -154,6 +159,68 @@ public static class GraphicsFormats
         TextureFormat.ASTC12x12 => srgb ? Aperture.TextureFormat.Astc12x12UnormSrgb : Aperture.TextureFormat.Astc12x12Unorm,
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, "Not a compressed format."),
     };
+
+    /// <summary>
+    /// Converts the <see cref="TextureFormat"/> to the equivalent Aperture <see cref="Aperture.PixelFormat"/>, or
+    /// returns <see cref="Aperture.PixelFormat.Unknown"/> if there is no exact equivalent.
+    /// </summary>
+    public static Aperture.PixelFormat ToAperturePixelFormat(TextureFormat format) => format switch
+    {
+        TextureFormat.RGBA8 => Aperture.PixelFormat.Rgba8,
+        TextureFormat.R8 => Aperture.PixelFormat.L8,
+        TextureFormat.R16 => Aperture.PixelFormat.L16,
+        TextureFormat.RGBA16 => Aperture.PixelFormat.Rgba16,
+        TextureFormat.RGBA16Float => Aperture.PixelFormat.RgbaF16,
+        TextureFormat.R32Float => Aperture.PixelFormat.LF32,
+        TextureFormat.RGBA32Float => Aperture.PixelFormat.RgbaF32,
+        _ => Aperture.PixelFormat.Unknown,
+    };
+
+    /// <summary>
+    /// The pixel format an image is held in on its way in or out of a texture of the given format: the texture's own
+    /// layout, or for a compressed format RGBA8, or half floats for BC6H. <see cref="Aperture.PixelFormat.Unknown"/> when
+    /// images cannot be stored as it.
+    /// </summary>
+    internal static Aperture.PixelFormat GetDecompressedPixelFormat(TextureFormat format)
+        => IsCompressed(format) ? Aperture.TextureEncoder.GetSourceFormat(ToApertureTextureFormat(format)) : ToAperturePixelFormat(format);
+
+    /// <summary>
+    /// The largest value an image keeps when stored as <paramref name="format"/>. 32 bit floats hold data such as
+    /// heights and candela, so only values too large to be real are cut; anything else is cut to what a half float holds.
+    /// </summary>
+    internal static float MaxMagnitude(TextureFormat format)
+        => format is TextureFormat.R32Float or TextureFormat.RGBA32Float ? 1e9f : (float)Half.MaxValue;
+
+    /// <summary>The half float format that stands in for a 16 bit normalized one on a GPU without it, or null for any other format.</summary>
+    internal static TextureFormat? HalfFloatFor(TextureFormat format) => format switch
+    {
+        TextureFormat.R16 => TextureFormat.R16Float,
+        TextureFormat.RG16 => TextureFormat.RG16Float,
+        TextureFormat.RGBA16 => TextureFormat.RGBA16Float,
+        _ => null,
+    };
+
+    /// <summary>16 bit normalized channels as half floats from 0 to 1.</summary>
+    internal static byte[] UNorm16ToHalf(ReadOnlySpan<byte> data)
+    {
+        ReadOnlySpan<ushort> from = MemoryMarshal.Cast<byte, ushort>(data);
+        byte[] result = new byte[from.Length * 2];
+        Span<Half> to = MemoryMarshal.Cast<byte, Half>(result.AsSpan());
+        for (int i = 0; i < from.Length; i++)
+            to[i] = (Half)(from[i] / 65535f);
+        return result;
+    }
+
+    /// <summary>Half floats as 16 bit normalized channels, clamped to 0 to 1.</summary>
+    internal static byte[] HalfToUNorm16(ReadOnlySpan<byte> data)
+    {
+        ReadOnlySpan<Half> from = MemoryMarshal.Cast<byte, Half>(data);
+        byte[] result = new byte[from.Length * 2];
+        Span<ushort> to = MemoryMarshal.Cast<byte, ushort>(result.AsSpan());
+        for (int i = 0; i < from.Length; i++)
+            to[i] = (ushort)((Math.Clamp((float)from[i], 0f, 1f) * 65535f) + 0.5f);
+        return result;
+    }
 
     /// <summary>Bytes a tightly packed area of the format takes, edge blocks counted whole.</summary>
     public static long DataSize(TextureFormat format, uint width, uint height, uint depth = 1)

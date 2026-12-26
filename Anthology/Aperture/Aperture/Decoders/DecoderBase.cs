@@ -103,7 +103,7 @@ public abstract class DecoderBase : IImageDecoder
         // what the caller asked for.
         if (image is not null)
             image = WithPixelMeaning(image,
-                                     options.ColorSpace == ColorSpace.Unspecified ? info.ColorSpace : options.ColorSpace,
+                                     options.ColorSpace != ColorSpace.Unspecified ? options.ColorSpace : (info.ColorSpace != ColorSpace.Unspecified ? info.ColorSpace : options.FallbackColorSpace),
                                      options.Alpha == AlphaMode.Unspecified ? info.Alpha : options.Alpha,
                                      options.TargetAlpha,
                                      options.RowOrder);

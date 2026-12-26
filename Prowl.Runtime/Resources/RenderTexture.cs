@@ -126,7 +126,8 @@ public sealed class RenderTexture : Asset, ISerializable
             _internalTextures[i] = new Texture2D((uint)_width, (uint)_height, _textureFormats[i], srgb: _srgb, randomWrite: _enableRandomWrite)
             {
                 Name = Name,
-                IsPremultiplied = true
+                IsPremultiplied = true,
+                IsRenderTarget = true,
             };
             _internalTextures[i].SetWrap(WrapMode.Clamp);
             colors[i] = _internalTextures[i].GpuTexture!;

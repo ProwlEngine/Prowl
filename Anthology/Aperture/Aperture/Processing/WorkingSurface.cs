@@ -49,7 +49,7 @@ internal sealed class WorkingSurface : IDisposable
     /// <summary>Every pixel, four floats each, rows packed.</summary>
     public Span<float> Pixels => _buffer.AsSpan(0, Length);
 
-    /// <summary>One row of pixels.</summary>
+    /// <summary>One row of pixels, counted in the source's row order.</summary>
     public Span<float> GetRow(int y) => _buffer.AsSpan(y * Width * 4, Width * 4);
 
     /// <summary>Whether a loop over rows of this surface is worth spreading across threads.</summary>

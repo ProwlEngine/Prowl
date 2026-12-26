@@ -30,7 +30,7 @@ public sealed partial class Image
     /// right way up.
     /// </param>
     /// <returns>A single-frame image holding a copy of the pixels.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The size or stride is impossible.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The size or stride is impossible, or the row order is not known.</exception>
     /// <exception cref="ArgumentException"><paramref name="pixels"/> is shorter than the geometry describes.</exception>
     public static Image FromPixels(ReadOnlySpan<byte> pixels, int width, int height, PixelFormat format,
                                    int stride = 0, bool usePooledMemory = true,
@@ -40,6 +40,8 @@ public sealed partial class Image
     {
         if (width <= 0 || height <= 0)
             throw new ArgumentOutOfRangeException(nameof(width), "An image is at least one pixel each way.");
+        if (rowOrder is not (RowOrder.TopFirst or RowOrder.BottomFirst))
+            throw new ArgumentOutOfRangeException(nameof(rowOrder), rowOrder, "An image needs to know which row its pixels store first.");
 
         int packed = width * format.BytesPerPixel();
         if (stride == 0)

@@ -70,7 +70,8 @@ Set `TargetAlpha` to `Premultiplied` to get that instead, or to `Unspecified` to
 file stores, in which case each frame's `Alpha` says which it is.
 
 `ColorSpace` and `Alpha` only relabel: they say what the file holds when the file is wrong or
-silent, and `Unspecified`, their default, keeps what the file says.
+silent, and `Unspecified`, their default, keeps what the file says. `FallbackColorSpace` is used
+only when the file is silent, as a PNG with no colour information is.
 
 ```csharp
 using Image image = Image.Load(bytes, new DecodeOptions
@@ -178,9 +179,9 @@ already sized a buffer from `Image.Identify` should be the one to ask for that.
 
 ## Processing
 
-`ImageProcessor.Run` turns a decoded image into a new one by running a list of operations on it:
-resizing, mip chains, channel mixing, normal maps and the like. The source is left untouched, and
-the result is a new `Image` for you to dispose.
+`ImageProcessor.Run` turns a decoded image into a new one by running a list of operations on it,
+such as resizing, mip chains, channel mixing and normal maps, and storing the result the way you ask. The
+source is left untouched, and the result is a new `Image` for you to dispose.
 
 ```csharp
 using Prowl.Aperture;
@@ -189,11 +190,9 @@ using Prowl.Aperture.Processing;
 using Image source = Image.Load("bricks.png");
 
 using Image texture = ImageProcessor.Run(source,
-[
-    new FitMaxSizeOperation { MaxSize = 1024 },                   // no side larger than 1024
-    new BuildMipChainOperation { CoverageCutoff = 0.5f },         // every level down to 1x1, keeping alpha-test coverage
-    new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 }, // stored as eight bit RGBA, every level included
-]);
+    new OutputSpecification { PixelFormat = PixelFormat.Rgba8 }, // stored as eight bit RGBA, every level included
+    new FitMaxSizeOperation { MaxSize = 1024 },                  // no side larger than 1024
+    new BuildMipChainOperation { CoverageCutoff = 0.5f });       // every level down to 1x1, keeping alpha-test coverage
 
 foreach (ImageFrame level in texture.Frames)
     Upload(level.MipLevel, level.Width, level.Height, level.Pixels);
@@ -208,7 +207,7 @@ pass that `ImageFrame` instead of the image. It is read in place, with no copy, 
 a one-surface image:
 
 ```csharp
-using Image texture = ImageProcessor.Run(source.RootFrame, operations);
+using Image texture = ImageProcessor.Run(source.RootFrame, output, operations);
 ```
 
 The list of operations:
@@ -217,23 +216,35 @@ The list of operations:
 | --------- | ------------ |
 | `ResizeOperation` | Resamples to an exact size, with an area, box or Lanczos filter |
 | `FitMaxSizeOperation` | Shrinks until neither side exceeds a limit, to the sizes a mip chain would have |
+| `CropOperation` | Trims pixels from each side, or pads with transparency |
 | `MixChannelsOperation` | Rewrites each pixel through a 4x4 matrix and an offset; `ChannelMatrix` has presets such as `InvertGreen` and `OpaqueAlpha` |
-| `ComputeAlphaFromLuminanceOperation` | Sets alpha to the brightness of the colour, so a grey sRGB pixel's alpha is its stored value |
-| `ConvertColorSpaceOperation` | Converts to another colour space, keeping the light each pixel represents |
-| `ConvertAlphaModeOperation` | Converts between straight and premultiplied alpha |
+| `ComputeAlphaFromLuminanceOperation` | Sets alpha to the brightness of the colour, so a grey pixel's alpha is its sRGB or linear grey value |
 | `ComputeNormalsFromHeightOperation` | Builds a tangent space normal map from a height map |
 | `RenormalizeOperation` | Rebuilds each pixel of a normal map at unit length |
+| `ClampOperation` | Limits very large values (including infinities) and zeros NaNs, so extreme values do not spread through resizing and mips |
 | `DilateTransparentOperation` | Spreads the colour of visible pixels into invisible ones, so filtering does not pull in stray colour |
 | `BuildMipChainOperation` | Builds a full mip chain, with a box or Lanczos filter, optionally keeping alpha-test coverage |
-| `ConvertPixelFormatOperation` | Stores the result in a chosen pixel format |
 
-There are some ordering restrictions: `BuildMipChainOperation` and `ConvertPixelFormatOperation` must come last,
-in that order. Without a `ConvertPixelFormatOperation` the result is stored in the source's own format. Most
-processing happens in floating-point linear color space, though some basic operations are special-cased.
+`BuildMipChainOperation` must come last. Most processing happens in floating-point linear color space, though some
+basic operations are special-cased.
 
-Every operation is checked before any pixel is touched, so a pipeline that cannot run throws straight
-away rather than halfway through a large image. For example, dilation, alpha from luminance and keeping
-alpha-test coverage need straight alpha, so a premultiplied source needs a `ConvertAlphaModeOperation` before them.
+Operations change the picture. How it is stored is separate, and given in the `OutputSpecification`.
+Whatever you leave unspecified is as the source has it:
+
+| Property | What it sets |
+| -------- | ------------ |
+| `PixelFormat` | The pixel format |
+| `ColorSpace` | sRGB or linear |
+| `Alpha` | Straight or premultiplied alpha |
+| `BlendSpace` | Whether premultiplying is done in linear light, the default, or on sRGB values, for renderers that blend those |
+| `RowOrder` | Whether the top or bottom row is stored first |
+
+Everything is checked before any pixel is touched, so a pipeline that cannot run throws straight away rather
+than halfway through a large image. For example, resizing refuses an image that does not state its colour space.
+
+Some operations, such as dilation and alpha from luminance, only make sense on straight alpha. A premultiplied image
+is converted for them, which loses the colour of pixels with no alpha that additive blending uses. Other operations
+leave it alone.
 
 ## Performance
 

@@ -362,16 +362,7 @@ public class EditorAssetBackend : AssetBackend
         if (File.Exists(ThumbnailGenerator.GetThumbnailPath(asset.AssetID, _project.ThumbnailsPath)))
             return;
 
-        EnqueueThumbnail(asset);
-    }
-
-    /// <summary>Queues a thumbnail for an asset, passing a main texture asset its source file to decode.</summary>
-    private void EnqueueThumbnail(Asset asset)
-    {
-        string? sourceFile = asset is Runtime.Resources.Texture2D && !_subAssetIndex.ContainsKey(asset.AssetID)
-            ? _project.GetAbsolutePath(asset.AssetPath)
-            : null;
-        ThumbnailGenerator.Enqueue(asset.AssetID, asset, sourceFile);
+        ThumbnailGenerator.Enqueue(asset.AssetID, asset);
     }
 
     /// <summary>
@@ -386,7 +377,7 @@ public class EditorAssetBackend : AssetBackend
 
         foreach (Guid guid in guids)
             if (AssetDatabase.Get(guid) is { } asset)
-                EnqueueThumbnail(asset);
+                ThumbnailGenerator.Enqueue(asset.AssetID, asset);
     }
 
     // ================================================================
@@ -993,8 +984,7 @@ public class EditorAssetBackend : AssetBackend
             // Queue thumbnail generation (lazy, one per frame) and drop any cached GPU texture for
             // the old content so the next access rebuilds it from the freshly generated thumbnail.
             {
-                string? sourceFile = ctx.MainAsset is Runtime.Resources.Texture2D ? absolutePath : null;
-                ThumbnailGenerator.Enqueue(entry.Guid, ctx.MainAsset, sourceFile);
+                ThumbnailGenerator.Enqueue(entry.Guid, ctx.MainAsset);
                 InvalidateThumbnailTexture(entry.Guid);
             }
 
@@ -1495,7 +1485,7 @@ public class EditorAssetBackend : AssetBackend
             // An outdated file (such as one from before thumbnails were BC7) was deleted: make a new one now rather
             // than waiting for the asset to be loaded for some other reason.
             if (discarded && AssetDatabase.Get(guid) is { } asset)
-                EnqueueThumbnail(asset);
+                ThumbnailGenerator.Enqueue(asset.AssetID, asset);
             return null;
         }
 
@@ -2343,7 +2333,7 @@ public class EditorAssetBackend : AssetBackend
             // Sub-asset thumbnails regenerate from their objects. One not loaded now is queued when it next loads.
             foreach (SubAssetEntry sub in entry.SubAssets)
                 if (AssetDatabase.TryGetExisting(sub.Guid, out Asset subAsset) && subAsset.IsLoaded)
-                    ThumbnailGenerator.Enqueue(sub.Guid, subAsset, null);
+                    ThumbnailGenerator.Enqueue(sub.Guid, subAsset);
         }
     }
 

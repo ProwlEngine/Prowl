@@ -15,6 +15,9 @@ public sealed record RenormalizeOperation : ImageOperation, IInPlaceOperation
     /// <summary>How the normal is stored in the channels.</summary>
     public NormalEncoding Encoding { get; init; } = NormalEncoding.Unsigned;
 
+    /// <summary>A normal multiplied by alpha points elsewhere.</summary>
+    internal override WorkingSurfaceInfo GetInputInfo(WorkingSurfaceInfo input) => input.WithStraightAlpha();
+
     /// <summary>Labels the result linear, and as holding normals, since it holds vectors rather than colour.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
     {

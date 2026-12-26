@@ -89,7 +89,17 @@ public sealed class DecodeOptions
     /// lower left texture origin wants, and costs nothing here, where flipping afterwards is a
     /// second pass over the image.
     /// </summary>
-    public RowOrder RowOrder { get; set; } = RowOrder.TopFirst;
+    /// <exception cref="ArgumentOutOfRangeException">The row order is not specified.</exception>
+    public RowOrder RowOrder
+    {
+        get;
+        set
+        {
+            if (value is not (RowOrder.TopFirst or RowOrder.BottomFirst))
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Decoding needs to know which row to write first.");
+            field = value;
+        }
+    } = RowOrder.TopFirst;
 
     /// <summary>Writes the bottom row of the image first. An alias for <see cref="RowOrder"/>.</summary>
     [Obsolete("Use RowOrder = RowOrder.BottomFirst.")]
@@ -106,6 +116,16 @@ public sealed class DecodeOptions
     /// linear without being bent by a conversion.
     /// </summary>
     public ColorSpace ColorSpace { get; set; }
+
+    /// <summary>
+    /// The colour space the decoded frames report when the file does not say and <see cref="ColorSpace"/> is not set.
+    /// Like that property, it only relabels. <see cref="ColorSpace.Srgb"/>, the default, is right for nearly every
+    /// image, but not for data such as height maps, which should set <see cref="ColorSpace"/> to
+    /// <see cref="ColorSpace.LinearSrgb"/>. <see cref="ColorSpace.Unspecified"/> leaves the frames unspecified as well,
+    /// so that processing which depends on the colour space refuses them. Floating point files always count as linear
+    /// unless they say otherwise, so this does not apply to them.
+    /// </summary>
+    public ColorSpace FallbackColorSpace { get; set; } = ColorSpace.Srgb;
 
     /// <summary>
     /// What the file's alpha means, in place of what the file says. <see cref="AlphaMode.Unspecified"/>,

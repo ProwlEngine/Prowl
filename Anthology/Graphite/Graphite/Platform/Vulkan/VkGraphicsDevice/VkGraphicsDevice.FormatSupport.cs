@@ -91,6 +91,9 @@ internal unsafe partial class VkGraphicsDevice
         return (properties.OptimalTilingFeatures & both) == both;
     }
 
+    public override bool SupportsLinearFilter(PixelFormat format)
+        => GetFormatFilter(VkFormats.ToVkPixelFormat(format, false)) == Filter.Linear;
+
     internal Filter GetFormatFilter(Format format)
     {
         if (!_filters.TryGetValue(format, out Filter filter))

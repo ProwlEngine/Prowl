@@ -174,6 +174,9 @@ public abstract partial class GraphicsDevice : IDisposable
     /// <summary>Whether textures of a format can be both the source and the destination of <see cref="CommandBufferBase.BlitTexture"/>.</summary>
     public abstract bool SupportsBlit(PixelFormat format, bool depthFormat);
 
+    /// <summary>Whether sampling a colour format can filter linearly. Not every GPU can filter 32-bit floats.</summary>
+    public abstract bool SupportsLinearFilter(PixelFormat format);
+
     /// <summary>
     /// Maps a Dynamic or Staging buffer and returns its bytes. Call Unmap when done.
     /// </summary>

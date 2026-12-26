@@ -48,7 +48,8 @@ public sealed record ResizeOperation : ImageOperation, ITransferOperation
 
         input.RequireColorSpace("Resizing");
         input.RequireAlpha("Resizing");
-        return input with { Width = Width, Height = Height };
+        // Lanczos overshoots, so it can take colour past one.
+        return input with { Width = Width, Height = Height, Unbounded = input.Unbounded || Filter == ResizeFilter.Lanczos };
     }
 
     /// <summary>Whether the image is already the new size.</summary>

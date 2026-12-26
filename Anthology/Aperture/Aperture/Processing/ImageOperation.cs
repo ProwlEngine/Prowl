@@ -4,9 +4,14 @@
 namespace Prowl.Aperture.Processing;
 
 /// <summary>
-/// One step of the work <see cref="ImageProcessor.Run(Image, IEnumerable{ImageOperation})"/> does to an image. Operations are data: records with value equality, which
-/// <see cref="ImageProcessor"/> plans and runs. Only Aperture defines them.
+/// One change <see cref="ImageProcessor"/> makes to a picture. How the picture is stored, before or after, is not an
+/// operation's business: the source's labels say how to read it, and an <see cref="OutputSpecification"/> how to write
+/// it. Operations are data: records with value equality. Only Aperture defines them.
 /// </summary>
+/// <remarks>
+/// Every operation is given float RGBA, holding linear light where the colour space is known and the stored values where
+/// it is not. Whatever else one needs of its input it asks for in <see cref="GetInputInfo"/>.
+/// </remarks>
 public abstract record ImageOperation
 {
     // Only Aperture can derive from this. Each operation also implements IInPlaceOperation or
@@ -15,13 +20,20 @@ public abstract record ImageOperation
 
     /// <summary>
     /// The size and pixel meaning of the surface this operation produces from one described by
-    /// <paramref name="input"/>. Throws when the input lacks something the operation needs, or a parameter is invalid.
+    /// <paramref name="input"/>, as <see cref="GetInputInfo"/> asked for it. Throws when the input lacks something the operation needs, or a parameter is invalid.
     /// </summary>
     internal virtual WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input) => input;
 
     /// <summary>
-    /// Whether every stored pixel of a surface described by <paramref name="input"/> comes through as it is, so only
-    /// the labels <see cref="GetOutputInfo"/> gives can change and the operation need not run. Only asked about an
+    /// The surface this operation has to be given in place of one described by <paramref name="input"/>, which the
+    /// pipeline converts to first. Only the alpha mode can be converted. Making colour straight loses that of pixels
+    /// with no alpha, so an operation asks for it only when premultiplied colour gives it the wrong picture.
+    /// </summary>
+    internal virtual WorkingSurfaceInfo GetInputInfo(WorkingSurfaceInfo input) => input;
+
+    /// <summary>
+    /// Whether every pixel of a surface described by <paramref name="input"/> comes through as it is, so the
+    /// operation need not run. Only asked about an
     /// input <see cref="GetOutputInfo"/> accepts.
     /// </summary>
     internal virtual bool CanSkip(WorkingSurfaceInfo input) => false;
@@ -59,6 +71,18 @@ internal readonly record struct WorkingSurfaceInfo(int Width, int Height,
 
     /// <summary>Whether alpha can be other than opaque, so storing the surface takes an alpha channel.</summary>
     public bool HasAlpha { get; init; }
+
+    /// <summary>
+    /// Whether values can be more than one either side of zero, or NaN. Integer formats hold none, but some operations
+    /// make them.
+    /// </summary>
+    public bool Unbounded { get; init; }
+
+    /// <summary>
+    /// The same surface with alpha divided out of its colour. One that does not say what its alpha means stays as it
+    /// is; an operation that cannot work with that refuses it with <see cref="RequireAlpha"/>.
+    /// </summary>
+    public WorkingSurfaceInfo WithStraightAlpha() => Alpha == AlphaMode.Premultiplied ? this with { Alpha = AlphaMode.Straight } : this;
 
     /// <summary>Throws unless the colour space is known, naming the operation that needs it.</summary>
     public void RequireColorSpace(string operation)

@@ -18,7 +18,7 @@ public enum MipmapFilter
 
 /// <summary>
 /// Builds a full mip chain from the image, down to one pixel, each level filtered from the one above it. It must be
-/// the last operation in a pipeline. Mips already in the source are dropped whether or not a pipeline has one.
+/// the last operation. Mips already in the source are dropped whether or not a pipeline has one.
 /// When the image holds normals, because a <see cref="RenormalizeOperation"/> or
 /// <see cref="ComputeNormalsFromHeightOperation"/> ran earlier in the pipeline, each level after the first is renormalized
 /// too, since averaging shortens normals.
@@ -30,13 +30,17 @@ public sealed record BuildMipChainOperation : ImageOperation
 
     /// <summary>
     /// An alpha test threshold, from zero to one, whose coverage every level keeps by scaling its alpha, or <c>null</c> to
-    /// leave alpha as averaged. Needs straight alpha.
+    /// leave alpha as averaged.
     /// </summary>
     public float? CoverageCutoff { get; init; }
 
+    /// <summary>Keeping coverage scales alpha alone, which premultiplied colour would have to follow.</summary>
+    internal override WorkingSurfaceInfo GetInputInfo(WorkingSurfaceInfo input) =>
+        CoverageCutoff is null ? input : input.WithStraightAlpha();
+
     /// <summary>
-    /// The first level, which is the input's size and meaning. Needs a known colour space, and straight alpha to keep
-    /// coverage.
+    /// The first level, which is the input's size and meaning. Needs a known colour space, and a known alpha mode to
+    /// keep coverage.
     /// </summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
     {
@@ -46,8 +50,7 @@ public sealed record BuildMipChainOperation : ImageOperation
         {
             if (!(cutoff is >= 0f and <= 1f))
                 throw new ArgumentOutOfRangeException(nameof(CoverageCutoff), cutoff, "The coverage cutoff is between zero and one.");
-            if (input.Alpha != AlphaMode.Straight)
-                throw new InvalidOperationException("Keeping alpha coverage scales alpha alone, so it needs straight alpha.");
+            input.RequireAlpha("Keeping alpha coverage");
         }
 
         return input;

@@ -210,7 +210,7 @@ public class TextureAssetEditor : ImportSettingsEditor
             EnumRow(paper, $"{id}_format", "Format", settings, TextureImportSettings.Keys.Format, current.Format);
 
         if (type == TextureImportType.Sprite && current.Compression != TextureCompression.None
-            && spriteTarget.Settings.Mode == SpriteMode.Multiple && MisalignedSlices(spriteTarget.Settings, current) is int misaligned and > 0)
+            && spriteTarget.Settings.Mode == SpriteMode.Multiple && MisalignedSlices(spriteTarget.Settings, current, SourceInfo(texturePath)) is int misaligned and > 0)
             EditorGUI.Note(paper, $"{id}_bleed",
                 $"{EditorIcons.TriangleExclamation}  {misaligned} sprite(s) do not line up with the compression blocks, so colour can bleed between neighbouring sprites. Use Compression None, or slice on the block grid.");
 
@@ -298,10 +298,27 @@ public class TextureAssetEditor : ImportSettingsEditor
         }).Show();
     }
 
-    /// <summary>Slices whose edges fall inside a compression block of the format the sheet will be stored in.</summary>
-    private static int MisalignedSlices(SpriteImportSettings sprite, TextureImportSettings settings)
+    private static (string Path, DateTime Written, Aperture.ImageInfo? Info) s_source;
+
+    /// <summary>What a source image says about itself, or null when it cannot be read. Kept until another file is asked for or it changes, as the inspector asks every frame.</summary>
+    private static Aperture.ImageInfo? SourceInfo(string path)
     {
-        TextureFormat format = TextureImporter.FormatFor(settings.Format, settings.Compression, settings.Type);
+        DateTime written = File.GetLastWriteTimeUtc(path);
+        if (s_source.Path != path || s_source.Written != written)
+        {
+            Aperture.ImageInfo? info = null;
+            try { info = Aperture.Image.Identify(path); }
+            catch (Exception ex) { Runtime.Debug.LogWarning($"[Sprite] Could not read the source image '{path}': {ex.Message}"); }
+            s_source = (path, written, info);
+        }
+        return s_source.Info;
+    }
+
+    /// <summary>Slices whose edges fall inside a compression block of the format the sheet will be stored in.</summary>
+    internal static int MisalignedSlices(SpriteImportSettings sprite, TextureImportSettings settings, Aperture.ImageInfo? source)
+    {
+        TextureFormat format = TextureImporter.FormatFor(settings.Format, settings.Compression, settings.Type, source,
+            source != null && TextureImporter.IsOpaqueColour(settings, source));
         if (!GraphicsFormats.IsCompressed(format)) return 0;
 
         (uint blockWidth, uint blockHeight) = Graphite.FormatSizeHelpers.GetBlockDimensions(GraphicsFormats.ToPixelFormat(format));

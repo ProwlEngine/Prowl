@@ -39,6 +39,10 @@ public abstract class Texture : Asset
 
     private TextureFormat _format;
     private bool _srgb;
+
+    /// <summary>Whether the texture was asked to hold sRGB colour in a format without an sRGB form, and so holds it as linear light.</summary>
+    private protected bool LinearColourUnchecked { get; private set; }
+
     private uint _mipCount = 1;
     private FilterMode _filter = FilterMode.Bilinear;
     private WrapMode _wrapU, _wrapV, _wrapW;
@@ -80,7 +84,11 @@ public abstract class Texture : Asset
 
     /// <summary>The sampler without loading, for code that runs every frame.</summary>
     internal Graphite.SamplerDescription SamplerUnchecked
-        => GraphicsFormats.ToSampler(_filter, _wrapU, _wrapV, _wrapW, _mipCount, _anisotropy, _borderColor);
+        => GraphicsFormats.ToSampler(CanFilter ? _filter : FilterMode.Point, _wrapU, _wrapV, _wrapW, _mipCount, _anisotropy, _borderColor);
+
+    /// <summary>Whether the GPU can filter this format. Only 32 bit floats may lack it, and then they sample as Point.</summary>
+    private bool CanFilter => _format is not (TextureFormat.R32Float or TextureFormat.RG32Float or TextureFormat.RGBA32Float)
+        || Graphics.Device == null || Support.Filterable.GetOrAdd(GraphicsFormats.ToPixelFormat(_format), Graphics.Device.SupportsLinearFilter);
 
     internal Texture(TextureFormat format, bool srgb, WrapMode wrap) : base("New Texture")
     {
@@ -98,6 +106,7 @@ public abstract class Texture : Asset
             throw new FormatException($"Invalid texture format {(int)format}");
         if (GraphicsFormats.IsCompressed(format) && !SupportsCompressed)
             throw new NotSupportedException($"{GetType().Name} cannot hold the compressed format {format}.");
+        LinearColourUnchecked = srgb && !GraphicsFormats.SupportsSrgb(format);
         srgb &= GraphicsFormats.SupportsSrgb(format);
         if (_format != format || _srgb != srgb) ReplaceGpu(null);
         _format = format;
@@ -116,28 +125,51 @@ public abstract class Texture : Asset
     }
 
     /// <summary>
-    /// Whether the texels are compressed in a format the GPU cannot sample, so they are expanded to RGBA8 on upload.
-    /// Headless nothing is uploaded, so nothing needs expanding.
+    /// The format the GPU holds the texels in. The texture's own where the GPU supports it, otherwise RGBA8 for a
+    /// compressed format and half floats for BC6H or a 16 bit normalized one, unless compute kernels write it, since they name
+    /// the exact format. Headless nothing is uploaded, so nothing is converted.
     /// </summary>
-    private protected bool DecodesOnUpload => GraphicsFormats.IsCompressed(_format) && Graphics.Device != null && !CanSample(GraphicsFormats.ToPixelFormat(_format, _srgb));
-
-    /// <summary>The Graphite format of this texture, RGBA8 when the GPU cannot sample its compressed format.</summary>
-    private protected Graphite.PixelFormat GpuFormat => GraphicsFormats.ToPixelFormat(DecodesOnUpload ? TextureFormat.RGBA8 : _format, _srgb);
-
-    private sealed record SampleSupport(Graphite.GraphicsDevice Device, ConcurrentDictionary<Graphite.PixelFormat, bool> Formats);
-    private static SampleSupport? s_sampleSupport;
-
-    private static bool CanSample(Graphite.PixelFormat format)
+    private protected TextureFormat UploadFormat
     {
-        Graphite.GraphicsDevice device = Graphics.Device!;
-        SampleSupport? support = Volatile.Read(ref s_sampleSupport);
-        if (support == null || !ReferenceEquals(support.Device, device))
+        get
         {
-            SampleSupport fresh = new(device, new());
-            support = Interlocked.CompareExchange(ref s_sampleSupport, fresh, support) == support ? fresh : Volatile.Read(ref s_sampleSupport)!;
+            TextureFormat? substitute = _format == TextureFormat.BC6H ? TextureFormat.RGBA16Float
+                : (GraphicsFormats.IsCompressed(_format) ? TextureFormat.RGBA8
+                : (RandomWrite ? null : GraphicsFormats.HalfFloatFor(_format)));
+            return substitute is not { } other || Graphics.Device == null || GpuSupports(GraphicsFormats.ToPixelFormat(_format, _srgb), Usage) ? _format : other;
         }
+    }
 
-        return support.Formats.GetOrAdd(format, f => device.GetPixelFormatSupport(f, Graphite.TextureType.Texture2D, Graphite.TextureUsage.Sampled));
+    /// <summary>Whether the texels are converted on upload because the GPU does not support their format.</summary>
+    private protected bool ConvertsOnUpload => UploadFormat != _format;
+
+    /// <summary>The Graphite format of this texture on the GPU.</summary>
+    private protected Graphite.PixelFormat GpuFormat => GraphicsFormats.ToPixelFormat(UploadFormat, _srgb);
+
+    private sealed record FormatSupport(Graphite.GraphicsDevice Device,
+        ConcurrentDictionary<(Graphite.PixelFormat, Graphite.TextureUsage), bool> Usable, ConcurrentDictionary<Graphite.PixelFormat, bool> Filterable);
+    private static FormatSupport? s_formatSupport;
+
+    /// <summary>What the current device is known to support.</summary>
+    private static FormatSupport Support
+    {
+        get
+        {
+            Graphite.GraphicsDevice device = Graphics.Device!;
+            FormatSupport? support = Volatile.Read(ref s_formatSupport);
+            if (support == null || !ReferenceEquals(support.Device, device))
+            {
+                FormatSupport fresh = new(device, new(), new());
+                support = Interlocked.CompareExchange(ref s_formatSupport, fresh, support) == support ? fresh : Volatile.Read(ref s_formatSupport)!;
+            }
+            return support;
+        }
+    }
+
+    private static bool GpuSupports(Graphite.PixelFormat format, Graphite.TextureUsage usage)
+    {
+        FormatSupport support = Support;
+        return support.Usable.GetOrAdd((format, usage), key => support.Device.GetPixelFormatSupport(key.Item1, Graphite.TextureType.Texture2D, key.Item2));
     }
 
     /// <summary>The usage a Graphite texture of this texture's format needs.</summary>
@@ -188,12 +220,14 @@ public abstract class Texture : Asset
             _displayView = Graphics.Device!.ResourceFactory.CreateTextureView(new Graphite.TextureViewDescription(texture, format: linear));
     }
 
-    /// <summary>Uploads texels into a region of a mip and layer, expanding compressed blocks the GPU cannot sample.</summary>
+    /// <summary>Uploads texels into a region of a mip and layer, converting those in a format the GPU does not support.</summary>
     private protected void Upload(ReadOnlySpan<byte> data, uint x, uint y, uint z, uint width, uint height, uint depth, uint mip = 0, uint layer = 0)
     {
         if (_gpu == null) return;
         if (GraphicsFormats.IsCompressed(_format) && !Graphite.FormatSizeHelpers.IsCompressed(_gpu.Format))
-            data = Aperture.TextureDecoder.Decode(data, (int)width, (int)height, GraphicsFormats.ToAperture(_format, _srgb));
+            data = Aperture.TextureDecoder.Decode(data, (int)width, (int)height, GraphicsFormats.ToApertureTextureFormat(_format, _srgb), GraphicsFormats.ToAperturePixelFormat(UploadFormat));
+        else if (HoldsHalfFloats)
+            data = GraphicsFormats.UNorm16ToHalf(data);
         Graphics.Device!.UpdateTexture<byte>(_gpu, data, new Graphite.TextureRegion(x, y, z, width, height, depth, mip, layer));
     }
 
@@ -201,8 +235,12 @@ public abstract class Texture : Asset
     private protected byte[] Download(uint mip = 0, uint layer = 0)
     {
         if (_gpu == null) return [];
-        return Graphics.ReadTexture(_gpu, mip, layer);
+        byte[] data = Graphics.ReadTexture(_gpu, mip, layer);
+        return HoldsHalfFloats ? GraphicsFormats.HalfToUNorm16(data) : data;
     }
+
+    /// <summary>Whether the GPU holds this 16 bit normalized texture as half floats.</summary>
+    private bool HoldsHalfFloats => GraphicsFormats.HalfFloatFor(_format) != null && ConvertsOnUpload;
 
     /// <summary>Gives the texture a full mip chain if it lacks one, and fills every level from level 0. Compressed textures bring their own levels instead.</summary>
     public void GenerateMipmaps()
@@ -223,7 +261,11 @@ public abstract class Texture : Asset
             GTexture texture = _gpu;
             Graphics.RunNow(cmd => cmd.GenerateMipmaps(texture), "Mipmaps");
         }
+        OnMipmapsGenerated();
     }
+
+    /// <summary>Called once the GPU has filled every level below level 0.</summary>
+    private protected virtual void OnMipmapsGenerated() { }
 
     /// <summary>The size of a mip level along an axis.</summary>
     private protected static uint MipSize(uint size, uint mip) => Math.Max(1u, size >> (int)mip);

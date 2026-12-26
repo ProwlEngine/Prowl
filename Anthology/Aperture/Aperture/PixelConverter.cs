@@ -351,7 +351,8 @@ public static class PixelConverter
     /// <summary>
     /// Conversions with a floating point layout on one side. Everything crosses through a value
     /// where one means full intensity, and nothing applies a transfer function, so a high dynamic
-    /// range image narrowed to bytes is clipped rather than tone mapped.
+    /// range image narrowed to bytes is clipped rather than tone mapped. A finite value too large for
+    /// a half is stored as the largest one; infinities stay infinite.
     /// </summary>
     private static void ConvertFloating(ReadOnlySpan<byte> source, PixelFormat sourceFormat,
                                         Span<byte> destination, PixelFormat destinationFormat, int width)
@@ -431,6 +432,9 @@ public static class PixelConverter
         switch (format)
         {
             case PixelFormat.RgbF16 or PixelFormat.RgbaF16:
+                // A finite value past the largest half would become infinity, which spreads through any later filtering.
+                if (float.IsFinite(value))
+                    value = Math.Clamp(value, (float)Half.MinValue, (float)Half.MaxValue);
                 MemoryMarshal.Write(destination[(index * 2)..], (Half)value);
                 return;
 

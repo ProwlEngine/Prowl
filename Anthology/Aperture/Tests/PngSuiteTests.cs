@@ -36,7 +36,7 @@ public class PngSuiteTests
             Assert.Equal(info.Width, image!.Width);
             Assert.Equal(info.Height, image.Height);
             Assert.Equal(info.PreferredPixelFormat, image.PixelFormat);
-            Assert.Equal(info.ColorSpace, image.ColorSpace);
+            Assert.Equal(info.ColorSpace == ColorSpace.Unspecified ? ColorSpace.Srgb : info.ColorSpace, image.ColorSpace);
             Assert.Equal(AlphaMode.Straight, image.Alpha);
         }
     }
@@ -101,7 +101,7 @@ public class PngSuiteTests
             string file = prefix + variant + ".png";
             Assert.Equal(expected, Image.Identify(TestFiles.PngSuite(file)).ColorSpace);
 
-            using Image image = Image.Load(TestFiles.PngSuite(file));
+            using Image image = Image.Load(TestFiles.PngSuite(file), new DecodeOptions { FallbackColorSpace = ColorSpace.Unspecified });
             Assert.Equal(expected, image.RootFrame.ColorSpace);
         }
     }

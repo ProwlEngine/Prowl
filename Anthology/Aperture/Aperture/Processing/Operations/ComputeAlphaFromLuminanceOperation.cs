@@ -5,25 +5,36 @@ namespace Prowl.Aperture.Processing;
 
 /// <summary>
 /// Sets alpha to how bright each pixel's colour is, and leaves colour alone, so a mask painted in the colour channels
-/// becomes transparency. The brightness is the Rec. 709 luminance of the colour as light, expressed in the image's own
-/// encoding: in an sRGB image a grey pixel's alpha is its stored grey value, as an artist painted it, and colours get
-/// the alpha of the grey that is equally bright. Alpha is clamped to zero to one. The image's alpha cannot be
-/// premultiplied, since replacing it would change what the colour means.
+/// becomes transparency. The brightness is the Rec. 709 luminance of the colour as light, expressed in
+/// <see cref="ColorSpace"/>: as sRGB a grey pixel's alpha is its sRGB grey value, as an artist painted it, and colours
+/// get the alpha of the grey that is equally bright. Alpha is clamped to zero to one.
 /// </summary>
 public sealed record ComputeAlphaFromLuminanceOperation : ImageOperation, IInPlaceOperation
 {
-    /// <summary>The same size and meaning, with alpha; refuses premultiplied alpha.</summary>
+    /// <summary>
+    /// The colour space whose grey values become alpha, or <see cref="ColorSpace.Unspecified"/> for the source's own. How the result is stored
+    /// makes no difference to it.
+    /// </summary>
+    public ColorSpace ColorSpace { get; init; }
+
+    /// <summary>Replacing the alpha of premultiplied colour would change what the colour means.</summary>
+    internal override WorkingSurfaceInfo GetInputInfo(WorkingSurfaceInfo input) => input.WithStraightAlpha();
+
+    /// <summary>The same size and meaning, with alpha.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
     {
-        if (input.HasAlpha && input.Alpha == AlphaMode.Premultiplied)
-            throw new InvalidOperationException($"Computing alpha from luminance needs straight alpha. Convert it with a {nameof(ConvertAlphaModeOperation)} first.");
+        if (!Enum.IsDefined(ColorSpace))
+            throw new ArgumentOutOfRangeException(nameof(ColorSpace), ColorSpace, "There is no such colour space.");
+        if (ColorSpace != Aperture.ColorSpace.Unspecified)
+            input.RequireColorSpace("Computing alpha in a chosen colour space");
         return input with { HasAlpha = true };
     }
 
-    /// <summary>Writes each pixel's luminance, encoded like the image, into its alpha.</summary>
+    /// <summary>Writes each pixel's luminance into its alpha.</summary>
     void IInPlaceOperation.Execute(WorkingSurface surface)
     {
-        bool srgb = surface.Info.ColorSpace == ColorSpace.Srgb;
+        ColorSpace greys = ColorSpace != Aperture.ColorSpace.Unspecified ? ColorSpace : surface.Info.ColorSpace;
+        bool srgb = greys == Aperture.ColorSpace.Srgb;
         int width = surface.Width;
         WorkingSurface.ForEachRow(surface.Height, surface.IsLarge, y =>
         {
