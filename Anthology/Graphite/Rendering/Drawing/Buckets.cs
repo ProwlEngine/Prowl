@@ -1578,6 +1578,7 @@ internal sealed class BucketSet
         if (levels == 1)
             return 0;
 
+        lod.State?.Claim(index, _world.Generation[index]);
         int level = lod.Forced >= 0 ? lod.Forced : _world.ForcedLod[index];
         if (level < 0)
         {

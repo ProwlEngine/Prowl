@@ -44,6 +44,15 @@ public sealed class GpuCullTests
         });
     }
 
+    private static Material Unlit(RendererHarness harness, Float4 color)
+    {
+        Material material = harness.Renderer.CreateMaterial(harness.Renderer.Standard.Unlit);
+        material.Surface = new SurfaceSettings(Cull: SurfaceCull.Off);
+        material.SetColor("base_color", color);
+        material.SetFloat("emission_luminance", 1f / RenderView.ExposureOf(0));
+        return material;
+    }
+
     // Renders a scene of renderables at every level, culled every way the CPU culls, over frames that cross fade
     private static List<Float4[]> Render(bool gpu)
     {
@@ -294,16 +303,8 @@ public sealed class GpuCullTests
         using RendererHarness harness = new();
         harness.Renderer.OcclusionCulling = occlusion;
         GpuMesh quad = harness.CreateQuad();
-        Material Unlit(Float4 color)
-        {
-            Material material = harness.Renderer.CreateMaterial(harness.Renderer.Standard.Unlit);
-            material.Surface = new SurfaceSettings(Cull: SurfaceCull.Off);
-            material.SetColor("base_color", color);
-            material.SetFloat("emission_luminance", 1f / RenderView.ExposureOf(0));
-            return material;
-        }
-        RenderableHandle wall = harness.World.Add(new RenderableDesc { Mesh = quad, Transform = Double4x4.CreateTranslation(new Double3(0, 0, 5)) * Double4x4.CreateScale(1.5) }, [Unlit(new Float4(1, 1, 1, 1))]);
-        RenderableHandle red = harness.World.Add(new RenderableDesc { Mesh = quad, Transform = Double4x4.CreateTranslation(new Double3(0, 0, 10)) * Double4x4.CreateScale(0.25) }, [Unlit(new Float4(1, 0, 0, 1))]);
+        RenderableHandle wall = harness.World.Add(new RenderableDesc { Mesh = quad, Transform = Double4x4.CreateTranslation(new Double3(0, 0, 5)) * Double4x4.CreateScale(1.5) }, [Unlit(harness, new Float4(1, 1, 1, 1))]);
+        RenderableHandle red = harness.World.Add(new RenderableDesc { Mesh = quad, Transform = Double4x4.CreateTranslation(new Double3(0, 0, 10)) * Double4x4.CreateScale(0.25) }, [Unlit(harness, new Float4(1, 0, 0, 1))]);
 
         RenderView view = harness.View();
         List<(Float4[], bool)> frames = new();
@@ -377,6 +378,88 @@ public sealed class GpuCullTests
         Assert.Contains(culled[2], p => p.X > 0.5f && p.Y > 0.5f);
         Assert.NotEqual(culled[2], culled[3]);
         Assert.DoesNotContain(culled[3], p => p.X > 0.5f && p.Y > 0.5f);
+    }
+
+    // Adds the same square to a world at a LOD bias, red from half the view's height up and green under it
+    private static Func<RenderWorld, float, RenderableHandle> RedOverGreen(RendererHarness harness)
+    {
+        GpuMesh red = Quad(harness, new Float4(1, 0, 0, 1), 0), green = Quad(harness, new Float4(0, 1, 0, 1), -0.25f);
+        LodSet lods = new([new LodLevel(green, 0.5f)]);
+        Material material = Unlit(harness, new Float4(1, 1, 1, 1));
+        return (world, lodBias) => world.Add(new RenderableDesc { Mesh = red, Lods = lods, LodBias = lodBias, Transform = Double4x4.CreateTranslation(new Double3(0, 0, 10)) * Double4x4.CreateScale(2) }, [material]);
+    }
+
+    // Which of the square's levels a frame of the view shows, both while they cross fade
+    private static (bool Red, bool Green) LevelsDrawn(RendererHarness harness, RenderView view, double time)
+    {
+        Float4[] picture = harness.Frame(new FrameDesc { Views = new[] { view }, Time = new FrameTime { Time = time } });
+        return (Array.Exists(picture, p => p.X > 0.5f), Array.Exists(picture, p => p.Y > 0.5f));
+    }
+
+    // The removed renderable's red level is held under hysteresis, so the green one would hold it too or fade out of it
+    [Theory]
+    [InlineData(false, 0.68f, 0f, false)]
+    [InlineData(true, 0.68f, 0f, false)]
+    [InlineData(false, 0.3f, 0.25f, false)]
+    [InlineData(true, 0.3f, 0.25f, false)]
+    [InlineData(false, 0.68f, 0f, true)]
+    [InlineData(true, 0.68f, 0f, true)]
+    [InlineData(false, 0.3f, 0.25f, true)]
+    [InlineData(true, 0.3f, 0.25f, true)]
+    public void ARenderableInARemovedOnesSlot_StartsAtItsOwnLevel(bool gpu, float bias, float fadeSeconds, bool viewSkipsTheRemoval)
+    {
+        using RendererHarness harness = new(gpuCulling: gpu);
+        harness.World.Lod.FadeSeconds = fadeSeconds;
+        Func<RenderWorld, float, RenderableHandle> add = RedOverGreen(harness);
+        RenderView view = harness.View(), other = harness.View(2);
+        (bool Red, bool Green) Drawn(double time) => LevelsDrawn(harness, view, time);
+
+        RenderableHandle removed = add(harness.World, 1);
+        Assert.Equal((true, false), Drawn(0));
+        harness.World.SetLodBias(removed, 0.68f);
+        Assert.Equal((true, false), Drawn(0.1));
+
+        harness.World.Remove(removed);
+        if (viewSkipsTheRemoval)
+            harness.Frame(other);
+        RenderableHandle added = add(harness.World, bias);
+        Assert.Equal(removed.Index, added.Index);
+        Assert.Equal((false, true), Drawn(0.2));
+        Assert.Equal((false, true), Drawn(0.3));
+
+        // It holds its own levels from then on
+        harness.World.SetLodBias(added, 1);
+        Drawn(1);
+        Assert.Equal((true, false), Drawn(2));
+        harness.World.SetLodBias(added, 0.68f);
+        Assert.Equal((true, false), Drawn(2.1));
+    }
+
+    // Each world's square has the same slot and generation, so only the switch says the first one's red level is not the second's
+    [Theory]
+    [InlineData(false, 0.68f, 0f)]
+    [InlineData(true, 0.68f, 0f)]
+    [InlineData(false, 0.3f, 0.25f)]
+    [InlineData(true, 0.3f, 0.25f)]
+    public void AViewSwitchedToAnotherWorld_StartsAtItsRenderablesOwnLevels(bool gpu, float bias, float fadeSeconds)
+    {
+        using RendererHarness harness = new(gpuCulling: gpu);
+        RenderWorld first = harness.World, second = harness.Renderer.CreateWorld();
+        second.Environment = first.Environment;
+        first.Lod.FadeSeconds = second.Lod.FadeSeconds = fadeSeconds;
+        Func<RenderWorld, float, RenderableHandle> add = RedOverGreen(harness);
+        RenderableHandle inFirst = add(first, 1);
+        Assert.Equal(inFirst, add(second, bias));
+        RenderView view = harness.View();
+        (bool Red, bool Green) Drawn(double time) => LevelsDrawn(harness, view, time);
+
+        Assert.Equal((true, false), Drawn(0));
+        first.SetLodBias(inFirst, 0.68f);
+        Assert.Equal((true, false), Drawn(0.1));
+
+        view.World = second;
+        Assert.Equal((false, true), Drawn(0.2));
+        Assert.Equal((false, true), Drawn(0.3));
     }
 
     [Fact]

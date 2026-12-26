@@ -432,6 +432,12 @@ internal sealed partial class FramePipeline : IDisposable
         }
         if (view.Cut)
             camera.HasPrevious = false;
+        if (camera.World != world)
+        {
+            // Counts an empty cull on the CPU and the GPU, so no renderable holds or fades from a level of the other world's
+            camera.LodState.Begin(0);
+            camera.CullStamp++;
+        }
         camera.World = world;
         camera.HostBuffers = world.World.Globals.BufferList;
         camera.Cubes = world.World.Reflections.SampledCubes();
