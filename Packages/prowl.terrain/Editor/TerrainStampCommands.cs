@@ -30,6 +30,9 @@ internal sealed record TerrainStampPreset(string Name, string Tooltip, IOrigamiI
     public static readonly TerrainStampPreset Texture = Shape("Texture", "Shapes the ground from a grayscale image.",
         TerrainStampSource.Texture, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, 30f, 64f);
 
+    /// <summary>What a mesh dropped on the terrain becomes.</summary>
+    public static readonly TerrainStampPreset Mesh = new("Mesh", "Projects a 3D mesh's shape onto the terrain.", EditorIcons.Cube_I, (go, _) => go.AddComponent<TerrainMeshStamp>());
+
     public static readonly TerrainStampPreset Splat = new("Paint", "Paints a patch of one material layer.", EditorIcons.PaintRoller_I, (go, terrain) =>
     {
         TerrainSplatStamp stamp = Sized<TerrainSplatStamp>(go, 24f);
@@ -105,6 +108,7 @@ internal sealed record TerrainStampPreset(string Name, string Tooltip, IOrigamiI
         Shape("Crater", "Sinks a bowl with a raised rim.", TerrainStampSource.Crater, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, 15f, 64f),
         Shape("Noise", "Raises a patch of random, rolling ground.", TerrainStampSource.Noise, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, 25f, 96f),
         Texture,
+        Mesh,
     ];
 
     /// <summary>Every surface preset, in the order they are offered.</summary>
@@ -162,6 +166,7 @@ internal static class TerrainStampCommands
     public static IOrigamiIcon IconOf(TerrainStampBase stamp) => stamp switch
     {
         TerrainHeightStamp height => IconOf(height.Source),
+        TerrainMeshStamp => EditorIcons.Cube_I,
         TerrainSplatStamp => EditorIcons.PaintRoller_I,
         TerrainHoleStamp => EditorIcons.CircleXmark_I,
         TerrainDetailStamp { Mode: TerrainDetailStampMode.ClearAll } => EditorIcons.Broom_I,
@@ -313,7 +318,12 @@ internal static class TerrainStampCommands
         if (!IsPlaceless(stamp))
         {
             Float3 right = stamp.Transform.Right;
-            copy.Transform.Position += new Float3(right.X, 0f, right.Z) * (stamp is TerrainSplineStamp path ? path.GetReach() : stamp.EffectiveSize.X * 0.5f);
+            copy.Transform.Position += new Float3(right.X, 0f, right.Z) * stamp switch
+            {
+                TerrainSplineStamp path => path.GetReach(),
+                TerrainMeshStamp mesh when mesh.TryGetWorldBounds(out AABB box) => (box.Max.X - box.Min.X) * 0.5f,
+                _ => stamp.EffectiveSize.X * 0.5f,
+            };
         }
         Undo.RegisterCreatedObjectUndo(copy, "Duplicate Stamp");
         // An object can hold several stamps, the copy's in the same order
@@ -333,11 +343,13 @@ internal static class TerrainStampCommands
         change();
     }
 
-    /// <summary>Moves a stamp's object to a place in the world.</summary>
-    public static void MoveTo(TerrainStampBase stamp, Float3 at)
+    /// <summary>Moves, turns and scales a stamp's object. Keeps the scale as given, as the scale handles go on from the one they gave last.</summary>
+    public static void SetTransform(TerrainStampBase stamp, Float3 position, Quaternion rotation, Float3 localScale, string undoName)
     {
-        Undo.RecordObject(stamp.GameObject, "Move Stamp");
-        stamp.Transform.Position = at;
+        Undo.RecordObject(stamp.GameObject, undoName);
+        stamp.Transform.Position = position;
+        stamp.Transform.Rotation = rotation;
+        stamp.Transform.LocalScale = localScale;
     }
 
     /// <summary>Removes a stamp, and its object with it where that holds nothing else.</summary>
@@ -437,14 +449,19 @@ internal static class TerrainStampCommands
 
     /// <summary>
     /// How many metres of a stamp's shape are lost under the lowest ground its terrain can have, at the points of a path
-    /// or else in its middle, where the shapes dig deepest. 0 without a terrain.
+    /// or else in its middle, where the shapes dig deepest, and for a mesh where it is lowest and highest. 0 without a terrain.
     /// </summary>
     public static float DepthCutOff(TerrainStampBase stamp)
     {
         TerrainComponent? terrain = FindTerrain(stamp.GameObject);
         if (terrain.IsNotValid())
             return 0f;
-        Float3[] places = stamp is TerrainSplineStamp path ? path.GetWorldPath().ControlPoints : [stamp.Transform.Position];
+        Float3[] places = stamp switch
+        {
+            TerrainSplineStamp path => path.GetWorldPath().ControlPoints,
+            TerrainMeshStamp mesh => mesh.TryGetExtremes(terrain, out Float3 lowest, out Float3 highest) ? [lowest, highest] : [],
+            _ => [stamp.Transform.Position],
+        };
         return terrain.GetDepthCutOff(stamp, places);
     }
 
@@ -538,6 +555,12 @@ internal static class TerrainStampCommands
                 return "Pick a heightmap image for this stamp to shape the ground from.";
             case TerrainHeightStamp { Source: TerrainStampSource.Texture, Heightmap: { IsMissing: true } }:
                 return "This stamp's heightmap image is missing. Pick another one.";
+            case TerrainMeshStamp { ResolvedMesh: null }:
+                return "Pick a mesh for this stamp, or add a Mesh Renderer with one on the same object.";
+            case TerrainMeshStamp { ResolvedMesh: { IsMissing: true } }:
+                return "This stamp's mesh is missing. Pick another one.";
+            case TerrainMeshStamp { BlendMode: TerrainStampBlendMode.Multiply }:
+                return "A mesh leaves the ground as it is with the Multiply blend mode. Pick another blend mode.";
             case TerrainSurfaceStamp { Image: { IsMissing: true } }:
                 return "This stamp's mask image is missing. Pick another one, or none.";
             case TerrainSplineStamp { Points.Count: < 2 }:
@@ -555,11 +578,20 @@ internal static class TerrainStampCommands
 
         if (stamp.CoversWholeTerrain)
             return null;
-        Float3 corner = terrain.Transform.Position;
-        float side = terrain.TerrainSize;
-        return TerrainStampPreview.ReachOf(stamp) is { } reach && reach.Max.X >= corner.X && reach.Max.Z >= corner.Z && reach.Min.X <= corner.X + side && reach.Min.Z <= corner.Z + side
-            ? null
-            : "This stamp is off the terrain. Move it over the ground to apply it.";
+        const string OffTheTerrain = "This stamp is off the terrain. Move it over the ground to apply it.";
+        if (TerrainStampPreview.ReachOf(stamp) is not { } reach || !IsOverTerrain(reach))
+            return OffTheTerrain;
+        // A mesh still loading has no box yet, and one beside the terrain can have a skirt that ends just short of it
+        if (stamp is not TerrainMeshStamp mesh || !mesh.TryGetWorldBounds(out AABB box) || mesh.TryGetExtremes(terrain, out _, out _))
+            return null;
+        return IsOverTerrain(box) ? "This mesh is smaller than the gaps between the terrain's height samples. Make it larger or raise the terrain's resolution." : OffTheTerrain;
+
+        bool IsOverTerrain(AABB box)
+        {
+            Float3 corner = terrain.Transform.Position;
+            float side = terrain.TerrainSize;
+            return box.Max.X >= corner.X && box.Max.Z >= corner.Z && box.Min.X <= corner.X + side && box.Min.Z <= corner.Z + side;
+        }
     }
 
     /// <summary>The terrain of the edited scene an object could be placed under: the one it stands over, else the first. Null without any.</summary>

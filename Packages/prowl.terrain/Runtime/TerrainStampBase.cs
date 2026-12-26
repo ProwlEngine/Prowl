@@ -208,6 +208,14 @@ public abstract class TerrainStampBase : Component
     /// <summary>The image the stamp takes its pattern from, null for one that uses none.</summary>
     internal abstract Texture2D? PatternImage { get; }
 
+    /// <summary>Waits for what the stamp takes its shape from to load.</summary>
+    internal virtual void EnsureAssetsLoaded()
+    {
+        Texture2D? image = PatternImage;
+        if (image.IsValid())
+            image.Load();
+    }
+
     /// <summary>Adds the stamp as it stands to a set, false when it changes nothing on the terrain.</summary>
     internal abstract bool Snapshot(in StampGrid grid, StampSet set);
 

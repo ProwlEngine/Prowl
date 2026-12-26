@@ -53,8 +53,9 @@ public enum TerrainStampBlendMode
 }
 
 /// <summary>
-/// What a <see cref="TerrainHeightStamp"/> or a <see cref="TerrainSplineStamp"/> does to heights at one moment, to
-/// evaluate on any thread. A path only needs what is required, as a plateau whose height is added to the path's own.
+/// What a <see cref="TerrainHeightStamp"/>, a <see cref="TerrainSplineStamp"/> or a <see cref="TerrainMeshStamp"/> does to
+/// heights at one moment, to evaluate on any thread. A path and a mesh only need what is required, as a plateau whose
+/// height is added to their own.
 /// </summary>
 internal readonly record struct HeightEval : IStampEval<HeightEval>
 {
@@ -75,6 +76,9 @@ internal readonly record struct HeightEval : IStampEval<HeightEval>
     public bool RidgedNoise { get; init; }
     public StampHeightmap? Heightmap { get; init; }
 
+    /// <summary>The mesh whose heights and outline stand in for the footprint's shape and fade, null for none.</summary>
+    public MeshProjection? Mesh { get; init; }
+
     public CellRect Bounds => Footprint.Bounds;
 
     public HeightEval Over(StampFootprint footprint) => this with { Footprint = footprint };
@@ -82,6 +86,14 @@ internal readonly record struct HeightEval : IStampEval<HeightEval>
     /// <summary>Evaluates this stamp at terrain-local coordinates <paramref name="localX"/> and <paramref name="localZ"/>.</summary>
     public float Apply(float terrainHeight, float localX, float localZ)
     {
+        if (Mesh != null)
+        {
+            Mesh.Sample(localX, localZ, out float projected, out float cover);
+            cover *= Strength;
+            // Added to the ground, the lowest point of the mesh lies on it
+            return cover <= 0f ? terrainHeight : Blend(terrainHeight, cover, shape: 1f, projected - Mesh.MinY + Height, Elevation + projected + Height);
+        }
+
         Float2 at = Footprint.Locate(localX, localZ, out float pathHeight);
         float weight = Footprint.ComputeWeight(at) * Strength;
         if (weight <= 0f)
@@ -89,18 +101,20 @@ internal readonly record struct HeightEval : IStampEval<HeightEval>
 
         float shape = ShapeAt(at);
         float lift = shape * Height;
-        float target = Elevation + pathHeight + lift;
-        return BlendMode switch
-        {
-            TerrainStampBlendMode.Add => terrainHeight + lift * weight,
-            TerrainStampBlendMode.Subtract => terrainHeight - lift * weight,
-            TerrainStampBlendMode.Set => terrainHeight + (target - terrainHeight) * weight,
-            TerrainStampBlendMode.Max => terrainHeight + MathF.Max(target - terrainHeight, 0f) * weight,
-            TerrainStampBlendMode.Min => terrainHeight + MathF.Min(target - terrainHeight, 0f) * weight,
-            TerrainStampBlendMode.Multiply => terrainHeight * (1f + (shape - 1f) * weight),
-            _ => terrainHeight,
-        };
+        return Blend(terrainHeight, weight, shape, lift, Elevation + pathHeight + lift);
     }
+
+    // The ground with some of the stamp over it, which raises it by a lift, brings it to a target or scales it by a shape
+    private float Blend(float terrainHeight, float weight, float shape, float lift, float target) => BlendMode switch
+    {
+        TerrainStampBlendMode.Add => terrainHeight + lift * weight,
+        TerrainStampBlendMode.Subtract => terrainHeight - lift * weight,
+        TerrainStampBlendMode.Set => terrainHeight + (target - terrainHeight) * weight,
+        TerrainStampBlendMode.Max => terrainHeight + MathF.Max(target - terrainHeight, 0f) * weight,
+        TerrainStampBlendMode.Min => terrainHeight + MathF.Min(target - terrainHeight, 0f) * weight,
+        TerrainStampBlendMode.Multiply => terrainHeight * (1f + (shape - 1f) * weight),
+        _ => terrainHeight,
+    };
 
     /// <summary>What <see cref="Height"/> is multiplied by at a point of the footprint, below 0 where the shape is sunken.</summary>
     public float ShapeAt(Float2 at)

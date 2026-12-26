@@ -1972,4 +1972,564 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
     }
 
     #endregion
+
+    #region Mesh Stamps
+
+    // A stamp that sets the ground to a mesh, without a skirt
+    private TerrainMeshStamp AddMesh(TerrainComponent terrain, Mesh? mesh, Float3 localPosition)
+    {
+        GameObject go = CreateGameObject("Mesh");
+        go.SetParent(terrain.GameObject, worldPositionStays: false);
+        go.Transform.LocalPosition = localPosition;
+        TerrainMeshStamp stamp = go.AddComponent<TerrainMeshStamp>();
+        (stamp.Mesh, stamp.BlendMode, stamp.SkirtWidth) = (mesh, TerrainStampBlendMode.Set, 0f);
+        return stamp;
+    }
+
+    // Without indices where none are given
+    private static Mesh MeshOf(Float3[] vertices, uint[] indices)
+    {
+        Mesh mesh = new() { Vertices = vertices };
+        if (indices.Length > 0)
+            mesh.Indices = indices;
+        mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    // The terrain's heights with the stamps over it, each of them a height the terrain can have
+    private static float[] HeightsOf(TerrainComponent terrain, TerrainData data)
+    {
+        terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
+        int side = data.HeightmapResolution;
+        float[] heights = [.. Enumerable.Range(0, side * side).Select(i => terrain.GetHeight(i % side, i / side))];
+        Assert.All(heights, height => Assert.InRange(height, 0f, data.Height));
+        return heights;
+    }
+
+    [Fact]
+    public void MeshStamp_FollowsTheTopOrTheBottomOfItsMesh()
+    {
+        (_, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        TerrainMeshStamp stamp = AddMesh(terrain, Mesh.CreateCube(new Float3(10f, 4f, 10f)), new Float3(32f, 20f, 32f));
+        AssertBox(22f);
+        stamp.Surface = TerrainMeshSurface.Bottom;
+        AssertBox(18f);
+
+        // One slope over another, rising from 10 to 26 m and from 5 to 13
+        stamp.Mesh = MeshOf([new(-8f, 10f, -8f), new(8f, 26f, -8f), new(8f, 26f, 8f), new(-8f, 10f, 8f), new(-8f, 5f, -8f), new(8f, 13f, -8f), new(8f, 13f, 8f), new(-8f, 5f, 8f)],
+            [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6]);
+        stamp.Transform.LocalPosition = new Float3(32f, 0f, 32f);
+        foreach ((TerrainMeshSurface surface, float from, float rise) in new[] { (TerrainMeshSurface.Top, 10f, 1f), (TerrainMeshSurface.Bottom, 5f, 0.5f) })
+        {
+            stamp.Surface = surface;
+            float[] heights = HeightsOf(terrain, data);
+            for (int x = 24; x <= 40; x++)
+                Assert.Equal(from + (x - 24) * rise, heights[33 * 65 + x], 0.01f);
+            Assert.Equal((0f, 0f), (heights[33 * 65 + 23], heights[33 * 65 + 41]));
+        }
+        AssertStampedAnew(terrain, data);
+
+        // Its edges lie on samples, which are the mesh's too
+        void AssertBox(float height)
+        {
+            float[] heights = HeightsOf(terrain, data);
+            for (int i = 0; i < heights.Length; i++)
+                Assert.Equal(i % 65 is >= 27 and <= 37 && i / 65 is >= 27 and <= 37 ? height : 0f, heights[i], 0.01f);
+        }
+    }
+
+    /// <summary>A sheet turned every way and stretched unevenly puts the ground in the plane its corners lie in, whichever side is up.</summary>
+    [Theory]
+    [InlineData(20f, 35f, 15f, 1.2f)]
+    [InlineData(-35f, 110f, 25f, 1.2f)]
+    [InlineData(20f, 35f, 195f, 1.2f)]
+    [InlineData(20f, 35f, 15f, -1.2f)]
+    public void MeshStamp_TurnedAndStretched_LiesInThePlaneOfItsMesh(float pitch, float yaw, float roll, float stretch)
+    {
+        (_, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        terrain.Transform.Position = new Float3(100f, 7f, -50f);
+        TerrainMeshStamp stamp = AddMesh(terrain, Mesh.CreatePlane(24f, 20f), new Float3(31.3f, 40f, 32.6f));
+        stamp.Transform.LocalEulerAngles = new Float3(pitch, yaw, roll);
+        stamp.Transform.LocalScale = new Float3(stretch, 2f, 0.8f);
+
+        Float3 Corner(float x, float z) => stamp.Transform.TransformPoint(new Float3(x, 0f, z)) - terrain.Transform.Position;
+        Float3 corner = Corner(-12f, -10f), across = Corner(12f, -10f) - corner, along = Corner(-12f, 10f) - corner;
+        float area = across.X * along.Z - across.Z * along.X;
+        float[] heights = HeightsOf(terrain, data);
+        int inside = 0;
+        for (int i = 0; i < heights.Length; i++)
+        {
+            float x = i % 65 - corner.X, z = i / 65 - corner.Z;
+            float u = (x * along.Z - z * along.X) / area, v = (z * across.X - x * across.Z) / area;
+            // Too near an edge to say which side rounding leaves it on
+            float margin = MathF.Min(MathF.Min(u, 1f - u), MathF.Min(v, 1f - v));
+            if (MathF.Abs(margin) < 1e-3f)
+                continue;
+            Assert.Equal(margin > 0f ? corner.Y + across.Y * u + along.Y * v : 0f, heights[i], 0.01f);
+            inside += margin > 0f ? 1 : 0;
+        }
+        Assert.True(inside > 200, $"{inside} samples under the sheet");
+    }
+
+    /// <summary>The ground is at 30 m, under a box from 38 to 42 m or from 18 to 22.</summary>
+    [Theory]
+    [InlineData(TerrainStampBlendMode.Set, 40f, 0f, 1f, 42f)]
+    [InlineData(TerrainStampBlendMode.Set, 40f, 3f, 0.5f, 37.5f)]
+    [InlineData(TerrainStampBlendMode.Max, 40f, 0f, 1f, 42f)]
+    [InlineData(TerrainStampBlendMode.Max, 40f, -2f, 0.5f, 35f)]
+    [InlineData(TerrainStampBlendMode.Max, 20f, 0f, 1f, 30f)]
+    [InlineData(TerrainStampBlendMode.Min, 40f, 0f, 1f, 30f)]
+    [InlineData(TerrainStampBlendMode.Min, 20f, 0f, 1f, 22f)]
+    [InlineData(TerrainStampBlendMode.Min, 20f, -2f, 0.5f, 25f)]
+    [InlineData(TerrainStampBlendMode.Add, 40f, 0f, 1f, 34f)]
+    [InlineData(TerrainStampBlendMode.Add, 20f, 3f, 0.5f, 33.5f)]
+    [InlineData(TerrainStampBlendMode.Subtract, 40f, 0f, 1f, 26f)]
+    [InlineData(TerrainStampBlendMode.Subtract, 40f, 3f, 0.5f, 26.5f)]
+    [InlineData(TerrainStampBlendMode.Multiply, 40f, 0f, 1f, 30f)]
+    public void MeshStamp_BlendModes_ProduceExpectedHeights(TerrainStampBlendMode mode, float at, float offset, float strength, float expected)
+    {
+        (_, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        data.SetHeights([.. Enumerable.Repeat(0.3f, 65 * 65)]);
+        TerrainMeshStamp stamp = AddMesh(terrain, Mesh.CreateCube(new Float3(10f, 4f, 10f)), new Float3(32f, at, 32f));
+        (stamp.BlendMode, stamp.HeightOffset, stamp.Strength) = (mode, offset, strength);
+        float[] heights = HeightsOf(terrain, data);
+        Assert.Equal(expected, heights[32 * 65 + 32], 0.01f);
+        Assert.Equal(30f, heights[32 * 65 + 40], 0.01f);
+    }
+
+    /// <summary>
+    /// Past its edge the mesh fades into the ground over the skirt by the metres to the nearest spot of it, found here by
+    /// trying every one, and nothing changes beyond.
+    /// </summary>
+    [Theory]
+    [InlineData(6f, 1f)]
+    [InlineData(6f, 3f)]
+    [InlineData(6f, 0.4f)]
+    [InlineData(60f, 1f)]
+    public void MeshStamp_Skirt_FadesIntoTheGroundAroundIt(float skirt, float curve)
+    {
+        (_, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        TerrainMeshStamp stamp = AddMesh(terrain, Mesh.CreateCube(new Float3(18f, 4f, 9f)), new Float3(24f, 48f, 30f));
+        stamp.Transform.LocalEulerAngles = new Float3(0f, 30f, 0f);
+        bool[] under = [.. HeightsOf(terrain, data).Select(height => height > 0f)];
+        Assert.True(under.Count(covered => covered) > 100);
+
+        (stamp.SkirtWidth, stamp.FalloffCurve) = (skirt, curve);
+        float[] heights = HeightsOf(terrain, data);
+        for (int i = 0; i < heights.Length; i++)
+        {
+            float nearest = float.MaxValue;
+            for (int j = 0; j < under.Length; j++)
+                if (under[j])
+                    nearest = MathF.Min(nearest, Float2.Length(new Float2(i % 65 - j % 65, i / 65 - j / 65)));
+            float expected = under[i] ? 50f : nearest < skirt ? 50f * StampFootprint.ComputeFade(nearest / skirt, 1f, curve) : 0f;
+            // Passed on from sample to sample, the nearest spot of a mesh far away can come out a few hundredths of a sample off
+            Assert.Equal(expected, heights[i], nearest > 10f ? 0.04f : 0.01f);
+        }
+
+        // Straight out from the mesh the ground only ever falls
+        float[] outward = heights[(30 * 65 + 24)..(31 * 65)];
+        Assert.True(outward.Zip(outward.Skip(1)).All(pair => pair.Second <= pair.First), string.Join(' ', outward));
+        AssertStampedAnew(terrain, data);
+    }
+
+    /// <summary>The skirt starts at the height of the mesh's nearest edge, not at that of its middle.</summary>
+    [Fact]
+    public void MeshStamp_Skirt_StartsAtTheHeightOfTheEdge()
+    {
+        (_, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        TerrainMeshStamp stamp = AddMesh(terrain, MeshOf([new(-8f, 10f, -8f), new(8f, 42f, -8f), new(8f, 42f, 8f), new(-8f, 10f, 8f)], [0, 1, 2, 0, 2, 3]), new Float3(32f, 0f, 32f));
+        stamp.SkirtWidth = 4f;
+        float[] heights = HeightsOf(terrain, data);
+        Assert.Equal((5f, 21f), (MathF.Round(heights[32 * 65 + 22], 1), MathF.Round(heights[32 * 65 + 42], 1)));
+    }
+
+    /// <summary>Between samples, where the editor asks about the ground, it goes straight from one to the next and is left alone off the mesh.</summary>
+    [Fact]
+    public void MeshStamp_BetweenSamples_BlendsOnlyWhatTheMeshCovers()
+    {
+        (_, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 100f, 65);
+        AddMesh(terrain, Mesh.CreateCube(new Float3(10f, 4f, 10f)), new Float3(32f, 20f, 32f));
+        TerrainHeightStamp above = AddPlateau(terrain, new Float3(32f, 0f, 32f), 4f, 5f);
+        Assert.Equal((22f, 22f), (Beneath(32f, 32f), Beneath(32.4f, 30.7f)));
+        Assert.Equal((11f, 5.5f), (Beneath(37.5f, 32f), Beneath(37.5f, 37.5f)));
+        Assert.Equal((0f, 0f), (Beneath(38.2f, 32.5f), Beneath(3.5f, 60f)));
+
+        float Beneath(float x, float z)
+        {
+            Assert.True(terrain.TryGetHeightBeneath(above, new Float3(x, 0f, z), out float height));
+            return MathF.Round(height, 2);
+        }
+    }
+
+    [Fact]
+    public void MeshStamp_WithoutAMesh_UsesTheMeshRenderersBesideIt()
+    {
+        (_, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 100f, 65);
+        TerrainMeshStamp stamp = AddMesh(terrain, null, new Float3(32f, 20f, 32f));
+        AssertMiddle(0f, null);
+        MeshRenderer renderer = stamp.GameObject.AddComponent<MeshRenderer>();
+        AssertMiddle(0f, null);
+        renderer.Mesh = Mesh.CreateCube(new Float3(10f, 4f, 10f));
+        AssertMiddle(22f, renderer.Mesh);
+        Assert.True(stamp.TryGetWorldBounds(out AABB bounds));
+        Assert.Equal((new Float3(27f, 18f, 27f), new Float3(37f, 22f, 37f)), (bounds.Min, bounds.Max));
+
+        stamp.Mesh = Mesh.CreateCube(new Float3(10f, 8f, 10f));
+        AssertMiddle(24f, stamp.Mesh);
+        stamp.Mesh = null;
+        AssertMiddle(22f, renderer.Mesh);
+        renderer.Mesh = null;
+        AssertMiddle(0f, null);
+        Assert.False(stamp.TryGetWorldBounds(out _));
+
+        void AssertMiddle(float height, Mesh? resolved)
+        {
+            terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
+            Assert.Equal(height, terrain.GetHeight(32, 32), 0.01f);
+            Assert.True(ReferenceEquals(resolved, stamp.ResolvedMesh));
+        }
+    }
+
+    /// <summary>A rule for steep ground paints the mesh once it is tilted, and follows it.</summary>
+    [Fact]
+    public void MeshStamp_Tilted_IsPaintedByTheSlopeRule()
+    {
+        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        AddSlopeRock(terrain, 1);
+        TerrainMeshStamp stamp = AddMesh(terrain, Mesh.CreatePlane(20f, 20f), new Float3(20f, 30f, 20f));
+        Update(scene);
+        Assert.Equal(0f, terrain.GetSplat(20, 20, 1));
+        stamp.Transform.LocalEulerAngles = new Float3(45f, 0f, 0f);
+        Update(scene);
+        Assert.Equal(1f, terrain.GetSplat(20, 20, 1), 2);
+        stamp.Transform.LocalPosition = new Float3(44f, 30f, 44f);
+        Update(scene);
+        Assert.Equal((0f, 1f), (terrain.GetSplat(20, 20, 1), MathF.Round(terrain.GetSplat(44, 44, 1), 2)));
+        AssertSurfaceFreshlyStamped(scene, terrain, data);
+    }
+
+    [Fact]
+    public void MeshStamp_IsStoodOnAndWalkedOn_AndBakesIntoTheTerrain()
+    {
+        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        TerrainCollider collider = terrain.GameObject.AddComponent<TerrainCollider>();
+        TerrainMeshStamp stamp = AddMesh(terrain, Mesh.CreateCube(new Float3(12f, 4f, 12f)), new Float3(32f, 20f, 32f));
+        stamp.SkirtWidth = 3f;
+        TerrainMeshStamp away = AddMesh(terrain, stamp.Mesh, new Float3(900f, 20f, 0f));
+        Update(scene);
+        AssertStood();
+        Assert.Equal(0f, data.GetHeight(32, 32), 3);
+        (float, bool, string)[] stamped = ReadGround(terrain, data);
+
+        Assert.True(BakeAll(terrain));
+        Assert.Equal((false, true), (stamp.Enabled, away.Enabled));
+        Assert.Equal(22f, data.GetHeight(32, 32), 0.01f);
+        Assert.Equal(stamped, ReadGround(terrain, data));
+        Update(scene);
+        AssertStood();
+        Assert.False(BakeAll(terrain));
+
+        void AssertStood()
+        {
+            Assert.Equal(22f, collider.GetWorldHeight(32f, 32f), 0.01f);
+            Assert.True(scene.Physics.Raycast(new Float3(32.3f, 90f, 32.4f), -Float3.UnitY, 100f, out RaycastHit hit));
+            Assert.Equal(22f, hit.Point.Y, 0.05f);
+            Assert.All(NavMeshHeightsNear(terrain, 32f, 32f), height => Assert.Equal(22f, height, 0.05f));
+        }
+    }
+
+    private static void AssertRests(TerrainComponent terrain)
+    {
+        terrain.SyncStamps(loadImages: false, bakeOcclusion: true);
+        for (int i = 0; i < 50; i++)
+            terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 50; i++)
+            Assert.False(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
+        Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
+    public void MeshStamp_AtRest_AllocatesNothing_WithTheMeshRenderersMesh()
+    {
+        (_, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 100f, 65);
+        TerrainMeshStamp stamp = AddMesh(terrain, null, new Float3(32f, 20f, 32f));
+        stamp.GameObject.AddComponent<MeshRenderer>().Mesh = Mesh.CreateCube(new Float3(10f, 4f, 10f));
+        AssertRests(terrain);
+        Assert.Equal(22f, terrain.GetHeight(32, 32), 0.01f);
+    }
+
+    /// <summary>How high a mesh and its terrain stand is added to what is projected, so lifting either takes no new projection.</summary>
+    [Theory]
+    [InlineData(TerrainStampBlendMode.Set, 7f)]
+    [InlineData(TerrainStampBlendMode.Max, 7f)]
+    [InlineData(TerrainStampBlendMode.Min, 7f)]
+    [InlineData(TerrainStampBlendMode.Add, 0f)]
+    [InlineData(TerrainStampBlendMode.Subtract, 0f)]
+    public void MeshStamp_Lifted_IsNotProjectedAgain(TerrainStampBlendMode mode, float rise)
+    {
+        (_, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        data.SetHeights([.. Enumerable.Repeat(mode == TerrainStampBlendMode.Min ? 0.9f : 0.1f, 65 * 65)]);
+        TerrainMeshStamp stamp = AddMesh(terrain, Mesh.CreateSphere(8f, 12, 12), new Float3(32f, 30f, 32f));
+        (stamp.BlendMode, stamp.SkirtWidth) = (mode, 4f);
+        MeshProjection projected = Project();
+        float before = HeightsOf(terrain, data)[32 * 65 + 32];
+
+        stamp.Transform.LocalPosition += new Float3(0f, 7f, 0f);
+        Assert.Same(projected, Project());
+        Assert.Equal(before + rise, HeightsOf(terrain, data)[32 * 65 + 32], 0.01f);
+        AssertStampedAnew(terrain, data);
+        terrain.Transform.Position = new Float3(0f, 50f, 0f);
+        Assert.Same(projected, Project());
+        Assert.Equal(before + rise, HeightsOf(terrain, data)[32 * 65 + 32], 0.01f);
+
+        stamp.Transform.LocalPosition += new Float3(1f, 0f, 0f);
+        Assert.NotSame(projected, Project());
+
+        MeshProjection Project()
+        {
+            StampSet set = new();
+            Assert.True(stamp.Snapshot(TerrainStampStack.GridOf(data, terrain.Transform.Position), set));
+            MeshProjection? mesh = Assert.Single(set.Heights).Mesh;
+            Assert.NotNull(mesh);
+            return mesh;
+        }
+    }
+
+    /// <summary>A mesh just past the terrain's edge still raises the ground beside it by its skirt, as one on the edge does.</summary>
+    [Theory]
+    [InlineData(64f, 3.44f, 11f, 18.56f, 22f)]
+    [InlineData(64.1f, 0f, 3.44f, 11f, 18.56f)]
+    [InlineData(67.1f, 0f, 0f, 0f, 0f)]
+    [InlineData(-6f, 3.44f, 11f, 18.56f, 22f)]
+    [InlineData(-6.1f, 0f, 3.44f, 11f, 18.56f)]
+    public void MeshStamp_OutsideTheTerrain_ReachesInByItsSkirt(float from, float third, float second, float first, float edge)
+    {
+        (_, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        TerrainMeshStamp stamp = AddMesh(terrain, Mesh.CreateCube(new Float3(6f, 4f, 6f)), new Float3(from + 3f, 20f, 32f));
+        stamp.SkirtWidth = 4f;
+        float[] heights = HeightsOf(terrain, data);
+        foreach ((int inward, float expected) in new[] { (3, third), (2, second), (1, first), (0, edge) })
+            Assert.Equal(expected, heights[32 * 65 + (from > 0f ? 64 - inward : inward)], 0.01f);
+        Assert.Equal(edge > 0f, stamp.TryGetExtremes(terrain, out Float3 lowest, out Float3 highest));
+        if (edge > 0f)
+            Assert.Equal((22f, 22f, from > 0f ? 64f : 0f), (lowest.Y, highest.Y, lowest.X));
+
+        // However wide the skirt, and nowhere near the terrain
+        stamp.SkirtWidth = float.PositiveInfinity;
+        Assert.All(HeightsOf(terrain, data), height => Assert.Equal(22f, height, 0.01f));
+        stamp.Transform.LocalPosition = new Float3(1e9f, 20f, 32f);
+        stamp.SkirtWidth = 4f;
+        Assert.All(HeightsOf(terrain, data), height => Assert.Equal(0f, height));
+    }
+
+    /// <summary>The box goes by where the vertices are, as the ground does, and not by the box the mesh keeps, which can be out of date.</summary>
+    [Fact]
+    public void MeshStamp_WorldBounds_FitTheVertices()
+    {
+        (_, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 100f, 65);
+        TerrainMeshStamp stamp = AddMesh(terrain, Mesh.CreateSphere(5f, 64, 64), new Float3(32f, 20f, 32f));
+        stamp.Transform.LocalEulerAngles = new Float3(35f, 45f, 20f);
+        Float3 size = BoxOf().Size;
+        Assert.All(new[] { size.X, size.Y, size.Z }, side => Assert.InRange(side, 9.95f, 10.001f));
+
+        stamp.Transform.LocalEulerAngles = Float3.Zero;
+        Mesh sheet = new() { Vertices = [new(-4f, 1f, -3f), new(4f, 1f, -3f), new(4f, 2f, 3f), new(float.NaN, 0f, 0f)], Indices = [0, 1, 2] };
+        stamp.Mesh = sheet;
+        Assert.Equal(new AABB(new Float3(28f, 21f, 29f), new Float3(36f, 22f, 35f)), BoxOf());
+        sheet.Vertices = [.. sheet.Vertices.Select(vertex => vertex * 3f)];
+        Assert.Equal(new AABB(new Float3(20f, 23f, 23f), new Float3(44f, 26f, 41f)), BoxOf());
+        stamp.Transform.LocalPosition = new Float3(33f, 20f, 32f);
+        Assert.Equal(21f, BoxOf().Min.X);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 50; i++)
+            stamp.TryGetWorldBounds(out _);
+        Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        sheet.Vertices = [new(float.NaN, 0f, 0f)];
+        Assert.False(stamp.TryGetWorldBounds(out _));
+
+        AABB BoxOf()
+        {
+            Assert.True(stamp.TryGetWorldBounds(out AABB box));
+            return box;
+        }
+    }
+
+    /// <summary>Added to the ground, a mesh lies on it by the lowest corner of its triangles, those of a wall included, and by nothing else in it.</summary>
+    [Theory]
+    [InlineData(TerrainStampBlendMode.Add, 1f)]
+    [InlineData(TerrainStampBlendMode.Subtract, -1f)]
+    public void MeshStamp_AddedToTheGround_LiesOnItsLowestTriangle(TerrainStampBlendMode mode, float way)
+    {
+        (_, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        data.SetHeights([.. Enumerable.Repeat(0.5f, 65 * 65)]);
+        TerrainMeshStamp stamp = AddMesh(terrain, null, new Float3(32f, 20f, 32f));
+        stamp.BlendMode = mode;
+        Float3[] sheet = [new(-5f, 0f, -5f), new(5f, 0f, -5f), new(5f, 0f, 5f), new(-5f, 0f, 5f)];
+
+        AssertChange(0f, MeshOf([.. sheet, new(0f, -32f, 0f)], [0, 1, 2, 0, 2, 3]));
+        Mesh lines = MeshOf([.. sheet, .. sheet.Select(corner => corner - Float3.UnitY * 9f)], [4, 5, 6, 4, 6, 7, 0, 1, 2, 0, 2, 3]);
+        lines.SetSubMesh(0, new SubMeshDescriptor(0, 6, Topology.Lines));
+        lines.SetSubMesh(1, new SubMeshDescriptor(6, 6));
+        AssertChange(0f, lines);
+        AssertChange(6f, MeshOf([.. sheet, new(-5f, -6f, -5f)], [0, 1, 2, 0, 2, 3, 0, 1, 4]));
+        AssertChange(0f, MeshOf([.. sheet, new(float.NaN, -8f, 0f)], [0, 1, 2, 0, 2, 3, 0, 1, 4]));
+
+        void AssertChange(float by, Mesh mesh)
+        {
+            stamp.Mesh = mesh;
+            Assert.Equal(50f + by * way, HeightsOf(terrain, data)[32 * 65 + 32], 0.01f);
+        }
+    }
+
+    /// <summary>Asked for together, the heights beneath a stamp are those asked for one by one.</summary>
+    [Fact]
+    public void TryGetHeightsBeneath_TellsTheSameAsOneByOne()
+    {
+        (_, TerrainComponent terrain, _) = CreateSlope();
+        terrain.Transform.Position = new Float3(10f, 20f, 30f);
+        AddPlateau(terrain, new Float3(20f, 0f, 20f), 16f, 5f);
+        TerrainSplineStamp road = AddPath(terrain, new Float3(6f, 60f, 32f), new Float3(58f, 60f, 32f));
+        Float3[] places = [new(30f, 0f, 50f), new(42.3f, 90f, 62.1f), new(9f, 0f, 50f), new(74f, 0f, 94f), new(30f, 0f, 95f)];
+        bool[] hit = new bool[places.Length];
+        float[] heights = new float[places.Length];
+        Assert.True(terrain.TryGetHeightsBeneath(road, places, hit, heights));
+        Assert.Equal([true, true, false, true, false], hit);
+        for (int i = 0; i < places.Length; i++)
+            Assert.Equal((hit[i], heights[i]), (terrain.TryGetHeightBeneath(road, places[i], out float height), height));
+
+        terrain.Data = null;
+        Assert.False(terrain.TryGetHeightsBeneath(road, places, hit, heights));
+        Assert.DoesNotContain(true, hit);
+    }
+
+    /// <summary>A mesh is only projected again when something it depends on changes, however long it rests.</summary>
+    [Fact]
+    public void MeshStamp_AtRest_AllocatesNothing_AndFollowsEveryChange()
+    {
+        (_, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        Mesh mesh = Mesh.CreateCube(new Float3(10f, 4f, 10f));
+        TerrainMeshStamp stamp = AddMesh(terrain, mesh, new Float3(32f, 20f, 32f));
+        TerrainMeshStamp away = AddMesh(terrain, mesh, new Float3(900f, 20f, 32f));
+        stamp.SkirtWidth = 4f;
+        AssertRests(terrain);
+
+        foreach (Action change in new Action[]
+        {
+            () => stamp.Transform.LocalPosition += new Float3(1f, 0f, 0f),
+            () => stamp.Transform.LocalEulerAngles = new Float3(10f, 20f, 30f),
+            () => stamp.Transform.LocalScale = new Float3(1f, 2f, 1f),
+            () => stamp.SkirtWidth = 6f,
+            () => stamp.FalloffCurve = 2f,
+            () => stamp.Surface = TerrainMeshSurface.Bottom,
+            // The mesh changed in place, rather than swapped for another
+            () => mesh.Vertices = [.. mesh.Vertices.Select(vertex => vertex * 1.5f)],
+            () => mesh.Indices = mesh.Indices[..^6],
+            () => stamp.Mesh = Mesh.CreateSphere(8f, 12, 12),
+        })
+        {
+            change();
+            Assert.True(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
+            AssertRests(terrain);
+            AssertStampedAnew(terrain, data);
+        }
+
+        // Fields a mesh has no use for
+        (stamp.Size, stamp.Falloff, stamp.FalloffShape) = (new Float2(3f, 3f), 0.9f, TerrainStampFalloff.Box);
+        Assert.False(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
+        away.Enabled = stamp.Enabled = false;
+        Assert.All(HeightsOf(terrain, data), height => Assert.Equal(0f, height));
+    }
+
+    /// <summary>What has no surface seen from above changes nothing, and what is broken in a mesh leaves the rest of it as it is.</summary>
+    [Fact]
+    public void MeshStamp_WithBrokenOrFlatTriangles_LeavesTheRestSound()
+    {
+        (_, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        TerrainMeshStamp stamp = AddMesh(terrain, null, new Float3(32f, 20f, 32f));
+        stamp.SkirtWidth = 4f;
+        Float3[] sheet = [new(-5f, 0f, -5f), new(5f, 0f, -5f), new(5f, 0f, 5f), new(-5f, 0f, 5f)];
+
+        // A wall, a line and a spot
+        AssertMiddle(0f, MeshOf([new(-5f, 0f, 0f), new(5f, 0f, 0f), new(5f, 9f, 0f), new(0f, 0f, -5f), new(0f, 3f, 0f), new(0f, 6f, 5f), sheet[0], sheet[0], sheet[0]], [0, 1, 2, 3, 4, 5, 6, 7, 8]));
+        AssertMiddle(0f, MeshOf([sheet[0]], []));
+        AssertMiddle(20f, MeshOf([sheet[0], sheet[1], sheet[2], sheet[0], sheet[2], sheet[3]], []));
+
+        // Corners that are nowhere, and indices past the last
+        AssertMiddle(20f, MeshOf([.. sheet, new(float.NaN, 0f, 0f), new(0f, float.PositiveInfinity, 0f), new(0f, 0f, float.NegativeInfinity)], [0, 1, 2, 0, 2, 3, 0, 1, 4, 0, 1, 5, 0, 1, 6, 0, 1, 77]));
+
+        // Only what is drawn as triangles, whichever submesh it is in
+        Mesh lines = MeshOf([.. sheet, .. sheet.Select(corner => corner + Float3.UnitY * 5f)], [4, 5, 6, 4, 6, 7, 0, 1, 2, 0, 2, 3]);
+        lines.SetSubMesh(0, new SubMeshDescriptor(0, 6, Topology.Lines));
+        lines.SetSubMesh(1, new SubMeshDescriptor(6, 6));
+        AssertMiddle(20f, lines);
+        lines.SetSubMesh(0, new SubMeshDescriptor(0, 6));
+        AssertMiddle(25f, lines);
+
+        // Squashed flat onto its side
+        stamp.Transform.LocalScale = new Float3(0f, 1f, 1f);
+        AssertMiddle(0f, lines);
+
+        void AssertMiddle(float height, Mesh mesh)
+        {
+            stamp.Mesh = mesh;
+            Assert.Equal(height, HeightsOf(terrain, data)[32 * 65 + 32], 0.01f);
+        }
+    }
+
+    [Fact]
+    public void MeshStamp_SmallerThanTheGapsBetweenSamples_ChangesNothing()
+    {
+        (_, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        TerrainMeshStamp stamp = AddMesh(terrain, Mesh.CreateCube(new Float3(0.4f, 0.4f, 0.4f)), new Float3(32.5f, 20f, 32.5f));
+        stamp.SkirtWidth = 4f;
+        Assert.All(HeightsOf(terrain, data), height => Assert.Equal(0f, height));
+        stamp.Transform.LocalPosition = new Float3(32.1f, 20f, 32.1f);
+        Assert.Equal(20.2f, HeightsOf(terrain, data)[32 * 65 + 32], 0.01f);
+    }
+
+    [Fact]
+    public void MeshStamp_Saved_KeepsItsSettings()
+    {
+        TerrainMeshStamp stamp = CreateGameObject("Mesh").AddComponent<TerrainMeshStamp>();
+        (stamp.Surface, stamp.BlendMode, stamp.HeightOffset, stamp.Strength, stamp.SkirtWidth) = (TerrainMeshSurface.Bottom, TerrainStampBlendMode.Min, -3f, 0.6f, 9f);
+        TerrainMeshStamp? loaded = Serializer.Deserialize<TerrainMeshStamp>(Serializer.Serialize(stamp));
+        Assert.NotNull(loaded);
+        Assert.Equal((stamp.Surface, stamp.BlendMode, stamp.HeightOffset, stamp.Strength, stamp.SkirtWidth), (loaded.Surface, loaded.BlendMode, loaded.HeightOffset, loaded.Strength, loaded.SkirtWidth));
+    }
+
+    // Dragging a rock with a skirt over a terrain, which projects it anew every frame, or lifting it, which does not. Run it
+    // in Release with -explicit only.
+    [Theory(Explicit = true)]
+    [InlineData(40f, 32, false)]
+    [InlineData(40f, 256, false)]
+    [InlineData(200f, 64, false)]
+    [InlineData(40f, 32, true)]
+    [InlineData(40f, 256, true)]
+    [InlineData(200f, 64, true)]
+    public void Benchmark_DraggingAMesh(float radius, int rings, bool lifts)
+    {
+        (_, TerrainComponent terrain, _) = CreateFlatTerrain(512f, 200f, 513);
+        Mesh rock = Mesh.CreateSphere(radius, rings, rings);
+        TerrainMeshStamp stamp = AddMesh(terrain, rock, new Float3(256f, 0f, 256f));
+        stamp.SkirtWidth = 10f;
+        List<double> times = [];
+        long bytes = 0;
+        for (int i = 0; i < 160; i++)
+        {
+            stamp.Transform.LocalPosition = lifts ? new Float3(256f, i % 50, 256f) : new Float3(230f + i % 50, 0f, 240f + i % 30);
+            long before = GC.GetAllocatedBytesForCurrentThread(), start = Stopwatch.GetTimestamp();
+            Assert.True(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
+            if (i < 60)
+                continue;
+            times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            bytes += GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        times.Sort();
+        output.WriteLine($"{radius} m rock of {rock.IndexCount / 3} triangles: {times.Count} {(lifts ? "lifts" : "drags")}, min {times[0]:F2} ms, median {times[times.Count / 2]:F2} ms, max {times[^1]:F2} ms, {bytes / times.Count / 1024} KB each");
+    }
+
+    #endregion
 }

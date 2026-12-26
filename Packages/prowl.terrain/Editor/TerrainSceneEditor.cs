@@ -10,6 +10,7 @@ using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Inspector;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
+using Prowl.OrigamiUI.Gizmo;
 using Prowl.PaperUI;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
@@ -46,7 +47,7 @@ public class TerrainSceneEditor : SceneTool
 
     private readonly List<TerrainStampBase> _stamps = [];
 
-    // The stamp picked in the stack as of the last frame
+    // The stamp edited in the terrain's place as of the last frame, empty for none
     private Guid _picked;
 
     /// <summary>Hides the terrain's arrows while a stamp of its stack is edited in its place.</summary>
@@ -58,7 +59,11 @@ public class TerrainSceneEditor : SceneTool
 
     public override void OnActivated(SceneToolContext ctx) => FollowSelection(ctx);
 
-    public override void OnDeactivated() => Target(null);
+    public override void OnDeactivated()
+    {
+        Target(null);
+        Follow(Guid.Empty);
+    }
 
     // The tool stays active from one selected terrain to another, so nothing else tells it of the change
     private void FollowSelection(SceneToolContext ctx)
@@ -77,6 +82,15 @@ public class TerrainSceneEditor : SceneTool
             _terrain.BrushVisible = false;
         _terrain = terrain;
         _useTransformTool = false;
+    }
+
+    // Takes up another stamp of the stack, leaving behind the arrows and the picked point of the one before
+    private void Follow(Guid stamp)
+    {
+        if (_picked == stamp) return;
+        _picked = stamp;
+        TransformHandles.Forget(MoveControl);
+        TerrainSplineSceneEditor.LetGo(except: stamp);
     }
 
     private void EndStroke()
@@ -105,14 +119,21 @@ public class TerrainSceneEditor : SceneTool
         TerrainDataUndo.Register(name, terrain, data, d => d.Restore(before), d => d.Restore(after));
     }
 
-    public override bool OverridesToolStrip => true;
+    /// <summary>Leaves the usual transform tools to the Stamps tab, where they act on the picked stamp.</summary>
+    public override bool OverridesToolStrip => TerrainEditor.ActiveTab != TerrainTab.Stamps;
 
     public override void OnToolStripGUI(SceneToolContext ctx, Paper paper, string id)
     {
         if (_terrain.IsNotValid()) return;
+        if (TerrainEditor.ActiveTab == TerrainTab.Stamps)
+        {
+            if (PickedStamp() is TerrainSplineStamp)
+                TerrainSplineSceneEditor.DrawSnapToolStripButton(paper, id);
+            return;
+        }
         using (EditorGUI.ToolStripGroup(paper, $"{id}_xform_grp"))
             EditorGUI.ToolStripButton(paper, $"{id}_xform", EditorIcons.ArrowsUpDownLeftRight_I, "Move", _useTransformTool,
-                () => _useTransformTool = true);
+                ChooseMove);
 
         // Terrain-specific tools based on active tab
         using IDisposable tools = EditorGUI.ToolStripGroup(paper, $"{id}_tools_grp");
@@ -136,11 +157,10 @@ public class TerrainSceneEditor : SceneTool
         {
             DrawSimpleToolBtn(paper, $"{id}_tplace", EditorIcons.Leaf_I, "Trees");
         }
-        else if (TerrainEditor.ActiveTab == TerrainTab.Stamps)
-        {
-            DrawSimpleToolBtn(paper, $"{id}_stamps", EditorIcons.Stamp_I, "Stamps");
-        }
     }
+
+    // The usual tools are hidden here, so a gizmo left turning or scaling could not be changed back
+    internal void ChooseMove() => (_useTransformTool, SceneTools.Transform) = (true, TransformTool.Translate);
 
     private void DrawSimpleToolBtn(Paper paper, string id, IOrigamiIcon icon, string tooltip)
         => EditorGUI.ToolStripButton(paper, id, icon, tooltip, !_useTransformTool, () => _useTransformTool = false);
@@ -272,7 +292,7 @@ public class TerrainSceneEditor : SceneTool
     // The stamp picked in the inspector's stack while the tool edits it in the terrain's place, null for none
     private TerrainStampBase? PickedStamp()
     {
-        if (_terrain.IsNotValid() || _useTransformTool || TerrainEditor.ActiveTab != TerrainTab.Stamps)
+        if (_terrain.IsNotValid() || TerrainEditor.ActiveTab != TerrainTab.Stamps)
             return null;
         _terrain.GetStamps(_stamps);
         return _stamps.Find(stamp => stamp.Identifier == TerrainEditor.SelectedStamp);
@@ -284,38 +304,65 @@ public class TerrainSceneEditor : SceneTool
         HandleContext ctx = toolCtx.Handles;
         TerrainStampPreview preview = toolCtx.State<TerrainStampPreview>();
         preview.Begin();
-        if (_picked != TerrainEditor.SelectedStamp)
-        {
-            (_picked, _useTransformTool) = (TerrainEditor.SelectedStamp, false);
-            TransformHandles.Forget(MoveControl);
-        }
-        if (_terrain.IsNotValid() || TerrainEditor.ActiveTab != TerrainTab.Stamps)
+        bool shows = _terrain.IsValid() && TerrainEditor.ActiveTab == TerrainTab.Stamps;
+        Follow(shows ? TerrainEditor.SelectedStamp : Guid.Empty);
+        if (_terrain.IsNotValid() || !shows)
             return;
 
         TerrainStampBase? picked = PickedStamp();
         if (picked.IsValid() && !ctx.Hot.IsValid && TakeKeys(ctx, picked))
             return;
+        // The arrows are the picked point's where a path has one
+        TerrainSplineStamp? path = picked as TerrainSplineStamp;
         Float3? handles = null;
-        if (picked.IsValid() && !TerrainStampCommands.IsPlaceless(picked))
-        {
-            Float3 at = picked.Transform.Position;
-            if (TransformHandles.PositionHandle(ctx, MoveControl, ref at, out _))
-                TerrainStampCommands.MoveTo(picked, at);
-            handles = at;
-        }
+        if (path.IsValid() && TerrainSplineSceneEditor.PickedPoint(path) >= 0)
+            TransformHandles.Forget(MoveControl);
+        else if (picked.IsValid() && !TerrainStampCommands.IsPlaceless(picked))
+            handles = MoveStamp(ctx, picked);
+        if (path.IsValid() && TerrainSplineSceneEditor.EditPoints(ctx, _terrain, [path]))
+            handles = TerrainStampCommands.PointOf(path, TerrainSplineSceneEditor.PickedPoint(path));
 
-        Guid under = _useTransformTool ? Guid.Empty : PickUnderCursor(ctx);
+        // Shift+click adds a point to the picked path instead
+        Guid under = path.IsValid() && ctx.Shift ? Guid.Empty : PickUnderCursor(ctx);
         _terrain.GetStamps(_stamps);
         foreach (TerrainStampBase stamp in _stamps)
             if (stamp.Identifier == TerrainEditor.SelectedStamp)
                 preview.Draw(ctx.Draw, _terrain, stamp, handles);
             else if (stamp.Identifier == TerrainEditor.HoveredStamp || stamp.Identifier == under)
                 preview.Draw(ctx.Draw, _terrain, stamp, null);
+        if (path.IsValid())
+            TerrainSplineSceneEditor.DrawPointHandles(ctx, _terrain, path, preview);
     }
 
-    // Has the Edit shortcuts act on the picked stamp instead of the terrain, true when that leaves another one picked or none
+    // Moves, turns or scales a stamp by the gizmo of the transform tool chosen in the tool strip, and returns where that
+    // stands. One on the terrain's own object only moves, as the ground neither turns nor scales with it.
+    private static Float3 MoveStamp(HandleContext ctx, TerrainStampBase stamp)
+    {
+        Float3 at = stamp.Transform.Position, scale = stamp.Transform.LocalScale;
+        Quaternion before = stamp.Transform.Rotation;
+        bool onlyMoves = stamp.GameObject.GetComponent<TerrainComponent>().IsValid();
+        TransformTool tool = onlyMoves ? TransformTool.Translate : SceneTools.Transform;
+        // Scaling is along the object's own axes whichever way the others point
+        bool alongWorld = SceneTools.Orientation == PivotOrientation.Global && tool is not (TransformTool.Scale or TransformTool.Universal);
+        Quaternion turned = alongWorld ? Quaternion.Identity : before;
+        if (!TransformHandles.TransformHandle(ctx, MoveControl, onlyMoves ? TransformGizmoMode.Translate : SceneTools.GizmoMode, ref at, ref turned, ref scale, out _))
+            return at;
+        TerrainStampCommands.SetTransform(stamp, at, alongWorld ? turned * before : turned, scale, tool switch
+        {
+            TransformTool.Rotate => "Rotate Stamp",
+            TransformTool.Scale => "Scale Stamp",
+            TransformTool.Universal => "Transform Stamp",
+            _ => "Move Stamp",
+        });
+        return at;
+    }
+
+    // Has the Edit shortcuts act on the picked stamp instead of the terrain, true when that leaves another one picked or none.
+    // The picked point of a path takes its keys first.
     private bool TakeKeys(HandleContext ctx, TerrainStampBase picked)
     {
+        if (picked is TerrainSplineStamp path && TerrainSplineSceneEditor.HandlePointKeys(ctx, path))
+            return false;
         if (ctx.IsPressed("Edit/Delete"))
         {
             TerrainStampCommands.Delete(picked);
@@ -373,23 +420,31 @@ public class TerrainSceneEditor : SceneTool
         return last;
     }
 
-    /// <summary>A texture dropped on the ground becomes a height stamp there.</summary>
+    /// <summary>
+    /// A texture dropped on the ground becomes a height stamp there. A mesh becomes a mesh stamp with the Stamps tab open, and
+    /// is left to be placed as an object with any other.
+    /// </summary>
     public override bool OnAssetDropped(SceneToolContext ctx, AssetDragPayload payload)
     {
-        if (_terrain.IsNotValid() || !typeof(Texture2D).IsAssignableFrom(payload.AssetType))
+        TerrainStampPreset? preset = typeof(Texture2D).IsAssignableFrom(payload.AssetType) ? TerrainStampPreset.Texture
+            : TerrainEditor.ActiveTab == TerrainTab.Stamps && typeof(Mesh).IsAssignableFrom(payload.AssetType) ? TerrainStampPreset.Mesh : null;
+        if (_terrain.IsNotValid() || preset == null)
             return false;
-        Texture2D? texture = AssetDatabase.Get<Texture2D>(payload.AssetGuid);
-        if (texture.IsNotValid() || !_terrain.Raycast(ctx.Handles.MouseRay, out Float3 hit, out _))
+        Asset? asset = AssetDatabase.Get(payload.AssetGuid);
+        if (asset.IsNotValid() || !_terrain.Raycast(ctx.Handles.MouseRay, out Float3 hit, out _))
             return false;
 
-        var stamp = (TerrainHeightStamp)TerrainStampCommands.Add(_terrain, TerrainStampPreset.Texture, texture.Name, hit);
-        stamp.Heightmap = texture;
+        TerrainStampBase stamp = TerrainStampCommands.Add(_terrain, preset, asset.Name, hit);
+        if (stamp is TerrainMeshStamp mesh)
+            mesh.Mesh = asset as Mesh;
+        else if (stamp is TerrainHeightStamp height)
+            height.Heightmap = asset as Texture2D;
         TerrainEditor.ActiveTab = TerrainTab.Stamps;
         TerrainEditor.SelectedStamp = stamp.Identifier;
         return true;
     }
 
-    /// <summary>Draws the picked stamp's arrows and labels the previewed stamps.</summary>
+    /// <summary>Draws the picked stamp's gizmo, labels the previewed stamps and numbers the points of a picked path.</summary>
     public override void OnDrawOverlay(SceneToolContext ctx, Quill.Canvas canvas)
     {
         ctx.Draw.Replay(canvas);

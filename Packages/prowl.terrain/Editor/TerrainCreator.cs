@@ -60,6 +60,9 @@ public static class TerrainCreator
     [MenuItem("GameObject/3D Object/Terrain Path Stamp", priority: 30, Icon = EditorIcons.Road)]
     static void CreateSplineStamp() => CreateSurfaceStamp("Path Stamp", TerrainStampPreset.Road);
 
+    [MenuItem("GameObject/3D Object/Terrain Mesh Stamp", priority: 31, Icon = EditorIcons.Cube)]
+    static void CreateMeshStamp() => CreateSurfaceStamp("Mesh Stamp", TerrainStampPreset.Mesh);
+
     private static void CreateSurfaceStamp(string name, TerrainStampPreset preset)
     {
         GameObject go = CreateStampObject(name, out TerrainComponent? terrain);

@@ -26,6 +26,7 @@ internal static class TerrainStampGUI
 {
     private static readonly SColor s_teal = SColor.FromArgb(255, 45, 212, 191);
     private static readonly SColor s_cyan = SColor.FromArgb(255, 34, 211, 238);
+    private static readonly SColor s_purple = SColor.FromArgb(255, 168, 85, 247);
 
     /// <summary>The path whose paint or grass settings are under the cursor in an inspector, and which of the two as the tab for it.</summary>
     internal static (Guid Stamp, TerrainTab Part) HoveredPart { get; private set; }
@@ -36,6 +37,7 @@ internal static class TerrainStampGUI
         TerrainSplatStamp => EditorTheme.Amber400,
         TerrainHoleStamp => EditorTheme.Red400,
         TerrainDetailStamp => EditorTheme.Green400,
+        TerrainMeshStamp => s_purple,
         TerrainSplineStamp path => path.HeightBlendMode == TerrainStampBlendMode.Min ? EditorTheme.Blue400 : s_cyan,
         _ => s_teal,
     };
@@ -44,6 +46,7 @@ internal static class TerrainStampGUI
     public static string ModeOf(TerrainStampBase stamp) => stamp switch
     {
         TerrainHeightStamp height => height.BlendMode.ToString(),
+        TerrainMeshStamp mesh => mesh.BlendMode.ToString(),
         TerrainSplineStamp { AffectHeight: true } path => path.HeightBlendMode.ToString(),
         TerrainDetailStamp { Mode: TerrainDetailStampMode.ClearAll } => "Clear",
         TerrainDetailStamp detail => detail.Mode.ToString(),
@@ -54,7 +57,7 @@ internal static class TerrainStampGUI
     /// <summary>Whether a stamp changes what the brush of a terrain tab does, and so can hide it.</summary>
     public static bool Covers(TerrainStampBase stamp, TerrainTab tab) => tab switch
     {
-        TerrainTab.Height => stamp is TerrainHeightStamp or TerrainSplineStamp { AffectHeight: true },
+        TerrainTab.Height => stamp is TerrainHeightStamp or TerrainMeshStamp or TerrainSplineStamp { AffectHeight: true },
         TerrainTab.Paint => stamp is TerrainSplatStamp or TerrainSplineStamp { PaintLayer: true },
         TerrainTab.Holes => stamp is TerrainHoleStamp,
         TerrainTab.Details => stamp is TerrainDetailStamp or TerrainSplineStamp { ClearDetails: true },
@@ -135,6 +138,7 @@ internal static class TerrainStampGUI
         switch (stamp)
         {
             case TerrainHeightStamp height: TerrainHeightStampEditor.DrawControls(paper, id, height); break;
+            case TerrainMeshStamp mesh: TerrainMeshStampEditor.DrawControls(paper, id, mesh); break;
             case TerrainSplatStamp splat: TerrainSplatStampEditor.DrawControls(paper, id, splat); break;
             case TerrainHoleStamp hole: TerrainHoleStampEditor.DrawControls(paper, id, hole); break;
             case TerrainDetailStamp detail: TerrainDetailStampEditor.DrawControls(paper, id, detail); break;
@@ -203,7 +207,7 @@ internal static class TerrainStampGUI
     {
         StampRows rows = new(paper, id, stamp, stamp);
         EditorGUI.SectionHeader(paper, $"{id}_maskh", "Mask");
-        rows.Texture("Image", nameof(stamp.Image), stamp.Image, v => stamp.Image = v);
+        rows.Picker("Image", nameof(stamp.Image), stamp.Image, v => stamp.Image = v);
         if (stamp.Image.IsValid())
             rows.Toggle("Invert Image", nameof(stamp.InvertImage), stamp.InvertImage, v => stamp.InvertImage = v);
 
@@ -338,10 +342,26 @@ internal readonly struct StampRows(Paper paper, string id, TerrainStampBase stam
         EditorGUI.Row(p, row, label, () => Origami.Checkbox(p, $"{row}_v", value, edit).Show(), tooltip: TooltipOf(field));
     }
 
-    public void Texture(string label, string field, Texture2D? value, Action<Texture2D?> set)
+    public void Picker<T>(string label, string field, T? value, Action<T?> set) where T : Asset
     {
-        (Paper p, string row, Action<Texture2D?> edit) = (paper, RowId(label), Editing(label, set));
-        EditorGUI.Row(p, row, label, () => PropertyGridUtils.DrawField(p, $"{row}_v", "", typeof(Texture2D), value, v => edit(v as Texture2D), 0), tooltip: TooltipOf(field));
+        (Paper p, string row, Action<T?> edit) = (paper, RowId(label), Editing(label, set));
+        EditorGUI.Row(p, row, label, () => PropertyGridUtils.DrawField(p, $"{row}_v", "", typeof(T), value, v => edit(v as T), 0), tooltip: TooltipOf(field));
+    }
+
+    /// <summary>
+    /// The blend modes to pick one from, with a tooltip for each in the order they are declared. Multiply is the last, and is
+    /// left out without one, as for a stamp that has no shape to scale the ground by.
+    /// </summary>
+    public void BlendMode(TerrainStampBlendMode value, Action<TerrainStampBlendMode> set, string[] tooltips)
+    {
+        (Paper p, string row, Action<TerrainStampBlendMode> edit) = (paper, $"{id}_blend", Editing("Blend Mode", set));
+        EditorGUI.Row(p, row, "", () =>
+        {
+            ButtonGroupBuilder modes = Origami.ButtonGroup(p, $"{row}_v", (int)value, v => edit((TerrainStampBlendMode)v)).Segmented().FullWidth();
+            for (int mode = 0; mode < tooltips.Length; mode++)
+                modes.Item(((TerrainStampBlendMode)mode).ToString(), tooltip: tooltips[mode]);
+            modes.Show();
+        });
     }
 
     public string TooltipOf(string field)

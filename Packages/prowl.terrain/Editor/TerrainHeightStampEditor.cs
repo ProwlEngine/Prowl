@@ -21,7 +21,7 @@ internal static class TerrainHeightStampEditor
         switch (stamp.Source)
         {
             case TerrainStampSource.Texture:
-                rows.Texture("Heightmap", nameof(stamp.Heightmap), stamp.Heightmap, v => stamp.Heightmap = v);
+                rows.Picker("Heightmap", nameof(stamp.Heightmap), stamp.Heightmap, v => stamp.Heightmap = v);
                 break;
             case TerrainStampSource.Crater:
                 rows.Slider("Rim Height", nameof(stamp.RimHeight), stamp.RimHeight, v => stamp.RimHeight = v, 0f, 1f);
@@ -39,16 +39,15 @@ internal static class TerrainHeightStampEditor
         rows.Toggle("Invert", nameof(stamp.Invert), stamp.Invert, v => stamp.Invert = v);
 
         EditorGUI.SectionHeader(paper, $"{id}_blendh", "Blending");
-        EditorGUI.Row(paper, $"{id}_blend", "", () =>
-            Origami.ButtonGroup(paper, $"{id}_blend_v", (int)stamp.BlendMode, v => TerrainStampCommands.Edit(stamp, "Blend Mode", () => stamp.BlendMode = (TerrainStampBlendMode)v))
-                .Segmented().FullWidth()
-                .Item("Add", tooltip: "Raises the ground by the stamp.")
-                .Item("Subtract", tooltip: "Lowers the ground by the stamp.")
-                .Item("Set", tooltip: "Moves the ground to the stamp's own height.")
-                .Item("Max", tooltip: "Raises the ground only where the stamp is higher.")
-                .Item("Min", tooltip: "Lowers the ground only where the stamp is lower.")
-                .Item("Multiply", tooltip: "Scales the ground's height by the stamp's shape.")
-                .Show());
+        rows.BlendMode(stamp.BlendMode, v => stamp.BlendMode = v,
+        [
+            "Raises the ground by the stamp.",
+            "Lowers the ground by the stamp.",
+            "Moves the ground to the stamp's own height.",
+            "Raises the ground only where the stamp is higher.",
+            "Lowers the ground only where the stamp is lower.",
+            "Scales the ground's height by the stamp's shape.",
+        ]);
         // Multiplying only goes by the shape
         if (stamp.BlendMode != TerrainStampBlendMode.Multiply)
         {

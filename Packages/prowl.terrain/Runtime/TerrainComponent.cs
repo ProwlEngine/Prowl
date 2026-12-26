@@ -136,7 +136,7 @@ public class TerrainComponent : Component, IRenderSync
     }
 
     /// <summary>Brings the ground up to date with the stamps and the data beneath them, true when that changed any of it.</summary>
-    /// <param name="loadImages">Waits for the images of the stamps to load, rather than leaving out those still loading.</param>
+    /// <param name="loadImages">Waits for the images and meshes of the stamps to load, rather than leaving out those still loading.</param>
     /// <param name="bakeOcclusion">Bakes the ambient occlusion now, rather than estimating it until the stamps rest.</param>
     public bool SyncStamps(bool loadImages, bool bakeOcclusion)
     {
@@ -153,11 +153,7 @@ public class TerrainComponent : Component, IRenderSync
 
         if (loadImages)
             foreach (TerrainStampBase stamp in _activeStamps)
-            {
-                Texture2D? image = stamp.PatternImage;
-                if (image.IsValid())
-                    image.Load();
-            }
+                stamp.EnsureAssetsLoaded();
         _stamps ??= new TerrainStampStack(data);
         Place(terrain, _stamps.Composed);
         bool changed = _stamps.Sync(_activeStamps, Transform.Position);
@@ -229,19 +225,34 @@ public class TerrainComponent : Component, IRenderSync
     /// </summary>
     public bool TryGetHeightBeneath(TerrainStampBase stamp, Float3 worldPoint, out float height)
     {
-        Float3 local = WorldToTerrain(worldPoint);
-        height = 0f;
-        if (!TryGetHeightsBeneath(stamp, out StampedHeights heights) || !heights.Covers(local.X, local.Z))
-            return false;
-        height = heights.At(local.X, local.Z) + Transform.Position.Y;
-        return true;
+        Span<bool> hit = [false];
+        Span<float> found = [0f];
+        TryGetHeightsBeneath(stamp, [worldPoint], hit, found);
+        height = found[0];
+        return hit[0];
+    }
+
+    /// <summary>
+    /// As <see cref="TryGetHeightBeneath"/> for many places, which takes little longer than for one. Says for each whether it
+    /// is over the terrain, its height 0 where it is not. False without data, which leaves every place off the terrain.
+    /// </summary>
+    public bool TryGetHeightsBeneath(TerrainStampBase stamp, ReadOnlySpan<Float3> worldPoints, Span<bool> hit, Span<float> heights)
+    {
+        bool any = TryGetGroundBeneath(stamp, out StampedHeights ground);
+        for (int i = 0; i < worldPoints.Length; i++)
+        {
+            Float3 local = WorldToTerrain(worldPoints[i]);
+            hit[i] = any && ground.Covers(local.X, local.Z);
+            heights[i] = hit[i] ? ground.At(local.X, local.Z) + Transform.Position.Y : 0f;
+        }
+        return any;
     }
 
     /// <summary>Where a ray first meets the ground a stamp applies over, as in <see cref="TryGetHeightBeneath"/>.</summary>
     public bool RaycastBeneath(TerrainStampBase stamp, Ray ray, out Float3 hitPoint)
     {
         hitPoint = Float3.Zero;
-        if (!TryGetHeightsBeneath(stamp, out StampedHeights heights) || !heights.Raycast(new Ray(WorldToTerrain(ray.Origin), ray.Direction), out Float3 hit))
+        if (!TryGetGroundBeneath(stamp, out StampedHeights heights) || !heights.Raycast(new Ray(WorldToTerrain(ray.Origin), ray.Direction), out Float3 hit))
             return false;
         hitPoint = TerrainToWorld(hit);
         return true;
@@ -254,7 +265,7 @@ public class TerrainComponent : Component, IRenderSync
     public float GetDepthCutOff(TerrainStampBase stamp, ReadOnlySpan<Float3> worldPoints)
     {
         TerrainData? data = Data;
-        if (data.IsNotValid() || !TryGetHeightsBeneath(stamp, out StampedHeights heights))
+        if (data.IsNotValid() || !TryGetGroundBeneath(stamp, out StampedHeights heights))
             return 0f;
         _own.Clear();
         stamp.Snapshot(TerrainStampStack.GridOf(data, Transform.Position), _own);
@@ -270,7 +281,7 @@ public class TerrainComponent : Component, IRenderSync
     }
 
     // The heights are good until the next call
-    private bool TryGetHeightsBeneath(TerrainStampBase stamp, out StampedHeights heights)
+    private bool TryGetGroundBeneath(TerrainStampBase stamp, out StampedHeights heights)
     {
         heights = default;
         TerrainData? data = Data;

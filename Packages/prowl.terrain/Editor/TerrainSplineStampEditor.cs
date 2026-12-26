@@ -38,16 +38,14 @@ internal static class TerrainSplineStampEditor
         rows.Toggle("Affect Height", nameof(stamp.AffectHeight), stamp.AffectHeight, v => stamp.AffectHeight = v);
         if (stamp.AffectHeight)
         {
-            // Multiply, the last mode, needs a shape to scale the ground by, which a path has none of
-            EditorGUI.Row(paper, $"{id}_blend", "", () =>
-                Origami.ButtonGroup(paper, $"{id}_blend_v", (int)stamp.HeightBlendMode, v => TerrainStampCommands.Edit(stamp, "Blend Mode", () => stamp.HeightBlendMode = (TerrainStampBlendMode)v))
-                    .Segmented().FullWidth()
-                    .Item("Add", tooltip: "Raises the ground by the height offset, wherever the points are.")
-                    .Item("Subtract", tooltip: "Lowers the ground by the height offset, wherever the points are.")
-                    .Item("Set", tooltip: "Moves the ground to the height of the path.")
-                    .Item("Max", tooltip: "Raises the ground only where the path is higher, such as for a dam.")
-                    .Item("Min", tooltip: "Lowers the ground only where the path is lower, such as for a river.")
-                    .Show());
+            rows.BlendMode(stamp.HeightBlendMode, v => stamp.HeightBlendMode = v,
+            [
+                "Raises the ground by the height offset, wherever the points are.",
+                "Lowers the ground by the height offset, wherever the points are.",
+                "Moves the ground to the height of the path.",
+                "Raises the ground only where the path is higher, such as for a dam.",
+                "Lowers the ground only where the path is lower, such as for a river.",
+            ]);
             rows.Number("Width (m)", nameof(stamp.Width), stamp.Width, v => stamp.Width = MathF.Max(v, 0f));
             rows.Number("Bank Falloff (m)", nameof(stamp.BankFalloff), stamp.BankFalloff, v => stamp.BankFalloff = MathF.Max(v, 0f));
             rows.Slider("Falloff Curve", nameof(stamp.FalloffCurve), stamp.FalloffCurve, v => stamp.FalloffCurve = v, 0.25f, 4f);

@@ -288,7 +288,7 @@ public class TerrainEditor : CustomEditor
             DrawQuickAdd(paper, $"{id}_adds", 2, TerrainStampPreset.Surfaces, Add);
             EditorGUI.SectionHeader(paper, $"{id}_addp", "Paths");
             DrawQuickAdd(paper, $"{id}_addp", 2, TerrainStampPreset.Paths, Add);
-            DrawEmptyState(paper, $"{id}_empty", font, EditorIcons.Stamp_I, "Add a stamp above, or drag a heightmap texture onto the terrain in the Scene view.");
+            DrawEmptyState(paper, $"{id}_empty", font, EditorIcons.Stamp_I, "Add a stamp above, or drag a heightmap texture or a mesh onto the terrain in the Scene view.");
             return;
         }
 
@@ -366,15 +366,17 @@ public class TerrainEditor : CustomEditor
             menu.Item(preset.Name, () => add(preset), iconDraw: preset.Icon, tooltip: preset.Tooltip);
     }
 
-    // A button for each preset, as many to a line as their names leave room for
+    // A button for each preset, at most as many to a line as their names leave room for and spread evenly over the lines
     private static void DrawQuickAdd(Paper paper, string id, int columns, TerrainStampPreset[] presets, Action<TerrainStampPreset> add)
     {
-        for (int start = 0; start < presets.Length; start += columns)
+        int lines = (presets.Length + columns - 1) / columns;
+        for (int line = 0, start = 0, count; line < lines; line++, start += count)
         {
+            count = (presets.Length - start + lines - line - 1) / (lines - line);
             using (paper.Row($"{id}{start}").Width(UnitValue.StretchOne).Height(UnitValue.Auto)
                 .Padding(Origami.Current.Metrics.PaddingLarge, 0).MarginBottom(6).Gap(6).Enter())
             {
-                foreach (TerrainStampPreset preset in presets.AsSpan(start, Math.Min(columns, presets.Length - start)))
+                foreach (TerrainStampPreset preset in presets.AsSpan(start, count))
                     Origami.Button(paper, $"{id}_{preset.Name}", preset.Name, () => add(preset)).LeadingIcon(preset.Icon).Small().FullWidth().Soft().Tooltip(preset.Tooltip).Show();
             }
         }

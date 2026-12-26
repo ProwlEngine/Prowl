@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.Editor.Inspector;
 using Prowl.Editor.Theming;
@@ -33,8 +34,11 @@ internal sealed class TerrainStampPreview
     // How far around the middle of a selected object its move handles reach, in pixels
     private const float HandleReach = 90f;
 
-    // Dark and light whatever the editor's theme, as the ground behind can be any color
-    private static readonly Color32 s_labelBackdrop = new(14, 16, 22, 205);
+    // The half side of the box a mesh stamp without a mesh is shown and picked by, in metres
+    private const float NoMeshReach = 2f;
+
+    /// <summary>Dark whatever the editor's theme, as the ground behind can be any color.</summary>
+    internal static Color32 LabelBackdrop { get; } = new(14, 16, 22, 205);
     private static readonly Color32 s_labelInk = new(240, 243, 248, 255);
 
     // How far a label moves from what it names before a line leads back to it, in pixels
@@ -45,6 +49,7 @@ internal sealed class TerrainStampPreview
 
     private readonly List<Label> _labels = [];
     private readonly List<Float3> _anchors = [];
+    private readonly List<(Float3 At, int Number)> _badges = [];
     private Float3? _handles;
     private Float3[] _points = [];
     private Float3[] _widths = [];
@@ -54,12 +59,16 @@ internal sealed class TerrainStampPreview
     private Float3[] _line = [];
     private (string Name, float Width, string Text) _pathLabel = ("", 0f, "");
 
-    /// <summary>Starts a frame without any labels.</summary>
+    /// <summary>Starts a frame without any labels or badges.</summary>
     public void Begin()
     {
         _labels.Clear();
         _anchors.Clear();
+        _badges.Clear();
     }
+
+    /// <summary>Numbers a place in the world, such as a point of a path, beside it on the screen.</summary>
+    public void AddBadge(Float3 at, int number) => _badges.Add((at, number));
 
     /// <summary>
     /// Draws a stamp as it lies on a terrain, or level where it has none. Its label keeps off move handles that stand
@@ -72,6 +81,8 @@ internal sealed class TerrainStampPreview
         Color32 soft = new(color.R, color.G, color.B, (byte)(color.A / 2));
         if (stamp is TerrainSplineStamp path)
             DrawPath(draw, terrain, path, color, soft);
+        else if (stamp is TerrainMeshStamp mesh)
+            DrawMesh(draw, terrain, mesh, color, soft);
         else if (stamp.CoversWholeTerrain)
             DrawEverywhere(draw, terrain, stamp, color);
         else
@@ -83,11 +94,11 @@ internal sealed class TerrainStampPreview
         ? EditorTheme.WithAlpha(TerrainStampGUI.ColorOf(stamp), 235)
         : EditorTheme.WithAlpha(EditorTheme.Ink400, 220);
 
-    /// <summary>Draws the frame's labels over everything else the viewport's tools have drawn.</summary>
+    /// <summary>Draws the frame's labels and badges over everything else the viewport's tools have drawn.</summary>
     public void DrawLabels(SceneToolContext ctx, Quill.Canvas canvas)
     {
         Scribe.FontFile? font = EditorTheme.DefaultFont;
-        if (font == null || _labels.Count == 0)
+        if (font == null || _labels.Count + _badges.Count == 0)
             return;
 
         // Lines wait in the draw list until after the overlays, and would run across the text
@@ -104,12 +115,24 @@ internal sealed class TerrainStampPreview
             Color32 color = new(label.Color.R, label.Color.G, label.Color.B, 255);
             if (Float2.Length(corner - CornerOver(anchor, size)) > LeaderFrom)
             {
-                DrawLeader(canvas, corner + new Float2(size.X * 0.5f, size.Y), anchor, s_labelBackdrop, 3f);
+                DrawLeader(canvas, corner + new Float2(size.X * 0.5f, size.Y), anchor, LabelBackdrop, 3f);
                 DrawLeader(canvas, corner + new Float2(size.X * 0.5f, size.Y), anchor, color, 1f);
             }
-            canvas.RoundedRectFilled(corner.X, corner.Y, size.X, size.Y, size.Y * 0.5f, s_labelBackdrop);
+            canvas.RoundedRectFilled(corner.X, corner.Y, size.X, size.Y, size.Y * 0.5f, LabelBackdrop);
             canvas.CircleFilled(corner.X + 13f, corner.Y + size.Y * 0.5f, 4f, color);
             canvas.DrawText(label.Text, corner.X + 22f, corner.Y + 4f, s_labelInk, fontSize, font);
+        }
+
+        // To the right of what they number, just low enough to clear a label over it
+        foreach ((Float3 at, int number) in _badges)
+        {
+            if (ctx.Handles.WorldToScreen(at) is not { } point)
+                continue;
+            string text = number.ToString(CultureInfo.InvariantCulture);
+            Float2 ink = canvas.MeasureText(text, fontSize, font);
+            Float2 corner = new(MathF.Round(point.X + 11f), MathF.Round(point.Y - 11f)), size = new(MathF.Ceiling(ink.X) + 10f, MathF.Ceiling(ink.Y) + 2f);
+            canvas.RoundedRectFilled(corner.X, corner.Y, size.X, size.Y, size.Y * 0.5f, LabelBackdrop);
+            canvas.DrawText(text, corner.X + 5f, corner.Y + 1f, s_labelInk, fontSize, font);
         }
     }
 
@@ -168,10 +191,10 @@ internal sealed class TerrainStampPreview
         _anchors.AddRange(anchors);
     }
 
-    // A line over a dark one a pixel wider to either side, which sets it off from snow, fog and anything else as bright
-    private static void DrawLine(SceneDrawList draw, ReadOnlySpan<Float3> points, Color32 color, float thickness, bool closed)
+    /// <summary>Draws a line over a dark one a pixel wider to either side, which sets it off from snow, fog and anything else as bright.</summary>
+    internal static void DrawLine(SceneDrawList draw, ReadOnlySpan<Float3> points, Color32 color, float thickness, bool closed)
     {
-        draw.Polyline(points, new Color32(s_labelBackdrop.R, s_labelBackdrop.G, s_labelBackdrop.B, (byte)(color.A * 2 / 3)), thickness + 2f, closed);
+        draw.Polyline(points, new Color32(LabelBackdrop.R, LabelBackdrop.G, LabelBackdrop.B, (byte)(color.A * 2 / 3)), thickness + 2f, closed);
         draw.Polyline(points, color, thickness, closed);
     }
 
@@ -231,6 +254,49 @@ internal sealed class TerrainStampPreview
         AddLabel(outline, above: true, label, color);
     }
 
+    // The box around the mesh rather than its outline, which the shaped ground itself shows
+    private void DrawMesh(SceneDrawList draw, TerrainComponent? terrain, TerrainMeshStamp stamp, Color32 color, Color32 soft)
+    {
+        Span<Float3> outline = stackalloc Float3[Segments];
+        AABB box = BoxOf(stamp, out bool found);
+        if (found && stamp.SkirtWidth > 0.01f)
+        {
+            FillBox(terrain, Widen(box, stamp.SkirtWidth), outline);
+            DrawLine(draw, outline, soft, 1.5f, closed: true);
+        }
+        FillBox(terrain, box, outline);
+        DrawLine(draw, outline, color, 2f, closed: true);
+        draw.Dot(OnGround(terrain, box.Center), color, 7f, HandleCap.Circle);
+        AddLabel(outline, above: true, found
+            ? $"{stamp.GameObject.Name}  {box.Max.X - box.Min.X:0.#} × {box.Max.Z - box.Min.Z:0.#} m  {stamp.BlendMode}"
+            : $"{stamp.GameObject.Name}  No mesh", color);
+    }
+
+    private static void FillBox(TerrainComponent? terrain, AABB box, Span<Float3> points)
+    {
+        for (int i = 0; i < points.Length; i++)
+        {
+            Float2 at = (BoxPoint(i, EdgeSegments) + Float2.One) * 0.5f;
+            points[i] = OnGround(terrain, new Float3(box.Min.X + (box.Max.X - box.Min.X) * at.X, box.Center.Y, box.Min.Z + (box.Max.Z - box.Min.Z) * at.Y));
+        }
+    }
+
+    // The box around a stamp's mesh, a small one where it stands without a mesh
+    private static AABB BoxOf(TerrainMeshStamp stamp, out bool found)
+    {
+        found = stamp.TryGetWorldBounds(out AABB box);
+        if (found)
+            return box;
+        Float3 at = stamp.Transform.Position, reach = new(NoMeshReach, 0f, NoMeshReach);
+        return new AABB(at - reach, at + reach);
+    }
+
+    private static AABB Widen(AABB box, float margin)
+    {
+        Float3 around = new(margin, 0f, margin);
+        return new AABB(box.Min - around, box.Max + around);
+    }
+
     /// <summary>What a stamp does to the height of the ground, to end its label with.</summary>
     internal static string Describe(TerrainHeightStamp stamp)
     {
@@ -260,6 +326,8 @@ internal sealed class TerrainStampPreview
             return false;
         if (stamp is TerrainSplineStamp path)
             return path.TryFindNearest(at, out _, out float distance) && distance <= path.GetReach();
+        if (stamp is TerrainMeshStamp)
+            return ReachOf(stamp) is { } box && at.X >= box.Min.X && at.X <= box.Max.X && at.Z >= box.Min.Z && at.Z <= box.Max.Z;
         (float sin, float cos) = MathF.SinCos(stamp.YawRadians);
         Float3 away = at - stamp.Transform.Position;
         Float2 unit = new Float2(away.X * cos - away.Z * sin, away.X * sin + away.Z * cos) / (stamp.EffectiveSize * 0.5f);
@@ -419,6 +487,11 @@ internal sealed class TerrainStampPreview
             }
             return reach;
         }
+        if (stamp is TerrainMeshStamp mesh)
+        {
+            AABB box = BoxOf(mesh, out bool found);
+            return found ? Widen(box, MathF.Max(mesh.SkirtWidth, 0f)) : box;
+        }
 
         // How far each side of the stamp, turned as it is, goes along the world's x and z
         (float sin, float cos) = MathF.SinCos(stamp.YawRadians);
@@ -450,8 +523,8 @@ internal sealed class TerrainStampPreview
     // Just over the ground as it is drawn, or over the point itself off the terrain
     private static Float3 OnGround(TerrainComponent? terrain, Float3 at) => at with { Y = (GroundAt(terrain, at.X, at.Z) ?? at.Y) + Lift };
 
-    // The height of the ground as it is drawn, null off the terrain
-    private static float? GroundAt(TerrainComponent? terrain, float x, float z) =>
+    /// <summary>The height of the ground as it is drawn at a place in the world, null off the terrain.</summary>
+    internal static float? GroundAt(TerrainComponent? terrain, float x, float z) =>
         Locate(terrain, x, z) is { } uv ? terrain.Transform.Position.Y + terrain.GetInterpolatedHeight(uv.X, uv.Y) : null;
 
     // Where a world position lies across the terrain from 0 to 1, null off it or without data
