@@ -75,7 +75,6 @@ public class DesktopBuildPipeline : BuildPipeline
         public required string TargetPlatform { get; init; }
         public required string OutputDirectory { get; init; }
         public required string ContentDir { get; init; }
-        public required string SettingsDir { get; init; }
         public required string BuildTempDir { get; init; }
         public required Guid DefaultScene { get; init; }
         public required List<ScriptCompiler.BuildAssembly> Assemblies { get; init; }
@@ -418,7 +417,6 @@ public class DesktopBuildPipeline : BuildPipeline
             TargetPlatform = targetPlatform,
             OutputDirectory = outputDirectory,
             ContentDir = contentDir,
-            SettingsDir = Path.Combine(contentDir, "Settings"),
             BuildTempDir = buildTempDir,
             DefaultScene = request.DefaultScene,
             Assemblies = assemblies,
@@ -765,7 +763,7 @@ public class DesktopBuildPipeline : BuildPipeline
     private Task ExportSettingsStage(IBuildContext context, CancellationToken ct)
     {
         DesktopPlan plan = context.GetOutput<DesktopPlan>();
-        ExportSettings(context, plan.SettingsDir, _progress);
+        ExportSettings(context, Path.Combine(plan.ContentDir, PlayerSettingsLoader.FileName), _progress);
         context.Log("Exported project settings.");
         return Task.CompletedTask;
     }
@@ -1216,7 +1214,7 @@ public class DesktopBuildPipeline : BuildPipeline
 
     /// <summary>
     /// Wraps a finished publish output into a real "ProductName.app" bundle: everything moves under
-    /// Contents/MacOS unchanged (so relative lookups like "Content/Settings" keep working), plus a
+    /// Contents/MacOS unchanged (so relative lookups like "Content/settings.bin" keep working), plus a
     /// minimal Contents/Info.plist. Does NOT code-sign or notarize - Gatekeeper will still show an
     /// "unidentified developer" warning until the user right-clicks Open (or runs `xattr -cr`).
     /// </summary>

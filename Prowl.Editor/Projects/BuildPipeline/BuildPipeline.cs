@@ -454,29 +454,28 @@ public abstract class BuildPipeline
         return list;
     }
 
-    /// <summary>Export only build-relevant project settings as Echo YAML files.</summary>
+    /// <summary>Export only build-relevant project settings into a single Zstandard-compressed Echo binary file.</summary>
     /// <remarks>
-    /// Named after the settings type, not the category's display label: see
+    /// Keyed by the settings type, not the category's display label: see
     /// <see cref="PlayerSettingsFiles"/> for why, and for the list this checks itself against.
     /// </remarks>
-    protected void ExportSettings(IBuildContext context, string outputSettingsDir, BuildProgress? progress)
+    protected void ExportSettings(IBuildContext context, string outputPath, BuildProgress? progress)
     {
         progress?.Log("Exporting settings...");
-        Directory.CreateDirectory(outputSettingsDir);
 
+        var root = EchoObject.NewCompound();
         var written = new HashSet<string>(StringComparer.Ordinal);
 
         // Serialize the live (in-memory) settings instances. The in-memory registry is the source
-        // of truth at build time. TypeMode.None keeps the output a flat compound keyed by field name
+        // of truth at build time. TypeMode.None keeps each entry a flat compound keyed by field name
         // so the player (PlayerSettingsLoader) can read it without referencing the settings types.
-        foreach (EditorRegistries.SettingsEntry entry in EditorRegistries.SettingsEntries)
+        foreach (EditorRegistries.SettingsEntry entry in EditorRegistries.SettingsEntries.OrderBy(e => e.Type.Name, StringComparer.Ordinal))
         {
             if (!entry.ExportToBuild) continue;
 
             try
             {
-                EchoObject echo = Serializer.Serialize(entry.Type, entry.Instance, TypeMode.None);
-                File.WriteAllText(Path.Combine(outputSettingsDir, $"{entry.Type.Name}.yaml"), echo.WriteToYaml());
+                root[entry.Type.Name] = Serializer.Serialize(entry.Type, entry.Instance, TypeMode.None);
                 written.Add(entry.Type.Name);
             }
             catch (Exception ex)
@@ -485,9 +484,11 @@ public abstract class BuildPipeline
             }
         }
 
+        PlayerSettingsLoader.Write(root, outputPath);
+
         foreach (string expected in Runtime.PlayerSettingsFiles.All.Where(name => !written.Contains(name)))
             Report(context, "PB2003",
-                $"The player reads '{expected}.yaml' and nothing exported it. Those settings will fall back to defaults.");
+                $"The player reads '{expected}' and nothing exported it. Those settings will fall back to defaults.");
     }
 
     private static void Report(IBuildContext context, string code, string message)

@@ -93,6 +93,22 @@ public class BuildSystemProjectTests : EditorTestHarness
             string notices = Path.Combine(first.OutputPath, "Prowl-THIRD-PARTY-NOTICES.md");
             Assert.True(File.Exists(notices), "The build did not ship Prowl-THIRD-PARTY-NOTICES.md.");
             Assert.Contains("Xiph.org Foundation", File.ReadAllText(notices));
+
+            // Exported settings pack into a single Zstandard-compressed Echo binary rather than loose YAML files.
+            string settingsBin = Path.Combine(first.OutputPath, "Content", PlayerSettingsLoader.FileName);
+            Assert.True(File.Exists(settingsBin), $"The build did not ship Content/{PlayerSettingsLoader.FileName}.");
+            Assert.False(Directory.Exists(Path.Combine(first.OutputPath, "Content", "Settings")),
+                "The build should not create a loose Content/Settings directory.");
+            Assert.Empty(Directory.GetFiles(Path.Combine(first.OutputPath, "Content"), "*.yaml", SearchOption.AllDirectories));
+
+            byte[] rawSettings = File.ReadAllBytes(settingsBin);
+            Assert.True(rawSettings.Length >= 4 && rawSettings[0] == 0x28 && rawSettings[1] == 0xB5 && rawSettings[2] == 0x2F && rawSettings[3] == 0xFD,
+                $"Expected Content/{PlayerSettingsLoader.FileName} to be Zstandard-compressed.");
+
+            EchoObject exportedSettings = PlayerSettingsLoader.ReadBundle(settingsBin);
+            foreach (string expected in PlayerSettingsFiles.All)
+                Assert.True(exportedSettings.TryGet(expected, out EchoObject? entry) && entry.TagType == EchoType.Compound,
+                    $"Expected '{expected}' compound in {PlayerSettingsLoader.FileName}.");
         }
         finally { TryDeleteDir(outDir); }
     }
@@ -1167,7 +1183,6 @@ public class BuildSystemProjectTests : EditorTestHarness
                 TargetPlatform = platform,
                 OutputDirectory = dir,
                 ContentDir = dir,
-                SettingsDir = dir,
                 BuildTempDir = dir,
                 DefaultScene = Guid.Empty,
                 Assemblies = [],

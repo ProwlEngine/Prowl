@@ -1835,6 +1835,15 @@ public class BuildSystemTests : IDisposable
         Assert.True(entry.ExportToBuild, $"'{expected}' is read by the player but is not exported to builds.");
     }
 
+    private string WriteSettingsBundle(string key, Type type, object settings)
+    {
+        string path = Path.Combine(_root, Guid.NewGuid().ToString("N") + "_" + PlayerSettingsLoader.FileName);
+        var root = EchoObject.NewCompound();
+        root[key] = Prowl.Echo.Serializer.Serialize(type, settings, Prowl.Echo.TypeMode.None);
+        PlayerSettingsLoader.Write(root, path);
+        return path;
+    }
+
     [Fact]
     public void CustomTagsAndLayers_ReachThePlayer()
     {
@@ -1842,15 +1851,12 @@ public class BuildSystemTests : IDisposable
         settings.Tags.Add("Enemy");
         settings.Layers[10] = "Ground";
 
-        string dir = Path.Combine(_root, "Settings");
-        Directory.CreateDirectory(dir);
-        EchoObject echo = Prowl.Echo.Serializer.Serialize(typeof(TagsAndLayersSettings), settings, Prowl.Echo.TypeMode.None);
-        File.WriteAllText(Path.Combine(dir, PlayerSettingsFiles.TagsAndLayers + ".yaml"), echo.WriteToYaml());
+        string path = WriteSettingsBundle(PlayerSettingsFiles.TagsAndLayers, typeof(TagsAndLayersSettings), settings);
 
         TagLayerManager.ResetDefault();
         try
         {
-            PlayerSettingsLoader.Apply(dir);
+            PlayerSettingsLoader.Apply(path);
 
             Assert.Equal("Enemy", TagLayerManager.GetTag(settings.Tags.Count - 1));
             Assert.Equal("Ground", TagLayerManager.GetLayer(10));
@@ -1865,15 +1871,12 @@ public class BuildSystemTests : IDisposable
         settings.SortingLayers.Insert(0, new SortingLayerInfo { Id = 4, Name = "Background" });
         settings.SortingLayers.Add(new SortingLayerInfo { Id = 9, Name = "Foreground" });
 
-        string dir = Path.Combine(_root, "Settings");
-        Directory.CreateDirectory(dir);
-        EchoObject echo = Prowl.Echo.Serializer.Serialize(typeof(TagsAndLayersSettings), settings, Prowl.Echo.TypeMode.None);
-        File.WriteAllText(Path.Combine(dir, PlayerSettingsFiles.TagsAndLayers + ".yaml"), echo.WriteToYaml());
+        string path = WriteSettingsBundle(PlayerSettingsFiles.TagsAndLayers, typeof(TagsAndLayersSettings), settings);
 
         TagLayerManager.ResetDefault();
         try
         {
-            PlayerSettingsLoader.Apply(dir);
+            PlayerSettingsLoader.Apply(path);
 
             Assert.Equal(["Background", "Default", "Foreground"], TagLayerManager.SortingLayers.Select(l => l.Name));
             Assert.Equal([4, SortingLayer.DefaultId, 9], TagLayerManager.SortingLayers.Select(l => l.Id));
@@ -1886,15 +1889,12 @@ public class BuildSystemTests : IDisposable
     {
         var settings = new GraphicsSettings { TransparencySortMode = Graphite.Rendering.TransparencySortMode.CustomAxis, TransparencySortAxis = new Vector.Float3(0, 1, -0.25f) };
 
-        string dir = Path.Combine(_root, "Settings");
-        Directory.CreateDirectory(dir);
-        EchoObject echo = Prowl.Echo.Serializer.Serialize(typeof(GraphicsSettings), settings, Prowl.Echo.TypeMode.None);
-        File.WriteAllText(Path.Combine(dir, PlayerSettingsFiles.Graphics + ".yaml"), echo.WriteToYaml());
+        string path = WriteSettingsBundle(PlayerSettingsFiles.Graphics, typeof(GraphicsSettings), settings);
 
         Graphics.TransparencySort = default;
         try
         {
-            PlayerSettingsLoader.Apply(dir);
+            PlayerSettingsLoader.Apply(path);
 
             Assert.Equal(new Graphite.Rendering.TransparencySort(Graphite.Rendering.TransparencySortMode.CustomAxis, new Vector.Float3(0, 1, -0.25f)), Graphics.TransparencySort);
         }
@@ -1906,15 +1906,12 @@ public class BuildSystemTests : IDisposable
     {
         var settings = new GraphicsSettings { OcclusionCulling = false };
 
-        string dir = Path.Combine(_root, "Settings");
-        Directory.CreateDirectory(dir);
-        EchoObject echo = Prowl.Echo.Serializer.Serialize(typeof(GraphicsSettings), settings, Prowl.Echo.TypeMode.None);
-        File.WriteAllText(Path.Combine(dir, PlayerSettingsFiles.Graphics + ".yaml"), echo.WriteToYaml());
+        string path = WriteSettingsBundle(PlayerSettingsFiles.Graphics, typeof(GraphicsSettings), settings);
 
         Graphics.OcclusionCulling = true;
         try
         {
-            PlayerSettingsLoader.Apply(dir);
+            PlayerSettingsLoader.Apply(path);
 
             Assert.False(Graphics.OcclusionCulling);
         }
@@ -1939,14 +1936,11 @@ public class BuildSystemTests : IDisposable
         settings.Shadows.PageSize = 4096;
         settings.Lod.Transition = Graphite.Rendering.LodTransition.Pop;
 
-        string dir = Path.Combine(_root, "Settings");
-        Directory.CreateDirectory(dir);
-        EchoObject echo = Prowl.Echo.Serializer.Serialize(typeof(GraphicsSettings), settings, Prowl.Echo.TypeMode.None);
-        File.WriteAllText(Path.Combine(dir, PlayerSettingsFiles.Graphics + ".yaml"), echo.WriteToYaml());
+        string path = WriteSettingsBundle(PlayerSettingsFiles.Graphics, typeof(GraphicsSettings), settings);
 
         try
         {
-            PlayerSettingsLoader.Apply(dir);
+            PlayerSettingsLoader.Apply(path);
 
             Assert.Equal(Graphite.Rendering.RenderPath.Forward, Graphics.RenderingPath);
             Assert.Equal(Graphite.Rendering.EarlyDepth.AlphaCut, Graphics.EarlyDepth);
