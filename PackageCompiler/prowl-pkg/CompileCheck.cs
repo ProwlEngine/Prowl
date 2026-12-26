@@ -45,6 +45,8 @@ internal static class CompileCheck
             generators.AddRange(reference.GetGenerators(LanguageNames.CSharp));
         }
         MetadataReference[] engine = [.. references.Select(r => MetadataReference.CreateFromFile(r))];
+        // Players have no editor, so a runtime assembly must not compile against it.
+        MetadataReference[] runtimeEngine = [.. engine.Where((_, i) => !Path.GetFileName(references[i]).Equals("Prowl.Editor.dll", StringComparison.OrdinalIgnoreCase))];
         var compileCache = cache == null ? null : new CompileCache(cache);
         string toolKey = compileCache == null ? "" : ToolKey(references, generatorPaths, editor, optimize, emit != null);
         var builtHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -120,7 +122,7 @@ internal static class CompileCheck
                 IEnumerable<SyntaxTree> sources = files
                     .Select(f => CSharpSyntaxTree.ParseText(SourceText.From(File.ReadAllText(f), Encoding.UTF8), parse, f));
                 var compilation = CSharpCompilation.Create(definition.Name, sources,
-                    [.. engine, .. definition.References.Where(built.ContainsKey).Select(r => built[r])],
+                    [.. definition.IsEditorOnly ? engine : runtimeEngine, .. definition.References.Where(built.ContainsKey).Select(r => built[r])],
                     new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: definition.AllowUnsafeCode)
                         .WithOptimizationLevel(optimize ? OptimizationLevel.Release : OptimizationLevel.Debug)
                         .WithNullableContextOptions(NullableContextOptions.Annotations)
