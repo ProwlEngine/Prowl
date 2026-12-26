@@ -313,12 +313,14 @@ public sealed partial class TerrainData : IDisposable
         Double3 d = Double3.Normalize(new Double3(direction.X, direction.Y, direction.Z));
         Double3 o = origin - Position;
         double t0 = 0, t1 = maxDistance;
-        if (!Clip(o.X, d.X, 0, SizeX, ref t0, ref t1) || !Clip(o.Z, d.Z, 0, SizeZ, ref t0, ref t1) ||
-            !Clip(o.Y, d.Y, Header.Bottom, Header.Bottom + Header.Range, ref t0, ref t1))
+        if (!Clip(o.X, d.X, 0, SizeX, ref t0, ref t1) || !Clip(o.Z, d.Z, 0, SizeZ, ref t0, ref t1))
             return false;
 
         double spacing = Header.Spacing;
         double pageSize = TerrainPage.Quads * spacing;
+        // Level ground has bounds of no thickness, which a ray meeting it right where it enters or leaves the page rounds
+        // to either side of, so a page is only passed over when the ray stays a whole height step clear of it
+        double step = Header.Range / 65535.0;
         (int pagesX, int pagesZ) = PagesAt(0);
         foreach ((int px, int pz, double pageEnter, double pageExit) in Walk(o, d, pageSize, pagesX, pagesZ, t0, t1))
         {
@@ -326,7 +328,7 @@ public sealed partial class TerrainData : IDisposable
             if (!TryGetPageBounds(key, out double min, out double max))
                 continue;
             double y0 = o.Y + d.Y * pageEnter, y1 = o.Y + d.Y * pageExit;
-            if (Math.Max(y0, y1) < min - Position.Y || Math.Min(y0, y1) > max - Position.Y)
+            if (Math.Max(y0, y1) < min - Position.Y - step || Math.Min(y0, y1) > max - Position.Y + step)
                 continue;
             TerrainPage? page = GetPage(key);
             if (page == null)
@@ -344,9 +346,9 @@ public sealed partial class TerrainData : IDisposable
                 Double3 p00 = new(cx * spacing, h00, cz * spacing), p10 = new((cx + 1) * spacing, h10, cz * spacing);
                 Double3 p01 = new(cx * spacing, h01, (cz + 1) * spacing), p11 = new((cx + 1) * spacing, h11, (cz + 1) * spacing);
                 double best = double.MaxValue;
-                if (Triangle(o, d, p00, p10, p11, out double ta) && ta >= t0 && ta <= t1)
+                if (Triangle(o, d, p00, p10, p11, out double ta) && ta <= maxDistance)
                     best = ta;
-                if (Triangle(o, d, p00, p11, p01, out double tb) && tb >= t0 && tb <= t1 && tb < best)
+                if (Triangle(o, d, p00, p11, p01, out double tb) && tb <= maxDistance && tb < best)
                     best = tb;
                 if (best == double.MaxValue)
                     continue;
