@@ -18,6 +18,8 @@ namespace Prowl.PaperUI.LayoutEngine;
 public struct ElementData
 {
     public int ID;
+    /// <summary> The string the element was created with, which <see cref="ID"/> is partly hashed from. Null for the root or elements created directly with CreateElement. </summary>
+    public string? Key;
 
     // Events
     public bool IsFocusable;
@@ -221,6 +223,9 @@ public struct ElementData
         data.ParentIndex = -1;
         data.TabIndex = -1;
         data.Visible = true;
+        // No transform until ComputeTransforms says otherwise, so reads before it never use the zeroed matrices.
+        data._isIdentityTransform = true;
+        data._isIdentityWorldTransform = true;
         data.LayoutType = LayoutType.Column;
         data.PositionType = PositionType.ParentDirected;
         data.FontStyle = FontStyle.Regular;

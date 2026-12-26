@@ -89,11 +89,16 @@ internal static class OrientationPass
 
             for (int y = 0; y < source.Height; y++)
             {
-                ReadOnlySpan<byte> row = source.GetRow(y);
+                // The orientation describes the picture from its top row down, so rows the decoder
+                // wrote bottom first are placed by where they sit in the picture, not in memory.
+                ReadOnlySpan<byte> row = source.GetRow(options.BottomFirst ? source.Height - 1 - y : y);
 
                 for (int x = 0; x < source.Width; x++)
                 {
                     Place(orientation, x, y, source.Width, source.Height, out int toX, out int toY);
+                    if (options.BottomFirst)
+                        toY = height - 1 - toY;
+
                     row.Slice(x * pixel, pixel).CopyTo(destination[((toY * stride) + (toX * pixel))..]);
                 }
             }

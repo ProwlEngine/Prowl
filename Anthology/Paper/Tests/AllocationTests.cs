@@ -20,8 +20,10 @@ public class AllocationTests
 {
     private static readonly string[] s_labels = Enumerable.Range(0, 20).Select(i => "Item " + i).ToArray();
 
-    [Fact]
-    public void Steady_state_frames_do_not_allocate()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Steady_state_frames_do_not_allocate(bool inspectedBefore)
     {
         var paper = NewPaper();
         FontFile font = LoadFont();
@@ -66,6 +68,9 @@ public class AllocationTests
         }
 
         for (int i = 0; i < 20 * Cycle; i++) Frame();
+
+        // Inspecting a frame allocates its result, but must leave nothing behind that later frames pay for.
+        if (inspectedBefore) Assert.NotEmpty(paper.FindOverflows(-1f));
 
         // The runtime can allocate now and then on its own, for example while tiered compilation
         // re-optimizes a method, so each frame of the cycle only has to come out clean once. Taking

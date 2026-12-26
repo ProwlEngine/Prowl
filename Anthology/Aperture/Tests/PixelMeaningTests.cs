@@ -24,11 +24,30 @@ public class PixelMeaningTests
         Assert.Equal(ColorSpace.Unspecified, info.ColorSpace);
         Assert.Equal(AlphaMode.Straight, info.Alpha);
 
-        using Image image = Image.Load(png);
+        using Image image = Image.Load(png, new DecodeOptions { FallbackColorSpace = ColorSpace.Unspecified });
         Assert.Equal(ColorSpace.Unspecified, image.ColorSpace);
         Assert.Equal(AlphaMode.Straight, image.Alpha);
         Assert.Equal(RowOrder.TopFirst, image.RowOrder);
         Assert.Equal(AlphaMode.Straight, image.RootFrame.Alpha);
+    }
+
+    [Fact]
+    public void FallbackColorSpace_IsSrgbAndOnlyAppliesWhereNothingElseSays()
+    {
+        byte[] linearGamma = new byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(linearGamma, 100000);
+        byte[] silent = MakePng(), linear = MakePng(Chunk("gAMA", linearGamma));
+
+        Assert.Equal(ColorSpace.Srgb, Loaded(silent, ColorSpace.Unspecified));
+        Assert.Equal(ColorSpace.LinearSrgb, Loaded(linear, ColorSpace.Unspecified));
+        Assert.Equal(ColorSpace.LinearSrgb, Loaded(silent, ColorSpace.LinearSrgb));
+
+        static ColorSpace Loaded(byte[] png, ColorSpace asked)
+        {
+            using Image image = Image.Load(png, new DecodeOptions { ColorSpace = asked });
+            Assert.Equal(image.ColorSpace, image.RootFrame.ColorSpace);
+            return image.ColorSpace;
+        }
     }
 
     [Fact]
@@ -124,6 +143,22 @@ public class PixelMeaningTests
 
 #pragma warning disable CS0618 // The obsolete alias is what is under test.
     [Fact]
+    public void FromPixels_RefusesAnUnspecifiedRowOrder()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Image.FromPixels(new byte[8], 1, 2, PixelFormat.Rgba8, rowOrder: RowOrder.Unspecified));
+
+        using Image image = Image.FromPixels(new byte[8], 1, 2, PixelFormat.Rgba8);
+        Assert.Equal(RowOrder.TopFirst, image.RowOrder);
+    }
+
+    [Fact]
+    public void DecodeOptions_RefuseAnUnspecifiedRowOrder()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DecodeOptions { RowOrder = RowOrder.Unspecified });
+        Assert.Equal(RowOrder.TopFirst, new DecodeOptions().RowOrder);
+    }
+
+    [Fact]
     public void FlipVertically_IsAnAliasForRowOrder()
     {
         DecodeOptions options = new() { FlipVertically = true };
@@ -148,17 +183,21 @@ public class PixelMeaningTests
 
     // ---- Target alpha --------------------------------------------------------------------
 
-    [Fact]
-    public void TargetAlpha_ByDefault_DividesPremultipliedColourOut()
+    [Theory]
+    [InlineData(ColorSpace.Srgb, 164)]        // the default: divided in linear light
+    [InlineData(ColorSpace.Unspecified, 230)] // divided as stored
+    public void TargetAlpha_ByDefault_DividesPremultipliedColourOut(ColorSpace fallback, int expected)
     {
-        // Half-transparent grey of 123, stored premultiplied in a DDS that names no colour space, so it divides as stored.
-        using Image image = Image.Load(MakeDxt2(alphaNibble: 8, colour565: 0x7BEF),
-                                       new DecodeOptions { TargetPixelFormat = PixelFormat.Rgba8 });
+        // Half-transparent grey of 123, stored premultiplied in a DDS that names no colour space.
+        DecodeOptions options = new() { TargetPixelFormat = PixelFormat.Rgba8 };
+        Assert.Equal(ColorSpace.Srgb, options.FallbackColorSpace);
+        options.FallbackColorSpace = fallback;
+        using Image image = Image.Load(MakeDxt2(alphaNibble: 8, colour565: 0x7BEF), options);
 
         Assert.Equal(AlphaMode.Straight, image.Alpha);
         Assert.Equal(AlphaMode.Straight, image.RootFrame.Alpha);
         Assert.Equal(AlphaMode.Premultiplied, image.Info.Alpha);
-        Assert.InRange(image.Pixels[0], 225, 235);
+        Assert.InRange(image.Pixels[0], expected - 3, expected + 3);
         Assert.Equal(0x88, image.Pixels[3]);
     }
 
@@ -268,7 +307,11 @@ public class PixelMeaningTests
         Assert.Equal(space, info.ColorSpace);
         Assert.Equal(alpha, info.Alpha);
 
-        using Image image = Image.Load(dds, new DecodeOptions { TargetAlpha = AlphaMode.Unspecified });
+        using Image image = Image.Load(dds, new DecodeOptions
+        {
+            FallbackColorSpace = ColorSpace.Unspecified,
+            TargetAlpha = AlphaMode.Unspecified,
+        });
         Assert.Equal(space, image.RootFrame.ColorSpace);
         Assert.Equal(alpha, image.RootFrame.Alpha);
     }
@@ -300,6 +343,19 @@ public class PixelMeaningTests
         using Image image = Image.Load(tiff, new DecodeOptions { TargetAlpha = AlphaMode.Unspecified });
         Assert.Equal(expected, image.RootFrame.Alpha);
         Assert.Equal([64, 64, 64, 128], image.Pixels[..4].ToArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FloatFiles_ThatSayNothing_AreLinear(bool psd)
+    {
+        byte[] file = psd ? MakeFloatPsd(0.25f) : MakeFloatTiff(0.25f);
+        Assert.Equal(ColorSpace.LinearSrgb, Image.Identify(file).ColorSpace);
+
+        using Image image = Image.Load(file);
+        Assert.Equal(ColorSpace.LinearSrgb, image.RootFrame.ColorSpace);
+        Assert.Equal(0.25f, image.RootFrame.AsSpan<float>()[0]);
     }
 
     // ---- Saving --------------------------------------------------------------------------
@@ -518,6 +574,56 @@ public class PixelMeaningTests
         BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(8), colour565);
         BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(10), colour565);
         return [.. DdsHeader(4, "DXT2"), .. block];
+    }
+
+    /// <summary>A 1x1 uncompressed little-endian greyscale TIFF holding one 32 bit float.</summary>
+    private static byte[] MakeFloatTiff(float value)
+    {
+        (ushort Tag, ushort Type, uint Value)[] entries =
+        [
+            (256, 3, 1),   // ImageWidth
+            (257, 3, 1),   // ImageLength
+            (258, 3, 32),  // BitsPerSample
+            (259, 3, 1),   // Compression: none
+            (262, 3, 1),   // Photometric: black is zero
+            (273, 4, 134), // StripOffsets: after the 8 byte header and this directory
+            (277, 3, 1),   // SamplesPerPixel
+            (278, 3, 1),   // RowsPerStrip
+            (279, 4, 4),   // StripByteCounts
+            (339, 3, 3),   // SampleFormat: floating point
+        ];
+
+        byte[] file = new byte[138];
+        "II*\0"u8.CopyTo(file);
+        BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(4), 8);
+        BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(8), (ushort)entries.Length);
+        for (int i = 0; i < entries.Length; i++)
+        {
+            Span<byte> entry = file.AsSpan(10 + (i * 12), 12);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry, entries[i].Tag);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry[2..], entries[i].Type);
+            BinaryPrimitives.WriteUInt32LittleEndian(entry[4..], 1);
+            BinaryPrimitives.WriteUInt32LittleEndian(entry[8..], entries[i].Value);
+        }
+
+        BinaryPrimitives.WriteSingleLittleEndian(file.AsSpan(134), value);
+        return file;
+    }
+
+    /// <summary>A 1x1 uncompressed greyscale PSD holding one 32 bit float.</summary>
+    private static byte[] MakeFloatPsd(float value)
+    {
+        // The header, three empty sections, the compression and the pixel.
+        byte[] file = new byte[26 + 12 + 2 + 4];
+        "8BPS"u8.CopyTo(file);
+        BinaryPrimitives.WriteUInt16BigEndian(file.AsSpan(4), 1);   // version
+        BinaryPrimitives.WriteUInt16BigEndian(file.AsSpan(12), 1);  // channels
+        BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(14), 1);  // height
+        BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(18), 1);  // width
+        BinaryPrimitives.WriteUInt16BigEndian(file.AsSpan(22), 32); // depth
+        BinaryPrimitives.WriteUInt16BigEndian(file.AsSpan(24), 1);  // greyscale
+        BinaryPrimitives.WriteSingleBigEndian(file.AsSpan(40), value);
+        return file;
     }
 
     /// <summary>A 1x1 uncompressed little-endian RGBA TIFF with the given ExtraSamples value.</summary>

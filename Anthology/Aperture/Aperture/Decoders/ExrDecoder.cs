@@ -219,7 +219,7 @@ public sealed class ExrDecoder : DecoderBase
     }
 
     /// <inheritdoc />
-    protected override bool ParseHeader(ReadOnlySpan<byte> data, out ImageInfo? info, out ApertureError error)
+    protected override bool ParseHeader(ReadOnlySpan<byte> data, DecodeOptions options, out ImageInfo? info, out ApertureError error)
     {
         info = null;
         if (data.Length < 8)

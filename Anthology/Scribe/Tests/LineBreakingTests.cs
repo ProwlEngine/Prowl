@@ -134,6 +134,58 @@ public class LineBreakingTests
         Assert.Equal('-', layout.Lines[0].Glyphs[^1].Character);
     }
 
+    /// <summary>
+    /// The letters either side of an invisible break character are spaced and kerned as if it were not there,
+    /// even in a font that kerns letters against the character itself.
+    /// </summary>
+    [Theory]
+    [InlineData('\u00ad', 0f)]
+    [InlineData('\u00ad', 5f)]
+    [InlineData('\u200b', 5f)]
+    public void AnInvisibleBreakLeavesTheSpacingAroundItAlone(char invisible, float letterSpacing)
+    {
+        var font = new FontFile(FontCollectionTests.FontBytes("SpaceGrotesk-Medium.ttf"));
+        Assert.NotEqual(0, font.GetGlyphKerningAdvance(font.FindGlyphIndex('T'), font.FindGlyphIndex('\u00ad')));
+        Assert.NotEqual(0, font.GetGlyphKerningAdvance(font.FindGlyphIndex('T'), font.FindGlyphIndex('A')));
+        Assert.NotEqual(0, font.FindGlyphIndex(invisible));
+
+        var fs = new FontSystem(new TestFontRenderer());
+        var settings = Settings(font);
+        settings.LetterSpacing = letterSpacing;
+
+        float plain = fs.CreateLayout("TATA", settings).Size.X;
+        float broken = fs.CreateLayout($"T{invisible}AT{invisible}A", settings).Size.X;
+
+        Assert.Equal(plain, broken, 3);
+    }
+
+    /// <summary>
+    /// The hyphen a line breaks with is added on after the text, neither kerned to it nor given letter
+    /// spacing of its own.
+    /// </summary>
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(5f)]
+    public void ASoftHyphenAtTheBreakAddsOnlyTheWidthOfAHyphen(float letterSpacing)
+    {
+        var font = new FontFile(FontCollectionTests.FontBytes("SpaceGrotesk-Medium.ttf"));
+        Assert.NotEqual(0, font.GetGlyphKerningAdvance(font.FindGlyphIndex('T'), font.FindGlyphIndex('\u00ad')));
+        Assert.NotEqual(0, font.GetGlyphKerningAdvance(font.FindGlyphIndex('T'), font.FindGlyphIndex('-')));
+
+        var fs = new FontSystem(new TestFontRenderer());
+        float hyphen = fs.CreateLayout("-", Settings(font)).Size.X;
+        var settings = Settings(font);
+        settings.LetterSpacing = letterSpacing;
+        float expected = fs.CreateLayout("WAT", settings).Size.X + hyphen;
+
+        settings.WrapMode = TextWrapMode.Wrap;
+        settings.MaxWidth = expected + 1f;
+        var layout = fs.CreateLayout("WAT\u00adWAT", settings);
+
+        Assert.Equal(2, layout.Lines.Count);
+        Assert.Equal(expected, layout.Lines[0].Width, 3);
+    }
+
     /// <summary>A combining mark sits on the character before it and adds nothing to the width.</summary>
     [Fact]
     public void ACombiningMarkTakesNoRoom()

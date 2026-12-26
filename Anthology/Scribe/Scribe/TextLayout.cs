@@ -239,27 +239,25 @@ public class TextLayout
             int wordEnd = FindWordEnd(i);
             hasTrailingNewline = false;
 
-            fontSystem.ShapeRun(text, wordStart, wordEnd, Settings, _charStyles, wordGlyphs);
+            // A character only there to offer a break always ends its word. It is left out of the
+            // shaping, so it takes no room and the letters around it are not kerned against it.
+            int shapeEnd = IsInvisible(CodepointAt(wordEnd - 1)) ? wordEnd - 1 : wordEnd;
+            fontSystem.ShapeRun(text, wordStart, shapeEnd, Settings, _charStyles, wordGlyphs);
             if (wordGlyphs.Count == 0)
             {
                 i = wordEnd;
                 continue;
             }
 
-            // Characters that occupy no width of their own: the ones that are only there to
-            // offer a break, and combining marks, which sit on the character before them. Fonts
-            // do not reliably give either a zero advance, so it is taken away here.
+            // Combining marks sit on the character before them and occupy no width of their own.
+            // Fonts do not reliably give them a zero advance, so it is taken away here.
             for (int g = 0; g < wordGlyphs.Count; g++)
             {
                 ShapedGlyph sg = wordGlyphs[g];
                 if (sg.Cluster < 0 || sg.Cluster >= len) continue;
-
-                int c = CodepointAt(sg.Cluster);
-                bool invisible = IsInvisible(c);
-                if (!invisible && !IsNonSpacing(c)) continue;
+                if (!IsNonSpacing(CodepointAt(sg.Cluster))) continue;
 
                 sg.Advance = 0f;
-                if (invisible) sg.Glyph = null;
                 wordGlyphs[g] = sg;
             }
 
@@ -625,7 +623,7 @@ public class TextLayout
     /// <summary>A line may break straight after these, with no space involved.</summary>
     private static bool BreaksAfter(int c)
         => c == '-' || c == '‐' || c == '‒' || c == '–' || c == '—'
-           || c == '​' || c == '­';
+           || IsInvisible(c);
 
     /// <summary>A line may break just before these.</summary>
     private static bool BreaksBefore(int c) => c == '—';

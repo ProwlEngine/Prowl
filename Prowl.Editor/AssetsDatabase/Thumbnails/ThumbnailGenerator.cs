@@ -40,7 +40,6 @@ public static class ThumbnailGenerator
     {
         public Guid Guid;
         public Asset Asset;
-        public string? SourceFilePath;
         // Stopwatch timestamp when this job first started waiting on dependencies (0 = not waiting yet).
         public long FirstWaitTimestamp;
         public Task<Image>? Result;
@@ -62,9 +61,8 @@ public static class ThumbnailGenerator
     /// </summary>
     /// <param name="guid">The GUID the thumbnail is stored under.</param>
     /// <param name="asset">The asset to generate a thumbnail for, loaded or not.</param>
-    /// <param name="sourceFilePath">The absolute path of the asset's source file, or <c>null</c> if it has none.</param>
     /// <remarks>No-op if the guid is empty, the asset is null, the guid is already queued, or a thumbnail file already exists on disk.</remarks>
-    public static void Enqueue(Guid guid, Asset asset, string? sourceFilePath = null)
+    public static void Enqueue(Guid guid, Asset asset)
     {
         if (guid == Guid.Empty || asset.IsNotValid()) return;
         if (s_queued.Contains(guid)) return;
@@ -75,7 +73,7 @@ public static class ThumbnailGenerator
         if (File.Exists(GetThumbnailPath(guid, db.ThumbnailsPath))) return;
 
         s_queued.Add(guid);
-        s_queue.Enqueue(new ThumbnailJob { Guid = guid, Asset = asset, SourceFilePath = sourceFilePath });
+        s_queue.Enqueue(new ThumbnailJob { Guid = guid, Asset = asset });
     }
 
     /// <summary> Advances thumbnail generation by one frame. Finishes the job in flight once its pixels arrive, otherwise starts the next queued job, waiting for its asset dependencies to load (up to a time budget). Call once per frame. </summary>
@@ -120,7 +118,7 @@ public static class ThumbnailGenerator
     private static void TryStart(EditorAssetBackend db)
     {
         ThumbnailJob job = s_active!;
-        if (job.Stale || job.Asset.IsDisposed)
+        if (job.Stale || job.Asset.IsDisposed || db.GuidToPathIncludingSubAssets(job.Guid) == null)
         {
             s_active = null;
             AssetDatabase.ReleaseAll(job);
@@ -152,7 +150,10 @@ public static class ThumbnailGenerator
 
         try
         {
-            job.Result = gen.Generate(job.Asset, job.SourceFilePath);
+            // The path is looked up rather than saved in the job, as the file may have moved since. A texture inside another asset
+            // has no image file of its own.
+            string? sourceFile = job.Asset is Texture2D && db.GuidToPath(job.Guid) is { } path ? Project.Current?.GetAbsolutePath(path) : null;
+            job.Result = gen.Generate(job.Asset, sourceFile);
         }
         catch (Exception ex)
         {
@@ -352,46 +353,38 @@ public static class ThumbnailGenerator
     /// <summary>Decodes an image file, scales it to fit a transparent thumbnail square, and premultiplies it.</summary>
     internal static Image GenerateForTextureFile(string filePath)
     {
-        // A file that says nothing of its colour is taken as sRGB, as most are. Alpha decodes straight, as the resize
-        // below needs.
-        ImageInfo info = Image.Identify(filePath);
-        using Image image = Image.Load(filePath, new DecodeOptions
-        {
-            ColorSpace = info.ColorSpace == ColorSpace.Unspecified ? ColorSpace.Srgb : ColorSpace.Unspecified,
-        });
+        using Image image = Image.Load(filePath);
 
         // Only the first picture is shown, so an animated image, an array or a multi-entry icon still gets one.
-        return FitToSquare(image.RootFrame);
+        return FitToSquare(image.RootFrame, new CropOperation());
     }
 
-    /// <summary>Scales a straight-alpha image to fit a transparent thumbnail square, and premultiplies it.</summary>
-    private static Image FitToSquare(ImageFrame source)
+    /// <summary>Crops a straight-alpha image, scales it to fit a transparent thumbnail square, and premultiplies it.</summary>
+    internal static Image FitToSquare(ImageFrame source, CropOperation crop)
     {
         int size = ThumbnailSize;
-        double scale = Math.Min((double)size / source.Width, (double)size / source.Height);
-        int width = Math.Clamp((int)Math.Round(source.Width * scale), 1, size);
-        int height = Math.Clamp((int)Math.Round(source.Height * scale), 1, size);
+        int croppedWidth = source.Width - crop.Left - crop.Right, croppedHeight = source.Height - crop.Top - crop.Bottom;
+        double scale = Math.Min((double)size / croppedWidth, (double)size / croppedHeight);
+        int width = Math.Clamp((int)Math.Round(croppedWidth * scale), 1, size);
+        int height = Math.Clamp((int)Math.Round(croppedHeight * scale), 1, size);
+        int left = (size - width) / 2, top = (size - height) / 2;
 
         // Resizing weights colour by straight alpha, so the colour of transparent pixels doesn't bleed into the edges.
-        using Image fitted = ImageProcessor.Run(source,
-        [
-            new ConvertColorSpaceOperation { ColorSpace = ColorSpace.Srgb },
+        return ImageProcessor.Run(source,
+            new OutputSpecification
+            {
+                PixelFormat = PixelFormat.Rgba8,
+                ColorSpace = ColorSpace.Srgb,
+                Alpha = AlphaMode.Premultiplied,
+                BlendSpace = ColorSpace.Srgb, // the UI blends the stored values
+                RowOrder = RowOrder.TopFirst,
+            },
+            crop,
             new ResizeOperation { Width = width, Height = height, Filter = ResizeFilter.Box },
-            new ConvertPixelFormatOperation { Format = PixelFormat.Rgba8 },
-        ]);
-        Premultiply(fitted.RootFrame);
-
-        return CentredOnSquare(fitted.RootFrame, size);
-    }
-
-    /// <summary>Centres RGBA8 pixels on a transparent square of the given size, which they fit inside.</summary>
-    private static Image CentredOnSquare(ImageFrame frame, int size)
-    {
-        byte[] pixels = new byte[size * size * 4];
-        int left = (size - frame.Width) / 2, top = (size - frame.Height) / 2;
-        for (int y = 0; y < frame.Height; y++)
-            frame.GetRow(y)[..(frame.Width * 4)].CopyTo(pixels.AsSpan((((top + y) * size) + left) * 4));
-        return Image.FromPixels(pixels, size, size, PixelFormat.Rgba8);
+            // Clips highlights before premultiplying, or a translucent one would come out brighter than its alpha allows.
+            new ClampOperation { MaxMagnitude = 1f },
+            // Pads the shorter axis, which centres the picture on the square.
+            new CropOperation { Left = -left, Right = left + width - size, Top = -top, Bottom = top + height - size });
     }
 
     /// <summary>Renders a preview of an asset into a thumbnail. The task completes frames later, once the GPU has drawn and read it back.</summary>
@@ -487,10 +480,10 @@ public static class ThumbnailGenerator
                 return;
             }
 
-            // Render targets hold their bottom row first, thumbnails top first
-            FlipVertical(pixels, w, h);
-            // The preview draws premultiplied colour, which is how thumbnails are stored
-            _completion.TrySetResult(Image.FromPixels(pixels, w, h, PixelFormat.Rgba8));
+            // Render targets hold their bottom row first, thumbnails top first. The preview draws premultiplied
+            // colour, which is how thumbnails are stored.
+            using Image drawn = Image.FromPixels(pixels, w, h, PixelFormat.Rgba8, alpha: AlphaMode.Premultiplied, rowOrder: RowOrder.BottomFirst);
+            _completion.TrySetResult(ImageProcessor.Run(drawn, new OutputSpecification { RowOrder = RowOrder.TopFirst }));
         }
 
         /// <summary>Ends the capture and faults its task with the given exception.</summary>
@@ -529,7 +522,7 @@ public static class ThumbnailGenerator
         int tw = (int)tex.Width, th = (int)tex.Height;
         if (tw <= 0 || th <= 0) throw new InvalidOperationException("The texture is empty.");
 
-        byte[] src = ReadTextureRgba(tex, tw, th)
+        byte[] src = tex.GetMipRgba8(colour: true)
             ?? throw new NotSupportedException($"Thumbnails of {tex.Format} textures are not supported.");
         return GenerateForPixels(src, tw, th, rectX, rectY, rectWidth, rectHeight);
     }
@@ -543,66 +536,9 @@ public static class ThumbnailGenerator
         int rx = Math.Clamp(rectX, 0, width - 1), ry = Math.Clamp(rectY, 0, height - 1);
         int rw = Math.Clamp(rectWidth, 1, width - rx), rh = Math.Clamp(rectHeight, 1, height - ry);
 
-        // Copying the rect's rows from its top down also flips them, since thumbnails hold their top row first.
-        byte[] cropped = new byte[rw * rh * 4];
-        for (int y = 0; y < rh; y++)
-            pixels.Slice((((ry + rh - 1 - y) * width) + rx) * 4, rw * 4).CopyTo(cropped.AsSpan(y * rw * 4));
-
         // Labelled sRGB whatever the texture holds, so its stored values are shown as they are.
-        using Image image = Image.FromPixels(cropped, rw, rh, PixelFormat.Rgba8, colorSpace: ColorSpace.Srgb, alpha: AlphaMode.Straight);
-        return FitToSquare(image.RootFrame);
-    }
-
-    private static byte[]? ReadTextureRgba(Texture2D tex, int tw, int th)
-    {
-        int count = tw * th;
-        byte[] outp = new byte[count * 4];
-        if (tex.GetMipRgba8() is byte[] expanded)
-        {
-            expanded.AsSpan(0, outp.Length).CopyTo(outp);
-        }
-        else if (tex.Format == Runtime.TextureFormat.RGBA16)
-        {
-            ushort[] s = new ushort[count * 4];
-            tex.GetData(s.AsMemory());
-            for (int i = 0; i < count * 4; i++) outp[i] = (byte)(s[i] >> 8);
-        }
-        else
-        {
-            return null;
-        }
-        return outp;
-    }
-
-    /// <summary>Multiplies a straight-alpha RGBA8 frame's colour by its alpha in place.</summary>
-    internal static void Premultiply(ImageFrame frame)
-    {
-        for (int y = 0; y < frame.Height; y++)
-        {
-            Span<byte> row = frame.GetRow(y)[..(frame.Width * 4)];
-            for (int i = 0; i < row.Length; i += 4)
-            {
-                int alpha = row[i + 3];
-                if (alpha == 255) continue;
-                for (int channel = 0; channel < 3; channel++)
-                    row[i + channel] = (byte)(((row[i + channel] * alpha) + 127) / 255);
-            }
-        }
-    }
-
-    /// <summary>Flip RGBA pixel data vertically in-place.</summary>
-    internal static void FlipVertical(byte[] pixels, int width, int height)
-    {
-        int stride = width * 4;
-        byte[] row = new byte[stride];
-        for (int y = 0; y < height / 2; y++)
-        {
-            int topOffset = y * stride;
-            int botOffset = (height - 1 - y) * stride;
-            // Swap rows
-            Buffer.BlockCopy(pixels, topOffset, row, 0, stride);
-            Buffer.BlockCopy(pixels, botOffset, pixels, topOffset, stride);
-            Buffer.BlockCopy(row, 0, pixels, botOffset, stride);
-        }
+        using Image image = Image.FromPixels(pixels, width, height, PixelFormat.Rgba8, colorSpace: ColorSpace.Srgb,
+            alpha: AlphaMode.Straight, rowOrder: RowOrder.BottomFirst);
+        return FitToSquare(image.RootFrame, new CropOperation { Left = rx, Right = width - rx - rw, Top = height - ry - rh, Bottom = ry });
     }
 }

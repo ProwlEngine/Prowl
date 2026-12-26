@@ -122,19 +122,7 @@ public struct Triangle : IEquatable<Triangle>, IFormattable, IBoundingShape
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void GetBarycentricCoordinates(Float3 point, out float u, out float v)
     {
-        Float3 v0v1 = V1 - V0;
-        Float3 v0v2 = V2 - V0;
-        Float3 v0p = point - V0;
-
-        float dot00 = Float3.Dot(v0v2, v0v2);
-        float dot01 = Float3.Dot(v0v2, v0v1);
-        float dot02 = Float3.Dot(v0v2, v0p);
-        float dot11 = Float3.Dot(v0v1, v0v1);
-        float dot12 = Float3.Dot(v0v1, v0p);
-
-        float invDenom = 1.0f / (dot00 * dot11 - dot01 * dot01);
-        u = (dot11 * dot02 - dot01 * dot12) * invDenom;
-        v = (dot00 * dot12 - dot01 * dot02) * invDenom;
+        Intersection.PointTriangleBarycentric(point, V0, V1, V2, out u, out v);
     }
 
     /// <summary>
@@ -170,19 +158,8 @@ public struct Triangle : IEquatable<Triangle>, IFormattable, IBoundingShape
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Float3 ClosestPointTo(Float3 point)
     {
-        GetBarycentricCoordinates(point, out float u, out float v);
-        
-        // Clamp barycentric coordinates to triangle bounds
-        if (u < 0.0) u = 0.0f;
-        if (v < 0.0) v = 0.0f;
-        if (u + v > 1.0)
-        {
-            float sum = u + v;
-            u /= sum;
-            v /= sum;
-        }
-        
-        return GetPointFromBarycentric(u, v);
+        Intersection.ClosestPointOnTriangleToPoint(point, V0, V1, V2, out Float3 closest);
+        return closest;
     }
 
     /// <summary>
@@ -202,7 +179,8 @@ public struct Triangle : IEquatable<Triangle>, IFormattable, IBoundingShape
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool IsDegenerate()
     {
-        return Float3.LengthSquared(Normal) < float.Epsilon * float.Epsilon;
+        // Against the lengths of the sides, as thin triangles rarely come to exactly no area
+        return Float3.LengthSquared(Normal) <= 1e-12f * Float3.LengthSquared(V1 - V0) * Float3.LengthSquared(V2 - V0);
     }
 
     /// <summary>
@@ -299,8 +277,8 @@ public struct Triangle : IEquatable<Triangle>, IFormattable, IBoundingShape
         if (Maths.Abs(denom) < float.Epsilon)
             return Centroid; // Fallback for degenerate triangle
             
-        Float3 result = Float3.Cross(Float3.Cross(cross, a) * Float3.LengthSquared(b) +
-                                             Float3.Cross(b, cross) * Float3.LengthSquared(a), cross) / denom;
+        Float3 result = (Float3.Cross(cross, a) * Float3.LengthSquared(b) +
+                         Float3.Cross(b, cross) * Float3.LengthSquared(a)) / denom;
         return V0 + result;
     }
 

@@ -369,4 +369,12 @@ public enum PixelFormat : byte
     /// ASTC compressed, 128-bit, 12x12 block, sRGB.
     /// </summary>
     ASTC_12x12_UNorm_SRgb,
+    /// <summary>
+    /// BC6H compressed, RGB, unsigned half floats, no alpha.
+    /// </summary>
+    BC6H_UFloat,
+    /// <summary>
+    /// BC6H compressed, RGB, signed half floats, no alpha.
+    /// </summary>
+    BC6H_SFloat,
 }

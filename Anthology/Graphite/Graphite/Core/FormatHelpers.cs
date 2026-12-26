@@ -50,6 +50,8 @@ internal static class FormatHelpers
             || format == PixelFormat.BC4_SNorm
             || format == PixelFormat.BC5_UNorm
             || format == PixelFormat.BC5_SNorm
+            || format == PixelFormat.BC6H_UFloat
+            || format == PixelFormat.BC6H_SFloat
             || format == PixelFormat.BC7_UNorm
             || format == PixelFormat.BC7_UNorm_SRgb
             || format == PixelFormat.ETC2_R8_G8_B8_UNorm
@@ -87,7 +89,7 @@ internal static class FormatHelpers
         return format switch
         {
             PixelFormat.BC1_Rgb_UNorm or PixelFormat.BC1_Rgb_UNorm_SRgb or PixelFormat.BC1_Rgba_UNorm or PixelFormat.BC1_Rgba_UNorm_SRgb or PixelFormat.BC4_UNorm or PixelFormat.BC4_SNorm or PixelFormat.ETC2_R8_G8_B8_UNorm or PixelFormat.ETC2_R8_G8_B8_A1_UNorm => 8,
-            PixelFormat.BC2_UNorm or PixelFormat.BC2_UNorm_SRgb or PixelFormat.BC3_UNorm or PixelFormat.BC3_UNorm_SRgb or PixelFormat.BC5_UNorm or PixelFormat.BC5_SNorm or PixelFormat.BC7_UNorm or PixelFormat.BC7_UNorm_SRgb or PixelFormat.ETC2_R8_G8_B8_A8_UNorm => 16,
+            PixelFormat.BC2_UNorm or PixelFormat.BC2_UNorm_SRgb or PixelFormat.BC3_UNorm or PixelFormat.BC3_UNorm_SRgb or PixelFormat.BC5_UNorm or PixelFormat.BC5_SNorm or PixelFormat.BC6H_UFloat or PixelFormat.BC6H_SFloat or PixelFormat.BC7_UNorm or PixelFormat.BC7_UNorm_SRgb or PixelFormat.ETC2_R8_G8_B8_A8_UNorm => 16,
             var astc when IsAstcFormat(astc) => 16,
             _ => throw Illegal.Value<PixelFormat>(),
         };
@@ -113,7 +115,7 @@ internal static class FormatHelpers
 
     /// <summary>
     /// Returns the sRGB variant of a compressed format, or the format itself when it has none
-    /// (BC4, BC5 and ETC2 have no sRGB variants, so those only pair with themselves).
+    /// (BC4, BC5, BC6H and ETC2 have no sRGB variants, so those only pair with themselves).
     /// </summary>
     private static PixelFormat GetSrgbCounterpart(PixelFormat format)
     {
@@ -205,6 +207,7 @@ internal static class FormatHelpers
             PixelFormat.BC4_UNorm or PixelFormat.BC4_SNorm => PixelFormat.BC4_UNorm,
             PixelFormat.BC5_UNorm or PixelFormat.BC5_SNorm => PixelFormat.BC5_UNorm,
             PixelFormat.B8_G8_R8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm_SRgb => PixelFormat.B8_G8_R8_A8_UNorm,
+            PixelFormat.BC6H_UFloat or PixelFormat.BC6H_SFloat => PixelFormat.BC6H_UFloat,
             PixelFormat.BC7_UNorm or PixelFormat.BC7_UNorm_SRgb => PixelFormat.BC7_UNorm,
             PixelFormat.ASTC_4x4_UNorm or PixelFormat.ASTC_4x4_UNorm_SRgb => PixelFormat.ASTC_4x4_UNorm,
             PixelFormat.ASTC_5x4_UNorm or PixelFormat.ASTC_5x4_UNorm_SRgb => PixelFormat.ASTC_5x4_UNorm,

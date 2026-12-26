@@ -256,23 +256,23 @@ public partial struct Double3 : IEquatable<Double3>, IFormattable
         // Calculate the cosine of the angle between them
         double dot = Dot(normalizedA, normalizedB);
 
-        // If the dot product is negative, slerp won't take the shorter path.
-        // So negate one vector to get the shorter path.
-        if (dot < 0)
-        {
-            normalizedB = -normalizedB;
-            dot = -dot;
-        }
-
         // If the vectors are close to identical, just use linear interpolation
         if (dot > 1 - 1e-15)
         {
             result = normalizedA + t * (normalizedB - normalizedA);
-            return Normalize(result) * Maths.Lerp(Length(a), Length(b), t);
+            return Normalize(result) * Maths.LerpUnclamped(Length(a), Length(b), t);
+        }
+
+        // Opposite vectors have no shortest way round, so turn through any direction at right angles
+        if (dot < 1e-15 - 1)
+        {
+            Double3 side = Normalize(Cross(normalizedA, Maths.Abs(normalizedA.X) < 0.9 ? UnitX : UnitY));
+            result = Math.Cos(t * Math.PI) * normalizedA + Math.Sin(t * Math.PI) * side;
+            return result * Maths.LerpUnclamped(Length(a), Length(b), t);
         }
 
         // Calculate angle and sin
-        double angle = Math.Acos(Maths.Abs(dot));
+        double angle = Math.Acos(dot);
         double sinAngle = Math.Sin(angle);
 
         // Calculate the scale factors
@@ -281,7 +281,7 @@ public partial struct Double3 : IEquatable<Double3>, IFormattable
 
         // Interpolate
         result = scale1 * normalizedA + scale2 * normalizedB;
-        return result * Maths.Lerp(Length(a), Length(b), t);
+        return result * Maths.LerpUnclamped(Length(a), Length(b), t);
     }
 
     /// <summary>Moves a vector current towards target.</summary>

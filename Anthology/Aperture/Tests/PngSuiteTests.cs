@@ -36,7 +36,7 @@ public class PngSuiteTests
             Assert.Equal(info.Width, image!.Width);
             Assert.Equal(info.Height, image.Height);
             Assert.Equal(info.PreferredPixelFormat, image.PixelFormat);
-            Assert.Equal(info.ColorSpace, image.ColorSpace);
+            Assert.Equal(info.ColorSpace == ColorSpace.Unspecified ? ColorSpace.Srgb : info.ColorSpace, image.ColorSpace);
             Assert.Equal(AlphaMode.Straight, image.Alpha);
         }
     }
@@ -47,6 +47,33 @@ public class PngSuiteTests
     {
         Assert.False(Image.TryLoad(TestFiles.PngSuite(file), null, out Image? image, out _));
         Assert.Null(image);
+    }
+
+    [Theory]
+    [InlineData(29)]    // the header chunk's checksum
+    [InlineData(-4)]    // the end chunk's checksum
+    public void WrongChecksum_IsRefusedUnlessValidationIsOff(int offset)
+    {
+        byte[] data = File.ReadAllBytes(TestFiles.PngSuite("basn2c08.png"));
+        using Image expected = Image.Load(data);
+        data[offset < 0 ? data.Length + offset : offset] ^= 0xFF;
+
+        Assert.False(Image.TryLoad(data, null, out Image? refused, out ApertureError error));
+        Assert.Null(refused);
+        Assert.Equal(ApertureError.ChecksumMismatch, error);
+
+        using Image actual = Image.Load(data, new DecodeOptions { ValidateChecksums = false });
+        Assert.True(expected.Pixels.SequenceEqual(actual.Pixels));
+    }
+
+    [Fact]
+    public void Identify_WrongHeaderChecksum_IsRefused()
+    {
+        byte[] data = File.ReadAllBytes(TestFiles.PngSuite("basn2c08.png"));
+        data[29] ^= 0xFF;
+
+        Assert.False(Image.TryIdentify(data, out _, out ApertureError error));
+        Assert.Equal(ApertureError.ChecksumMismatch, error);
     }
 
     [Theory]
@@ -74,7 +101,7 @@ public class PngSuiteTests
             string file = prefix + variant + ".png";
             Assert.Equal(expected, Image.Identify(TestFiles.PngSuite(file)).ColorSpace);
 
-            using Image image = Image.Load(TestFiles.PngSuite(file));
+            using Image image = Image.Load(TestFiles.PngSuite(file), new DecodeOptions { FallbackColorSpace = ColorSpace.Unspecified });
             Assert.Equal(expected, image.RootFrame.ColorSpace);
         }
     }

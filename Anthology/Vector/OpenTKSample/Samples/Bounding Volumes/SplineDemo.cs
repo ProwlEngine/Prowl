@@ -25,7 +25,7 @@ public class SplineDemo : IDemo
         };
 
         // Create different types of splines
-        var catmullRomSpline = Spline.CreateCatmullRom(controlPoints, closed: true, 0.5f);
+        var catmullRomSpline = Spline.CreateCatmullRom(controlPoints, closed: true);
         var bSpline = Spline.CreateBSpline(controlPoints, closed: true);
 
         // Draw spline paths

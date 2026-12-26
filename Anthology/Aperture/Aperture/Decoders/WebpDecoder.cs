@@ -35,7 +35,8 @@ public sealed class WebpDecoder : DecoderBase
     {
         image = null;
 
-        if (!WebPContainer.TryRead(data, options.MaxFrames, out int width, out int height,
+        int wanted = options.DecodeAllFrames ? Math.Max(1, options.MaxFrames) : 1;
+        if (!WebPContainer.TryRead(data, wanted, out int width, out int height,
                                    out bool hasAlpha, out List<WebPFrame> frames, out error))
             return false;
 
@@ -408,7 +409,7 @@ public sealed class WebpDecoder : DecoderBase
     private const int MaxMetadataChunks = 1 << 16;
 
     /// <inheritdoc />
-    protected override bool ParseHeader(ReadOnlySpan<byte> data, out ImageInfo? info, out ApertureError error)
+    protected override bool ParseHeader(ReadOnlySpan<byte> data, DecodeOptions options, out ImageInfo? info, out ApertureError error)
     {
         info = null;
         if (data.Length < 12)

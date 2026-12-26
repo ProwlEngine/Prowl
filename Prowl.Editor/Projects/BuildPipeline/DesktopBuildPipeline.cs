@@ -75,7 +75,6 @@ public class DesktopBuildPipeline : BuildPipeline
         public required string TargetPlatform { get; init; }
         public required string OutputDirectory { get; init; }
         public required string ContentDir { get; init; }
-        public required string SettingsDir { get; init; }
         public required string BuildTempDir { get; init; }
         public required Guid DefaultScene { get; init; }
         public required List<ScriptCompiler.BuildAssembly> Assemblies { get; init; }
@@ -418,7 +417,6 @@ public class DesktopBuildPipeline : BuildPipeline
             TargetPlatform = targetPlatform,
             OutputDirectory = outputDirectory,
             ContentDir = contentDir,
-            SettingsDir = Path.Combine(contentDir, "Settings"),
             BuildTempDir = buildTempDir,
             DefaultScene = request.DefaultScene,
             Assemblies = assemblies,
@@ -765,7 +763,7 @@ public class DesktopBuildPipeline : BuildPipeline
     private Task ExportSettingsStage(IBuildContext context, CancellationToken ct)
     {
         DesktopPlan plan = context.GetOutput<DesktopPlan>();
-        ExportSettings(context, plan.SettingsDir, _progress);
+        ExportSettings(context, Path.Combine(plan.ContentDir, PlayerSettingsLoader.FileName), _progress);
         context.Log("Exported project settings.");
         return Task.CompletedTask;
     }
@@ -911,21 +909,24 @@ public class DesktopBuildPipeline : BuildPipeline
         references.AddRange(gameAssemblies.Select(a => new AssemblyRef(a.Name, a.DllPath)));
 
         // A package's library has to be there to be compiled or trimmed. The engine's own are found beside Prowl.Runtime.dll.
+        List<PluginInfo> plugins = [];
         if (desktopProfile.PublishAot || desktopProfile.PublishTrimmed)
-            references.AddRange(PluginScanner.ChooseManaged(PluginScanner.ScanAll(project, _editorOnly).Where(p => p.AppliesToBuild(PlatformOf(desktopProfile.Target)))).Chosen
-                .Where(p => !File.Exists(Path.Combine(engineDir, p.Identity + ".dll")))
-                .Select(p => new AssemblyRef(p.Identity, p.AbsolutePath)));
+            plugins.AddRange(PluginScanner.ChooseManaged(PluginScanner.ScanAll(project, _editorOnly).Where(p => p.AppliesToBuild(PlatformOf(desktopProfile.Target)))).Chosen
+                .Where(p => !File.Exists(Path.Combine(engineDir, p.Identity + ".dll"))));
+        references.AddRange(plugins.Select(p => new AssemblyRef(p.Identity, p.AbsolutePath)));
 
-        // Everything the engine reaches through reflection (serialized types, components, volume settings)
-        // is rooted whole.
+        // These hold members only reflection reaches (serialized types, components, volume settings), so they
+        // are rooted whole.
         if (desktopProfile.PublishAot)
         {
             properties["PublishAot"] = "true";
             properties["SelfContained"] = "true";
             properties["IlcTrimMetadata"] = "false";
             properties.Remove("IncludeNativeLibrariesForSelfExtract");
-            trimmerRoots.AddRange(["Prowl.Runtime", "Echo", PlayerAssembly]);
+            trimmerRoots.AddRange(["Prowl.Runtime", "Echo", "Vector", "Paper", PlayerAssembly]);
             trimmerRoots.AddRange(gameAssemblies.Select(a => a.Name));
+            // The AOT compiler looks a root up by file name, and one it cannot find fails the build.
+            trimmerRoots.AddRange(plugins.Where(p => p.KeepWholeInNativeAot && Path.GetFileNameWithoutExtension(p.AbsolutePath).Equals(p.Identity, StringComparison.OrdinalIgnoreCase)).Select(p => p.Identity));
         }
 
         var spec = new MSBuildProjectSpec
@@ -1213,7 +1214,7 @@ public class DesktopBuildPipeline : BuildPipeline
 
     /// <summary>
     /// Wraps a finished publish output into a real "ProductName.app" bundle: everything moves under
-    /// Contents/MacOS unchanged (so relative lookups like "Content/Settings" keep working), plus a
+    /// Contents/MacOS unchanged (so relative lookups like "Content/settings.bin" keep working), plus a
     /// minimal Contents/Info.plist. Does NOT code-sign or notarize - Gatekeeper will still show an
     /// "unidentified developer" warning until the user right-clicks Open (or runs `xattr -cr`).
     /// </summary>

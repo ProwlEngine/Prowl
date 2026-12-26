@@ -242,6 +242,11 @@ public class Scene : EngineObject, ISerializable
     /// <summary>Whether a step is still waiting to run.</summary>
     internal bool IsStepPending => _stepRequested;
 
+    private long _lastTickedFrame = -1;
+
+    /// <summary>Whether this world ran in the current engine frame, which a paused one only does for a step.</summary>
+    internal bool RanThisFrame => _lastTickedFrame == Time.FrameCount;
+
     /// <summary>Whether the engine ticks this world: a running game world.</summary>
     internal bool TicksWithEngine => Mode == SceneMode.Game && _state == SceneState.Running;
 
@@ -266,6 +271,7 @@ public class Scene : EngineObject, ISerializable
                 return;
             }
             _stepRequested = false;
+            _lastTickedFrame = Time.FrameCount;
 
             bool wasExecuting = Application.IsGameplayExecuting;
             Application.IsGameplayExecuting = IsPlaying;

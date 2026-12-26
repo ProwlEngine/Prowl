@@ -4,7 +4,7 @@ using Prowl.Vector;
 namespace Prowl.Networking.Modules
 {
     // Per-collider historical broadphase: a cached bounding sphere (radius around the transform
-    // pivot, rotation-invariant, refreshed only when scale changes) plus a ring of time-chunked
+    // pivot, rotation-invariant, refreshed only when the stretch changes) plus a ring of time-chunked
     // AABBs of the pivot position. Queries slab-test the chunk AABB inflated by radius + cast
     // inflation using pure math — no interop, no history lookup — before any narrow-phase work.
     // A chunk with no recorded data answers conservatively (true) and lets the history sample decide.
@@ -34,7 +34,7 @@ namespace Prowl.Networking.Modules
     {
         float _radius;
         bool _hasRadius;
-        Float3 _lastScale;
+        Float3x3 _lastStretch;
 
         readonly uint[] _chunkKeys;
         readonly Float3[] _chunkMin;
@@ -53,10 +53,10 @@ namespace Prowl.Networking.Modules
 
         public void Record(uint tick, Collider col, in Collider3DState state)
         {
-            if (state.enabled && (!_hasRadius || _lastScale != state.scale))
+            if (state.enabled && (!_hasRadius || _lastStretch != state.stretch))
             {
-                _radius = col.BoundingRadius(state.scale);
-                _lastScale = state.scale;
+                _radius = col.BoundingRadius(state.stretch);
+                _lastStretch = state.stretch;
                 _hasRadius = true;
             }
 

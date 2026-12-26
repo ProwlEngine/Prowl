@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using Prowl.Aperture;
+using Prowl.Aperture.Processing;
 using Prowl.Editor.Thumbnails;
 
 using Xunit;
@@ -70,6 +71,20 @@ public class ThumbnailGeneratorTests
     }
 
     [Fact]
+    public void FitToSquare_ClipsTranslucentHighlightsToTheirAlpha()
+    {
+        // Light four times what a display shows, at two fifths alpha.
+        float[] texel = [4f, 4f, 4f, 0.4f];
+        float[] pixels = [.. texel, .. texel, .. texel, .. texel];
+        using Image source = Image.FromPixels(System.Runtime.InteropServices.MemoryMarshal.AsBytes<float>(pixels), 2, 2,
+            PixelFormat.RgbaF32, colorSpace: ColorSpace.LinearSrgb, alpha: AlphaMode.Straight);
+
+        using Image thumbnail = ThumbnailGenerator.FitToSquare(source.RootFrame, new CropOperation());
+
+        Assert.Equal([102, 102, 102, 102], At(thumbnail, Size / 2, Size / 2));
+    }
+
+    [Fact]
     public void GenerateForPixels_ClampsARectOutsideThePixels()
     {
         byte[] pixels = Pixels(4, 4, (_, _) => [10, 20, 30, 255]);
@@ -78,5 +93,16 @@ public class ThumbnailGeneratorTests
 
         Assert.Equal([10, 20, 30, 255], At(thumbnail, 0, 0));
         Assert.Equal([10, 20, 30, 255], At(thumbnail, Size - 1, Size - 1));
+    }
+
+    [Fact]
+    public void GenerateForPixels_PremultipliesTheStoredValues()
+    {
+        byte[] pixels = Pixels(4, 4, (_, _) => [255, 255, 255, 128]);
+
+        using Image thumbnail = ThumbnailGenerator.GenerateForPixels(pixels, 4, 4, 0, 0, 4, 4);
+
+        // Half of 255, as the UI blends sRGB values, rather than the 188 half the light is stored as.
+        Assert.Equal([128, 128, 128, 128], At(thumbnail, Size / 2, Size / 2));
     }
 }

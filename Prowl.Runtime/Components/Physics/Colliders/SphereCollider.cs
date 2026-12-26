@@ -16,7 +16,11 @@ public sealed class SphereCollider : Collider
 
     public float Radius { get => _radius; set { _radius = value; Rebuild(); } }
 
-    public override RigidBodyShape[] CreateShapes() => [new SphereShape(Maths.Max(_radius, 0.01f))];
+    public override RigidBodyShape[] CreateShapes()
+    {
+        Float3 min = MinLocalSize();
+        return [new SphereShape(Maths.Max(_radius, Maths.Min(min.X, Maths.Min(min.Y, min.Z))))];
+    }
 
     public override void DrawGizmosSelected()
     {

@@ -912,7 +912,7 @@ internal sealed class DrawList
 }
 
 /// <summary>
-/// The persistent draw buckets of one world. A bucket is one indirect command: a mesh chunk drawn by one program, with
+/// The persistent draw buckets of one world. A bucket is one indirect command: a mesh chunk drawn by one program, for
 /// the objects that use it. Buckets change only when renderables, their meshes, materials or flags change, never when
 /// objects move. Per view, culling and a compaction turn them into a <see cref="DrawList"/> per pass. Transparent
 /// submeshes are items instead, sorted per view back to front.
@@ -928,7 +928,7 @@ internal sealed class BucketSet
 
     internal readonly record struct BucketId(int Pass, ushort Program, int Queue, int Page, PrimitiveTopology Topology, bool Mirrored, uint Chunk, Material? Own);
 
-    private readonly record struct Membership(Bucket Bucket, int Position, int Pass, byte Level);
+    private readonly record struct Membership(Bucket Bucket, int Pass, byte Level);
 
     // A run of an object's memberships of one pass and level, so a build reads only those it draws
     private readonly record struct MemberRange(int Pass, byte Level, int Start, int Count);
@@ -981,7 +981,8 @@ internal sealed class BucketSet
         /// <summary>The material its level draws with in place of the renderable's, whose slot its commands carry, or null.</summary>
         public Material? Own;
         public ulong Key;
-        public int[] Objects = new int[4];
+
+        /// <summary>The memberships in it, a renderable having one for each of its levels that draws through it.</summary>
         public int Count;
 
         /// <summary>Its place in its pass's order, and the objects a sparse build found in it.</summary>
@@ -1125,6 +1126,7 @@ internal sealed class BucketSet
         pass = _passes.Count;
         _passes.Add(type);
         _orders.Add(new PassOrder());
+        _rebuilt.Clear();
         for (int index = 0; index < _world.Capacity; index++)
         {
             if (!_world.Alive[index])
@@ -1138,16 +1140,14 @@ internal sealed class BucketSet
                     AddTransparent(index, placement, _world.Mirrored[index], pass, level);
             }
             Group(index);
+            if (!GpuCulling)
+                continue;
+            ReleaseShape(index);
+            AssignShape(index);
+            _rebuilt.Add(index);
         }
         if (GpuCulling)
-        {
-            for (int index = 0; index < _world.Capacity; index++)
-            {
-                ReleaseShape(index);
-                if (_world.Alive[index])
-                    AssignShape(index);
-            }
-        }
+            _cpuTree.Update(_rebuilt, []);
         RefreshRanks();
         return pass;
     }
@@ -1675,6 +1675,7 @@ internal sealed class BucketSet
         if (levels == 1)
             return 0;
 
+        lod.State?.Claim(index, _world.Generation[index]);
         int level = lod.Forced >= 0 ? lod.Forced : _world.ForcedLod[index];
         if (level < 0)
         {
@@ -1769,7 +1770,7 @@ internal sealed class BucketSet
         return false;
     }
 
-    /// <summary>The renderables drawing with a material.</summary>
+    /// <summary>The renderables a change to a material can affect, whether or not a pass draws them now.</summary>
     public IReadOnlyCollection<int> UsersOf(Material material) => _materialUsers.TryGetValue(material, out HashSet<int>? users) ? users : [];
 
     // Every chunk of an object is tested once per view, the first time any pass asks, and the answers are shared. A
@@ -1845,14 +1846,15 @@ internal sealed class BucketSet
         {
             MeshChunk chunk = placement.Chunks[c];
             Material? material = own ?? _world.SliceMaterials[_world.SliceBase[index] + (uint)chunk.SubMesh];
-            if (material == null || material.IsDisposed || material.Draw is not { } draw)
+            if (material == null)
                 continue;
-            if (shadows ? !draw.CastShadows : draw.Transparent)
+            // Tracked before the checks a material change can flip, so the change rebuilds renderables no pass draws yet
+            Track(material, index);
+            if (material.IsDisposed || material.Draw is not { } draw || (shadows ? !draw.CastShadows : draw.Transparent))
                 continue;
             if (!_programs.TryGet(draw, _passes[pass], out ushort program))
                 continue;
 
-            Track(material, index);
             BucketId id = new(pass, program, draw.RenderQueue, placement.Page, placement.SubMeshes[chunk.SubMesh].Topology, mirrored, placement.FirstChunk + (uint)c, own);
             if (!_buckets.TryGetValue(id, out Bucket? bucket))
             {
@@ -1875,7 +1877,9 @@ internal sealed class BucketSet
                 bucket.Key = Key(bucket);
                 _orders[pass].Add(bucket);
             }
-            Join(bucket, index, level);
+            Members(index).Add(new Membership(bucket, pass, (byte)level));
+            bucket.Count++;
+            _version++;
         }
     }
 
@@ -1903,7 +1907,6 @@ internal sealed class BucketSet
             if (chunks.Count == 0)
                 continue;
 
-            Track(material, index);
             ItemDraw item = new()
             {
                 Pass = pass,
@@ -1931,16 +1934,6 @@ internal sealed class BucketSet
         }
     }
 
-    private void Join(Bucket bucket, int index, int level)
-    {
-        if (bucket.Count == bucket.Objects.Length)
-            Array.Resize(ref bucket.Objects, bucket.Objects.Length * 2);
-        bucket.Objects[bucket.Count] = index;
-        Members(index).Add(new Membership(bucket, bucket.Count, bucket.Pass, (byte)level));
-        bucket.Count++;
-        _version++;
-    }
-
     private void RemoveObject(int index)
     {
         if (GpuCulling)
@@ -1965,21 +1958,6 @@ internal sealed class BucketSet
         foreach (Membership membership in members)
         {
             Bucket bucket = membership.Bucket;
-            int last = bucket.Count - 1;
-            if (membership.Position != last)
-            {
-                int moved = bucket.Objects[last];
-                bucket.Objects[membership.Position] = moved;
-                List<Membership> movedMembers = _members[moved];
-                for (int m = 0; m < movedMembers.Count; m++)
-                {
-                    if (movedMembers[m].Bucket == bucket && movedMembers[m].Position == last)
-                    {
-                        movedMembers[m] = movedMembers[m] with { Position = membership.Position };
-                        break;
-                    }
-                }
-            }
             bucket.Count--;
             _version++;
 

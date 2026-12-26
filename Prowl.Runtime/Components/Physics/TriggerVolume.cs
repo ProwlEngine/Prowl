@@ -39,7 +39,10 @@ public sealed class TriggerVolume : Component
     /// <summary>Local-space offset of the volume from the GameObject's origin. As <see cref="Collider.Center"/>.</summary>
     public Float3 Center = Float3.Zero;
 
-    /// <summary>Euler rotation of the volume relative to the GameObject, in degrees. As <see cref="Collider.Rotation"/>.</summary>
+    /// <summary>
+    /// Euler rotation of the volume relative to the GameObject, in degrees. Unlike <see cref="Collider.Rotation"/>, the
+    /// GameObject's scale applies along the volume's own rotated axes, so a non-uniform scale never skews the volume.
+    /// </summary>
     public Float3 Rotation = Float3.Zero;
 
     /// <summary>Box full extents (width, height, depth). Used when <see cref="Shape"/> is Box.</summary>

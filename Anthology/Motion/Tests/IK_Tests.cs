@@ -67,7 +67,7 @@ public class IK_Tests
                 if (Float3.Length(toEnd) < 1e-5f || Float3.Length(toTarget) < 1e-5f)
                     continue;
 
-                Quaternion newWorld = FromTo(toEnd, toTarget) * jointWorld.Rotation;
+                Quaternion newWorld = Quaternion.FromToRotation(toEnd, toTarget) * jointWorld.Rotation;
                 int parent = skeleton.GetParentBoneIndex(joint);
                 Quaternion parentWorld = parent == Skeleton.InvalidIndex ? Quaternion.Identity : pose.GetModelSpaceTransform(parent).Rotation;
                 Transform3D local = pose.GetTransform(joint);
@@ -82,24 +82,6 @@ public class IK_Tests
             Transform3D local = pose.GetTransform(chain[j]);
             pose.SetTransform(chain[j], new Transform3D(local.Position, Quaternion.Slerp(original[j], local.Rotation, weight), local.Scale));
         }
-    }
-
-    private static Quaternion FromTo(Float3 from, Float3 to)
-    {
-        Float3 f = Unit(from);
-        Float3 g = Unit(to);
-        float d = Float3.Dot(f, g);
-        if (d >= 1f - 1e-6f)
-            return Quaternion.Identity;
-        if (d <= -1f + 1e-6f)
-            return Quaternion.AxisAngle(Float3.Normalize(Float3.Cross(f, MathF.Abs(f.X) < 0.9f ? new Float3(1f, 0f, 0f) : new Float3(0f, 1f, 0f))), MathF.PI);
-        return Quaternion.AxisAngle(Float3.Normalize(Float3.Cross(f, g)), MathF.Acos(Math.Clamp(d, -1f, 1f)));
-    }
-
-    private static Float3 Unit(Float3 v)
-    {
-        float length = Float3.Length(v);
-        return new Float3(v.X / length, v.Y / length, v.Z / length);
     }
 
     // A spine of depth bones with a side branch on each, some rotated and non uniformly scaled.

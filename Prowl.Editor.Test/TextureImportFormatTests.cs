@@ -152,6 +152,22 @@ public class TextureImportFormatTests
         Assert.Equal("stale", sprite.Name);
     }
 
+    [Theory]
+    [InlineData(Prowl.Aperture.RowOrder.BottomFirst)]
+    [InlineData(Prowl.Aperture.RowOrder.TopFirst)]
+    public void SpriteAlpha_IsTheRectsOwnStoredAlpha(Prowl.Aperture.RowOrder rowOrder)
+    {
+        // Alpha counts up from the picture's bottom left, on a colour texture so an sRGB curve would show.
+        byte[] pixels = new byte[4 * 3 * 4];
+        for (int y = 0; y < 3; y++)
+            for (int x = 0; x < 4; x++)
+                pixels[((((rowOrder == Prowl.Aperture.RowOrder.BottomFirst ? y : 2 - y) * 4) + x) * 4) + 3] = (byte)((y * 40) + (x * 10) + 5);
+        using Prowl.Aperture.Image image = Prowl.Aperture.Image.FromPixels(pixels, 4, 3, Prowl.Aperture.PixelFormat.Rgba8,
+            colorSpace: Prowl.Aperture.ColorSpace.Srgb, alpha: Prowl.Aperture.AlphaMode.Straight, rowOrder: rowOrder);
+
+        Assert.Equal([55, 65, 95, 105], SpriteBuilder.AlphaOf(image.RootFrame, new SpriteRect(1, 1, 2, 2)));
+    }
+
     private static EchoObject SpriteSettings(SpriteMode mode)
     {
         EchoObject settings = EchoObject.NewCompound();
@@ -160,5 +176,165 @@ public class TextureImportFormatTests
         sprite["Mode"] = new EchoObject((long)mode);
         settings["sprite"] = sprite;
         return settings;
+    }
+
+    private static Aperture.ImageInfo Source(Aperture.PixelFormat pixels, bool hdr = false)
+        => new() { Format = Aperture.ImageFormat.Png, Width = 4, Height = 4, PreferredPixelFormat = pixels, IsHdr = hdr };
+
+    [Theory]
+    [InlineData(TextureImportType.Default, TextureCompression.Balanced, TextureFormat.RGBA16Float)]
+    [InlineData(TextureImportType.Default, TextureCompression.None, TextureFormat.RGBA16Float)]
+    [InlineData(TextureImportType.LookupTable, TextureCompression.None, TextureFormat.RGBA16Float)]
+    [InlineData(TextureImportType.SingleChannel, TextureCompression.Balanced, TextureFormat.R32Float)]
+    [InlineData(TextureImportType.NormalMap, TextureCompression.Balanced, TextureFormat.BC5)]
+    [InlineData(TextureImportType.Lightmap, TextureCompression.None, TextureFormat.RGBA8)]
+    public void HighDynamicRangeSources_GetFloats(TextureImportType type, TextureCompression compression, TextureFormat expected)
+        => Assert.Equal(expected, TextureImporter.FormatFor(TextureImportFormat.Automatic, compression, type, Source(Aperture.PixelFormat.RgbF32, hdr: true)));
+
+    [Theory]
+    [InlineData(TextureImportType.Default, TextureCompression.Balanced, TextureFormat.BC6H)]
+    [InlineData(TextureImportType.Cookie, TextureCompression.Fast, TextureFormat.BC6H)]
+    [InlineData(TextureImportType.Default, TextureCompression.None, TextureFormat.RGBA16Float)]
+    [InlineData(TextureImportType.LookupTable, TextureCompression.Balanced, TextureFormat.RGBA16Float)]
+    [InlineData(TextureImportType.SingleChannel, TextureCompression.Balanced, TextureFormat.R32Float)]
+    [InlineData(TextureImportType.NormalMap, TextureCompression.Balanced, TextureFormat.BC5)]
+    public void HighDynamicRangeColourWithoutAlpha_IsCompressedToBC6H(TextureImportType type, TextureCompression compression, TextureFormat expected)
+        => Assert.Equal(expected, TextureImporter.FormatFor(TextureImportFormat.Automatic, compression, type, Source(Aperture.PixelFormat.RgbF32, hdr: true), opaqueColour: true));
+
+    [Theory]
+    [InlineData(true, false, TextureAlphaSource.Input, true)]
+    [InlineData(true, true, TextureAlphaSource.Input, false)]
+    [InlineData(true, true, TextureAlphaSource.None, true)]
+    [InlineData(true, false, TextureAlphaSource.FromGrayscale, false)]
+    [InlineData(false, false, TextureAlphaSource.Input, false)]  // data, which may go below zero
+    public void OpaqueColour_IsColourThatEndsUpWithoutAlpha(bool srgb, bool sourceHasAlpha, TextureAlphaSource alpha, bool expected)
+    {
+        EchoObject settings = EchoObject.NewCompound();
+        settings[TextureImportSettings.Keys.Srgb] = new EchoObject(srgb);
+        settings[TextureImportSettings.Keys.AlphaSource] = new EchoObject((int)alpha);
+        Aperture.ImageInfo source = new() { Format = Aperture.ImageFormat.Exr, Width = 4, Height = 4, HasAlpha = sourceHasAlpha, IsHdr = true };
+
+        Assert.Equal(expected, TextureImporter.IsOpaqueColour(TextureImportSettings.Read(settings, "Sky.exr"), source));
+    }
+
+    [Theory]
+    [InlineData(TextureImportType.Default, TextureCompression.Balanced, TextureFormat.BC7)]
+    [InlineData(TextureImportType.Default, TextureCompression.None, TextureFormat.RGBA8)]
+    [InlineData(TextureImportType.LookupTable, TextureCompression.None, TextureFormat.RGBA16)]
+    [InlineData(TextureImportType.SingleChannel, TextureCompression.None, TextureFormat.R16)]
+    [InlineData(TextureImportType.SingleChannel, TextureCompression.Balanced, TextureFormat.BC4)]
+    public void SixteenBitSources_AreKeptWhereItMatters(TextureImportType type, TextureCompression compression, TextureFormat expected)
+        => Assert.Equal(expected, TextureImporter.FormatFor(TextureImportFormat.Automatic, compression, type, Source(Aperture.PixelFormat.Rgb16)));
+
+    [Theory]
+    [InlineData(false, false, 1)]  // BC7
+    [InlineData(true, false, 1)]   // BC6H
+    [InlineData(true, true, 0)]    // RGBA16Float, which has no blocks to straddle
+    public void MisalignedSlices_FollowTheFormatTheSourceGets(bool hdr, bool hasAlpha, int expected)
+    {
+        Aperture.ImageInfo source = new() { Format = Aperture.ImageFormat.Exr, Width = 16, Height = 16, HasAlpha = hasAlpha, IsHdr = hdr };
+        SpriteImportSettings sprite = new() { Mode = SpriteMode.Multiple };
+        sprite.Slices.Add(new SpriteSliceData { Rect = new SpriteRect(1, 0, 4, 4) });
+        EchoObject settings = EchoObject.NewCompound();
+        settings[TextureImportSettings.Keys.Type] = new EchoObject((int)TextureImportType.Sprite);
+        settings[TextureImportSettings.Keys.Compression] = new EchoObject((int)TextureCompression.Balanced);
+
+        Assert.Equal(expected, Inspector.TextureAssetEditor.MisalignedSlices(sprite, TextureImportSettings.Read(settings, "Sheet.exr"), source));
+    }
+
+    [Fact]
+    public void AnExplicitFormatBeatsTheSource()
+        => Assert.Equal(TextureFormat.BC7, TextureImporter.FormatFor(TextureImportFormat.BC7, TextureCompression.Balanced, TextureImportType.Default, Source(Aperture.PixelFormat.RgbF32, hdr: true)));
+
+    [Fact]
+    public void HighDynamicRangePixels_ReachEveryLevelUnclippedAndLinear()
+    {
+        byte[] file = [.. "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 2\n"u8, 128, 64, 32, 132, 128, 64, 32, 132, 128, 64, 32, 132, 128, 64, 32, 132];
+        TextureImportSettings settings = TextureImportSettings.Read(null, "Sky.hdr");
+        Assert.True(settings.Srgb);
+
+        using Aperture.Image levels = TextureImportProcessing.Process(file, settings, TextureFormat.RGBA16Float);
+
+        Assert.Equal(2, levels.Frames.Count);
+        foreach (Aperture.ImageFrame level in levels.Frames)
+        {
+            Assert.Equal(Aperture.ColorSpace.LinearSrgb, level.ColorSpace);
+            System.Half[] texel = level.AsSpan<System.Half>()[..4].ToArray();
+            Assert.Equal(8f, (float)texel[0], 0.1f);
+            Assert.Equal(4f, (float)texel[1], 0.1f);
+            Assert.Equal(2f, (float)texel[2], 0.1f);
+            Assert.Equal(1f, (float)texel[3]);
+        }
+    }
+
+    [Fact]
+    public void HighDynamicRangePixels_SurviveBC6HInEveryLevel()
+    {
+        byte[] file = [.. "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 2\n"u8, 128, 64, 32, 132, 128, 64, 32, 132, 128, 64, 32, 132, 128, 64, 32, 132];
+
+        using Aperture.Image levels = TextureImportProcessing.Process(file, TextureImportSettings.Read(null, "Sky.hdr"), TextureFormat.BC6H);
+
+        Assert.Equal(2, levels.Frames.Count);
+        foreach (Aperture.ImageFrame level in levels.Frames)
+        {
+            byte[] blocks = Aperture.TextureEncoder.Encode(level, Aperture.TextureFormat.Bc6hUf16);
+            byte[] back = Aperture.TextureDecoder.Decode(blocks, level.Width, level.Height, Aperture.TextureFormat.Bc6hUf16, Aperture.PixelFormat.RgbF32);
+            float[] texel = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(back)[..3].ToArray();
+            Assert.Equal(8f, texel[0], 0.1f);
+            Assert.Equal(4f, texel[1], 0.1f);
+            Assert.Equal(2f, texel[2], 0.1f);
+        }
+    }
+
+    [Theory]
+    [InlineData(TextureFormat.RGBA16Float, 65504f)]
+    [InlineData(TextureFormat.RGBA32Float, 524288f)]  // may be data, so it is kept
+    public void ValuesPastHalfFloat_AreLimitedBeforeTheMipsUnlessTheFormatHoldsThem(TextureFormat format, float expected)
+    {
+        // One texel of 524288 among three black ones.
+        byte[] file = [.. "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 2\n"u8, 128, 128, 128, 148, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+        using Aperture.Image levels = TextureImportProcessing.Process(file, TextureImportSettings.Read(null, "Sky.hdr"), format);
+
+        float smallest = format == TextureFormat.RGBA16Float
+            ? (float)levels.Frames[1].AsSpan<System.Half>()[0] : levels.Frames[1].AsSpan<float>()[0];
+        Assert.Equal(expected / 4f, smallest, expected / 100f);
+    }
+
+    [Theory]
+    [InlineData(TextureFormat.RGBA8, 188)]  // the GPU decodes it
+    [InlineData(TextureFormat.BC4, 128)]    // the GPU does not, so it holds light
+    [InlineData(TextureFormat.R8, 128)]
+    public void Colour_IsLinearInFormatsTheGpuDoesNotDecode(TextureFormat format, byte expected)
+    {
+        using Aperture.Image grey = Aperture.Image.FromPixels(new byte[] { 188, 188, 188, 255 }, 1, 1, Aperture.PixelFormat.Rgba8);
+        byte[] png = grey.Encode(new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png });
+
+        using Aperture.Image levels = TextureImportProcessing.Process(png, TextureImportSettings.Read(null, "Bricks.png"), format);
+
+        Assert.InRange(levels.RootFrame.Pixels[0], expected - 1, expected + 1);
+    }
+
+    [Theory]
+    [InlineData(TextureFormat.RGBA8)]
+    [InlineData(TextureFormat.BC4)]  // linear, but the mask is still the grey the artist painted
+    [InlineData(TextureFormat.RGBA16)]
+    [InlineData(TextureFormat.RGBA16Float)]
+    public void AlphaFromGrayscale_IsTheSrgbGreyInEveryFormat(TextureFormat format)
+    {
+        using Aperture.Image grey = Aperture.Image.FromPixels(new byte[] { 128, 128, 128, 255 }, 1, 1, Aperture.PixelFormat.Rgba8);
+        byte[] png = grey.Encode(new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png });
+        EchoObject settings = EchoObject.NewCompound();
+        settings[TextureImportSettings.Keys.AlphaSource] = new EchoObject((int)TextureAlphaSource.FromGrayscale);
+
+        using Aperture.Image levels = TextureImportProcessing.Process(png, TextureImportSettings.Read(settings, "Mask.png"), format);
+
+        float alpha = levels.PixelFormat switch
+        {
+            Aperture.PixelFormat.Rgba8 => levels.RootFrame.Pixels[3] / 255f,
+            Aperture.PixelFormat.Rgba16 => levels.RootFrame.AsSpan<ushort>()[3] / 65535f,
+            _ => (float)levels.RootFrame.AsSpan<System.Half>()[3],
+        };
+        Assert.Equal(128 / 255f, alpha, 0.002f);
     }
 }

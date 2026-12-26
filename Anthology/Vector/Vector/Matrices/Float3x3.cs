@@ -108,9 +108,9 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
     /// <param name="f4x4">Float4x4 to extract a Float3x3 from.</param>
     public Float3x3(Float4x4 f4x4)
     {
-        C0 = f4x4.C0.XYZ;
-        C1 = f4x4.C1.XYZ;
-        C2 = f4x4.C2.XYZ;
+        C0 = (Float3)f4x4.C0;
+        C1 = (Float3)f4x4.C1;
+        C2 = (Float3)f4x4.C2;
     }
 
     #endregion
@@ -171,15 +171,15 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
         float wz = (float)q.W * z2;
 
         float m00 = 1.0f - (yy + zz);
-        float m01 = xy + wz;
-        float m02 = xz - wy;
+        float m01 = xy - wz;
+        float m02 = xz + wy;
 
-        float m10 = xy - wz;
+        float m10 = xy + wz;
         float m11 = 1.0f - (xx + zz);
-        float m12 = yz + wx;
+        float m12 = yz - wx;
 
-        float m20 = xz + wy;
-        float m21 = yz - wx;
+        float m20 = xz - wy;
+        float m21 = yz + wx;
         float m22 = 1.0f - (xx + yy);
 
         return new Float3x3(m00, m01, m02,
@@ -362,10 +362,7 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
     public static Float2 TransformNormal(Float2 normal, Float3x3 matrix)
     {
         // Extract the upper-left 2x2 portion for rotation/scale
-        Float2x2 upperLeft = new Float2x2(
-            matrix.C0.X, matrix.C0.Y,
-            matrix.C1.X, matrix.C1.Y
-        );
+        Float2x2 upperLeft = new Float2x2(matrix.C0.XY, matrix.C1.XY);
         return Float2x2.TransformNormal(normal, upperLeft);
     }
 

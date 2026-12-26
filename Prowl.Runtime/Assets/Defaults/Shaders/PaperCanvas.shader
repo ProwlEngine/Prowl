@@ -57,6 +57,7 @@ Shader "Hidden/Paper/Canvas"
             uniform vec4 textureTransform;
             uniform vec2 textureTranslation;
             uniform bool texturePremultiplied;  // true when texture0 is premultiplied, false for straight-alpha
+            uniform bool textureLinear;  // true when texture0 holds colour as linear light, which the canvas needs encoded
 
             uniform float sdfPxRange;
             uniform vec4 textOutlineColor;
@@ -105,7 +106,14 @@ Shader "Hidden/Paper/Canvas"
 
                 // The blend expects premultiplied colour, which Quill's vertex colours are but straight images are not
                 vec4 texel = texture(texture0, Paper_Affine(textureTransform, textureTranslation, fragPos));
-                if (!texturePremultiplied) texel.rgb *= texel.a;
+                bool straight = !texturePremultiplied;
+                if (textureLinear)
+                {
+                    if (!straight) texel.rgb /= max(texel.a, 1e-5);
+                    texel.rgb = Paper_EncodeSrgb(texel.rgb);
+                    straight = true;
+                }
+                if (straight) texel.rgb *= texel.a;
                 vec4 fill = color * texel;
 
                 if (backdropBlurAmount > 0.0)

@@ -18,7 +18,8 @@ namespace Prowl.Networking
 
         public override ArraySegment<byte> GetBytes(Texture2D content)
         {
-            var pixels = content.GetMipRgba8();
+            // Sent as an 8 bit PNG, so values past 1 are clipped.
+            var pixels = content.GetMipRgba8(colour: true);
             if (pixels == null)
                 return default;
 

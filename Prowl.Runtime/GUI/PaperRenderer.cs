@@ -144,7 +144,7 @@ public sealed class PaperRenderer : ICanvasRenderer
         public Float4 BrushColor1, BrushColor2, BrushParams;
         public Float2 BrushParams2;
         public Float4 TextureTransform; public Float2 TextureTranslation;
-        public bool TexturePremultiplied;
+        public bool TexturePremultiplied, TextureLinear;
         public float Blur;
     }
 
@@ -228,6 +228,7 @@ public sealed class PaperRenderer : ICanvasRenderer
             call.TextureView = texture.IsValid() ? texture.DisplayViewIfLoaded : null;
             call.TextureSampler = texture.IsValid() ? Graphics.GetSampler(texture.SamplerUnchecked) : null;
             call.TexturePremultiplied = call.Texture != null && IsPremultiplied(texture.IsValid() ? texture : call.Texture);
+            call.TextureLinear = texture.IsValid() && call.Texture != null && texture.HoldsLinearColour;
             call.Font = font.IsValid() ? font.GpuIfLoaded : null;
             call.FontSampler = font.IsValid() ? Graphics.GetSampler(font.SamplerUnchecked) : null;
             drawCall.GetTextEffect(out call.TextOutlineColor, out call.TextShadowColor, out call.TextEffect);
@@ -470,6 +471,7 @@ public sealed class PaperRenderer : ICanvasRenderer
                 _properties.SetFloat4("textureTransform", call.TextureTransform);
                 _properties.SetFloat2("textureTranslation", call.TextureTranslation);
                 _properties.SetBool("texturePremultiplied", call.TexturePremultiplied);
+                _properties.SetBool("textureLinear", call.TextureLinear);
                 _properties.SetFloat2("viewportSize", extent);
                 _properties.SetFloat2("viewportOrigin", origin);
                 _properties.SetFloat("backdropBlurAmount", call.Blur);

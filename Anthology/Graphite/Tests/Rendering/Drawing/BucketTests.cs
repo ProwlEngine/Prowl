@@ -386,6 +386,48 @@ public sealed class BucketTests : IDisposable
     }
 
     [Fact]
+    public void AMaterialNoPassDraws_KeepsItsUsers_UntilTheyLetGoOfIt()
+    {
+        Shader undrawn = new(ShaderParser.Parse("""Shader "Test/Undrawn" { Pass { Tags { "LightMode" = "Undrawn" } GLSLPROGRAM ENDGLSL } }"""), _compiler);
+        Material shared = Material(undrawn), level = Material(undrawn), other = Material(undrawn);
+        RenderableHandle a = Add(_triangle, shared), b = Add(_triangle, shared);
+        _world.SetLods(b, new LodSet([new LodLevel(_other, 0.5f, material: level)]));
+        Assert.Equal(0, Frame(Forward).CommandCount);
+        Assert.Equal([a.Index, b.Index], _buckets.UsersOf(shared).Order());
+        Assert.Equal([b.Index], _buckets.UsersOf(level));
+
+        _world.Remove(a);
+        _world.SetLods(b, null);
+        Frame(Forward);
+        Assert.Equal([b.Index], _buckets.UsersOf(shared));
+        Assert.Empty(_buckets.UsersOf(level));
+
+        _world.SetMaterials(b, [other]);
+        Frame(Forward);
+        Assert.Empty(_buckets.UsersOf(shared));
+        Assert.Equal([b.Index], _buckets.UsersOf(other));
+
+        other.Dispose();
+        Frame(Forward);
+        Assert.Equal([b.Index], _buckets.UsersOf(other));
+
+        _world.Remove(b);
+        Frame(Forward);
+        Assert.Empty(_buckets.UsersOf(other));
+    }
+
+    [Fact]
+    public void AMaterialMadeAfterTheFrameReadMaterials_DrawsFromTheNextFrame()
+    {
+        Add(_triangle, Material());
+        _world.Extract();
+        _buckets.Update(_world.Render.DrawChanged, _world.Render.BoundsChanged, []);
+        Assert.Equal(0, _buckets.BucketCount);
+
+        Assert.Equal(1, Frame(Forward).InstanceCount);
+    }
+
+    [Fact]
     public void StaticObjectsThatMove_AreCulledWhereTheyAre()
     {
         Material material = Material();

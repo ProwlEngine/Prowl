@@ -336,6 +336,8 @@ internal static partial class VkFormats
             Format.BC4SNormBlock => PixelFormat.BC4_SNorm,
             Format.BC5UnormBlock => PixelFormat.BC5_UNorm,
             Format.BC5SNormBlock => PixelFormat.BC5_SNorm,
+            Format.BC6HUfloatBlock => PixelFormat.BC6H_UFloat,
+            Format.BC6HSfloatBlock => PixelFormat.BC6H_SFloat,
             Format.BC7UnormBlock => PixelFormat.BC7_UNorm,
             Format.BC7SrgbBlock => PixelFormat.BC7_UNorm_SRgb,
             Format.Etc2R8G8B8UnormBlock => PixelFormat.ETC2_R8_G8_B8_UNorm,

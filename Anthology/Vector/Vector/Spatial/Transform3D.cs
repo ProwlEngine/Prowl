@@ -156,12 +156,10 @@ public struct Transform3D : IEquatable<Transform3D>
     /// </summary>
     public Float4x4 ToInverseMatrix()
     {
-        // Inverse TRS is inv(T) * inv(R) * inv(S)
+        // The scale is undone last, so it goes on the outside, where no TRS has it
+        Quaternion invRot = Quaternion.Inverse(Rotation);
         var invScale = new Float3(1.0f / Scale.X, 1.0f / Scale.Y, 1.0f / Scale.Z);
-        var invRot = Quaternion.Inverse(Rotation);
-        Float3 invPos = -(invRot * Position);
-
-        return Float4x4.CreateTRS(invPos, invRot, invScale);
+        return Float4x4.CreateScale(invScale) * new Float4x4(invRot, -(invRot * Position));
     }
 
     /// <summary>
@@ -170,26 +168,8 @@ public struct Transform3D : IEquatable<Transform3D>
     /// </summary>
     public static Transform3D FromMatrix(Float4x4 m)
     {
-        Float3 scale = new Float3(
-            Float3.Length(new Float3(m.C0.X, m.C0.Y, m.C0.Z)),
-            Float3.Length(new Float3(m.C1.X, m.C1.Y, m.C1.Z)),
-            Float3.Length(new Float3(m.C2.X, m.C2.Y, m.C2.Z))
-        );
-
-        // Handle negative scale by flipping and adjusting rotation
-        if (Float4x4.Determinant(m) < 0.0)
-        {
-            scale.X = -scale.X;
-        }
-
-        var invScale = new Float3(1.0f / scale.X, 1.0f / scale.Y, 1.0f / scale.Z);
-        var rotMatrix = new Float3x3(
-            m.C0.XYZ * invScale.X,
-            m.C1.XYZ * invScale.Y,
-            m.C2.XYZ * invScale.Z
-        );
-
-        return new Transform3D(m.C3.XYZ, Quaternion.FromMatrix(rotMatrix), scale);
+        m.Decompose(out Float3 position, out Quaternion rotation, out Float3 scale);
+        return new Transform3D(position, rotation, scale);
     }
 
     #endregion

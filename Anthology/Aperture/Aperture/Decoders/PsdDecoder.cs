@@ -187,7 +187,7 @@ public sealed class PsdDecoder : DecoderBase
     private const int MaxResources = 4096;
 
     /// <inheritdoc />
-    protected override bool ParseHeader(ReadOnlySpan<byte> data, out ImageInfo? info, out ApertureError error)
+    protected override bool ParseHeader(ReadOnlySpan<byte> data, DecodeOptions options, out ImageInfo? info, out ApertureError error)
     {
         info = null;
         if (data.Length < HeaderSize)
@@ -296,6 +296,7 @@ public sealed class PsdDecoder : DecoderBase
             IsHdr = depth == 32,
             ColorModel = model,
             PreferredPixelFormat = natural,
+            ColorSpace = natural.IsFloatingPoint() ? ColorSpace.LinearSrgb : ColorSpace.Unspecified, // floats hold linear light
             FrameCount = 1,
             Compression = version == 2 ? "Large document (PSB)" : "Photoshop document (PSD)",
         };

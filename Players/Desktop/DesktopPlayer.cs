@@ -54,11 +54,11 @@ public sealed class DesktopPlayer : Game, IDisposable
         AssetDatabase.Backend = backend;
         _assets = backend;
 
-        string settingsDir = Path.Combine(Application.DataPath, "Content", "Settings");
+        string settingsPath = Path.Combine(Application.DataPath, "Content", PlayerSettingsLoader.FileName);
 
         // Before anything loads, so the scene wakes up with the project's settings. Physics
         // settings reach the scene as it loads.
-        PlayerSettingsLoader.Apply(settingsDir);
+        PlayerSettingsLoader.Apply(settingsPath);
 
         SceneBuild.Set(_manifest.Scenes
             .Select(id => Guid.TryParse(id, out Guid guid) ? AssetDatabase.Get<SceneAsset>(guid) : null)

@@ -183,6 +183,20 @@ public sealed class LodTests : IDisposable
         Assert.True(_world.Render.WorldRadius[handle.Index] > 2f);
     }
 
+    [Fact]
+    public void RemovingARenderableWhoseLevelsShareItsMesh_TakesEveryLevelOutOfTheBucket()
+    {
+        Add(null);
+        RenderableHandle shared = Add(new LodSet([new LodLevel(_fine, 0.5f), new LodLevel(_fine, 0.25f)]));
+        Extract();
+        BucketSet.Bucket bucket = Assert.Single(_buckets.Ordered(Forward));
+        Assert.Equal(4, bucket.Count);
+
+        _world.Remove(shared);
+        Extract();
+        Assert.Equal(1, bucket.Count);
+    }
+
     private const int Prepass = 0;
 
     // The instance words of each command, by the mesh it draws

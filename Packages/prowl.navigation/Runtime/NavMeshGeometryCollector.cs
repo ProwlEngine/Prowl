@@ -466,14 +466,8 @@ public static class NavMeshGeometryCollector
         return result;
     }
 
-    /// <summary>World matrix for a collider's shape: the collider's Center/Rotation offsets
-    /// composed with the GameObject's world TRS (same composition as the collider gizmo).</summary>
-    private static Float4x4 ColliderWorldMatrix(Collider collider)
-    {
-        Float4x4 worldTRS = Float4x4.CreateTRS(collider.Transform.Position, collider.Transform.Rotation, collider.Transform.LossyScale);
-        return Float4x4.CreateTRS(
-            Float4x4.TransformPoint(collider.Center, worldTRS),
-            collider.Transform.Rotation * Quaternion.FromEuler(collider.Rotation),
-            collider.Transform.LossyScale);
-    }
+    /// <summary>World matrix for a collider's shape: the collider's Center/Rotation offsets, then the GameObject's
+    /// world matrix, as physics places static colliders.</summary>
+    private static Float4x4 ColliderWorldMatrix(Collider collider) =>
+        collider.Transform.LocalToWorldMatrix * Float4x4.CreateTRS(collider.Center, Quaternion.FromEuler(collider.Rotation), Float3.One);
 }

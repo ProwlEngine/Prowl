@@ -2,7 +2,9 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Linq;
 
+using Prowl.Echo;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
@@ -74,6 +76,56 @@ public sealed class SpriteTests : RuntimeTestBase
         renderer.FlipX = false;
         renderer.FlipY = true;
         Assert.Equal(new Float3(3, 3, 0), Float4x4.TransformPoint(new Float3(0, 1, 0), renderer.DrawMatrix()));
+    }
+
+    // SpriteRect's fields as Echo writes a fixed structure itself, which is the layout saved sprites have.
+    [FixedEchoStructure]
+    private struct ReflectedRect
+    {
+        public int X;
+        public int Y;
+        public int Width;
+        public int Height;
+    }
+
+    [Fact]
+    public void SpriteRect_ReadsAndWritesTheFixedStructureLayout()
+    {
+        var rect = new SpriteRect(1, -2, 3, int.MaxValue);
+        var reflected = new ReflectedRect { X = 1, Y = -2, Width = 3, Height = int.MaxValue };
+
+        EchoObject written = Serializer.Serialize(typeof(SpriteRect), rect);
+        EchoObject saved = Serializer.Serialize(typeof(ReflectedRect), reflected);
+
+        Assert.Equal(EchoType.List, written.TagType);
+        Assert.Equal([1, -2, 3, int.MaxValue], written.List.Select(value => value.IntValue));
+        Assert.All(written.List, value => Assert.Equal(EchoType.Int, value.TagType));
+        Assert.Equal(saved.WriteToString(), written.WriteToString());
+        Assert.Equal(rect, Serializer.Deserialize<SpriteRect>(EchoObject.ReadFromString(saved.WriteToString())));
+        Assert.Equal(rect, Serializer.Deserialize<SpriteRect>(EchoObject.ReadFromJson(saved.WriteToJson())));
+        Assert.Equal(reflected, Serializer.Deserialize<ReflectedRect>(written));
+    }
+
+    [Fact]
+    public void SpriteRect_SurvivesInsideASprite()
+    {
+        Sprite sprite = Quad();
+        sprite.Rect = new SpriteRect(4, 5, 6, 7);
+
+        EchoObject echo = Serializer.Serialize(typeof(Sprite), sprite);
+
+        Assert.Equal(EchoType.List, echo["Rect"].TagType);
+        Assert.Equal(sprite.Rect, Serializer.Deserialize<Sprite>(echo)!.Rect);
+        Assert.Equal(sprite.Rect, ObjectCopy.Clone(sprite).Rect);
+    }
+
+    [Fact]
+    public void SpriteRect_RefusesTheWrongNumberOfValues()
+    {
+        EchoObject echo = EchoObject.NewList();
+        echo.ListAdd(new EchoObject(1));
+
+        Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<SpriteRect>(echo));
     }
 
     private static bool Covered(SpriteMeshTracer.TracedMesh mesh, Float2 p)

@@ -309,13 +309,13 @@ internal sealed partial class FramePipeline : IDisposable
             WorldReflections reflections = world.World.Reflections;
             if (reflections.CaptureDue)
             {
-                CaptureSky(world, time);
+                CaptureSky(world);
                 float exposure = reflections.CaptureExposure;
                 RenderWorld host = world.World;
                 readbacks.Add(new ReadbackRequest { Name = $"{WorldName(world)} sky ambient readback", Buffer = reflections.SkyAmbient, Size = reflections.SkyAmbient.SizeInBytes, BufferDone = readback => host.ReceiveSkyAmbient(readback, exposure) });
             }
             foreach (ProbeCapture capture in reflections.Captures)
-                CaptureProbe(world, capture, time);
+                CaptureProbe(world, capture);
         }
 
         OrderViews(views);
@@ -332,7 +332,13 @@ internal sealed partial class FramePipeline : IDisposable
                 _textures.TrackView(camera.ViewTable);
             }
 
-            Draw(camera, view, viewFeatures[index], world, time);
+            PlanView(camera, view, viewFeatures[index], world);
+        }
+
+        foreach (PlannedInstance planned in _planned)
+        {
+            if (planned.Data is CameraFrame camera)
+                PrepareView(camera, time);
         }
 
         PrepareShadows();
@@ -400,7 +406,10 @@ internal sealed partial class FramePipeline : IDisposable
         return new FrameStats(views.Length, _drawCalls, _drawCommands, _shadowDrawCalls, _shadowDrawCommands, ShadowsAdded, ShadowsGrown, ShadowsShrunk, ShadowViewsDrawn, ShadowCopiesMade) { ViewStats = drawn };
     }
 
-    private void Draw(CameraFrame camera, in ViewDesc view, RenderFeature[] features, WorldFrame world, in FrameTime time)
+    // Picks a view's features and buckets the passes they draw. Every view is planned before any is prepared, as a pass
+    // bucketed for the first time moves renderables between the CPU's cull and the GPU's, and one an earlier view left to
+    // the GPU would be drawn by neither.
+    private void PlanView(CameraFrame camera, in ViewDesc view, RenderFeature[] features, WorldFrame world)
     {
         camera.LastFrame = _frame;
         camera.Desc = view;
@@ -411,6 +420,12 @@ internal sealed partial class FramePipeline : IDisposable
         }
         if (view.Cut)
             camera.HasPrevious = false;
+        if (camera.World != world)
+        {
+            // Counts an empty cull on the CPU and the GPU, so no renderable holds or fades from a level of the other world's
+            camera.LodState.Begin(0);
+            camera.CullStamp++;
+        }
         camera.World = world;
         camera.HostBuffers = world.World.Globals.BufferList;
         camera.Cubes = world.World.Reflections.SampledCubes();
@@ -429,7 +444,23 @@ internal sealed partial class FramePipeline : IDisposable
         camera.ShapeKey = shape;
         ResolveScreenLighting(camera, shape, width, height);
         camera.ListSelectedPasses();
-        Prepare(camera, view, world, time, width, height);
+        if (view.CullingMask != 0)
+        {
+            foreach ((PassType type, _) in camera.PassLists)
+                world.Buckets.Pass(type);
+        }
+        camera.View.PixelWidth = width;
+        camera.View.PixelHeight = height;
+        bool capture = view.Kind is ViewKind.SkyCapture or ViewKind.ReflectionProbe;
+        _planned.Add(new PlannedInstance(capture ? PlannedKind.Capture : PlannedKind.Host, world, camera, view.Name ?? camera.DefaultName(capture)));
+    }
+
+    // Culls a planned view and settles what depends on what it draws
+    private void PrepareView(CameraFrame camera, in FrameTime time)
+    {
+        CameraShape shape = camera.ShapeKey;
+        uint width = camera.View.PixelWidth, height = camera.View.PixelHeight;
+        Prepare(camera, camera.Desc, camera.World, time, width, height);
         UpdateSceneCopies(camera, shape, width, height);
         camera.FogWritten = false;
         if ((shape.Targets & SceneTargets.Reactive) != 0 && !DrawsTransmission(camera))
@@ -438,10 +469,6 @@ internal sealed partial class FramePipeline : IDisposable
         // A view that displaces its GBuffer this frame puts the lifted normals and motion on the scene
         if (camera.Displaces && camera.Info.DisplacementCell > 0 && FeatureSelection.Has(camera.Selected, FeatureGroup.Displacement))
             camera.ShapeKey = camera.ShapeKey with { Targets = camera.ShapeKey.Targets | SceneTargets.Normals | SceneTargets.Motion };
-        camera.View.PixelWidth = width;
-        camera.View.PixelHeight = height;
-        bool capture = view.Kind is ViewKind.SkyCapture or ViewKind.ReflectionProbe;
-        _planned.Add(new PlannedInstance(capture ? PlannedKind.Capture : PlannedKind.Host, world, camera, view.Name ?? camera.DefaultName(capture)));
     }
 
     private static void ResolveScreenLighting(CameraFrame camera, CameraShape shape, uint width, uint height)

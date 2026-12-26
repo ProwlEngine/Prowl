@@ -34,6 +34,9 @@ public sealed record ComputeNormalsFromHeightOperation : ImageOperation, ITransf
     /// <summary>What the slope reads beyond the edges of the image.</summary>
     public EdgeMode Edges { get; init; } = EdgeMode.Wrap;
 
+    /// <summary>A height multiplied by alpha is another height.</summary>
+    internal override WorkingSurfaceInfo GetInputInfo(WorkingSurfaceInfo input) => input.WithStraightAlpha();
+
     /// <summary>The same size, linear, opaque and holding normals.</summary>
     internal override WorkingSurfaceInfo GetOutputInfo(WorkingSurfaceInfo input)
     {

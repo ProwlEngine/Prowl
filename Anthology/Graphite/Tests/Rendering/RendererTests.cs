@@ -258,6 +258,11 @@ public sealed class RendererTests : IDisposable
 
         for (int i = 0; i < 60; i++)
             Step(i);
+        // A ring slot builds its command buffers the first time it runs the renderer's graph, and GPU timing decides when that is.
+        // Idle slots are handed out in turn, so this many frames in a row reach every one.
+        _device.WaitForIdle();
+        for (uint i = 0; i < _device.MaxExecutingTasks; i++)
+            _renderer.SubmitFrame(frame);
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < Frames; i++)
             Step(i);

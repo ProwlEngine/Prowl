@@ -394,7 +394,7 @@ public struct AABB : IEquatable<AABB>, IFormattable, IBoundingShape
    /// Clips this AABB against another AABB, returning the intersection.
    /// </summary>
    /// <param name="other">The AABB to clip against.</param>
-   /// <returns>The clipped AABB, or an invalid AABB if no intersection.</returns>
+   /// <returns>The clipped AABB, or one that is not <see cref="IsValid"/> if they do not overlap.</returns>
    [MethodImpl(MethodImplOptions.AggressiveInlining)]
    public AABB ClippedBy(AABB other)
    {
@@ -409,13 +409,8 @@ public struct AABB : IEquatable<AABB>, IFormattable, IBoundingShape
            Maths.Min(Max.Z, other.Max.Z)
        );
 
-       // If any dimension is invalid, return an empty AABB
-       if (newMin.X > newMax.X || newMin.Y > newMax.Y || newMin.Z > newMax.Z)
-       {
-           return new AABB(Float3.Zero, Float3.Zero);
-       }
-
-       return new AABB(newMin, newMax);
+       // Not through the constructor, which would swap the ends of a gap and make it valid
+       return new AABB { Min = newMin, Max = newMax };
    }
 
    /// <summary>

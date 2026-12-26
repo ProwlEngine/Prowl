@@ -475,6 +475,80 @@ public class PhysicsTests : RuntimeTestBase
         Assert.True(scene.Physics.CheckSphere(new Float3(1.5f, 0, 0), 0.1f));
     }
 
+    // A cube turned 45 degrees and then stretched 4x along X, as a mesh with the same transform would be drawn.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Collider_RotatedUnderNonUniformScale_MatchesTheMesh(bool dynamic, bool onRotatedChild)
+    {
+        Scene scene = CreatePhysicsScene();
+        GameObject go = CreateGameObject("Scaled");
+        go.Transform.LocalScale = new Float3(4, 1, 1);
+        if (dynamic) go.AddComponent<Rigidbody3D>().AffectedByGravity = false;
+
+        GameObject child = CreateGameObject("Child");
+        child.SetParent(go, false);
+        BoxCollider box = child.AddComponent<BoxCollider>();
+        if (onRotatedChild) child.Transform.LocalRotation = Quaternion.FromEuler(new Float3(0, 0, 45));
+        else box.Rotation = new Float3(0, 0, 45);
+        scene.Add(go);
+
+        RigidBodyShape shape = Assert.Single(box.AttachedBody.Shapes);
+        Float3 size = (shape.WorldBoundingBox.Max - shape.WorldBoundingBox.Min).ToProwl();
+        Assert.Equal(4f * MathF.Sqrt(2f), size.X, 0.01f);
+        Assert.Equal(MathF.Sqrt(2f), size.Y, 0.01f);
+        Assert.Equal(1f, size.Z, 0.01f);
+    }
+
+    // A quarter turn swaps the axes a stretched parent lands on, with no skew, so the shape should match the mesh.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Collider_BodyTurnedUnderAStretchedParent_MatchesTheMesh(bool onChild)
+    {
+        Scene scene = CreatePhysicsScene();
+        GameObject parent = CreateGameObject("Parent");
+        parent.Transform.LocalScale = new Float3(4, 1, 1);
+        GameObject body = CreateGameObject("Body");
+        body.SetParent(parent, false);
+        body.Transform.LocalRotation = Quaternion.FromEuler(new Float3(0, 0, 90));
+        body.AddComponent<Rigidbody3D>().AffectedByGravity = false;
+
+        GameObject owner = body;
+        if (onChild)
+        {
+            owner = CreateGameObject("Child");
+            owner.SetParent(body, false);
+            owner.Transform.LocalPosition = new Float3(0, 2, 0);
+        }
+        BoxCollider box = owner.AddComponent<BoxCollider>();
+        if (!onChild) box.Center = new Float3(0, 2, 0);
+        scene.Add(parent);
+
+        var bounds = Assert.Single(box.AttachedBody.Shapes).WorldBoundingBox;
+        Assert.True(Float3.Distance(bounds.Min.ToProwl(), new Float3(-10f, -0.5f, -0.5f)) < 1e-3f, $"min {bounds.Min}");
+        Assert.True(Float3.Distance(bounds.Max.ToProwl(), new Float3(-6f, 0.5f, 0.5f)) < 1e-3f, $"max {bounds.Max}");
+    }
+
+    // Flattening a rotated child leaves none of its axes at zero, though the shape has no volume.
+    [Fact]
+    public void Collider_RotatedUnderAZeroScale_KeepsVolume()
+    {
+        Scene scene = CreatePhysicsScene();
+        GameObject parent = CreateGameObject("Parent");
+        parent.Transform.LocalScale = new Float3(1, 0, 1);
+        GameObject child = CreateGameObject("Child");
+        child.SetParent(parent, false);
+        child.Transform.LocalRotation = Quaternion.FromEuler(new Float3(20, 30, 45));
+        BoxCollider box = child.AddComponent<BoxCollider>();
+        scene.Add(parent);
+
+        var shape = Assert.IsType<TransformedShape>(Assert.Single(box.AttachedBody.Shapes), exactMatch: false);
+        Assert.True(MathF.Abs(shape.Transformation.Determinant()) > 1e-5f);
+    }
+
     [Fact]
     public void Rigidbody_MovePosition_TeleportsBody_AndShapeFollows()
     {
@@ -569,6 +643,52 @@ public class PhysicsTests : RuntimeTestBase
         // a box reaching to 1.0 would (wrongly) report the 0.65 probe as inside.
         Assert.True(scene.Physics.CheckSphere(new Float3(0.4f, 0, 0), 0.05f));
         Assert.False(scene.Physics.CheckSphere(new Float3(0.7f, 0, 0), 0.05f));
+    }
+
+    private void AssertWorldSize(Collider collider, Float3 scale, Float3 expected)
+    {
+        GameObject go = CreateGameObject();
+        go.Transform.LocalScale = scale;
+        go.AddComponent(collider);
+        CreatePhysicsScene().Add(go);
+
+        var bounds = Assert.Single(collider.AttachedBody.Shapes).WorldBoundingBox;
+        Float3 size = (bounds.Max - bounds.Min).ToProwl();
+        Assert.True(Float3.Distance(size, expected) < 1e-4f, $"{collider.GetType().Name}: expected {expected}, was {size}");
+    }
+
+    [Fact]
+    public void BoxCollider_MinimumSize_IsInWorldUnitsOnEachAxis()
+        => AssertWorldSize(new BoxCollider { Size = new Float3(0.005f, 0f, 0.02f) }, new Float3(100f, 10f, 1f), new Float3(0.5f, 0.01f, 0.02f));
+
+    [Theory]
+    [InlineData(0.01f)]
+    [InlineData(100f)]
+    [InlineData(-100f)]
+    public void Colliders_ZeroSize_AreOneCentimetreAtAnyScale(float uniformScale)
+    {
+        Float3 scale = Float3.One * uniformScale;
+        AssertWorldSize(new BoxCollider { Size = Float3.Zero }, scale, new Float3(0.01f, 0.01f, 0.01f));
+        AssertWorldSize(new SphereCollider { Radius = 0f }, scale, new Float3(0.02f, 0.02f, 0.02f));
+        AssertWorldSize(new CapsuleCollider { Radius = 0f, Height = 0f }, scale, new Float3(0.02f, 0.03f, 0.02f));
+        AssertWorldSize(new CylinderCollider { Radius = 0f, Height = 0f }, scale, new Float3(0.02f, 0.01f, 0.02f));
+        AssertWorldSize(new ConeCollider { Radius = 0f, Height = 0f }, scale, new Float3(0.02f, 0.01f, 0.02f));
+    }
+
+    // Turned a quarter, the box's own X lies along the object's Y, which isn't scaled.
+    [Fact]
+    public void BoxCollider_MinimumSize_FollowsARotatedShape()
+        => AssertWorldSize(new BoxCollider { Size = new Float3(0f, 1f, 1f), Rotation = new Float3(0, 0, 90) }, new Float3(100f, 1f, 1f), new Float3(100f, 0.01f, 1f));
+
+    // One radius covers several axes, so raising it for a squashed axis would blow up the others.
+    [Fact]
+    public void RoundColliders_SquashedOnOneAxis_KeepTheirOtherAxes()
+    {
+        var scale = new Float3(1f, 1f, 0.001f);
+        AssertWorldSize(new SphereCollider(), scale, new Float3(1f, 1f, 0.001f));
+        AssertWorldSize(new CapsuleCollider(), scale, new Float3(1f, 2f, 0.001f));
+        AssertWorldSize(new CylinderCollider(), scale, new Float3(1f, 2f, 0.001f));
+        AssertWorldSize(new ConeCollider(), scale, new Float3(1f, 2f, 0.001f));
     }
 
     [Fact]
@@ -2927,9 +3047,12 @@ public class WorldDefaultsTests : RuntimeTestBase
             Scene scene = CreateScene();
             EchoObject time = EchoObject.NewCompound();
             time["DefaultTimeScale"] = new EchoObject(0.25f);
-            File.WriteAllText(Path.Combine(dir, PlayerSettingsFiles.Time + ".yaml"), time.WriteToYaml());
+            EchoObject bundle = EchoObject.NewCompound();
+            bundle[PlayerSettingsFiles.Time] = time;
+            string settingsFile = Path.Combine(dir, PlayerSettingsLoader.FileName);
+            PlayerSettingsLoader.Write(bundle, settingsFile);
 
-            PlayerSettingsLoader.Apply(dir);
+            PlayerSettingsLoader.Apply(settingsFile);
 
             Assert.Equal(0.25f, scene.Clock.TimeScale);
         }

@@ -22,6 +22,23 @@ internal static class AlphaConverter
     }
 
     /// <summary>
+    /// Multiplies the colour of every pixel in a row of linear RGBA floats by its alpha as sRGB values, for blending
+    /// that works on those.
+    /// </summary>
+    public static void PremultiplyRowAsSrgb(Span<float> rgba)
+    {
+        for (int i = 0; i + 3 < rgba.Length; i += 4)
+        {
+            float alpha = rgba[i + 3];
+            if (alpha == 1f)
+                continue;
+
+            for (int channel = i; channel < i + 3; channel++)
+                rgba[channel] = SrgbCurve.ToLinear(SrgbCurve.ToSrgb(rgba[channel]) * alpha);
+        }
+    }
+
+    /// <summary>
     /// Converts a frame's pixels in place to <paramref name="to"/>, in linear light where the frame is sRGB, and labels
     /// it so. A frame that does not say is taken as straight.
     /// </summary>

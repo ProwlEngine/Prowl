@@ -225,7 +225,7 @@ public sealed class TiffDecoder : DecoderBase
     }
 
     /// <inheritdoc />
-    protected override bool ParseHeader(ReadOnlySpan<byte> data, out ImageInfo? info, out ApertureError error)
+    protected override bool ParseHeader(ReadOnlySpan<byte> data, DecodeOptions options, out ImageInfo? info, out ApertureError error)
     {
         info = null;
         if (data.Length < 8)
@@ -378,6 +378,7 @@ public sealed class TiffDecoder : DecoderBase
             IsHdr = floating && bitsPerChannel >= 16,
             ColorModel = colorModel,
             PreferredPixelFormat = natural,
+            ColorSpace = natural.IsFloatingPoint() ? ColorSpace.LinearSrgb : ColorSpace.Unspecified, // floats hold linear light
             FrameCount = frames,
             Orientation = orientation,
             HorizontalDpi = horizontalDpi,

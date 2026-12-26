@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -14,6 +14,8 @@ public abstract partial class TextureTestBase<T> : GraphicsDeviceTestBase<T> whe
 {
     [Theory]
     [InlineData(PixelFormat.BC1_Rgba_UNorm)]
+    [InlineData(PixelFormat.BC6H_UFloat)]
+    [InlineData(PixelFormat.BC6H_SFloat)]
     [InlineData(PixelFormat.ASTC_12x10_UNorm)]
     public void Compressed_MipChain_RoundTrips_Through_Partial_Blocks(PixelFormat format)
     {
@@ -49,6 +51,57 @@ public abstract partial class TextureTestBase<T> : GraphicsDeviceTestBase<T> whe
             Texture tiny = RF.CreateTexture(TextureDescription.Texture2D(2, 2, 1, 1, format, TextureUsage.Sampled));
             GD.UpdateTexture(tiny, new byte[16], new TextureRegion(0, 0, 0, 4, 4, 1));
         }
+    }
+
+    [Theory]
+    [InlineData(PixelFormat.BC6H_UFloat, 594, 561, 462, 8f, 4f, 0.5f)]
+    [InlineData(PixelFormat.BC6H_SFloat, -297, 281, 0, -8.1015625f, 4.17578125f, 0f)]
+    public void BC6H_SamplesPastOneAndBelowZero(PixelFormat format, int red, int green, int blue, float r, float g, float b)
+    {
+        if (!GD.GetPixelFormatSupport(format, TextureType.Texture2D, TextureUsage.Sampled))
+        {
+            return;
+        }
+
+        // Mode 3 stores one region's endpoints as plain 10 bit values after 5 mode bits. Every index is zero, so all
+        // sixteen texels are the first endpoint.
+        ulong endpoint = 3ul | ((ulong)(red & 0x3FF) << 5) | ((ulong)(green & 0x3FF) << 15) | ((ulong)(blue & 0x3FF) << 25);
+        Texture texture = RF.CreateTexture(TextureDescription.Texture2D(4, 4, 1, 1, format, TextureUsage.Sampled));
+        GD.UpdateTexture(texture, new ulong[] { endpoint, 0 }, new TextureRegion(0, 0, 0, 4, 4, 1));
+
+        using GraphicsProgram program = RF.CreateGraphicsProgram(new ShaderDescription(TestShaderLoader.LoadGraphics(GD.BackendType, "FullScreenTriSampleTexture2D.glsl"))
+        {
+            BlendState = BlendStateDescription.SingleOverrideBlend,
+            DepthStencilState = DepthStencilStateDescription.Disabled,
+            RasterizerState = RasterizerStateDescription.CullNone,
+            ResourceLayouts =
+            [
+                new ResourceLayoutDescription(
+                    new ResourceLayoutElementDescription("Tex", ResourceKind.TextureReadOnly, ShaderStages.Fragment, 0),
+                    new ResourceLayoutElementDescription("Smp", ResourceKind.Sampler, ShaderStages.Fragment, 1)),
+            ],
+        });
+        using Sampler sampler = RF.CreateSampler(SamplerDescription.Point);
+        using RenderTexture output = RF.CreateRenderTexture(new RenderTextureDescription(4, 4, [PixelFormat.R32_G32_B32_A32_Float], depth: false));
+
+        GD.RunTestGraph((context, cl) =>
+        {
+            PropertySet properties = new();
+            properties.SetTexture("Tex", texture);
+            properties.SetSampler("Smp", sampler);
+            cl.SetFramebuffer(output.Framebuffer);
+            cl.SetShader(program);
+            cl.SetVertexSource(VertexSource.None);
+            cl.SetProperties(properties);
+            cl.Draw(3);
+        });
+        GD.WaitForIdle();
+
+        Float4 texel = ReadTexture<Float4>(output.ColorTextures[0])[2, 2];
+        Assert.Equal(r, texel.X, 0.02f);
+        Assert.Equal(g, texel.Y, 0.02f);
+        Assert.Equal(b, texel.Z, 0.02f);
+        Assert.Equal(1f, texel.W);
     }
 
     [Fact]

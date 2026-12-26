@@ -16,17 +16,22 @@ internal static class ByteMipChain
 
     /// <summary>
     /// The work a pipeline comes to on this path, or <c>null</c> when it needs the float path. The operations must
-    /// already have been planned from <paramref name="info"/>, the description of a surface in <paramref name="format"/>.
+    /// already have been planned from <paramref name="info"/>, the description of a surface in <paramref name="format"/>,
+    /// and <paramref name="output"/> resolved from that.
     /// </summary>
-    public static Work? Match(ImageOperation[] operations, WorkingSurfaceInfo info, PixelFormat format)
+    public static Work? Match(ImageOperation[] operations, WorkingSurfaceInfo info, PixelFormat format, OutputSpecification output)
     {
-        if (!IsByteFormat(format))
+        if (!IsByteFormat(format) || !Widens(format, output.PixelFormat))
             return null;
 
         BuildMipChainOperation? mips = null;
         bool normals = false;
         foreach (ImageOperation operation in operations)
         {
+            // Converting the input takes the float path.
+            if (ImageProcessor.InputFor(operation, info) != info)
+                return null;
+
             WorkingSurfaceInfo next = operation.GetOutputInfo(info);
             if (operation.CanSkip(info))
             {
@@ -46,9 +51,6 @@ internal static class ByteMipChain
                     mips = chain;
                     break;
 
-                case ConvertPixelFormatOperation convert when Widens(format, convert.Format):
-                    break;
-
                 default:
                     return null;
             }
@@ -56,7 +58,8 @@ internal static class ByteMipChain
             info = next;
         }
 
-        return new Work(mips, normals);
+        // Storing colour under another curve, or with alpha multiplied in or divided out, changes every byte.
+        return info.ColorSpace == output.ColorSpace && !output.ChangesAlpha(info) ? new Work(mips, normals) : null;
     }
 
     /// <summary>

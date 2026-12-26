@@ -9,6 +9,7 @@ using System;
 using Prowl.Vector;
 
 using Prowl.Networking;
+using Prowl.Networking.Modules;
 using Prowl.Networking.Packing;
 using Prowl.Networking.Transports;
 
@@ -99,6 +100,38 @@ public class NetworkingTests : RuntimeTestBase
         Assert.True(spawned.IsValid(), "despawned instance was destroyed");
         Assert.True(spawned.Transform.Parent?.GameObject.IsValid() == true, "pooled instance has no live pool root");
         Assert.Same(second, spawned.Scene);
+    }
+
+    // The child's 4x lands on the axis its parent already stretches 4x, so the box is 16 long though no axis of its
+    // LossyScale is over 4.
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(20f)]
+    public void Rollback_HitsTheFarEndOfANestedStretchedCollider(float movedSince)
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject parent = CreateGameObject("Parent");
+        parent.Transform.LocalScale = new Float3(4, 1, 1);
+        GameObject child = CreateGameObject("Child");
+        child.SetParent(parent, false);
+        child.Transform.LocalRotation = Quaternion.FromEuler(new Float3(0, 0, 90));
+        child.Transform.LocalScale = new Float3(1, 4, 1);
+        BoxCollider box = child.AddComponent<BoxCollider>();
+        scene.Add(parent);
+
+        var rollback = new RollbackModule(new TickManager(30, null!, null!, true), scene.ActiveSection);
+        rollback.Register(box, 1f);
+        Assert.True(rollback.Capture(10, box));
+        parent.Transform.Position = new Float3(0, 0, movedSince);
+        scene.Physics.SyncTransforms();
+
+        var down = new Ray(new Float3(7, 5, 0), new Float3(0, -1, 0));
+        Assert.True(rollback.Raycast(10, down, out RaycastHit hit, 10f, LayerMask.Everything));
+        Assert.True(Float3.Distance(hit.Point, new Float3(7, 0.5f, 0)) < 1e-3f, $"hit {hit.Point}");
+        Assert.True(Float3.Distance(hit.Normal, Float3.UnitY) < 1e-3f, $"normal {hit.Normal}");
+
+        var past = new Ray(new Float3(9, 5, 0), new Float3(0, -1, 0));
+        Assert.False(rollback.Raycast(10, past, out _, 10f, LayerMask.Everything));
     }
 
     [Fact]

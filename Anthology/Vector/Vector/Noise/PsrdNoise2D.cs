@@ -21,8 +21,8 @@ public static partial class Noise
     // and the second and third components are the x and y partial derivatives.
     public static Float3 Psrd_PSRDNoise(Float2 pos, Float2 per, float rot)
     {
-        // Hack: offset y slightly to hide some rare artifacts
-        pos.Y += 0.01f;
+        // Offset y slightly to hide some rare artifacts, by the same as Psrd_PSRNoise so that they agree
+        pos.Y += 0.001f;
         // Skew to hexagonal grid
         Float2 uv = new Float2(pos.X + pos.Y * 0.5f, pos.Y);
 

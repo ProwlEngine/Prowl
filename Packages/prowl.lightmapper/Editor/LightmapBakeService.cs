@@ -8,6 +8,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 
 using Prowl.Aperture;
+using Prowl.Aperture.Processing;
 using Prowl.Echo;
 using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Importers;
@@ -477,11 +478,10 @@ public sealed class LightmapBakeService
         if (!File.Exists(abs)) return null;
         try
         {
-            using Aperture.Image img = Aperture.Image.Load(abs, new DecodeOptions
-            {
-                TargetPixelFormat = PixelFormat.Rgba8,
-                RowOrder = RowOrder.BottomFirst,
-            });
+            // A file that says nothing of its colour is taken as sRGB; a linear one, as EXR and HDR are, is encoded.
+            using Aperture.Image source = Aperture.Image.Load(abs, new DecodeOptions { RowOrder = RowOrder.BottomFirst });
+            using Aperture.Image img = ImageProcessor.Run(source.RootFrame,
+                new OutputSpecification { PixelFormat = PixelFormat.Rgba8, ColorSpace = ColorSpace.Srgb });
 
             byte[] rgba = img.RootFrame.Pixels.ToArray();
             return bake.CreateTextureRGBA(name, img.Width, img.Height, rgba, 2.2f);
@@ -497,29 +497,17 @@ public sealed class LightmapBakeService
         MetaFile.Write(MetaFile.GetMetaPath(pageAbs), MetaFile.CreateNew(nameof(TextureImporter), defaultSettings: settings));
     }
 
-    // Fallback for embedded/generated textures: read back the GPU pixels (RGBA8 or RGBA16).
+    // Fallback for embedded/generated textures: read back the GPU pixels.
     private static BakeTexture? TryReadback(BakeScene bake, Texture2D tex, string name)
     {
         int w = (int)tex.Width, h = (int)tex.Height;
         if (w <= 0 || h <= 0) return null;
-        int n = w * h;
-        byte[] rgba = new byte[n * 4];
         try
         {
-            if (tex.GetMipRgba8() is byte[] expanded)
-            {
-                expanded.AsSpan(0, rgba.Length).CopyTo(rgba);
-            }
-            else if (tex.Format == Runtime.TextureFormat.RGBA16)
-            {
-                ushort[] tmp = new ushort[n * 4];
-                tex.GetData<ushort>(tmp);
-                for (int i = 0; i < n * 4; i++) rgba[i] = (byte)(tmp[i] >> 8);
-            }
-            else return null; // unsupported albedo format -> flat colour
+            if (tex.GetMipRgba8(out ColorSpace colorSpace, colour: true) is not byte[] rgba) return null; // unsupported albedo format -> flat colour
+            return bake.CreateTextureRGBA(name, w, h, rgba, colorSpace == ColorSpace.Srgb ? 2.2f : 1f);
         }
         catch { return null; }
-        return bake.CreateTextureRGBA(name, w, h, rgba, tex.Srgb ? 2.2f : 1f);
     }
 
     // Graphite decodes an RGBM texel as rgb times alpha times this, before the binding's scale

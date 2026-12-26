@@ -9,7 +9,7 @@ namespace Prowl.Vector;
 /// <summary>
 /// A high-quality pseudo-random number generator with extensive utility methods.
 /// Uses the xoshiro256** algorithm for fast, high-quality random number generation.
-/// All range methods are inclusive of both min and max values.
+/// Ranges of whole numbers include both min and max. Those of fractions stop just short of max, give or take rounding.
 /// </summary>
 public class RNG
 {
@@ -73,6 +73,7 @@ public class RNG
         _s1 = SplitMix64(ref z);
         _s2 = SplitMix64(ref z);
         _s3 = SplitMix64(ref z);
+        _nextGaussian = float.NaN;
     }
 
     private static ulong SplitMix64(ref ulong x)
@@ -115,7 +116,7 @@ public class RNG
     #region --- Basic Numeric Types ---
 
     /// <summary>
-    /// Returns a random float in the range [0, 1] (inclusive).
+    /// Returns a random float from 0 up to, but not including, 1.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float NextFloat() =>
@@ -123,7 +124,7 @@ public class RNG
         (NextUInt64() >> 40) * (1.0f / 16777216.0f);
 
     /// <summary>
-    /// Returns a random double in the range [0, 1] (inclusive).
+    /// Returns a random double from 0 up to, but not including, 1.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public double NextDouble() =>
@@ -159,13 +160,13 @@ public class RNG
     #region --- Range Methods ---
 
     /// <summary>
-    /// Returns a random float in the range [min, max] (inclusive).
+    /// Returns a random float from min up to max.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float Range(float min, float max) => min + NextFloat() * (max - min);
 
     /// <summary>
-    /// Returns a random double in the range [min, max] (inclusive).
+    /// Returns a random double from min up to max.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public double Range(double min, double max) => min + NextDouble() * (max - min);
@@ -178,7 +179,7 @@ public class RNG
         if (min > max) throw new ArgumentException("min must be <= max");
         if (min == max) return min;
 
-        ulong range = (ulong)(max - min + 1);
+        ulong range = (ulong)((long)max - min + 1);
         ulong threshold = (0UL - range) % range;
 
         ulong value;
@@ -198,7 +199,7 @@ public class RNG
         if (min > max) throw new ArgumentException("min must be <= max");
         if (min == max) return min;
 
-        ulong range = (ulong)(max - min + 1);
+        ulong range = (ulong)max - min + 1;
         ulong threshold = (0UL - range) % range;
 
         ulong value;
@@ -218,8 +219,16 @@ public class RNG
         if (min > max) throw new ArgumentException("min must be <= max");
         if (min == max) return min;
 
-        // For simplicity, use double for large ranges
-        return min + (long)(NextDouble() * (max - min + 1));
+        ulong range = (ulong)max - (ulong)min + 1;
+        if (range == 0) return (long)NextUInt64(); // Every long there is
+        ulong threshold = (0UL - range) % range;
+        ulong value;
+        do
+        {
+            value = NextUInt64();
+        } while (value < threshold);
+
+        return min + (long)(value % range);
     }
 
     #endregion
@@ -443,14 +452,14 @@ public class RNG
     /// </summary>
     /// <param name="probability">Probability in the range [0, 1].</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Chance(float probability) => NextFloat() <= probability;
+    public bool Chance(float probability) => NextFloat() < probability;
 
     /// <summary>
     /// Returns true with the specified probability.
     /// </summary>
     /// <param name="probability">Probability in the range [0, 1].</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Chance(double probability) => NextDouble() <= probability;
+    public bool Chance(double probability) => NextDouble() < probability;
 
     /// <summary>
     /// Performs a weighted random selection from the given weights.
@@ -477,11 +486,14 @@ public class RNG
         for (int i = 0; i < weights.Length; i++)
         {
             cumulativeWeight += weights[i];
-            if (randomValue <= cumulativeWeight)
+            if (randomValue < cumulativeWeight)
                 return i;
         }
 
-        return weights.Length - 1; // Fallback (shouldn't happen with proper weights)
+        // Rounding can put the value at the very top, which is the last one that has a weight
+        int last = weights.Length - 1;
+        while (weights[last] <= 0) last--;
+        return last;
     }
 
     #endregion
@@ -546,7 +558,7 @@ public class RNG
             return mean + value * standardDeviation;
         }
 
-        float u1 = NextFloat();
+        float u1 = 1.0f - NextFloat(); // Never zero, which has no logarithm
         float u2 = NextFloat();
 
         float mag = Maths.Sqrt(-2.0f * Maths.Log(u1));

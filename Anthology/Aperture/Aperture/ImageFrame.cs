@@ -45,7 +45,7 @@ public sealed class ImageFrame
     /// <summary>Layout of the pixel data.</summary>
     public PixelFormat PixelFormat { get; }
 
-    /// <summary>What the colour values mean, <see cref="ColorSpace.Unspecified"/> when the source does not say.</summary>
+    /// <summary>What the colour values mean, <see cref="ColorSpace.Unspecified"/> when unknown.</summary>
     public ColorSpace ColorSpace { get; internal set; }
 
     /// <summary>How colour relates to alpha, <see cref="AlphaMode.Unspecified"/> when the source does not say.</summary>

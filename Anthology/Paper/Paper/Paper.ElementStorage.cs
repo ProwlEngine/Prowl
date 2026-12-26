@@ -83,6 +83,16 @@ public partial class Paper
 
         ref ElementData elementData = ref handle.Data;
 
+        // Without its root the tree has no layout left to read.
+        if (handle.Index == _rootElementIndex) _layoutValid = false;
+
+        // Drop a destroyed element from _layeredElements so reusing its slot cannot inherit a stale layer.
+        for (int i = _layeredElements.Count - 1; i >= 0; i--)
+        {
+            if (_layeredElements[i].Index == handle.Index)
+                _layeredElements.RemoveAt(i);
+        }
+
         // Remove from parent's children list
         if (elementData.ParentIndex != -1)
         {

@@ -21,9 +21,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Reuse existing sample fonts to build portable TTC fixtures in memory. -->
+    <!-- Reuse existing sample fonts, for tests that need the same font on every machine. -->
     <EmbeddedResource Include="..\..\Origami\Samples\OpenTK\Fonts\Geist-Regular.ttf" LogicalName="Geist-Regular.ttf" />
     <EmbeddedResource Include="..\..\Origami\Samples\OpenTK\Fonts\Geist-Bold.ttf" LogicalName="Geist-Bold.ttf" />
+    <EmbeddedResource Include="..\..\Origami\Samples\OpenTK\Fonts\SpaceGrotesk-Medium.ttf" LogicalName="SpaceGrotesk-Medium.ttf" />
   </ItemGroup>
 
 </Project>

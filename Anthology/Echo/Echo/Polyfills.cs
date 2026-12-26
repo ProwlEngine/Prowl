@@ -13,6 +13,14 @@ namespace System.Diagnostics.CodeAnalysis
         public string Message { get; }
         public string? Url { get; set; }
     }
+
+    [AttributeUsage(AttributeTargets.Constructor | AttributeTargets.Field | AttributeTargets.Method, AllowMultiple = true, Inherited = false)]
+    internal sealed class DynamicDependencyAttribute : System.Attribute
+    {
+        public DynamicDependencyAttribute(string memberSignature, Type type) { MemberSignature = memberSignature; Type = type; }
+        public string MemberSignature { get; }
+        public Type Type { get; }
+    }
 }
 
 namespace System.Collections.Generic

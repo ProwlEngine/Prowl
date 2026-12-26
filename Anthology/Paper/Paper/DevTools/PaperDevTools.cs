@@ -36,6 +36,9 @@ public sealed partial class PaperDevTools
     // Our own element ids, so the snapshot can skip the DevTools subtree (no infinite mirror).
     private int _panelId, _overlayId;
 
+    /// <summary>Whether an ID is one of the DevTools' own top elements. Both are 0, the app root's ID, until first opened.</summary>
+    internal bool IsOwnElement(int id) => id != 0 && (id == _panelId || id == _overlayId);
+
     // Scroll offsets + measured content heights, keyed by region name (kept here rather than in
     // Paper storage so DevTools is fully self-contained).
     private readonly Dictionary<string, float> _scroll = [];

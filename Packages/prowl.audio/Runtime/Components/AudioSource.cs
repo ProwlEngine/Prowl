@@ -125,6 +125,7 @@ public sealed class AudioSource : Component
     private long _oneShotCounter;
     private bool _isPaused;
     private ulong _pausedCursor;
+    private float _pushedMainClipGain = 1.0f;
     private int _deviceGeneration = -1;
 
     // Whether the main voice was last started by PlayProcedural rather than Play. Restarting it after
@@ -270,7 +271,7 @@ public sealed class AudioSource : Component
         => float.IsFinite(value) ? Maths.Clamp(value, min, max) : fallback;
 
     /// <summary>
-    /// Level of the audio source. 1 is the clip as it was authored, 0 is silence, and above 1
+    /// Level of the audio source. 1 plays the clip at its imported level, 0 is silence, and above 1
     /// amplifies. Negative is not a quieter sound, it is the same sound with its phase inverted, so
     /// the range stops at 0.
     /// </summary>
@@ -738,6 +739,16 @@ public sealed class AudioSource : Component
         if (_pendingAutoPlay && TryAutoPlay())
             _pendingAutoPlay = false;
 
+        if (HasMainVoice && !_playingProcedural && _clip.IsValid() && _clip.IsLoaded
+            && _mainSource.ClipHash != 0 && _mainSource.ClipHash == _clip.Hash)
+        {
+            float clipGain = _clip.PlaybackGain;
+            if (clipGain != _pushedMainClipGain)
+            {
+                PushMainClipGain(clipGain);
+            }
+        }
+
         // Update spatial audio properties based on transform
         if (_spatial)
         {
@@ -894,6 +905,7 @@ public sealed class AudioSource : Component
 
         _isPaused = false;
         _pausedCursor = 0;
+        _pushedMainClipGain = 1.0f;
 
         // Cleanup effect node. Only uninit what actually initialized: the pointer is non-zero from
         // the allocation alone, so uninit on a failed init would be running over uninitialized memory.
@@ -947,6 +959,8 @@ public sealed class AudioSource : Component
         _isPaused = false;
         _playingProcedural = false;
         MiniAudioExNative.ma_ex_audio_source_set_loop(_mainSource.Handle, _loop ? (uint)1 : 0);
+
+        PushMainClipGain(_clip.PlaybackGain);
 
         StartVoice(_mainSource, _clip);
     }
@@ -1014,6 +1028,7 @@ public sealed class AudioSource : Component
         _mainSource.AtEnd = false;
         _isPaused = false;
         _playingProcedural = true;
+        PushMainClipGain(1.0f);
         MiniAudioExNative.ma_ex_audio_source_play_from_callback(_mainSource.Handle, _proceduralProcessCallback, IntPtr.Zero);
 
         // The callback has replaced whatever clip was feeding this voice.
@@ -1099,7 +1114,8 @@ public sealed class AudioSource : Component
         voice.StartOrder = ++_oneShotCounter;
 
         MiniAudioExNative.ma_ex_audio_source_set_loop(voice.Handle, 0);
-        MiniAudioExNative.ma_ex_audio_source_set_volume(voice.Handle, volumeScale);
+        float voiceGain = MathF.Min(Sane(volumeScale, 0.0f, float.MaxValue, 1.0f) * clip.PlaybackGain, float.MaxValue);
+        MiniAudioExNative.ma_ex_audio_source_set_volume(voice.Handle, voiceGain);
 
         StartVoice(voice, clip);
     }
@@ -1499,6 +1515,12 @@ public sealed class AudioSource : Component
         FollowGroup(null);
         _routedTo = IntPtr.Zero;
         _routedGeneration = 0;
+    }
+
+    private void PushMainClipGain(float gain)
+    {
+        MiniAudioExNative.ma_ex_audio_source_set_volume(_mainSource.Handle, gain);
+        _pushedMainClipGain = gain;
     }
 
     private void ApplySettings()

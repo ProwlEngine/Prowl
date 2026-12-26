@@ -1,6 +1,8 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Collections.Generic;
+
 using Prowl.Vector;
 using Prowl.Vector.Geometry;
 
@@ -24,6 +26,22 @@ internal static class TestUtil
     public static void AssertClose(float expected, float actual, float eps = Eps)
     {
         Assert.True(Maths.Abs(expected - actual) <= eps, $"Expected {expected} but got {actual}");
+    }
+
+    public static void AssertClose(Float2 expected, Float2 actual, float eps = Eps) => AssertClose(new Float3(expected, 0), new Float3(actual, 0), eps);
+
+    /// <summary>The volume inside a closed mesh, negative when its faces point inward.</summary>
+    public static float SignedVolume(GeometryData mesh)
+    {
+        float volume = 0f;
+        foreach (GeometryData.Face face in mesh.Faces)
+        {
+            List<GeometryData.Vertex> corners = face.NeighborVertices();
+            for (int i = 2; i < corners.Count; i++)
+                volume += Float3.Dot(corners[0].Point, Float3.Cross(corners[i - 1].Point, corners[i].Point)) / 6f;
+        }
+
+        return volume;
     }
 
     /// <summary>
