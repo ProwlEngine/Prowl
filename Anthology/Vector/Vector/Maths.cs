@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace Prowl.Vector;
@@ -228,13 +229,13 @@ public static partial class Maths
     public static int Abs(int x) => Math.Abs(x);
     /// <summary>Returns the componentwise abs of the vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 Abs(Float2 x) => new Float2(Abs(x.X), Abs(x.Y));
+    public static Float2 Abs(Float2 x) => Vector2.Abs(x);
     /// <summary>Returns the componentwise abs of the vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float3 Abs(Float3 x) => new Float3(Abs(x.X), Abs(x.Y), Abs(x.Z));
+    public static Float3 Abs(Float3 x) => Vector3.Abs(x);
     /// <summary>Returns the componentwise abs of the vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 Abs(Float4 x) => new Float4(Abs(x.X), Abs(x.Y), Abs(x.Z), Abs(x.W));
+    public static Float4 Abs(Float4 x) => Vector4.Abs(x);
     /// <summary>Returns the componentwise abs of the vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Double2 Abs(Double2 x) => new Double2(Abs(x.X), Abs(x.Y));
@@ -335,28 +336,28 @@ public static partial class Maths
 
     /// <summary>Returns the arctangent of y/x in radians.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static float Atan2(float x, float y) => MathF.Atan2(x, y);
+    public static float Atan2(float y, float x) => MathF.Atan2(y, x);
     /// <summary>Returns the arctangent of y/x in radians.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static double Atan2(double x, double y) => Math.Atan2(x, y);
+    public static double Atan2(double y, double x) => Math.Atan2(y, x);
     /// <summary>Returns the componentwise arctangent of y/x for each component.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 Atan2(Float2 x, Float2 y) => new Float2(Atan2(x.X, y.X), Atan2(x.Y, y.Y));
+    public static Float2 Atan2(Float2 y, Float2 x) => new Float2(Atan2(y.X, x.X), Atan2(y.Y, x.Y));
     /// <summary>Returns the componentwise arctangent of y/x for each component.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float3 Atan2(Float3 x, Float3 y) => new Float3(Atan2(x.X, y.X), Atan2(x.Y, y.Y), Atan2(x.Z, y.Z));
+    public static Float3 Atan2(Float3 y, Float3 x) => new Float3(Atan2(y.X, x.X), Atan2(y.Y, x.Y), Atan2(y.Z, x.Z));
     /// <summary>Returns the componentwise arctangent of y/x for each component.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 Atan2(Float4 x, Float4 y) => new Float4(Atan2(x.X, y.X), Atan2(x.Y, y.Y), Atan2(x.Z, y.Z), Atan2(x.W, y.W));
+    public static Float4 Atan2(Float4 y, Float4 x) => new Float4(Atan2(y.X, x.X), Atan2(y.Y, x.Y), Atan2(y.Z, x.Z), Atan2(y.W, x.W));
     /// <summary>Returns the componentwise arctangent of y/x for each component.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Double2 Atan2(Double2 x, Double2 y) => new Double2(Atan2(x.X, y.X), Atan2(x.Y, y.Y));
+    public static Double2 Atan2(Double2 y, Double2 x) => new Double2(Atan2(y.X, x.X), Atan2(y.Y, x.Y));
     /// <summary>Returns the componentwise arctangent of y/x for each component.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Double3 Atan2(Double3 x, Double3 y) => new Double3(Atan2(x.X, y.X), Atan2(x.Y, y.Y), Atan2(x.Z, y.Z));
+    public static Double3 Atan2(Double3 y, Double3 x) => new Double3(Atan2(y.X, x.X), Atan2(y.Y, x.Y), Atan2(y.Z, x.Z));
     /// <summary>Returns the componentwise arctangent of y/x for each component.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Double4 Atan2(Double4 x, Double4 y) => new Double4(Atan2(x.X, y.X), Atan2(x.Y, y.Y), Atan2(x.Z, y.Z), Atan2(x.W, y.W));
+    public static Double4 Atan2(Double4 y, Double4 x) => new Double4(Atan2(y.X, x.X), Atan2(y.Y, x.Y), Atan2(y.Z, x.Z), Atan2(y.W, x.W));
 
 
     /// <summary>Returns the cos of float x.</summary>
@@ -471,13 +472,13 @@ public static partial class Maths
     public static double Frac(double x) => x - Floor(x);
     /// <summary>Returns the componentwise fractional part of a vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 Frac(Float2 x) => new Float2(Frac(x.X), Frac(x.Y));
+    public static Float2 Frac(Float2 x) => x - Floor(x);
     /// <summary>Returns the componentwise fractional part of a vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float3 Frac(Float3 x) => new Float3(Frac(x.X), Frac(x.Y), Frac(x.Z));
+    public static Float3 Frac(Float3 x) => x - Floor(x);
     /// <summary>Returns the componentwise fractional part of a vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 Frac(Float4 x) => new Float4(Frac(x.X), Frac(x.Y), Frac(x.Z), Frac(x.W));
+    public static Float4 Frac(Float4 x) => x - Floor(x);
     /// <summary>Returns the componentwise fractional part of a vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Double2 Frac(Double2 x) => new Double2(Frac(x.X), Frac(x.Y));
@@ -515,14 +516,14 @@ public static partial class Maths
     public static Double4 Log(Double4 x) => new Double4(Log(x.X), Log(x.Y), Log(x.Z), Log(x.W));
 
 
-    /// <summary>Splits a floating-point value into integer and fractional parts.</summary>
+    /// <summary>Splits a floating-point value into its floor and the fractional part above it, so -1.25 is -2 and 0.75.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float ModF(float x, out float integerPart)
     {
         integerPart = Floor(x);
         return x - integerPart;
     }
-    /// <summary>Splits a floating-point value into integer and fractional parts.</summary>
+    /// <summary>Splits a floating-point value into its floor and the fractional part above it, so -1.25 is -2 and 0.75.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double ModF(double x, out double integerPart)
     {
@@ -610,13 +611,13 @@ public static partial class Maths
     public static double Rsqrt(double x) => 1.0 / Math.Sqrt(x);
     /// <summary>Returns the componentwise reciprocal square root (1/sqrt) of the Float2 vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 Rsqrt(Float2 x) => new Float2(Rsqrt(x.X), Rsqrt(x.Y));
+    public static Float2 Rsqrt(Float2 x) => 1f / Sqrt(x);
     /// <summary>Returns the componentwise reciprocal square root (1/sqrt) of the Float3 vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float3 Rsqrt(Float3 x) => new Float3(Rsqrt(x.X), Rsqrt(x.Y), Rsqrt(x.Z));
+    public static Float3 Rsqrt(Float3 x) => 1f / Sqrt(x);
     /// <summary>Returns the componentwise reciprocal square root (1/sqrt) of the Float4 vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 Rsqrt(Float4 x) => new Float4(Rsqrt(x.X), Rsqrt(x.Y), Rsqrt(x.Z), Rsqrt(x.W));
+    public static Float4 Rsqrt(Float4 x) => 1f / Sqrt(x);
     /// <summary>Returns the componentwise reciprocal square root (1/sqrt) of the Double2 vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Double2 Rsqrt(Double2 x) => new Double2(Rsqrt(x.X), Rsqrt(x.Y));
@@ -696,13 +697,13 @@ public static partial class Maths
     public static double Sqrt(double x) => Math.Sqrt(x);
     /// <summary>Returns the componentwise sqrt of the vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 Sqrt(Float2 x) => new Float2(Sqrt(x.X), Sqrt(x.Y));
+    public static Float2 Sqrt(Float2 x) => Vector2.SquareRoot(x);
     /// <summary>Returns the componentwise sqrt of the vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float3 Sqrt(Float3 x) => new Float3(Sqrt(x.X), Sqrt(x.Y), Sqrt(x.Z));
+    public static Float3 Sqrt(Float3 x) => Vector3.SquareRoot(x);
     /// <summary>Returns the componentwise sqrt of the vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 Sqrt(Float4 x) => new Float4(Sqrt(x.X), Sqrt(x.Y), Sqrt(x.Z), Sqrt(x.W));
+    public static Float4 Sqrt(Float4 x) => Vector4.SquareRoot(x);
     /// <summary>Returns the componentwise sqrt of the vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Double2 Sqrt(Double2 x) => new Double2(Sqrt(x.X), Sqrt(x.Y));
@@ -817,13 +818,13 @@ public static partial class Maths
     public static double Remap(double value, double inputMin, double inputMax, double outputMin, double outputMax) => outputMin + ((value - inputMin) * (outputMax - outputMin) / (inputMax - inputMin));
     /// <summary>Remaps a vector from one range to another componentwise.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 Remap(Float2 value, Float2 inputMin, Float2 inputMax, Float2 outputMin, Float2 outputMax) => new Float2(Remap(value.X, inputMin.X, inputMax.X, outputMin.X, outputMax.X), Remap(value.Y, inputMin.Y, inputMax.Y, outputMin.Y, outputMax.Y));
+    public static Float2 Remap(Float2 value, Float2 inputMin, Float2 inputMax, Float2 outputMin, Float2 outputMax) => outputMin + ((value - inputMin) * (outputMax - outputMin) / (inputMax - inputMin));
     /// <summary>Remaps a vector from one range to another componentwise.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float3 Remap(Float3 value, Float3 inputMin, Float3 inputMax, Float3 outputMin, Float3 outputMax) => new Float3(Remap(value.X, inputMin.X, inputMax.X, outputMin.X, outputMax.X), Remap(value.Y, inputMin.Y, inputMax.Y, outputMin.Y, outputMax.Y), Remap(value.Z, inputMin.Z, inputMax.Z, outputMin.Z, outputMax.Z));
+    public static Float3 Remap(Float3 value, Float3 inputMin, Float3 inputMax, Float3 outputMin, Float3 outputMax) => outputMin + ((value - inputMin) * (outputMax - outputMin) / (inputMax - inputMin));
     /// <summary>Remaps a vector from one range to another componentwise.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 Remap(Float4 value, Float4 inputMin, Float4 inputMax, Float4 outputMin, Float4 outputMax) => new Float4(Remap(value.X, inputMin.X, inputMax.X, outputMin.X, outputMax.X), Remap(value.Y, inputMin.Y, inputMax.Y, outputMin.Y, outputMax.Y), Remap(value.Z, inputMin.Z, inputMax.Z, outputMin.Z, outputMax.Z), Remap(value.W, inputMin.W, inputMax.W, outputMin.W, outputMax.W));
+    public static Float4 Remap(Float4 value, Float4 inputMin, Float4 inputMax, Float4 outputMin, Float4 outputMax) => outputMin + ((value - inputMin) * (outputMax - outputMin) / (inputMax - inputMin));
     /// <summary>Remaps a vector from one range to another componentwise.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Double2 Remap(Double2 value, Double2 inputMin, Double2 inputMax, Double2 outputMin, Double2 outputMax) => new Double2(Remap(value.X, inputMin.X, inputMax.X, outputMin.X, outputMax.X), Remap(value.Y, inputMin.Y, inputMax.Y, outputMin.Y, outputMax.Y));
@@ -1116,22 +1117,22 @@ public static partial class Maths
     public static ulong Max(ulong x, ulong y) => Math.Max(x, y);
     /// <summary>Returns the componentwise maximum of two Float2 vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 Max(Float2 x, Float2 y) => new Float2(Max(x.X, y.X), Max(x.Y, y.Y));
+    public static Float2 Max(Float2 x, Float2 y) => Vector2.Max(x, y);
     /// <summary>Returns the componentwise maximum of a Float2 vector and a scalar value.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 Max(Float2 x, float scalar) => new Float2(Max(x.X, scalar), Max(x.Y, scalar));
+    public static Float2 Max(Float2 x, float scalar) => Vector2.Max(x, new Vector2(scalar));
     /// <summary>Returns the componentwise maximum of two Float3 vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float3 Max(Float3 x, Float3 y) => new Float3(Max(x.X, y.X), Max(x.Y, y.Y), Max(x.Z, y.Z));
+    public static Float3 Max(Float3 x, Float3 y) => Vector3.Max(x, y);
     /// <summary>Returns the componentwise maximum of a Float3 vector and a scalar value.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float3 Max(Float3 x, float scalar) => new Float3(Max(x.X, scalar), Max(x.Y, scalar), Max(x.Z, scalar));
+    public static Float3 Max(Float3 x, float scalar) => Vector3.Max(x, new Vector3(scalar));
     /// <summary>Returns the componentwise maximum of two Float4 vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 Max(Float4 x, Float4 y) => new Float4(Max(x.X, y.X), Max(x.Y, y.Y), Max(x.Z, y.Z), Max(x.W, y.W));
+    public static Float4 Max(Float4 x, Float4 y) => Vector4.Max(x, y);
     /// <summary>Returns the componentwise maximum of a Float4 vector and a scalar value.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 Max(Float4 x, float scalar) => new Float4(Max(x.X, scalar), Max(x.Y, scalar), Max(x.Z, scalar), Max(x.W, scalar));
+    public static Float4 Max(Float4 x, float scalar) => Vector4.Max(x, new Vector4(scalar));
     /// <summary>Returns the componentwise maximum of two Double2 vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Double2 Max(Double2 x, Double2 y) => new Double2(Max(x.X, y.X), Max(x.Y, y.Y));
@@ -1193,22 +1194,22 @@ public static partial class Maths
     public static ulong Min(ulong x, ulong y) => Math.Min(x, y);
     /// <summary>Returns the componentwise minimum of two Float2 vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 Min(Float2 x, Float2 y) => new Float2(Min(x.X, y.X), Min(x.Y, y.Y));
+    public static Float2 Min(Float2 x, Float2 y) => Vector2.Min(x, y);
     /// <summary>Returns the componentwise minimum of a Float2 vector and a scalar value.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 Min(Float2 x, float scalar) => new Float2(Min(x.X, scalar), Min(x.Y, scalar));
+    public static Float2 Min(Float2 x, float scalar) => Vector2.Min(x, new Vector2(scalar));
     /// <summary>Returns the componentwise minimum of two Float3 vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float3 Min(Float3 x, Float3 y) => new Float3(Min(x.X, y.X), Min(x.Y, y.Y), Min(x.Z, y.Z));
+    public static Float3 Min(Float3 x, Float3 y) => Vector3.Min(x, y);
     /// <summary>Returns the componentwise minimum of a Float3 vector and a scalar value.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float3 Min(Float3 x, float scalar) => new Float3(Min(x.X, scalar), Min(x.Y, scalar), Min(x.Z, scalar));
+    public static Float3 Min(Float3 x, float scalar) => Vector3.Min(x, new Vector3(scalar));
     /// <summary>Returns the componentwise minimum of two Float4 vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 Min(Float4 x, Float4 y) => new Float4(Min(x.X, y.X), Min(x.Y, y.Y), Min(x.Z, y.Z), Min(x.W, y.W));
+    public static Float4 Min(Float4 x, Float4 y) => Vector4.Min(x, y);
     /// <summary>Returns the componentwise minimum of a Float4 vector and a scalar value.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 Min(Float4 x, float scalar) => new Float4(Min(x.X, scalar), Min(x.Y, scalar), Min(x.Z, scalar), Min(x.W, scalar));
+    public static Float4 Min(Float4 x, float scalar) => Vector4.Min(x, new Vector4(scalar));
     /// <summary>Returns the componentwise minimum of two Double2 vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Double2 Min(Double2 x, Double2 y) => new Double2(Min(x.X, y.X), Min(x.Y, y.Y));
@@ -1255,13 +1256,25 @@ public static partial class Maths
     public static double Round(double x) => Math.Round(x);
     /// <summary>Returns the componentwise round of the vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#if NET9_0_OR_GREATER
+    public static Float2 Round(Float2 x) => Vector2.Round(x);
+#else
     public static Float2 Round(Float2 x) => new Float2(Round(x.X), Round(x.Y));
+#endif
     /// <summary>Returns the componentwise round of the vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#if NET9_0_OR_GREATER
+    public static Float3 Round(Float3 x) => Vector3.Round(x);
+#else
     public static Float3 Round(Float3 x) => new Float3(Round(x.X), Round(x.Y), Round(x.Z));
+#endif
     /// <summary>Returns the componentwise round of the vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#if NET9_0_OR_GREATER
+    public static Float4 Round(Float4 x) => Vector4.Round(x);
+#else
     public static Float4 Round(Float4 x) => new Float4(Round(x.X), Round(x.Y), Round(x.Z), Round(x.W));
+#endif
     /// <summary>Returns the componentwise round of the vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Double2 Round(Double2 x) => new Double2(Round(x.X), Round(x.Y));
@@ -1375,13 +1388,13 @@ public static partial class Maths
     public static double Lerp(double a, double b, double t) => a + (b - a) * Saturate(t);
     /// <summary>Linearly interpolates between two Float2 vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 Lerp(Float2 a, Float2 b, float t) => new Float2(Lerp(a.X, b.X, Saturate(t)), Lerp(a.Y, b.Y, Saturate(t)));
+    public static Float2 Lerp(Float2 a, Float2 b, float t) => a + (b - a) * Saturate(t);
     /// <summary>Linearly interpolates between two Float3 vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Float3 Lerp(Float3 a, Float3 b, float t) => a + (b - a) * Saturate(t);
     /// <summary>Linearly interpolates between two Float4 vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 Lerp(Float4 a, Float4 b, float t) => new Float4(Lerp(a.X, b.X, Saturate(t)), Lerp(a.Y, b.Y, Saturate(t)), Lerp(a.Z, b.Z, Saturate(t)), Lerp(a.W, b.W, Saturate(t)));
+    public static Float4 Lerp(Float4 a, Float4 b, float t) => a + (b - a) * Saturate(t);
     /// <summary>Linearly interpolates between two Double2 vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Double2 Lerp(Double2 a, Double2 b, double t) => new Double2(Lerp(a.X, b.X, Saturate(t)), Lerp(a.Y, b.Y, Saturate(t)));
@@ -1439,13 +1452,13 @@ public static partial class Maths
     public static double LerpUnclamped(double a, double b, double t) => a + (b - a) * t;
     /// <summary>Linearly interpolates between two vectors without clamping t.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 LerpUnclamped(Float2 a, Float2 b, float t) => new Float2(LerpUnclamped(a.X, b.X, t), LerpUnclamped(a.Y, b.Y, t));
+    public static Float2 LerpUnclamped(Float2 a, Float2 b, float t) => a + (b - a) * t;
     /// <summary>Linearly interpolates between two vectors without clamping t.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Float3 LerpUnclamped(Float3 a, Float3 b, float t) => a + (b - a) * t;
     /// <summary>Linearly interpolates between two vectors without clamping t.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 LerpUnclamped(Float4 a, Float4 b, float t) => new Float4(LerpUnclamped(a.X, b.X, t), LerpUnclamped(a.Y, b.Y, t), LerpUnclamped(a.Z, b.Z, t), LerpUnclamped(a.W, b.W, t));
+    public static Float4 LerpUnclamped(Float4 a, Float4 b, float t) => a + (b - a) * t;
     /// <summary>Linearly interpolates between two vectors without clamping t.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Double2 LerpUnclamped(Double2 a, Double2 b, double t) => new Double2(LerpUnclamped(a.X, b.X, t), LerpUnclamped(a.Y, b.Y, t));
@@ -1933,11 +1946,11 @@ public static partial class Maths
     }
 
     /// <summary>
-    /// Gradually changes an angle given in degrees towards a desired goal angle over time.
+    /// Gradually changes an angle given in radians towards a desired goal angle over time.
     /// </summary>
-    /// <param name="current"> The current angle, in degrees. </param>
-    /// <param name="target"> The target angle, in degrees. </param>
-    /// <param name="currentVelocity"> The initial angular velocity, in degrees per second, to move the
+    /// <param name="current"> The current angle, in radians. </param>
+    /// <param name="target"> The target angle, in radians. </param>
+    /// <param name="currentVelocity"> The initial angular velocity, in radians per second, to move the
     /// <paramref name="current"/> value towards the <paramref name="target"/> value. This method updates
     /// <paramref name="currentVelocity"/> based on the initial angular velocity and and the damping. </param>
     /// <param name="smoothTime"> The approximate time it takes for the current value to reach the target value. The
@@ -2019,13 +2032,13 @@ public static partial class Maths
     public static double ToDegrees(double radians) => radians * 180 / Math.PI;
     /// <summary>Converts radians to degrees componentwise.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 ToDegrees(Float2 radians) => new Float2(ToDegrees(radians.X), ToDegrees(radians.Y));
+    public static Float2 ToDegrees(Float2 radians) => radians * 180f / MathF.PI;
     /// <summary>Converts radians to degrees componentwise.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float3 ToDegrees(Float3 radians) => new Float3(ToDegrees(radians.X), ToDegrees(radians.Y), ToDegrees(radians.Z));
+    public static Float3 ToDegrees(Float3 radians) => radians * 180f / MathF.PI;
     /// <summary>Converts radians to degrees componentwise.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 ToDegrees(Float4 radians) => new Float4(ToDegrees(radians.X), ToDegrees(radians.Y), ToDegrees(radians.Z), ToDegrees(radians.W));
+    public static Float4 ToDegrees(Float4 radians) => radians * 180f / MathF.PI;
     /// <summary>Converts radians to degrees componentwise.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Double2 ToDegrees(Double2 radians) => new Double2(ToDegrees(radians.X), ToDegrees(radians.Y));
@@ -2045,13 +2058,13 @@ public static partial class Maths
     public static double ToRadians(double degrees) => degrees * Math.PI / 180;
     /// <summary>Converts degrees to radians componentwise.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float2 ToRadians(Float2 degrees) => new Float2(ToRadians(degrees.X), ToRadians(degrees.Y));
+    public static Float2 ToRadians(Float2 degrees) => degrees * MathF.PI / 180f;
     /// <summary>Converts degrees to radians componentwise.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float3 ToRadians(Float3 degrees) => new Float3(ToRadians(degrees.X), ToRadians(degrees.Y), ToRadians(degrees.Z));
+    public static Float3 ToRadians(Float3 degrees) => degrees * MathF.PI / 180f;
     /// <summary>Converts degrees to radians componentwise.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Float4 ToRadians(Float4 degrees) => new Float4(ToRadians(degrees.X), ToRadians(degrees.Y), ToRadians(degrees.Z), ToRadians(degrees.W));
+    public static Float4 ToRadians(Float4 degrees) => degrees * MathF.PI / 180f;
     /// <summary>Converts degrees to radians componentwise.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Double2 ToRadians(Double2 degrees) => new Double2(ToRadians(degrees.X), ToRadians(degrees.Y));

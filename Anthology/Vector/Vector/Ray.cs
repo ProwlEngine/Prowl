@@ -133,15 +133,10 @@ public struct Ray : IEquatable<Ray>, IFormattable
         Float4 nearPointWorld = inverseViewProjectionMatrix * nearPointNDC;
         Float4 farPointWorld = inverseViewProjectionMatrix * farPointNDC;
 
-        // 5. Perform perspective division (divide by W component)
-        const float WEpsilon = float.Epsilon * 1000; // Local epsilon for W component check
-        if (Maths.Abs(nearPointWorld.W) > WEpsilon) nearPointWorld /= nearPointWorld.W; else nearPointWorld.W = 1.0f; // Avoid division by zero/small W
-        if (Maths.Abs(farPointWorld.W) > WEpsilon) farPointWorld /= farPointWorld.W; else farPointWorld.W = 1.0f; // Avoid division by zero/small W
-
-        // 6. Create the ray
-        Float3 rayOrigin = new Float3(nearPointWorld.X, nearPointWorld.Y, nearPointWorld.Z);
-        Float3 rayDirectionTarget = new Float3(farPointWorld.X, farPointWorld.Y, farPointWorld.Z);
-        Float3 rayDirection = rayDirectionTarget - rayOrigin;
+        // 5. Create the ray. The direction is far / far.W - near / near.W, multiplied through by both W so a far plane at
+        // infinity, where W is 0, still points somewhere
+        Float3 rayOrigin = nearPointWorld.XYZ / nearPointWorld.W;
+        Float3 rayDirection = farPointWorld.XYZ * nearPointWorld.W - nearPointWorld.XYZ * farPointWorld.W;
 
         // Direction should be normalized by the Ray constructor
         return new Ray(rayOrigin, rayDirection);
@@ -175,11 +170,8 @@ public struct Ray : IEquatable<Ray>, IFormattable
 
         Float4 farPointWorldH = inverseViewProjectionMatrix * farPointNDC;
 
-        const float WEpsilon = float.Epsilon * 1000;
-        if (Maths.Abs(farPointWorldH.W) > WEpsilon) farPointWorldH /= farPointWorldH.W; else farPointWorldH.W = 1.0f;
-
-        Float3 worldPointOnFarPlane = new Float3(farPointWorldH.X, farPointWorldH.Y, farPointWorldH.Z);
-        Float3 direction = worldPointOnFarPlane - cameraWorldPosition;
+        // Multiplied through by W, which is 0 for a far plane at infinity
+        Float3 direction = farPointWorldH.XYZ - cameraWorldPosition * farPointWorldH.W;
 
         // Direction will be normalized by the Ray constructor
         return new Ray(cameraWorldPosition, direction);

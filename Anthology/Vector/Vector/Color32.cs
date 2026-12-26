@@ -3,6 +3,7 @@
 
 using System;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Prowl.Vector;
@@ -44,7 +45,11 @@ public struct Color32
 
     public static Color FromArgb(int red, int green, int blue) => FromArgb(byte.MaxValue, red, green, blue);
     
-    public static implicit operator Color32(Color c) => new Color32((byte)Maths.Clamp(c.R * 255.0, 0, 255), (byte)Maths.Clamp(c.G * 255.0, 0, 255), (byte)Maths.Clamp(c.B * 255.0, 0, 255), (byte)Maths.Clamp(c.A * 255.0, 0, 255));
+    public static implicit operator Color32(Color c) => new Color32(ToByte(c.R), ToByte(c.G), ToByte(c.B), ToByte(c.A));
+
+    /// <summary>The nearest byte to a channel of 0 to 1.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static byte ToByte(float channel) => (byte)(Maths.Clamp(channel, 0f, 1f) * 255f + 0.5f);
     public static implicit operator System.Drawing.Color(Color32 c) => System.Drawing.Color.FromArgb(c.A, c.R, c.G, c.B);
 
     public static implicit operator Color(Color32 v) => new Color(v.R / 255f, v.G / 255f, v.B / 255f, v.A / 255f);

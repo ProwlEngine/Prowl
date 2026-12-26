@@ -61,10 +61,10 @@ public partial struct Float2 : IEquatable<Float2>, IFormattable
 
     #region Constructors
 
-    public Float2(float scalar) : this(scalar, scalar) { }
+    public Float2(float scalar) => _v = new Vector2(scalar);
     public Float2(float x, float y) => _v = new Vector2(x, y);
     private Float2(Vector2 v) => _v = v;
-    public Float2(Float2 v) : this(v.X, v.Y) { }
+    public Float2(Float2 v) => _v = v._v;
     public Float2(float[] array)
     {
         ArgumentNullException.ThrowIfNull(array);
@@ -127,11 +127,15 @@ public partial struct Float2 : IEquatable<Float2>, IFormattable
 
     /// <summary>Returns the magnitude (length) of the given vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static float LengthSquared(Float2 v) => v.X * v.X + v.Y * v.Y;
+    public static float LengthSquared(Float2 v) => v._v.LengthSquared();
 
     /// <summary>2D cross product (perp-dot): <c>a.X*b.Y - a.Y*b.X</c>, the signed area of the a,b parallelogram.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#if NET10_0_OR_GREATER
+    public static float Cross(Float2 a, Float2 b) => Vector2.Cross(a._v, b._v);
+#else
     public static float Cross(Float2 a, Float2 b) => a.X * b.Y - a.Y * b.X;
+#endif
 
     /// <summary>Returns the angle in radians between two vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -151,7 +155,12 @@ public partial struct Float2 : IEquatable<Float2>, IFormattable
 
     /// <summary>Returns the dot product of two Float2 vectors.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static float Dot(Float2 x, Float2 y) => x.X * y.X + x.Y * y.Y;
+    public static float Dot(Float2 x, Float2 y)
+    {
+        // Vector2.Dot can lose the sign of a zero result, depending on the .NET version
+        Vector2 product = x._v * y._v;
+        return product.X + product.Y;
+    }
 
     /// <summary>Checks if two vectors are parallel within a tolerance.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -224,23 +233,23 @@ public partial struct Float2 : IEquatable<Float2>, IFormattable
         // Calculate the cosine of the angle between them
         float dot = Dot(normalizedA, normalizedB);
 
-        // If the dot product is negative, slerp won't take the shorter path.
-        // So negate one vector to get the shorter path.
-        if (dot < 0f)
-        {
-            normalizedB = -normalizedB;
-            dot = -dot;
-        }
-
         // If the vectors are close to identical, just use linear interpolation
         if (dot > 1f - 1e-6f)
         {
             result = normalizedA + t * (normalizedB - normalizedA);
-            return Normalize(result) * Maths.Lerp(Length(a), Length(b), t);
+            return Normalize(result) * Maths.LerpUnclamped(Length(a), Length(b), t);
+        }
+
+        // Opposite vectors have no shortest way round, so turn through any direction at right angles
+        if (dot < 1e-6f - 1f)
+        {
+            Float2 side = new Float2(-normalizedA.Y, normalizedA.X);
+            result = MathF.Cos(t * MathF.PI) * normalizedA + MathF.Sin(t * MathF.PI) * side;
+            return result * Maths.LerpUnclamped(Length(a), Length(b), t);
         }
 
         // Calculate angle and sin
-        float angle = MathF.Acos(Maths.Abs(dot));
+        float angle = MathF.Acos(dot);
         float sinAngle = MathF.Sin(angle);
 
         // Calculate the scale factors
@@ -249,7 +258,7 @@ public partial struct Float2 : IEquatable<Float2>, IFormattable
 
         // Interpolate
         result = scale1 * normalizedA + scale2 * normalizedB;
-        return result * Maths.Lerp(Length(a), Length(b), t);
+        return result * Maths.LerpUnclamped(Length(a), Length(b), t);
     }
 
     /// <summary>Moves a vector current towards target.</summary>
@@ -310,7 +319,7 @@ public partial struct Float2 : IEquatable<Float2>, IFormattable
     public static bool operator ==(Float2 left, Float2 right) => left.Equals(right);
     public static bool operator !=(Float2 left, Float2 right) => !left.Equals(right);
     public override bool Equals(object? obj) => obj is Float2 && Equals((Float2)obj);
-    public bool Equals(Float2 other) => X == other.X && Y == other.Y;
+    public bool Equals(Float2 other) => _v == other._v;
     public override int GetHashCode() => X.GetHashCode() ^ (Y.GetHashCode() << 2);
 
     #endregion

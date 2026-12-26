@@ -275,9 +275,11 @@ public struct Quaternion : IEquatable<Quaternion>, IFormattable
         if (rotation.W < 0f)
             rotation = new Quaternion(-rotation.X, -rotation.Y, -rotation.Z, -rotation.W);
 
-        float sinHalf = Maths.Sqrt(Maths.Max(0f, 1f - rotation.W * rotation.W));
-        angle = 2f * Maths.Acos(Maths.Clamp(rotation.W, -1f, 1f));
-        axis = sinHalf < 1e-6f ? Float3.UnitX : new Float3(rotation.X, rotation.Y, rotation.Z) / sinHalf;
+        // From the vector part, as W is too close to 1 to tell small angles apart
+        var vector = new Float3(rotation.X, rotation.Y, rotation.Z);
+        float sinHalf = Float3.Length(vector);
+        angle = 2f * Maths.Atan2(sinHalf, rotation.W);
+        axis = sinHalf < 1e-6f ? Float3.UnitX : vector / sinHalf;
     }
 
     /// <summary>Rotates <paramref name="from"/> towards <paramref name="to"/> by at most <paramref name="maxRadiansDelta"/>.</summary>
@@ -410,9 +412,9 @@ public struct Quaternion : IEquatable<Quaternion>, IFormattable
         // Handle degenerate case when forward and up are parallel
         if (Float3.LengthSquared(right) < float.Epsilon)
         {
-            // use X-axis as right when looking up/down
-            // For looking straight up (0,1,0) or down (0,-1,0), keep right as (1,0,0)
-            right = Float3.UnitX;
+            // The part of the X axis square to forward, which is all of it when looking straight up or down.
+            // Looking along X there is none, so take the right of an upright rotation.
+            right = Maths.Abs(forward.X) < 0.9f ? Float3.UnitX - forward * forward.X : Float3.Cross(Float3.UnitY, forward);
         }
 
         right = Float3.Normalize(right);
@@ -502,13 +504,14 @@ public struct Quaternion : IEquatable<Quaternion>, IFormattable
 
         Float3 a = from / fromLength, b = to / toLength;
         float dot = Float3.Dot(a, b);
-        if (dot >= 1f - 1e-6f) return Identity;
         if (dot <= -1f + 1e-6f)
         {
             Float3 reference = Maths.Abs(a.X) < 0.9f ? Float3.UnitX : Float3.UnitY;
             return AxisAngle(Float3.Normalize(Float3.Cross(a, reference)), Maths.PI);
         }
-        return AxisAngle(Float3.Normalize(Float3.Cross(a, b)), Maths.Acos(Maths.Clamp(dot, -1f, 1f)));
+
+        // The sine and cosine of the angle and none come to twice those of the half angle, once scaled to length
+        return Normalize(new Quaternion(Float3.Cross(a, b), 1f + dot));
     }
 
     /// <summary>A rotation as its axis scaled by its angle in radians, taking the short way round.</summary>

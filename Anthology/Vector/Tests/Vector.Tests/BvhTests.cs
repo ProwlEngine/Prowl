@@ -114,4 +114,33 @@ public class BvhTests
         Assert.Empty(got);
         Assert.False(bvh.Raycast(new Ray(Float3.Zero, Float3.UnitX), (_, _) => -1f, out _, out _));
     }
+
+    [Fact]
+    public void VisitorsPointsAndCandidatesMatchBruteForce()
+    {
+        List<AABB> boxes = MakeBoxes(200, 7);
+        var bvh = new Bvh<int>(Enumerable.Range(0, boxes.Count).ToList(), i => boxes[i]);
+        List<int> Where(System.Func<AABB, bool> matches) => Enumerable.Range(0, boxes.Count).Where(i => matches(boxes[i])).ToList();
+
+        Assert.Equal(200, bvh.Count);
+        Assert.Equal(AABB.FromPoints(boxes.SelectMany(b => new[] { b.Min, b.Max }).ToArray()), bvh.Bounds);
+        for (int i = 0; i < 30; i++)
+        {
+            Float3 point = boxes[i].Center + new Float3(0.2f);
+            var found = new List<int>();
+            bvh.QueryPoint(point, found);
+            Assert.Equal(Where(b => b.Contains(point)), found.Order());
+
+            found.Clear();
+            var box = new AABB(point - new Float3(6), point + new Float3(6));
+            bvh.QueryAABB(box, found.Add);
+            Assert.Equal(Where(b => b.Intersects(box)), found.Order());
+
+            // Everything the ray goes through has to be visited, but others may be too
+            found.Clear();
+            var ray = new Ray(new Float3(-60, 0, 0), point - new Float3(-60, 0, 0));
+            bvh.RaycastCandidates(ray, found.Add);
+            Assert.Subset(found.ToHashSet(), Where(b => ray.Intersects(b, out _, out _)).ToHashSet());
+        }
+    }
 }

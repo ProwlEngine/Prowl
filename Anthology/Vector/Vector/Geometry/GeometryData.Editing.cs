@@ -532,6 +532,13 @@ public partial class GeometryData
         }
 
         if (Polygon2D.SignedArea(result) <= 1e-6f) return null;
+
+        // A side that has turned round went past the middle, which leaves the outline inside out rather than crossed
+        for (int i = 0; i < n; i++)
+        {
+            if (Float2.Dot(result[(i + 1) % n] - result[i], outer[(i + 1) % n] - outer[i]) <= 0f) return null;
+        }
+
         for (int i = 0; i < n; i++)
             for (int j = i + 2; j < n; j++)
             {

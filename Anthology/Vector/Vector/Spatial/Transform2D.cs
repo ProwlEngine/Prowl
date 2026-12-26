@@ -69,7 +69,8 @@ public struct Transform2D : IEquatable<Transform2D>, IFormattable
     /// </summary>
     public Float2 Scale
     {
-        get => new Float2(Maths.Sqrt(A * A + B * B), Maths.Sqrt(C * C + D * D));
+        // Mirrored when the determinant is negative, which goes to Y as Rotation is where X points
+        get => new Float2(Maths.Sqrt(A * A + B * B), A * D - B * C < 0f ? -Maths.Sqrt(C * C + D * D) : Maths.Sqrt(C * C + D * D));
         set
         {
             // Preserve rotation and translation
@@ -223,21 +224,22 @@ public struct Transform2D : IEquatable<Transform2D>, IFormattable
     #region Operators
 
     /// <summary>Multiplies two transforms together (concatenates them).</summary>
-    public static Transform2D operator *(Transform2D left, Transform2D right)
+    public static unsafe Transform2D operator *(Transform2D left, Transform2D right)
     {
         // Note: This is the standard affine matrix multiplication order.
         // It's equivalent to:
         // | A' C' E' |   | A C E |   | a c e |
         // | B' D' F' | = | B D F | * | b d f |
         // | 0  0  1  |   | 0 0 1 |   | 0 0 1 |
-        return new Transform2D(
-            left.A * right.A + left.C * right.B,
-            left.B * right.A + left.D * right.B,
-            left.A * right.C + left.C * right.D,
-            left.B * right.C + left.D * right.D,
-            left.A * right.E + left.C * right.F + left.E,
-            left.B * right.E + left.D * right.F + left.F
-        );
+        // Each pair of fields is a column, so work on whole columns at once.
+        // Matrix3x2.Multiply is no use here, as it rounds differently.
+        Float2* l = (Float2*)&left;
+        Transform2D result;
+        Float2* r = (Float2*)&result;
+        r[0] = l[0] * right.A + l[1] * right.B;
+        r[1] = l[0] * right.C + l[1] * right.D;
+        r[2] = l[0] * right.E + l[1] * right.F + l[2];
+        return result;
     }
 
     /// <summary>Transforms a 2D vector by a transform.</summary>

@@ -149,7 +149,7 @@ public struct Cone : IEquatable<Cone>, IFormattable, IBoundingShape
 
         // For radius, we need to account for scaling
         // Calculate a point on the base circle and see how it transforms
-        Float3 axis = BaseCenter - Apex;
+        Float3 axis = AxisDirection;
         Float3 perpendicular = Maths.Abs(axis.X) < 0.9 ?
             Float3.Cross(axis, new Float3(1, 0, 0)) :
             Float3.Cross(axis, new Float3(0, 1, 0));
@@ -288,14 +288,14 @@ public struct Cone : IEquatable<Cone>, IFormattable, IBoundingShape
         for (int i = 0; i < resolution; i++)
         {
             int next = (i + 1) % resolution;
-            geometryData.AddFace(apex, baseVerts[i], baseVerts[next]);
+            geometryData.AddFace(apex, baseVerts[next], baseVerts[i]);
         }
 
         // Generate base triangles (base center to edge)
         for (int i = 0; i < resolution; i++)
         {
             int next = (i + 1) % resolution;
-            geometryData.AddFace(baseCenter, baseVerts[next], baseVerts[i]);
+            geometryData.AddFace(baseCenter, baseVerts[i], baseVerts[next]);
         }
 
         return geometryData;

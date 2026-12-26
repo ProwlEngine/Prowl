@@ -48,4 +48,86 @@ public class FrustumTests
     {
         Assert.Equal(expected, View.Contains(new Float3(x, y, z)));
     }
+
+    private static void AssertSamePlanes(Frustum expected, Frustum actual, float eps = 1e-3f)
+    {
+        for (int i = 0; i < 6; i++)
+        {
+            TestUtil.AssertClose(expected.Planes[i].Normal, actual.Planes[i].Normal, eps);
+            TestUtil.AssertClose(expected.Planes[i].D, actual.Planes[i].D, eps);
+        }
+    }
+
+    [Fact]
+    public void ComesOutTheSameFromTheMatrices()
+    {
+        Float3 eye = new(1, 2, 3), forward = Float3.Normalize(new Float3(1, 0, 1));
+        var view = Float4x4.CreateLookTo(eye, forward, Float3.UnitY);
+
+        AssertSamePlanes(Frustum.FromCamera(eye, forward, Float3.UnitY, 1f, 1.5f, 1f, 20f),
+            Frustum.FromMatrices(view, Float4x4.CreatePerspectiveFov(1f, 1.5f, 1f, 20f)));
+        AssertSamePlanes(Frustum.CreateOrthographic(-2, 6, 1, 3, 1, 10),
+            Frustum.FromMatrix(Float4x4.CreateOrthoOffCenter(-2, 6, 1, 3, 1, 10)));
+    }
+
+    [Fact]
+    public void AFarPlaneAtInfinityCullsNothingInFront()
+    {
+        var infinite = Frustum.FromMatrices(Float4x4.CreateLookTo(new Float3(0, 0, -500), Float3.UnitZ, Float3.UnitY), Float4x4.CreatePerspectiveFov(1f, 1f, 1f, float.PositiveInfinity));
+
+        foreach (float z in (float[])[-400, 0, 1e6f])
+        {
+            Assert.True(infinite.Contains(new Float3(0, 0, z)));
+            Assert.True(infinite.Intersects(new Sphere(new Float3(0, 0, z), 1)));
+            Assert.True(infinite.Intersects(AABB.FromCenterAndSize(new Float3(0, 0, z), Float3.One)));
+        }
+
+        Assert.False(infinite.Contains(new Float3(0, 0, -501)));
+    }
+
+    [Fact]
+    public void CornersAndMesh()
+    {
+        var box = Frustum.CreateOrthographic(-2, 6, 1, 3, 1, 10);
+
+        Assert.Equal(new AABB(-2, 1, 1, 6, 3, 10), AABB.FromPoints(box.GetCorners()));
+        Assert.Equal(new Float3(-2, 1, 1), box.GetCorners()[0]);
+        Assert.Equal(new Float3(6, 3, 10), box.SupportMap(Float3.One));
+        TestUtil.AssertClose(144f, TestUtil.SignedVolume(box.GetGeometryData()), 1e-2f);
+    }
+
+    [Fact]
+    public void TransformMovesThePlanes()
+    {
+        var matrix = Float4x4.CreateTRS(new Float3(1, 2, 3), Quaternion.FromEuler(10, 20, 30), new Float3(1, 2, 3));
+        Frustum small = Frustum.FromCamera(Float3.Zero, Float3.UnitZ, Float3.UnitY, 1f, 1f, 1f, 5f), moved = small.Transform(matrix);
+
+        for (int i = 0; i < 8; i++)
+            TestUtil.AssertClose(Float4x4.TransformPoint(small.GetCorners()[i], matrix), moved.GetCorners()[i], 1e-3f);
+    }
+
+    [Fact]
+    public void CopiesLeaveTheOriginalAlone()
+    {
+        var frustum = new Frustum((Plane[])View.Planes.Clone());
+        frustum.Near = new Plane { Normal = new Float3(0, 0, 2), D = 2 };
+
+        Assert.Equal(new Plane(Float3.UnitZ, 1), frustum.Normalized().Near);
+        Assert.Equal(2f, frustum.Near.D);
+        Assert.True(View.Expanded(1).Contains(new Float3(0, 0, 0.5f)));
+        Assert.False(View.Contains(new Float3(0, 0, 0.5f)));
+        Assert.True(View.IsValid());
+        Assert.False(new Frustum(new Plane[6]).IsValid());
+    }
+
+    [Fact]
+    public void ClassifyCountsThePlanesOutside()
+    {
+        Assert.Equal(0, View.ClassifyPoint(new Float3(0, 0, 10)));
+        Assert.Equal(1, View.ClassifyPoint(new Float3(0, 0, 150)));
+        Assert.Equal(2, View.ClassifyPoint(new Float3(50, 50, 10)));
+        Assert.Equal(1, View.ClassifySphere(new Sphere(new Float3(30, 0, 10), 1)));
+        Assert.Equal(0, View.ClassifySphere(new Sphere(new Float3(10.5f, 0, 10), 2)));
+        Assert.Equal(1, View.ClassifyAABB(AABB.FromCenterAndSize(new Float3(30, 0, 10), Float3.One)));
+    }
 }

@@ -14,6 +14,10 @@ public static class Intersection
 {
     public const float INTERSECTION_EPSILON = 0.00001f;
 
+    // For products of lengths, which are far smaller than the lengths themselves: a triangle with 3 mm sides has twice
+    // its area under INTERSECTION_EPSILON, but is still a triangle.
+    private const float TINY = 1e-20f;
+
     #region --- Ray Intersection Tests ---
 
     /// <summary>
@@ -60,7 +64,8 @@ public static class Intersection
         Float3 pvec = Float3.Cross(rayDir, edge2);
         float det = Float3.Dot(edge1, pvec);
 
-        if (Maths.Abs(det) < INTERSECTION_EPSILON) // Ray is parallel to triangle plane or backface culling if det < Epsilon
+        // Against the lengths that went into it, as a ray along the plane of a slanted triangle rarely comes to exactly zero
+        if (det * det <= 1e-12f * Float3.LengthSquared(rayDir) * Float3.LengthSquared(edge1) * Float3.LengthSquared(edge2))
             return false;
 
         float invDet = 1.0f / det;
@@ -186,7 +191,7 @@ public static class Intersection
             (t1, t0) = (t0, t1);
         }
 
-        return true;
+        return t1 >= 0.0f; // Otherwise the sphere is behind the ray
     }
 
     /// <summary>
@@ -229,7 +234,7 @@ public static class Intersection
         t1 = (-b + sqrtDiscriminant) / (2.0f * a);
 
         if (t0 > t1) { float temp = t0; t0 = t1; t1 = temp; }
-        return true;
+        return t1 >= 0.0f; // Otherwise the cylinder is behind the ray
     }
 
     /// <summary>
@@ -352,7 +357,7 @@ public static class Intersection
         float dot_ab_ab = Float3.LengthSquared(ab);
 
         float t = 0.0f;
-        if (dot_ab_ab > INTERSECTION_EPSILON)
+        if (dot_ab_ab > 0.0f)
             t = dot_ab_ap / dot_ab_ab;
 
         closestPoint = lineA + t * ab;
@@ -385,11 +390,8 @@ public static class Intersection
             return;
         }
 
-        float t = 0.0f;
-        if (dot_ab_ab > INTERSECTION_EPSILON)
-            t = dot_ab_ap / dot_ab_ab;
-
-        closestPoint = segA + t * ab;
+        // Not zero, as it is more than the product above, which is more than zero
+        closestPoint = segA + dot_ab_ap / dot_ab_ab * ab;
     }
 
     /// <summary>
@@ -428,7 +430,7 @@ public static class Intersection
         float vc = d1 * d4 - d3 * d2;
         if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0)
         {
-            float v_param = (Maths.Abs(d1 - d3) < INTERSECTION_EPSILON) ? 0.0f : d1 / (d1 - d3);
+            float v_param = d1 - d3 > 0.0f ? d1 / (d1 - d3) : 0.0f;
             result = v0 + v_param * ab;
             return;
         }
@@ -441,7 +443,7 @@ public static class Intersection
         float vb = d5 * d2 - d1 * d6;
         if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0)
         {
-            float w_param = (Maths.Abs(d2 - d6) < INTERSECTION_EPSILON) ? 0.0f : d2 / (d2 - d6);
+            float w_param = d2 - d6 > 0.0f ? d2 / (d2 - d6) : 0.0f;
             result = v0 + w_param * ac;
             return;
         }
@@ -450,13 +452,13 @@ public static class Intersection
         if (va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0)
         {
             float denom_bc = (d4 - d3) + (d5 - d6);
-            float w_param = (Maths.Abs(denom_bc) < INTERSECTION_EPSILON) ? 0.0f : (d4 - d3) / denom_bc;
+            float w_param = denom_bc > 0.0f ? (d4 - d3) / denom_bc : 0.0f;
             result = v1 + w_param * (v2 - v1);
             return;
         }
 
         float denom_bary = va + vb + vc;
-        if (Maths.Abs(denom_bary) < INTERSECTION_EPSILON) { result = v0; return; }
+        if (denom_bary <= 0.0f) { result = v0; return; }
         float v_bary = vb / denom_bary;
         float w_bary = vc / denom_bary;
         result = v0 + ab * v_bary + ac * w_bary;
@@ -520,14 +522,14 @@ public static class Intersection
         float f = Float3.Dot(d2, r);
 
         // Check if either or both segments are points
-        if (a <= INTERSECTION_EPSILON && e <= INTERSECTION_EPSILON) // Both segments are points
+        if (a <= TINY && e <= TINY) // Both segments are points
         {
             s = t = 0.0f;
             c1 = p1;
             c2 = p2;
             return;
         }
-        if (a <= INTERSECTION_EPSILON) // First segment is a point
+        if (a <= TINY) // First segment is a point
         {
             s = 0.0f;
             t = Maths.Clamp(f / e, 0.0f, 1.0f); // Clamp t to 0..1
@@ -535,7 +537,7 @@ public static class Intersection
         else
         {
             float c_val = Float3.Dot(d1, r);
-            if (e <= INTERSECTION_EPSILON) // Second segment is a point
+            if (e <= TINY) // Second segment is a point
             {
                 t = 0.0f;
                 s = Maths.Clamp(-c_val / a, 0.0f, 1.0f); // Clamp s to 0..1
@@ -545,21 +547,21 @@ public static class Intersection
                 float b = Float3.Dot(d1, d2);
                 float denom = a * e - b * b; // Denominator
 
-                // If segments are parallel, handle specially
-                if (denom <= INTERSECTION_EPSILON)
-                {
-                    s = 0.0f; // Arbitrarily pick s=0
-                    t = (b > e) ? f / b : f / e; // Simplified handling for parallel lines
-                }
-                else
-                {
-                    s = (b * f - c_val * e) / denom;
-                    t = (a * f - b * c_val) / denom;
-                }
+                // The closest point on the first segment to the second one's line. Parallel lines are as close anywhere, so pick s=0
+                s = denom > 1e-6f * a * e ? Maths.Clamp((b * f - c_val * e) / denom, 0.0f, 1.0f) : 0.0f;
 
-                // Clamp parameters to the segment lengths [0,1]
-                s = Maths.Clamp(s, 0.0f, 1.0f);
-                t = Maths.Clamp(t, 0.0f, 1.0f);
+                // The closest point to that on the second one's line. Past an end of the segment, s has to follow to that end
+                t = (b * s + f) / e;
+                if (t < 0.0f)
+                {
+                    t = 0.0f;
+                    s = Maths.Clamp(-c_val / a, 0.0f, 1.0f);
+                }
+                else if (t > 1.0f)
+                {
+                    t = 1.0f;
+                    s = Maths.Clamp((b - c_val) / a, 0.0f, 1.0f);
+                }
             }
         }
 
@@ -615,8 +617,8 @@ public static class Intersection
         // Calculate the denominator
         float denom = (y4 - y3) * (x2 - x1) - (x4 - x3) * (y2 - y1);
 
-        // If denominator is zero, lines are parallel
-        if (Maths.Abs(denom) < INTERSECTION_EPSILON)
+        // It is the sine of the angle between them times both lengths, so near zero against those they are parallel
+        if (denom * denom <= 1e-12f * Float2.LengthSquared(p2 - p1) * Float2.LengthSquared(p4 - p3))
         {
             return false;
         }
@@ -881,7 +883,7 @@ public static class Intersection
 
         float lenSqA = Float3.LengthSquared(normalA);
         float lenSqB = Float3.LengthSquared(normalB);
-        if (lenSqA < Eps * Eps || lenSqB < Eps * Eps)
+        if (lenSqA < TINY || lenSqB < TINY)
             return false;
 
         // Normalize in-place
@@ -909,6 +911,9 @@ public static class Intersection
         if (dB < minA - Eps || dB > maxA + Eps)
             return false;
 
+        // In one plane every cross product of edges is along the normal, so the axes are the ones square to each edge
+        bool coplanar = Float3.LengthSquared(Float3.Cross(normalA, normalB)) < 1e-10f;
+
         // SAT test on edge cross products (no allocations)
         for (int i = 0; i < 3; i++)
         {
@@ -916,11 +921,12 @@ public static class Intersection
 
             for (int j = 0; j < 3; j++)
             {
-                Float3 edgeB = (j == 0 ? b1 - b0 : j == 1 ? b2 - b1 : b0 - b2);
-                Float3 axis = Float3.Cross(edgeA, edgeB);
+                int k = coplanar ? i : j;
+                Float3 edgeB = (k == 0 ? b1 - b0 : k == 1 ? b2 - b1 : b0 - b2);
+                Float3 axis = !coplanar ? Float3.Cross(edgeA, edgeB) : Float3.Cross(normalA, j == 0 ? edgeA : edgeB);
 
                 float axisSqLen = Float3.LengthSquared(axis);
-                if (axisSqLen < Eps * Eps)
+                if (axisSqLen < 1e-12f * Float3.LengthSquared(edgeA) * Float3.LengthSquared(edgeB))
                     continue;
 
                 // Normalize
@@ -1121,22 +1127,18 @@ public static class Intersection
         Float3 edge2 = v2 - v0; // v2 - v0
         Float3 pv = point - v0;
     
-        float d00 = Float3.Dot(edge1, edge1);
-        float d01 = Float3.Dot(edge1, edge2);
-        float d11 = Float3.Dot(edge2, edge2);
-        float d20 = Float3.Dot(pv, edge1);
-        float d21 = Float3.Dot(pv, edge2);
-    
-        float denom = d00 * d11 - d01 * d01;
-        if (Maths.Abs(denom) < INTERSECTION_EPSILON) // Triangle is degenerate
+        // From cross products, as the same from dot products is the difference of nearly equal numbers for a thin triangle
+        Float3 normal = Float3.Cross(edge1, edge2);
+        float denom = Float3.LengthSquared(normal);
+        if (denom <= 1e-12f * Float3.LengthSquared(edge1) * Float3.LengthSquared(edge2)) // Triangle is degenerate
         {
             u = 0.0f; v = 0.0f;
             return;
         }
     
         float invDenom = 1.0f / denom;
-        u = (d11 * d20 - d01 * d21) * invDenom;
-        v = (d00 * d21 - d01 * d20) * invDenom;
+        u = Float3.Dot(Float3.Cross(pv, edge2), normal) * invDenom;
+        v = Float3.Dot(Float3.Cross(edge1, pv), normal) * invDenom;
     }
     
     /// <summary>
@@ -1181,7 +1183,7 @@ public static class Intersection
             normal.Y += (cur.Z - nxt.Z) * (cur.X + nxt.X);
             normal.Z += (cur.X - nxt.X) * (cur.Y + nxt.Y);
         }
-        if (Float3.LengthSquared(normal) < INTERSECTION_EPSILON * INTERSECTION_EPSILON)
+        if (Float3.LengthSquared(normal) < TINY)
             return false;
         normal = Float3.Normalize(normal);
 

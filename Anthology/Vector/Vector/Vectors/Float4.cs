@@ -6,6 +6,9 @@ using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+#if NET8_0_OR_GREATER
+using System.Runtime.Intrinsics;
+#endif
 using System.Runtime.Serialization;
 
 namespace Prowl.Vector;
@@ -71,10 +74,10 @@ public partial struct Float4 : IEquatable<Float4>, IFormattable
 
     #region Constructors
 
-    public Float4(float scalar) : this(scalar, scalar, scalar, scalar) { }
+    public Float4(float scalar) => _v = new Vector4(scalar);
     public Float4(float x, float y, float z, float w) => _v = new Vector4(x, y, z, w);
     private Float4(Vector4 v) => _v = v;
-    public Float4(Float4 v) : this(v.X, v.Y, v.Z, v.W) { }
+    public Float4(Float4 v) => _v = v._v;
     public Float4(float[] array)
     {
         ArgumentNullException.ThrowIfNull(array);
@@ -85,11 +88,11 @@ public partial struct Float4 : IEquatable<Float4>, IFormattable
         W = array[3];
     }
 
-    public Float4(Float2 xy, float z, float w) : this(xy.X, xy.Y, z, w) { }
+    public Float4(Float2 xy, float z, float w) => _v = new Vector4(xy, z, w);
     public Float4(float x, Float2 yz, float w) : this(x, yz.X, yz.Y, w) { }
     public Float4(float x, float y, Float2 zw) : this(x, y, zw.X, zw.Y) { }
-    public Float4(Float2 xy, Float2 zw) : this(xy.X, xy.Y, zw.X, zw.Y) { }
-    public Float4(Float3 xyz, float w) : this(xyz.X, xyz.Y, xyz.Z, w) { }
+    public Float4(Float2 xy, Float2 zw) => _v = new Vector4(xy, zw.X, zw.Y);
+    public Float4(Float3 xyz, float w) => _v = new Vector4(xyz, w);
     public Float4(float x, Float3 yzw) : this(x, yzw.X, yzw.Y, yzw.Z) { }
 
     public Float4(Double4 v) : this((float)v.X, (float)v.Y, (float)v.Z, (float)v.W) { }
@@ -242,23 +245,23 @@ public partial struct Float4 : IEquatable<Float4>, IFormattable
         // Calculate the cosine of the angle between them
         float dot = Dot(normalizedA, normalizedB);
 
-        // If the dot product is negative, slerp won't take the shorter path.
-        // So negate one vector to get the shorter path.
-        if (dot < 0f)
-        {
-            normalizedB = -normalizedB;
-            dot = -dot;
-        }
-
         // If the vectors are close to identical, just use linear interpolation
         if (dot > 1f - 1e-6f)
         {
             result = normalizedA + t * (normalizedB - normalizedA);
-            return Normalize(result) * Maths.Lerp(Length(a), Length(b), t);
+            return Normalize(result) * Maths.LerpUnclamped(Length(a), Length(b), t);
+        }
+
+        // Opposite vectors have no shortest way round, so turn through any direction at right angles
+        if (dot < 1e-6f - 1f)
+        {
+            Float4 side = new Float4(-normalizedA.Y, normalizedA.X, -normalizedA.W, normalizedA.Z);
+            result = MathF.Cos(t * MathF.PI) * normalizedA + MathF.Sin(t * MathF.PI) * side;
+            return result * Maths.LerpUnclamped(Length(a), Length(b), t);
         }
 
         // Calculate angle and sin
-        float angle = MathF.Acos(Maths.Abs(dot));
+        float angle = MathF.Acos(dot);
         float sinAngle = MathF.Sin(angle);
 
         // Calculate the scale factors
@@ -267,7 +270,7 @@ public partial struct Float4 : IEquatable<Float4>, IFormattable
 
         // Interpolate
         result = scale1 * normalizedA + scale2 * normalizedB;
-        return result * Maths.Lerp(Length(a), Length(b), t);
+        return result * Maths.LerpUnclamped(Length(a), Length(b), t);
     }
 
     /// <summary>Moves a vector current towards target.</summary>
@@ -319,11 +322,15 @@ public partial struct Float4 : IEquatable<Float4>, IFormattable
 
     public static explicit operator Float4(Float2 value) => new Float4(value.X, value.Y, 0f, 0f);
 
-    public static explicit operator Float4(Float3 value) => new Float4(value.X, value.Y, value.Z, 0f);
+    public static explicit operator Float4(Float3 value) => new Float4(value, 0f);
 
     public static explicit operator Float2(Float4 value) => new Float2(value.X, value.Y);
 
+#if NET8_0_OR_GREATER
+    public static explicit operator Float3(Float4 value) => value._v.AsVector128().AsVector3();
+#else
     public static explicit operator Float3(Float4 value) => new Float3(value.X, value.Y, value.Z);
+#endif
 
 
     public static explicit operator Float4(Double4 v) => new Float4(v);
@@ -338,7 +345,7 @@ public partial struct Float4 : IEquatable<Float4>, IFormattable
     public static bool operator ==(Float4 left, Float4 right) => left.Equals(right);
     public static bool operator !=(Float4 left, Float4 right) => !left.Equals(right);
     public override bool Equals(object? obj) => obj is Float4 && Equals((Float4)obj);
-    public bool Equals(Float4 other) => X == other.X && Y == other.Y && Z == other.Z && W == other.W;
+    public bool Equals(Float4 other) => _v == other._v;
     public override int GetHashCode() => X.GetHashCode() ^ (Y.GetHashCode() << 2) ^ (Z.GetHashCode() >> 2) ^ (W.GetHashCode() >> 1);
 
     #endregion

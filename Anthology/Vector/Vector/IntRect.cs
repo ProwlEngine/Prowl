@@ -57,8 +57,9 @@ public struct IntRect : IEquatable<IntRect>, IFormattable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static IntRect FromCenterAndSize(Int2 center, Int2 size)
     {
-        Int2 halfSize = size / 2;
-        return new IntRect(center - halfSize, center + halfSize);
+        // Measured from one corner, as half an odd size loses the remainder on both sides
+        Int2 min = center - size / 2;
+        return new IntRect(min, min + size);
     }
 
     /// <summary>
@@ -142,8 +143,8 @@ public struct IntRect : IEquatable<IntRect>, IFormattable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Contains(Int2 point)
     {
-        return point.X >= Min.X - 1 && point.X <= Max.X + 1 &&
-               point.Y >= Min.Y - 1 && point.Y <= Max.Y + 1;
+        return point.X >= Min.X && point.X <= Max.X &&
+               point.Y >= Min.Y && point.Y <= Max.Y;
     }
 
     /// <summary>
@@ -154,8 +155,8 @@ public struct IntRect : IEquatable<IntRect>, IFormattable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Contains(IntRect other)
     {
-        return other.Min.X >= Min.X - 1 && other.Max.X <= Max.X + 1 &&
-               other.Min.Y >= Min.Y - 1 && other.Max.Y <= Max.Y + 1;
+        return other.Min.X >= Min.X && other.Max.X <= Max.X &&
+               other.Min.Y >= Min.Y && other.Max.Y <= Max.Y;
     }
 
     /// <summary>

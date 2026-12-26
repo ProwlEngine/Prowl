@@ -192,4 +192,21 @@ public class DynamicBvhTests
         Assert.True(hit);
         TestUtil.AssertClose(new Float3(5, 0, 0), hitItem.center);
     }
+
+    [Fact]
+    public void ItemsAndQueriesByProxy()
+    {
+        var bvh = new DynamicBvh<string>(0.5f);
+        Assert.Equal(new AABB(), bvh.Bounds);
+        int a = bvh.Add("a", BoxAt(Float3.Zero, 1)), b = bvh.Add("b", BoxAt(new Float3(10, 0, 0), 1));
+
+        Assert.Equal(("a", "b"), (bvh.GetItem(a), bvh.GetItem(b)));
+        Assert.Equal(BoxAt(Float3.Zero, 1.5f), bvh.GetFatBounds(a));
+        Assert.Equal(new AABB(-1.5f, -1.5f, -1.5f, 11.5f, 1.5f, 1.5f), bvh.Bounds);
+
+        var found = new List<string>();
+        bvh.QueryPoint(new Float3(10, 0.5f, 0), found);
+        bvh.QueryAABB(BoxAt(Float3.Zero, 2), found.Add);
+        Assert.Equal(["b", "a"], found);
+    }
 }

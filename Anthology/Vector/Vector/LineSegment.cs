@@ -101,7 +101,7 @@ public struct LineSegment : IEquatable<LineSegment>, IFormattable, IBoundingShap
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Float3 GetPoint(float t)
     {
-        return Maths.Lerp(Start, End, t);
+        return Maths.LerpUnclamped(Start, End, t);
     }
 
     /// <summary>
@@ -138,7 +138,7 @@ public struct LineSegment : IEquatable<LineSegment>, IFormattable, IBoundingShap
         Float3 direction = Direction;
         float lengthSq = Float3.LengthSquared(direction);
         
-        if (lengthSq < float.Epsilon * float.Epsilon)
+        if (lengthSq <= float.Epsilon)
             return 0.0f; // Degenerate segment
         
         float t = Float3.Dot(point - Start, direction) / lengthSq;
@@ -313,7 +313,7 @@ public struct LineSegment : IEquatable<LineSegment>, IFormattable, IBoundingShap
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool IsDegenerate()
     {
-        return LengthSquared < float.Epsilon * float.Epsilon;
+        return LengthSquared <= float.Epsilon;
     }
 
     /// <summary>

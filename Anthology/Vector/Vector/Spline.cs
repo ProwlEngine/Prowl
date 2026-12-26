@@ -26,10 +26,10 @@ public struct Spline : IEquatable<Spline>, IFormattable
         /// <summary>The forward direction (tangent to the spline).</summary>
         public Float3 Forward;
         
-        /// <summary>The up direction (binormal or twist-controlled up vector).</summary>
+        /// <summary>The up direction (the curve's normal, or a twist-controlled up vector).</summary>
         public Float3 Up;
         
-        /// <summary>The right direction (cross product of forward and up).</summary>
+        /// <summary>The right direction (cross product of up and forward).</summary>
         public Float3 Right;
         
         /// <summary>The curvature at this point.</summary>
@@ -91,7 +91,7 @@ public struct Spline : IEquatable<Spline>, IFormattable
     /// <summary>Whether the spline is closed (forms a loop).</summary>
     public bool IsClosed;
 
-    /// <summary>Tension parameter for cardinal splines (0 = Catmull-Rom).</summary>
+    /// <summary>Tension parameter for cardinal splines (0 = Catmull-Rom, 1 = straight between the points).</summary>
     public float Tension;
 
     /// <summary>Custom up vectors for UpVectorMethod.Custom.</summary>
@@ -168,6 +168,7 @@ public struct Spline : IEquatable<Spline>, IFormattable
             return Type switch
             {
                 SplineType.Bezier => (ControlPoints.Length - 1) / 3,
+                SplineType.BSpline when !IsClosed && ControlPoints.Length >= 4 => ControlPoints.Length - 3,
                 _ => IsClosed ? ControlPoints.Length : ControlPoints.Length - 1
             };
         }
@@ -241,120 +242,45 @@ public struct Spline : IEquatable<Spline>, IFormattable
         // Get position and first derivative (tangent)
         Float3 position = Evaluate(t);
         Float3 firstDerivative = EvaluateDerivative(t);
-        
-        // Normalize the forward direction
-        Float3 forward = Float3.Normalize(firstDerivative);
-        
-        // Handle degenerate case
-        if (Float3.LengthSquared(forward) < float.Epsilon * float.Epsilon)
-        {
-            forward = Float3.UnitZ;
-        }
 
-        Float3 up, right;
+        Float3 forward = Float3.NormalizeSafe(firstDerivative, Float3.UnitZ);
+        Float3 up;
         float curvature = 0.0f;
         float torsion = 0.0f;
 
         switch (upMethod)
         {
-            case UpVectorMethod.FixedWorldUp:
-                {
-                    Float3 worldUp = WorldUpVector.Equals(Float3.Zero) ? Float3.UnitY : Float3.Normalize(WorldUpVector);
-                    right = Float3.Normalize(Float3.Cross(forward, worldUp));
-                    
-                    // Handle case where forward is parallel to world up
-                    if (Float3.LengthSquared(right) < float.Epsilon * float.Epsilon)
-                    {
-                        // Choose an arbitrary perpendicular vector
-                        Float3 arbitrary = Maths.Abs(forward.X) < (float)0.9 ? Float3.UnitX : Float3.UnitZ;
-                        right = Float3.Normalize(Float3.Cross(forward, arbitrary));
-                    }
-                    
-                    up = Float3.Cross(right, forward);
-                }
-                break;
-
             case UpVectorMethod.FrenetFrame:
                 {
-                    // Calculate second derivative for curvature
-                    Float3 secondDerivative = EvaluateSecondDerivative(t);
-                    Float3 normal = secondDerivative - Float3.Dot(secondDerivative, forward) * forward;
-                    
-                    float normalLength = Float3.Length(normal);
-                    if (normalLength > float.Epsilon)
+                    EvaluateHigherDerivatives(t, out Float3 secondDerivative, out Float3 thirdDerivative);
+                    float speedSquared = Float3.LengthSquared(firstDerivative);
+                    Float3 crossFirstSecond = Float3.Cross(firstDerivative, secondDerivative);
+                    float crossSquared = Float3.LengthSquared(crossFirstSecond);
+
+                    // Without curvature there is no normal, so that falls back to the world up
+                    if (crossSquared > 1e-10f * speedSquared * Float3.LengthSquared(secondDerivative))
                     {
-                        up = normal / normalLength;
-                        curvature = normalLength / Maths.Max(Float3.LengthSquared(firstDerivative), float.Epsilon);
+                        up = PerpendicularUp(forward, secondDerivative);
+                        curvature = Maths.Sqrt(crossSquared) / (speedSquared * Maths.Sqrt(speedSquared));
+                        torsion = Float3.Dot(crossFirstSecond, thirdDerivative) / crossSquared;
                     }
                     else
                     {
-                        // Fallback to world up when curvature is zero
-                        Float3 worldUp = Float3.UnitY;
-                        up = worldUp - Float3.Dot(worldUp, forward) * forward;
-                        if (Float3.LengthSquared(up) < float.Epsilon * float.Epsilon)
-                        {
-                            Float3 arbitrary = Maths.Abs(forward.X) < (float)0.9 ? Float3.UnitX : Float3.UnitZ;
-                            up = Float3.Normalize(Float3.Cross(Float3.Cross(forward, arbitrary), forward));
-                        }
-                        else
-                        {
-                            up = Float3.Normalize(up);
-                        }
-                    }
-                    
-                    right = Float3.Cross(forward, up);
-                    
-                    // Calculate torsion if we have enough derivatives
-                    Float3 thirdDerivative = EvaluateThirdDerivative(t);
-                    Float3 crossFirstSecond = Float3.Cross(firstDerivative, secondDerivative);
-                    float crossLength = Float3.Length(crossFirstSecond);
-                    if (crossLength > float.Epsilon)
-                    {
-                        torsion = Float3.Dot(crossFirstSecond, thirdDerivative) / (crossLength * crossLength);
+                        up = PerpendicularUp(forward, Float3.UnitY);
                     }
                 }
                 break;
 
             case UpVectorMethod.Custom:
-                {
-                    if (CustomUpVectors != null && CustomUpVectors.Length > 0)
-                    {
-                        Float3 customUp = InterpolateCustomUpVector(t);
-                        // Project custom up vector onto plane perpendicular to forward
-                        up = customUp - Float3.Dot(customUp, forward) * forward;
-                        if (Float3.LengthSquared(up) < float.Epsilon * float.Epsilon)
-                        {
-                            // Fallback if custom up is parallel to forward
-                            Float3 arbitrary = Maths.Abs(forward.X) < (float)0.9 ? Float3.UnitX : Float3.UnitZ;
-                            up = Float3.Normalize(Float3.Cross(Float3.Cross(forward, arbitrary), forward));
-                        }
-                        else
-                        {
-                            up = Float3.Normalize(up);
-                        }
-                        right = Float3.Cross(forward, up);
-                    }
-                    else
-                    {
-                        // Fallback to fixed world up
-                        Float3 worldUp = Float3.UnitY;
-                        right = Float3.Normalize(Float3.Cross(forward, worldUp));
-                        if (Float3.LengthSquared(right) < float.Epsilon * float.Epsilon)
-                        {
-                            Float3 arbitrary = Maths.Abs(forward.X) < (float)0.9 ? Float3.UnitX : Float3.UnitZ;
-                            right = Float3.Normalize(Float3.Cross(forward, arbitrary));
-                        }
-                        up = Float3.Cross(right, forward);
-                    }
-                }
+                up = PerpendicularUp(forward, InterpolateCustomUpVector(t));
                 break;
 
             default:
-                up = Float3.UnitY;
-                right = Float3.UnitX;
+                up = PerpendicularUp(forward, WorldUpVector.Equals(Float3.Zero) ? Float3.UnitY : WorldUpVector);
                 break;
         }
 
+        Float3 right = Float3.Cross(up, forward);
         return new SplineFrame(position, forward, up, right, curvature, torsion);
     }
 
@@ -406,30 +332,97 @@ public struct Spline : IEquatable<Spline>, IFormattable
 
     #region Private Frame Calculation Methods
 
-    private Float3 EvaluateSecondDerivative(float t)
+    /// <summary>The part of a vector square to the way forward, or any direction that is when they are parallel.</summary>
+    private static Float3 PerpendicularUp(Float3 forward, Float3 up)
     {
-        // Numerical approximation of second derivative
-        const float H = float.Epsilon * 1000; // Small step
-        float t1 = Maths.Max(t - H, 0.0f);
-        float t2 = Maths.Min(t + H, 1.0f);
-        
-        Float3 d1 = EvaluateDerivative(t1);
-        Float3 d2 = EvaluateDerivative(t2);
-        
-        return (d2 - d1) / (t2 - t1);
+        Float3 perpendicular = up - Float3.Dot(up, forward) * forward;
+        if (Float3.LengthSquared(perpendicular) <= 1e-10f * Float3.LengthSquared(up))
+        {
+            Float3 arbitrary = Maths.Abs(forward.X) < 0.9f ? Float3.UnitX : Float3.UnitZ;
+            perpendicular = arbitrary - Float3.Dot(arbitrary, forward) * forward;
+        }
+
+        return Float3.Normalize(perpendicular);
     }
 
-    private Float3 EvaluateThirdDerivative(float t)
+    private void EvaluateHigherDerivatives(float t, out Float3 second, out Float3 third)
     {
-        // Numerical approximation of third derivative
-        const float H = float.Epsilon * 1000;
-        float t1 = Maths.Max(t - H, 0.0f);
-        float t2 = Maths.Min(t + H, 1.0f);
-        
-        Float3 d1 = EvaluateSecondDerivative(t1);
-        Float3 d2 = EvaluateSecondDerivative(t2);
-        
-        return (d2 - d1) / (t2 - t1);
+        int segmentCount = SegmentCount;
+        if (segmentCount == 0)
+        {
+            second = third = Float3.Zero;
+            return;
+        }
+
+        int segment = GetSegment(t, segmentCount, out float localT);
+        GetCoefficients(segment, out _, out _, out Float3 c, out Float3 d);
+        second = (2.0f * c + 6.0f * localT * d) * (segmentCount * segmentCount);
+        third = 6.0f * d * ((float)segmentCount * segmentCount * segmentCount);
+    }
+
+    /// <summary>The segment that a parameter falls in, and how far along it.</summary>
+    private static int GetSegment(float t, int segmentCount, out float localT)
+    {
+        float scaledT = t * segmentCount;
+        int segment = Maths.Min((int)Maths.Floor(scaledT), segmentCount - 1);
+        localT = scaledT - segment;
+        return segment;
+    }
+
+    /// <summary>A segment as a + b*t + c*t² + d*t³, with t from 0 to 1 along it.</summary>
+    private void GetCoefficients(int segment, out Float3 a, out Float3 b, out Float3 c, out Float3 d)
+    {
+        Float3 p0, p1, p2, p3;
+        switch (Type)
+        {
+            case SplineType.CatmullRom:
+                {
+                    GetCatmullRomPoints(segment, out p0, out p1, out p2, out p3);
+                    Float3 t0 = (p2 - p0) * ((1.0f - Tension) / 2.0f), t1 = (p3 - p1) * ((1.0f - Tension) / 2.0f);
+                    a = p1;
+                    b = t0;
+                    c = 3.0f * (p2 - p1) - 2.0f * t0 - t1;
+                    d = 2.0f * (p1 - p2) + t0 + t1;
+                    return;
+                }
+
+            case SplineType.Bezier:
+                p0 = ControlPoints[segment * 3];
+                p1 = ControlPoints[segment * 3 + 1];
+                p2 = ControlPoints[segment * 3 + 2];
+                p3 = ControlPoints[segment * 3 + 3];
+                a = p0;
+                b = 3.0f * (p1 - p0);
+                c = 3.0f * (p0 - 2.0f * p1 + p2);
+                d = p3 - p0 + 3.0f * (p1 - p2);
+                return;
+
+            case SplineType.BSpline when ControlPoints.Length >= 4:
+                GetBSplinePoints(segment, out p0, out p1, out p2, out p3);
+                a = (p0 + 4.0f * p1 + p2) / 6.0f;
+                b = (p2 - p0) / 2.0f;
+                c = (p0 - 2.0f * p1 + p2) / 2.0f;
+                d = (p3 - p0 + 3.0f * (p1 - p2)) / 6.0f;
+                return;
+
+            case SplineType.Hermite when Tangents != null:
+                {
+                    int next = (segment + 1) % ControlPoints.Length;
+                    p0 = ControlPoints[segment];
+                    p1 = ControlPoints[next];
+                    a = p0;
+                    b = Tangents[segment];
+                    c = 3.0f * (p1 - p0) - 2.0f * Tangents[segment] - Tangents[next];
+                    d = 2.0f * (p0 - p1) + Tangents[segment] + Tangents[next];
+                    return;
+                }
+
+            default:
+                a = ControlPoints[segment];
+                b = ControlPoints[(segment + 1) % ControlPoints.Length] - a;
+                c = d = Float3.Zero;
+                return;
+        }
     }
 
     private Float3 InterpolateCustomUpVector(float t)
@@ -440,39 +433,10 @@ public struct Spline : IEquatable<Spline>, IFormattable
         if (CustomUpVectors.Length == 1)
             return CustomUpVectors[0];
 
-        // Interpolate between custom up vectors based on control point positions
-        float scaledT = t * (CustomUpVectors.Length - 1);
-        int index = (int)Maths.Floor(scaledT);
-        float localT = scaledT - index;
-
-        if (index >= CustomUpVectors.Length - 1)
-            return CustomUpVectors[CustomUpVectors.Length - 1];
-
-        // Use spherical linear interpolation for smooth rotation
-        return Slerp(CustomUpVectors[index], CustomUpVectors[index + 1], localT);
-    }
-
-    private static Float3 Slerp(Float3 a, Float3 b, float t)
-    {
-        // Spherical linear interpolation
-        float dot = Maths.Clamp(Float3.Dot(a, b), -1.0f, 1.0f);
-        
-        if (Maths.Abs(dot) > (float)0.9995)
-        {
-            // Vectors are nearly parallel, use linear interpolation
-            return Float3.Normalize(Maths.Lerp(a, b, t));
-        }
-        
-        float theta = Maths.Acos(Maths.Abs(dot));
-        float sinTheta = Maths.Sin(theta);
-        
-        float wa = Maths.Sin((1.0f - t) * theta) / sinTheta;
-        float wb = Maths.Sin(t * theta) / sinTheta;
-        
-        if (dot < 0.0)
-            wb = -wb;
-            
-        return Float3.Normalize(a * wa + b * wb);
+        // Interpolate between custom up vectors based on control point positions, going back to the first in a loop.
+        // A Bezier ends on its last point even when marked as closed.
+        int index = GetSegment(t, IsClosed && Type != SplineType.Bezier ? CustomUpVectors.Length : CustomUpVectors.Length - 1, out float localT);
+        return Float3.Slerp(CustomUpVectors[index], CustomUpVectors[(index + 1) % CustomUpVectors.Length], localT);
     }
 
     #endregion
@@ -590,7 +554,8 @@ public struct Spline : IEquatable<Spline>, IFormattable
             previousPoint = currentPoint;
         }
 
-        return length;
+        // The rest of the way from the last whole step
+        return length + Float3.Length(Evaluate(t) - previousPoint);
     }
 
     /// <summary>
@@ -663,29 +628,30 @@ public struct Spline : IEquatable<Spline>, IFormattable
             }
         }
 
-        // Refine with Newton-Raphson if we have derivatives
-        if (Type != SplineType.Linear)
+        // Refine with Newton-Raphson, taking shorter steps when one overshoots
+        float stepScale = 1.0f;
+        for (int iteration = 0; iteration < 10; iteration++)
         {
-            for (int iteration = 0; iteration < 10; iteration++)
+            Float3 derivative = EvaluateDerivative(closestT);
+            float denominator = Float3.Dot(derivative, derivative);
+            if (denominator < float.Epsilon)
+                break;
+
+            float newT = Maths.Clamp(closestT - stepScale * Float3.Dot(closestPoint - point, derivative) / denominator, 0.0f, 1.0f);
+            if (newT == closestT)
+                break;
+
+            Float3 newPoint = Evaluate(newT);
+            float distance = Float3.LengthSquared(point - newPoint);
+            if (distance < minDistance)
             {
-                Float3 splinePoint = Evaluate(closestT);
-                Float3 derivative = EvaluateDerivative(closestT);
-                
-                Float3 diff = splinePoint - point;
-                float numerator = Float3.Dot(diff, derivative);
-                float denominator = Float3.Dot(derivative, derivative);
-
-                if (Maths.Abs(denominator) < float.Epsilon)
-                    break;
-
-                float newT = closestT - numerator / denominator;
-                newT = Maths.Clamp(newT, 0.0f, 1.0f);
-
-                if (Maths.Abs(newT - closestT) < float.Epsilon)
-                    break;
-
+                minDistance = distance;
                 closestT = newT;
-                closestPoint = Evaluate(closestT);
+                closestPoint = newPoint;
+            }
+            else
+            {
+                stepScale /= 2.0f;
             }
         }
 
@@ -698,20 +664,8 @@ public struct Spline : IEquatable<Spline>, IFormattable
     {
         if (ControlPoints.Length == 1) return ControlPoints[0];
 
-        float scaledT = t * (ControlPoints.Length - 1);
-        int index = (int)Maths.Floor(scaledT);
-        float localT = scaledT - index;
-
-        if (index >= ControlPoints.Length - 1)
-        {
-            return IsClosed ? 
-                Maths.Lerp(ControlPoints[ControlPoints.Length - 1], ControlPoints[0], localT) :
-                ControlPoints[ControlPoints.Length - 1];
-        }
-
-        Float3 p0 = ControlPoints[index];
-        Float3 p1 = ControlPoints[index + 1];
-        return Maths.Lerp(p0, p1, localT);
+        int index = GetSegment(t, IsClosed ? ControlPoints.Length : ControlPoints.Length - 1, out float localT);
+        return Maths.Lerp(ControlPoints[index], ControlPoints[(index + 1) % ControlPoints.Length], localT);
     }
 
     private Float3 EvaluateCatmullRom(float t)
@@ -734,10 +688,12 @@ public struct Spline : IEquatable<Spline>, IFormattable
         float t2 = localT * localT;
         float t3 = t2 * localT;
 
-        float b0 = -Tension * t3 + 2.0f * Tension * t2 - Tension * localT;
-        float b1 = (2.0f - Tension) * t3 + (Tension - 3f) * t2 + 1.0f;
-        float b2 = (Tension - 2.0f) * t3 + (3f - 2.0f * Tension) * t2 + Tension * localT;
-        float b3 = Tension * t3 - Tension * t2;
+        // How much of the slope between the neighbours of a point it has
+        float k = (1.0f - Tension) / 2.0f;
+        float b0 = -k * t3 + 2.0f * k * t2 - k * localT;
+        float b1 = (2.0f - k) * t3 + (k - 3f) * t2 + 1.0f;
+        float b2 = (k - 2.0f) * t3 + (3f - 2.0f * k) * t2 + k * localT;
+        float b3 = k * t3 - k * t2;
 
         return p0 * b0 + p1 * b1 + p2 * b2 + p3 * b3;
     }
@@ -842,17 +798,9 @@ public struct Spline : IEquatable<Spline>, IFormattable
     {
         if (ControlPoints.Length < 2) return Float3.Zero;
 
-        float scaledT = t * (ControlPoints.Length - 1);
-        int index = (int)Maths.Floor(scaledT);
-
-        if (index >= ControlPoints.Length - 1)
-        {
-            return IsClosed ?
-                (ControlPoints[0] - ControlPoints[ControlPoints.Length - 1]) * (ControlPoints.Length - 1) :
-                Float3.Zero;
-        }
-
-        return (ControlPoints[index + 1] - ControlPoints[index]) * (ControlPoints.Length - 1);
+        int segmentCount = IsClosed ? ControlPoints.Length : ControlPoints.Length - 1;
+        int index = GetSegment(t, segmentCount, out _);
+        return (ControlPoints[(index + 1) % ControlPoints.Length] - ControlPoints[index]) * segmentCount;
     }
 
     private Float3 EvaluateCatmullRomDerivative(float t)
@@ -872,10 +820,12 @@ public struct Spline : IEquatable<Spline>, IFormattable
 
         float t2 = localT * localT;
 
-        float db0 = -3f * Tension * t2 + 4 * Tension * localT - Tension;
-        float db1 = 3f * (2.0f - Tension) * t2 + 2.0f * (Tension - 3f) * localT;
-        float db2 = 3f * (Tension - 2.0f) * t2 + 2.0f * (3f - 2.0f * Tension) * localT + Tension;
-        float db3 = 3f * Tension * t2 - 2.0f * Tension * localT;
+        // How much of the slope between the neighbours of a point it has
+        float k = (1.0f - Tension) / 2.0f;
+        float db0 = -3f * k * t2 + 4 * k * localT - k;
+        float db1 = 3f * (2.0f - k) * t2 + 2.0f * (k - 3f) * localT;
+        float db2 = 3f * (k - 2.0f) * t2 + 2.0f * (3f - 2.0f * k) * localT + k;
+        float db3 = 3f * k * t2 - 2.0f * k * localT;
 
         return (p0 * db0 + p1 * db1 + p2 * db2 + p3 * db3) * segmentCount;
     }
@@ -933,7 +883,7 @@ public struct Spline : IEquatable<Spline>, IFormattable
 
         float t2 = localT * localT;
 
-        float db0 = -t2 / 2.0f;
+        float db0 = -(1.0f - localT) * (1.0f - localT) / 2.0f;
         float db1 = (3f * t2 - 4f * localT) / 2.0f;
         float db2 = (-3f * t2 + 2.0f * localT + 1.0f) / 2.0f;
         float db3 = t2 / 2.0f;
@@ -1142,7 +1092,7 @@ public struct Spline : IEquatable<Spline>, IFormattable
    public Float3 GetTangent(int index)
    {
        if (Type != SplineType.Hermite || Tangents == null)
-           return EvaluateDerivative(index / (float)(ControlPointCount - 1));
+           return EvaluateDerivative(index / (float)(IsClosed && Type != SplineType.Bezier ? ControlPointCount : ControlPointCount - 1));
 
        if (index < 0 || index >= Tangents.Length)
            throw new ArgumentOutOfRangeException(nameof(index));
@@ -1168,6 +1118,8 @@ public struct Spline : IEquatable<Spline>, IFormattable
                Tangents[i] = -Tangents[i];
            }
        }
+
+       if (CustomUpVectors != null) Array.Reverse(CustomUpVectors);
    }
 
    /// <summary>
@@ -1176,47 +1128,81 @@ public struct Spline : IEquatable<Spline>, IFormattable
    /// <returns>A new spline with reversed direction.</returns>
    public Spline Reversed()
    {
-        Spline copy = this;
+       Spline copy = this;
+       copy.ControlPoints = (Float3[])ControlPoints?.Clone()!;
+       copy.Tangents = (Float3[]?)Tangents?.Clone();
+       copy.CustomUpVectors = (Float3[]?)CustomUpVectors?.Clone();
        copy.Reverse();
        return copy;
    }
 
    /// <summary>
-   /// Subdivides the spline by inserting new control points.
+   /// Subdivides the spline by inserting new control points. The curve stays the same, apart from a Catmull-Rom's which
+   /// only goes through the same points.
    /// </summary>
    /// <param name="subdivisionsPerSegment">Number of subdivisions per segment.</param>
    public void Subdivide(int subdivisionsPerSegment = 1)
    {
        if (ControlPoints == null || subdivisionsPerSegment < 1) return;
 
+       int segmentCount = SegmentCount;
+       if (segmentCount == 0) return;
+
+       SplineType type = Type == SplineType.BSpline && ControlPoints.Length < 4 ? SplineType.Linear : Type;
+       int pieces = subdivisionsPerSegment + 1;
+       float step = 1.0f / pieces;
        var newPoints = new List<Float3>();
-       int segmentCount = IsClosed ? ControlPoints.Length : ControlPoints.Length - 1;
+       List<Float3>? newTangents = type == SplineType.Hermite && Tangents != null ? new List<Float3>() : null;
 
        for (int segment = 0; segment < segmentCount; segment++)
        {
-           float segmentStart = segment / (float)segmentCount;
-           float segmentEnd = (segment + 1) / (float)segmentCount;
-
-           newPoints.Add(ControlPoints[segment]);
-
-           for (int sub = 1; sub <= subdivisionsPerSegment; sub++)
+           GetCoefficients(segment, out Float3 a, out Float3 b, out Float3 c, out Float3 d);
+           for (int piece = 0; piece < pieces; piece++)
            {
-               float t = segmentStart + (segmentEnd - segmentStart) * (sub / (float)(subdivisionsPerSegment + 1));
-               newPoints.Add(Evaluate(t));
+               // The coefficients of this piece, with its own t from 0 to 1
+               float s = piece * step;
+               Float3 pa = a + s * (b + s * (c + s * d));
+               Float3 pb = (b + s * (2.0f * c + 3.0f * s * d)) * step;
+               Float3 pc = (c + 3.0f * s * d) * (step * step);
+               Float3 pd = d * (step * step * step);
+               bool last = !IsClosed && segment == segmentCount - 1 && piece == pieces - 1;
+
+               switch (type)
+               {
+                   case SplineType.Bezier:
+                       newPoints.Add(pa);
+                       newPoints.Add(pa + pb / 3.0f);
+                       newPoints.Add(pa + (2.0f * pb + pc) / 3.0f);
+                       break;
+
+                   case SplineType.BSpline:
+                       newPoints.Add(pa - pb + 2.0f * pc / 3.0f);
+                       if (last)
+                       {
+                           newPoints.Add(pa - pc / 3.0f);
+                           newPoints.Add(pa + pb + 2.0f * pc / 3.0f);
+                           newPoints.Add(pa + 2.0f * pb + 11.0f * pc / 3.0f + 6.0f * pd);
+                       }
+
+                       break;
+
+                   default:
+                       newPoints.Add(pa);
+                       newTangents?.Add(pb);
+                       if (last) newTangents?.Add(pb + 2.0f * pc + 3.0f * pd);
+                       break;
+               }
            }
        }
 
-       if (!IsClosed)
-       {
+       // The others end on their last point, as a Bezier does even when marked as closed
+       if (type == SplineType.Bezier)
+           newPoints.Add(ControlPoints[segmentCount * 3]);
+       else if (type != SplineType.BSpline && !IsClosed)
            newPoints.Add(ControlPoints[ControlPoints.Length - 1]);
-       }
 
        ControlPoints = newPoints.ToArray();
-
-       if (Type == SplineType.Hermite)
-       {
-           GenerateDefaultTangents();
-       }
+       if (newTangents != null) Tangents = newTangents.ToArray();
    }
 
    /// <summary>

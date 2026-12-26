@@ -70,7 +70,7 @@ public struct Sphere : IEquatable<Sphere>, IFormattable, IBoundingShape
     public float Volume
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => (4 / 3) * (float)Maths.PI * Radius * Radius * Radius;
+        get => (4.0f / 3.0f) * (float)Maths.PI * Radius * Radius * Radius;
     }
 
     /// <summary>
@@ -289,39 +289,50 @@ public struct Sphere : IEquatable<Sphere>, IFormattable, IBoundingShape
     }
 
     /// <summary>
-    /// Creates the smallest sphere that contains all the given points.
+    /// Creates a small sphere that contains all the given points, to within rounding. Its radius is typically about 5%
+    /// larger than the smallest possible, and can be 20% larger. Finding the smallest takes far longer.
     /// </summary>
     /// <param name="points">The points to encapsulate.</param>
-    /// <returns>The smallest encapsulating sphere.</returns>
+    /// <returns>An encapsulating sphere.</returns>
     public static Sphere FromPoints(Float3[] points)
     {
         if (points == null || points.Length == 0)
             return new Sphere(Float3.Zero, 0.0f);
-        
-        if (points.Length == 1)
-            return new Sphere(points[0], 0.0f);
-        
-        if (points.Length == 2)
-            return FromDiameter(points[0], points[1]);
-        
-        // For simplicity, use centroid and max distance approach
-        // A more sophisticated implementation would use Welzl's algorithm
-        Float3 centroid = Float3.Zero;
-        for (int i = 0; i < points.Length; i++)
+
+        // Ritter's algorithm: start from two points far apart, then grow just enough to take in each one left outside
+        Float3 a = FarthestFrom(points[0], points);
+        Sphere sphere = FromDiameter(a, FarthestFrom(a, points));
+        float radiusSq = sphere.Radius * sphere.Radius;
+        foreach (Float3 point in points)
         {
-            centroid += points[i];
+            Float3 offset = point - sphere.Center;
+            float distanceSq = Float3.LengthSquared(offset);
+            if (distanceSq <= radiusSq) continue;
+
+            // The far side stays where it is, so everything inside already is kept
+            float distance = Maths.Sqrt(distanceSq);
+            float radius = (sphere.Radius + distance) / 2.0f;
+            sphere.Center += offset * ((distance - radius) / distance);
+            sphere.Radius = radius;
+            radiusSq = radius * radius;
         }
-        centroid /= points.Length;
-        
-        float maxDistSq = 0.0f;
-        for (int i = 0; i < points.Length; i++)
+
+        return sphere;
+    }
+
+    private static Float3 FarthestFrom(Float3 from, Float3[] points)
+    {
+        Float3 farthest = from;
+        float best = 0.0f;
+        foreach (Float3 point in points)
         {
-            float distSq = Float3.LengthSquared(points[i] - centroid);
-            if (distSq > maxDistSq)
-                maxDistSq = distSq;
+            float distanceSq = Float3.DistanceSquared(point, from);
+            if (distanceSq <= best) continue;
+            best = distanceSq;
+            farthest = point;
         }
-        
-        return new Sphere(centroid, Maths.Sqrt(maxDistSq));
+
+        return farthest;
     }
 
     // --- IBoundingShape Implementation ---

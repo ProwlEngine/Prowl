@@ -169,7 +169,8 @@ public struct Frustum : IEquatable<Frustum>, IFormattable, IBoundingShape
         // So we need to negate D when creating the planes
         // The Plane constructor will handle normalization correctly
         planes[0] = new Plane(nearNormal, -nearD);
-        planes[1] = new Plane(farNormal, -farD);
+        // With the far plane at infinity its row cancels out, so nothing in front is ever past it
+        planes[1] = Float3.LengthSquared(farNormal) > 0.0f ? new Plane(farNormal, -farD) : new Plane { Normal = -planes[0].Normal, D = float.NegativeInfinity };
         planes[2] = new Plane(leftNormal, -leftD);
         planes[3] = new Plane(rightNormal, -rightD);
         planes[4] = new Plane(topNormal, -topD);
@@ -265,9 +266,10 @@ public struct Frustum : IEquatable<Frustum>, IFormattable, IBoundingShape
         
         for (int i = 0; i < 6; i++)
         {
-            Float4 planeVec = new Float4(Planes[i].Normal, Planes[i].D);
+            // As a row of a matrix, whose product with a point on the plane is zero, so D changes sign
+            Float4 planeVec = new Float4(Planes[i].Normal, -Planes[i].D);
             Float4 transformedPlaneVec = invTranspose * planeVec;
-            transformedPlanes[i] = new Plane(transformedPlaneVec.XYZ, transformedPlaneVec.W);
+            transformedPlanes[i] = new Plane(transformedPlaneVec.XYZ, -transformedPlaneVec.W);
         }
         
         return new Frustum(transformedPlanes);
@@ -298,7 +300,7 @@ public struct Frustum : IEquatable<Frustum>, IFormattable, IBoundingShape
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Frustum Normalized()
     {
-        Frustum result = this;
+        var result = new Frustum((Plane[])Planes.Clone());
         result.Normalize();
         return result;
     }
@@ -371,7 +373,7 @@ public struct Frustum : IEquatable<Frustum>, IFormattable, IBoundingShape
         // Check that all plane normals have reasonable length
         for (int i = 0; i < 6; i++)
         {
-            if (Float3.LengthSquared(Planes[i].Normal) < float.Epsilon * float.Epsilon)
+            if (Float3.LengthSquared(Planes[i].Normal) <= float.Epsilon)
                 return false;
         }
         
@@ -441,10 +443,10 @@ public struct Frustum : IEquatable<Frustum>, IFormattable, IBoundingShape
         planes[1] = new Plane(new Float3(0.0f, 0.0f, -1.0f), -farDist);
         
         // Side planes
-        planes[2] = new Plane(new Float3(1.0f, 0.0f, 0.0f), -left);    // Left
-        planes[3] = new Plane(new Float3(-1.0f, 0.0f, 0.0f), right);   // Right
-        planes[4] = new Plane(new Float3(0.0f, -1.0f, 0.0f), top);     // Top
-        planes[5] = new Plane(new Float3(0.0f, 1.0f, 0.0f), -bottom);  // Bottom
+        planes[2] = new Plane(new Float3(1.0f, 0.0f, 0.0f), left);    // Left
+        planes[3] = new Plane(new Float3(-1.0f, 0.0f, 0.0f), -right);  // Right
+        planes[4] = new Plane(new Float3(0.0f, -1.0f, 0.0f), -top);    // Top
+        planes[5] = new Plane(new Float3(0.0f, 1.0f, 0.0f), bottom);  // Bottom
         
         return new Frustum(planes);
     }
@@ -469,7 +471,7 @@ public struct Frustum : IEquatable<Frustum>, IFormattable, IBoundingShape
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Frustum Expanded(float amount)
     {
-        Frustum result = this;
+        var result = new Frustum((Plane[])Planes.Clone());
         result.Expand(amount);
         return result;
     }
@@ -590,17 +592,17 @@ public struct Frustum : IEquatable<Frustum>, IFormattable, IBoundingShape
 
         // Add 6 quad faces for the frustum
         // Near plane (looking from inside the frustum)
-        geometryData.AddFace(verts[0], verts[1], verts[3], verts[2]);
+        geometryData.AddFace(verts[2], verts[3], verts[1], verts[0]);
         // Far plane
-        geometryData.AddFace(verts[4], verts[6], verts[7], verts[5]);
+        geometryData.AddFace(verts[5], verts[7], verts[6], verts[4]);
         // Bottom plane
-        geometryData.AddFace(verts[0], verts[4], verts[5], verts[1]);
+        geometryData.AddFace(verts[1], verts[5], verts[4], verts[0]);
         // Top plane
-        geometryData.AddFace(verts[2], verts[3], verts[7], verts[6]);
+        geometryData.AddFace(verts[6], verts[7], verts[3], verts[2]);
         // Left plane
-        geometryData.AddFace(verts[0], verts[2], verts[6], verts[4]);
+        geometryData.AddFace(verts[4], verts[6], verts[2], verts[0]);
         // Right plane
-        geometryData.AddFace(verts[1], verts[5], verts[7], verts[3]);
+        geometryData.AddFace(verts[3], verts[7], verts[5], verts[1]);
 
         return geometryData;
     }
