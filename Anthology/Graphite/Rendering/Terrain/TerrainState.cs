@@ -10,14 +10,18 @@ namespace Prowl.Graphite.Rendering;
 /// <summary>A terrain's edits at one moment, its edited pages, quarter bounds and trees, kept by reference to put back whole.</summary>
 public sealed class TerrainState
 {
-    internal TerrainState(Dictionary<TerrainPageKey, TerrainPage> edited, Dictionary<TerrainPageKey, ushort[]> bounds, TerrainTree[] trees)
+    internal TerrainState(Dictionary<TerrainPageKey, TerrainPage> edited, Dictionary<TerrainPageKey, TerrainPage> followed, Dictionary<TerrainPageKey, ushort[]> bounds, TerrainTree[] trees)
     {
         Edited = edited;
+        Followed = followed;
         Bounds = bounds;
         Trees = trees;
     }
 
     internal Dictionary<TerrainPageKey, TerrainPage> Edited { get; }
+
+    /// <summary>For a derived terrain, the source's page each edited one had caught up with.</summary>
+    internal Dictionary<TerrainPageKey, TerrainPage> Followed { get; }
     internal Dictionary<TerrainPageKey, ushort[]> Bounds { get; }
     internal TerrainTree[] Trees { get; }
 }
@@ -36,7 +40,11 @@ public sealed partial class TerrainData
     {
         TerrainPackage.Writer writer = TerrainPackage.Begin(stream, Header);
         foreach (TerrainPageKey key in SortedKeys())
-            writer.Add(ReadPage(key)!, _entries[key].Bounds);
+        {
+            TerrainPage page = ReadPage(key) ?? throw new InvalidOperationException($"The terrain holds no page {key}.");
+            TryGetEntry(key, out TerrainPageEntry entry);
+            writer.Add(page, entry.Bounds);
+        }
         writer.Finish(Trees);
     }
 
@@ -49,7 +57,7 @@ public sealed partial class TerrainData
             foreach (TerrainPageKey key in _edited.Keys)
                 edited[key] = _pages[key]!;
             Dictionary<TerrainPageKey, ushort[]> bounds = _entries.ToDictionary(e => e.Key, e => (ushort[])e.Value.Bounds.Clone());
-            return new TerrainState(edited, bounds, Trees.ToArray());
+            return new TerrainState(edited, new Dictionary<TerrainPageKey, TerrainPage>(_followed), bounds, Trees.ToArray());
         }
     }
 
@@ -70,6 +78,8 @@ public sealed partial class TerrainData
                 {
                     _edited[key] = 0;
                     _pages[key] = page;
+                    if (state.Followed.TryGetValue(key, out TerrainPage? followed))
+                        _followed[key] = followed;
                 }
                 else
                 {
@@ -79,6 +89,8 @@ public sealed partial class TerrainData
             }
             foreach ((TerrainPageKey key, ushort[] bounds) in state.Bounds)
                 Array.Copy(bounds, _entries[key].Bounds, 8);
+            foreach (TerrainPageKey key in changed)
+                Follow(key);
             if (changed.Count > 0)
                 result = Region(areas);
         }

@@ -26,39 +26,52 @@ internal static class TerrainBake
     /// <summary>The farthest sample, in a level's own samples, the bake of one sample reads.</summary>
     public const int Reach = 32;
 
-    private const int Directions = 8;
+    /// <summary>The farthest <see cref="BoxFast"/> reads, no less than a vector so that a box grown by it always holds one.</summary>
+    public static readonly int FastReach = Math.Max(8, Vector<float>.Count);
+
+    private const int Directions = 8, FastDirections = 4;
 
     // Horizon search for ambient occlusion: per direction the sample offsets it looks at and how far away they are in samples
-    private static readonly int[] s_horizonSteps = [1, 2, 3, 4, 6, 8, 12, 16, 24, Reach];
-    private static readonly (int X, int Z, double Away)[] s_horizon = Horizon();
+    private static readonly (int X, int Z, double Away)[] s_horizon = Horizon(Directions, [1, 2, 3, 4, 6, 8, 12, 16, 24, Reach]);
+    private static readonly (int X, int Z, double Away)[] s_fastHorizon = Horizon(FastDirections, [2, 8]);
 
     /// <summary>
     /// Bakes a box of samples into four bytes each, row by row: normal x and z from central differences, horizon based
     /// ambient occlusion and a cavity mask from the four neighbours. The grid must hold <see cref="Reach"/> samples
     /// around the box, and the box be at least as wide as a vector of floats.
     /// </summary>
-    public static void Box(in TerrainGrid grid, int x0, int z0, int width, int depth, double spacing, double metresPerUnit, byte[] output)
+    public static void Box(in TerrainGrid grid, int x0, int z0, int width, int depth, double spacing, double metresPerUnit, byte[] output) =>
+        Bake(grid, x0, z0, width, depth, spacing, metresPerUnit, output, s_horizon, Directions);
+
+    /// <summary>
+    /// As <see cref="Box"/>, the ambient occlusion only estimated from eight near samples, for heights changing every
+    /// frame. The grid need only hold <see cref="FastReach"/> samples around the box.
+    /// </summary>
+    public static void BoxFast(in TerrainGrid grid, int x0, int z0, int width, int depth, double spacing, double metresPerUnit, byte[] output) =>
+        Bake(grid, x0, z0, width, depth, spacing, metresPerUnit, output, s_fastHorizon, FastDirections);
+
+    private static void Bake(in TerrainGrid grid, int x0, int z0, int width, int depth, double spacing, double metresPerUnit, byte[] output, (int X, int Z, double Away)[] horizon, int directions)
     {
         int stride = grid.Width, samples = grid.Width * grid.Depth;
         float[] heights = ArrayPool<float>.Shared.Rent(samples);
         ToFloats(grid.Samples.AsSpan(0, samples), heights);
-        int[] offsets = new int[s_horizon.Length];
-        float[] slopes = new float[s_horizon.Length];
-        for (int i = 0; i < s_horizon.Length; i++)
+        int[] offsets = new int[horizon.Length];
+        float[] slopes = new float[horizon.Length];
+        for (int i = 0; i < horizon.Length; i++)
         {
-            offsets[i] = s_horizon[i].Z * stride + s_horizon[i].X;
-            slopes[i] = (float)(metresPerUnit / (s_horizon[i].Away * spacing));
+            offsets[i] = horizon[i].Z * stride + horizon[i].X;
+            slopes[i] = (float)(metresPerUnit / (horizon[i].Away * spacing));
         }
         int first = (z0 - grid.Z) * stride + x0 - grid.X;
         float slope = (float)(metresPerUnit / spacing);
-        Rows(depth, width, z => Row(heights, first + z * stride, stride, offsets, slopes, slope, output.AsSpan(z * width * 4, width * 4)));
+        Rows(depth, width, z => Row(heights, first + z * stride, stride, offsets, slopes, directions, slope, output.AsSpan(z * width * 4, width * 4)));
         ArrayPool<float>.Shared.Return(heights);
     }
 
-    private static void Row(float[] heights, int first, int stride, int[] offsets, float[] slopes, float slope, Span<byte> output)
+    private static void Row(float[] heights, int first, int stride, int[] offsets, float[] slopes, int directions, float slope, Span<byte> output)
     {
         int width = output.Length / 4, count = Vector<float>.Count;
-        int steps = offsets.Length / Directions;
+        int steps = offsets.Length / directions;
         ref float centre = ref heights[first];
         ref byte target = ref MemoryMarshal.GetReference(output);
         Vector<float> one = Vector<float>.One, half = new(0.5f);
@@ -73,8 +86,8 @@ internal static class TerrainBake
             Vector<float> dx = (right - left) * (slope * 0.5f), dz = (front - back) * (slope * 0.5f);
             Vector<float> length = Lanes.SquareRoot(dx * dx + dz * dz + one);
 
-            Vector<float> open = new(Directions);
-            for (int d = 0; d < Directions; d++)
+            Vector<float> open = new(directions);
+            for (int d = 0; d < directions; d++)
             {
                 Vector<float> horizon = Vector<float>.Zero;
                 for (int s = d * steps; s < (d + 1) * steps; s++)
@@ -85,7 +98,7 @@ internal static class TerrainBake
 
             Vector<int> packed = Bytes((one - dx / length) * 127.5f)
                 | Bytes((one - dz / length) * 127.5f) << 8
-                | Bytes(open * (255f / Directions)) << 16
+                | Bytes(open * (255f / directions)) << 16
                 | Bytes(Lanes.Min(Lanes.Max(cavity, Vector<float>.Zero), one) * 255f) << 24;
             Lanes.AsVectorByte(packed).StoreUnsafe(ref Unsafe.Add(ref target, x * 4));
             if (x == width - count)
@@ -175,13 +188,13 @@ internal static class TerrainBake
                 row(i);
     }
 
-    private static (int X, int Z, double Away)[] Horizon()
+    private static (int X, int Z, double Away)[] Horizon(int directions, int[] steps)
     {
-        (int, int, double)[] horizon = new (int, int, double)[Directions * s_horizonSteps.Length];
+        (int, int, double)[] horizon = new (int, int, double)[directions * steps.Length];
         for (int i = 0; i < horizon.Length; i++)
         {
-            double angle = i / s_horizonSteps.Length * Math.Tau / Directions;
-            int step = s_horizonSteps[i % s_horizonSteps.Length];
+            double angle = i / steps.Length * Math.Tau / directions;
+            int step = steps[i % steps.Length];
             int x = (int)Math.Round(Math.Cos(angle) * step), z = (int)Math.Round(Math.Sin(angle) * step);
             horizon[i] = (x, z, Math.Sqrt(x * x + z * z));
         }
