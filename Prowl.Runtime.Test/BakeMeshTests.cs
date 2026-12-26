@@ -1,9 +1,11 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System;
 using System.Collections.Concurrent;
-using System.Linq;
-using System.Threading.Tasks;
+
+using Jitter2.Collision.Shapes;
+using Jitter2.LinearMath;
 
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
@@ -66,5 +68,66 @@ public class BakeMeshTests
         Parallel.For(0, 64, _ => results.Add(PhysicsWorld.BakeMesh(m)));
 
         Assert.Single(results.Distinct());
+    }
+
+    /// <summary>A mesh with its vertices spread evenly over a ball with a radius of 1, so that they are all corners of its hull.</summary>
+    private static Mesh Ball(int vertices)
+    {
+        var points = new Float3[vertices];
+        for (int i = 0; i < vertices; i++)
+        {
+            float z = 1 - 2 * (i + 0.5f) / vertices;
+            (float sin, float cos) = MathF.SinCos(i * 2.399963f);
+            points[i] = new Float3(cos * MathF.Sqrt(1 - z * z), sin * MathF.Sqrt(1 - z * z), z);
+        }
+        return new Mesh { Vertices = points, Indices = [.. Enumerable.Range(0, vertices - 2).SelectMany(i => new[] { (uint)i, (uint)i + 1, (uint)i + 2 })] };
+    }
+
+    private static Float3 Support(RigidBodyShape shape, Float3 direction)
+    {
+        shape.SupportMap(new JVector(direction.X, direction.Y, direction.Z), out JVector end);
+        return new Float3(end.X, end.Y, end.Z);
+    }
+
+    /// <summary>Every corner slows down collisions, so only those that make a visible difference are kept.</summary>
+    [Fact]
+    public void ConvexShape_IsAccurateWithFewCorners()
+    {
+        Mesh mesh = Ball(3000);
+        Float3[] ball = mesh.Vertices;
+        var size = new Float3(1f, 0.2f, 0.05f);
+        mesh.Vertices = [.. ball.Select(v => v * size)];
+
+        PointCloudShape shape = PhysicsWorld.BakeMesh(mesh).CreateConvexShape();
+        Float3[] corners = [.. ball.Select(v => Support(shape, v / size) / size)];
+        Assert.All(ball.Zip(corners), p => Assert.InRange(Float3.Dot(p.First, p.Second), 0.97f, 1.0001f));
+        Assert.InRange(corners.Distinct().Count(), 50, 250);
+    }
+
+    [Fact]
+    public void ConvexShape_OfAThinPlate_KeepsEveryCorner()
+    {
+        Mesh mesh = Mesh.CreateCube(new Float3(2f, 0.001f, 1f));
+        Quaternion turn = Quaternion.FromEuler(new Float3(30f, 40f, 50f));
+        mesh.Vertices = [.. mesh.Vertices.Select(v => turn * v)];
+
+        PointCloudShape shape = PhysicsWorld.BakeMesh(mesh).CreateConvexShape();
+        Float3[] corners = [.. Ball(500).Vertices.Select(v => Support(shape, turn * (v * new Float3(1f, 1000f, 1f)))).Distinct()];
+        Assert.Equal(mesh.Vertices.Distinct().Count(), corners.Length);
+    }
+
+    /// <summary>Working out the corners is slow, and moving colliders make their shapes again before each step.</summary>
+    [Fact]
+    public void ConvexShape_OnlySamplesTheMeshOnce()
+    {
+        BakedPhysicsMesh baked = PhysicsWorld.BakeMesh(Ball(300));
+        PointCloudShape first = baked.CreateConvexShape();
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        PointCloudShape second = baked.CreateConvexShape();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.NotSame(first, second); // each body needs a shape of its own
+        Assert.True(allocated < 1000, $"{allocated} bytes were allocated");
     }
 }
