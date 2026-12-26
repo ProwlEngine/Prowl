@@ -102,6 +102,9 @@ public sealed class MeshData
     /// <summary>How far a vertex stage moves vertices from their positions at most along each axis, in object space, which every chunk's bounds grow by.</summary>
     public Float3 Displacement;
 
+    /// <summary>Whether its triangles are sorted into meshlets that are culled on their own. Without them it uploads sooner and chunks draw whole.</summary>
+    public bool Meshlets = true;
+
     /// <summary>
     /// A static mesh whose vertices this one draws with indices of its own instead of keeping a copy, such as a coarser
     /// level of detail. The data holds the source's vertex count, its positions for culling bounds, which are not
@@ -255,7 +258,7 @@ internal sealed class MeshLayout
                 AABB chunkBounds = positions != null ? BoundsOf(positions, _indices.AsSpan((int)(sub.IndexStart + start), (int)count)) : data.Bounds!.Value;
                 chunkBounds = new AABB { Min = chunkBounds.Min - data.Displacement, Max = chunkBounds.Max + data.Displacement };
                 chunks.Add(new MeshChunk(s, sub.IndexStart + start, count, chunkBounds));
-                splits.Add(positions != null && sub.Topology == PrimitiveTopology.TriangleList);
+                splits.Add(data.Meshlets && positions != null && sub.Topology == PrimitiveTopology.TriangleList);
                 bounds.Encapsulate(chunkBounds);
             }
         }
