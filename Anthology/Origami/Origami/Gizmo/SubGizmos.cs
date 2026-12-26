@@ -440,7 +440,7 @@ public class ScaleSubGizmo : ISubGizmo
             _ => Float3.Zero,
         };
         Float3 scale = Float3.One + (direction * delta.Value);
-        _state.ScaleDelta = Float3.One + (scale - _state.Scale);
+        _state.ScaleDelta = scale / _state.Scale;
         _state.Scale = scale;
 
 
