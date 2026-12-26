@@ -23,7 +23,7 @@ internal sealed class TransientDraws : RenderProvider
         public bool Colors, UV0, UV1;
         public AABB Bounds;
         public MeshPlacement? Placement;
-        public int FirstInstance, Instances;
+        public int FirstInstance, FirstColor, Instances;
         public bool InstanceColors;
         public AABB? InstanceBounds;
         public DrawItemSink.InstanceObjects Objects;
@@ -69,6 +69,7 @@ internal sealed class TransientDraws : RenderProvider
             entry.FirstInstance = _hostInstances.Count;
             entry.Instances = instances.Length;
             entry.InstanceColors = !instanceColors.IsEmpty;
+            entry.FirstColor = _hostInstanceColors.Count;
             entry.InstanceBounds = draw.InstanceBounds;
             _hostInstances.AddRange(instances);
             if (entry.InstanceColors)
@@ -233,7 +234,7 @@ internal sealed class TransientDraws : RenderProvider
             }
 
             ReadOnlySpan<Float4x4> transforms = CollectionsMarshal.AsSpan(_renderInstances).Slice(draw.FirstInstance, draw.Instances);
-            ReadOnlySpan<Float4> colors = draw.InstanceColors ? CollectionsMarshal.AsSpan(_renderInstanceColors).Slice(draw.FirstInstance, draw.Instances) : default;
+            ReadOnlySpan<Float4> colors = draw.InstanceColors ? CollectionsMarshal.AsSpan(_renderInstanceColors).Slice(draw.FirstColor, draw.Instances) : default;
             for (int s = 0; s < placement.SubMeshes.Length; s++)
                 sink.AddPlacedInstances(placement, s, draw.Material, draw.Item, ref draw.Objects, transforms, colors);
         }
