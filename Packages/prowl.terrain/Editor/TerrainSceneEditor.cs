@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 
 using Prowl.Editor.Core;
+using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Inspector;
 using Prowl.Editor.Theming;
@@ -28,6 +29,11 @@ public class TerrainSceneEditor : SceneTool
     public override string Icon => EditorIcons.Mountain;
 
     private const string BrushControl = "terrain_brush";
+    private const string MoveControl = "terrain_stamp_move";
+    private const string PickControl = "terrain_stamp_pick";
+
+    // How far a press moves before it is no longer a click
+    private const float ClickPixels = 3f;
 
     private TerrainComponent? _terrain;
     private bool _isPainting;
@@ -38,22 +44,39 @@ public class TerrainSceneEditor : SceneTool
     // The package's edits when the stroke began, page references only
     private TerrainSnapshot? _beforeStroke;
 
+    private readonly List<TerrainStampBase> _stamps = [];
 
-    public override void OnActivated(SceneToolContext ctx)
+    // The stamp picked in the stack as of the last frame
+    private Guid _picked;
+
+    /// <summary>Hides the terrain's arrows while a stamp of its stack is edited in its place.</summary>
+    public override bool SuppressTransformGizmo => PickedStamp().IsValid();
+
+    /// <summary>Keeps the commands that would act on the terrain from it while a stamp of its stack is edited in its place.</summary>
+    public override bool BlocksEditCommand(EditCommand command) =>
+        command is EditCommand.Cut or EditCommand.Copy or EditCommand.Duplicate or EditCommand.Delete or EditCommand.FrameSelected && PickedStamp().IsValid();
+
+    public override void OnActivated(SceneToolContext ctx) => FollowSelection(ctx);
+
+    public override void OnDeactivated() => Target(null);
+
+    // The tool stays active from one selected terrain to another, so nothing else tells it of the change
+    private void FollowSelection(SceneToolContext ctx)
     {
-        GameObject? target = ctx.ActiveObject;
-        if (target.IsNotValid()) return;
-        EndStroke();
-        _terrain = target.GetComponent<TerrainComponent>();
-        _useTransformTool = false;
+        GameObject? active = ctx.ActiveObject;
+        TerrainComponent? terrain = active.IsValid() ? active.GetComponent<TerrainComponent>() : null;
+        if (!ReferenceEquals(terrain, _terrain))
+            Target(terrain);
     }
 
-    public override void OnDeactivated()
+    // Finishes with the terrain edited so far before taking up another
+    private void Target(TerrainComponent? terrain)
     {
         EndStroke();
         if (!ReferenceEquals(_terrain, null))
             _terrain.BrushVisible = false;
-        _terrain = null;
+        _terrain = terrain;
+        _useTransformTool = false;
     }
 
     private void EndStroke()
@@ -113,7 +136,10 @@ public class TerrainSceneEditor : SceneTool
         {
             DrawSimpleToolBtn(paper, $"{id}_tplace", EditorIcons.Leaf_I, "Trees");
         }
-
+        else if (TerrainEditor.ActiveTab == TerrainTab.Stamps)
+        {
+            DrawSimpleToolBtn(paper, $"{id}_stamps", EditorIcons.Stamp_I, "Stamps");
+        }
     }
 
     private void DrawSimpleToolBtn(Paper paper, string id, IOrigamiIcon icon, string tooltip)
@@ -137,7 +163,11 @@ public class TerrainSceneEditor : SceneTool
     public override void OnSceneInput(SceneToolContext toolCtx)
     {
         HandleContext ctx = toolCtx.Handles;
-        if (_isPainting && (!ctx.PrimaryHeld || _useTransformTool || TerrainEditor.ActiveTab == TerrainTab.Settings))
+        FollowSelection(toolCtx);
+        EditStamps(toolCtx);
+
+        bool paints = TerrainEditor.ActiveTab is not (TerrainTab.Settings or TerrainTab.Stamps);
+        if (_isPainting && (!ctx.PrimaryHeld || _useTransformTool || !paints))
             EndStroke();
 
         if (_terrain.IsNotValid() || _useTransformTool)
@@ -146,8 +176,8 @@ public class TerrainSceneEditor : SceneTool
             return;
         }
 
-        // Skip brush input on the Settings tab
-        if (TerrainEditor.ActiveTab == TerrainTab.Settings)
+        // Skip brush input on the tabs without a brush
+        if (!paints)
         {
             _terrain.BrushVisible = false;
             return;
@@ -239,10 +269,136 @@ public class TerrainSceneEditor : SceneTool
         }
     }
 
+    // The stamp picked in the inspector's stack while the tool edits it in the terrain's place, null for none
+    private TerrainStampBase? PickedStamp()
+    {
+        if (_terrain.IsNotValid() || _useTransformTool || TerrainEditor.ActiveTab != TerrainTab.Stamps)
+            return null;
+        _terrain.GetStamps(_stamps);
+        return _stamps.Find(stamp => stamp.Identifier == TerrainEditor.SelectedStamp);
+    }
+
+    // Edits the stamp picked in the inspector's stack, picks others where their ground is clicked, and shows both
+    private void EditStamps(SceneToolContext toolCtx)
+    {
+        HandleContext ctx = toolCtx.Handles;
+        TerrainStampPreview preview = toolCtx.State<TerrainStampPreview>();
+        preview.Begin();
+        if (_picked != TerrainEditor.SelectedStamp)
+        {
+            (_picked, _useTransformTool) = (TerrainEditor.SelectedStamp, false);
+            TransformHandles.Forget(MoveControl);
+        }
+        if (_terrain.IsNotValid() || TerrainEditor.ActiveTab != TerrainTab.Stamps)
+            return;
+
+        TerrainStampBase? picked = PickedStamp();
+        if (picked.IsValid() && !ctx.Hot.IsValid && TakeKeys(ctx, picked))
+            return;
+        Float3? handles = null;
+        if (picked.IsValid() && !TerrainStampCommands.IsPlaceless(picked))
+        {
+            Float3 at = picked.Transform.Position;
+            if (TransformHandles.PositionHandle(ctx, MoveControl, ref at, out _))
+                TerrainStampCommands.MoveTo(picked, at);
+            handles = at;
+        }
+
+        Guid under = _useTransformTool ? Guid.Empty : PickUnderCursor(ctx);
+        _terrain.GetStamps(_stamps);
+        foreach (TerrainStampBase stamp in _stamps)
+            if (stamp.Identifier == TerrainEditor.SelectedStamp)
+                preview.Draw(ctx.Draw, _terrain, stamp, handles);
+            else if (stamp.Identifier == TerrainEditor.HoveredStamp || stamp.Identifier == under)
+                preview.Draw(ctx.Draw, _terrain, stamp, null);
+    }
+
+    // Has the Edit shortcuts act on the picked stamp instead of the terrain, true when that leaves another one picked or none
+    private bool TakeKeys(HandleContext ctx, TerrainStampBase picked)
+    {
+        if (ctx.IsPressed("Edit/Delete"))
+        {
+            TerrainStampCommands.Delete(picked);
+            return true;
+        }
+        if (ctx.IsPressed("Edit/Duplicate"))
+        {
+            if (TerrainStampCommands.CanDuplicate(picked) && TerrainStampCommands.Duplicate(picked) is { } copy && copy.IsValid())
+                TerrainEditor.SelectedStamp = copy.Identifier;
+            return true;
+        }
+        if ((ctx.IsPressed("Edit/FrameSelected") || ctx.IsPressed("Scene/FrameSelected"))
+            && TerrainStampPreview.BoundsOf(_terrain, picked) is { } bounds && SceneViewPanel.ActiveCamera is { } view)
+            view.Frame(bounds.Center, MathF.Max(0.5f, Float3.Length(bounds.Max - bounds.Min) * 0.5f));
+        return false;
+    }
+
+    // Picks the stamp whose ground is clicked, or none on bare ground, which leaves the terrain selected. Returns the one
+    // a click would pick.
+    private Guid PickUnderCursor(HandleContext ctx)
+    {
+        if (!ctx.ViewportHovered || _terrain.IsNotValid() || !_terrain.Raycast(ctx.MouseRay, out Float3 hit, out _))
+            return Guid.Empty;
+        ControlID pick = ctx.GetControlID(PickControl);
+        ctx.AddControl(pick, HandleContext.BodyDistance, ctx.DepthOf(hit));
+        ctx.TryBeginDrag(pick);
+        if (!ctx.IsActive(pick))
+            return Guid.Empty;
+        Guid under = FindStampAt(hit);
+        if (under != Guid.Empty)
+            SetCursor(pick, PaperCursor.Pointer);
+        if (ctx.IsHot(pick) && ctx.PrimaryUp && !ctx.DragExceededThreshold(pick, ClickPixels))
+            TerrainEditor.SelectedStamp = under;
+        ctx.TryEndDrag(pick);
+        return under;
+    }
+
+    // The last to apply of the stamps over a place, or the one before it where that is picked already, so that clicking
+    // again goes on through those that overlap. Empty for bare ground.
+    private Guid FindStampAt(Float3 at)
+    {
+        Guid last = Guid.Empty;
+        bool passed = false;
+        for (int i = _stamps.Count - 1; i >= 0; i--)
+        {
+            TerrainStampBase stamp = _stamps[i];
+            if (!stamp.EnabledInHierarchy || !TerrainStampPreview.IsOver(stamp, at))
+                continue;
+            if (passed)
+                return stamp.Identifier;
+            if (last == Guid.Empty)
+                last = stamp.Identifier;
+            passed = stamp.Identifier == TerrainEditor.SelectedStamp;
+        }
+        return last;
+    }
+
+    /// <summary>A texture dropped on the ground becomes a height stamp there.</summary>
+    public override bool OnAssetDropped(SceneToolContext ctx, AssetDragPayload payload)
+    {
+        if (_terrain.IsNotValid() || !typeof(Texture2D).IsAssignableFrom(payload.AssetType))
+            return false;
+        Texture2D? texture = AssetDatabase.Get<Texture2D>(payload.AssetGuid);
+        if (texture.IsNotValid() || !_terrain.Raycast(ctx.Handles.MouseRay, out Float3 hit, out _))
+            return false;
+
+        var stamp = (TerrainHeightStamp)TerrainStampCommands.Add(_terrain, TerrainStampPreset.Texture, texture.Name, hit);
+        stamp.Heightmap = texture;
+        TerrainEditor.ActiveTab = TerrainTab.Stamps;
+        TerrainEditor.SelectedStamp = stamp.Identifier;
+        return true;
+    }
+
+    /// <summary>Draws the picked stamp's arrows and labels the previewed stamps.</summary>
     public override void OnDrawOverlay(SceneToolContext ctx, Quill.Canvas canvas)
     {
-        // Could draw additional 2D brush info here in the future
+        ctx.Draw.Replay(canvas);
+        TransformHandles.Draw(canvas);
+        ctx.State<TerrainStampPreview>().DrawLabels(ctx, canvas);
     }
+
+    /// <summary>The terrain's ground.</summary>
+    public override AABB? BoundsOf(GameObject go) => TerrainStampPreview.BoundsOf(go.GetComponent<TerrainComponent>());
 }
 
 /// <summary>
@@ -259,19 +415,23 @@ internal sealed class TerrainDataUndo : IUndoOperation
     public string Name { get; }
     public IReadOnlyList<UndoOwner> Owners { get; }
 
-    private TerrainDataUndo(string name, TerrainComponent terrain, TerrainData data, Action<TerrainData> undo, Action<TerrainData> redo)
+    private TerrainDataUndo(string name, TerrainComponent terrain, TerrainData data, UndoOwner[] owners, Action<TerrainData> undo, Action<TerrainData> redo)
     {
         Name = name;
         _terrainId = terrain.Identifier;
         _assetId = data.IsFromDatabase ? data.AssetID : Guid.Empty;
-        Owners = [data.IsFromDatabase ? UndoOwner.Of(data) : UndoOwner.Of(terrain)];
+        Owners = owners;
         _undo = undo;
         _redo = redo;
     }
 
     /// <summary>Records a change already made to <paramref name="data"/>.</summary>
     public static void Register(string name, TerrainComponent terrain, TerrainData data, Action<TerrainData> undo, Action<TerrainData> redo)
-        => Core.Undo.RegisterOperation(new TerrainDataUndo(name, terrain, data, undo, redo));
+        => Core.Undo.RegisterOperation(new TerrainDataUndo(name, terrain, data, [data.IsFromDatabase ? UndoOwner.Of(data) : UndoOwner.Of(terrain)], undo, redo));
+
+    /// <summary>Records a change already made to <paramref name="data"/> and to objects of the terrain's scene.</summary>
+    public static void RegisterWithScene(string name, TerrainComponent terrain, TerrainData data, Action<TerrainData> undo, Action<TerrainData> redo)
+        => Core.Undo.RegisterOperation(new TerrainDataUndo(name, terrain, data, data.IsFromDatabase ? [UndoOwner.Of(terrain), UndoOwner.Of(data)] : [UndoOwner.Of(terrain)], undo, redo));
 
     public void Undo()
     {

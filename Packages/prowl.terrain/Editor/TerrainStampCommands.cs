@@ -1,0 +1,641 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+using Prowl.Editor.Core;
+using Prowl.Editor.GUI;
+using Prowl.Editor.GUI.Panels;
+using Prowl.Editor.GUI.SceneView;
+using Prowl.Editor.GUI.SceneView.Editors;
+using Prowl.Editor.Prefabs;
+using Prowl.Editor.Theming;
+using Prowl.Editor.Utils;
+using Prowl.OrigamiUI;
+using Prowl.Runtime;
+using Prowl.Runtime.Resources;
+using Prowl.Runtime.Terrain;
+using Prowl.Vector;
+
+using TerrainPageKey = Prowl.Graphite.Rendering.TerrainPageKey;
+
+namespace Prowl.Editor.Inspector;
+
+/// <summary>A ready made stamp offered by the terrain's Stamps tab. Its stamp is made to suit the terrain it is for, where there is one.</summary>
+internal sealed record TerrainStampPreset(string Name, string Tooltip, IOrigamiIcon Icon, Func<GameObject, TerrainComponent?, TerrainStampBase> Create)
+{
+    /// <summary>What a heightmap dropped on the terrain becomes.</summary>
+    public static readonly TerrainStampPreset Texture = Shape("Texture", "Shapes the ground from a grayscale image.",
+        TerrainStampSource.Texture, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, 30f, 64f);
+
+    public static readonly TerrainStampPreset Splat = new("Paint", "Paints a patch of one material layer.", EditorIcons.PaintRoller_I, (go, terrain) =>
+    {
+        TerrainSplatStamp stamp = Sized<TerrainSplatStamp>(go, 24f);
+        stamp.LayerIndex = TerrainStampCommands.FindLayer(terrain, 1);
+        return stamp;
+    });
+
+    public static readonly TerrainStampPreset SlopeCliff = new("Cliff Rule", "Paints rock on every steep slope of the terrain.", EditorIcons.HillRockslide_I, (go, terrain) =>
+    {
+        TerrainSplatStamp stamp = go.AddComponent<TerrainSplatStamp>();
+        stamp.CoverWholeTerrain = true;
+        stamp.LayerIndex = TerrainStampCommands.FindLayer(terrain, 1, "rock", "cliff");
+        stamp.Mask.UseSlopeFilter = true;
+        stamp.Mask.MinSlope = 30f;
+        stamp.Mask.MaxSlope = 90f;
+        stamp.Mask.SlopeFalloff = 8f;
+        return stamp;
+    });
+
+    public static readonly TerrainStampPreset AlpineSnow = new("Snow Rule", "Paints snow on all high ground of the terrain.", EditorIcons.Snowflake_I, (go, terrain) =>
+    {
+        TerrainSplatStamp stamp = go.AddComponent<TerrainSplatStamp>();
+        stamp.CoverWholeTerrain = true;
+        stamp.LayerIndex = TerrainStampCommands.FindLayer(terrain, 2, "snow");
+        stamp.Mask.UseHeightFilter = true;
+        TerrainStampCommands.LimitToTop(stamp.Mask, terrain, 0.3f);
+        return stamp;
+    });
+
+    public static readonly TerrainStampPreset Hole = new("Hole", "Cuts a hole in the ground, such as a cave mouth.", EditorIcons.CircleXmark_I, (go, _) =>
+    {
+        TerrainHoleStamp stamp = Sized<TerrainHoleStamp>(go, 8f);
+        stamp.FalloffShape = TerrainStampFalloff.None;
+        return stamp;
+    });
+
+    public static readonly TerrainStampPreset Detail = new("Detail", "Grows a patch of grass or details.", EditorIcons.Seedling_I, (go, _) => Sized<TerrainDetailStamp>(go, 24f));
+
+    public static readonly TerrainStampPreset ClearGrass = new("Clear Grass", "Clears all grass and details from a patch, such as under a building.", EditorIcons.Broom_I, (go, _) =>
+    {
+        TerrainDetailStamp stamp = Sized<TerrainDetailStamp>(go, 16f);
+        stamp.Mode = TerrainDetailStampMode.ClearAll;
+        return stamp;
+    });
+
+    public static readonly TerrainStampPreset Road = new("Road", "Levels a road along a curve, painted and clear of grass.", EditorIcons.Road_I, (go, terrain) =>
+    {
+        TerrainSplineStamp stamp = Curved(go);
+        stamp.PaintLayer = TerrainStampCommands.LayersOf(terrain) > 1;
+        stamp.LayerIndex = TerrainStampCommands.FindLayer(terrain, 1, "road", "gravel");
+        stamp.ClearDetails = true;
+        return stamp;
+    });
+
+    public static readonly TerrainStampPreset River = new("River", "Carves a river bed along a curve, clear of grass.", EditorIcons.Water_I, (go, _) =>
+    {
+        TerrainSplineStamp stamp = Curved(go);
+        stamp.HeightBlendMode = TerrainStampBlendMode.Min;
+        stamp.Width = 10f;
+        stamp.BankFalloff = 8f;
+        stamp.HeightOffset = -4f;
+        stamp.ClearDetails = true;
+        stamp.ClearDetailsWidth = 12f;
+        return stamp;
+    });
+
+    /// <summary>Every height preset, in the order they are offered.</summary>
+    public static readonly TerrainStampPreset[] Heights =
+    [
+        Shape("Plateau", "Levels the ground into a flat platform.", TerrainStampSource.Plateau, TerrainStampBlendMode.Set, TerrainStampFalloff.Box, 10f, 48f),
+        Shape("Dome", "Raises a smooth, rounded hill.", TerrainStampSource.Dome, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, 20f, 64f),
+        Shape("Peak", "Raises a pointed mountain.", TerrainStampSource.Cone, TerrainStampBlendMode.Max, TerrainStampFalloff.Circular, 35f, 64f),
+        Shape("Crater", "Sinks a bowl with a raised rim.", TerrainStampSource.Crater, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, 15f, 64f),
+        Shape("Noise", "Raises a patch of random, rolling ground.", TerrainStampSource.Noise, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, 25f, 96f),
+        Texture,
+    ];
+
+    /// <summary>Every surface preset, in the order they are offered.</summary>
+    public static readonly TerrainStampPreset[] Surfaces = [Splat, SlopeCliff, AlpineSnow, Hole, Detail, ClearGrass];
+
+    /// <summary>Every path preset, in the order they are offered.</summary>
+    public static readonly TerrainStampPreset[] Paths = [Road, River];
+
+    private static TerrainStampPreset Shape(string name, string tooltip, TerrainStampSource source, TerrainStampBlendMode blendMode, TerrainStampFalloff falloffShape, float height, float size) =>
+        new(name, tooltip, TerrainStampCommands.IconOf(source), (go, _) =>
+        {
+            TerrainHeightStamp stamp = Sized<TerrainHeightStamp>(go, size);
+            (stamp.Source, stamp.BlendMode, stamp.FalloffShape, stamp.Height) = (source, blendMode, falloffShape, height);
+            return stamp;
+        });
+
+    // A path with a gentle bend, lying on the ground around its object
+    private static TerrainSplineStamp Curved(GameObject go)
+    {
+        TerrainSplineStamp stamp = go.AddComponent<TerrainSplineStamp>();
+        foreach (Float3 at in new[] { new Float3(-24f, 0f, -5f), new Float3(0f, 0f, 5f), new Float3(24f, 0f, -5f) })
+            stamp.Points.Add(new TerrainSplinePoint { LocalPosition = at });
+        TerrainStampCommands.DropToGround(stamp);
+        return stamp;
+    }
+
+    private static T Sized<T>(GameObject go, float size) where T : TerrainStampBase, new()
+    {
+        T stamp = go.AddComponent<T>();
+        stamp.Size = new Float2(size, size);
+        return stamp;
+    }
+}
+
+/// <summary>The edits the editor makes to terrain stamps, each one undo step.</summary>
+internal static class TerrainStampCommands
+{
+    /// <summary>The terrain an object's stamps apply to: the nearest on it or above it, those turned off included. Null without one.</summary>
+    public static TerrainComponent? FindTerrain(GameObject? go) =>
+        go.IsValid() ? go.GetComponentInParent<TerrainComponent>(includeSelf: true, includeInactive: true) : null;
+
+    /// <summary>The icon a stamp's shape goes by.</summary>
+    public static IOrigamiIcon IconOf(TerrainStampSource source) => source switch
+    {
+        TerrainStampSource.Plateau => EditorIcons.Square_I,
+        TerrainStampSource.Dome => EditorIcons.Mound_I,
+        TerrainStampSource.Cone => EditorIcons.Mountain_I,
+        TerrainStampSource.Crater => EditorIcons.CircleDot_I,
+        TerrainStampSource.Noise => EditorIcons.WaveSquare_I,
+        TerrainStampSource.Texture => EditorIcons.Image_I,
+        _ => EditorIcons.Stamp_I,
+    };
+
+    /// <summary>The icon a stamp goes by.</summary>
+    public static IOrigamiIcon IconOf(TerrainStampBase stamp) => stamp switch
+    {
+        TerrainHeightStamp height => IconOf(height.Source),
+        TerrainSplatStamp => EditorIcons.PaintRoller_I,
+        TerrainHoleStamp => EditorIcons.CircleXmark_I,
+        TerrainDetailStamp { Mode: TerrainDetailStampMode.ClearAll } => EditorIcons.Broom_I,
+        TerrainDetailStamp => EditorIcons.Seedling_I,
+        TerrainSplineStamp { HeightBlendMode: TerrainStampBlendMode.Min } => EditorIcons.Water_I,
+        TerrainSplineStamp => EditorIcons.Road_I,
+        _ => EditorIcons.Stamp_I,
+    };
+
+    /// <summary>The point on the ground in the middle of a terrain.</summary>
+    public static Float3 CenterOf(TerrainComponent terrain)
+    {
+        float half = terrain.TerrainSize * 0.5f;
+        return terrain.TerrainToWorld(new Float3(half, terrain.GetInterpolatedHeight(0.5f, 0.5f), half));
+    }
+
+    /// <summary>Where a new stamp goes: the ground in the middle of the scene view, or the middle of the terrain where that shows none of it.</summary>
+    public static Float3 SpawnPointOf(TerrainComponent terrain) =>
+        SceneViewPanel.ActiveCamera is { } view ? SpawnPointOf(terrain, new Ray(view.Position, view.Forward)) : CenterOf(terrain);
+
+    /// <summary>As the other overload, for someone looking along a ray.</summary>
+    internal static Float3 SpawnPointOf(TerrainComponent terrain, Ray view) =>
+        terrain.Raycast(view, out Float3 hit, out _) ? hit : CenterOf(terrain);
+
+    /// <summary>The lowest and highest ground of a terrain with its stamps, in metres above its base. All it can have where the ground is level or there is none.</summary>
+    public static (float Low, float High) HeightRangeOf(TerrainComponent? terrain)
+    {
+        if (terrain.IsNotValid() || terrain.EffectiveTerrain is not { } ground)
+            return (0f, 100f);
+        double low = double.MaxValue, high = double.MinValue;
+        (int pagesX, int pagesZ) = ground.PagesAt(ground.Levels - 1);
+        for (int z = 0; z < pagesZ; z++)
+            for (int x = 0; x < pagesX; x++)
+                if (ground.TryGetPageBounds(new TerrainPageKey(ground.Levels - 1, x, z), out double min, out double max))
+                    (low, high) = (Math.Min(low, min), Math.Max(high, max));
+        return high - low < 1.0 ? (0f, terrain.TerrainHeight) : ((float)(low - ground.Position.Y), (float)(high - ground.Position.Y));
+    }
+
+    #region Mask Filters
+
+    // Past this much bend in a metre nothing counts as gentle ground, and a hundredth of it is barely a ripple
+    private const float SharpestCurve = 0.2f, GentlestCurve = 0.002f;
+
+    /// <summary>Turns a mask's height filter on. One nobody has set yet starts at the top of the terrain, where it shows.</summary>
+    public static void FilterByHeight(TerrainStampMask mask, TerrainComponent? terrain)
+    {
+        mask.UseHeightFilter = true;
+        if (mask.MinHeight == 0f && mask.MaxHeight == 100f)
+            LimitToTop(mask, terrain, 0.4f);
+    }
+
+    /// <summary>Turns a mask's slope filter on. One that lets every slope through starts at the steep ones, where it shows.</summary>
+    public static void FilterBySlope(TerrainStampMask mask)
+    {
+        mask.UseSlopeFilter = true;
+        if (mask.MinSlope <= 0f && mask.MaxSlope >= 90f)
+            mask.MinSlope = 30f;
+    }
+
+    /// <summary>Turns a mask's curvature filter on. One that is for neither dips nor bumps starts with dips.</summary>
+    public static void FilterByCurve(TerrainStampMask mask)
+    {
+        mask.UseCurvatureFilter = true;
+        if (KeepsToDips(mask) == null)
+            LimitToCurve(mask, dips: true, 0.5f);
+    }
+
+    /// <summary>Has a mask keep to dips or to bumps in the ground, from only sharp ones at a sensitivity of 0 to gentle ones too at 1.</summary>
+    public static void LimitToCurve(TerrainStampMask mask, bool dips, float sensitivity)
+    {
+        const float Everything = 1000f;
+        float bend = SharpestCurve * MathF.Pow(GentlestCurve / SharpestCurve, sensitivity);
+        (mask.MinCurvature, mask.MaxCurvature) = dips ? (-Everything, -bend) : (bend, Everything);
+        // Fades out just as the ground turns level
+        mask.CurvatureFalloff = bend;
+    }
+
+    /// <summary>Whether a mask keeps to dips rather than bumps, null for a range of both.</summary>
+    public static bool? KeepsToDips(TerrainStampMask mask) => mask.MaxCurvature < 0f ? true : mask.MinCurvature > 0f ? false : null;
+
+    /// <summary>The sensitivity <see cref="LimitToCurve"/> was given for the range a mask has.</summary>
+    public static float SensitivityOf(TerrainStampMask mask)
+    {
+        float bend = KeepsToDips(mask) == true ? -mask.MaxCurvature : mask.MinCurvature;
+        return bend > 0f ? Math.Clamp(MathF.Log(bend / SharpestCurve) / MathF.Log(GentlestCurve / SharpestCurve), 0f, 1f) : 1f;
+    }
+
+    /// <summary>Has a mask keep to the highest part of a terrain's ground, a share of the range it has now.</summary>
+    public static void LimitToTop(TerrainStampMask mask, TerrainComponent? terrain, float share)
+    {
+        (float low, float high) = HeightRangeOf(terrain);
+        mask.MinHeight = MathF.Round(high - (high - low) * share, 1);
+        // Past the top, so ground raised later is still in it
+        mask.MaxHeight = terrain.IsValid() ? MathF.Max(terrain.TerrainHeight, high) : high;
+        mask.HeightFalloff = MathF.Round((high - low) * 0.1f, 1);
+    }
+
+    #endregion
+
+    /// <summary>
+    /// The terrain's first layer whose texture is named with one of some words, the first word it has any for. Without
+    /// one, the layer given, or layer 0 where the terrain has too few.
+    /// </summary>
+    public static int FindLayer(TerrainComponent? terrain, int otherwise, params ReadOnlySpan<string> words)
+    {
+        if (terrain.IsNotValid() || terrain.Data is not { } data || data.IsNotValid())
+            return 0;
+        foreach (string word in words)
+            for (int layer = 0; layer < data.LayerCount; layer++)
+                if (data.Layers[layer].Albedo is { } texture && texture.IsValid() && texture.Name.Contains(word, StringComparison.OrdinalIgnoreCase))
+                    return layer;
+        return otherwise < data.LayerCount ? otherwise : 0;
+    }
+
+    /// <summary>Adds a preset's stamp beneath a terrain, leaving the scene selection as it is.</summary>
+    public static TerrainStampBase Add(TerrainComponent terrain, TerrainStampPreset preset, string name, Float3 position) =>
+        preset.Create(CreateObject(terrain, name, position), terrain);
+
+    /// <summary>Adds a preset's stamp beneath a terrain under the preset's name, leaving the scene selection as it is.</summary>
+    public static TerrainStampBase Add(TerrainComponent terrain, TerrainStampPreset preset, Float3 position) => Add(terrain, preset, preset.Name, position);
+
+    /// <summary>How many material layers a terrain has, 0 without one or its data.</summary>
+    public static int LayersOf(TerrainComponent? terrain) => terrain.IsValid() && terrain.Data is { } data && data.IsValid() ? data.LayerCount : 0;
+
+    private static GameObject CreateObject(TerrainComponent terrain, string name, Float3 position)
+    {
+        GameObject parent = terrain.GameObject;
+        GameObject go = HierarchyPanel.CreateGameObject(UniqueNames.ForGameObjectSibling(name, parent, EditorSceneManager.EditedWorld), parent, select: false, beginRename: false);
+        go.Transform.Position = position;
+        return go;
+    }
+
+    /// <summary>Whether the stamp's object can be copied whole: not where it is the terrain itself.</summary>
+    public static bool CanDuplicate(TerrainStampBase stamp) => stamp.GameObject.GetComponent<TerrainComponent>().IsNotValid();
+
+    /// <summary>
+    /// Copies a stamp's object to just after it and half its width to the side, where the two can be told apart. Leaves the
+    /// scene selection as it is. Null when it could not be copied.
+    /// </summary>
+    public static T? Duplicate<T>(T stamp) where T : TerrainStampBase
+    {
+        object[] selection = [.. Selection.Selected];
+        List<GameObject> copies = GameObjectClipboard.Duplicate([stamp.GameObject]);
+        Selection.ReplaceSelection(selection);
+        if (copies.Count == 0)
+            return null;
+        GameObject copy = copies[0];
+        copy.SetSiblingIndex(stamp.GameObject.SiblingIndex + 1);
+        if (!IsPlaceless(stamp))
+        {
+            Float3 right = stamp.Transform.Right;
+            copy.Transform.Position += new Float3(right.X, 0f, right.Z) * (stamp is TerrainSplineStamp path ? path.GetReach() : stamp.EffectiveSize.X * 0.5f);
+        }
+        Undo.RegisterCreatedObjectUndo(copy, "Duplicate Stamp");
+        // An object can hold several stamps, the copy's in the same order
+        List<TerrainStampBase> originals = [.. stamp.GameObject.GetComponents<TerrainStampBase>()];
+        return copy.GetComponents<TerrainStampBase>().ElementAtOrDefault(originals.IndexOf(stamp)) as T;
+    }
+
+    /// <summary>Whether it makes no difference where a stamp stands: it is over the whole terrain, without an image to place.</summary>
+    public static bool IsPlaceless(TerrainStampBase stamp) =>
+        stamp.CoversWholeTerrain && !(stamp is TerrainSurfaceStamp surface && surface.Image.IsValid());
+
+    /// <summary>Changes a stamp as an undo step. Does nothing once it is deleted, which a focused field can outlive.</summary>
+    public static void Edit(TerrainStampBase stamp, string name, Action change)
+    {
+        if (stamp.IsNotValid()) return;
+        Undo.RecordObject(stamp, name);
+        change();
+    }
+
+    /// <summary>Moves a stamp's object to a place in the world.</summary>
+    public static void MoveTo(TerrainStampBase stamp, Float3 at)
+    {
+        Undo.RecordObject(stamp.GameObject, "Move Stamp");
+        stamp.Transform.Position = at;
+    }
+
+    /// <summary>Removes a stamp, and its object with it where that holds nothing else.</summary>
+    public static void Delete(TerrainStampBase stamp)
+    {
+        GameObject go = stamp.GameObject;
+        bool alone = go.Children.Count == 0 && go.GetComponents<Component>().Count() == 1;
+        Undo.DestroyObjectImmediate(alone ? go : stamp);
+    }
+
+    /// <summary>Whether a stamp can trade places with another: only two objects under the same parent can.</summary>
+    public static bool CanMovePast(TerrainStampBase stamp, TerrainStampBase other) =>
+        !ReferenceEquals(stamp.GameObject, other.GameObject) && stamp.GameObject.Parent.IsValid() && ReferenceEquals(stamp.GameObject.Parent, other.GameObject.Parent);
+
+    /// <summary>Moves a stamp to the far side of another, so it applies after one that followed it or before one it followed.</summary>
+    public static void MovePast(TerrainStampBase stamp, TerrainStampBase other) =>
+        Undo.SetSiblingIndex(stamp.GameObject, other.GameObject.SiblingIndex, "Reorder Stamp");
+
+    #region Path Points
+
+    /// <summary>Where a point of a path is in the world.</summary>
+    public static Float3 PointOf(TerrainSplineStamp path, int index) => path.Transform.TransformPoint(path.Points[index].LocalPosition);
+
+    /// <summary>Puts every point of a path on the ground it runs over. Points off the terrain stay where they are.</summary>
+    public static void SnapToGround(TerrainSplineStamp path) => Edit(path, "Drop Points to Ground", () => DropToGround(path));
+
+    /// <summary>As <see cref="SnapToGround"/>, for a path still being made, which is not an undo step of its own.</summary>
+    internal static void DropToGround(TerrainSplineStamp path)
+    {
+        TerrainComponent? terrain = FindTerrain(path.GameObject);
+        for (int i = 0; i < path.Points.Count; i++)
+            path.Points[i].LocalPosition = path.Transform.InverseTransformPoint(OnGround(terrain, path, PointOf(path, i)));
+    }
+
+    // The path's own height is left out of the ground, or a river would sink further each time it is put on it
+    private static Float3 OnGround(TerrainComponent? terrain, TerrainSplineStamp path, Float3 at) =>
+        terrain.IsValid() && terrain.TryGetHeightBeneath(path, at, out float height) ? at with { Y = height } : at;
+
+    /// <summary>Turns the order of a path's points around.</summary>
+    public static void ReverseOrder(TerrainSplineStamp path) => Edit(path, "Reverse Path Order", path.Points.Reverse);
+
+    /// <summary>Carries a path on past its last point, or halfway back to its first where it is a loop. Returns the new point's index.</summary>
+    public static int AddPoint(TerrainSplineStamp path)
+    {
+        int count = path.Points.Count;
+        Float3 at = count switch
+        {
+            0 => path.Transform.Position,
+            1 => PointOf(path, 0) + Float3.UnitX * path.Width,
+            _ when path.IsLoop => path.GetWorldPath().Evaluate((count - 0.5f) / count),
+            _ => PointOf(path, count - 1) * 2f - PointOf(path, count - 2),
+        };
+        at = OnGround(FindTerrain(path.GameObject), path, at);
+        return Insert(path, count, at, path.TryFindNearest(at, out float along, out _) ? along : null);
+    }
+
+    /// <summary>
+    /// Adds a point to a path at a place in the world: between the two points it is nearest to the path between, or past an
+    /// end that is nearer than the rest of the path. Returns the new point's index.
+    /// </summary>
+    public static int InsertPoint(TerrainSplineStamp path, Float3 at)
+    {
+        int count = path.Points.Count, segments = path.IsLoop ? count : count - 1;
+        if (!path.TryFindNearest(at, out float along, out _))
+            return Insert(path, count, at, null);
+        int index = path.IsLoop || along > 0f && along < 1f ? Math.Min((int)(along * segments), segments - 1) + 1 : along <= 0f ? 0 : count;
+        return Insert(path, index, at, along);
+    }
+
+    // Takes on the width the path has at the spot nearest to the point, so its edges stay where they are
+    private static int Insert(TerrainSplineStamp path, int index, Float3 at, float? along)
+    {
+        float width = along is { } nearest ? path.GetWidthScales().Evaluate(nearest).X : 1f;
+        Edit(path, "Add Path Point", () =>
+            path.Points.Insert(index, new TerrainSplinePoint { LocalPosition = path.Transform.InverseTransformPoint(at), WidthScale = width }));
+        return index;
+    }
+
+    /// <summary>Moves a point of a path to a place in the world.</summary>
+    public static void MovePoint(TerrainSplineStamp path, int index, Float3 at)
+    {
+        Float3 local = path.Transform.InverseTransformPoint(at);
+        if (local != path.Points[index].LocalPosition)
+            Edit(path, "Move Path Point", () => path.Points[index].LocalPosition = local);
+    }
+
+    /// <summary>Removes a point of a path, false when that would leave it with fewer than two.</summary>
+    public static bool RemovePoint(TerrainSplineStamp path, int index)
+    {
+        if (path.Points.Count <= 2)
+            return false;
+        Edit(path, "Remove Path Point", () => path.Points.RemoveAt(index));
+        return true;
+    }
+
+    #endregion
+
+    /// <summary>
+    /// How many metres of a stamp's shape are lost under the lowest ground its terrain can have, at the points of a path
+    /// or else in its middle, where the shapes dig deepest. 0 without a terrain.
+    /// </summary>
+    public static float DepthCutOff(TerrainStampBase stamp)
+    {
+        TerrainComponent? terrain = FindTerrain(stamp.GameObject);
+        if (terrain.IsNotValid())
+            return 0f;
+        Float3[] places = stamp is TerrainSplineStamp path ? path.GetWorldPath().ControlPoints : [stamp.Transform.Position];
+        return terrain.GetDepthCutOff(stamp, places);
+    }
+
+    /// <summary>Turns stamps on or off.</summary>
+    public static void SetEnabled(IReadOnlyList<TerrainStampBase> stamps, bool enabled)
+    {
+        Undo.RecordObjects(stamps, enabled ? "Turn Stamps On" : "Turn Stamps Off");
+        foreach (TerrainStampBase stamp in stamps)
+            stamp.Enabled = enabled;
+    }
+
+    #region Removing Layers
+
+    /// <summary>
+    /// Removes a material layer, the terrain's stamps keeping to the layers they use now. Those that use the one removed are
+    /// turned off, rather than going on with the one that takes its number. A path only stops painting, and keeps its shape.
+    /// False for the last layer and for one there is not.
+    /// </summary>
+    public static bool RemoveLayer(TerrainComponent terrain, int layer)
+    {
+        if (terrain.Data is not { } data || data.IsNotValid() || data.LayerCount < 2 || (uint)layer >= (uint)data.LayerCount)
+            return false;
+        Remove(terrain, data, "Remove Layer", () => data.RemoveLayer(layer), stamp =>
+        {
+            if (stamp is TerrainSplatStamp splat && Follow(ref splat.LayerIndex, layer))
+                splat.Enabled = false;
+            else if (stamp is TerrainSplineStamp path && Follow(ref path.LayerIndex, layer))
+                path.PaintLayer = false;
+            else if (stamp is TerrainDetailStamp detail && Follow(ref detail.RequiredLayerIndex, layer) && detail.OnlyOnLayer)
+                detail.Enabled = false;
+        });
+        return true;
+    }
+
+    /// <summary>Removes a detail prototype as <see cref="RemoveLayer"/> does a layer, false for one there is not.</summary>
+    public static bool RemoveDetail(TerrainComponent terrain, int prototype)
+    {
+        if (terrain.Data is not { } data || data.IsNotValid() || (uint)prototype >= (uint)data.DetailPrototypes.Count)
+            return false;
+        Remove(terrain, data, "Remove Detail", () => data.RemoveDetailPrototype(prototype), stamp =>
+        {
+            if (stamp is TerrainDetailStamp detail && Follow(ref detail.PrototypeIndex, prototype) && detail.Mode != TerrainDetailStampMode.ClearAll)
+                detail.Enabled = false;
+        });
+        return true;
+    }
+
+    // Moves a stamp's index down with those past the one removed, true where it is the one removed
+    private static bool Follow(ref int index, int removed)
+    {
+        if (index <= removed)
+            return index == removed;
+        index--;
+        return false;
+    }
+
+    private static void Remove(TerrainComponent terrain, TerrainData data, string name, Action remove, Action<TerrainStampBase> follow)
+    {
+        // Changed before the data, whose new package they are put over as it is made
+        List<TerrainStampBase> stamps = [];
+        terrain.GetStamps(stamps);
+        Undo.RecordObjects(stamps, name);
+        stamps.ForEach(follow);
+
+        TerrainBuild before = data.CaptureBuild();
+        remove();
+        TerrainBuild after = data.CaptureBuild();
+        TerrainDataUndo.RegisterWithScene(name, terrain, data, d => d.RestoreBuild(before), d => d.RestoreBuild(after));
+    }
+
+    #endregion
+
+    #region Whether A Stamp Does Anything
+
+    /// <summary>
+    /// Why a stamp leaves the terrain as it is however it is placed in the stack, as a sentence that says what to do about
+    /// it. Null for one that has an effect, though it may be turned off.
+    /// </summary>
+    public static string? WhyNoEffect(TerrainStampBase stamp)
+    {
+        TerrainComponent? terrain = FindTerrain(stamp.GameObject);
+        if (terrain.IsNotValid())
+            return "Place this stamp as a child of a Terrain to apply it.";
+        TerrainData? data = terrain.Data;
+        if (data.IsNotValid())
+            return "The terrain has no Terrain Data yet, so there is no ground to change.";
+
+        switch (stamp)
+        {
+            case TerrainHeightStamp { Source: TerrainStampSource.Texture } height when height.Heightmap.IsNotValid():
+                return "Pick a heightmap image for this stamp to shape the ground from.";
+            case TerrainHeightStamp { Source: TerrainStampSource.Texture, Heightmap: { IsMissing: true } }:
+                return "This stamp's heightmap image is missing. Pick another one.";
+            case TerrainSurfaceStamp { Image: { IsMissing: true } }:
+                return "This stamp's mask image is missing. Pick another one, or none.";
+            case TerrainSplineStamp { Points.Count: < 2 }:
+                return "Add at least two points for the path to run between.";
+            case TerrainSplineStamp { AffectHeight: false, PaintLayer: false, ClearDetails: false }:
+                return "Turn on shaping, painting or clearing grass for this path to change anything.";
+            case TerrainSplatStamp or TerrainSplineStamp { AffectHeight: false, ClearDetails: false } when data.LayerCount < 2:
+                return "The terrain has only one material layer, so there is nothing to paint over it. Add another in its Paint tab.";
+            case TerrainDetailStamp when data.DetailPrototypes.Count == 0:
+                return "The terrain has no grass or details to change. Add one in its Details tab.";
+            case TerrainHeightStamp { Source: TerrainStampSource.Plateau, BlendMode: TerrainStampBlendMode.Multiply, Invert: false }
+                or TerrainHeightStamp { Source: TerrainStampSource.Plateau, BlendMode: TerrainStampBlendMode.Add or TerrainStampBlendMode.Subtract, Invert: true }:
+                return "A Plateau leaves the ground as it is with this blend mode and Invert setting. Change one of them.";
+        }
+
+        if (stamp.CoversWholeTerrain)
+            return null;
+        Float3 corner = terrain.Transform.Position;
+        float side = terrain.TerrainSize;
+        return TerrainStampPreview.ReachOf(stamp) is { } reach && reach.Max.X >= corner.X && reach.Max.Z >= corner.Z && reach.Min.X <= corner.X + side && reach.Min.Z <= corner.Z + side
+            ? null
+            : "This stamp is off the terrain. Move it over the ground to apply it.";
+    }
+
+    /// <summary>The terrain of the edited scene an object could be placed under: the one it stands over, else the first. Null without any.</summary>
+    public static TerrainComponent? FindTerrainFor(GameObject go)
+    {
+        Scene scene = EditorSceneManager.EditedWorld;
+        if (scene.IsNotValid())
+            return null;
+        TerrainComponent[] terrains = [.. scene.GetAll<TerrainComponent>()];
+        Float3 at = go.Transform.Position;
+        int over = Array.FindIndex(terrains, terrain =>
+        {
+            Float3 local = terrain.WorldToTerrain(at);
+            return local.X >= 0f && local.Z >= 0f && local.X <= terrain.TerrainSize && local.Z <= terrain.TerrainSize;
+        });
+        return terrains.Length == 0 ? null : terrains[Math.Max(over, 0)];
+    }
+
+    /// <summary>Places a stamp's object under a terrain, where it is in the world.</summary>
+    public static void PlaceUnder(TerrainStampBase stamp, TerrainComponent terrain) =>
+        Undo.SetTransformParent(stamp.GameObject, terrain.GameObject, worldPositionStays: true, "Place Under Terrain");
+
+    #endregion
+
+    /// <summary>Writes one stamp into the terrain's data and removes it, false when it changes nothing.</summary>
+    public static bool Bake(TerrainComponent terrain, TerrainStampBase stamp) =>
+        Bake(terrain, [stamp], "Bake Stamp");
+
+    /// <summary>Writes every stamp turned on into the terrain's data and removes those, false when they change nothing.</summary>
+    public static bool BakeAll(TerrainComponent terrain)
+    {
+        List<TerrainStampBase> stamps = [];
+        terrain.GetStamps(stamps);
+        return Bake(terrain, stamps, "Bake Stamps");
+    }
+
+    private static bool Bake(TerrainComponent terrain, List<TerrainStampBase> stamps, string name)
+    {
+        TerrainData? data = terrain.Data;
+        if (data.IsNotValid())
+            return false;
+        stamps.RemoveAll(stamp => !stamp.Enabled);
+        TerrainSnapshot before = data.Capture();
+        if (!terrain.BakeStamps(stamps))
+            return false;
+        TerrainSnapshot after = data.Capture();
+        stamps.RemoveAll(stamp => stamp.Enabled);
+        Guid[] baked = [.. stamps.Select(stamp => stamp.Identifier)];
+        foreach (TerrainStampBase stamp in stamps)
+            PrefabUtility.NotifyEdited(stamp);
+
+        // Undone last, once the stamps are back, still turned off as the bake left them. A rebuilt terrain does not take the
+        // capture, and turning them on over baked ground would apply them twice.
+        TerrainDataUndo.RegisterWithScene(name, terrain, data,
+            d => { if (d.Restore(before)) SetEnabledById(baked, enabled: true); },
+            d => { if (d.Restore(after)) SetEnabledById(baked, enabled: false); });
+
+        // Those further down first, as an object is only removed with its stamp when it holds nothing else
+        for (int i = stamps.Count - 1; i >= 0; i--)
+            Delete(stamps[i]);
+        return true;
+    }
+
+    // Found by identifier, as undoing past a stamp's deletion brings it back as another object
+    private static void SetEnabledById(Guid[] stamps, bool enabled)
+    {
+        Scene scene = EditorSceneManager.EditedWorld;
+        if (scene.IsNotValid())
+            return;
+        foreach (Guid id in stamps)
+        {
+            TerrainStampBase? stamp = scene.FindObject<TerrainStampBase>(id);
+            if (stamp.IsNotValid())
+                continue;
+            stamp.Enabled = enabled;
+            PrefabUtility.NotifyEdited(stamp);
+        }
+    }
+}

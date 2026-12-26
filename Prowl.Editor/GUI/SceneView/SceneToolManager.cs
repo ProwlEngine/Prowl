@@ -138,6 +138,16 @@ public static class SceneToolManager
         return null;
     }
 
+    /// <summary>The box around what every tool for an object takes it to fill, or null where none does.</summary>
+    internal static AABB? BoundsOf(GameObject go)
+    {
+        AABB? bounds = null;
+        foreach (SceneToolEntry entry in s_entries)
+            if ((entry.ComponentType == null || go.GetComponent(entry.ComponentType).IsValid()) && entry.Tool.BoundsOf(go) is { } own)
+                bounds = bounds is { } held ? held.Encapsulating(own) : own;
+        return bounds;
+    }
+
     internal static bool AnySuppressesTransformGizmo()
     {
         foreach (SceneTool tool in s_live)

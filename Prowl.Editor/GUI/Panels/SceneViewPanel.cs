@@ -136,6 +136,8 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
             {
                 if (lens.Fov is float fov) _editorCamera.FieldOfView = fov;
                 if (lens.Far is float far) _editorCamera.FarClip = far;
+                // After the far clip, which forgets the framed one
+                if (lens.FramedFar is float framed) _editorCamera.FramedFarClip = framed;
                 if (lens.Near is float near) _editorCamera.NearClip = near;
                 if (lens.Speed is float speed) _editorCamera.SetMoveSpeed(speed);
                 if (lens.Smoothing is float smoothing) _editorCamera.MoveSmoothing = smoothing;
@@ -1090,6 +1092,7 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
         state["fov"] = _editorCamera.FieldOfView;
         state["near"] = _editorCamera.NearClip;
         state["far"] = _editorCamera.FarClip;
+        state["framedFar"] = _editorCamera.FramedFarClip;
         state["speed"] = _editorCamera.MoveSpeed;
         state["smoothing"] = _editorCamera.MoveSmoothing;
         state["gizmos"] = _editorCamera.ShowGizmos;
@@ -1124,7 +1127,7 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
             state["b2dortho"]?.GetValue<bool>() ?? false, state["b2dsize"]?.GetValue<float>() ?? 5f, state["b2ddist"]?.GetValue<float>() ?? 10f);
         _pendingLens = (state["fov"]?.GetValue<float>(), state["near"]?.GetValue<float>(),
                         state["far"]?.GetValue<float>(), state["speed"]?.GetValue<float>(),
-                        state["smoothing"]?.GetValue<float>());
+                        state["smoothing"]?.GetValue<float>(), state["framedFar"]?.GetValue<float>());
         _pendingGizmos = state["gizmos"]?.GetValue<bool>();
         _pendingPost = state["post"]?.GetValue<bool>();
         _pendingDebugView = Enum.TryParse(state["debugView"]?.GetValue<string>(), out DebugViewMode debugView) ? debugView : null;
@@ -1139,7 +1142,7 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
     }
 
     private bool? _pendingGrid;
-    private (float? Fov, float? Near, float? Far, float? Speed, float? Smoothing)? _pendingLens;
+    private (float? Fov, float? Near, float? Far, float? Speed, float? Smoothing, float? FramedFar)? _pendingLens;
     private bool? _pendingGizmos;
     private bool? _pendingPost;
     private DebugViewMode? _pendingDebugView;

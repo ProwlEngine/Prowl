@@ -50,6 +50,12 @@ public abstract class SceneTool
     /// <summary>World points a snapped move of these objects lands on the grid by their bounds, or null to snap their pivot.</summary>
     public virtual IReadOnlyList<Float3>? SnapPoints(IReadOnlyList<GameObject> objects) => null;
 
+    /// <summary>
+    /// The world space box framing and orbiting take an object to fill, for what the tool knows of and no mesh renderer
+    /// shows. Null for nothing. Asked of objects the tool is not live for too, those with its component.
+    /// </summary>
+    public virtual AABB? BoundsOf(GameObject go) => null;
+
     /// <summary>Replace the viewport's default transform tool strip with <see cref="OnToolStripGUI"/>.
     /// When false (the default) the tool's buttons are appended after the built-in ones.</summary>
     public virtual bool OverridesToolStrip => false;
