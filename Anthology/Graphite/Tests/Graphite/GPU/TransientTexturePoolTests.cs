@@ -18,6 +18,10 @@ public abstract class TransientTexturePoolTests<T> : GraphicsDeviceTestBase<T> w
     [Fact]
     public void Rent_SameDescWhileInFlight_ReturnsADifferentTexture()
     {
+        // Advance the device id ahead of the pool tick so a completion check using the tick would falsely report the in-flight entry done.
+        GD.CompleteExecution(GD.BeginExecution());
+        GD.WaitForIdle();
+
         RenderTextureDescription desc = new(96, 96, ColorFormat, depth: false);
 
         ExecutionTask task = GD.BeginExecution();
@@ -98,21 +102,58 @@ public abstract class TransientTexturePoolTests<T> : GraphicsDeviceTestBase<T> w
     [Fact]
     public void TransientTexturePool_EvictsEntriesUnusedForRetentionWindow()
     {
+        RenderTextureDescription oldDesc = new(8, 8, PixelFormat.R8_G8_B8_A8_UNorm, false);
+        RenderTextureDescription otherDesc = new(16, 16, PixelFormat.R8_G8_B8_A8_UNorm, false);
         ExecutionTask first = GD.BeginExecution();
-        RenderTexture old = GD.RentGraphTransientRenderTexture(first, new RenderTextureDescription(8, 8, PixelFormat.R8_G8_B8_A8_UNorm, false));
+        RenderTexture old = GD.RentGraphTransientRenderTexture(first, oldDesc);
         GD.CompleteExecution(first);
         GD.WaitForIdle();
 
-        for (ulong i = 0; i <= ExecutionPool<RenderTextureDescription, RenderTexture>.RetentionExecutions; i++)
+        void RentOther()
+        {
+            ExecutionTask task = GD.BeginExecution();
+            GD.RentGraphTransientRenderTexture(task, otherDesc);
+            GD.CompleteExecution(task);
+            GD.WaitForIdle();
+        }
+
+        for (ulong i = 0; i < ExecutionPool<RenderTextureDescription, RenderTexture>.RetentionExecutions; i++)
+            RentOther();
+        Assert.False(old.ColorTextures[0].IsDisposed);
+
+        RentOther();
+        Assert.True(old.ColorTextures[0].IsDisposed);
+    }
+
+    // Executions that rent nothing (such as compute dispatches) must not age or evict pooled sizes
+    [Fact]
+    public void TransientTexturePool_IgnoresExecutionsThatDoNotRent()
+    {
+        RenderTextureDescription oldDesc = new(8, 8, PixelFormat.R8_G8_B8_A8_UNorm, false);
+        RenderTextureDescription otherDesc = new(16, 16, PixelFormat.R8_G8_B8_A8_UNorm, false);
+        ExecutionTask first = GD.BeginExecution();
+        RenderTexture old = GD.RentGraphTransientRenderTexture(first, oldDesc);
+        GD.CompleteExecution(first);
+        GD.WaitForIdle();
+
+        for (ulong i = 0; i < ExecutionPool<RenderTextureDescription, RenderTexture>.RetentionExecutions * 3; i++)
             GD.CompleteExecution(GD.BeginExecution());
         GD.WaitForIdle();
 
-        ExecutionTask last = GD.BeginExecution();
-        GD.RentGraphTransientRenderTexture(last, new RenderTextureDescription(16, 16, PixelFormat.R8_G8_B8_A8_UNorm, false));
-        GD.CompleteExecution(last);
-        GD.WaitForIdle();
+        for (ulong i = 0; i < ExecutionPool<RenderTextureDescription, RenderTexture>.RetentionExecutions; i++)
+        {
+            ExecutionTask other = GD.BeginExecution();
+            GD.RentGraphTransientRenderTexture(other, otherDesc);
+            GD.CompleteExecution(other);
+            GD.WaitForIdle();
+        }
+        Assert.False(old.ColorTextures[0].IsDisposed);
 
-        Assert.True(old.ColorTextures[0].IsDisposed);
+        ExecutionTask again = GD.BeginExecution();
+        RenderTexture reused = GD.RentGraphTransientRenderTexture(again, oldDesc);
+        GD.CompleteExecution(again);
+        GD.WaitForIdle();
+        Assert.Same(old, reused);
     }
 
     // The GPU falling behind takes more textures of a size at once, and they are needed again the next time it does
