@@ -65,7 +65,7 @@ public class FontCollectionTests
         Assert.True(new FontFile(path).FindGlyphIndex('项') > 0);
     }
 
-    private static byte[] FontBytes(string name)
+    internal static byte[] FontBytes(string name)
     {
         using var stream = typeof(FontCollectionTests).Assembly.GetManifestResourceStream(name)!;
         using var copy = new MemoryStream();
