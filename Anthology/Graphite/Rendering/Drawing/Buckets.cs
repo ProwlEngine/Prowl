@@ -1054,6 +1054,7 @@ internal sealed class BucketSet
         _passes.Add(type);
         _ordered.Add([]);
         _orderDirty.Add(true);
+        _rebuilt.Clear();
         for (int index = 0; index < _world.Capacity; index++)
         {
             if (!_world.Alive[index])
@@ -1067,16 +1068,14 @@ internal sealed class BucketSet
                     AddTransparent(index, placement, _world.Mirrored[index], pass, level);
             }
             Group(index);
+            if (!GpuCulling)
+                continue;
+            ReleaseShape(index);
+            AssignShape(index);
+            _rebuilt.Add(index);
         }
         if (GpuCulling)
-        {
-            for (int index = 0; index < _world.Capacity; index++)
-            {
-                ReleaseShape(index);
-                if (_world.Alive[index])
-                    AssignShape(index);
-            }
-        }
+            _cpuTree.Update(_rebuilt, []);
         RefreshRanks();
         return pass;
     }
