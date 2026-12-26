@@ -2878,7 +2878,7 @@ public sealed class ModelMeshTool : SceneTool
             EditGizmo.Scale => OrigamiUI.Gizmo.TransformGizmoMode.ScaleAll,
             _ => OrigamiUI.Gizmo.TransformGizmoMode.Translate,
         };
-        bool changed = TransformHandles.TransformHandle(handles, MoveHandle, mode, ref position, ref rotation, ref scale, out bool hot);
+        bool changed = TransformHandles.TransformHandle(handles, MoveHandle, mode, ref position, ref rotation, ref scale, snapMove: false, out bool hot);
         if (hot && !_gizmoDragging)
         {
             _gizmoRaw = _gizmoApplied = Float3.Zero;
@@ -2907,18 +2907,20 @@ public sealed class ModelMeshTool : SceneTool
 
         session.Pivot = _gizmoStart;
         Quaternion axes = _gizmoAxes;
-        // Shift slows the drag for fine changes
+        // Shift slows the drag for fine changes, except a turn or scale that is snapping, whose steps arrive whole
         float pace = handles.Shift ? 0.1f : 1f;
         switch (Gizmo)
         {
             case EditGizmo.Rotate:
+                float rotPace = SceneTools.RotationSnap != handles.Ctrl ? 1f : pace;
                 (Float3 axis, float degrees) = AxisAngle(rotation * Quaternion.Inverse(_gizmoTurn * _gizmoAxes));
-                _gizmoTurn = Quaternion.AxisAngle(axis, degrees * pace * MathF.PI / 180f) * _gizmoTurn;
+                _gizmoTurn = Quaternion.AxisAngle(axis, degrees * rotPace * MathF.PI / 180f) * _gizmoTurn;
                 Quaternion turn = _gizmoTurn;
                 PreviewSession(() => session.Rotate(turn));
                 break;
             case EditGizmo.Scale:
-                _gizmoScale *= Float3.One + (scale / _gizmoScale - Float3.One) * pace;
+                float scalePace = SceneTools.GridSnap != handles.Ctrl ? 1f : pace;
+                _gizmoScale *= Float3.One + (scale / _gizmoScale - Float3.One) * scalePace;
                 Float3 scaled = _gizmoScale;
                 PreviewSession(() => session.Scale(scaled, axes));
                 break;
