@@ -5,15 +5,19 @@ using System;
 
 using Jitter2.LinearMath;
 
+using Prowl.Graphite.Rendering;
 using Prowl.Runtime.Resources;
 using Prowl.Runtime.Terrain;
 using Prowl.Vector;
 
+using GTerrain = Prowl.Graphite.Rendering.TerrainData;
+using TerrainData = Prowl.Runtime.TerrainData;
+
 namespace Prowl.Runtime;
 
 /// <summary>
-/// Provides physics collision for terrain using heightmap-based collision detection.
-/// Samples heights directly from the TerrainData's package, the finest samples the terrain draws.
+/// Collides with the ground of the <see cref="TerrainComponent"/> beside it, at the finest samples it draws: its data's
+/// own heights and holes with every stamp over them.
 /// </summary>
 [RequireComponent(typeof(TerrainComponent))]
 [AddComponentMenu("Physics/Colliders/Terrain Collider")]
@@ -34,7 +38,10 @@ public class TerrainCollider : Component, ITerrainHeightProvider
     private float _registeredSize;
     private float _registeredHeight;
 
-    #region ITerrainHeightProvider samples directly from TerrainData
+    // The ground contacts were found on, whose edits take away those under them
+    private GTerrain? _ground;
+
+    #region ITerrainHeightProvider, sampling the ground as TerrainComponent.EffectiveTerrain has it
 
     public int Width => Resolution;
     public int Height => Resolution;
@@ -98,13 +105,14 @@ public class TerrainCollider : Component, ITerrainHeightProvider
     public bool TryGetHeight(int x, int z, out float height)
     {
         height = 0;
+        if (_terrain.IsNotValid()) return false;
         TerrainData? data = Data;
         if (data.IsNotValid()) return false;
 
         int res = data.HeightmapResolution;
         if (x < 0 || x >= res || z < 0 || z >= res) return false;
 
-        height = data.GetHeight(x, z);
+        height = _terrain.GetHeight(x, z);
         return true;
     }
 
@@ -116,8 +124,7 @@ public class TerrainCollider : Component, ITerrainHeightProvider
 
     public bool IsCellHole(int x, int z)
     {
-        TerrainData? data = Data;
-        return data.IsValid() && data.IsCellHole(x, z);
+        return _terrain.IsValid() && _terrain.IsCellHole(x, z);
     }
 
     #endregion
@@ -177,6 +184,26 @@ public class TerrainCollider : Component, ITerrainHeightProvider
         _registeredSize = terrainData.Size;
         _registeredHeight = terrainData.Height;
         _isRegistered = true;
+        FollowGround(_terrain.EffectiveTerrain);
+    }
+
+    private void FollowGround(GTerrain? ground)
+    {
+        if (_ground != null)
+            _ground.Edited -= OnGroundEdited;
+        _ground = ground;
+        if (_ground != null)
+            _ground.Edited += OnGroundEdited;
+    }
+
+    private void OnGroundEdited(TerrainEdited edited)
+    {
+        if (_ground == null || !edited.Heights && (edited.Layers & TerrainPageLayers.Holes) == 0)
+            return;
+        // The ground only stands where its GameObject does once something draws or stamps it
+        Float3 position = Transform.Position;
+        Double2 shift = new(position.X - _ground.Position.X, position.Z - _ground.Position.Z);
+        ScenePhysics?.RemoveTerrainContacts(_collisionFilter, (Float2)(edited.Min + shift), (Float2)(edited.Max + shift));
     }
 
     public override void Update()
@@ -196,6 +223,14 @@ public class TerrainCollider : Component, ITerrainHeightProvider
             return;
         }
 
+        // The first stamp and the last one gone put other ground in place of the one there was, with no edit to tell where
+        GTerrain? ground = _terrain.EffectiveTerrain;
+        if (!ReferenceEquals(ground, _ground))
+        {
+            FollowGround(ground);
+            ScenePhysics?.RemoveTerrainContacts(_collisionFilter, new Float2((float)_worldBounds.Min.X, (float)_worldBounds.Min.Z), new Float2((float)_worldBounds.Max.X, (float)_worldBounds.Max.Z));
+        }
+
         // Re-read the placement and re-fit the broad-phase bounds when the terrain (or an ancestor)
         // moves or the data is resized. Doing it here, on the main thread, is what lets the filter
         // sample it from workers.
@@ -212,6 +247,7 @@ public class TerrainCollider : Component, ITerrainHeightProvider
 
     private void UnregisterFromPhysics()
     {
+        FollowGround(null);
         PhysicsWorld physics = ScenePhysics;
         if (!_isRegistered || physics == null)
             return;
@@ -229,10 +265,11 @@ public class TerrainCollider : Component, ITerrainHeightProvider
     /// </summary>
     public float GetWorldHeight(float worldX, float worldZ)
     {
+        if (_terrain.IsNotValid()) return 0;
         TerrainData? data = Data;
         if (data.IsNotValid()) return 0;
 
         Float3 position = Transform.Position;
-        return position.Y + data.GetInterpolatedHeight((worldX - position.X) / data.Size, (worldZ - position.Z) / data.Size);
+        return position.Y + _terrain.GetInterpolatedHeight((worldX - position.X) / data.Size, (worldZ - position.Z) / data.Size);
     }
 }

@@ -2037,6 +2037,12 @@ public class PhysicsWorld : SceneModule
                     _filteredArbiters.Add(arbiter);
         }
 
+        RemoveGatheredContacts();
+    }
+
+    // Both bodies are woken, as one at rest would not notice what held it is gone
+    private void RemoveGatheredContacts()
+    {
         foreach (Arbiter arbiter in _filteredArbiters)
         {
             if (arbiter.Body1.MotionType == MotionType.Dynamic) arbiter.Body1.SetActivationState(true);
@@ -2084,6 +2090,42 @@ public class PhysicsWorld : SceneModule
     }
 
     /// <summary>
+    /// Removes the contacts a terrain has with the bodies over a box of world x and z, and wakes them. Contacts last until
+    /// the shapes move apart, so ground that sinks or opens up under a resting body would go on holding it. The next step
+    /// finds those there still is ground for again.
+    /// </summary>
+    /// <param name="collisionFilter">The registered filter of the terrain that changed.</param>
+    /// <param name="min">The lowest x and z that changed.</param>
+    /// <param name="max">The highest x and z that changed.</param>
+    public void RemoveTerrainContacts(TerrainCollisionFilter collisionFilter, Float2 min, Float2 max)
+    {
+        foreach (Rigidbody3D body in _syncBodies)
+        {
+            if (!body.IsValid() || !body.IsSimulated || !IsOver(body.Native)) continue;
+
+            foreach (Arbiter arbiter in body.Native.Contacts)
+            {
+                ArbiterKey key = arbiter.Handle.Data.Key;
+                if (collisionFilter.OwnsId(key.Key1) || collisionFilter.OwnsId(key.Key2))
+                    _filteredArbiters.Add(arbiter);
+            }
+        }
+
+        RemoveGatheredContacts();
+
+        bool IsOver(RigidBody body)
+        {
+            foreach (RigidBodyShape shape in body.Shapes)
+            {
+                JBoundingBox bounds = shape.WorldBoundingBox;
+                if (bounds.Max.X >= min.X && bounds.Min.X <= max.X && bounds.Max.Z >= min.Y && bounds.Min.Z <= max.Y)
+                    return true;
+            }
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Unregisters a terrain collider from the physics world.
     /// </summary>
     /// <param name="heightmapProxy">The terrain heightmap proxy to remove.</param>
@@ -2093,6 +2135,7 @@ public class PhysicsWorld : SceneModule
         if (heightmapProxy == null || collisionFilter == null)
             return;
 
+        RemoveTerrainContacts(collisionFilter, new Float2(float.NegativeInfinity, float.NegativeInfinity), new Float2(float.PositiveInfinity, float.PositiveInfinity));
         _terrainProxies.Remove(heightmapProxy);
         _terrainFilters.Remove(collisionFilter);
 

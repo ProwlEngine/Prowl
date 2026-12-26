@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 using Prowl.Graphite.Rendering;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
+using Prowl.Runtime.Tasks;
 using Prowl.Vector;
 
 using GMaterial = Prowl.Graphite.Rendering.Material;
@@ -73,6 +74,13 @@ public class TerrainComponent : Component, IRenderSync
     [NonSerialized] private Double3? _viewer;
     [NonSerialized] private bool _warnedShared;
     [NonSerialized, NotHeld] private TerrainData? _owned;
+    [NonSerialized, NotHeld] private TerrainStampStack? _stamps;
+    [NonSerialized, NotHeld] private TerrainData? _watched;
+    [NonSerialized, NotHeld] private readonly List<TerrainStampBase> _activeStamps = [];
+    // What asking about the ground beneath a stamp fills anew each time, kept as the editor asks every frame
+    [NonSerialized, NotHeld] private readonly List<TerrainStampBase> _queried = [];
+    [NonSerialized, NotHeld] private readonly StampSet _beneath = new();
+    [NonSerialized, NotHeld] private readonly StampSet _own = new();
     [NonSerialized, NotHeld] private readonly Dictionary<object, (int Key, TerrainPropKind? Kind)> _kinds = [with(ReferenceEqualityComparer.Instance)];
 
     public float TerrainSize { get { TerrainData? d = Data; return d.IsValid() ? d.Size : 1024f; } }
@@ -83,6 +91,262 @@ public class TerrainComponent : Component, IRenderSync
 
     /// <summary>The ground the terrain draws, null before it first syncs.</summary>
     public TerrainSurface? Surface => _surface;
+
+    #region Stamps
+
+    /// <summary>
+    /// The ground as it is drawn and collided with: the data's own with the <see cref="TerrainStampBase"/>s over it as of
+    /// the last <see cref="SyncStamps"/>. Null without data. Any thread.
+    /// </summary>
+    public GTerrain? EffectiveTerrain
+    {
+        get
+        {
+            TerrainData? data = Data;
+            if (data.IsNotValid())
+                return null;
+            GTerrain terrain = data.Terrain;
+            return _stamps is { } stamps && ReferenceEquals(stamps.Base, terrain) ? stamps.Composed : terrain;
+        }
+    }
+
+    /// <summary>The stamps turned on beneath the terrain at the last <see cref="SyncStamps"/>.</summary>
+    public int ActiveStampCount => _activeStamps.Count;
+
+    /// <summary>
+    /// Collects every stamp of a kind on the terrain's GameObject and beneath it, those turned off included, in the order
+    /// they apply: down the hierarchy, each over the ones above it. A terrain further down keeps the stamps beneath itself.
+    /// </summary>
+    public void GetStamps<T>(List<T> results) where T : TerrainStampBase
+    {
+        results.Clear();
+        Collect(GameObject);
+
+        void Collect(GameObject node)
+        {
+            // This runs every frame, and asking for the components of one type or walking them all as an enumerable allocates
+            if (node.GetComponents() is IReadOnlyList<Component> components)
+                for (int i = 0; i < components.Count; i++)
+                    if (components[i] is T stamp && stamp.IsValid())
+                        results.Add(stamp);
+            foreach (GameObject child in node.Children)
+                if (child.IsValid() && child.GetComponent<TerrainComponent>().IsNotValid())
+                    Collect(child);
+        }
+    }
+
+    /// <summary>Brings the ground up to date with the stamps and the data beneath them, true when that changed any of it.</summary>
+    /// <param name="loadImages">Waits for the images of the stamps to load, rather than leaving out those still loading.</param>
+    /// <param name="bakeOcclusion">Bakes the ambient occlusion now, rather than estimating it until the stamps rest.</param>
+    public bool SyncStamps(bool loadImages, bool bakeOcclusion)
+    {
+        TerrainData? data = Data;
+        // Read before anything else, as a package loading now raises Rebuilt and syncs by itself
+        GTerrain? terrain = data.IsValid() ? data.Terrain : null;
+        Watch(data);
+        GetStamps(_activeStamps);
+        _activeStamps.RemoveAll(static stamp => !stamp.EnabledInHierarchy);
+        if (_stamps != null && !ReferenceEquals(_stamps.Base, terrain))
+            ReleaseStamps();
+        if (data.IsNotValid() || terrain == null || _stamps == null && _activeStamps.Count == 0)
+            return false;
+
+        if (loadImages)
+            foreach (TerrainStampBase stamp in _activeStamps)
+            {
+                Texture2D? image = stamp.PatternImage;
+                if (image.IsValid())
+                    image.Load();
+            }
+        _stamps ??= new TerrainStampStack(data);
+        Place(terrain, _stamps.Composed);
+        bool changed = _stamps.Sync(_activeStamps, Transform.Position);
+        if (bakeOcclusion || _stamps.HasRested)
+        {
+            // Without stamps the ground is the data's own again, which needs nothing kept over it
+            if (_activeStamps.Count == 0)
+                ReleaseStamps();
+            else
+                _stamps.FlushPendingBake();
+        }
+        return changed;
+    }
+
+    private void ReleaseStamps()
+    {
+        _stamps?.Dispose();
+        _stamps = null;
+    }
+
+    // Hears of the data's package being built anew, so the stamps are over the new one before anything reads it
+    private void Watch(TerrainData? data)
+    {
+        if (ReferenceEquals(_watched, data))
+            return;
+        if (_watched.IsValid())
+            _watched.Rebuilt -= OnDataRebuilt;
+        _watched = data;
+        if (data.IsValid())
+            data.Rebuilt += OnDataRebuilt;
+    }
+
+    // A package read on another thread is taken by the next update instead
+    private void OnDataRebuilt()
+    {
+        if (MainThreadContext.OnMainThread && this.IsValid() && EnabledInHierarchy)
+            SyncStamps(loadImages: false, bakeOcclusion: false);
+    }
+
+    /// <summary>
+    /// Writes those of some stamps that are turned on into the data and turns them off, false when there was nothing to
+    /// write. Ones that change nothing, such as those off the terrain, stay on. A mask sees the ground as it stands, every
+    /// stamp included. Baking every stamp leaves the ground looking the same. Baking only some puts them beneath those
+    /// still on, so the ground changes where they were applying over others.
+    /// </summary>
+    public bool BakeStamps(List<TerrainStampBase> stamps)
+    {
+        SyncStamps(loadImages: true, bakeOcclusion: true);
+        if (_stamps == null)
+            return false;
+        StampSet baked = new();
+        StampGrid grid = _stamps.GridAt(Transform.Position);
+        bool any = false;
+        foreach (TerrainStampBase stamp in _activeStamps)
+        {
+            if (!stamps.Contains(stamp) || !stamp.Snapshot(grid, baked))
+                continue;
+            stamp.Enabled = false;
+            any = true;
+        }
+        _stamps.BakeToBase(baked);
+        SyncStamps(loadImages: true, bakeOcclusion: true);
+        return any;
+    }
+
+    /// <summary>
+    /// The height in the world of the ground a stamp applies over: the data's own with the stamps before it, leaving out
+    /// the stamp itself and those after it. False off the terrain and without data.
+    /// </summary>
+    public bool TryGetHeightBeneath(TerrainStampBase stamp, Float3 worldPoint, out float height)
+    {
+        Float3 local = WorldToTerrain(worldPoint);
+        height = 0f;
+        if (!TryGetHeightsBeneath(stamp, out StampedHeights heights) || !heights.Covers(local.X, local.Z))
+            return false;
+        height = heights.At(local.X, local.Z) + Transform.Position.Y;
+        return true;
+    }
+
+    /// <summary>Where a ray first meets the ground a stamp applies over, as in <see cref="TryGetHeightBeneath"/>.</summary>
+    public bool RaycastBeneath(TerrainStampBase stamp, Ray ray, out Float3 hitPoint)
+    {
+        hitPoint = Float3.Zero;
+        if (!TryGetHeightsBeneath(stamp, out StampedHeights heights) || !heights.Raycast(new Ray(WorldToTerrain(ray.Origin), ray.Direction), out Float3 hit))
+            return false;
+        hitPoint = TerrainToWorld(hit);
+        return true;
+    }
+
+    /// <summary>
+    /// How many metres of a stamp's shape are lost under the lowest ground the terrain can have, where it is cut off flat:
+    /// the most at any of some places in the world. 0 for a stamp that stays above that, and off the terrain.
+    /// </summary>
+    public float GetDepthCutOff(TerrainStampBase stamp, ReadOnlySpan<Float3> worldPoints)
+    {
+        TerrainData? data = Data;
+        if (data.IsNotValid() || !TryGetHeightsBeneath(stamp, out StampedHeights heights))
+            return 0f;
+        _own.Clear();
+        stamp.Snapshot(TerrainStampStack.GridOf(data, Transform.Position), _own);
+        float lost = 0f;
+        foreach (Float3 point in worldPoints)
+        {
+            Float3 local = WorldToTerrain(point);
+            if (heights.Covers(local.X, local.Z))
+                foreach (HeightEval shape in _own.Heights)
+                    lost = MathF.Max(lost, -shape.Apply(heights.At(local.X, local.Z), local.X, local.Z));
+        }
+        return lost;
+    }
+
+    // The heights are good until the next call
+    private bool TryGetHeightsBeneath(TerrainStampBase stamp, out StampedHeights heights)
+    {
+        heights = default;
+        TerrainData? data = Data;
+        if (data.IsNotValid())
+            return false;
+        GetStamps(_queried);
+        _beneath.Clear();
+        StampGrid grid = TerrainStampStack.GridOf(data, Transform.Position);
+        foreach (TerrainStampBase other in _queried)
+        {
+            if (ReferenceEquals(other, stamp))
+                break;
+            if (other.EnabledInHierarchy)
+                other.Snapshot(grid, _beneath);
+        }
+        heights = new StampedHeights(data.Terrain, grid, _beneath.Heights);
+        return true;
+    }
+
+    // Stands the data's ground, and the stamped one over it, at the GameObject's position
+    private void Place(GTerrain terrain, GTerrain effective)
+    {
+        Float3 position = Transform.Position;
+        terrain.Position = effective.Position = new Double3(position.X, position.Y, position.Z);
+    }
+
+    #endregion
+
+    #region Samples
+
+    /// <summary>The height in metres above the terrain's base at a heightmap sample, stamps included, 0 without data.</summary>
+    public float GetHeight(int x, int z) => EffectiveTerrain is { } terrain ? TerrainData.GetHeight(terrain, x, z) : 0f;
+
+    /// <summary>Whether the quad whose lowest corner is the sample is cut out, stamps included.</summary>
+    public bool IsCellHole(int x, int z) => EffectiveTerrain is { } terrain && TerrainData.IsCellHole(terrain, x, z);
+
+    /// <summary>A layer's weight at a heightmap sample, 0 to 1, stamps included, 0 without data.</summary>
+    public float GetSplat(int x, int z, int layer) => EffectiveTerrain is { } terrain ? TerrainData.GetSplat(terrain, x, z, layer) : 0f;
+
+    /// <summary>A detail prototype's density at a heightmap sample, 0 to 1, stamps included, 0 without data.</summary>
+    public float GetDetailDensity(int prototype, int x, int z) => EffectiveTerrain is { } terrain ? TerrainData.GetDetailDensity(terrain, prototype, x, z) : 0f;
+
+    /// <summary>The ground height in metres above the base at u and v across the terrain, stamps included, 0 without data.</summary>
+    public float GetInterpolatedHeight(float u, float v) => EffectiveTerrain is { } terrain ? TerrainData.GetInterpolatedHeight(terrain, u, v) : 0f;
+
+    #endregion
+
+    /// <summary>Puts the stamps over the ground, so everything that starts after finds it as it is drawn.</summary>
+    public override void OnEnable()
+    {
+        base.OnEnable();
+        SyncStamps(loadImages: false, bakeOcclusion: false);
+    }
+
+    /// <summary>Puts the stamps over data given since the last update, as physics steps before the next.</summary>
+    public override void FixedUpdate()
+    {
+        base.FixedUpdate();
+        if (!ReferenceEquals(_watched, Data))
+            SyncStamps(loadImages: false, bakeOcclusion: false);
+    }
+
+    /// <summary>Follows the stamps as they change.</summary>
+    public override void Update()
+    {
+        base.Update();
+        SyncStamps(loadImages: false, bakeOcclusion: false);
+    }
+
+    // The stamped ground outlives leaving a render world, which also happens each time the surface is built again
+    protected override void OnDispose()
+    {
+        Watch(null);
+        ReleaseStamps();
+        base.OnDispose();
+    }
 
     #region Rendering
 
@@ -108,9 +372,8 @@ public class TerrainComponent : Component, IRenderSync
         _owned = data;
         _warnedShared = false;
 
-        GTerrain terrain = data.Terrain;
-        Float3 position = Transform.Position;
-        terrain.Position = new Double3(position.X, position.Y, position.Z);
+        GTerrain terrain = EffectiveTerrain ?? data.Terrain;
+        Place(data.Terrain, terrain);
         if (_surface == null || _world != world || !ReferenceEquals(_built, terrain))
         {
             Release(world);
@@ -406,9 +669,9 @@ public class TerrainComponent : Component, IRenderSync
         TerrainData? data = Data;
         if (data.IsNotValid())
             return false;
-        GTerrain terrain = data.Terrain;
+        GTerrain terrain = EffectiveTerrain ?? data.Terrain;
+        Place(data.Terrain, terrain);
         Float3 position = Transform.Position;
-        terrain.Position = new Double3(position.X, position.Y, position.Z);
         Float3 direction = Float3.Normalize(ray.Direction);
         if (!terrain.Raycast(new Double3(ray.Origin.X, ray.Origin.Y, ray.Origin.Z), direction, data.Size * 4.0 + data.Height, out TerrainHit hit))
             return false;
