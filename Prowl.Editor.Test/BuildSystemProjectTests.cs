@@ -733,6 +733,23 @@ public class BuildSystemProjectTests : EditorTestHarness
         }
     }
 
+    // Looks for the linker the way the .NET SDK does on Windows. Elsewhere the build itself reports a missing one.
+    private static void SkipWithoutNativeAotTools()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string vswhere = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft Visual Studio", "Installer", "vswhere.exe");
+        bool found = false;
+        if (File.Exists(vswhere))
+        {
+            using var process = Process.Start(new ProcessStartInfo(vswhere,
+                "-latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath")
+                { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+            found = !string.IsNullOrWhiteSpace(process.StandardOutput.ReadToEnd());
+            process.WaitForExit();
+        }
+        Assert.SkipUnless(found, "Native AOT needs the Visual Studio C++ build tools.");
+    }
+
     /// <summary>
     /// A NativeAOT build compiles the game scripts into the executable, so nothing is loaded from a dll and
     /// the scene still finds its components and asset references through reflection on the compiled types.
@@ -740,6 +757,8 @@ public class BuildSystemProjectTests : EditorTestHarness
     [Fact]
     public void NativeAotBuild_RunsGameCodeAndResolvesAssets()
     {
+        SkipWithoutNativeAotTools();
+
         string pngPath = AssetAbsolutePath("AotTexture.png");
         TestImages.WriteSolidPng(pngPath, TexSize, TexR, TexG, TexB, TexA);
         Guid texGuid = Assets.ImportFile("AotTexture.png");
@@ -818,6 +837,8 @@ public class BuildSystemProjectTests : EditorTestHarness
     [Fact]
     public void NativeAotBuild_LoadsSavedTypesFromAPlugin()
     {
+        SkipWithoutNativeAotTools();
+
         // The plugin is compiled as a script assembly, which can use the engine, then its scripts are removed.
         WriteAssemblyDefinition("Source", new AssemblyDefinition { Name = "Acme.Saved" });
         WriteScript("Source/Saved.cs", """

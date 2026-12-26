@@ -91,7 +91,8 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     private static readonly Lazy<Dictionary<string, NuGetVersion>> s_shipped = new(() =>
     {
         var map = new Dictionary<string, NuGetVersion>(StringComparer.OrdinalIgnoreCase);
-        string? deps = (AppContext.GetData("APP_CONTEXT_DEPS_FILES") as string)?.Split(Path.PathSeparator)[0];
+        // The host joins this list with ';' on every platform, unlike its other path lists. The app's own file is first.
+        string? deps = (AppContext.GetData("APP_CONTEXT_DEPS_FILES") as string)?.Split(';')[0];
         try
         {
             if (deps == null || !File.Exists(deps) || JsonNode.Parse(File.ReadAllText(deps))?["libraries"] is not JsonObject libraries) return map;
@@ -122,7 +123,8 @@ public sealed class NuGetSource(NuGetClient? client = null) : IPackageSource, IR
     public string Scheme => "nuget";
 
     // 4: MSBuild's folders are kept as the package has them, and Fody installs as a package of its own.
-    public int ConverterVersion => 5;
+    // 6: Dependencies the editor ships are left out of package.json, on every platform.
+    public int ConverterVersion => 6;
 
     public string Normalize(string spec)
     {
