@@ -870,8 +870,8 @@ public class AssetDatabaseTests : EditorTestHarness
         Directory.CreateDirectory(package);
         File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.link", "version": "1.0.0" }""");
         File.WriteAllText(Path.Combine(package, "Own.cs"), "public class Own { }");
-        Directory.CreateSymbolicLink(Path.Combine(package, "Linked"), outside);
-        Directory.CreateSymbolicLink(Path.Combine(package, "Loop"), "..");
+        PackageGuardTests.Link(Path.Combine(package, "Linked"), outside);
+        PackageGuardTests.Link(Path.Combine(package, "Loop"), Project.PackagesPath);
 
         Assets.Refresh();
 
