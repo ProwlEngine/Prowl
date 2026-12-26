@@ -207,6 +207,9 @@ public partial class Paper
     // (including scroll offsets) so hit testing uses the correct coordinates.
     private readonly List<ElementHandle> _layeredElements = [];
 
+    // Whether the tree is laid out, with transforms and layers resolved: from late in EndFrame to the next BeginFrame.
+    private bool _layoutValid;
+
     // Public access to interaction state
     /// <summary> Gets the ID of the element currently under the pointer, or 0 if no element is hovered. </summary>
     public int HoveredElementId => _theHoveredElementId;
@@ -415,14 +418,22 @@ public partial class Paper
     }
 
     /// <summary>
+    /// The element that would take the pointer at a canvas point in the last laid out frame, or an invalid handle for
+    /// none. Always none before the first frame and while one is being built. Finds the DevTools' elements too, though
+    /// <see cref="CaptureLayout"/> leaves them out. Does not touch the pointer or hover.
+    /// </summary>
+    public ElementHandle ElementAt(Float2 point)
+        => _layoutValid ? FindTopmostInteractableElement(ref _rootElementHandle, point) : default;
+
+    /// <summary>
     /// Whether a canvas point lands on something drawn or interactive in the last laid out frame. A bare
     /// layout container over nothing does not count, so a host can let a ray pass through the empty parts
-    /// of a canvas placed in a 3D scene. Valid between <see cref="EndFrame"/> and the next <see cref="BeginFrame"/>.
+    /// of a canvas placed in a 3D scene. Always false before the first frame and while one is being built.
     /// Does not touch the pointer or hover.
     /// </summary>
     public bool HitsElement(Float2 point)
     {
-        ElementHandle current = FindTopmostInteractableElement(ref _rootElementHandle, point);
+        ElementHandle current = ElementAt(point);
         while (current.IsValid && current.Index != _rootElementHandle.Index)
         {
             ref ElementData data = ref current.Data;

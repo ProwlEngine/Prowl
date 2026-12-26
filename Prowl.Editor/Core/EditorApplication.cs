@@ -2213,6 +2213,8 @@ public partial class EditorApplication : Game
         if (Input.Current is GameViewInputHandler)
             Input.PopHandler();
         GameViewInputHandler.ClearSuppressedKeys();
+        SimulatedInput.Clear();
+        FindOpenPanel<GameViewPanel>()?.ForgetGamePaper();
 
         // Undo play mode's swap: end the Game view maximize it made, then maximize again whatever the user had
         // maximized before play. Any change the user made to the maximize during play (F3, a double-click) is kept.

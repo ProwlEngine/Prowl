@@ -88,6 +88,12 @@ public class GameViewPanel : DockPanel
     private PaperRenderer? _gamePaperRenderer;
     private Paper? _gamePaper;
 
+    /// <summary> The Paper the game's own UI is drawn with, or null before play mode has drawn any. </summary>
+    internal Paper? GamePaper => _gamePaper;
+
+    /// <summary> Drops the game's UI as play mode ends, so the next session starts without the last one's elements and focus. </summary>
+    internal void ForgetGamePaper() => _gamePaper = null;
+
     private readonly PanelLockContext _lockContext = new();
     private bool _lockContextPushed;
 
@@ -360,6 +366,9 @@ public class GameViewPanel : DockPanel
             Float2 pointerInRT = Float2.Zero;
             bool pointerInside = false;
 
+            // The game's UI runs in the frames its scripts do, which while paused are the ones a step ran.
+            bool uiRuns = scene.IsPlaying && (!scene.Paused || scene.RanThisFrame);
+
             if (_displayAbsRect.Size.X > 0 && _displayAbsRect.Size.Y > 0)
             {
                 Float2 origin = new((float)_displayAbsRect.Min.X, (float)_displayAbsRect.Min.Y);
@@ -369,7 +378,12 @@ public class GameViewPanel : DockPanel
                 pointerInside = local.X >= 0 && local.Y >= 0 && local.X <= size.X && local.Y <= size.Y;
 
                 // A click the CLI simulates stands in for the real pointer, for scripts, Paper and GameObject UI alike.
-                if (SimulatedInput.Pointer is { } simulated)
+                // It is there only for gameplay: the UI below, and the scripts a pending step is about to run.
+                bool wasExecuting = Application.IsGameplayExecuting;
+                Application.IsGameplayExecuting = uiRuns || (scene.IsPlaying && scene.IsStepPending);
+                Int2? simulatedPointer = SimulatedInput.Pointer;
+                Application.IsGameplayExecuting = wasExecuting;
+                if (simulatedPointer is { } simulated)
                 {
                     pointerInRT = new Float2(simulated.X, simulated.Y);
                     pointerInside = true;
@@ -406,25 +420,29 @@ public class GameViewPanel : DockPanel
             // Render game UI into the RT
             if (Application.IsPlaying && _rt.IsValid())
             {
-                EnsureGamePaper(rtW, rtH);
+                // Held here, since the game's own UI code can stop play mode, which forgets the field.
+                Paper gamePaper = EnsureGamePaper(rtW, rtH);
                 _gamePaperRenderer!.UpdateProjection(rtW, rtH);
                 _gamePaperRenderer.Target = _rt;
 
                 // The game's UI is gameplay, so it reads input the way the scene update does, simulated input included.
                 bool wasGameplay = Application.IsGameplayExecuting;
-                Application.IsGameplayExecuting = scene.IsPlaying && !scene.Paused;
+                Application.IsGameplayExecuting = uiRuns;
                 try
                 {
-                    PaperInputBridge.Pump(_gamePaper!, pointerInRT, hovered && pointerInside || Input.TouchCount > 0);
+                    bool receivesPointer = hovered && pointerInside;
+                    PaperInputBridge.Pump(gamePaper, pointerInRT, receivesPointer || Input.TouchCount > 0);
 
                     // Counted as UI, the same as in a build, not as the editor drawing it.
                     using (FrameStats.UI.Scope())
                     {
-                        _gamePaper!.BeginFrame(Time.UnscaledDeltaTime, -1f);
+                        gamePaper.BeginFrame(Time.UnscaledDeltaTime, -1f);
                         foreach (Scene world in hosted)
-                            world.OnGui(_gamePaper);
-                        _gamePaper.EndFrame();
+                            world.OnGui(gamePaper);
+                        gamePaper.EndFrame();
                     }
+                    // While a finger is down the UI is fed that instead of the pointer.
+                    if (uiRuns && receivesPointer && Input.TouchCount == 0) SimulatedInput.MarkReachedUI();
                 }
                 finally
                 {
@@ -694,7 +712,7 @@ public class GameViewPanel : DockPanel
         fps >= 28 ? EditorTheme.Amber400 :
         EditorTheme.Red400;
 
-    private void EnsureGamePaper(int w, int h)
+    private Paper EnsureGamePaper(int w, int h)
     {
         if (_gamePaperRenderer == null)
         {
@@ -706,6 +724,7 @@ public class GameViewPanel : DockPanel
             _gamePaper = new Paper(_gamePaperRenderer, w, h, new Quill.FontAtlasSettings());
         else
             _gamePaper.SetResolution(w, h);
+        return _gamePaper;
     }
 
     private void EnsureRT(int w, int h)

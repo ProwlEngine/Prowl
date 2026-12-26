@@ -132,13 +132,11 @@ public class GameViewInputHandler : IInputHandler
 
     public Int2 MapWindowPosition(Int2 windowPos) => ToViewport(windowPos);
 
-    private static Int2? SimulatedPointer => Runtime.Application.IsGameplayExecuting ? SimulatedInput.Pointer : null;
-
     // Mouse filtered only during gameplay execution outside game view
-    public Int2 PrevMousePosition => SimulatedPointer ?? ToViewport(_real.PrevMousePosition);
+    public Int2 PrevMousePosition => SimulatedInput.Pointer ?? ToViewport(_real.PrevMousePosition);
     public Int2 MousePosition
     {
-        get => SimulatedPointer ?? ToViewport(_real.MousePosition);
+        get => SimulatedInput.Pointer ?? ToViewport(_real.MousePosition);
         set => _real.MousePosition = FromViewport(value);
     }
     public Float2 MouseDelta
@@ -153,8 +151,8 @@ public class GameViewInputHandler : IInputHandler
             return delta + simulated;
         }
     }
-    public float MouseWheelDelta => ShouldFilter ? 0f : _real.MouseWheelDelta;
-    public float MouseWheelDeltaX => ShouldFilter ? 0f : _real.MouseWheelDeltaX;
+    public float MouseWheelDelta => (ShouldFilter ? 0f : _real.MouseWheelDelta) + SimulatedInput.WheelDelta.Y;
+    public float MouseWheelDeltaX => (ShouldFilter ? 0f : _real.MouseWheelDeltaX) + SimulatedInput.WheelDelta.X;
     public bool GetMouseButton(int button) => (!ShouldFilter && _real.GetMouseButton(button)) || SimulatedInput.GetMouseButton(button);
     public bool GetMouseButtonDown(int button) => (!ShouldFilter && _real.GetMouseButtonDown(button)) || SimulatedInput.GetMouseButtonDown(button);
     public bool GetMouseButtonUp(int button) => (!ShouldFilter && _real.GetMouseButtonUp(button)) || SimulatedInput.GetMouseButtonUp(button);
@@ -209,7 +207,7 @@ public class GameViewInputHandler : IInputHandler
             StartPosition = ToViewport(touch.StartPosition, vp),
         };
     }
-    public bool IsMouseFromTouch => _real.IsMouseFromTouch && SimulatedPointer == null;
+    public bool IsMouseFromTouch => _real.IsMouseFromTouch && SimulatedInput.Pointer == null;
 
     public void ApplyCursorState(bool visible, CursorLockMode mode)
     {
@@ -251,62 +249,145 @@ public class GameViewInputHandler : IInputHandler
 /// </summary>
 public static class SimulatedInput
 {
-    private sealed class Hold
+    /// <summary> One simulated press, wheel turn or look, for whoever asked for it to follow. </summary>
+    public sealed class Hold
     {
-        public TimeSpan ReleaseAt;
-        public long StartFrame;
-        public long DownFrame = -1;
-        public long UpFrame = -1;
-        public bool Released;
+        internal TimeSpan ReleaseAt { get; init; }
+        internal long StartFrame { get; set; }
+        internal long DownFrame { get; set; } = -1;
+        internal long UpFrame { get; set; } = -1;
+        internal bool Released { get; set; }
+        internal bool DownReachedUI { get; set; }
+        internal Float2 Delta { get; set; }
+
+        /// <summary> Whether it is over, be it played out, given up on, cleared or replaced by a newer one. </summary>
+        public bool Finished { get; internal set; }
+
+        /// <summary> Whether the game's UI was fed all of it: a press and its release, or a wheel turn. Scripts reading it do not count. </summary>
+        public bool ReachedUI { get; internal set; }
     }
+
+    // How long past its time something waits for gameplay to read it, which a paused game never does.
+    private static readonly TimeSpan s_unreadTimeout = TimeSpan.FromSeconds(5);
 
     private static readonly Dictionary<KeyCode, Hold> s_keys = [];
     private static readonly Dictionary<int, Hold> s_buttons = [];
     private static readonly Stopwatch s_clock = Stopwatch.StartNew();
     private static readonly Lock s_lock = new();
-    private static Float2 s_look;
-    private static TimeSpan s_lookUntil;
+    private static Hold? s_look;
+    private static Hold? s_wheel;
     private static Int2 s_pointer;
-    private static TimeSpan s_pointerUntil;
 
-    public static void Press(KeyCode key, double seconds) { lock (s_lock) s_keys[key] = new Hold { ReleaseAt = s_clock.Elapsed + TimeSpan.FromSeconds(seconds) }; }
+    public static Hold Press(KeyCode key, double seconds)
+    {
+        lock (s_lock)
+        {
+            if (s_keys.TryGetValue(key, out Hold? replaced)) replaced.Finished = true;
+            return s_keys[key] = NewHold(seconds);
+        }
+    }
 
     /// <summary>
     /// Presses a mouse button. With a position, in game render pixels, the pointer moves there first and the button
     /// goes down two frames later, so UI sees the hover before the press as it would from a real mouse.
     /// </summary>
-    public static void PressButton(int button, double seconds, Int2? position = null)
+    public static Hold PressButton(int button, double seconds, Int2? position = null)
     {
         lock (s_lock)
         {
-            var hold = new Hold { ReleaseAt = s_clock.Elapsed + TimeSpan.FromSeconds(seconds) };
-            if (position is { } at)
-            {
-                s_pointer = at;
-                s_pointerUntil = s_clock.Elapsed + TimeSpan.FromSeconds(seconds + 0.5);
-                hold.StartFrame = Time.FrameCount + 2;
-            }
-            s_buttons[button] = hold;
+            if (s_buttons.TryGetValue(button, out Hold? replaced)) replaced.Finished = true;
+            Hold hold = s_buttons[button] = NewHold(seconds);
+            if (position is { } at) MovePointer(hold, at);
+            return hold;
         }
     }
 
-    /// <summary> Where a simulated click is, in game render pixels, while one is in progress. Only the game view reads it. </summary>
+    /// <summary>
+    /// Turns the wheel for one frame with the pointer at a position, in game render pixels. As with a click, the
+    /// pointer moves there two frames ahead.
+    /// </summary>
+    /// <param name="delta">Wheel clicks, sideways and vertical. Positive scrolls toward the start of the content.</param>
+    /// <param name="position">Where the pointer is while the wheel turns.</param>
+    public static Hold Scroll(Float2 delta, Int2 position)
+    {
+        lock (s_lock)
+        {
+            if (s_wheel != null) s_wheel.Finished = true;
+            s_wheel = NewHold(0);
+            s_wheel.Delta = delta;
+            MovePointer(s_wheel, position);
+            return s_wheel;
+        }
+    }
+
+    private static Hold NewHold(double seconds) => new() { ReleaseAt = s_clock.Elapsed + TimeSpan.FromSeconds(seconds) };
+
+    // The hold starts once UI has seen the pointer hover there.
+    private static void MovePointer(Hold hold, Int2 position)
+    {
+        s_pointer = position;
+        hold.StartFrame = Time.FrameCount + 2;
+    }
+
+    /// <summary> How far the wheel turned this frame, sideways and vertical. </summary>
+    public static Float2 WheelDelta
+    {
+        get
+        {
+            if (!Gameplay) return Float2.Zero;
+            lock (s_lock) return s_wheel is { } wheel && IsDownFrame(wheel) ? wheel.Delta : Float2.Zero;
+        }
+    }
+
+    /// <summary> Where a simulated click or scroll is, in game render pixels, while one is in progress and gameplay is reading. </summary>
     public static Int2? Pointer
     {
         get
         {
-            if (!Application.IsPlaying) return null;
-            lock (s_lock) return s_clock.Elapsed < s_pointerUntil ? s_pointer : null;
+            if (!Gameplay) return null;
+            lock (s_lock) return AimedInputPending ? s_pointer : null;
+        }
+    }
+
+    /// <summary> Whether a click or scroll the pointer was moved for has yet to play out. Another one would move it away. </summary>
+    public static bool AimedInputPending
+    {
+        get
+        {
+            lock (s_lock)
+            {
+                if (s_wheel != null) return true;
+                foreach (Hold hold in s_buttons.Values)
+                    if (hold.StartFrame > 0) return true;
+                return false;
+            }
+        }
+    }
+
+    /// <summary> Notes that the game's UI has handled this frame's input. The game view calls it after each UI frame it fed. </summary>
+    internal static void MarkReachedUI()
+    {
+        long frame = Time.FrameCount;
+        lock (s_lock)
+        {
+            foreach (Hold hold in s_buttons.Values)
+            {
+                if (hold.DownFrame == frame) hold.DownReachedUI = true;
+                if (hold.UpFrame == frame) hold.ReachedUI = hold.DownReachedUI;
+            }
+            if (s_wheel is { } wheel && wheel.DownFrame == frame) wheel.ReachedUI = true;
         }
     }
 
     /// <summary> Adds a mouse movement every frame until the time is up, as turning a camera would. </summary>
-    public static void Look(Float2 deltaPerFrame, double seconds)
+    public static Hold Look(Float2 deltaPerFrame, double seconds)
     {
         lock (s_lock)
         {
-            s_look = deltaPerFrame;
-            s_lookUntil = s_clock.Elapsed + TimeSpan.FromSeconds(seconds);
+            if (s_look != null) s_look.Finished = true;
+            s_look = NewHold(seconds);
+            s_look.Delta = deltaPerFrame;
+            return s_look;
         }
     }
 
@@ -314,20 +395,24 @@ public static class SimulatedInput
     {
         lock (s_lock)
         {
+            foreach (Hold hold in s_keys.Values) hold.Finished = true;
+            foreach (Hold hold in s_buttons.Values) hold.Finished = true;
+            if (s_wheel != null) s_wheel.Finished = true;
+            if (s_look != null) s_look.Finished = true;
             s_keys.Clear();
             s_buttons.Clear();
-            s_lookUntil = TimeSpan.Zero;
-            s_pointerUntil = TimeSpan.Zero;
+            s_wheel = null;
+            s_look = null;
         }
     }
 
     /// <summary> Whether anything is still held or moving. </summary>
     public static bool Busy
     {
-        get { lock (s_lock) return s_keys.Count > 0 || s_buttons.Count > 0 || s_clock.Elapsed < s_lookUntil; }
+        get { lock (s_lock) return s_keys.Count > 0 || s_buttons.Count > 0 || s_wheel != null || s_look != null; }
     }
 
-    /// <summary> Releases holds whose time is up and forgets finished ones. Called once per editor frame. </summary>
+    /// <summary> Releases holds whose time is up and forgets finished ones and those nothing reads. Called once per editor frame. </summary>
     public static void Tick()
     {
         if (!Application.IsPlaying)
@@ -340,6 +425,12 @@ public static class SimulatedInput
         {
             Tick(s_keys);
             Tick(s_buttons);
+            if (s_wheel is { } wheel && TryEnd(wheel, wheel.DownFrame)) s_wheel = null;
+            if (s_look is { } look && s_clock.Elapsed >= look.ReleaseAt)
+            {
+                look.Finished = true;
+                s_look = null;
+            }
         }
     }
 
@@ -350,11 +441,16 @@ public static class SimulatedInput
         foreach ((T? key, Hold? hold) in holds)
         {
             if (!hold.Released && s_clock.Elapsed >= hold.ReleaseAt && hold.DownFrame >= 0 && frame > hold.DownFrame) hold.Released = true;
-            bool upSeen = hold.UpFrame >= 0 && frame > hold.UpFrame;
-            bool neverRead = hold.Released && s_clock.Elapsed > hold.ReleaseAt + TimeSpan.FromSeconds(5);
-            if (upSeen || neverRead) done.Add(key);
+            if (TryEnd(hold, hold.UpFrame)) done.Add(key);
         }
         foreach (T key in done) holds.Remove(key);
+    }
+
+    // Ends a hold once the frame gameplay saw the last of it has passed, or once it has gone unread for too long.
+    private static bool TryEnd(Hold hold, long lastFrame)
+    {
+        hold.Finished = (lastFrame >= 0 && Time.FrameCount > lastFrame) || s_clock.Elapsed > hold.ReleaseAt + s_unreadTimeout;
+        return hold.Finished;
     }
 
     private static bool Gameplay => Application.IsPlaying && Application.IsGameplayExecuting;
@@ -380,7 +476,7 @@ public static class SimulatedInput
         get
         {
             if (!Gameplay) return Float2.Zero;
-            lock (s_lock) return s_clock.Elapsed < s_lookUntil ? s_look : Float2.Zero;
+            lock (s_lock) return s_look is { } look && s_clock.Elapsed < look.ReleaseAt ? look.Delta : Float2.Zero;
         }
     }
 
@@ -399,12 +495,15 @@ public static class SimulatedInput
     private static bool Down<T>(Dictionary<T, Hold> holds, T key) where T : notnull
     {
         if (!Gameplay) return false;
-        lock (s_lock)
-        {
-            if (!holds.TryGetValue(key, out Hold? hold) || Time.FrameCount < hold.StartFrame) return false;
-            if (hold.DownFrame < 0) hold.DownFrame = Time.FrameCount;
-            return hold.DownFrame == Time.FrameCount;
-        }
+        lock (s_lock) return holds.TryGetValue(key, out Hold? hold) && IsDownFrame(hold);
+    }
+
+    // Whether this is the first frame gameplay sees the hold, which the first read of it decides.
+    private static bool IsDownFrame(Hold hold)
+    {
+        if (Time.FrameCount < hold.StartFrame) return false;
+        if (hold.DownFrame < 0) hold.DownFrame = Time.FrameCount;
+        return hold.DownFrame == Time.FrameCount;
     }
 
     private static bool Up<T>(Dictionary<T, Hold> holds, T key) where T : notnull
