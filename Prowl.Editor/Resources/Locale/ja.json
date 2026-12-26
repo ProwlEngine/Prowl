@@ -469,6 +469,7 @@
   "build.platform": "プラットフォーム",
   "build.configuration": "構成",
   "build.output_dir": "出力ディレクトリ",
+  "build.output_name": "出力名",
   "build.asset_packaging": "アセットのパッケージ化",
   "build.asset_export": "アセットのエクスポート",
   "build.max_pak_size": "最大Pakサイズ (MB)",

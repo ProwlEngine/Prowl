@@ -33,6 +33,9 @@ public sealed record BuildRequest
     /// <summary> Directory where the finished build is written. </summary>
     public required string OutputDirectory { get; init; }
 
+    /// <summary> Template for the built executable name. Defaults to <see cref="BuildSettings.DefaultOutputName"/>. </summary>
+    public string OutputName { get; init; } = BuildSettings.DefaultOutputName;
+
     /// <summary>Scenes to ship, in order. The first is the one the player opens.</summary>
     public required IReadOnlyList<Guid> Scenes { get; init; }
 

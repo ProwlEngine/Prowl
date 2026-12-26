@@ -469,6 +469,7 @@
   "build.platform": "플랫폼",
   "build.configuration": "구성",
   "build.output_dir": "출력 디렉터리",
+  "build.output_name": "출력 이름",
   "build.asset_packaging": "에셋 패키징",
   "build.asset_export": "에셋 내보내기",
   "build.max_pak_size": "최대 Pak 크기 (MB)",
