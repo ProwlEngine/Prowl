@@ -31,14 +31,12 @@ public enum GBufferTarget
 }
 
 /// <summary>
-/// Framebuffers over targets of more than one texture, such as a GBuffer's beside the scene's, kept while the same
-/// targets come back and let go a few frames after they stop.
+/// Framebuffers over targets of more than one texture, such as a GBuffer's beside the scene's, kept until one of their
+/// targets is disposed. Pooled targets pair up differently as GPU timing shifts, so a pairing not seen lately comes back.
 /// </summary>
 public sealed class TargetSets : IDisposable
 {
-    private const int Frames = 8;
-
-    private readonly List<(Texture?[] Targets, Framebuffer Framebuffer, int Age)> _sets = [];
+    private readonly List<(Texture?[] Targets, Framebuffer Framebuffer)> _sets = [];
 
     /// <summary>The framebuffer over a depth target, or none, and colour targets in order.</summary>
     public Framebuffer Get(ResourceFactory factory, int layers, Texture? depth, params ReadOnlySpan<Texture> colors)
@@ -51,27 +49,22 @@ public sealed class TargetSets : IDisposable
             bool same = true;
             for (int c = 0; c < colors.Length && same; c++)
                 same = targets[c + 1] == colors[c];
-            if (!same)
-                continue;
-            _sets[i] = (targets, _sets[i].Framebuffer, 0);
-            return _sets[i].Framebuffer;
+            if (same)
+                return _sets[i].Framebuffer;
         }
         Texture[] attached = colors.ToArray();
         Framebuffer framebuffer = factory.CreateFramebuffer(new FramebufferDescription(depth, attached) { ViewCount = layers > 1 ? (uint)layers : 0 });
-        _sets.Add(([depth, .. attached], framebuffer, 0));
+        _sets.Add(([depth, .. attached], framebuffer));
         return framebuffer;
     }
 
-    /// <summary>Once a frame: lets go of the framebuffers nothing asked for lately.</summary>
+    /// <summary>Once a frame: lets go of the framebuffers with a disposed target.</summary>
     public void Age()
     {
         for (int i = _sets.Count - 1; i >= 0; i--)
         {
-            if (_sets[i].Age < Frames)
-            {
-                _sets[i] = (_sets[i].Targets, _sets[i].Framebuffer, _sets[i].Age + 1);
+            if (!Array.Exists(_sets[i].Targets, static target => target is { IsDisposed: true }))
                 continue;
-            }
             _sets[i].Framebuffer.Dispose();
             _sets.RemoveAt(i);
         }
@@ -79,7 +72,7 @@ public sealed class TargetSets : IDisposable
 
     public void Dispose()
     {
-        foreach ((_, Framebuffer framebuffer, _) in _sets)
+        foreach ((_, Framebuffer framebuffer) in _sets)
             framebuffer.Dispose();
         _sets.Clear();
     }

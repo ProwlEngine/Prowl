@@ -114,6 +114,33 @@ public abstract class TransientTexturePoolTests<T> : GraphicsDeviceTestBase<T> w
 
         Assert.True(old.ColorTextures[0].IsDisposed);
     }
+
+    // The GPU falling behind takes more textures of a size at once, and they are needed again the next time it does
+    [Fact]
+    public void TransientTexturePool_KeepsSparesWhileTheirDescriptionIsRented()
+    {
+        RenderTextureDescription desc = new(8, 8, PixelFormat.R8_G8_B8_A8_UNorm, false);
+        ulong spareRetention = ExecutionPool<RenderTextureDescription, RenderTexture>.SpareRetentionExecutions;
+        ExecutionTask first = GD.BeginExecution();
+        Texture[] both = [RentColor(GD, first, desc), RentColor(GD, first, desc)];
+        GD.CompleteExecution(first);
+        GD.WaitForExecution(first);
+
+        void RentOne()
+        {
+            ExecutionTask task = GD.BeginExecution();
+            RentColor(GD, task, desc);
+            GD.CompleteExecution(task);
+            GD.WaitForExecution(task);
+        }
+
+        for (ulong i = 0; i < spareRetention; i++)
+            RentOne();
+        Assert.False(both[0].IsDisposed || both[1].IsDisposed, "a spare was dropped while its description was in use");
+
+        RentOne();
+        Assert.True(both[0].IsDisposed ^ both[1].IsDisposed, "only the spare nothing needed for the whole retention should be dropped");
+    }
 }
 
 #if TEST_VULKAN

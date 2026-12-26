@@ -11,17 +11,19 @@ internal sealed class ExecutionPool<TDesc, TResource>(
     where TDesc : notnull
     where TResource : class
 {
-    // Free entries not rented for this many executions go, so sizes a resized view left behind are freed within frames
+    // A description not rented for this many executions loses its free entries, so sizes a resized view left behind are freed within frames
     internal const ulong RetentionExecutions = 4;
+
+    // Spare entries of a description still being rented last longer, as a GPU that falls behind for a moment needs them again
+    internal const ulong SpareRetentionExecutions = 120;
 
     private readonly GraphicsDevice _device = device;
     private readonly Func<TDesc, TResource> _create = create;
     private readonly Action<TResource> _dispose = dispose;
     private readonly string _name = name;
     private readonly object _lock = new();
-    private readonly Dictionary<TDesc, List<Entry>> _free = [];
+    private readonly Dictionary<TDesc, FreeList> _free = [];
     private readonly List<Entry> _rented = [];
-    private readonly List<TDesc> _emptyKeys = [];
     private ulong _lastEvictionExecutionId;
     private bool _disposed;
 
@@ -33,20 +35,21 @@ internal sealed class ExecutionPool<TDesc, TResource>(
                 throw new RenderException($"Cannot rent from a disposed {_name} pool.");
 
             ReclaimCompleted();
+            FreeList free = FreeListOf(desc);
+            free.LastRentedExecutionId = Math.Max(free.LastRentedExecutionId, executionId);
             EvictUnused(executionId);
 
             Entry entry;
-            if (_free.TryGetValue(desc, out List<Entry>? list) && list.Count > 0)
+            if (free.Entries.Count > 0)
             {
-                entry = list[^1];
-                list.RemoveAt(list.Count - 1);
+                entry = free.Entries[^1];
+                free.Entries.RemoveAt(free.Entries.Count - 1);
             }
             else
             {
                 entry = new Entry(_create(desc), desc);
             }
 
-            entry.RentedExecutionId = executionId;
             entry.LastRentedExecutionId = executionId;
             _rented.Add(entry);
             return entry.Resource;
@@ -58,19 +61,19 @@ internal sealed class ExecutionPool<TDesc, TResource>(
         for (int i = _rented.Count - 1; i >= 0; i--)
         {
             Entry entry = _rented[i];
-            if (!_device.IsExecutionIdComplete(entry.RentedExecutionId))
+            if (!_device.IsExecutionIdComplete(entry.LastRentedExecutionId))
                 continue;
 
             _rented.RemoveAt(i);
-            entry.RentedExecutionId = 0;
-
-            if (!_free.TryGetValue(entry.Desc, out List<Entry>? list))
-            {
-                list = [];
-                _free[entry.Desc] = list;
-            }
-            list.Add(entry);
+            FreeListOf(entry.Desc).Entries.Add(entry);
         }
+    }
+
+    private FreeList FreeListOf(in TDesc desc)
+    {
+        if (!_free.TryGetValue(desc, out FreeList? free))
+            _free[desc] = free = new FreeList();
+        return free;
     }
 
     private void EvictUnused(ulong executionId)
@@ -79,29 +82,22 @@ internal sealed class ExecutionPool<TDesc, TResource>(
             return;
 
         _lastEvictionExecutionId = executionId;
-        foreach (KeyValuePair<TDesc, List<Entry>> pair in _free)
+        foreach ((TDesc desc, FreeList free) in _free)
         {
-            List<Entry> list = pair.Value;
-            bool evicted = false;
-            for (int i = list.Count - 1; i >= 0; i--)
+            bool unused = free.LastRentedExecutionId + RetentionExecutions < executionId;
+            for (int i = free.Entries.Count - 1; i >= 0; i--)
             {
-                Entry entry = list[i];
-                if (executionId - entry.LastRentedExecutionId <= RetentionExecutions)
+                Entry entry = free.Entries[i];
+                if (!unused && entry.LastRentedExecutionId + SpareRetentionExecutions >= executionId)
                     continue;
 
-                list.RemoveAt(i);
+                free.Entries.RemoveAt(i);
                 _dispose(entry.Resource);
-                evicted = true;
             }
 
-            // A list Rent emptied keeps its key, as its entries come back when their execution completes
-            if (evicted && list.Count == 0)
-                _emptyKeys.Add(pair.Key);
+            if (unused)
+                _free.Remove(desc);
         }
-
-        foreach (TDesc key in _emptyKeys)
-            _free.Remove(key);
-        _emptyKeys.Clear();
     }
 
     public void Dispose()
@@ -116,18 +112,23 @@ internal sealed class ExecutionPool<TDesc, TResource>(
                 _dispose(entry.Resource);
             _rented.Clear();
 
-            foreach (List<Entry> list in _free.Values)
-                foreach (Entry entry in list)
+            foreach (FreeList free in _free.Values)
+                foreach (Entry entry in free.Entries)
                     _dispose(entry.Resource);
             _free.Clear();
         }
+    }
+
+    private sealed class FreeList
+    {
+        public readonly List<Entry> Entries = [];
+        public ulong LastRentedExecutionId;
     }
 
     private sealed class Entry(TResource resource, TDesc desc)
     {
         public TResource Resource { get; } = resource;
         public TDesc Desc { get; } = desc;
-        public ulong RentedExecutionId;
         public ulong LastRentedExecutionId;
     }
 }
