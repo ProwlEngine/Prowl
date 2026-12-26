@@ -2927,9 +2927,12 @@ public class WorldDefaultsTests : RuntimeTestBase
             Scene scene = CreateScene();
             EchoObject time = EchoObject.NewCompound();
             time["DefaultTimeScale"] = new EchoObject(0.25f);
-            File.WriteAllText(Path.Combine(dir, PlayerSettingsFiles.Time + ".yaml"), time.WriteToYaml());
+            EchoObject bundle = EchoObject.NewCompound();
+            bundle[PlayerSettingsFiles.Time] = time;
+            string settingsFile = Path.Combine(dir, PlayerSettingsLoader.FileName);
+            PlayerSettingsLoader.Write(bundle, settingsFile);
 
-            PlayerSettingsLoader.Apply(dir);
+            PlayerSettingsLoader.Apply(settingsFile);
 
             Assert.Equal(0.25f, scene.Clock.TimeScale);
         }

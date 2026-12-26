@@ -6,14 +6,14 @@ using System.Collections.Generic;
 namespace Prowl.Runtime;
 
 /// <summary>
-/// The settings files a built player reads, by name.
+/// The settings entries a built player reads, by key.
 /// </summary>
 /// <remarks>
-/// The build writes one file per exported settings type, named after the type. Naming them after the
-/// type rather than the category's display label matters: the label is UI text someone may reasonably
-/// rename, and doing so would otherwise stop the player applying that whole group of settings with
-/// nothing failing anywhere. The build checks this list against what it exported, so a rename that does
-/// break the contract is reported instead of discovered in a shipped game.
+/// The build writes one compound entry per exported settings type into <see cref="PlayerSettingsLoader.FileName"/>,
+/// keyed by the type name. Naming them after the type rather than the category's display label matters:
+/// the label is UI text someone may reasonably rename, and doing so would otherwise stop the player
+/// applying that whole group of settings with nothing failing anywhere. The build checks this list against
+/// what it exported, so a rename that does break the contract is reported instead of discovered in a shipped game.
 /// </remarks>
 public static class PlayerSettingsFiles
 {

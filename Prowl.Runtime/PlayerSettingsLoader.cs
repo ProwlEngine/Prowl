@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 
 using Prowl.Echo;
 using Prowl.Graphite.Rendering;
@@ -10,45 +11,89 @@ using Prowl.Vector;
 namespace Prowl.Runtime;
 
 /// <summary>
-/// Loads and applies project settings from Echo YAML files in the built player.
-/// Reads from Content/Settings/ folder and applies them. Modules read their own with <see cref="Read(string)"/>.
+/// Loads and applies project settings from the Zstandard-compressed Echo binary file (<c>Content/settings.bin</c>)
+/// in the built player. Modules read their own entry with <see cref="Read(string)"/>.
 /// </summary>
 public static class PlayerSettingsLoader
 {
-    private static readonly string s_directory = Path.Combine(AppContext.BaseDirectory, "Content", "Settings");
+    public const string FileName = "settings.bin";
+
+    private static readonly string s_defaultPath = Path.Combine(AppContext.BaseDirectory, "Content", FileName);
+    private static EchoObject? s_defaultBundle;
+    private static bool s_defaultLoaded;
+
+    /// <summary>Writes a settings compound to <paramref name="path"/> as a Zstandard-compressed Echo binary.</summary>
+    public static void Write(EchoObject bundle, string path)
+    {
+        if (Path.GetDirectoryName(path) is { Length: > 0 } dir)
+            Directory.CreateDirectory(dir);
+
+        using FileStream file = File.Create(path);
+        using ZstandardStream compressed = new(file, CompressionLevel.Optimal);
+        EchoBinaryFormat.WriteToFile(bundle, compressed);
+    }
+
+    /// <summary>Reads a Zstandard-compressed settings compound written by <see cref="Write"/>.</summary>
+    public static EchoObject ReadBundle(string path)
+    {
+        using FileStream file = File.OpenRead(path);
+        using ZstandardStream compressed = new(file, CompressionMode.Decompress);
+        return EchoBinaryFormat.ReadFromFile(compressed);
+    }
 
     /// <summary>
-    /// One of the project's settings files in a built player, by name without its extension, or null in the editor or
+    /// One of the project's settings entries in a built player, by type name, or null in the editor or
     /// when it is missing. Readable from <see cref="EngineModule.ConfigureGraphics"/> on.
     /// </summary>
-    public static EchoObject? Read(string file) => Application.IsEditor ? null : Read(s_directory, file);
+    public static EchoObject? Read(string name)
+    {
+        if (Application.IsEditor) return null;
+
+        if (!s_defaultLoaded)
+        {
+            s_defaultLoaded = true;
+            s_defaultBundle = LoadBundle(s_defaultPath, warnIfMissing: false);
+        }
+
+        return GetEntry(s_defaultBundle, name);
+    }
 
     /// <summary>
-    /// Applies every project setting. Runs before the first scene loads, so the
+    /// Applies every project setting from <paramref name="settingsPath"/>. Runs before the first scene loads, so the
     /// scene wakes up with them: assets resolved in OnEnable see the budget, navmesh worlds read their settings as their
     /// surfaces register. Physics settings become the defaults every new world copies.
     /// </summary>
-    public static void Apply(string settingsDir)
+    public static void Apply(string settingsPath)
     {
-        if (!Directory.Exists(settingsDir))
-        {
-            Debug.LogWarning($"[PlayerSettings] Settings directory not found: {settingsDir}");
-            return;
-        }
+        EchoObject? bundle = s_defaultLoaded && s_defaultBundle != null && PathsEqual(settingsPath, s_defaultPath)
+            ? s_defaultBundle
+            : LoadBundle(settingsPath, warnIfMissing: true);
 
-        Apply(settingsDir, PlayerSettingsFiles.Assets, "asset config", ApplyAssetConfig);
-        Apply(settingsDir, PlayerSettingsFiles.Time, "time", ApplyTime);
-        Apply(settingsDir, PlayerSettingsFiles.TagsAndLayers, "tags/layers", ApplyTagsAndLayers);
-        Apply(settingsDir, PlayerSettingsFiles.Quality, "quality", ApplyQuality);
-        Apply(settingsDir, PlayerSettingsFiles.Graphics, "graphics", ApplyGraphics);
+        if (bundle == null) return;
+        Apply(bundle);
     }
 
-    private static void Apply(string dir, string name, string what, Action<EchoObject> apply)
+    /// <summary>Applies every project setting from an already-loaded settings compound.</summary>
+    public static void Apply(EchoObject bundle)
     {
-        if (Read(dir, name) is not { } settings) return;
+        Apply(bundle, PlayerSettingsFiles.Assets, "asset config", ApplyAssetConfig);
+        Apply(bundle, PlayerSettingsFiles.Time, "time", ApplyTime);
+        Apply(bundle, PlayerSettingsFiles.TagsAndLayers, "tags/layers", ApplyTagsAndLayers);
+        Apply(bundle, PlayerSettingsFiles.Quality, "quality", ApplyQuality);
+        Apply(bundle, PlayerSettingsFiles.Graphics, "graphics", ApplyGraphics);
+    }
+
+    private static void Apply(EchoObject bundle, string name, string what, Action<EchoObject> apply)
+    {
+        if (GetEntry(bundle, name) is not { } settings) return;
         try { apply(settings); }
         catch (Exception ex) { Debug.LogWarning($"[PlayerSettings] Failed to apply {what}: {ex.Message}"); }
     }
+
+    private static EchoObject? GetEntry(EchoObject? bundle, string name)
+        => bundle is { TagType: EchoType.Compound } && bundle.TryGet(name, out EchoObject? entry) && entry.TagType == EchoType.Compound
+            ? entry
+            : null;
 
     /// <summary>How long unused assets stay loaded, and how much memory they may use.</summary>
     private static void ApplyAssetConfig(EchoObject settings)
@@ -117,23 +162,36 @@ public static class PlayerSettingsLoader
     }
 
     /// <summary>
-    /// Reads one settings file, or null when there is nothing usable to read. A file that exists but
-    /// cannot be parsed is reported, since falling back to defaults silently is how a shipped game ends
-    /// up running with physics nobody configured.
+    /// Reads the packed binary settings compound, or null when there is nothing usable to read. A file that
+    /// exists but cannot be parsed is reported, since falling back to defaults silently is how a shipped game
+    /// ends up running with physics nobody configured.
     /// </summary>
-    private static EchoObject? Read(string dir, string name)
+    private static EchoObject? LoadBundle(string path, bool warnIfMissing)
     {
-        string path = Path.Combine(dir, $"{name}.yaml");
-        if (!File.Exists(path)) return null;
+        if (!File.Exists(path))
+        {
+            if (warnIfMissing)
+                Debug.LogWarning($"[PlayerSettings] Settings file not found: {path}");
+            return null;
+        }
 
         try
         {
-            return EchoObject.ReadFromYaml(File.ReadAllText(path));
+            EchoObject echo = ReadBundle(path);
+            if (echo is { TagType: EchoType.Compound })
+                return echo;
+
+            Debug.LogWarning($"[PlayerSettings] Could not read '{Path.GetFileName(path)}', using defaults: root tag was {echo?.TagType}.");
+            return null;
         }
         catch (Exception ex)
         {
-            Debug.LogWarning($"[PlayerSettings] Could not read '{name}.yaml', using defaults: {ex.Message}");
+            Debug.LogWarning($"[PlayerSettings] Could not read '{Path.GetFileName(path)}', using defaults: {ex.Message}");
             return null;
         }
     }
+
+    private static bool PathsEqual(string a, string b)
+        => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b),
+            OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 }
