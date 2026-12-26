@@ -2918,7 +2918,7 @@ public sealed class ModelMeshTool : SceneTool
                 PreviewSession(() => session.Rotate(turn));
                 break;
             case EditGizmo.Scale:
-                _gizmoScale *= Float3.One + (scale / _gizmoScale - Float3.One) * pace;
+                _gizmoScale *= PacedRatio(scale / _gizmoScale, pace);
                 Float3 scaled = _gizmoScale;
                 PreviewSession(() => session.Scale(scaled, axes));
                 break;
@@ -2930,6 +2930,10 @@ public sealed class ModelMeshTool : SceneTool
                 break;
         }
     }
+
+    /// <summary>A frame's scale ratio slowed by a pace. As a power, a shrink and the growth that undoes it still cancel out.</summary>
+    // The floor only catches ratios that aren't positive. A fast drag onto the gizmo's centre gives real ones under a millionth
+    internal static Float3 PacedRatio(Float3 ratio, float pace) => Maths.Pow(Maths.Max(ratio, 1e-12f), new Float3(pace));
 
     private static (Float3 Axis, float Degrees) AxisAngle(Quaternion turn)
     {

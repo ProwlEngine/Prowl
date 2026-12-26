@@ -16,7 +16,7 @@ public class TransformGizmoTests
     [Fact]
     public void TranslateAxis_HeldStill_DoesNotDriftWhenTheObjectLandsSlightlyOff()
     {
-        var drag = new Drag(Start, Quaternion.FromEuler(new Float3(0f, 273.7f * MathF.PI / 180f, 0f)));
+        var drag = new Drag(TransformGizmoMode.Translate, Start, Quaternion.FromEuler(new Float3(0f, 273.7f * MathF.PI / 180f, 0f)));
         drag.Grab(pixelsAlongAxis: 60f);
         Float3 grabbed = drag.Position;
 
@@ -36,7 +36,7 @@ public class TransformGizmoTests
     [Fact]
     public void TranslateAxis_Dragged_MovesAlongTheGrabbedAxisOnly()
     {
-        var drag = new Drag(Start, Quaternion.Identity);
+        var drag = new Drag(TransformGizmoMode.Translate, Start, Quaternion.Identity);
         drag.Grab(pixelsAlongAxis: 60f);
         Float3 grabbed = drag.Position;
 
@@ -49,23 +49,66 @@ public class TransformGizmoTests
         Assert.True(Float3.Length(moved - drag.Axis * along) < 1e-3f, "Left the axis");
     }
 
+    [Fact]
+    public void ScaleAxis_DraggedOutAndBack_FollowsTheGizmoAndRestoresTheScale()
+    {
+        var drag = new Drag(TransformGizmoMode.ScaleZ, Start, Quaternion.Identity);
+        drag.Grab(pixelsAlongAxis: 60f);
+
+        // The handle scales by its distance from the centre, so 60 pixels further out is twice the size
+        for (int frame = 0; frame < 20; frame++)
+        {
+            drag.MoveMouse(drag.AxisOnScreen * 3f);
+            AssertScale(drag.GizmoScale, drag.Scale);
+        }
+        AssertScale(new Float3(1f, 1f, 2f), drag.Scale);
+
+        for (int frame = 0; frame < 20; frame++)
+        {
+            drag.MoveMouse(drag.AxisOnScreen * -3f);
+            AssertScale(drag.GizmoScale, drag.Scale);
+        }
+        AssertScale(Float3.One, drag.Scale);
+    }
+
+    [Fact]
+    public void ScaleAxis_DraggedFastFromTheFloor_NeverMirrorsAndRestoresTheScale()
+    {
+        var drag = new Drag(TransformGizmoMode.ScaleZ, Start, Quaternion.Identity);
+        drag.Grab(pixelsAlongAxis: 60f);
+
+        // Onto the centre, out to three times the size in one frame, then back to the grab in one frame
+        foreach ((float pixels, float expected) in new[] { (-60f, 1e-4f), (180f, 3f), (-120f, 1f) })
+        {
+            drag.MoveMouse(drag.AxisOnScreen * pixels);
+            Assert.True(drag.Scale.Z > 0f, $"Mirrored to {drag.Scale.Z}");
+            AssertScale(new Float3(1f, 1f, expected), drag.Scale);
+        }
+    }
+
+    private static void AssertScale(Float3 expected, Float3 actual)
+        => Assert.True(Float3.Length(actual - expected) < 1e-3f, $"Expected a scale of {expected}, got {actual}");
+
     private static float Noise(Random random) => (float)(random.NextDouble() - 0.5) * 4e-6f;
 
-    /// <summary>A host driving the gizmo's Z arrow the way an editor does: set the transform, update, add the delta.</summary>
+    /// <summary>A host driving the gizmo's Z handle the way an editor does: set the transform, update, apply the delta.</summary>
     private sealed class Drag
     {
         public Float3 Position;
+        public Float3 Scale { get; private set; } = Float3.One;
+        public Float3 GizmoScale { get; private set; } = Float3.One;
         public readonly Float3 Axis;
         public Float2 AxisOnScreen { get; private set; }
 
         private readonly Quaternion _rotation;
-        private readonly TransformGizmo _gizmo = new(TransformGizmoMode.Translate) { GizmoSize = 100f, Orientation = TransformGizmo.GizmoOrientation.Local };
+        private readonly TransformGizmo _gizmo;
         private readonly Float3 _forward, _right, _up;
         private readonly Float4x4 _view, _projection, _viewProjection;
         private Float2 _mouse;
 
-        public Drag(Float3 position, Quaternion rotation)
+        public Drag(TransformGizmoMode mode, Float3 position, Quaternion rotation)
         {
+            _gizmo = new TransformGizmo(mode) { GizmoSize = 100f, Orientation = TransformGizmo.GizmoOrientation.Local };
             Position = position;
             _rotation = rotation;
             Axis = rotation * Float3.UnitZ;
@@ -87,7 +130,7 @@ public class TransformGizmoTests
             _gizmo.IsMouseDown = true;
             Step();
             _gizmo.IsMouseDown = false;
-            Assert.True(_gizmo.IsOver, "The arrow was not picked");
+            Assert.True(_gizmo.IsOver, "The handle was not picked");
         }
 
         public void Hold() => Step();
@@ -101,8 +144,11 @@ public class TransformGizmoTests
         private void Step()
         {
             _gizmo.UpdateCamera(new Rect(0, 0, Size.X, Size.Y), _view, _projection, _up, _forward, _right, CamPos);
-            _gizmo.SetTransform(Position, _rotation, Float3.One);
-            if (_gizmo.Update(RayAt(_mouse), _mouse, false)?.TranslationDelta is { } delta) Position += delta;
+            _gizmo.SetTransform(Position, _rotation, Scale);
+            if (_gizmo.Update(RayAt(_mouse), _mouse, false) is not { } result) return;
+            if (result.TranslationDelta is { } move) Position += move;
+            if (result.ScaleDelta is { } scaleBy) Scale *= scaleBy;
+            if (result.Scale is { } scale) GizmoScale = scale;
         }
 
         private Float2 ToScreen(Float3 world)
