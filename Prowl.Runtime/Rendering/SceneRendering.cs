@@ -450,7 +450,7 @@ public sealed class SceneRendering : IDisposable
             _world.Dispose();
             _world = null;
         }
-        _clouds?.Dispose();
+        Graphics.DeferDispose(_clouds);
         _clouds = null;
         _members.Clear();
         _memberSet.Clear();
