@@ -46,6 +46,12 @@ jobs:
           fi
           echo "NAMES=$names" >> "$GITHUB_ENV"
 
+      # The other workflows that call this have built everything. A package's own projects leave out those that
+      # depend on it, and building the editor compiles every package.
+      - name: Compile every package
+        if: startsWith(github.ref, 'refs/tags/pkg/')
+        run: dotnet build Prowl.Editor/Prowl.Editor.csproj -c Release
+
       # An engine version stands for one runtime and, as editor packages need, one editor. Verification covers packages.
       - name: Tag the engine version
         if: ${{ !startsWith(github.ref, 'refs/tags/pkg/') }}
