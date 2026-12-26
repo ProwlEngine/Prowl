@@ -5,6 +5,6 @@
   "license": "MIT",
   "dependencies": {},
   "prowl": {
-    "kind": "runtime"
+    "kind": "editor"
   }
 }

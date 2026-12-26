@@ -6,7 +6,7 @@ using System.Collections.Generic;
 
 using Prowl.Vector;
 
-namespace Prowl.Runtime.AssetImporting;
+namespace Prowl.Editor.Colliders;
 
 /// <summary>
 /// Fills the area inside closed loops of edges with triangles, using a constrained Delaunay triangulation. Loops can have

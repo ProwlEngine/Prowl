@@ -11,7 +11,6 @@
     <Project Path="Packages/Animation/prowl.animation.editor/.build/Prowl.Animation.Editor.csproj" />
     <Project Path="Packages/prowl.audio/.build/Prowl.Audio.Editor.csproj" />
     <Project Path="Packages/prowl.audio/.build/Prowl.Audio.csproj" />
-    <Project Path="Packages/prowl.collider-generation/.build/Prowl.ColliderGeneration.Editor.csproj" />
     <Project Path="Packages/prowl.collider-generation/.build/Prowl.ColliderGeneration.csproj" />
     <Project Path="Packages/prowl.input-editor/.build/Prowl.InputEditor.csproj" />
     <Project Path="Packages/prowl.graph-editor/.build/Prowl.GraphEditor.csproj" />

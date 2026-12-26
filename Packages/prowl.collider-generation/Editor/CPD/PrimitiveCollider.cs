@@ -3,9 +3,10 @@
 
 using System;
 
+using Prowl.Runtime;
 using Prowl.Vector;
 
-namespace Prowl.Runtime.AssetImporting;
+namespace Prowl.Editor.Colliders;
 
 /// <summary>
 /// A <see cref="FittedPrimitive"/> as the values of a collider component. The component goes on the object that draws the

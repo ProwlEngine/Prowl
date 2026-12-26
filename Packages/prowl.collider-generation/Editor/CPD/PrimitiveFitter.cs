@@ -5,7 +5,7 @@ using System;
 
 using Prowl.Vector;
 
-namespace Prowl.Runtime.AssetImporting;
+namespace Prowl.Editor.Colliders;
 
 /// <summary>A symmetric 3x3 matrix, and the directions a set of faces points in when it sums their normals.</summary>
 internal readonly record struct SymmetricMatrix(double XX, double YY, double ZZ, double XY, double XZ, double YZ)

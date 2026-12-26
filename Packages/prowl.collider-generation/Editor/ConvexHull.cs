@@ -6,7 +6,7 @@ using System.Collections.Generic;
 
 using Prowl.Vector;
 
-namespace Prowl.Runtime.AssetImporting;
+namespace Prowl.Editor.Colliders;
 
 /// <summary>The smallest convex shape around a set of points.</summary>
 public sealed class ConvexHull

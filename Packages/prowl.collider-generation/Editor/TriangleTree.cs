@@ -6,7 +6,7 @@ using System.Collections.Generic;
 
 using Prowl.Vector;
 
-namespace Prowl.Runtime.AssetImporting;
+namespace Prowl.Editor.Colliders;
 
 /// <summary>
 /// Finds how far a point is from a triangle mesh, and whether it is in solid material. Not safe to share between threads.

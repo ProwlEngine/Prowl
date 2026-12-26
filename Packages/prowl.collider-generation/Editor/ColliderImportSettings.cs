@@ -2,8 +2,9 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using Prowl.Echo;
+using Prowl.Runtime;
 
-namespace Prowl.Runtime.AssetImporting;
+namespace Prowl.Editor.Colliders;
 
 /// <summary>What a model import adds for its meshes to collide with.</summary>
 public enum ColliderGeneration

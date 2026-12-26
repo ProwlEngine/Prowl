@@ -6,12 +6,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
-using Prowl.Runtime.AssetImporting;
+using Prowl.Editor.Colliders;
 using Prowl.Vector;
 
 using Xunit;
 
-namespace Prowl.Runtime.Test;
+namespace Prowl.Editor.Test;
 
 public class ConvexPrimitiveDecompositionTests
 {

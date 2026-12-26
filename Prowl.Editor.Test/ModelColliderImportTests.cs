@@ -2,13 +2,13 @@ using System.Globalization;
 using System.Text;
 
 using Prowl.Echo;
+using Prowl.Editor.Colliders;
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI;
 using Prowl.Editor.Inspector;
 using Prowl.Editor.Theming;
 using Prowl.PaperUI;
 using Prowl.Runtime;
-using Prowl.Runtime.AssetImporting;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 

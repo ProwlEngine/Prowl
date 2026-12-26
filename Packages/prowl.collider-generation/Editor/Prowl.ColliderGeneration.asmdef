@@ -1,7 +1,7 @@
 {
-  "name": "Prowl.ColliderGeneration.Editor",
+  "name": "Prowl.ColliderGeneration",
   "references": [
-    "Prowl.ColliderGeneration"
+
   ],
   "includePlatforms": [
     "Editor"

@@ -5,14 +5,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-using Prowl.Runtime.AssetImporting;
+using Prowl.Editor.Colliders;
 using Prowl.Vector;
 
 using Xunit;
 
-using Shape = Prowl.Runtime.Test.ConvexPrimitiveDecompositionTests.Shape;
+using Shape = Prowl.Editor.Test.ConvexPrimitiveDecompositionTests.Shape;
 
-namespace Prowl.Runtime.Test;
+namespace Prowl.Editor.Test;
 
 public class CoacdDecompositionTests
 {

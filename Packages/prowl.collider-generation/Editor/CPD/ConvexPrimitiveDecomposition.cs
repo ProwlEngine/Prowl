@@ -7,7 +7,7 @@ using System.Linq;
 
 using Prowl.Vector;
 
-namespace Prowl.Runtime.AssetImporting;
+namespace Prowl.Editor.Colliders;
 
 public sealed class DecompositionOptions
 {

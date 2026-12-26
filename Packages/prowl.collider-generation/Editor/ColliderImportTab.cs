@@ -5,11 +5,11 @@ using System;
 using System.Runtime.CompilerServices;
 
 using Prowl.Echo;
+using Prowl.Editor.Colliders;
 using Prowl.Editor.GUI;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.Runtime;
-using Prowl.Runtime.AssetImporting;
 using Prowl.Runtime.Resources;
 
 namespace Prowl.Editor.Inspector;

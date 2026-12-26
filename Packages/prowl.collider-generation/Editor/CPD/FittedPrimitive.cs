@@ -5,7 +5,7 @@ using System;
 
 using Prowl.Vector;
 
-namespace Prowl.Runtime.AssetImporting;
+namespace Prowl.Editor.Colliders;
 
 /// <summary>The shapes a mesh can be broken down into.</summary>
 [Flags]

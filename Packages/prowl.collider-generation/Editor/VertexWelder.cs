@@ -6,7 +6,7 @@ using System.Collections.Generic;
 
 using Prowl.Vector;
 
-namespace Prowl.Runtime.AssetImporting;
+namespace Prowl.Editor.Colliders;
 
 /// <summary>Joins up triangles whose corners are in the same place but are separate vertices.</summary>
 internal static class VertexWelder

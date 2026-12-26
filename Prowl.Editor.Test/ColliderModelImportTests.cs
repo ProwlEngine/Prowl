@@ -13,15 +13,18 @@ using Jitter2.Collision.Shapes;
 using Jitter2.LinearMath;
 
 using Prowl.Echo;
+using Prowl.Editor.Colliders;
+using Prowl.Runtime;
 using Prowl.Runtime.AssetImporting;
 using Prowl.Runtime.Resources;
+using Prowl.Runtime.Test;
 using Prowl.Vector;
 
 using Xunit;
 
-using Shape = Prowl.Runtime.Test.ConvexPrimitiveDecompositionTests.Shape;
+using Shape = Prowl.Editor.Test.ConvexPrimitiveDecompositionTests.Shape;
 
-namespace Prowl.Runtime.Test;
+namespace Prowl.Editor.Test;
 
 /// <summary>The colliders a model import adds, checked on the shapes the physics engine really gets.</summary>
 public class ColliderModelImportTests : RuntimeTestBase

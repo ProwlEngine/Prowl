@@ -5,10 +5,12 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
+using Prowl.Runtime;
+using Prowl.Runtime.AssetImporting;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
-namespace Prowl.Runtime.AssetImporting;
+namespace Prowl.Editor.Colliders;
 
 /// <summary>Adds colliders to the objects of an imported model, around the meshes they draw.</summary>
 public sealed class ColliderModelImport : IModelImportExtension
