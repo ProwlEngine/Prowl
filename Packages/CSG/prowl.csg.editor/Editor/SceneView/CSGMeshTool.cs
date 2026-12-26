@@ -2548,7 +2548,7 @@ public sealed class CSGMeshTool : SceneTool
             PivotOrientation.Normal => NormalFrame() ?? Target.Transform.Rotation,
             _ => Target.Transform.Rotation,
         };
-        bool moved = TransformHandles.PositionHandle(handles, MoveHandle, ref centre, axes, out bool hot);
+        bool moved = TransformHandles.PositionHandle(handles, MoveHandle, ref centre, axes, snap: false, out bool hot);
         if (hot && !_dragging)
         {
             _dragRaw = _dragApplied = Float3.Zero;
