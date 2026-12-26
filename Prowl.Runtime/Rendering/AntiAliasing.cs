@@ -61,8 +61,6 @@ public sealed class TaaSettings
     /// <summary>How much history is kept where the image moves fast.</summary>
     [Range(0f, 0.99f)] public float MotionBlendFactor = 0.85f;
 
-    public float MotionScale = 2.0f;
-
     [Range(0f, 1f)] public float Sharpness = 0.025f;
 
     /// <summary>Sub pixel offsets before the jitter repeats.</summary>
@@ -107,7 +105,6 @@ internal sealed class AntiAliasingFeatures : IDisposable
                 taa ??= s_taa;
                 _taa.BlendFactor = taa.BlendFactor;
                 _taa.MotionBlendFactor = taa.MotionBlendFactor;
-                _taa.MotionScale = taa.MotionScale;
                 _taa.Sharpness = taa.Sharpness;
                 _taa.JitterSpread = taa.JitterSpread;
                 return _taa;
