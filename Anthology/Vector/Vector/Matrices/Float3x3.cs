@@ -171,15 +171,15 @@ public partial struct Float3x3 : System.IEquatable<Float3x3>, IFormattable
         float wz = (float)q.W * z2;
 
         float m00 = 1.0f - (yy + zz);
-        float m01 = xy + wz;
-        float m02 = xz - wy;
+        float m01 = xy - wz;
+        float m02 = xz + wy;
 
-        float m10 = xy - wz;
+        float m10 = xy + wz;
         float m11 = 1.0f - (xx + zz);
-        float m12 = yz + wx;
+        float m12 = yz - wx;
 
-        float m20 = xz + wy;
-        float m21 = yz - wx;
+        float m20 = xz - wy;
+        float m21 = yz + wx;
         float m22 = 1.0f - (xx + yy);
 
         return new Float3x3(m00, m01, m02,
