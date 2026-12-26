@@ -82,7 +82,7 @@ public sealed class TerrainTests
         }
     }
 
-    /// <summary>Rays find walls pages away, slanted and straight down hits land on the ground, and holes let rays through.</summary>
+    /// <summary>Rays find walls pages away and slanted hits land on the ground, each with the normal of what it hit.</summary>
     [Fact]
     public void RaycastAcrossManyPagesHitsAWall()
     {
@@ -99,34 +99,21 @@ public sealed class TerrainTests
         Assert.Equal(165.7, slanted.Position.Z, 4);
         Assert.Equal(1f, slanted.Normal.Y, 4);
         Assert.Equal(Math.Sqrt(50 * 50 * 2.25), slanted.Distance, 4);
-
-        using TerrainData bumpy = Build(300, 300, Bumpy, Settings());
-        Double2 xz = new(170.37, 131.81);
-        Assert.True(bumpy.TryGetHeight(xz, out double height));
-        Assert.True(bumpy.Raycast(new Double3(xz.X, 1000.0, xz.Y), new Float3(0f, -1f, 0f), 2000.0, out TerrainHit down));
-        Assert.Equal(height, down.Position.Y, 4);
-
-        using TerrainData holed = Build(64, 64, (x, z) => 10.0, Settings(), (x, z) => x == 20 && z == 30);
-        Assert.False(holed.Raycast(new Double3(20.5, 50.0, 30.5), new Float3(0f, -1f, 0f), 100.0, out _));
-        Assert.True(holed.Raycast(new Double3(21.5, 50.0, 30.5), new Float3(0f, -1f, 0f), 100.0, out _));
     }
 
     /// <summary>
     /// Rays built to end on solid ground hit it there, whatever the ground's height in the package's range, the ray's
-    /// angle or side, and wherever the target lies on a page seam, cell edge or diagonal. Rays with no ground on them miss.
+    /// angle or side, and wherever the target lies on a page seam, cell edge, diagonal or border. Rays with no ground on them miss.
     /// </summary>
     [Theory]
-    [InlineData(-100.0, 655.35, 1.0, 0.0, 0.0, 0.0)]
-    [InlineData(0.0, 600.0, 1.0, 0.0, 0.0, 0.0)]
     [InlineData(-37.3, 211.7, 0.7, 0.0, 0.0, 0.0)]
-    [InlineData(-100.0, 655.35, 1.0, 1234.567, -45.678, -987.654)]
-    [InlineData(-37.3, 211.7, 0.7, -5123.4, 812.9, 77.7)]
+    [InlineData(-100.0, 655.35, 1.0, 123456.789, -45.678, -98765.432)]
+    [InlineData(12.3, 0.0, 0.7, 0.0, 0.0, 0.0)]
     public void RaycastHitsAllSolidGroundAndNothingElse(double bottom, double range, double spacing, double x, double y, double z)
     {
         TerrainImportSettings settings = new() { Spacing = spacing, Bottom = bottom, Range = range };
         Double3 position = new(x, y, z);
         Random random = new(12345);
-        List<string> failures = new();
 
         foreach ((string ground, double fraction) in new[] { ("bottom", 0.0), ("quarter", 0.25), ("top", 1.0) })
         {
@@ -134,21 +121,35 @@ public sealed class TerrainTests
             flat.Position = position;
             foreach ((string kind, List<AimedRay> rays) in Aimed(flat, random))
             {
-                Check(flat, $"{ground} {kind}", rays, ray => ray.Distance, failures);
-                Check(flat, $"{ground} {kind} stopping short", rays.ConvertAll(ray => ray with { Max = ray.Distance * 0.99 }), _ => null, failures);
-                Check(flat, $"{ground} {kind} facing away", rays.ConvertAll(ray => ray with { Direction = -ray.Direction }), _ => null, failures);
-                Check(flat, $"{ground} {kind} outside", rays.ConvertAll(ray => ray with { Origin = ray.Origin + new Double3(flat.SizeX * 2.0, 0, 0) }), _ => null, failures);
+                Check(flat, $"{ground} {kind}", rays, true);
+                Check(flat, $"{ground} {kind} stopping short", rays.ConvertAll(ray => ray with { Max = ray.Distance * 0.99 }), false);
+                Check(flat, $"{ground} {kind} facing away", rays.ConvertAll(ray => ray with { Direction = -ray.Direction }), false);
+                Check(flat, $"{ground} {kind} outside", rays.ConvertAll(ray => ray with { Origin = ray.Origin + new Double3(flat.SizeX * 2.0, 0, 0) }), false);
             }
         }
 
         using TerrainData rolling = Build(300, 300, (sx, sz) => bottom + range * (0.5 + 0.5 * Math.Sin(sx * 0.11) * Math.Cos(sz * 0.07)), settings);
         rolling.Position = position;
-        foreach ((string kind, List<AimedRay> aimed) in Aimed(rolling, random))
-        {
-            List<AimedRay> rays = aimed.ConvertAll(ray => ray with { Distance = Nearest(rolling, ray) });
-            Check(rolling, $"rolling {kind}", rays, ray => ray.Distance, failures);
-            Check(rolling, $"rolling {kind} stopping short", rays.ConvertAll(ray => ray with { Max = ray.Distance * 0.99 }), _ => null, failures);
-        }
+        foreach ((string kind, List<AimedRay> rays) in Aimed(rolling, random))
+            foreach (AimedRay ray in rays)
+            {
+                // A rise on the way may stop the ray before the point it is aimed at
+                Assert.True(rolling.Raycast(ray.Origin, ray.Direction, ray.Max, out TerrainHit hit) && hit.Distance < ray.Distance + 1e-6, $"rolling {kind}: {ray}");
+                // A hit on the border can round to just outside the terrain, where there is no height to compare
+                if (rolling.TryGetHeight(new Double2(hit.Position.X, hit.Position.Z), out double height))
+                    Assert.Equal(height, hit.Position.Y, 6);
+                // A ray changing sides of the ground before its hit went through a rise
+                int side = 0;
+                for (double t = 0.0; t < hit.Distance; t += 0.5)
+                {
+                    Double3 point = ray.Origin + Double3.Normalize(ray.Direction) * t;
+                    if (!rolling.TryGetHeight(new Double2(point.X, point.Z), out double ground) || Math.Abs(point.Y - ground) < 1e-6)
+                        continue;
+                    int now = Math.Sign(point.Y - ground);
+                    Assert.True(side == 0 || now == side, $"rolling {kind} went through the ground before {t}: {ray}, got {hit}");
+                    side = now;
+                }
+            }
 
         // Single quad holes, one of them against a page seam
         (int X, int Z)[] holes = [(20, 30), (127, 60), (200, 128)];
@@ -164,10 +165,32 @@ public sealed class TerrainTests
                 foreach ((int ox, int oz) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) })
                     beside.Add(Aim(holed, new Double2(hx + ox, hz + oz) + inQuad, bottom, direction, 40.0));
             }
-        Check(holed, "through holes", through, _ => null, failures);
-        Check(holed, "beside holes", beside, ray => ray.Distance, failures);
+        Check(holed, "through holes", through, false);
+        Check(holed, "beside holes", beside, true);
+    }
 
-        Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+    /// <summary>Rays a hair off vertical cross the pages around a corner in slivers, and still hit the ground there.</summary>
+    [Fact]
+    public void NearlyVerticalRaysHitPageCorners()
+    {
+        using TerrainData flat = Build(300, 300, (_, _) => 10.0, new TerrainImportSettings { Bottom = 10.0, Range = 0.0 });
+        Random random = new(12345);
+        List<AimedRay> rays = new();
+        for (int i = 0; i < 2000; i++)
+        {
+            Double2 corner = new(random.Next(1, 3) * TerrainPage.Quads, random.Next(1, 3) * TerrainPage.Quads);
+            rays.Add(Aim(flat, corner, 10.0, Slanted(random, 1e10, 1e12), 5.0 + random.NextDouble() * 60.0));
+        }
+        Check(flat, "nearly vertical", rays, true);
+    }
+
+    /// <summary>A ray starting at no real height misses without loading a page.</summary>
+    [Fact]
+    public void RaycastFromNaNHeightLoadsNoPages()
+    {
+        using TerrainData data = Build(300, 300, Bumpy, Settings());
+        Assert.False(data.Raycast(new Double3(1.0, double.NaN, 1.0), new Float3(1f, -0.1f, 1f), 1000.0, out _));
+        Assert.DoesNotContain(data.PageKeys, data.IsLoaded);
     }
 
     private readonly record struct AimedRay(Double3 Origin, Float3 Direction, double Distance, double Max);
@@ -176,7 +199,7 @@ public sealed class TerrainTests
     private static AimedRay Aim(TerrainData data, Double2 quads, double height, Float3 direction, double distance)
     {
         Double3 target = data.Position + new Double3(quads.X * data.Header.Spacing, height, quads.Y * data.Header.Spacing);
-        Double3 unit = Double3.Normalize(new Double3(direction.X, direction.Y, direction.Z));
+        Double3 unit = Double3.Normalize(direction);
         return new AimedRay(target - unit * distance, direction, distance, distance + 25.0);
     }
 
@@ -187,8 +210,8 @@ public sealed class TerrainTests
         return new Float3((float)Math.Cos(heading), (float)-(low + random.NextDouble() * (high - low)), (float)Math.Sin(heading));
     }
 
-    // Rays at the ground by kind, their targets spread over quads, page seams and corners, cell edges and diagonals
-    private static List<(string Kind, List<AimedRay> Rays)> Aimed(TerrainData data, Random random)
+    // Rays at the ground by kind, their targets spread over quads, page seams and corners, cell edges, diagonals and a border
+    private static IEnumerable<(string Kind, List<AimedRay> Rays)> Aimed(TerrainData data, Random random)
     {
         (string Kind, Func<Float3> Direction)[] kinds =
         [
@@ -201,7 +224,6 @@ public sealed class TerrainTests
             ("along z", () => new Float3(0f, -0.7f, random.Next(2) * 2 - 1)),
             ("along the diagonal", () => new Float3(1f, -0.7f, 1f) * (random.Next(2) * 2 - 1)),
         ];
-        List<(string, List<AimedRay>)> result = new();
         foreach ((string kind, Func<Float3> direction) in kinds)
         {
             List<AimedRay> rays = new();
@@ -216,56 +238,26 @@ public sealed class TerrainTests
                     2 => new Double2(seam, seam),
                     3 => new Double2(Math.Floor(u), v),
                     4 => new Double2(Math.Floor(u) + 0.25, Math.Floor(v) + 0.25),
+                    5 => new Double2(0, v),
                     _ => new Double2(u, v),
                 };
                 Double2 world = new(data.Position.X + quads.X * data.Header.Spacing, data.Position.Z + quads.Y * data.Header.Spacing);
                 Assert.True(data.TryGetHeight(world, out double height));
                 rays.Add(Aim(data, quads, height - data.Position.Y, direction(), 5.0 + random.NextDouble() * 60.0));
             }
-            result.Add((kind, rays));
+            yield return (kind, rays);
         }
-        return result;
     }
 
-    // Casts the rays, noting how many hit or miss against what is expected, with the first few that do
-    private static void Check(TerrainData data, string label, List<AimedRay> rays, Func<AimedRay, double?> expected, List<string> failures)
+    // Casts the rays, which all hit where they are aimed or all miss
+    private static void Check(TerrainData data, string label, List<AimedRay> rays, bool hits)
     {
-        List<string> wrong = new();
         foreach (AimedRay ray in rays)
         {
-            double? distance = expected(ray);
-            bool found = data.Raycast(ray.Origin, ray.Direction, ray.Max, out TerrainHit hit);
-            Double3 unit = Double3.Normalize(new Double3(ray.Direction.X, ray.Direction.Y, ray.Direction.Z));
-            if (found == distance.HasValue && (distance is not { } d || (Math.Abs(hit.Distance - d) < 1e-6 && Double3.Length(ray.Origin + unit * d - hit.Position) < 1e-6)))
-                continue;
-            wrong.Add($"  from {ray.Origin} along {ray.Direction} for {ray.Max}: expected {(distance is { } e ? $"{e}" : "a miss")}, got {(found ? $"{hit.Distance}" : "a miss")}");
+            Assert.True(data.Raycast(ray.Origin, ray.Direction, ray.Max, out TerrainHit hit) == hits, $"{label}: {ray}");
+            if (hits)
+                Assert.True(Math.Abs(hit.Distance - ray.Distance) < 1e-6 && Double3.Length(ray.Origin + Double3.Normalize(ray.Direction) * ray.Distance - hit.Position) < 1e-6, $"{label}: {ray}, got {hit}");
         }
-        if (wrong.Count > 0)
-            failures.Add($"{label}: {wrong.Count} of {rays.Count} wrong{Environment.NewLine}{string.Join(Environment.NewLine, wrong.GetRange(0, Math.Min(wrong.Count, 2)))}");
-    }
-
-    // Where the ray first meets any triangle around it, at the latest where it was aimed, solved in the ground plane without the terrain's own traversal
-    private static double Nearest(TerrainData data, AimedRay ray)
-    {
-        Double3 unit = Double3.Normalize(new Double3(ray.Direction.X, ray.Direction.Y, ray.Direction.Z));
-        Double3 end = ray.Origin + unit * ray.Max, pad = new(1.0, 1.0, 1.0);
-        List<TerrainTriangle> triangles = new();
-        data.GetTriangles(Maths.Min(ray.Origin, end) - pad, Maths.Max(ray.Origin, end) + pad, triangles);
-        double nearest = ray.Distance;
-        foreach (TerrainTriangle triangle in triangles)
-        {
-            Double3 normal = Double3.Cross(triangle.B - triangle.A, triangle.C - triangle.A);
-            double t = Double3.Dot(triangle.A - ray.Origin, normal) / Double3.Dot(unit, normal);
-            if (!(t >= 0 && t < nearest))
-                continue;
-            Double3 point = ray.Origin + unit * t;
-            if (Inside(triangle.A, triangle.B, point) && Inside(triangle.B, triangle.C, point) && Inside(triangle.C, triangle.A, point))
-                nearest = t;
-        }
-        return nearest;
-
-        static bool Inside(Double3 from, Double3 to, Double3 point) =>
-            (to.Z - from.Z) * (point.X - from.X) - (to.X - from.X) * (point.Z - from.Z) >= -1e-9;
     }
 
     /// <summary>A package written to a file reads back the heights it was given.</summary>

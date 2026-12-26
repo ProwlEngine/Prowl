@@ -315,12 +315,14 @@ public sealed partial class TerrainData : IDisposable
         double t0 = 0, t1 = maxDistance;
         if (!Clip(o.X, d.X, 0, SizeX, ref t0, ref t1) || !Clip(o.Z, d.Z, 0, SizeZ, ref t0, ref t1))
             return false;
+        // Rounding can put a ray on either side of level ground, so only a ray a height step clear of it is ruled out
+        double step = Header.Range / 65535.0 + 1e-6;
+        double yStart = o.Y + d.Y * t0, yEnd = o.Y + d.Y * t1;
+        if (!(Math.Max(yStart, yEnd) >= Header.Bottom - step && Math.Min(yStart, yEnd) <= Header.Bottom + Header.Range + step))
+            return false;
 
         double spacing = Header.Spacing;
         double pageSize = TerrainPage.Quads * spacing;
-        // Level ground has bounds of no thickness, which a ray meeting it right where it enters or leaves the page rounds
-        // to either side of, so a page is only passed over when the ray stays a whole height step clear of it
-        double step = Header.Range / 65535.0;
         (int pagesX, int pagesZ) = PagesAt(0);
         foreach ((int px, int pz, double pageEnter, double pageExit) in Walk(o, d, pageSize, pagesX, pagesZ, t0, t1))
         {
@@ -334,11 +336,11 @@ public sealed partial class TerrainData : IDisposable
             if (page == null)
                 continue;
 
-            foreach ((int cx, int cz, double _, double _) in Walk(o, d, spacing, Header.QuadsX, Header.QuadsZ, pageEnter, pageExit))
+            int px0 = px * TerrainPage.Quads, pz0 = pz * TerrainPage.Quads;
+            Double3 inPage = new(o.X - px * pageSize, o.Y, o.Z - pz * pageSize);
+            foreach ((int lx, int lz, double _, double _) in Walk(inPage, d, spacing, Math.Min(TerrainPage.Quads, Header.QuadsX - px0), Math.Min(TerrainPage.Quads, Header.QuadsZ - pz0), pageEnter, pageExit))
             {
-                int lx = cx - px * TerrainPage.Quads, lz = cz - pz * TerrainPage.Quads;
-                if (lx < 0 || lz < 0 || lx >= TerrainPage.Quads || lz >= TerrainPage.Quads)
-                    continue;
+                int cx = px0 + lx, cz = pz0 + lz;
                 if (page.IsHole(TerrainPage.Index(lx, lz)))
                     continue;
                 double h00 = Metres(page.Heights[TerrainPage.Index(lx, lz)]) - Position.Y, h10 = Metres(page.Heights[TerrainPage.Index(lx + 1, lz)]) - Position.Y;
