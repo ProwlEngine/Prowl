@@ -976,7 +976,7 @@ public class HeadlessGraphicsTests
         Compile(Passes(shader), valuesPerAxis);
     }
 
-    private static void Compile(ShaderPass[] passes, int valuesPerAxis)
+    internal static void Compile(ShaderPass[] passes, int valuesPerAxis)
     {
         foreach (ShaderPass pass in passes)
         {

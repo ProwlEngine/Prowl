@@ -1,0 +1,23 @@
+{
+  "name": "Prowl.Video.Editor",
+  "references": [
+    "Prowl.Audio",
+    "Prowl.Video"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [
+
+  ],
+  "allowUnsafeCode": true,
+  "autoReferenced": true,
+  "overrideReferences": false,
+  "precompiledReferences": [
+
+  ],
+  "defineConstraints": [
+
+  ],
+  "noEngineReferences": false
+}

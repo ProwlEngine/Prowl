@@ -18,6 +18,7 @@
       "StartInPlay(Mode|er): true"
     ] },
     "prowl.audio":            { "core": true },
+    "prowl.video":            {},
     "prowl.ui":               {},
     "prowl.script-editor":    {},
     "prowl.profiler":         {}
