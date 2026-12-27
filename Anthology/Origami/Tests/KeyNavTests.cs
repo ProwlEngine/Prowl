@@ -122,6 +122,23 @@ public class KeyNavTests
         Assert.Equal("A", picked);
     }
 
+    // Only fails where the system opens submenus without a delay, which made every one of them open at once.
+    [Fact]
+    public void Menu_OnlyTheHoveredSubmenuOpens()
+    {
+        using var scene = new Scene();
+        var open = new HashSet<string>();
+        scene.Draw = p => ContextMenu.Panel(p, "hovermenu", 10, 10, 5, () => { }, b => b
+            .Submenu("One", s => s.Custom(_ => open.Add("One")))
+            .Submenu("Two", s => s.Custom(_ => open.Add("Two"))));
+        for (int i = 0; i < 8; i++) scene.Frame();
+        Assert.Empty(open);
+
+        scene.Hover(new Float2(40, 10 + scene.RowHeight));
+        for (int i = 0; i < 8; i++) scene.Frame();
+        Assert.Single(open);
+    }
+
     private sealed class Scene : IDisposable
     {
         private readonly IDisposable _themeScope;
@@ -147,6 +164,8 @@ public class KeyNavTests
             Draw(_paper);
             _paper.EndFrame();
         }
+
+        public void Hover(Float2 pos) => _paper.PointerPos = pos;
 
         public void Click(Float2 pos)
         {
