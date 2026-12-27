@@ -1,14 +1,25 @@
 <Project>
 
-  <!-- Puts the default packages beside the editor, so a new project restores with no network. -->
+  <!-- Compiles the packages against the editor just built, and puts the default ones beside it, so a new project
+       restores with no network. The rules packages follow are checked by a test and by CI, not here. -->
   <PropertyGroup>
-    <ProwlVerifyArgs>--editor</ProwlVerifyArgs>
-    <!-- Verify compiles every package as the editor would, and keeps the dlls for the bundle. -->
-    <ProwlEmitPackageAssemblies>true</ProwlEmitPackageAssemblies>
     <ProwlBundleArgs Condition="'$(ProwlRequireReleasedPackages)' == 'true'">--require-released</ProwlBundleArgs>
   </PropertyGroup>
 
-  <Import Project="Prowl.Verify.targets" />
+  <Import Project="Prowl.PackageTool.targets" />
+
+  <!-- A .weaver project writes its dll to the package's Weavers folder, which compiling the packages loads weavers
+       from. Referencing it builds it first, so none is missing or half written. -->
+  <ItemGroup>
+    <ProjectReference Include="$(ProwlRoot)Packages/**/.weaver/*.csproj" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- The shared framework's own generators from its targeting pack. Microsoft.Extensions ones come with their NuGet packages. -->
+  <Target Name="ProwlFrameworkGenerators" DependsOnTargets="ResolveTargetingPackAssets">
+    <ItemGroup>
+      <ProwlFrameworkGenerator Include="@(Analyzer)" Condition="'%(Analyzer.FrameworkReferenceName)' == 'Microsoft.NETCore.App' and !$([System.String]::Copy('%(Analyzer.Filename)').StartsWith('Microsoft.Extensions.'))" />
+    </ItemGroup>
+  </Target>
 
   <!-- The editor's compiler runs these on scripts and packages, as an SDK build would. -->
   <Target Name="ProwlShipFrameworkGenerators" BeforeTargets="AssignTargetPaths" DependsOnTargets="ProwlFrameworkGenerators">
@@ -17,21 +28,47 @@
     </ItemGroup>
   </Target>
 
-  <Target Name="ProwlPackageAssembliesDir" BeforeTargets="ProwlVerifyPackages">
+  <Target Name="ProwlPackageAssembliesDir" BeforeTargets="ProwlCompilePackages">
     <PropertyGroup>
       <ProwlPackageAssembliesDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'packages'))</ProwlPackageAssembliesDir>
     </PropertyGroup>
-    <!-- A verify from before dlls were kept is up to date, and left none. -->
-    <Delete Files="$(IntermediateOutputPath)packages.verified" Condition="!Exists('$(ProwlPackageAssembliesDir)')" />
+    <!-- Without the dlls, being up to date is no use. -->
+    <Delete Files="$(IntermediateOutputPath)packages.compiled" Condition="!Exists('$(ProwlPackageAssembliesDir)')" />
   </Target>
 
-  <!-- Bundling again is only needed when verify ran, or its arguments or output folder changed. -->
+  <Target Name="ProwlCompileInputs" DependsOnTargets="ProwlFrameworkGenerators">
+    <ItemGroup>
+      <!-- Packages compile against the reference assembly, which only changes with the public API. -->
+      <_ProwlSurface Include="$(TargetRefPath)" Condition="'$(TargetRefPath)' != ''" />
+      <_ProwlSurface Include="@(IntermediateAssembly->'%(FullPath)')" Condition="'$(TargetRefPath)' == ''" />
+      <!-- The libraries packages reference are built by the bundle, so a change to one has to reach it. -->
+      <_ProwlCompileInput Include="$(ProwlRoot)Packages/**;$(ProwlRoot)Directory.Build.props;$(ProwlRoot)Build/PackageTool/*.dll;@(_ProwlSurface)" Exclude="$(ProwlRoot)Packages/**/*.md" />
+      <_ProwlCompileInput Include="$(ProwlRoot)Anthology/**" Exclude="$(ProwlRoot)Anthology/**/bin/**;$(ProwlRoot)Anthology/**/obj/**;$(ProwlRoot)Anthology/**/*.md" />
+      <_ProwlCompileReference Include="@(ReferencePath);@(_ProwlSurface)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Compiles every package as the editor would, failing the build on an error, and keeps the dlls for the bundle. -->
+  <Target Name="ProwlCompilePackages" AfterTargets="Build" DependsOnTargets="ProwlCompileInputs"
+          Inputs="@(_ProwlCompileInput)" Outputs="$(IntermediateOutputPath)packages.compiled">
+    <PropertyGroup>
+      <_ProwlCompileArgs>--editor --emit &quot;$(ProwlPackageAssembliesDir).&quot;</_ProwlCompileArgs>
+      <_ProwlCompileArgs Condition="'$(Optimize)' == 'true'">$(_ProwlCompileArgs) --optimize</_ProwlCompileArgs>
+      <_ProwlCacheDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'packages.cache'))</_ProwlCacheDir>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)packages.refs" Lines="@(_ProwlCompileReference)" Overwrite="true" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)packages.generators" Lines="@(ProwlFrameworkGenerator->'%(FullPath)')" Overwrite="true" />
+    <Exec Command="$(ProwlPkg) compile --configuration $(Configuration) --repo &quot;$(ProwlRoot).&quot; --references &quot;$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)packages.refs'))&quot; --generators &quot;$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)packages.generators'))&quot; $(_ProwlCompileArgs) --cache &quot;$(_ProwlCacheDir).&quot;" StandardOutputImportance="High" />
+    <Touch Files="$(IntermediateOutputPath)packages.compiled" AlwaysCreate="true" />
+  </Target>
+
+  <!-- Bundling again is only needed when the packages were compiled, or its arguments or output folder changed. -->
   <Target Name="ProwlBundleStamp">
     <WriteLinesToFile File="$(IntermediateOutputPath)packages.bundle.args" Lines="$(OutDir);$(ProwlBundleArgs)" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
 
-  <Target Name="ProwlBundlePackages" AfterTargets="Build" DependsOnTargets="ProwlPackageAssembliesDir;ProwlVerifyPackages;ProwlBundleStamp"
-          Inputs="$(IntermediateOutputPath)packages.verified;$(IntermediateOutputPath)packages.bundle.args" Outputs="$(OutDir)Packages/index.json">
+  <Target Name="ProwlBundlePackages" AfterTargets="Build" DependsOnTargets="ProwlPackageAssembliesDir;ProwlCompilePackages;ProwlBundleStamp"
+          Inputs="$(IntermediateOutputPath)packages.compiled;$(IntermediateOutputPath)packages.bundle.args" Outputs="$(OutDir)Packages/index.json">
     <Exec Command="$(ProwlPkg) bundle --configuration $(Configuration) --repo &quot;$(ProwlRoot).&quot; --out &quot;$(OutDir)Packages&quot; --assemblies &quot;$(ProwlPackageAssembliesDir).&quot; $(ProwlBundleArgs)" StandardOutputImportance="High" />
   </Target>
 
