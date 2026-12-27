@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Prowl.Echo.Formatters;
 
@@ -27,6 +28,7 @@ internal sealed class ListFormat : ISerializationFormat
         return CollectionReferences.WrapListBody(new EchoObject(tags), id);
     }
 
+    [DynamicDependency("Clear", typeof(List<>))]
     public object? Deserialize(EchoObject value, Type targetType, SerializationContext context)
     {
         if (!CollectionReferences.TryReadListOrFallback(value, targetType, context, !targetType.IsGenericType, out object? existing, out List<EchoObject>? items))
@@ -36,7 +38,7 @@ internal sealed class ListFormat : ISerializationFormat
         IList? list = (IList?)CollectionReferences.TryCreateInstance(targetType, context);
         if (list == null) return null;
         CollectionReferences.Register(value, list, context);
-        list.Clear();
+        CollectionReferences.ClearBase(list, targetType, typeof(List<>));
 
         if (!PrimitiveCollections.TryReadList(list, items, elementType, context))
         {

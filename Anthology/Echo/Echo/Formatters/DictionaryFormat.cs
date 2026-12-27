@@ -110,7 +110,8 @@ internal sealed class DictionaryFormat : ISerializationFormat
         IDictionary? dict = (IDictionary?)CollectionReferences.TryCreateCollection(targetType, context, ComparerSupport.CreateCollection, comparer);
         if (dict == null) return null;
         CollectionReferences.Register(value, dict, context);
-        dict.Clear();
+        if (dict.Count > 0)
+            dict.Clear();
 
         // Current form (and the legacy non-string-key form): an "entries" list of {key,value} compounds.
         if (entries != null)

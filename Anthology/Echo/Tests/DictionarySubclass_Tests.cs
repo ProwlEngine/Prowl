@@ -158,6 +158,15 @@ public class DictionarySubclass_Tests
     public class NoDefaultConstructorByName<T> : Dictionary<string, T> { public NoDefaultConstructorByName(int unused) { } }
     public class DefaultHolder { public Dictionary<string, int> Map = []; }
 
+    public class AppendOnlyMap<TKey, TValue> : Dictionary<TKey, TValue>, IDictionary where TKey : notnull
+    {
+        void IDictionary.Clear() => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void GenericSubclass_WithThrowingClear_WhenEmpty_StillRoundtrips()
+        => Assert.Equal(1, Roundtrip(new AppendOnlyMap<string, int> { ["a"] = 1 })["a"]);
+
     [Fact]
     public void NonGenericSubclass_FromDataThatIsNotACompound_ReadsAsNull()
         => Assert.Null(Serializer.Deserialize<Tags>(new EchoObject(5)));

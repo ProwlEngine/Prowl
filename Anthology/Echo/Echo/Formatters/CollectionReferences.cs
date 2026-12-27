@@ -31,6 +31,15 @@ internal static class CollectionReferences
         return false;
     }
 
+    private static bool HasMultipleCollectionInterfaces(Type type)
+    {
+        int count = 0;
+        foreach (Type iface in type.GetInterfaces())
+            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(ICollection<>) && ++count > 1)
+                return true;
+        return false;
+    }
+
     internal static bool IsExactGeneric(Type type, Type openBase) =>
         type.IsGenericType && type.GetGenericTypeDefinition() == openBase;
 
@@ -45,7 +54,7 @@ internal static class CollectionReferences
     internal static bool CanHandleGenericBase(Type type, Type openBase) =>
         IsExactGeneric(type, openBase) ||
         (!HasCustomSerialization(type) &&
-         (!type.IsGenericType || type.GetConstructor(Type.EmptyTypes) != null) &&
+         (type.IsGenericType ? type.GetConstructor(Type.EmptyTypes) != null : !HasMultipleCollectionInterfaces(type)) &&
          FindGenericBase(type, openBase) != null);
 
     internal static Type GetBaseElementType(Type type, Type openBase) =>
@@ -93,7 +102,7 @@ internal static class CollectionReferences
 
     internal static bool IsLegacyObjectForDeserializeInto(ISerializationFormat format, Type targetType, EchoObject data)
     {
-        if (data.TagType != EchoType.Compound)
+        if (data.TagType != EchoType.Compound || !HasBody(data))
             return false;
         if (format is DictionaryFormat)
             return !targetType.IsGenericType && !DictionaryFormat.TryGetEntries(data, isGenericTarget: false, out _);

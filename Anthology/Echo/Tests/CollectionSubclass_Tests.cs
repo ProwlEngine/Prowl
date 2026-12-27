@@ -308,6 +308,19 @@ public class CollectionSubclass_Tests
         IEnumerator<int> IEnumerable<int>.GetEnumerator() { yield break; }
     }
 
+    public class TwoListCollections : List<string>, ICollection<int>
+    {
+        public string Label = "";
+        int ICollection<int>.Count => 0;
+        bool ICollection<int>.IsReadOnly => true;
+        void ICollection<int>.Add(int item) { }
+        void ICollection<int>.Clear() { }
+        bool ICollection<int>.Contains(int item) => false;
+        void ICollection<int>.CopyTo(int[] array, int arrayIndex) { }
+        bool ICollection<int>.Remove(int item) => false;
+        IEnumerator<int> IEnumerable<int>.GetEnumerator() { yield break; }
+    }
+
     public class SelfWritingItems : Collection<string>, ISerializable
     {
         public void Serialize(ref EchoObject compound, SerializationContext ctx) => compound["count"] = new EchoObject(Count);
@@ -433,6 +446,12 @@ public class CollectionSubclass_Tests
         public FailingStack() { if (ThrowOnCtor) throw new InvalidOperationException("Stack ctor failed"); }
     }
 
+    public class HiddenClearList : List<int>, IList
+    {
+        public HiddenClearList() => Add(1);
+        void IList.Clear() { }
+    }
+
     public class HiddenClearQueue : Queue<int>
     {
         public HiddenClearQueue() => Enqueue(1);
@@ -490,6 +509,7 @@ public class CollectionSubclass_Tests
     [Fact]
     public void Subclasses_ThatHideClearWithNew_StillClearConstructorDefaults()
     {
+        Assert.Equal(new[] { 1 }, Roundtrip(Roundtrip(new HiddenClearList())).ToArray());
         Assert.Equal(new[] { 1 }, Roundtrip(Roundtrip(new HiddenClearQueue())).ToArray());
         Assert.Equal(new[] { "a" }, Roundtrip(Roundtrip(new HiddenClearStack())).ToArray());
 
@@ -520,6 +540,14 @@ public class CollectionSubclass_Tests
         Serializer.DeserializeInto(newNames, untouched, ctx);
         Assert.Equal("keep", untouched.Label);
         Assert.Empty(ctx.IdToObject);
+
+        // Bare reference stubs must not mark $id fully defined before a later legacy definition is read.
+        EchoObject stub = EchoObject.ReadFromString("""{ "$id": 1 }""");
+        var stubCtx = new SerializationContext();
+        Serializer.DeserializeInto(stub, new Names(), stubCtx);
+        Assert.Empty(stubCtx.IdToObject);
+        Names loaded = Serializer.Deserialize<Names>(oldNames, stubCtx)!;
+        Assert.Equal("old-list", loaded.Label);
     }
 
     [Fact]
@@ -557,6 +585,10 @@ public class CollectionSubclass_Tests
 
         TwoCollections twoBack = Roundtrip(new TwoCollections { Label = "two" });
         Assert.Equal("two", twoBack.Label);
+
+        Assert.False(Serializer.Serialize(new TwoListCollections()).Contains("$values"));
+        TwoListCollections twoListBack = Roundtrip(new TwoListCollections { Label = "two-list" });
+        Assert.Equal("two-list", twoListBack.Label);
     }
 }
 
