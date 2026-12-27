@@ -2856,7 +2856,10 @@ public sealed class ModelMeshTool : SceneTool
         (Float3 centre, int count) = SelectedCentre();
         if (count == 0 || Gizmo == EditGizmo.Off)
         {
+            if (_gizmoDragging) CancelSession();
             _gizmoDragging = false;
+            _gizmoTurn = _gizmoRawTurn = Quaternion.Identity;
+            _gizmoScale = _gizmoRawScale = Float3.One;
             return;
         }
 
@@ -2882,8 +2885,8 @@ public sealed class ModelMeshTool : SceneTool
         if (hot && !_gizmoDragging)
         {
             _gizmoRaw = _gizmoApplied = Float3.Zero;
-            _gizmoRawTurn = Quaternion.Identity;
-            _gizmoRawScale = Float3.One;
+            _gizmoTurn = _gizmoRawTurn = Quaternion.Identity;
+            _gizmoScale = _gizmoRawScale = Float3.One;
             _gizmoStart = before;
         }
         if (_gizmoDragging && !hot)
@@ -2907,8 +2910,9 @@ public sealed class ModelMeshTool : SceneTool
         _gizmoDragging = hot;
         bool snappingRotate = Gizmo == EditGizmo.Rotate && SceneTools.RotationSnap != handles.Ctrl;
         bool snappingScale = Gizmo == EditGizmo.Scale && SceneTools.GridSnap != handles.Ctrl;
-        // Reconcile even on a stationary frame when snapping turns on and the raw total already sits on a step.
-        bool snapReconcile = hot && (snappingRotate && !_gizmoTurn.Equals(_gizmoRawTurn) || snappingScale && !_gizmoScale.Equals(_gizmoRawScale));
+        // Reconcile even on a stationary frame while the drag is owned (not merely hovered), when snapping turns on and the raw total sits on a step.
+        bool dragOwned = handles.IsHot(handles.GetControlID(MoveHandle));
+        bool snapReconcile = dragOwned && (snappingRotate && !_gizmoTurn.Equals(_gizmoRawTurn) || snappingScale && !_gizmoScale.Equals(_gizmoRawScale));
         if ((!changed && !snapReconcile) || (_session ?? StartSession()) is not { } session) return;
 
         session.Pivot = _gizmoStart;

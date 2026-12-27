@@ -85,6 +85,7 @@ public class GizmoScalePaceTests
         if (norm.W < 0f) norm = new Quaternion(-norm.X, -norm.Y, -norm.Z, -norm.W);
         float degrees = MathF.Acos(Math.Clamp(norm.W, -1f, 1f)) * 2f * 180f / MathF.PI;
         Assert.True(MathF.Abs(expectedDegrees - degrees) < 1e-3f, $"Expected {expectedDegrees}°, got {degrees}°");
+        Assert.True(norm.Y > 0f, $"Rotation axis is inverted: {norm}");
     }
 
     private static void Near(Float3 expected, Float3 actual) => Assert.True(Float3.Distance(expected, actual) < 1e-4f, $"{expected} != {actual}");
