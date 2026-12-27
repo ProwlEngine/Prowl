@@ -14,6 +14,8 @@ internal unsafe partial class VkGraphicsDevice
     internal KhrPipelineExecutableProperties? _pipelineStatistics;
 
     private bool _memoryBudgetSupported;
+    private bool _surfaceCapabilities2Enabled;
+    internal bool _fullScreenExclusiveSupported;
 
     public ExtensionProperties[] GetDeviceExtensionProperties()
     {

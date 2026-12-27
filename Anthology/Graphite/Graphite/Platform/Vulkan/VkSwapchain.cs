@@ -12,6 +12,8 @@ namespace Prowl.Graphite.Vk;
 
 internal unsafe partial class VkSwapchain : Swapchain
 {
+    private const ulong AcquireTimeout = 2_000_000_000;
+
     private readonly VkGraphicsDevice _gd;
     private SurfaceKHR _surface;
     private SwapchainKHR _deviceSwapchain;
@@ -162,7 +164,7 @@ internal unsafe partial class VkSwapchain : Swapchain
             Result result = _gd._khrSwapchain.AcquireNextImage(
                 _gd._device,
                 _deviceSwapchain,
-                ulong.MaxValue,
+                AcquireTimeout,
                 semaphore,
                 default,
                 &imageIndex);
@@ -174,7 +176,15 @@ internal unsafe partial class VkSwapchain : Swapchain
                 return;
             }
 
-            if (result == Result.ErrorOutOfDateKhr)
+            // The display gave no image back in time, so the next present starts over with a new swapchain
+            if (result is Result.Timeout or Result.NotReady)
+            {
+                _freeAcquireSemaphores.Push(semaphore);
+                _recreatePending = true;
+                return;
+            }
+
+            if (result is Result.ErrorOutOfDateKhr or Result.ErrorFullScreenExclusiveModeLostExt)
             {
                 _freeAcquireSemaphores.Push(semaphore);
                 _imageAcquired = false;
@@ -187,7 +197,7 @@ internal unsafe partial class VkSwapchain : Swapchain
             if (result != Result.Success && result != Result.SuboptimalKhr)
             {
                 _freeAcquireSemaphores.Push(semaphore);
-                throw new RenderException("Could not acquire next image from the Vulkan swapchain.");
+                throw new RenderException($"Could not acquire next image from the Vulkan swapchain: {result}.");
             }
 
             _currentImageIndex = imageIndex;
@@ -211,7 +221,7 @@ internal unsafe partial class VkSwapchain : Swapchain
         _imageAcquired = false;
         if (presentResult == Result.ErrorSurfaceLostKhr)
             ReleaseSurface();
-        else if (presentResult == Result.ErrorOutOfDateKhr)
+        else if (presentResult is Result.ErrorOutOfDateKhr or Result.ErrorFullScreenExclusiveModeLostExt)
             _recreatePending = true;
         else if (presentResult == Result.SuboptimalKhr)
             _suboptimal = true;
@@ -358,10 +368,25 @@ internal unsafe partial class VkSwapchain : Swapchain
         swapchainCI.CompositeAlpha = ChooseCompositeAlpha(surfaceCapabilities.SupportedCompositeAlpha);
         swapchainCI.Clipped = true;
 
+        // Borderless windows are presented by the compositor, as drivers that take the display over on their own can stop showing images
+        SurfaceFullScreenExclusiveInfoEXT fullScreen = new(sType: StructureType.SurfaceFullScreenExclusiveInfoExt)
+        {
+            FullScreenExclusive = FullScreenExclusiveEXT.DisallowedExt,
+        };
+        if (_gd._fullScreenExclusiveSupported)
+            swapchainCI.PNext = &fullScreen;
+
         SwapchainKHR oldSwapchain = _deviceSwapchain;
         swapchainCI.OldSwapchain = oldSwapchain;
 
-        _gd._khrSwapchain.CreateSwapchain(_gd._device, &swapchainCI, null, out _deviceSwapchain).CheckResult();
+        result = _gd._khrSwapchain.CreateSwapchain(_gd._device, &swapchainCI, null, out SwapchainKHR created);
+        if (result is Result.ErrorSurfaceLostKhr or Result.ErrorNativeWindowInUseKhr or Result.ErrorInitializationFailed)
+        {
+            ReleaseSurface();
+            return false;
+        }
+        result.CheckResult();
+        _deviceSwapchain = created;
         if (oldSwapchain.Handle != default)
         {
             _gd._khrSwapchain.DestroySwapchain(_gd._device, oldSwapchain, null);

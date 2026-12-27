@@ -185,7 +185,7 @@ internal unsafe partial class VkGraphicsDevice : GraphicsDevice
         lock (presentLock)
             presentResult = _khrSwapchain.QueuePresent(vkSC.PresentQueue, &presentInfo);
 
-        if (presentResult is not (Result.Success or Result.SuboptimalKhr or Result.ErrorOutOfDateKhr or Result.ErrorSurfaceLostKhr))
+        if (presentResult is not (Result.Success or Result.SuboptimalKhr or Result.ErrorOutOfDateKhr or Result.ErrorFullScreenExclusiveModeLostExt or Result.ErrorSurfaceLostKhr))
             throw new RenderException($"Could not present the Vulkan swapchain: {presentResult}.");
 
         vkSC.MarkPresented(presentResult);
