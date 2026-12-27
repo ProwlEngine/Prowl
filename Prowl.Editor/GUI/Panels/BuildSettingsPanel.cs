@@ -346,6 +346,15 @@ public class BuildSettingsPanel : DockPanel
                     Origami.TextField(paper, "bp_cfg_out_v", _buildSettings.OutputDirectory,
                         v => { Record("Change Build Output Directory"); _buildSettings.OutputDirectory = v; EditorRegistries.SaveSettings(); }).CommitOnEnter().Show(), separator: false);
 
+                EditorGUI.SettingsRow(paper, "bp_cfg_outname", Loc.Get("build.output_name"), () =>
+                    Origami.TextField(paper, "bp_cfg_outname_v", _buildSettings.OutputName,
+                        v => { Record("Change Build Output Name"); _buildSettings.OutputName = v; EditorRegistries.SaveSettings(); })
+                        .Placeholder(BuildSettings.DefaultOutputName)
+                        .CommitOnEnter()
+                        .Show(),
+                    separator: false,
+                    tooltip: "Name of the built executable. Supports $(CompanyName), $(ProductName), $(Version), $(ProjectName), and $(Configuration).");
+
                 EditorGUI.SettingsRow(paper, "bp_cfg_pkg", Loc.Get("build.asset_packaging"), () =>
                     EditorGUI.EnumDropdown(paper, "bp_cfg_pkg_v", _buildSettings.PackagingMode,
                         v => { Record("Change Asset Packaging"); _buildSettings.PackagingMode = v; EditorRegistries.SaveSettings(); }).Show(), separator: false);

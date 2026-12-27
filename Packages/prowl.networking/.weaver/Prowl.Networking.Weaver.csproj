@@ -1,4 +1,5 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<!-- OutDir is local, so a build given another one still puts the weaver in Weavers/, where packages load it from. -->
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="OutDir">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>

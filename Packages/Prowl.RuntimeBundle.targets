@@ -2,7 +2,7 @@
 
   <!-- Puts the runtime default packages inside Prowl.Runtime.nupkg. Imported by Prowl.Runtime.csproj. -->
   <Import Project="Prowl.Packages.props" />
-  <Import Project="Prowl.Verify.targets" />
+  <Import Project="Prowl.PackageTool.targets" />
 
   <PropertyGroup>
     <_ProwlBundleDir>$(ProwlRoot)Build/PackageShims/runtime-bundle/</_ProwlBundleDir>

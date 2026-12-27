@@ -312,6 +312,18 @@ public class PackageCompileTests : EditorTestHarness
         finally { PackageManager.Detach(); }
     }
 
+    [Fact]
+    public void DetachingLetsGoOfTheManagersCacheFolder()
+    {
+        string cache = Path.Combine(Project.TempPath, "cache");
+        PackageManager.Attach(Project, new TestPackageHost(), cache);
+        Assert.Equal(cache, PackageCache.PrivateRoot);
+
+        PackageManager.Detach();
+
+        Assert.Null(PackageCache.PrivateRoot);
+    }
+
     // A package the manifest no longer lists stops a build until it is removed, unless its folder is gone already.
     [Theory]
     [InlineData(false)]

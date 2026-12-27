@@ -73,6 +73,7 @@ public class DesktopBuildPipeline : BuildPipeline
     {
         public required DesktopBuildProfile Profile { get; init; }
         public required string TargetPlatform { get; init; }
+        public string OutputName { get; init; } = "";
         public required string OutputDirectory { get; init; }
         public required string ContentDir { get; init; }
         public required string BuildTempDir { get; init; }
@@ -110,6 +111,7 @@ public class DesktopBuildPipeline : BuildPipeline
             AssetCachePath = project.CachePath,
             TempPath = project.BuildTempPath,
             OutputDirectory = settings.OutputDirectory,
+            OutputName = settings.OutputName,
             Scenes = [.. settings.Scenes.Where(s => s.Enabled && s.SceneGuid != Guid.Empty).Select(s => s.SceneGuid)],
             Configuration = settings.Config,
             Packaging = settings.PackagingMode,
@@ -314,8 +316,15 @@ public class DesktopBuildPipeline : BuildPipeline
                 $"Build output directory '{request.OutputDirectory}' is not a usable place to build into. " +
                 "Choose a folder outside the project's Assets, and not the project root itself.");
 
-        if (TryGetGeneralSettings() is { } general && GameIcon.Problem(general.Icon) is { } iconProblem)
+        GeneralSettings? general = TryGetGeneralSettings();
+        if (general != null && GameIcon.Problem(general.Icon) is { } iconProblem)
             throw new InvalidOperationException(iconProblem);
+
+        string resolvedOutputName = BuildSettings.ResolveOutputName(request.OutputName, request.ProjectName, request.Configuration, general);
+        if (resolvedOutputName.Equals("Prowl.Runtime", StringComparison.OrdinalIgnoreCase)
+            || resolvedOutputName.Equals(PlayerAssembly, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Build output name '{resolvedOutputName}' conflicts with an engine assembly. Choose a different Output Name.");
 
         return Task.CompletedTask;
     }
@@ -378,6 +387,7 @@ public class DesktopBuildPipeline : BuildPipeline
         var profile = (DesktopBuildProfile)request.Profile!;
 
         string targetPlatform = PlatformOf(profile.Target);
+        string outputName = BuildSettings.ResolveOutputName(request.OutputName, request.ProjectName, request.Configuration, TryGetGeneralSettings());
 
         string outputDirectory = CreateBuildDirectory(request);
         context.Log($"Building into {outputDirectory}");
@@ -409,12 +419,17 @@ public class DesktopBuildPipeline : BuildPipeline
             throw new InvalidOperationException($"Script compilation for the player failed:{Environment.NewLine}{scripts.Result.Errors}");
         List<ScriptCompiler.BuildAssembly> assemblies = scripts.Assemblies;
 
+        if (assemblies.Any(a => a.Name.Equals(outputName, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException(
+                $"Build output name '{outputName}' conflicts with a script assembly of the same name. Choose a different Output Name.");
+
         string contentDir = Path.Combine(outputDirectory, "Content");
 
         context.SetOutput(new DesktopPlan
         {
             Profile = profile,
             TargetPlatform = targetPlatform,
+            OutputName = outputName,
             OutputDirectory = outputDirectory,
             ContentDir = contentDir,
             BuildTempDir = buildTempDir,
@@ -576,7 +591,7 @@ public class DesktopBuildPipeline : BuildPipeline
 
         GeneratePlayerSource(plan.BuildTempDir);
         GenerateIconFiles(context, plan);
-        GeneratePlayerCsproj(_project, _settings, plan.Profile, plan.BuildTempDir, plan.Assemblies, embedded);
+        GeneratePlayerCsproj(_project, _settings, plan.Profile, plan.BuildTempDir, plan.Assemblies, embedded, plan.OutputName);
 
         context.Log("Generated player source and project.");
         return Task.CompletedTask;
@@ -664,7 +679,7 @@ public class DesktopBuildPipeline : BuildPipeline
     private Task OrganizeOutputStage(IBuildContext context, CancellationToken ct)
     {
         DesktopPlan plan = context.GetOutput<DesktopPlan>();
-        OrganizePublishOutput(plan.OutputDirectory, context.Request.ProjectName, plan.Assemblies.Select(a => a.Name));
+        OrganizePublishOutput(plan.OutputDirectory, plan.OutputName, plan.Assemblies.Select(a => a.Name));
         return Task.CompletedTask;
     }
 
@@ -777,7 +792,7 @@ public class DesktopBuildPipeline : BuildPipeline
         {
             context.Log("Bundling macOS .app...");
             GeneralSettings? general = TryGetGeneralSettings();
-            BundleMacApp(plan.OutputDirectory, Path.Combine(plan.BuildTempDir, GameIcon.MacFile), context.Request.ProjectName,
+            BundleMacApp(plan.OutputDirectory, Path.Combine(plan.BuildTempDir, GameIcon.MacFile), plan.OutputName,
                 ProductNameFor(context.Request.ProjectName), general?.CompanyName ?? "", general?.Version ?? "0.0.0");
         }
 
@@ -857,9 +872,12 @@ public class DesktopBuildPipeline : BuildPipeline
     /// an ampersand no longer produces an invalid project file.
     /// </remarks>
     internal void GeneratePlayerCsproj(Project project, BuildSettings settings, DesktopBuildProfile desktopProfile,
-        string outputDir, List<ScriptCompiler.BuildAssembly> gameAssemblies, List<string>? embeddedAssetPaths = null)
+        string outputDir, List<ScriptCompiler.BuildAssembly> gameAssemblies, List<string>? embeddedAssetPaths = null, string? outputName = null)
     {
         string engineDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!;
+        string assemblyName = string.IsNullOrWhiteSpace(outputName)
+            ? settings.ResolveOutputName(project.Name, TryGetGeneralSettings())
+            : outputName;
 
         var properties = new Dictionary<string, string>
         {
@@ -867,7 +885,7 @@ public class DesktopBuildPipeline : BuildPipeline
             ["EnableDefaultCompileItems"] = "false",
             ["AllowUnsafeBlocks"] = "true",
             ["Nullable"] = "annotations",
-            ["AssemblyName"] = project.Name,
+            ["AssemblyName"] = assemblyName,
             // Deliberately no PROWL_EDITOR: this is the shipped game, not the editor.
             ["DefineConstants"] = string.Join(';', PlayerDefines(settings, this)),
             ["IncludeNativeLibrariesForSelfExtract"] = "true",
@@ -1008,12 +1026,13 @@ public class DesktopBuildPipeline : BuildPipeline
     {
         DesktopBuildProfile profile = settings.GetOrCreateProfile<DesktopBuildProfile>();
         string platform = PlatformOf(profile.Target);
-        string name = Project.Current!.Name;
+        string projectName = Project.Current?.Name ?? "";
+        string outputName = settings.ResolveOutputName(projectName, TryGetGeneralSettings());
 
         if (platform == BuildPlatforms.MacOS)
-            return Path.Combine(outputPath, MacBundleName(ProductNameFor(name)), "Contents", "MacOS", name);
+            return Path.Combine(outputPath, MacBundleName(outputName), "Contents", "MacOS", outputName);
 
-        return Path.Combine(outputPath, name + (platform == BuildPlatforms.Windows ? ".exe" : ""));
+        return Path.Combine(outputPath, outputName + (platform == BuildPlatforms.Windows ? ".exe" : ""));
     }
 
     public override bool CanRunOnHost(BuildSettings settings)
@@ -1147,16 +1166,16 @@ public class DesktopBuildPipeline : BuildPipeline
     /// root is a self contained build that dies on startup with a missing assembly. This was a list of
     /// the specific ones somebody had watched fail, which is a list that is always one short.
     /// </remarks>
-    private static void OrganizePublishOutput(string outputDir, string projectName, IEnumerable<string> userAssemblies)
+    private static void OrganizePublishOutput(string outputDir, string outputName, IEnumerable<string> userAssemblies)
     {
         string libsDir = Path.Combine(outputDir, "runtimes");
         Directory.CreateDirectory(libsDir);
 
         var keepInRoot = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            $"{projectName}.dll",
-            $"{projectName}.exe",
-            $"{projectName}.pdb",
+            $"{outputName}.dll",
+            $"{outputName}.exe",
+            $"{outputName}.pdb",
             "Prowl.Runtime.dll",
             "Prowl.Runtime.pdb",
 
@@ -1223,7 +1242,7 @@ public class DesktopBuildPipeline : BuildPipeline
         // Snapshot BEFORE creating the bundle folder so it never sweeps up itself.
         List<string> existingEntries = [.. Directory.GetFileSystemEntries(outputDir)];
 
-        string appDir = Path.Combine(outputDir, MacBundleName(productName));
+        string appDir = Path.Combine(outputDir, MacBundleName(executableName));
         string macOsDir = Path.Combine(appDir, "Contents", "MacOS");
         Directory.CreateDirectory(macOsDir);
 

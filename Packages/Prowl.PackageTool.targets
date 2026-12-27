@@ -1,0 +1,14 @@
+<Project>
+
+  <!-- Builds prowl-pkg before the importing project, which runs it with $(ProwlPkg). -->
+  <PropertyGroup>
+    <ProwlRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</ProwlRoot>
+    <ProwlPkg>dotnet "$(ProwlRoot)Build/PackageTool/prowl-pkg.dll"</ProwlPkg>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(ProwlRoot)PackageCompiler/prowl-pkg/prowl-pkg.csproj" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishTrimmed;PublishAot;PublishSingleFile;OutputPath;OutDir;_CommandLineDefinedOutputPath" />
+  </ItemGroup>
+
+</Project>

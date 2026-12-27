@@ -21,8 +21,8 @@ these settings:
 
 1. On a branch other than `main`, set `MINIAUDIOEX_COMMIT` to the full hash of the new commit, and update the miniaudio
    version in the comment beside it.
-2. Push the branch. Pushing a change to the workflow file runs it, in your fork if that is where you push. GitHub
-   Actions has to be enabled there.
+2. Push the branch, then run the workflow on it: on the Actions tab, choose Build miniaudioex, Run workflow, and pick
+   the branch. If you pushed to your fork, do this there. GitHub Actions has to be enabled in it.
 3. When every platform has built, the workflow pushes a `Build miniaudioex <commit>` commit. Pull it. If any platform
    fails, nothing is committed.
 4. Update the bindings, as below.

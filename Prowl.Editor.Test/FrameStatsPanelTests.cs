@@ -30,6 +30,10 @@ public class FrameStatsPanelTests
     private static readonly TimeSpan s_never = TimeSpan.MaxValue;
     private static readonly HashSet<FrameStat> s_noneHidden = [];
 
+    // The editor's categories are registered when EditorFrameStats is first touched, which would otherwise happen partway
+    // through whichever test runs first.
+    static FrameStatsPanelTests() => System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(EditorFrameStats).TypeHandle);
+
     private static void Spin(double ms)
     {
         var sw = Stopwatch.StartNew();
@@ -516,8 +520,7 @@ public class FrameStatsPanelTests
     [Fact]
     public void ShowingTheOtherRowOfAHiddenGroupShowsOnlyItsOwnTime()
     {
-        // The Editor group's children are registered when EditorFrameStats is first touched; without them it is not a group.
-        _ = EditorFrameStats.UI;
+        // Without children it is not a group.
         Assert.NotEmpty(FrameStats.Editor.Children);
 
         var panel = new FrameStatsPanel();

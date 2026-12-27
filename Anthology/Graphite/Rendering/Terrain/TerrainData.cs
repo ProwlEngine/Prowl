@@ -313,8 +313,12 @@ public sealed partial class TerrainData : IDisposable
         Double3 d = Double3.Normalize(new Double3(direction.X, direction.Y, direction.Z));
         Double3 o = origin - Position;
         double t0 = 0, t1 = maxDistance;
-        if (!Clip(o.X, d.X, 0, SizeX, ref t0, ref t1) || !Clip(o.Z, d.Z, 0, SizeZ, ref t0, ref t1) ||
-            !Clip(o.Y, d.Y, Header.Bottom, Header.Bottom + Header.Range, ref t0, ref t1))
+        if (!Clip(o.X, d.X, 0, SizeX, ref t0, ref t1) || !Clip(o.Z, d.Z, 0, SizeZ, ref t0, ref t1))
+            return false;
+        // Rounding can put a ray on either side of level ground, so only a ray a height step clear of it is ruled out
+        double step = Header.Range / 65535.0 + 1e-6;
+        double yStart = o.Y + d.Y * t0, yEnd = o.Y + d.Y * t1;
+        if (!(Math.Max(yStart, yEnd) >= Header.Bottom - step && Math.Min(yStart, yEnd) <= Header.Bottom + Header.Range + step))
             return false;
 
         double spacing = Header.Spacing;
@@ -326,17 +330,17 @@ public sealed partial class TerrainData : IDisposable
             if (!TryGetPageBounds(key, out double min, out double max))
                 continue;
             double y0 = o.Y + d.Y * pageEnter, y1 = o.Y + d.Y * pageExit;
-            if (Math.Max(y0, y1) < min - Position.Y || Math.Min(y0, y1) > max - Position.Y)
+            if (Math.Max(y0, y1) < min - Position.Y - step || Math.Min(y0, y1) > max - Position.Y + step)
                 continue;
             TerrainPage? page = GetPage(key);
             if (page == null)
                 continue;
 
-            foreach ((int cx, int cz, double _, double _) in Walk(o, d, spacing, Header.QuadsX, Header.QuadsZ, pageEnter, pageExit))
+            int px0 = px * TerrainPage.Quads, pz0 = pz * TerrainPage.Quads;
+            Double3 inPage = new(o.X - px * pageSize, o.Y, o.Z - pz * pageSize);
+            foreach ((int lx, int lz, double _, double _) in Walk(inPage, d, spacing, Math.Min(TerrainPage.Quads, Header.QuadsX - px0), Math.Min(TerrainPage.Quads, Header.QuadsZ - pz0), pageEnter, pageExit))
             {
-                int lx = cx - px * TerrainPage.Quads, lz = cz - pz * TerrainPage.Quads;
-                if (lx < 0 || lz < 0 || lx >= TerrainPage.Quads || lz >= TerrainPage.Quads)
-                    continue;
+                int cx = px0 + lx, cz = pz0 + lz;
                 if (page.IsHole(TerrainPage.Index(lx, lz)))
                     continue;
                 double h00 = Metres(page.Heights[TerrainPage.Index(lx, lz)]) - Position.Y, h10 = Metres(page.Heights[TerrainPage.Index(lx + 1, lz)]) - Position.Y;
@@ -344,9 +348,9 @@ public sealed partial class TerrainData : IDisposable
                 Double3 p00 = new(cx * spacing, h00, cz * spacing), p10 = new((cx + 1) * spacing, h10, cz * spacing);
                 Double3 p01 = new(cx * spacing, h01, (cz + 1) * spacing), p11 = new((cx + 1) * spacing, h11, (cz + 1) * spacing);
                 double best = double.MaxValue;
-                if (Triangle(o, d, p00, p10, p11, out double ta) && ta >= t0 && ta <= t1)
+                if (Triangle(o, d, p00, p10, p11, out double ta) && ta <= maxDistance)
                     best = ta;
-                if (Triangle(o, d, p00, p11, p01, out double tb) && tb >= t0 && tb <= t1 && tb < best)
+                if (Triangle(o, d, p00, p11, p01, out double tb) && tb <= maxDistance && tb < best)
                     best = tb;
                 if (best == double.MaxValue)
                     continue;

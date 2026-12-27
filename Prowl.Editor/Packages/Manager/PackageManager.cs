@@ -86,6 +86,7 @@ public sealed class PackageManager : IDisposable
         {
             s_instance?.Dispose();
             s_instance = null;
+            PackageCache.PrivateRoot = null;
         }
     }
 
