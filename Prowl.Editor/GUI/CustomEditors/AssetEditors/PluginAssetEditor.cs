@@ -63,28 +63,31 @@ public class PluginAssetEditor : ImportSettingsEditor
         if (underEditor)
             Origami.Label(paper, $"{id}_eonote", "In an Editor/ folder: always editor-only.").Show();
 
-        Origami.Checkbox(paper, $"{id}_eo", Bool(s, PluginInfo.Keys.EditorOnly) || underEditor,
-                v => s[PluginInfo.Keys.EditorOnly] = new EchoObject(v))
-            .LabelRight("Editor Only").Show();
+        EditorGUI.SettingsToggle(paper, $"{id}_eo", "Editor Only", Bool(s, PluginInfo.Keys.EditorOnly) || underEditor,
+            v => s[PluginInfo.Keys.EditorOnly] = new EchoObject(v), separator: false,
+            tooltip: "Only load this plugin inside the editor and leave it out of player builds.");
 
         if (!isNative)
         {
-            Origami.Checkbox(paper, $"{id}_auto", Bool(s, PluginInfo.Keys.AutoReferenced),
-                    v => s[PluginInfo.Keys.AutoReferenced] = new EchoObject(v))
-                .LabelRight("Auto Referenced").Show();
+            EditorGUI.SettingsToggle(paper, $"{id}_auto", "Auto Referenced", Bool(s, PluginInfo.Keys.AutoReferenced),
+                v => s[PluginInfo.Keys.AutoReferenced] = new EchoObject(v), separator: false,
+                tooltip: "Let scripts use this plugin automatically without listing it in an assembly definition.");
 
-            Origami.Checkbox(paper, $"{id}_aot", Bool(s, PluginInfo.Keys.KeepWholeInNativeAot),
-                    v => s[PluginInfo.Keys.KeepWholeInNativeAot] = new EchoObject(v))
-                .LabelRight("Keep Whole in Native AOT").Show();
+            EditorGUI.SettingsToggle(paper, $"{id}_aot", "Keep Whole in Native AOT", Bool(s, PluginInfo.Keys.KeepWholeInNativeAot),
+                v => s[PluginInfo.Keys.KeepWholeInNativeAot] = new EchoObject(v), separator: false,
+                tooltip: "Keep everything in this plugin in Native AOT builds so saved data and components inside it still load. Turn off if an unused part fails the build or adds too much size.");
         }
 
         paper.Box($"{id}_sp2").Height(6);
         Origami.Header(paper, $"{id}_plat_hdr", "Platforms").Show();
 
         bool anyPlatform = Bool(s, PluginInfo.Keys.AnyPlatform);
-        Origami.Checkbox(paper, $"{id}_any", anyPlatform,
-                v => Choose(s, PluginInfo.Keys.AnyPlatform, new EchoObject(v)))
-            .LabelRight("Any Platform").Show();
+        string anyPlatformTooltip = isNative
+            ? "Include this plugin for the platform its file type belongs to (.dll for Windows, .so for Linux, .dylib for macOS)."
+            : "Include this plugin in builds for every platform.";
+        EditorGUI.SettingsToggle(paper, $"{id}_any", "Any Platform", anyPlatform,
+            v => Choose(s, PluginInfo.Keys.AnyPlatform, new EchoObject(v)), separator: false,
+            tooltip: anyPlatformTooltip);
 
         if (!anyPlatform)
         {
@@ -97,7 +100,8 @@ public class PluginAssetEditor : ImportSettingsEditor
         {
             PluginCpu cpu = ParseCpu(s.TryGet(PluginInfo.Keys.Cpu, out EchoObject? c) ? c.StringValue : "x64");
             EditorGUI.EnumRow(paper, $"{id}_cpu", "CPU", cpu,
-                v => Choose(s, PluginInfo.Keys.Cpu, new EchoObject(v.ToString())));
+                v => Choose(s, PluginInfo.Keys.Cpu, new EchoObject(v.ToString())),
+                tooltip: "CPU architecture this native plugin was built for.");
         }
 
         paper.Box($"{id}_sp3").Height(8);
@@ -105,7 +109,8 @@ public class PluginAssetEditor : ImportSettingsEditor
     }
 
     private static void PlatformToggle(Paper paper, string id, string label, EchoObject s, string key)
-        => Origami.Checkbox(paper, id, Bool(s, key), v => Choose(s, key, new EchoObject(v))).LabelRight(label).Show();
+        => EditorGUI.SettingsToggle(paper, id, label, Bool(s, key), v => Choose(s, key, new EchoObject(v)),
+            separator: false, tooltip: $"Include this plugin in {label} builds.");
 
     // A platform or CPU set here wins over what a runtimes folder implies, even when it matches the defaults.
     private static void Choose(EchoObject s, string key, EchoObject value)
