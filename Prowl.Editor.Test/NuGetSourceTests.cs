@@ -261,16 +261,19 @@ public sealed class NuGetSourceTests : IDisposable
         Assert.Empty(_bed.Manager.Packages);
     }
 
-    [Fact]
-    public void LibraryTheEditorShipsOutsideTheFrameworkIsStillInstalled()
+    // Reads the real list of what the editor ships, which has NuGet.Versioning at a later version than 1.0.0.
+    [Theory]
+    [InlineData("1.0.0", false)]
+    [InlineData("[1.0.0]", true)]
+    public void ALibraryTheEditorReallyShipsIsOnlyInstalledWhenAnotherVersionIsPinned(string range, bool installed)
     {
         byte[] real = File.ReadAllBytes(typeof(NuGet.Versioning.NuGetVersion).Assembly.Location);
-        _feed.Add("acme.app", "1.0.0", NuGetTestFeed.Nupkg("Acme.App", NuGetTestFeed.Dependencies(("NuGet.Versioning", "1.0.0"))));
+        _feed.Add("acme.app", "1.0.0", NuGetTestFeed.Nupkg("Acme.App", NuGetTestFeed.Dependencies(("NuGet.Versioning", range))));
         _feed.Add("nuget.versioning", "1.0.0", new Dictionary<string, byte[]> { ["NuGet.Versioning.nuspec"] = Encoding.UTF8.GetBytes(NuGetTestFeed.Nuspec("NuGet.Versioning")), ["lib/net11.0/NuGet.Versioning.dll"] = real });
 
         PackageTestBed.Run(_bed.Manager.Add("nuget:acme.app", "1.0.0"));
 
-        Assert.True(File.Exists(_bed.FileOf("nuget.versioning", "Plugins/NuGet.Versioning.dll")));
+        Assert.Equal(installed, File.Exists(_bed.FileOf("nuget.versioning", "Plugins/NuGet.Versioning.dll")));
     }
 
     [Theory]
