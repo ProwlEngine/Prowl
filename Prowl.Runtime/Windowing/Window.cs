@@ -26,7 +26,7 @@ namespace Prowl.Runtime;
 /// </summary>
 public static partial class Window
 {
-    private static IWindow InternalWindow { get; set; }
+    internal static IWindow InternalWindow { get; private set; }
     private static IInputContext InternalInput { get; set; }
 
     /// <summary>

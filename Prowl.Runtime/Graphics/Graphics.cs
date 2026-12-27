@@ -422,6 +422,24 @@ public static class Graphics
         }
     }
 
+    /// <summary>Gives the swapchain a new surface once the window system took its last one away. Main thread.</summary>
+    private static void RestoreSurface()
+    {
+        if (Device!.MainSwapchain is not { HasSurface: false } swapchain || !Window.IsCreated) return;
+        Int2 size = Window.FramebufferSize;
+        if (size.X <= 0 || size.Y <= 0) return;
+        Renderer!.WaitForRenderThread();
+        try
+        {
+            swapchain.AttachSurface(SwapchainSource.CreateVulkan(Window.InternalWindow.VkSurface!), (uint)size.X, (uint)size.Y);
+            Debug.LogWarning("The window's surface was lost and has been made again.");
+        }
+        catch (Exception e)
+        {
+            Debug.LogExceptionOnce("Graphics.RestoreSurface", "Making the window's surface again failed", e);
+        }
+    }
+
     internal static void Resize(int width, int height)
     {
         if (Device == null || width <= 0 || height <= 0) return;
@@ -485,7 +503,7 @@ public static class Graphics
         {
             foreach (Action<FrameGraph> record in frame.Passes)
                 record(graph);
-            if (frame.PresentTarget != null)
+            if (frame.PresentTarget != null && Device.MainSwapchain is { HasSurface: true })
                 s_present!.Add(graph, frame.PresentTarget, frame.PresentSource!);
         }
         finally
@@ -546,6 +564,7 @@ public static class Graphics
 
         // The renderer presents this frame, so the swapchain must exist and its first present be out of the way.
         FinishWindowSetup();
+        RestoreSurface();
         BeforeSubmit?.Invoke();
         Material.SyncAll();
 
