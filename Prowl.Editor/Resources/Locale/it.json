@@ -469,6 +469,7 @@
   "build.platform": "Piattaforma",
   "build.configuration": "Configurazione",
   "build.output_dir": "Cartella di output",
+  "build.output_name": "Nome di output",
   "build.asset_packaging": "Pacchetto asset",
   "build.asset_export": "Esportazione asset",
   "build.max_pak_size": "Dimensione max Pak (MB)",
