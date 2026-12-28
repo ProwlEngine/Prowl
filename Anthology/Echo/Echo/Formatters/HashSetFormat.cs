@@ -2,21 +2,20 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Prowl.Echo.Formatters;
 
 internal sealed class HashSetFormat : ISerializationFormat
 {
-    public bool CanHandle(Type type) =>
-        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(HashSet<>);
+    public bool CanHandle(Type type) => CollectionReferences.CanHandleGenericBase(type, typeof(HashSet<>));
 
     public EchoObject Serialize(Type? targetType, object value, SerializationContext context)
     {
-        // target type is the Array itself, we want the element type
         EchoObject? reference = CollectionReferences.TryWriteReference(value, context, out int id);
         if (reference != null) return reference;
 
-        Type elementType = targetType!.GetGenericArguments()[0];
+        Type elementType = CollectionReferences.GetBaseElementType(targetType!, typeof(HashSet<>));
 
         var hashSet = (IEnumerable)value;
         List<EchoObject> tags = [];
@@ -29,18 +28,22 @@ internal sealed class HashSetFormat : ISerializationFormat
         return body;
     }
 
+    [DynamicDependency("Clear", typeof(HashSet<>))]
     public object? Deserialize(EchoObject value, Type targetType, SerializationContext context)
     {
-        if (CollectionReferences.TryReadReference(value, context, out object? existing))
+        if (!CollectionReferences.TryReadListOrFallback(value, targetType, context, !targetType.IsGenericType, out object? existing, out List<EchoObject>? items))
             return existing;
 
-        Type elementType = targetType.GetGenericArguments()[0];
-        object? comparer = ComparerSupport.Deserialize(value.Get("$comparer"), context);
-        dynamic hashSet = ComparerSupport.CreateCollection(targetType, comparer)
-            ?? throw new InvalidOperationException($"Failed to create instance of type: {targetType}");
-        CollectionReferences.Register(value, hashSet, context);
+        Type elementType = CollectionReferences.GetBaseElementType(targetType, typeof(HashSet<>));
+        EchoObject? comparerTag = value.TagType == EchoType.Compound ? value.Get("$comparer") : null;
+        object? comparer = ComparerSupport.Deserialize(comparerTag, context);
+        object? created = CollectionReferences.TryCreateCollection(targetType, context, ComparerSupport.CreateCollection, comparer);
+        if (created == null) return null;
+        CollectionReferences.Register(value, created, context);
+        CollectionReferences.ClearBase(created, targetType, typeof(HashSet<>));
+        dynamic hashSet = created;
 
-        foreach (EchoObject tag in CollectionReferences.ListItems(value))
+        foreach (EchoObject tag in items)
         {
             object? item = Serializer.Deserialize(tag, elementType, context);
             hashSet.Add((dynamic?)item);
