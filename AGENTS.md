@@ -14,7 +14,7 @@
 This is a game engine, so treat reducing per-frame CPU time and memory allocations as a high priority. Maintainability
 and simplicity are also valuable, so strike a balance.
 
-## Naming
+## Code style
 
 C# naming rules are enforced in the core projects (`Prowl.Runtime`, `Prowl.Editor`, the `Anthology` libraries, and
 others that set `EnforceCodeStyleInBuild`). Violations are reported as `IDE1006` and fail the build. The most important
@@ -27,18 +27,20 @@ rules are:
 | Constants, including private and local ones | `PascalCase` |
 | Private and internal instance fields | `_camelCase` |
 | Private and internal static fields, including `readonly` | `s_camelCase` |
-| Parameters and locals | `camelCase` |
-| Interfaces | `IPascalCase` |
-| Type parameters | `TPascalCase` |
 
 See `.editorconfig` for the full set. Follow the same rules in projects that don't enforce them.
+
+These other `.editorconfig` rules also fail the build in most of those projects:
+
+- Pass a culture or comparison to methods such as `ToLower()`, `StartsWith()`, `Parse()` and `ToString()`, usually
+  `CultureInfo.InvariantCulture` or `StringComparison.Ordinal` (`CA1304`, `CA1305`, `CA1310`, `CA1311`).
+- Use file-scoped namespaces, with `using` directives outside them (`IDE0161`, `IDE0065`).
 
 ## Null checks on engine objects
 
 Don't use `== null`, `!= null`, `is null`, `is not null`, `?.`, `??` or `??=` on anything derived from `EngineObject`,
 such as game objects, components and assets. They only test the reference, so a destroyed object still counts as not
-null. Use `IsValid()` or `IsNotValid()` instead, or `object.ReferenceEquals` if you really do mean the reference. An
-analyzer reports violations as errors (`PROWLEO001` to `PROWLEO003`).
+null. Use `IsValid()` or `IsNotValid()` instead, or `object.ReferenceEquals` if you really do mean the reference.
 
 ## Unit tests
 
@@ -53,9 +55,8 @@ dotnet test --project Prowl.Editor.Test/Prowl.Editor.Test.csproj --filter-not-tr
 dotnet test --project Anthology/Vector/Tests/Vector.Tests/Vector.Tests.csproj --filter-class "*.AABBTests"
 ```
 
-- CI skips the editor's `Category=Build` tests, which target Windows by default. Some also need C++ build tools.
-- CI also skips some library tests: Graphite needs a GPU, Clay needs model files that aren't in the repo, and Slang needs
-  native binaries that are fetched separately.
+CI skips the editor's `Category=Build` tests and the Graphite, Clay and Slang tests, as they need tools, hardware or files
+that it doesn't have.
 
 ## Doc comments
 
@@ -64,20 +65,42 @@ anything, yet the doc comment would need to change too, then the comment is leak
 
 ## Building
 
-In the Debug configuration, multi-targeted projects are only built for .NET 11, to speed up compilation. To build every
-target framework in Debug, set `ProwlAllTargetFrameworks`:
+In the Debug configuration, multi-targeted projects are only built for .NET 11, to speed up compilation. When a change to
+an `Anthology` library might not compile on the older frameworks, such as when using a newer .NET API, build that library
+for all of them by setting `ProwlAllTargetFrameworks`:
 
 ```
-dotnet build -p:ProwlAllTargetFrameworks=true
+dotnet build Anthology/Vector/Vector/Vector.csproj -p:ProwlAllTargetFrameworks=true
 ```
 
-Do this when a change might not compile on the older frameworks, such as when using a newer .NET API in an `Anthology`
-library. Release builds always include every framework.
+Pass the library's project, because building from the repo root uses `Prowl.slnx`, which leaves out some libraries and
+the `Anthology` tests. Release builds always include every framework. Add `-p:PackOnBuild=false` to a local Release build
+to skip creating NuGet packages.
 
-Never build with `-t:Compile`. In projects with embedded resources, such as `Prowl.Editor`, `Prowl.Runtime` and
-`Origami`, it leaves behind a DLL without them, which the next normal build treats as up to date. The result is missing
-fonts, icons or default assets at run time; the editor, for example, opens to a black screen. To repair it, delete the
-project's DLL from its `obj` folder and build normally.
+After changing anything in `Packages/`, build `Prowl.slnx` and then run the same check as CI:
+
+```
+dotnet Build/PackageTool/prowl-pkg.dll verify --strict
+```
+
+Never build with `-t:Compile`. It leaves embedded resources, such as fonts and default assets, out of the DLL, and later
+builds don't notice. To repair it, delete the project's DLL from its `obj` folder and build normally.
+
+## Trying changes in the editor
+
+Use the `Prowl.Cli` command line tool to drive the editor, for example to run C# code, enter play mode, simulate input or
+take a screenshot. Building `Prowl.Editor` puts it beside the editor, and it starts the editor if needed:
+
+```
+Build/Editor/Debug/net11.0/Prowl.Cli --project <path> command
+Build/Editor/Debug/net11.0/Prowl.Cli --project <path> quit --discard
+```
+
+- `<path>` is a Prowl project. For a throwaway one, create a folder outside the repo with an empty `Assets` folder in it.
+- `command` on its own lists every command. `Prowl.Editor/Resources/Agent/Skills/prowl-cli/SKILL.md` is the full guide.
+  It's written for game projects, so replace `Library/prowl` with the path above.
+- A running editor doesn't pick up engine changes, and locks its files on Windows. Quit it before rebuilding, but only if
+  you started it (`status` shows `startedFromCli`).
 
 ## Third-party code
 
