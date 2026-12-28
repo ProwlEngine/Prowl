@@ -106,7 +106,7 @@ public sealed class ThreadedTransportTests
         pump.Until(() => big.IsConnected && small.IsConnected, what: "connect");
 
         // Hold the worker in Receive so sends queue up instead of draining.
-        inner.Open.Reset();
+        using IDisposable gate = inner.HoldWorker();
         Assert.True(inner.Waiting.Wait(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken));
         big.Send(new byte[3000], Delivery.Reliable);
         small.Send(new byte[2000], Delivery.Reliable);
@@ -133,7 +133,7 @@ public sealed class ThreadedTransportTests
         Pump pump = new(transport);
         pump.Until(() => peers.All(p => p.IsConnected), what: "connect");
 
-        inner.Open.Reset();
+        using IDisposable gate = inner.HoldWorker();
         Assert.True(inner.Waiting.Wait(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken));
         // 24 queued in all, more than one connection's limit, but no more than 6 for any one of them.
         for (int i = 0; i < 6; i++)
@@ -452,6 +452,16 @@ public sealed class ThreadedTransportTests
             return connection;
         }
 
+        /// <summary>
+        ///     Closes the gate until it is opened or the result is disposed. Without that, a failing test would hang
+        ///     disposing the threaded transport, which waits for the worker.
+        /// </summary>
+        public IDisposable HoldWorker()
+        {
+            Open.Reset();
+            return new GateOpener(Open);
+        }
+
         public override void Receive()
         {
             if (Open.IsSet)
@@ -472,6 +482,11 @@ public sealed class ThreadedTransportTests
             {
                 return _sent.ToArray();
             }
+        }
+
+        private sealed class GateOpener(ManualResetEventSlim gate) : IDisposable
+        {
+            public void Dispose() => gate.Set();
         }
 
         private sealed class GatedConnection(GatedTransport owner, int id, string address)
