@@ -269,6 +269,41 @@ public class TerrainStampCommandsTests : EditorTestHarness
         }
     }
 
+    /// <summary>Dragging Terrain Size across several values records one undo step when released.</summary>
+    [Fact]
+    public void StepBuild_AcrossMultipleValues_UndoesInOneStep()
+    {
+        using IDisposable font = UseFont();
+        PropertyInfo? assetFields = typeof(EditorApplication).GetProperty(nameof(EditorApplication.PropertyGridConfig));
+        Assert.NotNull(assetFields);
+        object? before = assetFields.GetValue(null);
+        assetFields.SetValue(null, new PropertyGridConfig { FallbackFieldDrawer = (_, _, _, _, _, _, _) => true });
+        using IDisposable theme = EditorTheme.PushOrigami();
+        try
+        {
+            TerrainEditor editor = new();
+            Paper paper = new(new NullRenderer(), 500, 2000, new FontAtlasSettings());
+            Draw(paper, editor, _terrain);
+            float start = _data.Size;
+            int beforeSteps = Undo.UndoSteps.Count;
+
+            foreach (float size in new[] { 70f, 80f, 96f, 112f, 128f })
+                editor.StepBuild(_data, "Terrain Size", () => _data.Size = size);
+            Assert.Equal(beforeSteps, Undo.UndoSteps.Count);
+
+            editor.CommitBuild();
+            EndStep();
+            Assert.Equal(beforeSteps + 1, Undo.UndoSteps.Count);
+            Assert.Equal(128f, _data.Size);
+
+            Undo.PerformUndo();
+            Assert.Equal(start, _data.Size);
+            Undo.PerformRedo();
+            Assert.Equal(128f, _data.Size);
+        }
+        finally { assetFields.SetValue(null, before); }
+    }
+
     /// <summary>Edits that build the package again bring the one from before back when undone, so the steps from before them still apply.</summary>
     [Fact]
     public void EditBuild_AfterEarlierSteps_KeepsTheirUndo()
@@ -1500,7 +1535,7 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal((false, 0), (road.PaintLayer, road.LayerIndex));
     }
 
-    /// <summary>No height of its own puts a point of a path scaled flat on the ground, so it stays where it is.</summary>
+    /// <summary>No height of its own puts a point of a path scaled flat on the ground, so every point edit leaves it as it is.</summary>
     [Fact]
     public void SnapToGround_KeepsThePointsOfAPathScaledFlat()
     {
@@ -1509,6 +1544,9 @@ public class TerrainStampCommandsTests : EditorTestHarness
         road.Transform.LocalScale = new Float3(1f, 0f, 1f);
         Float3[] before = [.. road.Points.Select(point => point.LocalPosition)];
         TerrainStampCommands.SnapToGround(road);
+        TerrainStampCommands.MovePoint(road, 1, new Float3(32f, 12f, 32f));
+        Assert.Equal(-1, TerrainStampCommands.InsertPoint(road, new Float3(20f, 12f, 32f)));
+        Assert.Equal(-1, TerrainStampCommands.AddPoint(road));
         Assert.Equal(before, road.Points.Select(point => point.LocalPosition));
     }
 

@@ -417,12 +417,15 @@ internal static class TerrainStampCommands
     {
         TerrainComponent? terrain = FindTerrain(path.GameObject);
         for (int i = 0; i < path.Points.Count; i++)
-        {
-            // A path scaled to nothing along an axis has no place of its own for the point
-            Float3 local = path.Transform.InverseTransformPoint(OnGround(terrain, path, PointOf(path, i)));
-            if (float.IsFinite(local.X) && float.IsFinite(local.Y) && float.IsFinite(local.Z))
+            if (TryToLocal(path, OnGround(terrain, path, PointOf(path, i)), out Float3 local))
                 path.Points[i].LocalPosition = local;
-        }
+    }
+
+    // A path scaled to nothing along an axis has no place of its own for a world point
+    private static bool TryToLocal(TerrainSplineStamp path, Float3 world, out Float3 local)
+    {
+        local = path.Transform.InverseTransformPoint(world);
+        return float.IsFinite(local.X) && float.IsFinite(local.Y) && float.IsFinite(local.Z);
     }
 
     // The stamp's own height is left out of the ground, or a river would sink further each time it is put on it
@@ -432,7 +435,7 @@ internal static class TerrainStampCommands
     /// <summary>Turns the order of a path's points around.</summary>
     public static void ReverseOrder(TerrainSplineStamp path) => Edit(path, "Reverse Path Order", path.Points.Reverse);
 
-    /// <summary>Carries a path on past its last point, or halfway back to its first where it is a loop. Returns the new point's index.</summary>
+    /// <summary>Carries a path on past its last point, or halfway back to its first where it is a loop. Returns the new point's index, or -1 when the path is scaled to nothing along an axis.</summary>
     public static int AddPoint(TerrainSplineStamp path)
     {
         int count = path.Points.Count;
@@ -449,7 +452,8 @@ internal static class TerrainStampCommands
 
     /// <summary>
     /// Adds a point to a path at a place in the world: between the two points it is nearest to the path between, or past an
-    /// end that is nearer than the rest of the path. Returns the new point's index.
+    /// end that is nearer than the rest of the path. Returns the new point's index, or -1 when the path is scaled to nothing
+    /// along an axis.
     /// </summary>
     public static int InsertPoint(TerrainSplineStamp path, Float3 at)
     {
@@ -463,17 +467,18 @@ internal static class TerrainStampCommands
     // Takes on the width the path has at the spot nearest to the point, so its edges stay where they are
     private static int Insert(TerrainSplineStamp path, int index, Float3 at, float? along)
     {
+        if (!TryToLocal(path, at, out Float3 local))
+            return -1;
         float width = along is { } nearest ? path.GetWidthScales().Evaluate(nearest).X : 1f;
         Edit(path, "Add Path Point", () =>
-            path.Points.Insert(index, new TerrainSplinePoint { LocalPosition = path.Transform.InverseTransformPoint(at), WidthScale = width }));
+            path.Points.Insert(index, new TerrainSplinePoint { LocalPosition = local, WidthScale = width }));
         return index;
     }
 
     /// <summary>Moves a point of a path to a place in the world.</summary>
     public static void MovePoint(TerrainSplineStamp path, int index, Float3 at)
     {
-        Float3 local = path.Transform.InverseTransformPoint(at);
-        if (local != path.Points[index].LocalPosition)
+        if (TryToLocal(path, at, out Float3 local) && local != path.Points[index].LocalPosition)
             Edit(path, "Move Path Point", () => path.Points[index].LocalPosition = local);
     }
 

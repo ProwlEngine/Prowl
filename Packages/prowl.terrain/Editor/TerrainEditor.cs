@@ -76,6 +76,7 @@ public class TerrainEditor : CustomEditor
     // Instance state
     private TerrainComponent? _terrain;
     private readonly List<TerrainStampBase> _stamps = [];
+    private (TerrainComponent Terrain, TerrainData Data, string Name, TerrainBuild Before)? _pendingBuild;
 
     // A database TerrainData goes in the dirty asset set, embedded data marks the terrain's scene.
     private void MarkDataDirty()
@@ -89,8 +90,29 @@ public class TerrainEditor : CustomEditor
     private void EditBuild(TerrainData data, string name, Action change)
     {
         if (_terrain.IsNotValid() || data.IsNotValid()) return;
+        CommitBuild();
         TerrainStampCommands.EditBuild(_terrain, data, name, change);
         MarkDataDirty();
+    }
+
+    // Captures the package once when a scrub starts so dragging a dimension records a single undo step on release.
+    internal void StepBuild(TerrainData data, string name, Action change)
+    {
+        if (_terrain.IsNotValid() || data.IsNotValid()) return;
+        if (_pendingBuild is { } held && (!ReferenceEquals(held.Data, data) || held.Name != name))
+            CommitBuild();
+        _pendingBuild ??= (_terrain, data, name, data.CaptureBuild());
+        change();
+        MarkDataDirty();
+    }
+
+    internal void CommitBuild()
+    {
+        if (_pendingBuild is not var (terrain, data, name, before)) return;
+        _pendingBuild = null;
+        if (terrain.IsNotValid() || data.IsNotValid()) return;
+        TerrainBuild after = data.CaptureBuild();
+        TerrainDataUndo.RegisterWithScene(name, terrain, data, d => d.RestoreBuild(before), d => d.RestoreBuild(after));
     }
 
     public override void OnGUI(Paper paper, string id, object target)
@@ -710,14 +732,14 @@ public class TerrainEditor : CustomEditor
             Origami.NumericField<float>(paper, $"{id}_size_v", data.Size, v =>
             {
                 float size = MathF.Max(1f, v);
-                if (size != data.Size) EditBuild(data, "Terrain Size", () => data.Size = size);
-            }).Min(1f).Show());
+                if (size != data.Size) StepBuild(data, "Terrain Size", () => data.Size = size);
+            }).Min(1f).OnCommit(CommitBuild).Show());
         EditorGUI.Row(paper, $"{id}_height", "Terrain Height", () =>
             Origami.NumericField<float>(paper, $"{id}_height_v", data.Height, v =>
             {
                 float height = MathF.Max(0.1f, v);
-                if (height != data.Height) EditBuild(data, "Terrain Height", () => data.Height = height);
-            }).Min(0.1f).Show());
+                if (height != data.Height) StepBuild(data, "Terrain Height", () => data.Height = height);
+            }).Min(0.1f).OnCommit(CommitBuild).Show());
 
         EditorGUI.Row(paper, $"{id}_hmres", "Heightmap", () =>
             EditorGUI.NumericDropdown(paper, $"{id}_hmres_v", data.HeightmapResolution, newRes =>
