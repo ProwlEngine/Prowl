@@ -552,7 +552,13 @@ public class ParticleSystemTests : RuntimeTestBase
     public void BirthSubEmittersEmitAtTheChildsRate()
     {
         Scene scene = CreateScene(enable: true);
-        ParticleSystemComponent parent = CreateSystem(scene, s => s.Initial.StartLifetime = new MinMaxCurve(10f));
+        // The parent rolls for each fraction of a child particle, so a fixed seed keeps the count the same every run.
+        ParticleSystemComponent parent = CreateSystem(scene, s =>
+        {
+            s.AutoRandomSeed = false;
+            s.RandomSeed = 42;
+            s.Initial.StartLifetime = new MinMaxCurve(10f);
+        });
         ParticleSystemComponent child = CreateSystem(scene, s => s.Emission.RateOverTime = new MinMaxCurve(20f), parent.GameObject);
         parent.SubEmitters.Enabled = true;
         parent.SubEmitters.Emitters.Add(new SubEmitter { System = child, Type = SubEmitterType.Birth });
