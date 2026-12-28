@@ -590,7 +590,210 @@ public class CollectionSubclass_Tests
         TwoListCollections twoListBack = Roundtrip(new TwoListCollections { Label = "two-list" });
         Assert.Equal("two-list", twoListBack.Label);
     }
+
+    private class PrivateItem : IEquatable<PrivateItem>, IComparable<PrivateItem>
+    {
+        public int V;
+        public PrivateItem() { }
+        public PrivateItem(int v) => V = v;
+        public bool Equals(PrivateItem? other) => other != null && V == other.V;
+        public override bool Equals(object? obj) => obj is PrivateItem other && Equals(other);
+        public override int GetHashCode() => V;
+        public int CompareTo(PrivateItem? other) => other == null ? 1 : V.CompareTo(other.V);
+    }
+
+    private class PrivateItemQueue : Queue<PrivateItem> { }
+    private class PrivateItemStack : Stack<PrivateItem> { }
+    private class PrivateItemSet : HashSet<PrivateItem> { }
+    private class PrivateItemCollection : Collection<PrivateItem> { }
+
+    [Fact]
+    public void NonPublicElementTypes_PlainAndSubclassCollections_Roundtrip()
+    {
+        var pq = new Queue<InternalItem>(); pq.Enqueue(new(1)); pq.Enqueue(new(2));
+        AssertItemsSurvive<Queue<InternalItem>, InternalItem>(pq);
+        var ps = new Stack<InternalItem>(); ps.Push(new(1)); ps.Push(new(2));
+        AssertItemsSurvive<Stack<InternalItem>, InternalItem>(ps);
+        AssertItemsSurvive<HashSet<InternalItem>, InternalItem>(new HashSet<InternalItem> { new(3), new(4) });
+        AssertItemsSurvive<Collection<InternalItem>, InternalItem>(new Collection<InternalItem> { new(5), new(6) });
+        AssertItemsSurvive<SortedSet<InternalItem>, InternalItem>(new SortedSet<InternalItem> { new(9), new(7) });
+        AssertItemsSurvive<ObservableCollection<InternalItem>, InternalItem>(new ObservableCollection<InternalItem> { new(1), new(2) });
+        var pl = new LinkedList<InternalItem>(); pl.AddLast(new InternalItem(3)); pl.AddLast(new InternalItem(4));
+        AssertItemsSurvive<LinkedList<InternalItem>, InternalItem>(pl);
+        AssertItemsSurvive<List<InternalItem>, InternalItem>(new List<InternalItem> { new(5), new(6) });
+
+        var iq = new InternalItemQueue(); iq.Enqueue(new(1)); iq.Enqueue(new(2));
+        AssertItemsSurvive<InternalItemQueue, InternalItem>(iq);
+        AssertItemsSurvive<InternalItemQueue, InternalItem>(new InternalItemQueue());
+
+        var nq = new Queue<InternalItem?>(); nq.Enqueue(new(1)); nq.Enqueue(null);
+        AssertItemsSurvive<Queue<InternalItem?>, InternalItem?>(nq);
+
+        var ist = new InternalItemStack(); ist.Push(new(1)); ist.Push(new(2));
+        AssertItemsSurvive<InternalItemStack, InternalItem>(ist);
+        AssertItemsSurvive<InternalItemStack, InternalItem>(new InternalItemStack());
+
+        AssertItemsSurvive<InternalItemSet, InternalItem>(new InternalItemSet { new(3), new(4) });
+        AssertItemsSurvive<InternalItemSet, InternalItem>(new InternalItemSet());
+        AssertItemsSurvive<InternalItemCollection, InternalItem>(new InternalItemCollection { new(5), new(6) });
+        AssertItemsSurvive<InternalItemCollection, InternalItem>(new InternalItemCollection());
+        AssertItemsSurvive<InternalItemSortedSet, InternalItem>(new InternalItemSortedSet { new(9), new(7) });
+        AssertItemsSurvive<InternalItemObservable, InternalItem>(new InternalItemObservable { new(1), new(2) });
+        AssertItemsSurvive<InternalItemKeyed, InternalItem>(new InternalItemKeyed { new(1), new(2) });
+        var il = new InternalItemLinked(); il.AddLast(new InternalItem(3)); il.AddLast(new InternalItem(4));
+        AssertItemsSurvive<InternalItemLinked, InternalItem>(il);
+        AssertItemsSurvive<InternalItemList, InternalItem>(new InternalItemList { new(5), new(6) });
+
+        var privPlainQ = new Queue<PrivateItem>(); privPlainQ.Enqueue(new(1));
+        AssertItemsSurvive<Queue<PrivateItem>, PrivateItem>(privPlainQ);
+        var privQ = new PrivateItemQueue(); privQ.Enqueue(new(1)); privQ.Enqueue(new(2));
+        AssertItemsSurvive<PrivateItemQueue, PrivateItem>(privQ);
+        var privS = new PrivateItemStack(); privS.Push(new(1)); privS.Push(new(2));
+        AssertItemsSurvive<PrivateItemStack, PrivateItem>(privS);
+        AssertItemsSurvive<PrivateItemSet, PrivateItem>(new PrivateItemSet { new(3), new(4) });
+        AssertItemsSurvive<PrivateItemCollection, PrivateItem>(new PrivateItemCollection { new(5), new(6) });
+
+        var sq = new Queue<InternalVal>(); sq.Enqueue(new(7));
+        AssertItemsSurvive<Queue<InternalVal>, InternalVal>(sq);
+        var nsq = new Queue<InternalVal?>(); nsq.Enqueue(new InternalVal(1)); nsq.Enqueue(null);
+        AssertItemsSurvive<Queue<InternalVal?>, InternalVal?>(nsq);
+        AssertItemsSurvive<HashSet<InternalVal>, InternalVal>(new HashSet<InternalVal> { new(8) });
+        AssertItemsSurvive<Collection<InternalVal>, InternalVal>(new Collection<InternalVal> { new(9) });
+
+        var modSet = new HashSet<InternalItem>(new InternalItemMod10Comparer()) { new(1) };
+        HashSet<InternalItem> modBack = Roundtrip(modSet);
+        Assert.Contains(new InternalItem(11), modBack);
+    }
+
+    private class InternalItemMod10Comparer : IEqualityComparer<InternalItem>
+    {
+        public bool Equals(InternalItem? x, InternalItem? y) => x?.V % 10 == y?.V % 10;
+        public int GetHashCode(InternalItem obj) => obj.V % 10;
+    }
+
+    private class ShadowEnqueueQueue : Queue<int>
+    {
+        public ShadowEnqueueQueue() => base.Enqueue(1);
+        public new void Enqueue(int _) { }
+        public void BaseEnqueue(int v) => base.Enqueue(v);
+    }
+
+    private class ShadowPushStack : Stack<int>
+    {
+        public ShadowPushStack() => base.Push(1);
+        public new void Push(int _) { }
+        public void BasePush(int v) => base.Push(v);
+    }
+
+    private class ShadowAddSet : HashSet<int>
+    {
+        public ShadowAddSet() => base.Add(1);
+        public new bool Add(int _) => false;
+        public void BaseAdd(int v) => base.Add(v);
+    }
+
+    private class ShadowAddLastLinked : LinkedList<int>
+    {
+        public ShadowAddLastLinked() => base.AddLast(1);
+        public new LinkedListNode<int>? AddLast(int _) => null;
+        public void BaseAddLast(int v) => base.AddLast(v);
+    }
+
+    private class ShadowAddCollection : Collection<int>
+    {
+        public ShadowAddCollection() => ((ICollection<int>)this).Add(1);
+        public new void Add(int _) { }
+    }
+
+    [Fact]
+    public void Subclasses_ThatShadowInsertMethods_StillRestoreItems()
+    {
+        var q = new ShadowEnqueueQueue(); q.BaseEnqueue(2);
+        Assert.Equal([1, 2], Roundtrip(q).ToArray());
+
+        var s = new ShadowPushStack(); s.BasePush(2);
+        Assert.Equal([2, 1], Roundtrip(s).ToArray());
+
+        var set = new ShadowAddSet(); set.BaseAdd(2);
+        Assert.Equal([1, 2], Roundtrip(set).OrderBy(x => x).ToArray());
+
+        var l = new ShadowAddLastLinked(); l.BaseAddLast(2);
+        Assert.Equal([1, 2], Roundtrip(l).ToArray());
+
+        var c = new ShadowAddCollection(); ((ICollection<int>)c).Add(2);
+        Assert.Equal([1, 2], Roundtrip(c).ToArray());
+    }
+
+    [Fact]
+    public void NonNullableValueTypeCollection_RejectsNullElement()
+    {
+        EchoObject data = EchoObject.ReadFromString("[ null ]");
+        Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<Queue<InternalVal>>(data));
+        Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<Stack<InternalVal>>(data));
+        Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<HashSet<InternalVal>>(data));
+        Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<LinkedList<InternalVal>>(data));
+        Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<Collection<InternalVal>>(data));
+    }
+
+    private class ExplicitAddCollection<T> : ICollection<T>
+    {
+        private readonly List<T> _items = [];
+        public int Count => _items.Count;
+        public bool IsReadOnly => false;
+        void ICollection<T>.Add(T item) => _items.Add(item);
+        void ICollection<T>.Clear() => _items.Clear();
+        public bool Contains(T item) => _items.Contains(item);
+        public void CopyTo(T[] array, int arrayIndex) => _items.CopyTo(array, arrayIndex);
+        public bool Remove(T item) => _items.Remove(item);
+        public IEnumerator<T> GetEnumerator() => _items.GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
+    public void ExplicitAdd_And_UnwrappedDuplicateKeyException()
+    {
+        var col = new ExplicitAddCollection<int>();
+        ((ICollection<int>)col).Add(3);
+        ((ICollection<int>)col).Add(7);
+        Assert.Equal([3, 7], Roundtrip(col).ToArray());
+
+        EchoObject dup = EchoObject.ReadFromString("[ { \"V\": 1 }, { \"V\": 1 } ]");
+        Assert.Throws<ArgumentException>(() => Serializer.Deserialize<InternalItemKeyed>(dup));
+    }
 }
+
+internal struct InternalVal : IEquatable<InternalVal>
+{
+    public int V;
+    public InternalVal(int v) => V = v;
+    public bool Equals(InternalVal other) => V == other.V;
+    public override bool Equals(object? obj) => obj is InternalVal other && Equals(other);
+    public override int GetHashCode() => V;
+}
+
+internal class InternalItem : IEquatable<InternalItem>, IComparable<InternalItem>
+{
+    public int V;
+    public InternalItem() { }
+    public InternalItem(int v) => V = v;
+    public bool Equals(InternalItem? other) => other != null && V == other.V;
+    public override bool Equals(object? obj) => obj is InternalItem other && Equals(other);
+    public override int GetHashCode() => V;
+    public int CompareTo(InternalItem? other) => other == null ? 1 : V.CompareTo(other.V);
+}
+
+internal class InternalItemQueue : Queue<InternalItem> { }
+internal class InternalItemStack : Stack<InternalItem> { }
+internal class InternalItemSet : HashSet<InternalItem> { }
+internal class InternalItemCollection : Collection<InternalItem> { }
+internal class InternalItemSortedSet : SortedSet<InternalItem> { }
+internal class InternalItemObservable : ObservableCollection<InternalItem> { }
+internal class InternalItemKeyed : KeyedCollection<int, InternalItem>
+{
+    protected override int GetKeyForItem(InternalItem item) => item.V;
+}
+internal class InternalItemLinked : LinkedList<InternalItem> { }
+internal class InternalItemList : List<InternalItem> { }
 
 // Runs alone so concurrent tests that scan loaded assemblies cannot hold onto collectible types past ClearCache.
 [CollectionDefinition(nameof(CollectionSubclassCache_Tests), DisableParallelization = true)]

@@ -3,7 +3,6 @@
 
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 
 namespace Prowl.Echo.Formatters;
 
@@ -29,6 +28,7 @@ internal sealed class LinkedListFormat : ISerializationFormat
     }
 
     [DynamicDependency("Clear", typeof(LinkedList<>))]
+    [DynamicDependency("AddLast", typeof(LinkedList<>))]
     public object? Deserialize(EchoObject value, Type targetType, SerializationContext context)
     {
         if (!CollectionReferences.TryReadListOrFallback(value, targetType, context, !targetType.IsGenericType, out object? existing, out List<EchoObject>? items))
@@ -39,17 +39,7 @@ internal sealed class LinkedListFormat : ISerializationFormat
         if (linkedList == null) return null;
         CollectionReferences.Register(value, linkedList, context);
         CollectionReferences.ClearBase(linkedList, targetType, typeof(LinkedList<>));
-
-        // Use reflection to get the AddLast method to avoid ambiguity with null values
-        MethodInfo addLastMethod = targetType.GetMethod(nameof(LinkedList<>.AddLast), new[] { elementType })
-            ?? throw new InvalidOperationException($"AddLast method not found on type: {targetType}");
-
-        foreach (EchoObject tag in items)
-        {
-            object? item = Serializer.Deserialize(tag, elementType, context);
-            addLastMethod.Invoke(linkedList, new[] { item });
-        }
-
+        CollectionReferences.PopulateBase(linkedList, targetType, typeof(LinkedList<>), nameof(LinkedList<>.AddLast), items, elementType, context);
         return linkedList;
     }
 }
