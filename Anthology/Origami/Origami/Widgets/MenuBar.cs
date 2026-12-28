@@ -104,7 +104,8 @@ public sealed class MenuBarBuilder
             if (state.KeysFor != state.Open) ContextMenu.ResetKeys();
             state.KeysFor = state.Open;
 
-            ContextMenu.Panel(_paper, $"{_id}_drop", state.AnchorX[state.Open], state.AnchorY[state.Open],
+            // Each menu has its own ID so that an open submenu isn't remembered after switching to another menu.
+            ContextMenu.Panel(_paper, $"{_id}_drop{state.Open}", state.AnchorX[state.Open], state.AnchorY[state.Open],
                 Layer.Topmost + 3, () => state.Open = -1, _menus[state.Open].Build);
 
             // Left and Right the dropdown had no use for step to the neighbouring menu.

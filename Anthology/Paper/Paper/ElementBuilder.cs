@@ -1233,7 +1233,9 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// Applied after layout, before rendering. Works with both SelfDirected and ParentDirected elements.
     /// Children are moved with the parent automatically.
     /// </summary>
-    /// <param name="areaToAvoid">Optionally specifies an area to avoid when clamping.</param>
+    /// <param name="areaToAvoid">Optionally specifies an area the element opens beside, such as the parent item
+    /// of a submenu. The element flips to the other side of it horizontally, and aligns with its bottom or top edge
+    /// vertically.</param>
     public ElementBuilder ClampToScreen(Rect areaToAvoid = default)
     {
         Handle.Data._clampToScreen = true;

@@ -403,8 +403,8 @@ public partial class Paper
         {
             // ClampToScreen is used by context menus and pop-ups. Instead of strictly clamping, if the element extends
             // off screen, flip the alignment so that the element is right/bottom aligned. If an avoidance area exists,
-            // make sure the element doesn't overlap with it (this prevents submenus from overlapping with the parent
-            // menu item).
+            // flip to the other side of it horizontally (this prevents submenus from overlapping with the parent menu
+            // item) and line up with its bottom or top edge vertically.
             float clampedX = data.X;
             if (data.X > screenWidth - rect.Width)
                 clampedX = Math.Clamp((data._clampToScreenAvoidanceArea != default ? data._clampToScreenAvoidanceArea.Min.X : data.X) - rect.Width, 0, screenWidth - rect.Width);
@@ -412,9 +412,9 @@ public partial class Paper
                 clampedX = Math.Clamp(data._clampToScreenAvoidanceArea != default ? data._clampToScreenAvoidanceArea.Max.X : data.X, 0, screenWidth - rect.Width);
             float clampedY = data.Y;
             if (data.Y > screenHeight - rect.Height)
-                clampedY = Math.Clamp((data._clampToScreenAvoidanceArea != default ? data._clampToScreenAvoidanceArea.Min.Y : data.Y) - rect.Height, 0, screenHeight - rect.Height);
+                clampedY = Math.Clamp((data._clampToScreenAvoidanceArea != default ? data._clampToScreenAvoidanceArea.Max.Y : data.Y) - rect.Height, 0, screenHeight - rect.Height);
             else if (data.Y < 0)
-                clampedY = Math.Clamp(data._clampToScreenAvoidanceArea != default ? data._clampToScreenAvoidanceArea.Max.Y : data.Y, 0, screenHeight - rect.Height);
+                clampedY = Math.Clamp(data._clampToScreenAvoidanceArea != default ? data._clampToScreenAvoidanceArea.Min.Y : data.Y, 0, screenHeight - rect.Height);
             data.RelativeX += clampedX - data.X;
             data.RelativeY += clampedY - data.Y;
             data.X = clampedX;

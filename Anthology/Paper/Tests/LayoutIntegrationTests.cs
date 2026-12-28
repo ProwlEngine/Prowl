@@ -388,6 +388,22 @@ public class LayoutIntegrationTests
         Rect(child, 310, 210, 10, 10);
     }
 
+    [Fact]
+    public void ClampToScreenAlignsWithTheEdgesOfTheAvoidedArea()
+    {
+        var p = NewPaper();
+        p.BeginFrame(.01f);
+        var bottomItem = new Rect(300, 260, 380, 285);
+        ElementBuilder bottom = Box(p, "bottom").Size(80).PositionType(PositionType.SelfDirected).Position(380, 260).ClampToScreen(bottomItem);
+        var topItem = new Rect(20, -5, 100, 20);
+        ElementBuilder top = Box(p, "top").Size(80).PositionType(PositionType.SelfDirected).Position(100, -5).ClampToScreen(topItem);
+        p.EndFrame();
+
+        // Flipped to the left of the item, with their bottoms level.
+        Rect(bottom, 220, 205, 80, 80);
+        Rect(top, 100, 0, 80, 80);
+    }
+
     private sealed class NullRenderer : ICanvasRenderer
     {
         public void Dispose()
