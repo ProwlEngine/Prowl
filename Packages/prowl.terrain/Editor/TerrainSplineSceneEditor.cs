@@ -196,10 +196,10 @@ public class TerrainSplineSceneEditor : SceneTool
                 ControlID id = ControlOf(ctx, path, i);
                 Float3 place = TerrainStampCommands.PointOf(path, i);
                 float distance = ctx.DistanceToPoint(place, GrabPixels);
-                // Dots are in front of any arrows over them, and of each other by how near they are. Arrows start at the picked
-                // point, which goes on following the ground where it is dragged itself.
+                // Dots stay below depth 0 so they win over the 0-depth move arrows while nearer dots still beat farther ones. Arrows
+                // start at the picked point, which goes on following the ground where it is dragged itself.
                 bool onDot = distance <= DotPixels || i == PickedPoint(path) && distance < float.MaxValue;
-                ctx.AddControl(id, onDot ? 0f : distance, ctx.DepthOf(place) * 1e-3f);
+                ctx.AddControl(id, onDot ? 0f : distance, -1f / (1f + MathF.Max(ctx.DepthOf(place), 0f)));
                 ctx.RequestCursor(id, PaperCursor.Grab);
                 if (ctx.TryBeginDrag(id))
                     Pick(path, i);

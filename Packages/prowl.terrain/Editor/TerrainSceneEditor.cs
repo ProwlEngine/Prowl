@@ -345,7 +345,7 @@ public class TerrainSceneEditor : SceneTool
         // Scaling is along the object's own axes whichever way the others point
         bool alongWorld = SceneTools.Orientation == PivotOrientation.Global && tool is not (TransformTool.Scale or TransformTool.Universal);
         Quaternion turned = alongWorld ? Quaternion.Identity : before;
-        if (!TransformHandles.TransformHandle(ctx, MoveControl, onlyMoves ? TransformGizmoMode.Translate : SceneTools.GizmoMode, ref at, ref turned, ref scale, out _))
+        if (!TransformHandles.TransformHandle(ctx, MoveControl, onlyMoves ? TransformGizmoMode.Translate : SceneTools.GizmoMode, ref at, ref turned, ref scale, snapMove: true, out _))
             return at;
         TerrainStampCommands.SetTransform(stamp, at, alongWorld ? turned * before : turned, scale, tool switch
         {
