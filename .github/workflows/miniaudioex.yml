@@ -39,7 +39,7 @@ jobs:
           - { rid: android-arm64, os: ubuntu-latest, abi: arm64-v8a }
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: japajoe/miniaudioex
           ref: ${{ env.MINIAUDIOEX_COMMIT }}
@@ -78,7 +78,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: miniaudioex-${{ matrix.rid }}
           path: out
@@ -91,11 +91,11 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: miniaudioex-*
           merge-multiple: true
