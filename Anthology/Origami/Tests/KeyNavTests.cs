@@ -146,6 +146,29 @@ public class KeyNavTests
     }
 
     [Fact]
+    public void Tree_KeysRevealTheRowBelowDisabledOnes()
+    {
+        using var scene = new Scene();
+        var nodes = new List<TreeNode>();
+        for (int i = 0; i < 100; i++) nodes.Add(new TreeNode { Id = $"n{i}", Label = $"n{i}", IsLeaf = true, Disabled = i is > 0 and < 50 });
+        string selected = "";
+        float rowHeight = scene.RowHeight;
+        scene.Draw = p => Origami.Tree(p, "keytree", 300, 200).Nodes(nodes).IsSelected(n => n.Id == selected).OnSelect(e => selected = e.Node.Id).Show();
+        scene.Frame();
+        scene.Click(new Float2(100, 6 + rowHeight / 2));
+        Assert.Equal("n0", selected);
+
+        scene.Key(PaperKey.Down);
+        for (int i = 0; i < 10; i++) scene.Frame();
+        Assert.Equal("n50", selected);
+
+        // It shows at the bottom of the view, above the padding.
+        selected = "";
+        scene.Click(new Float2(100, 196 - rowHeight / 2));
+        Assert.Equal("n50", selected);
+    }
+
+    [Fact]
     public void Tabs_LeftAndRightSwitchTabsOnceTheStripIsClicked()
     {
         using var scene = new Scene();

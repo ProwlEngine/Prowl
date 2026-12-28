@@ -432,9 +432,19 @@ public sealed class TreeBuilder
         if (move == 0 && !home && !end && !left && !right) return;
         if (home || end) KeyNav.TakeKeys(_paper);
 
+        // The rows the keys can move to, and where each shows. The disabled ones they skip still take up room.
         var visible = new List<int>();
+        var shownAt = new List<int>();
+        int shown = 0;
         for (int i = 0; i < nodes.Count; i = _states[i].Expandable && !_states[i].Expanded ? _states[i].End : i + 1)
-            if (!nodes[i].Disabled) visible.Add(i);
+        {
+            if (!nodes[i].Disabled)
+            {
+                visible.Add(i);
+                shownAt.Add(shown);
+            }
+            shown++;
+        }
         if (visible.Count == 0) return;
 
         int current = CurrentRow(visible);
@@ -461,7 +471,7 @@ public sealed class TreeBuilder
         if (target < 0) return;
 
         // Even when the row is current already, as it may have been scrolled out of sight.
-        Origami.ScrollIntoView($"{_id}_scroll", target * _rowHeight, (target + 1) * _rowHeight);
+        Origami.ScrollIntoView($"{_id}_scroll", shownAt[target] * _rowHeight, (shownAt[target] + 1) * _rowHeight);
         if (target == current) return;
 
         int index = visible[target];

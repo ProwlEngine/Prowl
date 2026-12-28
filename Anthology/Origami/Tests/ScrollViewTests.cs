@@ -97,11 +97,51 @@ public class ScrollViewTests
     {
         using var scene = new ScrollScene(PaperPointerKind.Touch, s => Nested(s, 500));
 
-        scene.Drag(new Float2(100, 90), new Float2(100, 50));
+        scene.Paper.TouchDown(1, new Float2(100, 90));
+        scene.Frame();
+        for (float y = 80; y >= 50; y -= 10) scene.Touch(1, y);
+        scene.Paper.TouchUp(1, new Float2(100, 50));
         for (int i = 0; i < 60; i++) scene.Frame();
 
         Assert.True(scene.ScrollY > 40f);
         Assert.Equal(0f, scene.OuterY);
+    }
+
+    [Fact]
+    public void A_second_finger_scrolls_the_inner_view_while_the_first_drags_the_outer_one()
+    {
+        using var scene = new ScrollScene(PaperPointerKind.Touch, s => Nested(s, 500));
+        Origami.ScrollTo("inner", new Float2(0, 400));
+        scene.Frame();
+        scene.Frame();
+
+        // The inner view is at its end, so the first finger drags the outer one.
+        scene.Paper.TouchDown(1, new Float2(100, 90));
+        scene.Frame();
+        scene.Touch(1, 70);
+        Assert.Equal((400f, 20f), (scene.ScrollY, scene.OuterY));
+
+        // The outer one is taken, so the second finger stays with the inner one, and can turn back to scroll it.
+        scene.Paper.TouchDown(2, new Float2(50, 60));
+        scene.Frame();
+        scene.Touch(2, 40, 50);
+        scene.Touch(2, 50, 50);
+        Assert.Equal((390f, 20f), (scene.ScrollY, scene.OuterY));
+    }
+
+    [Fact]
+    public void A_finger_held_still_on_the_thumb_can_still_drag_it()
+    {
+        using var scene = new ScrollScene(PaperPointerKind.Touch);
+        // The bars only show under the pointer, so let them appear before the finger lands on one.
+        scene.Move(new Float2(197, 10), false);
+        scene.Frame();
+        scene.Paper.TouchDown(1, new Float2(197, 10));
+        scene.Frame();
+        // Held still past a long press, which must not end the drag.
+        for (int i = 0; i < 40; i++) scene.Frame();
+        scene.Touch(1, 40, 197);
+        Assert.Equal(30f * 400f / 76f, scene.ScrollY, 1);
     }
 
     [Theory]
@@ -154,10 +194,10 @@ public class ScrollViewTests
     [Fact]
     public void Pressing_the_bar_is_not_a_press_on_what_holds_the_view()
     {
-        int presses = 0;
+        int presses = 0, rightClicks = 0;
         using var scene = new ScrollScene(PaperPointerKind.Mouse, s =>
         {
-            using (s.Paper.Box("holder").Width(200).Height(100).OnPress(_ => presses++).Enter())
+            using (s.Paper.Box("holder").Width(200).Height(100).OnPress(_ => presses++).OnRightClick(_ => rightClicks++).Enter())
                 List(s, 500);
         });
 
@@ -166,8 +206,12 @@ public class ScrollViewTests
             scene.Move(new Float2(197, y), false);
             scene.Move(new Float2(197, y), true);
             scene.Move(new Float2(197, y), false);
+            scene.Paper.SetPointerState(PaperMouseBtn.Right, 197, y, true, false);
+            scene.Frame();
+            scene.Paper.SetPointerState(PaperMouseBtn.Right, 197, y, false, false);
+            scene.Frame();
         }
-        Assert.Equal(0, presses);
+        Assert.Equal((0, 0), (presses, rightClicks));
         Assert.True(scene.ScrollY > 0f);
     }
 
@@ -190,6 +234,23 @@ public class ScrollViewTests
         Assert.Equal(310f, scene.ScrollY, 1);
         scene.Key(PaperKey.Home);
         Assert.Equal(0f, scene.ScrollY, 1);
+    }
+
+    [Fact]
+    public void Page_keys_scroll_sideways_when_only_the_width_overflows()
+    {
+        using var scene = new ScrollScene(PaperPointerKind.Mouse, s =>
+            Origami.ScrollView(s.Paper, "list", 200, 100).Horizontal().Body(view =>
+            {
+                s.ScrollY = view.ScrollX;
+                s.Paper.Box("content").Width(500).Height(50);
+            }));
+        scene.Move(new Float2(50, 25), false);
+        scene.Move(new Float2(50, 25), true);
+        scene.Move(new Float2(50, 25), false);
+
+        scene.Key(PaperKey.PageDown);
+        Assert.Equal(180f, scene.ScrollY, 1);
     }
 
     [Fact]
@@ -316,6 +377,13 @@ public class ScrollViewTests
         {
             _paper.SetPointerState(PaperMouseBtn.Unknown, at.X, at.Y, false, true);
             _paper.SetPointerState(PaperMouseBtn.Left, at.X, at.Y, down, false);
+            Frame();
+        }
+
+        public void Touch(long finger, float y, float x = 100)
+        {
+            _paper.TouchMove(finger, new Float2(x, y));
+            Frame();
             Frame();
         }
 

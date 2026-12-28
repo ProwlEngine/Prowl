@@ -429,7 +429,10 @@ public sealed class ScrollViewBuilder
             .IsNotFocusable()
             // Using the bar is not a click on whatever holds the scroll view.
             .OnClick(e => e.StopPropagation())
-            .OnDoubleClick(e => e.StopPropagation());
+            .OnDoubleClick(e => e.StopPropagation())
+            .OnRightClick(e => e.StopPropagation())
+            // Without this, a finger held still would right click instead, which ends its press and so its drag.
+            .OnLongPress(e => e.StopPropagation());
 
         // Nor is it a press on whatever holds it, which may clear a selection. This view does not get the press then either.
         void TakePress(ClickEvent e)
@@ -550,11 +553,13 @@ public sealed class ScrollViewBuilder
         if (_paper.IsCommandDown() || _paper.IsKeyDown(PaperKey.LeftControl) || _paper.IsKeyDown(PaperKey.RightControl)
             || _paper.IsKeyDown(PaperKey.LeftAlt) || _paper.IsKeyDown(PaperKey.RightAlt)) return;
 
-        float max = _vertical ? area.MaxY : area.MaxX;
-        string scrollKey = _vertical ? "scrollY" : "scrollX";
+        // Sideways only when there is nothing to scroll vertically, so Page Down at the bottom does not turn sideways.
+        bool vertical = _vertical && (area.MaxY > 0f || !_horizontal);
+        float max = vertical ? area.MaxY : area.MaxX;
+        string scrollKey = vertical ? "scrollY" : "scrollX";
         bool moved = false;
-        if (_paper.IsKeyPressedOrRepeating(PaperKey.PageUp)) moved = ScrollPage(outerHandle, _vertical, -1);
-        else if (_paper.IsKeyPressedOrRepeating(PaperKey.PageDown)) moved = ScrollPage(outerHandle, _vertical, 1);
+        if (_paper.IsKeyPressedOrRepeating(PaperKey.PageUp)) moved = ScrollPage(outerHandle, vertical, -1);
+        else if (_paper.IsKeyPressedOrRepeating(PaperKey.PageDown)) moved = ScrollPage(outerHandle, vertical, 1);
         else if (_paper.IsKeyPressed(PaperKey.Home)) moved = ScrollAxis(outerHandle, scrollKey, max, max);
         else if (_paper.IsKeyPressed(PaperKey.End)) moved = ScrollAxis(outerHandle, scrollKey, max, -max);
         if (!moved) return;
@@ -662,13 +667,16 @@ public sealed class ScrollViewBuilder
             || Can(_vertical, "scrollY", area.MaxY, (float)delta.Y, (float)delta.X);
     }
 
-    // Whether a scroll view around this one, which its drags bubble up to, can scroll that way.
+    // Whether a scroll view around this one, which its drags bubble up to, would take a new drag that way. One that
+    // another finger drags takes no more, and lets none through to those around it.
     private bool AncestorCanScrollBy(ElementHandle outerHandle, Float2 delta)
     {
         for (ElementHandle h = outerHandle; h.IsValid && !h.Data.StopPropagation && !h.Data.StopDragPropagation;)
         {
             h = h.GetParentHandle();
-            if (h.IsValid && _paper.GetElementStorage<ContentTouch?>(h, "contentTouch", null)?.CanScrollBy?.Invoke(delta) == true) return true;
+            if (!h.IsValid || _paper.GetElementStorage<ContentTouch?>(h, "contentTouch", null) is not { } touch) continue;
+            if (touch.Dragging) return false;
+            if (touch.CanScrollBy?.Invoke(delta) == true) return true;
         }
         return false;
     }

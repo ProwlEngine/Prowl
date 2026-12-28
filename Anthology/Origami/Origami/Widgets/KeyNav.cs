@@ -35,12 +35,12 @@ internal static class KeyNav
     }
 
     private static Paper? s_takenBy;
-    private static float s_takenAt;
+    private static long s_takenAt;
 
     /// <summary>
     /// Notes that a widget used this frame's Page Up, Page Down, Home or End press, so the scroll views around it leave it alone.
     /// </summary>
-    public static void TakeKeys(Paper paper) => (s_takenBy, s_takenAt) = (paper, paper.Time);
+    public static void TakeKeys(Paper paper) => (s_takenBy, s_takenAt) = (paper, paper.FrameCount);
 
     /// <summary>Calls <see cref="TakeKeys"/> when any of those keys was pressed, for a widget that uses all of them.</summary>
     public static void TakePressedKeys(Paper paper)
@@ -51,7 +51,7 @@ internal static class KeyNav
     }
 
     /// <summary>Whether a widget inside already used this frame's key press.</summary>
-    public static bool KeysTaken(Paper paper) => s_takenBy == paper && s_takenAt == paper.Time;
+    public static bool KeysTaken(Paper paper) => s_takenBy == paper && s_takenAt == paper.FrameCount;
 
     /// <summary>-1 for a press of the previous arrow, 1 for the next one, 0 for neither.</summary>
     public static int Step(Paper paper, bool vertical = true, bool horizontal = false)

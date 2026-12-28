@@ -69,7 +69,8 @@ public sealed partial class PackageManagerPanel : DockPanel
     private readonly HashSet<Group> _collapsed = [];
     private bool _showDependencies, _showDefaults;
 
-    private bool _keyboard, _searchFocused, _listFocused, _detailFocused, _focusSearch, _revealSelection;
+    private bool _keyboard, _searchFocused, _listFocused, _focusSearch, _revealSelection;
+    private int _detailId;
 
     // A dropdown list was open at the end of last frame, and has the keys.
     private bool _popupOpen;
@@ -127,7 +128,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                 float detailW = Math.Max(0f, width - listW - 1f);
                 using (paper.Column("pm_detail").Width(detailW).Height(bodyH).Clip().Enter())
                 {
-                    _detailFocused = paper.IsParentFocusWithin;
+                    _detailId = paper.CurrentParent.Data.ID;
                     if (_scope == Scope.Project) DrawInstalledDetail(paper, font, manager, detailW, bodyH);
                     else DrawGalleryDetail(paper, font, manager, detailW, bodyH);
                 }
@@ -275,7 +276,8 @@ public sealed partial class PackageManagerPanel : DockPanel
     {
         if (!_keyboard || _popupOpen || ids.Count == 0) return false;
         // In the details, Home and End scroll them, and a stray arrow should not switch to another package.
-        if (_detailFocused) return false;
+        // Asked here, as the list is drawn before the details and a value kept from them would be a frame old.
+        if (_detailId != 0 && paper.IsElementFocusWithin(_detailId)) return false;
         // Another text input (a dropdown's search, say) owns the arrows.
         if (paper.WantsCaptureKeyboard && !_searchFocused) return false;
 
