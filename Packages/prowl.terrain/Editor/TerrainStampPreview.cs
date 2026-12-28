@@ -547,9 +547,10 @@ internal sealed class TerrainStampPreview
             }
         }
 
-        (int pagesX, int pagesZ) = ground.PagesAt(0);
-        (int x0, int x1) = Quarters(from.X, to.X, pagesX);
-        (int z0, int z1) = Quarters(from.Z, to.Z, pagesZ);
+        // The first and last quarter page along each side, counted from the terrain's corner
+        const int Quarter = TerrainPage.Quads / 2;
+        int x0 = Math.Min(i0, ground.Header.QuadsX - 1) / Quarter, x1 = Math.Max((i1 - 1) / Quarter, x0);
+        int z0 = Math.Min(j0, ground.Header.QuadsZ - 1) / Quarter, z1 = Math.Max((j1 - 1) / Quarter, z0);
         // The ground only moves to where the terrain stands as it next updates
         double lift = terrain.Transform.Position.Y - ground.Position.Y;
         double low = double.MaxValue, high = double.MinValue;
@@ -558,14 +559,6 @@ internal sealed class TerrainStampPreview
                 if (ground.TryGetQuarterBounds(new TerrainPageKey(0, x >> 1, z >> 1), ((z & 1) << 1) | (x & 1), out double bottom, out double top))
                     (low, high) = (Math.Min(low, bottom + lift), Math.Max(high, top + lift));
         return low > high ? new AABB(min, max) : new AABB(min with { Y = (float)low }, max with { Y = (float)high });
-
-        // The first and last quarter page between two places along a side, counted from the terrain's corner
-        (int First, int Last) Quarters(float start, float end, int pages)
-        {
-            double size = TerrainPage.Quads / 2 * ground.Header.Spacing;
-            int first = Math.Clamp((int)Math.Floor(start / size), 0, pages * 2 - 1);
-            return (first, Math.Clamp((int)Math.Ceiling(end / size) - 1, first, pages * 2 - 1));
-        }
     }
 
     #endregion

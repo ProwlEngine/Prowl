@@ -140,6 +140,9 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     /// <param name="bakeOcclusion">Bakes the ambient occlusion now, rather than estimating it until the stamps rest.</param>
     public bool SyncStamps(bool loadImages, bool bakeOcclusion)
     {
+        // A disposed terrain has no data or stamps to follow, and nothing lets go of what it takes hold of
+        if (this.IsNotValid())
+            return false;
         TerrainData? data = Data;
         // Read before anything else, as a package loading now raises Rebuilt and syncs by itself
         GTerrain? terrain = data.IsValid() ? data.Terrain : null;

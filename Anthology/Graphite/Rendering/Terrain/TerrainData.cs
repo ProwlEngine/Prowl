@@ -94,8 +94,7 @@ public sealed partial class TerrainData : IDisposable
     }
 
     // Whether the page's ground is that of the terrain this one is derived from, bounds included, whatever lies on it here
-    private bool SharesGround(TerrainPageKey key) =>
-        _source != null && (!_pages.TryGetValue(key, out TerrainPage? own) || own == null || _followed.TryGetValue(key, out TerrainPage? before) && ReferenceEquals(own.Heights, before.Heights));
+    private bool SharesGround(TerrainPageKey key) => _source != null && !_ownGround.ContainsKey(key);
 
     /// <summary>Opens a package file, keeping it open to read pages from.</summary>
     public static TerrainData Open(string path) =>

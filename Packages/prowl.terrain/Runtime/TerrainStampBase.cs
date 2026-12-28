@@ -28,12 +28,17 @@ public enum TerrainStampFalloff
 /// </summary>
 internal readonly record struct StampGrid(Float3 Origin, float Spacing, CellRect Cells, int Layers, int Details)
 {
-    /// <summary>The terrain's samples in a box of its x and z in metres, empty off the terrain.</summary>
-    public CellRect CellsOver(Float2 min, Float2 max) => new CellRect(
-        (int)MathF.Floor(min.X / Spacing),
-        (int)MathF.Floor(min.Y / Spacing),
-        (int)MathF.Ceiling(max.X / Spacing),
-        (int)MathF.Ceiling(max.Y / Spacing)).Intersect(Cells);
+    /// <summary>The terrain's samples in a box of its x and z in metres, empty off the terrain. The box can be endless, but one with a side that is not a number is nowhere.</summary>
+    public CellRect CellsOver(Float2 min, Float2 max)
+    {
+        if (float.IsNaN(min.X) || float.IsNaN(min.Y) || float.IsNaN(max.X) || float.IsNaN(max.Y))
+            return CellRect.Empty;
+        return new CellRect(
+            (int)MathF.Floor(min.X / Spacing),
+            (int)MathF.Floor(min.Y / Spacing),
+            (int)MathF.Ceiling(max.X / Spacing),
+            (int)MathF.Ceiling(max.Y / Spacing)).Intersect(Cells);
+    }
 }
 
 /// <summary>A stamp at one moment, in the terrain's own metres. Two that are equal change the ground alike.</summary>
@@ -130,7 +135,8 @@ internal readonly record struct StampFootprint
     {
         if (Everywhere)
             return 1f;
-        if (MathF.Abs(at.X) > 1f || MathF.Abs(at.Y) > 1f)
+        // Asked this way around, a place that is not a number is outside too
+        if (!(MathF.Abs(at.X) <= 1f && MathF.Abs(at.Y) <= 1f))
             return 0f;
         if (FalloffShape == TerrainStampFalloff.None)
             return 1f;

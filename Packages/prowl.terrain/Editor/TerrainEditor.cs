@@ -85,6 +85,14 @@ public class TerrainEditor : CustomEditor
         else EditorUtility.SetDirty(_terrain);
     }
 
+    // Makes a change that builds the terrain's package again, as an undo step. A prompt can outlive what it asks about.
+    private void EditBuild(TerrainData data, string name, Action change)
+    {
+        if (_terrain.IsNotValid() || data.IsNotValid()) return;
+        TerrainStampCommands.EditBuild(_terrain, data, name, change);
+        MarkDataDirty();
+    }
+
     public override void OnGUI(Paper paper, string id, object target)
     {
         ActiveInstance = this;
@@ -471,11 +479,8 @@ public class TerrainEditor : CustomEditor
 
         DrawSectionActions(paper, $"{id}_lh", "Paint Layers", () =>
         {
-            MiniButton(paper, $"{id}_add", EditorIcons.Plus_I, "Add a layer", () =>
-            {
-                data.AddLayer(new TerrainLayer());
-                MarkDataDirty();
-            }, danger: false, enabled: data.LayerCount < TerrainLayers.MaxLayers);
+            MiniButton(paper, $"{id}_add", EditorIcons.Plus_I, "Add a layer",
+                () => EditBuild(data, "Add Layer", () => data.AddLayer(new TerrainLayer())), danger: false, enabled: data.LayerCount < TerrainLayers.MaxLayers);
             MiniButton(paper, $"{id}_rem", EditorIcons.Trash_I, "Remove the selected layer", () =>
             {
                 if (_terrain.IsNotValid() || !TerrainStampCommands.RemoveLayer(_terrain, PaintLayer)) return;
@@ -553,8 +558,7 @@ public class TerrainEditor : CustomEditor
     {
         DrawSectionActions(paper, $"{id}_ph", "Detail Prototypes", () =>
         {
-            MiniButton(paper, $"{id}_padd", EditorIcons.Plus_I, "Add a detail",
-                () => { data.AddDetailPrototype(new DetailPrototype()); MarkDetailsDirty(); }, danger: false, enabled: true);
+            MiniButton(paper, $"{id}_padd", EditorIcons.Plus_I, "Add a detail", AddDetail, danger: false, enabled: true);
             MiniButton(paper, $"{id}_prem", EditorIcons.Trash_I, "Remove the selected detail", () =>
             {
                 if (_terrain.IsNotValid() || !TerrainStampCommands.RemoveDetail(_terrain, ActiveDetailIndex)) return;
@@ -563,8 +567,7 @@ public class TerrainEditor : CustomEditor
             }, danger: true, enabled: data.DetailPrototypes.Count > 1);
         });
 
-        DrawDetailGrid(paper, $"{id}_grid", font, data, ActiveDetailIndex, i => ActiveDetailIndex = i,
-            () => { data.AddDetailPrototype(new DetailPrototype()); MarkDetailsDirty(); });
+        DrawDetailGrid(paper, $"{id}_grid", font, data, ActiveDetailIndex, i => ActiveDetailIndex = i, AddDetail);
 
         if (ActiveDetailIndex >= 0 && ActiveDetailIndex < data.DetailPrototypes.Count)
         {
@@ -624,6 +627,8 @@ public class TerrainEditor : CustomEditor
         }
 
         DrawBrushBlock(paper, $"{id}_brush", font);
+
+        void AddDetail() => EditBuild(data, "Add Detail", () => data.AddDetailPrototype(new DetailPrototype()));
     }
 
     /// <summary>Draws the terrain's detail prototypes as a grid to pick one from, with a tile that adds one where that is given.</summary>
@@ -702,17 +707,25 @@ public class TerrainEditor : CustomEditor
 
         EditorGUI.SectionHeader(paper, $"{id}_dh", "Dimensions");
         EditorGUI.Row(paper, $"{id}_size", "Terrain Size", () =>
-            Origami.NumericField<float>(paper, $"{id}_size_v", data.Size, v => { data.Size = MathF.Max(1f, v); MarkDataDirty(); }).Min(1f).Show());
+            Origami.NumericField<float>(paper, $"{id}_size_v", data.Size, v =>
+            {
+                float size = MathF.Max(1f, v);
+                if (size != data.Size) EditBuild(data, "Terrain Size", () => data.Size = size);
+            }).Min(1f).Show());
         EditorGUI.Row(paper, $"{id}_height", "Terrain Height", () =>
-            Origami.NumericField<float>(paper, $"{id}_height_v", data.Height, v => { data.Height = MathF.Max(0.1f, v); MarkDataDirty(); }).Min(0.1f).Show());
+            Origami.NumericField<float>(paper, $"{id}_height_v", data.Height, v =>
+            {
+                float height = MathF.Max(0.1f, v);
+                if (height != data.Height) EditBuild(data, "Terrain Height", () => data.Height = height);
+            }).Min(0.1f).Show());
 
         EditorGUI.Row(paper, $"{id}_hmres", "Heightmap", () =>
             EditorGUI.NumericDropdown(paper, $"{id}_hmres_v", data.HeightmapResolution, newRes =>
             {
                 if (newRes != data.HeightmapResolution)
                     Origami.Confirm("Resample Terrain?",
-                        $"Changing the heightmap to {newRes} samples resamples the heights, paint, holes and details, and clears undo for them.",
-                        () => { data.ResizeHeightmap(newRes); MarkDataDirty(); });
+                        $"Changing the heightmap to {newRes} samples resamples the heights, paint, holes and details. Undo puts them back.",
+                        () => EditBuild(data, "Resample Terrain", () => data.ResizeHeightmap(newRes)));
             }, s_heightmapResolutions, static v => v.ToString(CultureInfo.CurrentCulture)).Show());
 
         EditorGUI.SectionHeader(paper, $"{id}_lh", "Level of Detail");

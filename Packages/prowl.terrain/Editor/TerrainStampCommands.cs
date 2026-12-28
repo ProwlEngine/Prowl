@@ -417,7 +417,12 @@ internal static class TerrainStampCommands
     {
         TerrainComponent? terrain = FindTerrain(path.GameObject);
         for (int i = 0; i < path.Points.Count; i++)
-            path.Points[i].LocalPosition = path.Transform.InverseTransformPoint(OnGround(terrain, path, PointOf(path, i)));
+        {
+            // A path scaled to nothing along an axis has no place of its own for the point
+            Float3 local = path.Transform.InverseTransformPoint(OnGround(terrain, path, PointOf(path, i)));
+            if (float.IsFinite(local.X) && float.IsFinite(local.Y) && float.IsFinite(local.Z))
+                path.Points[i].LocalPosition = local;
+        }
     }
 
     // The stamp's own height is left out of the ground, or a river would sink further each time it is put on it
@@ -523,11 +528,11 @@ internal static class TerrainStampCommands
         int layerCount = data.LayerCount;
         Remove(terrain, data, "Remove Layer", () => data.RemoveLayer(layer), stamp =>
         {
-            if (stamp is TerrainSplatStamp splat && Follow(ref splat.LayerIndex, layer, layerCount))
+            if (stamp is TerrainSplatStamp splat && ShiftOrRemoved(ref splat.LayerIndex, layer, layerCount))
                 splat.Enabled = false;
-            else if (stamp is TerrainSplineStamp path && Follow(ref path.LayerIndex, layer, layerCount))
+            else if (stamp is TerrainSplineStamp path && ShiftOrRemoved(ref path.LayerIndex, layer, layerCount))
                 path.PaintLayer = false;
-            else if (stamp is TerrainDetailStamp detail && Follow(ref detail.RequiredLayerIndex, layer, layerCount) && detail.OnlyOnLayer)
+            else if (stamp is TerrainDetailStamp detail && ShiftOrRemoved(ref detail.RequiredLayerIndex, layer, layerCount) && detail.OnlyOnLayer)
                 detail.Enabled = false;
         });
         return true;
@@ -541,7 +546,7 @@ internal static class TerrainStampCommands
         int detailCount = data.DetailPrototypes.Count;
         Remove(terrain, data, "Remove Detail", () => data.RemoveDetailPrototype(prototype), stamp =>
         {
-            if (stamp is TerrainDetailStamp detail && Follow(ref detail.PrototypeIndex, prototype, detailCount) && detail.Mode != TerrainDetailStampMode.ClearAll)
+            if (stamp is TerrainDetailStamp detail && ShiftOrRemoved(ref detail.PrototypeIndex, prototype, detailCount) && detail.Mode != TerrainDetailStampMode.ClearAll)
                 detail.Enabled = false;
         });
         return true;
@@ -549,7 +554,7 @@ internal static class TerrainStampCommands
 
     // Moves a stamp's index down with those past the one removed, true where it is the one removed. One out of range goes by
     // the nearest of the count there are, as the stamp does.
-    private static bool Follow(ref int index, int removed, int count)
+    private static bool ShiftOrRemoved(ref int index, int removed, int count)
     {
         if (count <= 0)
             return false;
@@ -567,14 +572,19 @@ internal static class TerrainStampCommands
         terrain.GetStamps(stamps);
         Undo.RecordObjects(stamps, name);
         stamps.ForEach(follow);
-
-        TerrainBuild before = data.CaptureBuild();
-        remove();
-        TerrainBuild after = data.CaptureBuild();
-        TerrainDataUndo.RegisterWithScene(name, terrain, data, d => d.RestoreBuild(before), d => d.RestoreBuild(after));
+        EditBuild(terrain, data, name, remove);
     }
 
     #endregion
+
+    /// <summary>Makes a change that builds the terrain's package again as an undo step. Undoing it brings the package from before back, to which earlier steps still apply.</summary>
+    internal static void EditBuild(TerrainComponent terrain, TerrainData data, string name, Action change)
+    {
+        TerrainBuild before = data.CaptureBuild();
+        change();
+        TerrainBuild after = data.CaptureBuild();
+        TerrainDataUndo.RegisterWithScene(name, terrain, data, d => d.RestoreBuild(before), d => d.RestoreBuild(after));
+    }
 
     #region Whether A Stamp Does Anything
 
@@ -662,10 +672,10 @@ internal static class TerrainStampCommands
     public static bool Bake(TerrainComponent terrain, TerrainStampBase stamp) =>
         Bake(terrain, [stamp], "Bake Stamp", out _);
 
-    /// <summary>Writes every stamp turned on into the terrain's data and removes those, false when they change nothing.</summary>
-    public static bool BakeAll(TerrainComponent terrain) => BakeAll(terrain, out _);
-
-    /// <summary>As <see cref="BakeAll(TerrainComponent)"/>, counting the stamps turned on that change nothing and so stay as they are.</summary>
+    /// <summary>
+    /// Writes every stamp turned on into the terrain's data and removes those, false when they change nothing. Counts the
+    /// stamps turned on that change nothing and so stay as they are.
+    /// </summary>
     public static bool BakeAll(TerrainComponent terrain, out int skipped)
     {
         List<TerrainStampBase> stamps = [];

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Prowl.Vector;
 
@@ -687,5 +689,50 @@ public sealed class TerrainEditTests
         own.AssertHeldBy(derived);
         Assert.True(derived.IsHole(new Double2(160, 200)));
         AssertWhole(derived);
+
+        // Ground of its own comes and goes with the capture too, bounds included
+        ushort[] lifted = Lifted(derived, 130, 130, 170, 170, 9000);
+        derived.ApplyHeightRegion(130, 130, 170, 170, lifted, bakeOcclusion: true);
+        TerrainState raised = derived.Capture();
+        derived.Restore(state);
+        source.Apply(new TerrainEdit(TerrainBrush.Raise, new Double2(150, 150), 12, 80));
+        AssertWhole(derived);
+        derived.Restore(raised);
+        Assert.Equal(lifted, Lifted(derived, 130, 130, 170, 170, 0));
+        AssertWhole(derived);
+    }
+
+    /// <summary>
+    /// Rays keep meeting ground raised in the source, on a page with only its surface edited here, as that page catches
+    /// up with one edit after another. They run level above the ground of the package, so bounds of the page's own
+    /// would have them pass over the hill.
+    /// </summary>
+    [Fact]
+    public async Task DerivedTerrain_RaycastWhileFollowingItsSource_NeverMissesItsGround()
+    {
+        using TerrainData source = Load(Rolling()), derived = TerrainData.CreateDerived(source);
+        source.Edited += derived.NotifySourceEdited;
+        derived.Apply(new TerrainEdit(TerrainBrush.Paint, new Double2(230, 230), 6, 1, Layer: 2));
+        source.Apply(new TerrainEdit(TerrainBrush.Raise, new Double2(190, 190), 20, 100));
+
+        int casts = 0, misses = 0;
+        using CancellationTokenSource stop = new();
+        Task[] readers = [.. Enumerable.Range(0, 3).Select(reader => Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                Interlocked.Increment(ref casts);
+                if (!derived.Raycast(new Double3(170, 70, 190.3), new Float3(1f, 0f, 0f), 100, out _))
+                    Interlocked.Increment(ref misses);
+            }
+        }))];
+        // A sample away from the hill goes up and down a step, which leaves the ground the rays meet as it is
+        ushort[] low = Lifted(source, 230, 200, 230, 200, 0), high = Lifted(source, 230, 200, 230, 200, 1);
+        for (int i = 0; i < 2000; i++)
+            source.ApplyHeightRegion(230, 200, 230, 200, i % 2 == 0 ? high : low, bakeOcclusion: false);
+        stop.Cancel();
+        await Task.WhenAll(readers);
+        Assert.True(casts > 0);
+        Assert.Equal(0, misses);
     }
 }

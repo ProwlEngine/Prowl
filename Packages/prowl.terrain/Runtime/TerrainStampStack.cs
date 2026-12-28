@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 using Prowl.Graphite.Rendering;
@@ -109,15 +110,22 @@ internal readonly struct StampedHeights(GTerrain terrain, StampGrid grid, List<H
         return (float)TerrainTriangles.Height(Sample(cx, cz), Sample(cx + 1, cz), Sample(cx, cz + 1), Sample(cx + 1, cz + 1), fx - cx, fz - cz);
     }
 
-    // The height at a sample, in the steps the terrain keeps its heights in
+    // The height at a sample
     private double Sample(int i, int j)
     {
-        float height = TerrainData.GetHeight(terrain, i, j);
-        foreach (HeightEval stamp in stamps)
-            if (stamp.Footprint.Bounds.Contains(i, j))
-                height = stamp.Apply(height, i * grid.Spacing, j * grid.Spacing);
+        (TerrainPage page, int index) = TerrainData.Sample(terrain, i, j);
         double unit = terrain.Header.Range / 65535.0;
-        return Math.Clamp(Math.Round(height / unit), 0.0, 65535.0) * unit;
+        return Apply(CollectionsMarshal.AsSpan(stamps), page.Heights[index], i, j, grid.Spacing, (float)unit) * unit;
+    }
+
+    /// <summary>A height sample with stamps over it, rounded as the terrain keeps it. The spacing is the metres between samples, the unit those one step of height is worth.</summary>
+    public static ushort Apply(ReadOnlySpan<HeightEval> stamps, ushort sample, int i, int j, float spacing, float unit)
+    {
+        float metres = sample * unit;
+        foreach (ref readonly HeightEval stamp in stamps)
+            if (stamp.Footprint.Bounds.Contains(i, j))
+                metres = stamp.Apply(metres, i * spacing, j * spacing);
+        return (ushort)Math.Clamp(MathF.Round(metres / unit), 0f, 65535f);
     }
 
     /// <summary>Where a ray first meets the heights from above.</summary>
@@ -133,7 +141,10 @@ internal readonly struct StampedHeights(GTerrain terrain, StampGrid grid, List<H
             return false;
         while (above < far)
         {
-            float below = MathF.Min(above + grid.Spacing, far);
+            // Far out a sample's width is lost to rounding, so a step is at least to the next number there is
+            float below = MathF.Min(MathF.Max(above + grid.Spacing, MathF.BitIncrement(above)), far);
+            if (below <= above)
+                break;
             if (!IsBelow(ray.GetPoint(below)))
             {
                 above = below;
@@ -409,16 +420,9 @@ internal sealed class TerrainStampStack : IDisposable
         float spacing = (float)Base.Header.Spacing, unit = (float)(Base.Header.Range / 65535.0);
         ForEachRow(cells, row =>
         {
-            int j = cells.J0 + row;
-            for (int column = 0; column < width; column++)
-            {
-                int i = cells.I0 + column;
-                float metres = heights[row * width + column] * unit;
-                foreach (ref readonly HeightEval stamp in over.AsSpan())
-                    if (stamp.Footprint.Bounds.Contains(i, j))
-                        metres = stamp.Apply(metres, i * spacing, j * spacing);
-                heights[row * width + column] = (ushort)Math.Clamp(MathF.Round(metres / unit), 0f, 65535f);
-            }
+            int i = cells.I0, j = cells.J0 + row;
+            foreach (ref ushort sample in heights.AsSpan(row * width, width))
+                sample = StampedHeights.Apply(over, sample, i++, j, spacing, unit);
         });
         return heights;
     }

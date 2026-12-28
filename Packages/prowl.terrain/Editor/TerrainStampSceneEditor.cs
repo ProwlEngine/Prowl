@@ -1,7 +1,6 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -10,7 +9,6 @@ using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.Inspector;
 using Prowl.Editor.Theming;
 using Prowl.Runtime;
-using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Terrain;
 using Prowl.Vector;
 
@@ -56,7 +54,7 @@ public class TerrainStampSceneEditor : SceneTool
         // Shift+click adds a point to a selected path instead
         if (ctx.Handles.Shift && active.IsValid() && active.GetComponent<TerrainSplineStamp>().IsValid())
             return null;
-        TerrainStampBase? under = FindUnderCursor(ctx, out TerrainComponent? terrain, out _);
+        TerrainStampBase? under = FindUnderCursor(ctx, out TerrainComponent? terrain);
         return under.IsValid() && terrain.IsValid() && ReferenceEquals(picked, terrain.GameObject) ? under.GameObject : null;
     }
 
@@ -66,50 +64,35 @@ public class TerrainStampSceneEditor : SceneTool
         HandleContext handles = ctx.Handles;
         if (handles.Hot.IsValid || !handles.ViewportHovered || handles.Blocked || handles.Ctrl || handles.Shift)
             return;
-        TerrainStampBase? under = FindUnderCursor(ctx, out TerrainComponent? terrain, out Float3 hit);
-        if (under.IsNotValid() || terrain.IsNotValid() || Selection.IsSelected(under.GameObject) || !SceneViewPanel.IsPickable(terrain.GameObject))
+        TerrainStampBase? under = FindUnderCursor(ctx, out TerrainComponent? terrain);
+        if (under.IsNotValid() || terrain.IsNotValid() || Selection.IsSelected(under.GameObject))
             return;
-        if (!HasCloserRenderer(ctx, terrain.GameObject, Float3.Distance(handles.MouseRay.Origin, hit)))
+        if (ReferenceEquals(SceneViewPanel.PickUnderCursor(ctx), terrain.GameObject))
             preview.Draw(ctx.Draw, terrain, under, null);
     }
 
-    // The stamp under the cursor on the active one's terrain, and where the cursor meets that ground. None while the terrain's
-    // own object is active, which is left to TerrainSceneEditor, whose brush and picking cover the same ground.
-    private TerrainStampBase? FindUnderCursor(SceneToolContext ctx, out TerrainComponent? terrain, out Float3 hit)
+    // The stamp under the cursor on the active one's terrain. None while the terrain's own object is active, which is left
+    // to TerrainSceneEditor, whose brush and picking cover the same ground.
+    private TerrainStampBase? FindUnderCursor(SceneToolContext ctx, out TerrainComponent? terrain)
     {
         terrain = null;
-        hit = default;
         GameObject? active = ctx.ActiveObject;
-        if (active.IsNotValid() || active.GetComponent<TerrainComponent>().IsValid())
+        if (active.IsNotValid() || active.GetComponent<TerrainComponent>().IsValid() || active.GetComponent<TerrainStampBase>().IsNotValid())
             return null;
-        TerrainStampBase? selected = active.GetComponent<TerrainStampBase>();
         terrain = TerrainStampCommands.FindTerrain(active);
-        if (selected.IsNotValid() || terrain.IsNotValid() || !terrain.Raycast(ctx.Handles.MouseRay, out hit, out _))
+        if (terrain.IsNotValid() || !terrain.Raycast(ctx.Handles.MouseRay, out Float3 hit, out _))
             return null;
         terrain.GetStamps(_stamps);
-        return FindStampAt(_stamps, hit, selected.Identifier);
-    }
-
-    // Whether a click would land on something in front of the ground it meets some distance from the camera
-    private static bool HasCloserRenderer(SceneToolContext ctx, GameObject ground, float distance)
-    {
-        foreach (GameObject go in ctx.Scene.Objects)
-        {
-            if (ReferenceEquals(go, ground) || !go.EnabledInHierarchy || go.HideFlags.HasFlag(HideFlags.Hide) || !SceneViewPanel.IsPickable(go))
-                continue;
-            foreach (Component component in go.GetComponents())
-                if (component is IRaycastRenderer renderer && component.EnabledInHierarchy && renderer.Raycast(ctx.Handles.MouseRay, out float at) && at < distance)
-                    return true;
-        }
-        return false;
+        // Ctrl and Shift add or remove the stamp on top, so one that is selected already can be let go of
+        return FindStampAt(_stamps, hit, ctx.Handles.Ctrl || ctx.Handles.Shift ? null : active);
     }
 
     /// <summary>
-    /// The last to apply of the enabled stamps over a place, or the one before it where that is selected already, so that
-    /// clicking again goes on through those that overlap. Passes over stamps the scene view hides or keeps from being
-    /// picked. Null for bare ground.
+    /// The last to apply of the enabled stamps over a place, or the next one down on another object where the selected
+    /// object has one there, so that clicking again goes on through those that overlap. Passes over stamps the scene view
+    /// hides or keeps from being picked. Null for bare ground.
     /// </summary>
-    internal static TerrainStampBase? FindStampAt(List<TerrainStampBase> stamps, Float3 at, Guid selected)
+    internal static TerrainStampBase? FindStampAt(List<TerrainStampBase> stamps, Float3 at, GameObject? selected)
     {
         TerrainStampBase? last = null;
         bool passed = false;
@@ -118,11 +101,12 @@ public class TerrainStampSceneEditor : SceneTool
             TerrainStampBase stamp = stamps[i];
             if (!stamp.EnabledInHierarchy || !SceneViewPanel.IsPickable(stamp.GameObject) || !TerrainStampPreview.IsOver(stamp, at))
                 continue;
-            if (passed)
+            bool isSelected = ReferenceEquals(stamp.GameObject, selected);
+            if (passed && !isSelected)
                 return stamp;
             if (last.IsNotValid())
                 last = stamp;
-            passed = stamp.Identifier == selected;
+            passed |= isSelected;
         }
         return last;
     }

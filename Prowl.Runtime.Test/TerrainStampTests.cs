@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.Diagnostics;
+using System.Reflection;
 
 using Prowl.Echo;
 using Prowl.Runtime.Resources;
@@ -1886,6 +1887,48 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         (_, TerrainComponent flat, _) = CreateFlatTerrain(64f, 100f, 65);
         Assert.True(flat.RaycastBeneath(road, new Ray(new Float3(20f, 50f, 20f), -Float3.UnitY), out Float3 floor));
         Assert.Equal(0f, floor.Y, 0.001f);
+    }
+
+    /// <summary>So far out a step of one sample is lost to rounding, and the ray still has to get to its end.</summary>
+    [Fact]
+    public async Task RaycastBeneath_FromVeryFarAway_Ends()
+    {
+        (_, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 100f, 65);
+        TerrainHeightStamp stamp = AddStamp(terrain.GameObject, "Hill", new Float3(32f, 0f, 32f));
+        Ray ray = new(new Float3(32f, 1e9f, 32f), -Float3.UnitY);
+        await Task.Run(() => terrain.RaycastBeneath(stamp, ray, out _), TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>A stamp whose size or points are nowhere reaches nothing, rather than the terrain's corner.</summary>
+    [Theory]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    public void Stamp_AtNoRealPlace_LeavesTheTerrainAlone(float at)
+    {
+        (_, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 100f, 65);
+        TerrainHeightStamp stamp = AddStamp(terrain.GameObject, "Lost", new Float3(32f, 0f, 32f));
+        (stamp.Shape, stamp.FalloffShape, stamp.Height, stamp.Size) = (TerrainStampShape.Plateau, TerrainStampFalloff.None, 10f, new Float2(at, at));
+        AddPath(terrain, new Float3(at, 10f, at), new Float3(at, 10f, at));
+        terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
+        Assert.Equal((0f, 0f), (terrain.GetHeight(0, 0), terrain.GetHeight(64, 64)));
+        Assert.False(BakeAll(terrain));
+    }
+
+    /// <summary>A disposed terrain takes up neither its data nor its stamps again, which would then hold on to it.</summary>
+    [Fact]
+    public void SyncStamps_OnceDisposed_LeavesNoListener()
+    {
+        (_, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        AddStamp(terrain.GameObject, "Hill", new Float3(32f, 0f, 32f));
+        Assert.True(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
+        terrain.Dispose();
+        Assert.False(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
+        Assert.Same(data.Terrain, terrain.EffectiveTerrain);
+        FieldInfo? rebuilt = typeof(TerrainData).GetField(nameof(TerrainData.Rebuilt), BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(rebuilt);
+        Assert.Null(rebuilt.GetValue(data));
     }
 
     // At half strength everywhere, so applying anything twice would show

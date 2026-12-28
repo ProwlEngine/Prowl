@@ -147,6 +147,9 @@ public sealed class TerrainData : Asset, ISerializable
     [NotContent] private bool _changed;
     [NotContent] private long _bytes;
 
+    // Which package this is of those built here, the same through saving and loading, so captures from before still apply
+    [NotContent] private int _build;
+
     /// <summary>The terrain drawing this data, which places it. One terrain draws a data at a time.</summary>
     [NotContent] internal object? _owner;
 
@@ -225,15 +228,20 @@ public sealed class TerrainData : Asset, ISerializable
     public TerrainSnapshot Capture()
     {
         GTerrain terrain = Terrain;
-        return new TerrainSnapshot(terrain, terrain.Capture());
+        return new TerrainSnapshot(terrain, terrain.Capture(), _build);
     }
 
-    /// <summary>Puts a capture back, false when the package was built again since and it no longer applies.</summary>
+    /// <summary>
+    /// Puts a capture back, false when the package was built again since and it no longer applies. One saved and loaded since
+    /// is still the same package, and goes back to the terrain the capture was taken of.
+    /// </summary>
     public bool Restore(TerrainSnapshot snapshot)
     {
-        if (_terrain == null || !ReferenceEquals(snapshot.Terrain, _terrain))
+        EnsureLoaded();
+        if (snapshot.Build != _build || snapshot.Terrain.Header != Terrain.Header)
             return false;
-        _terrain.Restore(snapshot.State);
+        snapshot.Terrain.Restore(snapshot.State);
+        Reattach(snapshot.Terrain);
         return true;
     }
 
@@ -241,7 +249,7 @@ public sealed class TerrainData : Asset, ISerializable
     public TerrainBuild CaptureBuild()
     {
         GTerrain terrain = Terrain;
-        return new TerrainBuild(terrain, terrain.Capture(), [.. _layers], [.. _detailPrototypes], _resolution, _size, _height);
+        return new TerrainBuild(terrain, terrain.Capture(), _build, [.. _layers], [.. _detailPrototypes], _resolution, _size, _height);
     }
 
     /// <summary>Puts a captured package back in place of the one there is, with its layers and detail prototypes. Captures taken of it then apply again.</summary>
@@ -250,13 +258,19 @@ public sealed class TerrainData : Asset, ISerializable
         EnsureLoaded();
         build.Terrain.Restore(build.State);
         (_layers, _detailPrototypes) = ([.. build.Layers], [.. build.DetailPrototypes]);
-        (_resolution, _size, _height) = (build.Resolution, build.Size, build.Height);
-        if (ReferenceEquals(build.Terrain, _terrain))
+        (_resolution, _size, _height, _build) = (build.Resolution, build.Size, build.Height, build.Build);
+        Reattach(build.Terrain);
+    }
+
+    // Puts a terrain held by a capture back in place of the one there is, where that is another
+    private void Reattach(GTerrain terrain)
+    {
+        if (ReferenceEquals(terrain, _terrain))
             return;
         lock (_gate)
         {
             _package = null;
-            Attach(build.Terrain, _bytes, true);
+            Attach(terrain, _bytes, true);
         }
     }
 
@@ -330,7 +344,7 @@ public sealed class TerrainData : Asset, ISerializable
         return (float)TerrainTriangles.Height(GetHeight(terrain, x, z), GetHeight(terrain, x + 1, z), GetHeight(terrain, x, z + 1), GetHeight(terrain, x + 1, z + 1), fx - x, fz - z);
     }
 
-    private static (TerrainPage Page, int Index) Sample(GTerrain terrain, int x, int z)
+    internal static (TerrainPage Page, int Index) Sample(GTerrain terrain, int x, int z)
     {
         x = Math.Clamp(x, 0, terrain.Header.QuadsX);
         z = Math.Clamp(z, 0, terrain.Header.QuadsZ);
@@ -660,6 +674,7 @@ public sealed class TerrainData : Asset, ISerializable
         lock (_gate)
         {
             _package = null;
+            _build++;
             Attach(GTerrain.Load(stream), stream.Length, true);
         }
     }
@@ -705,6 +720,9 @@ public sealed class TerrainData : Asset, ISerializable
 
     protected override void TakeContent(Asset staging)
     {
+        // A capture can bring the old terrain back, which must not be listened to twice then
+        if (_terrain != null)
+            Detach(_terrain);
         base.TakeContent(staging);
         _terrain = null;
         _changed = false;
@@ -889,9 +907,9 @@ public sealed class TerrainData : Asset, ISerializable
     #endregion
 }
 
-/// <summary>A terrain's edits at one moment, see <see cref="TerrainData.Capture"/>.</summary>
-public sealed record TerrainSnapshot(GTerrain Terrain, TerrainState State);
+/// <summary>A terrain's edits at one moment, and which of the packages built for its data they are of, see <see cref="TerrainData.Capture"/>.</summary>
+public sealed record TerrainSnapshot(GTerrain Terrain, TerrainState State, int Build);
 
 /// <summary>A terrain's whole package at one moment, see <see cref="TerrainData.CaptureBuild"/>.</summary>
-public sealed record TerrainBuild(GTerrain Terrain, TerrainState State, IReadOnlyList<TerrainLayer> Layers, IReadOnlyList<DetailPrototype> DetailPrototypes,
+public sealed record TerrainBuild(GTerrain Terrain, TerrainState State, int Build, IReadOnlyList<TerrainLayer> Layers, IReadOnlyList<DetailPrototype> DetailPrototypes,
     int Resolution, float Size, float Height);

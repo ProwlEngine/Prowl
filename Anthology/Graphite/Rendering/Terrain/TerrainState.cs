@@ -24,6 +24,10 @@ public sealed class TerrainState
     internal Dictionary<TerrainPageKey, TerrainPage> Followed { get; }
     internal Dictionary<TerrainPageKey, ushort[]> Bounds { get; }
     internal TerrainTree[] Trees { get; }
+
+    /// <summary>Whether a page is edited in its ground, not only in what lies on that of a derived terrain's source.</summary>
+    internal bool OwnsGround(TerrainPageKey key) =>
+        Edited.TryGetValue(key, out TerrainPage? page) && !(Followed.TryGetValue(key, out TerrainPage? followed) && ReferenceEquals(page.Heights, followed.Heights));
 }
 
 /// <summary>The finest level of a terrain as the importer takes it, to change what the package cannot and build it again.</summary>
@@ -71,6 +75,13 @@ public sealed partial class TerrainData
             changed.UnionWith(state.Edited.Keys);
             changed.RemoveWhere(key => state.Edited.TryGetValue(key, out TerrainPage? page) && _pages.TryGetValue(key, out TerrainPage? now) && ReferenceEquals(page, now));
             List<TerrainPageArea> areas = [];
+            // Queries on other threads read a page's own bounds while its ground is its own, and those of a page back on its
+            // source's ground are not kept up to date
+            foreach (TerrainPageKey key in changed)
+                if (!state.OwnsGround(key))
+                    _ownGround.TryRemove(key, out _);
+            foreach ((TerrainPageKey key, ushort[] bounds) in state.Bounds)
+                Array.Copy(bounds, _entries[key].Bounds, 8);
             foreach (TerrainPageKey key in changed)
             {
                 areas.Add(TerrainPageArea.Whole(key, Differing(key, state.Edited.GetValueOrDefault(key))));
@@ -80,6 +91,8 @@ public sealed partial class TerrainData
                     _pages[key] = page;
                     if (state.Followed.TryGetValue(key, out TerrainPage? followed))
                         _followed[key] = followed;
+                    if (state.OwnsGround(key))
+                        _ownGround[key] = 0;
                 }
                 else
                 {
@@ -87,8 +100,6 @@ public sealed partial class TerrainData
                     _pages.TryRemove(key, out _);
                 }
             }
-            foreach ((TerrainPageKey key, ushort[] bounds) in state.Bounds)
-                Array.Copy(bounds, _entries[key].Bounds, 8);
             foreach (TerrainPageKey key in changed)
                 Follow(key);
             if (changed.Count > 0)

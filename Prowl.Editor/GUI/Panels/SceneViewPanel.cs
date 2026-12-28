@@ -810,17 +810,24 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
     public static bool IsPickable(GameObject go)
         => !go.HasHideFlagsInHierarchy(HideFlags.NotPickable) && !go.IsHiddenInSceneView;
 
+    /// <summary>The object a click where the cursor is in a tool's viewport picks, gizmos included, before any tool has its say.</summary>
+    public static GameObject? PickUnderCursor(SceneToolContext ctx)
+        => PickObjectAt(ctx.Scene, ctx.Camera, ctx.Handles.MouseLocal, ctx.Handles.ViewportSize, selecting: true, gizmos: ctx.View is not SceneViewPanel { ShowGizmos: false });
+
     /// <summary>
     /// The object under the cursor. A <paramref name="selecting"/> pick also takes gizmos and sees through objects
     /// that are not pickable; a drop pick still lands on them, so a locked floor keeps receiving dropped assets.
     /// </summary>
     internal static GameObject? PickObjectAt(Scene scene, EditorCamera camera, Float2 screenPos, Float2 panelSize, bool selecting)
+        => PickObjectAt(scene, camera.Camera, screenPos, panelSize, selecting, gizmos: selecting && camera.ShowGizmos);
+
+    private static GameObject? PickObjectAt(Scene scene, Camera camera, Float2 screenPos, Float2 panelSize, bool selecting, bool gizmos)
     {
         Ray ray = camera.ScreenPointToRay(screenPos, panelSize);
 
         // Icons draw over everything, geometry and UI included, so one under the cursor wins outright.
-        GizmoPick gizmo = selecting && camera.ShowGizmos
-            ? PickGizmo(scene.Gizmos.Hitboxes, camera.Camera, screenPos, panelSize)
+        GizmoPick gizmo = gizmos
+            ? PickGizmo(scene.Gizmos.Hitboxes, camera, screenPos, panelSize)
             : default;
         if (gizmo.IsIcon) return gizmo.Owner;
 

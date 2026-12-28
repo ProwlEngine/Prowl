@@ -323,7 +323,7 @@ public class TerrainSceneEditor : SceneTool
             handles = TerrainStampCommands.PointOf(path, TerrainSplineSceneEditor.PickedPoint(path));
 
         // Shift+click adds a point to the picked path instead
-        Guid under = path.IsValid() && ctx.Shift ? Guid.Empty : PickUnderCursor(ctx);
+        Guid under = path.IsValid() && ctx.Shift ? Guid.Empty : PickUnderCursor(ctx, picked);
         _terrain.GetStamps(_stamps);
         foreach (TerrainStampBase stamp in _stamps)
             if (stamp.Identifier == TerrainEditor.SelectedStamp)
@@ -382,7 +382,7 @@ public class TerrainSceneEditor : SceneTool
 
     // Picks the stamp whose ground is clicked, or none on bare ground, which leaves the terrain selected. Returns the one
     // a click would pick.
-    private Guid PickUnderCursor(HandleContext ctx)
+    private Guid PickUnderCursor(HandleContext ctx, TerrainStampBase? picked)
     {
         if (!ctx.ViewportHovered || _terrain.IsNotValid() || !_terrain.Raycast(ctx.MouseRay, out Float3 hit, out _))
             return Guid.Empty;
@@ -391,7 +391,7 @@ public class TerrainSceneEditor : SceneTool
         ctx.TryBeginDrag(pick);
         if (!ctx.IsActive(pick))
             return Guid.Empty;
-        TerrainStampBase? stamp = TerrainStampSceneEditor.FindStampAt(_stamps, hit, TerrainEditor.SelectedStamp);
+        TerrainStampBase? stamp = TerrainStampSceneEditor.FindStampAt(_stamps, hit, picked.IsValid() ? picked.GameObject : null);
         Guid under = stamp.IsValid() ? stamp.Identifier : Guid.Empty;
         if (under != Guid.Empty)
             SetCursor(pick, PaperCursor.Pointer);
