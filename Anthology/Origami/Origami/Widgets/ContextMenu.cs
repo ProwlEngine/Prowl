@@ -699,7 +699,8 @@ public static class ContextMenu
                 // Accumulate a hover time. The submenu can only open after the threshold has been reached.
                 float hoverTime = hovered ? paper.GetElementStorage(paper.CurrentParent, "hover_time", 0f) + paper.DeltaTime : 0f;
                 paper.SetElementStorage(paper.CurrentParent, "hover_time", hoverTime);
-                if (hoverTime >= SystemInformation.MenuShowDelay)
+                // The hovered check matters when the system's delay is zero, as every row has reached that.
+                if (hovered && hoverTime >= SystemInformation.MenuShowDelay)
                     submenuIsOpen = true;
 
                 if (submenuIsOpen && Sub != null)
