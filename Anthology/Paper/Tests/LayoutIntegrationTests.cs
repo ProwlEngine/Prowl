@@ -404,6 +404,20 @@ public class LayoutIntegrationTests
         Rect(top, 100, 0, 80, 80);
     }
 
+    [Theory]
+    [InlineData(260, 180)] // No room below the item, so it goes above.
+    [InlineData(100, 125)]
+    public void ClampToScreenAvoidsTheAreaVerticallyWhenNeitherSideFits(float itemTop, float expectedTop)
+    {
+        var p = NewPaper();
+        p.BeginFrame(.01f);
+        var item = new Rect(5, itemTop, 255, itemTop + 25);
+        ElementBuilder popup = Box(p, "popup").Size(200, 80).PositionType(PositionType.SelfDirected).Position(255, itemTop).ClampToScreen(item);
+        p.EndFrame();
+
+        Rect(popup, 0, expectedTop, 200, 80);
+    }
+
     private sealed class NullRenderer : ICanvasRenderer
     {
         public void Dispose()

@@ -1235,7 +1235,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
     /// </summary>
     /// <param name="areaToAvoid">Optionally specifies an area the element opens beside, such as the parent item
     /// of a submenu. The element flips to the other side of it horizontally, and aligns with its bottom or top edge
-    /// vertically.</param>
+    /// vertically. If neither side has enough room, it goes below or above the area.</param>
     public ElementBuilder ClampToScreen(Rect areaToAvoid = default)
     {
         Handle.Data._clampToScreen = true;
