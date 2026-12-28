@@ -523,7 +523,7 @@ public class CodeEditorViewTests
     public void SetText_AfterFolds_DoesNotKeepStaleFolds()
     {
         var e = new CodeEditor("a\n{\nb\n}", new CSharpLanguage());
-        e.SetFolds(CodeFolding.FromBraces(e.Document.Snapshot(), CSharpLexer.Instance, default));
+        e.SetFolds(CodeFolding.FromBraces(e.Document.Snapshot(), CSharpLexer.Instance, TestContext.Current.CancellationToken));
         e.Fold(0);
         e.SetText("x");
         Assert.Empty(e.FoldRanges);

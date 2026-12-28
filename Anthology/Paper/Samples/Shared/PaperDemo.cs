@@ -23,7 +23,7 @@ namespace Shared
         static string searchText = "";
         // static bool searchFocused = false;
 
-        public static Paper Gui;
+        public static Paper Gui = null!;
 
         public static void Initialize(Paper paper)
         {
@@ -1000,6 +1000,7 @@ namespace Shared
             //    .Margin(0, 15, 15, 0);
             return;
 
+#pragma warning disable CS0162 // The settings layout below is parked behind the return above
             using (Gui.Row("SettingsContent")
                 .MarginTop(15)
                 .Enter())
@@ -1077,6 +1078,7 @@ namespace Shared
                         .OnClick((rect) => Console.WriteLine("Save settings clicked"));
                 }
             }
+#pragma warning restore CS0162
         }
         //private static void RenderWindowsTab()
         //{

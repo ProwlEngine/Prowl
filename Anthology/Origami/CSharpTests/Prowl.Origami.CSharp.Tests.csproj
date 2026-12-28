@@ -4,6 +4,8 @@
     <TargetFramework>$(ProwlTestTargetFramework)</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- The analyzers here are test fixtures run in-process, so the rules for shipping one do not apply. -->
+    <NoWarn>$(NoWarn);RS1036;RS1038;RS1041;RS2008</NoWarn>
     </PropertyGroup>
   
   <ItemGroup>

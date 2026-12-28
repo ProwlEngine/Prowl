@@ -367,7 +367,7 @@ public class RoslynSessionTests
     }
 
     [Fact]
-    public void ClosingAnExtraDocumentRestoresItsText()
+    public async Task ClosingAnExtraDocumentRestoresItsText()
     {
         var workspace = new CSharpWorkspace(s_references.Value);
         workspace.AddOrUpdateDocument("Script.cs", "class Script { }");
@@ -376,6 +376,7 @@ public class RoslynSessionTests
 
         session.Dispose();
         var document = Assert.Single(workspace.Project.Documents);
-        Assert.Equal("class Script { }", document.GetTextAsync(TestContext.Current.CancellationToken).Result.ToString());
+        var text = await document.GetTextAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("class Script { }", text.ToString());
     }
 }

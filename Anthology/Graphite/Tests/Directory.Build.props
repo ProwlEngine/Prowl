@@ -6,7 +6,8 @@
         <OutputType>Exe</OutputType>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
             <Nullable>enable</Nullable>
-        <NoWarn>$(NoWarn);NU1902;NU1903</NoWarn>
+        <!-- NU1902, NU1903: vulnerable package (moderate, high). CS1591: missing XML docs. -->
+        <NoWarn>$(NoWarn);NU1902;NU1903;CS1591</NoWarn>
     </PropertyGroup>
 
     <!-- Shared test tooling for every Tests/* project. -->
