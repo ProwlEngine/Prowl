@@ -42,26 +42,28 @@ public class ScrollViewTests
         Assert.Equal(400f, scene.ScrollY, 1);
     }
 
-    [Fact]
-    public void Dragging_the_thumb_scrolls_the_shown_content_with_the_pointer()
+    [Theory]
+    [InlineData(189f)] // In the margins beside the drawn thumb
+    [InlineData(199f)]
+    public void Dragging_the_thumb_scrolls_the_shown_content_with_the_pointer(float x)
     {
         using var scene = new ScrollScene(PaperPointerKind.Mouse);
-        var thumb = new Float2(197, 10);
+        var thumb = new Float2(x, 10);
 
         scene.Move(thumb, false);
         scene.Move(thumb, true);
 
-        // The thumb is 20 tall in a track of 100, so 80 pixels of travel cover the 400 pixels of scrolling.
+        // The thumb is 24 tall with its margins in a track of 100, so 76 pixels of travel cover the 400 pixels of scrolling.
         foreach (float travel in new[] { 20f, 40f, 30f })
         {
             scene.Move(thumb + new Float2(0, travel), true);
             scene.Frame();
-            Assert.Equal(travel * 5f, scene.ScrollY, 1);
+            Assert.Equal(travel * 400f / 76f, scene.ScrollY, 1);
         }
 
         scene.Move(thumb + new Float2(0, 30), false);
         scene.Frame();
-        Assert.Equal(150f, scene.ScrollY, 1);
+        Assert.Equal(30f * 400f / 76f, scene.ScrollY, 1);
     }
 
     // An inner view of 200x100 at the top of an outer one of 200x200, which scrolls 800.
@@ -145,8 +147,8 @@ public class ScrollViewTests
         Assert.Equal(90f, scene.ScrollY, 1);
 
         for (int i = 0; i < 100; i++) scene.Frame();
-        // Thumb of 20 over 80 of travel for 400: under the pointer from a scroll of 200 to 300.
-        Assert.InRange(scene.ScrollY, 200f, 300f);
+        // Thumb of 24 over 76 of travel for 400: under the pointer from a scroll of 189 to 316.
+        Assert.InRange(scene.ScrollY, 189f, 316f);
     }
 
     [Fact]

@@ -69,6 +69,11 @@ public sealed class ScrollViewBuilder
     private bool _horizontal;
     private bool _forceScrollbar;
     private float _scrollbarSize;
+
+    // Space around the thumb that still belongs to it, so it can be grabbed without hitting it exactly.
+    private const float ThumbMargin = 2f;
+
+    private float BarSize => _scrollbarSize + ThumbMargin * 2f;
     private float _wheelStep = 0;
     private bool _smoothScroll = true;
     private bool _overlayScrollbars = true;
@@ -123,7 +128,7 @@ public sealed class ScrollViewBuilder
     /// <summary>Always show scrollbar tracks, even when content fits or the bars would auto-hide.</summary>
     public ScrollViewBuilder ForceScrollbar(bool force = true) { _forceScrollbar = force; return this; }
 
-    /// <summary>Scrollbar thumb thickness. The default is set by the theme's metrics.</summary>
+    /// <summary>Scrollbar thumb thickness (not including the small margin around it). The default is set by the theme's metrics.</summary>
     public ScrollViewBuilder ScrollbarSize(float size) { _scrollbarSize = MathF.Max(2f, size); return this; }
 
     /// <summary>Scroll-wheel step in pixels per click. The default is set by the user's mouse settings.</summary>
@@ -337,8 +342,8 @@ public sealed class ScrollViewBuilder
             {
                 _paper.Box("corner")
                     .PositionType(PositionType.SelfDirected)
-                    .Position(_width - _scrollbarSize, _height - _scrollbarSize)
-                    .Width(_scrollbarSize).Height(_scrollbarSize)
+                    .Position(_width - BarSize, _height - BarSize)
+                    .Width(BarSize).Height(BarSize)
                     .BackgroundColor(ScrollTrackColor())
                     .IsNotInteractable();
             }
@@ -386,7 +391,7 @@ public sealed class ScrollViewBuilder
     {
         float contentW = _paper.GetElementStorage(outerHandle, "contentW", 0f);
         float contentH = _paper.GetElementStorage(outerHandle, "contentH", 0f);
-        float gutter = _overlayScrollbars ? 0f : _scrollbarSize;
+        float gutter = _overlayScrollbars ? 0f : BarSize;
 
         // The gutter of one bar can take the room that made the other unnecessary.
         bool needsV = _vertical && (_forceScrollbar || contentH > _height);
@@ -408,17 +413,18 @@ public sealed class ScrollViewBuilder
         float maxScroll = vertical ? area.MaxY : area.MaxX;
         float view = vertical ? area.ViewH : area.ViewW;
         float trackLength = vertical
-            ? _height - (area.NeedsH ? _scrollbarSize : 0f)
-            : _width - (area.NeedsV ? _scrollbarSize : 0f);
-        float thumbLength = MathF.Min(trackLength, MathF.Max(20f, trackLength * view / (view + maxScroll)));
+            ? _height - (area.NeedsH ? BarSize : 0f)
+            : _width - (area.NeedsV ? BarSize : 0f);
+        // Includes the margin at both ends, like everything below. Only the drawn pill leaves it out.
+        float pillRoom = trackLength - ThumbMargin * 2f;
+        float thumbLength = MathF.Min(trackLength, MathF.Max(20f, pillRoom * view / (view + maxScroll)) + ThumbMargin * 2f);
         float range = trackLength - thumbLength;
         float ThumbAt(float scroll) => maxScroll > 0f ? Clamp(scroll / maxScroll, 0f, 1f) * range : 0f;
 
         ElementBuilder Part(string name, float at, float length) => _paper.Box($"{_id}_{(vertical ? 'v' : 'h')}{name}")
             .PositionType(PositionType.SelfDirected)
-            .Position(vertical ? _width - _scrollbarSize : at, vertical ? at : _height - _scrollbarSize)
-            .Width(vertical ? _scrollbarSize : length).Height(vertical ? length : _scrollbarSize)
-            .Rounded(_scrollbarSize * 0.5f)
+            .Position(vertical ? _width - BarSize : at, vertical ? at : _height - BarSize)
+            .Width(vertical ? BarSize : length).Height(vertical ? length : BarSize)
             // Scrolling leaves the focus where it is, such as on a table that handles the arrow keys.
             .IsNotFocusable()
             // Using the bar is not a click on whatever holds the scroll view.
@@ -433,6 +439,7 @@ public sealed class ScrollViewBuilder
         }
 
         ElementBuilder track = Part("track", 0f, trackLength)
+            .Rounded(BarSize * 0.5f)
             .BackgroundColor(_forceScrollbar ? WithScaledAlpha(ScrollThumbColor(), vis * 0.2f) : ScrollTrackColor());
         if (maxScroll <= 0f)
         {
@@ -482,9 +489,19 @@ public sealed class ScrollViewBuilder
         });
 
         ElementBuilder thumb = Part("thumb", ThumbAt(shown), thumbLength)
-            .BackgroundColor(WithScaledAlpha(held ? ScrollThumbHoverColor() : ScrollThumbColor(), vis))
-            .Hovered.BackgroundColor(WithScaledAlpha(ScrollThumbHoverColor(), vis)).End()
             .StopDragPropagation(); // A finger on the thumb must not drag the content of a view around this one
+        using (thumb.Enter())
+        {
+            bool lit = held || _paper.IsElementHovered(_paper.CurrentParent.Data.ID);
+            _paper.Box("pill")
+                .PositionType(PositionType.SelfDirected)
+                .Position(ThumbMargin, ThumbMargin)
+                .Width((vertical ? BarSize : thumbLength) - ThumbMargin * 2f)
+                .Height((vertical ? thumbLength : BarSize) - ThumbMargin * 2f)
+                .Rounded(_scrollbarSize * 0.5f)
+                .BackgroundColor(WithScaledAlpha(lit ? ScrollThumbHoverColor() : ScrollThumbColor(), vis))
+                .IsNotInteractable();
+        }
 
         // Drag the thumb to scroll. The scroll offset is snapshotted at the press, and recomputed during the
         // drag from the pointer's distance to where it was pressed, so the thumb stays under the pointer.
