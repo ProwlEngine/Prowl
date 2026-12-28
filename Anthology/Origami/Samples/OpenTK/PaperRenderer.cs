@@ -1,6 +1,7 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Runtime.InteropServices;
 
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
@@ -376,7 +377,7 @@ internal class PaperRenderer : ICanvasRenderer
     /// restoring the default framebuffer/viewport so the caller can draw the masking shape that
     /// samples the blurred texture (bound on texture unit 3).
     /// </summary>
-    private static void UploadStream<T>(BufferTarget target, ref int capacity, int sizeInBytes, T[] data) where T : struct
+    private static void UploadStream<T>(BufferTarget target, ref int capacity, int sizeInBytes, ReadOnlySpan<T> data) where T : struct
     {
         // Round up on growth so a steadily growing canvas does not resize every frame.
         if (sizeInBytes > capacity)
@@ -384,7 +385,7 @@ internal class PaperRenderer : ICanvasRenderer
 
         // Same call either way: it allocates on the first pass and orphans on every later one.
         GL.BufferData(target, capacity, IntPtr.Zero, BufferUsageHint.StreamDraw);
-        GL.BufferSubData(target, IntPtr.Zero, sizeInBytes, data);
+        GL.BufferSubData(target, IntPtr.Zero, sizeInBytes, ref MemoryMarshal.GetReference(data));
     }
 
     private void RenderBackdropBlur(float radius)
@@ -501,7 +502,7 @@ internal class PaperRenderer : ICanvasRenderer
 
         // Upload vertex data (20 bytes per vertex)
         GL.BindBuffer(BufferTarget.ArrayBuffer, _vertexBufferObject);
-        UploadStream(BufferTarget.ArrayBuffer, ref _vertexBufferCapacity, canvas.VertexCount * Vertex.SizeInBytes, canvas.VertexBuffer);
+        UploadStream<Vertex>(BufferTarget.ArrayBuffer, ref _vertexBufferCapacity, canvas.VertexCount * Vertex.SizeInBytes, canvas.VertexBuffer);
 
         int stride = Vertex.SizeInBytes; // 20
 
@@ -519,7 +520,7 @@ internal class PaperRenderer : ICanvasRenderer
 
         // Upload index data
         GL.BindBuffer(BufferTarget.ElementArrayBuffer, _elementBufferObject);
-        UploadStream(BufferTarget.ElementArrayBuffer, ref _indexBufferCapacity, canvas.IndexCount * sizeof(uint), canvas.IndexBuffer);
+        UploadStream<uint>(BufferTarget.ElementArrayBuffer, ref _indexBufferCapacity, canvas.IndexCount * sizeof(uint), canvas.IndexBuffer);
 
         // Active texture unit for sampling
         GL.ActiveTexture(TextureUnit.Texture0);
