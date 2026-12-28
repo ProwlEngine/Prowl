@@ -69,8 +69,8 @@ public sealed class ModelMeshTool : SceneTool
     private Undo.Held? _objectUndo;
     private bool _gizmoDragging;
     private Float3 _gizmoRaw, _gizmoApplied, _gizmoStart;
-    private Quaternion _gizmoAxes = Quaternion.Identity, _gizmoTurn = Quaternion.Identity;
-    private Float3 _gizmoScale = Float3.One;
+    private Quaternion _gizmoAxes = Quaternion.Identity, _gizmoTurn = Quaternion.Identity, _gizmoRawTurn = Quaternion.Identity;
+    private Float3 _gizmoScale = Float3.One, _gizmoRawScale = Float3.One;
     private bool _marquee;
     private Float2 _marqueeFrom;
 
@@ -2856,7 +2856,10 @@ public sealed class ModelMeshTool : SceneTool
         (Float3 centre, int count) = SelectedCentre();
         if (count == 0 || Gizmo == EditGizmo.Off)
         {
+            if (_gizmoDragging) CancelSession();
             _gizmoDragging = false;
+            _gizmoTurn = _gizmoRawTurn = Quaternion.Identity;
+            _gizmoScale = _gizmoRawScale = Float3.One;
             return;
         }
 
@@ -2870,18 +2873,20 @@ public sealed class ModelMeshTool : SceneTool
         // A turn or scale keeps the gizmo where the drag began, a move follows the points. The cursor pivot turns about the cursor
         if (Gizmo != EditGizmo.Move && SceneTools.Pivot == PivotMode.Cursor) centre = SceneTools.Cursor;
         Float3 position = Gizmo == EditGizmo.Move || !_gizmoDragging ? centre : _gizmoStart, before = position;
-        Quaternion rotation = _gizmoTurn * _gizmoAxes;
-        Float3 scale = _gizmoScale;
+        Quaternion beforeRotation = _gizmoRawTurn * _gizmoAxes, rotation = beforeRotation;
+        Float3 scale = _gizmoRawScale;
         OrigamiUI.Gizmo.TransformGizmoMode mode = Gizmo switch
         {
             EditGizmo.Rotate => OrigamiUI.Gizmo.TransformGizmoMode.Rotate,
             EditGizmo.Scale => OrigamiUI.Gizmo.TransformGizmoMode.ScaleAll,
             _ => OrigamiUI.Gizmo.TransformGizmoMode.Translate,
         };
-        bool changed = TransformHandles.TransformHandle(handles, MoveHandle, mode, ref position, ref rotation, ref scale, out bool hot);
+        bool changed = TransformHandles.TransformHandle(handles, MoveHandle, mode, ref position, ref rotation, ref scale, snapMove: false, out bool hot);
         if (hot && !_gizmoDragging)
         {
             _gizmoRaw = _gizmoApplied = Float3.Zero;
+            _gizmoTurn = _gizmoRawTurn = Quaternion.Identity;
+            _gizmoScale = _gizmoRawScale = Float3.One;
             _gizmoStart = before;
         }
         if (_gizmoDragging && !hot)
@@ -2899,26 +2904,30 @@ public sealed class ModelMeshTool : SceneTool
                 else if (Gizmo == EditGizmo.Scale) TransformAsLast(TransformKind.Scale, _gizmoScale, 0f, _gizmoAxes, falloff);
                 else TransformAsLast(TransformKind.Translate, _gizmoApplied, 0f, Quaternion.Identity, falloff);
             }
-            _gizmoTurn = Quaternion.Identity;
-            _gizmoScale = Float3.One;
+            _gizmoTurn = _gizmoRawTurn = Quaternion.Identity;
+            _gizmoScale = _gizmoRawScale = Float3.One;
         }
         _gizmoDragging = hot;
-        if (!changed || (_session ?? StartSession()) is not { } session) return;
+        bool snappingRotate = Gizmo == EditGizmo.Rotate && SceneTools.RotationSnap != handles.Ctrl;
+        bool snappingScale = Gizmo == EditGizmo.Scale && SceneTools.GridSnap != handles.Ctrl;
+        // Reconcile even on a stationary frame while the drag is owned (not merely hovered), when snapping turns on and the raw total sits on a step.
+        bool dragOwned = handles.IsHot(handles.GetControlID(MoveHandle));
+        bool snapReconcile = dragOwned && (snappingRotate && !_gizmoTurn.Equals(_gizmoRawTurn) || snappingScale && !_gizmoScale.Equals(_gizmoRawScale));
+        if ((!changed && !snapReconcile) || (_session ?? StartSession()) is not { } session) return;
 
         session.Pivot = _gizmoStart;
         Quaternion axes = _gizmoAxes;
-        // Shift slows the drag for fine changes
+        // Shift slows free drags; snapping uses the raw total so changing pace mid-drag never preserves an off-step offset.
         float pace = handles.Shift ? 0.1f : 1f;
         switch (Gizmo)
         {
             case EditGizmo.Rotate:
-                (Float3 axis, float degrees) = AxisAngle(rotation * Quaternion.Inverse(_gizmoTurn * _gizmoAxes));
-                _gizmoTurn = Quaternion.AxisAngle(axis, degrees * pace * MathF.PI / 180f) * _gizmoTurn;
+                _gizmoTurn = StepGizmoRotation(ref _gizmoRawTurn, rotation * Quaternion.Inverse(_gizmoAxes), _gizmoTurn, pace, snappingRotate);
                 Quaternion turn = _gizmoTurn;
                 PreviewSession(() => session.Rotate(turn));
                 break;
             case EditGizmo.Scale:
-                _gizmoScale *= PacedRatio(scale / _gizmoScale, pace);
+                _gizmoScale = StepGizmoScale(ref _gizmoRawScale, scale, _gizmoScale, pace, snappingScale);
                 Float3 scaled = _gizmoScale;
                 PreviewSession(() => session.Scale(scaled, axes));
                 break;
@@ -2929,6 +2938,22 @@ public sealed class ModelMeshTool : SceneTool
                 PreviewSession(() => session.Translate(total));
                 break;
         }
+    }
+
+    /// <summary>Advances the raw and applied rotation totals, snapping straight to the raw total when snapping is active.</summary>
+    internal static Quaternion StepGizmoRotation(ref Quaternion rawTurn, Quaternion nextRawTurn, Quaternion appliedTurn, float pace, bool snapping)
+    {
+        (Float3 axis, float degrees) = AxisAngle(nextRawTurn * Quaternion.Inverse(rawTurn));
+        rawTurn = nextRawTurn;
+        return snapping ? rawTurn : Quaternion.AxisAngle(axis, degrees * pace * MathF.PI / 180f) * appliedTurn;
+    }
+
+    /// <summary>Advances the raw and applied scale totals, snapping straight to the raw total when snapping is active.</summary>
+    internal static Float3 StepGizmoScale(ref Float3 rawScale, Float3 nextRawScale, Float3 appliedScale, float pace, bool snapping)
+    {
+        Float3 ratio = nextRawScale / rawScale;
+        rawScale = nextRawScale;
+        return snapping ? rawScale : appliedScale * PacedRatio(ratio, pace);
     }
 
     /// <summary>A frame's scale ratio slowed by a pace. As a power, a shrink and the growth that undoes it still cancel out.</summary>
