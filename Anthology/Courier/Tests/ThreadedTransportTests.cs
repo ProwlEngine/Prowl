@@ -38,7 +38,7 @@ public sealed class ThreadedTransportTests
         BlockingTransport inner = new();
         ThreadedTransport transport = new(inner);
         transport.Listen();
-        Assert.True(inner.Entered.Wait(TimeSpan.FromSeconds(2)));
+        Assert.True(inner.Entered.Wait(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken));
 
         Assert.Throws<TimeoutException>(() => transport.Shutdown(TimeSpan.FromMilliseconds(20)));
         Assert.Throws<TimeoutException>(() => transport.Shutdown(TimeSpan.FromMilliseconds(20)));
@@ -107,7 +107,7 @@ public sealed class ThreadedTransportTests
 
         // Hold the worker in Receive so sends queue up instead of draining.
         inner.Open.Reset();
-        Assert.True(inner.Waiting.Wait(TimeSpan.FromSeconds(2)));
+        Assert.True(inner.Waiting.Wait(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken));
         big.Send(new byte[3000], Delivery.Reliable);
         small.Send(new byte[2000], Delivery.Reliable);
         Assert.False(big.IsConnected);
@@ -134,7 +134,7 @@ public sealed class ThreadedTransportTests
         pump.Until(() => peers.All(p => p.IsConnected), what: "connect");
 
         inner.Open.Reset();
-        Assert.True(inner.Waiting.Wait(TimeSpan.FromSeconds(2)));
+        Assert.True(inner.Waiting.Wait(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken));
         // 24 queued in all, more than one connection's limit, but no more than 6 for any one of them.
         for (int i = 0; i < 6; i++)
         {

@@ -13,7 +13,9 @@ public partial class ObjectWithSerializeField
     [SerializeField]
     private int privateSerializedField = 200;
 
+#pragma warning disable CS0414 // Only here to be skipped by the serializer
     private int privateNotSerializedField = 300;
+#pragma warning restore CS0414
 
     [SerializeField]
     private string? privateSerializedString = "private";

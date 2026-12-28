@@ -225,7 +225,7 @@ public class FileFormatTests
     private class Blob
     {
         public byte[] Data = [];
-        public byte[]? Missing;
+        public byte[]? Missing = null;
         public string Name = "";
     }
 

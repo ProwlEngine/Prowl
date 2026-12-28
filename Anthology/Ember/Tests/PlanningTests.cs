@@ -18,8 +18,8 @@ public class PlanningTests : MigrationTestBase
     // recursion breaker gets wrong.
     private sealed class InertNode
     {
-        public InertNode? Next;
-        public int Value;
+        public InertNode? Next = null;
+        public int Value = 0;
     }
 
     private sealed class HookedLeaf : IReloadObserver

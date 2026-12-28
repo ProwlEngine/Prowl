@@ -30,7 +30,9 @@ public class ObjectWithMethodCondition
 
 public class ObjectWithPrivateFieldCondition
 {
+#pragma warning disable CS0414 // Read by name through SerializeIf
     private bool _isActive = false;
+#pragma warning restore CS0414
 
     [SerializeIf("_isActive")]
     public double Number;

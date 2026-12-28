@@ -69,8 +69,8 @@ public class GeometryWeightsTests
         a.SetAttribute(Skin, new GeometryData.WeightsAttributeValue([4], [1f]));
         mesh.Restore(snapshot);
 
-        Assert.True(mesh.Vertices[0].TryGetAttribute(Skin, out GeometryData.AttributeValue value));
-        var restored = (GeometryData.WeightsAttributeValue)value;
+        Assert.True(mesh.Vertices[0].TryGetAttribute(Skin, out GeometryData.AttributeValue? value));
+        var restored = (GeometryData.WeightsAttributeValue)value!;
         Assert.Equal(1f, restored[3]);
         Assert.Equal(0f, restored[4]);
         Assert.False(mesh.Vertices[1].TryGetAttribute(Skin, out _));
