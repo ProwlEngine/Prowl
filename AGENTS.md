@@ -93,7 +93,7 @@ take a screenshot. Building `Prowl.Editor` puts it beside the editor, and it sta
 
 ```
 Build/Editor/Debug/net11.0/Prowl.Cli --project <path> command
-Build/Editor/Debug/net11.0/Prowl.Cli --project <path> quit --discard
+Build/Editor/Debug/net11.0/Prowl.Cli --project <path> quit
 ```
 
 - `<path>` is a Prowl project. For a throwaway one, create a folder outside the repo with an empty `Assets` folder in it.
