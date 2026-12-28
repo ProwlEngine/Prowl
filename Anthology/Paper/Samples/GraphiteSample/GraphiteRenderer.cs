@@ -34,13 +34,13 @@ public class GraphiteRenderer : ICanvasRenderer, IDisposable
 
     public bool SupportsBackdropBlur => true;
 
-    private ShaderPass _canvasPass;
-    private GraphicsProgram _canvasProgram;
-    private ShaderPass _blurPass;
+    private ShaderPass _canvasPass = null!;
+    private GraphicsProgram _canvasProgram = null!;
+    private ShaderPass _blurPass = null!;
 
     private Float4x4 _projection;
-    private TextureGraphite _defaultTexture;
-    private Sampler _sampler;
+    private TextureGraphite _defaultTexture = null!;
+    private Sampler _sampler = null!;
 
     private int _fbWidth;
     private int _fbHeight;
@@ -175,7 +175,7 @@ public class GraphiteRenderer : ICanvasRenderer, IDisposable
 
     public void RenderCalls(Canvas canvas, IReadOnlyList<DrawCall> drawCalls)
     {
-        TextureHandle target = _graph.ImportTarget(_gl.MainSwapchain.Framebuffer, PixelFormat.D24_UNorm_S8_UInt);
+        TextureHandle target = _graph.ImportTarget(_gl.MainSwapchain!.Framebuffer, PixelFormat.D24_UNorm_S8_UInt);
         TextureHandle scene = _graph.Create("Scene", GraphTextureDesc.Sized(_fbWidth, _fbHeight, TargetFormat));
 
         scene = _scenePass.AddTo(_graph, canvas, drawCalls, scene);
@@ -209,11 +209,11 @@ public class GraphiteRenderer : ICanvasRenderer, IDisposable
         private readonly GraphiteRenderer _owner;
 
         private TextureHandle _sceneHandle;
-        private Canvas _canvas;
-        private IReadOnlyList<DrawCall> _drawCalls;
+        private Canvas _canvas = null!;
+        private IReadOnlyList<DrawCall> _drawCalls = null!;
 
-        private DeviceBuffer _activeVbo;
-        private DeviceBuffer _activeEbo;
+        private DeviceBuffer _activeVbo = null!;
+        private DeviceBuffer _activeEbo = null!;
 
         private readonly PropertySet _properties = new();
 
@@ -436,8 +436,8 @@ public class GraphiteRenderer : ICanvasRenderer, IDisposable
             {
                 _blurFB[i]?.Dispose();
                 _blurTex[i]?.Dispose();
-                _blurFB[i] = null;
-                _blurTex[i] = null;
+                _blurFB[i] = null!;
+                _blurTex[i] = null!;
             }
         }
 

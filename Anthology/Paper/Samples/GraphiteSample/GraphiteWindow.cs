@@ -16,16 +16,16 @@ namespace GraphiteSample;
 public class GraphiteWindow : IDisposable
 {
     private IWindow _window;
-    private IInputContext _input;
+    private IInputContext _input = null!;
 
     private GraphicsDeviceOptions _deviceOptions;
     private SwapchainDescription _swapchain;
     private GraphicsBackend _backend;
-    private GraphicsDevice _device;
-    private GraphiteRenderer _renderer;
-    private TextureGraphite _whiteTexture;
+    private GraphicsDevice _device = null!;
+    private GraphiteRenderer _renderer = null!;
+    private TextureGraphite _whiteTexture = null!;
 
-    private Paper _paper;
+    private Paper _paper = null!;
 
 
     private delegate void GlfwInitVulkanLoader(IntPtr vkGetInstanceProcAddr);

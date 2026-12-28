@@ -93,12 +93,14 @@ public sealed class ApiContractTests
     [InlineData("corrupt_bound_max_feedsastore.spv")]     // LocalSingleStoreElim.FeedsAStore recursion
     [InlineData("corrupt_selfref_constant.spv")]          // Folder.FloatConstKind recursion
     [InlineData("corrupt_selfref_simplification_hang.spv")] // Simplification never terminates
-    public void CorruptModulesAreRejectedCleanly(string input)
+    public async Task CorruptModulesAreRejectedCleanly(string input)
     {
         uint[] words = Words(Input(input));
-        var task = Task.Run(() => { try { SpirVOptimizer.Optimize(words); return null; } catch (Exception e) { return e; } });
-        Assert.True(task.Wait(TimeSpan.FromSeconds(30)), $"{input}: Optimize did not finish");
-        Assert.True(task.Result is null or GlslParseException, task.Result?.ToString());
+        var task = Task.Run(() => { try { SpirVOptimizer.Optimize(words); return null; } catch (Exception e) { return e; } }, TestContext.Current.CancellationToken);
+        Task first = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        Assert.True(first == task, $"{input}: Optimize did not finish");
+        Exception? error = await task;
+        Assert.True(error is null or GlslParseException, error?.ToString());
     }
 
     // ---- #35: optimizing a module with NonSemantic.Shader.DebugInfo must keep it valid ----

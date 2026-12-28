@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 
@@ -34,7 +35,7 @@ public class DoubleTwinTests
     {
         null => [],
         Quaternion q => [q.X, q.Y, q.Z, q.W],
-        IConvertible number => [Convert.ToDouble(number)],
+        IConvertible number => [Convert.ToDouble(number, CultureInfo.InvariantCulture)],
         _ => [.. ((Array)value.GetType().GetMethod("ToArray", Type.EmptyTypes)!.Invoke(value, null)!).Cast<object>().Select(Convert.ToDouble)],
     };
 

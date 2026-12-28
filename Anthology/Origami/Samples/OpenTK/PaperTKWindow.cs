@@ -49,11 +49,10 @@ public class PaperTKWindow : GameWindow
         _editor.SetPlaygroundCategory(_initialCat);
     }
 
-    [Obsolete]
     private static MouseCursor MapCursor(PaperCursor c) => c switch
     {
         PaperCursor.Pointer => MouseCursor.PointingHand,
-        PaperCursor.Grab or PaperCursor.Grabbing => MouseCursor.Hand,
+        PaperCursor.Grab or PaperCursor.Grabbing => MouseCursor.PointingHand,
         PaperCursor.Text => MouseCursor.IBeam,
         PaperCursor.Crosshair => MouseCursor.Crosshair,
         PaperCursor.ResizeHorizontal => MouseCursor.ResizeEW,

@@ -35,9 +35,9 @@ public class StyleValueTests
         Assert.Equal(4.5f, style.GetBorderWidth(), 3);
         Assert.Equal(Color.Red, style.GetBackgroundColor());
         Assert.Equal(new Float4(1, 2, 3, 4), style.GetRounded());
-        Assert.Equal(7, (int)style.GetValue(GuiProp.TabSize));
-        Assert.Equal(11f, (float)style.GetValue(GuiProp.TranslateX), 3);
-        Assert.Equal(22f, (float)style.GetValue(GuiProp.TranslateY), 3);
+        Assert.Equal(7, (int)style.GetValue(GuiProp.TabSize)!);
+        Assert.Equal(11f, (float)style.GetValue(GuiProp.TranslateX)!, 3);
+        Assert.Equal(22f, (float)style.GetValue(GuiProp.TranslateY)!, 3);
     }
 
     /// <summary>Anything the template did not declare is left alone on the element.</summary>

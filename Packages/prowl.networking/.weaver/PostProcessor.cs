@@ -41,7 +41,7 @@ namespace Prowl.Networking.Codegen
                 name.EndsWith(".Analyzer", StringComparison.Ordinal))
                 return false;
 
-            if (name.StartsWith("Prowl.") && !name.StartsWith("Prowl.Networking"))
+            if (name.StartsWith("Prowl.", StringComparison.Ordinal) && !name.StartsWith("Prowl.Networking", StringComparison.Ordinal))
                 return false;
 
             return !name.Contains("Editor");
