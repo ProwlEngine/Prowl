@@ -158,7 +158,8 @@ public static class TransformHandles
 
         // IsOver is fresh from the Update above. Guarded on Blocked because TransformGizmo only clears
         // its hover inside the un-blocked branch, so a blocked frame leaves IsOver latched.
-        ctx.AddControl(control, g.IsOver && !ctx.Blocked ? 0f : float.MaxValue, ctx.DepthOf(position));
+        // Depth 0: handles render over scene geometry, so they win overlaps instead of competing on centre depth.
+        ctx.AddControl(control, g.IsOver && !ctx.Blocked ? 0f : float.MaxValue, 0f);
         ctx.TryEndDrag(control);
 
         hot = ctx.IsActive(control);

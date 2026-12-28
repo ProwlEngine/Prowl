@@ -38,11 +38,13 @@ public sealed class TransformHandlesSnapTests : IDisposable
     private Quaternion _rotation = Quaternion.Identity;
     private Float3 _scale = Float3.One;
 
-    private sealed class MouseAndKeys : NullInputHandler, IInputHandler
+    internal sealed class MouseAndKeys : NullInputHandler, IInputHandler
     {
         public bool Down, Held, Up, Ctrl;
+        public KeyCode? KeyDown;
 
         bool IInputHandler.GetKey(KeyCode key) => Ctrl && key == KeyCode.ControlLeft;
+        bool IInputHandler.GetKeyDown(KeyCode key) => KeyDown == key;
         bool IInputHandler.GetMouseButton(int button) => button == 0 && Held;
         bool IInputHandler.GetMouseButtonDown(int button) => button == 0 && Down;
         bool IInputHandler.GetMouseButtonUp(int button) => button == 0 && Up;
