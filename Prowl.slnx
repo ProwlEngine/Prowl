@@ -27,6 +27,8 @@
     <Project Path="Packages/prowl.terrain/.build/Prowl.Terrain.csproj" />
     <Project Path="Packages/prowl.particles/.build/Prowl.Particles.Editor.csproj" />
     <Project Path="Packages/prowl.particles/.build/Prowl.Particles.csproj" />
+    <Project Path="Packages/prowl.video/.build/Prowl.Video.Editor.csproj" />
+    <Project Path="Packages/prowl.video/.build/Prowl.Video.csproj" />
     <Project Path="Packages/prowl.xr/.build/Prowl.XR.Editor.csproj" />
     <Project Path="Packages/prowl.xr/.build/Prowl.XR.InputEditorBridge.csproj" />
     <Project Path="Packages/prowl.xr/.build/Prowl.XR.csproj" />

@@ -9,6 +9,7 @@
     <_ProwlSource Include="prowl.particles" ShimProject="prowl.particles/.build/Prowl.Particles.csproj" />
     <_ProwlSource Include="prowl.xr" ShimProject="prowl.xr/.build/Prowl.XR.csproj" />
     <_ProwlSource Include="prowl.audio" ShimProject="prowl.audio/.build/Prowl.Audio.csproj" />
+    <_ProwlSource Include="prowl.video" ShimProject="prowl.video/.build/Prowl.Video.csproj" />
     <_ProwlSource Include="prowl.ui" ShimProject="prowl.ui/.build/Prowl.UI.csproj" />
     <_ProwlSource Include="prowl.animation" ShimProject="Animation/prowl.animation/.build/Prowl.Animation.csproj" />
   </ItemGroup>

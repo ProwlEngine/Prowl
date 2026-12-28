@@ -32,6 +32,10 @@
     <ProjectReference Include="..\Packages\prowl.networking\.build\Prowl.Networking.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Video\*.webm" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <Import Project="..\Packages\Prowl.Packages.targets" />
 
 </Project>

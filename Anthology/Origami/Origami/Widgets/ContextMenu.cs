@@ -696,10 +696,10 @@ public static class ContextMenu
                     .Enter())
                     paper.Draw((canvas, rect) => DrawChevron(canvas, rect, txt));
 
-                // Accumulate a hover time. The submenu can only open after the threshold has been reached.
+                // Accumulate a hover time. The submenu can only open after the threshold has been reached, which can be 0.
                 float hoverTime = hovered ? paper.GetElementStorage(paper.CurrentParent, "hover_time", 0f) + paper.DeltaTime : 0f;
                 paper.SetElementStorage(paper.CurrentParent, "hover_time", hoverTime);
-                if (hoverTime >= SystemInformation.MenuShowDelay)
+                if (hovered && hoverTime >= SystemInformation.MenuShowDelay)
                     submenuIsOpen = true;
 
                 if (submenuIsOpen && Sub != null)

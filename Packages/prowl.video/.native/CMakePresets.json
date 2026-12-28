@@ -1,0 +1,255 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "installDir": "${sourceDir}/../Plugins/runtimes/${presetName}/native",
+      "toolchainFile": "${sourceDir}/platforms/${presetName}.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "win-x64",
+      "displayName": "Windows, 64 bit",
+      "inherits": "base",
+      "architecture": "x64",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "win-x86",
+      "displayName": "Windows, 32 bit",
+      "inherits": "base",
+      "architecture": "Win32",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "linux-x64",
+      "displayName": "Linux, 64 bit Intel and AMD",
+      "inherits": "base",
+      "generator": "Ninja",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
+    },
+    {
+      "name": "linux-arm64",
+      "displayName": "Linux, 64 bit ARM",
+      "inherits": "base",
+      "generator": "Ninja",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
+    },
+    {
+      "name": "linux-arm",
+      "displayName": "Linux, 32 bit ARM",
+      "inherits": "base",
+      "generator": "Ninja",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
+    },
+    {
+      "name": "osx-x64",
+      "displayName": "macOS, Intel",
+      "inherits": "base",
+      "generator": "Ninja",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
+    },
+    {
+      "name": "osx-arm64",
+      "displayName": "macOS, Apple silicon",
+      "inherits": "base",
+      "generator": "Ninja",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "win-x64",
+      "configurePreset": "win-x64",
+      "configuration": "Release",
+      "targets": [
+        "install"
+      ]
+    },
+    {
+      "name": "win-x86",
+      "configurePreset": "win-x86",
+      "configuration": "Release",
+      "targets": [
+        "install"
+      ]
+    },
+    {
+      "name": "linux-x64",
+      "configurePreset": "linux-x64",
+      "configuration": "Release",
+      "targets": [
+        "install"
+      ]
+    },
+    {
+      "name": "linux-arm64",
+      "configurePreset": "linux-arm64",
+      "configuration": "Release",
+      "targets": [
+        "install"
+      ]
+    },
+    {
+      "name": "linux-arm",
+      "configurePreset": "linux-arm",
+      "configuration": "Release",
+      "targets": [
+        "install"
+      ]
+    },
+    {
+      "name": "osx-x64",
+      "configurePreset": "osx-x64",
+      "configuration": "Release",
+      "targets": [
+        "install"
+      ]
+    },
+    {
+      "name": "osx-arm64",
+      "configurePreset": "osx-arm64",
+      "configuration": "Release",
+      "targets": [
+        "install"
+      ]
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "win-x64",
+      "displayName": "Windows, 64 bit",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "win-x64"
+        },
+        {
+          "type": "build",
+          "name": "win-x64"
+        }
+      ]
+    },
+    {
+      "name": "win-x86",
+      "displayName": "Windows, 32 bit",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "win-x86"
+        },
+        {
+          "type": "build",
+          "name": "win-x86"
+        }
+      ]
+    },
+    {
+      "name": "linux-x64",
+      "displayName": "Linux, 64 bit Intel and AMD",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "linux-x64"
+        },
+        {
+          "type": "build",
+          "name": "linux-x64"
+        }
+      ]
+    },
+    {
+      "name": "linux-arm64",
+      "displayName": "Linux, 64 bit ARM",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "linux-arm64"
+        },
+        {
+          "type": "build",
+          "name": "linux-arm64"
+        }
+      ]
+    },
+    {
+      "name": "linux-arm",
+      "displayName": "Linux, 32 bit ARM",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "linux-arm"
+        },
+        {
+          "type": "build",
+          "name": "linux-arm"
+        }
+      ]
+    },
+    {
+      "name": "osx-x64",
+      "displayName": "macOS, Intel",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "osx-x64"
+        },
+        {
+          "type": "build",
+          "name": "osx-x64"
+        }
+      ]
+    },
+    {
+      "name": "osx-arm64",
+      "displayName": "macOS, Apple silicon",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "osx-arm64"
+        },
+        {
+          "type": "build",
+          "name": "osx-arm64"
+        }
+      ]
+    }
+  ]
+}

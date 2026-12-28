@@ -1,0 +1,139 @@
+# Builds the prowlvideo natives in Packages/prowl.video and commits them to the branch it ran on.
+# To update a library, change its commit below on a branch and push it.
+
+name: Build prowlvideo
+
+"on":
+  workflow_dispatch:
+  push:
+    branches-ignore: [ main ]
+    paths: [ .github/workflows/prowlvideo.yml, Packages/prowl.video/.native/** ]
+
+env:
+  LIBVPX_COMMIT: 58d53b38c782b67b774b31a4701cfb0890aa6c40 # after 1.17.0
+  LIBWEBM_COMMIT: 3def93969e733172978969357049a56e9100667c # after 1.0.0.32, which cannot read alpha
+  OPUS_COMMIT: ddbe48383984d56acd9e1ab6a090c54ca6b735a6 # 1.5.2
+  MINIVORBIS_COMMIT: 4e40a167726effb0ae9d3065452a9ee2bb80a84f
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64, os: windows-2022 }
+          - { rid: win-x86, os: windows-2022 }
+          # Zig targets an old glibc whatever the runner has.
+          - { rid: linux-x64, os: ubuntu-latest, zig: x86_64-linux-gnu.2.17 }
+          - { rid: linux-arm64, os: ubuntu-latest, zig: aarch64-linux-gnu.2.17 }
+          - { rid: linux-arm, os: ubuntu-latest, zig: arm-linux-gnueabihf.2.17 }
+          # An Intel Mac builds both. GitHub is short of the Apple silicon ones that macos-latest uses.
+          - { rid: osx-x64, os: macos-26-intel }
+          - { rid: osx-arm64, os: macos-26-intel }
+
+    steps:
+      - name: Keep line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - name: Get the libraries
+        run: |
+          get() {
+            git init -q "deps/$1"
+            git -C "deps/$1" fetch -q --depth 1 "$2" "$3"
+            git -C "deps/$1" checkout -q FETCH_HEAD
+          }
+          get libvpx https://github.com/webmproject/libvpx "$LIBVPX_COMMIT"
+          get libwebm https://github.com/webmproject/libwebm "$LIBWEBM_COMMIT"
+          get opus https://github.com/xiph/opus "$OPUS_COMMIT"
+          get minivorbis https://github.com/edubart/minivorbis "$MINIVORBIS_COMMIT"
+
+      - name: Set up Zig
+        if: matrix.zig
+        run: |
+          sudo apt-get update -q && sudo apt-get install -qy nasm ninja-build
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install ziglang==0.13.0
+          for tool in cc c++; do
+            printf '#!/bin/sh\nexec "%s" -m ziglang %s -target %s "$@"\n' \
+              "$RUNNER_TEMP/zig/bin/python" "$tool" '${{ matrix.zig }}' > "$RUNNER_TEMP/zig$tool"
+            chmod +x "$RUNNER_TEMP/zig$tool"
+          done
+          for tool in ar ranlib; do
+            printf '#!/bin/sh\nexec "%s" -m ziglang %s "$@"\n' "$RUNNER_TEMP/zig/bin/python" "$tool" > "$RUNNER_TEMP/zig$tool"
+            chmod +x "$RUNNER_TEMP/zig$tool"
+          done
+          {
+            echo "CC=$RUNNER_TEMP/zigcc"
+            echo "CXX=$RUNNER_TEMP/zigc++"
+            echo "LD=$RUNNER_TEMP/zigcc"
+            echo "AR=$RUNNER_TEMP/zigar"
+          } >> "$GITHUB_ENV"
+
+      - name: Set up macOS
+        if: runner.os == 'macOS'
+        run: brew install nasm ninja
+
+      - name: Set up Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: C:\msys64\usr\bin\bash -lc "pacman -Sy --noconfirm --needed make perl diffutils mingw-w64-ucrt-x86_64-nasm"
+
+      - name: Build
+        if: runner.os != 'Windows'
+        working-directory: Packages/prowl.video/.native
+        run: |
+          export DEPS="$GITHUB_WORKSPACE/deps"
+          cmake --workflow --preset ${{ matrix.rid }}
+          cmake --install build/${{ matrix.rid }} --config Release --prefix "$GITHUB_WORKSPACE/out/${{ matrix.rid }}/native"
+
+      # Not from Git's bash, whose programs do not mix with the MSYS2 ones libvpx is configured with.
+      - name: Build on Windows
+        if: runner.os == 'Windows'
+        working-directory: Packages/prowl.video/.native
+        shell: cmd
+        run: |
+          set "DEPS=%GITHUB_WORKSPACE%\deps"
+          cmake --workflow --preset ${{ matrix.rid }} && cmake --install build/${{ matrix.rid }} --config Release --prefix "%GITHUB_WORKSPACE%\out\${{ matrix.rid }}\native"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prowlvideo-${{ matrix.rid }}
+          path: out
+          if-no-files-found: error
+
+  commit:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: prowlvideo-*
+          merge-multiple: true
+          path: Packages/prowl.video/Plugins/runtimes
+
+      - name: Commit
+        run: |
+          git add Packages/prowl.video/Plugins/runtimes
+          git diff --cached --quiet && exit 0
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+            commit -m "Build prowlvideo"
+          git pull --rebase
+          git push

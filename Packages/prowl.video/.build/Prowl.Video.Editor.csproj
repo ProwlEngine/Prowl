@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ProwlAssemblyFolder>Editor</ProwlAssemblyFolder>
+    <ProwlEditorOnly>true</ProwlEditorOnly>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="Prowl.Video.csproj" />
+    <ProjectReference Include="../../prowl.audio/.build/Prowl.Audio.csproj" />
+  </ItemGroup>
+  <Import Project="../../Prowl.Package.targets" />
+</Project>

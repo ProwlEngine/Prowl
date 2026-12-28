@@ -1,0 +1,12 @@
+{
+  "name": "prowl.video",
+  "displayName": "Video",
+  "description": "Plays WebM videos (VP9 and VP8) with their sound on any material, on libvpx.",
+  "license": "MIT",
+  "dependencies": {
+    "prowl.audio": { "source": "prowl:" }
+  },
+  "prowl": {
+    "kind": "runtime"
+  }
+}
