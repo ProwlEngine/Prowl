@@ -11,7 +11,7 @@
     "prowl.animation":        { "core": true },
     "prowl.animation.editor": { "core": true },
     "prowl.navigation":       {},
-    "prowl.collider-generation": { "newProjects": false },
+    "prowl.auto-colliders":   { "newProjects": false },
     "prowl.terrain":          { "core": true },
     "prowl.particles":        {},
     "prowl.xr":               { "newProjects": false, "detect": [

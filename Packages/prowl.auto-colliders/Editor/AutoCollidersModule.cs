@@ -5,16 +5,16 @@ using Prowl.Editor.Colliders;
 using Prowl.Runtime;
 using Prowl.Runtime.AssetImporting;
 
-[assembly: EngineModule(typeof(ColliderGenerationModule))]
+[assembly: EngineModule(typeof(AutoCollidersModule))]
 
 namespace Prowl.Editor.Colliders;
 
-internal sealed class ColliderGenerationModule : EngineModule
+internal sealed class AutoCollidersModule : EngineModule
 {
     private readonly ColliderModelImport _modelImport = new();
 
     // Also from the constructor, so a model imported before the engine starts still gets its colliders
-    public ColliderGenerationModule() => RuntimeImporters.AddModelExtension(_modelImport);
+    public AutoCollidersModule() => RuntimeImporters.AddModelExtension(_modelImport);
 
     public override void Initialize() => RuntimeImporters.AddModelExtension(_modelImport);
 

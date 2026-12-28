@@ -1,4 +1,4 @@
-# Collider Generation
+# Auto Colliders
 
 Automatically generates colliders when importing models, using one of three methods:
 - **Primitives:** adds multiple simple colliders to the prefab that approximate the shape of the mesh using boxes, spheres, capsules and cylinders. This is generally the least expensive at runtime, but it doesn't fit organic shapes very closely. The algorithm is based on [Convex Primitive Decomposition for Collision Detection](https://arxiv.org/abs/2602.07369) by Julian Knodt and Xifeng Gao (2026).

@@ -1332,7 +1332,7 @@ THE SOFTWARE.
 
 ### CoACD
 
-The convex hull decomposition in `Packages/prowl.collider-generation/Editor/CoACD` is ported from CoACD. https://github.com/SarahWeiii/CoACD
+The convex hull decomposition in `Packages/prowl.auto-colliders/Editor/CoACD` is ported from CoACD. https://github.com/SarahWeiii/CoACD
 
 ```text
 Copyright (c) 2022 Xinyue Wei, Minghua Liu
