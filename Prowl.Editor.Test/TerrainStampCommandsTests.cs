@@ -2876,7 +2876,7 @@ public class TerrainStampCommandsTests : EditorTestHarness
         static AABB BoundsOf(Component on) => Assert.NotNull(SceneToolManager.BoundsOf(on.GameObject));
     }
 
-    /// <summary>However narrow, a peak is within the bounds, which stand with the terrain even before it next updates.</summary>
+    /// <summary>However narrow, a peak is within the bounds, which stand with the terrain even before it next updates, without widening a small stamp beside it.</summary>
     [Fact]
     public void BoundsOf_ReachesTheTopOfANarrowPeak()
     {
@@ -2885,6 +2885,23 @@ public class TerrainStampCommandsTests : EditorTestHarness
         AABB bounds = Assert.NotNull(TerrainStampPreview.BoundsOf(_terrain));
         Assert.Equal(20f, bounds.Min.Y, 0.01f);
         Assert.Equal(70f, bounds.Max.Y, 0.01f);
+
+        TerrainHeightStamp nearby = AddPlateau("Nearby", new Float3(112f, 20f, 12f), 0f);
+        nearby.Size = new Float2(10f, 10f);
+        AABB tight = Assert.NotNull(TerrainStampPreview.BoundsOf(_terrain, nearby));
+        Assert.Equal(20f, tight.Min.Y, 0.01f);
+        Assert.Equal(20f, tight.Max.Y, 0.01f);
+
+        nearby.Transform.Position = new Float3(134f, 20f, 34f);
+        AABB overPeak = Assert.NotNull(TerrainStampPreview.BoundsOf(_terrain, nearby));
+        Assert.Equal(70f, overPeak.Max.Y, 0.01f);
+
+        // Above the exact-sample limit, the whole terrain falls back to quarter-page bounds and still reaches the spike
+        _data.ResizeHeightmap(257);
+        _data.Edit(Prowl.Graphite.Rendering.TerrainBrush.Raise, new Float2(134f, 34f), 0.5f, 50f, 0f);
+        AABB large = Assert.NotNull(TerrainStampPreview.BoundsOf(_terrain));
+        Assert.Equal(20f, large.Min.Y, 0.01f);
+        Assert.Equal(70f, large.Max.Y, 0.01f);
     }
 
     /// <summary>The stack's picked stamp shows on the ground while the terrain itself is selected.</summary>

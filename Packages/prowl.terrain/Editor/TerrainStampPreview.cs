@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -505,16 +506,46 @@ internal sealed class TerrainStampPreview
         return new AABB(center - extent, center + extent);
     }
 
-    // As tall as the ground under a box seen from above, or as the box where there is none. Goes by the bounds kept for each
-    // quarter of a page, so it can take in ground just past the box but never misses a peak in it.
+    // As tall as the ground under a box seen from above, or as the box where there is none. Reads the finest samples for
+    // small boxes so nearby hills do not widen framing, and falls back to quarter-page bounds for large ones.
     private static AABB OverGround(TerrainComponent? terrain, Float3 min, Float3 max)
     {
+        const int ExactSampleLimit = 16384;
         if (terrain.IsNotValid() || terrain.EffectiveTerrain is not { } ground)
             return new AABB(min, max);
         Float3 from = terrain.WorldToTerrain(min), to = terrain.WorldToTerrain(max);
         float side = terrain.TerrainSize;
         if (to.X < 0f || to.Z < 0f || from.X > side || from.Z > side)
             return new AABB(min, max);
+
+        double spacing = ground.Header.Spacing;
+        int i0 = Math.Clamp((int)Math.Floor(from.X / spacing), 0, ground.Header.QuadsX);
+        int i1 = Math.Clamp((int)Math.Ceiling(to.X / spacing), i0, ground.Header.QuadsX);
+        int j0 = Math.Clamp((int)Math.Floor(from.Z / spacing), 0, ground.Header.QuadsZ);
+        int j1 = Math.Clamp((int)Math.Ceiling(to.Z / spacing), j0, ground.Header.QuadsZ);
+        long count = (long)(i1 - i0 + 1) * (j1 - j0 + 1);
+        if (count <= ExactSampleLimit)
+        {
+            int length = (int)count;
+            ushort[] buffer = ArrayPool<ushort>.Shared.Rent(length);
+            try
+            {
+                ground.ReadHeightRegion(i0, j0, i1, j1, buffer.AsSpan(0, length));
+                ushort minSample = ushort.MaxValue, maxSample = ushort.MinValue;
+                foreach (ushort sample in buffer.AsSpan(0, length))
+                {
+                    if (sample < minSample) minSample = sample;
+                    if (sample > maxSample) maxSample = sample;
+                }
+                double originY = terrain.Transform.Position.Y + ground.Header.Bottom;
+                double unit = ground.Header.Range / 65535.0;
+                return new AABB(min with { Y = (float)(originY + minSample * unit) }, max with { Y = (float)(originY + maxSample * unit) });
+            }
+            finally
+            {
+                ArrayPool<ushort>.Shared.Return(buffer);
+            }
+        }
 
         (int pagesX, int pagesZ) = ground.PagesAt(0);
         (int x0, int x1) = Quarters(from.X, to.X, pagesX);
