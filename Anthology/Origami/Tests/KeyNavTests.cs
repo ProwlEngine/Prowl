@@ -47,6 +47,105 @@ public class KeyNavTests
     }
 
     [Fact]
+    public void Table_PageKeysScrollItsRows()
+    {
+        using var scene = new Scene();
+        int selected = -1;
+        float outerY = 0;
+        scene.Draw = p => Origami.ScrollView(p, "around", 300, 300).Body(view =>
+        {
+            outerY = view.ScrollY;
+            var table = Origami.Table(p, "tbl", selected, i => selected = i).Bordered(false).Column("Name").Scroll(300, 200);
+            for (int i = 0; i < 100; i++) table.Row().Cell($"row {i}", Color.White);
+            table.Show();
+            p.Box("rest").Height(1000);
+        });
+        scene.Frame();
+        var second = new Float2(100, 27 + 1 * (scene.RowHeight + 1) + scene.RowHeight / 2);
+        scene.Click(second);
+        Assert.Equal(1, selected);
+
+        scene.Key(PaperKey.PageDown);
+        for (int i = 0; i < 40; i++) scene.Frame();
+        Assert.Equal(1, selected);
+        scene.Click(second);
+        Assert.True(selected > 3);
+
+        scene.Key(PaperKey.End);
+        for (int i = 0; i < 40; i++) scene.Frame();
+        Assert.Equal(99, selected);
+        Assert.Equal(0f, outerY);
+    }
+
+    [Fact]
+    public void Table_HomeReturnsToTheSelectedRowAfterPagingAway()
+    {
+        using var scene = new Scene();
+        int selected = -1;
+        scene.Draw = p =>
+        {
+            var table = Origami.Table(p, "tbl", selected, i => selected = i).Bordered(false).Column("Name").Scroll(300, 200);
+            for (int i = 0; i < 100; i++) table.Row().Cell($"row {i}", Color.White);
+            table.Show();
+        };
+        scene.Frame();
+        var first = new Float2(100, 27 + scene.RowHeight / 2);
+        scene.Click(first);
+        scene.Key(PaperKey.PageDown);
+        scene.Key(PaperKey.PageDown);
+        scene.Key(PaperKey.Home);
+        for (int i = 0; i < 10; i++) scene.Frame();
+
+        selected = -1;
+        scene.Click(first);
+        Assert.Equal(0, selected);
+    }
+
+    [Fact]
+    public void Table_KeepsTheArrowKeysAfterItsScrollbarIsClicked()
+    {
+        using var scene = new Scene();
+        int selected = -1;
+        scene.Draw = p =>
+        {
+            var table = Origami.Table(p, "tbl", selected, i => selected = i).Bordered(false).Column("Name").Scroll(300, 200);
+            for (int i = 0; i < 100; i++) table.Row().Cell($"row {i}", Color.White);
+            table.Show();
+        };
+        scene.Frame();
+        scene.Click(new Float2(100, 27 + scene.RowHeight / 2));
+        Assert.Equal(0, selected);
+
+        scene.Click(new Float2(297, 180));
+        scene.Click(new Float2(297, 32));
+        Assert.Equal(0, selected);
+        scene.Key(PaperKey.Down);
+        Assert.Equal(1, selected);
+    }
+
+    [Fact]
+    public void Table_VirtualizedShowsItsRowsRightAfterMostAreRemoved()
+    {
+        using var scene = new Scene();
+        int count = 1000;
+        var built = new List<int>();
+        int selected = -1;
+        scene.Draw = p => Origami.Table(p, "tbl", selected, i => selected = i).Bordered(false).Column("Name").Scroll(300, 200)
+            .RowCount(count).Virtualize().CellContent((row, _) => built.Add(row)).Show();
+        scene.Frame();
+        Origami.ScrollTo("tbl_sv", new Float2(0, 1e6f));
+        for (int i = 0; i < 10; i++) scene.Frame();
+        built.Clear();
+        scene.Frame();
+        Assert.Contains(999, built);
+
+        count = 5;
+        scene.Frame();
+        scene.Click(new Float2(100, 27 + scene.RowHeight / 2));
+        Assert.Equal(0, selected);
+    }
+
+    [Fact]
     public void Tabs_LeftAndRightSwitchTabsOnceTheStripIsClicked()
     {
         using var scene = new Scene();
