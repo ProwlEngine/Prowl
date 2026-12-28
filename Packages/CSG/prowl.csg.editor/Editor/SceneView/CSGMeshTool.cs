@@ -636,8 +636,8 @@ public sealed class CSGMeshTool : SceneTool
         }
 
         // Delete always belongs to the mesh tool here, so it never falls through to deleting the brush. While an action
-        // runs the keys are only taken, the action reads them itself, as the knife does Backspace
-        if (_action != Action.None)
+        // or gizmo drag runs the keys are only taken, the action reads them itself, as the knife does Backspace
+        if (_action != Action.None || _dragging)
         {
             handles.KeyDown(KeyCode.Delete);
             handles.KeyDown(KeyCode.Backspace);
@@ -668,8 +668,7 @@ public sealed class CSGMeshTool : SceneTool
         }
 
         ShapeHandles(ctx);
-        MoveSelection(ctx);
-        PickElements(ctx);
+        if (!MoveSelection(ctx)) PickElements(ctx);
     }
 
     /// <summary>
@@ -1235,7 +1234,7 @@ public sealed class CSGMeshTool : SceneTool
 
     private void PickElements(SceneToolContext ctx)
     {
-        if (_dragging || _action != Action.None) return;
+        if (_action != Action.None) return;
 
         HandleContext handles = ctx.Handles;
         Float4x4 toWorld = Target!.Transform.LocalToWorldMatrix;
@@ -2530,9 +2529,9 @@ public sealed class CSGMeshTool : SceneTool
         _actionBrush = null;
     }
 
-    private void MoveSelection(SceneToolContext ctx)
+    private bool MoveSelection(SceneToolContext ctx)
     {
-        if (_vertices.Count == 0) { _dragging = false; return; }
+        if (_vertices.Count == 0) { if (_dragging) CancelSession(); _dragging = false; return false; }
 
         HandleContext handles = ctx.Handles;
         Float4x4 toWorld = Target!.Transform.LocalToWorldMatrix;
@@ -2549,15 +2548,17 @@ public sealed class CSGMeshTool : SceneTool
             _ => Target.Transform.Rotation,
         };
         bool moved = TransformHandles.PositionHandle(handles, MoveHandle, ref centre, axes, snap: false, out bool hot);
-        if (hot && !_dragging)
+        // Only while the drag is held, so letting go commits even with the cursor still on the handle.
+        bool dragging = handles.IsHot(handles.GetControlID(MoveHandle));
+        if (dragging && !_dragging)
         {
             _dragRaw = _dragApplied = Float3.Zero;
             _gizmoStart = before;
             _dragPoints = SelectedWorld();
         }
-        if (_dragging && !hot) CommitSession("Edit CSG Brush");
+        if (_dragging && !dragging) CommitSession("Edit CSG Brush");
 
-        _dragging = hot;
+        _dragging = dragging;
 
         // Snapped over the whole drag so small per frame steps do not round away, the selection landing on the grid
         Float3 step = Float3.Zero;
@@ -2581,12 +2582,13 @@ public sealed class CSGMeshTool : SceneTool
             _dragApplied = snapped;
         }
 
-        if (hot) DrawDistance(ctx, centre, _dragApplied);
-        if (!moved || Float3.LengthSquared(step) < 1e-12f) return;
-        if ((_session ?? StartSession()) is not { } session) return;
+        if (dragging) DrawDistance(ctx, centre, _dragApplied);
+        if (!moved || Float3.LengthSquared(step) < 1e-12f) return hot;
+        if ((_session ?? StartSession()) is not { } session) return hot;
 
         Float3 total = _dragApplied;
         PreviewSession(() => session.Translate(total));
+        return hot;
     }
 
     /// <summary>Scales the selected face about its centre and rotates a selected edge about itself.</summary>
