@@ -11,6 +11,9 @@ using Prowl.Runtime;
 using Prowl.Runtime.Terrain;
 using Prowl.Vector;
 
+using TerrainPage = Prowl.Graphite.Rendering.TerrainPage;
+using TerrainPageKey = Prowl.Graphite.Rendering.TerrainPageKey;
+
 namespace Prowl.Editor.GUI.SceneView.Editors;
 
 /// <summary>
@@ -502,18 +505,36 @@ internal sealed class TerrainStampPreview
         return new AABB(center - extent, center + extent);
     }
 
-    // As tall as the ground inside a box seen from above, or as the box where there is none
+    // As tall as the ground under a box seen from above, or as the box where there is none. Goes by the bounds kept for each
+    // quarter of a page, so it can take in ground just past the box but never misses a peak in it.
     private static AABB OverGround(TerrainComponent? terrain, Float3 min, Float3 max)
     {
-        const int Cells = 16;
-        float low = float.MaxValue, high = float.MinValue;
-        for (int i = 0; i < (Cells + 1) * (Cells + 1); i++)
+        if (terrain.IsNotValid() || terrain.EffectiveTerrain is not { } ground)
+            return new AABB(min, max);
+        Float3 from = terrain.WorldToTerrain(min), to = terrain.WorldToTerrain(max);
+        float side = terrain.TerrainSize;
+        if (to.X < 0f || to.Z < 0f || from.X > side || from.Z > side)
+            return new AABB(min, max);
+
+        (int pagesX, int pagesZ) = ground.PagesAt(0);
+        (int x0, int x1) = Quarters(from.X, to.X, pagesX);
+        (int z0, int z1) = Quarters(from.Z, to.Z, pagesZ);
+        // The ground only moves to where the terrain stands as it next updates
+        double lift = terrain.Transform.Position.Y - ground.Position.Y;
+        double low = double.MaxValue, high = double.MinValue;
+        for (int z = z0; z <= z1; z++)
+            for (int x = x0; x <= x1; x++)
+                if (ground.TryGetQuarterBounds(new TerrainPageKey(0, x >> 1, z >> 1), ((z & 1) << 1) | (x & 1), out double bottom, out double top))
+                    (low, high) = (Math.Min(low, bottom + lift), Math.Max(high, top + lift));
+        return low > high ? new AABB(min, max) : new AABB(min with { Y = (float)low }, max with { Y = (float)high });
+
+        // The first and last quarter page between two places along a side, counted from the terrain's corner
+        (int First, int Last) Quarters(float start, float end, int pages)
         {
-            float x = min.X + (max.X - min.X) * (i % (Cells + 1)) / Cells, z = min.Z + (max.Z - min.Z) * (i / (Cells + 1)) / Cells;
-            if (GroundAt(terrain, x, z) is { } height)
-                (low, high) = (MathF.Min(low, height), MathF.Max(high, height));
+            double size = TerrainPage.Quads / 2 * ground.Header.Spacing;
+            int first = Math.Clamp((int)Math.Floor(start / size), 0, pages * 2 - 1);
+            return (first, Math.Clamp((int)Math.Ceiling(end / size) - 1, first, pages * 2 - 1));
         }
-        return low > high ? new AABB(min, max) : new AABB(min with { Y = low }, max with { Y = high });
     }
 
     #endregion

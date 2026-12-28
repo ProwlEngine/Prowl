@@ -318,8 +318,12 @@ public class TerrainEditor : CustomEditor
                     "This writes every stamp that is on into the terrain and removes them. The ground keeps its look. Rules such as rock on every cliff stop following it. Undo brings them back.",
                     () =>
                     {
-                        if (terrain.IsValid() && !TerrainStampCommands.BakeAll(terrain))
+                        if (terrain.IsNotValid())
+                            return;
+                        if (!TerrainStampCommands.BakeAll(terrain, out int skipped))
                             TerrainStampGUI.ReportNothingBaked();
+                        else if (skipped > 0)
+                            TerrainStampGUI.ReportPartiallyBaked(skipped);
                     })).Small().Soft().Margin(0, UnitValue.Stretch()).Disabled(terrain.ActiveStampCount == 0)
                 .Tooltip("Makes every stamp that is on a permanent part of the terrain and removes them.").Show();
         });

@@ -183,13 +183,52 @@ public class TerrainStampCommandsTests : EditorTestHarness
 
         Assert.Equal(["Kept"], Order());
 
+        // Undoing changes the data as much as baking did, so it is there to save again
+        EditorUtility.ClearAssetDirty(_data.AssetID);
         Undo.PerformUndo();
+        Assert.True(EditorUtility.IsDirty(_data));
         Assert.Equal(["Baked", "Kept"], Order());
         TerrainHeightStamp? restored = Scene.Main.FindObject<TerrainHeightStamp>(id);
         Assert.NotNull(restored);
         Assert.True(restored.Enabled);
         Assert.Equal(0f, _data.GetHeight(32, 32), 1);
         Assert.Equal(15f, GroundAt(32, 32), 1);
+    }
+
+    /// <summary>Only stamps that are on count as left behind, not those turned off themselves or by the object they are under.</summary>
+    [Fact]
+    public void BakeAll_CountsTheStampsThatStayLive()
+    {
+        AddPlateau("Hill", new Float3(32f, 0f, 32f), 10f);
+        TerrainHeightStamp blank = AddPlateau("Blank", new Float3(32f, 0f, 32f), 5f);
+        blank.Source = TerrainStampSource.Texture;
+        AddPlateau("Off", new Float3(32f, 0f, 32f), 5f).Enabled = false;
+        AddPlateau("Hidden", new Float3(32f, 0f, 32f), 5f).GameObject.Enabled = false;
+
+        Assert.True(TerrainStampCommands.BakeAll(_terrain, out int skipped));
+        Assert.Equal(1, skipped);
+        Assert.Equal(["Blank", "Off", "Hidden"], Order());
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(blank));
+        Assert.Equal(10f, _data.GetHeight(32, 32), 1);
+
+        Assert.False(TerrainStampCommands.BakeAll(_terrain, out skipped));
+        Assert.Equal(1, skipped);
+    }
+
+    [Fact]
+    public void Bake_IntoDataOfTheSceneItself_WarnsOfNothing()
+    {
+        TerrainData own = new() { Size = 64f, Height = 100f };
+        own.ResizeHeightmap(65);
+        _terrain.Data = own;
+        TerrainHeightStamp hill = AddPlateau("Hill", new Float3(32f, 0f, 32f), 10f);
+        List<string> logged = [];
+        void Capture(LogEvent e) { if (e.Severity is LogSeverity.Warning or LogSeverity.Error or LogSeverity.Exception) logged.Add(e.Message); }
+        Debug.OnLog += Capture;
+        try { Assert.True(TerrainStampCommands.Bake(_terrain, hill)); }
+        finally { Debug.OnLog -= Capture; }
+        Assert.Empty(logged);
+        Assert.Equal(10f, own.GetHeight(32, 32), 1);
     }
 
     [Fact]
@@ -933,6 +972,28 @@ public class TerrainStampCommandsTests : EditorTestHarness
             (stamp.RequiredLayerIndex, stamp.OnlyOnLayer) = (layer, filter);
             return stamp;
         }
+    }
+
+    /// <summary>A stamp on a layer past the last paints the last, so it is that one it goes by as layers are removed.</summary>
+    [Fact]
+    public void RemoveLayer_TakesAStampPastTheLastLayer_AsOnTheLast()
+    {
+        while (_data.LayerCount > 3)
+            _data.RemoveLayer(3);
+        while (_data.LayerCount < 3)
+            _data.AddLayer(new TerrainLayer());
+        TerrainSplatStamp paint = Assert.IsType<TerrainSplatStamp>(TerrainStampCommands.Add(_terrain, TerrainStampPreset.Splat, new Float3(32f, 0f, 32f)));
+        paint.LayerIndex = 5;
+        EndStep();
+
+        Assert.True(TerrainStampCommands.RemoveLayer(_terrain, 2));
+        EndStep();
+        Assert.False(paint.Enabled);
+        Undo.PerformUndo();
+        Assert.Equal((true, 5), (paint.Enabled, paint.LayerIndex));
+
+        Assert.True(TerrainStampCommands.RemoveLayer(_terrain, 1));
+        Assert.Equal((true, 1), (paint.Enabled, paint.LayerIndex));
     }
 
     [Fact]
@@ -2813,6 +2874,17 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.True(camera.Camera.FarClipPlane > Float3.Length(camera.ViewFocusPoint - camera.Position) + 1024f);
 
         static AABB BoundsOf(Component on) => Assert.NotNull(SceneToolManager.BoundsOf(on.GameObject));
+    }
+
+    /// <summary>However narrow, a peak is within the bounds, which stand with the terrain even before it next updates.</summary>
+    [Fact]
+    public void BoundsOf_ReachesTheTopOfANarrowPeak()
+    {
+        _data.Edit(Prowl.Graphite.Rendering.TerrainBrush.Raise, new Float2(34f, 34f), 1.5f, 50f, 0f);
+        _terrain.Transform.Position = new Float3(100f, 20f, 0f);
+        AABB bounds = Assert.NotNull(TerrainStampPreview.BoundsOf(_terrain));
+        Assert.Equal(20f, bounds.Min.Y, 0.01f);
+        Assert.Equal(70f, bounds.Max.Y, 0.01f);
     }
 
     /// <summary>The stack's picked stamp shows on the ground while the terrain itself is selected.</summary>

@@ -350,6 +350,60 @@ public sealed class TerrainEditTests
         AssertSamePages(derived, saved);
     }
 
+    /// <summary>Writing the heights there are, or baking over them, changes nothing, so the source still shows there afterwards.</summary>
+    [Fact]
+    public void DerivedTerrain_WrittenWithoutAChange_KeepsFollowingItsSource()
+    {
+        using TerrainData source = Load(Rolling()), derived = TerrainData.CreateDerived(source);
+        source.Edited += derived.NotifySourceEdited;
+        TerrainEdit raise = new(TerrainBrush.Raise, new Double2(60, 60), 6, 5);
+        // Leaves the bounds the derived terrain was made with behind the source's
+        source.Apply(raise);
+
+        derived.ApplyHeightRegion(40, 40, 80, 80, Lifted(derived, 40, 40, 80, 80, 0), bakeOcclusion: true);
+        Assert.All(source.PageKeys, key => Assert.Same(source.GetPage(key), derived.GetPage(key)));
+        Assert.Empty(derived.BakeRegion(40, 40, 80, 80).Areas);
+        Assert.All(source.PageKeys, key => Assert.Same(source.GetPage(key), derived.GetPage(key)));
+
+        source.Apply(raise);
+        AssertSamePages(source, derived);
+    }
+
+    /// <summary>A coarse page the derived terrain changed is behind the source's edit under it, and baking the shading there leaves its heights so.</summary>
+    [Fact]
+    public void BakeRegion_OnADerivedTerrain_LeavesCoarserHeightsAsTheyAre()
+    {
+        using TerrainData source = Load(Rolling()), derived = TerrainData.CreateDerived(source);
+        source.Edited += derived.NotifySourceEdited;
+        derived.ApplyHeightRegion(130, 130, 150, 150, Lifted(derived, 130, 130, 150, 150, 2000), bakeOcclusion: true);
+        source.Apply(new TerrainEdit(TerrainBrush.Raise, new Double2(280, 20), 6, 5));
+        Assert.Equal(Lifted(source, 274, 14, 286, 26, 0), Lifted(derived, 274, 14, 286, 26, 0));
+
+        ushort[]?[] before = [.. derived.PageKeys.Select(key => derived.GetPage(key)?.Heights)];
+        derived.BakeRegion(274, 14, 286, 26);
+        Assert.Equal(before, derived.PageKeys.Select(key => derived.GetPage(key)?.Heights));
+    }
+
+    /// <summary>The box of a source's edit is where the derived terrain stands, which can be elsewhere.</summary>
+    [Fact]
+    public void NotifySourceEdited_MovesTheBoxToWhereTheDerivedTerrainStands()
+    {
+        using TerrainData source = Load(Rolling()), derived = TerrainData.CreateDerived(source);
+        source.Position = new Double3(10, 0, 20);
+        derived.Position = new Double3(110, 5, -30);
+        List<TerrainEdited> raised = [];
+        derived.Edited += raised.Add;
+        TerrainEdited edited = source.Apply(new TerrainEdit(TerrainBrush.Raise, new Double2(70, 80), 6, 5));
+        derived.NotifySourceEdited(edited);
+        Double2 shift = new(100, -50);
+        Assert.Equal((edited.Min + shift, edited.Max + shift), (raised[0].Min, raised[0].Max));
+        Assert.Equal((edited.Heights, edited.Layers), (raised[0].Heights, raised[0].Layers));
+
+        derived.Position = source.Position;
+        derived.NotifySourceEdited(edited);
+        Assert.Same(edited, raised[1]);
+    }
+
     /// <summary>
     /// One sample no coarser level stands on still raises their bounds, and heights beside a page border shade the page
     /// next to it, both of which outlast an edit of the source elsewhere on those pages.

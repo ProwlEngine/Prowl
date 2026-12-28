@@ -273,6 +273,42 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         Assert.Equal(0f, terrain.GetHeight(39, 32), 2);
     }
 
+    /// <summary>A scale below 0 mirrors the stamp along that axis alone, whether it is a shape or a pattern across the footprint.</summary>
+    [Theory]
+    [InlineData(TerrainStampSource.Shape)]
+    [InlineData(TerrainStampSource.Noise)]
+    public void HeightStamp_NegativeScale_MirrorsIt(TerrainStampSource source)
+    {
+        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        TerrainHeightStamp stamp = AddPlateau(terrain, new Float3(32f, 0f, 32f), 16f, 20f);
+        (stamp.Source, stamp.Shape) = (source, TerrainStampShape.Slope);
+        Update(scene);
+        float[] heights = HeightsOf(terrain, data);
+        Assert.True(MathF.Abs(heights[32 * 65 + 27] - heights[32 * 65 + 37]) > 0.5f);
+
+        foreach ((bool flipX, bool flipZ) in new[] { (true, false), (false, true) })
+        {
+            stamp.Transform.LocalScale = new Float3(flipX ? -1f : 1f, 1f, flipZ ? -1f : 1f);
+            Update(scene);
+            for (int z = 24; z <= 40; z++)
+                for (int x = 24; x <= 40; x++)
+                    Assert.Equal(heights[(flipZ ? 64 - z : z) * 65 + (flipX ? 64 - x : x)], terrain.GetHeight(x, z), 0.01f);
+        }
+    }
+
+    /// <summary>A stamp that lies between the samples leaves the ground flat, and so does what is said to be beneath the next one.</summary>
+    [Fact]
+    public void TryGetHeightBeneath_OfAStampBetweenSamples_IsTheGroundAsItIsDrawn()
+    {
+        (Scene scene, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 100f, 65);
+        AddPlateau(terrain, new Float3(32.5f, 0f, 32.5f), 0.4f, 10f);
+        TerrainHeightStamp above = AddPlateau(terrain, new Float3(10f, 0f, 10f), 4f, 5f);
+        Update(scene);
+        Assert.Equal(0f, terrain.GetInterpolatedHeight(32.5f / 64f, 32.5f / 64f));
+        Assert.True(terrain.TryGetHeightBeneath(above, new Float3(32.5f, 0f, 32.5f), out float height));
+        Assert.Equal(0f, height);
+    }
+
     // Four texels, black on the left and white on the right, in each layout of texel a heightmap comes in
     [Fact]
     public void StampHeightmap_ReadsTheRedChannelOfEveryLayout()
@@ -1236,6 +1272,25 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         }
         Assert.Equal(1f, data.GetSplat(36, 30, 1), 2);
         Assert.Equal(20f, data.GetHeight(30, 30), 1);
+    }
+
+    /// <summary>Grass baked with one paint stamp still grows on what another, left live, paints, whose paint stays out of the data.</summary>
+    [Fact]
+    public void BakeStamps_PaintAndDetails_GrowOnThePaintLeftLive()
+    {
+        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        data.SetDetailDensities([new float[65 * 65]]);
+        TerrainSplatStamp live = AddSurface<TerrainSplatStamp>(terrain, new Float3(16f, 0f, 32f), 10f);
+        TerrainSplatStamp baked = AddSurface<TerrainSplatStamp>(terrain, new Float3(48f, 0f, 32f), 10f);
+        TerrainDetailStamp grass = AddSurface<TerrainDetailStamp>(terrain, new Float3(32f, 0f, 32f), 60f);
+        (live.LayerIndex, baked.LayerIndex, grass.OnlyOnLayer, grass.RequiredLayerIndex) = (2, 1, true, 2);
+        Update(scene);
+        (float, bool, string)[] stamped = ReadGround(terrain, data);
+
+        Assert.True(terrain.BakeStamps([baked, grass]));
+        Assert.Equal((1f, 0f), (data.GetDetailDensity(0, 16, 32), data.GetDetailDensity(0, 48, 32)));
+        Assert.Equal((0f, 1f), (data.GetSplat(16, 32, 2), data.GetSplat(48, 32, 1)));
+        Assert.Equal(stamped, ReadGround(terrain, data));
     }
 
     [Fact]
@@ -2262,13 +2317,17 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         (_, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 100f, 65);
         AddMesh(terrain, Mesh.CreateCube(new Float3(10f, 4f, 10f)), new Float3(32f, 20f, 32f));
         TerrainHeightStamp above = AddPlateau(terrain, new Float3(32f, 0f, 32f), 4f, 5f);
+        // Off, so the ground as it is drawn is the ground beneath it
+        above.Enabled = false;
+        terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
         Assert.Equal((22f, 22f), (Beneath(32f, 32f), Beneath(32.4f, 30.7f)));
-        Assert.Equal((11f, 5.5f), (Beneath(37.5f, 32f), Beneath(37.5f, 37.5f)));
+        Assert.Equal((11f, 11f), (Beneath(37.5f, 32f), Beneath(37.5f, 37.5f)));
         Assert.Equal((0f, 0f), (Beneath(38.2f, 32.5f), Beneath(3.5f, 60f)));
 
         float Beneath(float x, float z)
         {
             Assert.True(terrain.TryGetHeightBeneath(above, new Float3(x, 0f, z), out float height));
+            Assert.Equal(terrain.GetInterpolatedHeight(x / 64f, z / 64f), height, 0.001f);
             return MathF.Round(height, 2);
         }
     }

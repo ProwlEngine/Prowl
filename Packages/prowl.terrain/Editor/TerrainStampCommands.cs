@@ -520,13 +520,14 @@ internal static class TerrainStampCommands
     {
         if (terrain.Data is not { } data || data.IsNotValid() || data.LayerCount < 2 || (uint)layer >= (uint)data.LayerCount)
             return false;
+        int layerCount = data.LayerCount;
         Remove(terrain, data, "Remove Layer", () => data.RemoveLayer(layer), stamp =>
         {
-            if (stamp is TerrainSplatStamp splat && Follow(ref splat.LayerIndex, layer))
+            if (stamp is TerrainSplatStamp splat && Follow(ref splat.LayerIndex, layer, layerCount))
                 splat.Enabled = false;
-            else if (stamp is TerrainSplineStamp path && Follow(ref path.LayerIndex, layer))
+            else if (stamp is TerrainSplineStamp path && Follow(ref path.LayerIndex, layer, layerCount))
                 path.PaintLayer = false;
-            else if (stamp is TerrainDetailStamp detail && Follow(ref detail.RequiredLayerIndex, layer) && detail.OnlyOnLayer)
+            else if (stamp is TerrainDetailStamp detail && Follow(ref detail.RequiredLayerIndex, layer, layerCount) && detail.OnlyOnLayer)
                 detail.Enabled = false;
         });
         return true;
@@ -537,20 +538,25 @@ internal static class TerrainStampCommands
     {
         if (terrain.Data is not { } data || data.IsNotValid() || (uint)prototype >= (uint)data.DetailPrototypes.Count)
             return false;
+        int detailCount = data.DetailPrototypes.Count;
         Remove(terrain, data, "Remove Detail", () => data.RemoveDetailPrototype(prototype), stamp =>
         {
-            if (stamp is TerrainDetailStamp detail && Follow(ref detail.PrototypeIndex, prototype) && detail.Mode != TerrainDetailStampMode.ClearAll)
+            if (stamp is TerrainDetailStamp detail && Follow(ref detail.PrototypeIndex, prototype, detailCount) && detail.Mode != TerrainDetailStampMode.ClearAll)
                 detail.Enabled = false;
         });
         return true;
     }
 
-    // Moves a stamp's index down with those past the one removed, true where it is the one removed
-    private static bool Follow(ref int index, int removed)
+    // Moves a stamp's index down with those past the one removed, true where it is the one removed. One out of range goes by
+    // the nearest of the count there are, as the stamp does.
+    private static bool Follow(ref int index, int removed, int count)
     {
-        if (index <= removed)
-            return index == removed;
-        index--;
+        if (count <= 0)
+            return false;
+        int clamped = Math.Clamp(index, 0, count - 1);
+        if (clamped <= removed)
+            return clamped == removed;
+        index = clamped - 1;
         return false;
     }
 
@@ -654,27 +660,36 @@ internal static class TerrainStampCommands
 
     /// <summary>Writes one stamp into the terrain's data and removes it, false when it changes nothing.</summary>
     public static bool Bake(TerrainComponent terrain, TerrainStampBase stamp) =>
-        Bake(terrain, [stamp], "Bake Stamp");
+        Bake(terrain, [stamp], "Bake Stamp", out _);
 
     /// <summary>Writes every stamp turned on into the terrain's data and removes those, false when they change nothing.</summary>
-    public static bool BakeAll(TerrainComponent terrain)
+    public static bool BakeAll(TerrainComponent terrain) => BakeAll(terrain, out _);
+
+    /// <summary>As <see cref="BakeAll(TerrainComponent)"/>, counting the stamps turned on that change nothing and so stay as they are.</summary>
+    public static bool BakeAll(TerrainComponent terrain, out int skipped)
     {
         List<TerrainStampBase> stamps = [];
         terrain.GetStamps(stamps);
-        return Bake(terrain, stamps, "Bake Stamps");
+        return Bake(terrain, stamps, "Bake Stamps", out skipped);
     }
 
-    private static bool Bake(TerrainComponent terrain, List<TerrainStampBase> stamps, string name)
+    private static bool Bake(TerrainComponent terrain, List<TerrainStampBase> stamps, string name, out int skipped)
     {
+        skipped = 0;
         TerrainData? data = terrain.Data;
         if (data.IsNotValid())
             return false;
-        stamps.RemoveAll(stamp => !stamp.Enabled);
+        stamps.RemoveAll(stamp => !stamp.EnabledInHierarchy);
+        int requested = stamps.Count;
         TerrainSnapshot before = data.Capture();
         if (!terrain.BakeStamps(stamps))
+        {
+            skipped = requested;
             return false;
+        }
         TerrainSnapshot after = data.Capture();
         stamps.RemoveAll(stamp => stamp.Enabled);
+        skipped = requested - stamps.Count;
         Guid[] baked = [.. stamps.Select(stamp => stamp.Identifier)];
         foreach (TerrainStampBase stamp in stamps)
             PrefabUtility.NotifyEdited(stamp);

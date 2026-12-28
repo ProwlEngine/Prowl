@@ -69,6 +69,8 @@ internal readonly record struct StampFootprint
     public required bool Everywhere { get; init; }
     public required TerrainStampFalloff FalloffShape { get; init; }
     public required Float2 Center { get; init; }
+
+    /// <summary>Half the footprint's width and depth in metres, below 0 along a side the stamp is mirrored on.</summary>
     public required Float2 HalfSize { get; init; }
     public required float CosYaw { get; init; }
     public required float SinYaw { get; init; }

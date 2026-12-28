@@ -65,10 +65,10 @@ public sealed partial class TerrainData : IDisposable
     }
 
     /// <summary>
-    /// Follows an edit of the terrain this one is derived from, raising <see cref="Edited"/> for it. A page changed here
-    /// takes the source's splat weights, holes and details at every sample not changed here, and its heights where only
-    /// its surface was. Over the edit's box, write again whatever this terrain makes of its source:
-    /// heights with <see cref="ApplyHeightRegion"/>, the rest with <see cref="ApplySurfaceRegion"/>.
+    /// Follows an edit of the terrain this one is derived from, raising <see cref="Edited"/> for it, its box moved to where
+    /// this one stands. A page changed here takes the source's splat weights, holes and details at every sample not changed
+    /// here, and its heights where only its surface was. Over the edit's box, write again whatever this terrain makes of its
+    /// source: heights with <see cref="ApplyHeightRegion"/>, the rest with <see cref="ApplySurfaceRegion"/>.
     /// </summary>
     public void NotifySourceEdited(TerrainEdited edited)
     {
@@ -77,7 +77,8 @@ public sealed partial class TerrainData : IDisposable
         lock (_editLock)
             foreach (TerrainPageKey key in edited.Pages)
                 Follow(key);
-        Edited?.Invoke(edited);
+        Double2 shift = Position.XZ - _source.Position.XZ;
+        Edited?.Invoke(shift == Double2.Zero ? edited : edited with { Min = edited.Min + shift, Max = edited.Max + shift });
     }
 
     // Catches a page changed here up with the source's. A page's arrays never change once it is in place, so both

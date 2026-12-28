@@ -53,13 +53,14 @@ public abstract class TerrainAreaStamp : TerrainStampBase
 
         Float3 center = Transform.Position - grid.Origin;
         Float2 half = EffectiveSize * 0.5f;
+        Float3 scale = Transform.LossyScale;
         (float sin, float cos) = MathF.SinCos(YawRadians);
         return new StampFootprint
         {
             Everywhere = CoversWholeTerrain,
             FalloffShape = FalloffShape,
             Center = new Float2(center.X, center.Z),
-            HalfSize = half,
+            HalfSize = new Float2(Size.X * scale.X < 0f ? -half.X : half.X, Size.Y * scale.Z < 0f ? -half.Y : half.Y),
             CosYaw = cos,
             SinYaw = sin,
             Falloff = Math.Clamp(Falloff, 0f, 1f),

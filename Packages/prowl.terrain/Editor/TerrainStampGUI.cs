@@ -137,6 +137,10 @@ internal static class TerrainStampGUI
     public static void ReportNothingBaked() =>
         Origami.Message("Nothing to Bake", "No stamp that is on changes the terrain. An amber dot in the stack marks the ones that can't, and says why.");
 
+    /// <summary>Says that a bake of every stamp left some of those turned on where they are.</summary>
+    public static void ReportPartiallyBaked(int skipped) =>
+        Origami.Message("Some Stamps Left Live", $"{skipped} enabled {(skipped == 1 ? "stamp" : "stamps")} could not be baked and stayed in the stack. An amber dot marks each one and says why.");
+
     /// <summary>Draws every control of a stamp, whichever kind it is, under the reason it has no effect where one is given.</summary>
     public static void DrawControls(Paper paper, string id, TerrainStampBase stamp, string? noEffect)
     {
