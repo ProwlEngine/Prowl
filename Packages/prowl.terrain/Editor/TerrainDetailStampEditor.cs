@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using Prowl.Editor.GUI;
-using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.Runtime.Terrain;
 
@@ -16,14 +15,13 @@ internal static class TerrainDetailStampEditor
     {
         StampRows rows = new(paper, id, stamp, stamp);
         EditorGUI.SectionHeader(paper, $"{id}_detailh", "Detail", first: true);
-        EditorGUI.Row(paper, $"{id}_mode", "", () =>
-            Origami.ButtonGroup(paper, $"{id}_mode_v", (int)stamp.Mode, v => TerrainStampCommands.Edit(stamp, "Mode", () => stamp.Mode = (TerrainDetailStampMode)v))
-                .Segmented().FullWidth()
-                .Item("Add", tooltip: "Grows more of the detail.")
-                .Item("Subtract", tooltip: "Thins the detail out.")
-                .Item("Set", tooltip: "Brings the detail to the stamp's own density.")
-                .Item("Clear", tooltip: "Clears every kind of detail away.")
-                .Show());
+        rows.Choice("Mode", nameof(stamp.Mode), labeled: false, (int)stamp.Mode, v => stamp.Mode = (TerrainDetailStampMode)v,
+        [
+            ("Add", "Grows more of the detail."),
+            ("Subtract", "Thins the detail out."),
+            ("Set", "Brings the detail to the stamp's own density."),
+            ("Clear", "Clears every kind of detail away."),
+        ]);
         if (stamp.Mode != TerrainDetailStampMode.ClearAll)
         {
             TerrainStampGUI.DrawDetailPrototypePicker(paper, $"{id}_proto", stamp);

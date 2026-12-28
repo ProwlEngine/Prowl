@@ -3,14 +3,12 @@
 
 using System;
 
-
 namespace Prowl.Runtime.Terrain;
 
 /// <summary>A <see cref="TerrainHoleStamp"/> at one moment.</summary>
 internal readonly record struct HoleEval(StampCoverage Coverage, bool Cut, float EdgeCutoff) : ISurfaceEval, IStampEval<HoleEval>
 {
     public StampFootprint Footprint => Coverage.Footprint;
-    public CellRect Bounds => Coverage.Footprint.Bounds;
     public HoleEval Over(StampFootprint footprint) => this with { Coverage = Coverage with { Footprint = footprint } };
 }
 
@@ -37,7 +35,7 @@ public class TerrainHoleStamp : TerrainSurfaceStamp
         for (int i = 0; i < 16; i++)
         {
             float middle = (inside + outside) * 0.5f;
-            if (StampFootprint.ComputeFade(middle, Math.Clamp(Falloff, 0f, 1f), Math.Clamp(FalloffCurve, 0.25f, 4f)) >= Math.Clamp(EdgeCutoff, 0f, 1f))
+            if (StampFootprint.ComputeFade(middle, Math.Clamp(Falloff, 0f, 1f), ClampedFalloffCurve) >= Math.Clamp(EdgeCutoff, 0f, 1f))
                 inside = middle;
             else
                 outside = middle;

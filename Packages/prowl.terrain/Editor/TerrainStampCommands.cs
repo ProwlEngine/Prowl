@@ -27,8 +27,7 @@ namespace Prowl.Editor.Inspector;
 internal sealed record TerrainStampPreset(string Name, string Tooltip, IOrigamiIcon Icon, Func<GameObject, TerrainComponent?, TerrainStampBase> Create)
 {
     /// <summary>What a heightmap dropped on the terrain becomes.</summary>
-    public static readonly TerrainStampPreset Texture = Shape("Texture", "Shapes the ground from a grayscale image.",
-        TerrainStampSource.Texture, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, 30f, 64f);
+    public static readonly TerrainStampPreset Texture = Pattern("Texture", "Shapes the ground from a grayscale image.", EditorIcons.Image_I, TerrainStampSource.Texture, 30f, 64f);
 
     /// <summary>What a mesh dropped on the terrain becomes.</summary>
     public static readonly TerrainStampPreset Mesh = new("Mesh", "Projects a 3D mesh's shape onto the terrain.", EditorIcons.Cube_I, (go, _) => go.AddComponent<TerrainMeshStamp>());
@@ -99,14 +98,22 @@ internal sealed record TerrainStampPreset(string Name, string Tooltip, IOrigamiI
         return stamp;
     });
 
-    /// <summary>Every height preset, in the order they are offered.</summary>
+    /// <summary>Every preset of a built-in height shape, in the order they are offered.</summary>
+    public static readonly TerrainStampPreset[] Shapes =
+    [
+        Shape("Plateau", "Levels the ground into a flat platform.", TerrainStampShape.Plateau, TerrainStampBlendMode.Set, TerrainStampFalloff.Box, 10f, 48f),
+        Shape("Dome", "Raises a smooth, rounded hill.", TerrainStampShape.Dome, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, 20f, 64f),
+        Shape("Peak", "Raises a pointed mountain.", TerrainStampShape.Cone, TerrainStampBlendMode.Max, TerrainStampFalloff.Circular, 35f, 64f),
+        Shape("Crater", "Sinks a bowl with a raised rim.", TerrainStampShape.Crater, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, 15f, 64f),
+        Shape("Pyramid", "Raises a four-sided peak.", TerrainStampShape.Pyramid, TerrainStampBlendMode.Max, TerrainStampFalloff.Box, 35f, 64f),
+        Shape("Ridge", "Raises a sharp crest along its length.", TerrainStampShape.Ridge, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, 25f, 64f),
+        Shape("Slope", "Slopes the ground smoothly from low to high.", TerrainStampShape.Slope, TerrainStampBlendMode.Add, TerrainStampFalloff.Box, 15f, 48f),
+    ];
+
+    /// <summary>Every preset whose heights come from noise, an image or a mesh, in the order they are offered.</summary>
     public static readonly TerrainStampPreset[] Heights =
     [
-        Shape("Plateau", "Levels the ground into a flat platform.", TerrainStampSource.Plateau, TerrainStampBlendMode.Set, TerrainStampFalloff.Box, 10f, 48f),
-        Shape("Dome", "Raises a smooth, rounded hill.", TerrainStampSource.Dome, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, 20f, 64f),
-        Shape("Peak", "Raises a pointed mountain.", TerrainStampSource.Cone, TerrainStampBlendMode.Max, TerrainStampFalloff.Circular, 35f, 64f),
-        Shape("Crater", "Sinks a bowl with a raised rim.", TerrainStampSource.Crater, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, 15f, 64f),
-        Shape("Noise", "Raises a patch of random, rolling ground.", TerrainStampSource.Noise, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, 25f, 96f),
+        Pattern("Noise", "Raises a patch of random, rolling ground.", EditorIcons.WaveSquare_I, TerrainStampSource.Noise, 25f, 96f),
         Texture,
         Mesh,
     ];
@@ -117,11 +124,20 @@ internal sealed record TerrainStampPreset(string Name, string Tooltip, IOrigamiI
     /// <summary>Every path preset, in the order they are offered.</summary>
     public static readonly TerrainStampPreset[] Paths = [Road, River];
 
-    private static TerrainStampPreset Shape(string name, string tooltip, TerrainStampSource source, TerrainStampBlendMode blendMode, TerrainStampFalloff falloffShape, float height, float size) =>
-        new(name, tooltip, TerrainStampCommands.IconOf(source), (go, _) =>
+    private static TerrainStampPreset Shape(string name, string tooltip, TerrainStampShape shape, TerrainStampBlendMode blendMode, TerrainStampFalloff falloffShape, float height, float size) =>
+        new(name, tooltip, TerrainStampCommands.IconOf(shape), (go, _) =>
         {
             TerrainHeightStamp stamp = Sized<TerrainHeightStamp>(go, size);
-            (stamp.Source, stamp.BlendMode, stamp.FalloffShape, stamp.Height) = (source, blendMode, falloffShape, height);
+            (stamp.Source, stamp.Shape, stamp.BlendMode, stamp.FalloffShape, stamp.Height) = (TerrainStampSource.Shape, shape, blendMode, falloffShape, height);
+            return stamp;
+        });
+
+    // Raises the ground by noise or an image, fading out in a circle
+    private static TerrainStampPreset Pattern(string name, string tooltip, IOrigamiIcon icon, TerrainStampSource source, float height, float size) =>
+        new(name, tooltip, icon, (go, _) =>
+        {
+            TerrainHeightStamp stamp = Sized<TerrainHeightStamp>(go, size);
+            (stamp.Source, stamp.BlendMode, stamp.FalloffShape, stamp.Height) = (source, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, height);
             return stamp;
         });
 
@@ -135,7 +151,7 @@ internal sealed record TerrainStampPreset(string Name, string Tooltip, IOrigamiI
         return stamp;
     }
 
-    private static T Sized<T>(GameObject go, float size) where T : TerrainStampBase, new()
+    private static T Sized<T>(GameObject go, float size) where T : TerrainAreaStamp, new()
     {
         T stamp = go.AddComponent<T>();
         stamp.Size = new Float2(size, size);
@@ -150,22 +166,28 @@ internal static class TerrainStampCommands
     public static TerrainComponent? FindTerrain(GameObject? go) =>
         go.IsValid() ? go.GetComponentInParent<TerrainComponent>(includeSelf: true, includeInactive: true) : null;
 
-    /// <summary>The icon a stamp's shape goes by.</summary>
-    public static IOrigamiIcon IconOf(TerrainStampSource source) => source switch
+    /// <summary>The icon a built-in shape goes by.</summary>
+    public static IOrigamiIcon IconOf(TerrainStampShape shape) => shape switch
     {
-        TerrainStampSource.Plateau => EditorIcons.Square_I,
-        TerrainStampSource.Dome => EditorIcons.Mound_I,
-        TerrainStampSource.Cone => EditorIcons.Mountain_I,
-        TerrainStampSource.Crater => EditorIcons.CircleDot_I,
-        TerrainStampSource.Noise => EditorIcons.WaveSquare_I,
-        TerrainStampSource.Texture => EditorIcons.Image_I,
+        TerrainStampShape.Plateau => EditorIcons.Square_I,
+        TerrainStampShape.Dome => EditorIcons.Mound_I,
+        TerrainStampShape.Cone => EditorIcons.Mountain_I,
+        TerrainStampShape.Crater => EditorIcons.CircleDot_I,
+        TerrainStampShape.Pyramid => EditorIcons.CaretUp_I,
+        TerrainStampShape.Ridge => EditorIcons.MountainSun_I,
+        TerrainStampShape.Slope => EditorIcons.ArrowTrendUp_I,
         _ => EditorIcons.Stamp_I,
     };
 
     /// <summary>The icon a stamp goes by.</summary>
     public static IOrigamiIcon IconOf(TerrainStampBase stamp) => stamp switch
     {
-        TerrainHeightStamp height => IconOf(height.Source),
+        TerrainHeightStamp height => height.Source switch
+        {
+            TerrainStampSource.Noise => EditorIcons.WaveSquare_I,
+            TerrainStampSource.Texture => EditorIcons.Image_I,
+            _ => IconOf(height.Shape),
+        },
         TerrainMeshStamp => EditorIcons.Cube_I,
         TerrainSplatStamp => EditorIcons.PaintRoller_I,
         TerrainHoleStamp => EditorIcons.CircleXmark_I,
@@ -322,7 +344,8 @@ internal static class TerrainStampCommands
             {
                 TerrainSplineStamp path => path.GetReach(),
                 TerrainMeshStamp mesh when mesh.TryGetWorldBounds(out AABB box) => (box.Max.X - box.Min.X) * 0.5f,
-                _ => stamp.EffectiveSize.X * 0.5f,
+                TerrainAreaStamp area => area.EffectiveSize.X * 0.5f,
+                _ => TerrainStampPreview.NoMeshReach,
             };
         }
         Undo.RegisterCreatedObjectUndo(copy, "Duplicate Stamp");
@@ -352,6 +375,22 @@ internal static class TerrainStampCommands
         stamp.Transform.LocalScale = localScale;
     }
 
+    /// <summary>Whether dropping a stamp to the ground moves its object: not for a path, whose points drop, on the terrain's own object, or where it makes no difference where the stamp stands.</summary>
+    public static bool CanDropWhole(TerrainStampBase stamp) => stamp is not TerrainSplineStamp && CanDuplicate(stamp) && !IsPlaceless(stamp);
+
+    /// <summary>Moves a stamp's object up or down onto the ground it applies over, or every point of a path. What is off the terrain stays where it is.</summary>
+    public static void SnapToGround(TerrainStampBase stamp)
+    {
+        if (stamp is TerrainSplineStamp path)
+        {
+            Edit(path, "Drop Points to Ground", () => DropToGround(path));
+            return;
+        }
+        Float3 at = stamp.Transform.Position, ground = OnGround(FindTerrain(stamp.GameObject), stamp, at);
+        if (ground != at)
+            SetTransform(stamp, ground, stamp.Transform.Rotation, stamp.Transform.LocalScale, "Drop Stamp to Ground");
+    }
+
     /// <summary>Removes a stamp, and its object with it where that holds nothing else.</summary>
     public static void Delete(TerrainStampBase stamp)
     {
@@ -373,9 +412,6 @@ internal static class TerrainStampCommands
     /// <summary>Where a point of a path is in the world.</summary>
     public static Float3 PointOf(TerrainSplineStamp path, int index) => path.Transform.TransformPoint(path.Points[index].LocalPosition);
 
-    /// <summary>Puts every point of a path on the ground it runs over. Points off the terrain stay where they are.</summary>
-    public static void SnapToGround(TerrainSplineStamp path) => Edit(path, "Drop Points to Ground", () => DropToGround(path));
-
     /// <summary>As <see cref="SnapToGround"/>, for a path still being made, which is not an undo step of its own.</summary>
     internal static void DropToGround(TerrainSplineStamp path)
     {
@@ -384,9 +420,9 @@ internal static class TerrainStampCommands
             path.Points[i].LocalPosition = path.Transform.InverseTransformPoint(OnGround(terrain, path, PointOf(path, i)));
     }
 
-    // The path's own height is left out of the ground, or a river would sink further each time it is put on it
-    private static Float3 OnGround(TerrainComponent? terrain, TerrainSplineStamp path, Float3 at) =>
-        terrain.IsValid() && terrain.TryGetHeightBeneath(path, at, out float height) ? at with { Y = height } : at;
+    // The stamp's own height is left out of the ground, or a river would sink further each time it is put on it
+    private static Float3 OnGround(TerrainComponent? terrain, TerrainStampBase stamp, Float3 at) =>
+        terrain.IsValid() && terrain.TryGetHeightBeneath(stamp, at, out float height) ? at with { Y = height } : at;
 
     /// <summary>Turns the order of a path's points around.</summary>
     public static void ReverseOrder(TerrainSplineStamp path) => Edit(path, "Reverse Path Order", path.Points.Reverse);
@@ -571,8 +607,8 @@ internal static class TerrainStampCommands
                 return "The terrain has only one material layer, so there is nothing to paint over it. Add another in its Paint tab.";
             case TerrainDetailStamp when data.DetailPrototypes.Count == 0:
                 return "The terrain has no grass or details to change. Add one in its Details tab.";
-            case TerrainHeightStamp { Source: TerrainStampSource.Plateau, BlendMode: TerrainStampBlendMode.Multiply, Invert: false }
-                or TerrainHeightStamp { Source: TerrainStampSource.Plateau, BlendMode: TerrainStampBlendMode.Add or TerrainStampBlendMode.Subtract, Invert: true }:
+            case TerrainHeightStamp { Source: TerrainStampSource.Shape, Shape: TerrainStampShape.Plateau, BlendMode: TerrainStampBlendMode.Multiply, Invert: false }
+                or TerrainHeightStamp { Source: TerrainStampSource.Shape, Shape: TerrainStampShape.Plateau, BlendMode: TerrainStampBlendMode.Add or TerrainStampBlendMode.Subtract, Invert: true }:
                 return "A Plateau leaves the ground as it is with this blend mode and Invert setting. Change one of them.";
         }
 

@@ -21,9 +21,7 @@ public enum TerrainMeshSurface
 
 /// <summary>
 /// Shapes the terrain it is placed under to a mesh seen from straight above, however that is moved, turned or scaled, without
-/// altering the terrain's own data. Of what every stamp has, <see cref="TerrainStampBase.Size"/>,
-/// <see cref="TerrainStampBase.FalloffShape"/> and <see cref="TerrainStampBase.Falloff"/> do nothing here, as the mesh has its
-/// own outline and the skirt its own width. <see cref="TerrainStampBase.FalloffCurve"/> sets how quickly the skirt fades.
+/// altering the terrain's own data. <see cref="TerrainStampBase.FalloffCurve"/> sets how quickly the skirt around it fades.
 /// </summary>
 [AddComponentMenu("Terrain/Mesh Stamp")]
 [ComponentIcon("\uf1b2")] // Cube
@@ -132,7 +130,6 @@ public class TerrainMeshStamp : TerrainStampBase
         set.Heights.Add(new HeightEval
         {
             Footprint = s_everywhere with { Bounds = bounds },
-            Source = TerrainStampSource.Plateau,
             BlendMode = BlendMode,
             Elevation = Transform.Position.Y - grid.Origin.Y,
             Height = HeightOffset,
@@ -160,7 +157,7 @@ public class TerrainMeshStamp : TerrainStampBase
 
         Float4x4 toWorld = Transform.LocalToWorldMatrix;
         toWorld.C3.Y = 0f;
-        MeshProjection.Inputs inputs = new(mesh, mesh.Version, toWorld, grid with { Origin = grid.Origin with { Y = 0f } }, Surface, MathF.Max(SkirtWidth, 0f), Math.Clamp(FalloffCurve, 0.25f, 4f));
+        MeshProjection.Inputs inputs = new(mesh, mesh.Version, toWorld, grid with { Origin = grid.Origin with { Y = 0f } }, Surface, MathF.Max(SkirtWidth, 0f), ClampedFalloffCurve);
         if (_projection == null || !_projection.IsOf(inputs))
             _projection = new MeshProjection(inputs);
         return _projection;

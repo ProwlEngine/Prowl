@@ -63,10 +63,8 @@ public class TerrainSplineSceneEditor : SceneTool
 
     private static TerrainSplineToolSettings Tool => SceneToolManager.Settings<TerrainSplineToolSettings>();
 
-    /// <summary>The tool's name.</summary>
     public override string Name => "Terrain Path";
 
-    /// <summary>The tool's icon.</summary>
     public override string Icon => EditorIcons.Road;
 
     /// <summary>The point of a path that is picked, -1 for none.</summary>

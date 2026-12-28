@@ -105,6 +105,9 @@ public abstract class SceneTool
     /// <returns><c>true</c> to grey the command out while the scene view is focused; otherwise <c>false</c>.</returns>
     public virtual bool BlocksEditCommand(Core.EditCommand command) => false;
 
+    /// <summary>Offers another object to select in place of what the scene view clicked, or null to keep it.</summary>
+    public virtual GameObject? PickObject(SceneToolContext ctx, GameObject? picked) => null;
+
     /// <summary>Selects what <paramref name="ray"/> right clicked before the menu opens, in place of the scene's own pick. True when handled.</summary>
     public virtual bool OnSceneContextPick(SceneToolContext ctx, Ray ray) => false;
 

@@ -34,8 +34,8 @@ internal sealed class TerrainStampPreview
     // How far around the middle of a selected object its move handles reach, in pixels
     private const float HandleReach = 90f;
 
-    // The half side of the box a mesh stamp without a mesh is shown and picked by, in metres
-    private const float NoMeshReach = 2f;
+    /// <summary>The half side of the box a mesh stamp without a mesh is shown and picked by, in metres.</summary>
+    internal const float NoMeshReach = 2f;
 
     /// <summary>Dark whatever the editor's theme, as the ground behind can be any color.</summary>
     internal static Color32 LabelBackdrop { get; } = new(14, 16, 22, 205);
@@ -85,8 +85,8 @@ internal sealed class TerrainStampPreview
             DrawMesh(draw, terrain, mesh, color, soft);
         else if (stamp.CoversWholeTerrain)
             DrawEverywhere(draw, terrain, stamp, color);
-        else
-            DrawFootprint(draw, terrain, stamp, color, soft);
+        else if (stamp is TerrainAreaStamp area)
+            DrawFootprint(draw, terrain, area, color, soft);
     }
 
     /// <summary>The color a stamp is drawn in, gray for one turned off.</summary>
@@ -216,7 +216,7 @@ internal sealed class TerrainStampPreview
         AddLabel([OnGround(terrain, at)], above: false, $"{stamp.GameObject.Name}  whole terrain", color);
     }
 
-    private void DrawFootprint(SceneDrawList draw, TerrainComponent? terrain, TerrainStampBase stamp, Color32 color, Color32 soft)
+    private void DrawFootprint(SceneDrawList draw, TerrainComponent? terrain, TerrainAreaStamp stamp, Color32 color, Color32 soft)
     {
         Span<Float3> outline = stackalloc Float3[Segments], inner = stackalloc Float3[Segments];
         FillOutline(terrain, stamp, 1f, outline);
@@ -261,7 +261,7 @@ internal sealed class TerrainStampPreview
         AABB box = BoxOf(stamp, out bool found);
         if (found && stamp.SkirtWidth > 0.01f)
         {
-            FillBox(terrain, Widen(box, stamp.SkirtWidth), outline);
+            FillBox(terrain, box.Expanded(new Float3(stamp.SkirtWidth, 0f, stamp.SkirtWidth)), outline);
             DrawLine(draw, outline, soft, 1.5f, closed: true);
         }
         FillBox(terrain, box, outline);
@@ -291,12 +291,6 @@ internal sealed class TerrainStampPreview
         return new AABB(at - reach, at + reach);
     }
 
-    private static AABB Widen(AABB box, float margin)
-    {
-        Float3 around = new(margin, 0f, margin);
-        return new AABB(box.Min - around, box.Max + around);
-    }
-
     /// <summary>What a stamp does to the height of the ground, to end its label with.</summary>
     internal static string Describe(TerrainHeightStamp stamp)
     {
@@ -309,7 +303,7 @@ internal sealed class TerrainStampPreview
         };
     }
 
-    private static void FillOutline(TerrainComponent? terrain, TerrainStampBase stamp, float scale, Span<Float3> points)
+    private static void FillOutline(TerrainComponent? terrain, TerrainAreaStamp stamp, float scale, Span<Float3> points)
     {
         float level = stamp.Transform.Position.Y;
         for (int i = 0; i < points.Length; i++)
@@ -328,14 +322,16 @@ internal sealed class TerrainStampPreview
             return path.TryFindNearest(at, out _, out float distance) && distance <= path.GetReach();
         if (stamp is TerrainMeshStamp)
             return ReachOf(stamp) is { } box && at.X >= box.Min.X && at.X <= box.Max.X && at.Z >= box.Min.Z && at.Z <= box.Max.Z;
-        (float sin, float cos) = MathF.SinCos(stamp.YawRadians);
-        Float3 away = at - stamp.Transform.Position;
-        Float2 unit = new Float2(away.X * cos - away.Z * sin, away.X * sin + away.Z * cos) / (stamp.EffectiveSize * 0.5f);
-        return stamp.FalloffShape == TerrainStampFalloff.Circular ? Float2.Length(unit) <= 1f : MathF.Abs(unit.X) <= 1f && MathF.Abs(unit.Y) <= 1f;
+        if (stamp is not TerrainAreaStamp area)
+            return false;
+        (float sin, float cos) = MathF.SinCos(area.YawRadians);
+        Float3 away = at - area.Transform.Position;
+        Float2 unit = new Float2(away.X * cos - away.Z * sin, away.X * sin + away.Z * cos) / (area.EffectiveSize * 0.5f);
+        return area.FalloffShape == TerrainStampFalloff.Circular ? Float2.Length(unit) <= 1f : MathF.Abs(unit.X) <= 1f && MathF.Abs(unit.Y) <= 1f;
     }
 
     /// <summary>A point of the stamp's edge across the world's x and z, scaled about its middle: an ellipse where it fades in a circle, else a box.</summary>
-    internal static Float2 OutlinePoint(TerrainStampBase stamp, int index, float scale)
+    internal static Float2 OutlinePoint(TerrainAreaStamp stamp, int index, float scale)
     {
         Float2 unit;
         if (stamp.FalloffShape == TerrainStampFalloff.Circular)
@@ -367,13 +363,14 @@ internal sealed class TerrainStampPreview
         };
     }
 
-    /// <summary>From the sculpted ground beneath a stamp to the height the middle of its shape reaches for, no lower than the terrain goes.</summary>
+    /// <summary>
+    /// From the ground a stamp applies over, with the stamps before it, to the height the middle of its shape reaches for, no
+    /// lower than the terrain goes. Starts at the stamp itself off the terrain.
+    /// </summary>
     internal static (Float3 Foot, Float3 Head) Stem(TerrainComponent? terrain, TerrainHeightStamp stamp)
     {
         Float3 center = stamp.Transform.Position;
-        float ground = center.Y;
-        if (Locate(terrain, center.X, center.Z) is { } uv)
-            ground = terrain.Transform.Position.Y + terrain.Data.GetInterpolatedHeight(uv.X, uv.Y);
+        float ground = terrain.IsValid() && terrain.TryGetHeightBeneath(stamp, center, out float beneath) ? beneath : center.Y;
         float head = stamp.BlendMode switch
         {
             TerrainStampBlendMode.Add => ground + stamp.GetMiddleHeight(),
@@ -490,15 +487,18 @@ internal sealed class TerrainStampPreview
         if (stamp is TerrainMeshStamp mesh)
         {
             AABB box = BoxOf(mesh, out bool found);
-            return found ? Widen(box, MathF.Max(mesh.SkirtWidth, 0f)) : box;
+            float skirt = MathF.Max(mesh.SkirtWidth, 0f);
+            return found ? box.Expanded(new Float3(skirt, 0f, skirt)) : box;
         }
+        if (stamp is not TerrainAreaStamp area)
+            return null;
 
         // How far each side of the stamp, turned as it is, goes along the world's x and z
-        (float sin, float cos) = MathF.SinCos(stamp.YawRadians);
-        Float2 half = stamp.EffectiveSize * 0.5f;
+        (float sin, float cos) = MathF.SinCos(area.YawRadians);
+        Float2 half = area.EffectiveSize * 0.5f;
         Float2 x = new(MathF.Abs(cos) * half.X, MathF.Abs(sin) * half.Y), z = new(MathF.Abs(sin) * half.X, MathF.Abs(cos) * half.Y);
-        Float3 center = stamp.Transform.Position;
-        Float3 extent = stamp.FalloffShape == TerrainStampFalloff.Circular ? new Float3(Float2.Length(x), 0f, Float2.Length(z)) : new Float3(x.X + x.Y, 0f, z.X + z.Y);
+        Float3 center = area.Transform.Position;
+        Float3 extent = area.FalloffShape == TerrainStampFalloff.Circular ? new Float3(Float2.Length(x), 0f, Float2.Length(z)) : new Float3(x.X + x.Y, 0f, z.X + z.Y);
         return new AABB(center - extent, center + extent);
     }
 

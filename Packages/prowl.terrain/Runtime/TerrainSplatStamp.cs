@@ -9,7 +9,6 @@ namespace Prowl.Runtime.Terrain;
 internal readonly record struct SplatEval(StampCoverage Coverage, int Layer, float Strength) : ISurfaceEval, IStampEval<SplatEval>
 {
     public StampFootprint Footprint => Coverage.Footprint;
-    public CellRect Bounds => Coverage.Footprint.Bounds;
     public SplatEval Over(StampFootprint footprint) => this with { Coverage = Coverage with { Footprint = footprint } };
 }
 

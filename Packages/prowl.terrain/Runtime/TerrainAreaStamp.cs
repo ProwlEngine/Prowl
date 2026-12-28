@@ -1,0 +1,77 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using System;
+
+using Prowl.Vector;
+
+namespace Prowl.Runtime.Terrain;
+
+/// <summary>A stamp that changes the terrain within a box or an ellipse around its object, fading out toward the edge.</summary>
+public abstract class TerrainAreaStamp : TerrainStampBase
+{
+    [Tooltip("Width and depth of the stamp in metres, before the object's scale.")]
+    public Float2 Size = new(64f, 64f);
+
+    [Tooltip("Shape used to fade the stamp out toward the edges of its footprint.")]
+    public TerrainStampFalloff FalloffShape = TerrainStampFalloff.Circular;
+
+    [Tooltip("How far the fade reaches in from the edge, from a hard edge to a fade all the way to the middle.")]
+    public float Falloff = 0.35f;
+
+    /// <summary>Stamp width and depth in metres after applying the GameObject's scale.</summary>
+    public Float2 EffectiveSize
+    {
+        get
+        {
+            Float3 scale = Transform.LossyScale;
+            return new Float2(
+                MathF.Max(MathF.Abs(Size.X * scale.X), 0.1f),
+                MathF.Max(MathF.Abs(Size.Y * scale.Z), 0.1f));
+        }
+    }
+
+    /// <summary>Stamp rotation around world up in radians.</summary>
+    public float YawRadians
+    {
+        get
+        {
+            Float3 right = Transform.Right;
+            float lenSq = right.X * right.X + right.Z * right.Z;
+            if (lenSq < 1e-6f)
+                return 0f;
+            return MathF.Atan2(-right.Z, right.X);
+        }
+    }
+
+    /// <summary>The stamp's footprint as it stands on a terrain.</summary>
+    private protected StampFootprint ComputeFootprint(in StampGrid grid)
+    {
+        // Where a stamp over the whole terrain stands only matters to its image, so moving one without changes nothing
+        if (CoversWholeTerrain && PatternImage.IsNotValid())
+            return s_everywhere with { Bounds = grid.Cells };
+
+        Float3 center = Transform.Position - grid.Origin;
+        Float2 half = EffectiveSize * 0.5f;
+        (float sin, float cos) = MathF.SinCos(YawRadians);
+        return new StampFootprint
+        {
+            Everywhere = CoversWholeTerrain,
+            FalloffShape = FalloffShape,
+            Center = new Float2(center.X, center.Z),
+            HalfSize = half,
+            CosYaw = cos,
+            SinYaw = sin,
+            Falloff = Math.Clamp(Falloff, 0f, 1f),
+            FalloffCurve = ClampedFalloffCurve,
+            Bounds = CoversWholeTerrain ? grid.Cells : ComputeCellBounds(grid, center, half, sin, cos),
+        };
+    }
+
+    private static CellRect ComputeCellBounds(in StampGrid grid, Float3 center, Float2 half, float sin, float cos)
+    {
+        float reachX = MathF.Abs(cos) * half.X + MathF.Abs(sin) * half.Y;
+        float reachZ = MathF.Abs(sin) * half.X + MathF.Abs(cos) * half.Y;
+        return grid.CellsOver(new Float2(center.X - reachX, center.Z - reachZ), new Float2(center.X + reachX, center.Z + reachZ));
+    }
+}

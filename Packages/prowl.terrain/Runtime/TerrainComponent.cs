@@ -27,7 +27,7 @@ namespace Prowl.Runtime.Terrain;
 [AddComponentMenu("Terrain/Terrain")]
 [ComponentIcon("")] // Mountain
 [MovedFrom("Prowl.Runtime")]
-public class TerrainComponent : Component, IRenderSync
+public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
 {
     public TerrainData? Data;
 
@@ -202,10 +202,11 @@ public class TerrainComponent : Component, IRenderSync
     public bool BakeStamps(List<TerrainStampBase> stamps)
     {
         SyncStamps(loadImages: true, bakeOcclusion: true);
-        if (_stamps == null)
+        TerrainData? data = Data;
+        if (_stamps == null || data.IsNotValid())
             return false;
         StampSet baked = new();
-        StampGrid grid = _stamps.GridAt(Transform.Position);
+        StampGrid grid = TerrainStampStack.GridOf(data, Transform.Position);
         bool any = false;
         foreach (TerrainStampBase stamp in _activeStamps)
         {
@@ -688,6 +689,18 @@ public class TerrainComponent : Component, IRenderSync
             return false;
         hitPoint = new Float3((float)hit.Position.X, (float)hit.Position.Y, (float)hit.Position.Z);
         terrainUV = new Float2((hitPoint.X - position.X) / data.Size, (hitPoint.Z - position.Z) / data.Size);
+        return true;
+    }
+
+    /// <summary>Lets the scene view select the terrain where its ground is clicked.</summary>
+    bool IRaycastRenderer.Raycast(Ray worldRay, out float distance)
+    {
+        if (!Raycast(worldRay, out Float3 hit, out _))
+        {
+            distance = 0f;
+            return false;
+        }
+        distance = Float3.Distance(worldRay.Origin, hit);
         return true;
     }
 }

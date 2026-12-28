@@ -11,6 +11,12 @@ namespace Prowl.Runtime.Terrain;
 [Serializable]
 public class TerrainStampMask
 {
+    /// <summary>The lowest <see cref="PatchDensity"/> that makes a difference.</summary>
+    public const float MinPatchDensity = 0.01f;
+
+    /// <summary>The highest <see cref="PatchDensity"/> that makes a difference.</summary>
+    public const float MaxPatchDensity = 1f;
+
     [Tooltip("Limits the stamp to ground between two heights.")]
     public bool UseHeightFilter;
 
@@ -69,7 +75,7 @@ public class TerrainStampMask
         Slope = UseSlopeFilter ? new StampBand(true, MinSlope, MaxSlope, SlopeFalloff) : default,
         Curvature = UseCurvatureFilter ? new StampBand(true, MinCurvature, MaxCurvature, CurvatureFalloff) : default,
         BreakupSeed = UseNoiseBreakup ? BreakupSeed : 0,
-        PatchDensity = UseNoiseBreakup ? Math.Clamp(PatchDensity, 0.0001f, 10f) : 0f,
+        PatchDensity = UseNoiseBreakup ? Math.Clamp(PatchDensity, MinPatchDensity, MaxPatchDensity) : 0f,
         BreakupAmount = UseNoiseBreakup ? Math.Clamp(BreakupAmount, 0f, 1f) : 0f,
     };
 }

@@ -15,43 +15,50 @@ internal static class TerrainHeightStampEditor
     public static void DrawControls(Paper paper, string id, TerrainHeightStamp stamp)
     {
         StampRows rows = new(paper, id, stamp, stamp);
-        EditorGUI.SectionHeader(paper, $"{id}_srch", "Shape", first: true);
-        EditorGUI.EnumRow(paper, $"{id}_src", "Source", stamp.Source,
-            v => TerrainStampCommands.Edit(stamp, "Source", () => stamp.Source = v), tooltip: rows.TooltipOf(nameof(stamp.Source)));
+        EditorGUI.SectionHeader(paper, $"{id}_srch", "Source", first: true);
+        rows.Choice("Source", nameof(stamp.Source), labeled: false, (int)stamp.Source, v => stamp.Source = (TerrainStampSource)v,
+        [
+            ("Shape", "Uses a built-in shape, such as a dome or a crater."),
+            ("Noise", "Makes random, rolling ground."),
+            ("Texture", "Follows a grayscale image, bright areas being high ground."),
+        ]);
         switch (stamp.Source)
         {
+            case TerrainStampSource.Shape:
+                EditorGUI.EnumRow(paper, $"{id}_shp", "Shape", stamp.Shape,
+                    v => TerrainStampCommands.Edit(stamp, "Shape", () => stamp.Shape = v), tooltip: rows.TooltipOf(nameof(stamp.Shape)));
+                if (stamp.Shape == TerrainStampShape.Crater)
+                    rows.Slider("Rim Height", nameof(stamp.RimHeight), stamp.RimHeight, v => stamp.RimHeight = v, 0f, 1f);
+                break;
             case TerrainStampSource.Texture:
                 rows.Picker("Heightmap", nameof(stamp.Heightmap), stamp.Heightmap, v => stamp.Heightmap = v);
                 break;
-            case TerrainStampSource.Crater:
-                rows.Slider("Rim Height", nameof(stamp.RimHeight), stamp.RimHeight, v => stamp.RimHeight = v, 0f, 1f);
-                break;
             case TerrainStampSource.Noise:
-                rows.Integer("Seed", nameof(stamp.Seed), stamp.Seed, v => stamp.Seed = v);
-                rows.Slider("Bumps Across", nameof(stamp.BumpsAcross), stamp.BumpsAcross, v => stamp.BumpsAcross = v, 0.25f, 32f);
+                rows.Seed("Seed", nameof(stamp.Seed), stamp.Seed, v => stamp.Seed = v);
+                rows.Slider("Bumps Across", nameof(stamp.BumpsAcross), stamp.BumpsAcross, v => stamp.BumpsAcross = v, TerrainHeightStamp.MinBumpsAcross, TerrainHeightStamp.MaxBumpsAcross);
                 EditorGUI.Row(paper, $"{id}_oct", "Detail Layers", () =>
-                    Origami.IntSlider(paper, $"{id}_oct_v", stamp.DetailLayers, v => TerrainStampCommands.Edit(stamp, "Detail Layers", () => stamp.DetailLayers = v), 1, 6).Show(),
-                    tooltip: rows.TooltipOf(nameof(stamp.DetailLayers)));
-                rows.Slider("Detail Strength", nameof(stamp.DetailStrength), stamp.DetailStrength, v => stamp.DetailStrength = v, 0.1f, 0.9f);
+                    Origami.IntSlider(paper, $"{id}_oct_v", stamp.DetailLayers, v => TerrainStampCommands.Edit(stamp, "Detail Layers", () => stamp.DetailLayers = v),
+                        TerrainHeightStamp.MinDetailLayers, TerrainHeightStamp.MaxDetailLayers).Show(), tooltip: rows.TooltipOf(nameof(stamp.DetailLayers)));
+                rows.Slider("Detail Strength", nameof(stamp.DetailStrength), stamp.DetailStrength, v => stamp.DetailStrength = v, TerrainHeightStamp.MinDetailStrength, TerrainHeightStamp.MaxDetailStrength);
                 rows.Toggle("Ridged", nameof(stamp.RidgedNoise), stamp.RidgedNoise, v => stamp.RidgedNoise = v);
                 break;
         }
         rows.Toggle("Invert", nameof(stamp.Invert), stamp.Invert, v => stamp.Invert = v);
 
         EditorGUI.SectionHeader(paper, $"{id}_blendh", "Blending");
-        rows.BlendMode(stamp.BlendMode, v => stamp.BlendMode = v,
+        rows.Choice("Blend Mode", nameof(stamp.BlendMode), labeled: false, (int)stamp.BlendMode, v => stamp.BlendMode = (TerrainStampBlendMode)v,
         [
-            "Raises the ground by the stamp.",
-            "Lowers the ground by the stamp.",
-            "Moves the ground to the stamp's own height.",
-            "Raises the ground only where the stamp is higher.",
-            "Lowers the ground only where the stamp is lower.",
-            "Scales the ground's height by the stamp's shape.",
+            ("Add", "Raises the ground by the stamp."),
+            ("Subtract", "Lowers the ground by the stamp."),
+            ("Set", "Moves the ground to the stamp's own height."),
+            ("Max", "Raises the ground only where the stamp is higher."),
+            ("Min", "Lowers the ground only where the stamp is lower."),
+            ("Multiply", "Scales the ground's height by the stamp's shape."),
         ]);
         // Multiplying only goes by the shape
         if (stamp.BlendMode != TerrainStampBlendMode.Multiply)
         {
-            string height = stamp.Source == TerrainStampSource.Crater ? "Depth (m)"
+            string height = stamp.Source == TerrainStampSource.Shape && stamp.Shape == TerrainStampShape.Crater ? "Depth (m)"
                 : stamp.BlendMode is TerrainStampBlendMode.Set or TerrainStampBlendMode.Max or TerrainStampBlendMode.Min ? "Height Above Object (m)"
                 : "Height (m)";
             rows.Scaled(height, nameof(stamp.Height), stamp.Height, stamp.EffectiveHeight, v => stamp.Height = v);

@@ -41,9 +41,6 @@ internal interface IStampEval<T> : IEquatable<T>
 {
     StampFootprint Footprint { get; }
 
-    /// <summary>The samples the stamp can change.</summary>
-    CellRect Bounds { get; }
-
     /// <summary>The same stamp over another footprint.</summary>
     T Over(StampFootprint footprint);
 }
@@ -107,11 +104,9 @@ internal readonly record struct StampFootprint
 
     /// <summary>
     /// Where a point of the terrain lies across the footprint, from -1 to 1 along both of its sides. Along a path it is
-    /// how far into the fade the point is, from 0 to 1, and past 1 outside.
+    /// how far into the fade the point is, from 0 to 1, and past 1 outside, with the height of the path beside the point,
+    /// 0 without one.
     /// </summary>
-    public Float2 Locate(float localX, float localZ) => Locate(localX, localZ, out _);
-
-    /// <summary>As the other overload, with the height of the path beside the point, 0 without one.</summary>
     public Float2 Locate(float localX, float localZ, out float pathHeight)
     {
         pathHeight = 0f;
@@ -128,7 +123,7 @@ internal readonly record struct StampFootprint
         return new Float2((dx * CosYaw - dz * SinYaw) / HalfSize.X, (dx * SinYaw + dz * CosYaw) / HalfSize.Y);
     }
 
-    /// <summary>How strongly the stamp applies at a point <see cref="Locate(float, float)"/> gave, 0 to 1 and 0 outside.</summary>
+    /// <summary>How strongly the stamp applies at a point <see cref="Locate"/> gave, 0 to 1 and 0 outside.</summary>
     public float ComputeWeight(Float2 at)
     {
         if (Everywhere)
@@ -165,14 +160,11 @@ internal readonly record struct StampFootprint
 [ExecuteAlways]
 public abstract class TerrainStampBase : Component
 {
-    [Tooltip("Width and depth of the stamp in metres, before the object's scale.")]
-    public Float2 Size = new(64f, 64f);
+    /// <summary>The lowest <see cref="FalloffCurve"/> that makes a difference.</summary>
+    public const float MinFalloffCurve = 0.25f;
 
-    [Tooltip("Shape used to fade the stamp out toward the edges of its footprint.")]
-    public TerrainStampFalloff FalloffShape = TerrainStampFalloff.Circular;
-
-    [Tooltip("How far the fade reaches in from the edge, from a hard edge to a fade all the way to the middle.")]
-    public float Falloff = 0.35f;
+    /// <summary>The highest <see cref="FalloffCurve"/> that makes a difference.</summary>
+    public const float MaxFalloffCurve = 4f;
 
     [Tooltip("How quickly the edge fades. Higher fades it sooner and keeps the full effect closer to the middle.")]
     public float FalloffCurve = 1f;
@@ -180,30 +172,7 @@ public abstract class TerrainStampBase : Component
     /// <summary>Whether the stamp applies to the whole terrain, wherever it stands.</summary>
     public virtual bool CoversWholeTerrain => false;
 
-    /// <summary>Stamp width and depth in metres after applying the GameObject's scale.</summary>
-    public Float2 EffectiveSize
-    {
-        get
-        {
-            Float3 scale = Transform.LossyScale;
-            return new Float2(
-                MathF.Max(MathF.Abs(Size.X * scale.X), 0.1f),
-                MathF.Max(MathF.Abs(Size.Y * scale.Z), 0.1f));
-        }
-    }
-
-    /// <summary>Stamp rotation around world up in radians.</summary>
-    public float YawRadians
-    {
-        get
-        {
-            Float3 right = Transform.Right;
-            float lenSq = right.X * right.X + right.Z * right.Z;
-            if (lenSq < 1e-6f)
-                return 0f;
-            return MathF.Atan2(-right.Z, right.X);
-        }
-    }
+    private protected float ClampedFalloffCurve => Math.Clamp(FalloffCurve, MinFalloffCurve, MaxFalloffCurve);
 
     /// <summary>The image the stamp takes its pattern from, null for one that uses none.</summary>
     internal abstract Texture2D? PatternImage { get; }
@@ -230,30 +199,6 @@ public abstract class TerrainStampBase : Component
         return pixels != null || image.IsNotValid();
     }
 
-    /// <summary>The stamp's footprint as it stands on a terrain.</summary>
-    private protected StampFootprint ComputeFootprint(in StampGrid grid)
-    {
-        // Where a stamp over the whole terrain stands only matters to its image, so moving one without changes nothing
-        if (CoversWholeTerrain && PatternImage.IsNotValid())
-            return s_everywhere with { Bounds = grid.Cells };
-
-        Float3 center = Transform.Position - grid.Origin;
-        Float2 half = EffectiveSize * 0.5f;
-        (float sin, float cos) = MathF.SinCos(YawRadians);
-        return new StampFootprint
-        {
-            Everywhere = CoversWholeTerrain,
-            FalloffShape = FalloffShape,
-            Center = new Float2(center.X, center.Z),
-            HalfSize = half,
-            CosYaw = cos,
-            SinYaw = sin,
-            Falloff = Math.Clamp(Falloff, 0f, 1f),
-            FalloffCurve = Math.Clamp(FalloffCurve, 0.25f, 4f),
-            Bounds = CoversWholeTerrain ? grid.Cells : ComputeCellBounds(grid, center, half, sin, cos),
-        };
-    }
-
     private protected static readonly StampFootprint s_everywhere = new()
     {
         Everywhere = true,
@@ -266,11 +211,4 @@ public abstract class TerrainStampBase : Component
         FalloffCurve = 1f,
         Bounds = CellRect.Empty,
     };
-
-    private static CellRect ComputeCellBounds(in StampGrid grid, Float3 center, Float2 half, float sin, float cos)
-    {
-        float reachX = MathF.Abs(cos) * half.X + MathF.Abs(sin) * half.Y;
-        float reachZ = MathF.Abs(sin) * half.X + MathF.Abs(cos) * half.Y;
-        return grid.CellsOver(new Float2(center.X - reachX, center.Z - reachZ), new Float2(center.X + reachX, center.Z + reachZ));
-    }
 }

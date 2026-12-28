@@ -129,6 +129,22 @@ public static class SceneToolManager
         }
     }
 
+    /// <summary>What a live tool chooses to select in place of what the scene view clicked, or that object itself.</summary>
+    internal static GameObject? PickObject(SceneToolContext ctx, GameObject? picked)
+    {
+        foreach (SceneTool tool in s_live)
+        {
+            ctx.CurrentTool = tool;
+            try
+            {
+                if (tool.PickObject(ctx, picked) is { } chosen && chosen.IsValid())
+                    return chosen;
+            }
+            catch (Exception ex) { LogToolError(tool, nameof(SceneTool.PickObject), ex); }
+        }
+        return picked;
+    }
+
     /// <summary>True when any live tool wants the object transform gizmo hidden.</summary>
     /// <summary>The first live tool's points for a snapped move of these objects, or null to snap their pivot.</summary>
     internal static IReadOnlyList<Float3>? SnapPoints(IReadOnlyList<GameObject> objects)

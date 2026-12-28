@@ -1050,15 +1050,23 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
         return true;
     }
 
+    /// <summary>What a click resolves to: a tool's override as-is, or <see cref="SelectionTarget"/> on the scene's pick.</summary>
+    internal static GameObject? ResolvePick(SceneToolContext ctx, GameObject? picked, bool toggling)
+    {
+        GameObject? chosen = SceneToolManager.PickObject(ctx, picked);
+        if (chosen.IsNotValid())
+            return null;
+        return ReferenceEquals(chosen, picked) ? SelectionTarget(chosen, toggling) : chosen;
+    }
+
     private void PickObject(Scene scene, Float2 screenPos, Float2 panelSize)
     {
-        GameObject? picked = PickObjectAt(scene, _editorCamera!, screenPos, panelSize, selecting: true);
+        // Shift and Ctrl both add or remove the clicked object, as in Unity
+        bool toggling = Input.IsCtrlPressed || Input.IsShiftPressed;
+        GameObject? target = ResolvePick(_toolContext, PickObjectAt(scene, _editorCamera!, screenPos, panelSize, selecting: true), toggling);
 
-        if (picked.IsValid())
+        if (target.IsValid())
         {
-            // Shift and Ctrl both add or remove the clicked object, as in Unity
-            bool toggling = Input.IsCtrlPressed || Input.IsShiftPressed;
-            GameObject target = SelectionTarget(picked, toggling);
             if (toggling)
                 Selection.ToggleSelection(target);
             else
@@ -1067,7 +1075,7 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
             // Ping so the Hierarchy scrolls to and briefly highlights the clicked GO.
             Selection.Ping(target.Identifier);
         }
-        else if (!Input.IsCtrlPressed && !Input.IsShiftPressed)
+        else if (!toggling)
         {
             Selection.Clear();
         }

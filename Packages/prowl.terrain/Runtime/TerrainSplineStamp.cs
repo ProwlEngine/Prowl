@@ -163,6 +163,12 @@ internal sealed class SplinePath
 [ComponentIcon("\uf018")] // Road
 public class TerrainSplineStamp : TerrainStampBase
 {
+    /// <summary>The lowest <see cref="Smoothness"/> that makes a difference.</summary>
+    public const int MinSmoothness = 2;
+
+    /// <summary>The highest <see cref="Smoothness"/> that makes a difference.</summary>
+    public const int MaxSmoothness = 64;
+
     [Tooltip("The points the path runs through, in order. It needs at least two.")]
     public List<TerrainSplinePoint> Points = [];
 
@@ -171,7 +177,6 @@ public class TerrainSplineStamp : TerrainStampBase
 
     [Tooltip("How smoothly the path bends between two points. Higher is smoother.")]
     public int Smoothness = 16;
-
 
     [Tooltip("Shapes the ground to the height of the path.")]
     public bool AffectHeight = true;
@@ -191,7 +196,6 @@ public class TerrainSplineStamp : TerrainStampBase
     [Tooltip("How strongly the path changes the height of the ground, from no effect to full strength.")]
     public float Strength = 1f;
 
-
     [Tooltip("Paints a material layer along the path.")]
     public bool PaintLayer;
 
@@ -207,7 +211,6 @@ public class TerrainSplineStamp : TerrainStampBase
     [Tooltip("How strongly the layer covers what is painted beneath it, from not at all to completely.")]
     public float PaintStrength = 1f;
 
-
     [Tooltip("Clears all grass and details along the path.")]
     public bool ClearDetails;
 
@@ -217,14 +220,16 @@ public class TerrainSplineStamp : TerrainStampBase
     [Tooltip("How many metres the grass takes to grow back in on each side.")]
     public float ClearDetailsFalloff = 2f;
 
+    // Kept until the path changes, as it is asked for every frame, along with the place it is measured from
     [NonSerialized] private SplinePath? _path;
+    [NonSerialized] private Float3 _pathOrigin;
 
     internal override Texture2D? PatternImage => null;
 
     /// <summary>Whether the path joins back up with its start, which takes three points.</summary>
     public bool IsLoop => Loop && Points.Count > 2;
 
-    internal int Samples => Math.Clamp(Smoothness, 2, 64);
+    internal int Samples => Math.Clamp(Smoothness, MinSmoothness, MaxSmoothness);
 
     /// <summary>The path in the world, running along its parameter from 0 to 1. Without any segments for fewer than two points.</summary>
     public Spline GetWorldPath()
@@ -261,10 +266,23 @@ public class TerrainSplineStamp : TerrainStampBase
     public bool TryFindNearest(Float3 worldPoint, out float along, out float distance)
     {
         along = distance = 0f;
-        if (Points.Count < 2 || !new SplinePath(GetWorldPath(), GetWidthScales(), Samples).TryFindNearest(worldPoint.X, worldPoint.Z, float.PositiveInfinity, out SplineHit hit))
+        // Measured from wherever the path is kept from, as another place would have the terrain make its own anew
+        Float3 at = worldPoint - _pathOrigin;
+        if (Points.Count < 2 || !PathFrom(_pathOrigin).TryFindNearest(at.X, at.Z, float.PositiveInfinity, out SplineHit hit))
             return false;
         (along, distance) = (hit.Along, hit.Distance);
         return true;
+    }
+
+    // The path as it stands, measured from a place in the world. It needs two points.
+    private SplinePath PathFrom(Float3 origin)
+    {
+        if (_path == null || !_path.IsOf(this, origin))
+        {
+            Float3[] points = [];
+            (_path, _pathOrigin) = (new SplinePath(GetPath(origin, ref points), GetWidthScales(), Samples), origin);
+        }
+        return _path;
     }
 
     // Without tension the curve passes smoothly through its points
@@ -306,20 +324,14 @@ public class TerrainSplineStamp : TerrainStampBase
     {
         if (Points.Count < 2)
             return false;
-        // Kept until the path changes, as it runs every frame
-        if (_path == null || !_path.IsOf(this, grid.Origin))
-        {
-            Float3[] points = [];
-            _path = new SplinePath(GetPath(grid.Origin, ref points), GetWidthScales(), Samples);
-        }
 
+        SplinePath path = PathFrom(grid.Origin);
         bool changes = false;
-        if (AffectHeight && TryGetStrip(grid, _path, Width, BankFalloff, Math.Clamp(FalloffCurve, 0.25f, 4f), out StampFootprint bed))
+        if (AffectHeight && TryGetStrip(grid, path, Width, BankFalloff, ClampedFalloffCurve, out StampFootprint bed))
         {
             set.Heights.Add(new HeightEval
             {
                 Footprint = bed,
-                Source = TerrainStampSource.Plateau,
                 BlendMode = HeightBlendMode,
                 Elevation = 0f,
                 Height = HeightOffset,
@@ -327,12 +339,12 @@ public class TerrainSplineStamp : TerrainStampBase
             });
             changes = true;
         }
-        if (PaintLayer && grid.Layers > 1 && TryGetStrip(grid, _path, PaintWidth, PaintFalloff, 1f, out StampFootprint paint))
+        if (PaintLayer && grid.Layers > 1 && TryGetStrip(grid, path, PaintWidth, PaintFalloff, 1f, out StampFootprint paint))
         {
             set.Splats.Add(new SplatEval(Cover(paint), Math.Clamp(LayerIndex, 0, grid.Layers - 1), Math.Clamp(PaintStrength, 0f, 1f)));
             changes = true;
         }
-        if (ClearDetails && grid.Details > 0 && TryGetStrip(grid, _path, ClearDetailsWidth, ClearDetailsFalloff, 1f, out StampFootprint cleared))
+        if (ClearDetails && grid.Details > 0 && TryGetStrip(grid, path, ClearDetailsWidth, ClearDetailsFalloff, 1f, out StampFootprint cleared))
         {
             set.Details.Add(new DetailEval(Cover(cleared), TerrainDetailStampMode.ClearAll, Prototype: 0, Density: 0f, Strength: 1f, RequiredLayer: -1));
             changes = true;

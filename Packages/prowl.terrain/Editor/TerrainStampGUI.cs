@@ -106,9 +106,17 @@ internal static class TerrainStampGUI
                 (TerrainEditor.ActiveTab, TerrainEditor.SelectedStamp) = (TerrainTab.Stamps, stamp.Identifier);
                 Selection.Select(terrain.GameObject);
             }).Small().Soft().Tooltip("Goes to this stamp in the terrain's stack.").Show();
+            DrawDropButton(paper, $"{id}_drop", stamp);
             DrawBakeButton(paper, $"{id}_bake", terrain, stamp, noEffect);
         }
         EditorGUI.Divider(paper, $"{id}_d");
+    }
+
+    /// <summary>Draws the button that moves a stamp onto the ground beneath it, nothing where that is not for the whole stamp to do.</summary>
+    public static void DrawDropButton(Paper paper, string id, TerrainStampBase stamp)
+    {
+        if (TerrainStampCommands.CanDropWhole(stamp))
+            TerrainEditor.MiniButton(paper, id, EditorIcons.ArrowsDownToLine_I, "Drop to Ground", () => { if (stamp.IsValid()) TerrainStampCommands.SnapToGround(stamp); }, danger: false, enabled: true);
     }
 
     /// <summary>Draws the button that writes one stamp into the terrain, once confirmed. Off for one with a reason it has no effect.</summary>
@@ -170,7 +178,7 @@ internal static class TerrainStampGUI
         || stamp.Image.IsValid() || stamp.Mask.UsesTerrainShape || stamp.Mask.UseNoiseBreakup;
 
     /// <summary>Draws where a stamp reaches and how it fades, leaving out what does nothing over the whole terrain.</summary>
-    public static void DrawFootprintSection(Paper paper, string id, TerrainStampBase stamp)
+    public static void DrawFootprintSection(Paper paper, string id, TerrainAreaStamp stamp)
     {
         StampRows rows = new(paper, id, stamp, stamp);
         EditorGUI.SectionHeader(paper, $"{id}_footh", "Footprint & Falloff");
@@ -188,17 +196,16 @@ internal static class TerrainStampGUI
         if (stamp.CoversWholeTerrain)
             return;
 
-        EditorGUI.Row(paper, $"{id}_shape", "", () =>
-            Origami.ButtonGroup(paper, $"{id}_shape_v", (int)stamp.FalloffShape, v => TerrainStampCommands.Edit(stamp, "Falloff Shape", () => stamp.FalloffShape = (TerrainStampFalloff)v))
-                .Segmented().FullWidth()
-                .Item("Circle", tooltip: "Fades out in a circle.")
-                .Item("Box", tooltip: "Fades in from all four sides.")
-                .Item("None", tooltip: "Keeps full strength up to the edges.")
-                .Show());
+        rows.Choice("Falloff Shape", nameof(stamp.FalloffShape), labeled: false, (int)stamp.FalloffShape, v => stamp.FalloffShape = (TerrainStampFalloff)v,
+        [
+            ("Circle", "Fades out in a circle."),
+            ("Box", "Fades in from all four sides."),
+            ("None", "Keeps full strength up to the edges."),
+        ]);
         if (stamp.FalloffShape != TerrainStampFalloff.None)
         {
             rows.Slider("Falloff", nameof(stamp.Falloff), stamp.Falloff, v => stamp.Falloff = v, 0f, 1f);
-            rows.Slider("Falloff Curve", nameof(stamp.FalloffCurve), stamp.FalloffCurve, v => stamp.FalloffCurve = v, 0.25f, 4f);
+            rows.Slider("Falloff Curve", nameof(stamp.FalloffCurve), stamp.FalloffCurve, v => stamp.FalloffCurve = v, TerrainStampBase.MinFalloffCurve, TerrainStampBase.MaxFalloffCurve);
         }
     }
 
@@ -261,8 +268,8 @@ internal static class TerrainStampGUI
         if (mask.UseNoiseBreakup)
         {
             filters.Slider("Amount", nameof(mask.BreakupAmount), mask.BreakupAmount, v => stamp.Mask.BreakupAmount = v, 0f, 1f);
-            filters.Slider("Patch Density", nameof(mask.PatchDensity), mask.PatchDensity, v => stamp.Mask.PatchDensity = v, 0.01f, 1f);
-            filters.Integer("Seed", nameof(mask.BreakupSeed), mask.BreakupSeed, v => stamp.Mask.BreakupSeed = v);
+            filters.Slider("Patch Density", nameof(mask.PatchDensity), mask.PatchDensity, v => stamp.Mask.PatchDensity = v, TerrainStampMask.MinPatchDensity, TerrainStampMask.MaxPatchDensity);
+            filters.Seed("Seed", nameof(mask.BreakupSeed), mask.BreakupSeed, v => stamp.Mask.BreakupSeed = v);
         }
     }
 
@@ -336,6 +343,14 @@ internal readonly struct StampRows(Paper paper, string id, TerrainStampBase stam
         EditorGUI.Row(p, row, label, () => Origami.NumericField<int>(p, $"{row}_v", value, edit).Show(), tooltip: TooltipOf(field));
     }
 
+    /// <summary>The number a random pattern goes by, with a die at its end that rolls another.</summary>
+    public void Seed(string label, string field, int value, Action<int> set)
+    {
+        (Paper p, string row, Action<int> edit) = (paper, RowId(label), Editing(label, set));
+        Action? roll = Origami.IsReadOnly ? null : () => edit(Random.Shared.Next(int.MaxValue) is var rolled && rolled == value ? rolled + 1 : rolled);
+        EditorGUI.Row(p, row, label, () => Origami.NumericField<int>(p, $"{row}_v", value, edit).TrailingIcon(EditorIcons.Dice, roll).Show(), tooltip: TooltipOf(field));
+    }
+
     public void Toggle(string label, string field, bool value, Action<bool> set)
     {
         (Paper p, string row, Action<bool> edit) = (paper, RowId(label), Editing(label, set));
@@ -349,19 +364,19 @@ internal readonly struct StampRows(Paper paper, string id, TerrainStampBase stam
     }
 
     /// <summary>
-    /// The blend modes to pick one from, with a tooltip for each in the order they are declared. Multiply is the last, and is
-    /// left out without one, as for a stamp that has no shape to scale the ground by.
+    /// The values of an enum side by side to pick one from, in the order they are declared, though the last can be left out.
+    /// Takes the full width without a label, its name then only being that of the undo step.
     /// </summary>
-    public void BlendMode(TerrainStampBlendMode value, Action<TerrainStampBlendMode> set, string[] tooltips)
+    public void Choice(string name, string field, bool labeled, int value, Action<int> set, (string Label, string Tooltip)[] items)
     {
-        (Paper p, string row, Action<TerrainStampBlendMode> edit) = (paper, $"{id}_blend", Editing("Blend Mode", set));
-        EditorGUI.Row(p, row, "", () =>
+        (Paper p, string row, Action<int> edit) = (paper, RowId(name), Editing(name, set));
+        EditorGUI.Row(p, row, labeled ? name : "", () =>
         {
-            ButtonGroupBuilder modes = Origami.ButtonGroup(p, $"{row}_v", (int)value, v => edit((TerrainStampBlendMode)v)).Segmented().FullWidth();
-            for (int mode = 0; mode < tooltips.Length; mode++)
-                modes.Item(((TerrainStampBlendMode)mode).ToString(), tooltip: tooltips[mode]);
-            modes.Show();
-        });
+            ButtonGroupBuilder group = Origami.ButtonGroup(p, $"{row}_v", value, edit).Segmented().FullWidth();
+            foreach ((string label, string tooltip) in items)
+                group.Item(label, tooltip: tooltip);
+            group.Show();
+        }, tooltip: TooltipOf(field));
     }
 
     public string TooltipOf(string field)

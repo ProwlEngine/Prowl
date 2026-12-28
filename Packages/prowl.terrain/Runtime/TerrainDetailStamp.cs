@@ -26,7 +26,6 @@ internal readonly record struct DetailEval(StampCoverage Coverage, TerrainDetail
     : ISurfaceEval, IStampEval<DetailEval>
 {
     public StampFootprint Footprint => Coverage.Footprint;
-    public CellRect Bounds => Coverage.Footprint.Bounds;
     public DetailEval Over(StampFootprint footprint) => this with { Coverage = Coverage with { Footprint = footprint } };
 }
 

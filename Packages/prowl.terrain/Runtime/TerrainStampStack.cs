@@ -195,9 +195,6 @@ internal sealed class TerrainStampStack : IDisposable
 
     private CellRect Cells => new(0, 0, Base.Header.QuadsX, Base.Header.QuadsZ);
 
-    /// <summary>What the stamps are measured against, for a terrain whose corner is at the origin.</summary>
-    public StampGrid GridAt(Float3 origin) => GridOf(_data, origin);
-
     /// <summary>What stamps over some data are measured against, for a terrain whose corner is at the origin.</summary>
     public static StampGrid GridOf(TerrainData data, Float3 origin)
     {
@@ -215,7 +212,7 @@ internal sealed class TerrainStampStack : IDisposable
     /// </summary>
     public bool Sync(List<TerrainStampBase> stamps, Float3 origin)
     {
-        StampGrid grid = GridAt(origin);
+        StampGrid grid = GridOf(_data, origin);
         _next.Clear();
         foreach (TerrainStampBase stamp in stamps)
             stamp.Snapshot(grid, _next);
@@ -340,27 +337,23 @@ internal sealed class TerrainStampStack : IDisposable
         foreach (T stamp in stamps)
             if (counts(stamp))
                 foreach (CellRect box in cells.Boxes)
-                    reached.Add(stamp.Bounds.Intersect(box));
+                    reached.Add(stamp.Footprint.Bounds.Intersect(box));
     }
 
     private static CellRect BoundsOf<T>(List<T> stamps) where T : struct, IStampEval<T>
     {
         CellRect bounds = CellRect.Empty;
         foreach (T stamp in stamps)
-            bounds = bounds.Union(stamp.Bounds);
+            bounds = bounds.Union(stamp.Footprint.Bounds);
         return bounds;
     }
 
     private void OnBaseEdited(TerrainEdited edited)
     {
         Composed.NotifySourceEdited(edited);
-        Double3 at = Base.Position;
-        double spacing = Base.Header.Spacing;
-        CellRect cells = new CellRect(
-            (int)Math.Floor((edited.Min.X - at.X) / spacing),
-            (int)Math.Floor((edited.Min.Y - at.Z) / spacing),
-            (int)Math.Ceiling((edited.Max.X - at.X) / spacing),
-            (int)Math.Ceiling((edited.Max.Y - at.Z) / spacing)).Intersect(Cells);
+        // By the base itself, as the data can have moved on to another package by now
+        StampGrid grid = new(Float3.Zero, (float)Base.Header.Spacing, Cells, Layers: 0, Details: 0);
+        CellRect cells = grid.CellsOver((Float2)(edited.Min - Base.Position.XZ), (Float2)(edited.Max - Base.Position.XZ));
         if ((edited.Layers & ~TerrainPageLayers.Ground) != 0)
             _baseSurface.Add(cells);
         if (edited.Heights)
@@ -383,7 +376,7 @@ internal sealed class TerrainStampStack : IDisposable
     }
 
     private static T[] Over<T>(List<T> stamps, CellRect cells) where T : struct, IStampEval<T> =>
-        stamps.FindAll(stamp => !stamp.Bounds.Intersect(cells).IsEmpty).ToArray();
+        stamps.FindAll(stamp => !stamp.Footprint.Bounds.Intersect(cells).IsEmpty).ToArray();
 
     // The buffer, made larger where it is too small. Each keeps what was last read into it until it is next filled.
     private static T[] Sized<T>(ref T[] buffer, int length)
@@ -410,7 +403,7 @@ internal sealed class TerrainStampStack : IDisposable
                 int i = cells.I0 + column;
                 float metres = heights[row * width + column] * unit;
                 foreach (ref readonly HeightEval stamp in over.AsSpan())
-                    if (stamp.Bounds.Contains(i, j))
+                    if (stamp.Footprint.Bounds.Contains(i, j))
                         metres = stamp.Apply(metres, i * spacing, j * spacing);
                 heights[row * width + column] = (ushort)Math.Clamp(MathF.Round(metres / unit), 0f, 65535f);
             }
@@ -472,7 +465,7 @@ internal sealed class TerrainStampStack : IDisposable
                 if (painting.Length > 0)
                     Paint(painting, i, j, sample, weights.AsSpan(at * layers, layers), mixed);
                 foreach (ref readonly HoleEval stamp in cutting.AsSpan())
-                    if (stamp.Bounds.Contains(i, j) && stamp.Coverage.Evaluate(sample, middle) is > 0f and float strength && strength >= stamp.EdgeCutoff)
+                    if (stamp.Footprint.Bounds.Contains(i, j) && stamp.Coverage.Evaluate(sample, middle) is > 0f and float strength && strength >= stamp.EdgeCutoff)
                         cut[at] = stamp.Cut ? (byte)1 : (byte)0;
                 if (growing.Length > 0)
                     Grow(growing, i, j, sample, weights.Length > 0 ? weights.AsSpan(at * layers, layers) : [], densities.AsSpan(at * kinds, kinds));
@@ -490,7 +483,7 @@ internal sealed class TerrainStampStack : IDisposable
         bool painted = false;
         foreach (ref readonly SplatEval stamp in stamps.AsSpan())
         {
-            float amount = stamp.Bounds.Contains(i, j) ? stamp.Coverage.Evaluate(sample, 0f) * stamp.Strength : 0f;
+            float amount = stamp.Footprint.Bounds.Contains(i, j) ? stamp.Coverage.Evaluate(sample, 0f) * stamp.Strength : 0f;
             if (amount <= 0f)
                 continue;
             if (!painted)
@@ -518,7 +511,7 @@ internal sealed class TerrainStampStack : IDisposable
     {
         foreach (ref readonly DetailEval stamp in stamps.AsSpan())
         {
-            if (!stamp.Bounds.Contains(i, j) || stamp.RequiredLayer >= 0 && weights[stamp.RequiredLayer] == 0)
+            if (!stamp.Footprint.Bounds.Contains(i, j) || stamp.RequiredLayer >= 0 && weights[stamp.RequiredLayer] == 0)
                 continue;
             float amount = stamp.Coverage.Evaluate(sample, 0f) * stamp.Strength;
             if (stamp.RequiredLayer >= 0)

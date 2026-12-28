@@ -282,7 +282,9 @@ public class TerrainEditor : CustomEditor
         HoveredStamp = Guid.Empty;
         if (_stamps.Count == 0)
         {
-            EditorGUI.SectionHeader(paper, $"{id}_addh", "Height", first: true);
+            EditorGUI.SectionHeader(paper, $"{id}_addsh", "Shapes", first: true);
+            DrawQuickAdd(paper, $"{id}_addsh", 3, TerrainStampPreset.Shapes, Add);
+            EditorGUI.SectionHeader(paper, $"{id}_addh", "Height");
             DrawQuickAdd(paper, $"{id}_addh", 3, TerrainStampPreset.Heights, Add);
             EditorGUI.SectionHeader(paper, $"{id}_adds", "Surface");
             DrawQuickAdd(paper, $"{id}_adds", 2, TerrainStampPreset.Surfaces, Add);
@@ -295,7 +297,8 @@ public class TerrainEditor : CustomEditor
         using (paper.Row($"{id}_addrow").Width(UnitValue.StretchOne).Height(UnitValue.Auto).Padding(Origami.Current.Metrics.PaddingLarge, 0).Enter())
             Origami.Button(paper, $"{id}_add", "Add Stamp", () => Origami.ContextMenu(paper.PointerPos.X, paper.PointerPos.Y, menu =>
             {
-                AddItems(menu.Header("Height"), TerrainStampPreset.Heights, Add);
+                menu.Header("Height").Submenu("Shapes", sub => AddItems(sub, TerrainStampPreset.Shapes, Add), EditorIcons.Shapes);
+                AddItems(menu, TerrainStampPreset.Heights, Add);
                 AddItems(menu.Separator().Header("Surface"), TerrainStampPreset.Surfaces, Add);
                 AddItems(menu.Separator().Header("Paths"), TerrainStampPreset.Paths, Add);
             })).LeadingIcon(EditorIcons.Plus_I).Small().FullWidth().Soft().Tooltip("Adds a stamp where the Scene view looks at the terrain.").Show();
@@ -348,6 +351,7 @@ public class TerrainEditor : CustomEditor
         DrawSectionActions(paper, $"{controls}_h", selected.GameObject.Name, () =>
         {
             Origami.Button(paper, $"{controls}_go", "Select in Scene", () => SelectInScene(selected)).Small().Soft().Margin(0, UnitValue.Stretch()).Show();
+            TerrainStampGUI.DrawDropButton(paper, $"{controls}_drop", selected);
             TerrainStampGUI.DrawBakeButton(paper, $"{controls}_bake", terrain, selected, selectedNoEffect);
         });
         TerrainStampGUI.DrawControls(paper, controls, selected, selectedNoEffect);

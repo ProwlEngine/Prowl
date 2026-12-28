@@ -7,7 +7,6 @@ namespace Prowl.Graphite.Rendering;
 
 public sealed partial class TerrainData
 {
-
     /// <summary>
     /// Reads the finest layer weights of the box from i0, j0 to i1, j1, both ends included, row by row from j0, the
     /// header's Layers of a sample beside each other. A page without weights reads as all layer 0, and samples past the

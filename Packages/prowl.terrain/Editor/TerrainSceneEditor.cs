@@ -391,33 +391,14 @@ public class TerrainSceneEditor : SceneTool
         ctx.TryBeginDrag(pick);
         if (!ctx.IsActive(pick))
             return Guid.Empty;
-        Guid under = FindStampAt(hit);
+        TerrainStampBase? stamp = TerrainStampSceneEditor.FindStampAt(_stamps, hit, TerrainEditor.SelectedStamp);
+        Guid under = stamp.IsValid() ? stamp.Identifier : Guid.Empty;
         if (under != Guid.Empty)
             SetCursor(pick, PaperCursor.Pointer);
         if (ctx.IsHot(pick) && ctx.PrimaryUp && !ctx.DragExceededThreshold(pick, ClickPixels))
             TerrainEditor.SelectedStamp = under;
         ctx.TryEndDrag(pick);
         return under;
-    }
-
-    // The last to apply of the stamps over a place, or the one before it where that is picked already, so that clicking
-    // again goes on through those that overlap. Empty for bare ground.
-    private Guid FindStampAt(Float3 at)
-    {
-        Guid last = Guid.Empty;
-        bool passed = false;
-        for (int i = _stamps.Count - 1; i >= 0; i--)
-        {
-            TerrainStampBase stamp = _stamps[i];
-            if (!stamp.EnabledInHierarchy || !TerrainStampPreview.IsOver(stamp, at))
-                continue;
-            if (passed)
-                return stamp.Identifier;
-            if (last == Guid.Empty)
-                last = stamp.Identifier;
-            passed = stamp.Identifier == TerrainEditor.SelectedStamp;
-        }
-        return last;
     }
 
     /// <summary>

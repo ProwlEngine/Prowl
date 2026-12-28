@@ -32,7 +32,7 @@ internal readonly record struct StampCoverage
     public float Evaluate(in GroundSample ground, float offset)
     {
         float x = ground.X + offset, z = ground.Z + offset;
-        Float2 at = Footprint.Locate(x, z);
+        Float2 at = Footprint.Locate(x, z, out _);
         float weight = Footprint.ComputeWeight(at);
         if (weight <= 0f)
             return 0f;
@@ -49,7 +49,7 @@ internal readonly record struct StampCoverage
 }
 
 /// <summary>A stamp that changes what lies on the ground rather than its height, limited by an image and a mask.</summary>
-public abstract class TerrainSurfaceStamp : TerrainStampBase
+public abstract class TerrainSurfaceStamp : TerrainAreaStamp
 {
     [Tooltip("Optional grayscale image that shapes the stamp. It applies where the image is bright.")]
     public Texture2D? Image;

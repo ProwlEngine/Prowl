@@ -29,8 +29,8 @@ internal static class TerrainSplineStampEditor
         EditorGUI.SectionHeader(paper, $"{id}_pathh", "Path", first: true);
         rows.Toggle("Loop", nameof(stamp.Loop), stamp.Loop, v => stamp.Loop = v);
         EditorGUI.Row(paper, $"{id}_smooth", "Smoothness", () =>
-            Origami.IntSlider(paper, $"{id}_smooth_v", stamp.Smoothness, v => TerrainStampCommands.Edit(stamp, "Smoothness", () => stamp.Smoothness = v), 2, 64).Show(),
-            tooltip: rows.TooltipOf(nameof(stamp.Smoothness)));
+            Origami.IntSlider(paper, $"{id}_smooth_v", stamp.Smoothness, v => TerrainStampCommands.Edit(stamp, "Smoothness", () => stamp.Smoothness = v),
+                TerrainSplineStamp.MinSmoothness, TerrainSplineStamp.MaxSmoothness).Show(), tooltip: rows.TooltipOf(nameof(stamp.Smoothness)));
         DrawPathActions(paper, $"{id}_act", stamp);
         EditorGUI.Note(paper, $"{id}_keys", "Drag a point to move it. Shift+click the ground to add one. Delete removes the picked point. Escape lets go of it.");
 
@@ -38,17 +38,18 @@ internal static class TerrainSplineStampEditor
         rows.Toggle("Affect Height", nameof(stamp.AffectHeight), stamp.AffectHeight, v => stamp.AffectHeight = v);
         if (stamp.AffectHeight)
         {
-            rows.BlendMode(stamp.HeightBlendMode, v => stamp.HeightBlendMode = v,
+            // A path has no shape to scale the ground by, which leaves out Multiply
+            rows.Choice("Blend Mode", nameof(stamp.HeightBlendMode), labeled: false, (int)stamp.HeightBlendMode, v => stamp.HeightBlendMode = (TerrainStampBlendMode)v,
             [
-                "Raises the ground by the height offset, wherever the points are.",
-                "Lowers the ground by the height offset, wherever the points are.",
-                "Moves the ground to the height of the path.",
-                "Raises the ground only where the path is higher, such as for a dam.",
-                "Lowers the ground only where the path is lower, such as for a river.",
+                ("Add", "Raises the ground by the height offset, wherever the points are."),
+                ("Subtract", "Lowers the ground by the height offset, wherever the points are."),
+                ("Set", "Moves the ground to the height of the path."),
+                ("Max", "Raises the ground only where the path is higher, such as for a dam."),
+                ("Min", "Lowers the ground only where the path is lower, such as for a river."),
             ]);
             rows.Number("Width (m)", nameof(stamp.Width), stamp.Width, v => stamp.Width = MathF.Max(v, 0f));
             rows.Number("Bank Falloff (m)", nameof(stamp.BankFalloff), stamp.BankFalloff, v => stamp.BankFalloff = MathF.Max(v, 0f));
-            rows.Slider("Falloff Curve", nameof(stamp.FalloffCurve), stamp.FalloffCurve, v => stamp.FalloffCurve = v, 0.25f, 4f);
+            rows.Slider("Falloff Curve", nameof(stamp.FalloffCurve), stamp.FalloffCurve, v => stamp.FalloffCurve = v, TerrainStampBase.MinFalloffCurve, TerrainStampBase.MaxFalloffCurve);
             rows.Number("Height Offset (m)", nameof(stamp.HeightOffset), stamp.HeightOffset, v => stamp.HeightOffset = v);
             TerrainStampGUI.DrawDepthNote(paper, $"{id}_deep", stamp);
             rows.Slider("Strength", nameof(stamp.Strength), stamp.Strength, v => stamp.Strength = v, 0f, 1f);

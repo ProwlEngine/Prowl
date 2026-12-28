@@ -52,7 +52,7 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
     {
         (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
         TerrainHeightStamp stamp = AddStamp(terrain.GameObject, "Hill", new Float3(32f, 0f, 32f));
-        stamp.Source = TerrainStampSource.Dome;
+        stamp.Shape = TerrainStampShape.Dome;
         stamp.BlendMode = TerrainStampBlendMode.Add;
         stamp.Size = new Float2(24f, 24f);
         stamp.Height = 20f;
@@ -75,7 +75,7 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         GameObject folder = CreateGameObject("StampsFolder");
         folder.SetParent(terrain.GameObject, worldPositionStays: false);
         TerrainHeightStamp stamp = AddStamp(folder, "Hill", new Float3(32f, 0f, 32f));
-        stamp.Source = TerrainStampSource.Plateau;
+        stamp.Shape = TerrainStampShape.Plateau;
         stamp.Height = 15f;
         stamp.Size = new Float2(20f, 20f);
 
@@ -104,7 +104,7 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         data.Edit(TerrainBrush.Flatten, new Float2(32f, 32f), 20f, 1f, 30f);
 
         TerrainHeightStamp stamp = AddStamp(terrain.GameObject, "Op", new Float3(32f, 10f, 32f));
-        stamp.Source = TerrainStampSource.Plateau;
+        stamp.Shape = TerrainStampShape.Plateau;
         stamp.FalloffShape = TerrainStampFalloff.None;
         stamp.Size = new Float2(16f, 16f);
         stamp.Height = 20f;
@@ -138,7 +138,7 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
 
         // Multiply scales the base height (30) by the shape, 1 at a dome's middle and 0 there inverted, at half strength.
         stamp.BlendMode = TerrainStampBlendMode.Multiply;
-        stamp.Source = TerrainStampSource.Dome;
+        stamp.Shape = TerrainStampShape.Dome;
         stamp.Strength = 0.5f;
         Update(scene);
         Assert.Equal(30f, terrain.GetHeight(32, 32), 1);
@@ -158,12 +158,12 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         stamp.Height = 15f;
         stamp.FalloffShape = TerrainStampFalloff.None;
 
-        stamp.Source = TerrainStampSource.Cone;
+        stamp.Shape = TerrainStampShape.Cone;
         Update(scene);
         Assert.Equal(45f, terrain.GetHeight(32, 32), 1);
         Assert.True(terrain.GetHeight(38, 32) < terrain.GetHeight(32, 32));
 
-        stamp.Source = TerrainStampSource.Crater;
+        stamp.Shape = TerrainStampShape.Crater;
         stamp.RimHeight = 0.4f;
         Update(scene);
         Assert.Equal(-15f, terrain.GetHeight(32, 32) - data.GetHeight(32, 32), 1);
@@ -182,12 +182,83 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         Assert.NotEqual(a, b);
     }
 
+    /// <summary>Points are shares of the stamp's half size from its middle.</summary>
+    [Theory]
+    [InlineData(TerrainStampShape.Pyramid, 0f, 0f, 1f)]
+    [InlineData(TerrainStampShape.Pyramid, 0.5f, 0f, 0.5f)]
+    [InlineData(TerrainStampShape.Pyramid, 0f, -0.5f, 0.5f)]
+    [InlineData(TerrainStampShape.Pyramid, -0.5f, 0.5f, 0.5f)]
+    [InlineData(TerrainStampShape.Pyramid, 0.25f, 0.75f, 0.25f)]
+    [InlineData(TerrainStampShape.Pyramid, 1f, 0f, 0f)]
+    [InlineData(TerrainStampShape.Pyramid, -1f, -1f, 0f)]
+    [InlineData(TerrainStampShape.Ridge, 0f, 0f, 1f)]
+    [InlineData(TerrainStampShape.Ridge, 1f, 0f, 1f)]
+    [InlineData(TerrainStampShape.Ridge, -1f, 0f, 1f)]
+    [InlineData(TerrainStampShape.Ridge, 0f, 0.5f, 0.5f)]
+    [InlineData(TerrainStampShape.Ridge, 0.75f, -0.5f, 0.5f)]
+    [InlineData(TerrainStampShape.Ridge, 0f, 1f, 0f)]
+    [InlineData(TerrainStampShape.Ridge, -1f, -1f, 0f)]
+    [InlineData(TerrainStampShape.Slope, 0f, 0f, 0.5f)]
+    [InlineData(TerrainStampShape.Slope, 0.5f, 0f, 0.75f)]
+    [InlineData(TerrainStampShape.Slope, 0f, 0.75f, 0.5f)]
+    [InlineData(TerrainStampShape.Slope, -1f, 0f, 0f)]
+    [InlineData(TerrainStampShape.Slope, 1f, 0f, 1f)]
+    [InlineData(TerrainStampShape.Slope, 1f, -1f, 1f)]
+    [InlineData(TerrainStampShape.Slope, -1f, 1f, 0f)]
+    public void HeightStamp_StraightSidedShapes_AndInvert(TerrainStampShape shape, float x, float z, float expected)
+    {
+        (Scene scene, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 100f, 65);
+        TerrainHeightStamp stamp = AddStamp(terrain.GameObject, "Shape", new Float3(32f, 0f, 32f));
+        (stamp.Shape, stamp.FalloffShape, stamp.Size, stamp.Height) = (shape, TerrainStampFalloff.None, new Float2(32f, 32f), 20f);
+        int cellX = 32 + (int)(x * 16f), cellZ = 32 + (int)(z * 16f);
+
+        Update(scene);
+        Assert.Equal(20f * expected, terrain.GetHeight(cellX, cellZ), 0.01f);
+
+        stamp.Invert = true;
+        Update(scene);
+        Assert.Equal(20f * (1f - expected), terrain.GetHeight(cellX, cellZ), 0.01f);
+    }
+
+    /// <summary>Scenes save a stamp's source and shape by their numbers.</summary>
+    [Fact]
+    public void HeightStamp_SourcesAndShapes_KeepTheirNumbers()
+    {
+        Assert.Equal([TerrainStampSource.Shape, TerrainStampSource.Noise, TerrainStampSource.Texture], Enumerable.Range(0, 3).Select(number => (TerrainStampSource)number));
+        Assert.Equal(
+            [
+                TerrainStampShape.Plateau, TerrainStampShape.Dome, TerrainStampShape.Cone, TerrainStampShape.Crater,
+                TerrainStampShape.Pyramid, TerrainStampShape.Ridge, TerrainStampShape.Slope,
+            ],
+            Enumerable.Range(0, 7).Select(number => (TerrainStampShape)number));
+    }
+
+    [Fact]
+    public void HeightStamp_SwitchedToNoiseAndBack_KeepsItsShape()
+    {
+        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        data.Edit(TerrainBrush.Flatten, new Float2(32f, 32f), 28f, 1f, 30f);
+        TerrainHeightStamp stamp = AddStamp(terrain.GameObject, "Crater", new Float3(32f, 0f, 32f));
+        (stamp.Shape, stamp.Size, stamp.Height) = (TerrainStampShape.Crater, new Float2(24f, 24f), 15f);
+        Update(scene);
+        Assert.Equal(15f, terrain.GetHeight(32, 32), 1);
+
+        stamp.Source = TerrainStampSource.Noise;
+        Update(scene);
+        Assert.True(terrain.GetHeight(32, 32) >= 30f);
+
+        stamp.Source = TerrainStampSource.Shape;
+        Update(scene);
+        Assert.Equal(TerrainStampShape.Crater, stamp.Shape);
+        Assert.Equal(15f, terrain.GetHeight(32, 32), 1);
+    }
+
     [Fact]
     public void HeightStamp_FalloffShapes_RotationAndScale()
     {
         (Scene scene, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 100f, 65);
         TerrainHeightStamp stamp = AddStamp(terrain.GameObject, "Box", new Float3(32f, 0f, 32f));
-        stamp.Source = TerrainStampSource.Plateau;
+        stamp.Shape = TerrainStampShape.Plateau;
         stamp.FalloffShape = TerrainStampFalloff.Box;
         stamp.Falloff = 0f;
         stamp.Size = new Float2(20f, 8f);
@@ -233,14 +304,14 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
     {
         (Scene scene, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 100f, 65);
         TerrainHeightStamp add = AddStamp(terrain.GameObject, "Add", new Float3(32f, 0f, 32f));
-        add.Source = TerrainStampSource.Plateau;
+        add.Shape = TerrainStampShape.Plateau;
         add.BlendMode = TerrainStampBlendMode.Add;
         add.FalloffShape = TerrainStampFalloff.None;
         add.Size = new Float2(16f, 16f);
         add.Height = 10f;
 
         TerrainHeightStamp set = AddStamp(terrain.GameObject, "Set", new Float3(32f, 0f, 32f));
-        set.Source = TerrainStampSource.Plateau;
+        set.Shape = TerrainStampShape.Plateau;
         set.BlendMode = TerrainStampBlendMode.Set;
         set.FalloffShape = TerrainStampFalloff.None;
         set.Size = new Float2(16f, 16f);
@@ -262,7 +333,7 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         (Scene scene, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 50f, 65);
         TerrainCollider collider = terrain.GameObject.AddComponent<TerrainCollider>();
         TerrainHeightStamp stamp = AddStamp(terrain.GameObject, "Plateau", new Float3(32f, 0f, 32f));
-        stamp.Source = TerrainStampSource.Plateau;
+        stamp.Shape = TerrainStampShape.Plateau;
         stamp.FalloffShape = TerrainStampFalloff.None;
         stamp.Size = new Float2(16f, 16f);
         stamp.Height = 12f;
@@ -282,7 +353,7 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
     {
         (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
         TerrainHeightStamp stamp = AddStamp(terrain.GameObject, "Hill", new Float3(32f, 0f, 32f));
-        stamp.Source = TerrainStampSource.Plateau;
+        stamp.Shape = TerrainStampShape.Plateau;
         stamp.FalloffShape = TerrainStampFalloff.None;
         stamp.Size = new Float2(12f, 12f);
         stamp.Height = 10f;
@@ -303,7 +374,7 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
     {
         (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
         TerrainHeightStamp stamp = AddStamp(terrain.GameObject, "Dome", new Float3(32f, 0f, 32f));
-        stamp.Source = TerrainStampSource.Dome;
+        stamp.Shape = TerrainStampShape.Dome;
         stamp.Size = new Float2(20f, 20f);
         stamp.Height = 18f;
 
@@ -320,7 +391,7 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
     private TerrainHeightStamp AddPlateau(TerrainComponent terrain, Float3 localPosition, float size, float height)
     {
         TerrainHeightStamp stamp = AddStamp(terrain.GameObject, "Plateau", localPosition);
-        stamp.Source = TerrainStampSource.Plateau;
+        stamp.Shape = TerrainStampShape.Plateau;
         stamp.FalloffShape = TerrainStampFalloff.None;
         stamp.Size = new Float2(size, size);
         stamp.Height = height;
@@ -617,6 +688,27 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         Assert.Equal(55f, hit.Y, 1);
     }
 
+    /// <summary>The scene view goes by the distance to tell which object is clicked, so it is that to the stamped ground.</summary>
+    [Fact]
+    public void RaycastRenderer_GivesTheDistanceToTheGround_AndNothingWithoutAny()
+    {
+        (Scene scene, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 100f, 65);
+        AddPlateau(terrain, new Float3(32f, 5f, 32f), 16f, 10f).BlendMode = TerrainStampBlendMode.Set;
+        Update(scene);
+        Rendering.IRaycastRenderer clicked = terrain;
+        Ray slanted = new(new Float3(20f, 65f, 10f), new Float3(12f, -50f, 22f));
+        Assert.True(terrain.Raycast(slanted, out Float3 hit, out _));
+        Assert.Equal(15f, hit.Y, 1);
+        Assert.True(clicked.Raycast(slanted, out float distance));
+        Assert.Equal(Float3.Distance(slanted.Origin, hit), distance, 3);
+
+        Assert.False(clicked.Raycast(new Ray(new Float3(500f, 65f, 10f), -Float3.UnitY), out distance));
+        Assert.Equal(0f, distance);
+        terrain.Data = null;
+        Assert.False(clicked.Raycast(slanted, out distance));
+        Assert.Equal(0f, distance);
+    }
+
     [Fact]
     public void TextureStamp_WithoutAReadableImage_LeavesTheGroundAlone()
     {
@@ -763,7 +855,7 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
     private TerrainHeightStamp AddCone(TerrainComponent terrain, Float3 localPosition, float size, float height)
     {
         TerrainHeightStamp cone = AddPlateau(terrain, localPosition, size, height);
-        cone.Source = TerrainStampSource.Cone;
+        cone.Shape = TerrainStampShape.Cone;
         return cone;
     }
 
@@ -1346,14 +1438,14 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
     {
         const string Saved = """
             { "$id": 1, "$type": "Prowl.Runtime.Terrain.TerrainHeightStamp, Prowl.Terrain, Version=4.1.0.0, Culture=neutral, PublicKeyToken=null",
-              "Source": 4L, "BlendMode": 3L, "Heightmap": NULL, "Size": { "X": 31F, "Y": 17F }, "Height": 9F, "Strength": 0.8F,
+              "Source": 1L, "Shape": 3L, "BlendMode": 3L, "Heightmap": NULL, "Size": { "X": 31F, "Y": 17F }, "Height": 9F, "Strength": 0.8F,
               "FalloffShape": 1L, "Falloff": 0.6F, "FalloffCurve": 2F, "Invert": true, "RimHeight": 0.4F, "Seed": 7, "BumpsAcross": 5F,
               "DetailLayers": 2, "DetailStrength": 0.3F, "RidgedNoise": true, "_identifier": "76abadf5-ccb4-4005-8160-8221c07f1f22",
               "_enabled": true, "HideFlags": 0L, "Name": "NewTerrainHeightStamp" }
             """;
         TerrainHeightStamp? stamp = Serializer.Deserialize<TerrainHeightStamp>(EchoObject.ReadFromString(Saved));
         Assert.NotNull(stamp);
-        Assert.Equal((TerrainStampSource.Noise, TerrainStampBlendMode.Max, TerrainStampFalloff.Box), (stamp.Source, stamp.BlendMode, stamp.FalloffShape));
+        Assert.Equal((TerrainStampSource.Noise, TerrainStampShape.Crater, TerrainStampBlendMode.Max, TerrainStampFalloff.Box), (stamp.Source, stamp.Shape, stamp.BlendMode, stamp.FalloffShape));
         Assert.Equal((new Float2(31f, 17f), 9f, 0.8f, 0.6f, 2f), (stamp.Size, stamp.Height, stamp.Strength, stamp.Falloff, stamp.FalloffCurve));
         Assert.Equal((true, 0.4f, 7, 5f, 2, 0.3f, true),
             (stamp.Invert, stamp.RimHeight, stamp.Seed, stamp.BumpsAcross, stamp.DetailLayers, stamp.DetailStrength, stamp.RidgedNoise));
@@ -1380,7 +1472,7 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
     {
         (Scene scene, TerrainComponent terrain, _) = CreateFlatTerrain(512f, 200f, 513);
         TerrainHeightStamp dome = AddStamp(terrain.GameObject, "Dome", new Float3(256f, 0f, 256f));
-        dome.Source = TerrainStampSource.Dome;
+        dome.Shape = TerrainStampShape.Dome;
         dome.Size = new Float2(96f, 96f);
         dome.Height = 80f;
         List<double> Drag()
@@ -1767,6 +1859,7 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         Assert.False(alone ? terrain.BakeStamps([road]) : BakeAll(terrain));
     }
 
+    /// <summary>The terrain and the scene view ask for the path in turn every frame, and neither makes it anew for the other.</summary>
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -1774,19 +1867,37 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
     public void SplineStamp_AtRest_AllocatesNothing_AndNeedsTwoPoints(int points)
     {
         (_, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 100f, 65);
+        terrain.Transform.Position = new Float3(100f, 5f, -40f);
         TerrainSplineStamp path = AddPath(terrain, [.. Enumerable.Range(0, points).Select(i => new Float3(4f + i * 5f, 10f, 30f + i % 3 * 4f))]);
         path.PaintLayer = path.ClearDetails = path.Loop = true;
         Assert.Equal(points > 1, terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
         Assert.Equal(points > 1, terrain.GetHeight(4, 30) > 5f);
-        Assert.Equal(points > 1 ? 1 : 0, path.TryFindNearest(new Float3(4f, 0f, 30f), out _, out _) ? 1 : 0);
         terrain.SyncStamps(loadImages: false, bakeOcclusion: true);
         for (int i = 0; i < 100; i++)
-            terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
+            Rest();
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 100; i++)
-            Assert.False(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
+            Rest();
         Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        // Asked for before the terrain sees that it moved
+        path.Transform.Position += new Float3(-3f, 0f, 0f);
+        AssertStartsAt(new Float3(101f, 0f, -10f));
+        Assert.Equal(points > 1, terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
+        AssertStartsAt(new Float3(101f, 0f, -10f));
         Assert.Equal(points > 1, BakeAll(terrain));
+
+        void Rest()
+        {
+            Assert.False(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
+            AssertStartsAt(new Float3(104f, 0f, -10f));
+        }
+
+        void AssertStartsAt(Float3 at)
+        {
+            Assert.True(path.TryFindNearest(at, out _, out float distance) == points > 1);
+            Assert.True(distance < 1e-3f);
+        }
     }
 
     [Fact]
@@ -1931,7 +2042,7 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         road.Enabled = false;
 
         TerrainHeightStamp near = AddPlateau(terrain, new Float3(80f, 0f, 80f), 64f, 20f), far = AddPlateau(terrain, new Float3(side - 80f, 0f, side - 80f), 64f, 20f);
-        (near.Source, far.Source) = (TerrainStampSource.Dome, TerrainStampSource.Dome);
+        (near.Shape, far.Shape) = (TerrainStampShape.Dome, TerrainStampShape.Dome);
         Time($"{side}: two 64 m stamps in opposite corners", 60, i =>
         {
             near.Transform.LocalPosition = new Float3(80f + i % 10, 0f, 80f);
@@ -2436,9 +2547,6 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
             AssertStampedAnew(terrain, data);
         }
 
-        // Fields a mesh has no use for
-        (stamp.Size, stamp.Falloff, stamp.FalloffShape) = (new Float2(3f, 3f), 0.9f, TerrainStampFalloff.Box);
-        Assert.False(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
         away.Enabled = stamp.Enabled = false;
         Assert.All(HeightsOf(terrain, data), height => Assert.Equal(0f, height));
     }

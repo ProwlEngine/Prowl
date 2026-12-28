@@ -275,7 +275,7 @@ public class NavMeshCollectorTests : RuntimeTestBase
             go.SetParent(terrain.GameObject, worldPositionStays: false);
             go.Transform.LocalPosition = new Float3(32, 0, 32);
             TerrainHeightStamp stamp = go.AddComponent<TerrainHeightStamp>();
-            stamp.Source = TerrainStampSource.Plateau;
+            stamp.Shape = TerrainStampShape.Plateau;
             stamp.FalloffShape = TerrainStampFalloff.None;
             stamp.Size = new Float2(24, 24);
             stamp.Height = 5f;
