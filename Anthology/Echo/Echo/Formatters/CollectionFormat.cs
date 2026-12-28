@@ -53,6 +53,7 @@ internal sealed class CollectionFormat : ISerializationFormat
 
     [DynamicDependency("Clear", typeof(ICollection<>))]
     [DynamicDependency("Clear", typeof(SortedSet<>))]
+    [DynamicDependency("Add", typeof(ICollection<>))]
     public object? Deserialize(EchoObject value, Type targetType, SerializationContext context)
     {
         if (!CollectionReferences.TryReadListOrFallback(value, targetType, context, !targetType.IsGenericType, out object? existing, out List<EchoObject>? itemTags))
@@ -67,15 +68,15 @@ internal sealed class CollectionFormat : ISerializationFormat
             object? created = CollectionReferences.TryCreateInstance(targetType, context);
             if (created == null) return null;
             CollectionReferences.Register(value, created, context);
-            ClearIfNonEmpty(created, targetType, elementType);
-            dynamic collection = created;
-
-            foreach (EchoObject tag in itemTags)
+            Type? icoll = FindCollectionInterface(targetType, elementType);
+            ClearIfNonEmpty(created, targetType, icoll);
+            if (itemTags.Count > 0)
             {
-                object? item = Serializer.Deserialize(tag, elementType, context);
-                collection.Add((dynamic?)item);
+                MethodInfo addMethod = icoll?.GetMethod(nameof(ICollection<>.Add), [elementType])
+                    ?? throw new InvalidOperationException($"Add method not found on type: {targetType}");
+                CollectionReferences.PopulateItems(created, addMethod, itemTags, elementType, context);
             }
-            return collection;
+            return created;
         }
 
         // Resolve the list-taking ctor before deserializing items so uncreatable subclasses don't pollute context ids or run item callbacks.
@@ -97,7 +98,7 @@ internal sealed class CollectionFormat : ISerializationFormat
         return built;
     }
 
-    private static void ClearIfNonEmpty(object collection, Type targetType, Type elementType)
+    private static void ClearIfNonEmpty(object collection, Type targetType, Type? icoll)
     {
         bool hasItems = false;
         foreach (object? _ in (IEnumerable)collection) { hasItems = true; break; }
@@ -110,12 +111,14 @@ internal sealed class CollectionFormat : ISerializationFormat
             return;
         }
 
-        Type? icoll = Array.Find(targetType.GetInterfaces(),
-            i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICollection<>) && i.GetGenericArguments()[0] == elementType);
         MethodInfo clearMethod = icoll?.GetMethod(nameof(ICollection<>.Clear), Type.EmptyTypes)
             ?? throw new InvalidOperationException($"Clear method not found on type: {targetType}");
-        clearMethod.Invoke(collection, null);
+        clearMethod.Invoke(collection, BindingFlags.DoNotWrapExceptions, null, null, null);
     }
+
+    private static Type? FindCollectionInterface(Type targetType, Type elementType) =>
+        Array.Find(targetType.GetInterfaces(),
+            i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICollection<>) && i.GetGenericArguments()[0] == elementType);
 
     private static ConstructorInfo? FindItemListConstructor(Type targetType, Type listType)
     {
