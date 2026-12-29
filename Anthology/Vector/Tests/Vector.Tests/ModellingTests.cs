@@ -872,6 +872,26 @@ public class ModellingTests
     }
 
     [Fact]
+    public void TriangulatePolygonPinchedAtAVertexStaysInsideIt()
+    {
+        // Two unit squares that share the corner at (1, 1)
+        Float2[] squares = [new(0, 0), new(1, 0), new(1, 1), new(2, 1), new(2, 2), new(1, 2), new(1, 1), new(0, 1)];
+        for (int start = 0; start < squares.Length; start++)
+        {
+            Float2[] poly = [.. squares[start..], .. squares[..start]];
+            List<int> tris = Polygon2D.Triangulate(poly);
+            float area = 0f;
+            for (int i = 0; i < tris.Count; i += 3)
+            {
+                float cross = Polygon2D.Cross(poly[tris[i]], poly[tris[i + 1]], poly[tris[i + 2]]);
+                Assert.True(cross > 0f, $"clockwise triangle, starting from {start}");
+                area += cross * 0.5f;
+            }
+            Assert.Equal(2f, area, 3);
+        }
+    }
+
+    [Fact]
     public void PlaneFrameRoundTripsPoints()
     {
         var frame = new PlaneFrame(Float3.Normalize(new Float3(1, 2, 3)), new Float3(1, 1, 1));
