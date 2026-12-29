@@ -179,7 +179,7 @@ public partial class EditorApplication : Game
             try
             {
                 var project = Project.Open(Program.StartupProjectPath);
-                // Nobody may be there to answer the launcher's question, and migrating backs the project up first.
+                // Nobody may be there to answer the launcher's question, and migrating keeps the originals in Backups.
                 if (Program.StartedFromCli && project.NeedsMigration)
                     Migration.ProjectMigration.Migrate(project);
 
@@ -259,7 +259,7 @@ public partial class EditorApplication : Game
             _launcherWasOpen = false;
             _intro.StartWithoutLauncher(waitForRestore: !Program.PlayMode && Packages.EditorPackageHost.WillRestore); // its packages still have to load
         }
-        else if (Program.PlayMode)
+        else if (Program.PlayMode || Program.StartedFromCli) // The CLI would wait on the launcher, which it can't use
         {
             Console.Error.WriteLine(outdatedStartupProject
                 ? $"'{Program.StartupProjectPath}' needs migrating. Open it in the editor first."

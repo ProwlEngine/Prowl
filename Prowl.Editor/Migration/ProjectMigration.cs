@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -48,7 +47,8 @@ public static class ProjectMigration
     }
 
     /// <summary>
-    /// Backs the project up, runs every pending step, then drops the import caches so everything reimports.
+    /// Runs every pending step, then drops the import caches so everything reimports. The original of each file a step
+    /// changes is kept in a new folder in the project's Backups folder, which can be copied back over the project.
     /// The project records each step as it finishes, so a failed migration resumes from the step that failed.
     /// </summary>
     /// <remarks> A source-installed package's content files are left for its source to change; their .meta files are migrated. </remarks>
@@ -61,8 +61,7 @@ public static class ProjectMigration
         var context = new MigrationContext(project);
         if (pending.Count > 0)
         {
-            string backup = Backup(project);
-            Debug.Log($"Backed up '{project.Name}' to {backup}");
+            Debug.Log($"Backing up the files that change in '{project.Name}' to {context.StartBackup()}");
 
             foreach ((MigrationRelease release, int index) in pending)
             {
@@ -86,26 +85,6 @@ public static class ProjectMigration
 
         project.MarkCurrent();
         Debug.Log($"Migrated '{project.Name}' to {Project.CurrentVersion}, {pending.Count} steps.");
-    }
-
-    /// <summary> Zips everything a migration can touch into the project's Backups folder and returns the zip path. </summary>
-    public static string Backup(Project project)
-    {
-        Directory.CreateDirectory(project.BackupsPath);
-        string version = project.Version.IsUnknown ? "unknown" : project.Version.ToString();
-        string zipPath = Path.Combine(project.BackupsPath, string.Create(CultureInfo.InvariantCulture, $"{project.Name}_{version}_{DateTime.Now:yyyyMMdd_HHmmss_fff}.zip"));
-
-        using ZipArchive zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
-        foreach (string folder in new[] { project.AssetsPath, project.ProjectSettingsPath, project.PackagesPath })
-            if (Directory.Exists(folder))
-                foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
-                    zip.CreateEntryFromFile(file, Path.GetRelativePath(project.RootPath, file).Replace('\\', '/'));
-
-        foreach (string file in Directory.EnumerateFiles(project.RootPath, "*.prowl").Append(Path.Combine(project.RootPath, "Directory.Build.props")))
-            if (File.Exists(file))
-                zip.CreateEntryFromFile(file, Path.GetFileName(file));
-
-        return zipPath;
     }
 
     private static void DeleteDirectory(string path)
@@ -151,6 +130,30 @@ public sealed class MigrationContext
     public Dictionary<string, HashSet<string>> HeldPackages { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public MigrationContext(Project project) => Project = project;
+
+    // Null when a step is run on its own, without a migration around it.
+    private string? _backupPath;
+
+    /// <summary> Starts keeping the original of every file that is changed from here on, and returns the folder they go in. </summary>
+    internal string StartBackup()
+    {
+        string version = Project.Version.IsUnknown ? "unknown" : Project.Version.ToString();
+        // A resumed migration gets a folder of its own, so it can't mix with the originals from the earlier attempt.
+        _backupPath = Path.Combine(Project.BackupsPath, string.Create(CultureInfo.InvariantCulture, $"{Project.Name}_{version}_{DateTime.Now:yyyyMMdd_HHmmss_fff}"));
+        Directory.CreateDirectory(_backupPath);
+        foreach (string file in Directory.EnumerateFiles(Project.RootPath, "*.prowl")) BackUp(file);
+        return _backupPath;
+    }
+
+    private void BackUp(string path)
+    {
+        if (_backupPath == null || !File.Exists(path)) return;
+        string copy = Path.Combine(_backupPath, Path.GetRelativePath(Project.RootPath, path));
+        if (File.Exists(copy)) return; // An earlier step changed the file, and its original is already kept
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.Copy(path, copy);
+        File.SetAttributes(copy, FileAttributes.Normal); // A read-only file would make the backup awkward to delete
+    }
 
     // Files a step already converted before it failed, so resuming it does not convert them twice.
     // A file is keyed by the pass of the step that wrote it, since one step may rewrite a file in several passes.
@@ -280,7 +283,10 @@ public sealed class MigrationContext
     private IEnumerable<string> MetaFiles()
         => Project.EnumerateContent("*.meta").Order(StringComparer.Ordinal);
 
-    /// <summary> Writes a file a step changed, except a source-installed package's content file, which is noted against it. </summary>
+    /// <summary>
+    /// Changes or deletes a file for a step, keeping its original in the backup. Every change a step makes must go through
+    /// here. A source-installed package's content file is left alone and noted against the package instead.
+    /// </summary>
     public void Write(string path, Action write)
     {
         if (SourcePackageOf(path) is { } package && !path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
@@ -290,6 +296,7 @@ public sealed class MigrationContext
             files.Add(path);
             return;
         }
+        BackUp(path);
         write();
         Record(path);
     }
