@@ -162,7 +162,18 @@ public partial class EditorApplication : Game
 
         ApplyFramePacing();
 
-        _dockSpace = new DockSpace(CreateDefaultLayout());
+        // Initialize localization
+        Prowl.Rosetta.Loc.Configure(cfg => cfg
+            .SetFallbackLocale("en")
+            .AddProvider(new EmbeddedResourceProvider(
+                System.Reflection.Assembly.GetExecutingAssembly(), "Prowl.Editor.Resources.Locale"))
+            .AddProvider(PackageLocales.Instance)
+            .SetLocale(EditorSettings.Instance.Locale)
+            .OnMissingKey(Prowl.Rosetta.MissingKeyBehavior.ReturnFallback)
+        );
+
+        _dockSpace = new DockSpace(CreateDefaultLayout()) { CloseTooltip = Loc.Get("common.close") };
+        Loc.LocaleChanged += (_, _) => _dockSpace.CloseTooltip = Loc.Get("common.close");
         _panelMaximizer = new PanelMaximizer(_dockSpace);
 
         // Open windows and the selection keep what they show loaded, through their fields like a scene's objects.
@@ -201,16 +212,6 @@ public partial class EditorApplication : Game
                 Runtime.Debug.LogError($"Failed to open project from --project arg: {ex.Message}");
             }
         }
-
-        // Initialize localization
-        Prowl.Rosetta.Loc.Configure(cfg => cfg
-            .SetFallbackLocale("en")
-            .AddProvider(new EmbeddedResourceProvider(
-                System.Reflection.Assembly.GetExecutingAssembly(), "Prowl.Editor.Resources.Locale"))
-            .AddProvider(PackageLocales.Instance)
-            .SetLocale(EditorSettings.Instance.Locale)
-            .OnMissingKey(Prowl.Rosetta.MissingKeyBehavior.ReturnKey)
-        );
 
         EditorRegistries.Initialize();
 

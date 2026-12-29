@@ -19,6 +19,9 @@ public class DockSpace
     public DockNode Root { get; set; }
     public List<FloatingWindow> FloatingWindows { get; } = [];
 
+    /// <summary>The tooltip of a floating window's close button.</summary>
+    public string CloseTooltip { get; set; } = "Close";
+
     // --- Drag state (one unified mode: dragging a tab) ---
     private bool _isDragging;
     private DockPanel? _draggedPanel;
@@ -79,6 +82,26 @@ public class DockSpace
             return true;
         }
         return RemoveFrom(node.ChildA, panel) || RemoveFrom(node.ChildB, panel);
+    }
+
+    // Asks each panel in turn and closes them only once all have agreed, so cancelling one keeps the whole window.
+    private void RequestClose(List<DockPanel> panels, int next = 0)
+    {
+        for (int i = next; i < panels.Count; i++)
+        {
+            int following = i + 1;
+            if (!panels[i].OnCloseRequested(() => RequestClose(panels, following))) return;
+        }
+        foreach (DockPanel panel in panels)
+            Close(panel);
+    }
+
+    private static void CollectPanels(DockNode? node, List<DockPanel> panels)
+    {
+        if (node == null) return;
+        if (node.Tabs != null) panels.AddRange(node.Tabs);
+        CollectPanels(node.ChildA, panels);
+        CollectPanels(node.ChildB, panels);
     }
 
     /// <summary>Find the screen rect of the leaf that hosts a panel of the given type (searches tabs,
@@ -477,15 +500,9 @@ public class DockSpace
 
                 if (showClose)
                 {
-                    // The icon font's glyphs are empty, so stroke the "x" onto the canvas.
-                    Color closeCol = theme.Ink.C400;
                     float closeSz = m.TabCloseSize;
-                    paper.Box("t_close", i)
-                        .PositionType(PositionType.SelfDirected)
-                        .Position(tx + tw - closeSz - m.TabPadding + 2, (tabH - closeSz) / 2)
-                        .Size(closeSz, closeSz)
+                    CloseButton(paper, paper.Box("t_close", i), MathF.Round(tx + tw - closeSz - m.TabPadding + 2), (tabH - closeSz) / 2, closeSz, closeSz, closeSz * 0.44f, theme)
                         .Rounded(closeSz / 2)
-                        .Hovered.BackgroundColor(OrigamiTheme.WithAlpha(theme.Primary.C500, 60)).End()
                         // Per-event stop so closing a tab doesn't select/drag it, while the wheel bubbles.
                         .OnClick((node, ci, fw), (cap, e) =>
                         {
@@ -493,23 +510,7 @@ public class DockSpace
                             if (cap.ci < 0 || cap.ci >= cap.node.Tabs!.Count) return;
                             DockPanel closing = cap.node.Tabs[cap.ci];
                             if (closing.OnCloseRequested(() => Close(closing))) Close(closing);
-                        })
-                        .Cursor(PaperCursor.Pointer)
-                        .OnPostLayout((h2, r2) => paper.Draw(ref h2, (canvas, rr) =>
-                        {
-                            float ccx = (float)(rr.Min.X + rr.Size.X / 2);
-                            float ccy = (float)(rr.Min.Y + rr.Size.Y / 2);
-                            float q = closeSz * 0.22f;
-                            canvas.SaveState();
-                            canvas.SetStrokeColor(closeCol);
-                            canvas.SetStrokeWidth(1.3f);
-                            canvas.SetStrokeCap(EndCapStyle.Round);
-                            canvas.BeginPath();
-                            canvas.MoveTo(ccx - q, ccy - q); canvas.LineTo(ccx + q, ccy + q);
-                            canvas.MoveTo(ccx + q, ccy - q); canvas.LineTo(ccx - q, ccy + q);
-                            canvas.Stroke();
-                            canvas.RestoreState();
-                        }));
+                        });
                 }
 
                 if (isActive && m.TabStyle == TabStyle.Underline)
@@ -529,13 +530,31 @@ public class DockSpace
                     .IsNotInteractable().BackgroundColor(borderColor);
             }
 
+            // The leaf in a floating window's top right corner holds the button that closes the whole window.
+            float windowCloseW = 0f;
+            if (fw != null && y <= 0f && x + w >= fw.Size.X - 0.5f)
+            {
+                windowCloseW = WindowCloseWidth;
+                CloseButton(paper, paper.Box("fw_close"), w - windowCloseW, 0, windowCloseW, tabH, WindowCloseIconSize, theme)
+                    .Rounded(0f, cr, 0f, 0f) // follow the window's rounded top-right
+                    .Tooltip(CloseTooltip)
+                    .OnDragging(e => e.StopPropagation())
+                    .OnClick(fw, (window, e) =>
+                    {
+                        e.StopPropagation();
+                        List<DockPanel> panels = [];
+                        CollectPanels(window.Node, panels);
+                        RequestClose(panels);
+                    });
+            }
+
             // Panel-supplied header controls, right-aligned in the tab bar (e.g. a refresh button).
             DockPanel? activePanel = node.ActiveTabIndex < node.Tabs.Count ? node.Tabs[node.ActiveTabIndex] : null;
             float hdrW = activePanel?.HeaderWidth ?? 0f;
             if (activePanel != null && hdrW > 0f)
             {
                 using (paper.Row("leaf_hdr")
-                    .PositionType(PositionType.SelfDirected).Position(w - hdrW - 4, 0).Size(hdrW, tabH)
+                    .PositionType(PositionType.SelfDirected).Position(w - hdrW - windowCloseW - 4, 0).Size(hdrW, tabH)
                     .Enter())
                     activePanel.OnHeaderContent(paper, hdrW, tabH);
             }
@@ -567,10 +586,50 @@ public class DockSpace
         }
     }
 
+    // Matches the close button of a standard Windows title bar.
+    private static readonly Color s_closeHover = Color.FromArgb(196, 43, 28);
+    private static readonly Color s_closePressed = Color.FromArgb(230, 196, 43, 28);
+
+    // The "x" is stroked onto the canvas because the icon font's glyphs are empty.
+    private static ElementBuilder CloseButton(Paper paper, ElementBuilder box, float x, float y, float w, float h, float iconSize, OrigamiTheme theme)
+    {
+        Color idleColor = theme.Ink.C400;
+        return box
+            .PositionType(PositionType.SelfDirected)
+            .Position(x, y).Size(w, h)
+            .Hovered.BackgroundColor(s_closeHover).End()
+            .Active.BackgroundColor(s_closePressed).End()
+            .Cursor(PaperCursor.Pointer)
+            .OnPostLayout((handle, r) =>
+            {
+                Color color = paper.IsElementHovered(handle.Data.ID) ? Color.White : idleColor;
+                paper.Draw(ref handle, (canvas, rr) =>
+                {
+                    // Centred on a corner between pixels, so both strokes are smoothed alike. The odd quarter pixel keeps
+                    // their ends off pixel centres, where rounding would decide which pixels each end covers.
+                    float scale = canvas.FramebufferScale;
+                    float cx = MathF.Round((float)(rr.Min.X + rr.Size.X / 2) * scale) / scale;
+                    float cy = MathF.Round((float)(rr.Min.Y + rr.Size.Y / 2) * scale) / scale;
+                    float q = (MathF.Ceiling(iconSize * scale) / 2 - 0.25f) / scale;
+                    canvas.SaveState();
+                    canvas.SetStrokeColor(color);
+                    canvas.SetStrokeWidth(1.5f);
+                    canvas.SetStrokeCap(EndCapStyle.Butt);
+                    canvas.BeginPath();
+                    canvas.MoveTo(cx - q, cy - q); canvas.LineTo(cx + q, cy + q);
+                    canvas.MoveTo(cx + q, cy - q); canvas.LineTo(cx - q, cy + q);
+                    canvas.Stroke();
+                    canvas.RestoreState();
+                });
+            });
+    }
+
     // ================================================================
     //  FLOATING WINDOWS
     // ================================================================
 
+    private const float WindowCloseWidth = 46f;
+    private const float WindowCloseIconSize = 10f;
     private const float ResizeHandleSize = 3f;
     private const float ResizeCornerSize = 8f;
     private const float MinWindowWidth = 150f;
