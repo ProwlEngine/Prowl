@@ -176,6 +176,7 @@
     "launcher.version_unknown": "old",
     "launcher.migrate_title": "Migrate Project",
     "launcher.migrate_body": "'{{name}}' was saved with {{version}}. Opening it with {{current}} converts its assets to the new format, and the older version can not open it afterwards.",
+    "launcher.migrate_version_unknown": "an older version",
     "launcher.migrate": "Migrate",
     "launcher.migrate_backup": "Backup",
     "launcher.migrate_backup_minimal": "Minimal",

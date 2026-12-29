@@ -155,6 +155,7 @@
   "launcher.version_unknown": "旧バージョン",
   "launcher.migrate_title": "プロジェクトを移行",
   "launcher.migrate_body": "'{{name}}' は {{version}} で保存されています。{{current}} で開くとアセットが新しい形式に変換され、以前のバージョンでは開けなくなります。",
+  "launcher.migrate_version_unknown": "以前のバージョン",
   "launcher.migrate": "移行",
   "launcher.migrate_backup": "バックアップ",
   "launcher.migrate_backup_minimal": "最小限",

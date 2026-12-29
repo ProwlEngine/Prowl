@@ -155,6 +155,7 @@
   "launcher.version_unknown": "旧版本",
   "launcher.migrate_title": "迁移项目",
   "launcher.migrate_body": "'{{name}}' 使用 {{version}} 保存。使用 {{current}} 打开会将其资源转换为新格式,之后旧版本将无法再打开它。",
+  "launcher.migrate_version_unknown": "旧版本",
   "launcher.migrate": "迁移",
   "launcher.migrate_backup": "备份",
   "launcher.migrate_backup_minimal": "最小",

@@ -155,6 +155,7 @@
   "launcher.version_unknown": "eski",
   "launcher.migrate_title": "Projeyi Tasi",
   "launcher.migrate_body": "'{{name}}' {{version}} ile kaydedildi. {{current}} ile acmak varliklarini yeni formata donusturur ve eski surum onu artik acamaz.",
+  "launcher.migrate_version_unknown": "eski bir surum",
   "launcher.migrate": "Tasi",
   "launcher.migrate_backup": "Yedek",
   "launcher.migrate_backup_minimal": "Minimum",

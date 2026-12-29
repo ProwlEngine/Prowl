@@ -155,6 +155,7 @@
   "launcher.version_unknown": "alt",
   "launcher.migrate_title": "Projekt migrieren",
   "launcher.migrate_body": "'{{name}}' wurde mit {{version}} gespeichert. Beim Oeffnen mit {{current}} werden die Assets in das neue Format umgewandelt, danach kann die aeltere Version es nicht mehr oeffnen.",
+  "launcher.migrate_version_unknown": "einer aelteren Version",
   "launcher.migrate": "Migrieren",
   "launcher.migrate_backup": "Backup",
   "launcher.migrate_backup_minimal": "Minimal",

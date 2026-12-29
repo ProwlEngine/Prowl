@@ -155,6 +155,7 @@
   "launcher.version_unknown": "이전 버전",
   "launcher.migrate_title": "프로젝트 마이그레이션",
   "launcher.migrate_body": "'{{name}}'은(는) {{version}}에서 저장되었습니다. {{current}}에서 열면 에셋이 새 형식으로 변환되며 이후 이전 버전에서는 열 수 없습니다.",
+  "launcher.migrate_version_unknown": "이전 버전",
   "launcher.migrate": "마이그레이션",
   "launcher.migrate_backup": "백업",
   "launcher.migrate_backup_minimal": "최소",

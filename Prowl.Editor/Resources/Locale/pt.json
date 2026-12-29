@@ -155,6 +155,7 @@
   "launcher.version_unknown": "antiga",
   "launcher.migrate_title": "Migrar projeto",
   "launcher.migrate_body": "'{{name}}' foi salvo com {{version}}. Abri-lo com {{current}} converte seus assets para o novo formato, e a versao anterior nao podera abri-lo depois.",
+  "launcher.migrate_version_unknown": "uma versao anterior",
   "launcher.migrate": "Migrar",
   "launcher.migrate_backup": "Backup",
   "launcher.migrate_backup_minimal": "Minimo",

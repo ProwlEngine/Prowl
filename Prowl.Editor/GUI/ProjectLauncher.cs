@@ -653,7 +653,7 @@ public static class ProjectLauncher
             return;
         }
 
-        string version = project.Version.IsUnknown ? Loc.Get("launcher.version_unknown") : project.Version.ToString();
+        string version = project.Version.IsUnknown ? Loc.Get("launcher.migrate_version_unknown") : project.Version.ToString();
         if (project.IsFromNewerEngine)
         {
             Toasts.Warning(Loc.Get("launcher.newer_title"), Loc.Get("launcher.newer_body", new { name = project.Name, version, current = Project.CurrentVersion.ToString() }));

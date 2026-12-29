@@ -155,6 +155,7 @@
   "launcher.version_unknown": "старая",
   "launcher.migrate_title": "Миграция проекта",
   "launcher.migrate_body": "'{{name}}' сохранён в {{version}}. При открытии в {{current}} его ассеты будут преобразованы в новый формат, и старая версия больше не сможет его открыть.",
+  "launcher.migrate_version_unknown": "более старой версии",
   "launcher.migrate": "Мигрировать",
   "launcher.migrate_backup": "Резервная копия",
   "launcher.migrate_backup_minimal": "Минимальная",
