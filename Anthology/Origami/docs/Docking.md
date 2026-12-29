@@ -29,6 +29,7 @@ dockSpace.Draw(paper, 0, 0, windowWidth, windowHeight);
 
 - `Root` - the root `DockNode` of the split tree; reassign it to swap the whole layout.
 - `FloatingWindows` - list of detached `FloatingWindow`s drawn on top of the root tree.
+- `CloseTooltip` - the tooltip of a floating window's close button, for translating it.
 - `TryGetPanelRect(Type, out Rect)` - find the screen rect of the leaf currently hosting
   a panel of the given type (searches all tabs, not just the active one). Only valid
   after `Draw` has run for the frame.
@@ -113,6 +114,8 @@ dockSpace.FloatingWindows.Add(
 Notes: floating windows stay single-leaf for docking purposes — dropping a tab onto one
 only offers "add as tab" (center), not the edge-split indicators the root tree offers.
 Clicking anywhere in a floating window brings it to front (top of the z-order list).
+The close button at the right of the title bar closes every tab in the window, unless a panel
+declines through `OnCloseRequested`, which keeps the whole window open.
 
 ## Serialization
 

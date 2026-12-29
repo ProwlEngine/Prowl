@@ -9,6 +9,7 @@ using Xunit;
 
 namespace Prowl.OrigamiUI.Tests;
 
+[Collection("Tooltips")]
 public class TooltipTests
 {
     private static readonly Rect Screen = new(0, 0, 800, 600);
@@ -258,6 +259,7 @@ public class TooltipTests
         using var stream = typeof(TooltipTests).Assembly.GetManifestResourceStream("TestFont.ttf")!;
         var font = new FontFile(stream);
         var paper = new Paper(new NullRenderer(), 400, 300, new FontAtlasSettings());
+        paper.SetPointerAbsent(); // Hovering the label would leave a claim on the shared tooltip for the next test
         ElementHandle label = default;
         for (int i = 0; i < frames; i++)
         {
