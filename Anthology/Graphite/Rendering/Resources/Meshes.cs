@@ -105,6 +105,9 @@ public sealed class MeshData
     /// <summary>Whether its triangles are sorted into meshlets that are culled on their own. Without them it uploads sooner and chunks draw whole.</summary>
     public bool Meshlets = true;
 
+    /// <summary>Shapes the mesh is made of in place of vertices, its only data besides <see cref="SubMeshes"/>, null for a mesh with vertices.</summary>
+    public MeshShapes? Shapes;
+
     /// <summary>
     /// A static mesh whose vertices this one draws with indices of its own instead of keeping a copy, such as a coarser
     /// level of detail. The data holds the source's vertex count, its positions for culling bounds, which are not
@@ -112,6 +115,30 @@ public sealed class MeshData
     /// when it moves.
     /// </summary>
     public GpuMesh? VertexSource;
+}
+
+/// <summary>
+/// Quads or triangles without vertices or indices. Each has a few words, which the vertex stage works its corners out from,
+/// see Graphite_ShapeWord. Their shaders give the previous position themselves with Graphite_SetPreviousPosition.
+/// </summary>
+public sealed class MeshShapes
+{
+    /// <summary>Shapes drawn and culled as a unit.</summary>
+    public const int PerChunk = 1024;
+
+    public int Count;
+
+    /// <summary>4 for quads, which are the triangles 0 1 2 and 0 2 3, or 3 for triangles.</summary>
+    public int Corners = 4;
+
+    /// <summary>Words of one shape.</summary>
+    public int Stride = 1;
+
+    /// <summary>The words of all shapes one after another, then any others the shader looks up from Graphite_ShapeStart.</summary>
+    public ReadOnlyMemory<uint> Words;
+
+    /// <summary>Object space bounds of every <see cref="PerChunk"/> shapes.</summary>
+    public ReadOnlyMemory<AABB> Bounds;
 }
 
 /// <summary>A blend shape frame's words as they are placed: its weight, delta count and where each delta array starts.</summary>
@@ -192,7 +219,51 @@ internal sealed class MeshLayout
         Array.Clear(Streams);
         ArrayPool<uint>.Shared.Return(_indices);
         ArrayPool<Meshlet>.Shared.Return(_meshlets);
+        ArrayPool<uint>.Shared.Return(_shapeWords);
+        (_indices, _meshlets, _shapeWords) = ([], [], []);
+    }
+
+    /// <summary>The words of a mesh made of shapes, its shapes' corners, 0 for one with vertices, and the words of one shape.</summary>
+    public ReadOnlySpan<uint> ShapeWords => _shapeWords.AsSpan(0, _shapeWordCount);
+    public int ShapeCorners { get; }
+    public int ShapeStride { get; }
+
+    private uint[] _shapeWords = [];
+    private readonly int _shapeWordCount;
+
+    private MeshLayout(MeshData data, MeshShapes shapes)
+    {
+        int chunks = (shapes.Count + MeshShapes.PerChunk - 1) / MeshShapes.PerChunk;
+        if (data.Streams.Length > 0 || data.Indices.Length > 0 || data.SubMeshes.Length > 0 || data.VertexSource != null || data.BlendShapes.Length > 0 || data.GpuStreams.Length > 0)
+            throw new ArgumentException("A mesh made of shapes has no vertices, indices or submeshes.");
+        if (shapes.Corners is not (3 or 4) || shapes.Stride < 1 || shapes.Words.Length < (long)shapes.Count * shapes.Stride || shapes.Bounds.Length < chunks)
+            throw new ArgumentException("A mesh made of shapes needs 3 or 4 corners, words for every shape and bounds for every chunk.");
+
+        (ShapeCorners, ShapeStride, _shapeWordCount) = (shapes.Corners, shapes.Stride, shapes.Words.Length);
+        VertexCount = (uint)(shapes.Count * shapes.Corners);
+        VertexWords = (uint)shapes.Words.Length;
+        _shapeWords = ArrayPool<uint>.Shared.Rent(_shapeWordCount);
+        shapes.Words.Span.CopyTo(_shapeWords);
         (_indices, _meshlets) = ([], []);
+
+        uint perShape = ShapeCorners == 4 ? 6u : 3u;
+        SubMeshes = [new SubMesh { IndexStart = 0, IndexCount = (uint)shapes.Count * perShape, Topology = PrimitiveTopology.TriangleList }];
+        Chunks = new MeshChunk[chunks];
+        AABB bounds = Empty;
+        for (int c = 0; c < chunks; c++)
+        {
+            AABB own = shapes.Bounds.Span[c];
+            own = new AABB { Min = own.Min - data.Displacement, Max = own.Max + data.Displacement };
+            Chunks[c] = new MeshChunk(0, 0, (uint)Math.Min(shapes.Count - c * MeshShapes.PerChunk, MeshShapes.PerChunk) * perShape, own);
+            bounds.Encapsulate(own);
+        }
+        Bounds = chunks > 0 ? bounds : new AABB(Float3.Zero, Float3.Zero);
+    }
+
+    public static MeshLayout Of(MeshData data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        return data.Shapes is { } shapes ? new MeshLayout(data, shapes) : new MeshLayout(data);
     }
 
     public MeshLayout(MeshData data)

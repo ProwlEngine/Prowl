@@ -94,7 +94,7 @@ public sealed class GpuMesh : IDisposable
     public void SetData(MeshData data)
     {
         ObjectDisposedException.ThrowIf(IsDisposed, this);
-        MeshLayout layout = new(data);
+        MeshLayout layout = MeshLayout.Of(data);
         Interlocked.Increment(ref _version);
         Describe(layout);
         _pool.Queue(this, layout);
@@ -182,6 +182,10 @@ internal sealed class MeshPlacement
     public required SubMesh[] SubMeshes;
     public required AABB Bounds;
 
+    /// <summary>Words of one shape and corners of it for a mesh made of shapes, whose indices are its page's. 0 for one with vertices.</summary>
+    public uint ShapeStride;
+    public int ShapeCorners;
+
     /// <summary>Whether the vertices are another mesh's, so only the indices and chunks are this placement's own.</summary>
     public bool SharesVertices;
 
@@ -239,7 +243,10 @@ internal sealed class GeometryPage(RangeAllocator vertexWords, RangeAllocator in
     public PersistentBuffer IndexBuffer { get; } = indexBuffer;
     public DeviceBuffer Vertices => VertexBuffer.Buffer!;
     public DeviceBuffer Indices => IndexBuffer.Buffer!;
-    public bool Empty => VertexWords.Used == 0 && IndexSpace.Used == 0;
+    public bool Empty => VertexWords.Used == 0 && IndexSpace.Used == Quads.Size + Triangles.Size;
+
+    /// <summary>The indices of a full chunk of quads or triangles, which all meshes made of shapes share. Empty until one needs them.</summary>
+    public RangeAllocation Quads, Triangles;
 
     /// <summary>Frames it has held nothing as the last page.</summary>
     public int IdleFrames;
@@ -302,7 +309,7 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
     /// <summary>Creates a mesh and queues its upload. Thread safe.</summary>
     public GpuMesh Create(MeshData data)
     {
-        MeshLayout layout = new(data);
+        MeshLayout layout = MeshLayout.Of(data);
         lock (_lock)
         {
             GpuMesh mesh = new(this, _freeIds.Count > 0 ? _freeIds.Pop() : _nextId++);
@@ -410,7 +417,7 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                 else
                 {
                     Release(mesh, lastDispatched);
-                    placement = Place(layout.StreamsPresent, layout.VertexCount, (uint)layout.IndexCount, layout.Chunks, layout.SubMeshes, layout.Bounds, layout.BlendFrames);
+                    placement = layout.ShapeCorners > 0 ? PlaceShapes(uploader, layout) : Place(layout.StreamsPresent, layout.VertexCount, (uint)layout.IndexCount, layout.Chunks, layout.SubMeshes, layout.Bounds, layout.BlendFrames);
                 }
                 placement.BlendShapes = layout.BlendShapes;
                 PlaceMeshlets(placement, layout.Meshlets);
@@ -484,7 +491,8 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
             GeometryPage page = Pages[placement.Page];
             if (!placement.SharesVertices)
                 page.VertexWords.Free(placement.Vertices);
-            page.IndexSpace.Free(placement.Indices);
+            if (placement.ShapeCorners == 0)
+                page.IndexSpace.Free(placement.Indices);
             _chunkSpace.Free(placement.ChunkRange);
             if (placement.MeshletCount > 0)
                 _meshletSpace.Free(placement.MeshletRange);
@@ -678,6 +686,70 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
         };
     }
 
+    // A mesh made of shapes needs room only for its words
+    private MeshPlacement PlaceShapes(Uploader uploader, MeshLayout layout)
+    {
+        uint words = Math.Max(1, layout.VertexWords);
+        int pageIndex = -1;
+        RangeAllocation vertices = default, indices = default;
+        for (int p = 0; p < Pages.Count && pageIndex < 0; p++)
+        {
+            if (!Pages[p].VertexWords.TryAllocate(words, StreamAlignment, out vertices))
+                continue;
+            if (ShapeIndices(uploader, Pages[p], layout.ShapeCorners, out indices))
+                pageIndex = p;
+            else
+                Pages[p].VertexWords.Free(vertices);
+        }
+
+        if (pageIndex < 0)
+        {
+            Pages.Add(NewPage(Math.Max(pageVertexWords, Align(words)), Math.Max(pageIndices, MeshShapes.PerChunk * 9)));
+            pageIndex = Pages.Count - 1;
+            Pages[pageIndex].VertexWords.TryAllocate(words, StreamAlignment, out vertices);
+            ShapeIndices(uploader, Pages[pageIndex], layout.ShapeCorners, out indices);
+        }
+
+        Pages[pageIndex].IdleFrames = 0;
+        if (!_chunkSpace.TryAllocate((uint)Math.Max(1, layout.Chunks.Length), 1, out RangeAllocation chunkRange))
+            throw new InvalidOperationException("The chunk table is full.");
+        return new MeshPlacement
+        {
+            Page = pageIndex,
+            Vertices = vertices,
+            Indices = indices,
+            ChunkRange = chunkRange,
+            Bounds = layout.Bounds,
+            StreamOffsets = new uint[MeshLayout.StreamCount],
+            StreamsPresent = 0,
+            VertexCount = layout.VertexCount,
+            Chunks = layout.Chunks,
+            SubMeshes = layout.SubMeshes,
+            ShapeStride = (uint)layout.ShapeStride,
+            ShapeCorners = layout.ShapeCorners,
+        };
+    }
+
+    // The page's indices for quads or triangles, written once. False when it has no room for them
+    private static bool ShapeIndices(Uploader uploader, GeometryPage page, int corners, out RangeAllocation indices)
+    {
+        ref RangeAllocation shared = ref corners == 4 ? ref page.Quads : ref page.Triangles;
+        if (shared.Size == 0)
+        {
+            uint[] order = new uint[MeshShapes.PerChunk * (corners == 4 ? 6 : 3)];
+            for (uint i = 0; i < order.Length; i++)
+                order[i] = corners == 4 ? i / 6 * 4 + (i % 6) switch { 0 or 3 => 0u, 1 => 1u, 5 => 3u, _ => 2u } : i;
+            if (!page.IndexSpace.TryAllocate((uint)order.Length, 1, out shared))
+            {
+                (shared, indices) = (default, default);
+                return false;
+            }
+            uploader.Write(page.Indices, shared.Offset, order);
+        }
+        indices = shared;
+        return true;
+    }
+
     private GeometryPage NewPage(uint vertexWords, uint indexCount)
     {
         PersistentBuffer vertices = new(RenderResourceID.Intern($"Graphite.Page{Pages.Count}.Vertices"), BufferUsage.StructuredBufferReadWrite);
@@ -708,6 +780,8 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
                 uploader.Write(page.Vertices, placed.Tangents, frame.Tangents);
         }
 
+        if (layout.ShapeWords.Length > 0)
+            uploader.Write(page.Vertices, placement.Vertices.Offset, layout.ShapeWords);
         if (layout.IndexCount > 0)
             uploader.Write(page.Indices, placement.IndexBase, layout.Indices);
     }
@@ -721,6 +795,8 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
         for (int c = 0; c < placement.Chunks.Length; c++)
         {
             MeshChunk chunk = placement.Chunks[c];
+            if (placement.ShapeCorners > 0)
+                (offsets[0], offsets[1], offsets[2]) = (placement.Vertices.Offset, placement.Vertices.Offset + (uint)(c * MeshShapes.PerChunk) * placement.ShapeStride, (uint)placement.ShapeCorners);
             Chunks.Set(placement.FirstChunk + (uint)c, new ChunkRecord
             {
                 StreamOffsets = offsets,
