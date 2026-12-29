@@ -242,10 +242,15 @@ public sealed class TableBuilder
 
     private const string CursorKey = "table:cursor";
 
+    // Height of the header row
+    private const float HHead = 26f;
+
     /// <summary>Up, Down, Home and End move the selection and Enter activates it, while the table holds the keyboard focus.</summary>
     private void HandleKeys(ElementHandle owner, int count)
     {
         if (!KeyNav.TakeFocus(_paper, owner) || count == 0) return;
+
+        if (_paper.IsKeyPressed(PaperKey.Home) || _paper.IsKeyPressed(PaperKey.End)) KeyNav.TakeKeys(_paper);
 
         int current = CurrentRow(owner, count);
         if (current >= 0 && _onActivate != null && (_paper.IsKeyPressed(PaperKey.Enter) || _paper.IsKeyPressed(PaperKey.KeypadEnter)))
@@ -259,7 +264,13 @@ public sealed class TableBuilder
             : _paper.IsKeyPressed(PaperKey.End) ? count - 1
             : step != 0 ? KeyNav.Next(current, count, step)
             : current;
-        if (target < 0 || target == current) return;
+        if (target < 0) return;
+        if (target == current)
+        {
+            // Already there, but the row may have been scrolled out of sight.
+            if (step != 0 || _paper.IsKeyPressed(PaperKey.Home) || _paper.IsKeyPressed(PaperKey.End)) RevealRow(target);
+            return;
+        }
 
         _paper.SetElementStorage(owner, CursorKey, target);
         if (_multiSelect)
@@ -270,7 +281,12 @@ public sealed class TableBuilder
         }
         else _onSelect?.Invoke(target);
 
-        float top = target * (_rowHeight + 1f);
+        RevealRow(target);
+    }
+
+    private void RevealRow(int row)
+    {
+        float top = row * (_rowHeight + 1f);
         if (_scroll) Origami.ScrollIntoView($"{_id}_sv", top, top + _rowHeight);
     }
 
@@ -304,7 +320,6 @@ public sealed class TableBuilder
 
         float headerFont = m.FontSizeSmall;
         float bodyFont = m.FontSize - 1f;
-        const float HHead = 26f;
         float hRow = _rowHeight;
 
         ElementBuilder container = _paper.Column(_id)
@@ -392,11 +407,9 @@ public sealed class TableBuilder
                 float innerW = _bordered ? _scrollW - 2f : _scrollW;
                 float bodyH = _scrollH - HHead - 1f;
                 if (_virtualize)
-                    // Snap-scroll: the visible window is computed from the target offset, so easing the
-                    // content toward it would leave rows mismatched (blank gaps) mid-animation.
-                    Origami.ScrollView(_paper, $"{_id}_sv", innerW, bodyH).SmoothScroll(false).Body(DrawRowsVirtual);
+                    Origami.ScrollView(_paper, $"{_id}_sv", innerW, bodyH).KeysFrom(owner).Body(DrawRowsVirtual);
                 else
-                    Origami.ScrollView(_paper, $"{_id}_sv", innerW, bodyH).Body(DrawRows);
+                    Origami.ScrollView(_paper, $"{_id}_sv", innerW, bodyH).KeysFrom(owner).Body(DrawRows);
             }
             else
             {
@@ -423,8 +436,10 @@ public sealed class TableBuilder
                 if (n == 0) return;
 
                 float stride = hRow + 1f;
-                int first = Math.Max(0, (int)MathF.Floor(vp.ScrollY / stride));
                 int span = (int)MathF.Ceiling(vp.Height / stride) + 1; // +1 covers a partial row at the bottom
+                // The offset can be past the end when rows were just removed. Going by it would make the spacer above
+                // stand in for rows that are gone, and so hold the content at a wrong height.
+                int first = Math.Clamp((int)MathF.Floor(vp.ScrollY / stride), 0, Math.Max(0, n - 1 - span));
                 int last = Math.Min(n - 1, first + span);
 
                 float topH = first * stride;

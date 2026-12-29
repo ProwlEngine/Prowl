@@ -714,6 +714,8 @@ public sealed class SliderBuilder<T> where T : struct, INumber<T>
 
     private void HandleKeyboard(T currentValue)
     {
+        KeyNav.TakePressedKeys(_paper);
+
         T step = _keyboardStep ?? _step ?? DefaultKeyStep();
         T pageStep = _keyboardPageStep ?? SliderInternal.MultiplyByDouble(step, 5.0); // ~5x small step
         T applied = ApplyModifiers(step);

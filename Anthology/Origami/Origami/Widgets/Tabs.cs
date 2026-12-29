@@ -139,6 +139,7 @@ public sealed class TabsBuilder
     {
         if (!KeyNav.FocusWithin(_paper, _paper.CurrentParent)) return;
 
+        if (_paper.IsKeyPressed(PaperKey.Home) || _paper.IsKeyPressed(PaperKey.End)) KeyNav.TakeKeys(_paper);
         int step = KeyNav.Step(_paper, vertical: false, horizontal: true);
         int target = _paper.IsKeyPressed(PaperKey.Home) ? 0
             : _paper.IsKeyPressed(PaperKey.End) ? _items.Count - 1
