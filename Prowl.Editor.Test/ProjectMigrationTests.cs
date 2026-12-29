@@ -417,6 +417,19 @@ public class ProjectMigrationTests : IDisposable
     }
 
     [Fact]
+    public void MigratingWithoutABackup_KeepsNoOriginals()
+    {
+        string script = WriteAsset("Player.cs", "class Player {}", "ScriptImporter");
+
+        Project project = Project.Open(_root);
+        ProjectMigration.Migrate(project, MigrationBackup.None);
+
+        Assert.False(project.NeedsMigration);
+        Assert.False(File.Exists(script + ".meta"));
+        Assert.False(Directory.Exists(project.BackupsPath));
+    }
+
+    [Fact]
     public void LegacyPreviewProject_NeedsMigration()
     {
         WriteProwlFile("preview-5");

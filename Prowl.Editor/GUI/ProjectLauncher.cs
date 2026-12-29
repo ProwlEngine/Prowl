@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 
 using Prowl.Editor.Core;
+using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.Migration;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
@@ -665,23 +666,38 @@ public static class ProjectLauncher
             return;
         }
 
-        Origami.Confirm(Loc.Get("launcher.migrate_title"),
-            Loc.Get("launcher.migrate_body", new { name = project.Name, version, current = Project.CurrentVersion.ToString() }),
-            () =>
+        AskToMigrate(project, version, backup =>
+        {
+            try
             {
-                try
-                {
-                    ProjectMigration.Migrate(project);
-                }
-                catch (Exception ex)
-                {
-                    Runtime.Debug.LogError($"Failed to migrate '{project.Name}': {ex}");
-                    Toasts.Warning(Loc.Get("launcher.migrate_failed_title"), ex.Message);
-                    return;
-                }
-                s_versions.Remove(path);
-                Activate(project);
-            });
+                ProjectMigration.Migrate(project, backup);
+            }
+            catch (Exception ex)
+            {
+                Runtime.Debug.LogError($"Failed to migrate '{project.Name}': {ex}");
+                Toasts.Warning(Loc.Get("launcher.migrate_failed_title"), ex.Message);
+                return;
+            }
+            s_versions.Remove(path);
+            Activate(project);
+        });
+    }
+
+    private static void AskToMigrate(Project project, string version, Action<MigrationBackup> migrate)
+    {
+        string body = Loc.Get("launcher.migrate_body", new { name = project.Name, version, current = Project.CurrentVersion.ToString() });
+        MigrationBackup backup = MigrationBackup.Minimal;
+        DialogModal dialog = Origami.Dialog(Loc.Get("launcher.migrate_title"), paper =>
+        {
+            using (paper.Column("pl_mig").Height(UnitValue.Auto).Gap(10).Enter())
+            {
+                PackageDialogs.Paragraph(paper, "pl_mig_body", body, EditorTheme.Ink500);
+                EnumRow(paper, "pl_mig_backup", Loc.Get("launcher.migrate_backup"), backup, v => backup = v, compact: true);
+                PackageDialogs.Hint(paper, "pl_mig_hint", Loc.Get(backup == MigrationBackup.None ? "launcher.migrate_backup_none_hint" : "launcher.migrate_backup_minimal_hint"));
+            }
+        }, 460);
+        dialog.Button(Loc.Get("launcher.migrate"), () => { Modal.Remove(dialog); migrate(backup); }, OrigamiVariant.Primary)
+            .Button(Loc.Get("common.cancel"), () => Modal.Remove(dialog));
     }
 
     private static void Activate(Project project)

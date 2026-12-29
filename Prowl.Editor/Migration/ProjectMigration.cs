@@ -14,6 +14,17 @@ using Prowl.Runtime;
 
 namespace Prowl.Editor.Migration;
 
+/// <summary> What a migration keeps of the files it changes. </summary>
+public enum MigrationBackup
+{
+    /// <summary> The original of each file that changes is kept in the project's Backups folder. </summary>
+    [InspectorName("Minimal", LocalizationKey = "launcher.migrate_backup_minimal")]
+    Minimal,
+    /// <summary> Nothing is kept. </summary>
+    [InspectorName("None", LocalizationKey = "launcher.migrate_backup_none")]
+    None,
+}
+
 /// <summary>
 /// Brings a project saved with an older engine version up to <see cref="Project.CurrentVersion"/>.
 /// Every format change is a <see cref="MigrationStep"/> listed by the <see cref="MigrationRelease"/> it shipped in,
@@ -47,12 +58,13 @@ public static class ProjectMigration
     }
 
     /// <summary>
-    /// Runs every pending step, then drops the import caches so everything reimports. The original of each file a step
-    /// changes is kept in a new folder in the project's Backups folder, which can be copied back over the project.
+    /// Runs every pending step, then drops the import caches so everything reimports. Unless backup is None, the
+    /// original of each file a step changes is kept in a new folder in the project's Backups folder, which can be copied
+    /// back over the project.
     /// The project records each step as it finishes, so a failed migration resumes from the step that failed.
     /// </summary>
     /// <remarks> A source-installed package's content files are left for its source to change; their .meta files are migrated. </remarks>
-    public static void Migrate(Project project)
+    public static void Migrate(Project project, MigrationBackup backup = MigrationBackup.Minimal)
     {
         if (project.IsFromNewerEngine)
             throw new InvalidOperationException($"'{project.Name}' was saved with {project.Version}, which is newer than {Project.CurrentVersion}.");
@@ -61,7 +73,8 @@ public static class ProjectMigration
         var context = new MigrationContext(project);
         if (pending.Count > 0)
         {
-            Debug.Log($"Backing up the files that change in '{project.Name}' to {context.StartBackup()}");
+            if (backup == MigrationBackup.Minimal)
+                Debug.Log($"Backing up the files that change in '{project.Name}' to {context.StartBackup()}");
 
             foreach ((MigrationRelease release, int index) in pending)
             {
@@ -131,7 +144,7 @@ public sealed class MigrationContext
 
     public MigrationContext(Project project) => Project = project;
 
-    // Null when a step is run on its own, without a migration around it.
+    // Null when nothing is backed up.
     private string? _backupPath;
 
     /// <summary> Starts keeping the original of every file that is changed from here on, and returns the folder they go in. </summary>

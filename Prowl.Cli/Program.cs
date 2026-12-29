@@ -59,8 +59,10 @@ public static class Program
           --json             Print the raw JSON response
           --timeout <secs>   How long a command may run (default 120)
           --no-launch        Fail instead of starting the editor when it is not running
-          --migrate          Migrate the project if it was saved with an older version of Prowl, which can't
-                             open it afterwards. Without this, starting the editor on such a project fails
+          --migrate <backup> Migrate the project if it was saved with an older version of Prowl, which can't
+                             open it afterwards. Without this, starting the editor on such a project fails.
+                             minimal: keep the originals of the files that change in the Backups folder
+                             none: don't back anything up
 
         Exit codes: 0 success, 1 error, 130 cancelled.
         """;
@@ -87,7 +89,7 @@ public static class Program
         string? projectPath = null;
         bool json = false;
         bool noLaunch = false;
-        bool migrate = false;
+        string? migrate = null;
         int timeout = 120;
         var rest = new List<string>();
 
@@ -110,7 +112,11 @@ public static class Program
                 case "--project": projectPath = inline ? value : Next(args, ref i, name); break;
                 case "--json": json = true; break;
                 case "--no-launch": noLaunch = true; break;
-                case "--migrate": migrate = true; break;
+                case "--migrate":
+                    migrate = inline ? value : Next(args, ref i, name);
+                    if (migrate is not ("minimal" or "none"))
+                        throw new CliUsageException($"--migrate expects minimal or none, not '{migrate}'.");
+                    break;
                 case "--timeout":
                     if (!int.TryParse(inline ? value : Next(args, ref i, name), out timeout) || timeout < 1 || timeout > CliRunRequest.MaxTimeoutSeconds)
                         throw new CliUsageException($"--timeout expects a whole number of seconds from 1 to {CliRunRequest.MaxTimeoutSeconds}.");
@@ -268,7 +274,7 @@ public static class Program
     }
 
     /// <summary>Starts the editor on the project and waits until it is ready to take commands.</summary>
-    private static async Task<CliLockFile> LaunchEditorAsync(string? projectPath, bool migrate)
+    private static async Task<CliLockFile> LaunchEditorAsync(string? projectPath, string? migrate)
     {
         string root = FindProjectRoot(projectPath, null);
         string editor = FindEditorExecutable(Environment.GetEnvironmentVariable(EditorPathVariable), AppContext.BaseDirectory);
@@ -283,7 +289,11 @@ public static class Program
         startInfo.ArgumentList.Add("--project");
         startInfo.ArgumentList.Add(root);
         startInfo.ArgumentList.Add("--started-from-cli");   // So agents know to close the editor when done.
-        if (migrate) startInfo.ArgumentList.Add("--migrate");
+        if (migrate != null)
+        {
+            startInfo.ArgumentList.Add("--migrate");
+            startInfo.ArgumentList.Add(migrate);
+        }
 
         Process? process;
         try { process = Process.Start(startInfo); }
@@ -298,7 +308,7 @@ public static class Program
                 if (lockFile != null) return lockFile;
 
                 if (process is { HasExited: true, ExitCode: CliProtocol.NeedsMigrationExitCode })
-                    throw new CliUsageException($"{root} was saved with an older version of Prowl and needs migrating. Older versions can't open it afterwards. Pass --migrate to migrate and open it.");
+                    throw new CliUsageException($"{root} was saved with an older version of Prowl and needs migrating. Older versions can't open it afterwards. Pass --migrate minimal to migrate and open it, keeping the originals of the files that change in its Backups folder, or --migrate none to do so without a backup.");
                 if (process is { HasExited: true })
                     throw new CliUsageException($"The editor exited with code {process.ExitCode} before it opened {root}.");
                 await Task.Delay(s_launchPollInterval);

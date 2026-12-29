@@ -4,6 +4,7 @@ using System.IO;
 
 using Prowl.Editor.Build;
 using Prowl.Editor.Core;
+using Prowl.Editor.Migration;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
 
@@ -34,8 +35,8 @@ public static class Program
     /// <summary>Set by the --started-from-cli arg, which the prowl CLI passes when it starts the editor itself.</summary>
     public static bool StartedFromCli { get; private set; }
 
-    /// <summary>Whether --migrate allowed the startup project to be migrated without asking.</summary>
-    public static bool Migrate { get; private set; }
+    /// <summary>How to back up the startup project when migrating it, set by the --migrate arg. Null if it may not be migrated without asking.</summary>
+    public static MigrationBackup? Migrate { get; private set; }
 
     private static bool s_xr;
 
@@ -84,8 +85,14 @@ public static class Program
         (["--started-from-cli"], (args) => StartedFromCli = true, 0,
             "Indicates the editor was started by the Prowl CLI tool, which the CLI's status reports back"),
 
-        (["--migrate"], (args) => Migrate = true, 0,
-            "Migrates the project passed to --project or --play without asking, if it was saved with an older version of Prowl"),
+        (["--migrate"], (args) => Migrate = args[0] switch
+            {
+                "minimal" => MigrationBackup.Minimal,
+                "none" => MigrationBackup.None,
+                _ => throw new Exception($"--migrate expects minimal or none, not '{args[0]}'"),
+            }, 1,
+            "Migrates the project passed to --project or --play without asking, if it was saved with an older version of Prowl. " +
+            "'minimal' backs up the files that change, 'none' backs up nothing"),
 
         (["--xr", "-xr"], (args) => s_xr = true, 0,
             "Makes the graphics device for a connected headset, so XR can start in play mode. Needs --project or --play"),

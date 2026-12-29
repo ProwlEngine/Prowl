@@ -180,8 +180,8 @@ public partial class EditorApplication : Game
             try
             {
                 var project = Project.Open(Program.StartupProjectPath);
-                if (Program.Migrate && project.NeedsMigration)
-                    Migration.ProjectMigration.Migrate(project);
+                if (Program.Migrate is { } backup && project.NeedsMigration)
+                    Migration.ProjectMigration.Migrate(project, backup);
 
                 startupNeedsMigration = project.NeedsMigration;
                 outdatedStartupProject = startupNeedsMigration || project.IsFromNewerEngine;
@@ -263,7 +263,7 @@ public partial class EditorApplication : Game
         else if (Program.PlayMode || Program.StartedFromCli) // The CLI would wait on the launcher, which it can't use
         {
             Console.Error.WriteLine(startupNeedsMigration
-                ? $"'{Program.StartupProjectPath}' needs migrating. Open it in the editor first, or pass --migrate."
+                ? $"'{Program.StartupProjectPath}' needs migrating. Open it in the editor first, or pass --migrate minimal (or none, for no backup)."
                 : $"Could not open '{Program.StartupProjectPath}'.");
             Environment.Exit(startupNeedsMigration ? Cli.CliProtocol.NeedsMigrationExitCode : 1);
         }
