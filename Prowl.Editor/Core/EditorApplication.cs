@@ -174,16 +174,17 @@ public partial class EditorApplication : Game
         // BEFORE registries scan so user types are visible to all registries
         bool projectAlreadyInitialized = false;
         bool outdatedStartupProject = false;
+        bool startupNeedsMigration = false;
         if (Program.StartupProjectPath != null)
         {
             try
             {
                 var project = Project.Open(Program.StartupProjectPath);
-                // Nobody may be there to answer the launcher's question, and migrating keeps the originals in Backups.
-                if (Program.StartedFromCli && project.NeedsMigration)
+                if (Program.Migrate && project.NeedsMigration)
                     Migration.ProjectMigration.Migrate(project);
 
-                outdatedStartupProject = project.NeedsMigration || project.IsFromNewerEngine;
+                startupNeedsMigration = project.NeedsMigration;
+                outdatedStartupProject = startupNeedsMigration || project.IsFromNewerEngine;
                 if (!outdatedStartupProject)
                 {
                     project.SetActive();
@@ -261,10 +262,10 @@ public partial class EditorApplication : Game
         }
         else if (Program.PlayMode || Program.StartedFromCli) // The CLI would wait on the launcher, which it can't use
         {
-            Console.Error.WriteLine(outdatedStartupProject
-                ? $"'{Program.StartupProjectPath}' needs migrating. Open it in the editor first."
+            Console.Error.WriteLine(startupNeedsMigration
+                ? $"'{Program.StartupProjectPath}' needs migrating. Open it in the editor first, or pass --migrate."
                 : $"Could not open '{Program.StartupProjectPath}'.");
-            Environment.Exit(1);
+            Environment.Exit(startupNeedsMigration ? Cli.CliProtocol.NeedsMigrationExitCode : 1);
         }
         else
         {

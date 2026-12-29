@@ -34,6 +34,9 @@ public static class Program
     /// <summary>Set by the --started-from-cli arg, which the prowl CLI passes when it starts the editor itself.</summary>
     public static bool StartedFromCli { get; private set; }
 
+    /// <summary>Whether --migrate allowed the startup project to be migrated without asking.</summary>
+    public static bool Migrate { get; private set; }
+
     private static bool s_xr;
 
     /// <summary>Whether --xr loaded the project's assemblies before the graphics device opened.</summary>
@@ -80,6 +83,9 @@ public static class Program
 
         (["--started-from-cli"], (args) => StartedFromCli = true, 0,
             "Indicates the editor was started by the Prowl CLI tool, which the CLI's status reports back"),
+
+        (["--migrate"], (args) => Migrate = true, 0,
+            "Migrates the project passed to --project or --play without asking, if it was saved with an older version of Prowl"),
 
         (["--xr", "-xr"], (args) => s_xr = true, 0,
             "Makes the graphics device for a connected headset, so XR can start in play mode. Needs --project or --play"),
