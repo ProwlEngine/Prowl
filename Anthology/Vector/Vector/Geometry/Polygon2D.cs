@@ -83,7 +83,7 @@ public static class Polygon2D
 
     /// <summary>
     /// Ear clipping for a simple counter clockwise polygon. Returns index triples, counter clockwise.
-    /// Repeated points, as in a polygon pinched at one vertex, are tolerated.
+    /// Repeated points, as in a polygon pinched at one vertex, are tolerated, but can give fewer than n - 2 triangles.
     /// </summary>
     public static List<int> Triangulate(IReadOnlyList<Float2> poly)
     {
