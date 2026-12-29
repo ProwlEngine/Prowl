@@ -2,32 +2,20 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.Collections;
-using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Prowl.Echo.Formatters;
 
 internal sealed class ListFormat : ISerializationFormat
 {
-    private static readonly ConcurrentDictionary<Type, Type> s_elementTypeCache = new();
-
-    public bool CanHandle(Type type) =>
-        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>);
-
-    private static Type GetElementType(Type listType)
-    {
-        if (s_elementTypeCache.TryGetValue(listType, out Type? cached))
-            return cached;
-        Type elementType = listType.GetGenericArguments()[0];
-        s_elementTypeCache.TryAdd(listType, elementType);
-        return elementType;
-    }
+    public bool CanHandle(Type type) => CollectionReferences.CanHandleGenericBase(type, typeof(List<>));
 
     public EchoObject Serialize(Type? targetType, object value, SerializationContext context)
     {
         EchoObject? reference = CollectionReferences.TryWriteReference(value, context, out int id);
         if (reference != null) return reference;
 
-        Type elementType = GetElementType(targetType!);
+        Type elementType = CollectionReferences.GetBaseElementType(targetType!, typeof(List<>));
         IList list = value as IList ?? throw new InvalidOperationException("Expected IList type");
 
         List<EchoObject>? tags = PrimitiveCollections.TryWrite(list, elementType);
@@ -40,17 +28,18 @@ internal sealed class ListFormat : ISerializationFormat
         return CollectionReferences.WrapListBody(new EchoObject(tags), id);
     }
 
+    [DynamicDependency("Clear", typeof(List<>))]
     public object? Deserialize(EchoObject value, Type targetType, SerializationContext context)
     {
-        if (CollectionReferences.TryReadReference(value, context, out object? existing))
+        if (!CollectionReferences.TryReadListOrFallback(value, targetType, context, !targetType.IsGenericType, out object? existing, out List<EchoObject>? items))
             return existing;
 
-        Type elementType = GetElementType(targetType);
-        IList list = Activator.CreateInstance(targetType) as IList
-            ?? throw new InvalidOperationException($"Failed to create instance of type: {targetType}");
+        Type elementType = CollectionReferences.GetBaseElementType(targetType, typeof(List<>));
+        IList? list = (IList?)CollectionReferences.TryCreateInstance(targetType, context);
+        if (list == null) return null;
         CollectionReferences.Register(value, list, context);
+        CollectionReferences.ClearBase(list, targetType, typeof(List<>));
 
-        List<EchoObject> items = CollectionReferences.ListItems(value);
         if (!PrimitiveCollections.TryReadList(list, items, elementType, context))
         {
             foreach (EchoObject tag in items)

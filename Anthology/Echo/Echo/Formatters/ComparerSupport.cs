@@ -70,7 +70,7 @@ internal static class ComparerSupport
                     return ctor.Invoke(new[] { comparer });
             }
         }
-        return Activator.CreateInstance(targetType)
+        return Activator.CreateInstance(targetType, nonPublic: true)
             ?? throw new InvalidOperationException($"Failed to create instance of type: {targetType}");
     }
 

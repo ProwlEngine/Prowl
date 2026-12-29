@@ -14,5 +14,7 @@ public class ObjectWithAttributes
     public string? OptionalField = null;
 
     [SerializeField]
+#pragma warning disable CS0414 // Read by the serializer
     private float[] privateField = null;
+#pragma warning restore CS0414
 }

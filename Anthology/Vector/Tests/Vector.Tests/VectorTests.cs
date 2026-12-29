@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -33,9 +34,9 @@ public class VectorTests
 
     /// <summary>A vector counting up from a number.</summary>
     private static object Counting(Type vector, int from) => Activator.CreateInstance(vector,
-        [.. Enumerable.Range(from, Size(vector)).Select(i => Convert.ChangeType(i, Scalar(vector)))])!;
+        [.. Enumerable.Range(from, Size(vector)).Select(i => Convert.ChangeType(i, Scalar(vector), CultureInfo.InvariantCulture))])!;
 
-    private static object Argument(Type type, int from) => IsVector(type) ? Counting(type, from) : Convert.ChangeType(from, type);
+    private static object Argument(Type type, int from) => IsVector(type) ? Counting(type, from) : Convert.ChangeType(from, type, CultureInfo.InvariantCulture);
 
     [Theory]
     [MemberData(nameof(Types))]
@@ -88,7 +89,7 @@ public class VectorTests
             for (int i = 0; i < Size(type); i++)
             {
                 object expected = operators[method.Name](left[i % left.Length], right[i % right.Length]);
-                Assert.True(Math.Abs(Convert.ToDouble(expected) - Convert.ToDouble(actual[i])) < 1e-5, $"{method}: {expected} but got {actual[i]}");
+                Assert.True(Math.Abs(Convert.ToDouble(expected, CultureInfo.InvariantCulture) - Convert.ToDouble(actual[i], CultureInfo.InvariantCulture)) < 1e-5, $"{method}: {expected} but got {actual[i]}");
             }
         }
     }
@@ -106,7 +107,7 @@ public class VectorTests
             int next = 1;
             object[] arguments = [.. parameters.Select(p => { object a = Argument(p, next); next += Parts(a).Length; return a; })];
             object[] given = [.. arguments.SelectMany(Parts)];
-            Assert.Equal(Enumerable.Range(0, size).Select(i => Convert.ToDouble(given[i % given.Length])), Parts(constructor.Invoke(arguments)).Select(Convert.ToDouble));
+            Assert.Equal(Enumerable.Range(0, size).Select(i => Convert.ToDouble(given[i % given.Length], CultureInfo.InvariantCulture)), Parts(constructor.Invoke(arguments)).Select(Convert.ToDouble));
         }
 
         foreach (MethodInfo method in type.GetMethods().Where(m => m.Name is "op_Implicit" or "op_Explicit"))
@@ -128,7 +129,7 @@ public class VectorTests
         for (int i = 0; i < size; i++)
         {
             object changed = Counting(type, 1);
-            item.SetValue(changed, Convert.ChangeType(9, Scalar(type)), [i]);
+            item.SetValue(changed, Convert.ChangeType(9, Scalar(type), CultureInfo.InvariantCulture), [i]);
             Assert.Equal(Enumerable.Range(0, size).Select(j => j == i ? 9.0 : j + 1), Parts(changed).Select(Convert.ToDouble));
             Assert.NotEqual(vector, changed);
             Assert.False((bool)type.GetMethod("op_Equality", [type, type])!.Invoke(null, [vector, changed])!);
@@ -139,8 +140,8 @@ public class VectorTests
         Assert.IsAssignableFrom<Exception>(Record.Exception(() => item.GetValue(vector, [size])));
         Assert.Equal(vector, Counting(type, 1));
         Assert.Equal(vector.GetHashCode(), Counting(type, 1).GetHashCode());
-        Assert.All(Parts(Constant("Zero")), p => Assert.Equal(0, Convert.ToDouble(p)));
-        Assert.All(Parts(Constant("One")), p => Assert.Equal(1, Convert.ToDouble(p)));
+        Assert.All(Parts(Constant("Zero")), p => Assert.Equal(0, Convert.ToDouble(p, CultureInfo.InvariantCulture)));
+        Assert.All(Parts(Constant("One")), p => Assert.Equal(1, Convert.ToDouble(p, CultureInfo.InvariantCulture)));
         Assert.Equal(Parts(vector), ((Array)type.GetMethod("ToArray")!.Invoke(vector, null)!).Cast<object>());
 
         object Constant(string name) => type.GetProperty(name)?.GetValue(null) ?? type.GetField(name)!.GetValue(null)!;

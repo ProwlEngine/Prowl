@@ -1100,11 +1100,15 @@ internal sealed partial class FramePipeline : IDisposable
         // A feature asking for jitter offsets the projection by under a pixel, through Halton(2, 3)
         int phases = 0;
         float mipBias = 0;
+        bool upscales = false;
         foreach (RenderFeature feature in camera.Selected)
         {
             if (feature._jitterPhasesSnapshot > phases)
-                (phases, mipBias) = (feature._jitterPhasesSnapshot, feature._jitterMipBiasSnapshot);
+                (phases, mipBias, upscales) = (feature._jitterPhasesSnapshot, feature._jitterMipBiasSnapshot, feature.Slot == RenderSlot.Upscale && view.RenderScale < 1);
         }
+        // Smaller frames need more offsets to reach every output pixel, and textures as sharp as the output
+        if (upscales)
+            (phases, mipBias) = ((int)Math.Min(MathF.Ceiling(phases / (view.RenderScale * view.RenderScale)), 128), mipBias + MathF.Log2(view.RenderScale));
         camera.HadPrevious = camera.HasPrevious;
         camera.PreviousJitter = camera.Jitter;
         camera.Jitter = default;

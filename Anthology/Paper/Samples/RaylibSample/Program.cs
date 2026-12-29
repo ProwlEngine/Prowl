@@ -11,9 +11,9 @@ namespace RaylibSample;
 
 internal class Program
 {
-    static RaylibCanvasRenderer _renderer;
+    static RaylibCanvasRenderer _renderer = null!;
 
-    static Paper P;
+    static Paper P = null!;
 
     static void Main(string[] args)
     {

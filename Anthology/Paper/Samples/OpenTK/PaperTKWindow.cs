@@ -9,8 +9,8 @@ namespace OpenTKSample
 {
     public class PaperTKWindow : GameWindow
     {
-        private PaperRenderer _renderer;
-        private Paper P;
+        private PaperRenderer _renderer = null!;
+        private Paper P = null!;
 
         public PaperTKWindow(GameWindowSettings gameWindowSettings, NativeWindowSettings nativeWindowSettings) : base(gameWindowSettings, nativeWindowSettings)
         {
@@ -31,7 +31,7 @@ namespace OpenTKSample
         private static MouseCursor MapCursor(PaperCursor c) => c switch
         {
             PaperCursor.Pointer => MouseCursor.PointingHand,
-            PaperCursor.Grab or PaperCursor.Grabbing => MouseCursor.Hand,
+            PaperCursor.Grab or PaperCursor.Grabbing => MouseCursor.PointingHand,
             PaperCursor.Text => MouseCursor.IBeam,
             PaperCursor.Crosshair => MouseCursor.Crosshair,
             PaperCursor.ResizeHorizontal => MouseCursor.ResizeEW,

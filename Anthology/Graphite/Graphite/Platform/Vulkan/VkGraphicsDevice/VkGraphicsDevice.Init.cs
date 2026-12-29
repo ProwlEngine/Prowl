@@ -129,6 +129,16 @@ internal unsafe partial class VkGraphicsDevice
                 _debugUtilsEnabled = true;
             }
 
+            // The full screen exclusive device extension asks for it
+            bool surfaceCapabilities2 = _surfaceExtensionEnabled && availableInstanceExtensions.Contains(VK_KHR_get_surface_capabilities2);
+            if (surfaceCapabilities2 && enabled.Add(VK_KHR_get_surface_capabilities2))
+            {
+                IntPtr utf8Str = Marshal.StringToCoTaskMemUTF8(VK_KHR_get_surface_capabilities2);
+                instanceExtensions[instanceExtensionCount++] = utf8Str;
+                tempStrings.Add(utf8Str);
+            }
+            _surfaceCapabilities2Enabled = surfaceCapabilities2;
+
             if (debug && availableInstanceLayers.Contains(CommonStrings.KhronosValidationLayerName))
             {
                 instanceLayers[instanceLayerCount++] = (nint)CommonStrings.KhronosValidationLayerNameUtf8;
@@ -303,6 +313,15 @@ internal unsafe partial class VkGraphicsDevice
                     activeExtensions[activeExtensionCount++] = (IntPtr)properties[property].ExtensionName;
                     pipelineStatistics = true;
                 }
+                else if (extensionName == VK_EXT_full_screen_exclusive)
+                {
+                    if (!_surfaceExtensionEnabled || !_surfaceCapabilities2Enabled)
+                        continue;
+
+                    activeExtensions[activeExtensionCount++] = (IntPtr)properties[property].ExtensionName;
+                    requiredInstanceExtensions.Remove(extensionName);
+                    _fullScreenExclusiveSupported = true;
+                }
                 else if (extensionName == "VK_EXT_memory_budget")
                 {
                     activeExtensions[activeExtensionCount++] = (IntPtr)properties[property].ExtensionName;
@@ -461,6 +480,8 @@ internal unsafe partial class VkGraphicsDevice
         }
     }
 
+    private const string VK_KHR_get_surface_capabilities2 = "VK_KHR_get_surface_capabilities2";
+    private const string VK_EXT_full_screen_exclusive = "VK_EXT_full_screen_exclusive";
     private const string VK_EXT_descriptor_indexing = "VK_EXT_descriptor_indexing";
     private const string VK_KHR_timeline_semaphore = "VK_KHR_timeline_semaphore";
     private const string VK_KHR_driver_properties = "VK_KHR_driver_properties";

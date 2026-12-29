@@ -69,8 +69,8 @@ public sealed class ModelMeshTool : SceneTool
     private Undo.Held? _objectUndo;
     private bool _gizmoDragging;
     private Float3 _gizmoRaw, _gizmoApplied, _gizmoStart;
-    private Quaternion _gizmoAxes = Quaternion.Identity, _gizmoTurn = Quaternion.Identity;
-    private Float3 _gizmoScale = Float3.One;
+    private Quaternion _gizmoAxes = Quaternion.Identity, _gizmoTurn = Quaternion.Identity, _gizmoRawTurn = Quaternion.Identity;
+    private Float3 _gizmoScale = Float3.One, _gizmoRawScale = Float3.One;
     private bool _marquee;
     private Float2 _marqueeFrom;
 
@@ -198,7 +198,7 @@ public sealed class ModelMeshTool : SceneTool
     }
 
     /// <summary>Whether a transform or operator is part way through, the meshes showing its preview rather than a committed edit.</summary>
-    internal bool InProgress => _modal != null || _objectModal != null || _operator != null || _loopCut;
+    internal bool InProgress => _modal != null || _objectModal != null || _operator != null || _loopCut || _gizmoDragging;
 
     /// <summary>Leaves edit mode, putting back whatever was part way through.</summary>
     internal void Leave()
@@ -216,6 +216,13 @@ public sealed class ModelMeshTool : SceneTool
         _edited.RemoveAll(m => m.IsNotValid());
         CancelModal();
         EndObjectModal(cancel: true);
+        if (_gizmoDragging)
+        {
+            CancelSession();
+            _gizmoDragging = false;
+            _gizmoTurn = _gizmoRawTurn = Quaternion.Identity;
+            _gizmoScale = _gizmoRawScale = Float3.One;
+        }
         if (_loopCut)
         {
             RestoreStart();
@@ -312,8 +319,7 @@ public sealed class ModelMeshTool : SceneTool
             TickMarquee(ctx);
             return;
         }
-        SelectionGizmo(ctx);
-        Pick(ctx);
+        if (!SelectionGizmo(ctx)) Pick(ctx);
     }
 
     /// <summary>After an undo or redo a mesh comes back as a new one, and the selection comes back with it by index.</summary>
@@ -342,6 +348,9 @@ public sealed class ModelMeshTool : SceneTool
         handles.IsPressed("Scene/ToolTranslate");
         handles.IsPressed("Scene/ToolRotate");
         handles.IsPressed("Scene/ToolScale");
+
+        // Ignore edit shortcuts until a gizmo drag finishes closing out its session.
+        if (_gizmoDragging) return;
 
         if (handles.IsPressed("MeshEdit/VertexMode")) SetMode(SelectMode.Vertex);
         else if (handles.IsPressed("MeshEdit/EdgeMode")) SetMode(SelectMode.Edge);
@@ -2849,15 +2858,18 @@ public sealed class ModelMeshTool : SceneTool
         _modalHandles = null;
     }
 
-    /// <summary>The gizmo at the middle of the selected points, moving, turning or scaling them through a session.</summary>
-    private void SelectionGizmo(SceneToolContext ctx)
+    /// <summary>The gizmo at the middle of the selected points, moving, turning or scaling them through a session. Returns whether it is active.</summary>
+    private bool SelectionGizmo(SceneToolContext ctx)
     {
         HandleContext handles = ctx.Handles;
         (Float3 centre, int count) = SelectedCentre();
         if (count == 0 || Gizmo == EditGizmo.Off)
         {
+            if (_gizmoDragging) CancelSession();
             _gizmoDragging = false;
-            return;
+            _gizmoTurn = _gizmoRawTurn = Quaternion.Identity;
+            _gizmoScale = _gizmoRawScale = Float3.One;
+            return false;
         }
 
         if (!_gizmoDragging)
@@ -2870,21 +2882,25 @@ public sealed class ModelMeshTool : SceneTool
         // A turn or scale keeps the gizmo where the drag began, a move follows the points. The cursor pivot turns about the cursor
         if (Gizmo != EditGizmo.Move && SceneTools.Pivot == PivotMode.Cursor) centre = SceneTools.Cursor;
         Float3 position = Gizmo == EditGizmo.Move || !_gizmoDragging ? centre : _gizmoStart, before = position;
-        Quaternion rotation = _gizmoTurn * _gizmoAxes;
-        Float3 scale = _gizmoScale;
+        Quaternion beforeRotation = _gizmoRawTurn * _gizmoAxes, rotation = beforeRotation;
+        Float3 scale = _gizmoRawScale;
         OrigamiUI.Gizmo.TransformGizmoMode mode = Gizmo switch
         {
             EditGizmo.Rotate => OrigamiUI.Gizmo.TransformGizmoMode.Rotate,
             EditGizmo.Scale => OrigamiUI.Gizmo.TransformGizmoMode.ScaleAll,
             _ => OrigamiUI.Gizmo.TransformGizmoMode.Translate,
         };
-        bool changed = TransformHandles.TransformHandle(handles, MoveHandle, mode, ref position, ref rotation, ref scale, out bool hot);
-        if (hot && !_gizmoDragging)
+        bool changed = TransformHandles.TransformHandle(handles, MoveHandle, mode, ref position, ref rotation, ref scale, snapMove: false, out bool hot);
+        // Only while the drag is held, so letting go commits even with the cursor still on the handle.
+        bool dragging = handles.IsHot(handles.GetControlID(MoveHandle));
+        if (dragging && !_gizmoDragging)
         {
             _gizmoRaw = _gizmoApplied = Float3.Zero;
+            _gizmoTurn = _gizmoRawTurn = Quaternion.Identity;
+            _gizmoScale = _gizmoRawScale = Float3.One;
             _gizmoStart = before;
         }
-        if (_gizmoDragging && !hot)
+        if (_gizmoDragging && !dragging)
         {
             float falloff = _session?.Falloff ?? 0f;
             bool moved = _session != null;
@@ -2899,26 +2915,29 @@ public sealed class ModelMeshTool : SceneTool
                 else if (Gizmo == EditGizmo.Scale) TransformAsLast(TransformKind.Scale, _gizmoScale, 0f, _gizmoAxes, falloff);
                 else TransformAsLast(TransformKind.Translate, _gizmoApplied, 0f, Quaternion.Identity, falloff);
             }
-            _gizmoTurn = Quaternion.Identity;
-            _gizmoScale = Float3.One;
+            _gizmoTurn = _gizmoRawTurn = Quaternion.Identity;
+            _gizmoScale = _gizmoRawScale = Float3.One;
         }
-        _gizmoDragging = hot;
-        if (!changed || (_session ?? StartSession()) is not { } session) return;
+        _gizmoDragging = dragging;
+        bool snappingRotate = Gizmo == EditGizmo.Rotate && SceneTools.RotationSnap != handles.Ctrl;
+        bool snappingScale = Gizmo == EditGizmo.Scale && SceneTools.GridSnap != handles.Ctrl;
+        // Reconcile even on a stationary frame while the drag is owned, when snapping turns on and the raw total sits on a step.
+        bool snapReconcile = dragging && (snappingRotate && !_gizmoTurn.Equals(_gizmoRawTurn) || snappingScale && !_gizmoScale.Equals(_gizmoRawScale));
+        if ((!changed && !snapReconcile) || (_session ?? StartSession()) is not { } session) return hot;
 
         session.Pivot = _gizmoStart;
         Quaternion axes = _gizmoAxes;
-        // Shift slows the drag for fine changes
+        // Shift slows free drags; snapping uses the raw total so changing pace mid-drag never preserves an off-step offset.
         float pace = handles.Shift ? 0.1f : 1f;
         switch (Gizmo)
         {
             case EditGizmo.Rotate:
-                (Float3 axis, float degrees) = AxisAngle(rotation * Quaternion.Inverse(_gizmoTurn * _gizmoAxes));
-                _gizmoTurn = Quaternion.AxisAngle(axis, degrees * pace * MathF.PI / 180f) * _gizmoTurn;
+                _gizmoTurn = StepGizmoRotation(ref _gizmoRawTurn, rotation * Quaternion.Inverse(_gizmoAxes), _gizmoTurn, pace, snappingRotate);
                 Quaternion turn = _gizmoTurn;
                 PreviewSession(() => session.Rotate(turn));
                 break;
             case EditGizmo.Scale:
-                _gizmoScale *= Float3.One + (scale / _gizmoScale - Float3.One) * pace;
+                _gizmoScale = StepGizmoScale(ref _gizmoRawScale, scale, _gizmoScale, pace, snappingScale);
                 Float3 scaled = _gizmoScale;
                 PreviewSession(() => session.Scale(scaled, axes));
                 break;
@@ -2929,7 +2948,28 @@ public sealed class ModelMeshTool : SceneTool
                 PreviewSession(() => session.Translate(total));
                 break;
         }
+        return hot;
     }
+
+    /// <summary>Advances the raw and applied rotation totals, snapping straight to the raw total when snapping is active.</summary>
+    internal static Quaternion StepGizmoRotation(ref Quaternion rawTurn, Quaternion nextRawTurn, Quaternion appliedTurn, float pace, bool snapping)
+    {
+        (Float3 axis, float degrees) = AxisAngle(nextRawTurn * Quaternion.Inverse(rawTurn));
+        rawTurn = nextRawTurn;
+        return snapping ? rawTurn : Quaternion.AxisAngle(axis, degrees * pace * MathF.PI / 180f) * appliedTurn;
+    }
+
+    /// <summary>Advances the raw and applied scale totals, snapping straight to the raw total when snapping is active.</summary>
+    internal static Float3 StepGizmoScale(ref Float3 rawScale, Float3 nextRawScale, Float3 appliedScale, float pace, bool snapping)
+    {
+        Float3 ratio = nextRawScale / rawScale;
+        rawScale = nextRawScale;
+        return snapping ? rawScale : appliedScale * PacedRatio(ratio, pace);
+    }
+
+    /// <summary>A frame's scale ratio slowed by a pace. As a power, a shrink and the growth that undoes it still cancel out.</summary>
+    // The floor only catches ratios that aren't positive. A fast drag onto the gizmo's centre gives real ones under a millionth
+    internal static Float3 PacedRatio(Float3 ratio, float pace) => Maths.Pow(Maths.Max(ratio, 1e-12f), new Float3(pace));
 
     private static (Float3 Axis, float Degrees) AxisAngle(Quaternion turn)
     {
@@ -2980,7 +3020,6 @@ public sealed class ModelMeshTool : SceneTool
     private void Pick(SceneToolContext ctx)
     {
         HandleContext handles = ctx.Handles;
-        if (_gizmoDragging) return;
         if (handles.Alt && handles.ViewportHovered && Input.GetMouseButtonDown(0))
         {
             LoopClick(ctx);

@@ -73,7 +73,7 @@ namespace Shared
         public static Color SecondaryColor;
         public static Color TextColor;
         public static Color LightTextColor;
-        public static Color[] ColorPalette;
+        public static Color[] ColorPalette = null!;
         public static bool IsDark;
 
         public static void Initialize()

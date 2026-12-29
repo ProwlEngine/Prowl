@@ -16,7 +16,7 @@ namespace Shared
         internal static string GetRandomIcon(int seed)
         {
             // Check if result for this seed is already in cache
-            if (_iconCache.TryGetValue(seed, out string cachedIcon))
+            if (_iconCache.TryGetValue(seed, out string? cachedIcon))
                 return cachedIcon;
 
             var random = new Random(seed);

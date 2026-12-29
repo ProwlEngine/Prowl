@@ -353,7 +353,7 @@ public class RaylibCanvasRenderer : ICanvasRenderer
 
             // Determine which shader to use
             bool useCustomShader = drawCall.Shader is Shader;
-            Shader activeShader = useCustomShader ? (Shader)drawCall.Shader : shader;
+            Shader activeShader = useCustomShader ? (Shader)drawCall.Shader! : shader;
 
             BeginShaderMode(activeShader);
 

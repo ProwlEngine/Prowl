@@ -167,7 +167,7 @@ public class PackageModelTests
               "author": { "name": "Acme", "email": "hi@example.com" },
               "dependencies": {
                 "com.acme.core": { "source": "git:https://github.com/acme/core.git", "version": "v1" },
-                "newtonsoft.json": { "source": "nuget:Newtonsoft.Json", "version": "13.0.3" },
+                "acme.json": { "source": "nuget:Acme.Json", "version": "13.0.3" },
               },
             }
             """);
@@ -175,7 +175,7 @@ public class PackageModelTests
         Assert.Equal("Acme Tool", d.Title);
         Assert.Equal("Acme", d.Author);
         Assert.Equal(new PackageDependency("git:https://github.com/acme/core.git", "v1"), d.Dependencies["com.acme.core"]);
-        Assert.Equal(new PackageDependency("nuget:Newtonsoft.Json", "13.0.3"), d.Dependencies["newtonsoft.json"]);
+        Assert.Equal(new PackageDependency("nuget:Acme.Json", "13.0.3"), d.Dependencies["acme.json"]);
 
         PackageDescriptor again = PackageDescriptor.Parse(d.ToJson());
         Assert.Equal(d.Name, again.Name);
@@ -298,7 +298,21 @@ public class PackageModelTests
     }
 
     [Fact]
-    public void ZippingACheckoutDoesNotFollowSymlinks()
+    public void ZippingACheckoutDoesNotFollowFolderLinks()
+    {
+        using var root = new TempFolder();
+        string repo = Directory.CreateDirectory(root["repo"]).FullName;
+        File.WriteAllText(Path.Combine(repo, "ok.txt"), "x");
+        string outside = Directory.CreateDirectory(root["outside"]).FullName;
+        File.WriteAllText(Path.Combine(outside, "secret.txt"), "secret");
+        PackageGuardTests.Link(Path.Combine(repo, "link"), outside);
+
+        AssertZipHasOnlyOk(repo);
+    }
+
+    // A junction can't point at a file, so on Windows this needs the right to make symbolic links.
+    [Fact]
+    public void ZippingACheckoutDoesNotFollowFileLinks()
     {
         using var root = new TempFolder();
         string repo = Directory.CreateDirectory(root["repo"]).FullName;
@@ -307,6 +321,11 @@ public class PackageModelTests
         try { File.CreateSymbolicLink(Path.Combine(repo, "link.txt"), root["secret.txt"]); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Assert.Skip("Symbolic links need more rights here."); }
 
+        AssertZipHasOnlyOk(repo);
+    }
+
+    private static void AssertZipHasOnlyOk(string repo)
+    {
         using var output = new MemoryStream();
         GitClient.WriteZip(repo, "abc", output, "repo", null, CancellationToken.None);
 

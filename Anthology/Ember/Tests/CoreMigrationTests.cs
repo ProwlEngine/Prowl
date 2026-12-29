@@ -631,7 +631,7 @@ public class CoreMigrationTests : MigrationTestBase
     private sealed class FinalizerProbe
     {
         public static int Finalized;
-        public int Value;
+        public int Value = 0;
 
         ~FinalizerProbe() => Finalized++;
     }

@@ -7,12 +7,12 @@ namespace Shared
 {
     public static class Fonts
     {
-        public static FontFile Sans;
-        public static FontFile SansBold;
-        public static FontFile SansItalic;
-        public static FontFile SansBoldItalic;
+        public static FontFile Sans = null!;
+        public static FontFile SansBold = null!;
+        public static FontFile SansItalic = null!;
+        public static FontFile SansBoldItalic = null!;
 
-        public static FontFile Mono;
+        public static FontFile Mono = null!;
 
         public static void Initialize(Paper gui)
         {

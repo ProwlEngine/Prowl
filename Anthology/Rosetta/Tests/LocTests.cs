@@ -49,7 +49,7 @@ public class LocTests
         bare.Join();
 
         provider.RaiseChanged();
-        Assert.True(provider.Reloaded.Wait(TimeSpan.FromSeconds(10)), "the reload never ran");
+        Assert.True(provider.Reloaded.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken), "the reload never ran");
         local.Value = null;
         Assert.Same(none, provider.Seen);
     }

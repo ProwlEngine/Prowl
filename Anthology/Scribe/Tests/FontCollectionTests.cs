@@ -28,9 +28,10 @@ public class FontCollectionTests
             Assert.Equal(glyph, face.FindGlyphIndex('A'));
             expected.GetGlyphShape(glyph, out var expectedShape);
             face.GetGlyphShape(glyph, out var shape);
+            Assert.NotNull(shape);
             Assert.NotEmpty(shape);
             Assert.Equal(expectedShape, shape);
-            Assert.True(fs.GetOrCreateGlyph('A', face, FontQuality.Normal).IsInAtlas);
+            Assert.True(fs.GetOrCreateGlyph('A', face, FontQuality.Normal)!.IsInAtlas);
         }
     }
 
@@ -60,7 +61,7 @@ public class FontCollectionTests
         {
             var font = Assert.Single(fonts, f => f.FamilyName == family && f.Style == FontStyle.Regular);
             foreach (char c in "项开")
-                Assert.True(fs.GetOrCreateGlyph(c, font, FontQuality.Normal).IsInAtlas);
+                Assert.True(fs.GetOrCreateGlyph(c, font, FontQuality.Normal)!.IsInAtlas);
         }
         Assert.True(new FontFile(path).FindGlyphIndex('项') > 0);
     }

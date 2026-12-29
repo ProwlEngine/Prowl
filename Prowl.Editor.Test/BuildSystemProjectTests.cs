@@ -31,6 +31,8 @@ public class BuildSystemProjectTests : EditorTestHarness
 {
     private readonly string _previousTarget;
     private readonly bool _previousAot;
+    private readonly string _previousOutputName;
+    private readonly BuildConfiguration _previousConfig;
 
     public BuildSystemProjectTests()
     {
@@ -39,6 +41,9 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         _previousTarget = Profile().SelectedTargetId;
         _previousAot = Profile().PublishAot;
+        BuildSettings build = EditorRegistries.GetSettings<BuildSettings>();
+        _previousOutputName = build.OutputName;
+        _previousConfig = build.Config;
     }
 
     /// <summary>
@@ -50,6 +55,9 @@ public class BuildSystemProjectTests : EditorTestHarness
     {
         Profile().SelectedTargetId = _previousTarget;
         Profile().PublishAot = _previousAot;
+        BuildSettings build = EditorRegistries.GetSettings<BuildSettings>();
+        build.OutputName = _previousOutputName;
+        build.Config = _previousConfig;
         base.Dispose();
     }
 
@@ -733,6 +741,23 @@ public class BuildSystemProjectTests : EditorTestHarness
         }
     }
 
+    // Looks for the linker the way the .NET SDK does on Windows. Elsewhere the build itself reports a missing one.
+    private static void SkipWithoutNativeAotTools()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string vswhere = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft Visual Studio", "Installer", "vswhere.exe");
+        bool found = false;
+        if (File.Exists(vswhere))
+        {
+            using var process = Process.Start(new ProcessStartInfo(vswhere,
+                "-latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath")
+                { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+            found = !string.IsNullOrWhiteSpace(process.StandardOutput.ReadToEnd());
+            process.WaitForExit();
+        }
+        Assert.SkipUnless(found, "Native AOT needs the Visual Studio C++ build tools.");
+    }
+
     /// <summary>
     /// A NativeAOT build compiles the game scripts into the executable, so nothing is loaded from a dll and
     /// the scene still finds its components and asset references through reflection on the compiled types.
@@ -740,6 +765,8 @@ public class BuildSystemProjectTests : EditorTestHarness
     [Fact]
     public void NativeAotBuild_RunsGameCodeAndResolvesAssets()
     {
+        SkipWithoutNativeAotTools();
+
         string pngPath = AssetAbsolutePath("AotTexture.png");
         TestImages.WriteSolidPng(pngPath, TexSize, TexR, TexG, TexB, TexA);
         Guid texGuid = Assets.ImportFile("AotTexture.png");
@@ -818,6 +845,8 @@ public class BuildSystemProjectTests : EditorTestHarness
     [Fact]
     public void NativeAotBuild_LoadsSavedTypesFromAPlugin()
     {
+        SkipWithoutNativeAotTools();
+
         // The plugin is compiled as a script assembly, which can use the engine, then its scripts are removed.
         WriteAssemblyDefinition("Source", new AssemblyDefinition { Name = "Acme.Saved" });
         WriteScript("Source/Saved.cs", """
@@ -1207,6 +1236,80 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         Assert.True(pipeline.CanRunOnHost(SettingsFor(HostTarget())));
         Assert.False(pipeline.CanRunOnHost(SettingsFor(ForeignTarget())));
+    }
+
+    [Fact]
+    public void PlayerProject_AndExecutablePath_UseResolvedOutputNameHooks()
+    {
+        GeneralSettings general = EditorRegistries.GetSettings<GeneralSettings>();
+        general.CompanyName = "ProwlWorks";
+        general.ProductName = "SkyRunner";
+        general.Version = "2.4.0";
+
+        BuildSettings build = EditorRegistries.GetSettings<BuildSettings>();
+        build.Config = BuildConfiguration.Debug;
+        build.OutputName = "$(companyname)_$(PRODUCTNAME)_v$(Version)_$(projectName)_$(configuration)";
+
+        string csproj = PlayerCsprojFor(BuiltInTargets.WindowsX64);
+        string expectedName = $"ProwlWorks_SkyRunner_v2.4.0_{Project.Name}_Debug";
+        Assert.Contains($"<AssemblyName>{expectedName}</AssemblyName>", csproj);
+
+        var pipeline = new DesktopBuildPipeline();
+
+        Profile().SelectTarget(BuiltInTargets.WindowsX64);
+        Assert.Equal(
+            Path.Combine("Out", $"{expectedName}.exe"),
+            pipeline.GetExecutablePath("Out", build));
+
+        Profile().SelectTarget(BuiltInTargets.LinuxX64);
+        Assert.Equal(
+            Path.Combine("Out", expectedName),
+            pipeline.GetExecutablePath("Out", build));
+
+        Profile().SelectTarget(BuiltInTargets.MacOSArm64);
+        Assert.Equal(
+            Path.Combine("Out", $"{expectedName}.app", "Contents", "MacOS", expectedName),
+            pipeline.GetExecutablePath("Out", build));
+    }
+
+    [Fact]
+    public void FullPipeline_CustomOutputNameWithHooks_ProducesAndRunsNamedExecutable()
+    {
+        GeneralSettings general = EditorRegistries.GetSettings<GeneralSettings>();
+        general.CompanyName = "Acme";
+        general.ProductName = "Rocket Game";
+        general.Version = "1.5.0";
+
+        Profile().SelectTarget(HostTarget());
+        EditorRegistries.GetSettings<BuildSettings>().OutputName = "$(companyname) - $(PRODUCTNAME) $(version) ($(projectName))";
+
+        WriteScript("HookCheck.cs", """
+            using Prowl.Runtime;
+
+            public class HookCheck : Component
+            {
+                public override void Start() => System.Console.WriteLine("PROWL_OUTPUT_NAME_OK");
+            }
+            """);
+        CompileGameAssembly();
+
+        Guid sceneGuid = AuthorSceneWithComponent("HookCheck");
+        string? output = null;
+        try
+        {
+            output = RunBuild(sceneGuid);
+            string expectedBaseName = $"Acme - Rocket Game 1.5.0 ({Project.Name})";
+            string exe = new DesktopBuildPipeline().GetExecutablePath(output, EditorRegistries.GetSettings<BuildSettings>());
+            Assert.Equal(expectedBaseName, Path.GetFileNameWithoutExtension(exe));
+            Assert.True(File.Exists(exe), $"Expected executable at '{exe}'");
+
+            string stdout = RunPlayerHeadless(output, frames: 5);
+            Assert.Contains("PROWL_OUTPUT_NAME_OK", stdout);
+        }
+        finally
+        {
+            if (output != null) TryDeleteDir(output);
+        }
     }
 
     private static PlatformTarget HostTarget()

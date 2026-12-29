@@ -118,7 +118,11 @@ public class CollectionEdgeCase_Tests
         ];
 
         foreach (object collection in collections)
-            Assert.False(Serializer.Serialize(collection.GetType(), collection).Contains("$comparer"), collection.GetType().ToString());
+        {
+            var ctx = new SerializationContext();
+            Assert.False(Serializer.Serialize(collection.GetType(), collection, ctx).Contains("$comparer"), collection.GetType().ToString());
+            Assert.Empty(ctx.Errors); // A failed lookup leaves the comparer out as well.
+        }
     }
 
     [Fact]

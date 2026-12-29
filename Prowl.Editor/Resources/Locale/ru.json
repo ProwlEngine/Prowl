@@ -469,6 +469,7 @@
   "build.platform": "Платформа",
   "build.configuration": "Конфигурация",
   "build.output_dir": "Каталог вывода",
+  "build.output_name": "Имя вывода",
   "build.asset_packaging": "Упаковка ассетов",
   "build.asset_export": "Экспорт ассетов",
   "build.max_pak_size": "Макс. размер Pak (МБ)",

@@ -4,7 +4,8 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>$(ProwlTestTargetFramework)</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
+    <!-- Annotations only: the tests dereference what they deserialized, and a null there fails the test anyway. -->
+    <Nullable>annotations</Nullable>
   </PropertyGroup>
 
   <ItemGroup>

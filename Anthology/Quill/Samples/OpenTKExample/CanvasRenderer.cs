@@ -1,4 +1,5 @@
 ﻿using Common;
+using System.Runtime.InteropServices;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using Prowl.Quill;
@@ -373,7 +374,7 @@ namespace OpenTKExample
         /// grow; otherwise it is orphaned and refilled, so the driver hands back fresh memory instead
         /// of stalling on the previous frame's contents still being read.
         /// </summary>
-        private static void UploadStream<T>(BufferTarget target, ref int capacity, int sizeInBytes, T[] data)
+        private static void UploadStream<T>(BufferTarget target, ref int capacity, int sizeInBytes, ReadOnlySpan<T> data)
             where T : struct
         {
             // Round up on growth so a steadily growing canvas does not resize every frame.
@@ -382,7 +383,7 @@ namespace OpenTKExample
 
             // Same call either way: it allocates on the first pass and orphans on every later one.
             GL.BufferData(target, capacity, IntPtr.Zero, BufferUsageHint.StreamDraw);
-            GL.BufferSubData(target, IntPtr.Zero, sizeInBytes, data);
+            GL.BufferSubData(target, IntPtr.Zero, sizeInBytes, ref MemoryMarshal.GetReference(data));
         }
 
         /// <summary>
@@ -501,7 +502,7 @@ namespace OpenTKExample
 
             // Upload vertex data (20 bytes per vertex) straight from the canvas backing store
             GL.BindBuffer(BufferTarget.ArrayBuffer, _vertexBufferObject);
-            UploadStream(BufferTarget.ArrayBuffer, ref _vertexBufferCapacity,
+            UploadStream<Vertex>(BufferTarget.ArrayBuffer, ref _vertexBufferCapacity,
                 canvas.VertexCount * Vertex.SizeInBytes, canvas.VertexBuffer);
 
             int stride = Vertex.SizeInBytes; // 20
@@ -520,7 +521,7 @@ namespace OpenTKExample
 
             // Upload index data
             GL.BindBuffer(BufferTarget.ElementArrayBuffer, _elementBufferObject);
-            UploadStream(BufferTarget.ElementArrayBuffer, ref _indexBufferCapacity,
+            UploadStream<uint>(BufferTarget.ElementArrayBuffer, ref _indexBufferCapacity,
                 canvas.IndexCount * sizeof(uint), canvas.IndexBuffer);
 
             // Active texture unit for sampling

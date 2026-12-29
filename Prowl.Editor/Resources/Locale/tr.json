@@ -469,6 +469,7 @@
   "build.platform": "Platform",
   "build.configuration": "Yapilandirma",
   "build.output_dir": "Cikti dizini",
+  "build.output_name": "Cikti adi",
   "build.asset_packaging": "Asset paketleme",
   "build.asset_export": "Asset disa aktarma",
   "build.max_pak_size": "Maks. Pak boyutu (MB)",

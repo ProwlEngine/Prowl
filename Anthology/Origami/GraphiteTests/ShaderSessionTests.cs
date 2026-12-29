@@ -127,7 +127,7 @@ public class ShaderSessionTests
         var session = Session(text, ShaderFileKind.Glsl);
         var completion = session.GetCompletionsAsync(text.Length, new CodeCompletionTrigger(CodeCompletionTriggerKind.Character, '.'), TestContext.Current.CancellationToken);
 
-        Assert.Same(completion, await Task.WhenAny(completion, Task.Delay(5000)));
+        Assert.Same(completion, await Task.WhenAny(completion, Task.Delay(5000, TestContext.Current.CancellationToken)));
         Assert.Null(await completion);
     }
 

@@ -26,7 +26,7 @@ namespace Prowl.Runtime;
 /// </summary>
 public static partial class Window
 {
-    private static IWindow InternalWindow { get; set; }
+    internal static IWindow InternalWindow { get; private set; }
     private static IInputContext InternalInput { get; set; }
 
     /// <summary>
@@ -571,7 +571,10 @@ public static partial class Window
         // macOS has no system Vulkan loader, so SDL is pointed at the bundled MoltenVK.
         if (OperatingSystem.IsMacOS())
         {
-            string moltenVK = Path.Join(AppContext.BaseDirectory, "runtimes/osx/native/libMoltenVK.dylib");
+            // Builds made for one platform have their native libraries beside the executable.
+            string moltenVK = Path.Join(AppContext.BaseDirectory, "libMoltenVK.dylib");
+            if (!File.Exists(moltenVK))
+                moltenVK = Path.Join(AppContext.BaseDirectory, "runtimes/osx/native/libMoltenVK.dylib");
             if (File.Exists(moltenVK))
                 sdl.SetHint("SDL_VULKAN_LIBRARY", moltenVK);
         }

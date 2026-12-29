@@ -399,7 +399,7 @@ public class GeometryOperatorReviewTests
         GeometryData mesh = Cube();
         foreach (Face f in mesh.Faces) FixUv(f);
         Face top = mesh.Faces[0];
-        top.Loop.Edge.SetAttribute("Seam", new GeometryData.IntAttributeValue(1));
+        top.Loop!.Edge.SetAttribute("Seam", new GeometryData.IntAttributeValue(1));
 
         GeometryData part = GeometryOperators.Extract(mesh, [], [], [top]);
 

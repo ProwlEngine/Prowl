@@ -1,14 +1,11 @@
 # Builds the miniaudioex natives in Packages/prowl.audio and commits them to the branch it ran on.
-# To update miniaudioex, change MINIAUDIOEX_COMMIT on a branch and push it. The structs and enums in
-# Runtime/Audio/Native mirror the C headers, so update them to match in the same branch.
+# To update miniaudioex, change MINIAUDIOEX_COMMIT on a branch, push it, then run this workflow on that branch.
+# The structs and enums in Runtime/Audio/Native mirror the C headers, so update them to match in the same branch.
 
 name: Build miniaudioex
 
 "on":
   workflow_dispatch:
-  push:
-    branches-ignore: [ main ]
-    paths: [ .github/workflows/miniaudioex.yml ]
 
 env:
   MINIAUDIOEX_COMMIT: 9f85b56157027cc57c7cd0a13fea7fee3f1e167e # miniaudio 0.11.26
@@ -42,7 +39,7 @@ jobs:
           - { rid: android-arm64, os: ubuntu-latest, abi: arm64-v8a }
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: japajoe/miniaudioex
           ref: ${{ env.MINIAUDIOEX_COMMIT }}
@@ -81,7 +78,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: miniaudioex-${{ matrix.rid }}
           path: out
@@ -94,11 +91,11 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: miniaudioex-*
           merge-multiple: true

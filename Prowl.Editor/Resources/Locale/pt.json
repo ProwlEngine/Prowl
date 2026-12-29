@@ -469,6 +469,7 @@
   "build.platform": "Plataforma",
   "build.configuration": "Configuracao",
   "build.output_dir": "Diretorio de saida",
+  "build.output_name": "Nome de saida",
   "build.asset_packaging": "Empacotamento de assets",
   "build.asset_export": "Exportacao de assets",
   "build.max_pak_size": "Tamanho max. do Pak (MB)",
