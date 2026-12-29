@@ -36,7 +36,7 @@ public static class Program
     public static bool StartedFromCli { get; private set; }
 
     /// <summary>How to back up the startup project when migrating it, set by the --migrate arg. Null if it may not be migrated without asking.</summary>
-    public static MigrationBackup? Migrate { get; private set; }
+    public static MigrationBackupMethod? Migrate { get; private set; }
 
     private static bool s_xr;
 
@@ -87,8 +87,8 @@ public static class Program
 
         (["--migrate"], (args) => Migrate = args[0] switch
             {
-                "minimal" => MigrationBackup.Minimal,
-                "none" => MigrationBackup.None,
+                "minimal" => MigrationBackupMethod.Minimal,
+                "none" => MigrationBackupMethod.None,
                 _ => throw new Exception($"--migrate expects minimal or none, not '{args[0]}'"),
             }, 1,
             "Migrates the project passed to --project or --play without asking, if it was saved with an older version of Prowl. " +

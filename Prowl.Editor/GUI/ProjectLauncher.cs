@@ -683,17 +683,17 @@ public static class ProjectLauncher
         });
     }
 
-    private static void AskToMigrate(Project project, string version, Action<MigrationBackup> migrate)
+    private static void AskToMigrate(Project project, string version, Action<MigrationBackupMethod> migrate)
     {
         string body = Loc.Get("launcher.migrate_body", new { name = project.Name, version, current = Project.CurrentVersion.ToString() });
-        MigrationBackup backup = MigrationBackup.Minimal;
+        MigrationBackupMethod backup = MigrationBackupMethod.Minimal;
         DialogModal dialog = Origami.Dialog(Loc.Get("launcher.migrate_title"), paper =>
         {
             using (paper.Column("pl_mig").Height(UnitValue.Auto).Gap(10).Enter())
             {
                 PackageDialogs.Paragraph(paper, "pl_mig_body", body, EditorTheme.Ink500);
                 EnumRow(paper, "pl_mig_backup", Loc.Get("launcher.migrate_backup"), backup, v => backup = v, compact: true);
-                PackageDialogs.Hint(paper, "pl_mig_hint", Loc.Get(backup == MigrationBackup.None ? "launcher.migrate_backup_none_hint" : "launcher.migrate_backup_minimal_hint"));
+                PackageDialogs.Hint(paper, "pl_mig_hint", Loc.Get(backup == MigrationBackupMethod.None ? "launcher.migrate_backup_none_hint" : "launcher.migrate_backup_minimal_hint"));
             }
         }, 460);
         dialog.Button(Loc.Get("launcher.migrate"), () => { Modal.Remove(dialog); migrate(backup); }, OrigamiVariant.Primary)

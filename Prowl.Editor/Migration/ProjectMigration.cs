@@ -15,7 +15,7 @@ using Prowl.Runtime;
 namespace Prowl.Editor.Migration;
 
 /// <summary> What a migration keeps of the files it changes. </summary>
-public enum MigrationBackup
+public enum MigrationBackupMethod
 {
     /// <summary> The original of each file that changes is kept in the project's Backups folder. </summary>
     [InspectorName("Minimal", LocalizationKey = "launcher.migrate_backup_minimal")]
@@ -64,7 +64,7 @@ public static class ProjectMigration
     /// The project records each step as it finishes, so a failed migration resumes from the step that failed.
     /// </summary>
     /// <remarks> A source-installed package's content files are left for its source to change; their .meta files are migrated. </remarks>
-    public static void Migrate(Project project, MigrationBackup backup = MigrationBackup.Minimal)
+    public static void Migrate(Project project, MigrationBackupMethod backup = MigrationBackupMethod.Minimal)
     {
         if (project.IsFromNewerEngine)
             throw new InvalidOperationException($"'{project.Name}' was saved with {project.Version}, which is newer than {Project.CurrentVersion}.");
@@ -73,7 +73,7 @@ public static class ProjectMigration
         var context = new MigrationContext(project);
         if (pending.Count > 0)
         {
-            if (backup == MigrationBackup.Minimal)
+            if (backup == MigrationBackupMethod.Minimal)
                 Debug.Log($"Backing up the files that change in '{project.Name}' to {context.StartBackup()}");
 
             foreach ((MigrationRelease release, int index) in pending)

@@ -422,7 +422,7 @@ public class ProjectMigrationTests : IDisposable
         string script = WriteAsset("Player.cs", "class Player {}", "ScriptImporter");
 
         Project project = Project.Open(_root);
-        ProjectMigration.Migrate(project, MigrationBackup.None);
+        ProjectMigration.Migrate(project, MigrationBackupMethod.None);
 
         Assert.False(project.NeedsMigration);
         Assert.False(File.Exists(script + ".meta"));
