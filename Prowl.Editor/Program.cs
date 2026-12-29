@@ -85,8 +85,9 @@ public static class Program
         (["--output", "-output", "-o"], (args) => BuildOutputPath = args[0], 1,
             "Specifies the build output path when the editor builds a project"),
 
-        (["--started-from-cli"], (args) => StartedFromCli = true, 0,
-            "Indicates the editor was started by the Prowl CLI tool, which the CLI's status reports back"),
+        // Only intended for the Prowl CLI tool to use, so they have no description and --help leaves them out
+        (["--started-from-cli"], (args) => StartedFromCli = true, 0, ""),
+        (["--startup-error-file"], (args) => StartupErrorFile = args[0], 1, ""),
 
         (["--migrate"], (args) => Migrate = args[0] switch
             {
@@ -96,9 +97,6 @@ public static class Program
             }, 1,
             "Migrates the project passed to --project or --play without asking, if it was saved with an older version of Prowl. " +
             "'minimal' backs up the files that change, 'none' backs up nothing"),
-
-        (["--startup-error-file"], (args) => StartupErrorFile = args[0], 1,
-            ""), // Only for the Prowl CLI tool to use, so --help leaves it out
 
         (["--xr", "-xr"], (args) => s_xr = true, 0,
             "Makes the graphics device for a connected headset, so XR can start in play mode. Needs --project or --play"),
