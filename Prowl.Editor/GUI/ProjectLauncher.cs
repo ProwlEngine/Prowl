@@ -653,10 +653,9 @@ public static class ProjectLauncher
             return;
         }
 
-        string version = project.Version.IsUnknown ? Loc.Get("launcher.migrate_version_unknown") : project.Version.ToString();
         if (project.IsFromNewerEngine)
         {
-            Toasts.Warning(Loc.Get("launcher.newer_title"), Loc.Get("launcher.newer_body", new { name = project.Name, version, current = Project.CurrentVersion.ToString() }));
+            Toasts.Warning(Loc.Get("launcher.newer_title"), Loc.Get("launcher.newer_body", new { name = project.Name, version = project.Version.ToString(), current = Project.CurrentVersion.ToString() }));
             return;
         }
 
@@ -666,7 +665,7 @@ public static class ProjectLauncher
             return;
         }
 
-        AskToMigrate(project, version, backup =>
+        AskToMigrate(project, backup =>
         {
             try
             {
@@ -683,9 +682,9 @@ public static class ProjectLauncher
         });
     }
 
-    private static void AskToMigrate(Project project, string version, Action<MigrationBackupMethod> migrate)
+    private static void AskToMigrate(Project project, Action<MigrationBackupMethod> migrate)
     {
-        string body = Loc.Get("launcher.migrate_body", new { name = project.Name, version, current = Project.CurrentVersion.ToString() });
+        string body = Loc.Get("launcher.migrate_body", new { name = project.Name, current = Project.CurrentVersion.ToString() });
         MigrationBackupMethod backup = MigrationBackupMethod.Minimal;
         DialogModal dialog = Origami.Dialog(Loc.Get("launcher.migrate_title"), paper =>
         {
