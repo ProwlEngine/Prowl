@@ -58,7 +58,7 @@ public class PlayModeSpotlightTests : IDisposable
     }
 
     [Fact]
-    public void Docked_game_view_spotlight_renders_below_floating_windows_and_leaves_chrome_undimmed()
+    public void DockedGameViewSpotlightRendersBelowFloatingWindowsAndLeavesChromeUndimmed()
     {
         var game = new StubGameViewPanel();
         var other = new StubPanel("Hierarchy");
@@ -101,7 +101,7 @@ public class PlayModeSpotlightTests : IDisposable
     }
 
     [Fact]
-    public void Floating_game_view_ring_renders_after_its_window_and_below_front_floating_windows()
+    public void FloatingGameViewRingRendersAfterItsWindowAndBelowFrontFloatingWindows()
     {
         var docked = new StubPanel("Scene");
         var game = new StubGameViewPanel();
@@ -147,7 +147,7 @@ public class PlayModeSpotlightTests : IDisposable
     }
 
     [Fact]
-    public void Inactive_docked_game_view_does_not_block_active_floating_game_view()
+    public void InactiveDockedGameViewDoesNotBlockActiveFloatingGameView()
     {
         var scene = new StubPanel("Scene");
         var dockedGame = new StubGameViewPanel();
@@ -168,7 +168,7 @@ public class PlayModeSpotlightTests : IDisposable
     }
 
     [Fact]
-    public void Split_floating_window_with_inactive_and_active_game_views_rings_the_active_leaf()
+    public void SplitFloatingWindowWithInactiveAndActiveGameViewsRingsActiveLeaf()
     {
         DockNode inactiveLeaf = DockNode.Leaf(new StubPanel("Console"), new StubGameViewPanel());
         inactiveLeaf.ActiveTabIndex = 0;
@@ -188,7 +188,7 @@ public class PlayModeSpotlightTests : IDisposable
     }
 
     [Fact]
-    public void Collapsed_floating_game_view_does_not_steal_spotlight_from_visible_floating_game_view()
+    public void CollapsedFloatingGameViewDoesNotStealSpotlightFromVisibleFloatingGameView()
     {
         var dock = new DockSpace(DockNode.Leaf(new StubPanel("Scene")));
         var visibleGame = new FloatingWindow(DockNode.Leaf(new StubGameViewPanel()), new Float2(140, 120), new Float2(480, 320));
@@ -207,7 +207,7 @@ public class PlayModeSpotlightTests : IDisposable
     }
 
     [Fact]
-    public void Switching_away_from_floating_game_view_fades_out_without_ringing_sibling_tab()
+    public void SwitchingAwayFromFloatingGameViewFadesOutWithoutRingingSiblingTab()
     {
         var game = new StubGameViewPanel();
         var sibling = new StubPanel("Console");
@@ -236,7 +236,7 @@ public class PlayModeSpotlightTests : IDisposable
     }
 
     [Fact]
-    public void Stopping_play_mode_fades_out_floating_game_view_ring_on_its_window()
+    public void StoppingPlayModeFadesOutFloatingGameViewRingOnItsWindow()
     {
         var game = new StubGameViewPanel();
         var tool = new StubPanel("Sandbox");
@@ -260,7 +260,7 @@ public class PlayModeSpotlightTests : IDisposable
     }
 
     [Fact]
-    public void Stale_docked_rect_after_window_shrink_still_clamps_dim_between_header_and_status_bar()
+    public void StaleDockedRectAfterWindowShrinkStillClampsDimBetweenHeaderAndStatusBar()
     {
         var top = new StubPanel("Scene");
         DockNode bottomLeaf = DockNode.Leaf(new StubGameViewPanel(), new StubPanel("Console"));

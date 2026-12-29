@@ -43,7 +43,7 @@ public class DockSpaceTests
     }
 
     [Fact]
-    public void Draw_callbacks_run_between_docked_layout_and_each_floating_window()
+    public void DrawCallbacksRunBetweenDockedLayoutAndEachFloatingWindow()
     {
         var events = new List<string>();
         var docked = new RecordingPanel("docked", events);
@@ -95,7 +95,7 @@ public class DockSpaceTests
     }
 
     [Fact]
-    public void TryGetPanelRect_prefers_active_tab()
+    public void TryGetPanelRectPrefersActiveTab()
     {
         var inactive = new TestPanel();
         var active = new TestPanel();
@@ -111,7 +111,7 @@ public class DockSpaceTests
     }
 
     [Fact]
-    public void Removing_a_floating_window_during_draw_still_draws_the_next_one()
+    public void RemovingFloatingWindowDuringDrawStillDrawsNextOne()
     {
         var events = new List<string>();
         DockSpace? dock = null;
