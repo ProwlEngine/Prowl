@@ -26,6 +26,8 @@ public class ProjectMigrationTests : IDisposable
     {
         _root = Path.Combine(Path.GetTempPath(), "ProwlMigrationTest", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(_root, "Assets"));
+        // Without a version, so that opening it offers every migration step.
+        WriteProwlFile(null);
     }
 
     public void Dispose()
@@ -357,6 +359,23 @@ public class ProjectMigrationTests : IDisposable
         EchoObject rig = Item(Path.Combine(_root, "Assets", "Rig.prefab"))[0];
         Assert.Equal(2L, TonemappingMode(rig));
         Assert.Single(ProfileComponents(rig));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FolderWithoutAProwlFile_OpensAsANewProject(bool hasAssets)
+    {
+        File.Delete(Path.Combine(_root, "Old.prowl"));
+        if (hasAssets) File.WriteAllText(Path.Combine(_root, "Assets", "notes.txt"), "x");
+        Assert.Equal(Project.CurrentVersion.ToString(), Project.ReadVersion(_root));
+
+        Project project = Project.Open(_root);
+        Assert.False(project.NeedsMigration);
+
+        JsonNode saved = JsonNode.Parse(File.ReadAllText(project.ProwlFilePath))!;
+        Assert.Equal(Project.CurrentVersion.ToString(), (string?)saved["version"]);
+        Assert.Equal(ProjectMigration.StepCount(Project.CurrentVersion), (int?)saved["appliedSteps"]);
     }
 
     [Fact]

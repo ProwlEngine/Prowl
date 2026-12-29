@@ -317,12 +317,12 @@ public class Project
     /// <summary> The version a project folder was last saved with, without opening it. </summary>
     public static string ReadVersion(string rootPath) => ReadProwlFile(rootPath).Version;
 
-    // A project without a .prowl file, or one that predates versions, is from before versions were written.
+    // A folder without a .prowl file is a new project. A .prowl file without a version is from before versions were written.
     // Without appliedSteps, the project went through every step of its version.
     private static (string? Name, string Version, int? AppliedSteps) ReadProwlFile(string rootPath)
     {
         string[] prowlFiles = Directory.Exists(rootPath) ? Directory.GetFiles(rootPath, "*.prowl") : [];
-        if (prowlFiles.Length == 0) return (null, "", null);
+        if (prowlFiles.Length == 0) return (null, CurrentVersion.ToString(), null);
 
         string name = Path.GetFileName(rootPath);
         string version = "";

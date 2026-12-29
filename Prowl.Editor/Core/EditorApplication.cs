@@ -179,6 +179,10 @@ public partial class EditorApplication : Game
             try
             {
                 var project = Project.Open(Program.StartupProjectPath);
+                // Nobody may be there to answer the launcher's question, and migrating backs the project up first.
+                if (Program.StartedFromCli && project.NeedsMigration)
+                    Migration.ProjectMigration.Migrate(project);
+
                 outdatedStartupProject = project.NeedsMigration || project.IsFromNewerEngine;
                 if (!outdatedStartupProject)
                 {
