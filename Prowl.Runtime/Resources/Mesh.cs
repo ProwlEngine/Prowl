@@ -2397,7 +2397,7 @@ public static class MeshGeometry
 
     /// <summary>
     /// The triangles of a face that is not convex, cut by ear clipping in its plane, as indices into its corners. False
-    /// for a convex face, or one the clipping cannot cut whole, which fan out instead.
+    /// for a convex face, or one with no triangles to clip, which fan out instead.
     /// </summary>
     private static bool ConcaveCut(GeometryData.Face face, List<GeometryData.Loop> corners, List<Float2> flat, List<int> cut)
     {
@@ -2425,7 +2425,7 @@ public static class MeshGeometry
         if (convex) return false;
 
         List<int> triangles = Polygon2D.Triangulate(flat);
-        if (triangles.Count != (n - 2) * 3) return false;
+        if (triangles.Count == 0) return false;
         cut.Clear();
         cut.AddRange(triangles);
         return true;

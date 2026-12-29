@@ -209,12 +209,13 @@ public partial class GeometryData
                 continue;
             }
 
-            // Larger faces may be concave, so they are cut in their own plane
+            // Larger faces may be concave, so they are cut in their own plane. One pinched at a corner gives fewer
+            // triangles than a fan would
             var frame = new PlaneFrame(shading.Normal(f), positions[corners[0]]);
             polygon.Clear();
             foreach (int corner in corners) polygon.Add(frame.To2D(positions[corner]));
             List<int> cut = Polygon2D.Triangulate(polygon);
-            if (cut.Count == (corners.Count - 2) * 3)
+            if (cut.Count > 0)
             {
                 for (int i = 0; i < cut.Count; i += 3)
                     AddTriangle(target, f, corners[cut[i]], corners[cut[i + 1]], corners[cut[i + 2]], options.ReverseWinding);
