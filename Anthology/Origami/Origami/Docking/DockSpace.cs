@@ -50,6 +50,8 @@ public class DockSpace
     private readonly Dictionary<DockNode, (Rect Bar, float[] Edges)> _tabBars = [];
     // Which floating window a leaf belongs to (null = it's in the root tree). For z-ordered hit testing.
     private readonly Dictionary<DockNode, FloatingWindow?> _leafOwner = [];
+    // Frame snapshot of FloatingWindows so mutations during panel OnGUI or callbacks don't skip or double-draw windows.
+    private readonly List<FloatingWindow> _drawnWindows = [];
 
     // --- Drop preview animation ---
     private Rect _previewRect;
@@ -104,22 +106,47 @@ public class DockSpace
         CollectPanels(node.ChildB, panels);
     }
 
-    /// <summary>Find the screen rect of the leaf that hosts a panel of the given type (searches tabs,
-    /// so the panel need not be the active tab). Returns false if no such panel is currently docked.
-    /// Rects come from the last <see cref="Draw"/>, so call after the dock space has been drawn.</summary>
+    /// <summary>Find the screen rect of the leaf that hosts a panel of the given type across drawn docked and floating
+    /// leaves (prefers an active tab when multiple leaves match, and falls back to any tab). Valid after the relevant
+    /// tree has been drawn for the frame. Returns false if no drawn leaf has one.</summary>
     public bool TryGetPanelRect(Type panelType, out Rect rect)
+        => FindPanelRect(null, panelType, out rect);
+
+    /// <summary>Find the screen rect of the leaf inside <paramref name="window"/> that hosts a panel of the given type
+    /// (prefers an active tab when multiple leaves match, and falls back to any tab). Returns false if
+    /// <paramref name="window"/> has not been drawn with such a panel.</summary>
+    public bool TryGetPanelRect(FloatingWindow window, Type panelType, out Rect rect)
+        => FindPanelRect(window, panelType, out rect);
+
+    // Null window = every drawn leaf.
+    private bool FindPanelRect(FloatingWindow? window, Type panelType, out Rect rect)
     {
+        Rect inactive = default;
+        bool foundInactive = false;
         foreach ((DockNode? node, Rect r) in _leafRects)
         {
+            if (window != null && _leafOwner.GetValueOrDefault(node) != window) continue;
             if (node.Tabs == null) continue;
-            foreach (DockPanel p in node.Tabs)
-                if (panelType.IsInstanceOfType(p)) { rect = r; return true; }
+            for (int i = 0; i < node.Tabs.Count; i++)
+            {
+                if (!panelType.IsInstanceOfType(node.Tabs[i])) continue;
+                if (i == node.ActiveTabIndex) { rect = r; return true; }
+                if (!foundInactive) { inactive = r; foundInactive = true; }
+            }
         }
-        rect = default;
-        return false;
+        rect = inactive;
+        return foundInactive;
     }
 
     public void Draw(Paper paper, float x, float y, float w, float h)
+        => Draw(paper, x, y, w, h, null, null);
+
+    /// <summary>
+    /// Draws the dock space, calling <paramref name="afterDocked"/> after the docked layout and
+    /// <paramref name="afterFloatingWindow"/> after each floating window, back to front.
+    /// </summary>
+    public void Draw(Paper paper, float x, float y, float w, float h,
+                     Action<Paper>? afterDocked, Action<Paper, FloatingWindow>? afterFloatingWindow)
     {
         OrigamiTheme theme = Origami.Current;
         OrigamiMetrics m = theme.Metrics;
@@ -148,6 +175,7 @@ public class DockSpace
         _leafRects.Clear();
         _tabBars.Clear();
         _leafOwner.Clear();
+        _drawnWindows.Clear();
         _hoveredLeaf = null;
         _hoveredZone = DockZone.None;
         _rootHoveredZone = DockZone.None;
@@ -155,11 +183,18 @@ public class DockSpace
         // 1. Root dock space
         DrawNodeTree(paper, Root, null, x, y, w, h, null, theme, m, icons, font);
 
+        afterDocked?.Invoke(paper);
+
         // 2. Floating windows (z-ordered)
-        for (int i = 0; i < FloatingWindows.Count; i++)
+        _drawnWindows.AddRange(FloatingWindows);
+        for (int i = 0; i < _drawnWindows.Count; i++)
         {
-            KeepHeaderReachable(FloatingWindows[i], m);
-            DrawFloatingWindow(paper, FloatingWindows[i], i, theme, m, icons, font);
+            FloatingWindow fw = _drawnWindows[i];
+            if (!FloatingWindows.Contains(fw)) continue;
+            KeepHeaderReachable(fw, m);
+            DrawFloatingWindow(paper, fw, i, theme, m, icons, font);
+            if (FloatingWindows.Contains(fw))
+                afterFloatingWindow?.Invoke(paper, fw);
         }
 
         // 3. While dragging: move source floating window, compute hover, draw indicators
@@ -642,7 +677,7 @@ public class DockSpace
             .PositionType(PositionType.SelfDirected)
             .Position(fw.Position.X, fw.Position.Y)
             .Size(fw.Size.X, fw.Size.Y)
-            .OnClick(index, (idx, e) => BringToFront(idx))
+            .OnClick(fw, (win, e) => BringToFront(win))
             .Enter())
         {
             DrawNodeTree(paper, fw.Node, null, 0, 0, fw.Size.X, fw.Size.Y, fw, theme, m, icons, font);
@@ -726,12 +761,10 @@ public class DockSpace
         return horiz ? PaperCursor.ResizeHorizontal : PaperCursor.ResizeVertical;
     }
 
-    private void BringToFront(int index)
+    private void BringToFront(FloatingWindow fw)
     {
-        if (index < 0 || index >= FloatingWindows.Count) return;
-        FloatingWindow fw = FloatingWindows[index];
-        FloatingWindows.RemoveAt(index);
-        FloatingWindows.Add(fw);
+        if (FloatingWindows.Remove(fw))
+            FloatingWindows.Add(fw);
     }
 
     // ================================================================
