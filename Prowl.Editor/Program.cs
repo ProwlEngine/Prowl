@@ -38,6 +38,9 @@ public static class Program
     /// <summary>How to back up the startup project when migrating it, set by the --migrate arg. Null if it may not be migrated without asking.</summary>
     public static MigrationBackupMethod? Migrate { get; private set; }
 
+    /// <summary>Where to write the reason if the startup project can't be opened, set by the --startup-error-file arg, which the prowl CLI passes.</summary>
+    public static string? StartupErrorFile { get; private set; }
+
     private static bool s_xr;
 
     /// <summary>Whether --xr loaded the project's assemblies before the graphics device opened.</summary>
@@ -47,7 +50,7 @@ public static class Program
     {
         foreach ((string[] aliases, Action<List<string>> a, int m, string desc) in s_commands)
         {
-            if (args.Count == 0 || Array.Exists(aliases, (x) => x.Equals(args[0])))
+            if (desc.Length > 0 && (args.Count == 0 || Array.Exists(aliases, (x) => x.Equals(args[0]))))
                 Console.WriteLine($"[{string.Join(", ", aliases)}]: {desc}");
         }
 
@@ -93,6 +96,9 @@ public static class Program
             }, 1,
             "Migrates the project passed to --project or --play without asking, if it was saved with an older version of Prowl. " +
             "'minimal' backs up the files that change, 'none' backs up nothing"),
+
+        (["--startup-error-file"], (args) => StartupErrorFile = args[0], 1,
+            ""), // Only for the Prowl CLI tool to use, so --help leaves it out
 
         (["--xr", "-xr"], (args) => s_xr = true, 0,
             "Makes the graphics device for a connected headset, so XR can start in play mode. Needs --project or --play"),

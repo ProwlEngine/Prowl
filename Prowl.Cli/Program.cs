@@ -289,6 +289,10 @@ public static class Program
         startInfo.ArgumentList.Add("--project");
         startInfo.ArgumentList.Add(root);
         startInfo.ArgumentList.Add("--started-from-cli");   // So agents know to close the editor when done.
+        // The editor is detached, so its output can't be read. Each launch has its own file, as several may run at once.
+        string errorFile = Path.Combine(Path.GetTempPath(), $"prowl-startup-error-{Guid.NewGuid():N}.txt");
+        startInfo.ArgumentList.Add("--startup-error-file");
+        startInfo.ArgumentList.Add(errorFile);
         if (migrate != null)
         {
             startInfo.ArgumentList.Add("--migrate");
@@ -308,13 +312,29 @@ public static class Program
                 if (lockFile != null) return lockFile;
 
                 if (process is { HasExited: true, ExitCode: CliProtocol.NeedsMigrationExitCode })
+                {
+                    TakeStartupError(errorFile); // Says to open the project in the editor, which is no help here
                     throw new CliUsageException($"{root} was saved with an older version of Prowl and needs migrating. Older versions can't open it afterwards. Pass --migrate minimal to migrate and open it, keeping the originals of the files that change in its Backups folder, or --migrate none to do so without a backup.");
+                }
                 if (process is { HasExited: true })
-                    throw new CliUsageException($"The editor exited with code {process.ExitCode} before it opened {root}.");
+                    throw new CliUsageException(TakeStartupError(errorFile) ?? $"The editor exited with code {process.ExitCode} before it opened {root}.");
                 await Task.Delay(s_launchPollInterval);
             }
         }
         throw new CliUsageException($"The editor did not open {root} within {s_launchTimeout.TotalMinutes:0} minutes. It may still be loading; try again shortly.");
+    }
+
+    /// <summary>Reads and deletes the file an editor wrote the reason to when it couldn't open its project, or returns <c>null</c> if it wrote none.</summary>
+    private static string? TakeStartupError(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            string reason = File.ReadAllText(path).Trim();
+            File.Delete(path);
+            return reason.Length > 0 ? reason : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>

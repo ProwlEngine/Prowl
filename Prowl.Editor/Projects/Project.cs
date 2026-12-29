@@ -345,6 +345,14 @@ public class Project
         return (name, version, appliedSteps);
     }
 
+    /// <summary> Reads the version and applied steps again, as another editor may have changed them since the project was opened. </summary>
+    internal void Reload()
+    {
+        (_, string version, int? appliedSteps) = ReadProwlFile(RootPath);
+        Version = EngineVersion.Parse(version);
+        AppliedSteps = appliedSteps ?? ProjectMigration.StepCount(Version);
+    }
+
     /// <summary> Records that the project is now in the current version's format. </summary>
     public void MarkCurrent() => MarkMigrated(CurrentVersion, ProjectMigration.StepCount(CurrentVersion));
 

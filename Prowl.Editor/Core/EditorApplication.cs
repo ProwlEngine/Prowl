@@ -174,7 +174,9 @@ public partial class EditorApplication : Game
         // BEFORE registries scan so user types are visible to all registries
         bool projectAlreadyInitialized = false;
         bool outdatedStartupProject = false;
-        bool startupNeedsMigration = false;
+        string startupError = "No project was given to open.";
+        int startupExitCode = 1;
+        LogHistory.EnsureSubscribed(); // Before anything about the project is logged, such as migration warnings
         if (Program.StartupProjectPath != null)
         {
             try
@@ -183,9 +185,17 @@ public partial class EditorApplication : Game
                 if (Program.Migrate is { } backup && project.NeedsMigration)
                     Migration.ProjectMigration.Migrate(project, backup);
 
-                startupNeedsMigration = project.NeedsMigration;
-                outdatedStartupProject = startupNeedsMigration || project.IsFromNewerEngine;
-                if (!outdatedStartupProject)
+                outdatedStartupProject = project.NeedsMigration || project.IsFromNewerEngine;
+                if (project.IsFromNewerEngine)
+                {
+                    startupError = $"'{project.Name}' was saved with a newer version of Prowl ({project.Version}) than this editor ({Project.CurrentVersion}). Update the editor to open it.";
+                }
+                else if (project.NeedsMigration)
+                {
+                    startupError = $"'{project.Name}' needs migrating. Open it in the editor first, or pass --migrate minimal (or none, for no backup).";
+                    startupExitCode = Cli.CliProtocol.NeedsMigrationExitCode;
+                }
+                else
                 {
                     project.SetActive();
 
@@ -203,7 +213,8 @@ public partial class EditorApplication : Game
             }
             catch (Exception ex)
             {
-                Runtime.Debug.LogError($"Failed to open project from --project arg: {ex.Message}");
+                startupError = $"Could not open '{Program.StartupProjectPath}': {ex.Message}";
+                Runtime.Debug.LogError(startupError);
             }
         }
 
@@ -262,10 +273,7 @@ public partial class EditorApplication : Game
         }
         else if (Program.PlayMode || Program.StartedFromCli) // The CLI would wait on the launcher, which it can't use
         {
-            Console.Error.WriteLine(startupNeedsMigration
-                ? $"'{Program.StartupProjectPath}' needs migrating. Open it in the editor first, or pass --migrate minimal (or none, for no backup)."
-                : $"Could not open '{Program.StartupProjectPath}'.");
-            Environment.Exit(startupNeedsMigration ? Cli.CliProtocol.NeedsMigrationExitCode : 1);
+            ExitWithStartupError(startupError, startupExitCode);
         }
         else
         {
@@ -1096,6 +1104,19 @@ public partial class EditorApplication : Game
     // The status bar sources its log data from the shared ConsolePanel store; this just ensures
     // that store is subscribed to Debug.OnLog even before the Console panel is opened.
     private static void InitializeStatusBar() => ConsolePanel.EnsureSubscribed();
+
+    // Nobody is there to see the editor's own console, so the reason goes to the terminal and to whoever started the editor.
+    private static void ExitWithStartupError(string reason, int exitCode)
+    {
+        ConsolePanel.RestoreConsole();
+        Debug.LogError(reason);
+        if (Program.StartupErrorFile != null)
+        {
+            try { File.WriteAllText(Program.StartupErrorFile, reason); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Debug.LogError($"Could not write {Program.StartupErrorFile}: {ex.Message}"); }
+        }
+        Environment.Exit(exitCode);
+    }
 
 
     private static void DrawStatusBar(Paper paper, float w, float h)

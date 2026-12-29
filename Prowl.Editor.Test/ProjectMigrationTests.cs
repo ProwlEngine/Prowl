@@ -474,13 +474,68 @@ public class ProjectMigrationTests : IDisposable
         WriteProwlFile("1.0", appliedSteps: step);
 
         File.SetAttributes(second, FileAttributes.ReadOnly);
-        Assert.ThrowsAny<Exception>(() => Migrate());
+        Assert.Throws<InvalidOperationException>(() => ProjectMigration.Migrate(Project.Open(_root)));
         File.SetAttributes(second, FileAttributes.Normal);
 
         Migrate();
 
         Assert.Equal(3f * Release_1_0.LegacyLight, Item(first)[0]["intensity"].FloatValue);
         Assert.Equal(3f * Release_1_0.LegacyLight, Item(second)[0]["intensity"].FloatValue);
+    }
+
+    private void RestoreBackup(string backup)
+    {
+        foreach (string file in Directory.EnumerateFiles(backup, "*", SearchOption.AllDirectories))
+            File.Copy(file, Path.Combine(_root, Path.GetRelativePath(backup, file)), overwrite: true);
+    }
+
+    /// <summary>After a migration that failed partway, restoring a backup and migrating again converts every file exactly once.</summary>
+    [Theory]
+    [InlineData(false)] // The failed attempt's backup, restored right after it failed
+    [InlineData(true)]  // The resumed attempt's backup, restored after it finished
+    public void RestoredBackup_OfAFailedMigration_CanBeMigratedAgain(bool resumeFirst)
+    {
+        string first = WriteAsset("A.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
+        string second = WriteAsset("B.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("Light, ambient and fog intensities"));
+
+        File.SetAttributes(second, FileAttributes.ReadOnly);
+        Assert.Throws<InvalidOperationException>(() => ProjectMigration.Migrate(Project.Open(_root)));
+        File.SetAttributes(second, FileAttributes.Normal);
+        Assert.Equal(3f * Release_1_0.LegacyLight, Item(first)[0]["intensity"].FloatValue);
+
+        RestoreBackup(resumeFirst ? Migrate() : Assert.Single(Directory.GetDirectories(Path.Combine(_root, "Backups"))));
+        Assert.True(Project.Open(_root).NeedsMigration);
+        Migrate();
+
+        Assert.Equal(3f * Release_1_0.LegacyLight, Item(first)[0]["intensity"].FloatValue);
+        Assert.Equal(3f * Release_1_0.LegacyLight, Item(second)[0]["intensity"].FloatValue);
+    }
+
+    [Fact]
+    public void ProjectBeingMigrated_IsRefused()
+    {
+        Project project = Project.Open(_root);
+        using (ProjectMigration.Lock(project))
+            Assert.Throws<InvalidOperationException>(() => ProjectMigration.Migrate(project));
+        Assert.True(Project.Open(_root).NeedsMigration);
+
+        Migrate(project);
+    }
+
+    [Fact]
+    public void ProjectMigratedByAnotherEditorSinceItWasOpened_IsNotMigratedAgain()
+    {
+        string scene = WriteAsset("A.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("Light, ambient and fog intensities"));
+        Project openedEarlier = Project.Open(_root);
+        Migrate();
+        string migrated = File.ReadAllText(scene);
+
+        ProjectMigration.Migrate(openedEarlier);
+
+        Assert.Equal(migrated, File.ReadAllText(scene));
+        Assert.False(openedEarlier.NeedsMigration);
     }
 
     [Fact]
