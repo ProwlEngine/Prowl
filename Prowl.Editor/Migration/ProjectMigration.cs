@@ -141,11 +141,12 @@ public sealed class MigrationContext
         // A resumed migration gets a folder of its own, so it can't mix with the originals from the earlier attempt.
         _backupPath = Path.Combine(Project.BackupsPath, string.Create(CultureInfo.InvariantCulture, $"{Project.Name}_{version}_{DateTime.Now:yyyyMMdd_HHmmss_fff}"));
         Directory.CreateDirectory(_backupPath);
-        foreach (string file in Directory.EnumerateFiles(Project.RootPath, "*.prowl")) BackUp(file);
+        foreach (string file in Directory.EnumerateFiles(Project.RootPath, "*.prowl")) Backup(file);
         return _backupPath;
     }
 
-    private void BackUp(string path)
+    /// <summary> Keeps a copy of the file as it is now in the backup, unless it already has one. Does nothing if no backup was started or the file does not exist. </summary>
+    private void Backup(string path)
     {
         if (_backupPath == null || !File.Exists(path)) return;
         string copy = Path.Combine(_backupPath, Path.GetRelativePath(Project.RootPath, path));
@@ -296,7 +297,7 @@ public sealed class MigrationContext
             files.Add(path);
             return;
         }
-        BackUp(path);
+        Backup(path);
         write();
         Record(path);
     }
