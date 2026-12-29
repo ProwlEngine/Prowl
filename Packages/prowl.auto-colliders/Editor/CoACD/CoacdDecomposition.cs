@@ -77,7 +77,16 @@ public static class CoacdDecomposition
     /// </summary>
     /// <exception cref="ArgumentException">The mesh isn't watertight.</exception>
     public static List<ConvexHull> Run(ReadOnlySpan<Double3> vertices, ReadOnlySpan<int> indices, CoacdOptions options)
+        => Run(vertices, indices, options, out _);
+
+    /// <inheritdoc cref="Run(ReadOnlySpan{Double3}, ReadOnlySpan{int}, CoacdOptions)"/>
+    /// <param name="isMissingFlatPiece">
+    /// Whether the mesh has a flat piece, such as a two-sided card, that sticks out of the hulls by more than the threshold.
+    /// Those have no volume, so there is no hull for them.
+    /// </param>
+    public static List<ConvexHull> Run(ReadOnlySpan<Double3> vertices, ReadOnlySpan<int> indices, CoacdOptions options, out bool isMissingFlatPiece)
     {
+        isMissingFlatPiece = false;
         ArgumentNullException.ThrowIfNull(options);
         if (!(options.Threshold > 0)) throw new ArgumentOutOfRangeException(nameof(options), "Threshold must be above 0.");
         if (options.SearchIterations < 1 || options.SearchDepth < 1 || options.CutsPerAxis < 1 || options.SampleResolution < 1)
@@ -102,6 +111,7 @@ public static class CoacdDecomposition
 
         List<MeshPart> solids = Solids(points.ConvertAll(p => (p - center) * (1 / unit)), triangles);
         List<ConvexHull> hulls = new HullMerger(CutUp(solids, threshold, options), threshold, options).Run();
+        isMissingFlatPiece = HasUncoveredFlatPiece(solids, hulls, threshold);
         if (options.MaxHullVertices > 0) hulls = hulls.ConvertAll(h => HullMerger.Simplify(h, options.MaxHullVertices));
 
         return [.. hulls
@@ -200,6 +210,54 @@ public static class CoacdDecomposition
             waiting = next;
         }
         return done;
+    }
+
+    private static bool HasUncoveredFlatPiece(List<MeshPart> solids, List<ConvexHull> hulls, double threshold)
+    {
+        // Less than this is only a line, and has no surface to collide with.
+        const double MinArea = 1e-6;
+
+        List<MeshPart> flat = solids.FindAll(s => s.Hull == null);
+        if (flat.Count == 0) return false;
+
+        List<(Double3 Normal, double Offset)[]> planes = hulls.ConvertAll(hull =>
+        {
+            var sides = new (Double3 Normal, double Offset)[hull.Indices.Length / 3];
+            for (int i = 0; i < sides.Length; i++)
+            {
+                Double3 a = hull.Vertices[hull.Indices[3 * i]];
+                Double3 normal = Double3.Normalize(Double3.Cross(hull.Vertices[hull.Indices[3 * i + 1]] - a, hull.Vertices[hull.Indices[3 * i + 2]] - a));
+                sides[i] = (normal, Double3.Dot(normal, a));
+            }
+            return sides;
+        });
+        return flat.Exists(piece => Array.Exists(piece.Triangles, t => !IsCovered(piece.Points[t.A], piece.Points[t.B], piece.Points[t.C])));
+
+        bool IsCovered(Double3 a, Double3 b, Double3 c)
+        {
+            if (Double3.Length(Double3.Cross(b - a, c - a)) / 2 <= MinArea) return true;
+            bool hasA = false, hasB = false, hasC = false;
+            foreach ((Double3 Normal, double Offset)[] sides in planes)
+            {
+                bool holdsA = Holds(sides, a), holdsB = Holds(sides, b), holdsC = Holds(sides, c);
+                if (holdsA && holdsB && holdsC) return true;
+                hasA |= holdsA;
+                hasB |= holdsB;
+                hasC |= holdsC;
+            }
+            if (!hasA || !hasB || !hasC) return false;
+
+            // It may be covered by several hulls together, so each half is tried. Turned so that a to b is the longest edge.
+            double ab = Double3.LengthSquared(b - a), bc = Double3.LengthSquared(c - b), ca = Double3.LengthSquared(a - c);
+            if (bc >= ab && bc >= ca) (a, b, c) = (b, c, a);
+            else if (ca >= ab && ca >= bc) (a, b, c) = (c, a, b);
+            if (Double3.LengthSquared(b - a) <= threshold * threshold) return false;
+            Double3 middle = (a + b) * 0.5;
+            return IsCovered(a, middle, c) && IsCovered(middle, b, c);
+        }
+
+        bool Holds((Double3 Normal, double Offset)[] sides, Double3 point)
+            => Array.TrueForAll(sides, side => Double3.Dot(side.Normal, point) - side.Offset <= threshold);
     }
 
     /// <summary>

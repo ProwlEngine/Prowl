@@ -82,6 +82,27 @@ public class ModelColliderImportTests : EditorTestHarness
         Assert.Equal(ids, Colliders(guid).Cast<MeshCollider>().Select(h => h.Mesh!.AssetID));
     }
 
+    /// <summary>A collider placed by hand may refer to a hull, so it has to stay the same one.</summary>
+    [Fact]
+    public void HullsKeepTheirIds_WhenAMeshIsAddedToTheFile()
+    {
+        Guid guid = WriteCrates();
+        Set(guid, ColliderImportSettings.ModeKey, (int)ColliderGeneration.ConvexHulls);
+        Guid[] HullsOfCrates() => [.. Colliders(guid).Cast<MeshCollider>().Select(c => c.Mesh!).Where(m => m.Name.StartsWith("Crates", StringComparison.Ordinal)).Select(m => m.AssetID)];
+        Guid[] before = HullsOfCrates();
+        Assert.Equal(2, before.Length);
+
+        // Another crate, in an object of its own that comes first
+        string path = AssetAbsolutePath("Crates.obj");
+        string[] lines = File.ReadAllLines(path);
+        IEnumerable<string> faces = lines.Where(l => l.StartsWith('f')).Take(6);
+        File.WriteAllLines(path, [.. lines.Where(l => l.StartsWith('v')), "o Added", .. faces, .. lines.Where(l => !l.StartsWith('v'))]);
+        Assets.Reimport(guid);
+
+        Assert.Equal(3, Colliders(guid).Length);
+        Assert.Equal(before, HullsOfCrates());
+    }
+
     /// <summary>Overrides on instances find a component by its id, so importing again has to give the same ones.</summary>
     [Fact]
     public void ImportingAgainKeepsTheIds()

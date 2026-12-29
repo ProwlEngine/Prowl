@@ -29,6 +29,12 @@ public sealed class ColliderModelImport : IModelImportExtension
     /// <summary>Hulls for this many triangles already take about half a minute.</summary>
     private const int MaxHullTriangles = 50_000;
 
+    /// <summary>
+    /// How far apart two scales can be and still share colliders, as part of the larger. Exporters and turned parents leave
+    /// some rounding in them.
+    /// </summary>
+    private const float SameStretch = 1e-5f;
+
     public string Key => SettingsKey;
 
     public object CreateSettings() => new ColliderImportSettings();
@@ -37,6 +43,7 @@ public sealed class ColliderModelImport : IModelImportExtension
     private sealed class Job(Mesh mesh, Float3x3 stretch)
     {
         public readonly Mesh Mesh = mesh;
+        public readonly Float3x3 ExactStretch = stretch;
         public readonly Double3x3 Stretch = (Double3x3)stretch;
         public Double3[] Vertices = [];
         public int[] Indices = [];
@@ -53,7 +60,8 @@ public sealed class ColliderModelImport : IModelImportExtension
         var settings = (ColliderImportSettings)context.Settings;
         if (settings.Mode == ColliderGeneration.None) return;
 
-        var jobs = new Dictionary<(Mesh, Float3x3), Job>();
+        var jobs = new List<Job>();
+        var jobsOf = new Dictionary<Mesh, List<Job>>();
         var targets = new List<(GameObject Target, Job Job)>();
         foreach (GameObject node in context.Nodes)
         {
@@ -62,10 +70,14 @@ public sealed class ColliderModelImport : IModelImportExtension
             if (renderer.IsNotValid() || renderer.Mesh.IsNotValid() || !IsUnder(node, context.Root)) continue;
 
             Float3x3 stretch = node.Transform.WorldStretch;
-            if (!jobs.TryGetValue((renderer.Mesh, stretch), out Job? job))
+            if (!jobsOf.TryGetValue(renderer.Mesh, out List<Job>? sameMesh)) jobsOf[renderer.Mesh] = sameMesh = [];
+            Job? job = sameMesh.Find(j => IsSameStretch(j.ExactStretch, stretch));
+            if (job == null)
             {
-                jobs[(renderer.Mesh, stretch)] = job = new Job(renderer.Mesh, stretch);
+                job = new Job(renderer.Mesh, stretch);
                 ReadTriangles(job);
+                sameMesh.Add(job);
+                jobs.Add(job);
             }
             if (job.Indices.Length > 0) targets.Add((node, job));
         }
@@ -76,13 +88,25 @@ public sealed class ColliderModelImport : IModelImportExtension
             return;
         }
 
-        Parallel.ForEach(jobs.Values, job => Decompose(job, settings));
+        Parallel.ForEach(jobs, job =>
+        {
+            try
+            {
+                Decompose(job, settings);
+            }
+            catch (Exception ex)
+            {
+                // The other meshes can still have the colliders asked for
+                job.Problem = $"failed with \"{ex.Message}\"";
+            }
+        });
 
-        foreach (Job job in jobs.Values)
+        var timesNamed = new Dictionary<string, int>();
+        foreach (Job job in jobs)
             if (job.Problem != null)
                 Debug.LogWarning($"[Model] '{job.Mesh.Name}' in '{context.ModelName}' {job.Problem}, so it gets a mesh collider instead.");
             else
-                AddHullMeshes(job, context);
+                AddHullMeshes(job, timesNamed, context);
 
         foreach ((GameObject target, Job job) in targets)
         {
@@ -105,10 +129,21 @@ public sealed class ColliderModelImport : IModelImportExtension
         return collider;
     }
 
-    /// <summary>Makes an asset of each hull, back in the space of the mesh.</summary>
-    private static void AddHullMeshes(Job job, ModelImportContext context)
+    private static bool IsSameStretch(Float3x3 a, Float3x3 b)
+    {
+        static float Largest(Float3 v) => Math.Max(Math.Abs(v.X), Math.Max(Math.Abs(v.Y), Math.Abs(v.Z)));
+        float size = Math.Max(Largest(a.C0), Math.Max(Largest(a.C1), Largest(a.C2)));
+        return Math.Max(Largest(a.C0 - b.C0), Math.Max(Largest(a.C1 - b.C1), Largest(a.C2 - b.C2))) <= SameStretch * size;
+    }
+
+    /// <summary>
+    /// Makes an asset of each hull, back in the space of the mesh. <paramref name="timesNamed"/> counts the jobs with hulls
+    /// for each mesh name so far.
+    /// </summary>
+    private static void AddHullMeshes(Job job, Dictionary<string, int> timesNamed, ModelImportContext context)
     {
         if (job.Hulls.Count == 0) return;
+        int occurrence = timesNamed[job.Mesh.Name] = timesNamed.GetValueOrDefault(job.Mesh.Name) + 1;
         Double3x3 back = job.Stretch.Invert();
         bool isMirrored = Double3x3.Determinant(job.Stretch) < 0;
         foreach (ConvexHull hull in job.Hulls)
@@ -125,7 +160,8 @@ public sealed class ColliderModelImport : IModelImportExtension
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             job.HullMeshes.Add(mesh);
-            context.AddSubAsset(mesh.Name, mesh);
+            // Named after the mesh it is for, so that adding another mesh to the file doesn't change which hull is which
+            context.AddSubAsset(mesh.Name, mesh, $"{SettingsKey}/{job.Mesh.Name}/{occurrence}/{job.HullMeshes.Count}");
         }
     }
 
@@ -189,8 +225,9 @@ public sealed class ColliderModelImport : IModelImportExtension
             job.Problem = "isn't watertight, which convex hulls need";
             return;
         }
-        job.Hulls = CoacdDecomposition.Run(vertices, job.Indices, new CoacdOptions { Threshold = maxError, ThresholdInMeshUnits = true });
+        job.Hulls = CoacdDecomposition.Run(vertices, job.Indices, new CoacdOptions { Threshold = maxError, ThresholdInMeshUnits = true }, out bool isMissingFlatPiece);
         if (job.Hulls.Count == 0) job.Problem = "is flat, so it has no convex hulls";
+        else if (isMissingFlatPiece) job.Problem = "has a flat piece, which can't have a convex hull";
         else if (job.Hulls.Count > maxColliders) job.Problem = $"needs {job.Hulls.Count} convex hulls, over the limit of {maxColliders}";
     }
 

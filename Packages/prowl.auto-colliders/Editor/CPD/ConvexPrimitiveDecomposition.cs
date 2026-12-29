@@ -77,7 +77,7 @@ public sealed class DecompositionResult
 /// Based on "Convex Primitive Decomposition for Collision Detection" by Knodt and Gao (2026), which merges neighbouring
 /// faces into ever larger primitives, cheapest first. The paper stops at a number of primitives chosen by hand. Here
 /// everything is merged and the tree of merges is then cut where primitives reach too far into open space, which finds
-/// the number and keeps doorways and gaps open. See docs/ConvexPrimitiveDecomposition.md.
+/// the number and keeps doorways and gaps open.
 /// </remarks>
 public static class ConvexPrimitiveDecomposition
 {
@@ -240,22 +240,18 @@ public static class ConvexPrimitiveDecomposition
             QueueNeighbours();
             Drain(limited: true);
 
+            if (OverBudget) return;
+
             int[] live = [.. Enumerable.Range(0, _groups.Count).Where(i => _groups[i].Alive)];
-            var nearest = new PriorityQueue<int, (double, int)>();
-            foreach (int a in live)
+            var centers = new PointTree(Array.ConvertAll(live, i => _options.Transform * _groups[i].Node.Primitive.Center));
+            for (int i = 0; i < live.Length; i++)
             {
-                // Holds the closest found so far with the farthest of those on top, to be dropped first.
-                nearest.Clear();
-                foreach (int b in live)
+                int a = live[i];
+                HashSet<int> neighbours = _groups[a].Neighbours;
+                foreach (int found in centers.Nearest(i, _options.PairNeighbours, other => neighbours.Contains(live[other])))
                 {
-                    if (a == b || _groups[a].Neighbours.Contains(b)) continue;
-                    Double3 offset = _options.Transform * (_groups[a].Node.Primitive.Center - _groups[b].Node.Primitive.Center);
-                    nearest.Enqueue(b, (-Double3.LengthSquared(offset), -b));
-                    if (nearest.Count > _options.PairNeighbours) nearest.Dequeue();
-                }
-                foreach ((int b, _) in nearest.UnorderedItems)
-                {
-                    _groups[a].Neighbours.Add(b);
+                    int b = live[found];
+                    neighbours.Add(b);
                     _groups[b].Neighbours.Add(a);
                     QueueMerge(a, b);
                 }
@@ -571,17 +567,25 @@ public static class ConvexPrimitiveDecomposition
             }
             kept.Sort((a, b) => a.Volume != b.Volume ? b.Volume.CompareTo(a.Volume) : a._firstTriangle.CompareTo(b._firstTriangle));
 
+            // A sphere around each, slightly larger than it has to be. With many primitives, most are ruled out by it alone.
+            var reaches = kept.ConvertAll(p => (p.Center, Radius: 1.000001 * Double3.Length(p.Bounds)));
             for (int i = kept.Count - 1; i >= 0; i--)
             {
                 FittedPrimitive small = kept[i];
+                Double3 first = _vertices[small.Vertices[0]];
                 double tolerance = 1e-9 * Double3.Length(small.Bounds);
-                foreach (FittedPrimitive large in kept)
+                for (int k = 0; k < kept.Count; k++)
                 {
+                    double reach = reaches[k].Radius + 2 * tolerance;
+                    if (Double3.LengthSquared(first - reaches[k].Center) > reach * reach) continue;
+
+                    FittedPrimitive large = kept[k];
                     if (large == small || !Array.TrueForAll(small.Vertices, v => large.Outside(_vertices[v]) <= tolerance)) continue;
 
                     // The larger one now has to cover these too, so it can't be dropped in turn for one that doesn't.
                     large.Vertices = Union(large.Vertices, small.Vertices);
                     kept.RemoveAt(i);
+                    reaches.RemoveAt(i);
                     break;
                 }
             }

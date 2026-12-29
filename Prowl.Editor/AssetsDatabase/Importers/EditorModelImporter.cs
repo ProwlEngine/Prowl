@@ -88,7 +88,8 @@ public class EditorModelImporter : AssetImporter
                 ctx.AddSubAsset(data.Materials[i].Name ?? $"Material_{i}", data.Materials[i], SubAssetIdentity.Order);
 
             foreach (ModelSubAsset sub in data.SubAssets)
-                ctx.AddSubAsset(string.IsNullOrWhiteSpace(sub.Asset.Name) ? sub.Name : sub.Asset.Name, sub.Asset, SubAssetIdentity.Order);
+                ctx.AddSubAsset(string.IsNullOrWhiteSpace(sub.Asset.Name) ? sub.Name : sub.Asset.Name, sub.Asset,
+                    sub.Key == null ? SubAssetIdentity.Order : SubAssetIdentity.Key(sub.Key));
 
             // Model-referenced textures are already resolved by this point: an external one is the database's
             // texture, and an embedded one is registered as a sub-asset, both by EditorModelTextureResolver

@@ -178,6 +178,33 @@ public class ColliderModelImportTests : RuntimeTestBase
         Assert.Empty(result.SubAssets);
     }
 
+    /// <summary>A quad seen from both sides, which is watertight but has no volume.</summary>
+    private static Shape Card(Shape shape, double x, double y, double z, double size) => shape
+        .Quad(new Double3(x, y, z), new Double3(x + size, y, z), new Double3(x + size, y + size, z), new Double3(x, y + size, z))
+        .Quad(new Double3(x, y + size, z), new Double3(x + size, y + size, z), new Double3(x + size, y, z), new Double3(x, y, z));
+
+    [Theory]
+    [InlineData(3, false)]
+    // On the side of the cube, like a decal
+    [InlineData(-0.25, true)]
+    public void ConvexHulls_NeverLeaveOutAFlatPiece(double x, bool isCovered)
+    {
+        ModelImportResult result = ImportAll(Gltf(OneNode, [Card(Cube, x, -0.25, 0.501, 0.5)]), Hulls);
+        var collider = Assert.IsType<MeshCollider>(Assert.Single(result.RootGO!.GetComponentsInChildren<Collider>()));
+        Assert.Equal(isCovered, collider.Convex);
+        Assert.Equal(isCovered ? 1 : 0, result.SubAssets.Count);
+    }
+
+    [Fact]
+    public void Failure_OnlyMeansTheMeshIsUsed()
+    {
+        // Not a number is refused by the decomposition
+        ColliderImportSettings settings = Primitives;
+        settings.MaxErrorPercent = float.NaN;
+        var collider = Assert.IsType<MeshCollider>(Assert.Single(Import(Gltf(OneNode, [Cube]), settings).GetComponentsInChildren<Collider>()));
+        Assert.False(collider.Convex);
+    }
+
     [Fact]
     public void MeshesThatChangeShape_GetNothing()
     {
@@ -210,6 +237,23 @@ public class ColliderModelImportTests : RuntimeTestBase
         Assert.Equal(2, Find(root, "A").GetComponents<BoxCollider>().Count());
         Assert.Equal(Describe("A"), Describe("B"));
         Assert.Single(Find(root, "Tiny").GetComponents<BoxCollider>());
+    }
+
+    [Fact]
+    public void ScalesThatOnlyDifferByRounding_ShareHulls()
+    {
+        ModelImportResult result = ImportAll(Gltf("""
+            { "name": "Root", "children": [ 1, 2, 3, 4 ] }, { "name": "A", "mesh": 0 },
+            { "name": "B", "mesh": 0, "scale": [ 1.0000001, 1, 0.9999999 ] },
+            { "name": "C", "mesh": 0, "scale": [ 1, 1.01, 1 ] }, { "name": "D", "mesh": 0, "scale": [ -1, 1, 1 ] }
+            """, [Cube]), Hulls);
+        Mesh HullOf(string name) => Find(result.RootGO!, name).GetComponent<MeshCollider>()!.Mesh!;
+
+        Assert.Equal(3, result.SubAssets.Count);
+        Assert.Same(HullOf("A"), HullOf("B"));
+        Assert.NotSame(HullOf("A"), HullOf("C"));
+        Assert.NotSame(HullOf("A"), HullOf("D"));
+        Assert.Equal(3, result.SubAssets.Select(s => s.Key).Distinct().Count());
     }
 
     [Fact]
