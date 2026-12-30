@@ -160,7 +160,7 @@
   "launcher.migrate_backup_minimal": "Minimale",
   "launcher.migrate_backup_none": "Aucune",
   "launcher.migrate_backup_minimal_hint": "L'original de chaque fichier modifie est conserve dans le dossier Backups du projet.",
-  "launcher.migrate_backup_none_hint": "Rien n'est sauvegarde, la migration ne pourra donc pas etre annulee.",
+  "launcher.migrate_backup_none_hint": "Les originaux ne sont pas conserves, la migration ne pourra donc pas etre annulee une fois terminee.",
   "launcher.migrate_failed_title": "Echec de la migration",
   "launcher.newer_title": "Projet plus recent",
   "launcher.newer_body": "'{{name}}' a ete enregistre avec {{version}}, plus recent que cet editeur ({{current}}). Mettez l'editeur a jour pour l'ouvrir.",

@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
 using Prowl.Echo;
@@ -21,7 +20,7 @@ public enum MigrationBackupMethod
     /// <summary> The original of each file that changes is kept in the project's Backups folder. </summary>
     [InspectorName("Minimal", LocalizationKey = "launcher.migrate_backup_minimal")]
     Minimal,
-    /// <summary> Nothing is kept. </summary>
+    /// <summary> Nothing is kept once the migration finishes. </summary>
     [InspectorName("None", LocalizationKey = "launcher.migrate_backup_none")]
     None,
 }
@@ -59,59 +58,93 @@ public static class ProjectMigration
     }
 
     /// <summary>
-    /// Runs every pending step, then drops the import caches so everything reimports. Unless backup is None, the
-    /// original of each file a step changes is kept in a new folder in the project's Backups folder, which can be copied
-    /// back over the project. The project records each step as it finishes, so a failed migration resumes from the step
-    /// that failed. To undo a migration that was resumed, copy back the backup of every attempt, newest first.
+    /// Runs every pending step, then drops the import caches so everything reimports. If a step fails, every file is put
+    /// back as it was. Unless backup is None, the original of each file that changes is kept in a new folder in the
+    /// project's Backups folder, which can be copied back over the project.
     /// </summary>
     /// <remarks> A source-installed package's content files are left for its source to change; their .meta files are migrated. </remarks>
     /// <exception cref="InvalidOperationException"> The project is from a newer version, is already being migrated, or a step failed. </exception>
     public static void Migrate(Project project, MigrationBackupMethod backup = MigrationBackupMethod.Minimal)
     {
         using IDisposable migrationLock = Lock(project);
+        UndoUnfinishedLocked(project);
         project.Reload(); // Another editor may have migrated it since it was opened
 
         if (project.IsFromNewerEngine)
             throw new InvalidOperationException($"'{project.Name}' was saved with {project.Version}, which is newer than {Project.CurrentVersion}.");
 
         List<(MigrationRelease Release, int Index)> pending = PendingSteps(project);
-        var context = new MigrationContext(project);
-        if (pending.Count > 0)
+        if (pending.Count == 0)
         {
-            string? backupPath = backup == MigrationBackupMethod.Minimal ? context.StartBackup() : null;
-            if (backupPath != null)
-                Debug.Log($"Backing up the files that change in '{project.Name}' to {backupPath}");
+            project.MarkCurrent();
+            return;
+        }
 
-            try
+        MigrationBackup originals = MigrationBackup.Start(project);
+        var context = new MigrationContext(project, originals);
+        try
+        {
+            foreach ((MigrationRelease release, int index) in pending)
             {
-                foreach ((MigrationRelease release, int index) in pending)
-                {
-                    MigrationStep step = release.Steps[index];
-                    int before = context.ChangedFiles.Count;
-                    context.BeginStep(release.Version, index);
-                    step.Run(context);
-                    context.EndStep();
-                    project.MarkMigrated(release.Version, index + 1);
-                    Debug.Log($"Migration {release.Version} '{step.Name}': {context.ChangedFiles.Count - before} files changed.");
-                }
-            }
-            catch (Exception ex)
-            {
-                string originals = backupPath != null ? $" The originals of the files changed so far are in {backupPath}." : "";
-                throw new InvalidOperationException($"{ex.Message.TrimEnd('.')}. '{project.Name}' may be partly migrated. Migrate it again to continue from where it stopped.{originals}", ex);
+                MigrationStep step = release.Steps[index];
+                int before = context.ChangedFiles.Count;
+                step.Run(context);
+                Debug.Log($"Migration {release.Version} '{step.Name}': {context.ChangedFiles.Count - before} files changed.");
             }
 
             DeleteDirectory(project.CachePath);
             DeleteDirectory(project.ThumbnailsPath);
             if (File.Exists(project.MetadataDbPath)) File.Delete(project.MetadataDbPath);
+
+            project.MarkCurrent(); // Last, as this is what makes the migration count as finished
         }
+        catch (Exception ex)
+        {
+            string reason = context.CurrentFile is { } file
+                ? $"Could not migrate {Path.GetRelativePath(project.RootPath, file)}: {ex.Message.TrimEnd('.')}. Fix or remove that file, then migrate again."
+                : $"Could not migrate '{project.Name}': {ex.Message.TrimEnd('.')}.";
+
+            try { originals.Undo(); }
+            catch (InvalidOperationException undoError) { throw new InvalidOperationException($"{reason} {undoError.Message}", ex); }
+            originals.Finish(keep: false);
+            project.Reload();
+            throw new InvalidOperationException($"{reason} The project was left as it was.", ex);
+        }
+
+        bool keep = backup != MigrationBackupMethod.None;
+        originals.Finish(keep);
 
         foreach ((string package, HashSet<string> files) in context.HeldPackages.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
             Debug.LogWarning($"{package} is installed from a source, so its {files.Count} files in a format from before {Project.CurrentVersion} were left as they are. " +
                 $"Update it to a version made for {Project.CurrentVersion}, or ask its author for one.");
 
-        project.MarkCurrent();
-        Debug.Log($"Migrated '{project.Name}' to {Project.CurrentVersion}, {pending.Count} steps.");
+        string kept = keep ? $" The originals of the files that changed are in {originals.Folder}." : "";
+        Debug.Log($"Migrated '{project.Name}' to {Project.CurrentVersion}, {pending.Count} steps.{kept}");
+    }
+
+    /// <summary> Puts the project back as it was if its last migration was cut short, such as by the editor crashing. </summary>
+    /// <exception cref="InvalidOperationException"> The project is being migrated by another editor, or some files could not be put back. </exception>
+    internal static void UndoUnfinished(Project project)
+    {
+        if (MigrationBackup.FindUnfinished(project).Count == 0) return;
+        using IDisposable migrationLock = Lock(project);
+        UndoUnfinishedLocked(project);
+    }
+
+    private static void UndoUnfinishedLocked(Project project)
+    {
+        foreach (MigrationBackup unfinished in MigrationBackup.FindUnfinished(project))
+        {
+            // It may have been cut short right after it finished changing the project
+            if (!unfinished.IsProjectStillOld)
+            {
+                unfinished.Finish(keep: true);
+                continue;
+            }
+            unfinished.Undo();
+            unfinished.Finish(keep: false);
+            Debug.LogWarning($"The last migration of '{project.Name}' was cut short, so the project was put back as it was before it.");
+        }
     }
 
     /// <summary> Stops every other editor from migrating the project until the result is disposed. </summary>
@@ -146,7 +179,7 @@ public abstract class MigrationRelease
 
 /// <summary>
 /// One format change. It works on raw files and Echo trees, never on engine types, since those keep changing after
-/// the step is written. It may run again on files it already converted when a migration is resumed.
+/// the step is written.
 /// </summary>
 public sealed record MigrationStep(string Name, Action<MigrationContext> Run);
 
@@ -167,83 +200,28 @@ public sealed class MigrationContext
     /// <summary> Packages installed from a source, by name, with the content files of theirs a step would have changed but left. </summary>
     public Dictionary<string, HashSet<string>> HeldPackages { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    public MigrationContext(Project project) => Project = project;
+    private readonly MigrationBackup? _backup;
 
-    // Null when nothing is backed up.
-    private string? _backupPath;
-
-    /// <summary> Starts keeping the original of every file that is changed from here on, and returns the folder they go in. </summary>
-    internal string StartBackup()
+    /// <param name="project"> The project to change. </param>
+    /// <param name="backup"> Where the originals of the files that change go, or null to not keep them. </param>
+    internal MigrationContext(Project project, MigrationBackup? backup = null)
     {
-        string version = Project.Version.IsUnknown ? "unknown" : Project.Version.ToString();
-        // A resumed migration gets a folder of its own, so it can't mix with the originals from the earlier attempt.
-        _backupPath = Path.Combine(Project.BackupsPath, string.Create(CultureInfo.InvariantCulture, $"{Project.Name}_{version}_{DateTime.Now:yyyyMMdd_HHmmss_fff}"));
-        Directory.CreateDirectory(_backupPath);
-        foreach (string file in Directory.EnumerateFiles(Project.RootPath, "*.prowl")) Backup(file);
-        // The journal of a failed step says which files are already converted, which is still true of the copies kept here.
-        foreach (string file in Directory.EnumerateFiles(Project.LibraryPath, "migration-*.journal")) Backup(file);
-        return _backupPath;
+        Project = project;
+        _backup = backup;
     }
 
-    /// <summary> Keeps a copy of the file as it is now in the backup, unless it already has one. Does nothing if no backup was started or the file does not exist. </summary>
-    private void Backup(string path)
+    /// <summary> The file being worked on, or null between files. </summary>
+    internal string? CurrentFile { get; private set; }
+
+    // Goes through the files, keeping CurrentFile up to date. It keeps its value when a file fails, to report which one it was.
+    private IEnumerable<string> Each(IEnumerable<string> paths)
     {
-        if (_backupPath == null || !File.Exists(path)) return;
-        string copy = Path.Combine(_backupPath, Path.GetRelativePath(Project.RootPath, path));
-        if (File.Exists(copy)) return; // An earlier step changed the file, and its original is already kept
-        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
-        File.Copy(path, copy);
-        File.SetAttributes(copy, FileAttributes.Normal); // A read-only file would make the backup awkward to delete
-    }
-
-    // Files a step already converted before it failed, so resuming it does not convert them twice. Each has the passes
-    // that wrote it, since one step may rewrite a file in several, and the hash of what the last of them wrote. A file
-    // that no longer matches its hash was changed since, such as by restoring a backup, and has to be converted again.
-    private readonly Dictionary<string, (HashSet<int> Passes, string Hash)> _resumed = [];
-    private string? _journalPath;
-    private int _pass;
-
-    internal void BeginStep(EngineVersion version, int index)
-    {
-        _journalPath = Path.Combine(Project.LibraryPath, $"migration-{version}-{index}.journal");
-        _pass = 0;
-        _resumed.Clear();
-        if (!File.Exists(_journalPath)) return;
-
-        foreach (string line in File.ReadLines(_journalPath))
+        foreach (string path in paths)
         {
-            if (line.Split('|', 3) is not [string hash, string passText, string file] || !int.TryParse(passText, CultureInfo.InvariantCulture, out int pass)) continue;
-            HashSet<int> passes = _resumed.TryGetValue(file, out (HashSet<int> Passes, string Hash) entry) ? entry.Passes : [];
-            passes.RemoveWhere(p => p > pass); // The file was converted from the start again, so later passes no longer count
-            passes.Add(pass);
-            _resumed[file] = (passes, hash);
+            CurrentFile = path;
+            yield return path;
         }
-    }
-
-    internal void EndStep()
-    {
-        if (_journalPath != null && File.Exists(_journalPath)) File.Delete(_journalPath);
-        _journalPath = null;
-    }
-
-    private bool Converted(string path)
-        => _journalPath != null && _resumed.TryGetValue(Path.GetRelativePath(Project.RootPath, path), out (HashSet<int> Passes, string Hash) entry)
-            && entry.Passes.Contains(_pass) && entry.Hash == HashFile(path);
-
-    private void Record(string path)
-    {
-        ChangedFiles.Add(path);
-        if (_journalPath == null) return;
-        Directory.CreateDirectory(Project.LibraryPath);
-        File.AppendAllText(_journalPath, string.Create(CultureInfo.InvariantCulture, $"{HashFile(path)}|{_pass}|{Path.GetRelativePath(Project.RootPath, path)}\n"));
-    }
-
-    // Empty for a file the step deleted.
-    private static string HashFile(string path)
-    {
-        if (!File.Exists(path)) return "";
-        using FileStream stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream));
+        CurrentFile = null;
     }
 
     /// <summary> Runs convert on every Echo asset file, every meta file's import settings and every project settings file. Convert returns null to leave one alone. </summary>
@@ -259,7 +237,6 @@ public sealed class MigrationContext
     /// <summary> Runs convert on every Echo asset file with the asset's GUID. Convert returns null to leave one alone. </summary>
     public void RewriteEchoAssets(Func<Guid, EchoObject, EchoObject?> convert)
     {
-        _pass++;
         foreach (string metaPath in MetaFiles())
         {
             MetaFileData meta = MetaFile.Read(metaPath);
@@ -268,8 +245,9 @@ public sealed class MigrationContext
             if (!binary && !s_echoTextImporters.Contains(importer)) continue;
 
             string path = metaPath[..^".meta".Length];
-            if (!File.Exists(path) || Converted(path)) continue;
+            if (!File.Exists(path)) continue;
 
+            CurrentFile = path;
             EchoObject echo = binary ? EchoObject.ReadFromBinary(new FileInfo(path)) : EchoObject.ReadFromString(File.ReadAllText(path));
             if (convert(meta.Guid, echo) is not { } result) continue;
 
@@ -280,10 +258,8 @@ public sealed class MigrationContext
 
     public void RewriteMetaSettings(Func<EchoObject, EchoObject?> convert)
     {
-        _pass++;
         foreach (string metaPath in MetaFiles())
         {
-            if (Converted(metaPath)) continue;
             MetaFileData meta = MetaFile.Read(metaPath);
             if (meta.Settings == null || convert(meta.Settings) is not { } settings) continue;
             meta.Settings = settings;
@@ -297,10 +273,8 @@ public sealed class MigrationContext
     /// </summary>
     public void RewriteImporterSettings(string importer, Func<string, EchoObject, EchoObject?> convert)
     {
-        _pass++;
         foreach (string metaPath in MetaFiles())
         {
-            if (Converted(metaPath)) continue;
             MetaFileData meta = MetaFile.Read(metaPath);
             if (ShortName(meta.ImporterType) != importer) continue;
             if (convert(metaPath[..^".meta".Length], meta.Settings ?? EchoObject.NewCompound()) is not { } settings) continue;
@@ -312,10 +286,8 @@ public sealed class MigrationContext
     public void RewriteProjectSettings(Func<EchoObject, EchoObject?> convert)
     {
         if (!Directory.Exists(Project.ProjectSettingsPath)) return;
-        _pass++;
-        foreach (string path in Directory.EnumerateFiles(Project.ProjectSettingsPath, "*.yaml"))
+        foreach (string path in Each(Directory.EnumerateFiles(Project.ProjectSettingsPath, "*.yaml")))
         {
-            if (Converted(path)) continue;
             if (convert(EchoObject.ReadFromYaml(File.ReadAllText(path))) is not { } result) continue;
             Write(path, () => File.WriteAllText(path, result.WriteToYaml()));
         }
@@ -324,10 +296,8 @@ public sealed class MigrationContext
     /// <summary> Runs convert on the text of every asset with one of the extensions, like ".shader". </summary>
     public void RewriteText(Func<string, string> convert, params string[] extensions)
     {
-        _pass++;
         foreach (string path in AssetFiles(extensions))
         {
-            if (Converted(path)) continue;
             string source = File.ReadAllText(path);
             string result = convert(source);
             if (result == source) continue;
@@ -337,15 +307,14 @@ public sealed class MigrationContext
 
     /// <summary> Every asset with one of the extensions, like ".shader". </summary>
     public IEnumerable<string> AssetFiles(params string[] extensions)
-        => Project.EnumerateContent()
-            .Where(path => extensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase)));
+        => Each(Project.EnumerateContent()
+            .Where(path => extensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase))));
 
     private IEnumerable<string> MetaFiles()
-        => Project.EnumerateContent("*.meta").Order(StringComparer.Ordinal);
+        => Each(Project.EnumerateContent("*.meta").Order(StringComparer.Ordinal));
 
     /// <summary>
-    /// Changes or deletes a file for a step, keeping its original in the backup. Every change a step makes must go through
-    /// here. A source-installed package's content file is left alone and noted against the package instead.
+    /// Creates, changes or deletes a file for a step. Every change a step makes must go through here, or it can't be undone. A source-installed package's content file is left alone and noted against the package instead.
     /// </summary>
     public void Write(string path, Action write)
     {
@@ -356,9 +325,13 @@ public sealed class MigrationContext
             files.Add(path);
             return;
         }
-        Backup(path);
-        write();
-        Record(path);
+
+        string? outer = CurrentFile;
+        CurrentFile = path;
+        if (_backup != null) _backup.Write(path, write);
+        else write();
+        ChangedFiles.Add(path);
+        CurrentFile = outer;
     }
 
     private string? SourcePackageOf(string path)

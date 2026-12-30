@@ -160,7 +160,7 @@
   "launcher.migrate_backup_minimal": "Minima",
   "launcher.migrate_backup_none": "Ninguna",
   "launcher.migrate_backup_minimal_hint": "El original de cada archivo que cambia se guarda en la carpeta Backups del proyecto.",
-  "launcher.migrate_backup_none_hint": "No se guarda ninguna copia, asi que la migracion no se puede deshacer.",
+  "launcher.migrate_backup_none_hint": "Los originales no se conservan, asi que la migracion no se puede deshacer una vez terminada.",
   "launcher.migrate_failed_title": "La migracion fallo",
   "launcher.newer_title": "Proyecto mas reciente",
   "launcher.newer_body": "'{{name}}' se guardo con {{version}}, que es mas reciente que este editor ({{current}}). Actualiza el editor para abrirlo.",

@@ -306,6 +306,7 @@ public class Project
             AppliedSteps = appliedSteps ?? ProjectMigration.StepCount(version),
         };
         project.EnsureDirectories();
+        ProjectMigration.UndoUnfinished(project);
 
         // Write .prowl file if missing
         if (name == null)
@@ -319,7 +320,7 @@ public class Project
 
     // A folder without a .prowl file is a new project. A .prowl file without a version is from before versions were written.
     // Without appliedSteps, the project went through every step of its version.
-    private static (string? Name, string Version, int? AppliedSteps) ReadProwlFile(string rootPath)
+    internal static (string? Name, string Version, int? AppliedSteps) ReadProwlFile(string rootPath)
     {
         string[] prowlFiles = Directory.Exists(rootPath) ? Directory.GetFiles(rootPath, "*.prowl") : [];
         if (prowlFiles.Length == 0) return (null, CurrentVersion.ToString(), null);
@@ -354,13 +355,10 @@ public class Project
     }
 
     /// <summary> Records that the project is now in the current version's format. </summary>
-    public void MarkCurrent() => MarkMigrated(CurrentVersion, ProjectMigration.StepCount(CurrentVersion));
-
-    /// <summary> Records that the project has been through the first appliedSteps steps of version. </summary>
-    public void MarkMigrated(EngineVersion version, int appliedSteps)
+    public void MarkCurrent()
     {
-        Version = version;
-        AppliedSteps = appliedSteps;
+        Version = CurrentVersion;
+        AppliedSteps = ProjectMigration.StepCount(CurrentVersion);
         WriteProwlFile();
     }
 
@@ -419,7 +417,7 @@ public class Project
         data["appliedSteps"] = AppliedSteps;
         data["created"] ??= DateTime.UtcNow.ToString("o");
 
-        File.WriteAllText(ProwlFilePath, data.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        Packages.PackageJson.WriteAtomic(ProwlFilePath, data.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
     private static JsonObject? TryParse(string json)

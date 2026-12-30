@@ -181,7 +181,7 @@
     "launcher.migrate_backup_minimal": "Minimal",
     "launcher.migrate_backup_none": "None",
     "launcher.migrate_backup_minimal_hint": "The original of each file that changes is kept in the project's Backups folder.",
-    "launcher.migrate_backup_none_hint": "Nothing is backed up, so the migration can not be undone.",
+    "launcher.migrate_backup_none_hint": "The originals are not kept, so the migration can not be undone once it finishes.",
     "launcher.migrate_failed_title": "Migration Failed",
     "launcher.newer_title": "Newer Project",
     "launcher.newer_body": "'{{name}}' was saved with {{version}}, which is newer than this editor ({{current}}). Update the editor to open it.",

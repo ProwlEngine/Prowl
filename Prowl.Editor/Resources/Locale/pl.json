@@ -160,7 +160,7 @@
   "launcher.migrate_backup_minimal": "Minimalna",
   "launcher.migrate_backup_none": "Brak",
   "launcher.migrate_backup_minimal_hint": "Oryginal kazdego zmienianego pliku zostanie zachowany w folderze Backups projektu.",
-  "launcher.migrate_backup_none_hint": "Nic nie zostanie zapisane w kopii, wiec migracji nie bedzie mozna cofnac.",
+  "launcher.migrate_backup_none_hint": "Oryginaly nie zostana zachowane, wiec po zakonczeniu migracji nie bedzie mozna jej cofnac.",
   "launcher.migrate_failed_title": "Migracja nie powiodla sie",
   "launcher.newer_title": "Nowszy projekt",
   "launcher.newer_body": "'{{name}}' zapisano w {{version}}, nowszej niz ten edytor ({{current}}). Zaktualizuj edytor, aby go otworzyc.",

@@ -62,7 +62,7 @@ public static class Program
           --migrate <backup> Migrate the project if it was saved with an older version of Prowl, which can't
                              open it afterwards. Without this, starting the editor on such a project fails.
                              minimal: keep the originals of the files that change in the Backups folder
-                             none: don't back anything up
+                             none: don't keep a backup
 
         Exit codes: 0 success, 1 error, 130 cancelled.
         """;

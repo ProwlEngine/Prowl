@@ -464,48 +464,121 @@ public class ProjectMigrationTests : IDisposable
         Assert.StartsWith("{ \"name\"", File.ReadAllText(path));
     }
 
-    [Fact]
-    public void FailedStep_ResumesWithoutScalingConvertedScenesAgain()
-    {
-        var release = new Release_1_0();
-        int step = Array.FindIndex(release.Steps, s => s.Name.StartsWith("Light, ambient and fog intensities", StringComparison.Ordinal));
-        string first = WriteAsset("A.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
-        string second = WriteAsset("B.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
-        WriteProwlFile("1.0", appliedSteps: step);
-
-        File.SetAttributes(second, FileAttributes.ReadOnly);
-        Assert.Throws<InvalidOperationException>(() => ProjectMigration.Migrate(Project.Open(_root)));
-        File.SetAttributes(second, FileAttributes.Normal);
-
-        Migrate();
-
-        Assert.Equal(3f * Release_1_0.LegacyLight, Item(first)[0]["intensity"].FloatValue);
-        Assert.Equal(3f * Release_1_0.LegacyLight, Item(second)[0]["intensity"].FloatValue);
-    }
-
-    private void RestoreBackup(string backup)
-    {
-        foreach (string file in Directory.EnumerateFiles(backup, "*", SearchOption.AllDirectories))
-            File.Copy(file, Path.Combine(_root, Path.GetRelativePath(backup, file)), overwrite: true);
-    }
-
-    /// <summary>After a migration that failed partway, restoring a backup and migrating again converts every file exactly once.</summary>
-    [Theory]
-    [InlineData(false)] // The failed attempt's backup, restored right after it failed
-    [InlineData(true)]  // The resumed attempt's backup, restored after it finished
-    public void RestoredBackup_OfAFailedMigration_CanBeMigratedAgain(bool resumeFirst)
+    // Two scenes the step that scales light intensities changes, so converting either one twice would show.
+    private (string First, string Second) WriteLightScenes()
     {
         string first = WriteAsset("A.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
         string second = WriteAsset("B.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
         WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("Light, ambient and fog intensities"));
+        return (first, second);
+    }
 
-        File.SetAttributes(second, FileAttributes.ReadOnly);
-        Assert.Throws<InvalidOperationException>(() => ProjectMigration.Migrate(Project.Open(_root)));
-        File.SetAttributes(second, FileAttributes.Normal);
+    [Theory]
+    [InlineData(MigrationBackupMethod.Minimal)]
+    [InlineData(MigrationBackupMethod.None)]
+    public void FailedMigration_LeavesTheProjectAsItWas(MigrationBackupMethod method)
+    {
+        (string first, string second) = WriteLightScenes();
+        File.WriteAllText(second, "{ \"Items\": [ {"); // Cut off partway
+        WriteAsset("Player.cs", "class Player {}", "ScriptImporter");
+        Project project = Project.Open(_root);
+        Dictionary<string, byte[]> before = ReadProjectFiles();
+
+        var error = Assert.Throws<InvalidOperationException>(() => ProjectMigration.Migrate(project, method));
+
+        Assert.Contains("B.scene", error.Message);
+        Assert.Equal(before, ReadProjectFiles());
+        Assert.False(Directory.Exists(project.BackupsPath));
+        Assert.True(project.NeedsMigration);
+
+        File.Delete(second);
+        Migrate();
         Assert.Equal(3f * Release_1_0.LegacyLight, Item(first)[0]["intensity"].FloatValue);
+    }
 
-        RestoreBackup(resumeFirst ? Migrate() : Assert.Single(Directory.GetDirectories(Path.Combine(_root, "Backups"))));
-        Assert.True(Project.Open(_root).NeedsMigration);
+    /// <summary>Leaves the project as if the editor was killed partway through a migration, with one scene converted, one script meta deleted and one file created.</summary>
+    /// <returns>The project's files before the migration.</returns>
+    private Dictionary<string, byte[]> CutShortMigration(string scene)
+    {
+        string script = WriteAsset("Player.cs", "class Player {}", "ScriptImporter");
+        Project project = Project.Open(_root);
+        Dictionary<string, byte[]> before = ReadProjectFiles();
+
+        MigrationBackup backup = MigrationBackup.Start(project);
+        backup.Write(scene, () => File.WriteAllText(scene, "converted"));
+        backup.Write(script + ".meta", () => File.Delete(script + ".meta"));
+        string created = Path.Combine(_root, "Assets", "New.scene");
+        backup.Write(created, () => File.WriteAllText(created, "created"));
+        backup.Write(created, () => File.WriteAllText(created, "changed by a later step"));
+        return before;
+    }
+
+    [Fact]
+    public void MigrationCutShort_IsUndoneWhenTheProjectIsOpened()
+    {
+        (string first, _) = WriteLightScenes();
+        Dictionary<string, byte[]> before = CutShortMigration(first);
+
+        Project project = Project.Open(_root);
+
+        Assert.Equal(before, ReadProjectFiles());
+        Assert.False(Directory.Exists(project.BackupsPath));
+        Migrate(project);
+        Assert.Equal(3f * Release_1_0.LegacyLight, Item(first)[0]["intensity"].FloatValue);
+    }
+
+    [Fact]
+    public void FileEditedAfterAMigrationWasCutShort_IsKeptBesideTheBackup()
+    {
+        (string first, _) = WriteLightScenes();
+        Dictionary<string, byte[]> before = CutShortMigration(first);
+        File.WriteAllText(first, "edited");
+
+        Project project = Project.Open(_root);
+
+        Assert.Equal(before, ReadProjectFiles());
+        string kept = Assert.Single(Directory.GetFiles(project.BackupsPath, "*", SearchOption.AllDirectories));
+        Assert.Equal("A.scene", Path.GetFileName(kept));
+        Assert.Equal("edited", File.ReadAllText(kept));
+    }
+
+    [Fact]
+    public void MigrationCutShortAfterChangingTheVersion_IsNotUndone()
+    {
+        (string first, _) = WriteLightScenes();
+        CutShortMigration(first);
+        WriteProwlFile("1.0", ProjectMigration.StepCount(Project.CurrentVersion));
+
+        Project project = Project.Open(_root);
+
+        Assert.False(project.NeedsMigration);
+        Assert.Equal("converted", File.ReadAllText(first));
+    }
+
+    [Fact]
+    public void FileThatCannotBePutBack_KeepsTheOriginalsForTheNextTry()
+    {
+        (string first, _) = WriteLightScenes();
+        Dictionary<string, byte[]> before = CutShortMigration(first);
+        File.SetAttributes(first, FileAttributes.ReadOnly);
+
+        var error = Assert.Throws<InvalidOperationException>(() => Project.Open(_root));
+        File.SetAttributes(first, FileAttributes.Normal);
+        Assert.Contains("A.scene", error.Message);
+
+        Project.Open(_root);
+        Assert.Equal(before, ReadProjectFiles());
+    }
+
+    [Fact]
+    public void RestoredBackup_CanBeMigratedAgain()
+    {
+        (string first, string second) = WriteLightScenes();
+        string backup = Migrate();
+
+        foreach (string file in Directory.EnumerateFiles(backup, "*", SearchOption.AllDirectories))
+            File.Copy(file, Path.Combine(_root, Path.GetRelativePath(backup, file)), overwrite: true);
+        Assert.Equal(3f, Item(first)[0]["intensity"].FloatValue);
         Migrate();
 
         Assert.Equal(3f * Release_1_0.LegacyLight, Item(first)[0]["intensity"].FloatValue);

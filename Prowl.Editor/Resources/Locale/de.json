@@ -160,7 +160,7 @@
   "launcher.migrate_backup_minimal": "Minimal",
   "launcher.migrate_backup_none": "Keins",
   "launcher.migrate_backup_minimal_hint": "Das Original jeder geaenderten Datei bleibt im Backups-Ordner des Projekts erhalten.",
-  "launcher.migrate_backup_none_hint": "Es wird nichts gesichert, daher kann die Migration nicht rueckgaengig gemacht werden.",
+  "launcher.migrate_backup_none_hint": "Die Originale werden nicht aufbewahrt, daher kann die Migration nach dem Abschluss nicht rueckgaengig gemacht werden.",
   "launcher.migrate_failed_title": "Migration fehlgeschlagen",
   "launcher.newer_title": "Neueres Projekt",
   "launcher.newer_body": "'{{name}}' wurde mit {{version}} gespeichert, das ist neuer als dieser Editor ({{current}}). Aktualisiere den Editor, um es zu oeffnen.",

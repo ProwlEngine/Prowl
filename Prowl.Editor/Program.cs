@@ -96,7 +96,7 @@ public static class Program
                 _ => throw new Exception($"--migrate expects minimal or none, not '{args[0]}'"),
             }, 1,
             "Migrates the project passed to --project or --play without asking, if it was saved with an older version of Prowl. " +
-            "'minimal' backs up the files that change, 'none' backs up nothing"),
+            "'minimal' keeps the originals of the files that change in the Backups folder, 'none' keeps no backup"),
 
         (["--xr", "-xr"], (args) => s_xr = true, 0,
             "Makes the graphics device for a connected headset, so XR can start in play mode. Needs --project or --play"),
