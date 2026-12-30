@@ -258,9 +258,7 @@ public static partial class Loc
     /// <exception cref="KeyNotFoundException">The sub-key was not found and the missing-key behavior is <see cref="MissingKeyBehavior.Throw"/>.</exception>
     public static string GetPlural(string key, int count)
     {
-        string locale = CurrentLocale;
-        string category = PluralRules.GetCategory(locale, count);
-        string raw = Resolve($"{key}.{category}", locale);
+        string raw = ResolvePlural(key, count);
         return Interpolate(raw, new { count });
     }
 
@@ -276,9 +274,7 @@ public static partial class Loc
     /// <exception cref="KeyNotFoundException">The sub-key was not found and the missing-key behavior is <see cref="MissingKeyBehavior.Throw"/>.</exception>
     public static string GetPlural(string key, int count, object args)
     {
-        string locale = CurrentLocale;
-        string category = PluralRules.GetCategory(locale, count);
-        string raw = Resolve($"{key}.{category}", locale);
+        string raw = ResolvePlural(key, count);
         // Merge count into args via reflection
         Dictionary<string, string> dict = ObjectToDict(args);
         dict["count"] = count.ToString(CultureInfo.CurrentCulture);
@@ -331,7 +327,19 @@ public static partial class Loc
     [GeneratedRegex(@"\{\{(\w+)\}\}", RegexOptions.Compiled)]
     private static partial Regex GetInterpolationRegex();
 
-    private static string Resolve(string key, string locale)
+    private static string ResolvePlural(string key, int count)
+    {
+        string locale = CurrentLocale;
+        string category = PluralRules.GetCategory(locale, count);
+        string fallbackCategory = PluralRules.GetCategory(s_fallbackLocale, count);
+        string pluralKey = $"{key}.{category}";
+        return Resolve(pluralKey, locale, category == fallbackCategory ? pluralKey : $"{key}.{fallbackCategory}");
+    }
+
+    private static string Resolve(string key, string locale) => Resolve(key, locale, key);
+
+    // The fallback locale can need another key than the current one, as each language has its own plural categories.
+    private static string Resolve(string key, string locale, string fallbackKey)
     {
         string? value = null;
 
@@ -344,7 +352,7 @@ public static partial class Loc
 
             // Try fallback
             if (s_missingKeyBehavior == MissingKeyBehavior.ReturnFallback && locale != s_fallbackLocale)
-                TryGetInternal(key, s_fallbackLocale, out value);
+                TryGetInternal(fallbackKey, s_fallbackLocale, out value);
         }
         finally
         {

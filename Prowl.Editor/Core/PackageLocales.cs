@@ -22,7 +22,7 @@ internal sealed class PackageLocales : ILocalizationProvider
     private Dictionary<string, Dictionary<string, string>> _locales = [];
     private bool _loaded;
 
-    // A package may not be translated, and a missing key shows as itself, so its English stands in.
+    // A package may not be translated, and Loc.TryGet does not use the fallback locale, so its English stands in.
     public bool SupportsLocale(string locale) => _locales.ContainsKey(locale) || _locales.ContainsKey(Fallback);
 
     public IReadOnlyDictionary<string, string> Load(string locale)

@@ -28,7 +28,8 @@ rules are:
 | Private and internal instance fields | `_camelCase` |
 | Private and internal static fields, including `readonly` | `s_camelCase` |
 
-See `.editorconfig` for the full set. Follow the same rules in projects that don't enforce them.
+See `.editorconfig` for the full set. Note that test method names can use underscores to separate `PascalCase` parts, such
+as `AddComponent_DoesNotLeakToOtherGameObjects`.
 
 These other `.editorconfig` rules also fail the build in most of those projects:
 
