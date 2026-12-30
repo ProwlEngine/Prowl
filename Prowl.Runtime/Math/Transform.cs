@@ -10,6 +10,8 @@ using Prowl.Echo;
 using Prowl.Runtime;
 using Prowl.Runtime.Tasks;
 
+using Transform3D = Prowl.Vector.Spatial.Transform3D;
+
 namespace Prowl.Vector;
 
 public class Transform : ISerializationCallbackReceiver
@@ -326,6 +328,9 @@ public class Transform : ISerializationCallbackReceiver
         AssertOwner();
         Changed();
     }
+
+    public static explicit operator Transform3D(Transform t)
+        => new Transform3D(t.Position, t.Rotation, t.LossyScale);
 
     private static float MakeSafe(float v) => float.IsNaN(v) ? 0 : v;
     private static Float3 MakeSafe(Float3 v) => new(MakeSafe(v.X), MakeSafe(v.Y), MakeSafe(v.Z));

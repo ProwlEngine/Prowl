@@ -143,6 +143,10 @@ public class Animator : Component
 
     public void SetTarget(string name, Target value) => SetParameter(name, ParameterValue.FromTarget(value));
 
+    public void SetTarget(string name, Transform3D value) => SetTarget(name, Target.FromWorld(value));
+
+    public void SetTarget(string name, Transform value) => SetTarget(name, (Transform3D)value);
+
     public void SetId(string name, StringID value) => SetParameter(name, ParameterValue.FromId(value));
 
     /// <summary>Reads a graph parameter. Before the graph is bound it reads what was set, and an unknown name reads as zero.</summary>
