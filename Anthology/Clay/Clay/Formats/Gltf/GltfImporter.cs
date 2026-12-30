@@ -174,7 +174,9 @@ internal static class GltfImporter
         "KHR_lights_punctual" or
         "KHR_mesh_quantization" or
         "KHR_meshopt_compression" or
-        "EXT_meshopt_compression" => true,
+        "EXT_meshopt_compression" or
+        "EXT_texture_webp" or
+        "MSFT_texture_dds" => true,
         _ => false,
     };
 

@@ -234,6 +234,19 @@ internal sealed class GltfTexture
     [JsonPropertyName("source")] public int? Source { get; set; }
     [JsonPropertyName("sampler")] public int? Sampler { get; set; }
     [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("extensions")] public GltfTextureExtensions? Extensions { get; set; }
+}
+
+internal sealed class GltfTextureExtensions
+{
+    [JsonPropertyName("EXT_texture_webp")] public GltfTextureSource? Webp { get; set; }
+    [JsonPropertyName("MSFT_texture_dds")] public GltfTextureSource? Dds { get; set; }
+}
+
+/// <summary>An image in a format that core glTF doesn't allow.</summary>
+internal sealed class GltfTextureSource
+{
+    [JsonPropertyName("source")] public int? Source { get; set; }
 }
 
 internal sealed class GltfImage

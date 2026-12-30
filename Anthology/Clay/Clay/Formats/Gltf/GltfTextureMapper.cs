@@ -33,7 +33,8 @@ internal static class GltfTextureMapper
                 Sampler = MapSampler(dom, tex.Sampler),
             };
 
-            if (tex.Source is { } sourceIndex && dom.Images is { } images && (uint)sourceIndex < (uint)images.Length)
+            // The core source, when there is one, is the same image in a format every client can read
+            if ((tex.Source ?? tex.Extensions?.Webp?.Source ?? tex.Extensions?.Dds?.Source) is { } sourceIndex && dom.Images is { } images && (uint)sourceIndex < (uint)images.Length)
             {
                 GltfImage image = images[sourceIndex];
                 inter.Name ??= image.Name;
@@ -138,6 +139,7 @@ internal static class GltfTextureMapper
             ".jpg" or ".jpeg" => "image/jpeg",
             ".ktx2" => "image/ktx2",
             ".webp" => "image/webp",
+            ".dds" => "image/vnd-ms.dds",
             _ => null,
         };
 }
