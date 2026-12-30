@@ -110,16 +110,29 @@ public sealed class GltfMeshoptTests
 
     /// <summary>Combinations of mode, filter and stride that the extension forbids are rejected.</summary>
     [Theory]
-    [InlineData("ATTRIBUTES", "NONE", 6)]
-    [InlineData("ATTRIBUTES", "NONE", 260)]
-    [InlineData("ATTRIBUTES", "OCTAHEDRAL", 12)]
-    [InlineData("ATTRIBUTES", "QUATERNION", 4)]
-    [InlineData("ATTRIBUTES", "COLOR", 4)]
-    [InlineData("TRIANGLES", "NONE", 1)]
-    [InlineData("INDICES", "OCTAHEDRAL", 4)]
-    [InlineData("POINTS", "NONE", 4)]
-    public void Decode_RejectsInvalidParameters(string mode, string filter, int stride)
-        => Assert.Throws<ImportException>(() => MeshoptDecoder.Decode(new byte[512], 3, stride, mode, filter));
+    [InlineData("ATTRIBUTES", "NONE", 6, "byteStride")]
+    [InlineData("ATTRIBUTES", "NONE", 260, "byteStride")]
+    [InlineData("ATTRIBUTES", "OCTAHEDRAL", 12, "byteStride")]
+    [InlineData("ATTRIBUTES", "QUATERNION", 4, "byteStride")]
+    [InlineData("ATTRIBUTES", "COLOR", 4, "filter")]
+    [InlineData("TRIANGLES", "NONE", 1, "byteStride")]
+    [InlineData("INDICES", "OCTAHEDRAL", 4, "filter")]
+    [InlineData("POINTS", "NONE", 4, "mode")]
+    public void Decode_RejectsInvalidParameters(string mode, string filter, int stride, string problem)
+    {
+        var ex = Assert.Throws<ImportException>(() => MeshoptDecoder.Decode(new byte[512], 3, stride, mode, filter));
+        Assert.Contains(problem, ex.Message, StringComparison.Ordinal); // Rather than the data, which is also invalid
+    }
+
+    /// <summary>An index of more than 32 bits is rejected, instead of losing its highest bits.</summary>
+    [Fact]
+    public void Decode_RejectsIndexThatDoesNotFit()
+    {
+        byte[] valid = Convert.FromHexString("d100040400000000"), tooLarge = Convert.FromHexString("d18080808010040400000000");
+
+        Assert.Equal(new byte[] { 0, 0, 1, 0, 2, 0 }, MeshoptDecoder.Decode(valid, 3, 2, "INDICES", "NONE"));
+        Assert.Throws<ImportException>(() => MeshoptDecoder.Decode(tooLarge, 3, 2, "INDICES", "NONE"));
+    }
 
     /// <summary>Differences carry on from one block of elements to the next.</summary>
     [Fact]

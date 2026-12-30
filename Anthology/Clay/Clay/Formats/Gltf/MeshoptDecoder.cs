@@ -351,13 +351,13 @@ internal static class MeshoptDecoder
         {
             // 7 bits per byte, lowest first, with the high bit set on all but the last.
             uint value = 0;
-            for (int shift = 0; shift < 35; shift += 7)
+            for (int shift = 0; ; shift += 7)
             {
                 byte part = Byte();
+                if (shift == 28 && part > 15) throw Invalid("an index doesn't fit in 32 bits");
                 value |= (uint)(part & 127) << shift;
                 if (part < 128) return value;
             }
-            throw Invalid("an index is too long");
         }
     }
 
