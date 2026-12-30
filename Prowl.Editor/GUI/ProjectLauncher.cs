@@ -101,13 +101,13 @@ public static class ProjectLauncher
         s_versions.Clear();
     }
 
-    private static string VersionOf(string path)
+    internal static string VersionOf(string path)
     {
         if (!s_versions.TryGetValue(path, out string? version))
         {
             // An unreadable .prowl file is reported when the project is opened
             try { version = Project.ReadVersion(path); }
-            catch (InvalidOperationException) { version = ""; }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { version = ""; }
             s_versions[path] = version;
         }
         return version;
@@ -318,7 +318,7 @@ public static class ProjectLauncher
                 .Translate(3, 0)
                 .Glow(0, 10, 26, -6, Color.FromArgb(140, EditorTheme.Purple400))
                 .End()
-            .OnClick(entry, (e, _) => { if (Directory.Exists(e.Path)) TryOpenProject(e.Path); })
+            .OnClick(entry, (e, _) => TryOpenProject(e.Path))
             .Enter())
         {
             RecentCardContextMenu(p, "pl_cardctx" + i, entry, exists);
@@ -401,7 +401,7 @@ public static class ProjectLauncher
                                 Directory.Delete(entry.Path, true);
                             RecentProjects.Remove(entry.Path);
                         }
-                        catch (Exception ex) { Runtime.Debug.LogError($"Failed to delete project: {ex.Message}"); }
+                        catch (Exception ex) { ReportError("launcher.delete_failed_title", $"Failed to delete '{entry.Name}': {ex}", ex); }
                     }), icon: EditorIcons.Trash, danger: true);
             }
         });
@@ -648,8 +648,7 @@ public static class ProjectLauncher
         }
         catch (Exception ex)
         {
-            Runtime.Debug.LogError(Loc.Get("launcher.open_failed", new { message = ex.Message }));
-            Toasts.Warning(Loc.Get("launcher.open_failed_title"), ex.Message);
+            ReportOpenError(ex);
             return;
         }
 
@@ -673,8 +672,7 @@ public static class ProjectLauncher
             }
             catch (Exception ex)
             {
-                Runtime.Debug.LogError($"Failed to migrate '{project.Name}': {ex}");
-                Toasts.Warning(Loc.Get("launcher.migrate_failed_title"), ex.Message);
+                ReportError("launcher.migrate_failed_title", $"Failed to migrate '{project.Name}': {ex}", ex);
                 return;
             }
             s_versions.Remove(path);
@@ -701,8 +699,26 @@ public static class ProjectLauncher
 
     private static void Activate(Project project)
     {
-        project.SetActive();
+        try
+        {
+            project.SetActive();
+        }
+        catch (Exception ex)
+        {
+            ReportOpenError(ex);
+            return;
+        }
         Close();
+    }
+
+    private static void ReportOpenError(Exception ex)
+        => ReportError("launcher.open_failed_title", Loc.Get("launcher.open_failed", new { message = ex.Message }), ex);
+
+    // The launcher has no console, so an error that is only logged would go unseen
+    private static void ReportError(string titleKey, string logMessage, Exception ex)
+    {
+        Runtime.Debug.LogError(logMessage);
+        Toasts.Error(Loc.Get(titleKey), ex.Message);
     }
 
     private static void TryCreateProject()
@@ -718,14 +734,14 @@ public static class ProjectLauncher
         string name = EditorUtils.SafeFileName(s_newProjectName, "New Project");
 
         string targetPath = Path.Combine(s_newProjectPath, name);
-        if (Directory.Exists(targetPath) && Directory.GetFileSystemEntries(targetPath).Length > 0)
-        {
-            Toasts.Show(Loc.Get("launcher.folder_exists"), Loc.Get("launcher.folder_exists_msg", new { name }), ToastType.Error);
-            return;
-        }
-
         try
         {
+            if (Directory.Exists(targetPath) && Directory.GetFileSystemEntries(targetPath).Length > 0)
+            {
+                Toasts.Show(Loc.Get("launcher.folder_exists"), Loc.Get("launcher.folder_exists_msg", new { name }), ToastType.Error);
+                return;
+            }
+
             var project = Project.Create(s_newProjectPath, name);
             project.SetActive();
             Close();
@@ -733,7 +749,7 @@ public static class ProjectLauncher
         }
         catch (Exception ex)
         {
-            Toasts.Show(Loc.Get("launcher.create_failed"), ex.Message, ToastType.Error);
+            ReportError("launcher.create_failed", $"Failed to create project '{name}': {ex}", ex);
         }
     }
 

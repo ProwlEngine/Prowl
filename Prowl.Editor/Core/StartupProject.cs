@@ -133,7 +133,7 @@ internal sealed class StartupProject
         }
 
         Debug.LogError(Error);
-        Toasts.Warning(Loc.Get(State == StartupProjectState.MigrationFailed ? "launcher.migrate_failed_title" : "launcher.open_failed_title"), Error);
+        Toasts.Error(Loc.Get(State == StartupProjectState.MigrationFailed ? "launcher.migrate_failed_title" : "launcher.open_failed_title"), Error);
     }
 
     /// <summary> Closes the editor, reporting the error to the terminal and to the Prowl CLI if it started the editor. </summary>
