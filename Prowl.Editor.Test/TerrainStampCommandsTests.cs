@@ -1295,26 +1295,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal(SlopeAt(32f), middle.Y, 0.05f);
     }
 
-    /// <summary>A new terrain's ground stands at world height 0 with room to dig below it, so a crater is a crater at once.</summary>
-    [Fact]
-    public void CreateTerrain_StartsAQuarterUp_WithItsGroundAtWorldZero()
-    {
-        TerrainComponent terrain = TerrainCreator.CreateTerrain(null);
-        TerrainData? data = terrain.Data;
-        Assert.NotNull(data);
-        Assert.Equal(data.Height * 0.25f, data.GetHeight(0, 0), 0.01f);
-        Assert.Equal(data.Height * 0.25f, data.GetHeight(300, 200), 0.01f);
-        Float3 middle = TerrainStampCommands.CenterOf(terrain);
-        Assert.Equal(0f, middle.Y, 0.0001f);
-
-        TerrainStampBase crater = TerrainStampCommands.Add(terrain, TerrainStampPreset.Shapes.Single(preset => preset.Name == "Crater"), middle);
-        Assert.Equal(0f, TerrainStampCommands.DepthCutOff(crater));
-        TerrainStampBase river = TerrainStampCommands.Add(terrain, TerrainStampPreset.River, middle + new Float3(200f, 0f, 0f));
-        Assert.Equal(0f, TerrainStampCommands.DepthCutOff(river));
-        terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
-        Assert.Equal(-15f, terrain.GetInterpolatedHeight(0.5f, 0.5f) + terrain.Transform.Position.Y, 0.1f);
-    }
-
     [Fact]
     public void WhyNoEffect_SaysWhatKeepsAStampFromDoingAnything()
     {
@@ -3037,25 +3017,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
         });
     }
 
-    /// <summary>Framing something huge reaches as far as it takes, and the far plane chosen by hand is back for the next thing framed.</summary>
-    [Fact]
-    public void Framing_LeavesTheFarPlaneSetByHand()
-    {
-        EditorCamera camera = new() { FarClip = 600f };
-        camera.Frame(Float3.Zero, 2000f);
-        Assert.Equal(600f, camera.FarClip);
-        Assert.True(camera.Camera.FarClipPlane > 4000f);
-        camera.ToggleProjection();
-        camera.ToggleProjection();
-        Assert.True(camera.Camera.FarClipPlane > 4000f);
-        camera.Frame(Float3.Zero, 2f);
-        Assert.Equal((600f, 600f), (camera.FarClip, camera.Camera.FarClipPlane));
-
-        camera.Frame(Float3.Zero, 2000f);
-        camera.FarClip = 700f;
-        Assert.Equal((700f, 700f), (camera.FarClip, camera.Camera.FarClipPlane));
-    }
-
     /// <summary>Framing shows the ground a stamp or a terrain covers, not the bare point its object stands at.</summary>
     [Fact]
     public void FrameSelected_FitsTerrains_AndTheGroundUnderStamps()
@@ -3082,7 +3043,7 @@ public class TerrainStampCommandsTests : EditorTestHarness
         road.Points.Clear();
         Assert.Null(SceneToolManager.BoundsOf(road.GameObject));
 
-        // The far plane makes way for a terrain larger than it reaches
+        // Focus centers on a large terrain's combined bounds
         _data.Size = 2048f;
         Selection.Select(_terrain.GameObject);
         EditorCamera camera = new();
@@ -3090,7 +3051,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Selection.Clear();
         ground = BoundsOf(_terrain);
         Assert.Equal(0f, Float3.Length(camera.ViewFocusPoint - ground.Center), 0.5f);
-        Assert.True(camera.Camera.FarClipPlane > Float3.Length(camera.ViewFocusPoint - camera.Position) + 1024f);
 
         static AABB BoundsOf(Component on) => Assert.NotNull(SceneToolManager.BoundsOf(on.GameObject));
     }

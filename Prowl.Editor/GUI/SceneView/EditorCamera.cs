@@ -173,7 +173,7 @@ public class EditorCamera
         if (_camera.IsOrthographic)
         {
             _camera.ProjectionMode = Camera.ProjectionType.Perspective;
-            ApplyFarClip();
+            _camera.FarClipPlane = _perspectiveFarClip;
             _orbitDistance = MathF.Max(0.1f, _camera.OrthographicSize / MathF.Max(1e-4f, halfFov));
             UpdateTransform();
             _position = focus - _cameraObject.Transform.Forward * _orbitDistance;
@@ -227,8 +227,6 @@ public class EditorCamera
     /// <summary>Far plane to put back when leaving orthographic, which moves it to suit the zoom.</summary>
     private float _perspectiveFarClip;
 
-    private float _framedFarClip;
-
     public const float MinFieldOfView = 5f;
     public const float MaxFieldOfView = 170f;
 
@@ -249,32 +247,12 @@ public class EditorCamera
     /// <summary>Distance to the far clip plane. Orthographic views drive this from the zoom instead.</summary>
     public float FarClip
     {
-        get => _perspectiveFarClip;
+        get => _camera.IsOrthographic ? _perspectiveFarClip : _camera.FarClipPlane;
         set
         {
             _perspectiveFarClip = MathF.Max(_camera.NearClipPlane + 0.001f, value);
-            _framedFarClip = 0f;
-            ApplyFarClip();
+            if (!_camera.IsOrthographic) _camera.FarClipPlane = _perspectiveFarClip;
         }
-    }
-
-    /// <summary>
-    /// How far the view has to reach for what was framed last. A perspective view reaches this far where
-    /// <see cref="FarClip"/> does not, until something else is framed or that is set.
-    /// </summary>
-    internal float FramedFarClip
-    {
-        get => _framedFarClip;
-        set
-        {
-            _framedFarClip = value;
-            ApplyFarClip();
-        }
-    }
-
-    private void ApplyFarClip()
-    {
-        if (!_camera.IsOrthographic) _camera.FarClipPlane = MathF.Max(_perspectiveFarClip, _framedFarClip);
     }
 
     /// <summary>Half the height the orthographic view covers, in world units.</summary>
@@ -306,7 +284,8 @@ public class EditorCamera
         if (_camera.IsOrthographic) ToggleProjection();
         _camera.FieldOfView = 60f;
         _camera.NearClipPlane = 0.01f;
-        FarClip = 1000f;
+        _perspectiveFarClip = 1000f;
+        _camera.FarClipPlane = _perspectiveFarClip;
         _moveSpeed = 5f;
         _moveSmoothing = DefaultMoveSmoothing;
     }
@@ -755,8 +734,20 @@ public class EditorCamera
     /// </summary>
     private Float3 ComputeOrbitPivot()
     {
-        int count = GetSelectionBounds(out AABB bounds, out bool anyBounds, out Float3 positionSum);
-        if (anyBounds) return bounds.Center;
+        Float3 min = new(float.MaxValue);
+        Float3 max = new(float.MinValue);
+        bool anyBounds = false;
+        int count = 0;
+        Float3 positionSum = Float3.Zero;
+
+        foreach (GameObject go in Selection.GetSelected<GameObject>())
+        {
+            count++;
+            positionSum += go.Transform.Position;
+            AccumulateRendererBounds(go, ref min, ref max, ref anyBounds);
+        }
+
+        if (anyBounds) return (min + max) * 0.5f;
         if (count > 0) return positionSum / count;
         return _position + _cameraObject.Transform.Forward * _orbitDistance;
     }
@@ -764,32 +755,37 @@ public class EditorCamera
     /// <summary> Moves the camera to frame the currently selected objects, centering on their combined bounds or average position. </summary>
     public void FocusSelection()
     {
-        int goCount = GetSelectionBounds(out AABB bounds, out bool anyBounds, out Float3 positionSum);
-        if (goCount == 0) return;
-
-        // Frame size is driven by bounds when any are present; otherwise fall
-        // back to the Transform position(s) so even empty GOs (lights, cameras) focus.
-        Float3 target = anyBounds ? bounds.Center : positionSum / goCount;
-        float radius = anyBounds ? MathF.Max(0.5f, Float3.Length(bounds.Max - bounds.Min) * 0.5f) : 0.5f;
-        Frame(target, radius);
-    }
-
-    private static int GetSelectionBounds(out AABB bounds, out bool anyBounds, out Float3 positionSum)
-    {
         Float3 min = new(float.MaxValue);
         Float3 max = new(float.MinValue);
-        anyBounds = false;
-        int count = 0;
-        positionSum = Float3.Zero;
+        bool anyBounds = false;
+        int goCount = 0;
+        Float3 positionSum = Float3.Zero;
 
         foreach (GameObject go in Selection.GetSelected<GameObject>())
         {
-            count++;
+            goCount++;
             positionSum += go.Transform.Position;
-            AccumulateBounds(go, ref min, ref max, ref anyBounds);
+            AccumulateRendererBounds(go, ref min, ref max, ref anyBounds);
         }
-        bounds = new AABB(min, max);
-        return count;
+        if (goCount == 0) return;
+
+        // Frame size is driven by renderer bounds when any are present; otherwise fall
+        // back to the Transform position(s) so even empty GOs (lights, cameras) focus.
+        Float3 target;
+        float radius;
+        if (anyBounds)
+        {
+            target = (min + max) * 0.5f;
+            Float3 size = max - min;
+            radius = MathF.Max(0.5f, Float3.Length(size) * 0.5f);
+        }
+        else
+        {
+            target = positionSum / goCount;
+            radius = 0.5f;
+        }
+
+        Frame(target, radius);
     }
 
     /// <summary>Moves the camera back along its view to fit a sphere, keeping the angle it looks from.</summary>
@@ -816,33 +812,34 @@ public class EditorCamera
         _orbitDistance = dist;
         _position = target - GetForwardFromAngles() * dist;
         UpdateTransform();
-
-        // Something as large as a terrain would otherwise end at the far plane
-        FramedFarClip = dist + radius;
     }
 
-    private static void AccumulateBounds(GameObject go, ref Float3 min, ref Float3 max, ref bool any)
+    private static void AccumulateRendererBounds(GameObject go, ref Float3 min, ref Float3 max, ref bool any)
     {
-        Float3 lo = min, hi = max;
-        bool found = any;
-        void Add(in AABB wb)
-        {
-            lo = new Float3(MathF.Min(lo.X, wb.Min.X), MathF.Min(lo.Y, wb.Min.Y), MathF.Min(lo.Z, wb.Min.Z));
-            hi = new Float3(MathF.Max(hi.X, wb.Max.X), MathF.Max(hi.Y, wb.Max.Y), MathF.Max(hi.Z, wb.Max.Z));
-            found = true;
-        }
-
         MeshRenderer? mr = go.GetComponent<MeshRenderer>();
         if (mr.IsValid() && mr.Mesh.IsValid())
-            Add(mr.Mesh.Bounds.TransformBy(go.Transform.LocalToWorldMatrix));
+        {
+            AABB wb = mr.Mesh.Bounds.TransformBy(go.Transform.LocalToWorldMatrix);
+            min = new Float3(MathF.Min(min.X, wb.Min.X), MathF.Min(min.Y, wb.Min.Y), MathF.Min(min.Z, wb.Min.Z));
+            max = new Float3(MathF.Max(max.X, wb.Max.X), MathF.Max(max.Y, wb.Max.Y), MathF.Max(max.Z, wb.Max.Z));
+            any = true;
+        }
         SkinnedMeshRenderer? smr = go.GetComponent<SkinnedMeshRenderer>();
         if (smr.IsValid() && smr.SharedMesh.IsValid())
-            Add(smr.SharedMesh.Bounds.TransformBy(go.Transform.LocalToWorldMatrix));
+        {
+            AABB wb = smr.SharedMesh.Bounds.TransformBy(go.Transform.LocalToWorldMatrix);
+            min = new Float3(MathF.Min(min.X, wb.Min.X), MathF.Min(min.Y, wb.Min.Y), MathF.Min(min.Z, wb.Min.Z));
+            max = new Float3(MathF.Max(max.X, wb.Max.X), MathF.Max(max.Y, wb.Max.Y), MathF.Max(max.Z, wb.Max.Z));
+            any = true;
+        }
         if (SceneToolManager.BoundsOf(go) is { } tb)
-            Add(tb);
-        (min, max, any) = (lo, hi, found);
+        {
+            min = new Float3(MathF.Min(min.X, tb.Min.X), MathF.Min(min.Y, tb.Min.Y), MathF.Min(min.Z, tb.Min.Z));
+            max = new Float3(MathF.Max(max.X, tb.Max.X), MathF.Max(max.Y, tb.Max.Y), MathF.Max(max.Z, tb.Max.Z));
+            any = true;
+        }
         foreach (GameObject child in go.Children)
-            AccumulateBounds(child, ref min, ref max, ref any);
+            AccumulateRendererBounds(child, ref min, ref max, ref any);
     }
 
     /// <summary> Sets the camera's yaw and pitch without changing its position. Pitch is clamped to +/-89 degrees. </summary>
