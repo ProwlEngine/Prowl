@@ -335,6 +335,22 @@ public class TerrainStampTests : RuntimeTestBase
         Assert.False(TerrainStampTextures.Decode(TextureFormat.R16, [], 2, 2, 0).IsReadable);
     }
 
+    /// <summary>Non-finite floating-point texels clamp to the 0-to-1 heightmap range instead of leaking NaN.</summary>
+    [Theory]
+    [InlineData(TextureFormat.R32Float)]
+    [InlineData(TextureFormat.R16Float)]
+    public void StampHeightmap_Decode_ReplacesNaNWithZero(TextureFormat format)
+    {
+        byte[] raw = format == TextureFormat.R32Float
+            ? [.. BitConverter.GetBytes(float.NaN), .. BitConverter.GetBytes(float.NegativeInfinity), .. BitConverter.GetBytes(float.PositiveInfinity), .. BitConverter.GetBytes(0.5f)]
+            : [.. BitConverter.GetBytes(Half.NaN), .. BitConverter.GetBytes(Half.NegativeInfinity), .. BitConverter.GetBytes(Half.PositiveInfinity), .. BitConverter.GetBytes((Half)0.5f)];
+        StampHeightmap heights = TerrainStampTextures.Decode(format, raw, 2, 2, 0);
+        Assert.Equal(0f, heights.Sample(0f, 0f), 4);
+        Assert.Equal(0f, heights.Sample(1f, 0f), 4);
+        Assert.Equal(1f, heights.Sample(0f, 1f), 4);
+        Assert.Equal(0.5f, heights.Sample(1f, 1f), 4);
+    }
+
     [Fact]
     public void HeightStamp_HierarchyOrder_ControlsEvaluationOrder()
     {
@@ -988,6 +1004,39 @@ public class TerrainStampTests : RuntimeTestBase
 
         // 50 m up, a little way into the fade
         Assert.InRange(terrain.GetSplat(41, 32, 2), 0.2f, 0.9f);
+    }
+
+    /// <summary>When many small layers round above 255, the overflow spreads across layers instead of zeroing the strongest one.</summary>
+    [Fact]
+    public void SplatStamp_OnManyLayers_DistributesNegativeRoundingResidual()
+    {
+        const int Layers = 32;
+        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        while (data.LayerCount < Layers)
+            data.AddLayer(new TerrainLayer());
+        float[][] weights = new float[Layers][];
+        for (int layer = 0; layer < Layers; layer++)
+        {
+            weights[layer] = new float[65 * 65];
+            Array.Fill(weights[layer], (layer == 0 ? 7f : 8f) / 255f);
+        }
+        data.SetLayerWeights(weights);
+
+        for (int layer = 1; layer <= 3; layer++)
+        {
+            TerrainSplatStamp stamp = AddSurface<TerrainSplatStamp>(terrain, Float3.Zero, 64f);
+            stamp.CoverWholeTerrain = true;
+            stamp.LayerIndex = layer;
+            stamp.Strength = 0.021f;
+        }
+        Update(scene);
+
+        int sum = 0;
+        for (int layer = 0; layer < Layers; layer++)
+            sum += (int)MathF.Round(terrain.GetSplat(32, 32, layer) * 255f);
+        Assert.Equal(255, sum);
+        for (int layer = 1; layer <= 3; layer++)
+            Assert.True(terrain.GetSplat(32, 32, layer) > 0f, $"layer {layer}");
     }
 
     [Fact]

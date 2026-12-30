@@ -547,7 +547,34 @@ internal sealed class TerrainStampStack : IDisposable
             if (mixed[layer] > mixed[strongest])
                 strongest = layer;
         }
-        weights[strongest] = (byte)Math.Clamp(weights[strongest] + left, 0, 255);
+        int adjusted = weights[strongest] + left;
+        if (left == 0)
+            return;
+        if (left > 0 ? adjusted <= 255 : adjusted >= 1)
+        {
+            weights[strongest] = (byte)adjusted;
+            return;
+        }
+        // Spread any remaining residual across other layers so rounding keeps the sum at 255 without zeroing a painted layer
+        int step = left > 0 ? 1 : -1;
+        for (int floor = left > 0 ? 0 : 1; left != 0 && floor >= 0; floor--)
+        {
+            bool moved = true;
+            while (left != 0 && moved)
+            {
+                moved = false;
+                for (int layer = 0; layer < weights.Length && left != 0; layer++)
+                {
+                    if (left > 0 ? weights[layer] >= 255 : weights[layer] <= floor)
+                        continue;
+                    weights[layer] = (byte)(weights[layer] + step);
+                    left -= step;
+                    moved = true;
+                }
+            }
+            if (left > 0)
+                break;
+        }
     }
 
     private static void Grow(ReadOnlySpan<DetailEval> stamps, int i, int j, in GroundSample sample, ReadOnlySpan<byte> weights, Span<byte> densities)

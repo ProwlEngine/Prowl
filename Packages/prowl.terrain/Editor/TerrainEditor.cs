@@ -84,19 +84,19 @@ public class TerrainEditor : CustomEditor
     private readonly List<TerrainStampBase> _stamps = [];
 
     // A database TerrainData goes in the dirty asset set, embedded data marks the terrain's scene.
-    private void MarkDataDirty()
+    private static void MarkDataDirty(TerrainComponent? terrain)
     {
-        if (_terrain.IsNotValid()) return;
-        if (_terrain.Data.IsValid() && _terrain.Data.IsFromDatabase) EditorUtility.SetDirty(_terrain.Data);
-        else EditorUtility.SetDirty(_terrain);
+        if (terrain.IsNotValid()) return;
+        if (terrain.Data.IsValid() && terrain.Data.IsFromDatabase) EditorUtility.SetDirty(terrain.Data);
+        else EditorUtility.SetDirty(terrain);
     }
 
     // Makes a change that builds the terrain's package again, as an undo step. A prompt can outlive what it asks about.
-    private void EditBuild(TerrainData data, string name, Action change)
+    private static void EditBuild(TerrainComponent terrain, TerrainData data, string name, Action change)
     {
-        if (_terrain.IsNotValid() || data.IsNotValid()) return;
-        TerrainStampCommands.EditBuild(_terrain, data, name, change);
-        MarkDataDirty();
+        if (terrain.IsNotValid() || data.IsNotValid()) return;
+        TerrainStampCommands.EditBuild(terrain, data, name, change);
+        MarkDataDirty(terrain);
     }
 
     public override void OnGUI(Paper paper, string id, object target)
@@ -157,10 +157,10 @@ public class TerrainEditor : CustomEditor
                 {
                     case TerrainTab.Height:   DrawSculpt(paper, $"{id}_ht", font); break;
                     case TerrainTab.Stamps:   DrawStamps(paper, $"{id}_sp", font, terrain); break;
-                    case TerrainTab.Paint:    DrawPaint(paper, $"{id}_pt", font, terrainData); break;
+                    case TerrainTab.Paint:    DrawPaint(paper, $"{id}_pt", font, terrain, terrainData); break;
                     case TerrainTab.Holes:    DrawHoles(paper, $"{id}_ho", font, terrainData); break;
-                    case TerrainTab.Details:  DrawDetails(paper, $"{id}_dt", font, terrainData); break;
-                    case TerrainTab.Trees:    DrawTrees(paper, $"{id}_tt", font, terrainData); break;
+                    case TerrainTab.Details:  DrawDetails(paper, $"{id}_dt", font, terrain, terrainData); break;
+                    case TerrainTab.Trees:    DrawTrees(paper, $"{id}_tt", font, terrain, terrainData); break;
                     case TerrainTab.Settings: DrawSettings(paper, $"{id}_st", font, terrain, terrainData); break;
                 }
             }
@@ -477,7 +477,7 @@ public class TerrainEditor : CustomEditor
         if (stamp.IsValid()) Selection.Select(stamp.GameObject);
     }
 
-    private void DrawPaint(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainData data)
+    private static void DrawPaint(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainComponent terrain, TerrainData data)
     {
         // Clamp the persisted paint layer to the current layer set.
         if (PaintLayer >= data.LayerCount) PaintLayer = data.LayerCount - 1;
@@ -486,12 +486,12 @@ public class TerrainEditor : CustomEditor
         DrawSectionActions(paper, $"{id}_lh", "Paint Layers", () =>
         {
             MiniButton(paper, $"{id}_add", EditorIcons.Plus_I, "Add a layer",
-                () => EditBuild(data, "Add Layer", () => data.AddLayer(new TerrainLayer())), danger: false, enabled: data.LayerCount < TerrainLayers.MaxLayers);
+                () => EditBuild(terrain, data, "Add Layer", () => data.AddLayer(new TerrainLayer())), danger: false, enabled: data.LayerCount < TerrainLayers.MaxLayers);
             MiniButton(paper, $"{id}_rem", EditorIcons.Trash_I, "Remove the selected layer", () =>
             {
-                if (_terrain.IsNotValid() || !TerrainStampCommands.RemoveLayer(_terrain, PaintLayer)) return;
+                if (terrain.IsNotValid() || !TerrainStampCommands.RemoveLayer(terrain, PaintLayer)) return;
                 PaintLayer = Math.Clamp(PaintLayer, 0, Math.Max(0, data.LayerCount - 1));
-                MarkDataDirty();
+                MarkDataDirty(terrain);
             }, danger: true, enabled: data.LayerCount > 1);
         });
 
@@ -504,20 +504,20 @@ public class TerrainEditor : CustomEditor
             TerrainLayer sl = data.Layers[PaintLayer];
             EditorGUI.SectionHeader(paper, $"{id}_slh", $"Layer {PaintLayer}");
             PropertyGridUtils.DrawField(paper, $"{id}_alb", "Albedo", typeof(Texture2D), sl.Albedo,
-                v => { sl.Albedo = v as Texture2D; MarkDataDirty(); }, 0);
+                v => { sl.Albedo = v as Texture2D; MarkDataDirty(terrain); }, 0);
             PropertyGridUtils.DrawField(paper, $"{id}_nrm", "Normal Map", typeof(Texture2D), sl.NormalMap,
-                v => { sl.NormalMap = v as Texture2D; MarkDataDirty(); }, 0);
+                v => { sl.NormalMap = v as Texture2D; MarkDataDirty(terrain); }, 0);
             EditorGUI.Row(paper, $"{id}_til", "Tiling", () =>
                 Origami.NumericField<float>(paper, $"{id}_til_v", sl.Tiling,
-                    v => { sl.Tiling = MathF.Max(0.01f, v); MarkDataDirty(); }).Min(0.01f).Show());
+                    v => { sl.Tiling = MathF.Max(0.01f, v); MarkDataDirty(terrain); }).Min(0.01f).Show());
             EditorGUI.Row(paper, $"{id}_rgh", "Roughness", () =>
-                Origami.Slider(paper, $"{id}_rgh_v", sl.Roughness, v => { sl.Roughness = v; MarkDataDirty(); }, 0f, 1f).Format("F2").Show());
+                Origami.Slider(paper, $"{id}_rgh_v", sl.Roughness, v => { sl.Roughness = v; MarkDataDirty(terrain); }, 0f, 1f).Format("F2").Show());
             EditorGUI.Row(paper, $"{id}_hb", "Height Blend", () =>
-                Origami.Slider(paper, $"{id}_hb_v", sl.HeightBlend, v => { sl.HeightBlend = v; MarkDataDirty(); }, 0f, 1f).Format("F2").Show());
+                Origami.Slider(paper, $"{id}_hb_v", sl.HeightBlend, v => { sl.HeightBlend = v; MarkDataDirty(terrain); }, 0f, 1f).Format("F2").Show());
             EditorGUI.Row(paper, $"{id}_mv", "Macro Variation", () =>
-                Origami.Slider(paper, $"{id}_mv_v", sl.MacroVariation, v => { sl.MacroVariation = v; MarkDataDirty(); }, 0f, 1f).Format("F2").Show());
+                Origami.Slider(paper, $"{id}_mv_v", sl.MacroVariation, v => { sl.MacroVariation = v; MarkDataDirty(terrain); }, 0f, 1f).Format("F2").Show());
             EditorGUI.SettingsToggle(paper, $"{id}_hex", "Hex Tiling", sl.HexTiling,
-                v => { sl.HexTiling = v; MarkDataDirty(); }, separator: false);
+                v => { sl.HexTiling = v; MarkDataDirty(terrain); }, separator: false);
         }
 
         DrawBrushBlock(paper, $"{id}_brush", font);
@@ -560,16 +560,16 @@ public class TerrainEditor : CustomEditor
         DrawBrushBlock(paper, $"{id}_brush", font);
     }
 
-    private void DrawDetails(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainData data)
+    private static void DrawDetails(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainComponent terrain, TerrainData data)
     {
         DrawSectionActions(paper, $"{id}_ph", "Detail Prototypes", () =>
         {
             MiniButton(paper, $"{id}_padd", EditorIcons.Plus_I, "Add a detail", AddDetail, danger: false, enabled: true);
             MiniButton(paper, $"{id}_prem", EditorIcons.Trash_I, "Remove the selected detail", () =>
             {
-                if (_terrain.IsNotValid() || !TerrainStampCommands.RemoveDetail(_terrain, ActiveDetailIndex)) return;
+                if (terrain.IsNotValid() || !TerrainStampCommands.RemoveDetail(terrain, ActiveDetailIndex)) return;
                 ActiveDetailIndex = Math.Clamp(ActiveDetailIndex, 0, Math.Max(0, data.DetailPrototypes.Count - 1));
-                MarkDetailsDirty();
+                MarkDataDirty(terrain);
             }, danger: true, enabled: data.DetailPrototypes.Count > 1);
         });
 
@@ -580,61 +580,61 @@ public class TerrainEditor : CustomEditor
             DetailPrototype dp = data.DetailPrototypes[ActiveDetailIndex];
             EditorGUI.SectionHeader(paper, $"{id}_sh", "Detail Settings");
 
-            EditorGUI.EnumRow(paper, $"{id}_mode", "Render Mode", dp.RenderMode, v => { dp.RenderMode = v; MarkDetailsDirty(); });
+            EditorGUI.EnumRow(paper, $"{id}_mode", "Render Mode", dp.RenderMode, v => { dp.RenderMode = v; MarkDataDirty(terrain); });
 
             if (dp.RenderMode == DetailRenderMode.Mesh)
             {
                 PropertyGridUtils.DrawField(paper, $"{id}_mesh", "Mesh", typeof(Mesh), dp.Mesh,
-                    v => { dp.Mesh = v as Mesh; MarkDetailsDirty(); }, 0);
-                DrawPrototypeMaterials(paper, $"{id}_mats", "Materials", dp.Mesh, dp.Materials);
+                    v => { dp.Mesh = v as Mesh; MarkDataDirty(terrain); }, 0);
+                DrawPrototypeMaterials(paper, $"{id}_mats", "Materials", terrain, dp.Mesh, dp.Materials);
             }
             else
             {
                 PropertyGridUtils.DrawField(paper, $"{id}_tex", "Texture", typeof(Texture2D), dp.Texture,
-                    v => { dp.Texture = v as Texture2D; MarkDetailsDirty(); }, 0);
+                    v => { dp.Texture = v as Texture2D; MarkDataDirty(terrain); }, 0);
             }
 
             EditorGUI.Row(paper, $"{id}_dens", "Density", () =>
-                Origami.Slider(paper, $"{id}_dens_v", dp.Density, v => { dp.Density = v; MarkDetailsDirty(); }, 0f, 50f).Format("F1").Show());
+                Origami.Slider(paper, $"{id}_dens_v", dp.Density, v => { dp.Density = v; MarkDataDirty(terrain); }, 0f, 50f).Format("F1").Show());
             if (dp.RenderMode == DetailRenderMode.Grass)
                 EditorGUI.Row(paper, $"{id}_range", "Range", () =>
-                    Origami.Slider(paper, $"{id}_range_v", dp.Range, v => { dp.Range = v; MarkDetailsDirty(); }, 5f, 400f).Format("F0").Show());
+                    Origami.Slider(paper, $"{id}_range_v", dp.Range, v => { dp.Range = v; MarkDataDirty(terrain); }, 5f, 400f).Format("F0").Show());
 
             EditorGUI.Row(paper, $"{id}_minw", "Min Width", () =>
-                Origami.Slider(paper, $"{id}_minw_v", dp.MinWidth, v => { dp.MinWidth = v; MarkDetailsDirty(); }, 0.1f, 5f).Format("F2").Show());
+                Origami.Slider(paper, $"{id}_minw_v", dp.MinWidth, v => { dp.MinWidth = v; MarkDataDirty(terrain); }, 0.1f, 5f).Format("F2").Show());
             EditorGUI.Row(paper, $"{id}_maxw", "Max Width", () =>
-                Origami.Slider(paper, $"{id}_maxw_v", dp.MaxWidth, v => { dp.MaxWidth = v; MarkDetailsDirty(); }, 0.1f, 5f).Format("F2").Show());
+                Origami.Slider(paper, $"{id}_maxw_v", dp.MaxWidth, v => { dp.MaxWidth = v; MarkDataDirty(terrain); }, 0.1f, 5f).Format("F2").Show());
             EditorGUI.Row(paper, $"{id}_minh", "Min Height", () =>
-                Origami.Slider(paper, $"{id}_minh_v", dp.MinHeight, v => { dp.MinHeight = v; MarkDetailsDirty(); }, 0.1f, 5f).Format("F2").Show());
+                Origami.Slider(paper, $"{id}_minh_v", dp.MinHeight, v => { dp.MinHeight = v; MarkDataDirty(terrain); }, 0.1f, 5f).Format("F2").Show());
             EditorGUI.Row(paper, $"{id}_maxh", "Max Height", () =>
-                Origami.Slider(paper, $"{id}_maxh_v", dp.MaxHeight, v => { dp.MaxHeight = v; MarkDetailsDirty(); }, 0.1f, 5f).Format("F2").Show());
+                Origami.Slider(paper, $"{id}_maxh_v", dp.MaxHeight, v => { dp.MaxHeight = v; MarkDataDirty(terrain); }, 0.1f, 5f).Format("F2").Show());
             EditorGUI.Row(paper, $"{id}_noise", "Noise Size", () =>
-                Origami.Slider(paper, $"{id}_noise_v", dp.NoiseSize, v => { dp.NoiseSize = v; MarkDetailsDirty(); }, 0.5f, 50f).Format("F1").Show());
+                Origami.Slider(paper, $"{id}_noise_v", dp.NoiseSize, v => { dp.NoiseSize = v; MarkDataDirty(terrain); }, 0.5f, 50f).Format("F1").Show());
             if (dp.RenderMode == DetailRenderMode.Grass)
             {
                 EditorGUI.Row(paper, $"{id}_stiff", "Stiffness", () =>
-                    Origami.Slider(paper, $"{id}_stiff_v", dp.Stiffness, v => { dp.Stiffness = v; MarkDetailsDirty(); }, 0f, 1f).Format("F2").Show());
+                    Origami.Slider(paper, $"{id}_stiff_v", dp.Stiffness, v => { dp.Stiffness = v; MarkDataDirty(terrain); }, 0f, 1f).Format("F2").Show());
                 EditorGUI.Row(paper, $"{id}_gt", "Ground Tint", () =>
-                    Origami.Slider(paper, $"{id}_gt_v", dp.GroundTint, v => { dp.GroundTint = v; MarkDetailsDirty(); }, 0f, 1f).Format("F2").Show());
+                    Origami.Slider(paper, $"{id}_gt_v", dp.GroundTint, v => { dp.GroundTint = v; MarkDataDirty(terrain); }, 0f, 1f).Format("F2").Show());
                 PropertyGridUtils.DrawField(paper, $"{id}_rc", "Root Color", typeof(Prowl.Vector.Color), dp.RootColor,
-                    v => { dp.RootColor = (Prowl.Vector.Color)v!; MarkDetailsDirty(); }, 0);
+                    v => { dp.RootColor = (Prowl.Vector.Color)v!; MarkDataDirty(terrain); }, 0);
                 PropertyGridUtils.DrawField(paper, $"{id}_tc", "Tip Color", typeof(Prowl.Vector.Color), dp.TipColor,
-                    v => { dp.TipColor = (Prowl.Vector.Color)v!; MarkDetailsDirty(); }, 0);
+                    v => { dp.TipColor = (Prowl.Vector.Color)v!; MarkDataDirty(terrain); }, 0);
             }
             else
             {
                 EditorGUI.SettingsToggle(paper, $"{id}_atn", "Align To Normal", dp.AlignToNormal,
-                    v => { dp.AlignToNormal = v; MarkDetailsDirty(); }, separator: false);
+                    v => { dp.AlignToNormal = v; MarkDataDirty(terrain); }, separator: false);
                 PropertyGridUtils.DrawField(paper, $"{id}_hc", "Healthy Color", typeof(Prowl.Vector.Color), dp.HealthyColor,
-                    v => { dp.HealthyColor = (Prowl.Vector.Color)v!; MarkDetailsDirty(); }, 0);
+                    v => { dp.HealthyColor = (Prowl.Vector.Color)v!; MarkDataDirty(terrain); }, 0);
                 PropertyGridUtils.DrawField(paper, $"{id}_dc", "Dry Color", typeof(Prowl.Vector.Color), dp.DryColor,
-                    v => { dp.DryColor = (Prowl.Vector.Color)v!; MarkDetailsDirty(); }, 0);
+                    v => { dp.DryColor = (Prowl.Vector.Color)v!; MarkDataDirty(terrain); }, 0);
             }
         }
 
         DrawBrushBlock(paper, $"{id}_brush", font);
 
-        void AddDetail() => EditBuild(data, "Add Detail", () => data.AddDetailPrototype(new DetailPrototype()));
+        void AddDetail() => EditBuild(terrain, data, "Add Detail", () => data.AddDetailPrototype(new DetailPrototype()));
     }
 
     /// <summary>Draws the terrain's detail prototypes as a grid to pick one from, with a tile that adds one where that is given.</summary>
@@ -649,12 +649,12 @@ public class TerrainEditor : CustomEditor
         Asset? AssetOf(int i) => data.DetailPrototypes[i] is { RenderMode: DetailRenderMode.Mesh } mesh ? mesh.Mesh : data.DetailPrototypes[i].Texture;
     }
 
-    private void DrawTrees(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainData data)
+    private static void DrawTrees(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainComponent terrain, TerrainData data)
     {
         DrawSectionActions(paper, $"{id}_ph", "Tree Prototypes", () =>
         {
             MiniButton(paper, $"{id}_padd", EditorIcons.Plus_I, "Add a tree",
-                () => { data.TreePrototypes.Add(new TreePrototype()); MarkDataDirty(); }, danger: false, enabled: true);
+                () => { data.TreePrototypes.Add(new TreePrototype()); MarkDataDirty(terrain); }, danger: false, enabled: true);
             MiniButton(paper, $"{id}_prem", EditorIcons.Trash_I, "Remove the selected tree", () =>
             {
                 if (ActiveTreePrototype >= 0 && ActiveTreePrototype < data.TreePrototypes.Count)
@@ -665,13 +665,13 @@ public class TerrainEditor : CustomEditor
                     var postProtos = new List<TreePrototype>(data.TreePrototypes);
                     TerrainSnapshot after = data.Capture();
 
-                    if (_terrain.IsValid())
-                        TerrainDataUndo.Register("Remove Tree Prototype", _terrain, data,
+                    if (terrain.IsValid())
+                        TerrainDataUndo.Register("Remove Tree Prototype", terrain, data,
                             d => { d.TreePrototypes.Clear(); d.TreePrototypes.AddRange(preProtos); d.Restore(before); },
                             d => { d.TreePrototypes.Clear(); d.TreePrototypes.AddRange(postProtos); d.Restore(after); });
 
                     ActiveTreePrototype = Math.Clamp(ActiveTreePrototype, 0, Math.Max(0, data.TreePrototypes.Count - 1));
-                    MarkDataDirty();
+                    MarkDataDirty(terrain);
                 }
             }, danger: true, enabled: data.TreePrototypes.Count > 0);
         });
@@ -684,7 +684,7 @@ public class TerrainEditor : CustomEditor
                 return mesh.IsValid() ? mesh.Name : "Empty";
             },
             _ => EditorIcons.Leaf_I,
-            () => { data.TreePrototypes.Add(new TreePrototype()); MarkDataDirty(); },
+            () => { data.TreePrototypes.Add(new TreePrototype()); MarkDataDirty(terrain); },
             i => data.TreePrototypes[i].Mesh.IsValid() ? data.TreePrototypes[i].Mesh.AssetID : Guid.Empty);
 
         if (data.TreePrototypes.Count > 0 && ActiveTreePrototype >= 0 && ActiveTreePrototype < data.TreePrototypes.Count)
@@ -692,8 +692,8 @@ public class TerrainEditor : CustomEditor
             TreePrototype proto = data.TreePrototypes[ActiveTreePrototype];
             EditorGUI.SectionHeader(paper, $"{id}_pth", "Prototype");
             PropertyGridUtils.DrawField(paper, $"{id}_mesh", "Mesh", typeof(Mesh), proto.Mesh,
-                v => { proto.Mesh = v as Mesh; MarkDataDirty(); }, 0);
-            DrawPrototypeMaterials(paper, $"{id}_mats", "Materials", proto.Mesh, proto.Materials);
+                v => { proto.Mesh = v as Mesh; MarkDataDirty(terrain); }, 0);
+            DrawPrototypeMaterials(paper, $"{id}_mats", "Materials", terrain, proto.Mesh, proto.Materials);
         }
 
         EditorGUI.SectionHeader(paper, $"{id}_pbh", "Placement Brush");
@@ -716,13 +716,13 @@ public class TerrainEditor : CustomEditor
             Origami.NumericField<float>(paper, $"{id}_size_v", data.Size, v =>
             {
                 float size = MathF.Max(1f, v);
-                if (size != data.Size) EditBuild(data, "Terrain Size", () => data.Size = size);
+                if (size != data.Size) EditBuild(terrain, data, "Terrain Size", () => data.Size = size);
             }).Min(1f).Show());
         EditorGUI.Row(paper, $"{id}_height", "Terrain Height", () =>
             Origami.NumericField<float>(paper, $"{id}_height_v", data.Height, v =>
             {
                 float height = MathF.Max(0.1f, v);
-                if (height != data.Height) EditBuild(data, "Terrain Height", () => data.Height = height);
+                if (height != data.Height) EditBuild(terrain, data, "Terrain Height", () => data.Height = height);
             }).Min(0.1f).Show());
 
         EditorGUI.Row(paper, $"{id}_hmres", "Heightmap", () =>
@@ -731,7 +731,7 @@ public class TerrainEditor : CustomEditor
                 if (newRes != data.HeightmapResolution)
                     Origami.Confirm("Resample Terrain?",
                         $"Changing the heightmap to {newRes} samples resamples the heights, paint, holes and details. Undo puts them back.",
-                        () => EditBuild(data, "Resample Terrain", () => data.ResizeHeightmap(newRes)));
+                        () => EditBuild(terrain, data, "Resample Terrain", () => data.ResizeHeightmap(newRes)));
             }, s_heightmapResolutions, static v => v.ToString(CultureInfo.CurrentCulture)).Show());
 
         EditorGUI.SectionHeader(paper, $"{id}_lh", "Level of Detail");
@@ -913,7 +913,7 @@ public class TerrainEditor : CustomEditor
     /// list to match the mesh's <see cref="Mesh.SubMeshCount"/> when a mesh is assigned, so users see one
     /// slot per submesh; falls back to a single "Material" field when no mesh is assigned yet.
     /// </summary>
-    private void DrawPrototypeMaterials(Paper paper, string id, string label, Mesh? mesh, List<Material?> materials)
+    private static void DrawPrototypeMaterials(Paper paper, string id, string label, TerrainComponent terrain, Mesh? mesh, List<Material?> materials)
     {
         OrigamiMetrics m = Origami.Current.Metrics;
         // Left accent strip (design .tr-matlist) wrapping the per-submesh fields.
@@ -934,7 +934,7 @@ public class TerrainEditor : CustomEditor
                         {
                             var val = v as Material;
                             if (materials.Count == 0) materials.Add(val); else materials[0] = val;
-                            MarkDataDirty(); MarkDetailsDirty();
+                            MarkDataDirty(terrain);
                         }, 0);
                     return;
                 }
@@ -951,7 +951,7 @@ public class TerrainEditor : CustomEditor
                         {
                             while (materials.Count <= capturedIndex) materials.Add(null);
                             materials[capturedIndex] = v as Material;
-                            MarkDataDirty(); MarkDetailsDirty();
+                            MarkDataDirty(terrain);
                         }, 0);
                 }
             }
@@ -1040,9 +1040,7 @@ public class TerrainEditor : CustomEditor
     public static int RemoveTrees(TerrainData data, Float2 uv) => data.RemoveTrees(uv, TreeBrushSize / data.Size);
 
     /// <summary>Mark the terrain data as dirty (called from TerrainSceneEditor after brush strokes).</summary>
-    public void MarkDirty() => MarkDataDirty();
-
-    private void MarkDetailsDirty() => MarkDataDirty();
+    public void MarkDirty() => MarkDataDirty(_terrain);
 
     // Static accessor for the scene editor to find the active TerrainEditor instance
     internal static TerrainEditor? ActiveInstance { get; set; }

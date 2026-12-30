@@ -42,12 +42,11 @@ public class TerrainStampSceneEditor : SceneTool
     // Looked at every frame, and asking for the components of one type or walking them all as an enumerable allocates
     private static bool HoldsOnlyPlaceless(GameObject go)
     {
-        if (go.Children.Count > 0)
+        if (go.Children.Count > 0 || go.GetComponents() is not IReadOnlyList<Component> components || components.Count == 0)
             return false;
-        if (go.GetComponents() is IReadOnlyList<Component> components)
-            for (int i = 0; i < components.Count; i++)
-                if (components[i] is not TerrainStampBase stamp || !TerrainStampCommands.IsPlaceless(stamp))
-                    return false;
+        for (int i = 0; i < components.Count; i++)
+            if (components[i] is not TerrainStampBase stamp || !TerrainStampCommands.IsPlaceless(stamp))
+                return false;
         return true;
     }
 

@@ -74,7 +74,10 @@ internal static class TerrainStampTextures
         float[] values = new float[texels];
         int stride = raw.Length / texels;
         for (int i = 0; i < texels; i++)
-            values[i] = Math.Clamp(read(raw, i * stride), 0f, 1f);
+        {
+            float sample = read(raw, i * stride);
+            values[i] = sample > 0f ? MathF.Min(sample, 1f) : 0f;
+        }
         return new StampHeightmap(width, height, values, contentVersion);
     }
 

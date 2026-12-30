@@ -758,6 +758,44 @@ public class TerrainStampCommandsTests : EditorTestHarness
         });
     }
 
+    /// <summary>With two terrain inspectors sharing one cached editor, a deferred button click modifies the terrain it was drawn for.</summary>
+    [Fact]
+    public void TerrainEditor_TwoTerrains_DeferredRemoveTargetsDrawnTerrain() => WithTab(TerrainTab.Paint, () =>
+    {
+        using IDisposable font = UseFont(), grid = UsePropertyGrid(), theme = EditorTheme.PushOrigami();
+        GameObject otherGo = new("Other Terrain");
+        TerrainComponent other = otherGo.AddComponent<TerrainComponent>();
+        TerrainData otherData = new();
+        otherData.ResizeHeightmap(65);
+        other.Data = otherData;
+        Scene.Main.Add(otherGo);
+
+        TerrainEditor editor = new();
+        Paper paperA = new(new NullRenderer(), 500, 2000, new FontAtlasSettings());
+        Paper paperB = new(new NullRenderer(), 500, 2000, new FontAtlasSettings());
+        paperA.BeginFrame(0.1f);
+        Origami.BeginFrame(paperA, 0.1f);
+        editor.OnGUI(paperA, "a", _terrain);
+        Origami.EndFrame(paperA);
+        paperA.EndFrame();
+
+        // Drawing B overwrites any shared editor field before A's click fires
+        paperB.BeginFrame(0.1f);
+        Origami.BeginFrame(paperB, 0.1f);
+        editor.OnGUI(paperB, "b", other);
+        Origami.EndFrame(paperB);
+        paperB.EndFrame();
+
+        // The second action button in DrawPaint's header is "Remove the selected layer" (after "Add a layer")
+        ElementHandle remove = Enumerable.Range(0, paperA.ElementCount).Select(i => new ElementHandle(paperA, i))
+            .Where(element => element.Data.OnClick != null && element.Data.LayoutRect.Size is { X: 20f, Y: 20f })
+            .ElementAt(1);
+        remove.Data.OnClick?.Invoke(new Prowl.PaperUI.Events.ClickEvent(remove, remove.Data.LayoutRect, remove.Data.LayoutRect.Center, PaperMouseBtn.Left));
+
+        Assert.Equal(3, _data.LayerCount);
+        Assert.Equal(4, otherData.LayerCount);
+    });
+
     private static void Draw(Paper paper, CustomEditor editor, object target)
     {
         for (int frame = 0; frame < 2; frame++)
@@ -1635,6 +1673,22 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.False(TerrainStampCommands.CanDropWhole(TerrainStampCommands.Add(_terrain, TerrainStampPreset.SlopeCliff, Float3.Zero)));
         Assert.False(TerrainStampCommands.CanDropWhole(AddPath(TerrainStampPreset.Road)));
         Assert.False(TerrainStampCommands.CanDropWhole(_terrain.GameObject.AddComponent<TerrainHeightStamp>()));
+    }
+
+    /// <summary>An empty childless object selected with a whole-terrain rule still keeps its move gizmo.</summary>
+    [Fact]
+    public void SuppressTransformGizmo_FalseWhenEmptyObjectIsSelectedWithPlacelessRule()
+    {
+        TerrainStampBase rule = TerrainStampCommands.Add(_terrain, TerrainStampPreset.SlopeCliff, Float3.Zero);
+        GameObject empty = new("Empty");
+        Scene.Main.Add(empty);
+        TerrainStampSceneEditor tool = new();
+        Selection.Select(rule.GameObject);
+        Assert.True(tool.SuppressTransformGizmo);
+
+        Selection.ReplaceSelection([rule.GameObject, empty]);
+        Assert.False(tool.SuppressTransformGizmo);
+        Selection.Clear();
     }
 
     [Fact]
