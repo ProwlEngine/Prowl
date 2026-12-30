@@ -41,6 +41,12 @@ public static class Program
     /// <summary>Where to write the reason if the startup project can't be opened, set by the --startup-error-file arg, which the prowl CLI passes.</summary>
     public static string? StartupErrorFile { get; private set; }
 
+    /// <summary>The project at <see cref="StartupProjectPath"/>, which may have failed to open. Null if no path was given.</summary>
+    internal static StartupProject? StartupProject { get; private set; }
+
+    /// <summary>Whether the editor closes if the startup project can't be used, as nobody may be there to use the launcher.</summary>
+    internal static bool ExitsOnStartupError => BuildMode || PlayMode || StartedFromCli;
+
     private static bool s_xr;
     private static bool s_migrate;
     private static bool s_noBackup;
@@ -92,7 +98,7 @@ public static class Program
         (["--startup-error-file"], (args) => StartupErrorFile = args[0], 1, ""),
 
         (["--migrate"], (args) => s_migrate = true, 0,
-            "Migrates the project passed to --project or --play without asking, if it was saved with an older version of Prowl. " +
+            "Migrates the project passed to --project, --play or --buildmode without asking, if it was saved with an older version of Prowl. " +
             "Keeps the originals of the files that change in the Backups folder"),
 
         (["--no-backup"], (args) => s_noBackup = true, 0,
@@ -159,11 +165,20 @@ public static class Program
 
         Runtime.EngineModules.Register(typeof(Program).Assembly);
 
+        // Before anything uses the project, and before the graphics device opens, which --xr needs the project for
+        LogHistory.EnsureSubscribed();
+        if (StartupProjectPath != null) StartupProject = StartupProject.Open(StartupProjectPath, Migrate);
+        if (StartupProject is { Project: null } && ExitsOnStartupError)
+        {
+            StartupProject.ExitWithError();
+            return;
+        }
+
         if (BuildMode)
         {
             EditorRegistries.Initialize();
 
-            var project = Project.Open(StartupProjectPath);
+            Project project = StartupProject!.Project!;
             project.SetActive();
 
             // A fresh clone may have only the package manifest: fetch the packages before anything compiles.
@@ -213,16 +228,16 @@ public static class Program
     // Packages configure the graphics device only if they load before it opens.
     private static void LoadEarly()
     {
-        if (StartupProjectPath == null)
+        if (StartupProject == null)
         {
             Runtime.Debug.LogWarning("--xr needs the project's path too: --xr --project <path>.");
             return;
         }
 
+        if (StartupProject.Project is not { } project) return;
+
         try
         {
-            var project = Project.Open(StartupProjectPath);
-            if (project.NeedsMigration || project.IsFromNewerEngine) return;
             Runtime.Application.IsEditor = true;
             ScriptAssemblyManager.LoadAssemblies(project);
             LoadedEarly = true;

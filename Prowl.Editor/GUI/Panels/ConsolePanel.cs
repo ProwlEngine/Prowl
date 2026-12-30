@@ -138,6 +138,10 @@ public partial class ConsolePanel : DockPanel
     {
         if (s_subscribed) return;
         s_subscribed = true;
+
+        // What was logged before the editor's UI started, such as warnings from migrating the project
+        foreach (LogHistory.Entry entry in LogHistory.Since(0, _ => true, int.MaxValue))
+            s_pending.Enqueue((entry.Message, entry.Stack, entry.Severity, entry.TimeUtc.ToLocalTime()));
         Debug.OnLog += OnLogMessage;
 
         // Anthology libraries don't have access to Debug.Log, so they use Console.WriteLine or Console.Error.WriteLine.

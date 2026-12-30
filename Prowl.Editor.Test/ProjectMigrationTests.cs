@@ -3,7 +3,9 @@
 
 using System.Text.Json.Nodes;
 
+using Prowl.Cli;
 using Prowl.Echo;
+using Prowl.Editor.Core;
 using Prowl.Editor.Migration;
 using Prowl.Editor.Migration.Releases;
 using Prowl.Editor.Projects;
@@ -583,6 +585,48 @@ public class ProjectMigrationTests : IDisposable
 
         Assert.Equal(3f * Release_1_0.LegacyLight, Item(first)[0]["intensity"].FloatValue);
         Assert.Equal(3f * Release_1_0.LegacyLight, Item(second)[0]["intensity"].FloatValue);
+    }
+
+    [Fact]
+    public void StartupProject_IsOnlyMigratedWhenAsked()
+    {
+        WriteLightScenes();
+        Project.Open(_root); // Creates the project's folders
+        Dictionary<string, byte[]> before = ReadProjectFiles();
+
+        StartupProject refused = StartupProject.Open(_root, migrate: null);
+        Assert.Equal(StartupProjectState.NeedsMigration, refused.State);
+        Assert.Equal(CliProtocol.NeedsMigrationExitCode, refused.ExitCode);
+        Assert.Null(refused.Project);
+        Assert.Contains("--migrate", refused.Error);
+        Assert.Equal(before, ReadProjectFiles());
+
+        StartupProject migrated = StartupProject.Open(_root, MigrationBackupMethod.Minimal);
+        Assert.Equal(StartupProjectState.Ready, migrated.State);
+        Assert.False(migrated.Project!.NeedsMigration);
+        Assert.Single(Directory.GetDirectories(migrated.Project.BackupsPath));
+    }
+
+    [Fact]
+    public void StartupProjectThatCannotBeUsed_SaysWhy()
+    {
+        (_, string second) = WriteLightScenes();
+        File.WriteAllText(second, "{ \"Items\": [ {"); // Cut off partway
+        StartupProject broken = StartupProject.Open(_root, MigrationBackupMethod.None);
+        WriteProwlFile("99.0");
+        StartupProject newer = StartupProject.Open(_root, MigrationBackupMethod.None);
+        StartupProject missing = StartupProject.Open(Path.Combine(_root, "Nowhere"), MigrationBackupMethod.None);
+
+        Assert.Equal(
+            [StartupProjectState.MigrationFailed, StartupProjectState.FromNewerVersion, StartupProjectState.CannotOpen],
+            [broken.State, newer.State, missing.State]);
+        Assert.Contains("B.scene", broken.Error);
+        Assert.All([broken, newer, missing], startup =>
+        {
+            Assert.Null(startup.Project);
+            Assert.Equal(1, startup.ExitCode);
+            Assert.NotEmpty(startup.Error);
+        });
     }
 
     [Fact]

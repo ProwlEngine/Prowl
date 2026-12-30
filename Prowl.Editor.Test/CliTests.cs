@@ -379,6 +379,22 @@ public class CliTests : EditorTestHarness
         Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindEditor(null, repoChild));
     }
 
+    [Theory]
+    [InlineData("command tree", new string[0])]
+    [InlineData("--migrate command tree", new[] { "--migrate" })]
+    [InlineData("command tree --migrate --no-backup", new[] { "--migrate", "--no-backup" })]
+    public void TheEditorIsOnlyToldToMigrateWhenAsked(string commandLine, string[] expected)
+    {
+        Prowl.Cli.Program.CliOptions options = Prowl.Cli.Program.ParseOptions(commandLine.Split(' '));
+        Assert.Equal(["command", "tree"], options.Rest);
+        Assert.Equal(["--project", "root", "--started-from-cli", "--startup-error-file", "error.txt", .. expected],
+            Prowl.Cli.Program.EditorArguments("root", "error.txt", options));
+    }
+
+    [Fact]
+    public void NoBackupNeedsMigrate()
+        => Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.ParseOptions(["--no-backup", "command", "tree"]));
+
     [Fact]
     public void FindProjectRootNeedsProwlFileWhenSearching()
     {

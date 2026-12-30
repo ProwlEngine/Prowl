@@ -29,7 +29,7 @@ Prowl is an open-source, **[MIT-licensed](https://github.com/ProwlEngine/Prowl/b
 
 It aims to provide a seamless transition for developers familiar with _Unity_ by maintaining a similar API while also following KISS and staying as small and customizable as possible.
 
-Prowl is currently in **1.0 Preview 5**, which brings a new Vulkan renderer, animation, navigation, VR and a rewritten asset system. Projects from earlier 1.0 previews are backed up and migrated automatically when opened (However this migration isnt gauranteed during Preview Releases always backup!). Until the final 1.0 release, further breaking changes are expected.
+Prowl is currently in **1.0 Preview 5**, which brings a new Vulkan renderer, animation, navigation, VR and a rewritten asset system. Projects from earlier 1.0 previews can be migrated when you open them, which by default keeps the originals of the files that change. Migration isn't guaranteed to work during the previews, so always make your own backup first. Until the final 1.0 release, further breaking changes are expected.
 
 ### [<p align="center">Join our Discord server! 🎉</p>](https://discord.gg/BqnJ9Rn4sn)
 

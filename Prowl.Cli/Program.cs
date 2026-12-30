@@ -86,50 +86,14 @@ public static class Program
 
     private static async Task<int> RunAsync(string[] args)
     {
-        string? projectPath = null;
-        bool json = false;
-        bool noLaunch = false;
-        bool migrate = false;
-        bool noBackup = false;
-        int timeout = 120;
-        var rest = new List<string>();
-
-        for (int i = 0; i < args.Length; i++)
-        {
-            string arg = args[i];
-            if (arg == "--")
-            {
-                rest.AddRange(args[i..]);
-                break;
-            }
-
-            string name = arg, value = "";
-            int equals = arg.IndexOf('=');
-            bool inline = arg.StartsWith("--", StringComparison.Ordinal) && equals > 0;
-            if (inline) (name, value) = (arg[..equals], arg[(equals + 1)..]);
-
-            switch (name)
-            {
-                case "--project": projectPath = inline ? value : Next(args, ref i, name); break;
-                case "--json": json = true; break;
-                case "--no-launch": noLaunch = true; break;
-                case "--migrate": migrate = true; break;
-                case "--no-backup": noBackup = true; break;
-                case "--timeout":
-                    if (!int.TryParse(inline ? value : Next(args, ref i, name), out timeout) || timeout < 1 || timeout > CliRunRequest.MaxTimeoutSeconds)
-                        throw new CliUsageException($"--timeout expects a whole number of seconds from 1 to {CliRunRequest.MaxTimeoutSeconds}.");
-                    break;
-                default: rest.Add(arg); break;
-            }
-        }
+        CliOptions options = ParseOptions(args);
+        (string? projectPath, bool json, _, _, _, int timeout, List<string> rest) = options;
 
         if (rest.Count == 0 || rest[0] is "help" or "--help" or "-h")
         {
             Console.WriteLine(Help);
             return ExitOk;
         }
-
-        if (noBackup && !migrate) throw new CliUsageException("--no-backup needs --migrate.");
 
         string verb = rest[0];
         var verbArgs = rest.Skip(1).ToList();
@@ -169,7 +133,7 @@ public static class Program
 
         // Starting a whole editor just to report its status, or to close it, would be odd, so those never launch one.
         bool quit = request?.Command.Equals("quit", StringComparison.OrdinalIgnoreCase) == true;
-        bool launch = !noLaunch && !quit && request?.Command.Equals("status", StringComparison.OrdinalIgnoreCase) != true;
+        bool launch = !options.NoLaunch && !quit && request?.Command.Equals("status", StringComparison.OrdinalIgnoreCase) != true;
 
         CliLockFile lockFile;
         if (quit)
@@ -186,7 +150,7 @@ public static class Program
         else
         {
             lockFile = launch
-                ? TryFindEditor(projectPath, null, out _) ?? await LaunchEditorAsync(projectPath, migrate, noBackup)
+                ? TryFindEditor(projectPath, null, out _) ?? await LaunchEditorAsync(options)
                 : FindEditor(projectPath, null);
         }
 
@@ -216,6 +180,62 @@ public static class Program
             }
         }
         return ExitOk;
+    }
+
+    /// <summary>What the options before and after the verb ask for, with the verb and its own arguments in Rest.</summary>
+    internal sealed record CliOptions(string? ProjectPath, bool Json, bool NoLaunch, bool Migrate, bool NoBackup, int Timeout, List<string> Rest);
+
+    internal static CliOptions ParseOptions(string[] args)
+    {
+        string? projectPath = null;
+        bool json = false;
+        bool noLaunch = false;
+        bool migrate = false;
+        bool noBackup = false;
+        int timeout = 120;
+        var rest = new List<string>();
+
+        for (int i = 0; i < args.Length; i++)
+        {
+            string arg = args[i];
+            if (arg == "--")
+            {
+                rest.AddRange(args[i..]);
+                break;
+            }
+
+            string name = arg, value = "";
+            int equals = arg.IndexOf('=');
+            bool inline = arg.StartsWith("--", StringComparison.Ordinal) && equals > 0;
+            if (inline) (name, value) = (arg[..equals], arg[(equals + 1)..]);
+
+            switch (name)
+            {
+                case "--project": projectPath = inline ? value : Next(args, ref i, name); break;
+                case "--json": json = true; break;
+                case "--no-launch": noLaunch = true; break;
+                case "--migrate": migrate = true; break;
+                case "--no-backup": noBackup = true; break;
+                case "--timeout":
+                    if (!int.TryParse(inline ? value : Next(args, ref i, name), out timeout) || timeout < 1 || timeout > CliRunRequest.MaxTimeoutSeconds)
+                        throw new CliUsageException($"--timeout expects a whole number of seconds from 1 to {CliRunRequest.MaxTimeoutSeconds}.");
+                    break;
+                default: rest.Add(arg); break;
+            }
+        }
+
+        if (noBackup && !migrate) throw new CliUsageException("--no-backup needs --migrate.");
+        return new CliOptions(projectPath, json, noLaunch, migrate, noBackup, timeout, rest);
+    }
+
+    /// <summary>The arguments that start the editor on a project.</summary>
+    internal static List<string> EditorArguments(string root, string errorFile, CliOptions options)
+    {
+        // --started-from-cli is so agents know to close the editor when done
+        List<string> arguments = ["--project", root, "--started-from-cli", "--startup-error-file", errorFile];
+        if (options.Migrate) arguments.Add("--migrate");
+        if (options.NoBackup) arguments.Add("--no-backup");
+        return arguments;
     }
 
     private static string Next(string[] args, ref int i, string option)
@@ -274,9 +294,9 @@ public static class Program
     }
 
     /// <summary>Starts the editor on the project and waits until it is ready to take commands.</summary>
-    private static async Task<CliLockFile> LaunchEditorAsync(string? projectPath, bool migrate, bool noBackup)
+    private static async Task<CliLockFile> LaunchEditorAsync(CliOptions options)
     {
-        string root = FindProjectRoot(projectPath, null);
+        string root = FindProjectRoot(options.ProjectPath, null);
         string editor = FindEditorExecutable(Environment.GetEnvironmentVariable(EditorPathVariable), AppContext.BaseDirectory);
 
         Console.Error.WriteLine($"Starting the Prowl editor for {root}...");
@@ -286,15 +306,9 @@ public static class Program
             UseShellExecute = true,
             WorkingDirectory = Path.GetDirectoryName(editor)!,
         };
-        startInfo.ArgumentList.Add("--project");
-        startInfo.ArgumentList.Add(root);
-        startInfo.ArgumentList.Add("--started-from-cli");   // So agents know to close the editor when done.
         // The editor is detached, so its output can't be read. Each launch has its own file, as several may run at once.
         string errorFile = Path.Combine(Path.GetTempPath(), $"prowl-startup-error-{Guid.NewGuid():N}.txt");
-        startInfo.ArgumentList.Add("--startup-error-file");
-        startInfo.ArgumentList.Add(errorFile);
-        if (migrate) startInfo.ArgumentList.Add("--migrate");
-        if (noBackup) startInfo.ArgumentList.Add("--no-backup");
+        foreach (string argument in EditorArguments(root, errorFile, options)) startInfo.ArgumentList.Add(argument);
 
         Process? process;
         try { process = Process.Start(startInfo); }
