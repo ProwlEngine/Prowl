@@ -153,6 +153,21 @@ public class LocTests
         Assert.Equal("5 objets", Loc.GetPlural("item.collected", count: 5));
     }
 
+    [Theory]
+    [InlineData(1, "1 item")]
+    [InlineData(2, "2 items")] // "few" in Russian
+    [InlineData(5, "5 items")] // "many" in Russian
+    [InlineData(21, "21 items")] // "one" in Russian
+    public void GetPlural_MissingKey_UsesThePluralFormOfTheFallbackLocale(int count, string expected)
+    {
+        ConfigureEnglish();
+        using (Loc.BeginScope("ru")) // Has no translations
+        {
+            Assert.Equal(expected, Loc.GetPlural("item.collected", count));
+            Assert.Equal(expected, Loc.GetPlural("item.collected", count, new { unused = 0 }));
+        }
+    }
+
     [Fact]
     public void GetGender_Male()
     {

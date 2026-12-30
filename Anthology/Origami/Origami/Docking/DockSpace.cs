@@ -19,6 +19,9 @@ public class DockSpace
     public DockNode Root { get; set; }
     public List<FloatingWindow> FloatingWindows { get; } = [];
 
+    /// <summary>The tooltip of a floating window's close button.</summary>
+    public string CloseTooltip { get; set; } = "Close";
+
     // --- Drag state (one unified mode: dragging a tab) ---
     private bool _isDragging;
     private DockPanel? _draggedPanel;
@@ -47,6 +50,8 @@ public class DockSpace
     private readonly Dictionary<DockNode, (Rect Bar, float[] Edges)> _tabBars = [];
     // Which floating window a leaf belongs to (null = it's in the root tree). For z-ordered hit testing.
     private readonly Dictionary<DockNode, FloatingWindow?> _leafOwner = [];
+    // Frame snapshot of FloatingWindows so mutations during panel OnGUI or callbacks don't skip or double-draw windows.
+    private readonly List<FloatingWindow> _drawnWindows = [];
 
     // --- Drop preview animation ---
     private Rect _previewRect;
@@ -81,22 +86,67 @@ public class DockSpace
         return RemoveFrom(node.ChildA, panel) || RemoveFrom(node.ChildB, panel);
     }
 
-    /// <summary>Find the screen rect of the leaf that hosts a panel of the given type (searches tabs,
-    /// so the panel need not be the active tab). Returns false if no such panel is currently docked.
-    /// Rects come from the last <see cref="Draw"/>, so call after the dock space has been drawn.</summary>
-    public bool TryGetPanelRect(Type panelType, out Rect rect)
+    // Asks each panel in turn and closes them only once all have agreed, so cancelling one keeps the whole window.
+    private void RequestClose(List<DockPanel> panels, int next = 0)
     {
+        for (int i = next; i < panels.Count; i++)
+        {
+            int following = i + 1;
+            if (!panels[i].OnCloseRequested(() => RequestClose(panels, following))) return;
+        }
+        foreach (DockPanel panel in panels)
+            Close(panel);
+    }
+
+    private static void CollectPanels(DockNode? node, List<DockPanel> panels)
+    {
+        if (node == null) return;
+        if (node.Tabs != null) panels.AddRange(node.Tabs);
+        CollectPanels(node.ChildA, panels);
+        CollectPanels(node.ChildB, panels);
+    }
+
+    /// <summary>Find the screen rect of the leaf that hosts a panel of the given type across drawn docked and floating
+    /// leaves (prefers an active tab when multiple leaves match, and falls back to any tab). Valid after the relevant
+    /// tree has been drawn for the frame. Returns false if no drawn leaf has one.</summary>
+    public bool TryGetPanelRect(Type panelType, out Rect rect)
+        => FindPanelRect(null, panelType, out rect);
+
+    /// <summary>Find the screen rect of the leaf inside <paramref name="window"/> that hosts a panel of the given type
+    /// (prefers an active tab when multiple leaves match, and falls back to any tab). Returns false if
+    /// <paramref name="window"/> has not been drawn with such a panel.</summary>
+    public bool TryGetPanelRect(FloatingWindow window, Type panelType, out Rect rect)
+        => FindPanelRect(window, panelType, out rect);
+
+    // Null window = every drawn leaf.
+    private bool FindPanelRect(FloatingWindow? window, Type panelType, out Rect rect)
+    {
+        Rect inactive = default;
+        bool foundInactive = false;
         foreach ((DockNode? node, Rect r) in _leafRects)
         {
+            if (window != null && _leafOwner.GetValueOrDefault(node) != window) continue;
             if (node.Tabs == null) continue;
-            foreach (DockPanel p in node.Tabs)
-                if (panelType.IsInstanceOfType(p)) { rect = r; return true; }
+            for (int i = 0; i < node.Tabs.Count; i++)
+            {
+                if (!panelType.IsInstanceOfType(node.Tabs[i])) continue;
+                if (i == node.ActiveTabIndex) { rect = r; return true; }
+                if (!foundInactive) { inactive = r; foundInactive = true; }
+            }
         }
-        rect = default;
-        return false;
+        rect = inactive;
+        return foundInactive;
     }
 
     public void Draw(Paper paper, float x, float y, float w, float h)
+        => Draw(paper, x, y, w, h, null, null);
+
+    /// <summary>
+    /// Draws the dock space, calling <paramref name="afterDocked"/> after the docked layout and
+    /// <paramref name="afterFloatingWindow"/> after each floating window, back to front.
+    /// </summary>
+    public void Draw(Paper paper, float x, float y, float w, float h,
+                     Action<Paper>? afterDocked, Action<Paper, FloatingWindow>? afterFloatingWindow)
     {
         OrigamiTheme theme = Origami.Current;
         OrigamiMetrics m = theme.Metrics;
@@ -125,6 +175,7 @@ public class DockSpace
         _leafRects.Clear();
         _tabBars.Clear();
         _leafOwner.Clear();
+        _drawnWindows.Clear();
         _hoveredLeaf = null;
         _hoveredZone = DockZone.None;
         _rootHoveredZone = DockZone.None;
@@ -132,11 +183,18 @@ public class DockSpace
         // 1. Root dock space
         DrawNodeTree(paper, Root, null, x, y, w, h, null, theme, m, icons, font);
 
+        afterDocked?.Invoke(paper);
+
         // 2. Floating windows (z-ordered)
-        for (int i = 0; i < FloatingWindows.Count; i++)
+        _drawnWindows.AddRange(FloatingWindows);
+        for (int i = 0; i < _drawnWindows.Count; i++)
         {
-            KeepHeaderReachable(FloatingWindows[i], m);
-            DrawFloatingWindow(paper, FloatingWindows[i], i, theme, m, icons, font);
+            FloatingWindow fw = _drawnWindows[i];
+            if (!FloatingWindows.Contains(fw)) continue;
+            KeepHeaderReachable(fw, m);
+            DrawFloatingWindow(paper, fw, i, theme, m, icons, font);
+            if (FloatingWindows.Contains(fw))
+                afterFloatingWindow?.Invoke(paper, fw);
         }
 
         // 3. While dragging: move source floating window, compute hover, draw indicators
@@ -477,15 +535,9 @@ public class DockSpace
 
                 if (showClose)
                 {
-                    // The icon font's glyphs are empty, so stroke the "x" onto the canvas.
-                    Color closeCol = theme.Ink.C400;
                     float closeSz = m.TabCloseSize;
-                    paper.Box("t_close", i)
-                        .PositionType(PositionType.SelfDirected)
-                        .Position(tx + tw - closeSz - m.TabPadding + 2, (tabH - closeSz) / 2)
-                        .Size(closeSz, closeSz)
+                    CloseButton(paper, paper.Box("t_close", i), MathF.Round(tx + tw - closeSz - m.TabPadding + 2), (tabH - closeSz) / 2, closeSz, closeSz, closeSz * 0.44f, theme)
                         .Rounded(closeSz / 2)
-                        .Hovered.BackgroundColor(OrigamiTheme.WithAlpha(theme.Primary.C500, 60)).End()
                         // Per-event stop so closing a tab doesn't select/drag it, while the wheel bubbles.
                         .OnClick((node, ci, fw), (cap, e) =>
                         {
@@ -493,23 +545,7 @@ public class DockSpace
                             if (cap.ci < 0 || cap.ci >= cap.node.Tabs!.Count) return;
                             DockPanel closing = cap.node.Tabs[cap.ci];
                             if (closing.OnCloseRequested(() => Close(closing))) Close(closing);
-                        })
-                        .Cursor(PaperCursor.Pointer)
-                        .OnPostLayout((h2, r2) => paper.Draw(ref h2, (canvas, rr) =>
-                        {
-                            float ccx = (float)(rr.Min.X + rr.Size.X / 2);
-                            float ccy = (float)(rr.Min.Y + rr.Size.Y / 2);
-                            float q = closeSz * 0.22f;
-                            canvas.SaveState();
-                            canvas.SetStrokeColor(closeCol);
-                            canvas.SetStrokeWidth(1.3f);
-                            canvas.SetStrokeCap(EndCapStyle.Round);
-                            canvas.BeginPath();
-                            canvas.MoveTo(ccx - q, ccy - q); canvas.LineTo(ccx + q, ccy + q);
-                            canvas.MoveTo(ccx + q, ccy - q); canvas.LineTo(ccx - q, ccy + q);
-                            canvas.Stroke();
-                            canvas.RestoreState();
-                        }));
+                        });
                 }
 
                 if (isActive && m.TabStyle == TabStyle.Underline)
@@ -529,13 +565,31 @@ public class DockSpace
                     .IsNotInteractable().BackgroundColor(borderColor);
             }
 
+            // The leaf in a floating window's top right corner holds the button that closes the whole window.
+            float windowCloseW = 0f;
+            if (fw != null && y <= 0f && x + w >= fw.Size.X - 0.5f)
+            {
+                windowCloseW = WindowCloseWidth;
+                CloseButton(paper, paper.Box("fw_close"), w - windowCloseW, 0, windowCloseW, tabH, WindowCloseIconSize, theme)
+                    .Rounded(0f, cr, 0f, 0f) // follow the window's rounded top-right
+                    .Tooltip(CloseTooltip)
+                    .OnDragging(e => e.StopPropagation())
+                    .OnClick(fw, (window, e) =>
+                    {
+                        e.StopPropagation();
+                        List<DockPanel> panels = [];
+                        CollectPanels(window.Node, panels);
+                        RequestClose(panels);
+                    });
+            }
+
             // Panel-supplied header controls, right-aligned in the tab bar (e.g. a refresh button).
             DockPanel? activePanel = node.ActiveTabIndex < node.Tabs.Count ? node.Tabs[node.ActiveTabIndex] : null;
             float hdrW = activePanel?.HeaderWidth ?? 0f;
             if (activePanel != null && hdrW > 0f)
             {
                 using (paper.Row("leaf_hdr")
-                    .PositionType(PositionType.SelfDirected).Position(w - hdrW - 4, 0).Size(hdrW, tabH)
+                    .PositionType(PositionType.SelfDirected).Position(w - hdrW - windowCloseW - 4, 0).Size(hdrW, tabH)
                     .Enter())
                     activePanel.OnHeaderContent(paper, hdrW, tabH);
             }
@@ -567,10 +621,50 @@ public class DockSpace
         }
     }
 
+    // Matches the close button of a standard Windows title bar.
+    private static readonly Color s_closeHover = Color.FromArgb(196, 43, 28);
+    private static readonly Color s_closePressed = Color.FromArgb(230, 196, 43, 28);
+
+    // The "x" is stroked onto the canvas because the icon font's glyphs are empty.
+    private static ElementBuilder CloseButton(Paper paper, ElementBuilder box, float x, float y, float w, float h, float iconSize, OrigamiTheme theme)
+    {
+        Color idleColor = theme.Ink.C400;
+        return box
+            .PositionType(PositionType.SelfDirected)
+            .Position(x, y).Size(w, h)
+            .Hovered.BackgroundColor(s_closeHover).End()
+            .Active.BackgroundColor(s_closePressed).End()
+            .Cursor(PaperCursor.Pointer)
+            .OnPostLayout((handle, r) =>
+            {
+                Color color = paper.IsElementHovered(handle.Data.ID) ? Color.White : idleColor;
+                paper.Draw(ref handle, (canvas, rr) =>
+                {
+                    // Centred on a corner between pixels, so both strokes are smoothed alike. The odd quarter pixel keeps
+                    // their ends off pixel centres, where rounding would decide which pixels each end covers.
+                    float scale = canvas.FramebufferScale;
+                    float cx = MathF.Round((float)(rr.Min.X + rr.Size.X / 2) * scale) / scale;
+                    float cy = MathF.Round((float)(rr.Min.Y + rr.Size.Y / 2) * scale) / scale;
+                    float q = (MathF.Ceiling(iconSize * scale) / 2 - 0.25f) / scale;
+                    canvas.SaveState();
+                    canvas.SetStrokeColor(color);
+                    canvas.SetStrokeWidth(1.5f);
+                    canvas.SetStrokeCap(EndCapStyle.Butt);
+                    canvas.BeginPath();
+                    canvas.MoveTo(cx - q, cy - q); canvas.LineTo(cx + q, cy + q);
+                    canvas.MoveTo(cx + q, cy - q); canvas.LineTo(cx - q, cy + q);
+                    canvas.Stroke();
+                    canvas.RestoreState();
+                });
+            });
+    }
+
     // ================================================================
     //  FLOATING WINDOWS
     // ================================================================
 
+    private const float WindowCloseWidth = 46f;
+    private const float WindowCloseIconSize = 10f;
     private const float ResizeHandleSize = 3f;
     private const float ResizeCornerSize = 8f;
     private const float MinWindowWidth = 150f;
@@ -583,7 +677,7 @@ public class DockSpace
             .PositionType(PositionType.SelfDirected)
             .Position(fw.Position.X, fw.Position.Y)
             .Size(fw.Size.X, fw.Size.Y)
-            .OnClick(index, (idx, e) => BringToFront(idx))
+            .OnClick(fw, (win, e) => BringToFront(win))
             .Enter())
         {
             DrawNodeTree(paper, fw.Node, null, 0, 0, fw.Size.X, fw.Size.Y, fw, theme, m, icons, font);
@@ -667,12 +761,10 @@ public class DockSpace
         return horiz ? PaperCursor.ResizeHorizontal : PaperCursor.ResizeVertical;
     }
 
-    private void BringToFront(int index)
+    private void BringToFront(FloatingWindow fw)
     {
-        if (index < 0 || index >= FloatingWindows.Count) return;
-        FloatingWindow fw = FloatingWindows[index];
-        FloatingWindows.RemoveAt(index);
-        FloatingWindows.Add(fw);
+        if (FloatingWindows.Remove(fw))
+            FloatingWindows.Add(fw);
     }
 
     // ================================================================

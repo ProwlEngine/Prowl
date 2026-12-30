@@ -159,6 +159,39 @@ public class GeometryRenderMeshTests
         Assert.Equal(8, render.Positions.Length);
     }
 
+    /// <summary>Two unit squares that share a corner, as one face.</summary>
+    private static GeometryData PinchedFace()
+    {
+        var mesh = new GeometryData();
+        Float3[] corners = [new(0, 0, 0), new(1, 0, 0), new(1, 1, 0), new(2, 1, 0), new(2, 2, 0), new(1, 2, 0), new(1, 1, 0), new(0, 1, 0)];
+        mesh.AddFace([.. corners.Select(c => mesh.AddVertex(c))]);
+        return mesh;
+    }
+
+    [Fact]
+    public void PinchedFace_IsCoveredOnce()
+    {
+        RenderMesh mesh = PinchedFace().ToRenderMesh();
+
+        float area = 0f;
+        for (int i = 0; i < mesh.Indices.Length; i += 3)
+        {
+            Float3 a = mesh.Positions[mesh.Indices[i]], b = mesh.Positions[mesh.Indices[i + 1]], c = mesh.Positions[mesh.Indices[i + 2]];
+            Float3 cross = Float3.Cross(b - a, c - a);
+            Assert.True(cross.Z > 0f, $"triangle {i / 3} faces away");
+            area += cross.Z * 0.5f;
+        }
+        Assert.Equal(2f, area, 4);
+    }
+
+    [Fact]
+    public void PinchedFace_UVTrianglesCoverItOnce()
+    {
+        GeometryData.Face face = PinchedFace().Faces[0];
+
+        Assert.Equal(2f, GeometryUVs.Areas(face).Surface, 4);
+    }
+
     [Fact]
     public void ToRenderMesh_FacesDrawsSomeFacesShadedAsTheWhole()
     {
