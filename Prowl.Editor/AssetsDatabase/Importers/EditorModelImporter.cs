@@ -21,7 +21,7 @@ public class EditorModelImporter : AssetImporter
     // 12: Clay negates X instead of Z, so models face +Z as authored, and cameras and lights sit on a child.
     // 13: only cameras and spot lights sit on a turned child, directional and point lights stay on the node.
     // 20: compressed animation clips are written in Motion format 3, with variable bit rates per segment.
-    // 21: texture transforms are flipped along with the UVs, and keep their rotation.
+    // 21: texture transforms are flipped along with the UVs and keep their rotation, and glTF files can use EXT_meshopt_compression.
     private const int BaseVersion = 21;
 
     /// <summary>The settings the model importer stored at the top level before they moved under "animation".</summary>

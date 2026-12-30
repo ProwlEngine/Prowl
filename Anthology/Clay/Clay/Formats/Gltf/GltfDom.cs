@@ -83,6 +83,18 @@ internal sealed class GltfBuffer
     [JsonPropertyName("uri")] public string? Uri { get; set; }
     [JsonPropertyName("byteLength")] public int ByteLength { get; set; }
     [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("extensions")] public GltfBufferExtensions? Extensions { get; set; }
+}
+
+internal sealed class GltfBufferExtensions
+{
+    [JsonPropertyName("EXT_meshopt_compression")] public GltfMeshoptBuffer? Meshopt { get; set; }
+}
+
+internal sealed class GltfMeshoptBuffer
+{
+    /// <summary>Whether the buffer only holds the uncompressed version of compressed buffer views.</summary>
+    [JsonPropertyName("fallback")] public bool Fallback { get; set; }
 }
 
 internal sealed class GltfBufferView
@@ -93,6 +105,27 @@ internal sealed class GltfBufferView
     [JsonPropertyName("byteStride")] public int? ByteStride { get; set; }
     [JsonPropertyName("target")] public int? Target { get; set; }
     [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("extensions")] public GltfBufferViewExtensions? Extensions { get; set; }
+}
+
+internal sealed class GltfBufferViewExtensions
+{
+    [JsonPropertyName("EXT_meshopt_compression")] public GltfMeshoptCompression? Meshopt { get; set; }
+}
+
+/// <summary>
+/// Where a buffer view's compressed data is, and how to decompress it, mapping
+/// <see href="https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Vendor/EXT_meshopt_compression/README.md">EXT_meshopt_compression</see>.
+/// </summary>
+internal sealed class GltfMeshoptCompression
+{
+    [JsonPropertyName("buffer")] public required int Buffer { get; set; }
+    [JsonPropertyName("byteOffset")] public int ByteOffset { get; set; }
+    [JsonPropertyName("byteLength")] public required int ByteLength { get; set; }
+    [JsonPropertyName("byteStride")] public required int ByteStride { get; set; }
+    [JsonPropertyName("count")] public required int Count { get; set; }
+    [JsonPropertyName("mode")] public required string Mode { get; set; }
+    [JsonPropertyName("filter")] public string Filter { get; set; } = "NONE";
 }
 
 internal sealed class GltfAccessorJson
