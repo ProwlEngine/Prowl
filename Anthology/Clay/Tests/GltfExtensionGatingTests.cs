@@ -76,7 +76,6 @@ public sealed class GltfExtensionGatingTests
     /// </summary>
     [Theory]
     [InlineData("KHR_texture_basisu")]
-    [InlineData("EXT_texture_webp")]
     [InlineData("KHR_materials_variants")]
     public void UnimplementedRequiredExtension_IsRejected(string extension)
     {
@@ -105,10 +104,28 @@ public sealed class GltfExtensionGatingTests
     [InlineData("KHR_mesh_quantization")]
     [InlineData("KHR_meshopt_compression")]
     [InlineData("EXT_meshopt_compression")]
+    [InlineData("EXT_texture_webp")]
+    [InlineData("MSFT_texture_dds")]
     public void ImplementedRequiredExtension_LoadsFine(string extension)
     {
         var model = Load(Doc($"\"extensionsRequired\": [ \"{extension}\" ],"));
         Assert.NotNull(model.Root);
+    }
+
+    [Theory]
+    [InlineData("EXT_texture_webp", "image/webp")]
+    [InlineData("MSFT_texture_dds", "image/vnd-ms.dds")]
+    public void TextureExtension_IsUsedWhenThereIsNoFallback(string extension, string mimeType)
+    {
+        var model = Load(Doc($$"""
+        "textures": [
+          { "extensions": { "{{extension}}": { "source": 1 } } },
+          { "source": 0, "extensions": { "{{extension}}": { "source": 1 } } }
+        ],
+        "images": [ { "uri": "data:image/png;base64,AAAA" }, { "uri": "data:{{mimeType}};base64,AAAA" } ],
+        """));
+
+        Assert.Equal([mimeType, "image/png"], model.Textures.Select(t => t.MimeType));
     }
 
     [Fact]

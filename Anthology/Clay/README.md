@@ -18,6 +18,7 @@ Pure C#, no native dependencies, AOT-friendly. Math via [Prowl.Vector](https://g
     `KHR_materials_specular`, `KHR_materials_emissive_strength`,
     `KHR_materials_pbrSpecularGlossiness`
   - `KHR_texture_transform` per slot
+  - `EXT_texture_webp`, `MSFT_texture_dds`
   - Unknown extensions pass through to `Material.RawExtensions`
 
 - **glTF Geometry Extensions**
