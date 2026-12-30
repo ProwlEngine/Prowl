@@ -72,6 +72,8 @@ public abstract class TerrainAreaStamp : TerrainStampBase
     private static CellRect ComputeCellBounds(in StampGrid grid, Float3 center, Float2 half, float sin, float cos)
     {
         Float2 middle = new(center.X, center.Z), extent = ComputeExtent(half, cos, sin, ellipse: false);
+        if (!float.IsFinite(extent.X) || !float.IsFinite(extent.Y))
+            return CellRect.Empty;
         return grid.CellsOver(middle - extent, middle + extent);
     }
 

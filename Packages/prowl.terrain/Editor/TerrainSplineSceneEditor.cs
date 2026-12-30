@@ -223,8 +223,8 @@ public class TerrainSplineSceneEditor : SceneTool
             ctx.AddControl(add, HandleContext.BodyDistance, ctx.DepthOf(spot));
             if (ctx.IsActive(add))
                 ctx.Draw.Dot(spot, EditorTheme.WithAlpha(TerrainStampGUI.ColorOf(target), 160), 8f, HandleCap.Circle);
-            if (ctx.TryBeginDrag(add))
-                Pick(target, TerrainStampCommands.InsertPoint(target, spot));
+            if (ctx.TryBeginDrag(add) && TerrainStampCommands.InsertPoint(target, spot) is >= 0 and int added)
+                Pick(target, added);
         }
         return picked >= 0;
     }

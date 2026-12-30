@@ -10,6 +10,7 @@ using Prowl.Editor.Core;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.GUI.SceneView.Editors;
+using Prowl.Editor.Prefabs;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
@@ -334,10 +335,18 @@ public class TerrainEditor : CustomEditor
                     {
                         if (terrain.IsNotValid())
                             return;
-                        if (!TerrainStampCommands.BakeAll(terrain, out int skipped))
-                            TerrainStampGUI.ReportNothingBaked();
-                        else if (skipped > 0)
-                            TerrainStampGUI.ReportPartiallyBaked(skipped);
+                        List<TerrainStampBase> targets = [];
+                        terrain.GetStamps(targets);
+                        targets.RemoveAll(s => !s.EnabledInHierarchy || TerrainStampCommands.WhyNoEffect(s) != null);
+                        TerrainStampCommands.RunBreakingDelete(targets, () =>
+                        {
+                            if (terrain.IsNotValid())
+                                return;
+                            if (!TerrainStampCommands.BakeAll(terrain, out int skipped))
+                                TerrainStampGUI.ReportNothingBaked();
+                            else if (skipped > 0)
+                                TerrainStampGUI.ReportPartiallyBaked(skipped);
+                        });
                     })).Small().Soft().Margin(0, UnitValue.Stretch()).Disabled(terrain.ActiveStampCount == 0)
                 .Tooltip("Makes every stamp that is on a permanent part of the terrain and removes them.").Show();
         });
@@ -462,14 +471,23 @@ public class TerrainEditor : CustomEditor
                     TerrainStampBase? copy = TerrainStampCommands.Duplicate(stamp);
                     if (copy.IsValid()) SelectedStamp = copy.Identifier;
                 }, danger: false, enabled: TerrainStampCommands.CanDuplicate(stamp));
-                MiniButton(paper, $"{id}_del", EditorIcons.Trash_I, "Delete", () => { if (stamp.IsValid()) TerrainStampCommands.Delete(stamp); }, danger: true, enabled: true);
+                MiniButton(paper, $"{id}_del", EditorIcons.Trash_I, "Delete", () =>
+                {
+                    if (stamp.IsNotValid()) return;
+                    TerrainStampCommands.RunBreakingDelete([stamp], () => { if (stamp.IsValid()) TerrainStampCommands.Delete(stamp); });
+                }, danger: true, enabled: true);
             }
         }
     }
 
     private static void MovePast(TerrainStampBase stamp, GameObject? sibling)
     {
-        if (stamp.IsValid() && sibling.IsValid()) TerrainStampCommands.MovePast(stamp, sibling);
+        if (stamp.IsNotValid() || sibling.IsNotValid()) return;
+        GameObject[] breaking = [.. new[] { stamp.GameObject, sibling }.Where(go => PrefabUtility.NeedsBreaking([go]))];
+        if (breaking.Length > 0)
+            PrefabUtility.BreakThenRun(breaking, () => { if (stamp.IsValid() && sibling.IsValid()) TerrainStampCommands.MovePast(stamp, sibling); });
+        else
+            TerrainStampCommands.MovePast(stamp, sibling);
     }
 
     private static void SelectInScene(TerrainStampBase stamp)

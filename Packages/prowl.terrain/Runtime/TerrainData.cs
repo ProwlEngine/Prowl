@@ -142,6 +142,9 @@ public sealed class TerrainData : Asset, ISerializable
     private byte[]? _package;
     private GTerrain? _terrain;
 
+    private static long s_nextOwner;
+
+    [NotContent] private readonly long _ownerId = Interlocked.Increment(ref s_nextOwner);
     [NotContent] private readonly object _gate = new();
     [NotContent] private int _version;
     [NotContent] private bool _changed;
@@ -228,17 +231,17 @@ public sealed class TerrainData : Asset, ISerializable
     public TerrainSnapshot Capture()
     {
         GTerrain terrain = Terrain;
-        return new TerrainSnapshot(terrain, terrain.Capture(), _build);
+        return new TerrainSnapshot(terrain, terrain.Capture()) { Owner = _ownerId, Build = _build };
     }
 
     /// <summary>
-    /// Puts a capture back, false when the package was built again since and it no longer applies. One saved and loaded since
+    /// Puts a capture back, false when the package was built again since or belongs to another asset. One saved and loaded since
     /// is still the same package, and goes back to the terrain the capture was taken of.
     /// </summary>
     public bool Restore(TerrainSnapshot snapshot)
     {
         EnsureLoaded();
-        if (snapshot.Build != _build || snapshot.Terrain.Header != Terrain.Header)
+        if (snapshot.Owner != _ownerId || snapshot.Build != _build || snapshot.Terrain.Header != Terrain.Header)
             return false;
         snapshot.Terrain.Restore(snapshot.State);
         Reattach(snapshot.Terrain);
@@ -908,7 +911,11 @@ public sealed class TerrainData : Asset, ISerializable
 }
 
 /// <summary>A terrain's edits at one moment, and which of the packages built for its data they are of, see <see cref="TerrainData.Capture"/>.</summary>
-public sealed record TerrainSnapshot(GTerrain Terrain, TerrainState State, int Build);
+public sealed record TerrainSnapshot(GTerrain Terrain, TerrainState State)
+{
+    internal long Owner { get; init; }
+    internal int Build { get; init; }
+}
 
 /// <summary>A terrain's whole package at one moment, see <see cref="TerrainData.CaptureBuild"/>.</summary>
 internal sealed record TerrainBuild(GTerrain Terrain, TerrainState State, int Build, IReadOnlyList<TerrainLayer> Layers, IReadOnlyList<DetailPrototype> DetailPrototypes,

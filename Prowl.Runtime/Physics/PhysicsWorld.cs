@@ -2090,9 +2090,9 @@ public class PhysicsWorld : SceneModule
     }
 
     /// <summary>
-    /// Removes the contacts a terrain has with the bodies over a box of world x and z, and wakes them. Contacts last until
-    /// the shapes move apart, so ground that sinks or opens up under a resting body would go on holding it. The next step
-    /// finds those there still is ground for again.
+    /// Removes the contacts a terrain has with the bodies over a box of world x and z, and wakes dynamic bodies over it. Contacts
+    /// last until the shapes move apart, so ground that sinks or opens up under a resting body would go on holding it, and ground
+    /// that rises into a sleeping body with no terrain contact would be skipped. The next step finds those there still is ground for again.
     /// </summary>
     /// <param name="collisionFilter">The registered filter of the terrain that changed.</param>
     /// <param name="min">The lowest x and z that changed.</param>
@@ -2102,6 +2102,9 @@ public class PhysicsWorld : SceneModule
         foreach (Rigidbody3D body in _syncBodies)
         {
             if (!body.IsValid() || !body.IsSimulated || !IsOver(body.Native)) continue;
+
+            if (body.Native.MotionType == MotionType.Dynamic)
+                body.Native.SetActivationState(true);
 
             foreach (Arbiter arbiter in body.Native.Contacts)
             {

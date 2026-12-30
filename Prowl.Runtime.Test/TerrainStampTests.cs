@@ -661,6 +661,50 @@ public class TerrainStampTests : RuntimeTestBase
         bool IsAwake() => body.Native is { IsActive: true };
     }
 
+    /// <summary>A sleeping dynamic box on a separate platform wakes when a height stamp raises terrain into it.</summary>
+    [Fact]
+    public void SleepingBoxOnPlatform_WakesWhenTerrainRisesIntoIt()
+    {
+        (Scene scene, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 50f, 65);
+        scene.Physics.UseMultithreading = false;
+        terrain.GameObject.AddComponent<TerrainCollider>();
+
+        GameObject platform = CreateGameObject("Platform");
+        platform.Transform.Position = new Float3(32f, 4f, 32f);
+        platform.AddComponent<Rigidbody3D>().MotionType = Jitter2.Dynamics.MotionType.Static;
+        platform.AddComponent<BoxCollider>().Size = new Float3(6f, 1f, 6f);
+        scene.Add(platform);
+
+        GameObject box = CreateGameObject("Box");
+        box.Transform.Position = new Float3(32f, 5.1f, 32f);
+        Rigidbody3D body = box.AddComponent<Rigidbody3D>();
+        box.AddComponent<BoxCollider>();
+        scene.Add(box);
+
+        Tick(scene, 120);
+        Assert.Equal(5.0f, box.Transform.Position.Y, 0.1f);
+        Assert.True(TickUntil(scene, () => !body.IsActive, 600) >= 0, $"box did not sleep at y={box.Transform.Position.Y}");
+        Assert.DoesNotContain(body.Native!.Contacts, c => c.Body1 == scene.Physics.World.NullBody || c.Body2 == scene.Physics.World.NullBody);
+
+        AddPlateau(terrain, new Float3(32f, 0f, 32f), 16f, 12f);
+        Update(scene);
+        Tick(scene, 1);
+        Assert.True(body.IsActive);
+    }
+
+    /// <summary>A capture from one TerrainData asset cannot be restored into a different asset, even when headers and build counts match.</summary>
+    [Fact]
+    public void Restore_FromAnotherTerrainData_ReturnsFalseAndLeavesTargetAlone()
+    {
+        (_, _, TerrainData a) = CreateFlatTerrain(64f, 50f, 65);
+        (_, _, TerrainData b) = CreateFlatTerrain(64f, 50f, 65);
+        TerrainSnapshot fromA = a.Capture();
+        var originalB = b.Terrain;
+
+        Assert.False(b.Restore(fromA));
+        Assert.Same(originalB, b.Terrain);
+    }
+
     /// <summary>Nothing is kept over ground no stamp changes, so a terrain done with them costs what one without does.</summary>
     [Fact]
     public void Ground_WithoutStamps_IsTheDatasOwnAgain()
@@ -1875,6 +1919,7 @@ public class TerrainStampTests : RuntimeTestBase
     {
         (_, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 100f, 65);
         TerrainHeightStamp stamp = AddStamp(terrain.GameObject, "Lost", new Float3(32f, 0f, 32f));
+        stamp.Transform.LocalEulerAngles = new Float3(0f, 45f, 0f);
         (stamp.Shape, stamp.FalloffShape, stamp.Height, stamp.Size) = (TerrainStampShape.Plateau, TerrainStampFalloff.None, 10f, new Float2(at, at));
         AddPath(terrain, new Float3(at, 10f, at), new Float3(at, 10f, at));
         terrain.SyncStamps(loadImages: false, bakeOcclusion: false);

@@ -119,7 +119,7 @@ public class TerrainStampSceneEditor : SceneTool
         for (int i = stamps.Count - 1; i >= 0; i--)
         {
             TerrainStampBase stamp = stamps[i];
-            if (!stamp.EnabledInHierarchy || !SceneViewPanel.IsPickable(stamp.GameObject) || !TerrainStampPreview.IsOver(stamp, at))
+            if (!stamp.EnabledInHierarchy || (stamp.GameObject.HideFlags & HideFlags.Hide) != 0 || !SceneViewPanel.IsPickable(stamp.GameObject) || !TerrainStampPreview.IsOver(stamp, at))
                 continue;
             bool isSelected = ReferenceEquals(stamp.GameObject, selected);
             if (passed && !isSelected)

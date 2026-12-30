@@ -363,7 +363,7 @@ public class TerrainSceneEditor : SceneTool
             return false;
         if (ctx.IsPressed("Edit/Delete"))
         {
-            TerrainStampCommands.Delete(picked);
+            TerrainStampCommands.RunBreakingDelete([picked], () => { if (picked.IsValid()) TerrainStampCommands.Delete(picked); });
             return true;
         }
         if (ctx.IsPressed("Edit/Duplicate"))

@@ -133,8 +133,13 @@ internal static class TerrainStampGUI
             "This writes the stamp into the terrain and removes it. It ends up beneath the stamps that are left, so the ground can change where they overlap. Undo brings it back.",
             () =>
             {
-                if (terrain.IsValid() && stamp.IsValid() && !TerrainStampCommands.Bake(terrain, stamp))
-                    ReportNothingBaked();
+                if (terrain.IsNotValid() || stamp.IsNotValid())
+                    return;
+                TerrainStampCommands.RunBreakingDelete([stamp], () =>
+                {
+                    if (terrain.IsValid() && stamp.IsValid() && !TerrainStampCommands.Bake(terrain, stamp))
+                        ReportNothingBaked();
+                });
             })).Small().Soft().Margin(0, UnitValue.Stretch()).Disabled(blocked != null)
             .Tooltip(blocked ?? "Makes the stamp a permanent part of the terrain and removes it.").Show();
     }

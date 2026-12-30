@@ -291,6 +291,29 @@ public class TerrainStampCommandsTests : EditorTestHarness
             (hill.Height, hill.Transform.Position, hill.Transform.LocalScale, off.Enabled, paint.LayerIndex));
     }
 
+    [Fact]
+    public void NeedsBreakingToDelete_DistinguishesPlainRootAndPrefabChildren()
+    {
+        TerrainHeightStamp plain = AddPlateau("Plain", new Float3(16f, 0f, 16f), 4f);
+        Assert.False(TerrainStampCommands.NeedsBreakingToDelete(plain));
+
+        TerrainHeightStamp rootAlone = AddPlateau("RootAlone", new Float3(24f, 0f, 16f), 4f);
+        CreatePrefabAsset(rootAlone.GameObject, "RootAlone.prefab");
+        Assert.False(TerrainStampCommands.NeedsBreakingToDelete(rootAlone));
+
+        TerrainHeightStamp rootShared = AddPlateau("RootShared", new Float3(32f, 0f, 16f), 4f);
+        rootShared.GameObject.AddComponent<TerrainSplatStamp>();
+        CreatePrefabAsset(rootShared.GameObject, "RootShared.prefab");
+        Assert.True(TerrainStampCommands.NeedsBreakingToDelete(rootShared));
+
+        TerrainHeightStamp childAlone = AddPlateau("ChildAlone", new Float3(24f, 0f, 24f), 4f);
+        TerrainHeightStamp childShared = AddPlateau("ChildShared", new Float3(32f, 0f, 24f), 4f);
+        childShared.GameObject.AddComponent<TerrainSplatStamp>();
+        CreatePrefabAsset(_terrain.GameObject, "TerrainWithStamps.prefab");
+        Assert.True(TerrainStampCommands.NeedsBreakingToDelete(childAlone));
+        Assert.True(TerrainStampCommands.NeedsBreakingToDelete(childShared));
+    }
+
     /// <summary>Edits that build the package again bring the one from before back when undone, so the steps from before them still apply.</summary>
     [Fact]
     public void EditBuild_AfterEarlierSteps_KeepsTheirUndo()
@@ -2296,6 +2319,33 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Same(over, TerrainStampSceneEditor.FindStampAt(stamps, both, selected: null));
         Assert.Same(under, TerrainStampSceneEditor.FindStampAt(stamps, both, over.GameObject));
         Assert.Same(over, TerrainStampSceneEditor.FindStampAt(stamps, both, under.GameObject));
+
+        over.GameObject.HideFlags |= HideFlags.Hide;
+        Assert.Same(under, TerrainStampSceneEditor.FindStampAt(stamps, both, selected: null));
+    }
+
+    [Fact]
+    public void ReachOf_Spline_EnclosesRuntimeSamplePoints()
+    {
+        TerrainSplineStamp path = AddPath(TerrainStampPreset.Road);
+        path.Smoothness = TerrainSplineStamp.MaxSmoothness;
+        path.Width = 0f;
+        path.BankFalloff = 0f;
+        path.PaintLayer = false;
+        path.ClearDetails = false;
+        path.Points.Clear();
+        foreach (float x in (float[])[0f, 10000f, 9000f, 0f])
+            path.Points.Add(new TerrainSplinePoint { LocalPosition = new Float3(x, 0f, x == 9000f ? 20f : 0f) });
+
+        AABB reach = Assert.NotNull(TerrainStampPreview.ReachOf(path));
+        Spline spline = path.GetWorldPath();
+        int samples = spline.SegmentCount * path.Samples;
+        for (int i = 0; i <= samples; i++)
+        {
+            Float3 at = spline.Evaluate(i / (float)samples);
+            Assert.InRange(at.X, reach.Min.X - 1e-3f, reach.Max.X + 1e-3f);
+            Assert.InRange(at.Z, reach.Min.Z - 1e-3f, reach.Max.Z + 1e-3f);
+        }
     }
 
     /// <summary>A selected object that holds several stamps is passed as a whole, whichever of them the place is under.</summary>

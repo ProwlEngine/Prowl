@@ -480,7 +480,7 @@ internal sealed class TerrainStampPreview
             Spline middle = path.GetWorldPath();
             float margin = path.GetReach();
             Float3 around = new(margin, 0f, margin);
-            for (int i = 0, lines = middle.SegmentCount * Steps; i <= lines && lines > 0; i++)
+            for (int i = 0, lines = middle.SegmentCount * path.Samples; i <= lines && lines > 0; i++)
             {
                 Float3 at = middle.Evaluate(i / (float)lines);
                 AABB spot = new(at - around, at + around);
@@ -499,6 +499,8 @@ internal sealed class TerrainStampPreview
 
         (float sin, float cos) = MathF.SinCos(area.YawRadians);
         Float2 reaches = TerrainAreaStamp.ComputeExtent(area.EffectiveSize * 0.5f, cos, sin, ellipse: area.FalloffShape == TerrainStampFalloff.Circular);
+        if (!float.IsFinite(reaches.X) || !float.IsFinite(reaches.Y))
+            return null;
         Float3 center = area.Transform.Position, extent = new(reaches.X, 0f, reaches.Y);
         return new AABB(center - extent, center + extent);
     }

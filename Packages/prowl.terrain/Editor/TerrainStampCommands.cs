@@ -393,13 +393,29 @@ internal static class TerrainStampCommands
             SetTransform(stamp, ground, stamp.Transform.Rotation, stamp.Transform.LocalScale, "Drop Stamp to Ground");
     }
 
-    /// <summary>Removes a stamp, and its object with it where that holds nothing else.</summary>
-    public static void Delete(TerrainStampBase stamp)
+    private static bool IsAlone(TerrainStampBase stamp)
     {
         GameObject go = stamp.GameObject;
-        bool alone = go.Children.Count == 0 && go.GetComponents<Component>().Count() == 1;
-        Undo.DestroyObjectImmediate(alone ? go : stamp);
+        return go.Children.Count == 0 && go.GetComponents<Component>().Count() == 1;
     }
+
+    /// <summary>Whether deleting a stamp would remove a prefab-provided object or component.</summary>
+    internal static bool NeedsBreakingToDelete(TerrainStampBase stamp) =>
+        stamp.IsValid() && (IsAlone(stamp) ? PrefabUtility.NeedsBreaking([stamp.GameObject]) : PrefabUtility.NeedsBreaking(stamp));
+
+    /// <summary>Runs a structural stamp removal after asking to unpack any prefab instances it would alter.</summary>
+    internal static void RunBreakingDelete(IEnumerable<TerrainStampBase> stamps, Action perform)
+    {
+        GameObject[] touched = [.. stamps.Where(NeedsBreakingToDelete).Select(stamp => stamp.GameObject)];
+        if (touched.Length > 0)
+            PrefabUtility.BreakThenRun(touched, perform);
+        else
+            perform();
+    }
+
+    /// <summary>Removes a stamp, and its object with it where that holds nothing else.</summary>
+    public static void Delete(TerrainStampBase stamp) =>
+        Undo.DestroyObjectImmediate(IsAlone(stamp) ? stamp.GameObject : stamp);
 
     /// <summary>
     /// The object a stamp of a stack moves past to apply earlier, for a direction of -1, or later, for 1: the nearest one under
