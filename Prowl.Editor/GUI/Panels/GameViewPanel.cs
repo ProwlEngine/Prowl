@@ -127,8 +127,6 @@ public class GameViewPanel : DockPanel
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         if (font == null) return;
 
-        PlayModeSpotlight.MarkGameViewDrawn();
-
         using (paper.Column("gv_root").Size(width, height).Enter())
         {
             DrawGameView(paper, font, width, height);

@@ -83,7 +83,7 @@ public static class Polygon2D
 
     /// <summary>
     /// Ear clipping for a simple counter clockwise polygon. Returns index triples, counter clockwise.
-    /// Repeated points, as in a polygon pinched at one vertex, are tolerated.
+    /// Repeated points, as in a polygon pinched at one vertex, are tolerated, but can give fewer than n - 2 triangles.
     /// </summary>
     public static List<int> Triangulate(IReadOnlyList<Float2> poly)
     {
@@ -109,6 +109,7 @@ public static class Polygon2D
             if (MathF.Abs(Cross(poly[prev], poly[cur], poly[next])) > 1e-12f)
                 triangles.AddRange([prev, cur, next]);
             remaining.RemoveAt(ear);
+            RemoveSpikes(poly, remaining, ear);
         }
 
         if (remaining.Count == 3 && MathF.Abs(Cross(poly[remaining[0]], poly[remaining[1]], poly[remaining[2]])) > 1e-12f)
@@ -132,13 +133,36 @@ public static class Polygon2D
                 int other = remaining[k];
                 if (other == prev || other == cur || other == next) continue;
                 Float2 p = poly[other];
-                if (Same(p, a) || Same(p, b) || Same(p, c)) continue;
-                blocked = InTriangle(p, a, b, c);
+                blocked = Same(p, a) || Same(p, b) || Same(p, c)
+                    ? EntersTriangle(p, poly[remaining[(k - 1 + n) % n]], poly[remaining[(k + 1) % n]], a, b, c)
+                    : InTriangle(p, a, b, c);
             }
 
             if (!blocked) return i;
         }
         return -1;
+    }
+
+    /// <summary>
+    /// Clipping can use up everything on one side of a repeated point, which leaves an edge there and back. This drops
+    /// the far end of it, and one of the two points that are then next to each other in the same place.
+    /// </summary>
+    private static void RemoveSpikes(IReadOnlyList<Float2> poly, List<int> remaining, int at)
+    {
+        // The clipped ear was between at - 1 and at
+        while (remaining.Count > 3)
+        {
+            int n = remaining.Count;
+            int prev = (at - 1 + n) % n, next = at % n;
+            int spike = Same(poly[remaining[prev]], poly[remaining[(next + 1) % n]]) ? next
+                : Same(poly[remaining[next]], poly[remaining[(prev - 1 + n) % n]]) ? prev : -1;
+            if (spike < 0) return;
+
+            int after = (spike + 1) % n;
+            remaining.RemoveAt(Math.Max(spike, after));
+            remaining.RemoveAt(Math.Min(spike, after));
+            at = after == 0 ? 0 : spike;
+        }
     }
 
     private static int MostConvex(IReadOnlyList<Float2> poly, List<int> remaining)
@@ -157,4 +181,15 @@ public static class Polygon2D
 
     private static bool InTriangle(Float2 p, Float2 a, Float2 b, Float2 c)
         => Cross(a, b, p) >= 0f && Cross(b, c, p) >= 0f && Cross(c, a, p) >= 0f;
+
+    /// <summary>Whether the outline goes into a triangle from a point repeated at one of its corners.</summary>
+    private static bool EntersTriangle(Float2 p, Float2 before, Float2 after, Float2 a, Float2 b, Float2 c)
+    {
+        if (Same(p, b)) (a, b, c) = (b, c, a);
+        else if (Same(p, c)) (a, b, c) = (c, a, b);
+        return Between(before) || Between(after);
+
+        // Whether the way to a point from the corner is between the two sides
+        bool Between(Float2 to) => Cross(a, b, to) > 1e-12f && Cross(a, to, c) > 1e-12f;
+    }
 }

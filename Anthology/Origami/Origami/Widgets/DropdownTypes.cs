@@ -388,6 +388,7 @@ internal static class DropdownInternal
                 // Use Origami.ScrollView so theme/transition behaviour is consistent.
                 Origami.ScrollView(paper, $"{p.Id}_list", popoverWidth - padX * 2, listH)
                     .Padding(0)
+                    .KeysFrom(p.TriggerHandle)
                     .Body(() =>
                     {
                         for (int li = pageStart; li < pageEnd; li++)
@@ -487,6 +488,9 @@ internal static class DropdownInternal
                         }
                     });
             }
+
+            // The list had its turn. Whatever it left must not scroll the view behind the popover.
+            KeyNav.TakePressedKeys(paper);
 
             // Pagination footer
             if (paginationH > 0f && font != null)

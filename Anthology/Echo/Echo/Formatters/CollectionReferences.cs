@@ -57,11 +57,14 @@ internal static class CollectionReferences
          (type.IsGenericType ? type.GetConstructor(Type.EmptyTypes) != null : !HasMultipleCollectionInterfaces(type)) &&
          FindGenericBase(type, openBase) != null);
 
+    private static Type ResolveBase(Type targetType, Type openBase) =>
+        IsExactGeneric(targetType, openBase)
+            ? targetType
+            : FindGenericBase(targetType, openBase)
+              ?? throw new InvalidOperationException($"{targetType} does not derive from {openBase}");
+
     internal static Type GetBaseElementType(Type type, Type openBase) =>
-        s_elementTypeCache.GetOrAdd(type, static (t, b) =>
-            (IsExactGeneric(t, b) ? t : FindGenericBase(t, b)
-                ?? throw new InvalidOperationException($"{t} does not derive from {b}"))
-            .GetGenericArguments()[0], openBase);
+        s_elementTypeCache.GetOrAdd(type, static (t, b) => ResolveBase(t, b).GetGenericArguments()[0], openBase);
 
     // Uses the ICollection<T> interface first so generic subclasses with extra or reordered type parameters resolve correctly.
     internal static Type GetCollectionElementType(Type type) =>
@@ -93,11 +96,37 @@ internal static class CollectionReferences
     {
         if (IsExactGeneric(targetType, openBase))
             return;
-        Type baseType = FindGenericBase(targetType, openBase)
-            ?? throw new InvalidOperationException($"{targetType} does not derive from {openBase}");
+        Type baseType = ResolveBase(targetType, openBase);
         MethodInfo clearMethod = baseType.GetMethod("Clear", Type.EmptyTypes)
             ?? throw new InvalidOperationException($"Clear method not found on type: {baseType}");
-        clearMethod.Invoke(instance, null);
+        clearMethod.Invoke(instance, BindingFlags.DoNotWrapExceptions, null, null, null);
+    }
+
+    // Populates a built-in generic collection via its base insertion method so non-public element types
+    // and shadowed subclass methods work without dynamic dispatch.
+    internal static void PopulateBase(object instance, Type targetType, Type openBase, string methodName, List<EchoObject> items, Type elementType, SerializationContext context)
+    {
+        if (items.Count == 0)
+            return;
+        Type baseType = ResolveBase(targetType, openBase);
+        MethodInfo addMethod = baseType.GetMethod(methodName, [elementType])
+            ?? throw new InvalidOperationException($"{methodName} method not found on type: {baseType}");
+        PopulateItems(instance, addMethod, items, elementType, context);
+    }
+
+    internal static void PopulateItems(object instance, MethodInfo addMethod, List<EchoObject> items, Type elementType, SerializationContext context)
+    {
+        // MethodInfo.Invoke silently coerces null to default(T) for value types.
+        bool rejectNull = elementType.IsValueType && Nullable.GetUnderlyingType(elementType) is null;
+        object?[] arg = new object?[1];
+        foreach (EchoObject tag in items)
+        {
+            object? item = Serializer.Deserialize(tag, elementType, context);
+            if (item is null && rejectNull)
+                throw new InvalidOperationException($"Cannot add null to collection of non-nullable value type: {elementType}");
+            arg[0] = item;
+            addMethod.Invoke(instance, BindingFlags.DoNotWrapExceptions, null, arg, null);
+        }
     }
 
     internal static bool IsLegacyObjectForDeserializeInto(ISerializationFormat format, Type targetType, EchoObject data)

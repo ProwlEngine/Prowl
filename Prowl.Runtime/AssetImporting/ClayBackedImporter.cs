@@ -621,7 +621,7 @@ internal static class ClayBackedImporter
         return mat;
     }
 
-    // A map with its UV set, KHR_texture_transform scale and offset, and the channel a scalar input reads
+    // A map with its UV set, KHR_texture_transform scale, rotation and offset, and the channel a scalar input reads
     private static void SetMap(PMaterial mat, string name, Texture2D? texture, MaterialTextureSlot? slot, ClayMaterial src, int channel = 0)
     {
         if (texture.IsNotValid() || slot is null) return;
@@ -631,9 +631,8 @@ internal static class ClayBackedImporter
         if (uvSet != 0) mat.SetTextureUVSet(name, uvSet);
         if (slot.Scale != Float2.One || slot.Offset != Float2.Zero)
             mat.SetTextureScaleOffset(name, new Float4(slot.Scale.X, slot.Scale.Y, slot.Offset.X, slot.Offset.Y));
-        if (slot.Rotation != 0f)
-            Debug.LogWarning($"[Clay] Material '{src.Name}' uses a rotated UV transform ({slot.Rotation:0.###} rad) on {name}; " +
-                "materials keep only scale and offset, so the rotation was dropped.");
+        // Materials turn the UVs the opposite way to glTF
+        if (slot.Rotation != 0f) mat.SetTextureRotation(name, -slot.Rotation);
     }
 
     private static int UVSetFor(MaterialTextureSlot? slot, ClayMaterial src)

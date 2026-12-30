@@ -41,6 +41,8 @@ public partial class EditorApplication : Game
     private DockSpace _dockSpace = null!;
     private bool _sceneGizmosDrawn;
     private PanelMaximizer _panelMaximizer = null!;
+    private Action<Paper>? _afterDockedDraw;
+    private Action<Paper, FloatingWindow>? _afterFloatingWindowDraw;
 
     /// <summary>The dock every panel lives in.</summary>
     public DockSpace DockSpace => _dockSpace;
@@ -162,8 +164,21 @@ public partial class EditorApplication : Game
 
         ApplyFramePacing();
 
-        _dockSpace = new DockSpace(CreateDefaultLayout());
+        // Initialize localization
+        Prowl.Rosetta.Loc.Configure(cfg => cfg
+            .SetFallbackLocale("en")
+            .AddProvider(new EmbeddedResourceProvider(
+                System.Reflection.Assembly.GetExecutingAssembly(), "Prowl.Editor.Resources.Locale"))
+            .AddProvider(PackageLocales.Instance)
+            .SetLocale(EditorSettings.Instance.Locale)
+            .OnMissingKey(Prowl.Rosetta.MissingKeyBehavior.ReturnFallback)
+        );
+
+        _dockSpace = new DockSpace(CreateDefaultLayout()) { CloseTooltip = Loc.Get("common.close") };
+        Loc.LocaleChanged += (_, _) => _dockSpace.CloseTooltip = Loc.Get("common.close");
         _panelMaximizer = new PanelMaximizer(_dockSpace);
+        _afterDockedDraw = DrawAfterDocked;
+        _afterFloatingWindowDraw = DrawAfterFloatingWindow;
 
         // Open windows and the selection keep what they show loaded, through their fields like a scene's objects.
         AssetDatabase.WalkingRoots += WalkEditorRoots;
@@ -172,45 +187,9 @@ public partial class EditorApplication : Game
 
         // If launched with --project arg, open the project and load assemblies
         // BEFORE registries scan so user types are visible to all registries
-        bool projectAlreadyInitialized = false;
-        bool outdatedStartupProject = false;
-        if (Program.StartupProjectPath != null)
-        {
-            try
-            {
-                var project = Project.Open(Program.StartupProjectPath);
-                outdatedStartupProject = project.NeedsMigration || project.IsFromNewerEngine;
-                if (!outdatedStartupProject)
-                {
-                    project.SetActive();
-
-                    // Load user script assemblies before registry scanning, unless the startup compile will replace them
-                    if (!Program.LoadedEarly) ScriptAssemblyManager.LoadAssembliesOrDefer(project);
-
-                    // RequestStartupCompile skips the debounce time entirely and starts the compile process right away.
-                    // This is crucial since without assemblies correctly compiled the scene would load in with broken
-                    // references, which require correct script data to be in
-                    ScriptAssemblyManager.RequestRecompile(true);
-
-                    projectAlreadyInitialized = true;
-                    Window.Title = $"Prowl Editor - {project.Name}";
-                }
-            }
-            catch (Exception ex)
-            {
-                Runtime.Debug.LogError($"Failed to open project from --project arg: {ex.Message}");
-            }
-        }
-
-        // Initialize localization
-        Prowl.Rosetta.Loc.Configure(cfg => cfg
-            .SetFallbackLocale("en")
-            .AddProvider(new EmbeddedResourceProvider(
-                System.Reflection.Assembly.GetExecutingAssembly(), "Prowl.Editor.Resources.Locale"))
-            .AddProvider(PackageLocales.Instance)
-            .SetLocale(EditorSettings.Instance.Locale)
-            .OnMissingKey(Prowl.Rosetta.MissingKeyBehavior.ReturnKey)
-        );
+        StartupProject? startupProject = Program.StartupProject;
+        bool projectAlreadyInitialized = startupProject?.TryActivate() == true;
+        if (projectAlreadyInitialized) Window.Title = $"Prowl Editor - {Project.Current!.Name}";
 
         EditorRegistries.Initialize();
 
@@ -255,20 +234,16 @@ public partial class EditorApplication : Game
             _launcherWasOpen = false;
             _intro.StartWithoutLauncher(waitForRestore: !Program.PlayMode && Packages.EditorPackageHost.WillRestore); // its packages still have to load
         }
-        else if (Program.PlayMode)
+        else if (startupProject != null && Program.ExitsOnStartupError)
         {
-            Console.Error.WriteLine(outdatedStartupProject
-                ? $"'{Program.StartupProjectPath}' needs migrating. Open it in the editor first."
-                : $"Could not open '{Program.StartupProjectPath}'.");
-            Environment.Exit(1);
+            startupProject.ExitWithError();
         }
         else
         {
             RegisterMenus();
             // Start with the project launcher, which asks before migrating a project from another version
             ProjectLauncher.Initialize();
-            if (outdatedStartupProject)
-                ProjectLauncher.TryOpenProject(Program.StartupProjectPath!);
+            startupProject?.ShowInLauncher();
         }
 
         // Initialize status bar log tracking
@@ -809,7 +784,7 @@ public partial class EditorApplication : Game
         float dockH = h - dockY - pad - EditorTheme.StatusBarHeight;
         // Before the panels, as they ask whether they are focused while they draw
         EnsureFocusedPanel();
-        _panelMaximizer.Draw(paper, pad, dockY, w - pad * 2, dockH);
+        _panelMaximizer.Draw(paper, pad, dockY, w - pad * 2, dockH, _afterDockedDraw, _afterFloatingWindowDraw);
         // After the panels, so a scene tool that handled the key this frame has claimed it
         HandleEditShortcuts();
         HandleMaximizeShortcut();
@@ -981,17 +956,19 @@ public partial class EditorApplication : Game
         }
     }
 
+    private void DrawAfterDocked(Paper paper)
+    {
+        if (Project.Current != null)
+            GUI.PlayModeSpotlight.DrawAfterDocked(paper, (float)Time.UnscaledDeltaTime, _dockSpace,
+                EditorTheme.MenuBarHeight + EditorTheme.DockPadding, EditorTheme.StatusBarHeight);
+    }
+
+    private void DrawAfterFloatingWindow(Paper paper, FloatingWindow window)
+        => GUI.PlayModeSpotlight.DrawAfterFloatingWindow(paper, _dockSpace, window);
+
     /// <summary> Ends the editor GUI frame: draws the on-boarding guide overlay, renders Origami overlay systems (drag-drop, context menus, modals, toasts, tooltips), plays the intro animation, and pops the Origami theme. </summary>
     public override void EndGui(Paper paper)
     {
-        // Play mode spotlight on the Game view (above panels, below popups/toasts).
-        if (Project.Current != null && !ProjectLauncher.IsOpen && !Program.PlayMode)
-        {
-            // The docked window's own rect, tab bar included, so the ring sits on the window's edge.
-            Vector.Rect? gameRect = _dockSpace.TryGetPanelRect(typeof(GameViewPanel), out Vector.Rect r) ? r : null;
-            GUI.PlayModeSpotlight.Draw(paper, (float)Time.UnscaledDeltaTime, gameRect, EditorTheme.MenuBarHeight + EditorTheme.DockPadding);
-        }
-
         GUI.Popups.RenameOverlay.EndFrame();
 
         // Render all Origami overlay systems (drag-drop, context menus, modals, toasts, tooltips)
@@ -1091,7 +1068,6 @@ public partial class EditorApplication : Game
     // The status bar sources its log data from the shared ConsolePanel store; this just ensures
     // that store is subscribed to Debug.OnLog even before the Console panel is opened.
     private static void InitializeStatusBar() => ConsolePanel.EnsureSubscribed();
-
 
     private static void DrawStatusBar(Paper paper, float w, float h)
     {
@@ -1911,6 +1887,7 @@ public partial class EditorApplication : Game
     private void SetDockLayout(DockNode root)
     {
         _panelMaximizer.Discard();
+        GUI.PlayModeSpotlight.Reset();
         _dockSpace.Root = root;
     }
 

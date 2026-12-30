@@ -29,6 +29,7 @@ internal sealed class HashSetFormat : ISerializationFormat
     }
 
     [DynamicDependency("Clear", typeof(HashSet<>))]
+    [DynamicDependency("Add", typeof(HashSet<>))]
     public object? Deserialize(EchoObject value, Type targetType, SerializationContext context)
     {
         if (!CollectionReferences.TryReadListOrFallback(value, targetType, context, !targetType.IsGenericType, out object? existing, out List<EchoObject>? items))
@@ -41,13 +42,7 @@ internal sealed class HashSetFormat : ISerializationFormat
         if (created == null) return null;
         CollectionReferences.Register(value, created, context);
         CollectionReferences.ClearBase(created, targetType, typeof(HashSet<>));
-        dynamic hashSet = created;
-
-        foreach (EchoObject tag in items)
-        {
-            object? item = Serializer.Deserialize(tag, elementType, context);
-            hashSet.Add((dynamic?)item);
-        }
-        return hashSet;
+        CollectionReferences.PopulateBase(created, targetType, typeof(HashSet<>), nameof(HashSet<>.Add), items, elementType, context);
+        return created;
     }
 }

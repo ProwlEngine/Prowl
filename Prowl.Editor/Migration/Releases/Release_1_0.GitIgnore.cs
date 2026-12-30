@@ -109,7 +109,6 @@ internal sealed partial class Release_1_0
         string text = File.ReadAllText(path).ReplaceLineEndings();
         if (!s_oldDefaultGitIgnores.Any(old => old.ReplaceLineEndings() == text)) return;
 
-        File.WriteAllText(path, DefaultGitIgnore.ReplaceLineEndings());
-        ctx.ChangedFiles.Add(path);
+        ctx.Write(path, () => File.WriteAllText(path, DefaultGitIgnore.ReplaceLineEndings()));
     }
 }

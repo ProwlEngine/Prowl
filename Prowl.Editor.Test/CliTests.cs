@@ -379,6 +379,42 @@ public class CliTests : EditorTestHarness
         Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindEditor(null, repoChild));
     }
 
+    [Theory]
+    [InlineData("command tree", new string[0])]
+    [InlineData("--migrate command tree", new[] { "--migrate" })]
+    [InlineData("command tree --migrate --no-backup", new[] { "--migrate", "--no-backup" })]
+    public void TheEditorIsOnlyToldToMigrateWhenAsked(string commandLine, string[] expected)
+    {
+        Prowl.Cli.Program.CliOptions options = Prowl.Cli.Program.ParseOptions(commandLine.Split(' '));
+        Assert.Equal(["command", "tree"], options.Rest);
+        Assert.Equal(["--project", "root", "--started-from-cli", "--startup-error-file", "error.txt", .. expected],
+            Prowl.Cli.Program.EditorArguments("root", "error.txt", options));
+    }
+
+    [Fact]
+    public void NoBackupNeedsMigrate()
+        => Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.ParseOptions(["--no-backup", "command", "tree"]));
+
+    [Theory]
+    [InlineData("--migrate=false")]
+    [InlineData("--no-launch=true")]
+    public void SwitchesRefuseValues(string option)
+        => Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.ParseOptions([option, "command", "tree"]));
+
+    [Fact]
+    public void AnEditorThatExitsIsOnlySaidToNeedMigratingWhenItSaysSo()
+    {
+        string errorFile = Path.Combine(Project.RootPath, "startup-error.txt");
+        Assert.DoesNotContain("--migrate", Prowl.Cli.Program.ExplainExit(CliProtocol.NeedsMigrationExitCode, "root", errorFile));
+
+        File.WriteAllText(errorFile, "needs migrating");
+        Assert.Contains("--migrate", Prowl.Cli.Program.ExplainExit(CliProtocol.NeedsMigrationExitCode, "root", errorFile));
+        Assert.False(File.Exists(errorFile));
+
+        File.WriteAllText(errorFile, "a broken scene");
+        Assert.Equal("a broken scene", Prowl.Cli.Program.ExplainExit(1, "root", errorFile));
+    }
+
     [Fact]
     public void FindProjectRootNeedsProwlFileWhenSearching()
     {

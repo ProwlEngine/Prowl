@@ -178,11 +178,13 @@ Origami.ScrollView(paper, "log", width: 300, height: 400)
 - `Vertical(bool)` (default true), `Horizontal(bool)` (default false)
 - `Padding(...)`, `ColSpacing(float)` - spacing between stacked children
 - `ForceScrollbar(bool)`, `ScrollbarSize(float)`, `AutoHideScrollbars(bool)`
-- `SmoothScroll(bool)` - turn off for virtualized lists (see Notes)
+- `SmoothScroll(bool)` - turn off to jump to the scroll offset rather than ease to it
 - `Body(Action<ScrollViewport>)` overload hands back scroll offset + visible size, for virtualizing long content
 - `Origami.ScrollTo(id, offset)` - request a scroll offset from outside, applied on the view's next render
 
-Notes: when virtualizing (rendering only visible rows), turn `SmoothScroll` off - easing the content toward a target offset while the visible window is computed from that same target would leave rows mismatched mid-animation.
+Notes: when virtualizing (rendering only visible rows), use the offset in `ScrollViewport`. It is the eased offset the content is drawn at, so the rows match what shows mid-animation.
+
+The wheel and touch drags go to the innermost view that can scroll that way. Pressing the track beside a thumb scrolls a page, and Page Up, Page Down, Home and End scroll the view the focus is in.
 
 ## ContextMenu
 

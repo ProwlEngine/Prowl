@@ -33,7 +33,6 @@ public sealed class GltfExtensionGatingTests
 
     [Theory]
     [InlineData("KHR_draco_mesh_compression")]
-    [InlineData("EXT_meshopt_compression")]
     public void CompressedGeometry_IsRejectedWhenRequired(string extension)
     {
         var ex = Assert.Throws<ImportException>(() =>
@@ -46,7 +45,6 @@ public sealed class GltfExtensionGatingTests
     // not rely on the file having declared it required.
     [Theory]
     [InlineData("KHR_draco_mesh_compression")]
-    [InlineData("EXT_meshopt_compression")]
     public void CompressedGeometry_IsRejectedWhenOnlyUsed(string extension)
     {
         var ex = Assert.Throws<ImportException>(() =>
@@ -105,6 +103,8 @@ public sealed class GltfExtensionGatingTests
     // Quantized attributes need no special handling: the accessor reader already decodes every
     // integer component type the extension permits.
     [InlineData("KHR_mesh_quantization")]
+    [InlineData("KHR_meshopt_compression")]
+    [InlineData("EXT_meshopt_compression")]
     public void ImplementedRequiredExtension_LoadsFine(string extension)
     {
         var model = Load(Doc($"\"extensionsRequired\": [ \"{extension}\" ],"));

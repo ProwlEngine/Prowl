@@ -31,6 +31,7 @@ internal sealed class StackFormat : ISerializationFormat
     }
 
     [DynamicDependency("Clear", typeof(Stack<>))]
+    [DynamicDependency("Push", typeof(Stack<>))]
     public object? Deserialize(EchoObject value, Type targetType, SerializationContext context)
     {
         // Legacy saves store Stack subclasses as plain objects; Stack<T> does not implement ICollection<T>.
@@ -43,16 +44,9 @@ internal sealed class StackFormat : ISerializationFormat
         if (created == null) return null;
         CollectionReferences.Register(value, created, context);
         CollectionReferences.ClearBase(created, targetType, typeof(Stack<>));
-        dynamic stack = created;
-
         // Process elements in order - they were serialized in reverse,
         // so this will maintain proper order
-        foreach (EchoObject tag in items)
-        {
-            object? item = Serializer.Deserialize(tag, elementType, context);
-            stack.Push((dynamic?)item);
-        }
-
-        return stack;
+        CollectionReferences.PopulateBase(created, targetType, typeof(Stack<>), nameof(Stack<>.Push), items, elementType, context);
+        return created;
     }
 }

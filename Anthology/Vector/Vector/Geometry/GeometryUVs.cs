@@ -120,7 +120,7 @@ public static class GeometryUVs
         {
             var frame = new PlaneFrame(face.Normal(), corners[0].Vert.Point);
             List<int> cut = Polygon2D.Triangulate([.. corners.Select(c => frame.To2D(c.Vert.Point))]);
-            if (cut.Count == (corners.Count - 2) * 3)
+            if (cut.Count > 0)
             {
                 for (int i = 0; i < cut.Count; i += 3) result.Add((corners[cut[i]], corners[cut[i + 1]], corners[cut[i + 2]]));
                 return result;

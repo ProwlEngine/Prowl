@@ -26,6 +26,7 @@ internal sealed class QueueFormat : ISerializationFormat
     }
 
     [DynamicDependency("Clear", typeof(Queue<>))]
+    [DynamicDependency("Enqueue", typeof(Queue<>))]
     public object? Deserialize(EchoObject value, Type targetType, SerializationContext context)
     {
         // Legacy saves store Queue subclasses as plain objects; Queue<T> does not implement ICollection<T>.
@@ -39,14 +40,7 @@ internal sealed class QueueFormat : ISerializationFormat
         if (created == null) return null;
         CollectionReferences.Register(value, created, context);
         CollectionReferences.ClearBase(created, targetType, typeof(Queue<>));
-        dynamic queue = created;
-
-        foreach (EchoObject tag in items)
-        {
-            object? item = Serializer.Deserialize(tag, elementType, context);
-            queue.Enqueue((dynamic?)item);
-        }
-
-        return queue;
+        CollectionReferences.PopulateBase(created, targetType, typeof(Queue<>), nameof(Queue<>.Enqueue), items, elementType, context);
+        return created;
     }
 }

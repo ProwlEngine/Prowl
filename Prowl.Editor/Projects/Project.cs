@@ -46,7 +46,8 @@ public class Project
     public string PackagesPath => Path.Combine(RootPath, "Packages");
     public string TempPath => Path.Combine(RootPath, "Temp");
     public string LogsPath => Path.Combine(RootPath, "Logs");
-    public string ProwlFilePath => Path.Combine(RootPath, $"{Name}.prowl");
+    /// <summary> The project's .prowl file, which may not be named after the project if the user renamed either. </summary>
+    public string ProwlFilePath { get; }
     public string MetadataDbPath => Path.Combine(LibraryPath, "metadata.db");
     public string EditorStatePath => Path.Combine(LibraryPath, "EditorState.json");
 
@@ -226,10 +227,11 @@ public class Project
     // Hidden names are skipped, and so are names with a colon, which an asset path can't hold.
     private static bool IsVisibleName(string name) => !name.StartsWith('.') && !name.Contains(':');
 
-    private Project(string rootPath, string name)
+    private Project(string rootPath, string name, string? prowlFilePath = null)
     {
         RootPath = Path.GetFullPath(rootPath);
         Name = name;
+        ProwlFilePath = prowlFilePath ?? Path.Combine(RootPath, $"{name}.prowl");
     }
 
     /// <summary> Creates a new project in a subfolder of parentFolder. Throws InvalidOperationException if the target directory already exists and is not empty. </summary>
@@ -289,26 +291,27 @@ public class Project
             throw new DirectoryNotFoundException($"Project path not found: {path}");
         }
 
-        rootPath = Path.GetFullPath(rootPath);
+        rootPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath)); // The folder names a new project
 
         // Validate the project has an Assets/ folder
         string assetsDir = Path.Combine(rootPath, "Assets");
         if (!Directory.Exists(assetsDir))
             throw new InvalidOperationException($"Not a valid Prowl project: missing Assets/ folder in '{rootPath}'");
 
-        (string? name, string versionText, int? appliedSteps) = ReadProwlFile(rootPath);
+        (string? prowlFile, string name, string versionText, int? appliedSteps) = ReadProwlFile(rootPath);
         if (!EngineVersion.TryParse(versionText, out EngineVersion version))
             throw new InvalidOperationException($"'{rootPath}' was saved with an unrecognized engine version '{versionText}'");
 
-        var project = new Project(rootPath, name ?? Path.GetFileName(rootPath))
+        var project = new Project(rootPath, name, prowlFile)
         {
             Version = version,
             AppliedSteps = appliedSteps ?? ProjectMigration.StepCount(version),
         };
         project.EnsureDirectories();
+        ProjectMigration.UndoUnfinished(project);
 
         // Write .prowl file if missing
-        if (name == null)
+        if (prowlFile == null)
             project.WriteProwlFile();
 
         return project;
@@ -317,14 +320,14 @@ public class Project
     /// <summary> The version a project folder was last saved with, without opening it. </summary>
     public static string ReadVersion(string rootPath) => ReadProwlFile(rootPath).Version;
 
-    // A project without a .prowl file, or one that predates versions, is from before versions were written.
+    // A folder without a .prowl file is a new project. A .prowl file without a version is from before versions were written.
     // Without appliedSteps, the project went through every step of its version.
-    private static (string? Name, string Version, int? AppliedSteps) ReadProwlFile(string rootPath)
+    internal static (string? Path, string Name, string Version, int? AppliedSteps) ReadProwlFile(string rootPath)
     {
-        string[] prowlFiles = Directory.Exists(rootPath) ? Directory.GetFiles(rootPath, "*.prowl") : [];
-        if (prowlFiles.Length == 0) return (null, "", null);
-
         string name = Path.GetFileName(rootPath);
+        string[] prowlFiles = Directory.Exists(rootPath) ? Directory.GetFiles(rootPath, "*.prowl") : [];
+        if (prowlFiles.Length == 0) return (null, name, CurrentVersion.ToString(), null);
+
         string version = "";
         int? appliedSteps = null;
         try
@@ -342,17 +345,22 @@ public class Project
         {
             throw new InvalidOperationException($"'{prowlFiles[0]}' cannot be read. Restore it from version control or a backup before opening the project.");
         }
-        return (name, version, appliedSteps);
+        return (prowlFiles[0], name, version, appliedSteps);
+    }
+
+    /// <summary> Reads the version and applied steps again, as another editor may have changed them since the project was opened. </summary>
+    internal void Reload()
+    {
+        (_, _, string version, int? appliedSteps) = ReadProwlFile(RootPath);
+        Version = EngineVersion.Parse(version);
+        AppliedSteps = appliedSteps ?? ProjectMigration.StepCount(Version);
     }
 
     /// <summary> Records that the project is now in the current version's format. </summary>
-    public void MarkCurrent() => MarkMigrated(CurrentVersion, ProjectMigration.StepCount(CurrentVersion));
-
-    /// <summary> Records that the project has been through the first appliedSteps steps of version. </summary>
-    public void MarkMigrated(EngineVersion version, int appliedSteps)
+    public void MarkCurrent()
     {
-        Version = version;
-        AppliedSteps = appliedSteps;
+        Version = CurrentVersion;
+        AppliedSteps = ProjectMigration.StepCount(CurrentVersion);
         WriteProwlFile();
     }
 
@@ -411,7 +419,7 @@ public class Project
         data["appliedSteps"] = AppliedSteps;
         data["created"] ??= DateTime.UtcNow.ToString("o");
 
-        File.WriteAllText(ProwlFilePath, data.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        Packages.PackageJson.WriteAtomic(ProwlFilePath, data.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
     private static JsonObject? TryParse(string json)

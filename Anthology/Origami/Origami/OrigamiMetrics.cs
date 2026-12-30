@@ -183,7 +183,7 @@ public sealed class OrigamiMetrics
     // ── Scrollbars / tabs ──────────────────────────────────────
 
     /// <summary>Scrollbar thumb thickness. A scroll view's own ScrollbarSize wins.</summary>
-    public float ScrollbarSize = 6f;
+    public float ScrollbarSize = 8f;
 
     /// <summary>Scrollbars show only while the pointer is over the scroll view.</summary>
     public bool AutoHideScrollbars = true;

@@ -430,10 +430,21 @@ public sealed class TreeBuilder
         bool home = _paper.IsKeyPressed(PaperKey.Home), end = _paper.IsKeyPressed(PaperKey.End);
         bool left = _paper.IsKeyPressedOrRepeating(PaperKey.Left), right = _paper.IsKeyPressedOrRepeating(PaperKey.Right);
         if (move == 0 && !home && !end && !left && !right) return;
+        if (home || end) KeyNav.TakeKeys(_paper);
 
+        // The rows the keys can move to, and where each shows. The disabled ones they skip still take up room.
         var visible = new List<int>();
+        var shownAt = new List<int>();
+        int shown = 0;
         for (int i = 0; i < nodes.Count; i = _states[i].Expandable && !_states[i].Expanded ? _states[i].End : i + 1)
-            if (!nodes[i].Disabled) visible.Add(i);
+        {
+            if (!nodes[i].Disabled)
+            {
+                visible.Add(i);
+                shownAt.Add(shown);
+            }
+            shown++;
+        }
         if (visible.Count == 0) return;
 
         int current = CurrentRow(visible);
@@ -457,7 +468,11 @@ public sealed class TreeBuilder
                     if (nodes[visible[p]].Depth < node.Depth) { target = p; break; }
             }
         }
-        if (target < 0 || target == current) return;
+        if (target < 0) return;
+
+        // Even when the row is current already, as it may have been scrolled out of sight.
+        Origami.ScrollIntoView($"{_id}_scroll", shownAt[target] * _rowHeight, (shownAt[target] + 1) * _rowHeight);
+        if (target == current) return;
 
         int index = visible[target];
         var evt = new TreeNodeEvent(nodes[index], index);
@@ -469,8 +484,6 @@ public sealed class TreeBuilder
             _onSelectModified?.Invoke(evt, false, shift);
         }
         else _onSelect?.Invoke(evt);
-
-        Origami.ScrollIntoView($"{_id}_scroll", target * _rowHeight, (target + 1) * _rowHeight);
     }
 
     /// <summary>The row the keys move from: the last one pressed or moved to while it is still selected, else the first selected row.</summary>

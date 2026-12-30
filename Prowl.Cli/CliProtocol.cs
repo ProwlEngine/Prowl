@@ -16,6 +16,9 @@ public static class CliProtocol
     public const string CommandsPath = "/commands";
     public const string RunPath = "/run";
 
+    /// <summary> The editor's exit code when it won't open a project because it needs migrating and --migrate was not passed. </summary>
+    public const int NeedsMigrationExitCode = 3;
+
     // Relaxed escaping keeps generics, quotes and symbols readable, which matters to an agent reading the output.
     public static readonly JsonSerializerOptions Json = new()
     {

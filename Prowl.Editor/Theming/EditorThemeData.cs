@@ -254,7 +254,7 @@ public class EditorThemeData
 
     // Tabs and scrollbars
     /// <summary> Scrollbar thickness in pixels. </summary>
-    public float ScrollbarSize { get; set; } = 6f;
+    public float ScrollbarSize { get; set; } = 8f;
     /// <summary> Whether scrollbars only show while the pointer is over their view. </summary>
     public bool AutoHideScrollbars { get; set; } = true;
     /// <summary> How docked panel tabs are drawn. </summary>
