@@ -314,6 +314,33 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.True(TerrainStampCommands.NeedsBreakingToDelete(childShared));
     }
 
+    [Fact]
+    public void HeightmapImportWarning_AndSetAsHeightmap_ReimportsAsR16Linear()
+    {
+        ushort[] pixels = [0, 16384, 32768, 65535];
+        byte[] bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(pixels.AsSpan()).ToArray();
+        using Aperture.Image img = Aperture.Image.FromPixels(bytes, 2, 2, Aperture.PixelFormat.L16);
+        string abs = AssetAbsolutePath("Height.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(abs)!);
+        File.WriteAllBytes(abs, img.Encode(new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png }));
+
+        Guid guid = Assets.ImportFile("Height.png");
+        Texture2D tex = Assert.IsType<Texture2D>(AssetDatabase.Load<Texture2D>(guid));
+        tex.Load();
+
+        Assert.NotNull(TerrainStampCommands.HeightmapImportWarning(tex, out bool canFix));
+        Assert.True(canFix);
+
+        Assert.True(TerrainStampCommands.SetAsHeightmap(tex));
+        tex.Load();
+
+        Assert.Null(TerrainStampCommands.HeightmapImportWarning(tex, out _));
+        Assert.False(tex.Srgb);
+        Assert.Equal(1u, tex.MipCount);
+        Assert.Equal(WrapMode.Clamp, tex.WrapU);
+        Assert.Equal(TextureFormat.R16, tex.Format);
+    }
+
     /// <summary>Edits that build the package again bring the one from before back when undone, so the steps from before them still apply.</summary>
     [Fact]
     public void EditBuild_AfterEarlierSteps_KeepsTheirUndo()

@@ -2,8 +2,10 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using Prowl.Editor.GUI;
+using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
+using Prowl.Runtime.Resources;
 using Prowl.Runtime.Terrain;
 
 namespace Prowl.Editor.Inspector;
@@ -32,6 +34,13 @@ internal static class TerrainHeightStampEditor
                 break;
             case TerrainStampSource.Texture:
                 rows.Picker("Heightmap", nameof(stamp.Heightmap), stamp.Heightmap, v => stamp.Heightmap = v);
+                if (TerrainStampCommands.HeightmapImportWarning(stamp.Heightmap, out bool canFix) is { } warning && EditorTheme.DefaultFont is { } font)
+                {
+                    Texture2D? map = stamp.Heightmap;
+                    TerrainEditor.DrawBanner(paper, $"{id}_hmwarn", font, EditorTheme.Amber400, warning, canFix
+                        ? () => Origami.Button(paper, $"{id}_hmfix", "Set as Heightmap", () => TerrainStampCommands.SetAsHeightmap(map)).Primary().Small().Show()
+                        : null);
+                }
                 break;
             case TerrainStampSource.Noise:
                 rows.Seed("Seed", nameof(stamp.Seed), stamp.Seed, v => stamp.Seed = v);

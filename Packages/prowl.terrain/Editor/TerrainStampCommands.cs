@@ -3,14 +3,18 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
+using Prowl.Echo;
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.GUI.SceneView.Editors;
+using Prowl.Editor.Importers;
 using Prowl.Editor.Prefabs;
+using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
 using Prowl.Editor.Utils;
 using Prowl.OrigamiUI;
@@ -715,6 +719,60 @@ internal static class TerrainStampCommands
         Undo.SetTransformParent(stamp.GameObject, terrain.GameObject, worldPositionStays: true, "Place Under Terrain");
 
     #endregion
+
+    private static (Guid AssetId, int ContentVersion, DateTime MetaWritten, TextureImportType Type) s_heightmapMeta;
+
+    private static (AssetEntry Entry, string MetaPath)? ResolveTextureMeta(Texture2D? texture)
+    {
+        if (texture.IsNotValid() || texture.IsMissing || !texture.IsFromDatabase || Project.Current == null)
+            return null;
+        AssetEntry? entry = EditorAssetBackend.Instance?.GetEntry(texture.AssetID);
+        if (entry == null || entry.ImporterType != nameof(TextureImporter))
+            return null;
+        string metaPath = MetaFile.GetMetaPath(Project.Current.GetAbsolutePath(entry.Path));
+        return File.Exists(metaPath) ? (entry, metaPath) : null;
+    }
+
+    /// <summary>Warning text when a texture used as a heightmap is not imported with <see cref="TextureImportType.Heightmap"/>.</summary>
+    internal static string? HeightmapImportWarning(Texture2D? texture, out bool canFix)
+    {
+        canFix = false;
+        if (ResolveTextureMeta(texture) is not { Entry: var entry, MetaPath: var metaPath })
+            return null;
+        DateTime written = File.GetLastWriteTimeUtc(metaPath);
+        if (s_heightmapMeta.AssetId != texture!.AssetID || s_heightmapMeta.ContentVersion != texture.ContentVersion || s_heightmapMeta.MetaWritten != written)
+        {
+            MetaFileData meta = MetaFile.Read(metaPath);
+            TextureImportType type = TextureImportSettings.Read(meta.Settings, entry.Path).Type;
+            s_heightmapMeta = (texture.AssetID, texture.ContentVersion, written, type);
+        }
+        if (s_heightmapMeta.Type == TextureImportType.Heightmap)
+            return null;
+        canFix = !EditorAssetBackend.RefusesWrite(entry.Path);
+        return $"Imported as {texture.Format}{(texture.Srgb ? " sRGB" : "")} — set Texture Type to Heightmap for full linear precision.";
+    }
+
+    /// <summary>Switches a texture's import type to <see cref="TextureImportType.Heightmap"/>, clears stale platform/type defaults, and reimports.</summary>
+    internal static bool SetAsHeightmap(Texture2D? texture)
+    {
+        if (ResolveTextureMeta(texture) is not { Entry: var entry, MetaPath: var metaPath } || EditorAssetBackend.RefusesWrite(entry.Path))
+            return false;
+        MetaFileData meta = MetaFile.Read(metaPath);
+        EchoObject settings = meta.Settings ??= EchoObject.NewCompound();
+        settings[TextureImportSettings.Keys.Type] = new EchoObject((int)TextureImportType.Heightmap);
+        foreach (string key in (string[])
+        [
+            TextureImportSettings.Keys.Srgb, TextureImportSettings.Keys.Mipmaps, TextureImportSettings.Keys.Filter,
+            TextureImportSettings.Keys.WrapU, TextureImportSettings.Keys.WrapV, TextureImportSettings.Keys.AlphaIsTransparency,
+            TextureImportSettings.Keys.MaxSize, TextureImportSettings.Keys.Compression, TextureImportSettings.Keys.Format,
+        ])
+            settings.Remove(key);
+        MetaFile.Write(metaPath, meta);
+        ImportSettingsEditor.Forget(entry.Guid);
+        EditorAssetBackend.Instance?.Reimport(entry.Guid);
+        s_heightmapMeta = default;
+        return true;
+    }
 
     /// <summary>Writes one stamp into the terrain's data and removes it, false when it changes nothing.</summary>
     public static bool Bake(TerrainComponent terrain, TerrainStampBase stamp) =>

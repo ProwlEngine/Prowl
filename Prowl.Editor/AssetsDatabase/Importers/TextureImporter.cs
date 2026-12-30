@@ -88,7 +88,8 @@ public class TextureImporter : AssetImporter
 
     /// <summary>
     /// The format a texture is stored in. Automatic keeps lookup tables exact and gives normal maps BC5, single channel
-    /// textures BC4, and everything else BC7. No compression stores RGBA8, or R8 for a single channel. A
+    /// textures BC4, and everything else BC7. No compression stores RGBA8, or R8 for a single channel. Heightmaps are
+    /// always uncompressed single channel (R16 for 16-bit, R32Float for HDR, R8 for 8-bit). A
     /// <paramref name="source"/> those would clip or round where it matters gets a wider format instead: a high dynamic
     /// range one BC6H if that loses nothing, otherwise RGBA16Float, or R32Float for a single channel, and one past 8 bits
     /// RGBA16 for a lookup table and R16 for an uncompressed single channel. Normal maps and lightmaps stay within 0 to 1,
@@ -103,6 +104,16 @@ public class TextureImporter : AssetImporter
     public static TextureFormat FormatFor(TextureImportFormat format, TextureCompression compression, TextureImportType type,
         Aperture.ImageInfo? source = null, bool opaqueColour = false)
     {
+        if (type == TextureImportType.Heightmap)
+        {
+            if (source != null)
+            {
+                if (source.IsHdr) return TextureFormat.R32Float;
+                if (Aperture.PixelFormatInfo.BytesPerChannel(source.PreferredPixelFormat) > 1) return TextureFormat.R16;
+            }
+            return TextureFormat.R8;
+        }
+
         bool automatic = compression == TextureCompression.None || format == TextureImportFormat.Automatic;
         if (automatic && source != null && type is not (TextureImportType.NormalMap or TextureImportType.Lightmap))
         {
@@ -234,17 +245,18 @@ public sealed class TextureImportSettings
         settings ??= EchoObject.NewCompound();
         TextureImportType type = TypeFrom(settings, path);
         bool retiredMask = settings.TryGet(Keys.Type, out EchoObject? raw) && raw.TagType != EchoType.String && raw.IntValue == RetiredMask;
-        bool flat = type is TextureImportType.Sprite or TextureImportType.Cookie or TextureImportType.LookupTable;
+        bool heightmap = type == TextureImportType.Heightmap;
+        bool flat = type is TextureImportType.Sprite or TextureImportType.Cookie or TextureImportType.LookupTable or TextureImportType.Heightmap;
         bool clamped = flat || type == TextureImportType.Lightmap;
         bool colour = !retiredMask && type is TextureImportType.Default or TextureImportType.Sprite or TextureImportType.Cookie or TextureImportType.Lightmap;
         bool mipmaps = Bool(settings, Keys.Mipmaps, !flat);
-        bool exact = type is TextureImportType.LookupTable or TextureImportType.Lightmap;
+        bool exact = type is TextureImportType.LookupTable or TextureImportType.Lightmap or TextureImportType.Heightmap;
         bool sheet = type == TextureImportType.Sprite && SpriteModeOf(settings) == SpriteMode.Multiple;
 
         return new TextureImportSettings
         {
             Type = type,
-            Srgb = Bool(settings, Keys.Srgb, colour && !TextureRuntimeImporter.NamesData(path)),
+            Srgb = !heightmap && Bool(settings, Keys.Srgb, colour && !TextureRuntimeImporter.NamesData(path)),
             AlphaSource = Enum(settings, Keys.AlphaSource, TextureAlphaSource.Input),
             AlphaIsTransparency = Bool(settings, Keys.AlphaIsTransparency, type == TextureImportType.Sprite),
             CreateFromGrayscale = Bool(settings, Keys.CreateFromGrayscale, false),
@@ -260,9 +272,9 @@ public sealed class TextureImportSettings
             WrapV = Enum(settings, Keys.WrapV, clamped ? WrapMode.Clamp : WrapMode.Repeat),
             BorderColor = Enum(settings, Keys.BorderColor, TextureBorderColor.TransparentBlack),
             Anisotropy = Math.Clamp(Int(settings, Keys.Anisotropy, 0), 0, 16),
-            MaxSize = Math.Clamp(Int(settings, Keys.MaxSize, exact ? MaxSizes[^1] : DefaultMaxSize), MaxSizes[0], MaxSizes[^1]),
-            Compression = Enum(settings, Keys.Compression, exact || sheet ? TextureCompression.None : TextureCompression.Balanced),
-            Format = Enum(settings, Keys.Format, TextureImportFormat.Automatic),
+            MaxSize = heightmap ? MaxSizes[^1] : Math.Clamp(Int(settings, Keys.MaxSize, exact ? MaxSizes[^1] : DefaultMaxSize), MaxSizes[0], MaxSizes[^1]),
+            Compression = heightmap ? TextureCompression.None : Enum(settings, Keys.Compression, exact || sheet ? TextureCompression.None : TextureCompression.Balanced),
+            Format = heightmap ? TextureImportFormat.Automatic : Enum(settings, Keys.Format, TextureImportFormat.Automatic),
         };
     }
 
@@ -353,6 +365,8 @@ public enum TextureImportType
     SingleChannel = 6,
     /// <summary>Baked lighting written by the lightmapper: RGBM encoded, clamped, never resized or compressed.</summary>
     Lightmap = 7,
+    /// <summary>Linear single-channel height data read from red: no mips, clamped, never resized or compressed (R16 for 16-bit, R32Float for HDR, R8 for 8-bit).</summary>
+    Heightmap = 8,
 }
 
 /// <summary>Where an imported texture's alpha comes from.</summary>

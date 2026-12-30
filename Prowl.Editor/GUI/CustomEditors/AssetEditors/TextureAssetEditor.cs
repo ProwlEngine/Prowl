@@ -168,6 +168,11 @@ public class TextureAssetEditor : ImportSettingsEditor
                     "Baked lighting written by the lightmapper. It stays at full size and uncompressed, since its RGBM encoding magnifies any error, and it is replaced on the next bake.");
                 break;
 
+            case TextureImportType.Heightmap:
+                EditorGUI.Note(paper, $"{id}_heightmap",
+                    "Linear single-channel height data read from red. Stays at full resolution and uncompressed (R16 for 16-bit sources, R32Float for HDR, R8 for 8-bit).");
+                break;
+
             default:
                 if (type == TextureImportType.Sprite)
                     SpriteRows(paper, id, entry, spriteTarget);
@@ -200,14 +205,17 @@ public class TextureAssetEditor : ImportSettingsEditor
                 Origami.IntSlider(paper, $"{id}_aniso_v", current.Anisotropy,
                     v => { settings[TextureImportSettings.Keys.Anisotropy] = new EchoObject(v); }, 0, 16).Show());
 
-        Origami.Header(paper, $"{id}_platform_hdr", "Default Platform").Show();
-        EditorGUI.Row(paper, $"{id}_maxsize", "Max Size", () =>
-            EditorGUI.NumericDropdown(paper, $"{id}_maxsize_v", current.MaxSize,
-                v => { settings[TextureImportSettings.Keys.MaxSize] = new EchoObject(v); }, TextureImportSettings.MaxSizes,
-                static v => v.ToString(CultureInfo.CurrentCulture)).Show());
-        EnumRow(paper, $"{id}_compression", "Compression", settings, TextureImportSettings.Keys.Compression, current.Compression);
-        if (current.Compression != TextureCompression.None)
-            EnumRow(paper, $"{id}_format", "Format", settings, TextureImportSettings.Keys.Format, current.Format);
+        if (type != TextureImportType.Heightmap)
+        {
+            Origami.Header(paper, $"{id}_platform_hdr", "Default Platform").Show();
+            EditorGUI.Row(paper, $"{id}_maxsize", "Max Size", () =>
+                EditorGUI.NumericDropdown(paper, $"{id}_maxsize_v", current.MaxSize,
+                    v => { settings[TextureImportSettings.Keys.MaxSize] = new EchoObject(v); }, TextureImportSettings.MaxSizes,
+                    static v => v.ToString(CultureInfo.CurrentCulture)).Show());
+            EnumRow(paper, $"{id}_compression", "Compression", settings, TextureImportSettings.Keys.Compression, current.Compression);
+            if (current.Compression != TextureCompression.None)
+                EnumRow(paper, $"{id}_format", "Format", settings, TextureImportSettings.Keys.Format, current.Format);
+        }
 
         if (type == TextureImportType.Sprite && current.Compression != TextureCompression.None
             && spriteTarget.Settings.Mode == SpriteMode.Multiple && MisalignedSlices(spriteTarget.Settings, current, SourceInfo(texturePath)) is int misaligned and > 0)
@@ -390,6 +398,7 @@ public class TextureAssetEditor : ImportSettingsEditor
     [
         TextureImportSettings.Keys.Srgb, TextureImportSettings.Keys.Mipmaps, TextureImportSettings.Keys.Filter,
         TextureImportSettings.Keys.WrapU, TextureImportSettings.Keys.WrapV, TextureImportSettings.Keys.AlphaIsTransparency,
+        TextureImportSettings.Keys.MaxSize, TextureImportSettings.Keys.Compression, TextureImportSettings.Keys.Format,
     ];
 
     private static void Toggle(Paper paper, string id, string label, EchoObject settings, string key, bool value)
