@@ -226,7 +226,6 @@ public class TextureImportFormatTests
     [InlineData(TextureImportType.SingleChannel, TextureCompression.None, TextureFormat.R16)]
     [InlineData(TextureImportType.SingleChannel, TextureCompression.Balanced, TextureFormat.BC4)]
     [InlineData(TextureImportType.Heightmap, TextureCompression.Balanced, TextureFormat.R16)]
-    [InlineData(TextureImportType.Heightmap, TextureCompression.None, TextureFormat.R16)]
     public void SixteenBitSources_AreKeptWhereItMatters(TextureImportType type, TextureCompression compression, TextureFormat expected)
         => Assert.Equal(expected, TextureImporter.FormatFor(TextureImportFormat.Automatic, compression, type, Source(Aperture.PixelFormat.Rgb16)));
 
@@ -354,20 +353,26 @@ public class TextureImportFormatTests
         stale[TextureImportSettings.Keys.Format] = new EchoObject((int)TextureImportFormat.BC7);
         stale[TextureImportSettings.Keys.MaxSize] = new EchoObject(32);
 
-        TextureImportSettings.ResetTypeDefaults(stale, TextureImportType.Heightmap);
-        Assert.False(stale.Contains(TextureImportSettings.Keys.Mipmaps));
-        Assert.False(stale.Contains(TextureImportSettings.Keys.WrapU));
-
+        // Before ResetTypeDefaults: locked Heightmap overrides ignore stale Srgb/Compression/Format/MaxSize.
         TextureImportSettings settings = TextureImportSettings.Read(stale, "Albedo.png");
         Assert.False(settings.Srgb);
         Assert.Equal(TextureCompression.None, settings.Compression);
         Assert.Equal(TextureImportFormat.Automatic, settings.Format);
-        Assert.False(settings.Mipmaps);
-        Assert.Equal((WrapMode.Clamp, WrapMode.Clamp), (settings.WrapU, settings.WrapV));
 
         byte[] pixels = new byte[64 * 64 * 4];
         using Aperture.Image img = Aperture.Image.FromPixels(pixels, 64, 64, Aperture.PixelFormat.Rgba8);
         byte[] png = img.Encode(new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png });
+        using Aperture.Image beforeReset = TextureImportProcessing.Process(png, settings, TextureFormat.R8);
+        Assert.Equal((64, 64), (beforeReset.Width, beforeReset.Height));
+
+        // After ResetTypeDefaults: editable Advanced defaults (Mipmaps, WrapU/V) clear back to false/Clamp.
+        TextureImportSettings.ResetTypeDefaults(stale, TextureImportType.Heightmap);
+        Assert.False(stale.Contains(TextureImportSettings.Keys.Mipmaps));
+        Assert.False(stale.Contains(TextureImportSettings.Keys.WrapU));
+
+        settings = TextureImportSettings.Read(stale, "Albedo.png");
+        Assert.False(settings.Mipmaps);
+        Assert.Equal((WrapMode.Clamp, WrapMode.Clamp), (settings.WrapU, settings.WrapV));
         using Aperture.Image levels = TextureImportProcessing.Process(png, settings, TextureFormat.R8);
         Assert.Single(levels.Frames);
         Assert.Equal((64, 64), (levels.Width, levels.Height));

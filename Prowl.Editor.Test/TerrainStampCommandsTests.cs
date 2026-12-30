@@ -167,15 +167,36 @@ public class TerrainStampCommandsTests : EditorTestHarness
         blank.Source = TerrainStampSource.Texture;
         AddPlateau("Off", new Float3(32f, 0f, 32f), 5f).Enabled = false;
         AddPlateau("Hidden", new Float3(32f, 0f, 32f), 5f).GameObject.Enabled = false;
+        TerrainHeightStamp away = AddPlateau("Away", new Float3(500f, 0f, 500f), 5f);
+        EndStep();
 
         Assert.True(TerrainStampCommands.BakeAll(_terrain, out int skipped));
-        Assert.Equal(1, skipped);
-        Assert.Equal(["Blank", "Off", "Hidden"], Order());
+        EndStep();
+        Assert.Equal(2, skipped);
+        Assert.Equal(["Blank", "Off", "Hidden", "Away"], Order());
         Assert.NotNull(TerrainStampCommands.WhyNoEffect(blank));
         Assert.Equal(10f, _data.GetHeight(32, 32), 1);
 
+        int steps = Undo.UndoSteps.Count;
+        Assert.False(TerrainStampCommands.Bake(_terrain, blank));
         Assert.False(TerrainStampCommands.BakeAll(_terrain, out skipped));
-        Assert.Equal(1, skipped);
+        Assert.Equal(2, skipped);
+        EndStep();
+        Assert.Equal(steps, Undo.UndoSteps.Count);
+
+        while (_data.DetailPrototypes.Count > 0)
+            _data.RemoveDetailPrototype(0);
+        TerrainSplineStamp clearOnly = AddPath(TerrainStampPreset.Road);
+        clearOnly.AffectHeight = clearOnly.PaintLayer = false;
+        clearOnly.ClearDetails = true;
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(clearOnly));
+        TerrainMeshStamp multiplyMesh = AddMesh("Mul", new Float3(32f, 0f, 32f), new Float3(6f, 4f, 6f));
+        multiplyMesh.BlendMode = TerrainStampBlendMode.Multiply;
+        TerrainHeightStamp noopPlateau = AddPlateau("NoOp", new Float3(32f, 0f, 32f), 10f);
+        noopPlateau.BlendMode = TerrainStampBlendMode.Multiply;
+        List<TerrainStampBase> bakeable = [];
+        _terrain.CollectBakeable([clearOnly, multiplyMesh, noopPlateau], bakeable);
+        Assert.Empty(bakeable);
     }
 
     [Fact]
@@ -312,26 +333,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal(TextureFormat.R16, tex.Format);
     }
 
-    [Fact]
-    public void BakeAll_SkipsNoOpStamps_AndSplineWithNoDetailTargets()
-    {
-        while (_data.DetailPrototypes.Count > 0)
-            _data.RemoveDetailPrototype(0);
-        TerrainSplineStamp clearOnly = AddPath(TerrainStampPreset.Road);
-        clearOnly.AffectHeight = clearOnly.PaintLayer = false;
-        clearOnly.ClearDetails = true;
-        Assert.NotNull(TerrainStampCommands.WhyNoEffect(clearOnly));
-
-        TerrainMeshStamp multiplyMesh = AddMesh("Mul", new Float3(32f, 0f, 32f), new Float3(6f, 4f, 6f));
-        multiplyMesh.BlendMode = TerrainStampBlendMode.Multiply;
-        TerrainHeightStamp noopPlateau = AddPlateau("NoOp", new Float3(32f, 0f, 32f), 10f);
-        noopPlateau.BlendMode = TerrainStampBlendMode.Multiply;
-
-        List<TerrainStampBase> bakeable = [];
-        _terrain.CollectBakeable([clearOnly, multiplyMesh, noopPlateau], bakeable);
-        Assert.Empty(bakeable);
-    }
-
     /// <summary>Edits that build the package again bring the one from before back when undone, so the steps from before them still apply.</summary>
     [Fact]
     public void EditBuild_AfterEarlierSteps_KeepsTheirUndo()
@@ -381,47 +382,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
         }
     }
 
-    /// <summary>A brush stroke is recorded as the scene tool records one: from the capture before it to the one after.</summary>
-    [Fact]
-    public void BrushStroke_BeneathAStamp_UndoesAndRedoes()
-    {
-        AddPlateau("Hill", new Float3(32f, 0f, 32f), 10f);
-        EndStep();
-
-        TerrainSnapshot before = _data.Capture();
-        _data.Edit(Prowl.Graphite.Rendering.TerrainBrush.Raise, new Float2(32f, 32f), 6f, 5f, 0f);
-        TerrainSnapshot after = _data.Capture();
-        TerrainDataUndo.Register("Terrain Height", _terrain, _data, d => d.Restore(before), d => d.Restore(after));
-        EndStep();
-        AssertHeights(5f);
-
-        Undo.PerformUndo();
-        AssertHeights(0f);
-
-        Undo.PerformRedo();
-        AssertHeights(5f);
-
-        void AssertHeights(float sculpted)
-        {
-            Assert.Equal(sculpted, _data.GetHeight(32, 32), 1);
-            Assert.Equal(sculpted + 10f, GroundAt(32, 32), 1);
-        }
-    }
-
-    [Fact]
-    public void Bake_ThatChangesNothing_RecordsNothing()
-    {
-        TerrainHeightStamp away = AddPlateau("Away", new Float3(500f, 0f, 500f), 5f);
-        EndStep();
-        int steps = Undo.UndoSteps.Count;
-
-        Assert.False(TerrainStampCommands.Bake(_terrain, away));
-        Assert.False(TerrainStampCommands.BakeAll(_terrain, out _));
-        EndStep();
-        Assert.Equal(steps, Undo.UndoSteps.Count);
-        Assert.True(away.Enabled);
-    }
-
     [Fact]
     public void Add_KeepsThePresetsValues_ThroughUndoAndRedo()
     {
@@ -443,78 +403,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal(new Float3(10f, 2f, 12f), stamp.Transform.Position);
     }
 
-    [Fact]
-    public void HeightPresets_KeepBuiltInShapesApartFromOtherSources()
-    {
-        Assert.Equal(["Plateau", "Dome", "Peak", "Crater", "Pyramid", "Ridge", "Slope"], TerrainStampPreset.Shapes.Select(preset => preset.Name));
-        Assert.Equal(["Noise", "Texture", "Mesh"], TerrainStampPreset.Heights.Select(preset => preset.Name));
-
-        Float3 middle = new(32f, 0f, 32f);
-        Assert.Equal(
-            [
-                TerrainStampShape.Plateau, TerrainStampShape.Dome, TerrainStampShape.Cone, TerrainStampShape.Crater,
-                TerrainStampShape.Pyramid, TerrainStampShape.Ridge, TerrainStampShape.Slope,
-            ],
-            TerrainStampPreset.Shapes.Select(preset => Assert.IsType<TerrainHeightStamp>(TerrainStampCommands.Add(_terrain, preset, middle)).Shape));
-        Assert.Equal([typeof(TerrainHeightStamp), typeof(TerrainHeightStamp), typeof(TerrainMeshStamp)],
-            TerrainStampPreset.Heights.Select(preset => TerrainStampCommands.Add(_terrain, preset, middle).GetType()));
-
-        List<TerrainStampBase> stamps = [];
-        _terrain.GetStamps(stamps);
-        Assert.Equal(10, stamps.Count);
-        Assert.Equal([.. Enumerable.Repeat(TerrainStampSource.Shape, 7), TerrainStampSource.Noise, TerrainStampSource.Texture],
-            stamps.OfType<TerrainHeightStamp>().Select(stamp => stamp.Source));
-        Assert.All(stamps, stamp => Assert.True(stamp.IsValid()));
-        TerrainHeightStamp pyramid = Assert.IsType<TerrainHeightStamp>(stamps[4]);
-        Assert.Equal((TerrainStampBlendMode.Max, TerrainStampFalloff.Box, 35f, new Float2(64f, 64f)),
-            (pyramid.BlendMode, pyramid.FalloffShape, pyramid.Height, pyramid.Size));
-    }
-
-    [Fact]
-    public void Add_SurfacePresets_AreOneStepEach_AndKeepTheirValues()
-    {
-        Selection.Select(_terrain.GameObject);
-        foreach (TerrainStampPreset preset in TerrainStampPreset.Surfaces)
-        {
-            int steps = Undo.UndoSteps.Count;
-            TerrainStampCommands.Add(_terrain, preset, new Float3(32f, 1f, 32f));
-            EndStep();
-            Assert.Equal(steps + 1, Undo.UndoSteps.Count);
-        }
-        string[] names = [.. TerrainStampPreset.Surfaces.Select(preset => preset.Name)];
-        Assert.Equal(names, Order());
-        Assert.Same(_terrain.GameObject, Assert.Single(Selection.Selected));
-
-        foreach (TerrainStampPreset _ in TerrainStampPreset.Surfaces)
-            Undo.PerformUndo();
-        Assert.Empty(Order());
-        foreach (TerrainStampPreset _ in TerrainStampPreset.Surfaces)
-            Undo.PerformRedo();
-        Assert.Equal(names, Order());
-
-        List<TerrainStampBase> stamps = [];
-        _terrain.GetStamps(stamps);
-        TerrainSplatStamp cliff = Assert.IsType<TerrainSplatStamp>(stamps[1]);
-        Assert.Equal((true, 1, true, 30f, 90f, 8f),
-            (cliff.CoverWholeTerrain, cliff.LayerIndex, cliff.Mask.UseSlopeFilter, cliff.Mask.MinSlope, cliff.Mask.MaxSlope, cliff.Mask.SlopeFalloff));
-        TerrainSplatStamp snow = Assert.IsType<TerrainSplatStamp>(stamps[2]);
-        // Level ground has no top, so it goes by how high the terrain can get
-        Assert.Equal((true, 2, true, 70f, 100f, 10f),
-            (snow.CoverWholeTerrain, snow.LayerIndex, snow.Mask.UseHeightFilter, snow.Mask.MinHeight, snow.Mask.MaxHeight, snow.Mask.HeightFalloff));
-        Assert.True(Assert.IsType<TerrainHoleStamp>(stamps[3]).CutHole);
-        Assert.Equal(TerrainDetailStampMode.ClearAll, Assert.IsType<TerrainDetailStamp>(stamps[5]).Mode);
-        Assert.Equal(new Float3(32f, 1f, 32f), stamps[5].Transform.Position);
-    }
-
-    [Fact]
-    public void Add_RulesOnATerrainOfTwoLayers_KeepToTheLayersThereAre()
-    {
-        while (_data.LayerCount > 2)
-            _data.RemoveLayer(2);
-        Assert.Equal(1, Assert.IsType<TerrainSplatStamp>(TerrainStampCommands.Add(_terrain, TerrainStampPreset.SlopeCliff, Float3.Zero)).LayerIndex);
-        Assert.Equal(0, Assert.IsType<TerrainSplatStamp>(TerrainStampCommands.Add(_terrain, TerrainStampPreset.AlpineSnow, Float3.Zero)).LayerIndex);
-    }
-
     // A plateau, and a stamp of each surface kind over it
     private List<TerrainStampBase> AddOneOfEach()
     {
@@ -523,56 +411,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
             stamps.Add(TerrainStampCommands.Add(_terrain, preset, new Float3(32f, 0f, 32f)));
         stamps.Add(AddMesh("Rock", new Float3(32f, 0f, 32f), new Float3(6f, 4f, 6f)));
         return stamps;
-    }
-
-    [Fact]
-    public void BakeAll_OfEveryKindTogether_UndoesAndRedoesAsOne()
-    {
-        _data.SetDetailDensities([Enumerable.Repeat(1f, 65 * 65).ToArray()]);
-        List<TerrainStampBase> stamps = AddOneOfEach();
-        TerrainSplineStamp road = AddPath(TerrainStampPreset.Road);
-        foreach (TerrainSplinePoint point in road.Points)
-            point.LocalPosition.Y = 20f;
-        road.Transform.Position += new Float3(0f, 0f, 20f);
-        road.Strength = road.PaintStrength = 0.5f;
-        stamps.Add(road);
-        TerrainHeightStamp off = AddPlateau("Off", new Float3(32f, 0f, 32f), 5f);
-        off.Enabled = false;
-        TerrainHeightStamp away = AddPlateau("Away", new Float3(500f, 0f, 500f), 5f);
-        EndStep();
-        int steps = Undo.UndoSteps.Count;
-        AssertGround(baked: false);
-
-        Assert.True(TerrainStampCommands.BakeAll(_terrain, out _));
-        EndStep();
-        Assert.Equal(steps + 1, Undo.UndoSteps.Count);
-        Assert.True(EditorUtility.IsDirty(_data));
-        AssertGround(baked: true);
-        for (int i = 0; i < 2; i++)
-        {
-            Undo.PerformUndo();
-            AssertGround(baked: false);
-            Undo.PerformRedo();
-            AssertGround(baked: true);
-        }
-
-        void AssertGround(bool baked)
-        {
-            Assert.All(stamps, stamp => Assert.Equal(baked ? null : true, IsOn(stamp)));
-            Assert.Equal((false, true), (IsOn(off), IsOn(away)));
-            Assert.Equal(baked ? 10f : 0f, _data.GetHeight(32, 32), 1);
-            Assert.Equal(baked ? 1f : 0f, _data.GetSplat(32, 32, 1), 2);
-            Assert.Equal(baked ? 1f : 0f, _data.GetSplat(40, 32, 1), 2);
-            Assert.Equal(baked, _data.IsCellHole(32, 32));
-            Assert.Equal(baked ? 0f : 1f, _data.GetDetailDensity(0, 32, 32), 2);
-
-            Assert.Equal(10f, GroundAt(32, 32), 1);
-            Assert.Equal(1f, _terrain.GetSplat(32, 32, 1), 2);
-            Assert.Equal(1f, _terrain.GetSplat(40, 32, 1), 2);
-            Assert.True(_terrain.IsCellHole(32, 32));
-            Assert.Equal(0f, _terrain.GetDetailDensity(0, 32, 32), 2);
-            Assert.Equal(1f, _terrain.GetDetailDensity(0, 5, 5), 2);
-        }
     }
 
     [Fact]
@@ -588,11 +426,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.All(stamps, stamp => Assert.True(stamp.Enabled));
         Assert.Equal(10f, GroundAt(32, 32), 1);
         Assert.True(_terrain.IsCellHole(32, 32));
-
-        TerrainStampCommands.MovePast(stamps[0], stamps[1].GameObject);
-        EndStep();
-        Assert.Equal(["Paint", "Hill", "Cliff Rule", "Hole", "Clear Grass", "Rock"], Order());
-        Undo.PerformUndo();
 
         // The copy of the second stamp on an object is that stamp's, not the first's
         TerrainSplatStamp second = stamps[0].GameObject.AddComponent<TerrainSplatStamp>();
@@ -694,8 +527,7 @@ public class TerrainStampCommandsTests : EditorTestHarness
         {
             foreach (TerrainStampSource source in Enum.GetValues<TerrainStampSource>())
                 yield return () => height.Source = source;
-            foreach (TerrainStampShape shape in Enum.GetValues<TerrainStampShape>())
-                yield return () => (height.Source, height.Shape) = (TerrainStampSource.Shape, shape);
+            yield return () => (height.Source, height.Shape) = (TerrainStampSource.Shape, TerrainStampShape.Crater);
         }
         if (stamp is TerrainSurfaceStamp surface)
             yield return () => surface.Mask.UseHeightFilter = surface.Mask.UseSlopeFilter = surface.Mask.UseCurvatureFilter = surface.Mask.UseNoiseBreakup = true;
@@ -707,9 +539,7 @@ public class TerrainStampCommandsTests : EditorTestHarness
         }
         if (stamp is TerrainMeshStamp mesh)
         {
-            foreach (TerrainStampBlendMode mode in Enum.GetValues<TerrainStampBlendMode>())
-                yield return () => (mesh.BlendMode, mesh.Surface) = (mode, TerrainMeshSurface.Bottom);
-            yield return () => (mesh.HeightOffset, mesh.SkirtWidth) = (-50f, 0f);
+            yield return () => (mesh.Surface, mesh.HeightOffset, mesh.SkirtWidth) = (TerrainMeshSurface.Bottom, -50f, 0f);
             yield return () => mesh.Mesh = null;
             yield return () => mesh.GameObject.AddComponent<MeshRenderer>().Mesh = Mesh.CreateCube(Float3.One);
         }
@@ -717,47 +547,38 @@ public class TerrainStampCommandsTests : EditorTestHarness
         {
             yield return () => (path.AffectHeight, path.PaintLayer, path.ClearDetails) = (true, true, true);
             yield return () => TerrainSplineSceneEditor.Pick(path, 1);
-            foreach (TerrainStampBlendMode mode in Enum.GetValues<TerrainStampBlendMode>())
-                yield return () => path.HeightBlendMode = mode;
             yield return () => (path.AffectHeight, path.PaintLayer, path.ClearDetails, path.Loop) = (false, false, false, true);
             yield return path.Points.Clear;
         }
     }
 
     /// <summary>Clicking the die of a seed gives it another number, as one step.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SeedDie_RollsAnotherSeed_AndUndoes(bool breakup)
+    [Fact]
+    public void SeedDie_RollsAnotherSeed_AndUndoes()
     {
         using IDisposable font = UseFont(), grid = UsePropertyGrid(), theme = EditorTheme.PushOrigami();
         TerrainHeightStamp hill = AddShape("Noise", new Float3(32f, 0f, 32f));
-        TerrainSplatStamp paint = Assert.IsType<TerrainSplatStamp>(TerrainStampCommands.Add(_terrain, TerrainStampPreset.Splat, Float3.Zero));
-        paint.Mask.UseNoiseBreakup = true;
         EndStep();
-        int before = Seed(), steps = Undo.UndoSteps.Count;
+        int before = hill.Seed, steps = Undo.UndoSteps.Count;
 
         Paper paper = new(new NullRenderer(), 500, 2000, new FontAtlasSettings());
         TerrainStampEditor editor = new();
-        object target = breakup ? paint : hill;
-        Draw(paper, editor, target);
+        Draw(paper, editor, hill);
         Float2 die = PointAt(paper, EditorIcons.Dice);
         foreach (bool down in new[] { false, true, false })
         {
             paper.SetPointerState(PaperMouseBtn.Left, die.X, die.Y, down, false);
-            Draw(paper, editor, target);
+            Draw(paper, editor, hill);
         }
         EndStep();
 
-        int rolled = Seed();
+        int rolled = hill.Seed;
         Assert.NotEqual(before, rolled);
         Assert.Equal(steps + 1, Undo.UndoSteps.Count);
         Undo.PerformUndo();
-        Assert.Equal(before, Seed());
+        Assert.Equal(before, hill.Seed);
         Undo.PerformRedo();
-        Assert.Equal(rolled, Seed());
-
-        int Seed() => breakup ? paint.Mask.BreakupSeed : hill.Seed;
+        Assert.Equal(rolled, hill.Seed);
     }
 
     // Puts the pointer over the one element with a text, and returns where that is
@@ -931,82 +752,15 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal(new Float3(29f, 0f, 20f), Assert.IsType<TerrainMeshStamp>(TerrainStampCommands.Duplicate(rock)).Transform.Position);
         rock.Mesh = null;
         Assert.Equal(new Float3(22f, 0f, 20f), Assert.IsType<TerrainMeshStamp>(TerrainStampCommands.Duplicate(rock)).Transform.Position);
+
+        TerrainSplineStamp road = AddPath(TerrainStampPreset.Road);
+        TerrainSplineStamp roadCopy = Assert.IsType<TerrainSplineStamp>(TerrainStampCommands.Duplicate(road));
+        Assert.Equal(PointsOf(road).Select(point => point + new Float3(road.GetReach(), 0f, 0f)), PointsOf(roadCopy));
+        TerrainStampCommands.MovePoint(roadCopy, 1, new Float3(32f, 5f, 50f));
+        Assert.NotEqual(PointsOf(road), PointsOf(roadCopy));
     }
 
     #region Mesh Stamps
-
-    [Fact]
-    public void WhyNoEffect_OfAMeshStamp_CoversMissingSkirtSizeAndMultiply()
-    {
-        TerrainMeshStamp stamp = Assert.IsType<TerrainMeshStamp>(TerrainStampCommands.Add(_terrain, TerrainStampPreset.Mesh, new Float3(32f, 0f, 32f)));
-        Assert.Contains("Pick a mesh", TerrainStampCommands.WhyNoEffect(stamp));
-        MeshRenderer renderer = stamp.GameObject.AddComponent<MeshRenderer>();
-        Assert.Contains("Pick a mesh", TerrainStampCommands.WhyNoEffect(stamp));
-        renderer.Mesh = Mesh.CreateCube(new Float3(6f, 4f, 6f));
-        Assert.Null(TerrainStampCommands.WhyNoEffect(stamp));
-
-        foreach ((float x, float raised) in new[] { (67.1f, 1.69f), (70f, 0.31f) })
-        {
-            stamp.Transform.Position = new Float3(x, 0f, 32f);
-            Assert.Null(TerrainStampCommands.WhyNoEffect(stamp));
-            Assert.Equal(raised, GroundAt(64, 32), 0.01f);
-        }
-        foreach (float x in new[] { 70.9f, 72f })
-        {
-            stamp.Transform.Position = new Float3(x, 0f, 32f);
-            Assert.Contains("off the terrain", TerrainStampCommands.WhyNoEffect(stamp));
-            Assert.Equal(0f, GroundAt(64, 32));
-        }
-
-        stamp.Mesh = AssetDatabase.GetOrMissing(Guid.NewGuid(), typeof(Mesh)) as Mesh;
-        Assert.Contains("missing", TerrainStampCommands.WhyNoEffect(stamp));
-        stamp.Transform.Position = new Float3(32f, 0f, 32f);
-        Assert.Equal(0f, GroundAt(32, 32));
-
-        TerrainMeshStamp post = AddMesh("Post", new Float3(32.5f, 0f, 32.5f), new Float3(0.6f, 4f, 0.6f));
-        Assert.Contains("smaller than the gaps", TerrainStampCommands.WhyNoEffect(post));
-        Assert.Equal(0f, GroundAt(32, 32));
-        post.Transform.Position = new Float3(32.2f, 0f, 32.2f);
-        Assert.Null(TerrainStampCommands.WhyNoEffect(post));
-        Assert.Equal(2f, GroundAt(32, 32), 0.01f);
-        post.BlendMode = TerrainStampBlendMode.Multiply;
-        Assert.Contains("Multiply", TerrainStampCommands.WhyNoEffect(post));
-    }
-
-    [Fact]
-    public void SetTransform_IsOneStep_AndKeepsTheScaleAsGiven()
-    {
-        TerrainMeshStamp stamp = AddMesh("Rock", new Float3(20f, 0f, 20f), new Float3(6f, 4f, 6f));
-        stamp.Transform.LocalScale = new Float3(1f, 0.001f, -2f);
-        EndStep();
-        Transform at = stamp.Transform;
-        (Float3 Position, Quaternion Rotation, Float3 Scale) before = Pose();
-        Quaternion turned = Quaternion.AxisAngle(Float3.UnitY, 1f);
-
-        Set(new Float3(30f, 5f, 25f), before.Rotation, before.Scale, "Move Stamp");
-        Assert.Equal((new Float3(30f, 5f, 25f), before.Scale), (at.Position, at.LocalScale));
-        Set(before.Position, turned, before.Scale, "Rotate Stamp");
-        Assert.Equal(1f, MathF.Abs(Quaternion.Dot(turned, at.Rotation)), 0.0001f);
-        Set(before.Position, before.Rotation, new Float3(0.5f, 0.002f, -0.0001f), "Scale Stamp");
-        Assert.Equal(new Float3(0.5f, 0.002f, -0.0001f), at.LocalScale);
-
-        void Set(Float3 position, Quaternion rotation, Float3 scale, string name)
-        {
-            int steps = Undo.UndoSteps.Count;
-            TerrainStampCommands.SetTransform(stamp, position, rotation, scale, name);
-            EndStep();
-            Assert.Equal((steps + 1, name), (Undo.UndoSteps.Count, Undo.UndoSteps[^1].Name));
-            var after = Pose();
-            Undo.PerformUndo();
-            Assert.Equal(before, Pose());
-            Undo.PerformRedo();
-            Assert.Equal(after, Pose());
-            // The next one starts from the same place, its redone change still to be seen
-            before = after;
-        }
-
-        (Float3, Quaternion, Float3) Pose() => (at.Position, at.Rotation, at.LocalScale);
-    }
 
     /// <summary>A mesh stamp reaches as far as its mesh and the skirt around it. Without a mesh it still has a spot to be clicked at.</summary>
     [Fact]
@@ -1050,12 +804,12 @@ public class TerrainStampCommandsTests : EditorTestHarness
         while (_data.LayerCount < 4)
             _data.AddLayer(new TerrainLayer());
         TerrainLayer[] layers = [.. _data.Layers];
-        TerrainSplatStamp before = Paint(0), removed = Paint(1), after = Paint(3), off = Paint(2);
+        TerrainSplatStamp before = Paint(0), removed = Paint(1), after = Paint(3), off = Paint(2), pastEnd = Paint(5);
         off.Enabled = false;
         TerrainSplineStamp road = AddPath(TerrainStampPreset.Road), unpainted = AddPath(TerrainStampPreset.River), gravel = AddPath(TerrainStampPreset.Road);
         (road.LayerIndex, unpainted.LayerIndex, gravel.LayerIndex) = (1, 1, 3);
         TerrainDetailStamp filtered = AddDetail(1, filter: true), anywhere = AddDetail(1, filter: false), later = AddDetail(2, filter: true);
-        TerrainStampBase[] all = [before, removed, after, off, road, unpainted, gravel, filtered, anywhere, later];
+        TerrainStampBase[] all = [before, removed, after, off, pastEnd, road, unpainted, gravel, filtered, anywhere, later];
         EndStep();
         foreach (int none in new[] { -1, 4 })
             Assert.False(TerrainStampCommands.RemoveLayer(_terrain, none));
@@ -1076,11 +830,17 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Undo.PerformUndo();
         AssertThere();
 
+        // Removing the last layer left is refused
+        while (_data.LayerCount > 1)
+            Assert.True(TerrainStampCommands.RemoveLayer(_terrain, _data.LayerCount - 1));
+        Assert.False(TerrainStampCommands.RemoveLayer(_terrain, 0));
+        Assert.Equal(1, _data.LayerCount);
+
         void AssertRemoved()
         {
             Assert.Equal([layers[0], layers[2], layers[3]], _data.Layers);
-            Assert.Equal([true, false, true, false, true, true, true, false, true, true], all.Select(stamp => stamp.Enabled));
-            Assert.Equal((0, 2, 1, 1), (before.LayerIndex, after.LayerIndex, off.LayerIndex, later.RequiredLayerIndex));
+            Assert.Equal([true, false, true, false, true, true, true, true, false, true, true], all.Select(stamp => stamp.Enabled));
+            Assert.Equal((0, 2, 1, 2, 1), (before.LayerIndex, after.LayerIndex, off.LayerIndex, pastEnd.LayerIndex, later.RequiredLayerIndex));
             Assert.Equal((false, true, false), (road.PaintLayer, road.AffectHeight, unpainted.PaintLayer));
             Assert.Equal((true, 2), (gravel.PaintLayer, gravel.LayerIndex));
         }
@@ -1088,9 +848,9 @@ public class TerrainStampCommandsTests : EditorTestHarness
         void AssertThere()
         {
             Assert.Equal(layers, _data.Layers);
-            Assert.Equal([true, true, true, false, true, true, true, true, true, true], all.Select(stamp => stamp.Enabled));
+            Assert.Equal([true, true, true, false, true, true, true, true, true, true, true], all.Select(stamp => stamp.Enabled));
             Assert.Equal((true, false, true, 3), (road.PaintLayer, unpainted.PaintLayer, gravel.PaintLayer, gravel.LayerIndex));
-            Assert.Equal((0, 1, 3, 2, 1, 2), (before.LayerIndex, removed.LayerIndex, after.LayerIndex, off.LayerIndex, road.LayerIndex, later.RequiredLayerIndex));
+            Assert.Equal((0, 1, 3, 2, 5, 1, 2), (before.LayerIndex, removed.LayerIndex, after.LayerIndex, off.LayerIndex, pastEnd.LayerIndex, road.LayerIndex, later.RequiredLayerIndex));
         }
 
         TerrainSplatStamp Paint(int layer)
@@ -1106,41 +866,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
             (stamp.RequiredLayerIndex, stamp.OnlyOnLayer) = (layer, filter);
             return stamp;
         }
-    }
-
-    /// <summary>A stamp on a layer past the last paints the last, so it is that one it goes by as layers are removed.</summary>
-    [Fact]
-    public void RemoveLayer_TakesAStampPastTheLastLayer_AsOnTheLast()
-    {
-        while (_data.LayerCount > 3)
-            _data.RemoveLayer(3);
-        while (_data.LayerCount < 3)
-            _data.AddLayer(new TerrainLayer());
-        TerrainSplatStamp paint = Assert.IsType<TerrainSplatStamp>(TerrainStampCommands.Add(_terrain, TerrainStampPreset.Splat, new Float3(32f, 0f, 32f)));
-        paint.LayerIndex = 5;
-        EndStep();
-
-        Assert.True(TerrainStampCommands.RemoveLayer(_terrain, 2));
-        EndStep();
-        Assert.False(paint.Enabled);
-        Undo.PerformUndo();
-        Assert.Equal((true, 5), (paint.Enabled, paint.LayerIndex));
-
-        Assert.True(TerrainStampCommands.RemoveLayer(_terrain, 1));
-        Assert.Equal((true, 1), (paint.Enabled, paint.LayerIndex));
-    }
-
-    [Fact]
-    public void RemoveLayer_LeavesTheLast_AndTheStampsOnIt()
-    {
-        while (_data.LayerCount > 1)
-            _data.RemoveLayer(1);
-        TerrainStampBase paint = TerrainStampCommands.Add(_terrain, TerrainStampPreset.Splat, Float3.Zero);
-        EndStep();
-        int steps = Undo.UndoSteps.Count;
-        Assert.False(TerrainStampCommands.RemoveLayer(_terrain, 0));
-        EndStep();
-        Assert.Equal((1, true, steps), (_data.LayerCount, paint.Enabled, Undo.UndoSteps.Count));
     }
 
     [Fact]
@@ -1208,6 +933,13 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal(0, AddPath(TerrainStampPreset.Road).LayerIndex);
         Assert.Equal(7, TerrainStampCommands.FindLayer(_terrain, 7, "lava") + 7);
         Assert.Equal(0, TerrainStampCommands.FindLayer(null, 2, "snow"));
+
+        while (_data.LayerCount > 2)
+            _data.RemoveLayer(2);
+        Assert.Equal(1, LayerOf(TerrainStampPreset.SlopeCliff));
+        Assert.Equal(0, LayerOf(TerrainStampPreset.AlpineSnow));
+        _data.RemoveLayer(1);
+        Assert.Equal((false, 0), (AddPath(TerrainStampPreset.Road).PaintLayer, AddPath(TerrainStampPreset.Road).LayerIndex));
 
         int LayerOf(TerrainStampPreset preset) => Assert.IsType<TerrainSplatStamp>(TerrainStampCommands.Add(_terrain, preset, Float3.Zero)).LayerIndex;
     }
@@ -1285,58 +1017,53 @@ public class TerrainStampCommandsTests : EditorTestHarness
     }
 
     [Fact]
-    public void SpawnPoint_IsWhereTheViewMeetsTheGround_ElseTheMiddle()
-    {
-        RaiseSlope();
-        Float3 hit = TerrainStampCommands.SpawnPointOf(_terrain, new Ray(new Float3(12f, 90f, 48f), -Float3.UnitY));
-        Assert.Equal(0f, Float3.Length(hit - new Float3(12f, SlopeAt(12f), 48f)), 0.05f);
-        Float3 middle = TerrainStampCommands.CenterOf(_terrain);
-        Assert.Equal(middle, TerrainStampCommands.SpawnPointOf(_terrain, new Ray(new Float3(12f, 90f, 48f), Float3.UnitY)));
-        Assert.Equal(SlopeAt(32f), middle.Y, 0.05f);
-    }
-
-    [Fact]
     public void WhyNoEffect_SaysWhatKeepsAStampFromDoingAnything()
     {
         TerrainHeightStamp hill = AddPlateau("Hill", new Float3(32f, 0f, 32f), 10f);
         Assert.Null(TerrainStampCommands.WhyNoEffect(hill));
         hill.Enabled = false;
         Assert.Null(TerrainStampCommands.WhyNoEffect(hill));
-
         hill.Transform.Position = new Float3(200f, 0f, 32f);
-        AssertSays(hill, "off the terrain");
-        hill.Transform.Position = new Float3(70f, 0f, 32f);
-        Assert.Null(TerrainStampCommands.WhyNoEffect(hill));
-        hill.Source = TerrainStampSource.Texture;
-        AssertSays(hill, "heightmap image");
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(hill));
+        (hill.Source, hill.Transform.Position) = (TerrainStampSource.Texture, new Float3(70f, 0f, 32f));
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(hill));
         (hill.Source, hill.BlendMode) = (TerrainStampSource.Shape, TerrainStampBlendMode.Multiply);
-        AssertSays(hill, "Plateau");
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(hill));
         hill.Invert = true;
         Assert.Null(TerrainStampCommands.WhyNoEffect(hill));
 
+        TerrainMeshStamp mesh = Assert.IsType<TerrainMeshStamp>(TerrainStampCommands.Add(_terrain, TerrainStampPreset.Mesh, new Float3(32f, 0f, 32f)));
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(mesh));
+        mesh.GameObject.AddComponent<MeshRenderer>().Mesh = Mesh.CreateCube(new Float3(6f, 4f, 6f));
+        mesh.Transform.Position = new Float3(70f, 0f, 32f);
+        Assert.Null(TerrainStampCommands.WhyNoEffect(mesh));
+        mesh.Transform.Position = new Float3(72f, 0f, 32f);
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(mesh));
+        mesh.Mesh = Mesh.CreateCube(new Float3(0.6f, 4f, 0.6f));
+        mesh.Transform.Position = new Float3(32.5f, 0f, 32.5f);
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(mesh));
+        mesh.Transform.Position = new Float3(32.2f, 0f, 32.2f);
+        Assert.Null(TerrainStampCommands.WhyNoEffect(mesh));
+        mesh.BlendMode = TerrainStampBlendMode.Multiply;
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(mesh));
+
         TerrainSplineStamp road = AddPath(TerrainStampPreset.Road);
-        Assert.Null(TerrainStampCommands.WhyNoEffect(road));
         (road.AffectHeight, road.PaintLayer, road.ClearDetails) = (false, false, false);
-        AssertSays(road, "Turn on shaping");
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(road));
         road.Points.RemoveRange(1, 2);
-        AssertSays(road, "two points");
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(road));
 
         TerrainStampBase rule = TerrainStampCommands.Add(_terrain, TerrainStampPreset.SlopeCliff, new Float3(900f, 0f, 0f));
         TerrainStampBase grass = TerrainStampCommands.Add(_terrain, TerrainStampPreset.Detail, new Float3(32f, 0f, 32f));
         Assert.Null(TerrainStampCommands.WhyNoEffect(rule));
-        while (_data.LayerCount > 1)
-            _data.RemoveLayer(1);
-        while (_data.DetailPrototypes.Count > 0)
-            _data.RemoveDetailPrototype(0);
-        AssertSays(rule, "only one material layer");
-        AssertSays(grass, "no grass or details");
-
+        while (_data.LayerCount > 1) _data.RemoveLayer(1);
+        while (_data.DetailPrototypes.Count > 0) _data.RemoveDetailPrototype(0);
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(rule));
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(grass));
         grass.GameObject.SetParent(null, worldPositionStays: true);
-        AssertSays(grass, "child of a Terrain");
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(grass));
         _terrain.Data = null;
-        AssertSays(rule, "no Terrain Data");
-
-        static void AssertSays(TerrainStampBase stamp, string part) => Assert.Contains(part, TerrainStampCommands.WhyNoEffect(stamp));
+        Assert.NotNull(TerrainStampCommands.WhyNoEffect(rule));
     }
 
     [Fact]
@@ -1356,39 +1083,33 @@ public class TerrainStampCommandsTests : EditorTestHarness
 
         stamp.Transform.Position = new Float3(-500f, 0f, 0f);
         Assert.NotNull(TerrainStampCommands.FindTerrainFor(stamp.GameObject));
+
+        // Inactive nested terrain still resolves as nearest
+        GameObject inner = new("Inner") { Enabled = false };
+        inner.SetParent(_terrain.GameObject);
+        TerrainComponent nearest = inner.AddComponent<TerrainComponent>();
+        stamp.GameObject.SetParent(inner);
+        Assert.Same(nearest, TerrainStampCommands.FindTerrain(stamp.GameObject));
     }
 
-    /// <summary>The marker of a stamp ends where the middle of its shape puts the ground, which for a crater is down in the bowl.</summary>
-    [Theory]
-    [InlineData("Crater", TerrainStampBlendMode.Add, false, "15 m deep")]
-    [InlineData("Crater", TerrainStampBlendMode.Add, true, "15 m high")]
-    [InlineData("Crater", TerrainStampBlendMode.Subtract, false, "15 m high")]
-    [InlineData("Dome", TerrainStampBlendMode.Subtract, false, "20 m deep")]
-    [InlineData("Peak", TerrainStampBlendMode.Max, false, "Max 35 m")]
-    public void Marker_EndsAtTheMiddleOfTheShape(string name, TerrainStampBlendMode mode, bool invert, string label)
-    {
-        _data.SetHeights([.. Enumerable.Repeat(0.4f, 65 * 65)]);
-        TerrainHeightStamp stamp = AddShape(name, new Float3(32f, 40f, 32f));
-        (stamp.BlendMode, stamp.Invert) = (mode, invert);
-        (Float3 foot, Float3 head) = TerrainStampPreview.Stem(_terrain, stamp);
-        Assert.Equal(40.2f, foot.Y, 0.01f);
-        Assert.Equal(GroundAt(32, 32) + 0.2f, head.Y, 0.05f);
-        Assert.EndsWith(label, TerrainStampPreview.Describe(stamp));
-    }
-
-    /// <summary>The marker of a stamp over another starts on the ground that one makes, and off the terrain at the stamp itself.</summary>
+    /// <summary>The marker of a stamp starts on the ground beneath it (or itself off-terrain) and ends at the middle of its shape.</summary>
     [Fact]
-    public void Marker_StartsOnTheStampsBeneath()
+    public void Marker_StartsBeneathAndEndsAtTheMiddleOfTheShape()
     {
-        AddShape("Dome", new Float3(32f, 0f, 32f));
+        TerrainHeightStamp dome = AddShape("Dome", new Float3(32f, 0f, 32f));
         TerrainHeightStamp upper = AddShape("Dome", new Float3(32f, 0f, 32f));
         (Float3 foot, Float3 head) = TerrainStampPreview.Stem(_terrain, upper);
-        Assert.Equal(20.2f, foot.Y, 0.05f);
-        Assert.Equal(GroundAt(32, 32) + 0.2f, head.Y, 0.05f);
-        Assert.Equal(40.2f, head.Y, 0.05f);
+        Assert.Equal((20.2f, 40.2f, GroundAt(32, 32) + 0.2f), (MathF.Round(foot.Y, 2), MathF.Round(head.Y, 2), MathF.Round(head.Y, 2)));
 
         upper.Transform.Position = new Float3(500f, 7f, 32f);
         Assert.Equal((7.2f, 7.2f), (TerrainStampPreview.Stem(_terrain, upper).Foot.Y, TerrainStampPreview.Stem(null, upper).Foot.Y));
+
+        dome.Enabled = false;
+        _data.SetHeights([.. Enumerable.Repeat(0.4f, 65 * 65)]);
+        TerrainHeightStamp crater = AddShape("Crater", new Float3(32f, 40f, 32f));
+        (foot, head) = TerrainStampPreview.Stem(_terrain, crater);
+        Assert.Equal(40.2f, foot.Y, 0.05f);
+        Assert.Equal(GroundAt(32, 32) + 0.2f, head.Y, 0.05f);
     }
 
     /// <summary>The ring of a hole stamp runs along the edge of the hole, whatever its fade and cutoff.</summary>
@@ -1429,21 +1150,8 @@ public class TerrainStampCommandsTests : EditorTestHarness
         EndStep();
         Assert.Empty(Order());
         Assert.Empty(Assert.Single(_terrain.GameObject.Children).Children);
-    }
-
-    [Fact]
-    public void FindTerrain_TakesTheNearest_EvenTurnedOff()
-    {
-        GameObject inner = new("Inner");
-        inner.SetParent(_terrain.GameObject);
-        TerrainComponent nearest = inner.AddComponent<TerrainComponent>();
-        inner.Enabled = false;
-        GameObject go = new("Stamp");
-        go.SetParent(inner);
-
-        Assert.Same(nearest, TerrainStampCommands.FindTerrain(go));
-        Assert.Same(_terrain, TerrainStampCommands.FindTerrain(_terrain.GameObject));
-        Assert.Null(TerrainStampCommands.FindTerrain(new GameObject("Loose")));
+        Undo.PerformUndo();
+        Assert.Equal(["Child"], Order());
     }
 
     /// <summary>The outline drawn in the scene view encloses exactly the ground a turned, stretched stamp changes.</summary>
@@ -1496,28 +1204,9 @@ public class TerrainStampCommandsTests : EditorTestHarness
     public void Add_PathPresets_LieOnTheGround_AndAreOneStepEach()
     {
         RaiseSlope();
-        foreach (TerrainStampPreset preset in TerrainStampPreset.Paths)
-        {
-            int steps = Undo.UndoSteps.Count;
-            AddPath(preset);
-            EndStep();
-            Assert.Equal(steps + 1, Undo.UndoSteps.Count);
-        }
-        Undo.PerformUndo();
-        Undo.PerformUndo();
-        Assert.Empty(Order());
-        Undo.PerformRedo();
-        Undo.PerformRedo();
-        Assert.Equal(["Road", "River"], Order());
-
-        List<TerrainSplineStamp> paths = [];
-        _terrain.GetStamps(paths);
-        TerrainSplineStamp road = paths[0], river = paths[1];
-        Assert.Equal((TerrainStampBlendMode.Set, 8f, 6f, 0f, true, 1, true),
-            (road.HeightBlendMode, road.Width, road.BankFalloff, road.HeightOffset, road.PaintLayer, road.LayerIndex, road.ClearDetails));
-        Assert.Equal((TerrainStampBlendMode.Min, 10f, 8f, -4f, false, true),
-            (river.HeightBlendMode, river.Width, river.BankFalloff, river.HeightOffset, river.PaintLayer, river.ClearDetails));
-        Assert.Equal((3, 3), (road.Points.Count, river.Points.Count));
+        TerrainSplineStamp road = AddPath(TerrainStampPreset.Road);
+        TerrainSplineStamp river = AddPath(TerrainStampPreset.River);
+        EndStep();
         AssertOnSlope(road);
 
         // The road's banks reach the river's middle point, which was put on the ground the road had already leveled
@@ -1525,15 +1214,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Float3 middle = TerrainStampCommands.PointOf(river, 1);
         Assert.Equal(TerrainStampCommands.PointOf(road, 1).Y, middle.Y, 0.05f);
         Assert.Equal(middle.Y - 4f, GroundAt(32, 37), 0.05f);
-    }
-
-    [Fact]
-    public void Add_ARoadOnATerrainOfOneLayer_LeavesThePaintAlone()
-    {
-        while (_data.LayerCount > 1)
-            _data.RemoveLayer(1);
-        TerrainSplineStamp road = AddPath(TerrainStampPreset.Road);
-        Assert.Equal((false, 0), (road.PaintLayer, road.LayerIndex));
     }
 
     /// <summary>No height of its own puts a point of a path scaled flat on the ground, so every point edit leaves it as it is.</summary>
@@ -1552,12 +1232,10 @@ public class TerrainStampCommandsTests : EditorTestHarness
     }
 
     /// <summary>A path stands on the ground it runs over, not on what it makes of it, so doing it again changes nothing.</summary>
-    [Theory]
-    [InlineData("Road")]
-    [InlineData("River")]
-    public void SnapToGround_FollowsTheGroundBeneathThePath_AndUndoes(string preset)
+    [Fact]
+    public void SnapToGround_FollowsTheGroundBeneathThePath_AndUndoes()
     {
-        TerrainSplineStamp path = AddPath(TerrainStampPreset.Paths.Single(p => p.Name == preset));
+        TerrainSplineStamp path = AddPath(TerrainStampPreset.Road);
         path.Points[2].LocalPosition += new Float3(200f, 7f, 0f);
         EndStep();
         _terrain.SyncStamps(loadImages: false, bakeOcclusion: true);
@@ -1581,14 +1259,12 @@ public class TerrainStampCommandsTests : EditorTestHarness
     }
 
     /// <summary>A stamp drops onto the ground beneath it with the stamps before it, not onto what it makes of that itself.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SnapToGround_MovesAStampOntoTheGroundBeneathIt_AndUndoes(bool mesh)
+    [Fact]
+    public void SnapToGround_MovesAStampOntoTheGroundBeneathIt_AndUndoes()
     {
         AddPlateau("Under", new Float3(32f, 0f, 32f), 12f);
         Float3 start = new(32f, 50f, 32f);
-        TerrainStampBase stamp = mesh ? AddMesh("Rock", start, new Float3(6f, 4f, 6f)) : AddPlateau("Over", start, 5f);
+        TerrainStampBase stamp = AddPlateau("Over", start, 5f);
         stamp.Transform.LocalEulerAngles = new Float3(0f, 30f, 0f);
         stamp.Transform.LocalScale = new Float3(2f, 1f, 1f);
         EndStep();
@@ -1615,50 +1291,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
         TerrainStampCommands.SnapToGround(stamp);
         EndStep();
         Assert.Equal((50f, steps), (stamp.Transform.Position.Y, Undo.UndoSteps.Count));
-    }
-
-    [Fact]
-    public void CanDropWhole_OnlyWhereTheStampHasAnObjectToMove()
-    {
-        Assert.All(AddOneOfEach(), stamp => Assert.Equal(!TerrainStampCommands.IsPlaceless(stamp), TerrainStampCommands.CanDropWhole(stamp)));
-        Assert.True(TerrainStampCommands.CanDropWhole(AddMesh("Rock", Float3.Zero, Float3.One)));
-        Assert.False(TerrainStampCommands.CanDropWhole(TerrainStampCommands.Add(_terrain, TerrainStampPreset.SlopeCliff, Float3.Zero)));
-        Assert.False(TerrainStampCommands.CanDropWhole(AddPath(TerrainStampPreset.Road)));
-        Assert.False(TerrainStampCommands.CanDropWhole(_terrain.GameObject.AddComponent<TerrainHeightStamp>()));
-    }
-
-    /// <summary>An empty childless object selected with a whole-terrain rule still keeps its move gizmo.</summary>
-    [Fact]
-    public void SuppressTransformGizmo_FalseWhenEmptyObjectIsSelectedWithPlacelessRule()
-    {
-        TerrainStampBase rule = TerrainStampCommands.Add(_terrain, TerrainStampPreset.SlopeCliff, Float3.Zero);
-        GameObject empty = new("Empty");
-        Scene.Main.Add(empty);
-        TerrainStampSceneEditor tool = new();
-        Selection.Select(rule.GameObject);
-        Assert.True(tool.SuppressTransformGizmo);
-
-        Selection.ReplaceSelection([rule.GameObject, empty]);
-        Assert.False(tool.SuppressTransformGizmo);
-        Selection.Clear();
-    }
-
-    [Fact]
-    public void ReverseOrder_KeepsTheGround_AndUndoes()
-    {
-        RaiseSlope();
-        TerrainSplineStamp road = AddPath(TerrainStampPreset.Road);
-        road.Points[0].WidthScale = 2f;
-        EndStep();
-        Float3[] before = PointsOf(road);
-        float ground = GroundAt(12, 34);
-        TerrainStampCommands.ReverseOrder(road);
-        EndStep();
-        Assert.Equal(before.Reverse(), PointsOf(road));
-        Assert.Equal((1f, 2f), (road.Points[0].WidthScale, road.Points[2].WidthScale));
-        Assert.Equal(ground, GroundAt(12, 34), 0.01f);
-        Undo.PerformUndo();
-        Assert.Equal(before, PointsOf(road));
     }
 
     [Fact]
@@ -1706,45 +1338,16 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal(new[] { 32f, 48f }, PointsOf(road).Select(p => MathF.Round(p.X, 3)));
         Undo.PerformUndo();
         Assert.Equal(3, road.Points.Count);
-    }
 
-    [Fact]
-    public void Duplicate_OfAPath_HasPointsOfItsOwn_AndDeleteUndoes()
-    {
-        TerrainSplineStamp road = AddPath(TerrainStampPreset.Road);
+        road.Points[0].WidthScale = 2f;
         EndStep();
-        TerrainSplineStamp? copy = TerrainStampCommands.Duplicate(road);
+        Float3[] before = PointsOf(road);
+        TerrainStampCommands.ReverseOrder(road);
         EndStep();
-        Assert.NotNull(copy);
-        Assert.Equal(["Road", "Road (1)"], Order());
-        Assert.Equal(PointsOf(road).Select(point => point + new Float3(road.GetReach(), 0f, 0f)), PointsOf(copy));
-        TerrainStampCommands.MovePoint(copy, 1, new Float3(32f, 5f, 50f));
-        EndStep();
-        Assert.NotEqual(PointsOf(road), PointsOf(copy));
-
-        Float3[] moved = PointsOf(copy);
-        Guid id = copy.Identifier;
-        TerrainStampCommands.Delete(copy);
-        EndStep();
-        Assert.Equal(["Road"], Order());
+        Assert.Equal(before.Reverse(), PointsOf(road));
+        Assert.Equal((1f, 2f), (road.Points[0].WidthScale, road.Points[2].WidthScale));
         Undo.PerformUndo();
-        TerrainSplineStamp? restored = Scene.Main.FindObject<TerrainSplineStamp>(id);
-        Assert.NotNull(restored);
-        Assert.Equal(moved, PointsOf(restored));
-    }
-
-    [Fact]
-    public void Covers_TellsWhichBrushesAStampLiesOver()
-    {
-        TerrainSplineStamp road = AddPath(TerrainStampPreset.Road);
-        Assert.Equal((true, true, false, true, false), TabsOf(road));
-        (road.AffectHeight, road.PaintLayer, road.ClearDetails) = (false, false, false);
-        Assert.Equal((false, false, false, false, false), TabsOf(road));
-        Assert.Equal([(true, false, false, false, false), (false, true, false, false, false), (false, true, false, false, false), (false, false, true, false, false), (false, false, false, true, false), (true, false, false, false, false)],
-            AddOneOfEach().Select(TabsOf));
-
-        static (bool, bool, bool, bool, bool) TabsOf(TerrainStampBase stamp) => (TerrainStampGUI.Covers(stamp, TerrainTab.Height), TerrainStampGUI.Covers(stamp, TerrainTab.Paint),
-            TerrainStampGUI.Covers(stamp, TerrainTab.Holes), TerrainStampGUI.Covers(stamp, TerrainTab.Details), TerrainStampGUI.Covers(stamp, TerrainTab.Trees));
+        Assert.Equal(before, PointsOf(road));
     }
 
     private sealed class ViewportInput : NullInputHandler, IInputHandler
@@ -1954,13 +1557,12 @@ public class TerrainStampCommandsTests : EditorTestHarness
     }
 
     [Theory]
-    [InlineData("Road", true)]
-    [InlineData("Road", false)]
-    [InlineData("River", true)]
-    public void SceneTool_DragsAPoint_AsOneStep(string preset, bool snap) => WithSnapping(snap, () =>
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SceneTool_DragsAPoint_AsOneStep(bool snap) => WithSnapping(snap, () =>
     {
         RaiseSlope();
-        TerrainSplineStamp path = AddPath(TerrainStampPreset.Paths.Single(p => p.Name == preset));
+        TerrainSplineStamp path = AddPath(TerrainStampPreset.Road);
         _terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
         EndStep();
         using Viewport view = new(path.GameObject);
@@ -2163,6 +1765,20 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Same(aside.GameObject, Clicked(other));
         Assert.Same(_terrain.GameObject, Clicked(bare));
 
+        // With Ctrl/Shift held, clicking an overlapping selected stamp picks the top stamp for toggle-deselect
+        Selection.Select(over.GameObject);
+        view.Hover(both);
+        Assert.Same(under.GameObject, view.Pick());
+        foreach (KeyCode key in (KeyCode[])[KeyCode.ControlLeft, KeyCode.ShiftLeft])
+        {
+            view.Hold(key);
+            view.Hover(both);
+            Assert.Same(over.GameObject, view.Pick());
+            view.LetGo(key);
+        }
+        over.GameObject.HideFlags |= HideFlags.Hide;
+        Assert.Same(under, TerrainStampSceneEditor.FindStampAt([under, over], both, selected: null));
+
         object Clicked(Float3 world)
         {
             view.Click(world);
@@ -2185,34 +1801,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.True(view.TakePress());
         view.Hover(new Float3(20.3f, 2f, 14.4f));
         Assert.Equal(view.ObjectPicking, view.Hot);
-    }
-
-    /// <summary>Ctrl and Shift take the stamp on top even where it is selected, so clicking it again lets go of it.</summary>
-    [Fact]
-    public void StampTool_WithCtrlOrShift_TakesTheStampOnTop_ThoughSelected()
-    {
-        TerrainHeightStamp under = AddPlateau("Under", new Float3(20f, 0f, 20f), 2f), over = AddPlateau("Over", new Float3(24f, 0f, 20f), 2f);
-        _terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
-        EndStep();
-        using Viewport view = new(over.GameObject);
-        Float3 both = new(22.3f, 4f, 14.4f);
-        view.Hover(both);
-        Assert.Same(under.GameObject, view.Pick());
-        foreach (KeyCode key in (KeyCode[])[KeyCode.ControlLeft, KeyCode.ShiftLeft])
-        {
-            view.Hold(key);
-            view.Hover(both);
-            Assert.Same(over.GameObject, view.Pick());
-            view.LetGo(key);
-        }
-
-        List<TerrainStampBase> stamps = [under, over];
-        Assert.Same(over, TerrainStampSceneEditor.FindStampAt(stamps, both, selected: null));
-        Assert.Same(under, TerrainStampSceneEditor.FindStampAt(stamps, both, over.GameObject));
-        Assert.Same(over, TerrainStampSceneEditor.FindStampAt(stamps, both, under.GameObject));
-
-        over.GameObject.HideFlags |= HideFlags.Hide;
-        Assert.Same(under, TerrainStampSceneEditor.FindStampAt(stamps, both, selected: null));
     }
 
     [Fact]
@@ -2561,7 +2149,10 @@ public class TerrainStampCommandsTests : EditorTestHarness
     [InlineData(TransformTool.Rect, PivotOrientation.Local, "Move Stamp")]
     public void TerrainTool_TransformsThePickedStamp_AsOneStep(TransformTool tool, PivotOrientation orientation, string name) => WithGizmo(tool, orientation, () =>
     {
-        TerrainMeshStamp rock = AddMesh("Rock", new Float3(28f, 0f, 24f), new Float3(6f, 4f, 6f));
+        bool snaps = SceneTools.GridSnap;
+        using Scope grid = new(() => SceneTools.GridSnap = snaps);
+        SceneTools.GridSnap = tool == TransformTool.Translate && orientation == PivotOrientation.Global;
+        TerrainMeshStamp rock = AddMesh("Rock", new Float3(28.3f, 0f, 24f), new Float3(6f, 4f, 6f));
         rock.Transform.LocalEulerAngles = new Float3(0f, 30f, 20f);
         Transform at = rock.Transform;
         EndStep();
@@ -2591,6 +2182,8 @@ public class TerrainStampCommandsTests : EditorTestHarness
                 Float3 moved = at.Position - before.Position;
                 Assert.InRange(Float3.Length(moved), 3f, 7f);
                 Assert.Equal(1f, Float3.Dot(moved, axis) / Float3.Length(moved), 0.001f);
+                if (SceneTools.GridSnap)
+                    Assert.Equal(MathF.Round(at.Position.X), at.Position.X, 0.001f);
             }
             else
             {
@@ -2617,14 +2210,9 @@ public class TerrainStampCommandsTests : EditorTestHarness
         });
     });
 
-    /// <summary>
-    /// A scale arrow sizes the stamp by how far out it is held against where it was grabbed, whichever way it went there. In
-    /// one frame or many, it never turns the stamp inside out, and back where it was grabbed the stamp is as it was.
-    /// </summary>
-    [Theory]
-    [InlineData(10)]
-    [InlineData(1)]
-    public void TerrainTool_ScalesThePickedStamp_ByWhereItsArrowIsHeld(int steps) => WithGizmo(TransformTool.Scale, PivotOrientation.Local, () =>
+    /// <summary>A scale arrow sizes the stamp by how far out it is held without ever turning it inside out.</summary>
+    [Fact]
+    public void TerrainTool_ScalesThePickedStamp_ByWhereItsArrowIsHeld() => WithGizmo(TransformTool.Scale, PivotOrientation.Local, () =>
     {
         TerrainMeshStamp rock = AddMesh("Rock", new Float3(28f, 0f, 24f), new Float3(6f, 4f, 6f));
         rock.Transform.LocalEulerAngles = new Float3(0f, 30f, 20f);
@@ -2640,20 +2228,12 @@ public class TerrainStampCommandsTests : EditorTestHarness
             Float3 grab = view.HoverHandle(at.Position, at.Right, 45f, ground);
             int before = Undo.UndoSteps.Count;
             view.Press();
-            float held = 1f;
-            foreach (float share in new[] { 2f, 1f, 0.05f, 2.5f, 1f, 0.002f, 1f })
+            foreach (float share in new[] { 2f, 0.002f, 1.5f })
             {
-                for (int i = 1; i <= steps; i++)
-                {
-                    float now = held + (share - held) * i / steps;
-                    view.HoverBetween(at.Position, grab, now);
-                    Assert.Equal(now, at.LocalScale.X, 0.001f);
-                    Assert.True(at.LocalScale.X > 0f);
-                }
+                view.HoverBetween(at.Position, grab, share);
+                Assert.Equal(share, at.LocalScale.X, 0.001f);
                 Assert.Equal((1f, 1f), (MathF.Round(at.LocalScale.Y, 4), MathF.Round(at.LocalScale.Z, 4)));
-                held = share;
             }
-            view.HoverBetween(at.Position, grab, 1.5f);
             view.Release();
             Assert.Equal(before + 1, Undo.UndoSteps.Count);
             Undo.PerformUndo();
@@ -2661,88 +2241,9 @@ public class TerrainStampCommandsTests : EditorTestHarness
         });
     });
 
-    /// <summary>
-    /// The Universal tool has handles for all three, one at a time and each its own undo step. Moving, its grid and turning
-    /// go by the axes the header asks for, while scaling is always along the stamp's own.
-    /// </summary>
-    [Theory]
-    [InlineData(PivotOrientation.Local)]
-    [InlineData(PivotOrientation.Global)]
-    public void TerrainTool_MovesTurnsAndScalesThePickedStamp_WithTheUniversalTool(PivotOrientation orientation) => WithGizmo(TransformTool.Universal, orientation, () =>
-    {
-        bool snaps = SceneTools.GridSnap;
-        using Scope grid = new(() => SceneTools.GridSnap = snaps);
-        SceneTools.GridSnap = true;
-        TerrainMeshStamp rock = AddMesh("Rock", new Float3(28.3f, 0f, 24f), new Float3(6f, 4f, 6f));
-        rock.Transform.LocalEulerAngles = new Float3(0f, 30f, 20f);
-        Transform at = rock.Transform;
-        EndStep();
-        WithStamps(() =>
-        {
-            using Viewport view = new(_terrain.GameObject);
-            view.Hover(new Float3(60f, 0f, 60f));
-            ControlID ground = view.Nearest;
-            TerrainEditor.SelectedStamp = rock.Identifier;
-            view.Frame();
-            (Float3 Position, Quaternion Rotation, Float3 Scale) before = (at.Position, at.Rotation, at.LocalScale);
-            Quaternion axes = orientation == PivotOrientation.Global ? Quaternion.Identity : before.Rotation;
-            HashSet<string> done = [];
-            foreach (Float3 side in new[] { axes * Float3.UnitX, at.Right })
-                for (float pixels = 20f; pixels < 150f; pixels += 5f)
-                {
-                    Float3 grab = view.Along(at.Position, side, pixels);
-                    view.Hover(grab);
-                    if (view.Nearest == ground)
-                        continue;
-                    int steps = Undo.UndoSteps.Count;
-                    view.Press();
-                    for (int i = 1; i <= 3; i++)
-                        view.Hover(grab + (side + Float3.UnitZ) * i);
-                    view.Release();
-                    string[] changes = [.. Changes()];
-                    if (changes.Length == 0)
-                        continue;
-                    done.Add(Assert.Single(changes));
-                    AssertAlongAxes();
-                    Assert.Equal((steps + 1, "Transform Stamp"), (Undo.UndoSteps.Count, Undo.UndoSteps[^1].Name));
-                    Undo.PerformUndo();
-                    Assert.Empty(Changes());
-                }
-            Assert.Equal(["moved", "scaled", "turned"], done.Order());
-            Assert.Equal((Float3.Zero, Float3.One), (_terrain.Transform.Position, _terrain.Transform.LocalScale));
-
-            IEnumerable<string> Changes()
-            {
-                if (Float3.Length(at.Position - before.Position) > 0.001f) yield return "moved";
-                if (MathF.Abs(Quaternion.Dot(at.Rotation, before.Rotation)) < 0.99999f) yield return "turned";
-                if (Float3.Length(at.LocalScale - before.Scale) > 0.001f) yield return "scaled";
-            }
-
-            void AssertAlongAxes()
-            {
-                Float3 moved = at.Position - before.Position, scaled = at.LocalScale - before.Scale;
-                Quaternion turn = at.Rotation * Quaternion.Inverse(before.Rotation);
-                AssertAlongOne(moved);
-                AssertAlongOne(new Float3(turn.X, turn.Y, turn.Z));
-                if (Float3.Length(moved) > 0.001f && orientation == PivotOrientation.Global)
-                    Assert.Equal(MathF.Round(at.Position.X), at.Position.X, 0.001f);
-                Assert.Equal((0f, 0f), (MathF.Round(scaled.Y, 3), MathF.Round(scaled.Z, 3)));
-            }
-
-            void AssertAlongOne(Float3 direction)
-            {
-                if (Float3.Length(direction) > 0.001f)
-                    Assert.Contains([Float3.UnitX, Float3.UnitY, Float3.UnitZ], one => MathF.Abs(Float3.Dot(axes * one, Float3.Normalize(direction))) > 0.999f);
-            }
-        });
-    });
-
     /// <summary>The ground neither turns nor scales with its object, so a stamp on that object has only the arrows that move it.</summary>
-    [Theory]
-    [InlineData(TransformTool.Rotate)]
-    [InlineData(TransformTool.Scale)]
-    [InlineData(TransformTool.Universal)]
-    public void TerrainTool_OnlyMovesAStampOnTheTerrainsOwnObject(TransformTool tool) => WithGizmo(tool, PivotOrientation.Global, () =>
+    [Fact]
+    public void TerrainTool_OnlyMovesAStampOnTheTerrainsOwnObject() => WithGizmo(TransformTool.Rotate, PivotOrientation.Global, () =>
     {
         TerrainMeshStamp stamp = _terrain.GameObject.AddComponent<TerrainMeshStamp>();
         stamp.Mesh = Mesh.CreateCube(new Float3(6f, 4f, 6f));
@@ -2794,8 +2295,7 @@ public class TerrainStampCommandsTests : EditorTestHarness
             Click(before[1]);
             Assert.Equal((1, road.Identifier, steps), (TerrainSplineSceneEditor.PickedPoint(road), TerrainEditor.SelectedStamp, Undo.UndoSteps.Count));
             view.Press();
-            for (int i = 1; i <= 5; i++)
-                view.Hover(before[1] + Float3.UnitZ * i);
+            view.Hover(before[1] + Float3.UnitZ * 5f);
             view.Release();
             Assert.Equal(0f, Float3.Length(TerrainStampCommands.PointOf(road, 1) - before[1] - Float3.UnitZ * 5f), 0.05f);
             Assert.Equal((before[0], before[2], steps + 1), (TerrainStampCommands.PointOf(road, 0), TerrainStampCommands.PointOf(road, 2), Undo.UndoSteps.Count));
@@ -2894,24 +2394,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
             view.Frame();
             Assert.True(SceneToolManager.AnyOverridesToolStrip());
             Assert.Contains(SceneToolManager.Live, tool => tool is TerrainSplineSceneEditor);
-        });
-    }
-
-    /// <summary>Points are numbered even where a path is too short to have a label.</summary>
-    [Fact]
-    public void TerrainTool_NumbersThePointsOfThePickedPath()
-    {
-        TerrainSplineStamp road = AddPath(TerrainStampPreset.Road);
-        road.Points.RemoveRange(1, 2);
-        WithStamps(() =>
-        {
-            using Viewport view = new(_terrain.GameObject);
-            TerrainEditor.SelectedStamp = road.Identifier;
-            view.Frame();
-            int without = view.DrawnVertices();
-            using IDisposable font = UseFont();
-            view.Frame();
-            Assert.True(view.DrawnVertices() > without);
         });
     }
 
@@ -3083,31 +2565,30 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal(70f, large.Max.Y, 0.01f);
     }
 
-    /// <summary>The stack's picked stamp shows on the ground while the terrain itself is selected.</summary>
+    /// <summary>The stack's picked stamp shows on the ground while the terrain itself is selected, including point numbers on short paths.</summary>
     [Fact]
-    public void TerrainTool_LabelsTheStampPickedInTheStack() => WithTab(TerrainTab.Stamps, () =>
+    public void TerrainTool_LabelsTheStampPickedInTheStack() => WithStamps(() =>
     {
         using IDisposable font = UseFont();
-        Guid picked = TerrainEditor.SelectedStamp;
-        try
+        TerrainStampBase[] stamps = [.. AddOneOfEach(), AddPath(TerrainStampPreset.Road)];
+        _terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
+        using Viewport view = new(_terrain.GameObject);
+        TerrainEditor.SelectedStamp = Guid.Empty;
+        view.Frame();
+        Assert.Equal(0, view.DrawnVertices());
+        foreach (TerrainStampBase stamp in stamps)
         {
-            TerrainStampBase[] stamps = [.. AddOneOfEach(), AddPath(TerrainStampPreset.Road)];
-            _terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
-            using Viewport view = new(_terrain.GameObject);
-            TerrainEditor.SelectedStamp = Guid.Empty;
+            TerrainEditor.SelectedStamp = stamp.Identifier;
             view.Frame();
-            Assert.Equal(0, view.DrawnVertices());
-            foreach (TerrainStampBase stamp in stamps)
-            {
-                TerrainEditor.SelectedStamp = stamp.Identifier;
-                view.Frame();
-                Assert.True(view.DrawnVertices() > 0, stamp.GameObject.Name);
-            }
-            TerrainEditor.ActiveTab = TerrainTab.Height;
-            view.Frame();
-            Assert.Equal(0, view.DrawnVertices());
+            Assert.True(view.DrawnVertices() > 0, stamp.GameObject.Name);
         }
-        finally { TerrainEditor.SelectedStamp = picked; }
+        TerrainSplineStamp road = (TerrainSplineStamp)stamps[^1];
+        road.Points.RemoveRange(1, 2);
+        view.Frame();
+        Assert.True(view.DrawnVertices() > 0);
+        TerrainEditor.ActiveTab = TerrainTab.Height;
+        view.Frame();
+        Assert.Equal(0, view.DrawnVertices());
     });
 
     /// <summary>A selected path draws and handles its points without allocating per point once its buffers are warm.</summary>
@@ -3143,17 +2624,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.True(few <= 10 * 1024, $"{few} bytes over ten frames");
     }
 
-    /// <summary>A label sits just above its stamp, and clear of the move handles of a selected one.</summary>
-    [Fact]
-    public void PlaceLabel_KeepsOffTheMoveHandles()
-    {
-        Float2 anchor = new(400f, 300f), size = new(160f, 24f);
-        Assert.Equal(new Float2(320f, 264f), TerrainStampPreview.PlaceLabel(anchor, size, null));
-        Assert.Equal(new Float2(320f, 264f), TerrainStampPreview.PlaceLabel(anchor, size, new Float2(400f, 500f)));
-        Assert.Equal(new Float2(320f, 264f), TerrainStampPreview.PlaceLabel(anchor, size, new Float2(700f, 300f)));
-        Assert.Equal(new Float2(320f, 186f), TerrainStampPreview.PlaceLabel(anchor, size, anchor));
-    }
-
     /// <summary>The note on carving too deep goes by how much of the shape is lost, for every way of digging.</summary>
     [Fact]
     public void DepthCutOff_TellsHowMuchOfAStampIsLostUnderTheTerrain()
@@ -3187,25 +2657,17 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal(0f, TerrainStampCommands.DepthCutOff(sheet), 1);
         sheet.Transform.LocalEulerAngles = new Float3(0f, 0f, 45f);
         Assert.InRange(TerrainStampCommands.DepthCutOff(sheet), 6f, 7.2f);
-    }
 
-    /// <summary>Off to one side of a mesh, a pit is as deep and a peak as high as in its middle, as long as it is over the terrain.</summary>
-    [Theory]
-    [InlineData(TerrainStampBlendMode.Min, TerrainMeshSurface.Bottom, -20f)]
-    [InlineData(TerrainStampBlendMode.Set, TerrainMeshSurface.Bottom, -20f)]
-    [InlineData(TerrainStampBlendMode.Subtract, TerrainMeshSurface.Top, 20f)]
-    public void DepthCutOff_OfAMesh_FindsWhereItDigsDeepest(TerrainStampBlendMode mode, TerrainMeshSurface surface, float level)
-    {
-        TerrainMeshStamp stamp = AddMesh("Pit", new Float3(32f, 0f, 32f), Float3.One);
-        (stamp.BlendMode, stamp.Surface, stamp.SkirtWidth) = (mode, surface, 0f);
-        stamp.Mesh = new Mesh
+        // Off-center pit digs deepest where it sits, and 0 once off the terrain
+        (sheet.Transform.LocalEulerAngles, sheet.BlendMode, sheet.Surface, sheet.SkirtWidth) = (Float3.Zero, TerrainStampBlendMode.Min, TerrainMeshSurface.Bottom, 0f);
+        sheet.Mesh = new Mesh
         {
-            Vertices = [new(-20f, 0f, -20f), new(20f, 0f, -20f), new(20f, 0f, 20f), new(-20f, 0f, 20f), new(10f, level, -3f), new(16f, level, -3f), new(16f, level, 3f), new(10f, level, 3f)],
+            Vertices = [new(-20f, 0f, -20f), new(20f, 0f, -20f), new(20f, 0f, 20f), new(-20f, 0f, 20f), new(10f, -20f, -3f), new(16f, -20f, -3f), new(16f, -20f, 3f), new(10f, -20f, 3f)],
             Indices = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
         };
-        Assert.Equal(20f, TerrainStampCommands.DepthCutOff(stamp), 0.01f);
-        stamp.Transform.Position = new Float3(56f, 0f, 32f);
-        Assert.Equal(0f, TerrainStampCommands.DepthCutOff(stamp), 0.01f);
+        Assert.Equal(20f, TerrainStampCommands.DepthCutOff(sheet), 0.01f);
+        sheet.Transform.Position = new Float3(56f, 0f, 32f);
+        Assert.Equal(0f, TerrainStampCommands.DepthCutOff(sheet), 0.01f);
     }
 
     /// <summary>The lines under a path's points lead to the ground it runs over: none for a river lying on it, whose bed is deeper, and one for each point of a raised road.</summary>

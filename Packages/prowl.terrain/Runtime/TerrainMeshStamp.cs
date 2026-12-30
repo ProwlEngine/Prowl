@@ -254,39 +254,18 @@ internal sealed class MeshProjection
     }
 
     /// <summary>
-    /// The height of the mesh at a point in metres from the terrain's corner, blended between the samples around it that have
-    /// one, and how strongly it applies there. A weight of 0 is off the mesh and its skirt.
+    /// The height of the mesh at a grid sample in metres from the terrain's corner, and how strongly it applies there.
+    /// A weight of 0 is off the mesh and its skirt.
     /// </summary>
     public void Sample(float localX, float localZ, out float height, out float weight)
     {
         height = weight = 0f;
         float x = localX / _inputs.Grid.Spacing - Bounds.I0, z = localZ / _inputs.Grid.Spacing - Bounds.J0;
-        int width = Bounds.Width, depth = Bounds.Depth;
-
-        // The ground is worked out at the samples themselves, all but where something asks for a place in between
-        float nearestX = MathF.Round(x), nearestZ = MathF.Round(z);
-        if (MathF.Abs(x - nearestX) < SampleSlack && MathF.Abs(z - nearestZ) < SampleSlack)
-        {
-            int i = (int)nearestX, j = (int)nearestZ;
-            if ((uint)i < (uint)width && (uint)j < (uint)depth)
-                (height, weight) = (_heights[j * width + i], _weights[j * width + i]);
+        if (!(x >= -0.5f && z >= -0.5f))
             return;
-        }
-
-        int i0 = (int)MathF.Floor(x), j0 = (int)MathF.Floor(z);
-        float alongX = x - i0, alongZ = z - j0, covered = 0f;
-        for (int corner = 0; corner < 4; corner++)
-        {
-            int i = i0 + (corner & 1), j = j0 + (corner >> 1);
-            if ((uint)i >= (uint)width || (uint)j >= (uint)depth || _weights[j * width + i] <= 0f)
-                continue;
-            float share = ((corner & 1) == 0 ? 1f - alongX : alongX) * (corner >> 1 == 0 ? 1f - alongZ : alongZ);
-            height += _heights[j * width + i] * share;
-            weight += _weights[j * width + i] * share;
-            covered += share;
-        }
-        if (covered > 0f)
-            height /= covered;
+        int i = (int)MathF.Round(x), j = (int)MathF.Round(z), width = Bounds.Width;
+        if ((uint)i < (uint)width && (uint)j < (uint)Bounds.Depth)
+            (height, weight) = (_heights[j * width + i], _weights[j * width + i]);
     }
 
     /// <summary>

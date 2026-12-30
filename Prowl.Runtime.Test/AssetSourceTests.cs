@@ -120,25 +120,17 @@ public class AssetSourceTests : RuntimeTestBase
         WritePng(folder, "Hill.png", 8);
         WritePng(folder, "Ridge.png", 8);
         MountFolder(folder);
-        List<Texture2D> images = [];
-        foreach (string name in new[] { "Hill", "Ridge" })
-            if (AssetDatabase.FindResource<Texture2D>(name) is { } found)
-                images.Add(found);
-        Assert.Equal(2, images.Count);
+        Texture2D? hill = AssetDatabase.FindResource<Texture2D>("Hill"), ridge = AssetDatabase.FindResource<Texture2D>("Ridge");
+        Assert.NotNull(hill);
+        Assert.NotNull(ridge);
+        Texture2D[] images = [hill, ridge];
         Scene scene = CreateScene(enable: true);
         GameObject go = CreateGameObject("Terrain");
         TerrainComponent terrain = go.AddComponent<TerrainComponent>();
         terrain.Data = new TerrainData { Size = 64f, Height = 10f };
         terrain.Data.ResizeHeightmap(33);
         go.AddComponent<TerrainCollider>();
-        List<TerrainHeightStamp> stamps = [];
-        foreach (Texture2D image in images)
-        {
-            GameObject child = CreateGameObject("Stamp");
-            child.SetParent(go, worldPositionStays: false);
-            stamps.Add(child.AddComponent<TerrainHeightStamp>());
-            (stamps[^1].Source, stamps[^1].Heightmap) = (TerrainStampSource.Texture, image);
-        }
+        TerrainHeightStamp[] stamps = [AddStamp(images[0]), AddStamp(images[1])];
         scene.Add(go);
 
         Unload();
@@ -150,11 +142,16 @@ public class AssetSourceTests : RuntimeTestBase
         terrain.BakeStamps([stamps[0]]);
         Assert.All(images, image => Assert.True(image.IsLoaded));
 
-        void Unload()
+        TerrainHeightStamp AddStamp(Texture2D image)
         {
-            images.ForEach(image => AssetDatabase.Unload(image));
-            Assert.All(images, image => Assert.False(image.IsLoaded));
+            GameObject child = CreateGameObject("Stamp");
+            child.SetParent(go, worldPositionStays: false);
+            TerrainHeightStamp stamp = child.AddComponent<TerrainHeightStamp>();
+            (stamp.Source, stamp.Heightmap) = (TerrainStampSource.Texture, image);
+            return stamp;
         }
+
+        void Unload() => Array.ForEach(images, image => { AssetDatabase.Unload(image); Assert.False(image.IsLoaded); });
     }
 
     [Fact]

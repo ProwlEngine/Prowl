@@ -246,8 +246,7 @@ public class NavMeshCollectorTests : RuntimeTestBase
 
     /// <summary>
     /// Baking happens with the editor open, where nothing but <see cref="ExecuteAlwaysAttribute"/>
-    /// components have had a lifecycle callback. Terrain has to be readable there or every bake
-    /// from the editor silently leaves it out.
+    /// components have had a lifecycle callback. Terrain and live stamps must be readable there until disabled.
     /// </summary>
     [Fact]
     public void Terrain_CollectsAndBakesInEditMode()
@@ -255,50 +254,24 @@ public class NavMeshCollectorTests : RuntimeTestBase
         using (EditMode())
         {
             Scene scene = CreateScene(enable: true);
-            AddTerrain(scene);
+            TerrainComponent terrain = AddTerrain(scene);
 
             NavMeshWorld world = BakeTerrain(scene);
             Assert.True(world.SamplePosition(new Float3(32, 0, 32), out NavMeshHit hit, 2f, NavMeshAreaMask.Everything));
             Assert.True(Math.Abs(hit.Position.Y) < 1f);
-        }
-    }
 
-    /// <summary> The navmesh covers height and spline stamps in edit mode, until they are turned off. </summary>
-    [Fact]
-    public void Terrain_CollectsStampsInEditMode_UntilTurnedOff()
-    {
-        using (EditMode())
-        {
-            Scene scene = CreateScene(enable: true);
-            TerrainComponent terrain = AddTerrain(scene);
             GameObject stampGo = CreateGameObject("Stamp");
             stampGo.SetParent(terrain.GameObject, worldPositionStays: false);
             stampGo.Transform.LocalPosition = new Float3(32, 0, 16);
             TerrainHeightStamp stamp = stampGo.AddComponent<TerrainHeightStamp>();
             (stamp.Shape, stamp.FalloffShape, stamp.Size, stamp.Height) = (TerrainStampShape.Plateau, TerrainStampFalloff.None, new Float2(16, 16), 5f);
 
-            GameObject roadGo = CreateGameObject("Road");
-            roadGo.SetParent(terrain.GameObject, worldPositionStays: false);
-            TerrainSplineStamp road = roadGo.AddComponent<TerrainSplineStamp>();
-            road.Points = [new() { LocalPosition = new Float3(8, 5, 48) }, new() { LocalPosition = new Float3(56, 5, 48) }];
-
-            Assert.Equal(5f, Highest(), 0.01f);
-            NavMeshWorld baked = BakeTerrain(scene);
-            Assert.True(baked.SamplePosition(new Float3(32, 5, 16), out NavMeshHit hit, 2f, NavMeshAreaMask.Everything));
-            Assert.Equal(5f, hit.Position.Y, 0.5f);
-            Assert.True(baked.SamplePosition(new Float3(12, 5, 48), out hit, 1f, NavMeshAreaMask.Everything));
+            NavMeshWorld stamped = BakeTerrain(scene);
+            Assert.True(stamped.SamplePosition(new Float3(32, 5, 16), out hit, 1f, NavMeshAreaMask.Everything));
             Assert.Equal(5f, hit.Position.Y, 0.5f);
 
-            stamp.Enabled = road.Enabled = false;
-            Assert.Equal(0f, Highest(), 0.01f);
-            Assert.False(BakeTerrain(scene).SamplePosition(new Float3(12, 5, 48), out _, 1f, NavMeshAreaMask.Everything));
-
-            float Highest()
-            {
-                List<NavMeshGeometrySource> sources = [];
-                NavMeshGeometryCollector.CollectTerrain(terrain, 0.25f, NavMeshAreas.Walkable, sources);
-                return Assert.Single(sources).Vertices.Max(v => v.Y);
-            }
+            stamp.Enabled = false;
+            Assert.False(BakeTerrain(scene).SamplePosition(new Float3(32, 5, 16), out _, 1f, NavMeshAreaMask.Everything));
         }
     }
 

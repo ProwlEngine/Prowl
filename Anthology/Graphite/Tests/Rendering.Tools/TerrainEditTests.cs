@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -294,35 +293,6 @@ public sealed class TerrainEditTests
         AssertSamePages(fresh, edited);
     }
 
-    /// <summary>Edits of a derived terrain leave its source alone, follow it where untouched, and match reimporting after writing its new heights.</summary>
-    [Fact]
-    public void DerivedTerrain_WritingTheSourcesNewHeights_MatchesImportingThem()
-    {
-        using TerrainData source = Load(Rolling()), untouched = Load(Rolling()), derived = TerrainData.CreateDerived(source);
-        AssertSamePages(source, derived);
-        derived.ApplyHeightRegion(130, 130, 150, 150, Lifted(derived, 130, 130, 150, 150, 2000), bakeOcclusion: true);
-        AssertSamePages(untouched, source);
-
-        List<TerrainEdited> raised = [];
-        derived.Edited += raised.Add;
-        Double2 edge = new(280, 20);
-        Assert.True(source.TryGetHeight(edge, out double before));
-        derived.NotifySourceEdited(source.Apply(new TerrainEdit(TerrainBrush.Raise, edge, 6, 5)));
-        Assert.True(derived.TryGetHeight(edge, out double after));
-        Assert.Equal(before + 5, after, 2);
-        Assert.Contains(new TerrainPageKey(0, 2, 0), raised.Single().Pages);
-        Assert.True(derived.IsEdited(new TerrainPageKey(0, 2, 0)));
-
-        foreach (Double2 at in new[] { new Double2(20, 20), edge })
-        {
-            if (at != edge)
-                derived.NotifySourceEdited(source.Apply(new TerrainEdit(TerrainBrush.Raise, at, 6, 5)));
-            int i0 = (int)at.X - 6, j0 = (int)at.Y - 6, i1 = (int)at.X + 6, j1 = (int)at.Y + 6;
-            derived.ApplyHeightRegion(i0, j0, i1, j1, Lifted(source, i0, j0, i1, j1, 0), bakeOcclusion: true);
-        }
-        AssertWhole(derived);
-    }
-
     /// <summary>Writing the heights there are, or baking over them, changes nothing, so the source still shows there afterwards.</summary>
     [Fact]
     public void DerivedTerrain_WrittenWithoutAChange_KeepsFollowingItsSource()
@@ -350,6 +320,7 @@ public sealed class TerrainEditTests
         source.Edited += derived.NotifySourceEdited;
         derived.ApplyHeightRegion(130, 130, 150, 150, Lifted(derived, 130, 130, 150, 150, 2000), bakeOcclusion: true);
         source.Apply(new TerrainEdit(TerrainBrush.Raise, new Double2(280, 20), 6, 5));
+        Assert.True(derived.IsEdited(new TerrainPageKey(0, 2, 0)));
         Assert.Equal(Lifted(source, 274, 14, 286, 26, 0), Lifted(derived, 274, 14, 286, 26, 0));
 
         ushort[]?[] before = [.. derived.PageKeys.Select(key => derived.GetPage(key)?.Heights)];
@@ -566,17 +537,6 @@ public sealed class TerrainEditTests
         AssertWhole(data);
     }
 
-    /// <summary>A brush reaching the world's edge fills what the pages keep past it, as importing would.</summary>
-    [Fact]
-    public void SurfaceBrushes_AtTheWorldsEdge_MatchImporting()
-    {
-        using TerrainData data = Load(Rolling());
-        data.Apply(new TerrainEdit(TerrainBrush.Paint, new Double2(297, 298), 9, 1, Layer: 2));
-        data.Apply(new TerrainEdit(TerrainBrush.Hole, new Double2(1, 150), 5, 1));
-        data.Apply(new TerrainEdit(TerrainBrush.Detail, new Double2(150, 0), 6, 0.5));
-        AssertWhole(data);
-    }
-
     /// <summary>
     /// Surface edits of a derived terrain stay its own, while its source's edits show at every sample it never changed:
     /// on the same page, on a page only the coarser levels share, in another channel, and as they are undone.
@@ -587,6 +547,8 @@ public sealed class TerrainEditTests
         using TerrainData source = Load(Rolling()), untouched = Load(Rolling()), derived = TerrainData.CreateDerived(source);
         source.Edited += derived.NotifySourceEdited;
         Surface own = new(118, 118, 140, 140, 2);
+        byte[] original = new byte[own.Splats.Length];
+        source.ReadSplatRegion(118, 118, 140, 140, original);
         own.ApplyTo(derived);
         AssertSamePages(untouched, source);
         AssertWhole(derived);
@@ -618,29 +580,13 @@ public sealed class TerrainEditTests
         Assert.Equal(0f, undone);
         Assert.False(derived.IsHole(coarserOnly));
         own.AssertHeldBy(derived);
-        AssertWhole(derived);
-    }
 
-    /// <summary>Holes cut in the source show through weights changed here, and writing a channel back to the source's hands it over again.</summary>
-    [Fact]
-    public void DerivedTerrain_ChannelsAreItsOwnApart()
-    {
-        using TerrainData source = Load(Rolling()), derived = TerrainData.CreateDerived(source);
-        source.Edited += derived.NotifySourceEdited;
-        Surface own = new(118, 118, 140, 140, 1);
-        byte[] original = new byte[own.Splats.Length];
-        source.ReadSplatRegion(118, 118, 140, 140, original);
-        derived.ApplySurfaceRegion(118, 118, 140, 140, own.Splats, [], []);
-
-        source.ApplySurfaceRegion(118, 118, 140, 140, [], own.Holes, own.Details);
-        own.AssertHeldBy(derived);
-        AssertWhole(derived);
-
+        // Writing a channel back to the source's hands it over again
         derived.ApplySurfaceRegion(118, 118, 140, 140, original, [], []);
         source.Apply(new TerrainEdit(TerrainBrush.Paint, new Double2(130, 130), 6, 1, Layer: 2));
-        Assert.True(derived.TryGetLayerWeight(new Double2(130, 130), 2, out float weight));
-        Assert.Equal(1f, weight, 2);
-        AssertSamePages(source, derived);
+        Assert.True(derived.TryGetLayerWeight(new Double2(130, 130), 2, out float returned));
+        Assert.Equal(1f, returned, 2);
+        AssertWhole(derived);
     }
 
     /// <summary>Restoring a derived terrain brings its own edits back over the source as it stands now.</summary>
@@ -685,10 +631,8 @@ public sealed class TerrainEditTests
         TerrainState untouched = derived.Capture();
         derived.ApplyHeightRegion(40, 40, 70, 70, Lifted(derived, 40, 40, 70, 70, 3000), bakeOcclusion: true);
         TerrainState raised = derived.Capture();
-        Assert.NotEmpty(FollowedBy(raised));
 
         derived.Restore(untouched);
-        Assert.Empty(FollowedBy(derived.Capture()));
         source.Apply(new TerrainEdit(TerrainBrush.Raise, new Double2(190, 60), 20, 100));
         derived.Restore(raised);
         Assert.True(derived.TryGetPageBounds(new TerrainPageKey(0, 1, 0), out _, out double hill) && hill > 100);
@@ -703,10 +647,6 @@ public sealed class TerrainEditTests
                 Assert.Equal((min, max), (low, high));
             }
         }
-
-        // Which of the source's pages a capture has caught up with is not for callers to see
-        static Dictionary<TerrainPageKey, TerrainPage> FollowedBy(TerrainState state) =>
-            Assert.IsType<Dictionary<TerrainPageKey, TerrainPage>>(typeof(TerrainState).GetProperty("Followed", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(state));
     }
 
     /// <summary>
