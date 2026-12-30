@@ -395,6 +395,26 @@ public class CliTests : EditorTestHarness
     public void NoBackupNeedsMigrate()
         => Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.ParseOptions(["--no-backup", "command", "tree"]));
 
+    [Theory]
+    [InlineData("--migrate=false")]
+    [InlineData("--no-launch=true")]
+    public void SwitchesRefuseValues(string option)
+        => Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.ParseOptions([option, "command", "tree"]));
+
+    [Fact]
+    public void AnEditorThatExitsIsOnlySaidToNeedMigratingWhenItSaysSo()
+    {
+        string errorFile = Path.Combine(Project.RootPath, "startup-error.txt");
+        Assert.DoesNotContain("--migrate", Prowl.Cli.Program.ExplainExit(CliProtocol.NeedsMigrationExitCode, "root", errorFile));
+
+        File.WriteAllText(errorFile, "needs migrating");
+        Assert.Contains("--migrate", Prowl.Cli.Program.ExplainExit(CliProtocol.NeedsMigrationExitCode, "root", errorFile));
+        Assert.False(File.Exists(errorFile));
+
+        File.WriteAllText(errorFile, "a broken scene");
+        Assert.Equal("a broken scene", Prowl.Cli.Program.ExplainExit(1, "root", errorFile));
+    }
+
     [Fact]
     public void FindProjectRootNeedsProwlFileWhenSearching()
     {

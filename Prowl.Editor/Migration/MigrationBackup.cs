@@ -18,7 +18,7 @@ internal sealed class MigrationBackup
 {
     // Lists the files the migration writes, and is deleted once it ends, so a backup that still has one is of a migration
     // that was cut short. Each line is "created" or "changed", the hash of what was written and the file's path.
-    private const string JournalName = "unfinished-migration.journal";
+    internal const string JournalName = "unfinished-migration.journal";
 
     // The hash is empty while the file is being written, and for a file that was deleted.
     private readonly Dictionary<string, (bool Created, string Hash)> _written = [];
@@ -46,7 +46,11 @@ internal sealed class MigrationBackup
         return backup;
     }
 
-    /// <summary> The backups of the project's migrations that were cut short, such as by the editor crashing. </summary>
+    /// <summary> Whether a migration of the project was cut short, or is still running in another editor. </summary>
+    public static bool AnyUnfinished(Project project)
+        => Directory.Exists(project.BackupsPath) && Directory.EnumerateDirectories(project.BackupsPath).Any(folder => File.Exists(Path.Combine(folder, JournalName)));
+
+    /// <summary> The backups of the project's migrations that were cut short, such as by the editor crashing. Only call this while holding the migration lock. </summary>
     public static List<MigrationBackup> FindUnfinished(Project project)
     {
         var unfinished = new List<MigrationBackup>();
@@ -77,8 +81,8 @@ internal sealed class MigrationBackup
     {
         get
         {
-            (_, string oldVersion, int? oldSteps) = Project.ReadProwlFile(Folder);
-            (_, string version, int? steps) = Project.ReadProwlFile(_project.RootPath);
+            (_, _, string oldVersion, int? oldSteps) = Project.ReadProwlFile(Folder);
+            (_, _, string version, int? steps) = Project.ReadProwlFile(_project.RootPath);
             return version == oldVersion && steps == oldSteps;
         }
     }
@@ -138,12 +142,12 @@ internal sealed class MigrationBackup
 
                 if (hash != "" && hash != writtenHash)
                 {
-                    CopyOver(path, Path.Combine(editedFolder, file));
+                    KeepEdited(path, Path.Combine(editedFolder, file));
                     edited++;
                 }
 
                 if (created) File.Delete(path);
-                else CopyOver(original, path);
+                else Restore(original, path);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -158,10 +162,32 @@ internal sealed class MigrationBackup
             throw new InvalidOperationException($"{failed.Count} files could not be put back as they were before the migration, such as {failed[0]}. Check that they are not read-only or in use, then open the project again to retry. The originals are in {Folder}.");
     }
 
-    private static void CopyOver(string source, string target)
+    // Never replaces a copy kept by an earlier try, as the file may only have been partly put back since.
+    private static void KeepEdited(string path, string copy)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.Copy(source, target, overwrite: true);
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        string free = copy;
+        for (int i = 2; File.Exists(free); i++)
+            free = Path.Combine(Path.GetDirectoryName(copy)!, string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileNameWithoutExtension(copy)} ({i}){Path.GetExtension(copy)}"));
+        File.Copy(path, free);
+    }
+
+    // Renamed into place, so that being cut short never leaves part of a file.
+    private static void Restore(string original, string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string temp = path + ".tmp";
+        try
+        {
+            File.Copy(original, temp, overwrite: true);
+            File.Move(temp, path, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(temp); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     /// <summary> Ends the migration, after which it can no longer be undone automatically. The originals are deleted unless keep is true. </summary>

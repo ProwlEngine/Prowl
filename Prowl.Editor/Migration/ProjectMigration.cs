@@ -126,7 +126,7 @@ public static class ProjectMigration
     /// <exception cref="InvalidOperationException"> The project is being migrated by another editor, or some files could not be put back. </exception>
     internal static void UndoUnfinished(Project project)
     {
-        if (MigrationBackup.FindUnfinished(project).Count == 0) return;
+        if (!MigrationBackup.AnyUnfinished(project)) return;
         using IDisposable migrationLock = Lock(project);
         UndoUnfinishedLocked(project);
     }
@@ -148,14 +148,17 @@ public static class ProjectMigration
     }
 
     /// <summary> Stops every other editor from migrating the project until the result is disposed. </summary>
-    /// <exception cref="InvalidOperationException"> The project is already being migrated. </exception>
+    /// <exception cref="InvalidOperationException"> The project could not be locked, usually because it is already being migrated. </exception>
     internal static IDisposable Lock(Project project)
     {
         Directory.CreateDirectory(project.LibraryPath);
         // Never deleted, as another editor could then lock the deleted file while a third locks a new one.
         string path = Path.Combine(project.LibraryPath, "migration.lock");
         try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-        catch (IOException ex) { throw new InvalidOperationException($"'{project.Name}' is already being migrated by another editor.", ex); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException($"Could not lock '{project.Name}' for migration, so another editor may be migrating it. {ex.Message}", ex);
+        }
     }
 
     private static void DeleteDirectory(string path)
@@ -314,7 +317,8 @@ public sealed class MigrationContext
         => Each(Project.EnumerateContent("*.meta").Order(StringComparer.Ordinal));
 
     /// <summary>
-    /// Creates, changes or deletes a file for a step. Every change a step makes must go through here, or it can't be undone. A source-installed package's content file is left alone and noted against the package instead.
+    /// Creates, changes or deletes a file for a step. Every change a step makes must go through here, or it can't be
+    /// undone. A source-installed package's content file is left alone and noted against the package instead.
     /// </summary>
     public void Write(string path, Action write)
     {

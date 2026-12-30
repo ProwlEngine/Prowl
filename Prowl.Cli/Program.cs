@@ -212,10 +212,10 @@ public static class Program
             switch (name)
             {
                 case "--project": projectPath = inline ? value : Next(args, ref i, name); break;
-                case "--json": json = true; break;
-                case "--no-launch": noLaunch = true; break;
-                case "--migrate": migrate = true; break;
-                case "--no-backup": noBackup = true; break;
+                case "--json": json = Switch(name, inline); break;
+                case "--no-launch": noLaunch = Switch(name, inline); break;
+                case "--migrate": migrate = Switch(name, inline); break;
+                case "--no-backup": noBackup = Switch(name, inline); break;
                 case "--timeout":
                     if (!int.TryParse(inline ? value : Next(args, ref i, name), out timeout) || timeout < 1 || timeout > CliRunRequest.MaxTimeoutSeconds)
                         throw new CliUsageException($"--timeout expects a whole number of seconds from 1 to {CliRunRequest.MaxTimeoutSeconds}.");
@@ -237,6 +237,10 @@ public static class Program
         if (options.NoBackup) arguments.Add("--no-backup");
         return arguments;
     }
+
+    // Refuses values, so that --migrate=false doesn't migrate.
+    private static bool Switch(string option, bool hasValue)
+        => hasValue ? throw new CliUsageException($"{option} doesn't take a value.") : true;
 
     private static string Next(string[] args, ref int i, string option)
     {
@@ -322,17 +326,24 @@ public static class Program
                 CliLockFile? lockFile = TryFindEditor(root, null, out _);
                 if (lockFile != null) return lockFile;
 
-                if (process is { HasExited: true, ExitCode: CliProtocol.NeedsMigrationExitCode })
-                {
-                    TakeStartupError(errorFile); // Says to open the project in the editor, which is no help here
-                    throw new CliUsageException($"{root} was saved with an older version of Prowl and needs migrating. Older versions can't open it afterwards. Pass --migrate to migrate and open it, keeping the originals of the files that change in its Backups folder, or --migrate --no-backup to keep no backup.");
-                }
                 if (process is { HasExited: true })
-                    throw new CliUsageException(TakeStartupError(errorFile) ?? $"The editor exited with code {process.ExitCode} before it opened {root}.");
+                    throw new CliUsageException(ExplainExit(process.ExitCode, root, errorFile));
                 await Task.Delay(s_launchPollInterval);
             }
         }
         throw new CliUsageException($"The editor did not open {root} within {s_launchTimeout.TotalMinutes:0} minutes. It may still be loading; try again shortly.");
+    }
+
+    /// <summary>Says why an editor closed before it opened its project.</summary>
+    internal static string ExplainExit(int exitCode, string root, string errorFile)
+    {
+        string? reason = TakeStartupError(errorFile);
+        if (reason == null) return $"The editor exited with code {exitCode} before it opened {root}."; // Such as a crash, whatever the code
+
+        // The editor's own reason says to open the project in the editor, which is no help here
+        return exitCode == CliProtocol.NeedsMigrationExitCode
+            ? $"{root} was saved with an older version of Prowl and needs migrating. Older versions can't open it afterwards. Pass --migrate to migrate and open it, keeping the originals of the files that change in its Backups folder, or --migrate --no-backup to keep no backup."
+            : reason;
     }
 
     /// <summary>Reads and deletes the file an editor wrote the reason to when it couldn't open its project, or returns <c>null</c> if it wrote none.</summary>

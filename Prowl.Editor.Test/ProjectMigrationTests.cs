@@ -545,6 +545,81 @@ public class ProjectMigrationTests : IDisposable
     }
 
     [Fact]
+    public void MigrationCutShortWhileWritingAFile_IsUndone()
+    {
+        (string first, string second) = WriteLightScenes();
+        Project project = Project.Open(_root);
+        Dictionary<string, byte[]> before = ReadProjectFiles();
+        MigrationBackup backup = MigrationBackup.Start(project);
+        backup.Write(first, () => File.WriteAllText(first, "half of a conv"));
+
+        // Without the line that records the finished write, and with part of the line for a file that was not touched yet
+        string journal = Path.Combine(backup.Folder, MigrationBackup.JournalName);
+        File.WriteAllText(journal, File.ReadAllLines(journal)[0] + $"\ncreated||{Path.GetRelativePath(_root, second)}");
+
+        Project.Open(_root);
+
+        Assert.Equal(before, ReadProjectFiles());
+    }
+
+    [Fact]
+    public void UndoCutShort_KeepsTheEditedFileTheFirstTrySaved()
+    {
+        (string first, _) = WriteLightScenes();
+        Dictionary<string, byte[]> before = CutShortMigration(first);
+        string backup = Assert.Single(Directory.GetDirectories(Path.Combine(_root, "Backups")));
+        string saved = Path.Combine(backup + "_edited", "Assets", "A.scene");
+        Directory.CreateDirectory(Path.GetDirectoryName(saved)!);
+        File.WriteAllText(saved, "edited");
+        File.WriteAllText(first, "ed"); // Neither the original nor what the migration wrote
+
+        Project.Open(_root);
+
+        Assert.Equal(before, ReadProjectFiles());
+        Assert.Equal("edited", File.ReadAllText(saved));
+    }
+
+    [Fact]
+    public void OpeningAProjectAnotherEditorIsMigrating_IsRefusedWithoutDisturbingIt()
+    {
+        (string first, _) = WriteLightScenes();
+        Project project = Project.Open(_root);
+        CutShortMigration(first);
+        string journal = Path.Combine(Assert.Single(Directory.GetDirectories(project.BackupsPath)), MigrationBackup.JournalName);
+        using (ProjectMigration.Lock(project))
+        using (File.Open(journal, FileMode.Append, FileAccess.Write, FileShare.None)) // Fails the test if it is read
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => Project.Open(_root));
+            Assert.Contains("another editor", error.Message);
+        }
+        Assert.Equal("converted", File.ReadAllText(first));
+    }
+
+    [Fact]
+    public void RenamedProwlFile_IsUpdatedInPlace()
+    {
+        string renamed = Path.Combine(_root, "New.prowl");
+        File.Move(Path.Combine(_root, "Old.prowl"), renamed);
+
+        Migrate();
+
+        Assert.Equal([renamed], Directory.GetFiles(_root, "*.prowl"));
+        Project reopened = Project.Open(_root);
+        Assert.False(reopened.NeedsMigration);
+        Assert.Equal("Old", reopened.Name);
+    }
+
+    [Fact]
+    public void EditorArguments_ChooseTheBackup()
+    {
+        Assert.Null(Program.Migrate);
+        Program.ReadArguments(["--migrate"]);
+        Assert.Equal(MigrationBackupMethod.Minimal, Program.Migrate);
+        Program.ReadArguments(["--migrate", "--no-backup"]);
+        Assert.Equal(MigrationBackupMethod.None, Program.Migrate);
+    }
+
+    [Fact]
     public void MigrationCutShortAfterChangingTheVersion_IsNotUndone()
     {
         (string first, _) = WriteLightScenes();

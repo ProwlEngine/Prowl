@@ -117,7 +117,7 @@ public static class Program
         return root;
     }
 
-    private static void ReadArguments(string[] args)
+    internal static void ReadArguments(string[] args)
     {
         Queue<string> argQueue = new(args);
 
