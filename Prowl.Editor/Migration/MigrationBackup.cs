@@ -125,9 +125,13 @@ internal sealed class MigrationBackup
     /// Puts every file back as it was before the migration. A file that something else changed since the migration wrote
     /// it is copied to a folder beside the backup first.
     /// </summary>
-    /// <exception cref="InvalidOperationException"> Some files could not be put back. Undo can be tried again. </exception>
+    /// <exception cref="InvalidOperationException"> Some files could not be put back, in which case undo can be tried again, or the backup lists a file outside the project. </exception>
     public void Undo()
     {
+        // Checked before changing anything, as the project may have come from someone else
+        if (_written.Keys.FirstOrDefault(file => !Project.IsInside(Path.Combine(_project.RootPath, file), _project.RootPath)) is { } outside)
+            throw new InvalidOperationException($"The last migration of '{_project.Name}' can not be undone, as {Folder} lists a file outside the project: {outside}. Move that folder out of the project to open it without undoing the migration.");
+
         string editedFolder = Folder + "_edited";
         var failed = new List<string>();
         int edited = 0;

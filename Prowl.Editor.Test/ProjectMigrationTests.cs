@@ -641,6 +641,24 @@ public class ProjectMigrationTests : IDisposable
     }
 
     [Fact]
+    public void UndoListingAFileOutsideTheProject_ChangesNothing()
+    {
+        (string first, _) = WriteLightScenes();
+        CutShortMigration(first);
+        string outside = _root + ".txt";
+        File.WriteAllText(outside, "not part of the project");
+        string backup = Assert.Single(Directory.GetDirectories(Path.Combine(_root, "Backups")));
+        File.AppendAllText(Path.Combine(backup, MigrationBackup.JournalName), $"created||../{Path.GetFileName(outside)}\n");
+
+        var error = Assert.Throws<InvalidOperationException>(() => Project.Open(_root));
+
+        Assert.Contains(backup, error.Message);
+        Assert.Equal("not part of the project", File.ReadAllText(outside));
+        Assert.Equal("converted", File.ReadAllText(first));
+        Assert.True(File.Exists(Path.Combine(backup, MigrationBackup.JournalName)));
+    }
+
+    [Fact]
     public void FileThatCannotBePutBack_KeepsTheOriginalsForTheNextTry()
     {
         (string first, _) = WriteLightScenes();
