@@ -1068,9 +1068,10 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
 
     private void PickObject(Scene scene, Float2 screenPos, Float2 panelSize)
     {
+        if (_editorCamera == null) return;
         // Shift and Ctrl both add or remove the clicked object, as in Unity
         bool toggling = Input.IsCtrlPressed || Input.IsShiftPressed;
-        GameObject? target = ResolvePick(_toolContext, PickObjectAt(scene, _editorCamera!, screenPos, panelSize, selecting: true), toggling);
+        GameObject? target = ResolvePick(_toolContext, PickObjectAt(scene, _editorCamera, screenPos, panelSize, selecting: true), toggling);
 
         if (target.IsValid())
         {

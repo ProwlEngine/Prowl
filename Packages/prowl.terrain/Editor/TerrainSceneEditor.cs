@@ -319,7 +319,7 @@ public class TerrainSceneEditor : SceneTool
             TransformHandles.Forget(MoveControl);
         else if (picked.IsValid() && !TerrainStampCommands.IsPlaceless(picked))
             handles = MoveStamp(ctx, picked);
-        if (path.IsValid() && TerrainSplineSceneEditor.EditPoints(ctx, _terrain, [path]))
+        if (path.IsValid() && TerrainSplineSceneEditor.EditPoints(ctx, _terrain, new ReadOnlySpan<TerrainSplineStamp>(in path)))
             handles = TerrainStampCommands.PointOf(path, TerrainSplineSceneEditor.PickedPoint(path));
 
         // Shift+click adds a point to the picked path instead
@@ -339,15 +339,13 @@ public class TerrainSceneEditor : SceneTool
     private static Float3 MoveStamp(HandleContext ctx, TerrainStampBase stamp)
     {
         Float3 at = stamp.Transform.Position, scale = stamp.Transform.LocalScale;
-        Quaternion before = stamp.Transform.Rotation;
+        Quaternion rotation = stamp.Transform.Rotation;
         bool onlyMoves = stamp.GameObject.GetComponent<TerrainComponent>().IsValid();
         TransformTool tool = onlyMoves ? TransformTool.Translate : SceneTools.Transform;
-        // Scaling is along the object's own axes whichever way the others point
-        bool alongWorld = SceneTools.Orientation == PivotOrientation.Global && tool is not (TransformTool.Scale or TransformTool.Universal);
-        Quaternion turned = alongWorld ? Quaternion.Identity : before;
-        if (!TransformHandles.TransformHandle(ctx, MoveControl, onlyMoves ? TransformGizmoMode.Translate : SceneTools.GizmoMode, ref at, ref turned, ref scale, snapMove: true, out _))
+        TransformGizmo.GizmoOrientation orientation = SceneTools.Orientation == PivotOrientation.Global ? TransformGizmo.GizmoOrientation.Global : TransformGizmo.GizmoOrientation.Local;
+        if (!TransformHandles.TransformHandle(ctx, MoveControl, onlyMoves ? TransformGizmoMode.Translate : SceneTools.GizmoMode, orientation, ref at, ref rotation, ref scale, snapMove: true, out _))
             return at;
-        TerrainStampCommands.SetTransform(stamp, at, alongWorld ? turned * before : turned, scale, tool switch
+        TerrainStampCommands.SetTransform(stamp, at, rotation, scale, tool switch
         {
             TransformTool.Rotate => "Rotate Stamp",
             TransformTool.Scale => "Scale Stamp",

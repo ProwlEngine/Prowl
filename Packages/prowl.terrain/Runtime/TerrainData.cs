@@ -246,14 +246,14 @@ public sealed class TerrainData : Asset, ISerializable
     }
 
     /// <summary>The package as it stands with what it was built from, for undoing a change that builds it again.</summary>
-    public TerrainBuild CaptureBuild()
+    internal TerrainBuild CaptureBuild()
     {
         GTerrain terrain = Terrain;
         return new TerrainBuild(terrain, terrain.Capture(), _build, [.. _layers], [.. _detailPrototypes], _resolution, _size, _height);
     }
 
     /// <summary>Puts a captured package back in place of the one there is, with its layers and detail prototypes. Captures taken of it then apply again.</summary>
-    public void RestoreBuild(TerrainBuild build)
+    internal void RestoreBuild(TerrainBuild build)
     {
         EnsureLoaded();
         build.Terrain.Restore(build.State);
@@ -911,5 +911,5 @@ public sealed class TerrainData : Asset, ISerializable
 public sealed record TerrainSnapshot(GTerrain Terrain, TerrainState State, int Build);
 
 /// <summary>A terrain's whole package at one moment, see <see cref="TerrainData.CaptureBuild"/>.</summary>
-public sealed record TerrainBuild(GTerrain Terrain, TerrainState State, int Build, IReadOnlyList<TerrainLayer> Layers, IReadOnlyList<DetailPrototype> DetailPrototypes,
+internal sealed record TerrainBuild(GTerrain Terrain, TerrainState State, int Build, IReadOnlyList<TerrainLayer> Layers, IReadOnlyList<DetailPrototype> DetailPrototypes,
     int Resolution, float Size, float Height);

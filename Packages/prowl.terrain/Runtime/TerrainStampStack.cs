@@ -199,6 +199,11 @@ internal sealed class TerrainStampStack : IDisposable
     private readonly CellRegion _cut = new();
     private readonly CellRegion _grown = new();
     private readonly CellRegion _surface = new();
+    // The stamps over the box being worked out, filled before its rows are and only read by those
+    private readonly List<HeightEval> _overHeights = [];
+    private readonly List<SplatEval> _overSplats = [];
+    private readonly List<HoleEval> _overHoles = [];
+    private readonly List<DetailEval> _overDetails = [];
     private bool _heightsWritten;
     private long _lastChange;
 
@@ -398,8 +403,16 @@ internal sealed class TerrainStampStack : IDisposable
                 row(i);
     }
 
-    private static T[] Over<T>(List<T> stamps, CellRect cells) where T : struct, IStampEval<T> =>
-        stamps.FindAll(stamp => !stamp.Footprint.Bounds.Intersect(cells).IsEmpty).ToArray();
+    // Fills a list with the stamps over a box, none where they are not wanted
+    private static void FindOver<T>(List<T> stamps, CellRect cells, bool wanted, List<T> over) where T : struct, IStampEval<T>
+    {
+        over.Clear();
+        if (!wanted)
+            return;
+        foreach (T stamp in stamps)
+            if (!stamp.Footprint.Bounds.Intersect(cells).IsEmpty)
+                over.Add(stamp);
+    }
 
     // The buffer, made larger where it is too small. Each keeps what was last read into it until it is next filled.
     private static T[] Sized<T>(ref T[] buffer, int length)
@@ -416,13 +429,15 @@ internal sealed class TerrainStampStack : IDisposable
         ushort[] heights = Sized(ref _heights, width * cells.Depth);
         Base.ReadHeightRegion(cells.I0, cells.J0, cells.I1, cells.J1, heights);
 
-        HeightEval[] over = Over(stamps, cells);
+        List<HeightEval> over = _overHeights;
+        FindOver(stamps, cells, wanted: true, over);
         float spacing = (float)Base.Header.Spacing, unit = (float)(Base.Header.Range / 65535.0);
         ForEachRow(cells, row =>
         {
+            ReadOnlySpan<HeightEval> raising = CollectionsMarshal.AsSpan(over);
             int i = cells.I0, j = cells.J0 + row;
             foreach (ref ushort sample in heights.AsSpan(row * width, width))
-                sample = StampedHeights.Apply(over, sample, i++, j, spacing, unit);
+                sample = StampedHeights.Apply(raising, sample, i++, j, spacing, unit);
         });
         return heights;
     }
@@ -447,12 +462,13 @@ internal sealed class TerrainStampStack : IDisposable
     {
         TerrainHeader header = Base.Header;
         int width = cells.Width, samples = width * cells.Depth, layers = header.Layers, kinds = header.Details;
-        SplatEval[] painting = splats ? Over(stamps.Splats, cells) : [];
-        HoleEval[] cutting = holes ? Over(stamps.Holes, cells) : [];
-        DetailEval[] growing = details ? Over(stamps.Details, cells) : [];
+        (List<SplatEval> overSplats, List<HoleEval> overHoles, List<DetailEval> overDetails) = (_overSplats, _overHoles, _overDetails);
+        FindOver(stamps.Splats, cells, splats, overSplats);
+        FindOver(stamps.Holes, cells, holes, overHoles);
+        FindOver(stamps.Details, cells, details, overDetails);
 
         byte[] weights = [], cut = [], densities = [];
-        bool needsLayer = Array.Exists(growing, stamp => stamp.RequiredLayer >= 0);
+        bool needsLayer = overDetails.Exists(static stamp => stamp.RequiredLayer >= 0);
         if (splats || needsLayer)
         {
             weights = Sized(ref _splats, samples * layers);
@@ -475,11 +491,14 @@ internal sealed class TerrainStampStack : IDisposable
             Base.ReadDetailRegion(cells.I0, cells.J0, cells.I1, cells.J1, densities);
         }
 
-        GroundReader ground = new(this, cells, ReadsShape(painting) || ReadsShape(cutting) || ReadsShape(growing));
+        GroundReader ground = new(this, cells, ReadsShape(overSplats) || ReadsShape(overHoles) || ReadsShape(overDetails));
         // A hole takes the whole quad beside its sample, so its middle decides
         float middle = (float)header.Spacing * 0.5f;
         ForEachRow(cells, row =>
         {
+            ReadOnlySpan<SplatEval> painting = CollectionsMarshal.AsSpan(overSplats);
+            ReadOnlySpan<HoleEval> cutting = CollectionsMarshal.AsSpan(overHoles);
+            ReadOnlySpan<DetailEval> growing = CollectionsMarshal.AsSpan(overDetails);
             Span<float> mixed = stackalloc float[layers];
             int j = cells.J0 + row;
             for (int column = 0; column < width; column++)
@@ -488,7 +507,7 @@ internal sealed class TerrainStampStack : IDisposable
                 GroundSample sample = ground.At(i, j);
                 if (painting.Length > 0)
                     Paint(painting, i, j, sample, weights.AsSpan(at * layers, layers), mixed);
-                foreach (ref readonly HoleEval stamp in cutting.AsSpan())
+                foreach (ref readonly HoleEval stamp in cutting)
                     if (stamp.Footprint.Bounds.Contains(i, j) && stamp.Coverage.Evaluate(sample, middle) is > 0f and float strength && strength >= stamp.EdgeCutoff)
                         cut[at] = stamp.Cut ? (byte)1 : (byte)0;
                 if (growing.Length > 0)
@@ -497,15 +516,15 @@ internal sealed class TerrainStampStack : IDisposable
         });
         return new SurfaceRegion(cells, splats ? weights : null, holes ? cut : null, details ? densities : null);
 
-        static bool ReadsShape<T>(T[] over) where T : struct, ISurfaceEval => Array.Exists(over, stamp => stamp.Coverage.Mask.UsesTerrainShape);
+        static bool ReadsShape<T>(List<T> over) where T : struct, ISurfaceEval => over.Exists(static stamp => stamp.Coverage.Mask.UsesTerrainShape);
     }
 
     // Mixes each stamp's layer into a sample's weights, the others giving way in proportion as they do to a brush. They
     // stay whole numbers only at the end, the strongest taking up what rounding leaves, so they always add up to 255.
-    private static void Paint(SplatEval[] stamps, int i, int j, in GroundSample sample, Span<byte> weights, Span<float> mixed)
+    private static void Paint(ReadOnlySpan<SplatEval> stamps, int i, int j, in GroundSample sample, Span<byte> weights, Span<float> mixed)
     {
         bool painted = false;
-        foreach (ref readonly SplatEval stamp in stamps.AsSpan())
+        foreach (ref readonly SplatEval stamp in stamps)
         {
             float amount = stamp.Footprint.Bounds.Contains(i, j) ? stamp.Coverage.Evaluate(sample, 0f) * stamp.Strength : 0f;
             if (amount <= 0f)
@@ -531,9 +550,9 @@ internal sealed class TerrainStampStack : IDisposable
         weights[strongest] = (byte)Math.Clamp(weights[strongest] + left, 0, 255);
     }
 
-    private static void Grow(DetailEval[] stamps, int i, int j, in GroundSample sample, ReadOnlySpan<byte> weights, Span<byte> densities)
+    private static void Grow(ReadOnlySpan<DetailEval> stamps, int i, int j, in GroundSample sample, ReadOnlySpan<byte> weights, Span<byte> densities)
     {
-        foreach (ref readonly DetailEval stamp in stamps.AsSpan())
+        foreach (ref readonly DetailEval stamp in stamps)
         {
             if (!stamp.Footprint.Bounds.Contains(i, j) || stamp.RequiredLayer >= 0 && weights[stamp.RequiredLayer] == 0)
                 continue;

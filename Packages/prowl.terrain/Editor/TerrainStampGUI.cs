@@ -2,12 +2,12 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
-using System.Collections.Generic;
 using System.Reflection;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI;
 using Prowl.Editor.Theming;
+using Prowl.Ember;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -28,8 +28,14 @@ internal static class TerrainStampGUI
     private static readonly SColor s_cyan = SColor.FromArgb(255, 34, 211, 238);
     private static readonly SColor s_purple = SColor.FromArgb(255, 168, 85, 247);
 
-    /// <summary>The path whose paint or grass settings are under the cursor in an inspector, and which of the two as the tab for it.</summary>
-    internal static (Guid Stamp, TerrainTab Part) HoveredPart { get; private set; }
+    // The settings last under the cursor, and the frame they were drawn in
+    private static (Guid Stamp, TerrainTab Part, long Frame) s_hovered;
+
+    /// <summary>
+    /// The path whose paint or grass settings are under the cursor in an inspector, and which of the two as the tab for it.
+    /// Holds as long as <see cref="TerrainEditor.HoveredStamp"/> does.
+    /// </summary>
+    internal static (Guid Stamp, TerrainTab Part) HoveredPart => Time.FrameCount <= s_hovered.Frame + 1 ? (s_hovered.Stamp, s_hovered.Part) : default;
 
     /// <summary>The color each kind of stamp goes by in the stack and the scene view.</summary>
     public static SColor ColorOf(TerrainStampBase stamp) => stamp switch
@@ -144,7 +150,7 @@ internal static class TerrainStampGUI
     /// <summary>Draws every control of a stamp, whichever kind it is, under the reason it has no effect where one is given.</summary>
     public static void DrawControls(Paper paper, string id, TerrainStampBase stamp, string? noEffect)
     {
-        HoveredPart = default;
+        s_hovered = default;
         if (noEffect != null && EditorTheme.DefaultFont is { } font)
             TerrainEditor.DrawBanner(paper, $"{id}_why", font, EditorTheme.Amber400, noEffect, null);
         switch (stamp)
@@ -172,7 +178,7 @@ internal static class TerrainStampGUI
         using (paper.Column(id).Width(UnitValue.StretchOne).Height(UnitValue.Auto).Enter())
         {
             if (paper.IsParentHovered)
-                HoveredPart = (path.Identifier, part);
+                s_hovered = (path.Identifier, part, Time.FrameCount);
             draw();
         }
     }
@@ -313,7 +319,7 @@ internal static class TerrainStampGUI
 /// <summary>Draws labeled fields of a stamp, each with the tooltip its field has on the object holding it.</summary>
 internal readonly struct StampRows(Paper paper, string id, TerrainStampBase stamp, object holder)
 {
-    private static readonly Dictionary<(Type Holder, string Field), string> s_tooltips = [];
+    private static readonly ReloadCache<(Type Holder, string Field), string> s_tooltips = new();
 
     public void Slider(string label, string field, float value, Action<float> set, float min, float max)
     {
@@ -386,8 +392,10 @@ internal readonly struct StampRows(Paper paper, string id, TerrainStampBase stam
     public string TooltipOf(string field)
     {
         (Type, string) key = (holder.GetType(), field);
-        if (!s_tooltips.TryGetValue(key, out string? tooltip))
-            s_tooltips[key] = tooltip = holder.GetType().GetField(field)?.GetCustomAttribute<TooltipAttribute>() is { } found ? found.Text : "";
+        if (s_tooltips.TryGetValue(key, out string known))
+            return known;
+        string tooltip = holder.GetType().GetField(field)?.GetCustomAttribute<TooltipAttribute>() is { } found ? found.Text : "";
+        s_tooltips.Set(key, tooltip);
         return tooltip;
     }
 

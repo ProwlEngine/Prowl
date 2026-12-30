@@ -1,7 +1,6 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using System.Diagnostics;
 using System.Reflection;
 
 using Prowl.Echo;
@@ -19,7 +18,7 @@ using TerrainPageKey = Prowl.Graphite.Rendering.TerrainPageKey;
 namespace Prowl.Runtime.Test;
 
 /// <summary>Tests for non-destructive terrain stamps, blending, masks, hierarchy order, physics sync, and baking.</summary>
-public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
+public class TerrainStampTests : RuntimeTestBase
 {
     private (Scene Scene, TerrainComponent Terrain, TerrainData Data) CreateFlatTerrain(float size, float height, int resolution)
     {
@@ -1335,30 +1334,6 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         Assert.Equal(stamped, ReadGround(terrain, data));
     }
 
-    // However it got there, the ground only depends on the stamps and the data as they are
-    [Fact]
-    public void SurfaceStamps_AfterManyChanges_AreWhatStampingAnewGives()
-    {
-        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(256f, 100f, 257);
-        List<TerrainStampBase> stamps = AddOneOfEach(terrain);
-        stamps.Add(AddCone(terrain, new Float3(126f, 0f, 130f), 40f, 30f));
-        var random = new Random(5);
-        for (int step = 0; step < 60; step++)
-        {
-            TerrainStampBase stamp = stamps[random.Next(stamps.Count)];
-            switch (random.Next(5))
-            {
-                case 0: stamp.Enabled = !stamp.Enabled; break;
-                case 1: stamp.GameObject.SetSiblingIndex(random.Next(stamps.Count)); break;
-                case 2: data.Edit(TerrainBrush.Raise, new Float2(random.Next(256), random.Next(256)), 6f, 4f); break;
-                case 3: data.Edit(TerrainBrush.Paint, new Float2(random.Next(256), random.Next(256)), 9f, 0.6f, layer: random.Next(4)); break;
-                default: stamp.Transform.LocalPosition = new Float3(random.Next(256), 0f, random.Next(256)); break;
-            }
-            Update(scene);
-        }
-        AssertSurfaceFreshlyStamped(scene, terrain, data);
-    }
-
     // Only what changed is worked out again, and no order of changes may show in the result
     [Theory]
     [InlineData(1)]
@@ -1519,64 +1494,6 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         TerrainSplatStamp? loaded = Serializer.Deserialize<TerrainSplatStamp>(Serializer.Serialize(rock));
         Assert.NotNull(loaded);
         Assert.Equal((true, 2, true, 33f), (loaded.CoverWholeTerrain, loaded.LayerIndex, loaded.Mask.UseSlopeFilter, loaded.Mask.MinSlope));
-    }
-
-    // Dragging a dome over a terrain with rock on its slopes, snow on its heights and grass on its level ground. Run it in
-    // Release with -explicit only.
-    [Fact(Explicit = true)]
-    public void Benchmark_DraggingADomeUnderGlobalSurfaceStamps()
-    {
-        (Scene scene, TerrainComponent terrain, _) = CreateFlatTerrain(512f, 200f, 513);
-        TerrainHeightStamp dome = AddStamp(terrain.GameObject, "Dome", new Float3(256f, 0f, 256f));
-        dome.Shape = TerrainStampShape.Dome;
-        dome.Size = new Float2(96f, 96f);
-        dome.Height = 80f;
-        List<double> Drag()
-        {
-            List<double> times = [];
-            for (int i = 0; i < 280; i++)
-            {
-                dome.Transform.LocalPosition = new Float3(200f + i % 80, 0f, 220f + i % 40);
-                long start = Stopwatch.GetTimestamp();
-                Assert.True(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
-                if (i >= 80)
-                    times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-            }
-            times.Sort();
-            return times;
-        }
-
-        TerrainSplatStamp rock = AddSlopeRock(terrain, 1);
-        TerrainSplatStamp snow = AddSurface<TerrainSplatStamp>(terrain, Float3.Zero, 64f);
-        snow.CoverWholeTerrain = true;
-        snow.LayerIndex = 2;
-        snow.Mask.UseHeightFilter = true;
-        snow.Mask.MinHeight = 55f;
-        snow.Mask.MaxHeight = 200f;
-        snow.Mask.HeightFalloff = 12f;
-        TerrainDetailStamp grass = AddSurface<TerrainDetailStamp>(terrain, Float3.Zero, 64f);
-        grass.CoverWholeTerrain = true;
-        grass.OnlyOnLayer = true;
-        grass.Mask.UseSlopeFilter = true;
-        grass.Mask.MaxSlope = 20f;
-        TerrainStampBase[] surface = [rock, snow, grass];
-
-        // Both ways once before the runs that count, so neither is timed while its code is still being compiled
-        List<double> heightOnly = [], withSurface = [];
-        for (int run = 0; run < 3; run++)
-        {
-            Array.ForEach(surface, stamp => stamp.Enabled = false);
-            terrain.SyncStamps(loadImages: false, bakeOcclusion: true);
-            heightOnly = Drag();
-            Array.ForEach(surface, stamp => stamp.Enabled = true);
-            terrain.SyncStamps(loadImages: false, bakeOcclusion: true);
-            withSurface = Drag();
-        }
-        Assert.True(terrain.GetSplat(239, 259, 2) > 0.9f, "no snow on the dome");
-        Assert.True(terrain.GetSplat(239 + 38, 259, 1) > 0.5f, "no rock on its side");
-        Assert.True(terrain.GetDetailDensity(0, 20, 20) > 0.9f && terrain.GetDetailDensity(0, 239 + 38, 259) < 0.5f, "grass not on level ground alone");
-        foreach ((string name, List<double> times) in new[] { ("height only", heightOnly), ("with 2 splat and 1 detail", withSurface) })
-            output.WriteLine($"{name}: {times.Count} drags, min {times[0]:F2} ms, median {times[times.Count / 2]:F2} ms, max {times[^1]:F2} ms");
     }
 
     #endregion
@@ -1999,43 +1916,6 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
     }
 
     [Fact]
-    public void SplineStamps_AfterManyChanges_AreWhatStampingAnewGives()
-    {
-        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(256f, 100f, 257);
-        data.SetDetailDensities([Enumerable.Repeat(1f, 257 * 257).ToArray()]);
-        AddOneOfEach(terrain);
-        var random = new Random(8);
-        List<TerrainSplineStamp> paths = [];
-        for (int i = 0; i < 3; i++)
-        {
-            TerrainSplineStamp path = AddPath(terrain, [.. Enumerable.Range(0, 5).Select(_ => Anywhere())]);
-            (path.PaintLayer, path.ClearDetails, path.LayerIndex) = (true, true, i + 1);
-            paths.Add(path);
-        }
-        for (int step = 0; step < 80; step++)
-        {
-            TerrainSplineStamp path = paths[random.Next(paths.Count)];
-            TerrainSplinePoint point = path.Points[random.Next(path.Points.Count)];
-            switch (random.Next(9))
-            {
-                case 0: path.Enabled = !path.Enabled; break;
-                case 1: path.Loop = !path.Loop; break;
-                case 2: path.GameObject.SetSiblingIndex(random.Next(7)); break;
-                case 3: point.WidthScale = random.NextSingle() * 3f; break;
-                case 4: path.Points.Add(new TerrainSplinePoint { LocalPosition = Anywhere() }); break;
-                case 5: path.Transform.LocalPosition = new Float3(random.Next(-20, 20), 0f, random.Next(-20, 20)); break;
-                case 6: path.Smoothness = random.Next(1, 30); break;
-                case 7: (path.PaintWidth, path.AffectHeight) = (random.Next(20), !path.AffectHeight); break;
-                default: point.LocalPosition = Anywhere(); break;
-            }
-            Update(scene);
-        }
-        AssertSurfaceFreshlyStamped(scene, terrain, data);
-
-        Float3 Anywhere() => new(random.Next(256), random.Next(60), random.Next(256));
-    }
-
-    [Fact]
     public void SplineStamp_Saved_KeepsItsPoints()
     {
         GameObject go = CreateGameObject("Road");
@@ -2047,137 +1927,6 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         Assert.NotNull(loaded);
         Assert.Equal((true, TerrainStampBlendMode.Min), (loaded.Loop, loaded.HeightBlendMode));
         Assert.Equal(road.Points.Select(p => (p.LocalPosition, p.WidthScale)), loaded.Points.Select(p => (p.LocalPosition, p.WidthScale)));
-    }
-
-    // Dragging one point of a 250 metre road over a terrain with rock on its slopes, snow on its heights and grass on its
-    // level ground. Run it in Release with -explicit only.
-    [Fact(Explicit = true)]
-    public void Benchmark_DraggingAPointOfARoadUnderGlobalSurfaceStamps()
-    {
-        (_, TerrainComponent terrain, _) = CreateFlatTerrain(512f, 200f, 513);
-        TerrainSplineStamp road = AddPath(terrain, [.. Enumerable.Range(0, 12).Select(i => new Float3(145f + i * 20f, 20f + i * 2f, 256f + MathF.Sin(i * 0.9f) * 16f))]);
-        road.PaintLayer = road.ClearDetails = true;
-        road.LayerIndex = 3;
-        TerrainSplatStamp rock = AddSlopeRock(terrain, 1);
-        TerrainSplatStamp snow = AddSurface<TerrainSplatStamp>(terrain, Float3.Zero, 64f);
-        snow.CoverWholeTerrain = true;
-        snow.LayerIndex = 2;
-        snow.Mask.UseHeightFilter = true;
-        snow.Mask.MinHeight = 55f;
-        TerrainDetailStamp grass = AddSurface<TerrainDetailStamp>(terrain, Float3.Zero, 64f);
-        grass.CoverWholeTerrain = true;
-        grass.OnlyOnLayer = true;
-        grass.Mask.UseSlopeFilter = true;
-        grass.Mask.MaxSlope = 20f;
-        road.GameObject.SetSiblingIndex(3);
-        terrain.SyncStamps(loadImages: false, bakeOcclusion: true);
-
-        float length = road.GetWorldPath().GetLength(2000);
-        List<double> times = [];
-        Float3 rest = road.Points[6].LocalPosition, first = default;
-        for (int i = 0; i < 700; i++)
-        {
-            road.Points[6].LocalPosition = rest + new Float3(MathF.Sin(i * 0.11f) * 12f, MathF.Sin(i * 0.05f) * 4f, MathF.Cos(i * 0.07f) * 25f);
-            long start = Stopwatch.GetTimestamp();
-            Assert.True(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
-            if (i >= 200)
-                times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-            if (i == 0)
-                AssertRoadAt(first = road.Points[6].LocalPosition);
-        }
-        AssertRoadAt(road.Points[6].LocalPosition);
-        // The ground the point was dragged away from is level grass again
-        (int leftX, int leftZ) = ((int)MathF.Round(first.X), (int)MathF.Round(first.Z));
-        Assert.Equal((0f, 0f, 1f), (terrain.GetHeight(leftX, leftZ), terrain.GetSplat(leftX, leftZ, 3), MathF.Round(terrain.GetDetailDensity(0, leftX, leftZ), 1)));
-        output.WriteLine($"{length:F0} m road: {Summary(times)}");
-
-        // What the scene view adds to each drag, with hills the road is laid over
-        for (int i = 0; i < 6; i++)
-            AddCone(terrain, new Float3(145f + i * 44f, 0f, 256f), 90f, 25f).GameObject.SetSiblingIndex(0);
-        terrain.SyncStamps(loadImages: false, bakeOcclusion: true);
-        times.Clear();
-        for (int i = 0; i < 700; i++)
-        {
-            Ray ray = new(new Float3(256f, 150f, 20f), Float3.Normalize(new Float3(i * 0.1f - 35f, -150f, 236f)));
-            long start = Stopwatch.GetTimestamp();
-            Assert.True(terrain.RaycastBeneath(road, ray, out _));
-            if (i >= 200)
-                times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-        }
-        output.WriteLine($"Raycast beneath it over 6 hills: {Summary(times)}");
-
-        void AssertRoadAt(Float3 point)
-        {
-            (int x, int z) = ((int)MathF.Round(point.X), (int)MathF.Round(point.Z));
-            Assert.Equal(point.Y, terrain.GetHeight(x, z), 0.5f);
-            Assert.Equal((1f, 0f), (MathF.Round(terrain.GetSplat(x, z, 3), 2), terrain.GetDetailDensity(0, x, z)));
-        }
-
-        static string Summary(List<double> times)
-        {
-            times.Sort();
-            return $"{times.Count} samples, min {times[0]:F3} ms, median {times[times.Count / 2]:F3} ms, max {times[^1]:F3} ms";
-        }
-    }
-
-    // Changes far apart on a large terrain, each to cost what it touches rather than all that lies between. Run it in
-    // Release with -explicit only.
-    [Theory(Explicit = true)]
-    [InlineData(1024)]
-    [InlineData(2048)]
-    public void Benchmark_ChangesFarApart(int side)
-    {
-        (_, TerrainComponent terrain, _) = CreateFlatTerrain(side, 200f, side + 1);
-        void Sync() => terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
-
-        // A point every 90 m or so from corner to corner
-        int points = side / 64;
-        TerrainSplineStamp road = AddPath(terrain, [.. Enumerable.Range(0, points + 1).Select(i => new Float3(30f + i * (side - 60f) / points, 10f, 30f + i * (side - 60f) / points))]);
-        Float3 end = road.Points[^1].LocalPosition;
-        Time($"{side}: last point of a corner to corner road", 60, i => road.Points[^1].LocalPosition = end - new Float3(i % 20, 0f, i % 13), Sync);
-        (road.PaintLayer, road.LayerIndex) = (true, 1);
-        Time($"{side}: the same with paint", 60, i => road.Points[^1].LocalPosition = end - new Float3(i % 20, 0f, i % 13), Sync);
-        road.Enabled = false;
-
-        TerrainHeightStamp near = AddPlateau(terrain, new Float3(80f, 0f, 80f), 64f, 20f), far = AddPlateau(terrain, new Float3(side - 80f, 0f, side - 80f), 64f, 20f);
-        (near.Shape, far.Shape) = (TerrainStampShape.Dome, TerrainStampShape.Dome);
-        Time($"{side}: two 64 m stamps in opposite corners", 60, i =>
-        {
-            near.Transform.LocalPosition = new Float3(80f + i % 10, 0f, 80f);
-            far.Transform.LocalPosition = new Float3(side - 80f - i % 10, 0f, side - 80f);
-        }, Sync);
-        far.Enabled = false;
-
-        Time($"{side}: one 64 m stamp jumped corner to corner", 40, Jump, Sync);
-        Time($"{side}: the occlusion bake after such a jump", 40, i => { Jump(i); Sync(); }, () => terrain.SyncStamps(loadImages: false, bakeOcclusion: true));
-        Time($"{side}: the occlusion bake after dragging it corner to corner", 6, i =>
-        {
-            for (int step = 0; step <= 60; step++)
-            {
-                float at = 80f + (side - 160f) * (i % 2 == 0 ? step : 60 - step) / 60f;
-                near.Transform.LocalPosition = new Float3(at, 0f, at);
-                Sync();
-            }
-        }, () => terrain.SyncStamps(loadImages: false, bakeOcclusion: true));
-
-        void Jump(int i) => near.Transform.LocalPosition = i % 2 == 0 ? new Float3(80f, 0f, 80f) : new Float3(side - 80f, 0f, side - 80f);
-
-        // The first runs are left out, as code is still being compiled in them
-        void Time(string what, int runs, Action<int> change, Action timed)
-        {
-            terrain.SyncStamps(loadImages: false, bakeOcclusion: true);
-            List<double> times = [];
-            for (int i = 0; i < runs * 2; i++)
-            {
-                change(i);
-                long start = Stopwatch.GetTimestamp();
-                timed();
-                if (i >= runs)
-                    times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-            }
-            times.Sort();
-            output.WriteLine($"{what}: {times.Count} samples, min {times[0]:F2} ms, median {times[times.Count / 2]:F2} ms, max {times[^1]:F2} ms");
-        }
     }
 
     #endregion
@@ -2708,37 +2457,6 @@ public class TerrainStampTests(ITestOutputHelper output) : RuntimeTestBase
         TerrainMeshStamp? loaded = Serializer.Deserialize<TerrainMeshStamp>(Serializer.Serialize(stamp));
         Assert.NotNull(loaded);
         Assert.Equal((stamp.Surface, stamp.BlendMode, stamp.HeightOffset, stamp.Strength, stamp.SkirtWidth), (loaded.Surface, loaded.BlendMode, loaded.HeightOffset, loaded.Strength, loaded.SkirtWidth));
-    }
-
-    // Dragging a rock with a skirt over a terrain, which projects it anew every frame, or lifting it, which does not. Run it
-    // in Release with -explicit only.
-    [Theory(Explicit = true)]
-    [InlineData(40f, 32, false)]
-    [InlineData(40f, 256, false)]
-    [InlineData(200f, 64, false)]
-    [InlineData(40f, 32, true)]
-    [InlineData(40f, 256, true)]
-    [InlineData(200f, 64, true)]
-    public void Benchmark_DraggingAMesh(float radius, int rings, bool lifts)
-    {
-        (_, TerrainComponent terrain, _) = CreateFlatTerrain(512f, 200f, 513);
-        Mesh rock = Mesh.CreateSphere(radius, rings, rings);
-        TerrainMeshStamp stamp = AddMesh(terrain, rock, new Float3(256f, 0f, 256f));
-        stamp.SkirtWidth = 10f;
-        List<double> times = [];
-        long bytes = 0;
-        for (int i = 0; i < 160; i++)
-        {
-            stamp.Transform.LocalPosition = lifts ? new Float3(256f, i % 50, 256f) : new Float3(230f + i % 50, 0f, 240f + i % 30);
-            long before = GC.GetAllocatedBytesForCurrentThread(), start = Stopwatch.GetTimestamp();
-            Assert.True(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
-            if (i < 60)
-                continue;
-            times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-            bytes += GC.GetAllocatedBytesForCurrentThread() - before;
-        }
-        times.Sort();
-        output.WriteLine($"{radius} m rock of {rock.IndexCount / 3} triangles: {times.Count} {(lifts ? "lifts" : "drags")}, min {times[0]:F2} ms, median {times[times.Count / 2]:F2} ms, max {times[^1]:F2} ms, {bytes / times.Count / 1024} KB each");
     }
 
     #endregion

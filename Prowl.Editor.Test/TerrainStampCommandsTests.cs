@@ -9,6 +9,7 @@ using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.GUI.SceneView.Editors;
 using Prowl.Editor.Inspector;
+using Prowl.Editor.Prefabs;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
@@ -269,39 +270,25 @@ public class TerrainStampCommandsTests : EditorTestHarness
         }
     }
 
-    /// <summary>Dragging Terrain Size across several values records one undo step when released.</summary>
+    /// <summary>A refresh puts back whatever an instance has not recorded as its own, so every kind of stamp edit has to be.</summary>
     [Fact]
-    public void StepBuild_AcrossMultipleValues_UndoesInOneStep()
+    public void EditsOfStampsOnAPrefabInstance_SurviveARefresh()
     {
-        using IDisposable font = UseFont();
-        PropertyInfo? assetFields = typeof(EditorApplication).GetProperty(nameof(EditorApplication.PropertyGridConfig));
-        Assert.NotNull(assetFields);
-        object? before = assetFields.GetValue(null);
-        assetFields.SetValue(null, new PropertyGridConfig { FallbackFieldDrawer = (_, _, _, _, _, _, _) => true });
-        using IDisposable theme = EditorTheme.PushOrigami();
-        try
-        {
-            TerrainEditor editor = new();
-            Paper paper = new(new NullRenderer(), 500, 2000, new FontAtlasSettings());
-            Draw(paper, editor, _terrain);
-            float start = _data.Size;
-            int beforeSteps = Undo.UndoSteps.Count;
+        TerrainHeightStamp hill = AddPlateau("Hill", new Float3(32f, 0f, 32f), 10f);
+        TerrainHeightStamp off = AddPlateau("Off", new Float3(32f, 0f, 32f), 10f);
+        TerrainSplatStamp paint = Assert.IsType<TerrainSplatStamp>(TerrainStampCommands.Add(_terrain, TerrainStampPreset.Splat, new Float3(32f, 0f, 32f)));
+        paint.LayerIndex = 2;
+        CreatePrefabAsset(_terrain.GameObject, "Ground.prefab");
+        Assert.True(hill.GameObject.IsPrefabInstance);
 
-            foreach (float size in new[] { 70f, 80f, 96f, 112f, 128f })
-                editor.StepBuild(_data, "Terrain Size", () => _data.Size = size);
-            Assert.Equal(beforeSteps, Undo.UndoSteps.Count);
+        TerrainStampCommands.Edit(hill, "Height", () => hill.Height = 25f);
+        TerrainStampCommands.SetTransform(hill, new Float3(20f, 3f, 12f), Quaternion.Identity, new Float3(2f, 1f, 1f), "Move Stamp");
+        TerrainStampCommands.SetEnabled([off], false);
+        Assert.True(TerrainStampCommands.RemoveLayer(_terrain, 1));
 
-            editor.CommitBuild();
-            EndStep();
-            Assert.Equal(beforeSteps + 1, Undo.UndoSteps.Count);
-            Assert.Equal(128f, _data.Size);
-
-            Undo.PerformUndo();
-            Assert.Equal(start, _data.Size);
-            Undo.PerformRedo();
-            Assert.Equal(128f, _data.Size);
-        }
-        finally { assetFields.SetValue(null, before); }
+        PrefabUtility.RefreshOneInstance(_terrain.GameObject);
+        Assert.Equal((25f, new Float3(20f, 3f, 12f), new Float3(2f, 1f, 1f), false, 1),
+            (hill.Height, hill.Transform.Position, hill.Transform.LocalScale, off.Enabled, paint.LayerIndex));
     }
 
     /// <summary>Edits that build the package again bring the one from before back when undone, so the steps from before them still apply.</summary>
@@ -551,26 +538,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
     }
 
     [Fact]
-    public void Bake_OneSurfaceStamp_UndoBringsItBack()
-    {
-        TerrainStampBase hole = TerrainStampCommands.Add(_terrain, TerrainStampPreset.Hole, new Float3(32f, 0f, 32f));
-        Guid id = hole.Identifier;
-        EndStep();
-        Assert.True(TerrainStampCommands.Bake(_terrain, hole));
-        EndStep();
-        Assert.True(_data.IsCellHole(32, 32));
-        Assert.Empty(Order());
-
-        Undo.PerformUndo();
-        TerrainHoleStamp? restored = Scene.Main.FindObject<TerrainHoleStamp>(id);
-        Assert.NotNull(restored);
-        Assert.True(restored.Enabled);
-        Assert.False(_data.IsCellHole(32, 32));
-        _terrain.SyncStamps(loadImages: false, bakeOcclusion: true);
-        Assert.True(_terrain.IsCellHole(32, 32));
-    }
-
-    [Fact]
     public void ToggleReorderAndDuplicate_WorkAcrossKinds()
     {
         List<TerrainStampBase> stamps = AddOneOfEach();
@@ -584,8 +551,7 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal(10f, GroundAt(32, 32), 1);
         Assert.True(_terrain.IsCellHole(32, 32));
 
-        Assert.True(TerrainStampCommands.CanMovePast(stamps[0], stamps[1]));
-        TerrainStampCommands.MovePast(stamps[0], stamps[1]);
+        TerrainStampCommands.MovePast(stamps[0], stamps[1].GameObject);
         EndStep();
         Assert.Equal(["Paint", "Hill", "Cliff Rule", "Hole", "Clear Grass", "Rock"], Order());
         Undo.PerformUndo();
@@ -617,14 +583,9 @@ public class TerrainStampCommandsTests : EditorTestHarness
     [Fact]
     public void Inspectors_DrawEveryKindOfStamp_InEveryState()
     {
-        using IDisposable font = UseFont();
+        using IDisposable font = UseFont(), grid = UsePropertyGrid();
         TerrainTab tab = TerrainEditor.ActiveTab;
         Guid picked = TerrainEditor.SelectedStamp;
-        // The running editor fills this in. Asset fields are its own, and draw nothing here.
-        PropertyInfo? assetFields = typeof(EditorApplication).GetProperty(nameof(EditorApplication.PropertyGridConfig));
-        Assert.NotNull(assetFields);
-        object? before = assetFields.GetValue(null);
-        assetFields.SetValue(null, new PropertyGridConfig { FallbackFieldDrawer = (_, _, _, _, _, _, _) => true });
         using IDisposable theme = EditorTheme.PushOrigami();
         try
         {
@@ -655,7 +616,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
         }
         finally
         {
-            assetFields.SetValue(null, before);
             TerrainEditor.ActiveTab = tab;
             TerrainEditor.SelectedStamp = picked;
         }
@@ -666,14 +626,24 @@ public class TerrainStampCommandsTests : EditorTestHarness
     {
         using Stream? file = typeof(EditorTheme).Assembly.GetManifestResourceStream("Prowl.Editor.Resources.Geist-Regular.ttf");
         Assert.NotNull(file);
-        FontScope scope = new(EditorTheme.DefaultFont);
+        Scribe.FontFile? before = EditorTheme.DefaultFont;
         EditorTheme.DefaultFont = new Scribe.FontFile(file);
-        return scope;
+        return new Scope(() => EditorTheme.DefaultFont = before);
     }
 
-    private sealed class FontScope(Scribe.FontFile? before) : IDisposable
+    // The running editor fills this in. Asset fields are its own, and draw nothing here.
+    private static IDisposable UsePropertyGrid()
     {
-        public void Dispose() => EditorTheme.DefaultFont = before;
+        PropertyInfo? config = typeof(EditorApplication).GetProperty(nameof(EditorApplication.PropertyGridConfig));
+        Assert.NotNull(config);
+        object? before = config.GetValue(null);
+        config.SetValue(null, new PropertyGridConfig { FallbackFieldDrawer = (_, _, _, _, _, _, _) => true });
+        return new Scope(() => config.SetValue(null, before));
+    }
+
+    private sealed class Scope(Action end) : IDisposable
+    {
+        public void Dispose() => end();
     }
 
     private static IEnumerable<Action> StatesOf(TerrainStampBase stamp)
@@ -722,8 +692,7 @@ public class TerrainStampCommandsTests : EditorTestHarness
     [InlineData(true)]
     public void SeedDie_RollsAnotherSeed_AndUndoes(bool breakup)
     {
-        using IDisposable font = UseFont();
-        using IDisposable theme = EditorTheme.PushOrigami();
+        using IDisposable font = UseFont(), grid = UsePropertyGrid(), theme = EditorTheme.PushOrigami();
         TerrainHeightStamp hill = AddShape("Noise", new Float3(32f, 0f, 32f));
         TerrainSplatStamp paint = Assert.IsType<TerrainSplatStamp>(TerrainStampCommands.Add(_terrain, TerrainStampPreset.Splat, Float3.Zero));
         paint.Mask.UseNoiseBreakup = true;
@@ -733,24 +702,13 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Paper paper = new(new NullRenderer(), 500, 2000, new FontAtlasSettings());
         TerrainStampEditor editor = new();
         object target = breakup ? paint : hill;
-        // The asset field of the mask is the running editor's own
-        PropertyInfo? assetFields = typeof(EditorApplication).GetProperty(nameof(EditorApplication.PropertyGridConfig));
-        Assert.NotNull(assetFields);
-        object? config = assetFields.GetValue(null);
-        assetFields.SetValue(null, new PropertyGridConfig { FallbackFieldDrawer = (_, _, _, _, _, _, _) => true });
-        try
+        Draw(paper, editor, target);
+        Float2 die = PointAt(paper, EditorIcons.Dice);
+        foreach (bool down in new[] { false, true, false })
         {
+            paper.SetPointerState(PaperMouseBtn.Left, die.X, die.Y, down, false);
             Draw(paper, editor, target);
-            Float2 die = Assert.Single(Enumerable.Range(0, paper.ElementCount).Select(i => new ElementHandle(paper, i)),
-                element => element.Data.Paragraph == EditorIcons.Dice).Data.LayoutRect.Center;
-            paper.SetPointerPosition(die.X, die.Y);
-            foreach (bool down in new[] { false, true, false })
-            {
-                paper.SetPointerState(PaperMouseBtn.Left, die.X, die.Y, down, false);
-                Draw(paper, editor, target);
-            }
         }
-        finally { assetFields.SetValue(null, config); }
         EndStep();
 
         int rolled = Seed();
@@ -762,6 +720,42 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal(rolled, Seed());
 
         int Seed() => breakup ? paint.Mask.BreakupSeed : hill.Seed;
+    }
+
+    // Puts the pointer over the one element with a text, and returns where that is
+    private static Float2 PointAt(Paper paper, string text)
+    {
+        Float2 at = Assert.Single(Enumerable.Range(0, paper.ElementCount).Select(i => new ElementHandle(paper, i)),
+            element => element.Data.Paragraph == text).Data.LayoutRect.Center;
+        paper.SetPointerPosition(at.X, at.Y);
+        return at;
+    }
+
+    /// <summary>What an inspector has under the cursor is outlined in the scene view, though not once the inspector stops drawing, as nothing clears it then.</summary>
+    [Fact]
+    public void HoveredStampAndPart_ExpireOnceTheInspectorStopsDrawing()
+    {
+        using IDisposable font = UseFont(), grid = UsePropertyGrid(), theme = EditorTheme.PushOrigami();
+        AddPlateau("Hill", new Float3(32f, 0f, 32f), 10f);
+        TerrainSplineStamp road = AddPath(TerrainStampPreset.Road);
+        WithStamps(() =>
+        {
+            TerrainEditor.SelectedStamp = Guid.Empty;
+            Paper stack = new(new NullRenderer(), 500, 2000, new FontAtlasSettings()), inspector = new(new NullRenderer(), 500, 2000, new FontAtlasSettings());
+            Draw(stack, new TerrainEditor(), _terrain);
+            PointAt(stack, road.GameObject.Name);
+            Draw(stack, new TerrainEditor(), _terrain);
+            Draw(inspector, new TerrainStampEditor(), road);
+            PointAt(inspector, "Paint Layer");
+            Draw(inspector, new TerrainStampEditor(), road);
+            Assert.Equal((road.Identifier, (road.Identifier, TerrainTab.Paint)), (TerrainEditor.HoveredStamp, TerrainStampGUI.HoveredPart));
+
+            // A scene view that draws before the inspector sees what was under the cursor the frame before
+            Time.AdvanceFrame(0.016f);
+            Assert.Equal((road.Identifier, (road.Identifier, TerrainTab.Paint)), (TerrainEditor.HoveredStamp, TerrainStampGUI.HoveredPart));
+            Time.AdvanceFrame(0.016f);
+            Assert.Equal((Guid.Empty, default), (TerrainEditor.HoveredStamp, TerrainStampGUI.HoveredPart));
+        });
     }
 
     private static void Draw(Paper paper, CustomEditor editor, object target)
@@ -793,12 +787,12 @@ public class TerrainStampCommandsTests : EditorTestHarness
         TerrainHeightStamp c = AddPlateau("C", Float3.Zero, 1f);
         EndStep();
 
-        Assert.True(TerrainStampCommands.CanMovePast(a, b));
-        TerrainStampCommands.MovePast(a, b);
+        Assert.Same(b.GameObject, SiblingOf(a, 1));
+        TerrainStampCommands.MovePast(a, b.GameObject);
         EndStep();
         Assert.Equal(["B", "A", "C"], Order());
 
-        TerrainStampCommands.MovePast(c, a);
+        TerrainStampCommands.MovePast(c, a.GameObject);
         EndStep();
         Assert.Equal(["B", "C", "A"], Order());
 
@@ -807,8 +801,55 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal(["A", "B", "C"], Order());
 
         b.GameObject.SetParent(a.GameObject, worldPositionStays: true);
-        Assert.False(TerrainStampCommands.CanMovePast(b, a));
-        Assert.False(TerrainStampCommands.CanMovePast(b, c));
+        Assert.Equal((null, null), (SiblingOf(b, -1), SiblingOf(b, 1)));
+    }
+
+    private GameObject? SiblingOf(TerrainStampBase stamp, int direction)
+    {
+        List<TerrainStampBase> stamps = [];
+        _terrain.GetStamps(stamps);
+        return TerrainStampCommands.FindSibling(stamps, stamps.IndexOf(stamp), direction);
+    }
+
+    /// <summary>A stamp moves with all its object holds past the whole of the next object, be that a stamp, one with others beneath it or a folder of them.</summary>
+    [Fact]
+    public void MovePast_GoesPastNestedStamps_Folders_AndObjectsOfSeveralStamps()
+    {
+        TerrainHeightStamp a = AddPlateau("A", Float3.Zero, 1f), child = AddPlateau("Child", Float3.Zero, 1f);
+        child.GameObject.SetParent(a.GameObject, worldPositionStays: true);
+        GameObject folder = new("Folder");
+        folder.SetParent(_terrain.GameObject, worldPositionStays: true);
+        TerrainHeightStamp first = AddPlateau("First", Float3.Zero, 1f), last = AddPlateau("Last", Float3.Zero, 1f);
+        first.GameObject.SetParent(folder, worldPositionStays: true);
+        last.GameObject.SetParent(folder, worldPositionStays: true);
+        TerrainHeightStamp b = AddPlateau("B", Float3.Zero, 1f);
+        TerrainHoleStamp second = b.GameObject.AddComponent<TerrainHoleStamp>();
+        EndStep();
+        Assert.Equal(["A", "Child", "First", "Last", "B", "B"], Order());
+
+        Assert.Equal((null, folder), (SiblingOf(a, -1), SiblingOf(a, 1)));
+        Assert.Equal((null, null), (SiblingOf(child, -1), SiblingOf(child, 1)));
+        Assert.Equal((null, last.GameObject), (SiblingOf(first, -1), SiblingOf(first, 1)));
+        Assert.Equal((folder, null), (SiblingOf(b, -1), SiblingOf(b, 1)));
+        Assert.Equal((folder, null), (SiblingOf(second, -1), SiblingOf(second, 1)));
+
+        TerrainStampCommands.MovePast(a, folder);
+        EndStep();
+        Assert.Equal(["First", "Last", "A", "Child", "B", "B"], Order());
+        Assert.Same(a.GameObject, SiblingOf(second, -1));
+        TerrainStampCommands.MovePast(second, a.GameObject);
+        EndStep();
+        Assert.Equal(["First", "Last", "B", "B", "A", "Child"], Order());
+        Undo.PerformUndo();
+        Undo.PerformUndo();
+        Assert.Equal(["A", "Child", "First", "Last", "B", "B"], Order());
+
+        // Every other stamp is beneath one on the terrain's own object, which has nothing to go past
+        TerrainHeightStamp own = _terrain.GameObject.AddComponent<TerrainHeightStamp>();
+        GameObject world = new("World");
+        Scene.Main.Add(world);
+        _terrain.GameObject.SetParent(world, worldPositionStays: true);
+        Assert.Equal((null, null), (SiblingOf(own, -1), SiblingOf(own, 1)));
     }
 
     [Fact]
@@ -915,36 +956,6 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal(2f, GroundAt(32, 32), 0.01f);
         post.BlendMode = TerrainStampBlendMode.Multiply;
         Assert.Contains("Multiply", TerrainStampCommands.WhyNoEffect(post));
-    }
-
-    [Fact]
-    public void Bake_OfAMeshStamp_UndoesAndRedoes()
-    {
-        Mesh rock = Mesh.CreateCube(new Float3(10f, 8f, 10f));
-        Assets.CreateAsset(rock, "Rock.mesh");
-        TerrainMeshStamp stamp = AddMesh("Rock", new Float3(32f, 6f, 32f), Float3.One);
-        (stamp.Mesh, stamp.Surface, stamp.BlendMode, stamp.SkirtWidth) = (rock, TerrainMeshSurface.Bottom, TerrainStampBlendMode.Set, 3f);
-        EndStep();
-        Assert.Equal(2f, GroundAt(32, 32), 0.05f);
-
-        Assert.True(TerrainStampCommands.Bake(_terrain, stamp));
-        EndStep();
-        Assert.Empty(Order());
-        Assert.Equal(2f, GroundAt(32, 32), 0.05f);
-        Assert.Equal(2f, _data.GetHeight(32, 32), 0.05f);
-
-        Undo.PerformUndo();
-        List<TerrainMeshStamp> back = [];
-        _terrain.GetStamps(back);
-        TerrainMeshStamp again = Assert.Single(back);
-        Assert.Same(rock, again.Mesh);
-        Assert.Equal((true, TerrainMeshSurface.Bottom, TerrainStampBlendMode.Set, 3f), (again.Enabled, again.Surface, again.BlendMode, again.SkirtWidth));
-        Assert.Equal(0f, _data.GetHeight(32, 32), 0.05f);
-        Assert.Equal(2f, GroundAt(32, 32), 0.05f);
-
-        Undo.PerformRedo();
-        Assert.Empty(Order());
-        Assert.Equal(2f, GroundAt(32, 32), 0.05f);
     }
 
     [Fact]
@@ -1717,10 +1728,8 @@ public class TerrainStampCommandsTests : EditorTestHarness
     }
 
     // At half strength, so baking or restoring anything twice would show
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Bake_OfAPath_UndoesAndRedoes(bool alone)
+    [Fact]
+    public void Bake_OfAPath_UndoesAndRedoes()
     {
         _data.SetDetailDensities([Enumerable.Repeat(1f, 65 * 65).ToArray()]);
         TerrainSplineStamp road = AddPath(TerrainStampPreset.Road);
@@ -1729,7 +1738,7 @@ public class TerrainStampCommandsTests : EditorTestHarness
         road.Strength = road.PaintStrength = 0.5f;
         EndStep();
         AssertGround(baked: false);
-        Assert.True(alone ? TerrainStampCommands.Bake(_terrain, road) : TerrainStampCommands.BakeAll(_terrain, out _));
+        Assert.True(TerrainStampCommands.Bake(_terrain, road));
         EndStep();
         AssertGround(baked: true);
         Undo.PerformUndo();
@@ -2680,11 +2689,19 @@ public class TerrainStampCommandsTests : EditorTestHarness
         });
     });
 
-    /// <summary>The Universal tool has handles for all three, one at a time and each its own undo step.</summary>
-    [Fact]
-    public void TerrainTool_MovesTurnsAndScalesThePickedStamp_WithTheUniversalTool() => WithGizmo(TransformTool.Universal, PivotOrientation.Global, () =>
+    /// <summary>
+    /// The Universal tool has handles for all three, one at a time and each its own undo step. Moving, its grid and turning
+    /// go by the axes the header asks for, while scaling is always along the stamp's own.
+    /// </summary>
+    [Theory]
+    [InlineData(PivotOrientation.Local)]
+    [InlineData(PivotOrientation.Global)]
+    public void TerrainTool_MovesTurnsAndScalesThePickedStamp_WithTheUniversalTool(PivotOrientation orientation) => WithGizmo(TransformTool.Universal, orientation, () =>
     {
-        TerrainMeshStamp rock = AddMesh("Rock", new Float3(28f, 0f, 24f), new Float3(6f, 4f, 6f));
+        bool snaps = SceneTools.GridSnap;
+        using Scope grid = new(() => SceneTools.GridSnap = snaps);
+        SceneTools.GridSnap = true;
+        TerrainMeshStamp rock = AddMesh("Rock", new Float3(28.3f, 0f, 24f), new Float3(6f, 4f, 6f));
         rock.Transform.LocalEulerAngles = new Float3(0f, 30f, 20f);
         Transform at = rock.Transform;
         EndStep();
@@ -2696,26 +2713,29 @@ public class TerrainStampCommandsTests : EditorTestHarness
             TerrainEditor.SelectedStamp = rock.Identifier;
             view.Frame();
             (Float3 Position, Quaternion Rotation, Float3 Scale) before = (at.Position, at.Rotation, at.LocalScale);
+            Quaternion axes = orientation == PivotOrientation.Global ? Quaternion.Identity : before.Rotation;
             HashSet<string> done = [];
-            for (float pixels = 20f; pixels < 150f; pixels += 5f)
-            {
-                Float3 grab = view.Along(at.Position, at.Right, pixels);
-                view.Hover(grab);
-                if (view.Nearest == ground)
-                    continue;
-                int steps = Undo.UndoSteps.Count;
-                view.Press();
-                for (int i = 1; i <= 3; i++)
-                    view.Hover(grab + (at.Right + Float3.UnitZ) * i);
-                view.Release();
-                string[] changes = [.. Changes()];
-                if (changes.Length == 0)
-                    continue;
-                done.Add(Assert.Single(changes));
-                Assert.Equal((steps + 1, "Transform Stamp"), (Undo.UndoSteps.Count, Undo.UndoSteps[^1].Name));
-                Undo.PerformUndo();
-                Assert.Empty(Changes());
-            }
+            foreach (Float3 side in new[] { axes * Float3.UnitX, at.Right })
+                for (float pixels = 20f; pixels < 150f; pixels += 5f)
+                {
+                    Float3 grab = view.Along(at.Position, side, pixels);
+                    view.Hover(grab);
+                    if (view.Nearest == ground)
+                        continue;
+                    int steps = Undo.UndoSteps.Count;
+                    view.Press();
+                    for (int i = 1; i <= 3; i++)
+                        view.Hover(grab + (side + Float3.UnitZ) * i);
+                    view.Release();
+                    string[] changes = [.. Changes()];
+                    if (changes.Length == 0)
+                        continue;
+                    done.Add(Assert.Single(changes));
+                    AssertAlongAxes();
+                    Assert.Equal((steps + 1, "Transform Stamp"), (Undo.UndoSteps.Count, Undo.UndoSteps[^1].Name));
+                    Undo.PerformUndo();
+                    Assert.Empty(Changes());
+                }
             Assert.Equal(["moved", "scaled", "turned"], done.Order());
             Assert.Equal((Float3.Zero, Float3.One), (_terrain.Transform.Position, _terrain.Transform.LocalScale));
 
@@ -2724,6 +2744,23 @@ public class TerrainStampCommandsTests : EditorTestHarness
                 if (Float3.Length(at.Position - before.Position) > 0.001f) yield return "moved";
                 if (MathF.Abs(Quaternion.Dot(at.Rotation, before.Rotation)) < 0.99999f) yield return "turned";
                 if (Float3.Length(at.LocalScale - before.Scale) > 0.001f) yield return "scaled";
+            }
+
+            void AssertAlongAxes()
+            {
+                Float3 moved = at.Position - before.Position, scaled = at.LocalScale - before.Scale;
+                Quaternion turn = at.Rotation * Quaternion.Inverse(before.Rotation);
+                AssertAlongOne(moved);
+                AssertAlongOne(new Float3(turn.X, turn.Y, turn.Z));
+                if (Float3.Length(moved) > 0.001f && orientation == PivotOrientation.Global)
+                    Assert.Equal(MathF.Round(at.Position.X), at.Position.X, 0.001f);
+                Assert.Equal((0f, 0f), (MathF.Round(scaled.Y, 3), MathF.Round(scaled.Z, 3)));
+            }
+
+            void AssertAlongOne(Float3 direction)
+            {
+                if (Float3.Length(direction) > 0.001f)
+                    Assert.Contains([Float3.UnitX, Float3.UnitY, Float3.UnitZ], one => MathF.Abs(Float3.Dot(axes * one, Float3.Normalize(direction))) > 0.999f);
             }
         });
     });

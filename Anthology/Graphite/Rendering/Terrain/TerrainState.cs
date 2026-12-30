@@ -98,10 +98,13 @@ public sealed partial class TerrainData
                 {
                     _edited.TryRemove(key, out _);
                     _pages.TryRemove(key, out _);
+                    _followed.TryRemove(key, out _);
                 }
             }
             foreach (TerrainPageKey key in changed)
                 Follow(key);
+            if (_source != null)
+                BoundOwnGround();
             if (changed.Count > 0)
                 result = Region(areas);
         }
@@ -109,6 +112,21 @@ public sealed partial class TerrainData
             Edited?.Invoke(result);
         if (!Trees.SequenceEqual(state.Trees))
             SetTrees(state.Trees);
+    }
+
+    // Rewrites the quarter bounds of the coarser pages with ground of their own from the pages below, as captured ones miss
+    // what the source changed since under those that share its ground
+    private void BoundOwnGround()
+    {
+        Span<ushort> bounds = stackalloc ushort[8];
+        for (int level = 1; level < Levels; level++)
+            foreach ((TerrainPageKey key, _) in _ownGround)
+            {
+                if (key.Level != level)
+                    continue;
+                TerrainBake.CoarseBounds(key, Header, (bx, bz) => TryGetEntry(new TerrainPageKey(key.Level - 1, bx, bz), out TerrainPageEntry below) ? below.Bounds : null, bounds);
+                bounds.CopyTo(_entries[key].Bounds);
+            }
     }
 
     /// <summary>The finest level's heights, holes, layer weights and detail densities, one value per sample, and the trees.</summary>

@@ -497,12 +497,9 @@ internal sealed class TerrainStampPreview
         if (stamp is not TerrainAreaStamp area)
             return null;
 
-        // How far each side of the stamp, turned as it is, goes along the world's x and z
         (float sin, float cos) = MathF.SinCos(area.YawRadians);
-        Float2 half = area.EffectiveSize * 0.5f;
-        Float2 x = new(MathF.Abs(cos) * half.X, MathF.Abs(sin) * half.Y), z = new(MathF.Abs(sin) * half.X, MathF.Abs(cos) * half.Y);
-        Float3 center = area.Transform.Position;
-        Float3 extent = area.FalloffShape == TerrainStampFalloff.Circular ? new Float3(Float2.Length(x), 0f, Float2.Length(z)) : new Float3(x.X + x.Y, 0f, z.X + z.Y);
+        Float2 reaches = TerrainAreaStamp.ComputeExtent(area.EffectiveSize * 0.5f, cos, sin, ellipse: area.FalloffShape == TerrainStampFalloff.Circular);
+        Float3 center = area.Transform.Position, extent = new(reaches.X, 0f, reaches.Y);
         return new AABB(center - extent, center + extent);
     }
 

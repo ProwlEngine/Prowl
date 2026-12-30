@@ -119,7 +119,10 @@ public class TerrainSplineSceneEditor : SceneTool
         {
             if (go.IsNotValid()) continue;
             _paths.Clear();
-            _paths.AddRange(go.GetComponents<TerrainSplineStamp>());
+            if (go.GetComponents() is IReadOnlyList<Component> components)
+                for (int i = 0; i < components.Count; i++)
+                    if (components[i] is TerrainSplineStamp found)
+                        _paths.Add(found);
             if (_paths.Count == 0) continue;
             TerrainComponent? terrain = TerrainStampCommands.FindTerrain(go);
             bool editing = ReferenceEquals(go, active);

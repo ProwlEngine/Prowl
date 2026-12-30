@@ -63,8 +63,14 @@ public class TerrainEditor : CustomEditor
     /// <summary>The identifier of the stamp picked in the Stamps tab, apart from the scene selection.</summary>
     public static Guid SelectedStamp { get; set; }
 
-    /// <summary>The identifier of the stamp under the cursor in the Stamps tab, empty for none.</summary>
-    internal static Guid HoveredStamp { get; private set; }
+    // The stamp row last under the cursor, and the frame it was drawn in
+    private static (Guid Stamp, long Frame) s_hovered;
+
+    /// <summary>
+    /// The identifier of the stamp under the cursor in the Stamps tab, empty for none. Holds for the frame after the tab is
+    /// drawn, as the scene view can draw before the Inspector does, and no longer, as a closed Inspector never clears it.
+    /// </summary>
+    internal static Guid HoveredStamp => Time.FrameCount <= s_hovered.Frame + 1 ? s_hovered.Stamp : Guid.Empty;
 
     // The rail's order. The enum's own is what the saved brush settings hold.
     private static readonly TerrainTab[] s_railTabs =
@@ -76,7 +82,6 @@ public class TerrainEditor : CustomEditor
     // Instance state
     private TerrainComponent? _terrain;
     private readonly List<TerrainStampBase> _stamps = [];
-    private (TerrainComponent Terrain, TerrainData Data, string Name, TerrainBuild Before)? _pendingBuild;
 
     // A database TerrainData goes in the dirty asset set, embedded data marks the terrain's scene.
     private void MarkDataDirty()
@@ -90,29 +95,8 @@ public class TerrainEditor : CustomEditor
     private void EditBuild(TerrainData data, string name, Action change)
     {
         if (_terrain.IsNotValid() || data.IsNotValid()) return;
-        CommitBuild();
         TerrainStampCommands.EditBuild(_terrain, data, name, change);
         MarkDataDirty();
-    }
-
-    // Captures the package once when a scrub starts so dragging a dimension records a single undo step on release.
-    internal void StepBuild(TerrainData data, string name, Action change)
-    {
-        if (_terrain.IsNotValid() || data.IsNotValid()) return;
-        if (_pendingBuild is { } held && (!ReferenceEquals(held.Data, data) || held.Name != name))
-            CommitBuild();
-        _pendingBuild ??= (_terrain, data, name, data.CaptureBuild());
-        change();
-        MarkDataDirty();
-    }
-
-    internal void CommitBuild()
-    {
-        if (_pendingBuild is not var (terrain, data, name, before)) return;
-        _pendingBuild = null;
-        if (terrain.IsNotValid() || data.IsNotValid()) return;
-        TerrainBuild after = data.CaptureBuild();
-        TerrainDataUndo.RegisterWithScene(name, terrain, data, d => d.RestoreBuild(before), d => d.RestoreBuild(after));
     }
 
     public override void OnGUI(Paper paper, string id, object target)
@@ -309,7 +293,7 @@ public class TerrainEditor : CustomEditor
 
     private void DrawStamps(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainComponent terrain)
     {
-        HoveredStamp = Guid.Empty;
+        s_hovered = default;
         if (_stamps.Count == 0)
         {
             EditorGUI.SectionHeader(paper, $"{id}_addsh", "Shapes", first: true);
@@ -372,7 +356,7 @@ public class TerrainEditor : CustomEditor
                 if (ReferenceEquals(stamp, selected))
                     selectedNoEffect = noEffect;
                 DrawStampRow(paper, $"{id}_{stamp.Identifier}", font, stamp,
-                    i > 0 ? _stamps[i - 1] : null, i < _stamps.Count - 1 ? _stamps[i + 1] : null, noEffect);
+                    TerrainStampCommands.FindSibling(_stamps, i, -1), TerrainStampCommands.FindSibling(_stamps, i, 1), noEffect);
             }
         }
         DrawCaption(paper, $"{id}_cap", font, "Heights apply first, then paint, holes and grass. Within each, top to bottom.");
@@ -420,9 +404,9 @@ public class TerrainEditor : CustomEditor
         }
     }
 
-    // A stamp of the stack between the ones that apply before and after it, with why it does nothing, null where it does
+    // A stamp of the stack between the objects it can move to before and after, with why it does nothing, null where it does
     // something. Its actions stand in for what it does while it is picked or under the cursor.
-    private static void DrawStampRow(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainStampBase stamp, TerrainStampBase? before, TerrainStampBase? after, string? noEffect)
+    private static void DrawStampRow(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainStampBase stamp, GameObject? before, GameObject? after, string? noEffect)
     {
         SColor color = TerrainStampGUI.ColorOf(stamp);
         Guid identifier = stamp.Identifier;
@@ -435,7 +419,7 @@ public class TerrainEditor : CustomEditor
         {
             bool hovered = paper.IsParentHovered, showActions = selected || hovered;
             if (hovered)
-                HoveredStamp = identifier;
+                s_hovered = (identifier, Time.FrameCount);
             bool objectOn = stamp.GameObject.EnabledInHierarchy;
             MiniButton(paper, $"{id}_on", stamp.EnabledInHierarchy ? EditorIcons.ToggleOn_I : EditorIcons.ToggleOff_I,
                 !objectOn ? "Turned off in the Hierarchy" : stamp.Enabled ? "Turn off" : "Turn on",
@@ -468,9 +452,9 @@ public class TerrainEditor : CustomEditor
             using (paper.Row($"{id}_a").Width(UnitValue.Auto).Height(UnitValue.StretchOne).Gap(2).StopEventPropagation().Enter())
             {
                 MiniButton(paper, $"{id}_up", EditorIcons.ChevronUp_I, "Apply earlier", () => MovePast(stamp, before),
-                    danger: false, enabled: before.IsValid() && TerrainStampCommands.CanMovePast(stamp, before));
+                    danger: false, enabled: before.IsValid());
                 MiniButton(paper, $"{id}_down", EditorIcons.ChevronDown_I, "Apply later", () => MovePast(stamp, after),
-                    danger: false, enabled: after.IsValid() && TerrainStampCommands.CanMovePast(stamp, after));
+                    danger: false, enabled: after.IsValid());
                 MiniButton(paper, $"{id}_go", EditorIcons.Crosshairs_I, "Select in the scene to move it", () => SelectInScene(stamp), danger: false, enabled: true);
                 MiniButton(paper, $"{id}_dup", EditorIcons.Copy_I, "Duplicate", () =>
                 {
@@ -483,9 +467,9 @@ public class TerrainEditor : CustomEditor
         }
     }
 
-    private static void MovePast(TerrainStampBase stamp, TerrainStampBase? other)
+    private static void MovePast(TerrainStampBase stamp, GameObject? sibling)
     {
-        if (stamp.IsValid() && other.IsValid()) TerrainStampCommands.MovePast(stamp, other);
+        if (stamp.IsValid() && sibling.IsValid()) TerrainStampCommands.MovePast(stamp, sibling);
     }
 
     private static void SelectInScene(TerrainStampBase stamp)
@@ -732,14 +716,14 @@ public class TerrainEditor : CustomEditor
             Origami.NumericField<float>(paper, $"{id}_size_v", data.Size, v =>
             {
                 float size = MathF.Max(1f, v);
-                if (size != data.Size) StepBuild(data, "Terrain Size", () => data.Size = size);
-            }).Min(1f).OnCommit(CommitBuild).Show());
+                if (size != data.Size) EditBuild(data, "Terrain Size", () => data.Size = size);
+            }).Min(1f).Show());
         EditorGUI.Row(paper, $"{id}_height", "Terrain Height", () =>
             Origami.NumericField<float>(paper, $"{id}_height_v", data.Height, v =>
             {
                 float height = MathF.Max(0.1f, v);
-                if (height != data.Height) StepBuild(data, "Terrain Height", () => data.Height = height);
-            }).Min(0.1f).OnCommit(CommitBuild).Show());
+                if (height != data.Height) EditBuild(data, "Terrain Height", () => data.Height = height);
+            }).Min(0.1f).Show());
 
         EditorGUI.Row(paper, $"{id}_hmres", "Heightmap", () =>
             EditorGUI.NumericDropdown(paper, $"{id}_hmres_v", data.HeightmapResolution, newRes =>

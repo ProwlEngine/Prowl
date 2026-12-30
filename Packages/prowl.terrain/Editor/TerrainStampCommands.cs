@@ -364,6 +364,7 @@ internal static class TerrainStampCommands
         if (stamp.IsNotValid()) return;
         Undo.RecordObject(stamp, name);
         change();
+        PrefabUtility.NotifyEdited(stamp);
     }
 
     /// <summary>Moves, turns and scales a stamp's object. Keeps the scale as given, as the scale handles go on from the one they gave last.</summary>
@@ -373,6 +374,7 @@ internal static class TerrainStampCommands
         stamp.Transform.Position = position;
         stamp.Transform.Rotation = rotation;
         stamp.Transform.LocalScale = localScale;
+        PrefabUtility.NotifyEdited(stamp.GameObject);
     }
 
     /// <summary>Whether dropping a stamp to the ground moves its object: not for a path, whose points drop, on the terrain's own object, or where it makes no difference where the stamp stands.</summary>
@@ -399,13 +401,31 @@ internal static class TerrainStampCommands
         Undo.DestroyObjectImmediate(alone ? go : stamp);
     }
 
-    /// <summary>Whether a stamp can trade places with another: only two objects under the same parent can.</summary>
-    public static bool CanMovePast(TerrainStampBase stamp, TerrainStampBase other) =>
-        !ReferenceEquals(stamp.GameObject, other.GameObject) && stamp.GameObject.Parent.IsValid() && ReferenceEquals(stamp.GameObject.Parent, other.GameObject.Parent);
+    /// <summary>
+    /// The object a stamp of a stack moves past to apply earlier, for a direction of -1, or later, for 1: the nearest one under
+    /// the same parent that is a stamp or has one somewhere beneath it. Null where there is none that way.
+    /// </summary>
+    public static GameObject? FindSibling(IReadOnlyList<TerrainStampBase> stack, int index, int direction)
+    {
+        GameObject own = stack[index].GameObject;
+        GameObject? parent = own.Parent;
+        if (parent.IsNotValid())
+            return null;
+        for (int i = index + direction; i >= 0 && i < stack.Count; i += direction)
+        {
+            GameObject? other = stack[i].GameObject;
+            while (other.IsValid() && !ReferenceEquals(other.Parent, parent))
+                other = other.Parent;
+            // The object's own other stamps and those beneath it move along with it
+            if (other.IsValid() && !ReferenceEquals(other, own))
+                return other;
+        }
+        return null;
+    }
 
-    /// <summary>Moves a stamp to the far side of another, so it applies after one that followed it or before one it followed.</summary>
-    public static void MovePast(TerrainStampBase stamp, TerrainStampBase other) =>
-        Undo.SetSiblingIndex(stamp.GameObject, other.GameObject.SiblingIndex, "Reorder Stamp");
+    /// <summary>Moves a stamp's object to the far side of one <see cref="FindSibling"/> gives, so it applies after what followed it or before what it followed.</summary>
+    public static void MovePast(TerrainStampBase stamp, GameObject sibling) =>
+        Undo.SetSiblingIndex(stamp.GameObject, sibling.SiblingIndex, "Reorder Stamp");
 
     #region Path Points
 
@@ -516,7 +536,10 @@ internal static class TerrainStampCommands
     {
         Undo.RecordObjects(stamps, enabled ? "Turn Stamps On" : "Turn Stamps Off");
         foreach (TerrainStampBase stamp in stamps)
+        {
             stamp.Enabled = enabled;
+            PrefabUtility.NotifyEdited(stamp);
+        }
     }
 
     #region Removing Layers
@@ -576,7 +599,11 @@ internal static class TerrainStampCommands
         List<TerrainStampBase> stamps = [];
         terrain.GetStamps(stamps);
         Undo.RecordObjects(stamps, name);
-        stamps.ForEach(follow);
+        foreach (TerrainStampBase stamp in stamps)
+        {
+            follow(stamp);
+            PrefabUtility.NotifyEdited(stamp);
+        }
         EditBuild(terrain, data, name, remove);
     }
 
@@ -610,15 +637,15 @@ internal static class TerrainStampCommands
         {
             case TerrainHeightStamp { Source: TerrainStampSource.Texture } height when height.Heightmap.IsNotValid():
                 return "Pick a heightmap image for this stamp to shape the ground from.";
-            case TerrainHeightStamp { Source: TerrainStampSource.Texture, Heightmap: { IsMissing: true } }:
+            case TerrainHeightStamp { Source: TerrainStampSource.Texture } height when height.Heightmap.IsValid() && height.Heightmap.IsMissing:
                 return "This stamp's heightmap image is missing. Pick another one.";
-            case TerrainMeshStamp { ResolvedMesh: null }:
+            case TerrainMeshStamp shaped when shaped.ResolvedMesh.IsNotValid():
                 return "Pick a mesh for this stamp, or add a Mesh Renderer with one on the same object.";
-            case TerrainMeshStamp { ResolvedMesh: { IsMissing: true } }:
+            case TerrainMeshStamp shaped when shaped.ResolvedMesh.IsValid() && shaped.ResolvedMesh.IsMissing:
                 return "This stamp's mesh is missing. Pick another one.";
             case TerrainMeshStamp { BlendMode: TerrainStampBlendMode.Multiply }:
                 return "A mesh leaves the ground as it is with the Multiply blend mode. Pick another blend mode.";
-            case TerrainSurfaceStamp { Image: { IsMissing: true } }:
+            case TerrainSurfaceStamp surface when surface.Image.IsValid() && surface.Image.IsMissing:
                 return "This stamp's mask image is missing. Pick another one, or none.";
             case TerrainSplineStamp { Points.Count: < 2 }:
                 return "Add at least two points for the path to run between.";

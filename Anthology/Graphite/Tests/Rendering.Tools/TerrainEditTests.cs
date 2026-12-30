@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -700,6 +701,42 @@ public sealed class TerrainEditTests
         derived.Restore(raised);
         Assert.Equal(lifted, Lifted(derived, 130, 130, 170, 170, 0));
         AssertWhole(derived);
+    }
+
+    /// <summary>
+    /// A coarser page brought back with ground of its own is bound by the pages below as they stand, among them one that shows
+    /// a hill the source got since the capture. Nothing is left behind of pages that are the source's again.
+    /// </summary>
+    [Fact]
+    public void DerivedTerrain_Restored_BoundsItsCoarserPagesByTheSourceAsItStands()
+    {
+        using TerrainData source = Load(Rolling()), derived = TerrainData.CreateDerived(source);
+        source.Edited += derived.NotifySourceEdited;
+        TerrainState untouched = derived.Capture();
+        derived.ApplyHeightRegion(40, 40, 70, 70, Lifted(derived, 40, 40, 70, 70, 3000), bakeOcclusion: true);
+        TerrainState raised = derived.Capture();
+        Assert.NotEmpty(FollowedBy(raised));
+
+        derived.Restore(untouched);
+        Assert.Empty(FollowedBy(derived.Capture()));
+        source.Apply(new TerrainEdit(TerrainBrush.Raise, new Double2(190, 60), 20, 100));
+        derived.Restore(raised);
+        Assert.True(derived.TryGetPageBounds(new TerrainPageKey(0, 1, 0), out _, out double hill) && hill > 100);
+        foreach (TerrainPageKey key in derived.PageKeys.Where(key => key.Level > 0))
+        {
+            (int pagesX, int pagesZ) = derived.PagesAt(key.Level - 1);
+            for (int q = 0; q < 4; q++)
+            {
+                TerrainPageKey below = new(key.Level - 1, Math.Min(key.X * 2 + (q & 1), pagesX - 1), Math.Min(key.Z * 2 + (q >> 1), pagesZ - 1));
+                Assert.True(derived.TryGetPageBounds(below, out double min, out double max));
+                Assert.True(derived.TryGetQuarterBounds(key, q, out double low, out double high));
+                Assert.Equal((min, max), (low, high));
+            }
+        }
+
+        // Which of the source's pages a capture has caught up with is not for callers to see
+        static Dictionary<TerrainPageKey, TerrainPage> FollowedBy(TerrainState state) =>
+            Assert.IsType<Dictionary<TerrainPageKey, TerrainPage>>(typeof(TerrainState).GetProperty("Followed", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(state));
     }
 
     /// <summary>

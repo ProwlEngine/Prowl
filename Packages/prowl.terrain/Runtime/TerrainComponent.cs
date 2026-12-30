@@ -98,7 +98,7 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     /// The ground as it is drawn and collided with: the data's own with the <see cref="TerrainStampBase"/>s over it as of
     /// the last <see cref="SyncStamps"/>. Null without data. Any thread.
     /// </summary>
-    public GTerrain? EffectiveTerrain
+    internal GTerrain? EffectiveTerrain
     {
         get
         {
@@ -111,7 +111,7 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     }
 
     /// <summary>The stamps turned on beneath the terrain at the last <see cref="SyncStamps"/>.</summary>
-    public int ActiveStampCount => _activeStamps.Count;
+    internal int ActiveStampCount => _activeStamps.Count;
 
     /// <summary>
     /// Collects every stamp of a kind on the terrain's GameObject and beneath it, those turned off included, in the order
@@ -202,7 +202,7 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     /// stamp included. Baking every stamp leaves the ground looking the same. Baking only some puts them beneath those
     /// still on, so the ground changes where they were applying over others.
     /// </summary>
-    public bool BakeStamps(List<TerrainStampBase> stamps)
+    internal bool BakeStamps(List<TerrainStampBase> stamps)
     {
         SyncStamps(loadImages: true, bakeOcclusion: true);
         TerrainData? data = Data;
@@ -227,7 +227,7 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     /// The height in the world of the ground a stamp applies over: the data's own with the stamps before it, leaving out
     /// the stamp itself and those after it. False off the terrain and without data.
     /// </summary>
-    public bool TryGetHeightBeneath(TerrainStampBase stamp, Float3 worldPoint, out float height)
+    internal bool TryGetHeightBeneath(TerrainStampBase stamp, Float3 worldPoint, out float height)
     {
         Span<bool> hit = [false];
         Span<float> found = [0f];
@@ -240,7 +240,7 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     /// As <see cref="TryGetHeightBeneath"/> for many places, which takes little longer than for one. Says for each whether it
     /// is over the terrain, its height 0 where it is not. False without data, which leaves every place off the terrain.
     /// </summary>
-    public bool TryGetHeightsBeneath(TerrainStampBase stamp, ReadOnlySpan<Float3> worldPoints, Span<bool> hit, Span<float> heights)
+    internal bool TryGetHeightsBeneath(TerrainStampBase stamp, ReadOnlySpan<Float3> worldPoints, Span<bool> hit, Span<float> heights)
     {
         bool any = TryGetGroundBeneath(stamp, out StampedHeights ground);
         for (int i = 0; i < worldPoints.Length; i++)
@@ -253,7 +253,7 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     }
 
     /// <summary>Where a ray first meets the ground a stamp applies over, as in <see cref="TryGetHeightBeneath"/>.</summary>
-    public bool RaycastBeneath(TerrainStampBase stamp, Ray ray, out Float3 hitPoint)
+    internal bool RaycastBeneath(TerrainStampBase stamp, Ray ray, out Float3 hitPoint)
     {
         hitPoint = Float3.Zero;
         if (!TryGetGroundBeneath(stamp, out StampedHeights heights) || !heights.Raycast(new Ray(WorldToTerrain(ray.Origin), ray.Direction), out Float3 hit))
@@ -266,7 +266,7 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     /// How many metres of a stamp's shape are lost under the lowest ground the terrain can have, where it is cut off flat:
     /// the most at any of some places in the world. 0 for a stamp that stays above that, and off the terrain.
     /// </summary>
-    public float GetDepthCutOff(TerrainStampBase stamp, ReadOnlySpan<Float3> worldPoints)
+    internal float GetDepthCutOff(TerrainStampBase stamp, ReadOnlySpan<Float3> worldPoints)
     {
         TerrainData? data = Data;
         if (data.IsNotValid() || !TryGetGroundBeneath(stamp, out StampedHeights heights))

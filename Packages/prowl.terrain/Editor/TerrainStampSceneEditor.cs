@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.Collections.Generic;
-using System.Linq;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI.Panels;
@@ -28,8 +27,29 @@ public class TerrainStampSceneEditor : SceneTool
     public override string Icon => EditorIcons.Stamp;
 
     /// <summary>Hides the move arrows where nothing selected would change by being moved: rules over a whole terrain, on objects of their own.</summary>
-    public override bool SuppressTransformGizmo => Selection.GetSelected<GameObject>().All(go =>
-        go.Children.Count == 0 && go.GetComponents<Component>().All(component => component is TerrainStampBase stamp && TerrainStampCommands.IsPlaceless(stamp)));
+    public override bool SuppressTransformGizmo
+    {
+        get
+        {
+            IReadOnlyList<object> selected = Selection.Selected;
+            for (int i = 0; i < selected.Count; i++)
+                if (selected[i] is GameObject go && go.IsValid() && !HoldsOnlyPlaceless(go))
+                    return false;
+            return true;
+        }
+    }
+
+    // Looked at every frame, and asking for the components of one type or walking them all as an enumerable allocates
+    private static bool HoldsOnlyPlaceless(GameObject go)
+    {
+        if (go.Children.Count > 0)
+            return false;
+        if (go.GetComponents() is IReadOnlyList<Component> components)
+            for (int i = 0; i < components.Count; i++)
+                if (components[i] is not TerrainStampBase stamp || !TerrainStampCommands.IsPlaceless(stamp))
+                    return false;
+        return true;
+    }
 
     /// <summary>Outlines every selected stamp, and the one under the cursor that a click would select.</summary>
     public override void OnSceneInput(SceneToolContext ctx)
@@ -40,8 +60,9 @@ public class TerrainStampSceneEditor : SceneTool
         {
             if (go.IsNotValid()) continue;
             TerrainComponent? terrain = TerrainStampCommands.FindTerrain(go);
-            foreach (TerrainStampBase stamp in go.GetComponents<TerrainStampBase>())
-                if (stamp is not TerrainSplineStamp)
+            if (go.GetComponents() is not IReadOnlyList<Component> components) continue;
+            for (int i = 0; i < components.Count; i++)
+                if (components[i] is TerrainStampBase stamp and not TerrainSplineStamp)
                     preview.Draw(ctx.Draw, terrain, stamp, TerrainStampCommands.IsPlaceless(stamp) ? null : stamp.Transform.Position);
         }
         PreviewUnderCursor(ctx, preview);
@@ -119,9 +140,10 @@ public class TerrainStampSceneEditor : SceneTool
     {
         TerrainComponent? terrain = TerrainStampCommands.FindTerrain(go);
         AABB? bounds = null;
-        foreach (TerrainStampBase stamp in go.GetComponents<TerrainStampBase>())
-            if (TerrainStampPreview.BoundsOf(terrain, stamp) is { } reach)
-                bounds = bounds is { } held ? held.Encapsulating(reach) : reach;
+        if (go.GetComponents() is IReadOnlyList<Component> components)
+            for (int i = 0; i < components.Count; i++)
+                if (components[i] is TerrainStampBase stamp && TerrainStampPreview.BoundsOf(terrain, stamp) is { } reach)
+                    bounds = bounds is { } held ? held.Encapsulating(reach) : reach;
         return bounds;
     }
 }

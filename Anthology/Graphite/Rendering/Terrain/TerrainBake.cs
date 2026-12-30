@@ -54,24 +54,33 @@ internal static class TerrainBake
     {
         int stride = grid.Width, samples = grid.Width * grid.Depth;
         float[] heights = ArrayPool<float>.Shared.Rent(samples);
-        ToFloats(grid.Samples.AsSpan(0, samples), heights);
-        int[] offsets = new int[horizon.Length];
-        float[] slopes = new float[horizon.Length];
-        for (int i = 0; i < horizon.Length; i++)
+        int[] offsets = ArrayPool<int>.Shared.Rent(horizon.Length);
+        float[] slopes = ArrayPool<float>.Shared.Rent(horizon.Length);
+        try
         {
-            offsets[i] = horizon[i].Z * stride + horizon[i].X;
-            slopes[i] = (float)(metresPerUnit / (horizon[i].Away * spacing));
+            ToFloats(grid.Samples.AsSpan(0, samples), heights);
+            for (int i = 0; i < horizon.Length; i++)
+            {
+                offsets[i] = horizon[i].Z * stride + horizon[i].X;
+                slopes[i] = (float)(metresPerUnit / (horizon[i].Away * spacing));
+            }
+            int first = (z0 - grid.Z) * stride + x0 - grid.X;
+            // Rented arrays can be longer than asked for, so the horizon itself says how many steps a direction has
+            int steps = horizon.Length / directions;
+            float slope = (float)(metresPerUnit / spacing);
+            Rows(depth, width, z => Row(heights, first + z * stride, stride, offsets, slopes, directions, steps, slope, output.AsSpan(z * width * 4, width * 4)));
         }
-        int first = (z0 - grid.Z) * stride + x0 - grid.X;
-        float slope = (float)(metresPerUnit / spacing);
-        Rows(depth, width, z => Row(heights, first + z * stride, stride, offsets, slopes, directions, slope, output.AsSpan(z * width * 4, width * 4)));
-        ArrayPool<float>.Shared.Return(heights);
+        finally
+        {
+            ArrayPool<float>.Shared.Return(heights);
+            ArrayPool<int>.Shared.Return(offsets);
+            ArrayPool<float>.Shared.Return(slopes);
+        }
     }
 
-    private static void Row(float[] heights, int first, int stride, int[] offsets, float[] slopes, int directions, float slope, Span<byte> output)
+    private static void Row(float[] heights, int first, int stride, int[] offsets, float[] slopes, int directions, int steps, float slope, Span<byte> output)
     {
         int width = output.Length / 4, count = Vector<float>.Count;
-        int steps = offsets.Length / directions;
         ref float centre = ref heights[first];
         ref byte target = ref MemoryMarshal.GetReference(output);
         Vector<float> one = Vector<float>.One, half = new(0.5f);

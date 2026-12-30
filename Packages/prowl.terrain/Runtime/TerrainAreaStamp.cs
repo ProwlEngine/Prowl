@@ -71,8 +71,14 @@ public abstract class TerrainAreaStamp : TerrainStampBase
 
     private static CellRect ComputeCellBounds(in StampGrid grid, Float3 center, Float2 half, float sin, float cos)
     {
-        float reachX = MathF.Abs(cos) * half.X + MathF.Abs(sin) * half.Y;
-        float reachZ = MathF.Abs(sin) * half.X + MathF.Abs(cos) * half.Y;
-        return grid.CellsOver(new Float2(center.X - reachX, center.Z - reachZ), new Float2(center.X + reachX, center.Z + reachZ));
+        Float2 middle = new(center.X, center.Z), extent = ComputeExtent(half, cos, sin, ellipse: false);
+        return grid.CellsOver(middle - extent, middle + extent);
+    }
+
+    /// <summary>How far a turned footprint of some half size goes along the world's x and z, as the whole box or only the ellipse in it.</summary>
+    internal static Float2 ComputeExtent(Float2 half, float cos, float sin, bool ellipse)
+    {
+        Float2 x = new(MathF.Abs(cos) * half.X, MathF.Abs(sin) * half.Y), z = new(MathF.Abs(sin) * half.X, MathF.Abs(cos) * half.Y);
+        return ellipse ? new Float2(Float2.Length(x), Float2.Length(z)) : new Float2(x.X + x.Y, z.X + z.Y);
     }
 }
