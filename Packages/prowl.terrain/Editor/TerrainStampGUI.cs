@@ -168,7 +168,8 @@ internal static class TerrainStampGUI
     /// <summary>Draws every control of a stamp, whichever kind it is, under the reason it has no effect where one is given.</summary>
     public static void DrawControls(Paper paper, string id, TerrainStampBase stamp, string? noEffect)
     {
-        s_hovered = default;
+        if (s_hovered.Stamp == stamp.Identifier)
+            s_hovered = default;
         if (noEffect != null && EditorTheme.DefaultFont is { } font)
             TerrainEditor.DrawBanner(paper, $"{id}_why", font, EditorTheme.Amber400, noEffect, null);
         switch (stamp)

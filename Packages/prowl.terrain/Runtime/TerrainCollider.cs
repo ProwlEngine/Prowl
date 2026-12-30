@@ -213,6 +213,17 @@ public class TerrainCollider : Component, ITerrainHeightProvider
         ScenePhysics?.RemoveTerrainContacts(_collisionFilter, (Float2)(edited.Min + shift), (Float2)(edited.Max + shift));
     }
 
+    internal void SyncEffectiveGround()
+    {
+        if (!_isRegistered || !MainThreadContext.OnMainThread || _terrain.IsNotValid())
+            return;
+        GTerrain? ground = _terrain.EffectiveTerrain;
+        if (ReferenceEquals(ground, _ground))
+            return;
+        FollowGround(ground);
+        ScenePhysics?.RemoveTerrainContacts(_collisionFilter, new Float2((float)_worldBounds.Min.X, (float)_worldBounds.Min.Z), new Float2((float)_worldBounds.Max.X, (float)_worldBounds.Max.Z));
+    }
+
     public override void Update()
     {
         if (!_isRegistered)
@@ -231,12 +242,7 @@ public class TerrainCollider : Component, ITerrainHeightProvider
         }
 
         // The first stamp and the last one gone put other ground in place of the one there was, with no edit to tell where
-        GTerrain? ground = _terrain.EffectiveTerrain;
-        if (!ReferenceEquals(ground, _ground))
-        {
-            FollowGround(ground);
-            ScenePhysics?.RemoveTerrainContacts(_collisionFilter, new Float2((float)_worldBounds.Min.X, (float)_worldBounds.Min.Z), new Float2((float)_worldBounds.Max.X, (float)_worldBounds.Max.Z));
-        }
+        SyncEffectiveGround();
 
         // Re-read the placement and re-fit the broad-phase bounds when the terrain (or an ancestor)
         // moves or the data is resized. Doing it here, on the main thread, is what lets the filter

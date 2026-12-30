@@ -64,8 +64,8 @@ public class TerrainEditor : CustomEditor
     /// <summary>The identifier of the stamp picked in the Stamps tab, apart from the scene selection.</summary>
     public static Guid SelectedStamp { get; set; }
 
-    // The stamp row last under the cursor, and the frame it was drawn in
-    private static (Guid Stamp, long Frame) s_hovered;
+    // The stamp row last under the cursor, its owning terrain, and the frame it was drawn in
+    private static (Guid Terrain, Guid Stamp, long Frame) s_hovered;
 
     /// <summary>
     /// The identifier of the stamp under the cursor in the Stamps tab, empty for none. Holds for the frame after the tab is
@@ -294,7 +294,8 @@ public class TerrainEditor : CustomEditor
 
     private void DrawStamps(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainComponent terrain)
     {
-        s_hovered = default;
+        if (s_hovered.Terrain == terrain.Identifier)
+            s_hovered = default;
         if (_stamps.Count == 0)
         {
             foreach ((string suffix, string title, int cols, TerrainStampPreset[] presets) in new[]
@@ -372,7 +373,7 @@ public class TerrainEditor : CustomEditor
                 string? noEffect = TerrainStampCommands.WhyNoEffect(stamp);
                 if (ReferenceEquals(stamp, selected))
                     selectedNoEffect = noEffect;
-                DrawStampRow(paper, $"{id}_{stamp.Identifier}", font, stamp,
+                DrawStampRow(paper, $"{id}_{stamp.Identifier}", font, terrain.Identifier, stamp,
                     TerrainStampCommands.FindSibling(_stamps, i, -1), TerrainStampCommands.FindSibling(_stamps, i, 1), noEffect);
             }
         }
@@ -423,7 +424,7 @@ public class TerrainEditor : CustomEditor
 
     // A stamp of the stack between the objects it can move to before and after, with why it does nothing, null where it does
     // something. Its actions stand in for what it does while it is picked or under the cursor.
-    private static void DrawStampRow(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainStampBase stamp, GameObject? before, GameObject? after, string? noEffect)
+    private static void DrawStampRow(Paper paper, string id, Prowl.Scribe.FontFile font, Guid terrainId, TerrainStampBase stamp, GameObject? before, GameObject? after, string? noEffect)
     {
         SColor color = TerrainStampGUI.ColorOf(stamp);
         Guid identifier = stamp.Identifier;
@@ -436,7 +437,7 @@ public class TerrainEditor : CustomEditor
         {
             bool hovered = paper.IsParentHovered, showActions = selected || hovered;
             if (hovered)
-                s_hovered = (identifier, Time.FrameCount);
+                s_hovered = (terrainId, identifier, Time.FrameCount);
             bool objectOn = stamp.GameObject.EnabledInHierarchy;
             MiniButton(paper, $"{id}_on", stamp.EnabledInHierarchy ? EditorIcons.ToggleOn_I : EditorIcons.ToggleOff_I,
                 !objectOn ? "Turned off in the Hierarchy" : stamp.Enabled ? "Turn off" : "Turn on",

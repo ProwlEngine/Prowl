@@ -492,7 +492,8 @@ public class TerrainStampTests : RuntimeTestBase
         Assert.DoesNotContain(body.Native!.Contacts, c => c.Body1 == scene.Physics.World.NullBody || c.Body2 == scene.Physics.World.NullBody);
 
         AddPlateau(terrain, new Float3(32f, 0f, 32f), 16f, 12f);
-        Update(scene);
+        // Only FixedUpdate runs before physics steps (no Update), so collider must sync on ground replacement immediately
+        terrain.FixedUpdate();
         Tick(scene, 1);
         Assert.True(body.IsActive);
     }
@@ -508,6 +509,14 @@ public class TerrainStampTests : RuntimeTestBase
 
         Assert.False(b.Restore(fromA));
         Assert.Same(originalB, b.Terrain);
+
+        // Rewinding via RestoreBuild must not let a subsequent rebuild reuse an abandoned build ID
+        TerrainBuild build1 = a.CaptureBuild();
+        a.ResizeHeightmap(33);
+        TerrainSnapshot abandoned = a.Capture();
+        a.RestoreBuild(build1);
+        a.ResizeHeightmap(33);
+        Assert.False(a.Restore(abandoned));
     }
 
     /// <summary>Nothing is kept over ground no stamp changes, so a terrain done with them costs what one without does.</summary>

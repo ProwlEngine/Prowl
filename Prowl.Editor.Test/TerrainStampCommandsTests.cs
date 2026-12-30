@@ -595,7 +595,7 @@ public class TerrainStampCommandsTests : EditorTestHarness
     public void HoveredStampAndPart_ExpireOnceTheInspectorStopsDrawing()
     {
         using IDisposable font = UseFont(), grid = UsePropertyGrid(), theme = EditorTheme.PushOrigami();
-        AddPlateau("Hill", new Float3(32f, 0f, 32f), 10f);
+        TerrainHeightStamp hill = AddPlateau("Hill", new Float3(32f, 0f, 32f), 10f);
         TerrainSplineStamp road = AddPath(TerrainStampPreset.Road);
         WithStamps(() =>
         {
@@ -607,6 +607,13 @@ public class TerrainStampCommandsTests : EditorTestHarness
             Draw(inspector, new TerrainStampEditor(), road);
             PointAt(inspector, "Paint Layer");
             Draw(inspector, new TerrainStampEditor(), road);
+            Assert.Equal((road.Identifier, (road.Identifier, TerrainTab.Paint)), (TerrainEditor.HoveredStamp, TerrainStampGUI.HoveredPart));
+
+            // Drawing another terrain's inspector or another expanded stamp in the same frame preserves both hover states
+            TerrainComponent other = new GameObject("OtherTerrain").AddComponent<TerrainComponent>();
+            other.Data = new TerrainData();
+            Draw(new Paper(new NullRenderer(), 500, 2000, new FontAtlasSettings()), new TerrainEditor(), other);
+            Draw(new Paper(new NullRenderer(), 500, 2000, new FontAtlasSettings()), new TerrainStampEditor(), hill);
             Assert.Equal((road.Identifier, (road.Identifier, TerrainTab.Paint)), (TerrainEditor.HoveredStamp, TerrainStampGUI.HoveredPart));
 
             // A scene view that draws before the inspector sees what was under the cursor the frame before

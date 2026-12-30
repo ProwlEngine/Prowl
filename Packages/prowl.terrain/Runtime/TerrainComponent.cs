@@ -149,26 +149,49 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
         Watch(data);
         GetStamps(_activeStamps);
         _activeStamps.RemoveAll(static stamp => !stamp.EnabledInHierarchy);
+        bool groundReplaced = false;
         if (_stamps != null && !ReferenceEquals(_stamps.Base, terrain))
+        {
             ReleaseStamps();
+            groundReplaced = true;
+        }
         if (data.IsNotValid() || terrain == null || _stamps == null && _activeStamps.Count == 0)
+        {
+            if (groundReplaced)
+                SyncCollider();
             return false;
+        }
 
         if (loadImages)
             foreach (TerrainStampBase stamp in _activeStamps)
                 stamp.EnsureAssetsLoaded();
-        _stamps ??= new TerrainStampStack(data);
+        if (_stamps == null)
+        {
+            _stamps = new TerrainStampStack(data);
+            groundReplaced = true;
+        }
         Place(terrain, _stamps.Composed);
         bool changed = _stamps.Sync(_activeStamps, Transform.Position);
         if (bakeOcclusion || _stamps.HasRested)
         {
             // Without stamps the ground is the data's own again, which needs nothing kept over it
             if (_activeStamps.Count == 0)
+            {
                 ReleaseStamps();
+                groundReplaced = true;
+            }
             else
                 _stamps.FlushPendingBake();
         }
+        if (groundReplaced)
+            SyncCollider();
         return changed;
+    }
+
+    private void SyncCollider()
+    {
+        if (GetComponent<TerrainCollider>() is { } collider && collider.IsValid())
+            collider.SyncEffectiveGround();
     }
 
     private void ReleaseStamps()
@@ -193,7 +216,10 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     private void OnDataRebuilt()
     {
         if (MainThreadContext.OnMainThread && this.IsValid() && EnabledInHierarchy)
+        {
             SyncStamps(loadImages: false, bakeOcclusion: false);
+            SyncCollider();
+        }
     }
 
     /// <summary>

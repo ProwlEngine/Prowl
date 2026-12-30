@@ -31,29 +31,38 @@ internal sealed class StampHeightmap(int width, int height, float[] values, int 
 /// <summary>Reads textures back as heightmaps and masks for the stamps, keeping each until its texture loads anew.</summary>
 internal static class TerrainStampTextures
 {
-    private static readonly ConditionalWeakTable<Texture2D, StampHeightmap> s_cache = [];
+    private sealed class CacheEntry(int contentVersion, WeakReference<StampHeightmap>? pixels)
+    {
+        public int ContentVersion { get; } = contentVersion;
+        public WeakReference<StampHeightmap>? Pixels { get; } = pixels;
+    }
+
+    // Weak values let unused decoded arrays collect even while AssetDatabase keeps the Texture2D shell alive.
+    private static readonly ConditionalWeakTable<Texture2D, CacheEntry> s_cache = [];
 
     /// <summary>The texture's heights, or null while it loads and where it holds none. Starts loading it when it is not.</summary>
     public static StampHeightmap? Get(Texture2D? texture)
     {
         if (texture.IsNotValid())
             return null;
-        // Heights already read stay good while the texture is out of memory, as only a load can change them
-        bool known = s_cache.TryGetValue(texture, out StampHeightmap? kept) && kept.ContentVersion == texture.ContentVersion;
-        if (!known && !texture.IsLoaded)
+        if (s_cache.TryGetValue(texture, out CacheEntry? entry) && entry.ContentVersion == texture.ContentVersion)
+        {
+            if (entry.Pixels == null)
+                return null;
+            if (entry.Pixels.TryGetTarget(out StampHeightmap? cached))
+                return cached;
+        }
+        if (!texture.IsLoaded)
         {
             texture.RequestLoad();
             return null;
         }
-        if (!known)
-        {
-            kept = Read(texture);
-            s_cache.AddOrUpdate(texture, kept);
-            if (!kept.IsReadable)
-                Debug.LogWarning(Graphics.Device == null
-                    ? $"Terrain stamps read '{texture.Name}' back from the GPU, so they leave the ground alone without one. Bake them into the terrain for a server."
-                    : $"'{texture.Name}' is in the format {texture.Format}, which terrain stamps cannot read.");
-        }
+        StampHeightmap kept = Read(texture);
+        s_cache.AddOrUpdate(texture, new CacheEntry(texture.ContentVersion, kept.IsReadable ? new WeakReference<StampHeightmap>(kept) : null));
+        if (!kept.IsReadable)
+            Debug.LogWarning(Graphics.Device == null
+                ? $"Terrain stamps read '{texture.Name}' back from the GPU, so they leave the ground alone without one. Bake them into the terrain for a server."
+                : $"'{texture.Name}' is in the format {texture.Format}, which terrain stamps cannot read.");
         return kept is { IsReadable: true } ? kept : null;
     }
 

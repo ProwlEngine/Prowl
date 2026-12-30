@@ -152,6 +152,8 @@ public sealed class TerrainData : Asset, ISerializable
 
     // Which package this is of those built here, the same through saving and loading, so captures from before still apply
     [NotContent] private int _build;
+    // Monotonic allocator never rewound by RestoreBuild, so abandoned packages cannot collide with new ones
+    [NotContent] private int _nextBuild;
 
     /// <summary>The terrain drawing this data, which places it. One terrain draws a data at a time.</summary>
     [NotContent] internal object? _owner;
@@ -663,7 +665,7 @@ public sealed class TerrainData : Asset, ISerializable
         lock (_gate)
         {
             _package = null;
-            _build++;
+            _build = ++_nextBuild;
             Attach(GTerrain.Load(stream), stream.Length, true);
         }
     }
