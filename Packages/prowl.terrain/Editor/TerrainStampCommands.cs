@@ -84,7 +84,7 @@ internal sealed record TerrainStampPreset(string Name, string Tooltip, IOrigamiI
     public static readonly TerrainStampPreset Road = new("Road", "Levels a road along a curve, painted and clear of grass.", EditorIcons.Road_I, (go, terrain) =>
     {
         TerrainSplineStamp stamp = Curved(go);
-        stamp.PaintLayer = TerrainStampCommands.LayersOf(terrain) > 1;
+        stamp.PaintLayer = terrain.IsValid() && terrain.Data is { } d && d.IsValid() && d.LayerCount > 1;
         stamp.LayerIndex = TerrainStampCommands.FindLayer(terrain, 1, "road", "gravel");
         stamp.ClearDetails = true;
         return stamp;
@@ -131,18 +131,18 @@ internal sealed record TerrainStampPreset(string Name, string Tooltip, IOrigamiI
     private static TerrainStampPreset Shape(string name, string tooltip, TerrainStampShape shape, TerrainStampBlendMode blendMode, TerrainStampFalloff falloffShape, float height, float size) =>
         new(name, tooltip, TerrainStampCommands.IconOf(shape), (go, _) =>
         {
-            TerrainHeightStamp stamp = Sized<TerrainHeightStamp>(go, size);
-            (stamp.Source, stamp.Shape, stamp.BlendMode, stamp.FalloffShape, stamp.Height) = (TerrainStampSource.Shape, shape, blendMode, falloffShape, height);
-            return stamp;
+            TerrainHeightStamp s = Sized<TerrainHeightStamp>(go, size);
+            (s.Source, s.Shape, s.BlendMode, s.FalloffShape, s.Height) = (TerrainStampSource.Shape, shape, blendMode, falloffShape, height);
+            return s;
         });
 
     // Raises the ground by noise or an image, fading out in a circle
     private static TerrainStampPreset Pattern(string name, string tooltip, IOrigamiIcon icon, TerrainStampSource source, float height, float size) =>
         new(name, tooltip, icon, (go, _) =>
         {
-            TerrainHeightStamp stamp = Sized<TerrainHeightStamp>(go, size);
-            (stamp.Source, stamp.BlendMode, stamp.FalloffShape, stamp.Height) = (source, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, height);
-            return stamp;
+            TerrainHeightStamp s = Sized<TerrainHeightStamp>(go, size);
+            (s.Source, s.BlendMode, s.FalloffShape, s.Height) = (source, TerrainStampBlendMode.Add, TerrainStampFalloff.Circular, height);
+            return s;
         });
 
     // A path with a gentle bend, lying on the ground around its object
@@ -203,11 +203,8 @@ internal static class TerrainStampCommands
     };
 
     /// <summary>The point on the ground in the middle of a terrain.</summary>
-    public static Float3 CenterOf(TerrainComponent terrain)
-    {
-        float half = terrain.TerrainSize * 0.5f;
-        return terrain.TerrainToWorld(new Float3(half, terrain.GetInterpolatedHeight(0.5f, 0.5f), half));
-    }
+    public static Float3 CenterOf(TerrainComponent terrain) =>
+        terrain.TerrainToWorld(new Float3(terrain.TerrainSize * 0.5f, terrain.GetInterpolatedHeight(0.5f, 0.5f), terrain.TerrainSize * 0.5f));
 
     /// <summary>Where a new stamp goes: the ground in the middle of the scene view, or the middle of the terrain where that shows none of it.</summary>
     public static Float3 SpawnPointOf(TerrainComponent terrain) =>
@@ -314,9 +311,6 @@ internal static class TerrainStampCommands
     /// <summary>Adds a preset's stamp beneath a terrain under the preset's name, leaving the scene selection as it is.</summary>
     public static TerrainStampBase Add(TerrainComponent terrain, TerrainStampPreset preset, Float3 position) => Add(terrain, preset, preset.Name, position);
 
-    /// <summary>How many material layers a terrain has, 0 without one or its data.</summary>
-    public static int LayersOf(TerrainComponent? terrain) => terrain.IsValid() && terrain.Data is { } data && data.IsValid() ? data.LayerCount : 0;
-
     private static GameObject CreateObject(TerrainComponent terrain, string name, Float3 position)
     {
         GameObject parent = terrain.GameObject;
@@ -397,11 +391,8 @@ internal static class TerrainStampCommands
             SetTransform(stamp, ground, stamp.Transform.Rotation, stamp.Transform.LocalScale, "Drop Stamp to Ground");
     }
 
-    private static bool IsAlone(TerrainStampBase stamp)
-    {
-        GameObject go = stamp.GameObject;
-        return go.Children.Count == 0 && go.GetComponents<Component>().Count() == 1;
-    }
+    private static bool IsAlone(TerrainStampBase stamp) =>
+        stamp.GameObject is { Children.Count: 0 } go && go.GetComponents() is IReadOnlyList<Component> { Count: 1 };
 
     /// <summary>Whether deleting a stamp would remove a prefab-provided object or component.</summary>
     internal static bool NeedsBreakingToDelete(TerrainStampBase stamp) =>
@@ -411,10 +402,8 @@ internal static class TerrainStampCommands
     internal static void RunBreakingDelete(IEnumerable<TerrainStampBase> stamps, Action perform)
     {
         GameObject[] touched = [.. stamps.Where(NeedsBreakingToDelete).Select(stamp => stamp.GameObject)];
-        if (touched.Length > 0)
-            PrefabUtility.BreakThenRun(touched, perform);
-        else
-            perform();
+        if (touched.Length > 0) PrefabUtility.BreakThenRun(touched, perform);
+        else perform();
     }
 
     /// <summary>Removes a stamp, and its object with it where that holds nothing else.</summary>
@@ -669,9 +658,13 @@ internal static class TerrainStampCommands
                 return "This stamp's mask image is missing. Pick another one, or none.";
             case TerrainSplineStamp { Points.Count: < 2 }:
                 return "Add at least two points for the path to run between.";
-            case TerrainSplineStamp { AffectHeight: false, PaintLayer: false, ClearDetails: false }:
-                return "Turn on shaping, painting or clearing grass for this path to change anything.";
-            case TerrainSplatStamp or TerrainSplineStamp { AffectHeight: false, ClearDetails: false } when data.LayerCount < 2:
+            case TerrainSplineStamp path when !path.AffectHeight && (!path.PaintLayer || data.LayerCount < 2) && (!path.ClearDetails || data.DetailPrototypes.Count == 0):
+                return !path.AffectHeight && !path.PaintLayer && !path.ClearDetails
+                    ? "Turn on shaping, painting or clearing grass for this path to change anything."
+                    : path.PaintLayer && data.LayerCount < 2 && (!path.ClearDetails || data.DetailPrototypes.Count == 0)
+                        ? "The terrain has only one material layer, so there is nothing to paint over it. Add another in its Paint tab."
+                        : "The terrain has no grass or details to clear. Add one in its Details tab.";
+            case TerrainSplatStamp when data.LayerCount < 2:
                 return "The terrain has only one material layer, so there is nothing to paint over it. Add another in its Paint tab.";
             case TerrainDetailStamp when data.DetailPrototypes.Count == 0:
                 return "The terrain has no grass or details to change. Add one in its Details tab.";
@@ -690,11 +683,11 @@ internal static class TerrainStampCommands
             return null;
         return IsOverTerrain(box) ? "This mesh is smaller than the gaps between the terrain's height samples. Make it larger or raise the terrain's resolution." : OffTheTerrain;
 
-        bool IsOverTerrain(AABB box)
+        bool IsOverTerrain(AABB b)
         {
-            Float3 corner = terrain.Transform.Position;
-            float side = terrain.TerrainSize;
-            return box.Max.X >= corner.X && box.Max.Z >= corner.Z && box.Min.X <= corner.X + side && box.Min.Z <= corner.Z + side;
+            Float3 c = terrain.Transform.Position;
+            float s = terrain.TerrainSize;
+            return b.Max.X >= c.X && b.Max.Z >= c.Z && b.Min.X <= c.X + s && b.Min.Z <= c.Z + s;
         }
     }
 
@@ -704,14 +697,15 @@ internal static class TerrainStampCommands
         Scene scene = EditorSceneManager.EditedWorld;
         if (scene.IsNotValid())
             return null;
-        TerrainComponent[] terrains = [.. scene.GetAll<TerrainComponent>()];
         Float3 at = go.Transform.Position;
-        int over = Array.FindIndex(terrains, terrain =>
+        TerrainComponent? first = null;
+        foreach (TerrainComponent terrain in scene.GetAll<TerrainComponent>())
         {
-            Float3 local = terrain.WorldToTerrain(at);
-            return local.X >= 0f && local.Z >= 0f && local.X <= terrain.TerrainSize && local.Z <= terrain.TerrainSize;
-        });
-        return terrains.Length == 0 ? null : terrains[Math.Max(over, 0)];
+            if (first.IsNotValid()) first = terrain;
+            if (TerrainStampPreview.GroundAt(terrain, at.X, at.Z) != null)
+                return terrain;
+        }
+        return first;
     }
 
     /// <summary>Places a stamp's object under a terrain, where it is in the world.</summary>
@@ -737,10 +731,10 @@ internal static class TerrainStampCommands
     internal static string? HeightmapImportWarning(Texture2D? texture, out bool canFix)
     {
         canFix = false;
-        if (ResolveTextureMeta(texture) is not { Entry: var entry, MetaPath: var metaPath })
+        if (texture.IsNotValid() || ResolveTextureMeta(texture) is not (AssetEntry entry, string metaPath))
             return null;
         DateTime written = File.GetLastWriteTimeUtc(metaPath);
-        if (s_heightmapMeta.AssetId != texture!.AssetID || s_heightmapMeta.ContentVersion != texture.ContentVersion || s_heightmapMeta.MetaWritten != written)
+        if (s_heightmapMeta.AssetId != texture.AssetID || s_heightmapMeta.ContentVersion != texture.ContentVersion || s_heightmapMeta.MetaWritten != written)
         {
             MetaFileData meta = MetaFile.Read(metaPath);
             TextureImportType type = TextureImportSettings.Read(meta.Settings, entry.Path).Type;
@@ -752,26 +746,45 @@ internal static class TerrainStampCommands
         return $"Imported as {texture.Format}{(texture.Srgb ? " sRGB" : "")} — set Texture Type to Heightmap for full linear precision.";
     }
 
-    /// <summary>Switches a texture's import type to <see cref="TextureImportType.Heightmap"/>, clears stale platform/type defaults, and reimports.</summary>
+    /// <summary>Switches a texture's import type to <see cref="TextureImportType.Heightmap"/>, clears stale platform/type defaults, records undo, and reimports.</summary>
     internal static bool SetAsHeightmap(Texture2D? texture)
     {
-        if (ResolveTextureMeta(texture) is not { Entry: var entry, MetaPath: var metaPath } || EditorAssetBackend.RefusesWrite(entry.Path))
+        if (ResolveTextureMeta(texture) is not (AssetEntry entry, string metaPath) || EditorAssetBackend.RefusesWrite(entry.Path))
             return false;
         MetaFileData meta = MetaFile.Read(metaPath);
-        EchoObject settings = meta.Settings ??= EchoObject.NewCompound();
-        settings[TextureImportSettings.Keys.Type] = new EchoObject((int)TextureImportType.Heightmap);
-        foreach (string key in (string[])
-        [
-            TextureImportSettings.Keys.Srgb, TextureImportSettings.Keys.Mipmaps, TextureImportSettings.Keys.Filter,
-            TextureImportSettings.Keys.WrapU, TextureImportSettings.Keys.WrapV, TextureImportSettings.Keys.AlphaIsTransparency,
-            TextureImportSettings.Keys.MaxSize, TextureImportSettings.Keys.Compression, TextureImportSettings.Keys.Format,
-        ])
-            settings.Remove(key);
-        MetaFile.Write(metaPath, meta);
-        ImportSettingsEditor.Forget(entry.Guid);
-        EditorAssetBackend.Instance?.Reimport(entry.Guid);
-        s_heightmapMeta = default;
+        EchoObject? before = meta.Settings?.Clone();
+        EchoObject after = meta.Settings?.Clone() ?? EchoObject.NewCompound();
+        TextureImportSettings.ResetTypeDefaults(after, TextureImportType.Heightmap);
+        ApplyMeta(entry.Guid, after);
+        Undo.RegisterOperation(new HeightmapMetaUndo(entry.Guid, before, after));
         return true;
+    }
+
+    private static void ApplyMeta(Guid guid, EchoObject? settings)
+    {
+        if (EditorAssetBackend.Instance is not EditorAssetBackend assets || Project.Current == null
+            || assets.GetEntry(guid) is not AssetEntry entry)
+            return;
+        string metaPath = MetaFile.GetMetaPath(Project.Current.GetAbsolutePath(entry.Path));
+        if (!File.Exists(metaPath))
+            return;
+        MetaFileData meta = MetaFile.Read(metaPath);
+        meta.Settings = settings?.Clone();
+        MetaFile.Write(metaPath, meta);
+        ImportSettingsEditor.Forget(guid);
+        AssetImporterEditor.ForgetBaseline(guid);
+        if (settings != null)
+            SpriteEditRegistry.SetSettings(guid, TextureSpriteMeta.ReadFrom(settings));
+        s_heightmapMeta = default;
+        assets.Reimport(guid);
+    }
+
+    private sealed class HeightmapMetaUndo(Guid guid, EchoObject? before, EchoObject after) : IUndoOperation
+    {
+        public string Name => "Set Texture as Heightmap";
+        public IReadOnlyList<UndoOwner> Owners { get; } = [UndoOwner.OfAssetFile(guid)];
+        public void Undo() => ApplyMeta(guid, before);
+        public void Redo() => ApplyMeta(guid, after);
     }
 
     /// <summary>Writes one stamp into the terrain's data and removes it, false when it changes nothing.</summary>

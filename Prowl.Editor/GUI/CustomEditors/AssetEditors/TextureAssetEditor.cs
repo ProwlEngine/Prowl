@@ -347,9 +347,7 @@ public class TextureAssetEditor : ImportSettingsEditor
     private static void ApplyType(AssetEntry entry, EchoObject settings, SpriteEditTarget sprite, TextureImportType type)
     {
         Undo.RegisterImporterUndo(entry.Guid, "Change Import Settings");
-        settings[TextureImportSettings.Keys.Type] = new EchoObject((int)type);
-        foreach (string key in s_typeDefaults)
-            settings.Remove(key);
+        TextureImportSettings.ResetTypeDefaults(settings, type);
 
         SpriteMode mode = type != TextureImportType.Sprite ? SpriteMode.None
             : sprite.Settings.Mode == SpriteMode.None ? SpriteMode.Single : sprite.Settings.Mode;
@@ -393,13 +391,6 @@ public class TextureAssetEditor : ImportSettingsEditor
             target.Dirty = true;
         }
     }
-
-    private static readonly string[] s_typeDefaults =
-    [
-        TextureImportSettings.Keys.Srgb, TextureImportSettings.Keys.Mipmaps, TextureImportSettings.Keys.Filter,
-        TextureImportSettings.Keys.WrapU, TextureImportSettings.Keys.WrapV, TextureImportSettings.Keys.AlphaIsTransparency,
-        TextureImportSettings.Keys.MaxSize, TextureImportSettings.Keys.Compression, TextureImportSettings.Keys.Format,
-    ];
 
     private static void Toggle(Paper paper, string id, string label, EchoObject settings, string key, bool value)
         => EditorGUI.SettingsToggle(paper, id, label, value, v => { settings[key] = new EchoObject(v); });

@@ -240,6 +240,22 @@ public sealed class TextureImportSettings
     public TextureCompression Compression { get; private init; }
     public TextureImportFormat Format { get; private init; }
 
+    private static readonly string[] s_typeDefaults =
+    [
+        Keys.Srgb, Keys.Mipmaps, Keys.Filter, Keys.WrapU, Keys.WrapV,
+        Keys.AlphaIsTransparency, Keys.MaxSize, Keys.Compression, Keys.Format,
+    ];
+
+    /// <summary>Sets the texture type, clears type-driven defaults, and turns off sprite slicing when switching away from Sprite.</summary>
+    public static void ResetTypeDefaults(EchoObject settings, TextureImportType type)
+    {
+        settings[Keys.Type] = new EchoObject((int)type);
+        foreach (string key in s_typeDefaults)
+            settings.Remove(key);
+        if (type != TextureImportType.Sprite && settings.TryGet("sprite", out EchoObject? sprite) && sprite.TagType == EchoType.Compound)
+            sprite["Mode"] = new EchoObject((int)SpriteMode.None);
+    }
+
     public static TextureImportSettings Read(EchoObject? settings, string path)
     {
         settings ??= EchoObject.NewCompound();

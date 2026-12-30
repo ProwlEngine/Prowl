@@ -46,37 +46,31 @@ public static class TerrainCreator
     }
 
     [MenuItem("GameObject/3D Object/Terrain Height Stamp", priority: 26, Icon = EditorIcons.Stamp)]
-    static void CreateHeightStamp() => CreateStampObject("Height Stamp", out _).AddComponent<TerrainHeightStamp>();
+    static void CreateHeightStamp() => CreateStamp("Height Stamp", TerrainStampPreset.Shapes[1]);
 
     [MenuItem("GameObject/3D Object/Terrain Paint Stamp", priority: 27, Icon = EditorIcons.PaintRoller)]
-    static void CreateSplatStamp() => CreateSurfaceStamp("Paint Stamp", TerrainStampPreset.Splat);
+    static void CreateSplatStamp() => CreateStamp("Paint Stamp", TerrainStampPreset.Splat);
 
     [MenuItem("GameObject/3D Object/Terrain Hole Stamp", priority: 28, Icon = EditorIcons.CircleXmark)]
-    static void CreateHoleStamp() => CreateSurfaceStamp("Hole Stamp", TerrainStampPreset.Hole);
+    static void CreateHoleStamp() => CreateStamp("Hole Stamp", TerrainStampPreset.Hole);
 
     [MenuItem("GameObject/3D Object/Terrain Detail Stamp", priority: 29, Icon = EditorIcons.Seedling)]
-    static void CreateDetailStamp() => CreateSurfaceStamp("Detail Stamp", TerrainStampPreset.Detail);
+    static void CreateDetailStamp() => CreateStamp("Detail Stamp", TerrainStampPreset.Detail);
 
     [MenuItem("GameObject/3D Object/Terrain Path Stamp", priority: 30, Icon = EditorIcons.Road)]
-    static void CreateSplineStamp() => CreateSurfaceStamp("Path Stamp", TerrainStampPreset.Road);
+    static void CreateSplineStamp() => CreateStamp("Path Stamp", TerrainStampPreset.Road);
 
     [MenuItem("GameObject/3D Object/Terrain Mesh Stamp", priority: 31, Icon = EditorIcons.Cube)]
-    static void CreateMeshStamp() => CreateSurfaceStamp("Mesh Stamp", TerrainStampPreset.Mesh);
-
-    private static void CreateSurfaceStamp(string name, TerrainStampPreset preset)
-    {
-        GameObject go = CreateStampObject(name, out TerrainComponent? terrain);
-        preset.Create(go, terrain);
-    }
+    static void CreateMeshStamp() => CreateStamp("Mesh Stamp", TerrainStampPreset.Mesh);
 
     // Beneath the terrain the menu was opened on, where the scene view looks at it, or beneath whatever it was opened on
     // without one
-    private static GameObject CreateStampObject(string name, out TerrainComponent? terrain)
+    private static void CreateStamp(string name, TerrainStampPreset preset)
     {
         GameObject? context = MenuContext.ActiveGameObject;
-        terrain = TerrainStampCommands.FindTerrain(context);
+        TerrainComponent? terrain = TerrainStampCommands.FindTerrain(context);
         GameObject go = HierarchyPanel.CreateGameObject(name, terrain.IsValid() ? terrain.GameObject : context);
         go.Transform.Position = terrain.IsValid() ? TerrainStampCommands.SpawnPointOf(terrain) : Float3.Zero;
-        return go;
+        preset.Create(go, terrain);
     }
 }

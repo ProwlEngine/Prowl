@@ -100,9 +100,8 @@ public sealed partial class TerrainData
                     _pages.TryRemove(key, out _);
                     _followed.TryRemove(key, out _);
                 }
-            }
-            foreach (TerrainPageKey key in changed)
                 Follow(key);
+            }
             if (_source != null)
                 BoundOwnGround();
             if (changed.Count > 0)

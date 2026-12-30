@@ -120,6 +120,8 @@ public class TerrainMeshStamp : TerrainStampBase
 
     internal override bool Snapshot(in StampGrid grid, StampSet set)
     {
+        if (BlendMode == TerrainStampBlendMode.Multiply)
+            return false;
         MeshProjection? projection = Project(grid);
         if (projection == null)
             return false;
@@ -289,7 +291,7 @@ internal sealed class MeshProjection
 
     /// <summary>
     /// The lowest and highest place of the mesh over the terrain, or of its skirt where only that is over it. Null where
-    /// neither is. Goes through every sample each time.
+    /// neither is.
     /// </summary>
     public (Float3 Lowest, Float3 Highest)? FindExtremes() => FindExtremes(1f) ?? FindExtremes(float.Epsilon);
 

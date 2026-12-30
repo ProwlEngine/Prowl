@@ -355,12 +355,13 @@ public sealed partial class TerrainData
     private TerrainPageArea? PaintPage(TerrainPageKey key, Box part, in TerrainEdit edit, double cx, double cz)
     {
         TerrainPage page = GetPage(key)!;
-        (TerrainPageLayers layers, byte[] old) = edit.Brush switch
+        TerrainPageLayers layers = edit.Brush switch
         {
-            TerrainBrush.Paint => (TerrainPageLayers.Splat, page.Splat ?? FirstLayerOnly()),
-            TerrainBrush.Hole => (TerrainPageLayers.Holes, page.Holes ?? new byte[TerrainPage.Samples]),
-            _ => (TerrainPageLayers.Details, page.Details ?? new byte[TerrainPage.Samples * Header.Details]),
+            TerrainBrush.Paint => TerrainPageLayers.Splat,
+            TerrainBrush.Hole => TerrainPageLayers.Holes,
+            _ => TerrainPageLayers.Details,
         };
+        byte[] old = ValuesOf(page, layers) ?? Copy(layers, null);
         double middle = edit.Brush == TerrainBrush.Hole ? 0.5 : 0.0, spacing = Header.Spacing;
         int ox = key.X * TerrainPage.Quads, oz = key.Z * TerrainPage.Quads;
         byte[]? values = null;
@@ -415,14 +416,14 @@ public sealed partial class TerrainData
             case TerrainBrush.Hole:
                 return edit.Strength != 0 && Set(old, ref values, index, edit.Strength > 0 ? (byte)1 : (byte)0);
             case TerrainBrush.Detail:
-                int density = edit.Layer * TerrainPage.Samples + index;
+                int density = At(TerrainPageLayers.Details, edit.Layer, index);
                 return Set(old, ref values, density, (byte)Math.Clamp((int)Math.Round(old[density] + amount * 255), 0, 255));
             default:
                 double a = Math.Clamp(amount, 0, 1);
                 bool differs = false;
                 for (int layer = 0; a > 0 && layer < Header.Layers; layer++)
                 {
-                    int at = ((layer >> 2) * TerrainPage.Samples + index) * 4 + (layer & 3);
+                    int at = At(TerrainPageLayers.Splat, layer, index);
                     double weight = old[at] / 255.0 * (1 - a) + (layer == edit.Layer ? a : 0);
                     differs |= Set(old, ref values, at, (byte)Math.Round(weight * 255));
                 }

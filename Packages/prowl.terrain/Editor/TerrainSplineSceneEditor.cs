@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
+using Prowl.Editor.Core;
 using Prowl.Editor.Inspector;
 using Prowl.Editor.Theming;
 using Prowl.PaperUI;
@@ -58,9 +59,6 @@ public class TerrainSplineSceneEditor : SceneTool
 
     private readonly List<TerrainSplineStamp> _paths = [];
 
-    // Whether a point has the move arrows
-    private bool _moves;
-
     private static TerrainSplineToolSettings Tool => SceneToolManager.Settings<TerrainSplineToolSettings>();
 
     public override string Name => "Terrain Path";
@@ -87,14 +85,25 @@ public class TerrainSplineSceneEditor : SceneTool
         return TerrainEditor.ActiveTab != TerrainTab.Stamps || active.IsNotValid() || active.GetComponent<TerrainComponent>().IsNotValid();
     }
 
-    /// <summary>Hides the object's arrows while a point has some.</summary>
-    public override bool SuppressTransformGizmo => _moves;
+    /// <summary>Hides the object's arrows while a point of a spline on the active object is picked.</summary>
+    public override bool SuppressTransformGizmo
+    {
+        get
+        {
+            if (s_picked.Stamp == Guid.Empty || Selection.ActiveObject is not GameObject go || go.IsNotValid())
+                return false;
+            if (go.GetComponents() is IReadOnlyList<Component> components)
+                for (int i = 0; i < components.Count; i++)
+                    if (components[i] is TerrainSplineStamp path && PickedPoint(path) >= 0)
+                        return true;
+            return false;
+        }
+    }
 
     /// <summary>Lets go of the picked point, so Delete goes back to deleting the object.</summary>
     public override void OnDeactivated()
     {
         LetGo(except: Guid.Empty);
-        _moves = false;
         TransformHandles.Forget(MoveControl);
     }
 
@@ -113,7 +122,6 @@ public class TerrainSplineSceneEditor : SceneTool
     {
         TerrainStampPreview preview = ctx.State<TerrainStampPreview>();
         preview.Begin();
-        _moves = false;
         GameObject? active = ctx.ActiveObject;
         foreach (GameObject go in ctx.SelectedObjects)
         {
@@ -130,7 +138,7 @@ public class TerrainSplineSceneEditor : SceneTool
             {
                 foreach (TerrainSplineStamp path in _paths)
                     HandlePointKeys(ctx.Handles, path);
-                _moves = EditPoints(ctx.Handles, terrain, CollectionsMarshal.AsSpan(_paths));
+                EditPoints(ctx.Handles, terrain, CollectionsMarshal.AsSpan(_paths));
             }
             foreach (TerrainSplineStamp path in _paths)
             {
@@ -226,7 +234,7 @@ public class TerrainSplineSceneEditor : SceneTool
             if (ctx.TryBeginDrag(add) && TerrainStampCommands.InsertPoint(target, spot) is >= 0 and int added)
                 Pick(target, added);
         }
-        return picked >= 0;
+        return PickedPoint(target) >= 0;
     }
 
     // The same however many paths are edited along with it, so drawing finds the control editing registered

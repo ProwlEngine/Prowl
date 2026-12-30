@@ -45,9 +45,7 @@ internal static class TerrainHeightStampEditor
             case TerrainStampSource.Noise:
                 rows.Seed("Seed", nameof(stamp.Seed), stamp.Seed, v => stamp.Seed = v);
                 rows.Slider("Bumps Across", nameof(stamp.BumpsAcross), stamp.BumpsAcross, v => stamp.BumpsAcross = v, TerrainHeightStamp.MinBumpsAcross, TerrainHeightStamp.MaxBumpsAcross);
-                EditorGUI.Row(paper, $"{id}_oct", "Detail Layers", () =>
-                    Origami.IntSlider(paper, $"{id}_oct_v", stamp.DetailLayers, v => TerrainStampCommands.Edit(stamp, "Detail Layers", () => stamp.DetailLayers = v),
-                        TerrainHeightStamp.MinDetailLayers, TerrainHeightStamp.MaxDetailLayers).Show(), tooltip: rows.TooltipOf(nameof(stamp.DetailLayers)));
+                rows.IntSlider("Detail Layers", nameof(stamp.DetailLayers), stamp.DetailLayers, v => stamp.DetailLayers = v, TerrainHeightStamp.MinDetailLayers, TerrainHeightStamp.MaxDetailLayers);
                 rows.Slider("Detail Strength", nameof(stamp.DetailStrength), stamp.DetailStrength, v => stamp.DetailStrength = v, TerrainHeightStamp.MinDetailStrength, TerrainHeightStamp.MaxDetailStrength);
                 rows.Toggle("Ridged", nameof(stamp.RidgedNoise), stamp.RidgedNoise, v => stamp.RidgedNoise = v);
                 break;

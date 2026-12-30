@@ -202,6 +202,21 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     /// stamp included. Baking every stamp leaves the ground looking the same. Baking only some puts them beneath those
     /// still on, so the ground changes where they were applying over others.
     /// </summary>
+    /// <summary>Collects the stamps from <paramref name="candidates"/> that would change the terrain if baked right now.</summary>
+    internal void CollectBakeable(List<TerrainStampBase> candidates, List<TerrainStampBase> result)
+    {
+        result.Clear();
+        SyncStamps(loadImages: true, bakeOcclusion: true);
+        TerrainData? data = Data;
+        if (_stamps == null || data.IsNotValid())
+            return;
+        StampGrid grid = TerrainStampStack.GridOf(data, Transform.Position);
+        StampSet scratch = new();
+        foreach (TerrainStampBase stamp in _activeStamps)
+            if (candidates.Contains(stamp) && stamp.Snapshot(grid, scratch))
+                result.Add(stamp);
+    }
+
     internal bool BakeStamps(List<TerrainStampBase> stamps)
     {
         SyncStamps(loadImages: true, bakeOcclusion: true);
@@ -340,12 +355,11 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
         SyncStamps(loadImages: false, bakeOcclusion: false);
     }
 
-    /// <summary>Puts the stamps over data given since the last update, as physics steps before the next.</summary>
+    /// <summary>Puts the stamps over data or stamp changes before physics steps.</summary>
     public override void FixedUpdate()
     {
         base.FixedUpdate();
-        if (!ReferenceEquals(_watched, Data))
-            SyncStamps(loadImages: false, bakeOcclusion: false);
+        SyncStamps(loadImages: false, bakeOcclusion: false);
     }
 
     /// <summary>Follows the stamps as they change.</summary>
@@ -387,6 +401,7 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
         _owned = data;
         _warnedShared = false;
 
+        SyncStamps(loadImages: false, bakeOcclusion: false);
         GTerrain terrain = EffectiveTerrain ?? data.Terrain;
         Place(data.Terrain, terrain);
         if (_surface == null || _world != world || !ReferenceEquals(_built, terrain))
@@ -698,12 +713,8 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     /// <summary>Lets the scene view select the terrain where its ground is clicked.</summary>
     bool IRaycastRenderer.Raycast(Ray worldRay, out float distance)
     {
-        if (!Raycast(worldRay, out Float3 hit, out _))
-        {
-            distance = 0f;
-            return false;
-        }
-        distance = Float3.Distance(worldRay.Origin, hit);
-        return true;
+        bool hit = Raycast(worldRay, out Float3 point, out _);
+        distance = hit ? Float3.Distance(worldRay.Origin, point) : 0f;
+        return hit;
     }
 }

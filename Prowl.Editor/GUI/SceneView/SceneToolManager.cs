@@ -145,7 +145,6 @@ public static class SceneToolManager
         return picked;
     }
 
-    /// <summary>True when any live tool wants the object transform gizmo hidden.</summary>
     /// <summary>The first live tool's points for a snapped move of these objects, or null to snap their pivot.</summary>
     internal static IReadOnlyList<Float3>? SnapPoints(IReadOnlyList<GameObject> objects)
     {
@@ -164,6 +163,7 @@ public static class SceneToolManager
         return bounds;
     }
 
+    /// <summary>True when any live tool wants the object transform gizmo hidden.</summary>
     internal static bool AnySuppressesTransformGizmo()
     {
         foreach (SceneTool tool in s_live)

@@ -175,12 +175,7 @@ public sealed class TerrainEditTests
             data.Apply(new TerrainEdit(TerrainBrush.Hole, at, 6, 1));
             data.Apply(new TerrainEdit(TerrainBrush.Detail, at, 9, 0.6));
         }
-        TerrainExport export = data.Export();
-        MemoryStream stream = new();
-        TerrainImporter.Import(export.Heights, export.Settings, stream);
-        stream.Position = 0;
-        using TerrainData fresh = TerrainData.Load(stream);
-        AssertSamePages(data, fresh);
+        AssertWhole(data);
     }
 
     [Fact]
@@ -205,19 +200,7 @@ public sealed class TerrainEditTests
         foreach (TerrainEdit edit in SurfaceEdits)
             data.Apply(edit);
         data.AddTree(new TerrainTree(1, new Double3(10, 20, 30), 0.5f, 1.2f, 0.9f, TerrainTree.White));
-        MemoryStream stream = new();
-        data.Save(stream);
-        stream.Position = 0;
-        using TerrainData saved = TerrainData.Load(stream);
-        AssertSamePages(data, saved);
-        Assert.Equal(data.Trees, saved.Trees);
-
-        TerrainExport export = data.Export();
-        MemoryStream rebuiltStream = new();
-        TerrainImporter.Import(export.Heights, export.Settings, rebuiltStream);
-        rebuiltStream.Position = 0;
-        using TerrainData rebuilt = TerrainData.Load(rebuiltStream);
-        AssertSamePages(data, rebuilt);
+        AssertWhole(data);
     }
 
     [Fact]
@@ -311,9 +294,9 @@ public sealed class TerrainEditTests
         AssertSamePages(fresh, edited);
     }
 
-    /// <summary>Edits of a derived terrain never reach its source, whose own edits show wherever the derived one is untouched.</summary>
+    /// <summary>Edits of a derived terrain leave its source alone, follow it where untouched, and match reimporting after writing its new heights.</summary>
     [Fact]
-    public void DerivedTerrain_LeavesItsSourceAlone_AndFollowsItWhereUntouched()
+    public void DerivedTerrain_WritingTheSourcesNewHeights_MatchesImportingThem()
     {
         using TerrainData source = Load(Rolling()), untouched = Load(Rolling()), derived = TerrainData.CreateDerived(source);
         AssertSamePages(source, derived);
@@ -322,35 +305,22 @@ public sealed class TerrainEditTests
 
         List<TerrainEdited> raised = [];
         derived.Edited += raised.Add;
-        Double2 at = new(280, 20);
-        Assert.True(source.TryGetHeight(at, out double before));
-        derived.NotifySourceEdited(source.Apply(new TerrainEdit(TerrainBrush.Raise, at, 6, 5)));
-        Assert.True(derived.TryGetHeight(at, out double after));
+        Double2 edge = new(280, 20);
+        Assert.True(source.TryGetHeight(edge, out double before));
+        derived.NotifySourceEdited(source.Apply(new TerrainEdit(TerrainBrush.Raise, edge, 6, 5)));
+        Assert.True(derived.TryGetHeight(edge, out double after));
         Assert.Equal(before + 5, after, 2);
         Assert.Contains(new TerrainPageKey(0, 2, 0), raised.Single().Pages);
         Assert.True(derived.IsEdited(new TerrainPageKey(0, 2, 0)));
-    }
 
-    /// <summary>An edit of the source under a page the derived terrain changed leaves every level right once its heights are written again.</summary>
-    [Fact]
-    public void DerivedTerrain_WritingTheSourcesNewHeights_MatchesImportingThem()
-    {
-        using TerrainData source = Load(Rolling()), derived = TerrainData.CreateDerived(source);
-        derived.ApplyHeightRegion(130, 130, 150, 150, Lifted(derived, 130, 130, 150, 150, 2000), bakeOcclusion: true);
-        foreach (Double2 at in new[] { new Double2(20, 20), new Double2(280, 20) })
+        foreach (Double2 at in new[] { new Double2(20, 20), edge })
         {
-            derived.NotifySourceEdited(source.Apply(new TerrainEdit(TerrainBrush.Raise, at, 6, 5)));
+            if (at != edge)
+                derived.NotifySourceEdited(source.Apply(new TerrainEdit(TerrainBrush.Raise, at, 6, 5)));
             int i0 = (int)at.X - 6, j0 = (int)at.Y - 6, i1 = (int)at.X + 6, j1 = (int)at.Y + 6;
             derived.ApplyHeightRegion(i0, j0, i1, j1, Lifted(source, i0, j0, i1, j1, 0), bakeOcclusion: true);
         }
-        using TerrainData fresh = Load(Finest(derived));
-        AssertSamePages(fresh, derived);
-
-        MemoryStream stream = new();
-        derived.Save(stream);
-        stream.Position = 0;
-        using TerrainData saved = TerrainData.Load(stream);
-        AssertSamePages(derived, saved);
+        AssertWhole(derived);
     }
 
     /// <summary>Writing the heights there are, or baking over them, changes nothing, so the source still shows there afterwards.</summary>

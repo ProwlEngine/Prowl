@@ -348,9 +348,15 @@ public class TextureImportFormatTests
         EchoObject stale = EchoObject.NewCompound();
         stale[TextureImportSettings.Keys.Type] = new EchoObject((int)TextureImportType.Heightmap);
         stale[TextureImportSettings.Keys.Srgb] = new EchoObject(true);
+        stale[TextureImportSettings.Keys.Mipmaps] = new EchoObject(true);
+        stale[TextureImportSettings.Keys.WrapU] = new EchoObject((int)WrapMode.Repeat);
         stale[TextureImportSettings.Keys.Compression] = new EchoObject((int)TextureCompression.Balanced);
         stale[TextureImportSettings.Keys.Format] = new EchoObject((int)TextureImportFormat.BC7);
         stale[TextureImportSettings.Keys.MaxSize] = new EchoObject(32);
+
+        TextureImportSettings.ResetTypeDefaults(stale, TextureImportType.Heightmap);
+        Assert.False(stale.Contains(TextureImportSettings.Keys.Mipmaps));
+        Assert.False(stale.Contains(TextureImportSettings.Keys.WrapU));
 
         TextureImportSettings settings = TextureImportSettings.Read(stale, "Albedo.png");
         Assert.False(settings.Srgb);

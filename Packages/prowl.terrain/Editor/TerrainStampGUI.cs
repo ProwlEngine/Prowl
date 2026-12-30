@@ -2,10 +2,12 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI;
+using Prowl.Editor.Prefabs;
 using Prowl.Editor.Theming;
 using Prowl.Ember;
 using Prowl.OrigamiUI;
@@ -82,7 +84,11 @@ internal static class TerrainStampGUI
             TerrainEditor.DrawBanner(paper, $"{id}_orphan", font, EditorTheme.Amber400, noEffect, TerrainStampCommands.FindTerrainFor(stamp.GameObject) is { } near && near.IsValid()
                 ? () => Origami.Button(paper, $"{id}_place", $"Place Under {near.GameObject.Name}", () =>
                 {
-                    if (stamp.IsValid() && near.IsValid()) TerrainStampCommands.PlaceUnder(stamp, near);
+                    if (stamp.IsNotValid() || near.IsNotValid()) return;
+                    if (PrefabUtility.NeedsBreaking([stamp.GameObject]))
+                        PrefabUtility.BreakThenRun([stamp.GameObject], () => { if (stamp.IsValid() && near.IsValid()) TerrainStampCommands.PlaceUnder(stamp, near); });
+                    else
+                        TerrainStampCommands.PlaceUnder(stamp, near);
                 }).Small().Soft().Show()
                 : null);
 
@@ -135,7 +141,14 @@ internal static class TerrainStampGUI
             {
                 if (terrain.IsNotValid() || stamp.IsNotValid())
                     return;
-                TerrainStampCommands.RunBreakingDelete([stamp], () =>
+                List<TerrainStampBase> bakeable = [];
+                terrain.CollectBakeable([stamp], bakeable);
+                if (bakeable.Count == 0)
+                {
+                    ReportNothingBaked();
+                    return;
+                }
+                TerrainStampCommands.RunBreakingDelete(bakeable, () =>
                 {
                     if (terrain.IsValid() && stamp.IsValid() && !TerrainStampCommands.Bake(terrain, stamp))
                         ReportNothingBaked();
@@ -326,73 +339,61 @@ internal readonly struct StampRows(Paper paper, string id, TerrainStampBase stam
 {
     private static readonly ReloadCache<(Type Holder, string Field), string> s_tooltips = new();
 
-    public void Slider(string label, string field, float value, Action<float> set, float min, float max)
+    private void Row<T>(string label, string field, Action<T> set, Action<Paper, string, Action<T>> draw, bool showLabel = true)
     {
-        (Paper p, string row, Action<float> edit) = (paper, RowId(label), Editing(label, set));
-        // The value's box has room for four digits
-        EditorGUI.Row(p, row, label, () => Origami.Slider(p, $"{row}_v", value, edit, min, max).Format(max > 10f ? "F1" : "F2").Show(), tooltip: TooltipOf(field));
+        (Paper p, string row, Action<T> edit) = (paper, $"{id}_{label}", Editing(label, set));
+        EditorGUI.Row(p, row, showLabel ? label : "", () => draw(p, $"{row}_v", edit), tooltip: TooltipOf(field));
     }
 
-    public void Number(string label, string field, float value, Action<float> set)
-    {
-        (Paper p, string row, Action<float> edit) = (paper, RowId(label), Editing(label, set));
-        EditorGUI.Row(p, row, label, () => Origami.NumericField<float>(p, $"{row}_v", value, edit).Show(), tooltip: TooltipOf(field));
-    }
+    public void Slider(string label, string field, float value, Action<float> set, float min, float max) =>
+        // The value's box has room for four digits
+        Row(label, field, set, (p, rid, edit) => Origami.Slider(p, rid, value, edit, min, max).Format(max > 10f ? "F1" : "F2").Show());
+
+    public void IntSlider(string label, string field, int value, Action<int> set, int min, int max) =>
+        Row(label, field, set, (p, rid, edit) => Origami.IntSlider(p, rid, value, edit, min, max).Show());
+
+    public void Number(string label, string field, float value, Action<float> set) =>
+        Row(label, field, set, (p, rid, edit) => Origami.NumericField<float>(p, rid, value, edit).Show());
 
     /// <summary>A number the object's scale multiplies, followed by what comes of it where the two differ.</summary>
-    public void Scaled(string label, string field, float value, float scaled, Action<float> set)
-    {
-        (Paper p, string row, Action<float> edit) = (paper, RowId(label), Editing(label, set));
-        EditorGUI.Row(p, row, label, () =>
+    public void Scaled(string label, string field, float value, float scaled, Action<float> set) =>
+        Row(label, field, set, (p, rid, edit) =>
         {
-            NumericFieldBuilder<float> number = Origami.NumericField<float>(p, $"{row}_v", value, edit);
+            NumericFieldBuilder<float> number = Origami.NumericField<float>(p, rid, value, edit);
             if (MathF.Abs(scaled - value) > 0.005f)
                 number.Suffix($"({scaled:0.#} m after scale)");
             number.Show();
-        }, tooltip: TooltipOf(field));
-    }
+        });
 
-    public void Integer(string label, string field, int value, Action<int> set)
-    {
-        (Paper p, string row, Action<int> edit) = (paper, RowId(label), Editing(label, set));
-        EditorGUI.Row(p, row, label, () => Origami.NumericField<int>(p, $"{row}_v", value, edit).Show(), tooltip: TooltipOf(field));
-    }
+    public void Integer(string label, string field, int value, Action<int> set) =>
+        Row(label, field, set, (p, rid, edit) => Origami.NumericField<int>(p, rid, value, edit).Show());
 
     /// <summary>The number a random pattern goes by, with a die at its end that rolls another.</summary>
-    public void Seed(string label, string field, int value, Action<int> set)
-    {
-        (Paper p, string row, Action<int> edit) = (paper, RowId(label), Editing(label, set));
-        Action? roll = Origami.IsReadOnly ? null : () => edit(Random.Shared.Next(int.MaxValue) is var rolled && rolled == value ? rolled + 1 : rolled);
-        EditorGUI.Row(p, row, label, () => Origami.NumericField<int>(p, $"{row}_v", value, edit).TrailingIcon(EditorIcons.Dice, roll).Show(), tooltip: TooltipOf(field));
-    }
+    public void Seed(string label, string field, int value, Action<int> set) =>
+        Row(label, field, set, (p, rid, edit) =>
+        {
+            Action? roll = Origami.IsReadOnly ? null : () => { int rolled = Random.Shared.Next(int.MaxValue); edit(rolled == value ? rolled + 1 : rolled); };
+            Origami.NumericField<int>(p, rid, value, edit).TrailingIcon(EditorIcons.Dice, roll).Show();
+        });
 
-    public void Toggle(string label, string field, bool value, Action<bool> set)
-    {
-        (Paper p, string row, Action<bool> edit) = (paper, RowId(label), Editing(label, set));
-        EditorGUI.Row(p, row, label, () => Origami.Checkbox(p, $"{row}_v", value, edit).Show(), tooltip: TooltipOf(field));
-    }
+    public void Toggle(string label, string field, bool value, Action<bool> set) =>
+        Row(label, field, set, (p, rid, edit) => Origami.Checkbox(p, rid, value, edit).Show());
 
-    public void Picker<T>(string label, string field, T? value, Action<T?> set) where T : Asset
-    {
-        (Paper p, string row, Action<T?> edit) = (paper, RowId(label), Editing(label, set));
-        EditorGUI.Row(p, row, label, () => PropertyGridUtils.DrawField(p, $"{row}_v", "", typeof(T), value, v => edit(v as T), 0), tooltip: TooltipOf(field));
-    }
+    public void Picker<T>(string label, string field, T? value, Action<T?> set) where T : Asset =>
+        Row(label, field, set, (p, rid, edit) => PropertyGridUtils.DrawField(p, rid, "", typeof(T), value, v => edit(v as T), 0));
 
     /// <summary>
     /// The values of an enum side by side to pick one from, in the order they are declared, though the last can be left out.
     /// Takes the full width without a label, its name then only being that of the undo step.
     /// </summary>
-    public void Choice(string name, string field, bool labeled, int value, Action<int> set, (string Label, string Tooltip)[] items)
-    {
-        (Paper p, string row, Action<int> edit) = (paper, RowId(name), Editing(name, set));
-        EditorGUI.Row(p, row, labeled ? name : "", () =>
+    public void Choice(string name, string field, bool labeled, int value, Action<int> set, (string Label, string Tooltip)[] items) =>
+        Row(name, field, set, (p, rid, edit) =>
         {
-            ButtonGroupBuilder group = Origami.ButtonGroup(p, $"{row}_v", value, edit).Segmented().FullWidth();
+            ButtonGroupBuilder group = Origami.ButtonGroup(p, rid, value, edit).Segmented().FullWidth();
             foreach ((string label, string tooltip) in items)
                 group.Item(label, tooltip: tooltip);
             group.Show();
-        }, tooltip: TooltipOf(field));
-    }
+        }, showLabel: labeled);
 
     public string TooltipOf(string field)
     {
@@ -403,8 +404,6 @@ internal readonly struct StampRows(Paper paper, string id, TerrainStampBase stam
         s_tooltips.Set(key, tooltip);
         return tooltip;
     }
-
-    private string RowId(string label) => $"{id}_{label}";
 
     private Action<T> Editing<T>(string label, Action<T> set)
     {

@@ -71,9 +71,9 @@ public class TerrainStampMask
     /// <summary>The mask as it stands. Settings of filters turned off are left out, so changing them changes nothing.</summary>
     internal StampMaskEval Snapshot() => new()
     {
-        Height = UseHeightFilter ? new StampBand(true, MinHeight, MaxHeight, HeightFalloff) : default,
-        Slope = UseSlopeFilter ? new StampBand(true, MinSlope, MaxSlope, SlopeFalloff) : default,
-        Curvature = UseCurvatureFilter ? new StampBand(true, MinCurvature, MaxCurvature, CurvatureFalloff) : default,
+        Height = UseHeightFilter ? new StampBand(true, MathF.Min(MinHeight, MaxHeight), MathF.Max(MinHeight, MaxHeight), HeightFalloff) : default,
+        Slope = UseSlopeFilter ? new StampBand(true, MathF.Min(MinSlope, MaxSlope), MathF.Max(MinSlope, MaxSlope), SlopeFalloff) : default,
+        Curvature = UseCurvatureFilter ? new StampBand(true, MathF.Min(MinCurvature, MaxCurvature), MathF.Max(MinCurvature, MaxCurvature), CurvatureFalloff) : default,
         BreakupSeed = UseNoiseBreakup ? BreakupSeed : 0,
         PatchDensity = UseNoiseBreakup ? Math.Clamp(PatchDensity, MinPatchDensity, MaxPatchDensity) : 0f,
         BreakupAmount = UseNoiseBreakup ? Math.Clamp(BreakupAmount, 0f, 1f) : 0f,

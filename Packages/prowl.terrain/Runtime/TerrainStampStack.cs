@@ -113,7 +113,7 @@ internal readonly struct StampedHeights(GTerrain terrain, StampGrid grid, List<H
     // The height at a sample
     private double Sample(int i, int j)
     {
-        (TerrainPage page, int index) = TerrainData.Sample(terrain, i, j);
+        TerrainPage page = TerrainData.Sample(terrain, i, j, out int index);
         double unit = terrain.Header.Range / 65535.0;
         return Apply(CollectionsMarshal.AsSpan(stamps), page.Heights[index], i, j, grid.Spacing, (float)unit) * unit;
     }
@@ -550,31 +550,15 @@ internal sealed class TerrainStampStack : IDisposable
         int adjusted = weights[strongest] + left;
         if (left == 0)
             return;
-        if (left > 0 ? adjusted <= 255 : adjusted >= 1)
+        if (adjusted >= 1)
         {
             weights[strongest] = (byte)adjusted;
             return;
         }
-        // Spread any remaining residual across other layers so rounding keeps the sum at 255 without zeroing a painted layer
-        int step = left > 0 ? 1 : -1;
-        for (int floor = left > 0 ? 0 : 1; left != 0 && floor >= 0; floor--)
-        {
-            bool moved = true;
-            while (left != 0 && moved)
-            {
-                moved = false;
-                for (int layer = 0; layer < weights.Length && left != 0; layer++)
-                {
-                    if (left > 0 ? weights[layer] >= 255 : weights[layer] <= floor)
-                        continue;
-                    weights[layer] = (byte)(weights[layer] + step);
-                    left -= step;
-                    moved = true;
-                }
-            }
-            if (left > 0)
-                break;
-        }
+        int floor = weights.Length < 256 ? 1 : 0;
+        while (left < 0)
+            for (int layer = 0; layer < weights.Length && left < 0; layer++)
+                if (weights[layer] > floor) { weights[layer]--; left++; }
     }
 
     private static void Grow(ReadOnlySpan<DetailEval> stamps, int i, int j, in GroundSample sample, ReadOnlySpan<byte> weights, Span<byte> densities)

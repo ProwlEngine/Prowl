@@ -232,21 +232,13 @@ public class TerrainSplineStamp : TerrainStampBase
     internal int Samples => Math.Clamp(Smoothness, MinSmoothness, MaxSmoothness);
 
     /// <summary>The path in the world, running along its parameter from 0 to 1. Without any segments for fewer than two points.</summary>
-    public Spline GetWorldPath()
-    {
-        Float3[] points = [];
-        return GetWorldPath(ref points);
-    }
+    public Spline GetWorldPath() { Float3[] p = []; return GetWorldPath(ref p); }
 
     /// <summary>As <see cref="GetWorldPath()"/>, held in an array to pass again so that asking every frame allocates nothing. The next call changes it.</summary>
     public Spline GetWorldPath(ref Float3[] points) => GetPath(Float3.Zero, ref points);
 
     /// <summary>What the widths are multiplied by along the path, as X by the parameter <see cref="GetWorldPath()"/> goes by.</summary>
-    public Spline GetWidthScales()
-    {
-        Float3[] scales = [];
-        return GetWidthScales(ref scales);
-    }
+    public Spline GetWidthScales() { Float3[] s = []; return GetWidthScales(ref s); }
 
     /// <summary>As <see cref="GetWidthScales()"/>, held in an array to pass again so that asking every frame allocates nothing. The next call changes it.</summary>
     public Spline GetWidthScales(ref Float3[] scales)
@@ -317,7 +309,7 @@ public class TerrainSplineStamp : TerrainStampBase
 
     internal static float GetReach(float half, float widest, float fade) => half * widest + fade;
 
-    private static float HalfOf(float width) => MathF.Max(width, 0f) * 0.5f;
+    private static float HalfOf(float width) => FadeOf(width) * 0.5f;
     private static float FadeOf(float fade) => MathF.Max(fade, 0f);
 
     internal override bool Snapshot(in StampGrid grid, StampSet set)

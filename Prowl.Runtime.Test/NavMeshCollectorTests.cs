@@ -263,29 +263,35 @@ public class NavMeshCollectorTests : RuntimeTestBase
         }
     }
 
-    /// <summary> The navmesh covers the ground as it is drawn, stamps included, though nothing has updated the terrain yet. </summary>
+    /// <summary> The navmesh covers height and spline stamps in edit mode, until they are turned off. </summary>
     [Fact]
-    public void Terrain_CollectsHeightStamps_UntilTheyAreTurnedOff()
+    public void Terrain_CollectsStampsInEditMode_UntilTurnedOff()
     {
         using (EditMode())
         {
             Scene scene = CreateScene(enable: true);
             TerrainComponent terrain = AddTerrain(scene);
-            GameObject go = CreateGameObject("Stamp");
-            go.SetParent(terrain.GameObject, worldPositionStays: false);
-            go.Transform.LocalPosition = new Float3(32, 0, 32);
-            TerrainHeightStamp stamp = go.AddComponent<TerrainHeightStamp>();
-            stamp.Shape = TerrainStampShape.Plateau;
-            stamp.FalloffShape = TerrainStampFalloff.None;
-            stamp.Size = new Float2(24, 24);
-            stamp.Height = 5f;
+            GameObject stampGo = CreateGameObject("Stamp");
+            stampGo.SetParent(terrain.GameObject, worldPositionStays: false);
+            stampGo.Transform.LocalPosition = new Float3(32, 0, 16);
+            TerrainHeightStamp stamp = stampGo.AddComponent<TerrainHeightStamp>();
+            (stamp.Shape, stamp.FalloffShape, stamp.Size, stamp.Height) = (TerrainStampShape.Plateau, TerrainStampFalloff.None, new Float2(16, 16), 5f);
+
+            GameObject roadGo = CreateGameObject("Road");
+            roadGo.SetParent(terrain.GameObject, worldPositionStays: false);
+            TerrainSplineStamp road = roadGo.AddComponent<TerrainSplineStamp>();
+            road.Points = [new() { LocalPosition = new Float3(8, 5, 48) }, new() { LocalPosition = new Float3(56, 5, 48) }];
 
             Assert.Equal(5f, Highest(), 0.01f);
-            Assert.True(BakeTerrain(scene).SamplePosition(new Float3(32, 5, 32), out NavMeshHit hit, 2f, NavMeshAreaMask.Everything));
+            NavMeshWorld baked = BakeTerrain(scene);
+            Assert.True(baked.SamplePosition(new Float3(32, 5, 16), out NavMeshHit hit, 2f, NavMeshAreaMask.Everything));
+            Assert.Equal(5f, hit.Position.Y, 0.5f);
+            Assert.True(baked.SamplePosition(new Float3(12, 5, 48), out hit, 1f, NavMeshAreaMask.Everything));
             Assert.Equal(5f, hit.Position.Y, 0.5f);
 
-            stamp.Enabled = false;
+            stamp.Enabled = road.Enabled = false;
             Assert.Equal(0f, Highest(), 0.01f);
+            Assert.False(BakeTerrain(scene).SamplePosition(new Float3(12, 5, 48), out _, 1f, NavMeshAreaMask.Everything));
 
             float Highest()
             {
@@ -293,26 +299,6 @@ public class NavMeshCollectorTests : RuntimeTestBase
                 NavMeshGeometryCollector.CollectTerrain(terrain, 0.25f, NavMeshAreas.Walkable, sources);
                 return Assert.Single(sources).Vertices.Max(v => v.Y);
             }
-        }
-    }
-
-    /// <summary> A road's height reaches a bake, along its whole length and no further than its banks. </summary>
-    [Fact]
-    public void Terrain_CollectsSplineStamps_UntilTheyAreTurnedOff()
-    {
-        using (EditMode())
-        {
-            Scene scene = CreateScene(enable: true);
-            TerrainComponent terrain = AddTerrain(scene);
-            GameObject go = CreateGameObject("Road");
-            go.SetParent(terrain.GameObject, worldPositionStays: false);
-            TerrainSplineStamp road = go.AddComponent<TerrainSplineStamp>();
-            road.Points = [new() { LocalPosition = new Float3(8, 5, 32) }, new() { LocalPosition = new Float3(56, 5, 32) }];
-
-            Assert.True(BakeTerrain(scene).SamplePosition(new Float3(12, 5, 32), out NavMeshHit hit, 1f, NavMeshAreaMask.Everything));
-            Assert.Equal(5f, hit.Position.Y, 0.5f);
-            road.Enabled = false;
-            Assert.False(BakeTerrain(scene).SamplePosition(new Float3(12, 5, 32), out _, 1f, NavMeshAreaMask.Everything));
         }
     }
 

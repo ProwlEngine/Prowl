@@ -7,6 +7,7 @@ using Jitter2.LinearMath;
 
 using Prowl.Graphite.Rendering;
 using Prowl.Runtime.Resources;
+using Prowl.Runtime.Tasks;
 using Prowl.Runtime.Terrain;
 using Prowl.Vector;
 
@@ -153,11 +154,17 @@ public class TerrainCollider : Component, ITerrainHeightProvider
     public override void OnValidate()
     {
         base.OnValidate();
-        if (Enabled)
+        if (_isRegistered)
         {
             UnregisterFromPhysics();
             RegisterWithPhysics();
         }
+    }
+
+    protected override void OnDispose()
+    {
+        UnregisterFromPhysics();
+        base.OnDispose();
     }
 
     private void RegisterWithPhysics()
@@ -198,7 +205,7 @@ public class TerrainCollider : Component, ITerrainHeightProvider
 
     private void OnGroundEdited(TerrainEdited edited)
     {
-        if (_ground == null || !edited.Heights && (edited.Layers & TerrainPageLayers.Holes) == 0)
+        if (!MainThreadContext.OnMainThread || _ground == null || !edited.Heights && (edited.Layers & TerrainPageLayers.Holes) == 0)
             return;
         // The ground only stands where its GameObject does once something draws or stamps it
         Float3 position = Transform.Position;

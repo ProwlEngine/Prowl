@@ -28,9 +28,7 @@ internal static class TerrainSplineStampEditor
         StampRows rows = new(paper, id, stamp, stamp);
         EditorGUI.SectionHeader(paper, $"{id}_pathh", "Path", first: true);
         rows.Toggle("Loop", nameof(stamp.Loop), stamp.Loop, v => stamp.Loop = v);
-        EditorGUI.Row(paper, $"{id}_smooth", "Smoothness", () =>
-            Origami.IntSlider(paper, $"{id}_smooth_v", stamp.Smoothness, v => TerrainStampCommands.Edit(stamp, "Smoothness", () => stamp.Smoothness = v),
-                TerrainSplineStamp.MinSmoothness, TerrainSplineStamp.MaxSmoothness).Show(), tooltip: rows.TooltipOf(nameof(stamp.Smoothness)));
+        rows.IntSlider("Smoothness", nameof(stamp.Smoothness), stamp.Smoothness, v => stamp.Smoothness = v, TerrainSplineStamp.MinSmoothness, TerrainSplineStamp.MaxSmoothness);
         DrawPathActions(paper, $"{id}_act", stamp);
         EditorGUI.Note(paper, $"{id}_keys", "Drag a point to move it. Shift+click the ground to add one. Delete removes the picked point. Escape lets go of it.");
 

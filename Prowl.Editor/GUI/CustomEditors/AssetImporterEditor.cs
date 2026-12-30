@@ -61,7 +61,9 @@ public abstract class AssetImporterEditor
         if (s_baselines.TryGetValue(guid, out EchoObject baseline)) patch(baseline);
     }
 
-    internal static void ForgetBaseline(Guid guid) => s_baselines.Remove(guid);
+    public static void ForgetBaseline(Guid guid) => s_baselines.Remove(guid);
+
+    protected static EchoObject? BaselineOf(Guid guid) => s_baselines.TryGetValue(guid, out EchoObject baseline) ? baseline : null;
 
     /// <summary>
     /// This editor's current authored state as Echo, or null when it has nothing that can be applied.

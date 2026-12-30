@@ -315,29 +315,14 @@ public sealed class TerrainData : Asset, ISerializable
 
     // The same queries over any Graphite terrain, for the ground a component stamps over its data
 
-    internal static float GetHeight(GTerrain terrain, int x, int z)
-    {
-        (TerrainPage page, int index) = Sample(terrain, x, z);
-        return (float)(page.Heights[index] / 65535.0 * terrain.Header.Range);
-    }
+    internal static float GetHeight(GTerrain terrain, int x, int z) =>
+        (float)(Sample(terrain, x, z, out int index).Heights[index] / 65535.0 * terrain.Header.Range);
 
-    internal static bool IsCellHole(GTerrain terrain, int x, int z)
-    {
-        (TerrainPage page, int index) = Sample(terrain, x, z);
-        return page.IsHole(index);
-    }
+    internal static bool IsCellHole(GTerrain terrain, int x, int z) => Sample(terrain, x, z, out int index).IsHole(index);
 
-    internal static float GetSplat(GTerrain terrain, int x, int z, int layer)
-    {
-        (TerrainPage page, int index) = Sample(terrain, x, z);
-        return page.Weight(layer, index);
-    }
+    internal static float GetSplat(GTerrain terrain, int x, int z, int layer) => Sample(terrain, x, z, out int index).Weight(layer, index);
 
-    internal static float GetDetailDensity(GTerrain terrain, int prototype, int x, int z)
-    {
-        (TerrainPage page, int index) = Sample(terrain, x, z);
-        return page.Density(prototype, index);
-    }
+    internal static float GetDetailDensity(GTerrain terrain, int prototype, int x, int z) => Sample(terrain, x, z, out int index).Density(prototype, index);
 
     internal static float GetInterpolatedHeight(GTerrain terrain, float u, float v)
     {
@@ -347,14 +332,15 @@ public sealed class TerrainData : Asset, ISerializable
         return (float)TerrainTriangles.Height(GetHeight(terrain, x, z), GetHeight(terrain, x + 1, z), GetHeight(terrain, x, z + 1), GetHeight(terrain, x + 1, z + 1), fx - x, fz - z);
     }
 
-    internal static (TerrainPage Page, int Index) Sample(GTerrain terrain, int x, int z)
+    internal static TerrainPage Sample(GTerrain terrain, int x, int z, out int index)
     {
         x = Math.Clamp(x, 0, terrain.Header.QuadsX);
         z = Math.Clamp(z, 0, terrain.Header.QuadsZ);
         (int pagesX, int pagesZ) = terrain.PagesAt(0);
         TerrainPageKey key = new(0, Math.Min(x / TerrainPage.Quads, pagesX - 1), Math.Min(z / TerrainPage.Quads, pagesZ - 1));
         TerrainPage page = terrain.GetPage(key) ?? throw new InvalidOperationException($"The terrain holds no page {key}.");
-        return (page, TerrainPage.Index(x - key.X * TerrainPage.Quads, z - key.Z * TerrainPage.Quads));
+        index = TerrainPage.Index(x - key.X * TerrainPage.Quads, z - key.Z * TerrainPage.Quads);
+        return page;
     }
 
     /// <summary>Every sample's height from 0 at the base to 1 at the top, row by row from z 0.</summary>

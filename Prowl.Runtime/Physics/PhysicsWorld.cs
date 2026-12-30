@@ -2099,6 +2099,9 @@ public class PhysicsWorld : SceneModule
     /// <param name="max">The highest x and z that changed.</param>
     public void RemoveTerrainContacts(TerrainCollisionFilter collisionFilter, Float2 min, Float2 max)
     {
+        if (collisionFilter == null)
+            return;
+
         foreach (Rigidbody3D body in _syncBodies)
         {
             if (!body.IsValid() || !body.IsSimulated || !IsOver(body.Native)) continue;

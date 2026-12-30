@@ -67,13 +67,22 @@ internal static class TerrainStampTextures
     /// <summary>Heights from a texture's texels: as stored for formats of 16 bits a channel or more, else as RGBA8.</summary>
     internal static StampHeightmap Decode(TextureFormat format, byte[] raw, int width, int height, int contentVersion)
     {
-        int texels = width * height;
-        if (texels == 0 || raw.Length < texels)
+        if (width <= 0 || height <= 0)
+            return new StampHeightmap(0, 0, [], contentVersion);
+        int sampleBytes = format switch
+        {
+            TextureFormat.R16 or TextureFormat.RG16 or TextureFormat.RGBA16
+                or TextureFormat.R16Float or TextureFormat.RG16Float or TextureFormat.RGBA16Float => 2,
+            TextureFormat.R32Float or TextureFormat.RG32Float or TextureFormat.RGBA32Float => 4,
+            _ => 1,
+        };
+        long texels = (long)width * height;
+        if (texels > int.MaxValue || texels * sampleBytes > raw.Length)
             return new StampHeightmap(0, 0, [], contentVersion);
         Func<byte[], int, float> read = ReaderOf(format) ?? ((bytes, at) => bytes[at] / 255f);
-        float[] values = new float[texels];
-        int stride = raw.Length / texels;
-        for (int i = 0; i < texels; i++)
+        float[] values = new float[(int)texels];
+        int stride = (int)(raw.Length / texels);
+        for (int i = 0; i < values.Length; i++)
         {
             float sample = read(raw, i * stride);
             values[i] = sample > 0f ? MathF.Min(sample, 1f) : 0f;

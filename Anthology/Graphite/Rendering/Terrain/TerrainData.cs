@@ -40,16 +40,12 @@ public sealed partial class TerrainData : IDisposable
         _source = source;
         Header = source.Header;
         Position = source.Position;
-        _entries = new Dictionary<TerrainPageKey, TerrainPageEntry>(source._entries.Count);
-        foreach ((TerrainPageKey key, TerrainPageEntry entry) in source._entries)
+        _entries = source._entries.ToDictionary(e => e.Key, e => new TerrainPageEntry
         {
-            _entries[key] = new TerrainPageEntry
-            {
-                Bounds = (ushort[])entry.Bounds.Clone(),
-                Offsets = entry.Offsets,
-                Lengths = entry.Lengths,
-            };
-        }
+            Bounds = (ushort[])e.Value.Bounds.Clone(),
+            Offsets = e.Value.Offsets,
+            Lengths = e.Value.Lengths,
+        });
         _trees = [.. source.Trees];
     }
 

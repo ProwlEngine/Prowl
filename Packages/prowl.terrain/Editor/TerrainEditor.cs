@@ -297,14 +297,17 @@ public class TerrainEditor : CustomEditor
         s_hovered = default;
         if (_stamps.Count == 0)
         {
-            EditorGUI.SectionHeader(paper, $"{id}_addsh", "Shapes", first: true);
-            DrawQuickAdd(paper, $"{id}_addsh", 3, TerrainStampPreset.Shapes, Add);
-            EditorGUI.SectionHeader(paper, $"{id}_addh", "Height");
-            DrawQuickAdd(paper, $"{id}_addh", 3, TerrainStampPreset.Heights, Add);
-            EditorGUI.SectionHeader(paper, $"{id}_adds", "Surface");
-            DrawQuickAdd(paper, $"{id}_adds", 2, TerrainStampPreset.Surfaces, Add);
-            EditorGUI.SectionHeader(paper, $"{id}_addp", "Paths");
-            DrawQuickAdd(paper, $"{id}_addp", 2, TerrainStampPreset.Paths, Add);
+            foreach ((string suffix, string title, int cols, TerrainStampPreset[] presets) in new[]
+            {
+                ("addsh", "Shapes", 3, TerrainStampPreset.Shapes),
+                ("addh", "Height", 3, TerrainStampPreset.Heights),
+                ("adds", "Surface", 2, TerrainStampPreset.Surfaces),
+                ("addp", "Paths", 2, TerrainStampPreset.Paths),
+            })
+            {
+                EditorGUI.SectionHeader(paper, $"{id}_{suffix}", title, first: suffix == "addsh");
+                DrawQuickAdd(paper, $"{id}_{suffix}", cols, presets, Add);
+            }
             DrawEmptyState(paper, $"{id}_empty", font, EditorIcons.Stamp_I, "Add a stamp above, or drag a heightmap texture or a mesh onto the terrain in the Scene view.");
             return;
         }
@@ -335,9 +338,14 @@ public class TerrainEditor : CustomEditor
                     {
                         if (terrain.IsNotValid())
                             return;
-                        List<TerrainStampBase> targets = [];
-                        terrain.GetStamps(targets);
-                        targets.RemoveAll(s => !s.EnabledInHierarchy || TerrainStampCommands.WhyNoEffect(s) != null);
+                        List<TerrainStampBase> all = [], targets = [];
+                        terrain.GetStamps(all);
+                        terrain.CollectBakeable(all, targets);
+                        if (targets.Count == 0)
+                        {
+                            TerrainStampGUI.ReportNothingBaked();
+                            return;
+                        }
                         TerrainStampCommands.RunBreakingDelete(targets, () =>
                         {
                             if (terrain.IsNotValid())
@@ -490,10 +498,7 @@ public class TerrainEditor : CustomEditor
             TerrainStampCommands.MovePast(stamp, sibling);
     }
 
-    private static void SelectInScene(TerrainStampBase stamp)
-    {
-        if (stamp.IsValid()) Selection.Select(stamp.GameObject);
-    }
+    private static void SelectInScene(TerrainStampBase stamp) { if (stamp.IsValid()) Selection.Select(stamp.GameObject); }
 
     private static void DrawPaint(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainComponent terrain, TerrainData data)
     {
@@ -588,7 +593,7 @@ public class TerrainEditor : CustomEditor
                 if (terrain.IsNotValid() || !TerrainStampCommands.RemoveDetail(terrain, ActiveDetailIndex)) return;
                 ActiveDetailIndex = Math.Clamp(ActiveDetailIndex, 0, Math.Max(0, data.DetailPrototypes.Count - 1));
                 MarkDataDirty(terrain);
-            }, danger: true, enabled: data.DetailPrototypes.Count > 1);
+            }, danger: true, enabled: data.DetailPrototypes.Count > 0);
         });
 
         DrawDetailGrid(paper, $"{id}_grid", font, data, ActiveDetailIndex, i => ActiveDetailIndex = i, AddDetail);
@@ -669,10 +674,10 @@ public class TerrainEditor : CustomEditor
 
     private static void DrawTrees(Paper paper, string id, Prowl.Scribe.FontFile font, TerrainComponent terrain, TerrainData data)
     {
+        void AddTree() { data.TreePrototypes.Add(new TreePrototype()); MarkDataDirty(terrain); }
         DrawSectionActions(paper, $"{id}_ph", "Tree Prototypes", () =>
         {
-            MiniButton(paper, $"{id}_padd", EditorIcons.Plus_I, "Add a tree",
-                () => { data.TreePrototypes.Add(new TreePrototype()); MarkDataDirty(terrain); }, danger: false, enabled: true);
+            MiniButton(paper, $"{id}_padd", EditorIcons.Plus_I, "Add a tree", AddTree, danger: false, enabled: true);
             MiniButton(paper, $"{id}_prem", EditorIcons.Trash_I, "Remove the selected tree", () =>
             {
                 if (ActiveTreePrototype >= 0 && ActiveTreePrototype < data.TreePrototypes.Count)
@@ -696,13 +701,9 @@ public class TerrainEditor : CustomEditor
 
         DrawProtoGrid(paper, $"{id}_grid", font, data.TreePrototypes.Count, ActiveTreePrototype,
             i => ActiveTreePrototype = i,
-            i =>
-            {
-                Mesh? mesh = data.TreePrototypes[i].Mesh;
-                return mesh.IsValid() ? mesh.Name : "Empty";
-            },
+            i => data.TreePrototypes[i].Mesh is { } m && m.IsValid() ? m.Name : "Empty",
             _ => EditorIcons.Leaf_I,
-            () => { data.TreePrototypes.Add(new TreePrototype()); MarkDataDirty(terrain); },
+            AddTree,
             i => data.TreePrototypes[i].Mesh.IsValid() ? data.TreePrototypes[i].Mesh.AssetID : Guid.Empty);
 
         if (data.TreePrototypes.Count > 0 && ActiveTreePrototype >= 0 && ActiveTreePrototype < data.TreePrototypes.Count)

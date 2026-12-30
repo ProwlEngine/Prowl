@@ -150,54 +150,25 @@ internal readonly record struct HeightEval : IStampEval<HeightEval>
 
     private float SampleBuiltInShape(float nx, float nz)
     {
-        switch (Shape)
+        float r = MathF.Min(MathF.Sqrt(nx * nx + nz * nz), 1f);
+        return Shape switch
         {
-            case TerrainStampShape.Plateau:
-                return 1f;
+            TerrainStampShape.Plateau => 1f,
+            TerrainStampShape.Dome => 0.5f * (1f + MathF.Cos(r * MathF.PI)),
+            TerrainStampShape.Cone => 1f - r,
+            TerrainStampShape.Crater => CraterShape(r, RimHeight),
+            TerrainStampShape.Pyramid => 1f - MathF.Min(MathF.Max(MathF.Abs(nx), MathF.Abs(nz)), 1f),
+            TerrainStampShape.Ridge => 1f - MathF.Min(MathF.Abs(nz), 1f),
+            TerrainStampShape.Slope => Math.Clamp(nx * 0.5f + 0.5f, 0f, 1f),
+            _ => 0f,
+        };
+    }
 
-            case TerrainStampShape.Dome:
-            {
-                float r = MathF.Min(MathF.Sqrt(nx * nx + nz * nz), 1f);
-                return 0.5f * (1f + MathF.Cos(r * MathF.PI));
-            }
-
-            case TerrainStampShape.Cone:
-            {
-                float r = MathF.Min(MathF.Sqrt(nx * nx + nz * nz), 1f);
-                return 1f - r;
-            }
-
-            case TerrainStampShape.Crater:
-            {
-                float r = MathF.Min(MathF.Sqrt(nx * nx + nz * nz), 1f);
-                float bowl = 0f;
-                if (r < 0.7f)
-                {
-                    float u = r / 0.7f;
-                    bowl = -1f + u * u;
-                }
-                float rim = 0f;
-                if (r > 0.55f && r < 1f)
-                {
-                    float u = (r - 0.55f) / 0.45f;
-                    float hump = MathF.Sin(u * MathF.PI);
-                    rim = hump * hump * RimHeight;
-                }
-                return bowl + rim;
-            }
-
-            case TerrainStampShape.Pyramid:
-                return 1f - MathF.Min(MathF.Max(MathF.Abs(nx), MathF.Abs(nz)), 1f);
-
-            case TerrainStampShape.Ridge:
-                return 1f - MathF.Min(MathF.Abs(nz), 1f);
-
-            case TerrainStampShape.Slope:
-                return Math.Clamp(nx * 0.5f + 0.5f, 0f, 1f);
-
-            default:
-                return 0f;
-        }
+    private static float CraterShape(float r, float rimHeight)
+    {
+        float bowl = r < 0.7f ? -1f + (r / 0.7f) * (r / 0.7f) : 0f;
+        float rim = r > 0.55f && r < 1f ? MathF.Sin((r - 0.55f) / 0.45f * MathF.PI) is float h ? h * h * rimHeight : 0f : 0f;
+        return bowl + rim;
     }
 }
 
@@ -280,6 +251,9 @@ public class TerrainHeightStamp : TerrainAreaStamp
 
     internal override bool Snapshot(in StampGrid grid, StampSet set)
     {
+        if (Source == TerrainStampSource.Shape && Shape == TerrainStampShape.Plateau
+            && (BlendMode == TerrainStampBlendMode.Multiply && !Invert || BlendMode is TerrainStampBlendMode.Add or TerrainStampBlendMode.Subtract && Invert))
+            return false;
         // Unlike a mask, a missing heightmap leaves the stamp without a shape
         StampFootprint footprint = ComputeFootprint(grid);
         if (!TryGetImage(out StampHeightmap? heightmap) || Source == TerrainStampSource.Texture && heightmap == null || footprint.Bounds.IsEmpty)

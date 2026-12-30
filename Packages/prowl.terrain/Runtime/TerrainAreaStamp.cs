@@ -65,13 +65,13 @@ public abstract class TerrainAreaStamp : TerrainStampBase
             SinYaw = sin,
             Falloff = Math.Clamp(Falloff, 0f, 1f),
             FalloffCurve = ClampedFalloffCurve,
-            Bounds = CoversWholeTerrain ? grid.Cells : ComputeCellBounds(grid, center, half, sin, cos),
+            Bounds = CoversWholeTerrain ? grid.Cells : ComputeCellBounds(grid, center, half, sin, cos, FalloffShape == TerrainStampFalloff.Circular),
         };
     }
 
-    private static CellRect ComputeCellBounds(in StampGrid grid, Float3 center, Float2 half, float sin, float cos)
+    private static CellRect ComputeCellBounds(in StampGrid grid, Float3 center, Float2 half, float sin, float cos, bool ellipse)
     {
-        Float2 middle = new(center.X, center.Z), extent = ComputeExtent(half, cos, sin, ellipse: false);
+        Float2 middle = new(center.X, center.Z), extent = ComputeExtent(half, cos, sin, ellipse);
         if (!float.IsFinite(extent.X) || !float.IsFinite(extent.Y))
             return CellRect.Empty;
         return grid.CellsOver(middle - extent, middle + extent);

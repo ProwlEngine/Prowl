@@ -286,14 +286,10 @@ internal sealed class TerrainStampPreview
     }
 
     // The box around a stamp's mesh, a small one where it stands without a mesh
-    private static AABB BoxOf(TerrainMeshStamp stamp, out bool found)
-    {
-        found = stamp.TryGetWorldBounds(out AABB box);
-        if (found)
-            return box;
-        Float3 at = stamp.Transform.Position, reach = new(NoMeshReach, 0f, NoMeshReach);
-        return new AABB(at - reach, at + reach);
-    }
+    private static AABB BoxOf(TerrainMeshStamp stamp, out bool found) =>
+        (found = stamp.TryGetWorldBounds(out AABB box))
+            ? box
+            : new AABB(stamp.Transform.Position - new Float3(NoMeshReach, 0f, NoMeshReach), stamp.Transform.Position + new Float3(NoMeshReach, 0f, NoMeshReach));
 
     /// <summary>What a stamp does to the height of the ground, to end its label with.</summary>
     internal static string Describe(TerrainHeightStamp stamp)
@@ -337,16 +333,9 @@ internal sealed class TerrainStampPreview
     /// <summary>A point of the stamp's edge across the world's x and z, scaled about its middle: an ellipse where it fades in a circle, else a box.</summary>
     internal static Float2 OutlinePoint(TerrainAreaStamp stamp, int index, float scale)
     {
-        Float2 unit;
-        if (stamp.FalloffShape == TerrainStampFalloff.Circular)
-        {
-            (float y, float x) = MathF.SinCos(index * MathF.Tau / Segments);
-            unit = new Float2(x, y);
-        }
-        else
-        {
-            unit = BoxPoint(index, EdgeSegments);
-        }
+        Float2 unit = stamp.FalloffShape == TerrainStampFalloff.Circular
+            ? new(MathF.Cos(index * MathF.Tau / Segments), MathF.Sin(index * MathF.Tau / Segments))
+            : BoxPoint(index, EdgeSegments);
 
         Float2 local = unit * stamp.EffectiveSize * (0.5f * scale);
         (float sin, float cos) = MathF.SinCos(stamp.YawRadians);
@@ -464,12 +453,8 @@ internal sealed class TerrainStampPreview
     }
 
     /// <summary>The box around the ground a stamp reaches, null for one that reaches none.</summary>
-    public static AABB? BoundsOf(TerrainComponent? terrain, TerrainStampBase stamp)
-    {
-        if (stamp.CoversWholeTerrain)
-            return BoundsOf(terrain);
-        return ReachOf(stamp) is { } box ? OverGround(terrain, box.Min, box.Max) : null;
-    }
+    public static AABB? BoundsOf(TerrainComponent? terrain, TerrainStampBase stamp) =>
+        stamp.CoversWholeTerrain ? BoundsOf(terrain) : ReachOf(stamp) is { } box ? OverGround(terrain, box.Min, box.Max) : null;
 
     /// <summary>The box around where a stamp reaches seen from above, at the height it stands, null for a path without a stretch to run along.</summary>
     public static AABB? ReachOf(TerrainStampBase stamp)

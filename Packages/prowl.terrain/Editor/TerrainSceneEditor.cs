@@ -31,10 +31,6 @@ public class TerrainSceneEditor : SceneTool
 
     private const string BrushControl = "terrain_brush";
     private const string MoveControl = "terrain_stamp_move";
-    private const string PickControl = "terrain_stamp_pick";
-
-    // How far a press moves before it is no longer a click
-    private const float ClickPixels = 3f;
 
     private TerrainComponent? _terrain;
     private bool _isPainting;
@@ -46,6 +42,8 @@ public class TerrainSceneEditor : SceneTool
     private TerrainSnapshot? _beforeStroke;
 
     private readonly List<TerrainStampBase> _stamps = [];
+    private TerrainComponent? _stampsTerrain;
+    private long _stampsFrame = -1;
 
     // The stamp edited in the terrain's place as of the last frame, empty for none
     private Guid _picked;
@@ -139,46 +137,36 @@ public class TerrainSceneEditor : SceneTool
         using IDisposable tools = EditorGUI.ToolStripGroup(paper, $"{id}_tools_grp");
         if (TerrainEditor.ActiveTab == TerrainTab.Height)
         {
-            DrawHeightToolButtons(paper, id);
+            foreach ((string suffix, IOrigamiIcon icon, string tip, HeightTool tool) in s_heightTools)
+                EditorGUI.ToolStripButton(paper, $"{id}_{suffix}", icon, tip, !_useTransformTool && TerrainEditor.ActiveHeightTool == tool, () =>
+                {
+                    _useTransformTool = false;
+                    TerrainEditor.ActiveHeightTool = tool;
+                });
         }
-        else if (TerrainEditor.ActiveTab == TerrainTab.Paint)
+        else if (TerrainEditor.ActiveTab switch
         {
-            DrawSimpleToolBtn(paper, $"{id}_paint", EditorIcons.Paintbrush_I, "Paint");
-        }
-        else if (TerrainEditor.ActiveTab == TerrainTab.Holes)
+            TerrainTab.Paint => ("paint", EditorIcons.Paintbrush_I, "Paint"),
+            TerrainTab.Holes => ("holes", EditorIcons.CircleXmark_I, "Holes"),
+            TerrainTab.Details => ("grass", EditorIcons.Seedling_I, "Details"),
+            TerrainTab.Trees => ("tplace", EditorIcons.Leaf_I, "Trees"),
+            _ => default,
+        } is { Item1: not null } simple)
         {
-            DrawSimpleToolBtn(paper, $"{id}_holes", EditorIcons.CircleXmark_I, "Holes");
-        }
-        else if (TerrainEditor.ActiveTab == TerrainTab.Details)
-        {
-            DrawSimpleToolBtn(paper, $"{id}_grass", EditorIcons.Seedling_I, "Details");
-        }
-        else if (TerrainEditor.ActiveTab == TerrainTab.Trees)
-        {
-            DrawSimpleToolBtn(paper, $"{id}_tplace", EditorIcons.Leaf_I, "Trees");
+            EditorGUI.ToolStripButton(paper, $"{id}_{simple.Item1}", simple.Item2, simple.Item3, !_useTransformTool, () => _useTransformTool = false);
         }
     }
+
+    private static readonly (string Suffix, IOrigamiIcon Icon, string Tooltip, HeightTool Tool)[] s_heightTools =
+    [
+        ("raise", EditorIcons.ArrowUp_I, "Raise", HeightTool.Raise),
+        ("lower", EditorIcons.ArrowDown_I, "Lower", HeightTool.Lower),
+        ("flat", EditorIcons.GripLines_I, "Flatten", HeightTool.Flatten),
+        ("smooth", EditorIcons.WaveSquare_I, "Smooth", HeightTool.Smooth),
+    ];
 
     // The usual tools are hidden here, so a gizmo left turning or scaling could not be changed back
     internal void ChooseMove() => (_useTransformTool, SceneTools.Transform) = (true, TransformTool.Translate);
-
-    private void DrawSimpleToolBtn(Paper paper, string id, IOrigamiIcon icon, string tooltip)
-        => EditorGUI.ToolStripButton(paper, id, icon, tooltip, !_useTransformTool, () => _useTransformTool = false);
-
-    private void DrawHeightToolButtons(Paper paper, string id)
-    {
-        DrawHeightToolBtn(paper, $"{id}_raise", EditorIcons.ArrowUp_I, "Raise", HeightTool.Raise);
-        DrawHeightToolBtn(paper, $"{id}_lower", EditorIcons.ArrowDown_I, "Lower", HeightTool.Lower);
-        DrawHeightToolBtn(paper, $"{id}_flat", EditorIcons.GripLines_I, "Flatten", HeightTool.Flatten);
-        DrawHeightToolBtn(paper, $"{id}_smooth", EditorIcons.WaveSquare_I, "Smooth", HeightTool.Smooth);
-    }
-
-    private void DrawHeightToolBtn(Paper paper, string id, IOrigamiIcon icon, string tooltip, HeightTool tool)
-        => EditorGUI.ToolStripButton(paper, id, icon, tooltip, !_useTransformTool && TerrainEditor.ActiveHeightTool == tool, () =>
-        {
-            _useTransformTool = false;
-            TerrainEditor.ActiveHeightTool = tool;
-        });
 
     public override void OnSceneInput(SceneToolContext toolCtx)
     {
@@ -253,17 +241,10 @@ public class TerrainSceneEditor : SceneTool
             if (leftPressed)
             {
                 TerrainSnapshot before = terrainData.Capture();
-                if (shiftHeld)
+                int changed = shiftHeld ? TerrainEditor.RemoveTrees(terrainData, terrainUV) : TerrainEditor.PlaceTrees(terrainData, terrainUV);
+                if (changed > 0)
                 {
-                    if (TerrainEditor.RemoveTrees(terrainData, terrainUV) > 0)
-                    {
-                        Register("Remove Trees", _terrain, terrainData, before);
-                        TerrainEditor.ActiveInstance?.MarkDirty();
-                    }
-                }
-                else if (TerrainEditor.PlaceTrees(terrainData, terrainUV) > 0)
-                {
-                    Register("Place Trees", _terrain, terrainData, before);
+                    Register(shiftHeld ? "Remove Trees" : "Place Trees", _terrain, terrainData, before);
                     TerrainEditor.ActiveInstance?.MarkDirty();
                 }
             }
@@ -289,16 +270,29 @@ public class TerrainSceneEditor : SceneTool
         }
     }
 
-    // The stamp picked in the inspector's stack while the tool edits it in the terrain's place, null for none
-    private TerrainStampBase? PickedStamp()
+    private List<TerrainStampBase> Stamps()
     {
-        if (_terrain.IsNotValid() || TerrainEditor.ActiveTab != TerrainTab.Stamps)
-            return null;
-        _terrain.GetStamps(_stamps);
-        return _stamps.Find(stamp => stamp.Identifier == TerrainEditor.SelectedStamp);
+        if (_terrain.IsNotValid())
+        {
+            _stamps.Clear();
+            _stampsTerrain = null;
+            return _stamps;
+        }
+        if (!ReferenceEquals(_stampsTerrain, _terrain) || _stampsFrame != Time.FrameCount)
+        {
+            _terrain.GetStamps(_stamps);
+            (_stampsTerrain, _stampsFrame) = (_terrain, Time.FrameCount);
+        }
+        return _stamps;
     }
 
-    // Edits the stamp picked in the inspector's stack, picks others where their ground is clicked, and shows both
+    // The stamp picked in the inspector's stack while the tool edits it in the terrain's place, null for none
+    private TerrainStampBase? PickedStamp() =>
+        _terrain.IsNotValid() || TerrainEditor.ActiveTab != TerrainTab.Stamps
+            ? null
+            : Stamps().Find(stamp => stamp.Identifier == TerrainEditor.SelectedStamp);
+
+    // Edits the stamp picked in the inspector's stack, previews hovered ones, and keeps handles in sync
     private void EditStamps(SceneToolContext toolCtx)
     {
         HandleContext ctx = toolCtx.Handles;
@@ -309,7 +303,10 @@ public class TerrainSceneEditor : SceneTool
         if (_terrain.IsNotValid() || !shows)
             return;
 
-        TerrainStampBase? picked = PickedStamp();
+        _terrain.GetStamps(_stamps);
+        (_stampsTerrain, _stampsFrame) = (_terrain, Time.FrameCount);
+
+        TerrainStampBase? picked = _stamps.Find(stamp => stamp.Identifier == TerrainEditor.SelectedStamp);
         if (picked.IsValid() && !ctx.Hot.IsValid && TakeKeys(ctx, picked))
             return;
         // The arrows are the picked point's where a path has one
@@ -322,9 +319,13 @@ public class TerrainSceneEditor : SceneTool
         if (path.IsValid() && TerrainSplineSceneEditor.EditPoints(ctx, _terrain, new ReadOnlySpan<TerrainSplineStamp>(in path)))
             handles = TerrainStampCommands.PointOf(path, TerrainSplineSceneEditor.PickedPoint(path));
 
-        // Shift+click adds a point to the picked path instead
-        Guid under = path.IsValid() && ctx.Shift ? Guid.Empty : PickUnderCursor(ctx, picked);
-        _terrain.GetStamps(_stamps);
+        // Shift+click adds a point to the picked path instead; defer picking/hover to the scene view so props and gizmos win
+        Guid under = Guid.Empty;
+        if (!ctx.Hot.IsValid && !ctx.Blocked && !ctx.Ctrl && !ctx.Shift && ctx.ViewportHovered
+            && ReferenceEquals(SceneViewPanel.PickUnderCursor(toolCtx), _terrain.GameObject)
+            && _terrain.Raycast(ctx.MouseRay, out Float3 hit, out _)
+            && TerrainStampSceneEditor.FindStampAt(_stamps, hit, picked.IsValid() ? picked.GameObject : null) is { } hovered && hovered.IsValid())
+            under = hovered.Identifier;
         foreach (TerrainStampBase stamp in _stamps)
             if (stamp.Identifier == TerrainEditor.SelectedStamp)
                 preview.Draw(ctx.Draw, _terrain, stamp, handles);
@@ -332,6 +333,22 @@ public class TerrainSceneEditor : SceneTool
                 preview.Draw(ctx.Draw, _terrain, stamp, null);
         if (path.IsValid())
             TerrainSplineSceneEditor.DrawPointHandles(ctx, _terrain, path, preview);
+    }
+
+    /// <summary>Picks a stamp on click while keeping the terrain selected, deferring foreground objects and multi-select to the scene view.</summary>
+    public override GameObject? PickObject(SceneToolContext ctx, GameObject? picked)
+    {
+        if (_terrain.IsNotValid() || TerrainEditor.ActiveTab != TerrainTab.Stamps || ctx.Handles.Ctrl || ctx.Handles.Shift
+            || !ReferenceEquals(picked, _terrain.GameObject))
+            return null;
+        TerrainStampBase? current = PickedStamp();
+        if (current is TerrainSplineStamp && ctx.Handles.Shift)
+            return null;
+        if (!_terrain.Raycast(ctx.Handles.MouseRay, out Float3 hit, out _))
+            return _terrain.GameObject;
+        TerrainStampBase? stamp = TerrainStampSceneEditor.FindStampAt(Stamps(), hit, current.IsValid() ? current.GameObject : null);
+        TerrainEditor.SelectedStamp = stamp.IsValid() ? stamp.Identifier : Guid.Empty;
+        return _terrain.GameObject;
     }
 
     // Moves, turns or scales a stamp by the gizmo of the transform tool chosen in the tool strip, and returns where that
@@ -376,27 +393,6 @@ public class TerrainSceneEditor : SceneTool
             && TerrainStampPreview.BoundsOf(_terrain, picked) is { } bounds && SceneViewPanel.ActiveCamera is { } view)
             view.Frame(bounds.Center, MathF.Max(0.5f, Float3.Length(bounds.Max - bounds.Min) * 0.5f));
         return false;
-    }
-
-    // Picks the stamp whose ground is clicked, or none on bare ground, which leaves the terrain selected. Returns the one
-    // a click would pick.
-    private Guid PickUnderCursor(HandleContext ctx, TerrainStampBase? picked)
-    {
-        if (!ctx.ViewportHovered || _terrain.IsNotValid() || !_terrain.Raycast(ctx.MouseRay, out Float3 hit, out _))
-            return Guid.Empty;
-        ControlID pick = ctx.GetControlID(PickControl);
-        ctx.AddControl(pick, HandleContext.BodyDistance, ctx.DepthOf(hit));
-        ctx.TryBeginDrag(pick);
-        if (!ctx.IsActive(pick))
-            return Guid.Empty;
-        TerrainStampBase? stamp = TerrainStampSceneEditor.FindStampAt(_stamps, hit, picked.IsValid() ? picked.GameObject : null);
-        Guid under = stamp.IsValid() ? stamp.Identifier : Guid.Empty;
-        if (under != Guid.Empty)
-            SetCursor(pick, PaperCursor.Pointer);
-        if (ctx.IsHot(pick) && ctx.PrimaryUp && !ctx.DragExceededThreshold(pick, ClickPixels))
-            TerrainEditor.SelectedStamp = under;
-        ctx.TryEndDrag(pick);
-        return under;
     }
 
     /// <summary>
@@ -460,24 +456,19 @@ internal sealed class TerrainDataUndo : IUndoOperation
     }
 
     /// <summary>Records a change already made to <paramref name="data"/>.</summary>
-    public static void Register(string name, TerrainComponent terrain, TerrainData data, Action<TerrainData> undo, Action<TerrainData> redo)
-        => Core.Undo.RegisterOperation(new TerrainDataUndo(name, terrain, data, [data.IsFromDatabase ? UndoOwner.Of(data) : UndoOwner.Of(terrain)], undo, redo));
+    public static void Register(string name, TerrainComponent terrain, TerrainData data, Action<TerrainData> undo, Action<TerrainData> redo) =>
+        Register(name, terrain, data, [data.IsFromDatabase ? UndoOwner.Of(data) : UndoOwner.Of(terrain)], undo, redo);
 
     /// <summary>Records a change already made to <paramref name="data"/> and to objects of the terrain's scene.</summary>
-    public static void RegisterWithScene(string name, TerrainComponent terrain, TerrainData data, Action<TerrainData> undo, Action<TerrainData> redo)
-        => Core.Undo.RegisterOperation(new TerrainDataUndo(name, terrain, data, data.IsFromDatabase ? [UndoOwner.Of(terrain), UndoOwner.Of(data)] : [UndoOwner.Of(terrain)], undo, redo));
+    public static void RegisterWithScene(string name, TerrainComponent terrain, TerrainData data, Action<TerrainData> undo, Action<TerrainData> redo) =>
+        Register(name, terrain, data, data.IsFromDatabase ? [UndoOwner.Of(terrain), UndoOwner.Of(data)] : [UndoOwner.Of(terrain)], undo, redo);
 
-    public void Undo()
-    {
-        TerrainData? data = Resolve();
-        if (data.IsValid()) _undo(data);
-    }
+    private static void Register(string name, TerrainComponent terrain, TerrainData data, UndoOwner[] owners, Action<TerrainData> undo, Action<TerrainData> redo) =>
+        Core.Undo.RegisterOperation(new TerrainDataUndo(name, terrain, data, owners, undo, redo));
 
-    public void Redo()
-    {
-        TerrainData? data = Resolve();
-        if (data.IsValid()) _redo(data);
-    }
+    public void Undo() { if (Resolve() is { } data && data.IsValid()) _undo(data); }
+
+    public void Redo() { if (Resolve() is { } data && data.IsValid()) _redo(data); }
 
     private TerrainData? Resolve()
     {
