@@ -59,10 +59,10 @@ public static class Program
           --json             Print the raw JSON response
           --timeout <secs>   How long a command may run (default 120)
           --no-launch        Fail instead of starting the editor when it is not running
-          --migrate <backup> Migrate the project if it was saved with an older version of Prowl, which can't
+          --migrate          Migrate the project if it was saved with an older version of Prowl, which can't
                              open it afterwards. Without this, starting the editor on such a project fails.
-                             minimal: keep the originals of the files that change in the Backups folder
-                             none: don't keep a backup
+                             The originals of the files that change are kept in the project's Backups folder
+          --no-backup        Don't keep a backup when migrating. Needs --migrate
 
         Exit codes: 0 success, 1 error, 130 cancelled.
         """;
@@ -89,7 +89,8 @@ public static class Program
         string? projectPath = null;
         bool json = false;
         bool noLaunch = false;
-        string? migrate = null;
+        bool migrate = false;
+        bool noBackup = false;
         int timeout = 120;
         var rest = new List<string>();
 
@@ -112,11 +113,8 @@ public static class Program
                 case "--project": projectPath = inline ? value : Next(args, ref i, name); break;
                 case "--json": json = true; break;
                 case "--no-launch": noLaunch = true; break;
-                case "--migrate":
-                    migrate = inline ? value : Next(args, ref i, name);
-                    if (migrate is not ("minimal" or "none"))
-                        throw new CliUsageException($"--migrate expects minimal or none, not '{migrate}'.");
-                    break;
+                case "--migrate": migrate = true; break;
+                case "--no-backup": noBackup = true; break;
                 case "--timeout":
                     if (!int.TryParse(inline ? value : Next(args, ref i, name), out timeout) || timeout < 1 || timeout > CliRunRequest.MaxTimeoutSeconds)
                         throw new CliUsageException($"--timeout expects a whole number of seconds from 1 to {CliRunRequest.MaxTimeoutSeconds}.");
@@ -130,6 +128,8 @@ public static class Program
             Console.WriteLine(Help);
             return ExitOk;
         }
+
+        if (noBackup && !migrate) throw new CliUsageException("--no-backup needs --migrate.");
 
         string verb = rest[0];
         var verbArgs = rest.Skip(1).ToList();
@@ -186,7 +186,7 @@ public static class Program
         else
         {
             lockFile = launch
-                ? TryFindEditor(projectPath, null, out _) ?? await LaunchEditorAsync(projectPath, migrate)
+                ? TryFindEditor(projectPath, null, out _) ?? await LaunchEditorAsync(projectPath, migrate, noBackup)
                 : FindEditor(projectPath, null);
         }
 
@@ -274,7 +274,7 @@ public static class Program
     }
 
     /// <summary>Starts the editor on the project and waits until it is ready to take commands.</summary>
-    private static async Task<CliLockFile> LaunchEditorAsync(string? projectPath, string? migrate)
+    private static async Task<CliLockFile> LaunchEditorAsync(string? projectPath, bool migrate, bool noBackup)
     {
         string root = FindProjectRoot(projectPath, null);
         string editor = FindEditorExecutable(Environment.GetEnvironmentVariable(EditorPathVariable), AppContext.BaseDirectory);
@@ -293,11 +293,8 @@ public static class Program
         string errorFile = Path.Combine(Path.GetTempPath(), $"prowl-startup-error-{Guid.NewGuid():N}.txt");
         startInfo.ArgumentList.Add("--startup-error-file");
         startInfo.ArgumentList.Add(errorFile);
-        if (migrate != null)
-        {
-            startInfo.ArgumentList.Add("--migrate");
-            startInfo.ArgumentList.Add(migrate);
-        }
+        if (migrate) startInfo.ArgumentList.Add("--migrate");
+        if (noBackup) startInfo.ArgumentList.Add("--no-backup");
 
         Process? process;
         try { process = Process.Start(startInfo); }
@@ -314,7 +311,7 @@ public static class Program
                 if (process is { HasExited: true, ExitCode: CliProtocol.NeedsMigrationExitCode })
                 {
                     TakeStartupError(errorFile); // Says to open the project in the editor, which is no help here
-                    throw new CliUsageException($"{root} was saved with an older version of Prowl and needs migrating. Older versions can't open it afterwards. Pass --migrate minimal to migrate and open it, keeping the originals of the files that change in its Backups folder, or --migrate none to do so without a backup.");
+                    throw new CliUsageException($"{root} was saved with an older version of Prowl and needs migrating. Older versions can't open it afterwards. Pass --migrate to migrate and open it, keeping the originals of the files that change in its Backups folder, or --migrate --no-backup to keep no backup.");
                 }
                 if (process is { HasExited: true })
                     throw new CliUsageException(TakeStartupError(errorFile) ?? $"The editor exited with code {process.ExitCode} before it opened {root}.");

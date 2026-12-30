@@ -35,13 +35,15 @@ public static class Program
     /// <summary>Set by the --started-from-cli arg, which the prowl CLI passes when it starts the editor itself.</summary>
     public static bool StartedFromCli { get; private set; }
 
-    /// <summary>How to back up the startup project when migrating it, set by the --migrate arg. Null if it may not be migrated without asking.</summary>
-    public static MigrationBackupMethod? Migrate { get; private set; }
+    /// <summary>How to back up the startup project when migrating it, set by the --migrate and --no-backup args. Null if it may not be migrated without asking.</summary>
+    public static MigrationBackupMethod? Migrate => !s_migrate ? null : s_noBackup ? MigrationBackupMethod.None : MigrationBackupMethod.Minimal;
 
     /// <summary>Where to write the reason if the startup project can't be opened, set by the --startup-error-file arg, which the prowl CLI passes.</summary>
     public static string? StartupErrorFile { get; private set; }
 
     private static bool s_xr;
+    private static bool s_migrate;
+    private static bool s_noBackup;
 
     /// <summary>Whether --xr loaded the project's assemblies before the graphics device opened.</summary>
     internal static bool LoadedEarly { get; private set; }
@@ -89,14 +91,12 @@ public static class Program
         (["--started-from-cli"], (args) => StartedFromCli = true, 0, ""),
         (["--startup-error-file"], (args) => StartupErrorFile = args[0], 1, ""),
 
-        (["--migrate"], (args) => Migrate = args[0] switch
-            {
-                "minimal" => MigrationBackupMethod.Minimal,
-                "none" => MigrationBackupMethod.None,
-                _ => throw new Exception($"--migrate expects minimal or none, not '{args[0]}'"),
-            }, 1,
+        (["--migrate"], (args) => s_migrate = true, 0,
             "Migrates the project passed to --project or --play without asking, if it was saved with an older version of Prowl. " +
-            "'minimal' keeps the originals of the files that change in the Backups folder, 'none' keeps no backup"),
+            "Keeps the originals of the files that change in the Backups folder"),
+
+        (["--no-backup"], (args) => s_noBackup = true, 0,
+            "Keeps no backup when migrating the project. Needs --migrate"),
 
         (["--xr", "-xr"], (args) => s_xr = true, 0,
             "Makes the graphics device for a connected headset, so XR can start in play mode. Needs --project or --play"),
@@ -142,6 +142,9 @@ public static class Program
 
             action.Invoke(cmdArgs);
         }
+
+        if (s_noBackup && !s_migrate)
+            throw new Exception("--no-backup needs --migrate");
     }
 
 

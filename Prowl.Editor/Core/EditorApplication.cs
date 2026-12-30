@@ -192,7 +192,7 @@ public partial class EditorApplication : Game
                 }
                 else if (project.NeedsMigration)
                 {
-                    startupError = $"'{project.Name}' needs migrating. Open it in the editor first, or pass --migrate minimal (or none, for no backup).";
+                    startupError = $"'{project.Name}' needs migrating. Open it in the editor first, or pass --migrate (with --no-backup to keep no backup).";
                     startupExitCode = Cli.CliProtocol.NeedsMigrationExitCode;
                 }
                 else
