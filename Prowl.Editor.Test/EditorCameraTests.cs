@@ -69,6 +69,42 @@ public class EditorCameraTests : EditorTestHarness
         Assert.Equal(6f, camera.ViewFocusPoint.Y, 3);
     }
 
+    /// <summary>Framing something huge reaches as far as it takes, and the far plane chosen by hand is back for the next thing framed.</summary>
+    [Fact]
+    public void Framing_LeavesTheFarPlaneSetByHand()
+    {
+        EditorCamera camera = new() { FarClip = 600f };
+        camera.Frame(Float3.Zero, 2000f);
+        Assert.Equal(600f, camera.FarClip);
+        Assert.True(camera.Camera.FarClipPlane > 4000f);
+        camera.ToggleProjection();
+        camera.Frame(Float3.Zero, 2f);
+        camera.ToggleProjection();
+        Assert.True(camera.Camera.FarClipPlane > 4000f);
+        camera.Frame(Float3.Zero, 2f);
+        Assert.Equal((600f, 600f), (camera.FarClip, camera.Camera.FarClipPlane));
+
+        camera.Frame(Float3.Zero, 2000f);
+        camera.NearClip = 1500f;
+        camera.Frame(Float3.Zero, 2f);
+        Assert.Equal(600f, camera.Camera.FarClipPlane);
+        Assert.True(camera.NearClip < camera.Camera.FarClipPlane);
+
+        camera.FramedFarClip = float.NaN;
+        Assert.Equal(0f, camera.FramedFarClip);
+        Assert.Equal(600f, camera.Camera.FarClipPlane);
+        camera.FramedFarClip = -10f;
+        Assert.Equal(0f, camera.FramedFarClip);
+
+        camera.Frame(Float3.Zero, 2000f);
+        camera.FarClip = 700f;
+        Assert.Equal((700f, 700f), (camera.FarClip, camera.Camera.FarClipPlane));
+
+        camera.Frame(Float3.Zero, 2000f);
+        camera.ResetLens();
+        Assert.Equal((1000f, 1000f, 0f), (camera.FarClip, camera.Camera.FarClipPlane, camera.FramedFarClip));
+    }
+
     [Fact]
     public void RectTool_DraggingAnEdge_ScalesWhileTheOppositeEdgeStays()
     {
