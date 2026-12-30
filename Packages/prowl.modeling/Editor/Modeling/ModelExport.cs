@@ -233,7 +233,7 @@ public static class ModelExport
             EmissionStrength = material.GetFloat("emission_luminance"),
             EmissionTexture = Texture("emission_color_map"),
             TextureScale = new Float2(scaleOffset.X, scaleOffset.Y),
-            TextureOffset = new Float2(scaleOffset.Z, scaleOffset.W),
+            TextureOffset = new Float2(scaleOffset.Z, 1f - scaleOffset.Y - scaleOffset.W), // For the flipped UVs
             AlphaMode = surface is { Type: SurfaceType.Transparent } ? ClayMaterialAlphaMode.Blend
                 : SetsCutoff(material) ? ClayMaterialAlphaMode.Mask : ClayMaterialAlphaMode.Opaque,
             AlphaCutoff = material.GetFloat("alpha_cutoff"),

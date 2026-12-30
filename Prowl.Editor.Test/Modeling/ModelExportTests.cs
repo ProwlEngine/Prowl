@@ -105,6 +105,24 @@ public class ModelExportTests : EditorTestHarness
         Assert.Equal(200, packed.Pixels[2]);
     }
 
+    /// <summary>The exported offset is for glTF's UVs, which start at the top.</summary>
+    [Fact]
+    public void TextureOffsetIsFlippedAlongWithTheUVs()
+    {
+        var material = new Material(Shader.GetDefault(DefaultShader.Lit));
+        material.SetTextureScaleOffset("base_color_map", new Float4(2f, 0.5f, 0.1f, 0.2f));
+        Guid id = Guid.NewGuid();
+        PMeshObject item = Strip();
+        item.Materials.Add(id);
+
+        Clay.ExportModel model = ModelExport.Build(new PMeshDocument { Objects = { item } }, g => g == id ? material : null, _ => null);
+
+        Clay.ExportMaterial exported = Assert.Single(model.Materials);
+        Assert.Equal(new Float2(2f, 0.5f), exported.TextureScale);
+        Assert.Equal(0.1f, exported.TextureOffset.X, 5);
+        Assert.Equal(0.3f, exported.TextureOffset.Y, 5);
+    }
+
     [Fact]
     public void AnObjectWithNothingToDrawExportsAsANodeOnly()
     {

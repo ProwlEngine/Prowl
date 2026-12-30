@@ -3,6 +3,7 @@
 
 using Prowl.Clay.Importer;
 using Prowl.Clay.Intermediate;
+using Prowl.Clay.PostProcess;
 using Prowl.Vector;
 
 namespace Prowl.Clay.Formats.Fbx;
@@ -187,7 +188,7 @@ internal static class FbxTextureMapper
 
         // The transform as it applies to UVs with V flipped to start at the top: mirroring V turns the rotation over
         // and moves the offset to where the flipped image's V range lands
-        return (new Float2(offset.X, 1f - scale.Y - offset.Y), scale, -rotation);
+        return (FlipUVsStep.FlipOffset(offset, scale, rotation), scale, -rotation);
     }
 
     /// <summary>
