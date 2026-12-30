@@ -43,6 +43,18 @@ public static class LogHistory
     private static readonly Entry[] s_ring = new Entry[Capacity];
     private static long s_next = 1;
     private static readonly Lock s_lock = new();
+    private static bool s_subscribed;
+
+    /// <summary> Starts keeping logs, if it hasn't already. </summary>
+    public static void EnsureSubscribed()
+    {
+        lock (s_lock)
+        {
+            if (s_subscribed) return;
+            s_subscribed = true;
+        }
+        Debug.OnLog += Add;
+    }
 
     /// <summary> The sequence number the next log will get. </summary>
     public static long NextSeq { get { lock (s_lock) return s_next; } }
