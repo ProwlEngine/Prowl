@@ -1366,6 +1366,34 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### meshoptimizer
+
+Clay's decoder for compressed glTF geometry (`Anthology/Clay/Clay/Formats/Gltf/MeshoptDecoder.cs`) is translated from meshoptimizer's reference decoder. The test data in `Anthology/Clay/Tests/GltfMeshoptTests.cs` is from meshoptimizer's tests. https://github.com/zeux/meshoptimizer
+
+```text
+MIT License
+
+Copyright (c) 2016-2026 Arseny Kapoulkine
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ### FXAA (Simon Rodriguez)
 
 Graphite's FXAA pass (`Internal/Fxaa.glsl`) is ported from Simon Rodriguez's "Implementing FXAA" (https://blog.simonrodriguez.fr/articles/2016/07/implementing_fxaa.html). The post states no license; the same author publishes a version of the shader in Rendu under the MIT License, below. https://github.com/kosua20/Rendu
