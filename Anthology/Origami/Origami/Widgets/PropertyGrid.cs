@@ -451,6 +451,7 @@ public static class PropertyGridRenderer
         OrigamiMetrics m = theme.Metrics;
         Scribe.FontFile? font = theme.Font;
         OrigamiRamp ink = theme.Ink;
+        bool isReadOnly = Origami.IsReadOnly;
 
         // Complex collections (element type has its own fields) span the full section width with a
         // self-labelled header. Simple collections (leaf element types like Material refs, colors,
@@ -507,7 +508,7 @@ public static class PropertyGridRenderer
                     .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate()
                     .TooltipIfTruncated(label);
 
-                if (isNumeric && !Origami.IsReadOnly)
+                if (isNumeric && !isReadOnly)
                 {
                     // Draggable label for numeric fields: horizontal drag adjusts the value from where the drag began.
                     // Shift moves ten times faster, Ctrl ten times finer
@@ -852,7 +853,7 @@ public static class PropertyGridRenderer
                 {
                     paper.Box("chd").Width(st).Height(1).BackgroundColor(bd).IsNotInteractable();
 
-                    var isReadOnly = Origami.IsReadOnly;
+                    
 
                     for (int i = 0; i < list.Count; i++)
                     {
@@ -862,6 +863,7 @@ public static class PropertyGridRenderer
                         CaptureRow(idx, rowB);
                         using (rowB.Enter())
                         {
+                            var isReadOnly = Origami.IsReadOnly;
                             ElementBuilder grip = paper.Box($"{id}_g_{sk}").Width(12).Height(rowH).Icon(paper, Origami.Current.Icons.GripVertical, tDim, size: 13f);
                             GripDrag(sk, grip);
 
@@ -909,6 +911,7 @@ public static class PropertyGridRenderer
             {
                 ElementHandle nelEl = paper.CurrentParent;
                 bool exp = paper.GetElementStorage<bool>(nelEl, "exp", config.ExpandByDefault);
+                bool isReadOnly = Origami.IsReadOnly;
 
                 ElementBuilder nh = paper.Row($"{id}_nh_{sk}").Width(st).Height(UnitValue.Auto).MinHeight(rowH).Padding(m.SpacingLarge, 0).Gap(m.SpacingMedium)
                     .Hovered.BackgroundColor(theme.Hover).End()
@@ -937,7 +940,7 @@ public static class PropertyGridRenderer
                     paper.Box($"{id}_nx_{sk}").Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, st)
                         .Hovered.BackgroundColor(redBg).End()
                         .Icon(paper, Origami.Current.Icons.Close, tLo, size: 11f)
-                        .OnClick(i, (j, e) => { e.StopPropagation(); if(!Origami.IsReadOnly) RemoveAt(j); }).Cursor(PaperCursor.Pointer);
+                        .OnClick(i, (j, e) => { e.StopPropagation(); if(!isReadOnly) RemoveAt(j); }).Cursor(PaperCursor.Pointer);
                 }
 
                 if (exp)
@@ -998,6 +1001,8 @@ public static class PropertyGridRenderer
 
                     using (paper.Column("nlb").Width(st).Height(UnitValue.Auto).Padding(m.Padding).Gap(m.SpacingMedium).Enter())
                     {
+                        bool isReadOnly = Origami.IsReadOnly;
+
                         if (list.Count == 0)
                             paper.Box("nle").Width(st).Height(m.RowHeight).IsNotInteractable()
                                 .Text("Empty list", font).TextColor(tDim).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter);
@@ -1007,7 +1012,7 @@ public static class PropertyGridRenderer
                         paper.Box("nladd").Width(st).Height(m.RowHeight + 2f).Rounded(m.Rounding)
                             .Hovered.BackgroundColor(theme.Hover).End()
                             .Text($"+ Add {elementType.Name}", font).TextColor(acc).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter)
-                            .OnClick(0, (_, _) => { if(!Origami.IsReadOnly) AddNew(); }).Cursor(PaperCursor.Pointer);
+                            .OnClick(0, (_, _) => { if(!isReadOnly) AddNew(); }).Cursor(PaperCursor.Pointer);
                     }
                 }
             }
@@ -1063,6 +1068,7 @@ public static class PropertyGridRenderer
         OrigamiTheme theme = Origami.Current;
         OrigamiMetrics m = theme.Metrics;
         Scribe.FontFile? font = theme.Font;
+        bool isReadOnly = Origami.IsReadOnly;
 
         using (paper.Row($"{id}_null").Height(m.RowHeight).Gap(m.SpacingMedium).Enter())
         {
@@ -1076,7 +1082,7 @@ public static class PropertyGridRenderer
             {
                 Origami.Button(paper, $"{id}_create", "Create", () =>
                 {
-                    if (Origami.IsReadOnly) return;
+                    if (isReadOnly) return;
                     try { onChange(Activator.CreateInstance(fieldType)); }
                     catch { }
                 }).Show();

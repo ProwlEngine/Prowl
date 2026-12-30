@@ -369,6 +369,7 @@ public class Camera : Component
     public override void DrawGizmos()
     {
         if (GameObject.HideFlags.HasFlag(HideFlags.NoGizmos)) return;
+        if (this.EnabledInHierarchy == false) return;
 
         Texture2D icon = Texture2D.LoadDefault(DefaultTexture.IconCamera);
         if (icon.IsValid()) Debug.DrawIcon(icon, Transform.Position, 0.5f, Color.White);
@@ -377,6 +378,8 @@ public class Camera : Component
     public override void DrawGizmosSelected()
     {
         if (GameObject.HideFlags.HasFlag(HideFlags.NoGizmos)) return;
+        if (this.EnabledInHierarchy == false) return;
+
 
         // The aspect of the camera's last render, 16:9 before it has rendered.
         float aspect = _aspect > 0 ? _aspect : 16f / 9f;
