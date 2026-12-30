@@ -78,9 +78,21 @@ public class EditorCameraTests : EditorTestHarness
         Assert.Equal(600f, camera.FarClip);
         Assert.True(camera.Camera.FarClipPlane > 4000f);
         camera.ToggleProjection();
-        camera.Frame(Float3.Zero, 2f);
         camera.ToggleProjection();
         Assert.True(camera.Camera.FarClipPlane > 4000f);
+        camera.Set2D(true);
+        camera.Frame(Float3.Zero, 2f);
+        camera.Set2D(false);
+        Assert.True(camera.Camera.FarClipPlane > 4000f);
+        camera.ToggleProjection();
+        camera.Frame(Float3.Zero, 2f);
+        camera.ToggleProjection();
+        Assert.Equal((600f, 600f), (camera.FarClip, camera.Camera.FarClipPlane));
+        camera.ToggleProjection();
+        camera.Frame(Float3.Zero, 2000f);
+        camera.ToggleProjection();
+        Assert.Equal(600f, camera.FarClip);
+        Assert.True(camera.Camera.FarClipPlane > 5800f);
         camera.Frame(Float3.Zero, 2f);
         Assert.Equal((600f, 600f), (camera.FarClip, camera.Camera.FarClipPlane));
 

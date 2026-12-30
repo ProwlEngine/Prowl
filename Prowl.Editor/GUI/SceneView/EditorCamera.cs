@@ -815,6 +815,11 @@ public class EditorCamera
             ClearMovementSmoothing();
             if (Is2D) target = new Float3(target.X, target.Y, 0f);
             _camera.OrthographicSize = Math.Clamp(radius * 1.1f, MinOrthographicSize, MaxOrthographicSize);
+            if (!Is2D)
+            {
+                float halfFov = MathF.Tan(Maths.ToRadians(_camera.FieldOfView) * 0.5f);
+                FramedFarClip = MathF.Max(0.1f, _camera.OrthographicSize / MathF.Max(1e-4f, halfFov)) + radius;
+            }
             _position = target - GetForwardFromAngles() * _orbitDistance;
             UpdateTransform();
             SyncOrthographicDepth();
