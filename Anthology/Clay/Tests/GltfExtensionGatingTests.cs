@@ -103,6 +103,7 @@ public sealed class GltfExtensionGatingTests
     // Quantized attributes need no special handling: the accessor reader already decodes every
     // integer component type the extension permits.
     [InlineData("KHR_mesh_quantization")]
+    [InlineData("KHR_meshopt_compression")]
     [InlineData("EXT_meshopt_compression")]
     public void ImplementedRequiredExtension_LoadsFine(string extension)
     {

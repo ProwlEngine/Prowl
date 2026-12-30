@@ -173,6 +173,7 @@ internal static class GltfImporter
         // integer component type the extension permits, normalized or not.
         "KHR_lights_punctual" or
         "KHR_mesh_quantization" or
+        "KHR_meshopt_compression" or
         "EXT_meshopt_compression" => true,
         _ => false,
     };

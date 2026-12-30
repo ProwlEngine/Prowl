@@ -88,7 +88,11 @@ internal sealed class GltfBuffer
 
 internal sealed class GltfBufferExtensions
 {
-    [JsonPropertyName("EXT_meshopt_compression")] public GltfMeshoptBuffer? Meshopt { get; set; }
+    [JsonPropertyName("KHR_meshopt_compression")] public GltfMeshoptBuffer? KhrMeshopt { get; set; }
+    [JsonPropertyName("EXT_meshopt_compression")] public GltfMeshoptBuffer? ExtMeshopt { get; set; }
+
+    /// <summary>Whichever of the two meshopt extensions is used. They have the same properties.</summary>
+    [JsonIgnore] public GltfMeshoptBuffer? Meshopt => KhrMeshopt ?? ExtMeshopt;
 }
 
 internal sealed class GltfMeshoptBuffer
@@ -110,12 +114,17 @@ internal sealed class GltfBufferView
 
 internal sealed class GltfBufferViewExtensions
 {
-    [JsonPropertyName("EXT_meshopt_compression")] public GltfMeshoptCompression? Meshopt { get; set; }
+    [JsonPropertyName("KHR_meshopt_compression")] public GltfMeshoptCompression? KhrMeshopt { get; set; }
+    [JsonPropertyName("EXT_meshopt_compression")] public GltfMeshoptCompression? ExtMeshopt { get; set; }
+
+    /// <summary>Whichever of the two meshopt extensions is used. They have the same properties.</summary>
+    [JsonIgnore] public GltfMeshoptCompression? Meshopt => KhrMeshopt ?? ExtMeshopt;
 }
 
 /// <summary>
 /// Where a buffer view's compressed data is, and how to decompress it, mapping
-/// <see href="https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Vendor/EXT_meshopt_compression/README.md">EXT_meshopt_compression</see>.
+/// <see href="https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_meshopt_compression/README.md">KHR_meshopt_compression</see>
+/// and <see href="https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Vendor/EXT_meshopt_compression/README.md">EXT_meshopt_compression</see>.
 /// </summary>
 internal sealed class GltfMeshoptCompression
 {

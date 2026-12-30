@@ -21,7 +21,7 @@ Pure C#, no native dependencies, AOT-friendly. Math via [Prowl.Vector](https://g
   - Unknown extensions pass through to `Material.RawExtensions`
 
 - **glTF Geometry Extensions**
-  - `KHR_mesh_quantization`, `EXT_meshopt_compression`
+  - `KHR_mesh_quantization`, `KHR_meshopt_compression`, `EXT_meshopt_compression`
 
 - **FBX Coverage**
   - Binary + ASCII readers, multi-UV channels, per-polygon material partitioning,

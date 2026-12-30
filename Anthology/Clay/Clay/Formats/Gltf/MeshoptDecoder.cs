@@ -4,13 +4,17 @@
 // Licensed under the MIT License. See THIRD-PARTY-NOTICES.md in the project root.
 // Modified for Prowl: translated to C#, with checks for invalid data.
 
+using System.Buffers.Binary;
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace Prowl.Clay.Formats.Gltf;
 
 /// <summary>
 /// Decompresses the data of buffer views that use
-/// <see href="https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Vendor/EXT_meshopt_compression/README.md">EXT_meshopt_compression</see>.
+/// <see href="https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_meshopt_compression/README.md">KHR_meshopt_compression</see>
+/// or <see href="https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Vendor/EXT_meshopt_compression/README.md">EXT_meshopt_compression</see>,
+/// which allows a subset of the same data.
 /// </summary>
 internal static class MeshoptDecoder
 {
@@ -41,7 +45,7 @@ internal static class MeshoptDecoder
                 bool validStride = filter switch
                 {
                     "NONE" or "EXPONENTIAL" => stride is > 0 and <= 256 && stride % 4 == 0,
-                    "OCTAHEDRAL" => stride is 4 or 8,
+                    "OCTAHEDRAL" or "COLOR" => stride is 4 or 8,
                     "QUATERNION" => stride == 8,
                     _ => throw Invalid($"unknown filter '{filter}'"),
                 };
@@ -54,6 +58,8 @@ internal static class MeshoptDecoder
                     case "OCTAHEDRAL": FilterOctahedral16(MemoryMarshal.Cast<byte, short>(data.AsSpan())); break;
                     case "QUATERNION": FilterQuaternion(MemoryMarshal.Cast<byte, short>(data.AsSpan())); break;
                     case "EXPONENTIAL": FilterExponential(data); break;
+                    case "COLOR" when stride == 4: FilterColor8(data); break;
+                    case "COLOR": FilterColor16(MemoryMarshal.Cast<byte, ushort>(data.AsSpan())); break;
                 }
                 return data;
 
@@ -72,41 +78,44 @@ internal static class MeshoptDecoder
     /// <summary>Decompresses <c>ATTRIBUTES</c> data, without applying a filter.</summary>
     private static byte[] DecodeAttributes(ReadOnlySpan<byte> source, int count, int stride)
     {
-        // The stream ends with the element that the first one is relative to, padded at the front to at least 32 bytes.
-        int tailSize = Math.Max(stride, 32);
-        CheckHeader(source, 0xa0, 1 + tailSize);
+        // The stream ends with the element that the first one is relative to, and in version 1 a mode for each channel,
+        // which is 4 bytes of the element. They're padded at the front to a minimum size.
+        bool isVersion1 = source is [0xa1, ..];
+        int channels = stride / 4;
+        int tailSize = isVersion1 ? stride + channels : stride;
+        int paddedTailSize = Math.Max(tailSize, isVersion1 ? 24 : 32);
+        CheckHeader(source, isVersion1 ? (byte)0xa1 : (byte)0xa0, 1 + paddedTailSize);
+        ReadOnlySpan<byte> tail = source[^tailSize..];
+        ReadOnlySpan<byte> channelModes = tail[stride..];
         Span<byte> previous = stackalloc byte[stride];
-        source[^stride..].CopyTo(previous);
-        var reader = new Reader(source[1..^tailSize]);
+        tail[..stride].CopyTo(previous);
+        var reader = new Reader(source[1..^paddedTailSize]);
 
-        // Every 64 elements take at least a byte for each byte of the stride, so a bad count can't allocate much.
-        if ((long)count * stride > reader.Remaining * 64L) throw Invalid("it is too short");
+        // Every 64 elements take at least a byte for each byte of the stride, or in version 1 every 256 elements take one
+        // for each channel, so a bad count can't allocate much.
+        if ((long)count * stride > reader.Remaining * (isVersion1 ? 1024L : 64L)) throw Invalid("it is too short");
         byte[] result = new byte[count * stride];
 
         int blockSize = Math.Min(8192 / stride & ~(GroupSize - 1), MaxBlockElements);
-        Span<byte> deltas = stackalloc byte[MaxBlockElements];
+        Span<byte> deltas = stackalloc byte[4 * MaxBlockElements];
 
         for (int start = 0; start < count; start += blockSize)
         {
             int elements = Math.Min(count - start, blockSize);
-            int groups = (elements + GroupSize - 1) / GroupSize;
+            ReadOnlySpan<byte> controls = isVersion1 ? reader.Take(channels) : default;
 
-            // Each byte of the element is stored separately, as the differences between consecutive elements.
-            for (int k = 0; k < stride; k++)
+            for (int channel = 0; channel < channels; channel++)
             {
-                ReadOnlySpan<byte> header = reader.Take((groups + 3) / 4);
-                for (int g = 0; g < groups; g++)
-                    ReadGroup(ref reader, header[g / 4] >> (g % 4 * 2) & 3, deltas.Slice(g * GroupSize, GroupSize));
-
-                byte value = previous[k];
-                int at = start * stride + k;
-                foreach (byte delta in deltas[..elements])
+                // Each byte of the element is stored separately, as the differences between consecutive elements.
+                for (int k = 0; k < 4; k++)
                 {
-                    value += (byte)(delta >> 1 ^ -(delta & 1));
-                    result[at] = value;
-                    at += stride;
+                    int? control = isVersion1 ? controls[channel] >> (k * 2) & 3 : null;
+                    ReadDeltas(ref reader, control, elements, deltas.Slice(k * MaxBlockElements, MaxBlockElements));
                 }
-                previous[k] = value;
+
+                int offset = channel * 4;
+                ApplyDeltas(isVersion1 ? channelModes[channel] : (byte)0, deltas, previous.Slice(offset, 4),
+                    result.AsSpan(start * stride + offset), elements, stride);
             }
         }
 
@@ -114,29 +123,119 @@ internal static class MeshoptDecoder
         return result;
     }
 
-    /// <summary>Reads the differences for one byte of 16 consecutive elements.</summary>
-    private static void ReadGroup(ref Reader reader, int mode, scoped Span<byte> deltas)
+    /// <summary>Reads the differences for one byte of a block's elements.</summary>
+    /// <param name="reader">The data to read from.</param>
+    /// <param name="control">How the differences are stored, or null in version 0, which has only one way.</param>
+    /// <param name="elements">The number of elements in the block.</param>
+    /// <param name="deltas">Receives the differences.</param>
+    private static void ReadDeltas(ref Reader reader, int? control, int elements, scoped Span<byte> deltas)
     {
-        if (mode == 0)
+        if (control == 2)
         {
             deltas.Clear();
             return;
         }
-        if (mode == 3)
+        if (control == 3)
+        {
+            reader.Take(elements).CopyTo(deltas);
+            return;
+        }
+
+        // The number of bits each difference takes, for each of the 4 modes a group can have
+        ReadOnlySpan<byte> groupBits = control switch
+        {
+            0 => [0, 1, 2, 4],
+            1 => [1, 2, 4, 8],
+            _ => [0, 2, 4, 8],
+        };
+        int groups = (elements + GroupSize - 1) / GroupSize;
+        ReadOnlySpan<byte> header = reader.Take((groups + 3) / 4);
+        for (int g = 0; g < groups; g++)
+            ReadGroup(ref reader, groupBits[header[g / 4] >> (g % 4 * 2) & 3], deltas.Slice(g * GroupSize, GroupSize));
+    }
+
+    /// <summary>Reads the differences for one byte of 16 consecutive elements, which take 0, 1, 2, 4 or 8 bits each.</summary>
+    private static void ReadGroup(ref Reader reader, int bits, scoped Span<byte> deltas)
+    {
+        if (bits == 0)
+        {
+            deltas.Clear();
+            return;
+        }
+        if (bits == 8)
         {
             reader.Take(GroupSize).CopyTo(deltas);
             return;
         }
 
-        // 2 or 4 bits each, starting from the high bits. All ones means the delta didn't fit, and is a byte after the group.
-        int bits = mode * 2;
+        // Stored starting from the high bits, except for single bits, which start from the low one. All ones means the
+        // delta didn't fit, and is a byte after the group.
         int perByte = 8 / bits;
         int sentinel = (1 << bits) - 1;
         ReadOnlySpan<byte> packed = reader.Take(GroupSize / perByte);
         for (int i = 0; i < GroupSize; i++)
         {
-            int delta = packed[i / perByte] >> (8 - bits - i % perByte * bits) & sentinel;
+            int shift = bits == 1 ? i % 8 : 8 - bits - i % perByte * bits;
+            int delta = packed[i / perByte] >> shift & sentinel;
             deltas[i] = delta == sentinel ? reader.Byte() : (byte)delta;
+        }
+    }
+
+    /// <summary>Turns the differences for one channel of a block into values.</summary>
+    /// <param name="mode">The channel's mode, which says what kind of differences they are.</param>
+    /// <param name="deltas">The differences for each of the channel's 4 bytes, <see cref="MaxBlockElements"/> apart.</param>
+    /// <param name="previous">The channel's value in the element before the block. Receives its value in the last one.</param>
+    /// <param name="result">Receives the values, starting at the channel's place in the block's first element.</param>
+    /// <param name="elements">The number of elements in the block.</param>
+    /// <param name="stride">The size of an element, in bytes.</param>
+    private static void ApplyDeltas(byte mode, ReadOnlySpan<byte> deltas, Span<byte> previous, Span<byte> result, int elements, int stride)
+    {
+        ReadOnlySpan<byte> deltas0 = deltas[..elements];
+        ReadOnlySpan<byte> deltas1 = deltas.Slice(MaxBlockElements, elements);
+        ReadOnlySpan<byte> deltas2 = deltas.Slice(2 * MaxBlockElements, elements);
+        ReadOnlySpan<byte> deltas3 = deltas.Slice(3 * MaxBlockElements, elements);
+
+        switch (mode)
+        {
+            case 0: // 4 separate bytes
+                (byte a, byte b, byte c, byte d) = (previous[0], previous[1], previous[2], previous[3]);
+                for (int i = 0, at = 0; i < elements; i++, at += stride)
+                {
+                    result[at] = a += (byte)UnZigZag(deltas0[i]);
+                    result[at + 1] = b += (byte)UnZigZag(deltas1[i]);
+                    result[at + 2] = c += (byte)UnZigZag(deltas2[i]);
+                    result[at + 3] = d += (byte)UnZigZag(deltas3[i]);
+                }
+                (previous[0], previous[1], previous[2], previous[3]) = (a, b, c, d);
+                break;
+
+            case 1: // 2 separate 16 bit integers
+                ushort low = BinaryPrimitives.ReadUInt16LittleEndian(previous);
+                ushort high = BinaryPrimitives.ReadUInt16LittleEndian(previous[2..]);
+                for (int i = 0, at = 0; i < elements; i++, at += stride)
+                {
+                    low += (ushort)UnZigZag((uint)(deltas0[i] | deltas1[i] << 8));
+                    high += (ushort)UnZigZag((uint)(deltas2[i] | deltas3[i] << 8));
+                    BinaryPrimitives.WriteUInt16LittleEndian(result[at..], low);
+                    BinaryPrimitives.WriteUInt16LittleEndian(result[(at + 2)..], high);
+                }
+                BinaryPrimitives.WriteUInt16LittleEndian(previous, low);
+                BinaryPrimitives.WriteUInt16LittleEndian(previous[2..], high);
+                break;
+
+            case var _ when (mode & 15) == 2: // The bits that differ in a 32 bit integer, rotated by the high 4 bits of the mode
+                uint value = BinaryPrimitives.ReadUInt32LittleEndian(previous);
+                for (int i = 0, at = 0; i < elements; i++, at += stride)
+                {
+                    uint delta = (uint)(deltas0[i] | deltas1[i] << 8 | deltas2[i] << 16 | deltas3[i] << 24);
+                    value ^= BitOperations.RotateRight(delta, mode >> 4);
+                    BinaryPrimitives.WriteUInt32LittleEndian(result[at..], value);
+                }
+                BinaryPrimitives.WriteUInt32LittleEndian(previous, value);
+                break;
+
+            default:
+                throw Invalid($"unknown channel mode {mode}");
         }
     }
 
@@ -301,6 +400,43 @@ internal static class MeshoptDecoder
         }
     }
 
+    /// <summary>Applies the <c>COLOR</c> filter to 8 bit components, in place.</summary>
+    private static void FilterColor8(Span<byte> data)
+    {
+        for (int i = 0; i < data.Length; i += 4)
+        {
+            (int r, int g, int b, int a) = DecodeColor(data[i], (sbyte)data[i + 1], (sbyte)data[i + 2], data[i + 3], byte.MaxValue);
+            (data[i], data[i + 1], data[i + 2], data[i + 3]) = ((byte)r, (byte)g, (byte)b, (byte)a);
+        }
+    }
+
+    /// <summary>Applies the <c>COLOR</c> filter to 16 bit components, in place.</summary>
+    private static void FilterColor16(Span<ushort> data)
+    {
+        for (int i = 0; i < data.Length; i += 4)
+        {
+            (int r, int g, int b, int a) = DecodeColor(data[i], (short)data[i + 1], (short)data[i + 2], data[i + 3], ushort.MaxValue);
+            (data[i], data[i + 1], data[i + 2], data[i + 3]) = ((ushort)r, (ushort)g, (ushort)b, (ushort)a);
+        }
+    }
+
+    /// <summary>Converts a color from YCoCg to RGB.</summary>
+    /// <param name="y">The brightness.</param>
+    /// <param name="co">How orange the color is.</param>
+    /// <param name="cg">How green the color is.</param>
+    /// <param name="alpha">The alpha, below a bit that says how many bits the components have.</param>
+    /// <param name="max">The value that stands for 1 in the result.</param>
+    private static (int R, int G, int B, int A) DecodeColor(int y, int co, int cg, int alpha, float max)
+    {
+        // Alpha has one bit less than the others, so its lowest bit is repeated.
+        int one = (2 << BitOperations.Log2((uint)alpha)) - 1;
+        int a = alpha & one >> 1;
+        a = a << 1 | a & 1;
+
+        float scale = max / one;
+        return (Round((y + co - cg) * scale), Round((y + cg) * scale), Round((y - co - cg) * scale), Round(a * scale));
+    }
+
     /// <summary>Rounds to the nearest integer, with halves going away from zero.</summary>
     private static int Round(float value) => (int)MathF.Round(value, MidpointRounding.AwayFromZero);
 
@@ -325,7 +461,7 @@ internal static class MeshoptDecoder
     }
 
     /// <summary>Creates the exception for invalid data.</summary>
-    private static ImportException Invalid(string reason) => new($"Invalid EXT_meshopt_compression data: {reason}.");
+    private static ImportException Invalid(string reason) => new($"Invalid meshopt compressed data: {reason}.");
 
     /// <summary>Reads through compressed data, throwing if it runs out.</summary>
     private ref struct Reader(ReadOnlySpan<byte> data)
