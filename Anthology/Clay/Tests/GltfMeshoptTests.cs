@@ -163,14 +163,15 @@ public sealed class GltfMeshoptTests
         Assert.Contains(problem, ex.Message, StringComparison.Ordinal); // Rather than the data, which is also invalid
     }
 
-    /// <summary>An index of more than 32 bits is rejected, instead of losing its highest bits.</summary>
+    /// <summary>An index can take up to 5 bytes, and the format ignores the bits that don't fit in 32.</summary>
     [Fact]
-    public void Decode_RejectsIndexThatDoesNotFit()
+    public void Decode_IgnoresIndexBitsAbove32()
     {
-        byte[] valid = Convert.FromHexString("d100040400000000"), tooLarge = Convert.FromHexString("d18080808010040400000000");
+        byte[] extraBits = Convert.FromHexString("d18080808010040400000000"), tooLong = Convert.FromHexString("d1808080808000040400000000");
 
-        Assert.Equal(new byte[] { 0, 0, 1, 0, 2, 0 }, MeshoptDecoder.Decode(valid, 3, 2, "INDICES", "NONE"));
-        Assert.Throws<ImportException>(() => MeshoptDecoder.Decode(tooLarge, 3, 2, "INDICES", "NONE"));
+        Assert.Equal(new byte[] { 0, 0, 1, 0, 2, 0 }, MeshoptDecoder.Decode(extraBits, 3, 2, "INDICES", "NONE"));
+        var ex = Assert.Throws<ImportException>(() => MeshoptDecoder.Decode(tooLong, 3, 2, "INDICES", "NONE"));
+        Assert.Contains("too long", ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Differences carry on from one block of elements to the next.</summary>
