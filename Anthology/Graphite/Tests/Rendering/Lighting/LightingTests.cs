@@ -1544,6 +1544,27 @@ public sealed partial class LightingTests : IDisposable
     }
 
     [Fact]
+    public void Fog_ThinsWhatIsBehindItByItsModeAndDensity()
+    {
+        AddQuad(Surface(new Float3(1, 1, 1)));
+        AssertFog(FogMode.Linear, distance => (20 - distance) / 15);
+        AssertFog(FogMode.Exponential, distance => MathF.Exp(-0.05f * distance));
+        AssertFog(FogMode.ExponentialSquared, distance => MathF.Exp(-0.05f * distance * 0.05f * distance));
+
+        void AssertFog(FogMode mode, Func<float, float> visibility)
+        {
+            FogDesc fog = new() { Mode = mode, Color = new Float4(0, 0, 0, 1), Density = 0.05f, Start = 5, End = 20, UseSky = false };
+            _world.Environment = new EnvironmentDesc { CaptureEV100 = UnitEV100, Ambient = AmbientMode.Uniform, AmbientColor = new Float4(1, 1, 1, 1), Fog = fog };
+            Float4[] pixels = Frame();
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                float want = visibility(PixelPosition(i % Size, i / Size).Length());
+                Assert.True(MathF.Abs(want - pixels[i].X) < 0.02f, $"{mode} pixel {i}: expected {want}, got {pixels[i].X}");
+            }
+        }
+    }
+
+    [Fact]
     public void AProbeAddedWhereOneWasRemoved_CapturesItself()
     {
         Room(new Double3(0, 0, 10), 20, _ => new Float3(0.8f, 0.5f, 0.2f));
