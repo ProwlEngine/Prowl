@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 
+using Prowl.Editor.Packages;
 using Prowl.Editor.Projects;
 using Prowl.Runtime;
 
@@ -129,7 +130,7 @@ internal sealed class MigrationBackup
     public void Undo()
     {
         // Checked before changing anything, as the project may have come from someone else
-        if (_written.Keys.FirstOrDefault(file => !Project.IsInside(Path.Combine(_project.RootPath, file), _project.RootPath)) is { } outside)
+        if (_written.Keys.FirstOrDefault(file => !Project.IsInside(Path.Combine(_project.RootPath, file), _project.RootPath, PackageFiles.PathComparison)) is { } outside)
             throw new InvalidOperationException($"The last migration of '{_project.Name}' can not be undone, as {Folder} lists a file outside the project: {outside}. Move that folder out of the project to open it without undoing the migration.");
 
         string editedFolder = Folder + "_edited";
