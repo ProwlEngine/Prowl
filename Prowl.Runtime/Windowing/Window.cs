@@ -223,6 +223,20 @@ public static partial class Window
         }
     }
 
+    /// <summary>The smallest size the user can give the window in screen coordinates, zero for no limit.</summary>
+    public static unsafe Int2 MinimumSize
+    {
+        get => s_minimumSize;
+        set
+        {
+            s_minimumSize = new Int2(Math.Max(value.X, 0), Math.Max(value.Y, 0));
+            if (IsCreated)
+                Sdl.SetWindowMinimumSize(SdlHandle, Math.Max(s_minimumSize.X, 1), Math.Max(s_minimumSize.Y, 1));
+        }
+    }
+
+    private static Int2 s_minimumSize;
+
     // The resolution chosen for exclusive fullscreen by setting Size before showing or while fullscreen, or null for the desktop's.
     private static Int2? s_fullscreenSize;
     // The windowed size and maximized state when the window last left windowed mode.
@@ -803,6 +817,8 @@ public static partial class Window
     private static void OnLoad()
     {
         IsCreated = true;
+        if (s_minimumSize != default)
+            MinimumSize = s_minimumSize;
 
         // Matches the editor's dark UI. Games keep the title bar Windows gives them.
         if (Application.IsEditor && OperatingSystem.IsWindows() && InternalWindow.Native?.Win32 is { Hwnd: not 0 } win32)
