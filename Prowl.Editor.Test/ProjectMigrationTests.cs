@@ -406,6 +406,13 @@ public class ProjectMigrationTests : IDisposable
     }
 
     [Fact]
+    public void NewProjectOpenedWithATrailingSlash_IsNamedAfterItsFolder()
+    {
+        File.Delete(Path.Combine(_root, "Old.prowl"));
+        Assert.Equal(Path.GetFileName(_root), Project.Open(_root + Path.DirectorySeparatorChar).Name);
+    }
+
+    [Fact]
     public void Backup_HoldsOnlyTheFilesThatChange()
     {
         WriteAsset("Main.scene", Scene(OldComponent("MeshRenderer", Guid.NewGuid(), ("ShadowCasting", new EchoObject(0L)))), "SceneImporter");
@@ -612,11 +619,12 @@ public class ProjectMigrationTests : IDisposable
     [Fact]
     public void EditorArguments_ChooseTheBackup()
     {
-        Assert.Null(Program.Migrate);
         Program.ReadArguments(["--migrate"]);
         Assert.Equal(MigrationBackupMethod.Minimal, Program.Migrate);
         Program.ReadArguments(["--migrate", "--no-backup"]);
         Assert.Equal(MigrationBackupMethod.None, Program.Migrate);
+        Program.ReadArguments([]);
+        Assert.Null(Program.Migrate);
     }
 
     [Fact]
@@ -637,10 +645,11 @@ public class ProjectMigrationTests : IDisposable
     {
         (string first, _) = WriteLightScenes();
         Dictionary<string, byte[]> before = CutShortMigration(first);
-        File.SetAttributes(first, FileAttributes.ReadOnly);
+        File.Delete(first);
+        Directory.CreateDirectory(first); // In the way on every platform, unlike a read-only file
 
         var error = Assert.Throws<InvalidOperationException>(() => Project.Open(_root));
-        File.SetAttributes(first, FileAttributes.Normal);
+        Directory.Delete(first);
         Assert.Contains("A.scene", error.Message);
 
         Project.Open(_root);

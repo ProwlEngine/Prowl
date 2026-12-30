@@ -291,7 +291,7 @@ public class Project
             throw new DirectoryNotFoundException($"Project path not found: {path}");
         }
 
-        rootPath = Path.GetFullPath(rootPath);
+        rootPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath)); // The folder names a new project
 
         // Validate the project has an Assets/ folder
         string assetsDir = Path.Combine(rootPath, "Assets");

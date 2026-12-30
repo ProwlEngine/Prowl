@@ -119,6 +119,7 @@ public static class Program
 
     internal static void ReadArguments(string[] args)
     {
+        s_migrate = s_noBackup = false;
         Queue<string> argQueue = new(args);
 
         while (argQueue.TryDequeue(out string result))
