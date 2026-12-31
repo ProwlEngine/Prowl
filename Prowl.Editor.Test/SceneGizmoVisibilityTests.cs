@@ -17,7 +17,7 @@ public sealed class SceneGizmoProbe : Component
     public int Draws;
     public int SelectedDraws;
     public float SelectedOpacity;
-    public Float3 SelectedLineStart;
+    public Float3? SelectedLineStart;
 
     public override void DrawGizmos() => Draws++;
 
@@ -27,7 +27,7 @@ public sealed class SceneGizmoProbe : Component
         GizmoBatch batch = Scene.Active.Gizmos.Batch;
         SelectedOpacity = batch.Opacity;
         Debug.DrawLine(Float3.Zero, Float3.UnitX, Color.White);
-        batch.TryGetLine(batch.PrimitiveCount - 1, out SelectedLineStart, out _);
+        SelectedLineStart = batch.TryGetLine(batch.PrimitiveCount - 1, out Float3 start, out _) ? start : null;
     }
 }
 
