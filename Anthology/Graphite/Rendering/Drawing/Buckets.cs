@@ -9,8 +9,8 @@ using Prowl.Vector;
 namespace Prowl.Graphite.Rendering;
 
 /// <summary>
-/// Four wide trees over a world's renderables for culling: one over the static ones, built with the binned search when
-/// they change, and one over the rest, built in Morton order on frames something in it moved. A static renderable that
+/// Four wide trees over a world's renderables for culling: one over the static ones, built with the binned search, and one
+/// over the rest, built in Morton order. Each is built by the first cull after something in it changed. A static renderable that
 /// moves is culled as moving from then on. A node wholly inside the frustum gives everything under it without testing.
 /// </summary>
 internal sealed class RenderableTree(RenderWorld.RenderSide world, Func<int, bool>? include = null)
@@ -83,10 +83,6 @@ internal sealed class RenderableTree(RenderWorld.RenderSide world, Func<int, boo
             if (_in[index] == Moving)
                 _moving.Dirty = true;
         }
-        if (_static.Dirty)
-            _static.Build(world);
-        if (_moving.Dirty)
-            _moving.Build(world);
     }
 
     private void Place(int index)
@@ -124,6 +120,8 @@ internal sealed class RenderableTree(RenderWorld.RenderSide world, Func<int, boo
 
     private void Cull(Tree tree, in CullFrustum frustum, List<int> into)
     {
+        if (tree.Dirty)
+            tree.Build(world);
         if (tree.Builder.NodeCount == 0)
             return;
         ReadOnlySpan<LightTreeNode> nodes = tree.Builder.Nodes;
@@ -928,7 +926,7 @@ internal sealed class BucketSet
 
     internal readonly record struct BucketId(int Pass, ushort Program, int Queue, int Page, PrimitiveTopology Topology, bool Mirrored, uint Chunk, Material? Own);
 
-    private readonly record struct Membership(Bucket Bucket, int Pass, byte Level);
+    private readonly record struct Membership(Bucket Bucket, int Pass, byte Level, bool Fades);
 
     // A run of an object's memberships of one pass and level, so a build reads only those it draws
     private readonly record struct MemberRange(int Pass, byte Level, int Start, int Count);
@@ -985,14 +983,16 @@ internal sealed class BucketSet
         /// <summary>The memberships in it, a renderable having one for each of its levels that draws through it.</summary>
         public int Count;
 
-        /// <summary>Its place in its pass's order, and the objects a sparse build found in it.</summary>
-        public int OrderIndex;
+        /// <summary>How many of them are of renderables with several levels, the only ones that cross fade.</summary>
+        public int Fadeable;
+
+        /// <summary>The objects a sparse build found in it.</summary>
         public int BuildStamp;
-        public int[] Found = new int[4];
+        public int[] Found = [];
         public int FoundCount;
 
         /// <summary>The instance words of the cross fading objects a build found, and the program they draw with, -1 when they cannot fade.</summary>
-        public uint[] Fading = new uint[4];
+        public uint[] Fading = [];
         public int FadingCount;
         public int FadeProgram = -1;
         public bool FadeResolved;
@@ -1007,11 +1007,24 @@ internal sealed class BucketSet
         public uint Chunk => Id.Chunk;
     }
 
+    /// <summary>What a pass needs of a bucket to order and draw it, kept side by side as a pass may have a great many.</summary>
+    private struct OrderedBucket(Bucket bucket)
+    {
+        public readonly Bucket Bucket = bucket;
+        public ulong Key = bucket.Key;
+        public readonly uint Chunk = bucket.Chunk, FirstIndex = bucket.FirstIndex, IndexCount = bucket.IndexCount, SubMesh = bucket.SubMesh;
+        public readonly int GpuId = bucket.GpuId, Page = bucket.Page;
+        public int Count = bucket.Count, Fadeable = bucket.Fadeable;
+        public readonly ushort Program = bucket.Program;
+        public readonly PrimitiveTopology Topology = bucket.Topology;
+        public readonly bool Mirrored = bucket.Mirrored, HasOwn = bucket.Own != null;
+    }
+
     /// <summary>A pass's buckets by key, and what changed since they were last put in order.</summary>
     private sealed class PassOrder
     {
-        public List<Bucket> Sorted = [];
-        public List<Bucket> Merged = [];
+        public List<OrderedBucket> Sorted = [];
+        public List<OrderedBucket> Merged = [];
         public readonly List<Bucket> Added = [];
         public bool Dirty;
         public bool KeysChanged;
@@ -1084,6 +1097,9 @@ internal sealed class BucketSet
     private GpuCullView? _gpuView;
     private ShadowReceivers? _receivers;
     private int _gpuIds;
+
+    // Each bucket's place in its pass's order by GPU id, -1 until it is put in order
+    private int[] _placeOf = [];
     private readonly Stack<int> _freeGpuIds = new();
     private Shape?[] _shapeOf = [];
     private readonly Dictionary<uint[], Shape> _shapes = [with(new WordsComparer())];
@@ -1152,10 +1168,14 @@ internal sealed class BucketSet
         return pass;
     }
 
+    /// <summary>A copy of a pass's buckets in the order they draw.</summary>
     public IReadOnlyList<Bucket> Ordered(int pass)
     {
         Order(pass);
-        return _orders[pass].Sorted;
+        List<Bucket> ordered = [];
+        foreach (ref readonly OrderedBucket bucket in CollectionsMarshal.AsSpan(_orders[pass].Sorted))
+            ordered.Add(bucket.Bucket);
+        return ordered;
     }
 
     /// <summary>
@@ -1237,7 +1257,7 @@ internal sealed class BucketSet
                     Find(members[m].Bucket, index, fading, outgoing);
             }
         }
-        _touched.Sort((a, c) => a.OrderIndex.CompareTo(c.OrderIndex));
+        _touched.Sort((a, c) => PlaceOf(a).CompareTo(PlaceOf(c)));
 
         for (int b = 0; b < _touched.Count; b++)
         {
@@ -1347,21 +1367,30 @@ internal sealed class BucketSet
         // program share a call. Interleaved, a fade command between every two would split every call in two. A command's
         // instances start where the ones before it end, each given room for all its bucket's renderables, so the GPU
         // needs no pass to count them first.
-        int words = 0;
-        foreach (Bucket bucket in _orders[pass].Sorted)
+        int words = 0, program = -1;
+        bool left = false;
+        foreach (ref readonly OrderedBucket bucket in CollectionsMarshal.AsSpan(_orders[pass].Sorted))
         {
-            if (LeftToGBuffer(pass, bucket.Program, lit))
+            if (bucket.Program != program)
+                (program, left) = (bucket.Program, LeftToGBuffer(pass, bucket.Program, lit));
+            if (left)
                 continue;
             segment.Map[bucket.GpuId] = (uint)list.CommandCount;
-            if (bucket.Own != null)
-                segment.OwnMaterials.Add((list.CommandCount, bucket.Own));
-            Emit(list, bucket, bucket.Program, words, 0);
+            if (bucket.HasOwn)
+                segment.OwnMaterials.Add((list.CommandCount, bucket.Bucket.Own!));
+            list.AddCommand(
+                new IndirectDrawIndexedArguments { IndexCount = bucket.IndexCount, FirstIndex = bucket.FirstIndex, FirstInstance = (uint)words },
+                bucket.HasOwn ? Record(bucket.Chunk, bucket.SubMesh, bucket.Bucket.Own) : new DrawRecord { Chunk = bucket.Chunk, SubMesh = bucket.SubMesh });
+            list.Merge(bucket.Program, bucket.Page, bucket.Topology, bucket.Mirrored);
             words += bucket.Count;
         }
         if (fades)
         {
-            foreach (Bucket bucket in _orders[pass].Sorted)
+            foreach (ref readonly OrderedBucket ordered in CollectionsMarshal.AsSpan(_orders[pass].Sorted))
             {
+                if (ordered.Fadeable == 0)
+                    continue;
+                Bucket bucket = ordered.Bucket;
                 if (FadeProgram(bucket) < 0 || LeftToGBuffer(pass, bucket.Program, lit))
                     continue;
                 segment.Map[bucket.GpuId] |= 1u << 31;
@@ -1369,7 +1398,7 @@ internal sealed class BucketSet
                 if (bucket.Own != null)
                     segment.OwnMaterials.Add((list.CommandCount, bucket.Own));
                 Emit(list, bucket, (ushort)bucket.FadeProgram, words, 0);
-                words += bucket.Count;
+                words += bucket.Fadeable;
             }
         }
         segment.Words = (uint)words;
@@ -1558,14 +1587,14 @@ internal sealed class BucketSet
         if (fading && FadeProgram(found) >= 0)
         {
             if (found.FadingCount == found.Fading.Length)
-                Array.Resize(ref found.Fading, found.Fading.Length * 2);
+                Array.Resize(ref found.Fading, Math.Max(4, found.Fading.Length * 2));
             found.Fading[found.FadingCount++] = (uint)index | (uint)_fade[index] << 24 | (outgoing ? 1u << 31 : 0);
             return;
         }
         if (outgoing)
             return;
         if (found.FoundCount == found.Found.Length)
-            Array.Resize(ref found.Found, found.Found.Length * 2);
+            Array.Resize(ref found.Found, Math.Max(4, found.Found.Length * 2));
         found.Found[found.FoundCount++] = index;
     }
 
@@ -1872,15 +1901,30 @@ internal sealed class BucketSet
                     GpuId = _freeGpuIds.Count > 0 ? _freeGpuIds.Pop() : _gpuIds++
                 };
                 _buckets[id] = bucket;
+                if (bucket.GpuId >= _placeOf.Length)
+                    Array.Resize(ref _placeOf, Math.Max(256, bucket.GpuId * 2));
+                _placeOf[bucket.GpuId] = -1;
                 _programs.Acquire(program);
                 UseQueue(bucket.Queue, 1);
                 bucket.Key = Key(bucket);
                 _orders[pass].Add(bucket);
             }
-            Members(index).Add(new Membership(bucket, pass, (byte)level));
-            bucket.Count++;
-            _version++;
+            bool fades = _world.LevelCount(index) > 1;
+            Members(index).Add(new Membership(bucket, pass, (byte)level, fades));
+            Resize(bucket, 1, fades);
         }
+    }
+
+    private void Resize(Bucket bucket, int delta, bool fades)
+    {
+        bucket.Count += delta;
+        bucket.Fadeable += fades ? delta : 0;
+        if (_placeOf[bucket.GpuId] is >= 0 and int place)
+        {
+            ref OrderedBucket ordered = ref CollectionsMarshal.AsSpan(_orders[bucket.Pass].Sorted)[place];
+            (ordered.Count, ordered.Fadeable) = (bucket.Count, bucket.Fadeable);
+        }
+        _version++;
     }
 
     private Material? OwnMaterial(int index, int level) => level == 0 ? null : _world.Lods[index]!.Levels[level - 1].Material;
@@ -1958,9 +2002,7 @@ internal sealed class BucketSet
         foreach (Membership membership in members)
         {
             Bucket bucket = membership.Bucket;
-            bucket.Count--;
-            _version++;
-
+            Resize(bucket, -1, membership.Fades);
             if (bucket.Count == 0)
             {
                 _buckets.Remove(bucket.Id);
@@ -2141,21 +2183,25 @@ internal sealed class BucketSet
             return;
 
         // Buckets whose keys hold stay in order, so only the new ones are sorted, then merged in as the emptied ones drop out
-        order.Added.Sort(s_compareBuckets);
+        order.Added.Sort(static (a, b) => Compare(a.Key, a.Chunk, b.Key, b.Chunk));
         if (order.KeysChanged)
-            order.Sorted.Sort(s_compareBuckets);
+        {
+            foreach (ref OrderedBucket bucket in CollectionsMarshal.AsSpan(order.Sorted))
+                bucket.Key = bucket.Bucket.Key;
+            order.Sorted.Sort(static (a, b) => Compare(a.Key, a.Chunk, b.Key, b.Chunk));
+        }
         order.Merged.Clear();
         int next = 0;
-        foreach (Bucket bucket in order.Sorted)
+        foreach (ref readonly OrderedBucket bucket in CollectionsMarshal.AsSpan(order.Sorted))
         {
             if (bucket.Count == 0)
                 continue;
-            for (; next < order.Added.Count && s_compareBuckets(order.Added[next], bucket) < 0; next++)
-                Place(order.Merged, order.Added[next]);
+            for (; next < order.Added.Count && Compare(order.Added[next].Key, order.Added[next].Chunk, bucket.Key, bucket.Chunk) < 0; next++)
+                Place(order.Merged, new OrderedBucket(order.Added[next]));
             Place(order.Merged, bucket);
         }
         for (; next < order.Added.Count; next++)
-            Place(order.Merged, order.Added[next]);
+            Place(order.Merged, new OrderedBucket(order.Added[next]));
 
         (order.Sorted, order.Merged) = (order.Merged, order.Sorted);
         order.Merged.Clear();
@@ -2163,13 +2209,16 @@ internal sealed class BucketSet
         order.Dirty = order.KeysChanged = false;
     }
 
-    private static readonly Comparison<Bucket> s_compareBuckets = static (a, b) => a.Key != b.Key ? a.Key.CompareTo(b.Key) : a.Chunk.CompareTo(b.Chunk);
+    /// <summary>Where a bucket stands in its pass's order, -1 until it is put in order.</summary>
+    internal int PlaceOf(Bucket bucket) => _placeOf[bucket.GpuId];
 
-    private static void Place(List<Bucket> ordered, Bucket bucket)
+    private static int Compare(ulong keyA, uint chunkA, ulong keyB, uint chunkB) => keyA != keyB ? keyA.CompareTo(keyB) : chunkA.CompareTo(chunkB);
+
+    private void Place(List<OrderedBucket> ordered, in OrderedBucket bucket)
     {
         if (bucket.Count == 0)
             return;
-        bucket.OrderIndex = ordered.Count;
+        _placeOf[bucket.GpuId] = ordered.Count;
         ordered.Add(bucket);
     }
 
