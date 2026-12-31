@@ -31,8 +31,7 @@ public class GameViewInputHandler : IInputHandler
     // On leaving play, so nothing carries over into the next session.
     internal static void ClearSuppressedKeys() => s_suppressedKeys.Clear();
 
-    // Called each frame from BeginGui, after the window samples input. Keeps the release edge hidden too,
-    // since the next Update reads the same cached state.
+    // Called each frame from BeginGui, after the window samples input. Keeps the release edge hidden too.
     internal void UpdateSuppressedKeys()
         => s_suppressedKeys.RemoveWhere(key => !_real.GetKey(key) && !_real.GetKeyUp(key));
 

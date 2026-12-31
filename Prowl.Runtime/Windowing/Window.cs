@@ -671,8 +671,9 @@ public static partial class Window
         float delta = (float)((now - s_lastFrameTicks) / (double)System.Diagnostics.Stopwatch.Frequency);
         s_lastFrameTicks = now;
 
+        // Before Update, so everything in the frame sees the input from the events just processed.
+        s_windowInputHandler?.Sample();
         Raise(Update, delta, nameof(Update));
-        s_windowInputHandler?.LateUpdate();
         Raise(Render, delta, nameof(Render));
         Raise(PostRender, delta, nameof(PostRender));
 

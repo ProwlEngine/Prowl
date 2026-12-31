@@ -27,8 +27,11 @@ public class DockSpace
     private DockPanel? _draggedPanel;
     private DockNode? _dragSourceNode;
     private FloatingWindow? _dragSourceWindow; // non-null if tab came from a floating window
-    private Float2 _dragPos;
-    private Float2 _prevDragPos;
+
+    // A floating window being moved, or resized when any edge is set, and how it was when the drag began.
+    private readonly record struct WindowDrag(FloatingWindow Window, Float2 Pointer, Float2 Position, Float2 Size,
+        bool Right = false, bool Bottom = false, bool Left = false, bool Top = false);
+    private WindowDrag? _windowDrag;
 
     // --- Dock zone hover ---
     private DockNode? _hoveredLeaf;
@@ -43,6 +46,8 @@ public class DockSpace
 
     // --- Splitter ---
     private DockNode? _splitterDragNode;
+    private float _splitterDragPointer;
+    private float _splitterDragRatio;
 
     // --- Layout cache ---
     private readonly Dictionary<DockNode, Rect> _leafRects = [];
@@ -168,8 +173,18 @@ public class DockSpace
             _dragSourceWindow = null;
         }
 
+        if (mouseUp)
+        {
+            _windowDrag = null;
+            _splitterDragNode = null;
+        }
+
         // Clean up any empty leaves from closed tabs
         CleanupTree();
+
+        // Applied before drawing, as drag events only arrive after it and would leave the window a frame behind.
+        if (_windowDrag is { } windowDrag)
+            ApplyWindowDrag(windowDrag, paper.PointerPos);
 
         // Clear per-frame state
         _leafRects.Clear();
@@ -197,24 +212,9 @@ public class DockSpace
                 afterFloatingWindow?.Invoke(paper, fw);
         }
 
-        // 3. While dragging: move source floating window, compute hover, draw indicators
+        // 3. While dragging a tab: compute hover, draw indicators
         if (_isDragging && _draggedPanel != null)
         {
-            Float2 newPos = paper.PointerPos;
-            Float2 delta = newPos - _prevDragPos;
-            _prevDragPos = newPos;
-            _dragPos = newPos;
-
-            // If the dragged tab's source is a floating window with only this one tab,
-            // move the whole window to follow the cursor
-            if (_dragSourceWindow != null &&
-                _dragSourceWindow.Node.IsLeaf &&
-                _dragSourceWindow.Node.Tabs != null &&
-                _dragSourceWindow.Node.Tabs.Count <= 1)
-            {
-                _dragSourceWindow.Position += delta;
-            }
-
             ComputeHoveredZone(paper, m);
             if (_hoveredZone == DockZone.Tab)
                 DrawTabInsertionCaret(paper, theme);
@@ -242,6 +242,9 @@ public class DockSpace
         }
 
         float sp = m.SplitterSize;
+        if (_splitterDragNode == node)
+            ApplySplitterDrag(node, paper.PointerPos, w - sp, h - sp);
+
         if (node.Direction == SplitDirection.Horizontal)
         {
             float aw = (w - sp) * node.SplitRatio;
@@ -282,15 +285,12 @@ public class DockSpace
 
         using (paper.Box($"spl_{node.GetHashCode()}")
             .PositionType(PositionType.SelfDirected).Position(x, y).Size(w, h)
-            .OnDragStart(node, (n, e) => _splitterDragNode = n)
-            .OnDragging(node, (n, e) =>
+            .OnDragStart(node, (n, e) =>
             {
-                if (_splitterDragNode != n) return;
-                float total = EstimateSplitSize(n, horiz);
-                if (total > 0)
-                    n.SplitRatio = Math.Clamp(n.SplitRatio + (horiz ? e.Delta.X : e.Delta.Y) / total, 0.1f, 0.9f);
+                _splitterDragNode = n;
+                _splitterDragPointer = horiz ? e.StartPosition.X : e.StartPosition.Y;
+                _splitterDragRatio = n.SplitRatio;
             })
-            .OnDragEnd(e => _splitterDragNode = null)
             .Cursor(horiz ? PaperCursor.ResizeHorizontal : PaperCursor.ResizeVertical)
             .Enter())
         {
@@ -339,19 +339,13 @@ public class DockSpace
         }
     }
 
-    private float EstimateSplitSize(DockNode n, bool horiz)
+    private void ApplySplitterDrag(DockNode node, Float2 pointer, float width, float height)
     {
-        Rect? a = FindLeafRect(n.ChildA);
-        Rect? b = FindLeafRect(n.ChildB);
-        if (a == null || b == null) return 600f;
-        return horiz ? b.Value.Max.X - a.Value.Min.X : b.Value.Max.Y - a.Value.Min.Y;
-    }
-
-    private Rect? FindLeafRect(DockNode? n)
-    {
-        if (n == null) return null;
-        if (n.IsLeaf && _leafRects.TryGetValue(n, out Rect r)) return r;
-        return FindLeafRect(n.ChildA) ?? FindLeafRect(n.ChildB);
+        bool horiz = node.Direction == SplitDirection.Horizontal;
+        float total = horiz ? width : height;
+        if (total <= 0) return;
+        float moved = (horiz ? pointer.X : pointer.Y) - _splitterDragPointer;
+        node.SplitRatio = Math.Clamp(_splitterDragRatio + moved / total, 0.1f, 0.9f);
     }
 
     // ================================================================
@@ -402,7 +396,7 @@ public class DockSpace
             // In a floating window, dragging the tab-bar background (behind the tabs) moves the whole
             // window — the tabs sit on top with StopEventPropagation, so a tab drag still detaches it.
             if (fw != null)
-                tabbar.OnDragging(fw, (cap, e) => cap.Position += e.Delta);
+                tabbar.OnDragging(fw, (window, e) => _windowDrag ??= new WindowDrag(window, e.StartPosition, window.Position, window.Size));
             else
                 tabbar.IsNotInteractable();
 
@@ -478,8 +472,6 @@ public class DockSpace
 
                         _draggedPanel = srcNode.Tabs![srcIdx];
                         _isDragging = true;
-                        _dragPos = e.StartPosition;
-                        _prevDragPos = e.StartPosition;
 
                         // Detach the tab immediately into a new floating window that follows the cursor —
                         // uniform whether it came from the root or another floating window. This makes
@@ -494,6 +486,7 @@ public class DockSpace
                         FocusedNode = newNode;
                         _dragSourceNode = newNode;
                         _dragSourceWindow = newFw;
+                        _windowDrag = new WindowDrag(newFw, e.StartPosition, newFw.Position, newFw.Size);
                         CleanupTree();
                     });
 
@@ -715,7 +708,29 @@ public class DockSpace
         fw.Position = new Float2(x, y);
     }
 
-    private static void ResizeHandle(Paper paper, string id, FloatingWindow fw,
+    private static void ApplyWindowDrag(in WindowDrag drag, Float2 pointer)
+    {
+        Float2 moved = pointer - drag.Pointer;
+        if (!(drag.Right || drag.Bottom || drag.Left || drag.Top))
+        {
+            drag.Window.Position = drag.Position + moved;
+            return;
+        }
+
+        Float2 size = drag.Size;
+        if (drag.Right || drag.Left)
+            size.X = Math.Max(MinWindowWidth, size.X + (drag.Right ? moved.X : -moved.X));
+        if (drag.Bottom || drag.Top)
+            size.Y = Math.Max(MinWindowHeight, size.Y + (drag.Bottom ? moved.Y : -moved.Y));
+
+        // The edge opposite the dragged one stays where it is.
+        drag.Window.Position = drag.Position + new Float2(
+            drag.Left ? drag.Size.X - size.X : 0f,
+            drag.Top ? drag.Size.Y - size.Y : 0f);
+        drag.Window.Size = size;
+    }
+
+    private void ResizeHandle(Paper paper, string id, FloatingWindow fw,
                                float x, float y, float w, float h,
                                bool right, bool bottom, bool left, bool top)
     {
@@ -723,32 +738,7 @@ public class DockSpace
             .PositionType(PositionType.SelfDirected)
             .Position(x, y).Size(w, h)
             .Hovered.BackgroundColor(Color.FromArgb(60, 51, 122, 183)).End()
-            .OnDragging(fw, (captured, e) =>
-            {
-                Float2 delta = e.Delta;
-
-                if (right)
-                    captured.Size = new Float2(Math.Max(MinWindowWidth, captured.Size.X + delta.X), captured.Size.Y);
-
-                if (bottom)
-                    captured.Size = new Float2(captured.Size.X, Math.Max(MinWindowHeight, captured.Size.Y + delta.Y));
-
-                if (left)
-                {
-                    float newW = Math.Max(MinWindowWidth, captured.Size.X - delta.X);
-                    float actualDelta = captured.Size.X - newW;
-                    captured.Position += new Float2(actualDelta, 0);
-                    captured.Size = new Float2(newW, captured.Size.Y);
-                }
-
-                if (top)
-                {
-                    float newH = Math.Max(MinWindowHeight, captured.Size.Y - delta.Y);
-                    float actualDelta = captured.Size.Y - newH;
-                    captured.Position += new Float2(0, actualDelta);
-                    captured.Size = new Float2(captured.Size.X, newH);
-                }
-            })
+            .OnDragging(fw, (window, e) => _windowDrag ??= new WindowDrag(window, e.StartPosition, window.Position, window.Size, right, bottom, left, top))
             .Cursor(ResizeCursorFor(right, bottom, left, top));
     }
 
