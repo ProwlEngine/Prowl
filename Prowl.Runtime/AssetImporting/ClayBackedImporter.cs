@@ -626,20 +626,28 @@ internal static class ClayBackedImporter
     // The IOR and specular inputs, which glTF applies to dielectrics only while Lit's also change metals
     private static void ApplySpecular(PMaterial mat, ClayMaterial src, Texture2D?[] textureCache)
     {
-        if (src.Metallic >= 1f && src.MetallicRoughnessTexture is null) return;
+        if (src.Metallic >= 1f && ResolveTexture(src.MetallicRoughnessTexture, textureCache).IsNotValid()) return;
 
         const float DefaultIor = 1.5f, MaxIor = 3f;
+        const float MaxRoot = (MaxIor - 1f) / (MaxIor + 1f); // The square root of the reflectance at that IOR
         float ior = src.Ior?.Ior ?? DefaultIor;
+        float weight = src.Specular?.Factor ?? 1f;
         Color tint = src.Specular?.ColorFactor ?? Color.White;
         float peak = MathF.Max(tint.R, MathF.Max(tint.G, tint.B));
 
         // Lit takes IORs of 1 to 3 and tints up to 1. Files go past both to set the reflectance through the tint alone,
         // with an IOR of 0 (which means infinite) or 1000. Lit's diffuse loses what the IOR reflects before the tint, so
-        // that would turn it black. The tint's peak moves into the IOR instead, which is held in range.
+        // that would turn it black. The tint's peak moves into the IOR instead, which is held in range, with the
+        // weight making up for what that takes away as far as it can.
         if (ior is < 1f or > MaxIor || peak > 1f)
         {
             float root = ior == 0f ? 1f : MathF.Abs((ior - 1f) / (ior + 1f));
-            root = MathF.Min(root * MathF.Sqrt(MathF.Max(peak, 0f)), (MaxIor - 1f) / (MaxIor + 1f));
+            root = MathF.Min(root * MathF.Sqrt(MathF.Max(peak, 0f)), 1f);
+            if (root > MaxRoot)
+            {
+                weight = MathF.Min(weight * (root * root) / (MaxRoot * MaxRoot), 1f);
+                root = MaxRoot;
+            }
             ior = (1f + root) / (1f - root);
             if (peak > 0f)
                 tint = new Color(tint.R / peak, tint.G / peak, tint.B / peak, 1f);
@@ -649,7 +657,7 @@ internal static class ClayBackedImporter
             mat.SetFloat("specular_ior", ior);
 
         if (src.Specular is not { } specular) return;
-        mat.SetFloat("specular_weight", specular.Factor);
+        mat.SetFloat("specular_weight", weight);
         mat.SetColor("specular_color", tint);
         SetMap(mat, "specular_weight_map", ResolveTexture(specular.FactorTexture, textureCache), specular.FactorTexture, src, channel: 3);
         SetMap(mat, "specular_color_map", ResolveTexture(specular.ColorTexture, textureCache), specular.ColorTexture, src);

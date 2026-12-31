@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -116,6 +117,41 @@ public class ModelMaterialImportTests
 
         Assert.Equal(expectedIor, material.GetFloat("specular_ior"), 0.001f);
         Assert.Equal(expectedGreen, material.GetColor("specular_color").G, 0.001f);
+    }
+
+    /// <summary>The weight makes up for the reflectance lost to the highest IOR, up to a weight of 1.</summary>
+    [Theory]
+    [InlineData("1", 0.04f, 3f, 0.1594f)]
+    [InlineData("1", 0.5f, 3f, 1f)]
+    [InlineData("2", 0.04f, 3f, 0.16f)]
+    [InlineData("0.04", 0.5f, 1.499f, 0.5f)]
+    public void Specular_WeightMakesUpForTheHighestIor(string grey, float factor, float expectedIor, float expectedWeight)
+    {
+        Material material = ImportMaterial(string.Create(CultureInfo.InvariantCulture, $$"""
+        { "pbrMetallicRoughness": { "metallicFactor": 0 }, "extensions": { "KHR_materials_ior": { "ior": 1000 },
+          "KHR_materials_specular": { "specularFactor": {{factor}}, "specularColorFactor": [{{grey}}, {{grey}}, {{grey}}] } } }
+        """));
+
+        Assert.Equal(expectedIor, material.GetFloat("specular_ior"), 0.001f);
+        Assert.Equal(expectedWeight, material.GetFloat("specular_weight"), 0.001f);
+    }
+
+    /// <summary>A material whose metalness texture can't be loaded draws as a pure metal, so it's treated as one.</summary>
+    [Fact]
+    public void Specular_LeavesMetalsWithAMissingTextureAlone()
+    {
+        const string Body = """
+        { "pbrMetallicRoughness": { "metallicRoughnessTexture": { "index": 0 } }, "extensions": { "KHR_materials_specular": { "specularFactor": 0 } } }
+        """;
+
+        Assert.Equal(1f, ImportMaterial(Body, new MissingResolver()).GetFloat("specular_weight"));
+        Assert.Equal(0f, ImportMaterial(Body).GetFloat("specular_weight"));
+    }
+
+    private sealed class MissingResolver : IModelTextureResolver
+    {
+        public Texture2D? ResolveExternal(string sourcePath, bool srgb) => null;
+        public Texture2D? ResolveEmbedded(string? name, byte[] encodedBytes, string? mimeType, bool srgb) => null;
     }
 
     [Fact]
