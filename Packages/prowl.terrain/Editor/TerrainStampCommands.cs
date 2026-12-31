@@ -746,7 +746,7 @@ internal static class TerrainStampCommands
         return $"Imported as {texture.Format}{(texture.Srgb ? " sRGB" : "")} — set Texture Type to Heightmap for full linear precision.";
     }
 
-    /// <summary>Switches a texture's import type to <see cref="TextureImportType.Heightmap"/>, clears stale platform/type defaults, records undo, and reimports.</summary>
+    /// <summary>Switches a texture's import type to <see cref="TextureImportType.Heightmap"/>, clears type defaults, records undo, and reimports.</summary>
     internal static bool SetAsHeightmap(Texture2D? texture)
     {
         if (ResolveTextureMeta(texture) is not (AssetEntry entry, string metaPath) || EditorAssetBackend.RefusesWrite(entry.Path))

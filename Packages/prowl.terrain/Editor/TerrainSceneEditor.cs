@@ -463,8 +463,11 @@ internal sealed class TerrainDataUndo : IUndoOperation
     public static void RegisterWithScene(string name, TerrainComponent terrain, TerrainData data, Action<TerrainData> undo, Action<TerrainData> redo) =>
         Register(name, terrain, data, data.IsFromDatabase ? [UndoOwner.Of(terrain), UndoOwner.Of(data)] : [UndoOwner.Of(terrain)], undo, redo);
 
-    private static void Register(string name, TerrainComponent terrain, TerrainData data, UndoOwner[] owners, Action<TerrainData> undo, Action<TerrainData> redo) =>
+    private static void Register(string name, TerrainComponent terrain, TerrainData data, UndoOwner[] owners, Action<TerrainData> undo, Action<TerrainData> redo)
+    {
+        TerrainEditor.CommitBuild();
         Core.Undo.RegisterOperation(new TerrainDataUndo(name, terrain, data, owners, undo, redo));
+    }
 
     public void Undo() { if (Resolve() is { } data && data.IsValid()) _undo(data); }
 

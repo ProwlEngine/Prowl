@@ -52,6 +52,18 @@ public partial class GameObject : EngineObject, ISerializable
     [SerializeIgnore]
     private WeakReference<Scene> _scene;
 
+    // Bumped on this object and its ancestors whenever children, components, or sibling order change.
+    private uint _subtreeVersion;
+
+    /// <summary>Counter incremented on this object and its ancestors when the subtree structure changes.</summary>
+    public uint SubtreeVersion => _subtreeVersion;
+
+    internal void MarkSubtreeChanged()
+    {
+        for (GameObject? cur = this; cur.IsValid(); cur = cur._parent)
+            cur._subtreeVersion++;
+    }
+
     // Everything tying this object to a prefab, or null for the ordinary case. One reference rather
     // than a copy of each value on every GameObject in the scene.
     private PrefabLink? _prefabLink;
@@ -548,6 +560,7 @@ public partial class GameObject : EngineObject, ISerializable
 
         if (newParent != _parent)
         {
+            GameObject? oldParent = _parent;
             // If it already has an father, remove this from fathers children
             if (_parent.IsValid())
                 _parent.Children.Remove(this);
@@ -556,6 +569,8 @@ public partial class GameObject : EngineObject, ISerializable
                 newParent.Children.Add(this);
 
             _parent = newParent;
+            if (oldParent.IsValid()) oldParent.MarkSubtreeChanged();
+            if (newParent.IsValid()) newParent.MarkSubtreeChanged();
             if (newParent.IsValid()) IndexTree();
         }
 
@@ -785,6 +800,7 @@ public partial class GameObject : EngineObject, ISerializable
 
         // Insert at new position
         Parent.Children.Insert(index, this);
+        Parent.MarkSubtreeChanged();
     }
 
     /// <summary>
@@ -950,7 +966,7 @@ public partial class GameObject : EngineObject, ISerializable
     /// </summary>
     internal void OnHotReload()
     {
-        _components.RemoveAll(c => ReferenceEquals(c, null));
+        if (_components.RemoveAll(c => ReferenceEquals(c, null)) > 0) MarkSubtreeChanged();
 
         _componentCache = [];
         foreach (Component comp in _components)
@@ -999,6 +1015,7 @@ public partial class GameObject : EngineObject, ISerializable
                 _components.Remove(c);
             }
             _componentCache.Remove(typeof(T));
+            MarkSubtreeChanged();
         }
     }
 
@@ -1056,6 +1073,7 @@ public partial class GameObject : EngineObject, ISerializable
         if (_components.Remove(component))
         {
             UncacheComponent(component);
+            MarkSubtreeChanged();
 
             // OnDisable only if OnEnable ran, but disposal is unconditional: a component can take
             // ownership of something from its constructor, long before it is ever enabled.
@@ -1075,6 +1093,7 @@ public partial class GameObject : EngineObject, ISerializable
         if (!_components.Remove(component)) return;
 
         UncacheComponent(component);
+        MarkSubtreeChanged();
 
         if (component.HasBeenEnabled && component.EnabledInHierarchy)
             component.InternalOnDisable();
@@ -1740,6 +1759,7 @@ public partial class GameObject : EngineObject, ISerializable
             Children.Add(child);
         }
 
+        MarkSubtreeChanged();
         IndexTree();
     }
 
@@ -1765,6 +1785,7 @@ public partial class GameObject : EngineObject, ISerializable
         _components.Add(component);
         CacheComponent(component);
         IndexIdentifier(component, component.Identifier);
+        MarkSubtreeChanged();
     }
 
     /// <summary>
@@ -1778,6 +1799,7 @@ public partial class GameObject : EngineObject, ISerializable
         _components.Insert(index, component);
         CacheComponent(component);
         IndexIdentifier(component, component.Identifier);
+        MarkSubtreeChanged();
         component.AttachToGameObject(this);
         NotifyComponentAddedToScene(component);
     }

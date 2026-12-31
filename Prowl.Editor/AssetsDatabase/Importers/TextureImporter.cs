@@ -242,8 +242,7 @@ public sealed class TextureImportSettings
 
     private static readonly string[] s_typeDefaults =
     [
-        Keys.Srgb, Keys.Mipmaps, Keys.Filter, Keys.WrapU, Keys.WrapV,
-        Keys.AlphaIsTransparency, Keys.MaxSize, Keys.Compression, Keys.Format,
+        Keys.Srgb, Keys.Mipmaps, Keys.Filter, Keys.WrapU, Keys.WrapV, Keys.AlphaIsTransparency,
     ];
 
     /// <summary>Sets the texture type, clears type-driven defaults, and turns off sprite slicing when switching away from Sprite.</summary>

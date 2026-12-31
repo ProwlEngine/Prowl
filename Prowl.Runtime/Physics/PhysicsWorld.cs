@@ -2090,14 +2090,16 @@ public class PhysicsWorld : SceneModule
     }
 
     /// <summary>
-    /// Removes the contacts a terrain has with the bodies over a box of world x and z, and wakes dynamic bodies over it. Contacts
+    /// Removes the contacts a terrain has with the bodies over a box of world x and z. Dynamic bodies touching the terrain
+    /// always wake; non-contacting dynamic bodies over the box wake only when <paramref name="wakeOver"/> is true. Contacts
     /// last until the shapes move apart, so ground that sinks or opens up under a resting body would go on holding it, and ground
     /// that rises into a sleeping body with no terrain contact would be skipped. The next step finds those there still is ground for again.
     /// </summary>
     /// <param name="collisionFilter">The registered filter of the terrain that changed.</param>
     /// <param name="min">The lowest x and z that changed.</param>
     /// <param name="max">The highest x and z that changed.</param>
-    public void RemoveTerrainContacts(TerrainCollisionFilter collisionFilter, Float2 min, Float2 max)
+    /// <param name="wakeOver">True to wake every dynamic body over the box even without a terrain contact (for rising ground).</param>
+    public void RemoveTerrainContacts(TerrainCollisionFilter collisionFilter, Float2 min, Float2 max, bool wakeOver)
     {
         if (collisionFilter == null)
             return;
@@ -2106,7 +2108,7 @@ public class PhysicsWorld : SceneModule
         {
             if (!body.IsValid() || !body.IsSimulated || !IsOver(body.Native)) continue;
 
-            if (body.Native.MotionType == MotionType.Dynamic)
+            if (wakeOver && body.Native.MotionType == MotionType.Dynamic)
                 body.Native.SetActivationState(true);
 
             foreach (Arbiter arbiter in body.Native.Contacts)
@@ -2141,7 +2143,7 @@ public class PhysicsWorld : SceneModule
         if (heightmapProxy == null || collisionFilter == null)
             return;
 
-        RemoveTerrainContacts(collisionFilter, new Float2(float.NegativeInfinity, float.NegativeInfinity), new Float2(float.PositiveInfinity, float.PositiveInfinity));
+        RemoveTerrainContacts(collisionFilter, new Float2(float.NegativeInfinity, float.NegativeInfinity), new Float2(float.PositiveInfinity, float.PositiveInfinity), wakeOver: false);
         _terrainProxies.Remove(heightmapProxy);
         _terrainFilters.Remove(collisionFilter);
 

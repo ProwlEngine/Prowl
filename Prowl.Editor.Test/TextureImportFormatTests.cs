@@ -365,10 +365,13 @@ public class TextureImportFormatTests
         using Aperture.Image beforeReset = TextureImportProcessing.Process(png, settings, TextureFormat.R8);
         Assert.Equal((64, 64), (beforeReset.Width, beforeReset.Height));
 
-        // After ResetTypeDefaults: editable Advanced defaults (Mipmaps, WrapU/V) clear back to false/Clamp.
+        // After ResetTypeDefaults: editable Advanced defaults clear, while MaxSize/Compression/Format stay preserved.
         TextureImportSettings.ResetTypeDefaults(stale, TextureImportType.Heightmap);
         Assert.False(stale.Contains(TextureImportSettings.Keys.Mipmaps));
         Assert.False(stale.Contains(TextureImportSettings.Keys.WrapU));
+        Assert.True(stale.Contains(TextureImportSettings.Keys.MaxSize));
+        Assert.True(stale.Contains(TextureImportSettings.Keys.Compression));
+        Assert.True(stale.Contains(TextureImportSettings.Keys.Format));
 
         settings = TextureImportSettings.Read(stale, "Albedo.png");
         Assert.False(settings.Mipmaps);

@@ -210,7 +210,7 @@ public class TerrainCollider : Component, ITerrainHeightProvider
         // The ground only stands where its GameObject does once something draws or stamps it
         Float3 position = Transform.Position;
         Double2 shift = new(position.X - _ground.Position.X, position.Z - _ground.Position.Z);
-        ScenePhysics?.RemoveTerrainContacts(_collisionFilter, (Float2)(edited.Min + shift), (Float2)(edited.Max + shift));
+        ScenePhysics?.RemoveTerrainContacts(_collisionFilter, (Float2)(edited.Min + shift), (Float2)(edited.Max + shift), wakeOver: true);
     }
 
     internal void SyncEffectiveGround()
@@ -221,7 +221,7 @@ public class TerrainCollider : Component, ITerrainHeightProvider
         if (ReferenceEquals(ground, _ground))
             return;
         FollowGround(ground);
-        ScenePhysics?.RemoveTerrainContacts(_collisionFilter, new Float2((float)_worldBounds.Min.X, (float)_worldBounds.Min.Z), new Float2((float)_worldBounds.Max.X, (float)_worldBounds.Max.Z));
+        ScenePhysics?.RemoveTerrainContacts(_collisionFilter, new Float2((float)_worldBounds.Min.X, (float)_worldBounds.Min.Z), new Float2((float)_worldBounds.Max.X, (float)_worldBounds.Max.Z), wakeOver: true);
     }
 
     public override void Update()

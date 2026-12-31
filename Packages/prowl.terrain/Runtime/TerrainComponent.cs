@@ -76,6 +76,9 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     [NonSerialized, NotHeld] private TerrainData? _owned;
     [NonSerialized, NotHeld] private TerrainStampStack? _stamps;
     [NonSerialized, NotHeld] private TerrainData? _watched;
+    [NonSerialized, NotHeld] private readonly List<TerrainStampBase> _cachedStamps = [];
+    [NonSerialized] private uint _cachedSubtreeVersion;
+    [NonSerialized, NotHeld] private GameObject? _cachedOwner;
     [NonSerialized, NotHeld] private readonly List<TerrainStampBase> _activeStamps = [];
     // What asking about the ground beneath a stamp fills anew each time, kept as the editor asks every frame
     [NonSerialized, NotHeld] private readonly List<TerrainStampBase> _queried = [];
@@ -147,8 +150,21 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
         // Read before anything else, as a package loading now raises Rebuilt and syncs by itself
         GTerrain? terrain = data.IsValid() ? data.Terrain : null;
         Watch(data);
-        GetStamps(_activeStamps);
-        _activeStamps.RemoveAll(static stamp => !stamp.EnabledInHierarchy);
+        uint version = GameObject.SubtreeVersion;
+        GameObject owner = GameObject;
+        if (!ReferenceEquals(_cachedOwner, owner) || _cachedSubtreeVersion != version)
+        {
+            GetStamps(_cachedStamps);
+            _cachedOwner = owner;
+            _cachedSubtreeVersion = version;
+        }
+        _activeStamps.Clear();
+        for (int i = 0; i < _cachedStamps.Count; i++)
+        {
+            TerrainStampBase stamp = _cachedStamps[i];
+            if (stamp.IsValid() && stamp.EnabledInHierarchy)
+                _activeStamps.Add(stamp);
+        }
         bool groundReplaced = false;
         if (_stamps != null && !ReferenceEquals(_stamps.Base, terrain))
         {
@@ -398,6 +414,8 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     // The stamped ground outlives leaving a render world, which also happens each time the surface is built again
     protected override void OnDispose()
     {
+        _cachedStamps.Clear();
+        _cachedOwner = null;
         Watch(null);
         ReleaseStamps();
         base.OnDispose();

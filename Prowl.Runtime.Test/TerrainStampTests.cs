@@ -472,7 +472,7 @@ public class TerrainStampTests : RuntimeTestBase
     {
         (Scene scene, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 50f, 65);
         scene.Physics.UseMultithreading = false;
-        terrain.GameObject.AddComponent<TerrainCollider>();
+        TerrainCollider collider = terrain.GameObject.AddComponent<TerrainCollider>();
 
         GameObject platform = CreateGameObject("Platform");
         platform.Transform.Position = new Float3(32f, 4f, 32f);
@@ -491,11 +491,58 @@ public class TerrainStampTests : RuntimeTestBase
         Assert.True(TickUntil(scene, () => !body.IsActive, 600) >= 0, $"box did not sleep at y={box.Transform.Position.Y}");
         Assert.DoesNotContain(body.Native!.Contacts, c => c.Body1 == scene.Physics.World.NullBody || c.Body2 == scene.Physics.World.NullBody);
 
+        // Unregistering a terrain must not wake a sleeping body that is not touching it
+        collider.Enabled = false;
+        Tick(scene, 1);
+        Assert.False(body.IsActive);
+
+        collider.Enabled = true;
         AddPlateau(terrain, new Float3(32f, 0f, 32f), 16f, 12f);
         // Only FixedUpdate runs before physics steps (no Update), so collider must sync on ground replacement immediately
         terrain.FixedUpdate();
         Tick(scene, 1);
         Assert.True(body.IsActive);
+    }
+
+    /// <summary>SubtreeVersion tracks structural edits under a terrain without bumping for unrelated objects.</summary>
+    [Fact]
+    public void SubtreeVersion_TracksStampHierarchyChanges_AndIgnoresUnrelatedObjects()
+    {
+        (Scene scene, TerrainComponent terrain, _) = CreateFlatTerrain(64f, 50f, 65);
+        Update(scene);
+        uint initial = terrain.GameObject.SubtreeVersion;
+
+        GameObject unrelated = CreateGameObject("Unrelated");
+        scene.Add(unrelated);
+        Assert.Equal(initial, terrain.GameObject.SubtreeVersion);
+
+        TerrainHeightStamp stamp = AddPlateau(terrain, new Float3(32f, 0f, 32f), 16f, 10f);
+        Assert.True(terrain.GameObject.SubtreeVersion > initial);
+        Update(scene);
+        Assert.Equal(10f, terrain.GetHeight(32, 32), 1);
+
+        GameObject folder = CreateGameObject("Folder");
+        folder.SetParent(terrain.GameObject, worldPositionStays: false);
+        stamp.GameObject.SetParent(folder, worldPositionStays: false);
+        TerrainHeightStamp top = AddPlateau(terrain, new Float3(32f, 0f, 32f), 16f, 20f);
+        top.BlendMode = TerrainStampBlendMode.Set;
+        top.GameObject.SetParent(folder, worldPositionStays: false);
+        Update(scene);
+        Assert.Equal(20f, terrain.GetHeight(32, 32), 1);
+
+        // Moving the Set-mode plateau ahead applies it first so the 10f Add plateau stacks on top
+        uint reparented = terrain.GameObject.SubtreeVersion;
+        top.GameObject.SetSiblingIndex(0);
+        Assert.True(terrain.GameObject.SubtreeVersion > reparented);
+        Update(scene);
+        Assert.Equal(30f, terrain.GetHeight(32, 32), 1);
+
+        // Moving the TerrainComponent to another GameObject must invalidate cached stamps even if SubtreeVersion matches
+        GameObject other = CreateGameObject("Other");
+        scene.Add(other);
+        Assert.True(other.AddComponent(terrain));
+        Update(scene);
+        Assert.Equal(0f, terrain.GetHeight(32, 32), 2);
     }
 
     /// <summary>A capture from one TerrainData asset cannot be restored into a different asset, even when headers and build counts match.</summary>

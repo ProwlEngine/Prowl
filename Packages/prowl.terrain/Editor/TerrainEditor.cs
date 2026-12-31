@@ -83,6 +83,16 @@ public class TerrainEditor : CustomEditor
     // Instance state
     private TerrainComponent? _terrain;
     private readonly List<TerrainStampBase> _stamps = [];
+    private sealed class PendingBuild(TerrainComponent terrain, TerrainData data, string name, TerrainBuild after)
+    {
+        public readonly TerrainComponent Terrain = terrain;
+        public readonly TerrainData Data = data;
+        public readonly string Name = name;
+        public TerrainBuild After = after;
+        public bool PendingFlush = true;
+    }
+
+    private static PendingBuild? s_pendingBuild;
 
     // A database TerrainData goes in the dirty asset set, embedded data marks the terrain's scene.
     private static void MarkDataDirty(TerrainComponent? terrain)
@@ -100,6 +110,51 @@ public class TerrainEditor : CustomEditor
         MarkDataDirty(terrain);
     }
 
+    // Captures the package once when a scrub or typed edit starts and updates its redo snapshot in place until committed.
+    internal static void StepBuild(TerrainComponent terrain, TerrainData data, string name, Action change)
+    {
+        if (terrain.IsNotValid() || data.IsNotValid()) return;
+        if (s_pendingBuild is { } held && (!ReferenceEquals(held.Data, data) || !ReferenceEquals(held.Terrain, terrain) || held.Name != name))
+            CommitBuild();
+        if (s_pendingBuild is { } active)
+        {
+            change();
+            active.After = data.CaptureBuild();
+        }
+        else
+        {
+            TerrainBuild before = data.CaptureBuild();
+            change();
+            PendingBuild pending = new(terrain, data, name, data.CaptureBuild());
+            TerrainDataUndo.RegisterWithScene(name, terrain, data, d => d.RestoreBuild(before), d => d.RestoreBuild(pending.After));
+            s_pendingBuild = pending;
+            Undo.HistoryChanged += OnUndoHistoryChanged;
+        }
+        MarkDataDirty(terrain);
+    }
+
+    internal static void CommitBuild()
+    {
+        if (s_pendingBuild == null) return;
+        s_pendingBuild = null;
+        Undo.HistoryChanged -= OnUndoHistoryChanged;
+    }
+
+    private static void OnUndoHistoryChanged()
+    {
+        if (s_pendingBuild is not { } pending)
+        {
+            Undo.HistoryChanged -= OnUndoHistoryChanged;
+            return;
+        }
+        if (pending.PendingFlush)
+        {
+            pending.PendingFlush = false;
+            return;
+        }
+        CommitBuild();
+    }
+
     public override void OnGUI(Paper paper, string id, object target)
     {
         ActiveInstance = this;
@@ -107,6 +162,8 @@ public class TerrainEditor : CustomEditor
         _terrain = (TerrainComponent)target;
         TerrainComponent terrain = _terrain;
         TerrainData? terrainData = terrain.Data;
+        if (s_pendingBuild is { } held && (!ReferenceEquals(held.Terrain, terrain) || !ReferenceEquals(held.Data, terrainData)))
+            CommitBuild();
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         if (font == null) return;
 
@@ -736,14 +793,14 @@ public class TerrainEditor : CustomEditor
             Origami.NumericField<float>(paper, $"{id}_size_v", data.Size, v =>
             {
                 float size = MathF.Max(1f, v);
-                if (size != data.Size) EditBuild(terrain, data, "Terrain Size", () => data.Size = size);
-            }).Min(1f).Show());
+                if (size != data.Size) StepBuild(terrain, data, "Terrain Size", () => data.Size = size);
+            }).Min(1f).OnCommit(CommitBuild).Show());
         EditorGUI.Row(paper, $"{id}_height", "Terrain Height", () =>
             Origami.NumericField<float>(paper, $"{id}_height_v", data.Height, v =>
             {
                 float height = MathF.Max(0.1f, v);
-                if (height != data.Height) EditBuild(terrain, data, "Terrain Height", () => data.Height = height);
-            }).Min(0.1f).Show());
+                if (height != data.Height) StepBuild(terrain, data, "Terrain Height", () => data.Height = height);
+            }).Min(0.1f).OnCommit(CommitBuild).Show());
 
         EditorGUI.Row(paper, $"{id}_hmres", "Heightmap", () =>
             EditorGUI.NumericDropdown(paper, $"{id}_hmres_v", data.HeightmapResolution, newRes =>

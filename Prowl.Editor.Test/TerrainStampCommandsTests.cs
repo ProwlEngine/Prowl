@@ -333,6 +333,92 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal(TextureFormat.R16, tex.Format);
     }
 
+    /// <summary>Dragging Terrain Size or Height coalesces into one undo step, and mid-scrub Undo or another build edit keeps order intact.</summary>
+    [Fact]
+    public void StepBuild_CoalescesScrubIntoOneUndoStep()
+    {
+        EndStep();
+        int before = Undo.UndoSteps.Count;
+        TerrainEditor.StepBuild(_terrain, _data, "Terrain Size", () => _data.Size = 96f);
+        TerrainEditor.StepBuild(_terrain, _data, "Terrain Size", () => _data.Size = 128f);
+        TerrainEditor.CommitBuild();
+        EndStep();
+        Assert.Equal((before + 1, 128f), (Undo.UndoSteps.Count, _data.Size));
+        Undo.PerformUndo();
+        Assert.Equal(64f, _data.Size);
+        Undo.PerformRedo();
+        Assert.Equal(128f, _data.Size);
+
+        // Undo mid-scrub reverts immediately and a later CommitBuild does not re-record anything
+        int midBefore = Undo.UndoSteps.Count;
+        TerrainEditor.StepBuild(_terrain, _data, "Terrain Size", () => _data.Size = 160f);
+        Undo.PerformUndo();
+        Assert.Equal((midBefore, 128f), (Undo.UndoSteps.Count, _data.Size));
+        TerrainEditor.CommitBuild();
+        EndStep();
+        Assert.Equal((midBefore, 128f), (Undo.UndoSteps.Count, _data.Size));
+
+        // Another build edit mid-scrub flushes the pending scrub so both steps undo independently in order
+        TerrainEditor.StepBuild(_terrain, _data, "Terrain Size", () => _data.Size = 192f);
+        EndStep();
+        TerrainStampCommands.EditBuild(_terrain, _data, "Terrain Height", () => _data.Height = 80f);
+        EndStep();
+        Assert.Equal((midBefore + 2, 192f, 80f), (Undo.UndoSteps.Count, _data.Size, _data.Height));
+        Undo.PerformUndo();
+        Assert.Equal((192f, 100f), (_data.Size, _data.Height));
+        Undo.PerformUndo();
+        Assert.Equal((128f, 100f), (_data.Size, _data.Height));
+    }
+
+    /// <summary>A confirm dialog whose Yes callback opens a second confirm closes itself, keeps the second open, and ignores callbacks after removal.</summary>
+    [Fact]
+    public void ModalConfirm_NestedConfirm_KeepsSecondDialogOpen()
+    {
+        using IDisposable font = UseFont(), theme = EditorTheme.PushOrigami();
+        Modal.PopAll();
+        try
+        {
+            Paper paper = new(new NullRenderer(), 800, 600, new FontAtlasSettings());
+            int yesCount = 0;
+            Origami.Confirm("First?", "Open second.", () =>
+            {
+                yesCount++;
+                Origami.Confirm("Second?", "Stay open.", () => { });
+            });
+            Assert.Equal(1, Modal.Count);
+            DrawModal(paper);
+            // DialogModal focuses its primary button ("Yes") on the first frame; Button draws its label via Canvas.
+            Assert.NotEqual(0, paper.FocusedElementId);
+            ElementHandle yesHandle = paper.FindElementByID(paper.FocusedElementId);
+            Assert.True(yesHandle.IsValid);
+            var firstYes = yesHandle.Data.OnClick;
+            Float2 yes = yesHandle.Data.LayoutRect.Center;
+            paper.SetPointerState(PaperMouseBtn.Unknown, yes.X, yes.Y, false, true);
+            foreach (bool down in new[] { false, true, false })
+            {
+                paper.SetPointerState(PaperMouseBtn.Left, yes.X, yes.Y, down, false);
+                DrawModal(paper);
+            }
+            Assert.Equal((1, 1), (Modal.Count, yesCount));
+            DrawModal(paper);
+            Assert.Contains(Enumerable.Range(0, paper.ElementCount).Select(i => new ElementHandle(paper, i).Data.Paragraph), text => text == "Second?");
+
+            // Invoking the already-removed first dialog's Yes callback must be a no-op
+            Assert.NotNull(firstYes);
+            firstYes!(default!);
+            Assert.Equal(1, yesCount);
+        }
+        finally { Modal.PopAll(); }
+
+        static void DrawModal(Paper paper)
+        {
+            paper.BeginFrame(0.1f);
+            Origami.BeginFrame(paper, 0.1f);
+            Origami.EndFrame(paper);
+            paper.EndFrame();
+        }
+    }
+
     /// <summary>Edits that build the package again bring the one from before back when undone, so the steps from before them still apply.</summary>
     [Fact]
     public void EditBuild_AfterEarlierSteps_KeepsTheirUndo()
