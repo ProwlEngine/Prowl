@@ -118,7 +118,7 @@ public sealed class GpuMesh : IDisposable
             return;
 
         IsDisposed = true;
-        _pool.Queue(this, null);
+        _pool.QueueRelease(this);
     }
 }
 
@@ -285,6 +285,7 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
 
     private readonly object _lock = new();
     private readonly List<(GpuMesh Mesh, MeshLayout? Layout)> _pending = [];
+    private readonly List<GpuMesh> _disposed = [];
     private readonly List<(GpuMesh Mesh, int Stream, uint[] Words)> _streamWrites = [];
     private readonly Stack<int> _freeIds = new();
     private int _nextId;
@@ -319,10 +320,27 @@ internal sealed class GeometryPool(GraphicsDevice device, RenderStore store, uin
         }
     }
 
-    internal void Queue(GpuMesh mesh, MeshLayout? layout)
+    internal void Queue(GpuMesh mesh, MeshLayout layout)
     {
         lock (_lock)
             _pending.Add((mesh, layout));
+    }
+
+    internal void QueueRelease(GpuMesh mesh)
+    {
+        lock (_lock)
+            _disposed.Add(mesh);
+    }
+
+    /// <summary>Lets the next apply free the meshes disposed so far, so they leave along with the renderables that drew them. Host thread, render thread idle.</summary>
+    public void Extract()
+    {
+        lock (_lock)
+        {
+            foreach (GpuMesh mesh in _disposed)
+                _pending.Add((mesh, null));
+            _disposed.Clear();
+        }
     }
 
     internal void QueueStream(GpuMesh mesh, int stream, uint[] words)
