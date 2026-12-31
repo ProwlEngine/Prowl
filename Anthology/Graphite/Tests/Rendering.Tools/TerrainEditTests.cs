@@ -682,4 +682,52 @@ public sealed class TerrainEditTests
         Assert.True(casts > 0);
         Assert.Equal(0, misses);
     }
+
+    /// <summary>Trees over holes are omitted and restored when filled, while off-terrain trees keep their explicit height.</summary>
+    [Fact]
+    public void TreeInstances_SkipHoles_RestoreWhenFilled_AndKeepOffTerrainHeight()
+    {
+        using TerrainData data = Load(Rolling());
+        data.Position = new Double3(10, 5, 20);
+        Double3 overHole = new(140.5, 99, 150.5);
+        Double3 onGround = new(155.5, 99, 150.5);
+        Double3 offTerrain = new(-10, 42, -5);
+        Double3 loneHole = new(10.5, 77, 10.5);
+        data.SetTrees(
+        [
+            new TerrainTree(0, overHole, 0, 1, 1, TerrainTree.White),
+            new TerrainTree(1, onGround, 0, 1, 1, TerrainTree.White),
+            new TerrainTree(0, offTerrain, 0, 1, 1, TerrainTree.White),
+            new TerrainTree(0, loneHole, 0, 1, 1, TerrainTree.White),
+        ]);
+        using TerrainTreeInstances trees = new(data);
+        int changes = 0;
+        trees.Changed += (_, _) => changes++;
+
+        Assert.True(data.TryGetHeight(new Double2(data.Position.X + overHole.X, data.Position.Z + overHole.Z), out double holeGround));
+        Assert.True(data.TryGetHeight(new Double2(data.Position.X + onGround.X, data.Position.Z + onGround.Z), out double solidGround));
+        Assert.Equal([0ul, 1ul], trees.Cell(2, 2).Select(i => i.Id));
+        Assert.Equal(holeGround, trees.Cell(2, 2)[0].Position.Y, 6);
+        Assert.Equal(solidGround, trees.Cell(2, 2)[1].Position.Y, 6);
+        Assert.Equal(data.Position.Y + offTerrain.Y, Assert.Single(trees.Cell(-1, -1)).Position.Y, 6);
+        Assert.Single(trees.Cell(0, 0));
+
+        data.Apply(new TerrainEdit(TerrainBrush.Hole, new Double2(data.Position.X + overHole.X, data.Position.Z + overHole.Z), 3, 1));
+        data.Apply(new TerrainEdit(TerrainBrush.Hole, new Double2(data.Position.X + loneHole.X, data.Position.Z + loneHole.Z), 3, 1));
+        Assert.Equal(2, changes);
+        TerrainInstance kept = Assert.Single(trees.Cell(2, 2));
+        Assert.Equal(1ul, kept.Id);
+        Assert.Equal(solidGround, kept.Position.Y, 6);
+        Assert.Empty(trees.Cell(0, 0));
+        Assert.Equal(data.Position.Y + offTerrain.Y, Assert.Single(trees.Cell(-1, -1)).Position.Y, 6);
+
+        changes = 0;
+        data.ApplySurfaceRegion(136, 146, 145, 155, [], new byte[10 * 10], []);
+        data.ApplySurfaceRegion(6, 6, 15, 15, [], new byte[10 * 10], []);
+        Assert.Equal(2, changes);
+        Assert.Equal([0ul, 1ul], trees.Cell(2, 2).Select(i => i.Id));
+        Assert.Equal(holeGround, trees.Cell(2, 2)[0].Position.Y, 6);
+        Assert.Equal(solidGround, trees.Cell(2, 2)[1].Position.Y, 6);
+        Assert.Equal(3ul, Assert.Single(trees.Cell(0, 0)).Id);
+    }
 }

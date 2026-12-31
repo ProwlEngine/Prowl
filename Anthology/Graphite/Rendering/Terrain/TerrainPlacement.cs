@@ -38,7 +38,7 @@ public interface ITerrainInstances
 
 /// <summary>
 /// The terrain's trees, see <see cref="TerrainData.Trees"/>, sorted into cells, each standing on the ground under it when
-/// its cell is asked for, following the trees, the ground and the terrain's position as they change. Any thread.
+/// its cell is asked for and omitted over holes, following the trees, the ground and the terrain's position as they change. Any thread.
 /// </summary>
 public sealed class TerrainTreeInstances : ITerrainInstances, IDisposable
 {
@@ -136,16 +136,19 @@ public sealed class TerrainTreeInstances : ITerrainInstances, IDisposable
         if (!_sorted.TryGetValue((x, z), out (int Index, TerrainTree Tree)[]? trees))
             return [];
         TerrainInstance[] built = new TerrainInstance[trees.Length];
+        int count = 0;
         for (int i = 0; i < trees.Length; i++)
         {
             TerrainTree tree = trees[i].Tree;
             Double3 at = _data.Position + tree.Position;
-            if (_data.TryGetHeight(new Double2(at.X, at.Z), out double ground))
+            if (_data.TryGetHeight(new Double2(at.X, at.Z), 0, out double ground, out bool hole))
                 at = new Double3(at.X, ground, at.Z);
-            built[i] = new TerrainInstance((ulong)trees[i].Index, tree.Prototype, at, tree.Yaw,
+            else if (hole)
+                continue;
+            built[count++] = new TerrainInstance((ulong)trees[i].Index, tree.Prototype, at, tree.Yaw,
                 new Float3(tree.WidthScale, tree.HeightScale, tree.WidthScale), new Float3(0f, 1f, 0f), tree.Tint);
         }
-        return built;
+        return count == built.Length ? built : built[..count];
     }
 }
 
