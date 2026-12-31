@@ -48,6 +48,17 @@ uvec4 Graphite_LoadBoneIndices()
 vec4 Graphite_LoadBoneWeights() { return Graphite_HasStream(9u) ? vec4(unpackUnorm2x16(graphite_Word(9u, 2u, 0u)), unpackUnorm2x16(graphite_Word(9u, 2u, 1u))) : vec4(0.0); }
 vec4 Graphite_LoadCustom(uint index) { uint stream = 10u + index; return Graphite_HasStream(stream) ? vec4(graphite_Float(stream, 4u, 0u), graphite_Float(stream, 4u, 1u), graphite_Float(stream, 4u, 2u), graphite_Float(stream, 4u, 3u)) : vec4(0.0); }
 
+// A mesh made of shapes: where its words start, the corners of a shape, which of them this vertex is, and a word of the
+// shape being drawn, given the words of one shape
+uint Graphite_ShapeStart() { return graphite_Chunk.streamOffsets[0]; }
+uint Graphite_ShapeCorners() { return graphite_Chunk.streamOffsets[2]; }
+uint Graphite_ShapeCorner() { return Graphite_ShapeCorners() == 4u ? uint(gl_VertexIndex) & 3u : uint(gl_VertexIndex) % 3u; }
+uint Graphite_ShapeWord(uint words, uint component)
+{
+    uint shape = Graphite_ShapeCorners() == 4u ? uint(gl_VertexIndex) >> 2 : uint(gl_VertexIndex) / 3u;
+    return graphite_Words[graphite_Chunk.streamOffsets[1] + shape * words + component];
+}
+
 #define vertexPosition Graphite_LoadPosition()
 #define vertexNormal Graphite_LoadNormal()
 #define vertexTangent Graphite_LoadTangent()

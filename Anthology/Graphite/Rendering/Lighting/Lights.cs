@@ -1215,7 +1215,7 @@ internal sealed class WorldLighting
         if (MathF.Abs(range) < 0.0001f)
             range = 0.0001f;
         record.FogColor = fog.Color;
-        record.FogParams = new Float4(fog.Density / 1.2011224f, fog.Density / 0.693147181f, -1f / range, fog.End / range);
+        record.FogParams = new Float4(fog.Density * 1.2011224f, fog.Density / 0.693147181f, -1f / range, fog.End / range);
         record.FogStates = new Float4(fog.Mode == FogMode.Linear ? 1 : 0, fog.Mode == FogMode.Exponential ? 1 : 0, fog.Mode == FogMode.ExponentialSquared ? 1 : 0, fog.UseSky ? 1 : 0);
 
         VolumetricFogDesc volumetric = env.VolumetricFog;

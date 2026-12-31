@@ -105,6 +105,83 @@ public class ModelExportTests : EditorTestHarness
         Assert.Equal(200, packed.Pixels[2]);
     }
 
+    [Theory]
+    [InlineData(0, 200)]
+    [InlineData(1, 60)]
+    [InlineData(3, 255)]
+    public void SpecularIsExportedWithItsWeightMapInAlpha(int channel, byte expected)
+    {
+        var material = new Material(Shader.GetDefault(DefaultShader.Lit)) { Name = "Glossy" };
+        var weight = new Texture2D(2, 2) { Name = "Weight" };
+        var tint = new Texture2D(2, 2) { Name = "Tint" };
+        material.SetFloat("specular_ior", 1.8f);
+        material.SetFloat("specular_weight", 0.3f);
+        material.SetColor("specular_color", new Color(0.2f, 0.4f, 0.6f, 1f));
+        material.SetTexture("specular_weight_map", weight);
+        material.SetTextureChannel("specular_weight_map", channel);
+        material.SetTexture("specular_color_map", tint);
+        var pngs = new Dictionary<Texture2D, byte[]> { [weight] = Png(200, 60, 0), [tint] = Png(1, 2, 3) };
+
+        Clay.ExportModel model = Export(material, t => pngs[t]);
+
+        Clay.ExportMaterial exported = Assert.Single(model.Materials);
+        Assert.Equal(1.8f, exported.Ior);
+        Assert.Equal(0.3f, exported.SpecularWeight);
+        Assert.Equal(new Float3(0.2f, 0.4f, 0.6f), exported.SpecularColor);
+        Assert.Same(pngs[tint], model.Textures[exported.SpecularColorTexture].Png);
+        byte[] png = model.Textures[exported.SpecularWeightTexture].Png;
+        Assert.Equal(channel == 3, ReferenceEquals(pngs[weight], png));
+        using Aperture.Image image = Aperture.Image.Load(png, new Aperture.DecodeOptions { TargetPixelFormat = Aperture.PixelFormat.Rgba8 });
+        Assert.Equal(expected, image.Pixels[3]);
+    }
+
+    /// <summary>glTF doesn't apply the inputs to metals, and a shader without them has no values to give.</summary>
+    [Theory]
+    [InlineData(DefaultShader.Lit)]
+    [InlineData(DefaultShader.Unlit)]
+    public void MetalsAndOtherShadersExportNoSpecular(DefaultShader shader)
+    {
+        var material = new Material(Shader.GetDefault(shader));
+        if (shader == DefaultShader.Lit)
+        {
+            material.SetFloat("base_metalness", 1f);
+            material.SetFloat("specular_ior", 1.8f);
+            material.SetFloat("specular_weight", 0.3f);
+        }
+
+        Clay.ExportMaterial exported = Assert.Single(Export(material, _ => null).Materials);
+
+        Assert.Equal(1.5f, exported.Ior);
+        Assert.Equal(1f, exported.SpecularWeight);
+        Assert.Equal(Float3.One, exported.SpecularColor);
+    }
+
+    private static Clay.ExportModel Export(Material material, Func<Texture2D, byte[]?> png)
+    {
+        Guid id = Guid.NewGuid();
+        PMeshObject item = Strip();
+        item.Materials.Add(id);
+        return ModelExport.Build(new PMeshDocument { Objects = { item } }, g => g == id ? material : null, png);
+    }
+
+    /// <summary>The exported offset is for glTF's UVs, which start at the top.</summary>
+    [Fact]
+    public void TextureOffsetIsFlippedAlongWithTheUVs()
+    {
+        var material = new Material(Shader.GetDefault(DefaultShader.Lit));
+        material.SetTextureScaleOffset("base_color_map", new Float4(2f, 0.5f, 0.1f, 0.2f));
+        Guid id = Guid.NewGuid();
+        PMeshObject item = Strip();
+        item.Materials.Add(id);
+
+        Clay.ExportModel model = ModelExport.Build(new PMeshDocument { Objects = { item } }, g => g == id ? material : null, _ => null);
+
+        Clay.ExportMaterial exported = Assert.Single(model.Materials);
+        Assert.Equal(new Float2(2f, 0.5f), exported.TextureScale);
+        Assert.Equal(0.1f, exported.TextureOffset.X, 5);
+        Assert.Equal(0.3f, exported.TextureOffset.Y, 5);
+    }
+
     [Fact]
     public void AnObjectWithNothingToDrawExportsAsANodeOnly()
     {

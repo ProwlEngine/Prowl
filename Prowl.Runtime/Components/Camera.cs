@@ -159,7 +159,10 @@ public class Camera : Component
     public float OrthographicSize = 5f;
     public float NearClipPlane = 0.1f;
 
-    /// <summary>The farthest distance the camera draws and effects such as fog and shadows reach.</summary>
+    /// <summary>
+    /// The farthest distance an orthographic camera draws. Perspective views have no far clip plane;
+    /// this distance sets the range used to bin lights, decals and reflection probes instead.
+    /// </summary>
     public float FarClipPlane = 100f;
 
     /// <summary>The part of the target the camera draws into, as x, y, width and height from 0 to 1, y down from the top.</summary>
@@ -368,11 +371,12 @@ public class Camera : Component
 
     public override void DrawGizmos()
     {
-        if (GameObject.HideFlags.HasFlag(HideFlags.NoGizmos)) return;
-
         Texture2D icon = Texture2D.LoadDefault(DefaultTexture.IconCamera);
         if (icon.IsValid()) Debug.DrawIcon(icon, Transform.Position, 0.5f, Color.White);
+    }
 
+    public override void DrawGizmosSelected()
+    {
         // The aspect of the camera's last render, 16:9 before it has rendered.
         float aspect = _aspect > 0 ? _aspect : 16f / 9f;
         Float4x4 viewProjectionMatrix = GetProjectionMatrix(aspect) * ViewMatrix;

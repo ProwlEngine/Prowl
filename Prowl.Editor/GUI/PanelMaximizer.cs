@@ -59,10 +59,12 @@ internal sealed class PanelMaximizer
     public bool IsHidden(DockPanel panel) => _layout != null && panel != _panel && Contains(_layout, panel);
 
     /// <summary>
-    /// Draws the dock space into the given rect, in place of <see cref="DockSpace.Draw"/>, with tab
-    /// double-clicks maximizing and restoring panels.
+    /// Draws the dock space into the given rect, in place of
+    /// <see cref="DockSpace.Draw(Paper, float, float, float, float, Action{Paper}?, Action{Paper, FloatingWindow}?)"/>.
+    /// Tab double-clicks maximize and restore panels. The callbacks run as they do there.
     /// </summary>
-    public void Draw(Paper paper, float x, float y, float w, float h)
+    public void Draw(Paper paper, float x, float y, float w, float h,
+                     Action<Paper>? afterDocked, Action<Paper, FloatingWindow>? afterFloatingWindow)
     {
         ApplyRequest();
         ApplyDoubleClick(paper);
@@ -78,7 +80,7 @@ internal sealed class PanelMaximizer
             .OnDoubleClick(paper, (p, _) => OnDoubleClick(p))
             .Enter())
         {
-            _dock.Draw(paper, x, y, w, h);
+            _dock.Draw(paper, x, y, w, h, afterDocked, afterFloatingWindow);
         }
 
         // Taken after Draw, which applies a pending drop and prunes empty leaves first, so this matches what

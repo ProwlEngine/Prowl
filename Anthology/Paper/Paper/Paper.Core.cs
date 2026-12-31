@@ -60,6 +60,8 @@ public partial class Paper
     public float MillisecondsSpent { get; private set; }
     /// <summary> Total number of elements created during the current frame. Updated at the end of each frame for performance metrics. </summary>
     public uint CountOfAllElements { get; private set; }
+    /// <summary> Number of frames begun so far. Unlike <see cref="Time"/>, it always differs between two frames. </summary>
+    public long FrameCount { get; private set; }
 
     // Public properties
     /// <summary> Rect covering the full viewport in logical coordinates, from (0,0) to (Width, Height). </summary>
@@ -180,6 +182,7 @@ public partial class Paper
             DisplayFramebufferScale = new Float2(dpiScale, dpiScale);
 
         _timer.Restart();
+        FrameCount++;
         SetTime(deltaTime);
 
         _canvas.BeginFrame(_width, _height, DisplayFramebufferScale.X);

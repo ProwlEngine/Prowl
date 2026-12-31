@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 
 using Prowl.Editor.Core;
+using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.Migration;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
@@ -100,13 +101,13 @@ public static class ProjectLauncher
         s_versions.Clear();
     }
 
-    private static string VersionOf(string path)
+    internal static string VersionOf(string path)
     {
         if (!s_versions.TryGetValue(path, out string? version))
         {
             // An unreadable .prowl file is reported when the project is opened
             try { version = Project.ReadVersion(path); }
-            catch (InvalidOperationException) { version = ""; }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException) { version = ""; }
             s_versions[path] = version;
         }
         return version;
@@ -317,7 +318,7 @@ public static class ProjectLauncher
                 .Translate(3, 0)
                 .Glow(0, 10, 26, -6, Color.FromArgb(140, EditorTheme.Purple400))
                 .End()
-            .OnClick(entry, (e, _) => { if (Directory.Exists(e.Path)) TryOpenProject(e.Path); })
+            .OnClick(entry, (e, _) => TryOpenProject(e.Path))
             .Enter())
         {
             RecentCardContextMenu(p, "pl_cardctx" + i, entry, exists);
@@ -400,7 +401,7 @@ public static class ProjectLauncher
                                 Directory.Delete(entry.Path, true);
                             RecentProjects.Remove(entry.Path);
                         }
-                        catch (Exception ex) { Runtime.Debug.LogError($"Failed to delete project: {ex.Message}"); }
+                        catch (Exception ex) { ReportError("launcher.delete_failed_title", $"Failed to delete '{entry.Name}': {ex}", ex); }
                     }), icon: EditorIcons.Trash, danger: true);
             }
         });
@@ -647,15 +648,13 @@ public static class ProjectLauncher
         }
         catch (Exception ex)
         {
-            Runtime.Debug.LogError(Loc.Get("launcher.open_failed", new { message = ex.Message }));
-            Toasts.Warning(Loc.Get("launcher.open_failed_title"), ex.Message);
+            ReportOpenError(ex);
             return;
         }
 
-        string version = project.Version.IsUnknown ? Loc.Get("launcher.version_unknown") : project.Version.ToString();
         if (project.IsFromNewerEngine)
         {
-            Toasts.Warning(Loc.Get("launcher.newer_title"), Loc.Get("launcher.newer_body", new { name = project.Name, version, current = Project.CurrentVersion.ToString() }));
+            Toasts.Warning(Loc.Get("launcher.newer_title"), Loc.Get("launcher.newer_body", new { name = project.Name, version = project.Version.ToString(), current = Project.CurrentVersion.ToString() }));
             return;
         }
 
@@ -665,29 +664,61 @@ public static class ProjectLauncher
             return;
         }
 
-        Origami.Confirm(Loc.Get("launcher.migrate_title"),
-            Loc.Get("launcher.migrate_body", new { name = project.Name, version, current = Project.CurrentVersion.ToString() }),
-            () =>
+        AskToMigrate(project, backup =>
+        {
+            try
             {
-                try
-                {
-                    ProjectMigration.Migrate(project);
-                }
-                catch (Exception ex)
-                {
-                    Runtime.Debug.LogError($"Failed to migrate '{project.Name}': {ex}");
-                    Toasts.Warning(Loc.Get("launcher.migrate_failed_title"), ex.Message);
-                    return;
-                }
-                s_versions.Remove(path);
-                Activate(project);
-            });
+                ProjectMigration.Migrate(project, backup);
+            }
+            catch (Exception ex)
+            {
+                ReportError("launcher.migrate_failed_title", $"Failed to migrate '{project.Name}': {ex}", ex);
+                return;
+            }
+            s_versions.Remove(path);
+            Activate(project);
+        });
+    }
+
+    private static void AskToMigrate(Project project, Action<MigrationBackupMethod> migrate)
+    {
+        string body = Loc.Get("launcher.migrate_body", new { name = project.Name, current = Project.CurrentVersion.ToString() });
+        MigrationBackupMethod backup = MigrationBackupMethod.Minimal;
+        DialogModal dialog = Origami.Dialog(Loc.Get("launcher.migrate_title"), paper =>
+        {
+            using (paper.Column("pl_mig").Height(UnitValue.Auto).Gap(10).Enter())
+            {
+                PackageDialogs.Paragraph(paper, "pl_mig_body", body, EditorTheme.Ink500);
+                EnumRow(paper, "pl_mig_backup", Loc.Get("launcher.migrate_backup"), backup, v => backup = v, compact: true);
+                PackageDialogs.Hint(paper, "pl_mig_hint", Loc.Get(backup == MigrationBackupMethod.None ? "launcher.migrate_backup_none_hint" : "launcher.migrate_backup_minimal_hint"));
+            }
+        }, 460);
+        dialog.Button(Loc.Get("launcher.migrate"), () => { Modal.Remove(dialog); migrate(backup); }, OrigamiVariant.Primary)
+            .Button(Loc.Get("common.cancel"), () => Modal.Remove(dialog));
     }
 
     private static void Activate(Project project)
     {
-        project.SetActive();
+        try
+        {
+            project.SetActive();
+        }
+        catch (Exception ex)
+        {
+            ReportOpenError(ex);
+            return;
+        }
         Close();
+    }
+
+    private static void ReportOpenError(Exception ex)
+        => ReportError("launcher.open_failed_title", Loc.Get("launcher.open_failed", new { message = ex.Message }), ex);
+
+    // The launcher has no console, so an error that is only logged would go unseen
+    private static void ReportError(string titleKey, string logMessage, Exception ex)
+    {
+        Runtime.Debug.LogError(logMessage);
+        Toasts.Error(Loc.Get(titleKey), ex.Message);
     }
 
     private static void TryCreateProject()
@@ -703,14 +734,14 @@ public static class ProjectLauncher
         string name = EditorUtils.SafeFileName(s_newProjectName, "New Project");
 
         string targetPath = Path.Combine(s_newProjectPath, name);
-        if (Directory.Exists(targetPath) && Directory.GetFileSystemEntries(targetPath).Length > 0)
-        {
-            Toasts.Show(Loc.Get("launcher.folder_exists"), Loc.Get("launcher.folder_exists_msg", new { name }), ToastType.Error);
-            return;
-        }
-
         try
         {
+            if (Directory.Exists(targetPath) && Directory.GetFileSystemEntries(targetPath).Length > 0)
+            {
+                Toasts.Show(Loc.Get("launcher.folder_exists"), Loc.Get("launcher.folder_exists_msg", new { name }), ToastType.Error);
+                return;
+            }
+
             var project = Project.Create(s_newProjectPath, name);
             project.SetActive();
             Close();
@@ -718,7 +749,7 @@ public static class ProjectLauncher
         }
         catch (Exception ex)
         {
-            Toasts.Show(Loc.Get("launcher.create_failed"), ex.Message, ToastType.Error);
+            ReportError("launcher.create_failed", $"Failed to create project '{name}': {ex}", ex);
         }
     }
 

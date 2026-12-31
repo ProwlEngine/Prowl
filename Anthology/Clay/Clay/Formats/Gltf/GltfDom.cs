@@ -83,6 +83,22 @@ internal sealed class GltfBuffer
     [JsonPropertyName("uri")] public string? Uri { get; set; }
     [JsonPropertyName("byteLength")] public int ByteLength { get; set; }
     [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("extensions")] public GltfBufferExtensions? Extensions { get; set; }
+}
+
+internal sealed class GltfBufferExtensions
+{
+    [JsonPropertyName("KHR_meshopt_compression")] public GltfMeshoptBuffer? KhrMeshopt { get; set; }
+    [JsonPropertyName("EXT_meshopt_compression")] public GltfMeshoptBuffer? ExtMeshopt { get; set; }
+
+    /// <summary>Whichever of the two meshopt extensions is used. They have the same properties.</summary>
+    [JsonIgnore] public GltfMeshoptBuffer? Meshopt => KhrMeshopt ?? ExtMeshopt;
+}
+
+internal sealed class GltfMeshoptBuffer
+{
+    /// <summary>Whether the buffer only holds the uncompressed version of compressed buffer views.</summary>
+    [JsonPropertyName("fallback")] public bool Fallback { get; set; }
 }
 
 internal sealed class GltfBufferView
@@ -93,6 +109,32 @@ internal sealed class GltfBufferView
     [JsonPropertyName("byteStride")] public int? ByteStride { get; set; }
     [JsonPropertyName("target")] public int? Target { get; set; }
     [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("extensions")] public GltfBufferViewExtensions? Extensions { get; set; }
+}
+
+internal sealed class GltfBufferViewExtensions
+{
+    [JsonPropertyName("KHR_meshopt_compression")] public GltfMeshoptCompression? KhrMeshopt { get; set; }
+    [JsonPropertyName("EXT_meshopt_compression")] public GltfMeshoptCompression? ExtMeshopt { get; set; }
+
+    /// <summary>Whichever of the two meshopt extensions is used. They have the same properties.</summary>
+    [JsonIgnore] public GltfMeshoptCompression? Meshopt => KhrMeshopt ?? ExtMeshopt;
+}
+
+/// <summary>
+/// Where a buffer view's compressed data is, and how to decompress it, mapping
+/// <see href="https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_meshopt_compression/README.md">KHR_meshopt_compression</see>
+/// and <see href="https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Vendor/EXT_meshopt_compression/README.md">EXT_meshopt_compression</see>.
+/// </summary>
+internal sealed class GltfMeshoptCompression
+{
+    [JsonPropertyName("buffer")] public required int Buffer { get; set; }
+    [JsonPropertyName("byteOffset")] public int ByteOffset { get; set; }
+    [JsonPropertyName("byteLength")] public required int ByteLength { get; set; }
+    [JsonPropertyName("byteStride")] public required int ByteStride { get; set; }
+    [JsonPropertyName("count")] public required int Count { get; set; }
+    [JsonPropertyName("mode")] public required string Mode { get; set; }
+    [JsonPropertyName("filter")] public string Filter { get; set; } = "NONE";
 }
 
 internal sealed class GltfAccessorJson
@@ -170,6 +212,14 @@ internal sealed class GltfPbrMr
     [JsonPropertyName("metallicRoughnessTexture")] public GltfTextureInfo? MetallicRoughnessTexture { get; set; }
 }
 
+internal sealed class GltfMaterialSpecular
+{
+    [JsonPropertyName("specularFactor")] public float? SpecularFactor { get; set; }
+    [JsonPropertyName("specularTexture")] public GltfTextureInfo? SpecularTexture { get; set; }
+    [JsonPropertyName("specularColorFactor")] public float[]? SpecularColorFactor { get; set; }
+    [JsonPropertyName("specularColorTexture")] public GltfTextureInfo? SpecularColorTexture { get; set; }
+}
+
 internal class GltfTextureInfo
 {
     [JsonPropertyName("index")] public int Index { get; set; }
@@ -192,6 +242,19 @@ internal sealed class GltfTexture
     [JsonPropertyName("source")] public int? Source { get; set; }
     [JsonPropertyName("sampler")] public int? Sampler { get; set; }
     [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("extensions")] public GltfTextureExtensions? Extensions { get; set; }
+}
+
+internal sealed class GltfTextureExtensions
+{
+    [JsonPropertyName("EXT_texture_webp")] public GltfTextureSource? Webp { get; set; }
+    [JsonPropertyName("MSFT_texture_dds")] public GltfTextureSource? Dds { get; set; }
+}
+
+/// <summary>An image in a format that core glTF doesn't allow.</summary>
+internal sealed class GltfTextureSource
+{
+    [JsonPropertyName("source")] public int? Source { get; set; }
 }
 
 internal sealed class GltfImage

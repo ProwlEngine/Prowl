@@ -87,7 +87,8 @@ public sealed class PackageLibraries
         if (!current)
         {
             // Restore only reads project files, so it has nothing to do while none of them changed since the last build.
-            bool restore = !File.Exists(stamp) || !File.Exists(AssetsOf(folder)) || !File.Exists(file) || File.ReadAllText(file) != project
+            // Release restores to its own obj folders, so changing configuration needs one too.
+            bool restore = !File.Exists(stamp) || File.ReadAllText(stamp) != Configuration || !File.Exists(AssetsOf(folder)) || !File.Exists(file) || File.ReadAllText(file) != project
                 || Newest(repo.Root, [.. references.Where(r => r.Project != null).Select(r => r.Project!)], IsProjectFile) >= File.GetLastWriteTimeUtc(stamp);
             Directory.CreateDirectory(folder);
             File.WriteAllText(file, project);

@@ -60,6 +60,8 @@ public partial class ConsolePanel : DockPanel
 
     private static readonly List<LogEntry> s_messages = [];
     private static bool s_subscribed;
+    private static TextWriter? s_consoleOut;
+    private static TextWriter? s_consoleError;
 
     // Every log waits here until a reader drains it into _messages, so logging from any thread never touches the list.
     private static readonly ConcurrentQueue<(string Message, DebugStackTrace? StackTrace, LogSeverity Severity, DateTime Time)> s_pending = new();
@@ -136,15 +138,29 @@ public partial class ConsolePanel : DockPanel
     {
         if (s_subscribed) return;
         s_subscribed = true;
+
+        // What was logged before the editor's UI started, such as warnings from migrating the project
+        foreach (LogHistory.Entry entry in LogHistory.Since(0, _ => true, int.MaxValue))
+            s_pending.Enqueue((entry.Message, entry.Stack, entry.Severity, entry.TimeUtc.ToLocalTime()));
         Debug.OnLog += OnLogMessage;
 
         // Anthology libraries don't have access to Debug.Log, so they use Console.WriteLine or Console.Error.WriteLine.
         // When running the editor, redirect these to the console panel.
+        s_consoleOut = Console.Out;
+        s_consoleError = Console.Error;
         Console.SetOut(new LoggingTextWriter(LogSeverity.Warning));
         Console.SetError(new LoggingTextWriter(LogSeverity.Error));
 
         // Turn off the default console output to prevent duplication.
         Debug.LogToConsole = false;
+    }
+
+    /// <summary>Sends logs and console output to the real console again, for when the editor exits without showing its UI.</summary>
+    public static void RestoreConsole()
+    {
+        if (s_consoleOut != null) Console.SetOut(s_consoleOut);
+        if (s_consoleError != null) Console.SetError(s_consoleError);
+        Debug.LogToConsole = true; // Only after the redirect is gone, or each log would log itself again
     }
 
     // ---- Status-bar footer accessors (read-only view of the shared log store) ----

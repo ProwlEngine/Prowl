@@ -1170,6 +1170,14 @@ public sealed partial class RenderWorld : IDisposable
             if (!host._alive[index])
                 return;
 
+            if (dirt == Dirt.Transform && Alive[index] && Generation[index] == host._generation[index])
+            {
+                ReceiveTransform(index, host._transform[index], Transform[index], false);
+                UpdateBounds(index);
+                ShadowChanged(index);
+                return;
+            }
+
             bool added = (dirt & Dirt.Added) != 0;
             Alive[index] = true;
             Generation[index] = host._generation[index];
@@ -1235,27 +1243,29 @@ public sealed partial class RenderWorld : IDisposable
             }
 
             if ((dirt & Dirt.Transform) != 0)
-            {
-                Double4x4 previous = added ? host._transform[index] : Transform[index];
-                Transform[index] = host._transform[index];
-                bool mirrored = Determinant3(Transform[index]) < 0;
-                if (mirrored != Mirrored[index])
-                    ChangedDraw(index);
-                Mirrored[index] = mirrored;
-                Transforms.Set((uint)index, new ObjectTransform(Transform[index]));
-                UpdatePrevious(index, previous);
-                if (!added && !_moved[index])
-                {
-                    _moved[index] = true;
-                    _movedThisFrame.Add(index);
-                }
-                Stir(index);
-            }
+                ReceiveTransform(index, host._transform[index], added ? host._transform[index] : Transform[index], added);
 
             if ((dirt & (Dirt.Transform | Dirt.Bounds | Dirt.Draw)) != 0)
                 UpdateBounds(index);
             Attributes.Set((uint)index, attributes);
             ShadowChanged(index);
+        }
+
+        private void ReceiveTransform(int index, in Double4x4 transform, Double4x4 previous, bool added)
+        {
+            Transform[index] = transform;
+            bool mirrored = Determinant3(transform) < 0;
+            if (mirrored != Mirrored[index])
+                ChangedDraw(index);
+            Mirrored[index] = mirrored;
+            Transforms.Set((uint)index, new ObjectTransform(transform));
+            UpdatePrevious(index, previous);
+            if (!added && !_moved[index])
+            {
+                _moved[index] = true;
+                _movedThisFrame.Add(index);
+            }
+            Stir(index);
         }
 
         // A bone count change moves the renderable's matrices to a new range
@@ -1450,6 +1460,8 @@ public sealed partial class RenderWorld : IDisposable
                 PreviousTransforms.Set(Previous[index], new ObjectTransform(previous));
             }
 
+            if (attributes.PreviousTransform == Previous[index])
+                return;
             attributes.PreviousTransform = Previous[index];
             Attributes.Set((uint)index, attributes);
         }
@@ -1511,7 +1523,9 @@ public sealed partial class RenderWorld : IDisposable
         private AABB LocalBounds(int index)
         {
             AABB bounds = Mesh[index]?.Placement?.Bounds ?? default;
-            foreach (LodLevel level in (IEnumerable<LodLevel>?)Lods[index]?.Levels ?? [])
+            if (Lods[index] is not { } lods)
+                return bounds;
+            foreach (LodLevel level in lods.Levels)
             {
                 if (level.Mesh.Placement is { } placement)
                     bounds.Encapsulate(placement.Bounds);

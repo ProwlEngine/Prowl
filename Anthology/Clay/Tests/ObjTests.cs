@@ -215,6 +215,27 @@ public sealed class ObjTests
         }
     }
 
+    [Theory]
+    [InlineData("Ni 1.45", 1.45f)]
+    [InlineData("Ni 1.0", null)]
+    public void Mtl_Ni_SetsTheIorUnlessItIsThePlaceholder(string line, float? expected)
+    {
+        DirectoryInfo dir = Directory.CreateTempSubdirectory("Prowl.Clay.MtlTests_");
+        try
+        {
+            File.WriteAllText(Path.Combine(dir.FullName, "test.mtl"), $"newmtl m\n{line}\n");
+            string obj = Path.Combine(dir.FullName, "test.obj");
+            File.WriteAllText(obj, "mtllib test.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl m\nf 1 2 3\n");
+
+            Model model = ModelImporter.Load(obj, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.Equal(expected, model.Materials.First(m => m.Name == "m").Ior?.Ior);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
     private static Model LoadInline(string objText)
     {
         using var ms = new MemoryStream(Encoding.UTF8.GetBytes(objText));

@@ -4,14 +4,15 @@
 using System.Text;
 
 using Prowl.Clay.Importer;
+using Prowl.Vector;
 
 using Xunit;
 
 namespace Prowl.Clay.Tests;
 
 /// <summary>
-/// KHR_materials_iridescence, anisotropy, dispersion and diffuse_transmission map to typed surfaces with the spec defaults
-/// and consume their raw keys.
+/// KHR_materials_ior, specular, iridescence, anisotropy, dispersion and diffuse_transmission map to typed surfaces with the
+/// spec defaults and consume their raw keys.
 /// </summary>
 public sealed class GltfLayeredMaterialTests
 {
@@ -33,6 +34,44 @@ public sealed class GltfLayeredMaterialTests
         Material m = Assert.Single(ModelImporter.Load(stream, "gltf", ModelImporterSettings.Raw).Materials);
         Assert.DoesNotContain(extension, m.RawExtensions.Keys);
         return m;
+    }
+
+    [Theory]
+    [InlineData("{ \"ior\": 1.8 }", 1.8f)]
+    [InlineData("{ \"ior\": 0 }", 0f)]
+    [InlineData("{ }", 1.5f)]
+    public void Ior_ReadsTheValueOrTheSpecDefault(string body, float expected)
+    {
+        IorExtension i = Assert.IsType<IorExtension>(LoadMaterial("KHR_materials_ior", body).Ior);
+        Assert.Equal(expected, i.Ior);
+    }
+
+    [Fact]
+    public void Specular_ReadsEveryField()
+    {
+        Material m = LoadMaterial("KHR_materials_specular", """
+        {
+          "specularFactor": 0.3, "specularTexture": { "index": 0 },
+          "specularColorFactor": [0.1, 2.0, 0.5], "specularColorTexture": { "index": 1, "texCoord": 1 }
+        }
+        """);
+
+        SpecularExtension s = Assert.IsType<SpecularExtension>(m.Specular);
+        Assert.Equal(0.3f, s.Factor);
+        Assert.Equal(0, s.FactorTexture!.TextureIndex);
+        Assert.Equal(new Color(0.1f, 2f, 0.5f, 1f), s.ColorFactor);
+        Assert.Equal(1, s.ColorTexture!.TextureIndex);
+        Assert.Equal(1, s.ColorTexture.UVChannel);
+    }
+
+    [Fact]
+    public void Specular_DefaultsFollowTheSpec()
+    {
+        SpecularExtension s = Assert.IsType<SpecularExtension>(LoadMaterial("KHR_materials_specular", "{ }").Specular);
+        Assert.Equal(1f, s.Factor);
+        Assert.Equal(new Color(1f, 1f, 1f, 1f), s.ColorFactor);
+        Assert.Null(s.FactorTexture);
+        Assert.Null(s.ColorTexture);
     }
 
     [Fact]
@@ -160,6 +199,8 @@ public sealed class GltfLayeredMaterialTests
     }
 
     [Theory]
+    [InlineData("KHR_materials_ior")]
+    [InlineData("KHR_materials_specular")]
     [InlineData("KHR_materials_iridescence")]
     [InlineData("KHR_materials_anisotropy")]
     [InlineData("KHR_materials_dispersion")]

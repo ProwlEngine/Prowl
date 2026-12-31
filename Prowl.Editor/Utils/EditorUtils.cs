@@ -8,6 +8,8 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
+using Prowl.OrigamiUI;
+using Prowl.Rosetta;
 using Prowl.Runtime;
 
 namespace Prowl.Editor.Utils;
@@ -174,12 +176,14 @@ public static class EditorUtils
         if (File.Exists(absPath)) OpenUrl(Path.GetFullPath(absPath));
     }
 
+    /// <summary>Shows a file or folder in the system's file manager. Tells the user if it can't be shown.</summary>
     public static void OpenFileSystemPath(string absPath)
     {
         try
         {
             // Normalize separators to the platform's native form
             absPath = Path.GetFullPath(absPath);
+            if (!Path.Exists(absPath)) throw new FileNotFoundException($"Path not found: {absPath}");
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
@@ -198,6 +202,10 @@ public static class EditorUtils
                     Process.StartAndForget("xdg-open", [Path.GetDirectoryName(absPath)!]);
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Runtime.Debug.LogError($"Failed to show '{absPath}' in the file manager: {ex.Message}");
+            Toasts.Error(Loc.Get("project.show_failed_title"), ex.Message);
+        }
     }
 }

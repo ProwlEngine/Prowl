@@ -103,21 +103,34 @@ public class IdentifierIndexTests : RuntimeTestBase
     }
 
     [Fact]
-    public void MovingIntoASection_CostsTheSameHoweverMuchItHolds()
+    public void MovingIntoASection_DoesNotWalkWhatItHolds()
     {
-        double small = MoveCost(1_000), large = MoveCost(64_000);
-        Assert.True(large < small * 4, $"Moving an object in took {small:F1} us beside 1k roots and {large:F1} us beside 64k");
+        const int Few = 1_000, Many = 32_000, Batches = 20, BatchSize = 50;
+        Scene small = Filled(Few), large = Filled(Many);
 
-        double MoveCost(int existing)
+        // The fastest batch of each, taken in turns, leaves out garbage collections, index growth, JIT and other load.
+        double smallCost = double.MaxValue, largeCost = double.MaxValue;
+        for (int i = 0; i < Batches; i++)
+        {
+            smallCost = Math.Min(smallCost, MoveCost(small));
+            largeCost = Math.Min(largeCost, MoveCost(large));
+        }
+
+        // Walking the section would make the large world slower by about Many / Few, so there is plenty of room for noise.
+        Assert.True(largeCost < smallCost * 12, $"Moving an object in took {smallCost:F1} us beside {Few} roots and {largeCost:F1} us beside {Many}");
+
+        Scene Filled(int count)
         {
             Scene world = CreateScene();
-            for (int i = 0; i < existing; i++) world.Create("Fill").AddComponent<PlainComponent>();
-            const int Moved = 2_000;
+            for (int i = 0; i < count; i++) world.Create("Fill").AddComponent<PlainComponent>();
+            return world;
+        }
+
+        static double MoveCost(Scene world)
+        {
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            for (int i = 0; i < Moved; i++) new GameObject("Moved").MoveTo(world);
-            double perObject = watch.Elapsed.TotalMilliseconds * 1000 / Moved;
-            world.Dispose();
-            return perObject;
+            for (int i = 0; i < BatchSize; i++) new GameObject("Moved").MoveTo(world);
+            return watch.Elapsed.TotalMicroseconds / BatchSize;
         }
     }
 

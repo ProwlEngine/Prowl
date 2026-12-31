@@ -1995,7 +1995,7 @@ public class TerrainStampCommandsTests : EditorTestHarness
             GizmoBuilder.RecordHitboxes = true;
             try
             {
-                using (GizmoBuilder.Owner(owner))
+                using (Scene.Main.Gizmos.Owner(owner))
                     Scene.Main.Gizmos.HitboxSphere(prop.Transform.Position, 1f);
             }
             finally { GizmoBuilder.RecordHitboxes = false; }
