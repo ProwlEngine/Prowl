@@ -742,22 +742,30 @@ public sealed class TerrainEditTests
         Assert.True(data.TryGetHeight(new Double2(position.X, position.Z), out double ground));
 
         using CancellationTokenSource stop = new();
-        Task[] readers = [.. Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+        TaskCompletionSource[] ready = [new(TaskCreationOptions.RunContinuationsAsynchronously), new(TaskCreationOptions.RunContinuationsAsynchronously)];
+        Task[] readers = [.. ready.Select(signal => Task.Factory.StartNew(() =>
         {
+            signal.TrySetResult();
             while (!stop.IsCancellationRequested)
                 trees.Cell(2, 2);
-        }))];
-        byte[] cut = [1], fill = [0];
-        for (int i = 0; i < 200; i++)
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default))];
+        try
         {
-            data.ApplySurfaceRegion(140, 150, 140, 150, [], cut, []);
-            data.ApplySurfaceRegion(140, 150, 140, 150, [], fill, []);
+            await Task.WhenAll(ready.Select(r => r.Task));
+            byte[] cut = [1], fill = [0];
+            for (int i = 0; i < 200; i++)
+            {
+                data.ApplySurfaceRegion(140, 150, 140, 150, [], cut, []);
+                data.ApplySurfaceRegion(140, 150, 140, 150, [], fill, []);
+                TerrainInstance restored = Assert.Single(trees.Cell(2, 2));
+                Assert.Equal(0ul, restored.Id);
+                Assert.Equal(ground, restored.Position.Y, 6);
+            }
         }
-        stop.Cancel();
-        await Task.WhenAll(readers);
-
-        TerrainInstance restored = Assert.Single(trees.Cell(2, 2));
-        Assert.Equal(0ul, restored.Id);
-        Assert.Equal(ground, restored.Position.Y, 6);
+        finally
+        {
+            stop.Cancel();
+            await Task.WhenAll(readers);
+        }
     }
 }
