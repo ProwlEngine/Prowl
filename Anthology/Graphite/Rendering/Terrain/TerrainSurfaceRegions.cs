@@ -68,7 +68,7 @@ public sealed partial class TerrainData
                     byte[]? densities = Write(page, part, TerrainPageLayers.Details, i0, j0, width, level == 0 ? details : [], ref changed);
                     if (changed == null)
                         continue;
-                    Publish(page, page.With(splat: weights, holes: cut, details: densities));
+                    Publish(page.With(splat: weights, holes: cut, details: densities));
                     areas.Add(changed.Value);
                 }
             }
@@ -187,29 +187,4 @@ public sealed partial class TerrainData
 
     private byte[] Copy(TerrainPageLayers channel, byte[]? values) =>
         values != null ? (byte[])values.Clone() : channel == TerrainPageLayers.Splat ? FirstLayerOnly() : new byte[LayersOf(channel) * TerrainPage.Samples];
-
-    // A channel of a page changed here once the source's page went from before to now: the source's wherever the page still
-    // was as before. A sample's layer weights stay together, as they add up to a whole.
-    private byte[]? Follow(TerrainPageLayers channel, TerrainPage own, TerrainPage before, TerrainPage now)
-    {
-        byte[]? mine = ValuesOf(own, channel), old = ValuesOf(before, channel), next = ValuesOf(now, channel);
-        if (mine == null || ReferenceEquals(mine, old))
-            return next;
-        if (ReferenceEquals(old, next))
-            return mine;
-        bool together = channel == TerrainPageLayers.Splat;
-        int layers = together ? LayersOf(channel) : 1, count = mine.Length / layers;
-        old ??= Copy(channel, null);
-        next ??= Copy(channel, null);
-        byte[] merged = (byte[])mine.Clone();
-        for (int index = 0; index < count; index++)
-        {
-            bool changed = false;
-            for (int layer = 0; layer < layers; layer++)
-                changed |= mine[At(channel, layer, index)] != old[At(channel, layer, index)];
-            for (int layer = 0; !changed && layer < layers; layer++)
-                merged[At(channel, layer, index)] = next[At(channel, layer, index)];
-        }
-        return merged;
-    }
 }

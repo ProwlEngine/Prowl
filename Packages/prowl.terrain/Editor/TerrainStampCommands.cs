@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -219,6 +220,32 @@ internal static class TerrainStampCommands
     {
         if (terrain.IsNotValid() || terrain.EffectiveTerrain is not { } ground)
             return (0f, 100f);
+        if (ground.PageSource is { } source)
+        {
+            Prowl.Graphite.Rendering.TerrainHeader header = ground.Header;
+            int topLevel = ground.Levels - 1, step = 1 << topLevel;
+            int width = (header.QuadsX + step - 1) / step + 1, depth = (header.QuadsZ + step - 1) / step + 1;
+            int count = width * depth;
+            ushort[] buffer = ArrayPool<ushort>.Shared.Rent(count);
+            try
+            {
+                Span<ushort> samples = buffer.AsSpan(0, count);
+                source.FillHeights(topLevel, 0, 0, width, depth, samples);
+                ushort lowSample = ushort.MaxValue, highSample = 0;
+                foreach (ushort sample in samples)
+                {
+                    if (sample < lowSample) lowSample = sample;
+                    if (sample > highSample) highSample = sample;
+                }
+                double unit = header.Range / 65535.0;
+                double lowHeight = header.Bottom + lowSample * unit, highHeight = header.Bottom + highSample * unit;
+                return highHeight - lowHeight < 1.0 ? (0f, terrain.TerrainHeight) : ((float)lowHeight, (float)highHeight);
+            }
+            finally
+            {
+                ArrayPool<ushort>.Shared.Return(buffer);
+            }
+        }
         double low = double.MaxValue, high = double.MinValue;
         (int pagesX, int pagesZ) = ground.PagesAt(ground.Levels - 1);
         for (int z = 0; z < pagesZ; z++)

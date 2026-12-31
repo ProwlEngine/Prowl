@@ -198,6 +198,12 @@ internal sealed class MeshProjection
     /// <summary>The height of the lowest corner of the mesh's triangles.</summary>
     public float MinY { get; }
 
+    /// <summary>The lowest height rasterized onto any covered sample.</summary>
+    public float SampleMinY { get; }
+
+    /// <summary>The highest height rasterized onto any covered sample.</summary>
+    public float SampleMaxY { get; }
+
     public MeshProjection(in Inputs inputs)
     {
         _inputs = inputs;
@@ -230,7 +236,14 @@ internal sealed class MeshProjection
                 return;
             if (inputs.SkirtWidth > 1e-4f)
                 AddSkirt(inputs, bounds, heights, weights);
-            (Bounds, MinY, _heights, _weights) = (bounds, minY, heights, weights);
+            float sampleMinY = float.PositiveInfinity, sampleMaxY = float.NegativeInfinity;
+            for (int at = 0; at < heights.Length; at++)
+                if (weights[at] > 0f)
+                {
+                    sampleMinY = MathF.Min(sampleMinY, heights[at]);
+                    sampleMaxY = MathF.Max(sampleMaxY, heights[at]);
+                }
+            (Bounds, MinY, SampleMinY, SampleMaxY, _heights, _weights) = (bounds, minY, sampleMinY, sampleMaxY, heights, weights);
         }
         finally
         {
