@@ -51,7 +51,7 @@ public class EngineObjectPropertyEditor : PropertyEditor
                 else if (isAsset) Selection.Ping(asset!.AssetID);
                 else if (PingTarget(eo) is { } go) Selection.Ping(go.Identifier);
             },
-            onDoubleClick: () => { if (eo.IsValid() && !isReadOnly) Selection.Select(eo); },
+            onDoubleClick: () => { if (eo.IsValid()) Selection.Select(eo); },
             onPick: () => { if (!isReadOnly) OpenAssetSelector(fieldType, pick, holder); },
             acceptDrops: () => { if (!isReadOnly) HandleDrops(paper, fieldType, onChange, holders); });
     }

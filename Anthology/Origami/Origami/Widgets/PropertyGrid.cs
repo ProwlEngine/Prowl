@@ -695,7 +695,6 @@ public static class PropertyGridRenderer
         if (font == null) return;
         Scribe.FontFile semi = theme.SemiBold ?? font;
         Scribe.FontFile mono = theme.Mono ?? font;
-        bool isReadOnly = Origami.IsReadOnly;
 
         UnitValue st = UnitValue.Stretch();
         Color bd = theme.BorderSoft;
@@ -709,10 +708,7 @@ public static class PropertyGridRenderer
         {
             using (paper.Row($"{id}_null").Width(st).Height(UnitValue.Auto).Padding(m.PaddingLarge, 0).Enter())
                 Origami.Button(paper, $"{id}_create", "Create", () =>
-                {
-                    if(isReadOnly) return;
-                    onChange(collectionType.IsArray ? Array.CreateInstance(elementType, 0) : Activator.CreateInstance(collectionType));
-                }).Show();
+                    onChange(collectionType.IsArray ? Array.CreateInstance(elementType, 0) : Activator.CreateInstance(collectionType))).Show();
             return;
         }
 
@@ -825,6 +821,8 @@ public static class PropertyGridRenderer
             float rowH = m.RowHeight + 6f;
             float headH = m.RowHeight + 2f;
             float cr = m.ContainerRounding;
+            var isReadOnly = Origami.IsReadOnly;
+
             using (paper.Column($"{id}_coll").Width(st).Height(UnitValue.Auto)
                 .Rounded(cr).BorderColor(bd).BorderWidth(1).Clip().Enter())
             {
@@ -848,12 +846,14 @@ public static class PropertyGridRenderer
                 }
 
                 if (!expanded && anim <= 0.001f) return;
-
+                
                 using (paper.Column("body").Width(st).Height(UnitValue.Lerp(0, UnitValue.Auto, anim)).Clip().Enter())
                 {
                     paper.Box("chd").Width(st).Height(1).BackgroundColor(bd).IsNotInteractable();
 
-                    
+                    if (list.Count == 0)
+                        paper.Box("nle").Width(st).Height(m.RowHeight).IsNotInteractable()
+                            .Text("Empty list", font).TextColor(tDim).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter);
 
                     for (int i = 0; i < list.Count; i++)
                     {
@@ -863,9 +863,11 @@ public static class PropertyGridRenderer
                         CaptureRow(idx, rowB);
                         using (rowB.Enter())
                         {
-                            var isReadOnly = Origami.IsReadOnly;
-                            ElementBuilder grip = paper.Box($"{id}_g_{sk}").Width(12).Height(rowH).Icon(paper, Origami.Current.Icons.GripVertical, tDim, size: 13f);
-                            GripDrag(sk, grip);
+                            if (!isReadOnly)
+                            {
+                                ElementBuilder grip = paper.Box($"{id}_g_{sk}").Width(12).Height(rowH).Icon(paper, Origami.Current.Icons.GripVertical, tDim, size: 13f);
+                                GripDrag(sk, grip);
+                            }
 
                             paper.Box($"{id}_i_{sk}").Width(14).Height(rowH).IsNotInteractable()
                                 .Text(idx.ToString(CultureInfo.CurrentCulture), mono).TextColor(tDim).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter);
@@ -873,27 +875,25 @@ public static class PropertyGridRenderer
                             using (paper.Box($"{id}_v_{sk}").Width(st).Height(UnitValue.Auto).MinHeight(m.RowHeight).Enter())
                                 DrawFieldControl(paper, $"{id}_el_{sk}", elementType, list[idx], config, v => { list[idx] = v; onChange(list); }, depth + 1);
 
-                            paper.Box($"{id}_x_{sk}").Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, st)
-                                .Hovered.BackgroundColor(redBg).End()
-                                .Icon(paper, Origami.Current.Icons.Close, tLo, size: 11f)
-                                .OnClick(idx, (j, _) =>
-                                {
-                                    if (isReadOnly) return;
-                                    RemoveAt(j);
-                                }).Cursor(PaperCursor.Pointer);
+                            if (!isReadOnly)
+                            {
+                                paper.Box($"{id}_x_{sk}").Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, st)
+                                    .Hovered.BackgroundColor(redBg).End()
+                                    .Icon(paper, Origami.Current.Icons.Close, tLo, size: 11f)
+                                    .OnClick(idx, (j, _) => RemoveAt(j)).Cursor(PaperCursor.Pointer);
+                            }
                         }
                         if (i < list.Count - 1)
                             paper.Box($"{id}_d_{sk}").Width(st).Height(1).BackgroundColor(bd).IsNotInteractable();
                     }
 
-                    paper.Box("add").Width(st).Height(headH).RoundedBottom(cr)
-                        .Hovered.BackgroundColor(theme.Hover).End()
-                        .Text("+ Add Element", font).TextColor(acc).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter)
-                        .OnClick(0, (_, _) =>
-                        {
-                            if (isReadOnly) return;
-                            AddNew();
-                        }).Cursor(PaperCursor.Pointer);
+                    if (!isReadOnly)
+                    {
+                        paper.Box("add").Width(st).Height(headH).RoundedBottom(cr)
+                            .Hovered.BackgroundColor(theme.Hover).End()
+                            .Text("+ Add Element", font).TextColor(acc).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter)
+                            .OnClick(0, (_, _) => AddNew()).Cursor(PaperCursor.Pointer);
+                    }
                 }
             }
         }
@@ -920,12 +920,15 @@ public static class PropertyGridRenderer
                 if (exp) nh.RoundedTop(cr); else nh.Rounded(cr);   // hover fill follows the card corners
                 using (nh.Enter())
                 {
-                    // Absorb the click (so the grip doesn't toggle the card header's expand) per-event
-                    // rather than blanket .StopEventPropagation(), so the wheel still bubbles to a
-                    // parent ScrollView. The reorder drag (GripDrag) bubbles harmlessly - the header
-                    // has no drag handler.
-                    ElementBuilder grip = paper.Box($"{id}_ng_{sk}").Width(12).Height(rowH).OnClick(e => e.StopPropagation()).Icon(paper, Origami.Current.Icons.GripVertical, tDim, size: 12f);
-                    GripDrag(sk, grip);
+                    if (!isReadOnly)
+                    {
+                        // Absorb the click (so the grip doesn't toggle the card header's expand) per-event
+                        // rather than blanket .StopEventPropagation(), so the wheel still bubbles to a
+                        // parent ScrollView. The reorder drag (GripDrag) bubbles harmlessly - the header
+                        // has no drag handler.
+                        ElementBuilder grip = paper.Box($"{id}_ng_{sk}").Width(12).Height(rowH).OnClick(e => e.StopPropagation()).Icon(paper, Origami.Current.Icons.GripVertical, tDim, size: 12f);
+                        GripDrag(sk, grip);
+                    }
 
                     paper.Box($"{id}_nc_{sk}").Width(11).Height(rowH).IsNotInteractable()
                         .Icon(paper, exp ? Origami.Current.Icons.ChevronDown : Origami.Current.Icons.ChevronRight, tLo, size: 11f);
@@ -937,10 +940,13 @@ public static class PropertyGridRenderer
                     paper.Box($"{id}_nt_{sk}").Width(st).Height(rowH).IsNotInteractable()
                         .Text(list[i]?.GetType().Name ?? elementType.Name, semi).TextColor(tHi).FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
-                    paper.Box($"{id}_nx_{sk}").Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, st)
-                        .Hovered.BackgroundColor(redBg).End()
-                        .Icon(paper, Origami.Current.Icons.Close, tLo, size: 11f)
-                        .OnClick(i, (j, e) => { e.StopPropagation(); if(!isReadOnly) RemoveAt(j); }).Cursor(PaperCursor.Pointer);
+                    if (!isReadOnly)
+                    {
+                        paper.Box($"{id}_nx_{sk}").Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, st)
+                            .Hovered.BackgroundColor(redBg).End()
+                            .Icon(paper, Origami.Current.Icons.Close, tLo, size: 11f)
+                            .OnClick(i, (j, e) => { e.StopPropagation(); RemoveAt(j); }).Cursor(PaperCursor.Pointer);
+                    }
                 }
 
                 if (exp)
@@ -1009,10 +1015,13 @@ public static class PropertyGridRenderer
                         for (int i = 0; i < list.Count; i++)
                             DrawElement(i, stableIds[i]);
 
-                        paper.Box("nladd").Width(st).Height(m.RowHeight + 2f).Rounded(m.Rounding)
-                            .Hovered.BackgroundColor(theme.Hover).End()
-                            .Text($"+ Add {elementType.Name}", font).TextColor(acc).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter)
-                            .OnClick(0, (_, _) => { if(!isReadOnly) AddNew(); }).Cursor(PaperCursor.Pointer);
+                        if (!isReadOnly)
+                        {
+                            paper.Box("nladd").Width(st).Height(m.RowHeight + 2f).Rounded(m.Rounding)
+                                .Hovered.BackgroundColor(theme.Hover).End()
+                                .Text($"+ Add {elementType.Name}", font).TextColor(acc).FontSize(m.FontSize).Alignment(TextAlignment.MiddleCenter)
+                                .OnClick(0, (_, _) => { if (!isReadOnly) AddNew(); }).Cursor(PaperCursor.Pointer);
+                        }
                     }
                 }
             }
@@ -1068,7 +1077,6 @@ public static class PropertyGridRenderer
         OrigamiTheme theme = Origami.Current;
         OrigamiMetrics m = theme.Metrics;
         Scribe.FontFile? font = theme.Font;
-        bool isReadOnly = Origami.IsReadOnly;
 
         using (paper.Row($"{id}_null").Height(m.RowHeight).Gap(m.SpacingMedium).Enter())
         {
@@ -1082,7 +1090,6 @@ public static class PropertyGridRenderer
             {
                 Origami.Button(paper, $"{id}_create", "Create", () =>
                 {
-                    if (isReadOnly) return;
                     try { onChange(Activator.CreateInstance(fieldType)); }
                     catch { }
                 }).Show();
