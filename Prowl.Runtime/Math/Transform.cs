@@ -329,8 +329,14 @@ public class Transform : ISerializationCallbackReceiver
         Changed();
     }
 
+    /// <summary>
+    /// The world position, rotation and scale of a transform. Any skew is lost, as <see cref="Transform3D"/> can't represent it.
+    /// </summary>
     public static explicit operator Transform3D(Transform t)
-        => new Transform3D(t.Position, t.Rotation, t.LossyScale);
+    {
+        Float3x3 stretch = t.WorldStretch;
+        return new Transform3D(t.Position, t.Rotation, new Float3(stretch.C0.X, stretch.C1.Y, stretch.C2.Z));
+    }
 
     private static float MakeSafe(float v) => float.IsNaN(v) ? 0 : v;
     private static Float3 MakeSafe(Float3 v) => new(MakeSafe(v.X), MakeSafe(v.Y), MakeSafe(v.Z));
