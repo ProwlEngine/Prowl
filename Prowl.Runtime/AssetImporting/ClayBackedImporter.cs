@@ -623,34 +623,49 @@ internal static class ClayBackedImporter
         return mat;
     }
 
-    // The IOR and specular inputs, which glTF applies to dielectrics only while Lit's also change metals
+    // The IOR and specular inputs. glTF applies the weight to dielectrics only, while Lit's also darkens metals.
     private static void ApplySpecular(PMaterial mat, ClayMaterial src, Texture2D?[] textureCache)
     {
-        if (src.Metallic >= 1f && ResolveTexture(src.MetallicRoughnessTexture, textureCache).IsNotValid()) return;
+        bool hasMetalnessMap = ResolveTexture(src.MetallicRoughnessTexture, textureCache).IsValid();
+        if (src.Metallic >= 1f && !hasMetalnessMap) return;
 
         const float DefaultIor = 1.5f, MaxIor = 3f;
-        const float MaxRoot = (MaxIor - 1f) / (MaxIor + 1f); // The square root of the reflectance at that IOR
-        float ior = src.Ior?.Ior ?? DefaultIor;
+        const float MaxReflectance = (MaxIor - 1f) * (MaxIor - 1f) / ((MaxIor + 1f) * (MaxIor + 1f));
+        float ior = src.Ior is { Ior: >= 0f } given ? given.Ior : DefaultIor;
         float weight = src.Specular?.Factor ?? 1f;
         Color tint = src.Specular?.ColorFactor ?? Color.White;
-        float peak = MathF.Max(tint.R, MathF.Max(tint.G, tint.B));
 
         // Lit takes IORs of 1 to 3 and tints up to 1. Files go past both to set the reflectance through the tint alone,
         // with an IOR of 0 (which means infinite) or 1000. Lit's diffuse loses what the IOR reflects before the tint, so
         // that would turn it black. The tint's peak moves into the IOR instead, which is held in range, with the
         // weight making up for what that takes away as far as it can.
-        if (ior is < 1f or > MaxIor || peak > 1f)
+        bool outOfRange = ior is < 1f or > MaxIor || tint.R > 1f || tint.G > 1f || tint.B > 1f;
+
+        // Where a map makes parts of the surface metal, the weight moves into the IOR too, which leaves metals alone
+        bool partlyMetal = hasMetalnessMap && src.Metallic > 0f && weight < 1f;
+
+        if (outOfRange || partlyMetal)
         {
-            float root = ior == 0f ? 1f : MathF.Abs((ior - 1f) / (ior + 1f));
-            root = MathF.Min(root * MathF.Sqrt(MathF.Max(peak, 0f)), 1f);
-            if (root > MaxRoot)
+            float root = ior == 0f || float.IsInfinity(ior) ? 1f : (ior - 1f) / (ior + 1f);
+            float reflectance = root * root;
+            if (outOfRange)
             {
-                weight = MathF.Min(weight * (root * root) / (MaxRoot * MaxRoot), 1f);
-                root = MaxRoot;
+                float r = MathF.Min(reflectance * tint.R, 1f), g = MathF.Min(reflectance * tint.G, 1f), b = MathF.Min(reflectance * tint.B, 1f);
+                reflectance = MathF.Max(r, MathF.Max(g, b));
+                tint = reflectance > 0f ? new Color(r / reflectance, g / reflectance, b / reflectance, 1f) : Color.White;
             }
+            if (partlyMetal)
+            {
+                reflectance *= weight;
+                weight = 1f;
+            }
+            if (reflectance > MaxReflectance)
+            {
+                weight = MathF.Min(weight * reflectance / MaxReflectance, 1f);
+                reflectance = MaxReflectance;
+            }
+            root = MathF.Sqrt(MathF.Max(reflectance, 0f));
             ior = (1f + root) / (1f - root);
-            if (peak > 0f)
-                tint = new Color(tint.R / peak, tint.G / peak, tint.B / peak, 1f);
         }
 
         if (src.Ior is not null || ior != DefaultIor)

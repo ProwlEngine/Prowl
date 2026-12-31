@@ -107,7 +107,10 @@ public class ModelMaterialImportTests
     [InlineData("0", "[0.04, 0.02, 0]", 1.5f, 0.5f)]
     [InlineData("1.5", "[2.25, 1.125, 0]", 1.857143f, 0.5f)]
     [InlineData("1000", "[1, 0.5, 0]", 3f, 0.5f)]
-    [InlineData("0", "[0, 0, 0]", 1f, 0f)]
+    [InlineData("0", "[2, 0.5, 0]", 3f, 0.5f)]
+    [InlineData("0", "[0, 0, 0]", 1f, 1f)]
+    [InlineData("1e39", "[1, 0.5, 0]", 3f, 0.5f)]
+    [InlineData("-1", "[0, 0, 0]", 1.5f, 0f)]
     public void Specular_OutOfRangeValuesMoveIntoTheIor(string ior, string color, float expectedIor, float expectedGreen)
     {
         Material material = ImportMaterial($$"""
@@ -140,12 +143,30 @@ public class ModelMaterialImportTests
     [Fact]
     public void Specular_LeavesMetalsWithAMissingTextureAlone()
     {
-        const string Body = """
+        Material material = ImportMaterial("""
         { "pbrMetallicRoughness": { "metallicRoughnessTexture": { "index": 0 } }, "extensions": { "KHR_materials_specular": { "specularFactor": 0 } } }
-        """;
+        """, new MissingResolver());
 
-        Assert.Equal(1f, ImportMaterial(Body, new MissingResolver()).GetFloat("specular_weight"));
-        Assert.Equal(0f, ImportMaterial(Body).GetFloat("specular_weight"));
+        Assert.Equal(1.5f, material.GetFloat("specular_ior"));
+        Assert.Equal(1f, material.GetFloat("specular_weight"));
+    }
+
+    /// <summary>
+    /// Lit's weight darkens metals, which glTF's doesn't, so a surface with metal parts takes its weight through the IOR.
+    /// </summary>
+    [Theory]
+    [InlineData(1f, 0f, 1f, 1f)]
+    [InlineData(1f, 0.25f, 1.222222f, 1f)]
+    [InlineData(0f, 0.25f, 1.5f, 0.25f)]
+    public void Specular_WeightLeavesTheMetalPartsAlone(float metallic, float factor, float expectedIor, float expectedWeight)
+    {
+        Material material = ImportMaterial(string.Create(CultureInfo.InvariantCulture, $$"""
+        { "pbrMetallicRoughness": { "metallicFactor": {{metallic}}, "metallicRoughnessTexture": { "index": 0 } },
+          "extensions": { "KHR_materials_specular": { "specularFactor": {{factor}} } } }
+        """));
+
+        Assert.Equal(expectedIor, material.GetFloat("specular_ior"), 0.001f);
+        Assert.Equal(expectedWeight, material.GetFloat("specular_weight"));
     }
 
     private sealed class MissingResolver : IModelTextureResolver
