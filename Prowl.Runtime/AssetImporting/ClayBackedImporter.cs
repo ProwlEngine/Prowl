@@ -626,8 +626,7 @@ internal static class ClayBackedImporter
     // The IOR and specular inputs. glTF applies the weight to dielectrics only, while Lit's also darkens metals.
     private static void ApplySpecular(PMaterial mat, ClayMaterial src, Texture2D?[] textureCache)
     {
-        bool hasMetalnessMap = ResolveTexture(src.MetallicRoughnessTexture, textureCache).IsValid();
-        if (src.Metallic >= 1f && !hasMetalnessMap) return;
+        if (src.Metallic >= 1f && ResolveTexture(src.MetallicRoughnessTexture, textureCache).IsNotValid()) return;
 
         const float DefaultIor = 1.5f, MaxIor = 3f;
         const float MaxReflectance = (MaxIor - 1f) * (MaxIor - 1f) / ((MaxIor + 1f) * (MaxIor + 1f));
@@ -641,8 +640,8 @@ internal static class ClayBackedImporter
         // weight making up for what that takes away as far as it can.
         bool outOfRange = ior is < 1f or > MaxIor || tint.R > 1f || tint.G > 1f || tint.B > 1f;
 
-        // Where a map makes parts of the surface metal, the weight moves into the IOR too, which leaves metals alone
-        bool partlyMetal = hasMetalnessMap && src.Metallic > 0f && weight < 1f;
+        // Where the surface is partly metal, the weight moves into the IOR too, which leaves metals alone
+        bool partlyMetal = src.Metallic > 0f && weight < 1f;
 
         if (outOfRange || partlyMetal)
         {

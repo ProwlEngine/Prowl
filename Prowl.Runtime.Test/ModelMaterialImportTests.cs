@@ -155,13 +155,15 @@ public class ModelMaterialImportTests
     /// Lit's weight darkens metals, which glTF's doesn't, so a surface with metal parts takes its weight through the IOR.
     /// </summary>
     [Theory]
-    [InlineData(1f, 0f, 1f, 1f)]
-    [InlineData(1f, 0.25f, 1.222222f, 1f)]
-    [InlineData(0f, 0.25f, 1.5f, 0.25f)]
-    public void Specular_WeightLeavesTheMetalPartsAlone(float metallic, float factor, float expectedIor, float expectedWeight)
+    [InlineData(1f, true, 0f, 1f, 1f)]
+    [InlineData(1f, true, 0.25f, 1.222222f, 1f)]
+    [InlineData(0.5f, false, 0f, 1f, 1f)]
+    [InlineData(0f, true, 0.25f, 1.5f, 0.25f)]
+    public void Specular_WeightLeavesTheMetalPartsAlone(float metallic, bool hasMap, float factor, float expectedIor, float expectedWeight)
     {
+        string map = hasMap ? """, "metallicRoughnessTexture": { "index": 0 }""" : "";
         Material material = ImportMaterial(string.Create(CultureInfo.InvariantCulture, $$"""
-        { "pbrMetallicRoughness": { "metallicFactor": {{metallic}}, "metallicRoughnessTexture": { "index": 0 } },
+        { "pbrMetallicRoughness": { "metallicFactor": {{metallic}}{{map}} },
           "extensions": { "KHR_materials_specular": { "specularFactor": {{factor}} } } }
         """));
 
