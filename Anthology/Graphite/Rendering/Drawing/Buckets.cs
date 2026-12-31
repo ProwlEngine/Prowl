@@ -2222,20 +2222,22 @@ internal sealed class BucketSet
         ordered.Add(bucket);
     }
 
+    // A queue keeps its rank while nothing draws in it, so one that comes and goes does not reorder every bucket
     private void UseQueue(int queue, int delta)
     {
-        int count = _queueUse.GetValueOrDefault(queue) + delta;
-        if (count == 0)
+        if (!_queueUse.TryGetValue(queue, out int count))
         {
-            _queueUse.Remove(queue);
+            if (_queueUse.Count >= 64)
+            {
+                foreach ((int idle, int uses) in _queueUse)
+                {
+                    if (uses == 0)
+                        _queueUse.Remove(idle);
+                }
+            }
             _ranksDirty = true;
         }
-        else
-        {
-            if (!_queueUse.ContainsKey(queue))
-                _ranksDirty = true;
-            _queueUse[queue] = count;
-        }
+        _queueUse[queue] = count + delta;
     }
 
     private void RankQueues() => Rank(_queueUse.Keys, _queueRanks);
