@@ -153,18 +153,9 @@ public static class ModelExport
         int metalChannel = hasMetal ? material.GetTextureChannel("base_metalness_map") : 0;
         int roughChannel = hasRough ? material.GetTextureChannel("specular_roughness_map") : 0;
         if (hasMetal && ReferenceEquals(metalness, roughness) && metalChannel == 2 && roughChannel == 1)
-        {
-            if (textureOf.TryGetValue(metalness!, out int found)) return found;
-            if (png(metalness!) is not { } bytes) return -1;
-            textureOf[metalness!] = model.Textures.Count;
-            model.Textures.Add(new ExportTexture { Name = metalness!.Name, Png = bytes });
-            return model.Textures.Count - 1;
-        }
+            return TextureIndex(model, metalness, png, textureOf);
 
-        Aperture.Image? Decode(Texture2D? texture) => texture.IsValid() && png(texture!) is { } bytes
-            ? Aperture.Image.Load(bytes, new Aperture.DecodeOptions { TargetPixelFormat = Aperture.PixelFormat.Rgba8 })
-            : null;
-        using Aperture.Image? metal = Decode(metalness), rough = Decode(roughness);
+        using Aperture.Image? metal = Decode(metalness, png), rough = Decode(roughness, png);
         if (metal == null && rough == null) return -1;
         int width = Math.Max(metal?.Info.Width ?? 1, rough?.Info.Width ?? 1), height = Math.Max(metal?.Info.Height ?? 1, rough?.Info.Height ?? 1);
         static byte Sample(Aperture.Image? image, int x, int y, int width, int height, int channel)
@@ -183,8 +174,52 @@ public static class ModelExport
                 pixels[at + 2] = Sample(metal, x, y, width, height, metalChannel);
                 pixels[at + 3] = 255;
             }
+        return AddPacked(model, material.Name + " Metal Rough", pixels, width, height);
+    }
+
+    /// <summary>
+    /// The specular weight map as glTF keeps it, in alpha. A map already read from there is used as it is, others have the
+    /// channel they are read from moved into a new image.
+    /// </summary>
+    private static int SpecularWeight(ExportModel model, Material material, Func<Texture2D, byte[]?> png, Dictionary<Texture2D, int> textureOf)
+    {
+        const string Map = "specular_weight_map";
+        Texture2D? texture = material.GetTexture(Map);
+        int channel = material.GetTextureChannel(Map);
+        if (channel == 3) return TextureIndex(model, texture, png, textureOf);
+
+        using Aperture.Image? weight = Decode(texture, png);
+        if (weight == null) return -1;
+        byte[] pixels = new byte[weight.Info.Width * weight.Info.Height * 4];
+        for (int at = 0; at < pixels.Length; at += 4)
+        {
+            pixels[at] = pixels[at + 1] = pixels[at + 2] = 255;
+            pixels[at + 3] = weight.Pixels[at + channel];
+        }
+        return AddPacked(model, material.Name + " Specular Weight", pixels, weight.Info.Width, weight.Info.Height);
+    }
+
+    /// <summary>The index of a texture used as it is, added to the model the first time, or -1 when there is no image to write.</summary>
+    private static int TextureIndex(ExportModel model, Texture2D? texture, Func<Texture2D, byte[]?> png, Dictionary<Texture2D, int> textureOf)
+    {
+        if (texture.IsNotValid()) return -1;
+        if (textureOf.TryGetValue(texture!, out int found)) return found;
+        if (png(texture!) is not { } bytes) return -1;
+        textureOf[texture!] = model.Textures.Count;
+        model.Textures.Add(new ExportTexture { Name = texture!.Name, Png = bytes });
+        return model.Textures.Count - 1;
+    }
+
+    /// <summary>A texture's image as RGBA, 8 bits a channel, or null when there is no image to read.</summary>
+    private static Aperture.Image? Decode(Texture2D? texture, Func<Texture2D, byte[]?> png) => texture.IsValid() && png(texture!) is { } bytes
+        ? Aperture.Image.Load(bytes, new Aperture.DecodeOptions { TargetPixelFormat = Aperture.PixelFormat.Rgba8 })
+        : null;
+
+    /// <summary>Adds RGBA pixels, 8 bits a channel, to the model as a new PNG texture and returns its index.</summary>
+    private static int AddPacked(ExportModel model, string name, byte[] pixels, int width, int height)
+    {
         using Aperture.Image packed = Aperture.Image.FromPixels(pixels, width, height, Aperture.PixelFormat.Rgba8);
-        model.Textures.Add(new ExportTexture { Name = material.Name + " Metal Rough", Png = packed.Encode(new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png }) });
+        model.Textures.Add(new ExportTexture { Name = name, Png = packed.Encode(new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png }) });
         return model.Textures.Count - 1;
     }
 
@@ -204,22 +239,14 @@ public static class ModelExport
     /// <summary>A Prowl lit material as a metallic roughness one, the reverse of how the model importer reads glTF materials.</summary>
     private static ExportMaterial MaterialOf(ExportModel model, Material material, Func<Texture2D, byte[]?> png, Dictionary<Texture2D, int> textureOf)
     {
-        int Texture(string name)
-        {
-            if (material.GetTexture(name) is not { } texture || texture.IsNotValid()) return -1;
-            if (textureOf.TryGetValue(texture, out int found)) return found;
-            if (png(texture) is not { } bytes) return -1;
-            textureOf[texture] = model.Textures.Count;
-            model.Textures.Add(new ExportTexture { Name = texture.Name, Png = bytes });
-            return model.Textures.Count - 1;
-        }
+        int Texture(string name) => TextureIndex(model, material.GetTexture(name), png, textureOf);
 
         Color baseColor = material.GetColor("base_color");
         Color emission = material.GetColor("emission_color");
         Float4 scaleOffset = material.GetTextureScaleOffset("base_color_map");
         SurfaceSettings? surface = material.Surface;
         Texture2D? metalness = material.GetTexture("base_metalness_map"), roughness = material.GetTexture("specular_roughness_map");
-        return new ExportMaterial
+        var export = new ExportMaterial
         {
             Name = material.Name,
             BaseColor = new Float4(baseColor.R, baseColor.G, baseColor.B, baseColor.A),
@@ -239,5 +266,19 @@ public static class ModelExport
             AlphaCutoff = material.GetFloat("alpha_cutoff"),
             DoubleSided = surface is { Cull: SurfaceCull.Off },
         };
+
+        // glTF applies these to dielectrics only, so a pure metal has none, and neither has a shader without the inputs
+        bool metal = export.Metallic >= 1f && export.MetallicRoughnessTexture < 0;
+        if (!metal && material.HasProperty("specular_ior"))
+            export.Ior = material.GetFloat("specular_ior");
+        if (!metal && material.HasProperty("specular_weight"))
+        {
+            Color specular = material.GetColor("specular_color");
+            export.SpecularWeight = material.GetFloat("specular_weight");
+            export.SpecularColor = new Float3(specular.R, specular.G, specular.B);
+            export.SpecularWeightTexture = SpecularWeight(model, material, png, textureOf);
+            export.SpecularColorTexture = Texture("specular_color_map");
+        }
+        return export;
     }
 }

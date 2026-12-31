@@ -94,7 +94,9 @@ internal sealed class MtlReader
         }
         if (keyword.SequenceEqual("Ni"))
         {
-            mat.Ior = new IorExtension { Ior = MathF.Max(1f, tok.NextFloat()) };
+            // Exporters write 1 when they have no value, which taken literally is a surface that reflects nothing
+            float ni = tok.NextFloat();
+            mat.Ior = ni > 1f ? new IorExtension { Ior = ni } : null;
             return;
         }
         if (keyword.SequenceEqual("d"))

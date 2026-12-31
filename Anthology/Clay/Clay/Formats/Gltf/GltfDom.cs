@@ -212,6 +212,14 @@ internal sealed class GltfPbrMr
     [JsonPropertyName("metallicRoughnessTexture")] public GltfTextureInfo? MetallicRoughnessTexture { get; set; }
 }
 
+internal sealed class GltfMaterialSpecular
+{
+    [JsonPropertyName("specularFactor")] public float? SpecularFactor { get; set; }
+    [JsonPropertyName("specularTexture")] public GltfTextureInfo? SpecularTexture { get; set; }
+    [JsonPropertyName("specularColorFactor")] public float[]? SpecularColorFactor { get; set; }
+    [JsonPropertyName("specularColorTexture")] public GltfTextureInfo? SpecularColorTexture { get; set; }
+}
+
 internal class GltfTextureInfo
 {
     [JsonPropertyName("index")] public int Index { get; set; }
