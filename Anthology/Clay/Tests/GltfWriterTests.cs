@@ -92,6 +92,41 @@ public sealed class GltfWriterTests
     }
 
     [Fact]
+    public void IorAndSpecularReadBack()
+    {
+        var model = new ExportModel();
+        model.Textures.Add(new ExportTexture { Name = "Weight", Png = [137, 80, 78, 71, 13, 10, 26, 10] });
+        model.Textures.Add(new ExportTexture { Name = "Tint", Png = [137, 80, 78, 71, 13, 10, 26, 10] });
+        model.Materials.Add(new ExportMaterial
+        {
+            Emission = Float3.One,
+            EmissionStrength = 3f,
+            Ior = 1.8f,
+            SpecularWeight = 0.3f,
+            SpecularColor = new Float3(0.2f, 0.4f, 0.6f),
+            SpecularWeightTexture = 0,
+            SpecularColorTexture = 1,
+            TextureScale = new Float2(2f, 3f),
+        });
+        model.Materials.Add(new ExportMaterial());
+
+        Model read = RoundTrip(model);
+
+        Material material = read.Materials[0];
+        Assert.Equal(3f, material.EmissiveStrength);
+        Assert.Equal(1.8f, material.Ior!.Ior);
+        SpecularExtension specular = material.Specular!;
+        Assert.Equal(0.3f, specular.Factor);
+        Assert.Equal(new Color(0.2f, 0.4f, 0.6f, 1f), specular.ColorFactor);
+        Assert.Equal(0, specular.FactorTexture!.TextureIndex);
+        Assert.Equal(1, specular.ColorTexture!.TextureIndex);
+        Assert.Equal(new Float2(2f, 3f), specular.ColorTexture.Scale);
+
+        Assert.Null(read.Materials[1].Ior);
+        Assert.Null(read.Materials[1].Specular);
+    }
+
+    [Fact]
     public void ASkinAndMorphTargetsReadBack()
     {
         var model = new ExportModel();

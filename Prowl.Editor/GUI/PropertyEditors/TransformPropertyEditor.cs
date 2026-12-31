@@ -29,6 +29,8 @@ public class TransformPropertyEditor : PropertyEditor
         bool hasValue = go.IsValid();
         OpenScene? holder = EditorSceneManager.DrawingScene;
         IReadOnlyList<OpenScene> holders = EditorSceneManager.DrawingScenes;
+        bool isReadOnly = Origami.IsReadOnly;
+
         Action<object?> pick = picked =>
         {
             if (!EngineObjectPropertyEditor.RefusedFor(holders, picked)) onChange(picked);
@@ -44,11 +46,12 @@ public class TransformPropertyEditor : PropertyEditor
             onDoubleClick: () =>
             {
                 if (go.IsValid()) Selection.Select(go!);
-                else OpenSelector(pick, holder);
+                else if(!isReadOnly) OpenSelector(pick, holder);
             },
             onPick: () => OpenSelector(pick, holder),
             acceptDrops: () =>
             {
+                if (isReadOnly) return;
                 if (DragDrop.IsDragging || !paper.IsParentHovered || DragDrop.Payload is not GameObjectDragPayload drop) return;
                 if (drop.GameObjects.Length > 0 && EditorSceneManager.RefusesReference(holders, drop.GameObjects[0], out string why))
                     Toasts.Warning(Rosetta.Loc.Get("hierarchy.reference_refused"), why);

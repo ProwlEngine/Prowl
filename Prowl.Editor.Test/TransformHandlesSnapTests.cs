@@ -197,11 +197,11 @@ public sealed class TransformHandlesSnapTests : IDisposable
         => TransformHandles.RotationHandle(_ctx, Id, position, ref rotation, out _);
 
     private bool UniformScale(ref Float3 position, ref Quaternion rotation, ref Float3 scale)
-        => TransformHandles.TransformHandle(_ctx, Id, TransformGizmoMode.ScaleUniform, ref position, ref rotation, ref scale, true, out _);
+        => TransformHandles.TransformHandle(_ctx, Id, TransformGizmoMode.ScaleUniform, TransformGizmo.GizmoOrientation.Local, ref position, ref rotation, ref scale, true, out _);
 
     private Handle Universal(bool snapMove)
         => (ref Float3 position, ref Quaternion rotation, ref Float3 scale)
-            => TransformHandles.TransformHandle(_ctx, Id, TransformGizmoMode.Universal, ref position, ref rotation, ref scale, snapMove, out _);
+            => TransformHandles.TransformHandle(_ctx, Id, TransformGizmoMode.Universal, TransformGizmo.GizmoOrientation.Local, ref position, ref rotation, ref scale, snapMove, out _);
 
     // ================================================================
     //  Tests

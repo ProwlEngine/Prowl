@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 
 using Prowl.Aperture;
 using Prowl.Runtime.Resources;
+using Prowl.Runtime.Terrain;
 
 using Xunit;
 
@@ -109,6 +110,48 @@ public class AssetSourceTests : RuntimeTestBase
 
         Assert.NotNull(texture);
         Assert.Equal(8u, texture.Width);
+    }
+
+    /// <summary>A stamp waits for its image where the ground has to be right at once, however many are out of memory.</summary>
+    [Fact]
+    public void StampImages_AreLoaded_ForNavMeshesAndBakes()
+    {
+        string folder = Folder("Pack");
+        WritePng(folder, "Hill.png", 8);
+        WritePng(folder, "Ridge.png", 8);
+        MountFolder(folder);
+        Texture2D? hill = AssetDatabase.FindResource<Texture2D>("Hill"), ridge = AssetDatabase.FindResource<Texture2D>("Ridge");
+        Assert.NotNull(hill);
+        Assert.NotNull(ridge);
+        Texture2D[] images = [hill, ridge];
+        Scene scene = CreateScene(enable: true);
+        GameObject go = CreateGameObject("Terrain");
+        TerrainComponent terrain = go.AddComponent<TerrainComponent>();
+        terrain.Data = new TerrainData { Size = 64f, Height = 10f };
+        terrain.Data.ResizeHeightmap(33);
+        go.AddComponent<TerrainCollider>();
+        TerrainHeightStamp[] stamps = [AddStamp(images[0]), AddStamp(images[1])];
+        scene.Add(go);
+
+        Unload();
+        NavMeshGeometryCollector.Collect(scene.Objects, NavMeshCollectGeometry.PhysicsColliders, LayerMask.Everything, 0.2f, NavMeshAreas.Walkable, []);
+        Assert.All(images, image => Assert.True(image.IsLoaded));
+
+        // The other stamp's too, as the ground it shapes can decide where this one goes
+        Unload();
+        terrain.BakeStamps([stamps[0]]);
+        Assert.All(images, image => Assert.True(image.IsLoaded));
+
+        TerrainHeightStamp AddStamp(Texture2D image)
+        {
+            GameObject child = CreateGameObject("Stamp");
+            child.SetParent(go, worldPositionStays: false);
+            TerrainHeightStamp stamp = child.AddComponent<TerrainHeightStamp>();
+            (stamp.Source, stamp.Heightmap) = (TerrainStampSource.Texture, image);
+            return stamp;
+        }
+
+        void Unload() => Array.ForEach(images, image => { AssetDatabase.Unload(image); Assert.False(image.IsLoaded); });
     }
 
     [Fact]

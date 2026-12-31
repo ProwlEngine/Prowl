@@ -55,6 +55,7 @@ public static class PropertyGridUtils
         OrigamiTheme theme = Origami.Current;
         OrigamiMetrics m = theme.Metrics;
         float rh = m.RowHeight;
+        bool isReadOnly = Origami.IsReadOnly;
 
         // If no label is provided, then the object reference is an element in a list.
         bool hasLabel = !string.IsNullOrEmpty(label);
@@ -96,12 +97,16 @@ public static class PropertyGridUtils
                     .TextColor(hasValue ? theme.Ink.C500 : theme.Ink.C200)
                     .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft);
 
-                paper.Box($"{id}_pick")
-                    .Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, UnitValue.Stretch())
-                    .Text(EditorIcons.CircleDot, font).TextColor(theme.Ink.C200)
-                    .FontSize(12f).Alignment(TextAlignment.MiddleCenter)
-                    .Hovered.BackgroundColor(theme.Hover).End()
-                    .OnClick(onPick, (pick, e) => { e.StopPropagation(); pick(); });
+                if (!isReadOnly)
+                {
+                    paper.Box($"{id}_pick")
+                        .Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, UnitValue.Stretch())
+                        .Text(EditorIcons.CircleDot, font).TextColor(theme.Ink.C200)
+                        .FontSize(12f).Alignment(TextAlignment.MiddleCenter)
+                        .Hovered.BackgroundColor(theme.Hover).End()
+                        .OnClick(onPick, (pick, e) => { e.StopPropagation(); pick(); })
+                        .Cursor(PaperCursor.Pointer);
+                }
             }
         }
     }

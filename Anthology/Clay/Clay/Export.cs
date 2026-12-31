@@ -79,24 +79,70 @@ public sealed class ExportMorphTarget
 /// <summary>A metallic roughness material. Texture fields index <see cref="ExportModel.Textures"/>, -1 for none.</summary>
 public sealed class ExportMaterial
 {
+    /// <summary>The material's name. Empty leaves it unnamed.</summary>
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>The linear base color, with opacity in W.</summary>
     public Float4 BaseColor { get; set; } = new(1f, 1f, 1f, 1f);
+
+    /// <summary>How metallic the surface is, from 0 for a dielectric to 1 for a metal.</summary>
     public float Metallic { get; set; }
+
+    /// <summary>How rough the surface is, from 0 for smooth to 1 for fully rough.</summary>
     public float Roughness { get; set; } = 1f;
+
+    /// <summary>The linear color of the light the surface gives off, black for none.</summary>
     public Float3 Emission { get; set; }
+
+    /// <summary>Multiplies <see cref="Emission"/>, and can go above 1.</summary>
     public float EmissionStrength { get; set; } = 1f;
+
+    /// <summary>Multiplies <see cref="BaseColor"/>, with opacity in the alpha channel.</summary>
     public int BaseColorTexture { get; set; } = -1;
 
-    /// <summary>Metalness in the blue channel and roughness in the green, as the file format keeps them.</summary>
+    /// <summary>
+    /// Multiplies <see cref="Metallic"/> by the blue channel and <see cref="Roughness"/> by the green, as the file format
+    /// keeps them.
+    /// </summary>
     public int MetallicRoughnessTexture { get; set; } = -1;
 
+    /// <summary>The tangent space normal map.</summary>
     public int NormalTexture { get; set; } = -1;
+
+    /// <summary>How strongly <see cref="NormalTexture"/> tilts the normals, 1 for as they are in the map.</summary>
     public float NormalScale { get; set; } = 1f;
+
+    /// <summary>Multiplies <see cref="Emission"/>, so it has no effect while that is black.</summary>
     public int EmissionTexture { get; set; } = -1;
+
+    /// <summary>The index of refraction of the parts that aren't metal.</summary>
+    public float Ior { get; set; } = 1.5f;
+
+    /// <summary>How strong the specular reflection of the parts that aren't metal is, from 0 to 1.</summary>
+    public float SpecularWeight { get; set; } = 1f;
+
+    /// <summary>The linear tint of the specular reflection of the parts that aren't metal.</summary>
+    public Float3 SpecularColor { get; set; } = Float3.One;
+
+    /// <summary>Multiplies <see cref="SpecularWeight"/> by the alpha channel, as the file format keeps it.</summary>
+    public int SpecularWeightTexture { get; set; } = -1;
+
+    /// <summary>Multiplies <see cref="SpecularColor"/>.</summary>
+    public int SpecularColorTexture { get; set; } = -1;
+
+    /// <summary>Added to the UVs of every texture after <see cref="TextureScale"/>, with V starting at the top of the image.</summary>
     public Float2 TextureOffset { get; set; }
+
+    /// <summary>Multiplies the UVs of every texture, so 2 repeats them twice.</summary>
     public Float2 TextureScale { get; set; } = Float2.One;
+
+    /// <summary>How the opacity is used.</summary>
     public MaterialAlphaMode AlphaMode { get; set; } = MaterialAlphaMode.Opaque;
+
+    /// <summary>The opacity below which nothing is drawn, for <see cref="MaterialAlphaMode.Mask"/> only.</summary>
     public float AlphaCutoff { get; set; } = 0.5f;
+
+    /// <summary>Whether the back faces are drawn too.</summary>
     public bool DoubleSided { get; set; }
 }
 

@@ -733,6 +733,18 @@ public class EditorCamera
     /// otherwise a point ahead of the camera at the current orbit distance.
     /// </summary>
     private Float3 ComputeOrbitPivot()
+        => TryGetSelectionFocus(out Float3 center, out _)
+            ? center
+            : _position + _cameraObject.Transform.Forward * _orbitDistance;
+
+    /// <summary> Moves the camera to frame the currently selected objects, centering on their combined bounds or average position. </summary>
+    public void FocusSelection()
+    {
+        if (TryGetSelectionFocus(out Float3 center, out float radius))
+            Frame(center, radius);
+    }
+
+    private static bool TryGetSelectionFocus(out Float3 center, out float radius)
     {
         Float3 min = new(float.MaxValue);
         Float3 max = new(float.MinValue);
@@ -744,48 +756,31 @@ public class EditorCamera
         {
             count++;
             positionSum += go.Transform.Position;
-            AccumulateRendererBounds(go, ref min, ref max, ref anyBounds);
+            Panels.SceneViewPanel.CollectRendererBounds(go, ref min, ref max, ref anyBounds);
+            CollectToolBounds(go, ref min, ref max, ref anyBounds);
         }
 
-        if (anyBounds) return (min + max) * 0.5f;
-        if (count > 0) return positionSum / count;
-        return _position + _cameraObject.Transform.Forward * _orbitDistance;
-    }
-
-    /// <summary> Moves the camera to frame the currently selected objects, centering on their combined bounds or average position. </summary>
-    public void FocusSelection()
-    {
-        Float3 min = new(float.MaxValue);
-        Float3 max = new(float.MinValue);
-        bool anyBounds = false;
-        int goCount = 0;
-        Float3 positionSum = Float3.Zero;
-
-        foreach (GameObject go in Selection.GetSelected<GameObject>())
+        if (count == 0)
         {
-            goCount++;
-            positionSum += go.Transform.Position;
-            AccumulateRendererBounds(go, ref min, ref max, ref anyBounds);
+            center = Float3.Zero;
+            radius = 0f;
+            return false;
         }
-        if (goCount == 0) return;
 
-        // Frame size is driven by renderer bounds when any are present; otherwise fall
+        // Frame size is driven by bounds when any are present; otherwise fall
         // back to the Transform position(s) so even empty GOs (lights, cameras) focus.
-        Float3 target;
-        float radius;
         if (anyBounds)
         {
-            target = (min + max) * 0.5f;
-            Float3 size = max - min;
-            radius = MathF.Max(0.5f, Float3.Length(size) * 0.5f);
+            AABB bounds = new(min, max);
+            center = bounds.Center;
+            radius = MathF.Max(0.5f, Float3.Length(bounds.Extents));
         }
         else
         {
-            target = positionSum / goCount;
+            center = positionSum / count;
             radius = 0.5f;
         }
-
-        Frame(target, radius);
+        return true;
     }
 
     /// <summary>Moves the camera back along its view to fit a sphere, keeping the angle it looks from.</summary>
@@ -814,26 +809,16 @@ public class EditorCamera
         UpdateTransform();
     }
 
-    private static void AccumulateRendererBounds(GameObject go, ref Float3 min, ref Float3 max, ref bool any)
+    private static void CollectToolBounds(GameObject go, ref Float3 min, ref Float3 max, ref bool any)
     {
-        MeshRenderer? mr = go.GetComponent<MeshRenderer>();
-        if (mr.IsValid() && mr.Mesh.IsValid())
+        if (SceneToolManager.BoundsOf(go) is { } tb)
         {
-            AABB wb = mr.Mesh.Bounds.TransformBy(go.Transform.LocalToWorldMatrix);
-            min = new Float3(MathF.Min(min.X, wb.Min.X), MathF.Min(min.Y, wb.Min.Y), MathF.Min(min.Z, wb.Min.Z));
-            max = new Float3(MathF.Max(max.X, wb.Max.X), MathF.Max(max.Y, wb.Max.Y), MathF.Max(max.Z, wb.Max.Z));
-            any = true;
-        }
-        SkinnedMeshRenderer? smr = go.GetComponent<SkinnedMeshRenderer>();
-        if (smr.IsValid() && smr.SharedMesh.IsValid())
-        {
-            AABB wb = smr.SharedMesh.Bounds.TransformBy(go.Transform.LocalToWorldMatrix);
-            min = new Float3(MathF.Min(min.X, wb.Min.X), MathF.Min(min.Y, wb.Min.Y), MathF.Min(min.Z, wb.Min.Z));
-            max = new Float3(MathF.Max(max.X, wb.Max.X), MathF.Max(max.Y, wb.Max.Y), MathF.Max(max.Z, wb.Max.Z));
+            min = new Float3(MathF.Min(min.X, tb.Min.X), MathF.Min(min.Y, tb.Min.Y), MathF.Min(min.Z, tb.Min.Z));
+            max = new Float3(MathF.Max(max.X, tb.Max.X), MathF.Max(max.Y, tb.Max.Y), MathF.Max(max.Z, tb.Max.Z));
             any = true;
         }
         foreach (GameObject child in go.Children)
-            AccumulateRendererBounds(child, ref min, ref max, ref any);
+            CollectToolBounds(child, ref min, ref max, ref any);
     }
 
     /// <summary> Sets the camera's yaw and pitch without changing its position. Pitch is clamped to +/-89 degrees. </summary>

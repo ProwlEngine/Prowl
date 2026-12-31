@@ -84,7 +84,7 @@ public sealed class TerrainTreeInstances : ITerrainInstances, IDisposable
 
     private void OnEdited(TerrainEdited edited)
     {
-        if ((edited.Layers & (TerrainPageLayers.Ground | TerrainPageLayers.Holes)) == 0)
+        if (!edited.Heights && (edited.Layers & TerrainPageLayers.Holes) == 0)
             return;
         Interlocked.Increment(ref _version);
         foreach ((int, int) cell in ((ITerrainInstances)this).CellsUnder(edited.Min, edited.Max))
@@ -208,7 +208,7 @@ public sealed class TerrainDetailInstances : ITerrainInstances, IDisposable
 
     private void OnEdited(TerrainEdited edited)
     {
-        if ((edited.Layers & ~TerrainPageLayers.Splat) == 0)
+        if (!edited.Heights && (edited.Layers & (TerrainPageLayers.Holes | TerrainPageLayers.Details)) == 0)
             return;
         Interlocked.Increment(ref _version);
         foreach ((int, int) cell in ((ITerrainInstances)this).CellsUnder(edited.Min, edited.Max))
