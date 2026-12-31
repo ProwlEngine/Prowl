@@ -2469,7 +2469,7 @@ public partial class EditorApplication : Game
                     {
                         if ((comp.HideFlags & HideFlags.NoGizmos) != 0) continue;
                         if (!GizmoFilter.IsEnabled(comp.GetType())) continue;
-                        using GizmoBuilder.OwnerScope owner = GizmoBuilder.Owner(comp);
+                        using GizmoBuilder.OwnerScope owner = scene.Gizmos.Owner(comp);
                         // Disabled components still draw, so that they can be seen while they are being set up.
                         scene.Gizmos.Opacity = comp.EnabledInHierarchy ? 1f : DisabledGizmoOpacity;
                         try { comp.DrawGizmosSelected(); }

@@ -741,17 +741,25 @@ public class GizmoBuilder
     /// </summary>
     internal IReadOnlyList<GizmoHitbox> Hitboxes => _publishedHitboxes;
 
-    /// <summary>Makes <paramref name="owner"/> the component the hitboxes recorded until disposal belong to.</summary>
-    internal static OwnerScope Owner(Component? owner)
+    /// <summary>
+    /// Makes <paramref name="owner"/> the component the hitboxes recorded until disposal belong to.
+    /// Disposal also pops any matrices pushed meanwhile, so a callback that throws or forgets to pop can't move what draws next.
+    /// </summary>
+    internal OwnerScope Owner(Component? owner)
     {
         Component? previous = CurrentOwner;
         CurrentOwner = owner;
-        return new OwnerScope(previous);
+        return new OwnerScope(this, previous, _matrices.Count);
     }
 
-    internal readonly struct OwnerScope(Component? previous) : IDisposable
+    internal readonly struct OwnerScope(GizmoBuilder builder, Component? previous, int matrixCount) : IDisposable
     {
-        public void Dispose() => CurrentOwner = previous;
+        public void Dispose()
+        {
+            CurrentOwner = previous;
+            while (builder._matrices.Count > matrixCount)
+                builder.PopMatrix();
+        }
     }
 
     /// <summary>Lines drawn until disposal can be clicked to select the component drawing them.</summary>

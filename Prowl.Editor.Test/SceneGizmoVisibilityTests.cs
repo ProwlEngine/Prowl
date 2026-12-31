@@ -3,8 +3,10 @@ using System.Text.Json.Nodes;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI.Panels;
+using Prowl.Graphite.Rendering;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
+using Prowl.Vector;
 
 using Xunit;
 
@@ -15,19 +17,27 @@ public sealed class SceneGizmoProbe : Component
     public int Draws;
     public int SelectedDraws;
     public float SelectedOpacity;
+    public Float3 SelectedLineStart;
 
     public override void DrawGizmos() => Draws++;
 
     public override void DrawGizmosSelected()
     {
         SelectedDraws++;
-        SelectedOpacity = Scene.Active.Gizmos.Batch.Opacity;
+        GizmoBatch batch = Scene.Active.Gizmos.Batch;
+        SelectedOpacity = batch.Opacity;
+        Debug.DrawLine(Float3.Zero, Float3.UnitX, Color.White);
+        batch.TryGetLine(batch.PrimitiveCount - 1, out SelectedLineStart, out _);
     }
 }
 
 public sealed class ThrowingGizmoProbe : Component
 {
-    public override void DrawGizmosSelected() => throw new InvalidOperationException("Gizmo failed");
+    public override void DrawGizmosSelected()
+    {
+        Debug.PushMatrix(Float4x4.CreateTranslation(new Float3(5, 0, 0)));
+        throw new InvalidOperationException("Gizmo failed");
+    }
 }
 
 public class SceneGizmoVisibilityTests : IDisposable
@@ -169,7 +179,7 @@ public class SceneGizmoVisibilityTests : IDisposable
     }
 
     [Fact]
-    public void ThrowingSelectedGizmoIsLoggedAndDoesNotStopTheOthers()
+    public void ThrowingSelectedGizmoIsLoggedAndDoesNotAffectTheOthers()
     {
         using var scene = new Scene(SceneMode.Edit);
         var go = new GameObject("Gizmo probe");
@@ -188,6 +198,7 @@ public class SceneGizmoVisibilityTests : IDisposable
         finally { Debug.OnLog -= Capture; }
 
         Assert.Equal(1, probe.SelectedDraws);
+        Assert.Equal(Float3.Zero, probe.SelectedLineStart);
         Assert.Equal(1, logged);
     }
 

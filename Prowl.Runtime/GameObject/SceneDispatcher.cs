@@ -374,6 +374,7 @@ internal sealed class SceneDispatcher
 
     public void RunDrawGizmos()
     {
+        GizmoBuilder gizmos = Resources.Scene.Active.Gizmos;
         int count = _drawGizmos.Snapshot(this, out Component[] items);
         for (int i = 0; i < count; i++)
         {
@@ -382,7 +383,7 @@ internal sealed class SceneDispatcher
             if (c.GameObject.IsHiddenInSceneView || (c.GameObject.HideFlags & HideFlags.NoGizmos) != 0) continue;
             if (!GizmoFilter.IsEnabled(c.GetType())) continue;
 
-            using GizmoBuilder.OwnerScope owner = GizmoBuilder.Owner(c);
+            using GizmoBuilder.OwnerScope owner = gizmos.Owner(c);
             try { c.DrawGizmos(); }
             catch (Exception ex) { Report(c, nameof(Component.DrawGizmos), ex); }
         }
