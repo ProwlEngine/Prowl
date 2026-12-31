@@ -4,6 +4,7 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 
@@ -35,6 +36,7 @@ internal readonly struct StampIndex
 
     public static StampIndex Build<T>(T[] stamps, in StampGrid grid, int pagesX, int pagesZ) where T : struct, IStampEval<T>
     {
+        Debug.Assert(1 << TileShift == TerrainPage.Quads);
         int count = stamps.Length;
         if (count == 0)
             return new StampIndex([], [], [], pagesX, pagesZ, 0);
@@ -467,15 +469,18 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
             Span<float> rowMetres = rentedMetres != null ? rentedMetres.AsSpan(0, width) : stackalloc float[width];
 
             int quadsX = Header.QuadsX, quadsZ = Header.QuadsZ, prevFz = -1;
+            bool prevRowModified = false;
             for (int z = 0; z < depth; z++)
             {
                 int fz = Math.Clamp((z0 + z) << level, 0, quadsZ);
                 if (z > 0 && fz == prevFz)
                 {
-                    destination.Slice((z - 1) * width, width).CopyTo(destination.Slice(z * width, width));
+                    if (prevRowModified)
+                        destination.Slice((z - 1) * width, width).CopyTo(destination.Slice(z * width, width));
                     continue;
                 }
                 prevFz = fz;
+                prevRowModified = false;
 
                 int rowCount = 0, colMin = width, colMax = -1;
                 for (int i = 0; i < activeCount; i++)
@@ -493,6 +498,7 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
                 }
                 if (rowCount == 0)
                     continue;
+                prevRowModified = true;
 
                 Span<ushort> row = destination.Slice(z * width, width);
                 for (int c = colMin; c <= colMax; c++)
@@ -558,16 +564,19 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
             try
             {
                 int quadsX = Header.QuadsX, quadsZ = Header.QuadsZ, prevFz = -1;
+                bool prevRowModified = false;
                 float middle = _spacing * 0.5f;
                 for (int row = 0; row < TerrainPage.Size; row++)
                 {
                     int fz = Math.Clamp((z0 + row) << key.Level, 0, quadsZ);
                     if (row > 0 && fz == prevFz)
                     {
-                        holes.Slice((row - 1) * TerrainPage.Size, TerrainPage.Size).CopyTo(holes.Slice(row * TerrainPage.Size, TerrainPage.Size));
+                        if (prevRowModified)
+                            holes.Slice((row - 1) * TerrainPage.Size, TerrainPage.Size).CopyTo(holes.Slice(row * TerrainPage.Size, TerrainPage.Size));
                         continue;
                     }
                     prevFz = fz;
+                    prevRowModified = false;
 
                     int rowCount = 0;
                     for (int i = 0; i < activeCount; i++)
@@ -579,6 +588,7 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
                     }
                     if (rowCount == 0)
                         continue;
+                    prevRowModified = true;
 
                     float localZ = fz * _spacing;
                     for (int r = 0; r < rowCount; r++)
@@ -838,7 +848,10 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
                 if (pageHeights == null || heldZ != pz)
                 {
                     if (_base.ReadPage(new TerrainPageKey(level, px, pz)) is not { } page)
+                    {
+                        destination.Slice((j - z0) * width + (from - x0), to - from).Clear();
                         continue;
+                    }
                     pageHeights = page.Heights;
                     heldZ = pz;
                 }
@@ -905,7 +918,7 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
         private int _element0;
     }
 
-    // Fixed 4x4 direct-mapped cache of base L0 pages read via ReadPage without pinning Base._pages.
+    // Fixed 8x2 direct-mapped cache of base L0 pages read via ReadPage without pinning Base._pages.
     private struct BasePageWindow
     {
         private PageSlots _pages;
@@ -925,7 +938,7 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
         {
             int px = Math.Min(fx / TerrainPage.Quads, pagesX - 1);
             int pz = Math.Min(fz / TerrainPage.Quads, pagesZ - 1);
-            int slot = (px & 3) | ((pz & 3) << 2);
+            int slot = (px & 7) | ((pz & 1) << 3);
             if (_px[slot] != px || _pz[slot] != pz)
             {
                 _pages[slot] = baseTerrain.ReadPage(new TerrainPageKey(0, px, pz));

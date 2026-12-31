@@ -152,7 +152,7 @@ public sealed partial class TerrainData
     private TerrainPage Held(TerrainPageKey key) => GetPage(key) ?? throw new InvalidOperationException($"The terrain holds no page {key}.");
 
     private byte[]? ChannelValues(TerrainPageKey key, TerrainPageLayers channel) =>
-        TryGetLayers(key, channel != TerrainPageLayers.Holes, needPage: false, out PageLayers layers)
+        TryGetLayers(key, channel != TerrainPageLayers.Holes, needNormalAo: false, out PageLayers layers)
             ? layers.Of(channel)
             : throw new InvalidOperationException($"The terrain holds no page {key}.");
 

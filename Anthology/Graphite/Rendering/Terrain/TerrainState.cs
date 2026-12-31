@@ -106,6 +106,8 @@ public sealed partial class TerrainData
         TerrainTree[] trees;
         lock (_editLock)
         {
+            lock (_virtualLock)
+                ObjectDisposedException.ThrowIf(_virtualDisposed, this);
             virtualState = _virtual;
             trees = CopyTrees();
         }

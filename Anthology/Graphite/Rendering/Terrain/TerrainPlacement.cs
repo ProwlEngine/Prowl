@@ -234,7 +234,7 @@ public sealed class TerrainDetailInstances : ITerrainInstances, IDisposable
                 if (px != heldX || pz != heldZ)
                 {
                     (heldX, heldZ) = (px, pz);
-                    (holes, details) = _data.TryGetLayers(new TerrainPageKey(0, px, pz), needSurface: true, needPage: false, out TerrainData.PageLayers pageLayers)
+                    (holes, details) = _data.TryGetLayers(new TerrainPageKey(0, px, pz), needSurface: true, needNormalAo: false, out TerrainData.PageLayers pageLayers)
                         ? (pageLayers.Holes, pageLayers.Details)
                         : (null, null);
                 }

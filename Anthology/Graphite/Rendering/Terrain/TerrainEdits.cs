@@ -110,23 +110,24 @@ public sealed partial class TerrainData
     /// </summary>
     public void ReadHeightRegion(int i0, int j0, int i1, int j1, Span<ushort> destination)
     {
-        int width = i1 - i0 + 1, depth = j1 - j0 + 1;
+        long width = (long)i1 - i0 + 1, depth = (long)j1 - j0 + 1;
         if (width <= 0 || depth <= 0)
             return;
         if (destination.Length < width * depth)
-            throw new ArgumentException($"{width * depth} samples need {width * depth} heights, {destination.Length} were given.", nameof(destination));
+            throw new ArgumentException($"Need {width * depth} heights, {destination.Length} were given.", nameof(destination));
         if (width == 1 && depth == 1)
         {
             int cx = Math.Clamp(i0, 0, Header.QuadsX), cz = Math.Clamp(j0, 0, Header.QuadsZ);
             (int pagesX, int pagesZ) = PagesAt(0);
             int px = Math.Min(cx / TerrainPage.Quads, pagesX - 1), pz = Math.Min(cz / TerrainPage.Quads, pagesZ - 1);
-            if (TryGetLayers(new TerrainPageKey(0, px, pz), needSurface: false, needPage: false, out PageLayers page))
-                destination[0] = page.Heights[TerrainPage.Index(cx - px * TerrainPage.Quads, cz - pz * TerrainPage.Quads)];
+            destination[0] = TryGetLayers(new TerrainPageKey(0, px, pz), needSurface: false, needNormalAo: false, out PageLayers page)
+                ? page.Heights[TerrainPage.Index(cx - px * TerrainPage.Quads, cz - pz * TerrainPage.Quads)]
+                : (ushort)0;
             return;
         }
-        using TerrainGrid grid = new(i0, j0, width, depth);
+        using TerrainGrid grid = new(i0, j0, (int)width, (int)depth);
         Fill(grid, 0);
-        grid.Samples.AsSpan(0, width * depth).CopyTo(destination);
+        grid.Samples.AsSpan(0, (int)(width * depth)).CopyTo(destination);
     }
 
     /// <summary>
@@ -458,7 +459,7 @@ public sealed partial class TerrainData
                 int z = Math.Clamp(j, 0, lastZ), pz = Math.Min(z / Quads, pagesZ - 1);
                 if (pageHeights == null || heldZ != pz)
                 {
-                    if (!TryGetLayers(new TerrainPageKey(level, px, pz), needSurface: false, needPage: false, out PageLayers pageLayers))
+                    if (!TryGetLayers(new TerrainPageKey(level, px, pz), needSurface: false, needNormalAo: false, out PageLayers pageLayers))
                         continue;
                     pageHeights = pageLayers.Heights;
                     heldZ = pz;

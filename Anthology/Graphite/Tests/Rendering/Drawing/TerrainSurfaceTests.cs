@@ -176,15 +176,7 @@ public sealed class TerrainSurfaceTests : IDisposable
         stream.Position = 0;
         using TerrainData data = TerrainData.Load(stream);
 
-        TerrainLayerDesc Solid(byte tone) => new()
-        {
-            Size = 4,
-            Albedo = Enumerable.Range(0, 64).Select(i => i % 4 == 3 ? (byte)128 : tone).ToArray(),
-            Surface = Enumerable.Range(0, 64).Select(i => i % 4 < 2 ? (byte)128 : (byte)230).ToArray(),
-            TileSize = 4f,
-        };
-        TerrainLayers layers = new(_harness.Renderer, [Solid(60), Solid(230)]);
-        _harness.Owned.Add(layers);
+        TerrainLayers layers = SolidLayers(60, 230);
         TerrainSurface surface = new(_harness.Renderer, data) { Layers = layers };
         _harness.Owned.Add(surface);
         _harness.World.Providers.Add(surface);
@@ -235,8 +227,10 @@ public sealed class TerrainSurfaceTests : IDisposable
         Assert.InRange(surface.Drawn, 1, 8);
     }
 
-    private sealed class VirtualFlatSource(int quads, ushort height) : ITerrainPageSource
+    private sealed class VirtualFlatSource(int quads, ushort height, byte layer1Weight) : ITerrainPageSource
     {
+        public Action<TerrainPageKey>? OnFillHeights;
+
         public TerrainHeader Header { get; } = new()
         {
             Spacing = 1,
@@ -245,7 +239,8 @@ public sealed class TerrainSurfaceTests : IDisposable
             QuadsX = quads,
             QuadsZ = quads,
             Levels = TerrainHeader.LevelsFor(quads, quads),
-            SplatLevels = 1,
+            SplatLevels = TerrainHeader.LevelsFor(quads, quads),
+            SplatMaps = 1,
         };
 
         public bool TryGetQuarterBounds(TerrainPageKey key, int quarter, out ushort min, out ushort max)
@@ -254,40 +249,133 @@ public sealed class TerrainSurfaceTests : IDisposable
             return true;
         }
 
-        public void FillHeights(int level, int x0, int z0, int width, int depth, Span<ushort> destination) => destination.Fill(height);
+        public void FillHeights(int level, int x0, int z0, int width, int depth, Span<ushort> destination)
+        {
+            OnFillHeights?.Invoke(new TerrainPageKey(level, x0, z0));
+            destination.Fill(height);
+        }
+
         public bool FillHoles(TerrainPageKey key, Span<byte> holes) => false;
 
-        public void FillSurface(TerrainPageKey key, Span<byte> splat, Span<byte> details, out bool hasSplat, out bool hasDetails) =>
-            (hasSplat, hasDetails) = (false, false);
+        public void FillSurface(TerrainPageKey key, Span<byte> splat, Span<byte> details, out bool hasSplat, out bool hasDetails)
+        {
+            hasDetails = false;
+            if (!splat.IsEmpty && layer1Weight > 0)
+            {
+                for (int i = 0; i < TerrainPage.Samples; i++)
+                {
+                    splat[TerrainPage.SplatIndex(0, i)] = (byte)(255 - layer1Weight);
+                    splat[TerrainPage.SplatIndex(1, i)] = layer1Weight;
+                }
+                hasSplat = true;
+                return;
+            }
+            hasSplat = false;
+        }
 
         public IReadOnlyList<TerrainTree> GetTrees() => [];
     }
 
-    // Streaming a virtual 4096-quad terrain onto the GPU draws and refreshes without retaining streamed pages in CPU memory
+    private TerrainLayers SolidLayers(byte dark, byte light)
+    {
+        TerrainLayerDesc Solid(byte tone) => new()
+        {
+            Size = 4,
+            Albedo = Enumerable.Range(0, 64).Select(i => i % 4 == 3 ? (byte)128 : tone).ToArray(),
+            Surface = Enumerable.Range(0, 64).Select(i => i % 4 < 2 ? (byte)128 : (byte)230).ToArray(),
+            TileSize = 4f,
+        };
+        TerrainLayers layers = new(_harness.Renderer, [Solid(dark), Solid(light)]);
+        _harness.Owned.Add(layers);
+        return layers;
+    }
+
+    // Streaming a virtual 4096-quad terrain draws fast-AO and settled refreshes visibly without pinning CPU pages
     [Fact]
     public void VirtualSource_StreamsAndRefreshesWithoutPinningCpuPages()
     {
-        using TerrainData data = TerrainData.Create(new VirtualFlatSource(4096, 32768));
-        TerrainSurface surface = new(_harness.Renderer, data, poolPages: 64);
+        using TerrainData data = TerrainData.Create(new VirtualFlatSource(4096, 32768, layer1Weight: 0));
+        TerrainSurface surface = new(_harness.Renderer, data, poolPages: 64) { Layers = SolidLayers(30, 235) };
         _harness.Owned.Add(surface);
         _harness.World.Providers.Add(surface);
+        _harness.World.Environment = new EnvironmentDesc { Ambient = AmbientMode.Uniform, AmbientColor = new Float4(1, 1, 1, 1), Fog = default };
 
         RenderView view = _harness.View();
-        view.ClearColor = new Float4(1, 1, 1, 1);
+        view.ClearColor = new Float4(1, 0, 1, 1);
         Float4x4 down = new(new Float4(1, 0, 0, 0), new Float4(0, 0, -1, 0), new Float4(0, 1, 0, 0), new Float4(0, 0, 0, 1));
-        view.Camera = new ViewCamera(new ViewLayer { View = down, Projection = RendererHarness.Projection, Position = new Double3(500, 60, 500) });
+        view.Camera = new ViewCamera(new ViewLayer { View = down, Projection = RendererHarness.Projection, Position = new Double3(500, 90, 500) });
         FrameUntilFine(surface, view);
         Assert.True(surface.Streaming.ResidentByLevel[0] > 0);
         Assert.DoesNotContain(data.PageKeys, data.IsLoaded);
-        Assert.All(_harness.Frame(view), p => Assert.True(p.X < 0.9f, $"{p}"));
+        Float4[] initial = _harness.Frame(view);
+        Assert.All(initial, p => Assert.True(p.X < 0.35f, $"Expected dark layer 0, got {p}"));
 
-        // Lifting the ground past the camera at y = 60 m clears the view once the resident GPU pages refresh
-        data.SetSource(new VirtualFlatSource(4096, 48000), 480, 480, 520, 520, TerrainPageLayers.Ground, bakeOcclusion: false, treesChanged: false);
-        data.BakeRegion(480, 480, 520, 520);
+        // Render fast-AO refresh BEFORE calling BakeRegion so the fast refresh path is visibly exercised
+        TerrainDirtyRegion[] dirty =
+        [
+            new(400, 400, 600, 600, TerrainPageLayers.Ground | TerrainPageLayers.Splat),
+        ];
+        data.SetSource(new VirtualFlatSource(4096, 34000, layer1Weight: 255), dirty, bakeOcclusion: false, treesChanged: false);
         Assert.DoesNotContain(data.PageKeys, data.IsLoaded);
-        for (int frame = 0; frame < 4; frame++)
+        for (int frame = 0; frame < 6; frame++)
             _harness.Frame(view);
-        Assert.All(_harness.Frame(view), p => Assert.True(p.X > 0.95f, $"{p}"));
+        Assert.True(surface.Streaming.ResidentByLevel[0] > 0);
+        Float4[] fastRefreshed = _harness.Frame(view);
+        Assert.All(fastRefreshed, p => Assert.True(p.X > 0.65f, $"Expected bright layer 1 after fast refresh, got {p}"));
+
+        // Settling via BakeRegion preserves the resident bright terrain without pinning CPU pages
+        data.BakeRegion(400, 400, 600, 600);
+        for (int frame = 0; frame < 6; frame++)
+            _harness.Frame(view);
+        Assert.True(surface.Streaming.ResidentByLevel[0] > 0);
+        Assert.DoesNotContain(data.PageKeys, data.IsLoaded);
+        Assert.All(_harness.Frame(view), p => Assert.True(p.X > 0.65f, $"Expected bright layer 1 after full bake, got {p}"));
+    }
+
+    // A background page load that was already in flight when SetSource ran must be discarded and reloaded from the new source
+    [Fact]
+    public void VirtualSource_StaleInFlightPoolLoad_IsDiscardedAndReloaded()
+    {
+        VirtualFlatSource initialSource = new(4096, 32768, layer1Weight: 0);
+        using TerrainData data = TerrainData.Create(initialSource);
+        TerrainSurface surface = new(_harness.Renderer, data, poolPages: 64) { Layers = SolidLayers(30, 235), Viewer = new Double3(500, 90, 500) };
+        _harness.Owned.Add(surface);
+        _harness.World.Providers.Add(surface);
+        _harness.World.Environment = new EnvironmentDesc { Ambient = AmbientMode.Uniform, AmbientColor = new Float4(1, 1, 1, 1), Fog = default };
+
+        // Arm the gate after TerrainSurface's constructor finishes loading coarse pinned levels synchronously
+        using System.Threading.ManualResetEventSlim enteredLoad = new(false);
+        using System.Threading.ManualResetEventSlim allowLoad = new(false);
+        initialSource.OnFillHeights = key =>
+        {
+            if (key.Level != 0)
+                return;
+            enteredLoad.Set();
+            Assert.True(allowLoad.Wait(TimeSpan.FromSeconds(5)), "Timed out waiting for pool load gate.");
+        };
+
+        RenderView view = _harness.View();
+        Float4x4 down = new(new Float4(1, 0, 0, 0), new Float4(0, 0, -1, 0), new Float4(0, 1, 0, 0), new Float4(0, 0, 0, 1));
+        view.Camera = new ViewCamera(new ViewLayer { View = down, Projection = RendererHarness.Projection, Position = new Double3(500, 90, 500) });
+        try
+        {
+            _harness.Frame(view);
+            Assert.True(enteredLoad.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken), "Background pool load never entered FillHeights.");
+
+            // Swap the whole terrain while dark layer-0 loads are blocked in flight, then release them
+            data.SetSource(new VirtualFlatSource(4096, 32768, layer1Weight: 255), 0, 0, 4096, 4096, TerrainPageLayers.Ground | TerrainPageLayers.Splat, bakeOcclusion: true, treesChanged: false);
+        }
+        finally
+        {
+            allowLoad.Set();
+        }
+
+        FrameUntilFine(surface, view);
+        for (int frame = 0; frame < 6; frame++)
+            _harness.Frame(view);
+        Assert.True(surface.Streaming.ResidentByLevel[0] > 0);
+        Assert.DoesNotContain(data.PageKeys, data.IsLoaded);
+        Assert.All(_harness.Frame(view), p => Assert.True(p.X > 0.65f, $"Expected stale dark load to be replaced by bright layer 1, got {p}"));
     }
 
     private TerrainPropKind Quad()

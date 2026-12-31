@@ -73,8 +73,7 @@ internal struct TerrainPageEntry
 
     public static void WriteQuarter(ushort[] bounds, int quarter, ushort min, ushort max)
     {
-        ushort low = Math.Min(min, max), high = Math.Max(min, max);
-        uint packed = BitConverter.IsLittleEndian ? low | ((uint)high << 16) : ((uint)low << 16) | high;
+        uint packed = BitConverter.IsLittleEndian ? min | ((uint)max << 16) : ((uint)min << 16) | max;
         Volatile.Write(ref Unsafe.As<ushort, uint>(ref bounds[quarter * 2]), packed);
     }
 

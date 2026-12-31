@@ -179,7 +179,7 @@ public sealed partial class TerrainData : IDisposable
             for (int cx = cx0; cx <= cx1; cx++)
             {
                 int px = cx / TerrainPage.Quads, pz = cz / TerrainPage.Quads;
-                if (!TryGetLayers(new TerrainPageKey(0, px, pz), needSplat, needPage: false, out PageLayers page))
+                if (!TryGetLayers(new TerrainPageKey(0, px, pz), needSplat, needNormalAo: false, out PageLayers page))
                     continue;
                 int lx = cx - px * TerrainPage.Quads, lz = cz - pz * TerrainPage.Quads;
                 int index = TerrainPage.Index(lx, lz);
@@ -220,7 +220,7 @@ public sealed partial class TerrainData : IDisposable
         return true;
     }
 
-    /// <summary>The lowest and highest 16-bit height samples under a quarter of the page, 0 to 3 for -x -z, +x -z, -x +z, +x +z.</summary>
+    /// <summary>The lowest and highest 16-bit height samples under a quarter of the page, 0 to 3 for -x -z, +x -z, -x +z, +x +z, independent of <see cref="Position"/>.</summary>
     public bool TryGetQuarterSamples(TerrainPageKey key, int quarter, out ushort min, out ushort max)
     {
         min = max = 0;
@@ -367,7 +367,7 @@ public sealed partial class TerrainData : IDisposable
             double y0 = o.Y + d.Y * pageEnter, y1 = o.Y + d.Y * pageExit;
             if (Math.Max(y0, y1) < min - Position.Y - step || Math.Min(y0, y1) > max - Position.Y + step)
                 continue;
-            if (!TryGetLayers(key, needSurface: false, needPage: false, out PageLayers page))
+            if (!TryGetLayers(key, needSurface: false, needNormalAo: false, out PageLayers page))
                 continue;
 
             int px0 = px * TerrainPage.Quads, pz0 = pz * TerrainPage.Quads;
