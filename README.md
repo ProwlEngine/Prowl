@@ -327,17 +327,17 @@ Check our [Contributing guide](https://github.com/ProwlEngine/Prowl/blob/main/CO
 		</tr>
 		<tr>
             <td align="center">
-                <a href="https://github.com/EJTP">
-                    <img src="https://avatars.githubusercontent.com/u/87308197?v=4" width="100;" alt="EJTP"/>
-                    <br />
-                    <sub><b>EJTP</b></sub>
-                </a>
-            </td>
-            <td align="center">
                 <a href="https://github.com/BayouBushBaby">
                     <img src="https://avatars.githubusercontent.com/u/33499280?v=4" width="100;" alt="BayouBushBaby"/>
                     <br />
                     <sub><b>BayouBushBaby</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/EJTP">
+                    <img src="https://avatars.githubusercontent.com/u/87308197?v=4" width="100;" alt="EJTP"/>
+                    <br />
+                    <sub><b>EJTP</b></sub>
                 </a>
             </td>
             <td align="center">
