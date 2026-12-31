@@ -243,10 +243,17 @@ public sealed partial class TerrainData : IDisposable
     }
 
     /// <summary>The ground height at a world x and z, false outside the world or over a hole.</summary>
-    public bool TryGetHeight(Double2 xz, out double height, int level = 0)
+    public bool TryGetHeight(Double2 xz, out double height, int level = 0) => TryGetHeight(xz, level, out height, out _);
+
+    /// <summary>The ground height at a world x and z, false outside the world or over a hole; sets <paramref name="hole"/> when cut out.</summary>
+    internal bool TryGetHeight(Double2 xz, int level, out double height, out bool hole)
     {
         height = 0;
-        if (!TryCell(xz, level, fullPage: false, needSurface: false, out Cell cell) || cell.Hole)
+        hole = false;
+        if (!TryCell(xz, level, fullPage: false, needSurface: false, out Cell cell))
+            return false;
+        hole = cell.Hole;
+        if (hole)
             return false;
         height = Metres(TerrainTriangles.Height(cell.H00, cell.H10, cell.H01, cell.H11, cell.Fx, cell.Fz));
         return true;
