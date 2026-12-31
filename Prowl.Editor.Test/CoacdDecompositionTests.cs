@@ -184,24 +184,16 @@ public class CoacdDecompositionTests
     }
 
     [Fact]
-    public void MaxHulls_MergesTheRest()
+    public void BudgetReached_IsReported()
     {
-        Assert.Equal(4, Run(Ring(), o => o.MaxHulls = 4, isWithinThreshold: false).Count);
-        Assert.Single(Run(U(), o => o.MaxHulls = 1, isWithinThreshold: false));
+        Shape shape = U();
+        Assert.Empty(CoacdDecomposition.Run(shape.Vertices.ToArray(), shape.Indices.ToArray(), new CoacdOptions { CutBudget = 10 }, out CoacdStatus status));
+        Assert.Equal(CoacdStatus.BudgetReached, status);
 
-        // These are too far apart to merge.
-        Shape apart = new Shape().Box(new Double3(0, 0, 0), new Double3(1, 1, 1)).Box(new Double3(5, 0, 0), new Double3(6, 1, 1));
-        Assert.Equal(2, Run(apart, o => o.MaxHulls = 1).Count);
-    }
-
-    [Fact]
-    public void MaxHullVertices_SimplifiesHulls()
-    {
-        Shape capsule = new Shape().Capsule(0.5, 1);
-        List<ConvexHull> hulls = CoacdDecomposition.Run(capsule.Vertices.ToArray(), capsule.Indices.ToArray(), new CoacdOptions { MaxHullVertices = 64 });
-        ConvexHull hull = Assert.Single(hulls);
-        Assert.InRange(hull.Vertices.Length, 40, 64);
-        Assert.InRange(hull.Volume / (Math.PI * 0.25 * (1 + 4 * 0.5 / 3)), 0.8, 1);
+        // Nothing has to be cut here.
+        shape = new Shape().Box(Double3.Zero, new Double3(1, 1, 1));
+        Assert.Single(CoacdDecomposition.Run(shape.Vertices.ToArray(), shape.Indices.ToArray(), new CoacdOptions { CutBudget = 10 }, out status));
+        Assert.Equal(CoacdStatus.Complete, status);
     }
 
     [Fact]

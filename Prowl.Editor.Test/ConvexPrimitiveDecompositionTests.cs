@@ -140,7 +140,7 @@ public class ConvexPrimitiveDecompositionTests
             Assert.True(result.Primitives.Any(p => p.Outside(a + (b - a) * u + (c - a) * v) <= 1e-5), "part of the surface isn't covered");
         }
 
-        if (result.PiecesOverLimit > 0) return;
+        if (result.Status == DecompositionStatus.ReachesTooFar) return;
         bool mirrored = Double3.Dot(options.Transform.C0, Double3.Cross(options.Transform.C1, options.Transform.C2)) < 0;
         foreach (FittedPrimitive p in result.Primitives)
             for (int i = 0; i < samples / 4; i++)
@@ -406,16 +406,38 @@ public class ConvexPrimitiveDecompositionTests
         for (int i = 0; i < 5; i++) shape.Box(new Double3(3 * i, 0, 0), new Double3(3 * i + 1, 1, 1));
         Assert.Equal(DecompositionStatus.TooManyPrimitives, Run(shape, 0.1, o => o.MaxPrimitives = 4).Status);
         Assert.Equal(DecompositionStatus.Complete, Run(shape, 0.1, o => o.MaxPrimitives = 5).Status);
-        Assert.Equal(DecompositionStatus.BudgetReached, Run(shape, 0.1, o => o.QueryBudget = 10).Status);
     }
 
-    // The limit is in metres, whichever way the mesh gets to be its size.
+    /// <summary>A ramp <paramref name="length"/> long, half as high and as wide.</summary>
+    private static Shape Ramp(double length)
+    {
+        Double3 toe = new(length, 0, 0), top = new(0, length / 2, 0), across = new(0, 0, length / 2);
+        var shape = new Shape().Quad(Double3.Zero, toe, toe + across, across).Quad(Double3.Zero, across, top + across, top).Quad(toe, top, top + across, toe + across);
+        int first = shape.Vertices.Count;
+        shape.Vertices.AddRange([Double3.Zero, top, toe, across, toe + across, top + across]);
+        shape.Indices.AddRange([first, first + 1, first + 2, first + 3, first + 4, first + 5]);
+        return shape;
+    }
+
+    // The sides are single triangles, which boxes only follow once they are cut up. That takes more cuts the larger it is.
+    [Theory]
+    [InlineData(1, 0.037)]
+    [InlineData(10, 0.25)]
+    public void Ramp_KeepsToTheLimit(double length, double maxError)
+        => Assert.Equal(DecompositionStatus.Complete, Run(Ramp(length), maxError).Status);
+
     [Fact]
-    public void BudgetReached_IsReported()
+    public void ReachingTooFar_IsReported()
+        => Assert.Equal(DecompositionStatus.ReachesTooFar, Run(Ramp(10), 0.25, o => o.MaxSplitDepth = 4).Status);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BudgetReached_IsReported(bool byQueries)
     {
         DecompositionResult result = ConvexPrimitiveDecomposition.Run(
             new Shape().Box(Double3.Zero, new Double3(1, 1, 1)).Vertices.ToArray(), new Shape().Box(Double3.Zero, new Double3(1, 1, 1)).Indices.ToArray(),
-            new DecompositionOptions { MaxError = 0.01, QueryBudget = 10 });
+            byQueries ? new DecompositionOptions { MaxError = 0.01, QueryBudget = 10 } : new DecompositionOptions { MaxError = 0.01, FitBudget = 10 });
         Assert.Equal(DecompositionStatus.BudgetReached, result.Status);
         Assert.Empty(result.Primitives);
     }
@@ -435,6 +457,7 @@ public class ConvexPrimitiveDecompositionTests
         }
     }
 
+    // The limit is in metres, whichever way the mesh gets to be its size.
     [Fact]
     public void Transform_IsPartOfTheLimit()
     {

@@ -256,6 +256,45 @@ public class ColliderModelImportTests : RuntimeTestBase
         Assert.Equal(3, result.SubAssets.Select(s => s.Key).Distinct().Count());
     }
 
+    // Colliders placed by hand refer to hulls by these keys, so they may not move to the hulls of another size.
+    [Fact]
+    public void HullKeys_StayTheSameWhenAnotherSizeFails()
+    {
+        // At 3 mm, this L is within the least error of one hull. At 30 m it takes two.
+        Shape corner = new Shape().Box(Double3.Zero, new Double3(3, 1, 1)).Box(new Double3(0, 1, 0), new Double3(1, 3, 1));
+        string gltf = Gltf("""
+            { "name": "Root", "children": [ 1, 2 ] }, { "name": "Large", "mesh": 0, "scale": [ 10, 10, 10 ] },
+            { "name": "Small", "mesh": 0, "scale": [ 0.001, 0.001, 0.001 ] }
+            """, [corner]);
+        string? KeyOfSmall(int maxColliders, int expectedHulls)
+        {
+            ColliderImportSettings settings = Hulls;
+            settings.MaxColliders = maxColliders;
+            ModelImportResult result = ImportAll(gltf, settings);
+            Assert.Equal(expectedHulls, result.SubAssets.Count);
+            Mesh hull = Assert.Single(Find(result.RootGO!, "Small").GetComponents<MeshCollider>()).Mesh!;
+            return result.SubAssets.Single(s => ReferenceEquals(s.Asset, hull)).Key;
+        }
+        Assert.Equal(KeyOfSmall(64, expectedHulls: 3), KeyOfSmall(1, expectedHulls: 1));
+    }
+
+    [Fact]
+    public void VertexThatIsntANumber_OnlyCostsItsTriangles()
+    {
+        Shape shape = Cube;
+        shape.Vertices.Add(new Double3(double.NaN, 0, 0));
+        shape.Indices.AddRange([0, 1, shape.Vertices.Count - 1]);
+        var mesh = new Mesh
+        {
+            Vertices = [.. shape.Vertices.Select(v => (Float3)v)],
+            Indices = [.. shape.Indices.Select(i => (uint)i)],
+        };
+        GameObject root = CreateGameObject();
+        root.AddComponent<MeshRenderer>().Mesh = mesh;
+        new ColliderModelImport().OnImported(new ModelImportContext(null!, [root], root, "model", new ModelImporterSettings(), Primitives, []));
+        Assert.IsType<BoxCollider>(Assert.Single(root.GetComponents<Collider>()));
+    }
+
     [Fact]
     public void TooManyPrimitives_UsesTheMesh()
     {

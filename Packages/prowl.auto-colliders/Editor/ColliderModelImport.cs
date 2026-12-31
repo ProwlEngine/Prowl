@@ -26,7 +26,7 @@ public sealed class ColliderModelImport : IModelImportExtension
     /// <summary>The same for hulls, as part of the mesh's longest side. CoACD isn't made for less.</summary>
     private const double MinHullError = 0.00625;
 
-    /// <summary>Hulls for this many triangles already take about half a minute.</summary>
+    /// <summary>With more triangles than this, the budget only lasts for a few cuts.</summary>
     private const int MaxHullTriangles = 50_000;
 
     /// <summary>
@@ -103,10 +103,14 @@ public sealed class ColliderModelImport : IModelImportExtension
 
         var timesNamed = new Dictionary<string, int>();
         foreach (Job job in jobs)
+        {
+            // Counted for those without hulls too, or a mesh that starts to fail would pass its keys on to the next one
+            int occurrence = timesNamed[job.Mesh.Name] = timesNamed.GetValueOrDefault(job.Mesh.Name) + 1;
             if (job.Problem != null)
                 Debug.LogWarning($"[Model] '{job.Mesh.Name}' in '{context.ModelName}' {job.Problem}, so it gets a mesh collider instead.");
             else
-                AddHullMeshes(job, timesNamed, context);
+                AddHullMeshes(job, occurrence, context);
+        }
 
         foreach ((GameObject target, Job job) in targets)
         {
@@ -137,13 +141,12 @@ public sealed class ColliderModelImport : IModelImportExtension
     }
 
     /// <summary>
-    /// Makes an asset of each hull, back in the space of the mesh. <paramref name="timesNamed"/> counts the jobs with hulls
-    /// for each mesh name so far.
+    /// Makes an asset of each hull, back in the space of the mesh. <paramref name="occurrence"/> tells apart the jobs for
+    /// meshes with the same name.
     /// </summary>
-    private static void AddHullMeshes(Job job, Dictionary<string, int> timesNamed, ModelImportContext context)
+    private static void AddHullMeshes(Job job, int occurrence, ModelImportContext context)
     {
         if (job.Hulls.Count == 0) return;
-        int occurrence = timesNamed[job.Mesh.Name] = timesNamed.GetValueOrDefault(job.Mesh.Name) + 1;
         Double3x3 back = job.Stretch.Invert();
         bool isMirrored = Double3x3.Determinant(job.Stretch) < 0;
         foreach (ConvexHull hull in job.Hulls)
@@ -225,9 +228,10 @@ public sealed class ColliderModelImport : IModelImportExtension
             job.Problem = "isn't watertight, which convex hulls need";
             return;
         }
-        job.Hulls = CoacdDecomposition.Run(vertices, job.Indices, new CoacdOptions { Threshold = maxError, ThresholdInMeshUnits = true }, out bool isMissingFlatPiece);
-        if (job.Hulls.Count == 0) job.Problem = "is flat, so it has no convex hulls";
-        else if (isMissingFlatPiece) job.Problem = "has a flat piece, which can't have a convex hull";
+        job.Hulls = CoacdDecomposition.Run(vertices, job.Indices, new CoacdOptions { Threshold = maxError, ThresholdInMeshUnits = true }, out CoacdStatus status);
+        if (status == CoacdStatus.BudgetReached) job.Problem = "is too large or detailed for convex hulls at this accuracy";
+        else if (job.Hulls.Count == 0) job.Problem = "is flat, so it has no convex hulls";
+        else if (status == CoacdStatus.MissingFlatPiece) job.Problem = "has a flat piece, which can't have a convex hull";
         else if (job.Hulls.Count > maxColliders) job.Problem = $"needs {job.Hulls.Count} convex hulls, over the limit of {maxColliders}";
     }
 
@@ -243,6 +247,7 @@ public sealed class ColliderModelImport : IModelImportExtension
         job.Problem = result.Status switch
         {
             DecompositionStatus.TooManyPrimitives => $"needs {result.Primitives.Count} primitives, over the limit of {options.MaxPrimitives}",
+            DecompositionStatus.ReachesTooFar => "has parts that primitives can't follow at this accuracy",
             DecompositionStatus.BudgetReached => "is too large or detailed for primitives at this accuracy",
             _ => null,
         };
@@ -258,6 +263,8 @@ public sealed class ColliderModelImport : IModelImportExtension
         {
             if ((uint)index >= (uint)job.Vertices.Length) continue;
             Double3 v = job.Stretch * job.Vertices[index];
+            // As the decompositions do, so that one bad vertex doesn't cost the mesh its colliders
+            if (!double.IsFinite(v.X + v.Y + v.Z)) continue;
             min = new Double3(Math.Min(min.X, v.X), Math.Min(min.Y, v.Y), Math.Min(min.Z, v.Z));
             max = new Double3(Math.Max(max.X, v.X), Math.Max(max.Y, v.Y), Math.Max(max.Z, v.Z));
         }

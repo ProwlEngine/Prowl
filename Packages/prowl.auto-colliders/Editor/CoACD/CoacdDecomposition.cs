@@ -24,18 +24,6 @@ public sealed class CoacdOptions
     /// <summary><see cref="Threshold"/> is in the units of the mesh instead.</summary>
     public bool ThresholdInMeshUnits;
 
-    /// <summary>
-    /// Hulls are merged past <see cref="Threshold"/> until there are no more than this. 0 is no limit. There can still be
-    /// more when the mesh is in pieces that don't touch.
-    /// </summary>
-    public int MaxHulls;
-
-    /// <summary>
-    /// Hulls with more vertices than this are simplified, or 0 to leave them. A simplified hull is slightly smaller, so it
-    /// no longer holds all of the mesh.
-    /// </summary>
-    public int MaxHullVertices;
-
     /// <summary>How many sequences of cuts are tried before each cut.</summary>
     public int SearchIterations = 100;
 
@@ -50,6 +38,24 @@ public sealed class CoacdOptions
 
     /// <summary>The same seed always gives the same hulls.</summary>
     public int Seed;
+
+    /// <summary>
+    /// The run fails when the parts that need cutting have more triangles than this in total, with some added for each
+    /// cut. Counted instead of timed, so every machine gives the same result.
+    /// </summary>
+    public int CutBudget = 250_000;
+}
+
+public enum CoacdStatus
+{
+    Complete,
+    /// <summary>
+    /// The mesh has a flat piece, such as a two-sided card, that sticks out of the hulls by more than the threshold. Those
+    /// have no volume, so there is no hull for them.
+    /// </summary>
+    MissingFlatPiece,
+    /// <summary>It took more than <see cref="CoacdOptions.CutBudget"/>. No hulls are returned.</summary>
+    BudgetReached,
 }
 
 /// <summary>Breaks a closed triangle mesh down into convex hulls that together hold all of it.</summary>
@@ -64,6 +70,9 @@ public sealed class CoacdOptions
 /// </remarks>
 public static class CoacdDecomposition
 {
+    /// <summary>What a cut takes besides its triangles, as a number of them.</summary>
+    private const int TrianglesPerCut = 500;
+
     /// <summary>Whether every edge has triangles on both sides, once vertices in the same place are merged.</summary>
     public static bool IsWatertight(ReadOnlySpan<Double3> vertices, ReadOnlySpan<int> indices)
     {
@@ -80,18 +89,13 @@ public static class CoacdDecomposition
         => Run(vertices, indices, options, out _);
 
     /// <inheritdoc cref="Run(ReadOnlySpan{Double3}, ReadOnlySpan{int}, CoacdOptions)"/>
-    /// <param name="isMissingFlatPiece">
-    /// Whether the mesh has a flat piece, such as a two-sided card, that sticks out of the hulls by more than the threshold.
-    /// Those have no volume, so there is no hull for them.
-    /// </param>
-    public static List<ConvexHull> Run(ReadOnlySpan<Double3> vertices, ReadOnlySpan<int> indices, CoacdOptions options, out bool isMissingFlatPiece)
+    public static List<ConvexHull> Run(ReadOnlySpan<Double3> vertices, ReadOnlySpan<int> indices, CoacdOptions options, out CoacdStatus status)
     {
-        isMissingFlatPiece = false;
+        status = CoacdStatus.Complete;
         ArgumentNullException.ThrowIfNull(options);
         if (!(options.Threshold > 0)) throw new ArgumentOutOfRangeException(nameof(options), "Threshold must be above 0.");
         if (options.SearchIterations < 1 || options.SearchDepth < 1 || options.CutsPerAxis < 1 || options.SampleResolution < 1)
             throw new ArgumentOutOfRangeException(nameof(options), "The search and sample settings must be above 0.");
-        if (options.MaxHullVertices is > 0 and < 4) throw new ArgumentOutOfRangeException(nameof(options), "A hull has at least 4 vertices.");
 
         (List<Double3> points, List<int> triangles) = Weld(vertices, indices);
         if (triangles.Count == 0) return [];
@@ -110,9 +114,13 @@ public static class CoacdDecomposition
         double threshold = options.ThresholdInMeshUnits ? 0.8 * options.Threshold / unit : options.Threshold;
 
         List<MeshPart> solids = Solids(points.ConvertAll(p => (p - center) * (1 / unit)), triangles);
-        List<ConvexHull> hulls = new HullMerger(CutUp(solids, threshold, options), threshold, options).Run();
-        isMissingFlatPiece = HasUncoveredFlatPiece(solids, hulls, threshold);
-        if (options.MaxHullVertices > 0) hulls = hulls.ConvertAll(h => HullMerger.Simplify(h, options.MaxHullVertices));
+        if (CutUp(solids, threshold, options) is not { } parts)
+        {
+            status = CoacdStatus.BudgetReached;
+            return [];
+        }
+        List<ConvexHull> hulls = new HullMerger(parts, threshold, options).Run();
+        if (HasUncoveredFlatPiece(solids, hulls, threshold)) status = CoacdStatus.MissingFlatPiece;
 
         return [.. hulls
             .Select(h => new ConvexHull(Array.ConvertAll(h.Vertices, v => v * unit + center), h.Indices, h.Volume * unit * unit * unit))
@@ -187,18 +195,28 @@ public static class CoacdDecomposition
         }
     }
 
-    /// <summary>Cuts solids into parts that are all within the threshold of their hull.</summary>
-    private static List<MeshPart> CutUp(List<MeshPart> waiting, double threshold, CoacdOptions options)
+    /// <summary>Cuts solids into parts that are all within the threshold of their hull, or returns null if that takes too much.</summary>
+    private static List<MeshPart>? CutUp(List<MeshPart> waiting, double threshold, CoacdOptions options)
     {
         var done = new List<MeshPart>();
+        long work = 0;
         while (waiting.Count > 0)
         {
-            var cuts = new (MeshPart Above, MeshPart Below)?[waiting.Count];
+            bool[] isConcave = new bool[waiting.Count];
             Parallel.For(0, waiting.Count, i =>
             {
                 MeshPart part = waiting[i];
-                if (part.Hull != null && Concavity.Measure(part, part.Hull, options.SampleResolution, threshold) > threshold)
-                    cuts[i] = new CutSearch(part, options).Run();
+                isConcave[i] = part.Hull != null && Concavity.Measure(part, part.Hull, options.SampleResolution, threshold) > threshold;
+            });
+
+            for (int i = 0; i < waiting.Count; i++)
+                if (isConcave[i]) work += waiting[i].Triangles.Length + TrianglesPerCut;
+            if (work > options.CutBudget) return null;
+
+            var cuts = new (MeshPart Above, MeshPart Below)?[waiting.Count];
+            Parallel.For(0, waiting.Count, i =>
+            {
+                if (isConcave[i]) cuts[i] = new CutSearch(waiting[i], options).Run();
             });
 
             var next = new List<MeshPart>();

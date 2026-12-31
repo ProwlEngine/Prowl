@@ -34,14 +34,20 @@ public sealed class DecompositionOptions
     /// <summary>How much a triangle's longest direction counts next to its normal when choosing a primitive's axes.</summary>
     public double TangentWeight = 0.01;
 
-    /// <summary>How many times a triangle is halved when even a primitive around it alone reaches too far.</summary>
-    public int SplitDepth = 4;
+    /// <summary>
+    /// The most times a triangle is halved when even a primitive around it alone reaches too far. Fewer are tried first, as
+    /// more take longer.
+    /// </summary>
+    public int MaxSplitDepth = 8;
 
     /// <summary>How many of the nearest groups each one that is left tries to merge with when they don't touch.</summary>
     public int PairNeighbours = 8;
 
     /// <summary>The run fails after this many distance queries. Counted instead of timed, so every machine gives the same result.</summary>
     public int QueryBudget = 500_000;
+
+    /// <summary>The run fails after fitting primitives to this many points in total, or at once if it is sure to need more.</summary>
+    public int FitBudget = 75_000_000;
 }
 
 public enum DecompositionStatus
@@ -49,7 +55,12 @@ public enum DecompositionStatus
     Complete,
     /// <summary>It needs more than <see cref="DecompositionOptions.MaxPrimitives"/>. The primitives found are still returned.</summary>
     TooManyPrimitives,
-    /// <summary>It took more than <see cref="DecompositionOptions.QueryBudget"/>. No primitives are returned.</summary>
+    /// <summary>Some reach farther than <see cref="DecompositionOptions.MaxError"/> allows. The primitives found are still returned.</summary>
+    ReachesTooFar,
+    /// <summary>
+    /// It took more than <see cref="DecompositionOptions.QueryBudget"/> or <see cref="DecompositionOptions.FitBudget"/>. No
+    /// primitives are returned.
+    /// </summary>
     BudgetReached,
 }
 
@@ -62,12 +73,6 @@ public sealed class DecompositionResult
 
     /// <summary>The mesh's vertices once those in the same place are merged, plus any added by splitting triangles.</summary>
     public Double3[] Vertices { get; internal set; } = [];
-
-    /// <summary>How many pieces of triangles reached <see cref="DecompositionOptions.SplitDepth"/> still over the limit.</summary>
-    public int PiecesOverLimit { get; internal set; }
-
-    /// <summary>How many distance queries it took.</summary>
-    public int Queries { get; internal set; }
 }
 
 /// <summary>
@@ -156,6 +161,12 @@ public static class ConvexPrimitiveDecomposition
 
         private readonly record struct Merge(int A, int B, int VersionA, int VersionB, Node Result);
 
+        /// <summary>How many times triangles are halved at first, and how many more each time that isn't enough.</summary>
+        private const int FirstSplitDepth = 4, SplitDepthStep = 2;
+
+        /// <summary>Even a smooth mesh takes fitting to more points than this for each triangle.</summary>
+        private const int LeastFitsPerTriangle = 500;
+
         private readonly DecompositionOptions _options;
         private readonly List<Double3> _vertices;
         private readonly List<int> _triangles;
@@ -169,9 +180,10 @@ public static class ConvexPrimitiveDecomposition
         private List<Group> _groups = [];
         private int _alive;
         private int _queries;
-        private int _piecesOverLimit;
+        private long _fitted;
+        private int _splitDepth;
 
-        private bool OverBudget => _queries > _options.QueryBudget;
+        private bool OverBudget => _queries > _options.QueryBudget || _fitted > _options.FitBudget;
 
         public Decomposer(List<Double3> vertices, List<int> triangles, DecompositionOptions options)
         {
@@ -197,22 +209,29 @@ public static class ConvexPrimitiveDecomposition
 
         public DecompositionResult Run()
         {
+            if ((long)_triangles.Count / 3 * LeastFitsPerTriangle > _options.FitBudget) return OutOfBudget();
+
             Dictionary<(int, int), List<int>> edges = TrianglesByEdge();
             List<Node> roots = MergeEverything(edges);
-            CutTrees(roots, edges);
-            MergeAllowed();
-
-            var result = new DecompositionResult { Queries = _queries, PiecesOverLimit = _piecesOverLimit, Vertices = [.. _vertices] };
-            if (OverBudget)
+            int unsplit = _vertices.Count;
+            for (_splitDepth = Math.Min(FirstSplitDepth, _options.MaxSplitDepth); ; _splitDepth = Math.Min(_splitDepth + SplitDepthStep, _options.MaxSplitDepth))
             {
-                result.Status = DecompositionStatus.BudgetReached;
-                return result;
-            }
+                _vertices.RemoveRange(unsplit, _vertices.Count - unsplit);
+                CutTrees(roots, edges);
+                MergeAllowed();
+                if (OverBudget) return OutOfBudget();
 
-            result.Primitives = RemoveContained();
-            if (result.Primitives.Count > _options.MaxPrimitives) result.Status = DecompositionStatus.TooManyPrimitives;
-            return result;
+                List<FittedPrimitive> primitives = RemoveContained();
+                DecompositionStatus status = primitives.Count > _options.MaxPrimitives ? DecompositionStatus.TooManyPrimitives
+                    : primitives.TrueForAll(KeepsToLimit) ? DecompositionStatus.Complete
+                    : DecompositionStatus.ReachesTooFar;
+                if (OverBudget) return OutOfBudget();
+                if (status == DecompositionStatus.ReachesTooFar && _splitDepth < _options.MaxSplitDepth) continue;
+                return new DecompositionResult { Status = status, Primitives = primitives, Vertices = [.. _vertices] };
+            }
         }
+
+        private DecompositionResult OutOfBudget() => new() { Status = DecompositionStatus.BudgetReached, Vertices = [.. _vertices] };
 
         // ---- merging -----------------------------------------------------------------------------
 
@@ -261,7 +280,7 @@ public static class ConvexPrimitiveDecomposition
 
         private void QueueNeighbours()
         {
-            for (int a = 0; a < _groups.Count; a++)
+            for (int a = 0; a < _groups.Count && !OverBudget; a++)
                 foreach (int b in _groups[a].Neighbours)
                     if (b > a) QueueMerge(a, b);
         }
@@ -340,6 +359,7 @@ public static class ConvexPrimitiveDecomposition
 
         private FittedPrimitive Fit(int[] vertices, ReadOnlySpan<Double3x3> frames)
         {
+            _fitted += (long)vertices.Length * frames.Length;
             _fitter.SetPoints(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_vertices), vertices);
             return _fitter.Best(frames);
         }
@@ -428,24 +448,22 @@ public static class ConvexPrimitiveDecomposition
         }
 
         /// <summary>
-        /// Halves a lone triangle until the rectangle around each piece keeps to the limit, and adds the pieces as groups.
-        /// Returns false if the triangle already does.
+        /// Halves a lone triangle until the rectangle around each piece keeps to the limit, or it has been halved as often as
+        /// allowed, and adds the pieces as groups. Returns false if there is nothing to halve.
         /// </summary>
         private bool Split(Node node, List<int> pieces)
         {
             int first = 3 * node.Triangle;
             (int A, int B, int C, int Depth) whole = (_triangles[first], _triangles[first + 1], _triangles[first + 2], 0);
-            if (_options.SplitDepth <= 0 || Overhang(whole.A, whole.B, whole.C) <= _options.MaxError) return false;
+            if (_splitDepth <= 0 || Overhang(whole.A, whole.B, whole.C) <= _options.MaxError) return false;
 
             var pending = new Stack<(int A, int B, int C, int Depth)>();
             pending.Push(whole);
             while (pending.TryPop(out (int A, int B, int C, int Depth) piece))
             {
                 (int a, int b, int c, int depth) = piece;
-                bool over = Overhang(a, b, c) > _options.MaxError;
-                if (!over || depth >= _options.SplitDepth)
+                if (depth >= _splitDepth || Overhang(a, b, c) <= _options.MaxError)
                 {
-                    if (over) _piecesOverLimit++;
                     pieces.Add(_groups.Count);
                     _groups.Add(new Group(TriangleNode(a, b, c, node.Triangle)));
                     continue;
@@ -494,13 +512,23 @@ public static class ConvexPrimitiveDecomposition
 
         // ---- the limit ---------------------------------------------------------------------------
 
+        /// <summary>Whether merging and cutting may leave a primitive as it is.</summary>
+        private bool Allowed(FittedPrimitive primitive) => StaysWithin(primitive, _options.MaxError, _options.MaxError / 2);
+
         /// <summary>
-        /// Whether a primitive stays within the limit. Halves the volume until each cell is clearly near the mesh, clearly
-        /// in solid material, or too small to matter. Distance can't change faster than position, so no opening is missed.
+        /// Whether a primitive does what <see cref="DecompositionOptions.MaxError"/> promises. Leaves more room than
+        /// <see cref="Allowed"/>, as the least thickness can take a triangle that was just within the limit past it.
         /// </summary>
-        private bool Allowed(FittedPrimitive primitive)
+        private bool KeepsToLimit(FittedPrimitive primitive) => StaysWithin(primitive, 1.25 * _options.MaxError, 0.25 * _options.MaxError);
+
+        /// <summary>
+        /// Returns false if part of a primitive is found over <paramref name="limit"/> from the mesh in open space, and true
+        /// if none is by more than <paramref name="tolerance"/>. In between, it can be either.
+        /// </summary>
+        private bool StaysWithin(FittedPrimitive primitive, double limit, double tolerance)
         {
-            double limit = _options.MaxError;
+            // Halves the volume until each cell is clearly near the mesh, clearly in solid material, or too small to matter.
+            // Distance can't change faster than position, so no opening is missed.
             Double3x3 m = _options.Transform;
             Double3 center = m * primitive.Center;
             Double3 x = m * primitive.Axes.C0, y = m * primitive.Axes.C1, z = m * primitive.Axes.C2;
@@ -534,13 +562,13 @@ public static class ConvexPrimitiveDecomposition
                 Double3 point = center + x * at.X + y * at.Y + z * at.Z;
                 double distance = _tree.Distance(point);
                 if (distance <= limit - reach) continue;
-                if (distance > limit || (distance >= reach && reach > limit / 2))
+                if (distance > limit || (distance >= reach && reach > tolerance))
                 {
                     bool inside = _tree.IsInside(point);
                     if (!inside && distance > limit) return false;
                     if (inside && distance >= reach) continue;
                 }
-                if (reach <= limit / 2) continue;
+                if (reach <= tolerance) continue;
 
                 double sizeX = half.X * lengthX, sizeY = half.Y * lengthY, sizeZ = half.Z * lengthZ;
                 Double3 step = sizeX >= sizeY && sizeX >= sizeZ ? new Double3(half.X / 2, 0, 0)

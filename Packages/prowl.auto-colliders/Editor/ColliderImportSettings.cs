@@ -10,15 +10,18 @@ namespace Prowl.Editor.Colliders;
 public enum ColliderGeneration
 {
     None,
+
     /// <summary>A few boxes, spheres, capsules and cylinders around each mesh, which can also move.</summary>
     Primitives,
+
     /// <summary>
     /// Convex <see cref="MeshCollider"/>s that together follow each mesh, which can also move. They fit uneven shapes with
     /// fewer colliders than <see cref="Primitives"/> but are slower to collide with. Only for watertight meshes.
     /// </summary>
-    ConvexHulls = 3,
+    ConvexHulls,
+    
     /// <summary>One <see cref="MeshCollider"/> per mesh, of its exact triangles. Meant for things that don't move.</summary>
-    Mesh = 2,
+    Mesh,
 }
 
 /// <summary>How a model's colliders are made, stored under <see cref="ColliderModelImport.SettingsKey"/> in its import settings.</summary>

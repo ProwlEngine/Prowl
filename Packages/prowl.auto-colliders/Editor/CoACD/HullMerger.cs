@@ -40,7 +40,7 @@ internal sealed class HullMerger(List<MeshPart> parts, double threshold, CoacdOp
                 for (int j = 0; j < i; j++)
                     if (_costs[i][j] < lowest)
                         (lowest, a, b) = (_costs[i][j], i, j);
-            if (a < 0 || (lowest > threshold && (options.MaxHulls <= 0 || _parts.Count <= options.MaxHulls))) return _hulls;
+            if (a < 0 || lowest > threshold) return _hulls;
 
             // The later one goes and the last one takes its place.
             _hulls[b] = ConvexHull.Of([.. _hulls[a].Vertices, .. _hulls[b].Vertices])!;
@@ -68,10 +68,7 @@ internal sealed class HullMerger(List<MeshPart> parts, double threshold, CoacdOp
     {
         if (!AreNear(_hulls[a].Vertices, _hulls[b].Vertices) && !Overlap(_hulls[a], _hulls[b])) return double.PositiveInfinity;
         if (ConvexHull.Of([.. _hulls[a].Vertices, .. _hulls[b].Vertices]) is not { } hull) return double.PositiveInfinity;
-
-        // How far over the threshold it is only matters if it may be merged anyway.
-        double limit = options.MaxHulls > 0 ? double.PositiveInfinity : threshold;
-        return Concavity.Measure(MeshPart.Combine(_parts[a], _parts[b]), hull, options.SampleResolution, limit);
+        return Concavity.Measure(MeshPart.Combine(_parts[a], _parts[b]), hull, options.SampleResolution, threshold);
     }
 
     private static bool AreNear(Double3[] a, Double3[] b)
@@ -95,51 +92,5 @@ internal sealed class HullMerger(List<MeshPart> parts, double threshold, CoacdOp
             if (Double3.Dot(Double3.Cross(hull.Vertices[hull.Indices[i + 1]] - a, hull.Vertices[hull.Indices[i + 2]] - a), point - a) > 0) return false;
         }
         return true;
-    }
-
-    /// <summary>Joins the closest vertices of a hull until it has no more than <paramref name="maxVertices"/>.</summary>
-    public static ConvexHull Simplify(ConvexHull hull, int maxVertices)
-    {
-        if (hull.Vertices.Length <= maxVertices) return hull;
-
-        var points = new List<Double3>(hull.Vertices);
-        var isUsed = new List<bool>();
-        foreach (Double3 _ in points) isUsed.Add(true);
-        var edges = new HashSet<(int, int)>();
-        for (int i = 0; i < hull.Indices.Length; i++)
-        {
-            int from = hull.Indices[i], to = hull.Indices[i % 3 == 2 ? i - 2 : i + 1];
-            edges.Add((Math.Min(from, to), Math.Max(from, to)));
-        }
-
-        for (int count = points.Count; count > maxVertices; count--)
-        {
-            (int a, int b) = (-1, -1);
-            double shortest = double.PositiveInfinity;
-            foreach ((int from, int to) in edges)
-            {
-                double length = Double3.LengthSquared(points[from] - points[to]);
-                if (length < shortest) (shortest, a, b) = (length, from, to);
-            }
-            if (a < 0) break;
-
-            int middle = points.Count;
-            points.Add((points[a] + points[b]) * 0.5);
-            isUsed[a] = isUsed[b] = false;
-            isUsed.Add(true);
-            foreach ((int from, int to) in new List<(int, int)>(edges))
-            {
-                if (from != a && from != b && to != a && to != b) continue;
-                edges.Remove((from, to));
-                int other = from == a || from == b ? to : from;
-                if (other != a && other != b) edges.Add((other, middle));
-            }
-        }
-
-        var left = new List<Double3>();
-        for (int i = 0; i < points.Count; i++)
-            if (isUsed[i])
-                left.Add(points[i]);
-        return ConvexHull.Of(left.ToArray()) ?? hull;
     }
 }
