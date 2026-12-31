@@ -108,6 +108,7 @@ public sealed partial class TerrainData
     /// </summary>
     public TerrainEdited Apply(in TerrainEdit edit)
     {
+        GuardInPlaceEdit();
         TerrainEdited result;
         lock (_editLock)
             result = Change(edit);
@@ -133,6 +134,7 @@ public sealed partial class TerrainData
     /// </summary>
     public TerrainEdited ApplyHeightRegion(int i0, int j0, int i1, int j1, ReadOnlySpan<ushort> heights, bool bakeOcclusion)
     {
+        GuardInPlaceEdit();
         Box box = InWorld(i0, j0, i1, j1);
         if (box.IsEmpty)
             return new TerrainEdited(Position.XZ, Position.XZ, []);
@@ -156,6 +158,8 @@ public sealed partial class TerrainData
         Box box = InWorld(i0, j0, i1, j1);
         if (box.IsEmpty)
             return new TerrainEdited(Position.XZ, Position.XZ, []);
+        if (_virtual != null)
+            return BakeVirtualRegion(box);
         List<TerrainPageArea> areas = [];
         lock (_editLock)
             for (int level = 0; level < Levels; level++)
@@ -452,13 +456,18 @@ public sealed partial class TerrainData
             int from = px == 0 ? grid.X : Math.Max(px * Quads, grid.X);
             int to = px == pagesX - 1 ? grid.X + grid.Width : Math.Min((px + 1) * Quads, grid.X + grid.Width);
             int inside = Math.Clamp(from, 0, lastX + 1), end = Math.Clamp(to, 0, lastX + 1);
-            TerrainPage? page = null;
+            ushort[]? pageHeights = null;
+            int heldZ = -1;
             for (int j = grid.Z; j < grid.Z + grid.Depth; j++)
             {
                 int z = Math.Clamp(j, 0, lastZ), pz = Math.Min(z / Quads, pagesZ - 1);
-                if (page == null || page.Key.Z != pz)
-                    page = GetPage(new TerrainPageKey(level, px, pz))!;
-                ReadOnlySpan<ushort> heights = page.Heights.AsSpan(TerrainPage.Index(0, z - pz * Quads), Quads + 1);
+                if (pageHeights == null || heldZ != pz)
+                {
+                    if (!TryGetHeights(new TerrainPageKey(level, px, pz), out pageHeights))
+                        continue;
+                    heldZ = pz;
+                }
+                ReadOnlySpan<ushort> heights = pageHeights.AsSpan(TerrainPage.Index(0, z - pz * Quads), Quads + 1);
                 Span<ushort> row = grid.Row(j)[(from - grid.X)..(to - grid.X)];
                 if (inside > from)
                     row[..Math.Min(inside - from, row.Length)].Fill(heights[0]);

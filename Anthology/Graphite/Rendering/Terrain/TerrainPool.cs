@@ -54,6 +54,7 @@ internal sealed class TerrainPool : IDisposable
     private readonly Dictionary<TerrainPageKey, Slot> _resident = [];
     private readonly Stack<int> _free = new();
     private readonly HashSet<TerrainPageKey> _loading = [];
+    private readonly HashSet<TerrainPageKey> _staleLoading = [];
     private readonly ConcurrentQueue<(TerrainPageKey Key, TerrainPage? Page)> _ready = new();
     private readonly List<(TerrainPageKey Key, double Priority)> _wanted = [];
     private readonly HashSet<TerrainPageKey> _wantedSet = [];
@@ -169,8 +170,12 @@ internal sealed class TerrainPool : IDisposable
     public void Refresh(IEnumerable<TerrainPageArea> areas)
     {
         foreach (TerrainPageArea area in areas)
+        {
             if (_resident.ContainsKey(area.Key))
                 _refresh[area.Key] = _refresh.TryGetValue(area.Key, out TerrainPageArea waiting) ? waiting.Union(area) : area;
+            else if (_loading.Contains(area.Key))
+                _staleLoading.Add(area.Key);
+        }
     }
 
     /// <summary>Picks, loads and assigns pages for the viewers. Main thread.</summary>
@@ -206,6 +211,16 @@ internal sealed class TerrainPool : IDisposable
         while (assigned < UploadsPerFrame && _ready.TryDequeue(out (TerrainPageKey Key, TerrainPage? Page) item))
         {
             _loading.Remove(item.Key);
+            if (_staleLoading.Remove(item.Key))
+            {
+                if (!_resident.ContainsKey(item.Key) && _wantedSet.Contains(item.Key) && _loading.Add(item.Key))
+                {
+                    TerrainData data = _data;
+                    TerrainPageKey reload = item.Key;
+                    Task.Run(() => _ready.Enqueue((reload, data.ReadPage(reload))));
+                }
+                continue;
+            }
             if (item.Page != null && _data.IsEdited(item.Key))
                 item.Page = _data.GetPage(item.Key);
             if (item.Page == null || _resident.ContainsKey(item.Key) || !_wantedSet.Contains(item.Key) || !TryTakeSlice(out int slice))
@@ -220,18 +235,33 @@ internal sealed class TerrainPool : IDisposable
             assigned++;
         }
 
-        foreach ((TerrainPageKey key, TerrainPageArea changed) in _refresh)
+        if (_refresh.Count > 0)
         {
-            if (!_resident.TryGetValue(key, out Slot? slot) || _data.GetPage(key) is not TerrainPage page)
-                continue;
-            if ((changed.Layers & TerrainPageLayers.Holes) != 0)
-                slot.Holes = HasHoles(page);
-            int before = slot.Detail, detail = TakeDetail(key, slot);
-            TerrainPageArea area = detail == before ? changed : TerrainPageArea.Whole(key, changed.Layers | TerrainPageLayers.Details);
-            uploads.Add(new PageUpload(slot.Slice, page, detail, area));
-            arrived.Add(changed);
+            List<(TerrainPageKey Key, Slot Slot, TerrainPageArea Area)> targets = [with(_refresh.Count)];
+            foreach ((TerrainPageKey key, TerrainPageArea changed) in _refresh)
+                if (_resident.TryGetValue(key, out Slot? slot))
+                    targets.Add((key, slot, changed));
+            _refresh.Clear();
+
+            TerrainPage?[] refreshed = new TerrainPage?[targets.Count];
+            if (targets.Count > 1)
+                Parallel.For(0, targets.Count, i => refreshed[i] = _data.ReadPage(targets[i].Key));
+            else if (targets.Count == 1)
+                refreshed[0] = _data.ReadPage(targets[0].Key);
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                if (refreshed[i] is not { } page)
+                    continue;
+                (TerrainPageKey key, Slot slot, TerrainPageArea changed) = targets[i];
+                if ((changed.Layers & TerrainPageLayers.Holes) != 0)
+                    slot.Holes = HasHoles(page);
+                int before = slot.Detail, detail = TakeDetail(key, slot);
+                TerrainPageArea area = detail == before ? changed : TerrainPageArea.Whole(key, changed.Layers | TerrainPageLayers.Details);
+                uploads.Add(new PageUpload(slot.Slice, page, detail, area));
+                arrived.Add(changed);
+            }
         }
-        _refresh.Clear();
 
         Publish();
         _current.Uploads.AddRange(uploads);

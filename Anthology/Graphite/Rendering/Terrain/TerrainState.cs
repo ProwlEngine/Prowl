@@ -42,6 +42,11 @@ public sealed partial class TerrainData
     /// <summary>Writes the package as it stands, edits and trees included, to a seekable stream.</summary>
     public void Save(Stream stream)
     {
+        if (_virtual != null)
+        {
+            SaveVirtual(stream);
+            return;
+        }
         TerrainPackage.Writer writer = TerrainPackage.Begin(stream, Header);
         foreach (TerrainPageKey key in SortedKeys())
         {
@@ -55,6 +60,7 @@ public sealed partial class TerrainData
     /// <summary>The edits as they stand, for <see cref="Restore"/>.</summary>
     public TerrainState Capture()
     {
+        GuardInPlaceEdit();
         lock (_editLock)
         {
             Dictionary<TerrainPageKey, TerrainPage> edited = [];
@@ -68,6 +74,7 @@ public sealed partial class TerrainData
     /// <summary>Puts the edits back as they were when captured, raising <see cref="Edited"/> for every page that changes.</summary>
     public void Restore(TerrainState state)
     {
+        GuardInPlaceEdit();
         TerrainEdited? result = null;
         lock (_editLock)
         {
@@ -131,6 +138,8 @@ public sealed partial class TerrainData
     /// <summary>The finest level's heights, holes, layer weights and detail densities, one value per sample, and the trees.</summary>
     public TerrainExport Export()
     {
+        if (_virtual != null)
+            return ExportVirtual();
         int width = Header.QuadsX + 1, depth = Header.QuadsZ + 1, samples = width * depth;
         ushort[] heights = new ushort[samples];
         bool[]? holes = null;

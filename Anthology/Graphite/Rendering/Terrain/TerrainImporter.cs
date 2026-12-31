@@ -228,7 +228,7 @@ public static class TerrainImporter
                             splat[(m * TerrainPage.Samples + index) * 4 + c] = surface.Splat![(m * finest + from) * 4 + c];
                 if (details != null)
                     for (int d = 0; d < surface.DetailCount; d++)
-                        details[d * TerrainPage.Samples + index] = surface.Details![d * finest + from];
+                        details[TerrainPage.DetailIndex(d, index)] = surface.Details![d * finest + from];
             }
         return new TerrainPage(key, heights, normalAo, splat, holes, details);
     }

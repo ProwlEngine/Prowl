@@ -55,20 +55,26 @@ public sealed class TerrainPage
     /// <summary>The index of the sample at x and z from the page's corner, -1 to 129.</summary>
     public static int Index(int x, int z) => (z + Apron) * Size + x + Apron;
 
+    /// <summary>Where <see cref="Splat"/> stores a layer's weight for a sample index.</summary>
+    public static int SplatIndex(int layer, int index) => ((layer >> 2) * Samples + index) * 4 + (layer & 3);
+
+    /// <summary>Where <see cref="Details"/> stores a prototype's density for a sample index.</summary>
+    public static int DetailIndex(int prototype, int index) => prototype * Samples + index;
+
     /// <summary>A layer's weight at a sample, 0 to 1.</summary>
     public float Weight(int layer, int index)
     {
         if (Splat == null)
             return layer == 0 ? 1f : 0f;
         int map = layer >> 2;
-        return map < SplatMaps ? Splat[(map * Samples + index) * 4 + (layer & 3)] / 255f : 0f;
+        return map < SplatMaps ? Splat[SplatIndex(layer, index)] / 255f : 0f;
     }
 
     public bool IsHole(int index) => Holes != null && Holes[index] != 0;
 
     /// <summary>A detail prototype's density at a sample, 0 to 1.</summary>
     public float Density(int prototype, int index) =>
-        Details != null && (uint)prototype < (uint)DetailCount ? Details[prototype * Samples + index] / 255f : 0f;
+        Details != null && (uint)prototype < (uint)DetailCount ? Details[DetailIndex(prototype, index)] / 255f : 0f;
 
     /// <summary>The page with some of its layers replaced, sharing the rest.</summary>
     public TerrainPage With(ushort[]? heights = null, byte[]? normalAo = null, byte[]? splat = null, byte[]? holes = null, byte[]? details = null) =>

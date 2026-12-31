@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
@@ -232,6 +233,61 @@ public sealed class TerrainSurfaceTests : IDisposable
         view.Camera = new ViewCamera(new ViewLayer { View = down, Projection = RendererHarness.Projection, Position = new Double3(2048, 60, 2048) });
         _harness.Frame(view);
         Assert.InRange(surface.Drawn, 1, 8);
+    }
+
+    private sealed class VirtualFlatSource(int quads, ushort height) : ITerrainPageSource
+    {
+        public TerrainHeader Header { get; } = new()
+        {
+            Spacing = 1,
+            Bottom = 0,
+            Range = 100,
+            QuadsX = quads,
+            QuadsZ = quads,
+            Levels = TerrainHeader.LevelsFor(quads, quads),
+            SplatLevels = 1,
+        };
+
+        public bool TryGetQuarterBounds(TerrainPageKey key, int quarter, out ushort min, out ushort max)
+        {
+            min = max = height;
+            return true;
+        }
+
+        public void FillHeights(int level, int x0, int z0, int width, int depth, Span<ushort> destination) => destination.Fill(height);
+        public bool FillHoles(TerrainPageKey key, Span<byte> holes) => false;
+
+        public void FillSurface(TerrainPageKey key, Span<byte> splat, Span<byte> details, out bool hasSplat, out bool hasDetails) =>
+            (hasSplat, hasDetails) = (false, false);
+
+        public IReadOnlyList<TerrainTree> GetTrees() => [];
+    }
+
+    // Streaming a virtual 4096-quad terrain onto the GPU draws and refreshes without retaining streamed pages in CPU memory
+    [Fact]
+    public void VirtualSource_StreamsAndRefreshesWithoutPinningCpuPages()
+    {
+        using TerrainData data = TerrainData.Create(new VirtualFlatSource(4096, 32768));
+        TerrainSurface surface = new(_harness.Renderer, data, poolPages: 64);
+        _harness.Owned.Add(surface);
+        _harness.World.Providers.Add(surface);
+
+        RenderView view = _harness.View();
+        view.ClearColor = new Float4(1, 1, 1, 1);
+        Float4x4 down = new(new Float4(1, 0, 0, 0), new Float4(0, 0, -1, 0), new Float4(0, 1, 0, 0), new Float4(0, 0, 0, 1));
+        view.Camera = new ViewCamera(new ViewLayer { View = down, Projection = RendererHarness.Projection, Position = new Double3(500, 60, 500) });
+        FrameUntilFine(surface, view);
+        Assert.True(surface.Streaming.ResidentByLevel[0] > 0);
+        Assert.DoesNotContain(data.PageKeys, data.IsLoaded);
+        Assert.All(_harness.Frame(view), p => Assert.True(p.X < 0.9f, $"{p}"));
+
+        // Lifting the ground past the camera at y = 60 m clears the view once the resident GPU pages refresh
+        data.SetSource(new VirtualFlatSource(4096, 48000), 480, 480, 520, 520, TerrainPageLayers.Ground, bakeOcclusion: false, treesChanged: false);
+        data.BakeRegion(480, 480, 520, 520);
+        Assert.DoesNotContain(data.PageKeys, data.IsLoaded);
+        for (int frame = 0; frame < 4; frame++)
+            _harness.Frame(view);
+        Assert.All(_harness.Frame(view), p => Assert.True(p.X > 0.95f, $"{p}"));
     }
 
     private TerrainPropKind Quad()

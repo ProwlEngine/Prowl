@@ -224,21 +224,30 @@ public sealed class TerrainDetailInstances : ITerrainInstances, IDisposable
         int j0 = Math.Max((int)Math.Ceiling(cz * CellSize / spacing), 0), j1 = Math.Min((int)Math.Ceiling((cz + 1) * CellSize / spacing), header.QuadsZ);
         List<TerrainInstance> instances = [];
         (int pagesX, int pagesZ) = _data.PagesAt(0);
+        int heldX = -1, heldZ = -1;
+        byte[]? holes = null, details = null;
+        int detailCount = header.Details;
         for (int j = j0; j < j1; j++)
             for (int i = i0; i < i1; i++)
             {
                 int px = Math.Min(i / TerrainPage.Quads, pagesX - 1), pz = Math.Min(j / TerrainPage.Quads, pagesZ - 1);
-                if (_data.GetPage(new TerrainPageKey(0, px, pz)) is not { Details: not null } page)
+                if (px != heldX || pz != heldZ)
+                {
+                    (heldX, heldZ) = (px, pz);
+                    if (!_data.TryGetSurface(new TerrainPageKey(0, px, pz), out _, out holes, out _, out details))
+                        (holes, details) = (null, null);
+                }
+                if (details == null)
                     continue;
                 int index = TerrainPage.Index(i - px * TerrainPage.Quads, j - pz * TerrainPage.Quads);
-                if (page.IsHole(index))
+                if (holes != null && holes[index] != 0)
                     continue;
-                for (int p = 0; p < _prototypes.Length; p++)
+                for (int p = 0; p < _prototypes.Length && p < detailCount; p++)
                 {
                     TerrainDetailPrototype prototype = _prototypes[p];
                     if (prototype.Mesh == null || prototype.Density <= 0)
                         continue;
-                    double expected = page.Density(p, index) * prototype.Density * spacing * spacing;
+                    double expected = details[TerrainPage.DetailIndex(p, index)] / 255.0 * prototype.Density * spacing * spacing;
                     if (expected <= 0)
                         continue;
                     ulong quad = Mix((ulong)(uint)i * 0x9E3779B97F4A7C15ul ^ (ulong)(uint)j * 0xC2B2AE3D27D4EB4Ful ^ (ulong)p * 0xD1B54A32D192ED03ul ^ header.Seed);

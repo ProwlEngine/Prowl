@@ -58,6 +58,7 @@ internal struct TerrainPageEntry
     public ushort[] Bounds;
     public long[] Offsets;
     public int[] Lengths;
+    public VirtualPageSlot? Virtual;
 
     public readonly (ushort Min, ushort Max) PageBounds()
     {

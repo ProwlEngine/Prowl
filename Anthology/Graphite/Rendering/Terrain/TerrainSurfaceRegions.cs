@@ -37,6 +37,7 @@ public sealed partial class TerrainData
     /// </summary>
     public TerrainEdited ApplySurfaceRegion(int i0, int j0, int i1, int j1, ReadOnlySpan<byte> splats, ReadOnlySpan<byte> holes, ReadOnlySpan<byte> details)
     {
+        GuardInPlaceEdit();
         int width = i1 - i0 + 1, samples = Math.Max(width, 0) * Math.Max(j1 - j0 + 1, 0);
         if (!splats.IsEmpty)
             CheckRegion(TerrainPageLayers.Splat, samples, splats.Length);
@@ -98,7 +99,7 @@ public sealed partial class TerrainData
             {
                 int i = Math.Clamp(x, 0, Header.QuadsX), px = Math.Min(i / TerrainPage.Quads, pagesX - 1);
                 if (px != held)
-                    (held, values) = (px, ValuesOf(Held(new TerrainPageKey(0, px, pz)), channel));
+                    (held, values) = (px, ChannelValues(new TerrainPageKey(0, px, pz), channel));
                 int index = TerrainPage.Index(i - px * TerrainPage.Quads, j - pz * TerrainPage.Quads), to = ((y - j0) * width + x - i0) * layers;
                 for (int layer = 0; layer < layers; layer++)
                     destination[to + layer] = values != null ? values[At(channel, layer, index)] : Blank(channel, layer);
@@ -150,6 +151,17 @@ public sealed partial class TerrainData
 
     private TerrainPage Held(TerrainPageKey key) => GetPage(key) ?? throw new InvalidOperationException($"The terrain holds no page {key}.");
 
+    private byte[]? ChannelValues(TerrainPageKey key, TerrainPageLayers channel)
+    {
+        if (_virtual == null)
+            return ValuesOf(Held(key), channel);
+        if (channel == TerrainPageLayers.Holes)
+            return TryGetGeometry(key, needSplat: false, out _, out byte[]? holes, out _) ? holes : throw new InvalidOperationException($"The terrain holds no page {key}.");
+        if (!TryGetSurface(key, out _, out _, out byte[]? splat, out byte[]? details))
+            throw new InvalidOperationException($"The terrain holds no page {key}.");
+        return channel == TerrainPageLayers.Splat ? splat : details;
+    }
+
     private static byte[]? ValuesOf(TerrainPage page, TerrainPageLayers channel) => channel switch
     {
         TerrainPageLayers.Splat => page.Splat,
@@ -167,7 +179,7 @@ public sealed partial class TerrainData
 
     // Where a page keeps a layer of a sample, see TerrainPage.Splat and TerrainPage.Details
     private static int At(TerrainPageLayers channel, int layer, int index) =>
-        channel == TerrainPageLayers.Splat ? ((layer >> 2) * TerrainPage.Samples + index) * 4 + (layer & 3) : layer * TerrainPage.Samples + index;
+        channel == TerrainPageLayers.Splat ? TerrainPage.SplatIndex(layer, index) : TerrainPage.DetailIndex(layer, index);
 
     // What a layer is on a page that does not keep the channel
     private static byte Blank(TerrainPageLayers channel, int layer) => channel == TerrainPageLayers.Splat && layer == 0 ? (byte)255 : (byte)0;

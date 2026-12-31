@@ -131,7 +131,10 @@ internal static class TerrainBake
     }
 
     /// <summary>Each quarter's lowest and highest sample of a finest level page.</summary>
-    public static void FinestBounds(TerrainPage page, Span<ushort> bounds)
+    public static void FinestBounds(TerrainPage page, Span<ushort> bounds) => FinestBounds(page.Heights, bounds);
+
+    /// <summary>Each quarter's lowest and highest sample of a finest level page's heights.</summary>
+    public static void FinestBounds(ReadOnlySpan<ushort> heights, Span<ushort> bounds)
     {
         const int Half = TerrainPage.Quads / 2;
         for (int q = 0; q < 4; q++)
@@ -139,7 +142,7 @@ internal static class TerrainBake
             int qx = q & 1, qz = q >> 1;
             ushort min = ushort.MaxValue, max = 0;
             for (int z = qz * Half; z <= (qz + 1) * Half; z++)
-                Extremes(page.Heights.AsSpan(TerrainPage.Index(qx * Half, z), Half + 1), ref min, ref max);
+                Extremes(heights.Slice(TerrainPage.Index(qx * Half, z), Half + 1), ref min, ref max);
             bounds[q * 2] = min;
             bounds[q * 2 + 1] = max;
         }
