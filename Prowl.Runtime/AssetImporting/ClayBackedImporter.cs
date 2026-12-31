@@ -151,7 +151,7 @@ internal static class ClayBackedImporter
         var meshSubmeshMaterials = new List<int[]>(clayModel.Meshes.Count);
         for (int i = 0; i < clayModel.Meshes.Count; i++)
         {
-            (PMesh pmesh, int[] submeshMatIndices) = BuildMesh(clayModel.Meshes[i], settings);
+            (PMesh pmesh, int[] submeshMatIndices) = BuildMesh(clayModel, i, settings);
             meshes.Add(pmesh);
             meshSubmeshMaterials.Add(submeshMatIndices);
         }
@@ -213,7 +213,7 @@ internal static class ClayBackedImporter
                 }
                 else if (meshSkin[n.MeshIndex] != n.SkinIndex)
                 {
-                    (mesh, _) = BuildMesh(clayModel.Meshes[n.MeshIndex], settings);
+                    (mesh, _) = BuildMesh(clayModel, n.MeshIndex, settings);
                     mesh.Name = $"{mesh.Name}_Skin{n.SkinIndex}";
                     meshes.Add(mesh);
                 }
@@ -354,7 +354,7 @@ internal static class ClayBackedImporter
     public static string MaterialName(Clay.Model model, int index)
     {
         string name = model.Materials[index].Name;
-        return string.IsNullOrEmpty(name) ? $"Material_{index}" : name;
+        return string.IsNullOrWhiteSpace(name) ? $"Material_{index}" : name;
     }
 
     private static PostProcessFlags Toggle(PostProcessFlags flags, PostProcessFlags flag, bool on) => on ? flags | flag : flags & ~flag;
@@ -366,11 +366,12 @@ internal static class ClayBackedImporter
     // Mesh bake
     // ----------------------------------------------------------------------------------------
 
-    private static (PMesh mesh, int[] submeshMaterials) BuildMesh(ClayMesh src, ModelImporterSettings settings)
+    private static (PMesh mesh, int[] submeshMaterials) BuildMesh(Clay.Model model, int index, ModelImporterSettings settings)
     {
+        ClayMesh src = model.Meshes[index];
         var dst = new PMesh
         {
-            Name = src.Name,
+            Name = string.IsNullOrWhiteSpace(src.Name) ? $"Mesh_{index}" : src.Name,
             // Clay splits meshes so that every submesh has the same topology
             MeshTopology = src.SubMeshes.Length > 0 ? MapTopology(src.SubMeshes[0].Topology) : Topology.Triangles,
             // IndexFormat must be assigned BEFORE Indices below: Prowl's IndexFormat setter wipes
