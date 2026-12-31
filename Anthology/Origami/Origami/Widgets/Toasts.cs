@@ -236,6 +236,7 @@ public sealed class Toasts
                 .Width(UnitValue.Stretch()).Height(UnitValue.Auto)
                 .Margin(UnitValue.Auto, UnitValue.Stretch())
                 .Gap(2)
+                .IsNotInteractable()
                 .Enter())
             {
                 paper.Box($"toast_t_{i}")
@@ -311,6 +312,7 @@ public sealed class Toasts
                 .Width(UnitValue.Stretch()).Height(UnitValue.Auto)
                 .Margin(0, UnitValue.Stretch())
                 .Gap(2)
+                .IsNotInteractable()
                 .Enter())
             {
                 paper.Box("t")
