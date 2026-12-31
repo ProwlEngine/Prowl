@@ -2090,7 +2090,7 @@ public class PhysicsWorld : SceneModule
     }
 
     /// <summary>
-    /// Removes the contacts a terrain has with the bodies over a box of world x and z. Dynamic bodies touching the terrain
+    /// Removes the contacts a terrain has with the bodies over a box of world x and z. Dynamic bodies over the box touching the terrain
     /// always wake; non-contacting dynamic bodies over the box wake only when <paramref name="wakeOver"/> is true. Contacts
     /// last until the shapes move apart, so ground that sinks or opens up under a resting body would go on holding it, and ground
     /// that rises into a sleeping body with no terrain contact would be skipped. The next step finds those there still is ground for again.

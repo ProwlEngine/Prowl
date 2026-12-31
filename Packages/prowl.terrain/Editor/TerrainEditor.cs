@@ -89,7 +89,7 @@ public class TerrainEditor : CustomEditor
         public readonly TerrainData Data = data;
         public readonly string Name = name;
         public TerrainBuild After = after;
-        public bool PendingFlush = true;
+        public long StepId;
     }
 
     private static PendingBuild? s_pendingBuild;
@@ -127,8 +127,14 @@ public class TerrainEditor : CustomEditor
             change();
             PendingBuild pending = new(terrain, data, name, data.CaptureBuild());
             TerrainDataUndo.RegisterWithScene(name, terrain, data, d => d.RestoreBuild(before), d => d.RestoreBuild(pending.After));
-            s_pendingBuild = pending;
-            Undo.HistoryChanged += OnUndoHistoryChanged;
+            Undo.FlushUndoRecordObjects();
+            IReadOnlyList<UndoStepInfo> steps = Undo.UndoSteps;
+            if (steps.Count > 0)
+            {
+                pending.StepId = steps[^1].Id;
+                s_pendingBuild = pending;
+                Undo.HistoryChanged += OnUndoHistoryChanged;
+            }
         }
         MarkDataDirty(terrain);
     }
@@ -147,12 +153,9 @@ public class TerrainEditor : CustomEditor
             Undo.HistoryChanged -= OnUndoHistoryChanged;
             return;
         }
-        if (pending.PendingFlush)
-        {
-            pending.PendingFlush = false;
-            return;
-        }
-        CommitBuild();
+        IReadOnlyList<UndoStepInfo> steps = Undo.UndoSteps;
+        if (steps.Count == 0 || steps[^1].Id != pending.StepId)
+            CommitBuild();
     }
 
     public override void OnGUI(Paper paper, string id, object target)

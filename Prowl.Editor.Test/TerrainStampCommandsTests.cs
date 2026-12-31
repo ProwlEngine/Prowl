@@ -340,6 +340,7 @@ public class TerrainStampCommandsTests : EditorTestHarness
         EndStep();
         int before = Undo.UndoSteps.Count;
         TerrainEditor.StepBuild(_terrain, _data, "Terrain Size", () => _data.Size = 96f);
+        EndStep();
         TerrainEditor.StepBuild(_terrain, _data, "Terrain Size", () => _data.Size = 128f);
         TerrainEditor.CommitBuild();
         EndStep();
@@ -368,6 +369,16 @@ public class TerrainStampCommandsTests : EditorTestHarness
         Assert.Equal((192f, 100f), (_data.Size, _data.Height));
         Undo.PerformUndo();
         Assert.Equal((128f, 100f), (_data.Size, _data.Height));
+
+        // Undo.Clear mid-scrub drops the pending build so the next StepBuild records a fresh undo step
+        TerrainEditor.StepBuild(_terrain, _data, "Terrain Size", () => _data.Size = 144f);
+        Undo.Clear();
+        TerrainEditor.StepBuild(_terrain, _data, "Terrain Size", () => _data.Size = 160f);
+        TerrainEditor.CommitBuild();
+        EndStep();
+        Assert.Equal((1, 160f), (Undo.UndoSteps.Count, _data.Size));
+        Undo.PerformUndo();
+        Assert.Equal(144f, _data.Size);
     }
 
     /// <summary>A confirm dialog whose Yes callback opens a second confirm closes itself, keeps the second open, and ignores callbacks after removal.</summary>
@@ -391,7 +402,7 @@ public class TerrainStampCommandsTests : EditorTestHarness
             Assert.NotEqual(0, paper.FocusedElementId);
             ElementHandle yesHandle = paper.FindElementByID(paper.FocusedElementId);
             Assert.True(yesHandle.IsValid);
-            var firstYes = yesHandle.Data.OnClick;
+            Action<Prowl.PaperUI.Events.ClickEvent>? firstYes = yesHandle.Data.OnClick;
             Float2 yes = yesHandle.Data.LayoutRect.Center;
             paper.SetPointerState(PaperMouseBtn.Unknown, yes.X, yes.Y, false, true);
             foreach (bool down in new[] { false, true, false })
@@ -405,7 +416,7 @@ public class TerrainStampCommandsTests : EditorTestHarness
 
             // Invoking the already-removed first dialog's Yes callback must be a no-op
             Assert.NotNull(firstYes);
-            firstYes!(default!);
+            firstYes(new Prowl.PaperUI.Events.ClickEvent(yesHandle, yesHandle.Data.LayoutRect, yes, PaperMouseBtn.Left));
             Assert.Equal(1, yesCount);
         }
         finally { Modal.PopAll(); }
