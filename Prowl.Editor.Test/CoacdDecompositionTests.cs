@@ -184,6 +184,22 @@ public class CoacdDecompositionTests
     }
 
     [Fact]
+    public void FlatPieceOfTinyTriangles_IsReported()
+    {
+        // Two metres from the cube, and each triangle is too small to matter on its own
+        Shape shape = new Shape().Box(new Double3(-10, -10, -10), new Double3(10, 10, 10));
+        const int Squares = 32;
+        const double Size = 0.5 / Squares;
+        for (int i = 0; i < Squares * Squares; i++)
+        {
+            Double3 a = new(12 + i % Squares * Size, i / Squares * Size, 0), x = new(Size, 0, 0), y = new(0, Size, 0);
+            shape.Quad(a, a + x, a + x + y, a + y).Quad(a + y, a + x + y, a + x, a);
+        }
+        CoacdDecomposition.Run(shape.Vertices.ToArray(), shape.Indices.ToArray(), new CoacdOptions(), out CoacdStatus status);
+        Assert.Equal(CoacdStatus.MissingFlatPiece, status);
+    }
+
+    [Fact]
     public void BudgetReached_IsReported()
     {
         Shape shape = U();

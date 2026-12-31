@@ -249,7 +249,7 @@ public static class CoacdDecomposition
 
     private static bool HasUncoveredFlatPiece(List<MeshPart> flat, List<ConvexHull> hulls, double threshold)
     {
-        // Less than this is only a line, and has no surface to collide with.
+        // A piece with less than this is only a line, and has no surface to collide with.
         const double MinArea = 1e-6;
 
         if (flat.Count == 0) return false;
@@ -265,11 +265,13 @@ public static class CoacdDecomposition
             }
             return sides;
         });
-        return flat.Exists(piece => Array.Exists(piece.Triangles, t => !IsCovered(piece.Points[t.A], piece.Points[t.B], piece.Points[t.C])));
+        return flat.Exists(piece => piece.Triangles.Sum(t => Area(piece.Points[t.A], piece.Points[t.B], piece.Points[t.C])) > MinArea
+            && Array.Exists(piece.Triangles, t => !IsCovered(piece.Points[t.A], piece.Points[t.B], piece.Points[t.C])));
+
+        static double Area(Double3 a, Double3 b, Double3 c) => Double3.Length(Double3.Cross(b - a, c - a)) / 2;
 
         bool IsCovered(Double3 a, Double3 b, Double3 c)
         {
-            if (Double3.Length(Double3.Cross(b - a, c - a)) / 2 <= MinArea) return true;
             bool hasA = false, hasB = false, hasC = false;
             foreach ((Double3 Normal, double Offset)[] sides in planes)
             {
