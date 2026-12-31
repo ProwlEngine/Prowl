@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
-using System.Collections.Generic;
 using System.Reflection;
 
 using Prowl.Editor.Core;
@@ -95,14 +94,14 @@ internal static class TerrainStampGUI
         using (TerrainEditor.Card(paper.Column($"{id}_main")).Enter())
         {
             if (terrain.IsValid())
-                DrawHeader(paper, $"{id}_head", font, terrain, stamp, noEffect);
+                DrawHeader(paper, $"{id}_head", font, terrain, stamp);
             using (paper.Column($"{id}_content").Width(UnitValue.StretchOne).Height(UnitValue.Auto).Padding(0, 8).Enter())
                 DrawControls(paper, $"{id}_ctl", stamp, terrain.IsValid() ? noEffect : null);
         }
     }
 
     // The terrain the stamp applies to, on the darker fill of the terrain inspector's rail
-    private static void DrawHeader(Paper paper, string id, Scribe.FontFile font, TerrainComponent terrain, TerrainStampBase stamp, string? noEffect)
+    private static void DrawHeader(Paper paper, string id, Scribe.FontFile font, TerrainComponent terrain, TerrainStampBase stamp)
     {
         using (paper.Row(id).Width(UnitValue.StretchOne).Height(38).Padding(12, 6).Gap(7)
             .BackgroundColor(TerrainEditor.RailColor).Enter())
@@ -119,7 +118,6 @@ internal static class TerrainStampGUI
                 Selection.Select(terrain.GameObject);
             }).Small().Soft().Tooltip("Goes to this stamp in the terrain's stack.").Show();
             DrawDropButton(paper, $"{id}_drop", stamp);
-            DrawBakeButton(paper, $"{id}_bake", terrain, stamp, noEffect);
         }
         EditorGUI.Divider(paper, $"{id}_d");
     }
@@ -130,40 +128,6 @@ internal static class TerrainStampGUI
         if (TerrainStampCommands.CanDropWhole(stamp))
             TerrainEditor.MiniButton(paper, id, EditorIcons.ArrowsDownToLine_I, "Drop to Ground", () => { if (stamp.IsValid()) TerrainStampCommands.SnapToGround(stamp); }, danger: false, enabled: true);
     }
-
-    /// <summary>Draws the button that writes one stamp into the terrain, once confirmed. Off for one with a reason it has no effect.</summary>
-    public static void DrawBakeButton(Paper paper, string id, TerrainComponent terrain, TerrainStampBase stamp, string? noEffect)
-    {
-        string? blocked = noEffect ?? (stamp.EnabledInHierarchy ? null : "Turn this stamp on to bake it.");
-        Origami.Button(paper, id, "Bake", () => Origami.Confirm("Bake Stamp?",
-            "This writes the stamp into the terrain and removes it. It ends up beneath the stamps that are left, so the ground can change where they overlap. Undo brings it back.",
-            () =>
-            {
-                if (terrain.IsNotValid() || stamp.IsNotValid())
-                    return;
-                List<TerrainStampBase> bakeable = [];
-                terrain.CollectBakeable([stamp], bakeable);
-                if (bakeable.Count == 0)
-                {
-                    ReportNothingBaked();
-                    return;
-                }
-                TerrainStampCommands.RunBreakingDelete(bakeable, () =>
-                {
-                    if (terrain.IsValid() && stamp.IsValid() && !TerrainStampCommands.Bake(terrain, stamp))
-                        ReportNothingBaked();
-                });
-            })).Small().Soft().Margin(0, UnitValue.Stretch()).Disabled(blocked != null)
-            .Tooltip(blocked ?? "Makes the stamp a permanent part of the terrain and removes it.").Show();
-    }
-
-    /// <summary>Says why a bake left the terrain as it was.</summary>
-    public static void ReportNothingBaked() =>
-        Origami.Message("Nothing to Bake", "No stamp that is on changes the terrain. An amber dot in the stack marks the ones that can't, and says why.");
-
-    /// <summary>Says that a bake of every stamp left some of those turned on where they are.</summary>
-    public static void ReportPartiallyBaked(int skipped) =>
-        Origami.Message("Some Stamps Left Live", $"{skipped} enabled {(skipped == 1 ? "stamp" : "stamps")} could not be baked and stayed in the stack. An amber dot marks each one and says why.");
 
     /// <summary>Draws every control of a stamp, whichever kind it is, under the reason it has no effect where one is given.</summary>
     public static void DrawControls(Paper paper, string id, TerrainStampBase stamp, string? noEffect)

@@ -24,7 +24,7 @@ using Xunit;
 
 namespace Prowl.Editor.Test;
 
-/// <summary>Tests for the editor's terrain stamp edits, above all that undoing a bake never leaves the ground stamped twice.</summary>
+/// <summary>Tests for the editor's terrain stamp edits and non-destructive terrain baking.</summary>
 public class TerrainStampCommandsTests : EditorTestHarness
 {
     private readonly TerrainComponent _terrain;
@@ -97,160 +97,293 @@ public class TerrainStampCommandsTests : EditorTestHarness
         return found.GameObject;
     }
 
-    /// <summary>An object stays where it holds more than the stamps baked, and every stamp comes back to the object it was on.</summary>
+    /// <summary>Baking creates a sibling "&lt;Name&gt; - Baked" terrain and .terraindata asset, deactivates the source, and undoes/redoes cleanly.</summary>
     [Fact]
-    public void BakeAll_KeepsObjectsThatHoldMore_AndUndoPutsEveryStampBack()
+    public void BakeTerrain_CreatesBakedSiblingAndAsset_AndDeactivatesSource()
     {
-        TerrainHeightStamp group = AddPlateau("Group", new Float3(32f, 0f, 32f), 10f);
-        TerrainHoleStamp second = group.GameObject.AddComponent<TerrainHoleStamp>();
-        second.Size = new Float2(8f, 8f);
-        TerrainHeightStamp child = AddPlateau("Child", new Float3(32f, 0f, 32f), 4f);
-        child.GameObject.SetParent(group.GameObject, worldPositionStays: true);
-        TerrainHeightStamp onTerrain = _terrain.GameObject.AddComponent<TerrainHeightStamp>();
-        (onTerrain.Shape, onTerrain.Height, onTerrain.FalloffShape, onTerrain.Size) = (TerrainStampShape.Plateau, 2f, TerrainStampFalloff.None, new Float2(300f, 300f));
-        EndStep();
-        Assert.Equal(16f, GroundAt(32, 32), 1);
+        GameObject parent = new("World");
+        Scene.Main.Add(parent);
+        _terrain.GameObject.SetParent(parent, worldPositionStays: false);
+        _terrain.GameObject.Name = "Island";
+        _terrain.Transform.LocalPosition = new Float3(10f, 2f, -5f);
+        _terrain.Transform.LocalScale = new Float3(1f, 1f, 1f);
+        _terrain.GameObject.LayerIndex = 3;
+        _terrain.GameObject.TagIndex = 2;
+        _terrain.GameObject.IsStatic = true;
+        _terrain.LODQuality = 3.5f;
+        _terrain.DetailDistance = 240f;
+        _terrain.TreeDistance = 750f;
+        _terrain.ShadowCasting = ShadowCasting.Off;
+        _terrain.ReceiveShadows = false;
+        TerrainCollider sourceCollider = _terrain.GameObject.AddComponent<TerrainCollider>();
+        sourceCollider.Enabled = false;
 
-        Assert.True(TerrainStampCommands.BakeAll(_terrain, out _));
-        EndStep();
-        Assert.True(_terrain.IsValid());
-        Assert.Empty(Order());
-        Assert.Equal(16f, _data.GetHeight(32, 32), 1);
+        GameObject propChild = new("KeepOnSource");
+        propChild.SetParent(_terrain.GameObject, worldPositionStays: false);
 
+        TerrainHeightStamp group = AddPlateau("Group", new Float3(42f, 2f, 27f), 10f);
+        TerrainSplatStamp paint = Assert.IsType<TerrainSplatStamp>(TerrainStampCommands.Add(_terrain, TerrainStampPreset.Splat, new Float3(42f, 2f, 27f)));
+        paint.LayerIndex = 2;
+        paint.FalloffShape = TerrainStampFalloff.None;
+        TerrainHoleStamp hole = group.GameObject.AddComponent<TerrainHoleStamp>();
+        hole.Size = new Float2(8f, 8f);
+        _data.TreePrototypes.Add(new TreePrototype());
+        _data.AddTree(new TreeInstance { Position = new Float2(0.25f, 0.5f), PrototypeIndex = 0 });
+        EndStep();
+
+        TerrainComponent? baked = TerrainStampCommands.BakeTerrain(_terrain);
+        EndStep();
+
+        Assert.NotNull(baked);
+        GameObject bakedGo = baked.GameObject;
+        Assert.Equal("Island - Baked", bakedGo.Name);
+        Assert.Same(parent, bakedGo.Parent);
+        Assert.Equal(_terrain.GameObject.SiblingIndex + 1, bakedGo.SiblingIndex);
+        Assert.Equal(_terrain.Transform.LocalPosition, bakedGo.Transform.LocalPosition);
+        Assert.Equal((3, 2, true), (bakedGo.LayerIndex, bakedGo.TagIndex, bakedGo.IsStatic));
+        Assert.Equal((3.5f, 240f, 750f, ShadowCasting.Off, false),
+            (baked.LODQuality, baked.DetailDistance, baked.TreeDistance, baked.ShadowCasting, baked.ReceiveShadows));
+        TerrainCollider? bakedCollider = bakedGo.GetComponent<TerrainCollider>();
+        Assert.NotNull(bakedCollider);
+        Assert.False(bakedCollider.Enabled);
+        Assert.Empty(bakedGo.Children);
+        Assert.Same(bakedGo, Assert.Single(Selection.Selected));
+
+        // Source is deactivated but completely intact
+        Assert.False(_terrain.GameObject.Enabled);
+        Assert.Equal(0f, _data.GetHeight(32, 32), 3);
+        Assert.Equal(3, Order().Length);
+        Assert.Contains(propChild, _terrain.GameObject.Children);
+
+        // New standalone .terraindata asset saved beside the source asset
+        TerrainData? bakedData = baked.Data;
+        Assert.NotNull(bakedData);
+        Assert.NotSame(_data, bakedData);
+        Assert.True(bakedData.IsFromDatabase);
+        Assert.Equal("Island - Baked.terraindata", Assets.GetEntry(bakedData.AssetID)?.Path);
+        Assert.Equal(10f, bakedData.GetHeight(32, 32), 1);
+        Assert.Equal(1f, bakedData.GetSplat(32, 32, 2), 2);
+        Assert.True(bakedData.IsCellHole(32, 32));
+        Assert.Single(bakedData.Trees);
+
+        // Undo restores the source and destroys the baked GameObject while leaving the asset on disk
+        Guid bakedAssetId = bakedData.AssetID;
         Undo.PerformUndo();
-        Assert.Equal((true, true, true, true), (IsOn(group), IsOn(second), IsOn(child), IsOn(onTerrain)));
-        Assert.Same(ObjectOf(group.Identifier), ObjectOf(second.Identifier));
-        Assert.Same(ObjectOf(group.Identifier), ObjectOf(child.Identifier).Parent);
-        Assert.Equal(0f, _data.GetHeight(32, 32), 1);
-        Assert.Equal(16f, GroundAt(32, 32), 1);
+        Assert.True(_terrain.GameObject.Enabled);
+        Assert.False(bakedGo.IsValid());
+        Assert.NotNull(Assets.GetEntry(bakedAssetId));
+
         Undo.PerformRedo();
-        Assert.Empty(Order());
-        Assert.Equal(16f, GroundAt(32, 32), 1);
-        // With no stamp left the terrain is its own ground again, at no further cost
-        Assert.Same(_data.Terrain, _terrain.EffectiveTerrain);
+        Assert.False(_terrain.GameObject.Enabled);
+        GameObject? redone = parent.Children.SingleOrDefault(c => c.Name == "Island - Baked");
+        Assert.NotNull(redone);
+        TerrainComponent redoneTerrain = Assert.IsType<TerrainComponent>(redone.GetComponent<TerrainComponent>());
+        Assert.NotNull(redoneTerrain.Data);
+        Assert.Equal(bakedAssetId, redoneTerrain.Data.AssetID);
     }
 
+    /// <summary>Re-baking updates the existing "&lt;Name&gt; - Baked" sibling and overwrites its .terraindata asset in place, keeping its GUID, refreshing its collider, and dropping stale sculpt undo.</summary>
     [Fact]
-    public void Bake_WritesOneStamp_RemovesIt_AndUndoBringsItBack()
+    public void BakeTerrain_RebakeOverwritesSiblingAndAssetInPlace()
     {
-        TerrainHeightStamp baked = AddPlateau("Baked", new Float3(32f, 0f, 32f), 10f);
-        TerrainHeightStamp kept = AddPlateau("Kept", new Float3(32f, 0f, 32f), 5f);
-        Guid id = baked.Identifier;
-        EndStep();
-
-        Assert.True(TerrainStampCommands.Bake(_terrain, baked));
-        EndStep();
-        Assert.True(kept.Enabled);
-        Assert.Equal(10f, _data.GetHeight(32, 32), 1);
-        Assert.Equal(15f, GroundAt(32, 32), 1);
-
-        Assert.Equal(["Kept"], Order());
-
-        // Undoing changes the data as much as baking did, so it is there to save again
-        EditorUtility.ClearAssetDirty(_data.AssetID);
-        Undo.PerformUndo();
-        Assert.True(EditorUtility.IsDirty(_data));
-        Assert.Equal(["Baked", "Kept"], Order());
-        TerrainHeightStamp? restored = Scene.Main.FindObject<TerrainHeightStamp>(id);
-        Assert.NotNull(restored);
-        Assert.True(restored.Enabled);
-        Assert.Equal(0f, _data.GetHeight(32, 32), 1);
-        Assert.Equal(15f, GroundAt(32, 32), 1);
-    }
-
-    /// <summary>Only stamps that are on count as left behind, not those turned off themselves or by the object they are under.</summary>
-    [Fact]
-    public void BakeAll_CountsTheStampsThatStayLive()
-    {
-        AddPlateau("Hill", new Float3(32f, 0f, 32f), 10f);
-        TerrainHeightStamp blank = AddPlateau("Blank", new Float3(32f, 0f, 32f), 5f);
-        blank.Source = TerrainStampSource.Texture;
-        AddPlateau("Off", new Float3(32f, 0f, 32f), 5f).Enabled = false;
-        AddPlateau("Hidden", new Float3(32f, 0f, 32f), 5f).GameObject.Enabled = false;
-        TerrainHeightStamp away = AddPlateau("Away", new Float3(500f, 0f, 500f), 5f);
-        EndStep();
-
-        Assert.True(TerrainStampCommands.BakeAll(_terrain, out int skipped));
-        EndStep();
-        Assert.Equal(2, skipped);
-        Assert.Equal(["Blank", "Off", "Hidden", "Away"], Order());
-        Assert.NotNull(TerrainStampCommands.WhyNoEffect(blank));
-        Assert.Equal(10f, _data.GetHeight(32, 32), 1);
-
-        int steps = Undo.UndoSteps.Count;
-        Assert.False(TerrainStampCommands.Bake(_terrain, blank));
-        Assert.False(TerrainStampCommands.BakeAll(_terrain, out skipped));
-        Assert.Equal(2, skipped);
-        EndStep();
-        Assert.Equal(steps, Undo.UndoSteps.Count);
-
-        while (_data.DetailPrototypes.Count > 0)
-            _data.RemoveDetailPrototype(0);
-        TerrainSplineStamp clearOnly = AddPath(TerrainStampPreset.Road);
-        clearOnly.AffectHeight = clearOnly.PaintLayer = false;
-        clearOnly.ClearDetails = true;
-        Assert.NotNull(TerrainStampCommands.WhyNoEffect(clearOnly));
-        TerrainMeshStamp multiplyMesh = AddMesh("Mul", new Float3(32f, 0f, 32f), new Float3(6f, 4f, 6f));
-        multiplyMesh.BlendMode = TerrainStampBlendMode.Multiply;
-        TerrainHeightStamp noopPlateau = AddPlateau("NoOp", new Float3(32f, 0f, 32f), 10f);
-        noopPlateau.BlendMode = TerrainStampBlendMode.Multiply;
-        List<TerrainStampBase> bakeable = [];
-        _terrain.CollectBakeable([clearOnly, multiplyMesh, noopPlateau], bakeable);
-        Assert.Empty(bakeable);
-    }
-
-    [Fact]
-    public void Bake_IntoDataOfTheSceneItself_WarnsOfNothing()
-    {
-        TerrainData own = new() { Size = 64f, Height = 100f };
-        own.ResizeHeightmap(65);
-        _terrain.Data = own;
         TerrainHeightStamp hill = AddPlateau("Hill", new Float3(32f, 0f, 32f), 10f);
+        _terrain.GameObject.AddComponent<TerrainCollider>();
+        EndStep();
+
+        TerrainComponent? first = TerrainStampCommands.BakeTerrain(_terrain);
+        EndStep();
+        Assert.NotNull(first);
+        Assert.NotNull(first.Data);
+        GameObject bakedGo = first.GameObject;
+        TerrainCollider collider = Assert.IsType<TerrainCollider>(bakedGo.GetComponent<TerrainCollider>());
+        collider.OnEnable();
+        Assert.Equal(65, collider.Width);
+        Guid bakedAssetId = first.Data.AssetID;
+        Assert.Equal(10f, first.Data.GetHeight(32, 32), 1);
+
+        // Sculpt the baked asset so an in-memory TerrainDataUndo exists for it before re-bake
+        TerrainSnapshot beforeSculpt = first.Data.Capture();
+        first.Data.Edit(Prowl.Graphite.Rendering.TerrainBrush.Flatten, new Float2(10f, 10f), 8f, 1f, 30f);
+        TerrainSnapshot afterSculpt = first.Data.Capture();
+        TerrainDataUndo.Register("Sculpt Baked", first, first.Data, d => d.Restore(beforeSculpt), d => d.Restore(afterSculpt));
+        EndStep();
+
+        // Move the baked asset to another folder to verify re-bake follows its GUID in place
+        Assert.True(Assets.MoveAsset("Terrain - Baked.terraindata", "Baked/Moved.terraindata"));
+
+        // Re-enable source while bakedGo stays enabled, change stamp + dimensions + settings, and re-bake
+        _terrain.GameObject.Enabled = true;
+        hill.Height = 24f;
+        _data.ResizeHeightmap(129);
+        _terrain.LODQuality = 4.5f;
+        EndStep();
+
+        TerrainComponent? second = TerrainStampCommands.BakeTerrain(_terrain);
+        EndStep();
+
+        Assert.NotNull(second);
+        Assert.Same(first, second);
+        Assert.Same(bakedGo, second.GameObject);
+        Assert.True(bakedGo.Enabled);
+        Assert.False(_terrain.GameObject.Enabled);
+        Assert.Equal(4.5f, second.LODQuality);
+        Assert.Equal(129, collider.Width);
+        Assert.NotNull(second.Data);
+        Assert.Equal(bakedAssetId, second.Data.AssetID);
+        Assert.Equal("Baked/Moved.terraindata", Assets.GetEntry(bakedAssetId)?.Path);
+        Assert.Equal(24f, second.Data.GetHeight(64, 64), 1);
+        Assert.False(EditorUtility.IsDirty(second.Data));
+        Assert.Single(Scene.Main.Roots, r => r.Name == "Terrain - Baked");
+
+        // Undo reverts source/baked object state; undoing further past the re-bake cannot restore stale pre-rebake sculpts
+        Undo.PerformUndo();
+        Assert.True(_terrain.GameObject.Enabled);
+        Assert.Equal(2f, first.LODQuality);
+
+        Undo.PerformRedo();
+        Assert.False(_terrain.GameObject.Enabled);
+        Assert.Equal(4.5f, first.LODQuality);
+
+        // Undoing back past the re-bake does not resurrect the 30m sculpt from before re-bake
+        Undo.PerformUndo();
+        Undo.PerformUndo();
+        Assert.Equal(0f, second.Data.GetHeight(20, 20), 1);
+    }
+
+    /// <summary>An embedded source or one in a locked folder saves at Assets/ root with no warnings; a source in a writable subfolder saves beside it.</summary>
+    [Fact]
+    public void BakeTerrain_SavesBesideSourceAsset_OrFallsBackToAssetsRoot()
+    {
+        // Embedded TerrainData (not in AssetDatabase)
+        TerrainData embedded = new() { Size = 64f, Height = 100f };
+        embedded.ResizeHeightmap(65);
+        _terrain.Data = embedded;
+        AddPlateau("Hill", new Float3(32f, 0f, 32f), 12f);
         List<string> logged = [];
         void Capture(LogEvent e) { if (e.Severity is LogSeverity.Warning or LogSeverity.Error or LogSeverity.Exception) logged.Add(e.Message); }
         Debug.OnLog += Capture;
-        try { Assert.True(TerrainStampCommands.Bake(_terrain, hill)); }
+        TerrainComponent? bakedEmbedded;
+        try { bakedEmbedded = TerrainStampCommands.BakeTerrain(_terrain); }
         finally { Debug.OnLog -= Capture; }
+        EndStep();
         Assert.Empty(logged);
-        Assert.Equal(10f, own.GetHeight(32, 32), 1);
+        Assert.NotNull(bakedEmbedded);
+        Assert.NotNull(bakedEmbedded.Data);
+        Assert.Equal("Terrain - Baked.terraindata", Assets.GetEntry(bakedEmbedded.Data.AssetID)?.Path);
+        Assert.Equal(12f, bakedEmbedded.Data.GetHeight(32, 32), 1);
+
+        // Source asset inside a writable subfolder -> baked asset lands beside it
+        TerrainData subData = new() { Size = 64f, Height = 100f };
+        subData.ResizeHeightmap(65);
+        Assets.CreateAsset(subData, "Levels/Forest/Base.terraindata");
+        _terrain.GameObject.Enabled = true;
+        _terrain.GameObject.Name = "Forest";
+        _terrain.Data = subData;
+        EndStep();
+
+        TerrainComponent? bakedSub = TerrainStampCommands.BakeTerrain(_terrain);
+        EndStep();
+        Assert.NotNull(bakedSub);
+        Assert.NotNull(bakedSub.Data);
+        Assert.Equal("Levels/Forest/Forest - Baked.terraindata", Assets.GetEntry(bakedSub.Data.AssetID)?.Path);
+
+        // Source asset inside a locked subfolder -> falls back to Assets/ root with no warnings
+        TerrainData lockedData = new() { Size = 64f, Height = 100f };
+        lockedData.ResizeHeightmap(65);
+        Assets.CreateAsset(lockedData, "Locked/Zone/Base.terraindata");
+        FolderLock.Write(Path.Combine(Project.AssetsPath, "Locked"), locked: true, "read-only");
+        _terrain.GameObject.Enabled = true;
+        _terrain.GameObject.Name = "LockedZone";
+        _terrain.Data = lockedData;
+        EndStep();
+
+        logged.Clear();
+        Debug.OnLog += Capture;
+        TerrainComponent? bakedLocked;
+        try { bakedLocked = TerrainStampCommands.BakeTerrain(_terrain); }
+        finally { Debug.OnLog -= Capture; }
+        EndStep();
+        Assert.Empty(logged);
+        Assert.NotNull(bakedLocked);
+        Assert.NotNull(bakedLocked.Data);
+        Assert.Equal("LockedZone - Baked.terraindata", Assets.GetEntry(bakedLocked.Data.AssetID)?.Path);
     }
 
+    /// <summary>If the source asset already sits at the target baked path, baking picks a unique filename once and reuses it on re-bake.</summary>
     [Fact]
-    public void UndoOfABake_AfterTheTerrainWasRebuilt_LeavesTheStampsOff()
+    public void BakeTerrain_NeverOverwritesSourceAssetWithSameName_AndReusesUniqueAssetOnRebake()
     {
-        TerrainHeightStamp stamp = AddPlateau("Hill", new Float3(32f, 0f, 32f), 10f);
-        EndStep();
-        Assert.True(TerrainStampCommands.BakeAll(_terrain, out _));
+        TerrainData colliding = new() { Size = 64f, Height = 100f };
+        colliding.ResizeHeightmap(65);
+        Assets.CreateAsset(colliding, "Hill - Baked.terraindata");
+        _terrain.GameObject.Name = "Hill";
+        _terrain.Data = colliding;
+        TerrainHeightStamp bump = AddPlateau("Bump", new Float3(32f, 0f, 32f), 15f);
         EndStep();
 
-        _data.ResizeHeightmap(129);
-        Undo.PerformUndo();
-        Assert.False(IsOn(stamp));
-        Assert.Equal(10f, GroundAt(64, 64), 1);
+        TerrainComponent? first = TerrainStampCommands.BakeTerrain(_terrain);
+        EndStep();
+
+        Assert.NotNull(first);
+        Assert.NotNull(first.Data);
+        Guid firstBakedId = first.Data.AssetID;
+        Assert.NotEqual(colliding.AssetID, firstBakedId);
+        Assert.Equal(0f, colliding.GetHeight(32, 32), 3);
+        Assert.Equal(15f, first.Data.GetHeight(32, 32), 1);
+
+        // Re-baking updates the unique baked asset in place rather than creating a second copy
+        _terrain.GameObject.Enabled = true;
+        bump.Height = 28f;
+        EndStep();
+
+        TerrainComponent? second = TerrainStampCommands.BakeTerrain(_terrain);
+        EndStep();
+        Assert.NotNull(second);
+        Assert.NotNull(second.Data);
+        Assert.Same(first, second);
+        Assert.Equal(firstBakedId, second.Data.AssetID);
+        Assert.Equal(28f, second.Data.GetHeight(32, 32), 1);
+        Assert.Equal(0f, colliding.GetHeight(32, 32), 3);
     }
 
-    /// <summary>Saving loads the data anew from what was written, over which the captures still apply.</summary>
+    /// <summary>Database asset references on the terrain material and prototypes survive baking and re-loading from disk.</summary>
     [Fact]
-    public void BakeAll_ThenSaved_UndoesAndRedoes()
+    public void BakeTerrain_PreservesDatabaseAssetReferencesThroughRoundTrip()
     {
-        TerrainHeightStamp hill = AddPlateau("Hill", new Float3(32f, 0f, 32f), 10f);
-        EndStep();
-        Assert.True(TerrainStampCommands.BakeAll(_terrain, out _));
+        Material mat = new(Shader.LoadDefault(DefaultShader.Lit));
+        Assets.CreateAsset(mat, "Props/Bark.mat");
+        Mesh mesh = Mesh.CreateCube(Float3.One);
+        Assets.CreateAsset(mesh, "Props/Tree.mesh");
+        _data.DetailPrototypes[0].RenderMode = DetailRenderMode.Mesh;
+        _data.DetailPrototypes[0].Mesh = mesh;
+        _data.DetailPrototypes[0].Materials.Add(mat);
+        _data.TreePrototypes.Add(new TreePrototype { Mesh = mesh, Materials = [mat] });
+        _terrain.Material = mat;
+        AddPlateau("Hill", new Float3(32f, 0f, 32f), 8f);
         EndStep();
 
-        for (int i = 0; i < 2; i++)
-        {
-            Assert.True(EditorUtility.SaveAsset(_data));
-            Undo.PerformUndo();
-            Assert.True(EditorUtility.IsDirty(_data));
-            Assert.True(IsOn(hill));
-            Assert.Equal((0f, 10f), (MathF.Round(_data.GetHeight(32, 32), 1), MathF.Round(GroundAt(32, 32), 1)));
+        TerrainComponent? baked = TerrainStampCommands.BakeTerrain(_terrain);
+        EndStep();
 
-            Assert.True(EditorUtility.SaveAsset(_data));
-            Undo.PerformRedo();
-            Assert.Empty(Order());
-            Assert.Equal((10f, 10f), (MathF.Round(_data.GetHeight(32, 32), 1), MathF.Round(GroundAt(32, 32), 1)));
-        }
+        Assert.NotNull(baked);
+        Assert.NotNull(baked.Data);
+        Assert.NotNull(baked.Material);
+        Assert.Equal(mat.AssetID, baked.Material.AssetID);
+        Guid bakedId = baked.Data.AssetID;
+        AssetDatabase.Unload(baked.Data);
+        TerrainData reloaded = Assert.IsType<TerrainData>(AssetDatabase.Load<TerrainData>(bakedId));
+        Mesh? detailMesh = reloaded.DetailPrototypes[0].Mesh;
+        Assert.NotNull(detailMesh);
+        Assert.Equal(mesh.AssetID, detailMesh.AssetID);
+        Material? detailMat = reloaded.DetailPrototypes[0].Materials[0];
+        Assert.NotNull(detailMat);
+        Assert.Equal(mat.AssetID, detailMat.AssetID);
+        Mesh? treeMesh = reloaded.TreePrototypes[0].Mesh;
+        Assert.NotNull(treeMesh);
+        Assert.Equal(mesh.AssetID, treeMesh.AssetID);
+        Material? treeMat = reloaded.TreePrototypes[0].Materials[0];
+        Assert.NotNull(treeMat);
+        Assert.Equal(mat.AssetID, treeMat.AssetID);
     }
 
     /// <summary>A refresh puts back whatever an instance has not recorded as its own, so every kind of stamp edit has to be.</summary>
@@ -436,9 +569,15 @@ public class TerrainStampCommandsTests : EditorTestHarness
     {
         TerrainHeightStamp hill = AddPlateau("Hill", new Float3(32f, 0f, 32f), 10f);
         EndStep();
-        (Action Do, (int Layers, int Resolution, float Size, bool Baked) After)[] steps =
+        (Action Do, (int Layers, int Resolution, float Size, bool Raised) After)[] steps =
         [
-            (() => Assert.True(TerrainStampCommands.BakeAll(_terrain, out _)), (4, 65, 64f, true)),
+            (() =>
+            {
+                TerrainSnapshot before = _data.Capture();
+                _data.Edit(Prowl.Graphite.Rendering.TerrainBrush.Flatten, new Float2(32f, 32f), 20f, 1f, 10f);
+                TerrainSnapshot after = _data.Capture();
+                TerrainDataUndo.RegisterWithScene("Raise", _terrain, _data, d => d.Restore(before), d => d.Restore(after));
+            }, (4, 65, 64f, true)),
             (() => Assert.True(TerrainStampCommands.RemoveLayer(_terrain, 1)), (3, 65, 64f, true)),
             (() => TerrainStampCommands.EditBuild(_terrain, _data, "Resample Terrain", () => _data.ResizeHeightmap(129)), (3, 129, 64f, true)),
             (() => TerrainStampCommands.EditBuild(_terrain, _data, "Add Layer", () => _data.AddLayer(new TerrainLayer())), (4, 129, 64f, true)),

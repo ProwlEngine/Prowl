@@ -137,9 +137,9 @@ public class AssetSourceTests : RuntimeTestBase
         NavMeshGeometryCollector.Collect(scene.Objects, NavMeshCollectGeometry.PhysicsColliders, LayerMask.Everything, 0.2f, NavMeshAreas.Walkable, []);
         Assert.All(images, image => Assert.True(image.IsLoaded));
 
-        // The other stamp's too, as the ground it shapes can decide where this one goes
+        // Every active stamp's texture is loaded before baking
         Unload();
-        terrain.BakeStamps([stamps[0]]);
+        Assert.NotNull(terrain.BakeToData());
         Assert.All(images, image => Assert.True(image.IsLoaded));
 
         TerrainHeightStamp AddStamp(Texture2D image)

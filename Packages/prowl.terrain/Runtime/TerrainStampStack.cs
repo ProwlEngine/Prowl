@@ -186,7 +186,6 @@ internal sealed class TerrainStampStack : IDisposable
     private ushort[] _heights = [];
     private ushort[] _ground = [];
     private byte[] _splats = [];
-    private byte[] _composedSplats = [];
     private byte[] _holes = [];
     private byte[] _details = [];
     private readonly CellRegion _baseHeights = new();
@@ -276,7 +275,7 @@ internal sealed class TerrainStampStack : IDisposable
             }
         // Only once every height is in place, as masks read past the box they are worked out for
         foreach (CellRect box in _surface.Boxes)
-            EvaluateSurface(box, _applied, _painted.Reaches(box), _cut.Reaches(box), _grown.Reaches(box), baking: false).ApplyTo(Composed);
+            EvaluateSurface(box, _applied, _painted.Reaches(box), _cut.Reaches(box), _grown.Reaches(box)).ApplyTo(Composed);
         _lastChange = Stopwatch.GetTimestamp();
         return true;
     }
@@ -287,24 +286,6 @@ internal sealed class TerrainStampStack : IDisposable
         foreach (CellRect box in _unbaked.Boxes)
             Composed.BakeRegion(box.I0, box.J0, box.I1, box.J1);
         _unbaked.Clear();
-    }
-
-    /// <summary>
-    /// Writes stamps into the base for good, those that go by the shape or paint of the ground seeing it with every stamp
-    /// as of the last <see cref="Sync"/>. They need turning off after, or they apply twice.
-    /// </summary>
-    public void BakeToBase(StampSet stamps)
-    {
-        CellRect heights = BoundsOf(stamps.Heights), splats = BoundsOf(stamps.Splats), holes = BoundsOf(stamps.Holes), details = BoundsOf(stamps.Details);
-        CellRect surface = splats.Union(holes).Union(details);
-
-        // Both are worked out before either is written, as the stamped ground follows the base at once
-        ushort[] raised = heights.IsEmpty ? [] : EvaluateHeights(heights, stamps.Heights);
-        SurfaceRegion painted = surface.IsEmpty ? default : EvaluateSurface(surface, stamps, !splats.IsEmpty, !holes.IsEmpty, !details.IsEmpty, baking: true);
-        if (!heights.IsEmpty)
-            Base.ApplyHeightRegion(heights.I0, heights.J0, heights.I1, heights.J1, raised, bakeOcclusion: true);
-        if (!surface.IsEmpty)
-            painted.ApplyTo(Base);
     }
 
     public void Dispose()
@@ -366,14 +347,6 @@ internal sealed class TerrainStampStack : IDisposable
             if (counts(stamp))
                 foreach (CellRect box in cells.Boxes)
                     reached.Add(stamp.Footprint.Bounds.Intersect(box));
-    }
-
-    private static CellRect BoundsOf<T>(List<T> stamps) where T : struct, IStampEval<T>
-    {
-        CellRect bounds = CellRect.Empty;
-        foreach (T stamp in stamps)
-            bounds = bounds.Union(stamp.Footprint.Bounds);
-        return bounds;
     }
 
     private void OnBaseEdited(TerrainEdited edited)
@@ -456,9 +429,8 @@ internal sealed class TerrainStampStack : IDisposable
     }
 
     // The base's surface in a box with the stamps over it, in the channels asked for. Masks see the stamped ground as it
-    // stands. Details that keep to a layer see its paint with every stamp over it, wherever they are in the order: as just
-    // worked out here, or when baking, which can leave some stamps out, as Composed already has it.
-    private SurfaceRegion EvaluateSurface(CellRect cells, StampSet stamps, bool splats, bool holes, bool details, bool baking)
+    // stands, and details that keep to a layer see its paint with every stamp over it.
+    private SurfaceRegion EvaluateSurface(CellRect cells, StampSet stamps, bool splats, bool holes, bool details)
     {
         TerrainHeader header = Base.Header;
         int width = cells.Width, samples = width * cells.Depth, layers = header.Layers, kinds = header.Details;
@@ -473,12 +445,6 @@ internal sealed class TerrainStampStack : IDisposable
         {
             weights = Sized(ref _splats, samples * layers);
             (splats ? Base : Composed).ReadSplatRegion(cells.I0, cells.J0, cells.I1, cells.J1, weights);
-        }
-        byte[] growWeights = weights;
-        if (baking && splats && needsLayer)
-        {
-            growWeights = Sized(ref _composedSplats, samples * layers);
-            Composed.ReadSplatRegion(cells.I0, cells.J0, cells.I1, cells.J1, growWeights);
         }
         if (holes)
         {
@@ -511,7 +477,7 @@ internal sealed class TerrainStampStack : IDisposable
                     if (stamp.Footprint.Bounds.Contains(i, j) && stamp.Coverage.Evaluate(sample, middle) is > 0f and float strength && strength >= stamp.EdgeCutoff)
                         cut[at] = stamp.Cut ? (byte)1 : (byte)0;
                 if (growing.Length > 0)
-                    Grow(growing, i, j, sample, growWeights.Length > 0 ? growWeights.AsSpan(at * layers, layers) : [], densities.AsSpan(at * kinds, kinds));
+                    Grow(growing, i, j, sample, weights.Length > 0 ? weights.AsSpan(at * layers, layers) : [], densities.AsSpan(at * kinds, kinds));
             }
         });
         return new SurfaceRegion(cells, splats ? weights : null, holes ? cut : null, details ? densities : null);

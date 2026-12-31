@@ -40,6 +40,8 @@ public class TerrainLayer
 
     /// <summary>How strongly broad light and dark patches vary the colour, 0 for none.</summary>
     public float MacroVariation = 0.3f;
+
+    internal TerrainLayer Clone() => (TerrainLayer)MemberwiseClone();
 }
 
 public enum DetailRenderMode
@@ -94,6 +96,13 @@ public class DetailPrototype
 
     /// <summary>Tilts meshes with the slope of the ground under them.</summary>
     public bool AlignToNormal;
+
+    internal DetailPrototype Clone()
+    {
+        DetailPrototype copy = (DetailPrototype)MemberwiseClone();
+        copy.Materials = [.. Materials];
+        return copy;
+    }
 }
 
 /// <summary>A tree placed on the terrain, standing on the ground wherever it is.</summary>
@@ -120,6 +129,13 @@ public class TreePrototype
 
     /// <summary>One per submesh of <see cref="Mesh"/>, the first one standing in where one is missing.</summary>
     public List<Material?> Materials = [];
+
+    internal TreePrototype Clone()
+    {
+        TreePrototype copy = (TreePrototype)MemberwiseClone();
+        copy.Materials = [.. Materials];
+        return copy;
+    }
 }
 
 /// <summary>
@@ -255,6 +271,31 @@ public sealed class TerrainData : Asset, ISerializable
     {
         GTerrain terrain = Terrain;
         return new TerrainBuild(terrain, terrain.Capture(), _build, [.. _layers], [.. _detailPrototypes], _resolution, _size, _height);
+    }
+
+    /// <summary>Invalidates earlier <see cref="Capture"/> snapshots after this asset's package is replaced externally (such as by re-baking).</summary>
+    internal void InvalidateCaptures() => _build = ++_nextBuild;
+
+    /// <summary>Creates a standalone copy of this data's dimensions, layers and prototypes holding <paramref name="composed"/>'s ground, holes, splats, details and trees.</summary>
+    internal TerrainData CloneWithComposed(GTerrain composed)
+    {
+        EnsureLoaded();
+        using MemoryStream stream = new();
+        composed.Save(stream);
+        byte[] package = stream.ToArray();
+
+        return new TerrainData
+        {
+            Name = Name,
+            _resolution = _resolution,
+            _size = _size,
+            _height = _height,
+            _layers = [.. _layers.Select(l => l.Clone())],
+            _detailPrototypes = [.. _detailPrototypes.Select(d => d.Clone())],
+            _treePrototypes = [.. _treePrototypes.Select(t => t.Clone())],
+            _package = package,
+            _bytes = package.Length,
+        };
     }
 
     /// <summary>Puts a captured package back in place of the one there is, with its layers and detail prototypes. Captures taken of it then apply again.</summary>
