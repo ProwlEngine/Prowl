@@ -52,6 +52,12 @@ public struct ShadowDesc
 
     /// <summary>The fraction of each cascade dithered into the next, 0 for a hard switch.</summary>
     public float CascadeBlend;
+
+    /// <summary>When a directional light's cascades are drawn again.</summary>
+    public CascadeStagger Stagger;
+
+    /// <summary>How many cascades are drawn a frame with <see cref="CascadeStagger.Budget"/>, at least 1.</summary>
+    public byte CascadesPerFrame;
     public float Strength;
     public ShadowFilter Filter;
 
@@ -63,6 +69,8 @@ public struct ShadowDesc
         Cascades = 4;
         Distance = 50;
         CascadeBlend = 0.1f;
+        Stagger = CascadeStagger.Distance;
+        CascadesPerFrame = 1;
         Strength = 1;
         Filter = ShadowFilter.Tent;
     }

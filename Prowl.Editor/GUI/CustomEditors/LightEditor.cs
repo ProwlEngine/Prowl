@@ -18,6 +18,7 @@ using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
+using CascadeStagger = Prowl.Graphite.Rendering.CascadeStagger;
 using DColor = System.Drawing.Color;
 
 namespace Prowl.Editor.Inspector;
@@ -278,10 +279,18 @@ public class LightEditor : CustomEditor
                 .Format("0.###").Prefix("normal", EditorTheme.InkDim).Show();
         }, "_depthBias", "_normalBias");
 
-        if (light is DirectionalLight sun)
-            Row(paper, $"{id}_blend", "Blend", "How much of each cascade blends into the next. Cascade count and distance come from Quality settings.", () =>
-                Origami.Slider(paper, $"{id}_blend_v", sun.CascadeBlend, v => Edit(sun, () => sun.CascadeBlend = v), 0f, 1f)
-                    .Format("0.00").ValueWidth(44).Show(), "_cascadeBlend");
+        if (light is not DirectionalLight sun)
+            return;
+        Row(paper, $"{id}_stagger", "Stagger", "When cascades are drawn again. None: all every frame. Distance: far ones less often. Budget: a set number a frame.", () =>
+        {
+            EditorGUI.EnumDropdown(paper, $"{id}_stagger_v", sun.CascadeStagger, v => Edit(sun, () => sun.CascadeStagger = v)).Show();
+            if (sun.CascadeStagger == CascadeStagger.Budget)
+                Origami.NumericField<int>(paper, $"{id}_stagger_n", sun.CascadesPerFrame, v => Edit(sun, () => sun.CascadesPerFrame = v))
+                    .Prefix("per frame", EditorTheme.InkDim).Show();
+        }, "_cascadeStagger", "_cascadesPerFrame");
+        Row(paper, $"{id}_blend", "Blend", "How much of each cascade blends into the next. Cascade count and distance come from Quality settings.", () =>
+            Origami.Slider(paper, $"{id}_blend_v", sun.CascadeBlend, v => Edit(sun, () => sun.CascadeBlend = v), 0f, 1f)
+                .Format("0.00").ValueWidth(44).Show(), "_cascadeBlend");
     }
 
     private static void LayerAndProfileRows(Paper paper, string id, Light light)
