@@ -58,6 +58,12 @@ public partial struct Double4 : IEquatable<Double4>, IFormattable
         }
     }
 
+    /// <summary>Returns a normalized version of the vector.</summary>
+    public Double4 Normalized => Double4.Normalize(this);
+
+    /// <summary>Returns the magnitude of the vector.</summary>
+    public double Magnitude => Double4.Length(this);
+
     #endregion
 
 

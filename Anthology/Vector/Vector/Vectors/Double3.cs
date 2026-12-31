@@ -54,6 +54,12 @@ public partial struct Double3 : IEquatable<Double3>, IFormattable
         }
     }
 
+    /// <summary>Returns a normalized version of the vector.</summary>
+    public Double3 Normalized => Double3.Normalize(this);
+
+    /// <summary>Returns the magnitude of the vector.</summary>
+    public double Magnitude => Double3.Length(this);
+
     #endregion
 
 

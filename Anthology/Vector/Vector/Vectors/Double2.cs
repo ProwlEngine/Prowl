@@ -50,6 +50,12 @@ public partial struct Double2 : IEquatable<Double2>, IFormattable
         }
     }
 
+    /// <summary>Returns a normalized version of the vector.</summary>
+    public Double2 Normalized => Double2.Normalize(this);
+
+    /// <summary>Returns the magnitude of the vector.</summary>
+    public double Magnitude => Double2.Length(this);
+
     #endregion
 
 

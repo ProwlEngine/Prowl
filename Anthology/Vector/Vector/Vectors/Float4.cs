@@ -69,6 +69,12 @@ public partial struct Float4 : IEquatable<Float4>, IFormattable
         }
     }
 
+    /// <summary>Returns a normalized version of the vector.</summary>
+    public Float4 Normalized => Float4.Normalize(this);
+
+    /// <summary>Returns the magnitude of the vector.</summary>
+    public float Magnitude => Float4.Length(this);
+
     #endregion
 
 
