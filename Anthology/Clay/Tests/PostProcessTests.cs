@@ -1,8 +1,11 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Text;
+
 using Prowl.Clay;
 using Prowl.Clay.Importer;
+using Prowl.Vector;
 using Prowl.Vector.Geometry;
 
 using Xunit;
@@ -33,6 +36,89 @@ public sealed class PostProcessTests
             Assert.Equal(rawMesh.UVs[0]![i].X, flipMesh.UVs[0]![i].X, precision: 5);
             Assert.Equal(1f - rawMesh.UVs[0]![i].Y, flipMesh.UVs[0]![i].Y, precision: 5);
         }
+    }
+
+    /// <summary>Flipping the UVs must not change which part of a texture a transformed slot shows.</summary>
+    [Fact]
+    public void FlipUVs_KeepsTextureTransformsSamplingTheSamePlace()
+    {
+        const string Slot = """
+        { "index": 0, "extensions": { "KHR_texture_transform": { "offset": [0.1, 0.2], "scale": [2, 0.7], "rotation": 0.5 } } }
+        """;
+        byte[] json = Encoding.UTF8.GetBytes($$"""
+        {
+          "asset": { "version": "2.0" },
+          "images": [ { "uri": "data:image/png;base64,AAAA" } ],
+          "textures": [ { "source": 0 } ],
+          "materials": [ {
+            "pbrMetallicRoughness": { "baseColorTexture": {{Slot}} },
+            "extensions": { "KHR_materials_clearcoat": { "clearcoatTexture": {{Slot}} } }
+          } ]
+        }
+        """);
+        Material Load(PostProcessFlags flags) => Assert.Single(ModelImporter.Load(
+            new MemoryStream(json), "gltf", ModelImporterSettings.Raw with { PostProcess = flags }).Materials);
+
+        Material raw = Load(PostProcessFlags.None), flipped = Load(PostProcessFlags.FlipUVs);
+
+        foreach (Float2 uv in new[] { new Float2(0f, 0f), new Float2(1f, 0f), new Float2(0.3f, 0.8f) })
+        {
+            AssertSamplesSamePlace(raw.BaseColorTexture!, flipped.BaseColorTexture!, uv);
+            AssertSamplesSamePlace(raw.Clearcoat!.FactorTexture!, flipped.Clearcoat!.FactorTexture!, uv);
+        }
+    }
+
+    /// <summary>FBX UVs start at the bottom, so flipping them on import has to give back the transform in the file.</summary>
+    [Fact]
+    public void FlipUVs_RestoresTheTextureTransformOfAnFbx()
+    {
+        byte[] fbx = Encoding.UTF8.GetBytes("""
+        ; FBX 7.4.0 project file
+        FBXHeaderExtension:  {
+            FBXVersion: 7400
+        }
+        Objects:  {
+            Material: 1, "Material::M", "" {
+                ShadingModel: "phong"
+            }
+            Texture: 2, "Texture::T", "" {
+                FileName: "x.png"
+                Properties70:  {
+                    P: "Translation", "Vector", "", "A",0.1,0.2,0
+                    P: "Rotation", "Vector", "", "A",0,0,30
+                    P: "Scaling", "Vector", "", "A",2,0.5,1
+                }
+            }
+        }
+        Connections:  {
+            C: "OP",2,1, "DiffuseColor"
+        }
+        """);
+
+        Material material = Assert.Single(ModelImporter.Load(
+            new MemoryStream(fbx), "fbx", ModelImporterSettings.Raw with { PostProcess = PostProcessFlags.FlipUVs }, cancellationToken: TestContext.Current.CancellationToken).Materials);
+
+        MaterialTextureSlot slot = material.BaseColorTexture!;
+        Assert.Equal(new Float2(2f, 0.5f), slot.Scale);
+        Assert.Equal(MathF.PI / 6f, slot.Rotation, precision: 5);
+        Assert.Equal(0.1f, slot.Offset.X, precision: 5);
+        Assert.Equal(0.2f, slot.Offset.Y, precision: 5);
+    }
+
+    /// <summary>Asserts that a slot samples the same place before and after its UVs are flipped.</summary>
+    private static void AssertSamplesSamePlace(MaterialTextureSlot raw, MaterialTextureSlot flipped, Float2 uv)
+    {
+        Float2 expected = Transform(raw, uv), actual = Transform(flipped, new Float2(uv.X, 1f - uv.Y));
+        Assert.Equal(expected.X, actual.X, precision: 5);
+        Assert.Equal(1f - expected.Y, actual.Y, precision: 5);
+    }
+
+    /// <summary>Applies a slot's UV transform as KHR_texture_transform does: scale, rotate, then offset.</summary>
+    private static Float2 Transform(MaterialTextureSlot slot, Float2 uv)
+    {
+        float u = uv.X * slot.Scale.X, v = uv.Y * slot.Scale.Y;
+        (float sin, float cos) = MathF.SinCos(slot.Rotation);
+        return new Float2(slot.Offset.X + cos * u + sin * v, slot.Offset.Y - sin * u + cos * v);
     }
 
     [Fact]

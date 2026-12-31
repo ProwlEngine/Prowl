@@ -246,8 +246,7 @@ public class NavMeshCollectorTests : RuntimeTestBase
 
     /// <summary>
     /// Baking happens with the editor open, where nothing but <see cref="ExecuteAlwaysAttribute"/>
-    /// components have had a lifecycle callback. Terrain has to be readable there or every bake
-    /// from the editor silently leaves it out.
+    /// components have had a lifecycle callback. Terrain and live stamps must be readable there until disabled.
     /// </summary>
     [Fact]
     public void Terrain_CollectsAndBakesInEditMode()
@@ -255,11 +254,24 @@ public class NavMeshCollectorTests : RuntimeTestBase
         using (EditMode())
         {
             Scene scene = CreateScene(enable: true);
-            AddTerrain(scene);
+            TerrainComponent terrain = AddTerrain(scene);
 
             NavMeshWorld world = BakeTerrain(scene);
             Assert.True(world.SamplePosition(new Float3(32, 0, 32), out NavMeshHit hit, 2f, NavMeshAreaMask.Everything));
             Assert.True(Math.Abs(hit.Position.Y) < 1f);
+
+            GameObject stampGo = CreateGameObject("Stamp");
+            stampGo.SetParent(terrain.GameObject, worldPositionStays: false);
+            stampGo.Transform.LocalPosition = new Float3(32, 0, 16);
+            TerrainHeightStamp stamp = stampGo.AddComponent<TerrainHeightStamp>();
+            (stamp.Shape, stamp.FalloffShape, stamp.Size, stamp.Height) = (TerrainStampShape.Plateau, TerrainStampFalloff.None, new Float2(16, 16), 5f);
+
+            NavMeshWorld stamped = BakeTerrain(scene);
+            Assert.True(stamped.SamplePosition(new Float3(32, 5, 16), out hit, 1f, NavMeshAreaMask.Everything));
+            Assert.Equal(5f, hit.Position.Y, 0.5f);
+
+            stamp.Enabled = false;
+            Assert.False(BakeTerrain(scene).SamplePosition(new Float3(32, 5, 16), out _, 1f, NavMeshAreaMask.Everything));
         }
     }
 

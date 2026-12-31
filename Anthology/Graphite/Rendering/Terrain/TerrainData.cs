@@ -22,7 +22,8 @@ public readonly record struct TerrainTriangle(Double3 A, Double3 B, Double3 C, i
 /// </summary>
 public sealed partial class TerrainData : IDisposable
 {
-    private readonly Stream _stream;
+    private readonly Stream? _stream;
+    private readonly TerrainData? _source;
     private readonly object _streamLock = new();
     private readonly Dictionary<TerrainPageKey, TerrainPageEntry> _entries;
     private readonly ConcurrentDictionary<TerrainPageKey, TerrainPage?> _pages = new();
@@ -33,6 +34,63 @@ public sealed partial class TerrainData : IDisposable
         _stream = stream;
         (Header, _entries, _trees) = TerrainPackage.ReadDirectory(stream);
     }
+
+    private TerrainData(TerrainData source)
+    {
+        _source = source;
+        Header = source.Header;
+        Position = source.Position;
+        _entries = source._entries.ToDictionary(e => e.Key, e => new TerrainPageEntry
+        {
+            Bounds = (ushort[])e.Value.Bounds.Clone(),
+            Offsets = e.Value.Offsets,
+            Lengths = e.Value.Lengths,
+        });
+        _trees = [.. source.Trees];
+    }
+
+    /// <summary>
+    /// A terrain showing another's pages until an edit here changes them, leaving the source as it is. Pages untouched
+    /// here follow the source live, while its trees are taken as they stand. The source does not know of it, so pass its
+    /// edits on through <see cref="NotifySourceEdited"/>.
+    /// </summary>
+    public static TerrainData CreateDerived(TerrainData source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return new TerrainData(source);
+    }
+
+    /// <summary>
+    /// Follows an edit of the terrain this one is derived from, raising <see cref="Edited"/> for it, its box moved to where
+    /// this one stands. A page changed here takes the source's splat weights, holes and details at every sample not changed
+    /// here, and its heights where only its surface was. Over the edit's box, write again whatever this terrain makes of its
+    /// source: heights with <see cref="ApplyHeightRegion"/>, the rest with <see cref="ApplySurfaceRegion"/>.
+    /// </summary>
+    public void NotifySourceEdited(TerrainEdited edited)
+    {
+        if (_source == null || edited.Areas.Count == 0)
+            return;
+        lock (_editLock)
+            foreach (TerrainPageKey key in edited.Pages)
+                Follow(key);
+        Double2 shift = Position.XZ - _source.Position.XZ;
+        Edited?.Invoke(shift == Double2.Zero ? edited : edited with { Min = edited.Min + shift, Max = edited.Max + shift });
+    }
+
+    // Catches a page changed here up with the source's. A page's arrays never change once it is in place, so both
+    // terrains can hold the same ones.
+    private void Follow(TerrainPageKey key)
+    {
+        if (!_edited.ContainsKey(key) || !_followed.TryGetValue(key, out TerrainPage? before) || GetPage(key) is not { } own || _source?.GetPage(key) is not { } now)
+            return;
+        bool heights = !SharesGround(key);
+        _pages[key] = new TerrainPage(key, heights ? own.Heights : now.Heights, heights ? own.NormalAo : now.NormalAo,
+            Follow(TerrainPageLayers.Splat, own, before, now), Follow(TerrainPageLayers.Holes, own, before, now), Follow(TerrainPageLayers.Details, own, before, now));
+        _followed[key] = now;
+    }
+
+    // Whether the page's ground is that of the terrain this one is derived from, bounds included, whatever lies on it here
+    private bool SharesGround(TerrainPageKey key) => _source != null && !_ownGround.ContainsKey(key);
 
     /// <summary>Opens a package file, keeping it open to read pages from.</summary>
     public static TerrainData Open(string path) =>
@@ -107,7 +165,12 @@ public sealed partial class TerrainData : IDisposable
     }
 
     /// <summary>The page, loading it if needed, or null where the package has none.</summary>
-    public TerrainPage? GetPage(TerrainPageKey key) => _pages.TryGetValue(key, out TerrainPage? page) ? page : _pages.GetOrAdd(key, Read);
+    public TerrainPage? GetPage(TerrainPageKey key)
+    {
+        if (_pages.TryGetValue(key, out TerrainPage? page))
+            return page;
+        return _source != null ? _source.GetPage(key) : _pages.GetOrAdd(key, Read);
+    }
 
     /// <summary>Lets go of a loaded page, unless an edit changed it.</summary>
     public void Unload(TerrainPageKey key)
@@ -116,7 +179,12 @@ public sealed partial class TerrainData : IDisposable
             _pages.TryRemove(key, out _);
     }
 
-    public bool IsLoaded(TerrainPageKey key) => _pages.TryGetValue(key, out TerrainPage? page) && page != null;
+    public bool IsLoaded(TerrainPageKey key)
+    {
+        if (_pages.TryGetValue(key, out TerrainPage? page) && page != null)
+            return true;
+        return _source != null && _source.IsLoaded(key);
+    }
 
     /// <summary>
     /// Keeps the finest pages within a radius of the points loaded, for physics and queries around players and vehicles,
@@ -185,7 +253,12 @@ public sealed partial class TerrainData : IDisposable
     }
 
     /// <summary>Reads and decodes the page without keeping it, for streaming it elsewhere. Any thread.</summary>
-    public TerrainPage? ReadPage(TerrainPageKey key) => _pages.TryGetValue(key, out TerrainPage? kept) ? kept : Read(key);
+    public TerrainPage? ReadPage(TerrainPageKey key)
+    {
+        if (_pages.TryGetValue(key, out TerrainPage? kept))
+            return kept;
+        return _source != null ? _source.ReadPage(key) : Read(key);
+    }
 
     /// <summary>The keys of every page the package holds.</summary>
     public IEnumerable<TerrainPageKey> PageKeys => _entries.Keys;
@@ -194,7 +267,7 @@ public sealed partial class TerrainData : IDisposable
     public bool TryGetQuarterBounds(TerrainPageKey key, int quarter, out double min, out double max)
     {
         min = max = 0;
-        if (!_entries.TryGetValue(key, out TerrainPageEntry entry))
+        if (!TryGetEntry(key, out TerrainPageEntry entry))
             return false;
         min = Metres(entry.Bounds[quarter * 2]);
         max = Metres(entry.Bounds[quarter * 2 + 1]);
@@ -205,7 +278,7 @@ public sealed partial class TerrainData : IDisposable
     public bool TryGetPageBounds(TerrainPageKey key, out double min, out double max)
     {
         min = max = 0;
-        if (!_entries.TryGetValue(key, out TerrainPageEntry entry))
+        if (!TryGetEntry(key, out TerrainPageEntry entry))
             return false;
         (ushort low, ushort high) = entry.PageBounds();
         min = Metres(low);
@@ -214,10 +287,17 @@ public sealed partial class TerrainData : IDisposable
     }
 
     /// <summary>The ground height at a world x and z, false outside the world or over a hole.</summary>
-    public bool TryGetHeight(Double2 xz, out double height, int level = 0)
+    public bool TryGetHeight(Double2 xz, out double height, int level = 0) => TryGetHeight(xz, level, out height, out _);
+
+    /// <summary>The ground height at a world x and z, false outside the world or over a hole; sets <paramref name="hole"/> when cut out.</summary>
+    internal bool TryGetHeight(Double2 xz, int level, out double height, out bool hole)
     {
         height = 0;
-        if (!TryCell(xz, level, out Cell cell) || cell.Hole)
+        hole = false;
+        if (!TryCell(xz, level, out Cell cell))
+            return false;
+        hole = cell.Hole;
+        if (hole)
             return false;
         height = Metres(TerrainTriangles.Height(cell.H00, cell.H10, cell.H01, cell.H11, cell.Fx, cell.Fz));
         return true;
@@ -367,13 +447,19 @@ public sealed partial class TerrainData : IDisposable
 
     public void Dispose()
     {
+        if (_stream == null)
+            return;
         lock (_streamLock)
             _stream.Dispose();
     }
 
+    // The page's entry, the source's own where the ground is
+    private bool TryGetEntry(TerrainPageKey key, out TerrainPageEntry entry) =>
+        _source != null && SharesGround(key) ? _source.TryGetEntry(key, out entry) : _entries.TryGetValue(key, out entry);
+
     private TerrainPage? Read(TerrainPageKey key)
     {
-        if (!_entries.TryGetValue(key, out TerrainPageEntry entry))
+        if (_stream == null || !_entries.TryGetValue(key, out TerrainPageEntry entry))
             return null;
         return TerrainPackage.DecodePage(key, Header, ReadBytes, entry);
     }
@@ -381,6 +467,8 @@ public sealed partial class TerrainData : IDisposable
     private byte[] ReadBytes(long offset, int length)
     {
         byte[] bytes = new byte[length];
+        if (_stream == null)
+            return bytes;
         lock (_streamLock)
         {
             _stream.Position = offset;

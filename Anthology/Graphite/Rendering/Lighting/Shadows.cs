@@ -18,6 +18,22 @@ public enum ShadowFilter : byte
     Tent,
 }
 
+/// <summary>When the cascades of a directional light are drawn again. A cascade keeps its last shadows in between.</summary>
+public enum CascadeStagger : byte
+{
+    /// <summary>All of them every frame.</summary>
+    None,
+
+    /// <summary>The nearest every frame, the second every other frame, the third every third and so on.</summary>
+    Distance,
+
+    /// <summary>
+    /// <see cref="ShadowDesc.CascadesPerFrame"/> of them a frame, so every frame costs about the same. Near ones take more
+    /// turns than far ones, and one the view turns or moves out of comes sooner.
+    /// </summary>
+    Budget,
+}
+
 /// <summary>How a world's local light shadows are stored and sized. Host thread, read at SubmitFrame.</summary>
 public sealed class ShadowSettings
 {
@@ -948,6 +964,9 @@ internal sealed class ViewShadows : IDisposable
         public Float4x4 Shape;
         public RenderWorld? World;
         public bool Valid;
+
+        /// <summary>Frames since it was last drawn.</summary>
+        public int Age;
     }
 
     /// <summary>A directional light's cascades at its place in shader order, with the light index and settings they were made for.</summary>
@@ -1006,6 +1025,31 @@ internal static class ShadowMath
         float log = near * MathF.Pow(distance / near, t);
         float even = near + (distance - near) * t;
         return even + (log - even) * SplitLogBlend;
+    }
+
+    /// <summary>
+    /// How much a cascade wants to be drawn again, given the frames since it last was and how far its slice has moved since,
+    /// in its radii. The nearest takes half of the turns, the next a quarter and so on.
+    /// </summary>
+    public static float Overdue(int index, int count, int age, float drift)
+        => age / (float)(1 << Math.Min(index + 1, count - 1)) + drift * 4;
+
+    /// <summary>The bits of the budget largest values, the first of equal ones, leaving out negative ones.</summary>
+    public static int Most(ReadOnlySpan<float> values, int budget)
+    {
+        int bits = 0;
+        for (; budget > 0; budget--)
+        {
+            int best = -1;
+            for (int i = 0; i < values.Length; i++)
+            {
+                if ((bits >> i & 1) == 0 && values[i] >= 0 && (best < 0 || values[i] > values[best]))
+                    best = i;
+            }
+            if (best >= 0)
+                bits |= 1 << best;
+        }
+        return bits;
     }
 
     /// <summary>
@@ -2212,6 +2256,33 @@ internal sealed partial class FramePipeline
         Float4x4 rotation = ShadowMath.Rows(right, up, forward);
         float blend = Math.Clamp(light.Shadow.CascadeBlend, 0, 0.5f);
 
+        (Double3 Center, float Radius) Fit(int c)
+        {
+            float sliceNear = c == 0 ? viewNear : ShadowMath.Split(c, count, splitNear, distance);
+            float sliceFar = ShadowMath.Split(c + 1, count, splitNear, distance);
+            float depth = ShadowMath.SliceSphere(sliceNear, sliceFar, extentX, extentY, orthographic, out float radius);
+            if (around)
+                (depth, radius) = (0, sliceFar);
+            return (first.Position + new Double3(viewForward.X * depth, viewForward.Y * depth, viewForward.Z * depth), radius + padding);
+        }
+
+        int budget = Math.Max((int)light.Shadow.CascadesPerFrame, 1);
+        CascadeStagger stagger = around || light.Shadow.Stagger == CascadeStagger.Budget && budget >= count ? CascadeStagger.None : light.Shadow.Stagger;
+        Span<float> overdue = stackalloc float[ViewShadows.MaxCascades];
+        overdue.Fill(-1);
+        for (int c = 0; c < count; c++)
+        {
+            Double3 moved = Fit(c).Center - cascades[c].Center;
+            float drift = (float)Math.Sqrt(moved.X * moved.X + moved.Y * moved.Y + moved.Z * moved.Z) / Math.Max(cascades[c].Radius, 0.01f);
+            overdue[c] = ShadowMath.Overdue(c, count, ++cascades[c].Age, drift);
+        }
+        int due = stagger == CascadeStagger.Budget ? ShadowMath.Most(overdue, budget) : 0;
+        for (int c = 0; c < count; c++)
+        {
+            if (stagger == CascadeStagger.None || stagger == CascadeStagger.Distance && (_frame + c) % (c + 1) == 0)
+                due |= 1 << c;
+        }
+
         for (int c = 0; c < ViewShadows.MaxCascades; c++)
         {
             ViewShadows.Cascade cascade = cascades[c];
@@ -2239,16 +2310,10 @@ internal sealed partial class FramePipeline
             if (replaced)
                 cascade.Valid = false;
 
-            // Cascade c refits every c + 1 frames, staggered, keeping its last fit in between
-            if (around || !cascade.Valid || (_frame + c) % (c + 1) == 0)
+            if (!cascade.Valid || (due >> c & 1) != 0)
             {
-                float sliceNear = c == 0 ? viewNear : ShadowMath.Split(c, count, splitNear, distance);
-                float sliceFar = ShadowMath.Split(c + 1, count, splitNear, distance);
-                float depth = ShadowMath.SliceSphere(sliceNear, sliceFar, extentX, extentY, orthographic, out float radius);
-                radius += padding;
-                if (around)
-                    (depth, radius) = (0, sliceFar + padding);
-                Double3 center = first.Position + new Double3(viewForward.X * depth, viewForward.Y * depth, viewForward.Z * depth);
+                (Double3 center, float radius) = Fit(c);
+                cascade.Age = 0;
                 cascade.Center = ShadowMath.Snap(center, right, up, forward, 2.0 * radius / resolution);
                 cascade.Radius = radius;
                 cascade.World = camera.World.World;
@@ -2272,7 +2337,7 @@ internal sealed partial class FramePipeline
                 CullFrustum cull = new(cascade.Shape, cascade.Center, nearPlane: false);
 
                 // Only a cascade fitted every frame can trust this frame's view, the others are read until their next fit
-                bool everyFrame = c == 0 && !around;
+                bool everyFrame = !around && (stagger == CascadeStagger.None || c == 0 && stagger == CascadeStagger.Distance);
                 ShadowReceivers receivers = new(cull, cascade.Center, radius, light.Direction, everyFrame ? new CullFrustum(view.Layers, view.LayerCount) : null,
                     ReceiverMarginTexels * 2f * radius / resolution);
                 DrawShadowView(cascade.Camera!, camera.World, (int)resolution, layer, cull, -reach, radius, CasterFilter.All,

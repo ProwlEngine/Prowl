@@ -342,10 +342,10 @@ public static class NavMeshGeometryCollector
     /// bounds filter clips the sampled range rather than only rejecting the terrain outright, so a
     /// partial rebuild pays for its own tiles instead of the whole heightmap.
     /// <para/>
-    /// Heights come from <see cref="TerrainData"/> in terrain-local space, placed by the object's
-    /// transform exactly as <see cref="TerrainCollider"/> places the physics heightfield — so a
+    /// Heights come from the <see cref="TerrainComponent"/> in terrain-local space, stamps included,
+    /// placed by the object's transform exactly as <see cref="TerrainCollider"/> places the physics heightfield — so a
     /// moved, rotated or scaled terrain walks where it's drawn and where it collides. Reading the
-    /// asset (not the collider) is also what lets a bake with the editor open see terrain at all.
+    /// component (not the collider) is also what lets a bake with the editor open see terrain at all.
     /// </summary>
     public static void CollectTerrain(TerrainComponent terrain, float voxelSize, int area, List<NavMeshGeometrySource> results, AABB? bounds = null)
     {
@@ -355,7 +355,7 @@ public static class NavMeshGeometryCollector
         TerrainData? data = terrain.Data;
         if (data.IsNotValid()) return;
 
-        int res = data!.HeightmapResolution;
+        int res = data.HeightmapResolution;
         if (res < 2) return;
 
         // The stored heights span the full 0..Height band, so sculpting can never leave these bounds.
@@ -386,6 +386,9 @@ public static class NavMeshGeometryCollector
             if (x0 >= x1 || z0 >= z1) return;
         }
 
+        // A bake can run before the terrain's first update, right after a stamp moved, or while its image still loads.
+        terrain.SyncStamps(loadImages: true, bakeOcclusion: false);
+
         // Sampled grid dimensions (always include the far edge of the range).
         List<int> xSteps = [];
         for (int i = x0; i < x1; i += stride) xSteps.Add(i);
@@ -401,7 +404,7 @@ public static class NavMeshGeometryCollector
             for (int xi = 0; xi < nx; xi++)
             {
                 int x = xSteps[xi], z = zSteps[zi];
-                vertices[zi * nx + xi] = new Float3(x * cellSize, data.GetHeight(x, z), z * cellSize);
+                vertices[zi * nx + xi] = new Float3(x * cellSize, terrain.GetHeight(x, z), z * cellSize);
             }
         }
 
@@ -411,7 +414,7 @@ public static class NavMeshGeometryCollector
             for (int xi = 0; xi < nx - 1; xi++)
             {
                 // A cell is a hole if any source cell under the decimated quad is a hole.
-                if (AnyHole(data, xSteps[xi], zSteps[zi], xSteps[xi + 1], zSteps[zi + 1])) continue;
+                if (AnyHole(terrain, xSteps[xi], zSteps[zi], xSteps[xi + 1], zSteps[zi + 1])) continue;
 
                 int v00 = zi * nx + xi;
                 int v01 = (zi + 1) * nx + xi;
@@ -449,11 +452,11 @@ public static class NavMeshGeometryCollector
         return Math.Min(res - 1, (i + stride - 1) / stride * stride);
     }
 
-    private static bool AnyHole(TerrainData data, int x0, int z0, int x1, int z1)
+    private static bool AnyHole(TerrainComponent terrain, int x0, int z0, int x1, int z1)
     {
         for (int z = z0; z < z1; z++)
             for (int x = x0; x < x1; x++)
-                if (data.IsCellHole(x, z))
+                if (terrain.IsCellHole(x, z))
                     return true;
         return false;
     }

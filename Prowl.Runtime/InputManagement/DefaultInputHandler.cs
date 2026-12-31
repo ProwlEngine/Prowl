@@ -209,10 +209,8 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
     }
 
     /// <summary>
-    /// Drops the previous frame's typed characters and wheel movement, before DoEvents adds this frame's. Clearing
-    /// here rather than in LateUpdate is what lets them survive the whole frame - the editor pumps the Game View's
-    /// Paper during Render, which is after LateUpdate, so a clear there dropped every character before that Paper
-    /// could see one.
+    /// Drops the previous frame's typed characters and wheel movement, before DoEvents adds this frame's, so
+    /// everything in a frame can read them.
     /// </summary>
     internal void BeginFrame()
     {
@@ -221,8 +219,8 @@ internal sealed unsafe class DefaultInputHandler : IInputHandler, IDisposable
         _wheel = Float2.Zero;
     }
 
-    /// <summary>Samples the cursor, keys, buttons and gamepads for the next frame.</summary>
-    internal void LateUpdate()
+    /// <summary>Samples the cursor, keys, buttons and gamepads for this frame.</summary>
+    internal void Sample()
     {
         using FrameStatScope stats = FrameStats.Input.Scope();
 

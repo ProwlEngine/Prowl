@@ -296,7 +296,7 @@ public abstract class Light : Component, IRenderSync
         && System.Nullable.Equals(a.CookieSampler, b.CookieSampler) && a.HostData == b.HostData
         && a.Shadow.Enabled == b.Shadow.Enabled && a.Shadow.Resolution == b.Shadow.Resolution && a.Shadow.DepthBias == b.Shadow.DepthBias
         && a.Shadow.NormalBias == b.Shadow.NormalBias && a.Shadow.Cascades == b.Shadow.Cascades && a.Shadow.Distance == b.Shadow.Distance
-        && a.Shadow.CascadeBlend == b.Shadow.CascadeBlend && a.Shadow.Strength == b.Shadow.Strength && a.Shadow.Filter == b.Shadow.Filter;
+        && a.Shadow.CascadeBlend == b.Shadow.CascadeBlend && a.Shadow.Stagger == b.Shadow.Stagger && a.Shadow.CascadesPerFrame == b.Shadow.CascadesPerFrame && a.Shadow.Strength == b.Shadow.Strength && a.Shadow.Filter == b.Shadow.Filter;
 
     public override void DrawGizmos()
     {

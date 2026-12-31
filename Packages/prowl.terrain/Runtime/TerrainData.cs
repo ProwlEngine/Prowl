@@ -142,10 +142,18 @@ public sealed class TerrainData : Asset, ISerializable
     private byte[]? _package;
     private GTerrain? _terrain;
 
+    private static long s_nextOwner;
+
+    [NotContent] private readonly long _ownerId = Interlocked.Increment(ref s_nextOwner);
     [NotContent] private readonly object _gate = new();
     [NotContent] private int _version;
     [NotContent] private bool _changed;
     [NotContent] private long _bytes;
+
+    // Which package this is of those built here, the same through saving and loading, so captures from before still apply
+    [NotContent] private int _build;
+    // Monotonic allocator never rewound by RestoreBuild, so abandoned packages cannot collide with new ones
+    [NotContent] private int _nextBuild;
 
     /// <summary>The terrain drawing this data, which places it. One terrain draws a data at a time.</summary>
     [NotContent] internal object? _owner;
@@ -225,16 +233,50 @@ public sealed class TerrainData : Asset, ISerializable
     public TerrainSnapshot Capture()
     {
         GTerrain terrain = Terrain;
-        return new TerrainSnapshot(terrain, terrain.Capture());
+        return new TerrainSnapshot(terrain, terrain.Capture()) { Owner = _ownerId, Build = _build };
     }
 
-    /// <summary>Puts a capture back, false when the package was built again since and it no longer applies.</summary>
+    /// <summary>
+    /// Puts a capture back, false when the package was built again since or belongs to another asset. One saved and loaded since
+    /// is still the same package, and goes back to the terrain the capture was taken of.
+    /// </summary>
     public bool Restore(TerrainSnapshot snapshot)
     {
-        if (_terrain == null || !ReferenceEquals(snapshot.Terrain, _terrain))
+        EnsureLoaded();
+        if (snapshot.Owner != _ownerId || snapshot.Build != _build || snapshot.Terrain.Header != Terrain.Header)
             return false;
-        _terrain.Restore(snapshot.State);
+        snapshot.Terrain.Restore(snapshot.State);
+        Reattach(snapshot.Terrain);
         return true;
+    }
+
+    /// <summary>The package as it stands with what it was built from, for undoing a change that builds it again.</summary>
+    internal TerrainBuild CaptureBuild()
+    {
+        GTerrain terrain = Terrain;
+        return new TerrainBuild(terrain, terrain.Capture(), _build, [.. _layers], [.. _detailPrototypes], _resolution, _size, _height);
+    }
+
+    /// <summary>Puts a captured package back in place of the one there is, with its layers and detail prototypes. Captures taken of it then apply again.</summary>
+    internal void RestoreBuild(TerrainBuild build)
+    {
+        EnsureLoaded();
+        build.Terrain.Restore(build.State);
+        (_layers, _detailPrototypes) = ([.. build.Layers], [.. build.DetailPrototypes]);
+        (_resolution, _size, _height, _build) = (build.Resolution, build.Size, build.Height, build.Build);
+        Reattach(build.Terrain);
+    }
+
+    // Puts a terrain held by a capture back in place of the one there is, where that is another
+    private void Reattach(GTerrain terrain)
+    {
+        if (ReferenceEquals(terrain, _terrain))
+            return;
+        lock (_gate)
+        {
+            _package = null;
+            Attach(terrain, _bytes, true);
+        }
     }
 
     #endregion
@@ -242,40 +284,19 @@ public sealed class TerrainData : Asset, ISerializable
     #region Samples
 
     /// <summary>The height in metres above the terrain's base at a heightmap sample.</summary>
-    public float GetHeight(int x, int z)
-    {
-        (TerrainPage page, int index) = Sample(x, z);
-        return (float)(page.Heights[index] / 65535.0 * Terrain.Header.Range);
-    }
+    public float GetHeight(int x, int z) => GetHeight(Terrain, x, z);
 
     /// <summary>Whether the quad whose lowest corner is the sample is cut out.</summary>
-    public bool IsCellHole(int x, int z)
-    {
-        (TerrainPage page, int index) = Sample(x, z);
-        return page.IsHole(index);
-    }
+    public bool IsCellHole(int x, int z) => IsCellHole(Terrain, x, z);
 
     /// <summary>A layer's weight at a heightmap sample, 0 to 1.</summary>
-    public float GetSplat(int x, int z, int layer)
-    {
-        (TerrainPage page, int index) = Sample(x, z);
-        return page.Weight(layer, index);
-    }
+    public float GetSplat(int x, int z, int layer) => GetSplat(Terrain, x, z, layer);
 
     /// <summary>A detail prototype's density at a heightmap sample, 0 to 1.</summary>
-    public float GetDetailDensity(int prototype, int x, int z)
-    {
-        (TerrainPage page, int index) = Sample(x, z);
-        return page.Density(prototype, index);
-    }
+    public float GetDetailDensity(int prototype, int x, int z) => GetDetailDensity(Terrain, prototype, x, z);
 
     /// <summary>The ground height in metres above the base at u and v across the terrain, between samples as it is drawn, holes included.</summary>
-    public float GetInterpolatedHeight(float u, float v)
-    {
-        float fx = Math.Clamp(u, 0f, 1f) * (HeightmapResolution - 1), fz = Math.Clamp(v, 0f, 1f) * (HeightmapResolution - 1);
-        int x = Math.Min((int)fx, _resolution - 2), z = Math.Min((int)fz, _resolution - 2);
-        return (float)TerrainTriangles.Height(GetHeight(x, z), GetHeight(x + 1, z), GetHeight(x, z + 1), GetHeight(x + 1, z + 1), fx - x, fz - z);
-    }
+    public float GetInterpolatedHeight(float u, float v) => GetInterpolatedHeight(Terrain, u, v);
 
     /// <summary>The ground's normal at u and v across the terrain, between samples as it is drawn.</summary>
     public Float3 GetInterpolatedNormal(float u, float v)
@@ -294,15 +315,34 @@ public sealed class TerrainData : Asset, ISerializable
         return IsCellHole(x, z);
     }
 
-    private (TerrainPage Page, int Index) Sample(int x, int z)
+    // The same queries over any Graphite terrain, for the ground a component stamps over its data
+
+    internal static float GetHeight(GTerrain terrain, int x, int z) =>
+        (float)(Sample(terrain, x, z, out int index).Heights[index] / 65535.0 * terrain.Header.Range);
+
+    internal static bool IsCellHole(GTerrain terrain, int x, int z) => Sample(terrain, x, z, out int index).IsHole(index);
+
+    internal static float GetSplat(GTerrain terrain, int x, int z, int layer) => Sample(terrain, x, z, out int index).Weight(layer, index);
+
+    internal static float GetDetailDensity(GTerrain terrain, int prototype, int x, int z) => Sample(terrain, x, z, out int index).Density(prototype, index);
+
+    internal static float GetInterpolatedHeight(GTerrain terrain, float u, float v)
     {
-        GTerrain terrain = Terrain;
-        x = Math.Clamp(x, 0, _resolution - 1);
-        z = Math.Clamp(z, 0, _resolution - 1);
+        int quads = terrain.Header.QuadsX;
+        float fx = Math.Clamp(u, 0f, 1f) * quads, fz = Math.Clamp(v, 0f, 1f) * quads;
+        int x = Math.Min((int)fx, quads - 1), z = Math.Min((int)fz, quads - 1);
+        return (float)TerrainTriangles.Height(GetHeight(terrain, x, z), GetHeight(terrain, x + 1, z), GetHeight(terrain, x, z + 1), GetHeight(terrain, x + 1, z + 1), fx - x, fz - z);
+    }
+
+    internal static TerrainPage Sample(GTerrain terrain, int x, int z, out int index)
+    {
+        x = Math.Clamp(x, 0, terrain.Header.QuadsX);
+        z = Math.Clamp(z, 0, terrain.Header.QuadsZ);
         (int pagesX, int pagesZ) = terrain.PagesAt(0);
-        int px = Math.Min(x / TerrainPage.Quads, pagesX - 1), pz = Math.Min(z / TerrainPage.Quads, pagesZ - 1);
-        TerrainPage page = terrain.GetPage(new TerrainPageKey(0, px, pz))!;
-        return (page, TerrainPage.Index(x - px * TerrainPage.Quads, z - pz * TerrainPage.Quads));
+        TerrainPageKey key = new(0, Math.Min(x / TerrainPage.Quads, pagesX - 1), Math.Min(z / TerrainPage.Quads, pagesZ - 1));
+        TerrainPage page = terrain.GetPage(key) ?? throw new InvalidOperationException($"The terrain holds no page {key}.");
+        index = TerrainPage.Index(x - key.X * TerrainPage.Quads, z - key.Z * TerrainPage.Quads);
+        return page;
     }
 
     /// <summary>Every sample's height from 0 at the base to 1 at the top, row by row from z 0.</summary>
@@ -625,6 +665,7 @@ public sealed class TerrainData : Asset, ISerializable
         lock (_gate)
         {
             _package = null;
+            _build = ++_nextBuild;
             Attach(GTerrain.Load(stream), stream.Length, true);
         }
     }
@@ -670,6 +711,9 @@ public sealed class TerrainData : Asset, ISerializable
 
     protected override void TakeContent(Asset staging)
     {
+        // A capture can bring the old terrain back, which must not be listened to twice then
+        if (_terrain != null)
+            Detach(_terrain);
         base.TakeContent(staging);
         _terrain = null;
         _changed = false;
@@ -854,5 +898,13 @@ public sealed class TerrainData : Asset, ISerializable
     #endregion
 }
 
-/// <summary>A terrain's edits at one moment, see <see cref="TerrainData.Capture"/>.</summary>
-public sealed record TerrainSnapshot(GTerrain Terrain, TerrainState State);
+/// <summary>A terrain's edits at one moment, and which of the packages built for its data they are of, see <see cref="TerrainData.Capture"/>.</summary>
+public sealed record TerrainSnapshot(GTerrain Terrain, TerrainState State)
+{
+    internal long Owner { get; init; }
+    internal int Build { get; init; }
+}
+
+/// <summary>A terrain's whole package at one moment, see <see cref="TerrainData.CaptureBuild"/>.</summary>
+internal sealed record TerrainBuild(GTerrain Terrain, TerrainState State, int Build, IReadOnlyList<TerrainLayer> Layers, IReadOnlyList<DetailPrototype> DetailPrototypes,
+    int Resolution, float Size, float Height);

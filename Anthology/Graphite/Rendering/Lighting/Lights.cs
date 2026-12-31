@@ -52,6 +52,12 @@ public struct ShadowDesc
 
     /// <summary>The fraction of each cascade dithered into the next, 0 for a hard switch.</summary>
     public float CascadeBlend;
+
+    /// <summary>When a directional light's cascades are drawn again.</summary>
+    public CascadeStagger Stagger;
+
+    /// <summary>How many cascades are drawn a frame with <see cref="CascadeStagger.Budget"/>, at least 1.</summary>
+    public byte CascadesPerFrame;
     public float Strength;
     public ShadowFilter Filter;
 
@@ -63,6 +69,8 @@ public struct ShadowDesc
         Cascades = 4;
         Distance = 50;
         CascadeBlend = 0.1f;
+        Stagger = CascadeStagger.Distance;
+        CascadesPerFrame = 1;
         Strength = 1;
         Filter = ShadowFilter.Tent;
     }
@@ -1215,7 +1223,7 @@ internal sealed class WorldLighting
         if (MathF.Abs(range) < 0.0001f)
             range = 0.0001f;
         record.FogColor = fog.Color;
-        record.FogParams = new Float4(fog.Density / 1.2011224f, fog.Density / 0.693147181f, -1f / range, fog.End / range);
+        record.FogParams = new Float4(fog.Density * 1.2011224f, fog.Density / 0.693147181f, -1f / range, fog.End / range);
         record.FogStates = new Float4(fog.Mode == FogMode.Linear ? 1 : 0, fog.Mode == FogMode.Exponential ? 1 : 0, fog.Mode == FogMode.ExponentialSquared ? 1 : 0, fog.UseSky ? 1 : 0);
 
         VolumetricFogDesc volumetric = env.VolumetricFog;

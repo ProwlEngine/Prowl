@@ -64,7 +64,7 @@ public static class CliServer
     static CliServer()
     {
         Debug.OnLog += CaptureLog;
-        Debug.OnLog += LogHistory.Add;
+        LogHistory.EnsureSubscribed();
     }
 
     private static readonly TimeSpan s_activeLinger = TimeSpan.FromSeconds(10);

@@ -808,17 +808,24 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
     public static bool IsPickable(GameObject go)
         => !go.HasHideFlagsInHierarchy(HideFlags.NotPickable) && !go.IsHiddenInSceneView;
 
+    /// <summary>The object a click where the cursor is in a tool's viewport picks, gizmos included, before any tool has its say.</summary>
+    public static GameObject? PickUnderCursor(SceneToolContext ctx)
+        => PickObjectAt(ctx.Scene, ctx.Camera, ctx.Handles.MouseLocal, ctx.Handles.ViewportSize, selecting: true, gizmos: ctx.View is not SceneViewPanel { ShowGizmos: false });
+
     /// <summary>
     /// The object under the cursor. A <paramref name="selecting"/> pick also takes gizmos and sees through objects
     /// that are not pickable; a drop pick still lands on them, so a locked floor keeps receiving dropped assets.
     /// </summary>
     internal static GameObject? PickObjectAt(Scene scene, EditorCamera camera, Float2 screenPos, Float2 panelSize, bool selecting)
+        => PickObjectAt(scene, camera.Camera, screenPos, panelSize, selecting, gizmos: selecting && camera.ShowGizmos);
+
+    private static GameObject? PickObjectAt(Scene scene, Camera camera, Float2 screenPos, Float2 panelSize, bool selecting, bool gizmos)
     {
         Ray ray = camera.ScreenPointToRay(screenPos, panelSize);
 
         // Icons draw over everything, geometry and UI included, so one under the cursor wins outright.
-        GizmoPick gizmo = selecting && camera.ShowGizmos
-            ? PickGizmo(scene.Gizmos.Hitboxes, camera.Camera, screenPos, panelSize)
+        GizmoPick gizmo = gizmos
+            ? PickGizmo(scene.Gizmos.Hitboxes, camera, screenPos, panelSize)
             : default;
         if (gizmo.IsIcon) return gizmo.Owner;
 
@@ -1048,15 +1055,24 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
         return true;
     }
 
+    /// <summary>What a click resolves to: a tool's override as-is, or <see cref="SelectionTarget"/> on the scene's pick.</summary>
+    internal static GameObject? ResolvePick(SceneToolContext ctx, GameObject? picked, bool toggling)
+    {
+        GameObject? chosen = SceneToolManager.PickObject(ctx, picked);
+        if (chosen.IsNotValid())
+            return null;
+        return ReferenceEquals(chosen, picked) ? SelectionTarget(chosen, toggling) : chosen;
+    }
+
     private void PickObject(Scene scene, Float2 screenPos, Float2 panelSize)
     {
-        GameObject? picked = PickObjectAt(scene, _editorCamera!, screenPos, panelSize, selecting: true);
+        if (_editorCamera == null) return;
+        // Shift and Ctrl both add or remove the clicked object, as in Unity
+        bool toggling = Input.IsCtrlPressed || Input.IsShiftPressed;
+        GameObject? target = ResolvePick(_toolContext, PickObjectAt(scene, _editorCamera, screenPos, panelSize, selecting: true), toggling);
 
-        if (picked.IsValid())
+        if (target.IsValid())
         {
-            // Shift and Ctrl both add or remove the clicked object, as in Unity
-            bool toggling = Input.IsCtrlPressed || Input.IsShiftPressed;
-            GameObject target = SelectionTarget(picked, toggling);
             if (toggling)
                 Selection.ToggleSelection(target);
             else
@@ -1065,7 +1081,7 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
             // Ping so the Hierarchy scrolls to and briefly highlights the clicked GO.
             Selection.Ping(target.Identifier);
         }
-        else if (!Input.IsCtrlPressed && !Input.IsShiftPressed)
+        else if (!toggling)
         {
             Selection.Clear();
         }
@@ -1347,7 +1363,7 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
         return found;
     }
 
-    private static void CollectRendererBounds(GameObject go, ref Float3 min, ref Float3 max, ref bool found)
+    internal static void CollectRendererBounds(GameObject go, ref Float3 min, ref Float3 max, ref bool found)
     {
         // Check MeshRenderer
         MeshRenderer? mr = go.GetComponent<MeshRenderer>();

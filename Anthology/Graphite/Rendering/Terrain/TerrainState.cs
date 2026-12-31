@@ -10,16 +10,24 @@ namespace Prowl.Graphite.Rendering;
 /// <summary>A terrain's edits at one moment, its edited pages, quarter bounds and trees, kept by reference to put back whole.</summary>
 public sealed class TerrainState
 {
-    internal TerrainState(Dictionary<TerrainPageKey, TerrainPage> edited, Dictionary<TerrainPageKey, ushort[]> bounds, TerrainTree[] trees)
+    internal TerrainState(Dictionary<TerrainPageKey, TerrainPage> edited, Dictionary<TerrainPageKey, TerrainPage> followed, Dictionary<TerrainPageKey, ushort[]> bounds, TerrainTree[] trees)
     {
         Edited = edited;
+        Followed = followed;
         Bounds = bounds;
         Trees = trees;
     }
 
     internal Dictionary<TerrainPageKey, TerrainPage> Edited { get; }
+
+    /// <summary>For a derived terrain, the source's page each edited one had caught up with.</summary>
+    internal Dictionary<TerrainPageKey, TerrainPage> Followed { get; }
     internal Dictionary<TerrainPageKey, ushort[]> Bounds { get; }
     internal TerrainTree[] Trees { get; }
+
+    /// <summary>Whether a page is edited in its ground, not only in what lies on that of a derived terrain's source.</summary>
+    internal bool OwnsGround(TerrainPageKey key) =>
+        Edited.TryGetValue(key, out TerrainPage? page) && !(Followed.TryGetValue(key, out TerrainPage? followed) && ReferenceEquals(page.Heights, followed.Heights));
 }
 
 /// <summary>The finest level of a terrain as the importer takes it, to change what the package cannot and build it again.</summary>
@@ -36,7 +44,11 @@ public sealed partial class TerrainData
     {
         TerrainPackage.Writer writer = TerrainPackage.Begin(stream, Header);
         foreach (TerrainPageKey key in SortedKeys())
-            writer.Add(ReadPage(key)!, _entries[key].Bounds);
+        {
+            TerrainPage page = ReadPage(key) ?? throw new InvalidOperationException($"The terrain holds no page {key}.");
+            TryGetEntry(key, out TerrainPageEntry entry);
+            writer.Add(page, entry.Bounds);
+        }
         writer.Finish(Trees);
     }
 
@@ -49,7 +61,7 @@ public sealed partial class TerrainData
             foreach (TerrainPageKey key in _edited.Keys)
                 edited[key] = _pages[key]!;
             Dictionary<TerrainPageKey, ushort[]> bounds = _entries.ToDictionary(e => e.Key, e => (ushort[])e.Value.Bounds.Clone());
-            return new TerrainState(edited, bounds, Trees.ToArray());
+            return new TerrainState(edited, new Dictionary<TerrainPageKey, TerrainPage>(_followed), bounds, Trees.ToArray());
         }
     }
 
@@ -63,6 +75,13 @@ public sealed partial class TerrainData
             changed.UnionWith(state.Edited.Keys);
             changed.RemoveWhere(key => state.Edited.TryGetValue(key, out TerrainPage? page) && _pages.TryGetValue(key, out TerrainPage? now) && ReferenceEquals(page, now));
             List<TerrainPageArea> areas = [];
+            // Queries on other threads read a page's own bounds while its ground is its own, and those of a page back on its
+            // source's ground are not kept up to date
+            foreach (TerrainPageKey key in changed)
+                if (!state.OwnsGround(key))
+                    _ownGround.TryRemove(key, out _);
+            foreach ((TerrainPageKey key, ushort[] bounds) in state.Bounds)
+                Array.Copy(bounds, _entries[key].Bounds, 8);
             foreach (TerrainPageKey key in changed)
             {
                 areas.Add(TerrainPageArea.Whole(key, Differing(key, state.Edited.GetValueOrDefault(key))));
@@ -70,15 +89,21 @@ public sealed partial class TerrainData
                 {
                     _edited[key] = 0;
                     _pages[key] = page;
+                    if (state.Followed.TryGetValue(key, out TerrainPage? followed))
+                        _followed[key] = followed;
+                    if (state.OwnsGround(key))
+                        _ownGround[key] = 0;
                 }
                 else
                 {
                     _edited.TryRemove(key, out _);
                     _pages.TryRemove(key, out _);
+                    _followed.TryRemove(key, out _);
                 }
+                Follow(key);
             }
-            foreach ((TerrainPageKey key, ushort[] bounds) in state.Bounds)
-                Array.Copy(bounds, _entries[key].Bounds, 8);
+            if (_source != null)
+                BoundOwnGround();
             if (changed.Count > 0)
                 result = Region(areas);
         }
@@ -86,6 +111,21 @@ public sealed partial class TerrainData
             Edited?.Invoke(result);
         if (!Trees.SequenceEqual(state.Trees))
             SetTrees(state.Trees);
+    }
+
+    // Rewrites the quarter bounds of the coarser pages with ground of their own from the pages below, as captured ones miss
+    // what the source changed since under those that share its ground
+    private void BoundOwnGround()
+    {
+        Span<ushort> bounds = stackalloc ushort[8];
+        for (int level = 1; level < Levels; level++)
+            foreach ((TerrainPageKey key, _) in _ownGround)
+            {
+                if (key.Level != level)
+                    continue;
+                TerrainBake.CoarseBounds(key, Header, (bx, bz) => TryGetEntry(new TerrainPageKey(key.Level - 1, bx, bz), out TerrainPageEntry below) ? below.Bounds : null, bounds);
+                bounds.CopyTo(_entries[key].Bounds);
+            }
     }
 
     /// <summary>The finest level's heights, holes, layer weights and detail densities, one value per sample, and the trees.</summary>

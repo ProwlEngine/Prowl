@@ -186,6 +186,7 @@ public class TextureImportFormatTests
     [InlineData(TextureImportType.Default, TextureCompression.None, TextureFormat.RGBA16Float)]
     [InlineData(TextureImportType.LookupTable, TextureCompression.None, TextureFormat.RGBA16Float)]
     [InlineData(TextureImportType.SingleChannel, TextureCompression.Balanced, TextureFormat.R32Float)]
+    [InlineData(TextureImportType.Heightmap, TextureCompression.Balanced, TextureFormat.R32Float)]
     [InlineData(TextureImportType.NormalMap, TextureCompression.Balanced, TextureFormat.BC5)]
     [InlineData(TextureImportType.Lightmap, TextureCompression.None, TextureFormat.RGBA8)]
     public void HighDynamicRangeSources_GetFloats(TextureImportType type, TextureCompression compression, TextureFormat expected)
@@ -197,6 +198,7 @@ public class TextureImportFormatTests
     [InlineData(TextureImportType.Default, TextureCompression.None, TextureFormat.RGBA16Float)]
     [InlineData(TextureImportType.LookupTable, TextureCompression.Balanced, TextureFormat.RGBA16Float)]
     [InlineData(TextureImportType.SingleChannel, TextureCompression.Balanced, TextureFormat.R32Float)]
+    [InlineData(TextureImportType.Heightmap, TextureCompression.Balanced, TextureFormat.R32Float)]
     [InlineData(TextureImportType.NormalMap, TextureCompression.Balanced, TextureFormat.BC5)]
     public void HighDynamicRangeColourWithoutAlpha_IsCompressedToBC6H(TextureImportType type, TextureCompression compression, TextureFormat expected)
         => Assert.Equal(expected, TextureImporter.FormatFor(TextureImportFormat.Automatic, compression, type, Source(Aperture.PixelFormat.RgbF32, hdr: true), opaqueColour: true));
@@ -223,6 +225,7 @@ public class TextureImportFormatTests
     [InlineData(TextureImportType.LookupTable, TextureCompression.None, TextureFormat.RGBA16)]
     [InlineData(TextureImportType.SingleChannel, TextureCompression.None, TextureFormat.R16)]
     [InlineData(TextureImportType.SingleChannel, TextureCompression.Balanced, TextureFormat.BC4)]
+    [InlineData(TextureImportType.Heightmap, TextureCompression.Balanced, TextureFormat.R16)]
     public void SixteenBitSources_AreKeptWhereItMatters(TextureImportType type, TextureCompression compression, TextureFormat expected)
         => Assert.Equal(expected, TextureImporter.FormatFor(TextureImportFormat.Automatic, compression, type, Source(Aperture.PixelFormat.Rgb16)));
 
@@ -336,5 +339,45 @@ public class TextureImportFormatTests
             _ => (float)levels.RootFrame.AsSpan<System.Half>()[3],
         };
         Assert.Equal(128 / 255f, alpha, 0.002f);
+    }
+
+    [Fact]
+    public void Heightmap_IgnoresStaleOverrides_AndNeverResizesOrAddsMips()
+    {
+        EchoObject stale = EchoObject.NewCompound();
+        stale[TextureImportSettings.Keys.Type] = new EchoObject((int)TextureImportType.Heightmap);
+        stale[TextureImportSettings.Keys.Srgb] = new EchoObject(true);
+        stale[TextureImportSettings.Keys.Mipmaps] = new EchoObject(true);
+        stale[TextureImportSettings.Keys.WrapU] = new EchoObject((int)WrapMode.Repeat);
+        stale[TextureImportSettings.Keys.Compression] = new EchoObject((int)TextureCompression.Balanced);
+        stale[TextureImportSettings.Keys.Format] = new EchoObject((int)TextureImportFormat.BC7);
+        stale[TextureImportSettings.Keys.MaxSize] = new EchoObject(32);
+
+        // Before ResetTypeDefaults: locked Heightmap overrides ignore stale Srgb/Compression/Format/MaxSize.
+        TextureImportSettings settings = TextureImportSettings.Read(stale, "Albedo.png");
+        Assert.False(settings.Srgb);
+        Assert.Equal(TextureCompression.None, settings.Compression);
+        Assert.Equal(TextureImportFormat.Automatic, settings.Format);
+
+        byte[] pixels = new byte[64 * 64 * 4];
+        using Aperture.Image img = Aperture.Image.FromPixels(pixels, 64, 64, Aperture.PixelFormat.Rgba8);
+        byte[] png = img.Encode(new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png });
+        using Aperture.Image beforeReset = TextureImportProcessing.Process(png, settings, TextureFormat.R8);
+        Assert.Equal((64, 64), (beforeReset.Width, beforeReset.Height));
+
+        // After ResetTypeDefaults: editable Advanced defaults clear, while MaxSize/Compression/Format stay preserved.
+        TextureImportSettings.ResetTypeDefaults(stale, TextureImportType.Heightmap);
+        Assert.False(stale.Contains(TextureImportSettings.Keys.Mipmaps));
+        Assert.False(stale.Contains(TextureImportSettings.Keys.WrapU));
+        Assert.True(stale.Contains(TextureImportSettings.Keys.MaxSize));
+        Assert.True(stale.Contains(TextureImportSettings.Keys.Compression));
+        Assert.True(stale.Contains(TextureImportSettings.Keys.Format));
+
+        settings = TextureImportSettings.Read(stale, "Albedo.png");
+        Assert.False(settings.Mipmaps);
+        Assert.Equal((WrapMode.Clamp, WrapMode.Clamp), (settings.WrapU, settings.WrapV));
+        using Aperture.Image levels = TextureImportProcessing.Process(png, settings, TextureFormat.R8);
+        Assert.Single(levels.Frames);
+        Assert.Equal((64, 64), (levels.Width, levels.Height));
     }
 }

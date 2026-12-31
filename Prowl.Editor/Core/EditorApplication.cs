@@ -187,35 +187,9 @@ public partial class EditorApplication : Game
 
         // If launched with --project arg, open the project and load assemblies
         // BEFORE registries scan so user types are visible to all registries
-        bool projectAlreadyInitialized = false;
-        bool outdatedStartupProject = false;
-        if (Program.StartupProjectPath != null)
-        {
-            try
-            {
-                var project = Project.Open(Program.StartupProjectPath);
-                outdatedStartupProject = project.NeedsMigration || project.IsFromNewerEngine;
-                if (!outdatedStartupProject)
-                {
-                    project.SetActive();
-
-                    // Load user script assemblies before registry scanning, unless the startup compile will replace them
-                    if (!Program.LoadedEarly) ScriptAssemblyManager.LoadAssembliesOrDefer(project);
-
-                    // RequestStartupCompile skips the debounce time entirely and starts the compile process right away.
-                    // This is crucial since without assemblies correctly compiled the scene would load in with broken
-                    // references, which require correct script data to be in
-                    ScriptAssemblyManager.RequestRecompile(true);
-
-                    projectAlreadyInitialized = true;
-                    Window.Title = $"Prowl Editor - {project.Name}";
-                }
-            }
-            catch (Exception ex)
-            {
-                Runtime.Debug.LogError($"Failed to open project from --project arg: {ex.Message}");
-            }
-        }
+        StartupProject? startupProject = Program.StartupProject;
+        bool projectAlreadyInitialized = startupProject?.TryActivate() == true;
+        if (projectAlreadyInitialized) Window.Title = $"Prowl Editor - {Project.Current!.Name}";
 
         EditorRegistries.Initialize();
 
@@ -260,20 +234,16 @@ public partial class EditorApplication : Game
             _launcherWasOpen = false;
             _intro.StartWithoutLauncher(waitForRestore: !Program.PlayMode && Packages.EditorPackageHost.WillRestore); // its packages still have to load
         }
-        else if (Program.PlayMode)
+        else if (startupProject != null && Program.ExitsOnStartupError)
         {
-            Console.Error.WriteLine(outdatedStartupProject
-                ? $"'{Program.StartupProjectPath}' needs migrating. Open it in the editor first."
-                : $"Could not open '{Program.StartupProjectPath}'.");
-            Environment.Exit(1);
+            startupProject.ExitWithError();
         }
         else
         {
             RegisterMenus();
             // Start with the project launcher, which asks before migrating a project from another version
             ProjectLauncher.Initialize();
-            if (outdatedStartupProject)
-                ProjectLauncher.TryOpenProject(Program.StartupProjectPath!);
+            startupProject?.ShowInLauncher();
         }
 
         // Initialize status bar log tracking
@@ -1098,7 +1068,6 @@ public partial class EditorApplication : Game
     // The status bar sources its log data from the shared ConsolePanel store; this just ensures
     // that store is subscribed to Debug.OnLog even before the Console panel is opened.
     private static void InitializeStatusBar() => ConsolePanel.EnsureSubscribed();
-
 
     private static void DrawStatusBar(Paper paper, float w, float h)
     {
@@ -2495,12 +2464,16 @@ public partial class EditorApplication : Game
                     CollectSelectedGizmoObjects(go);
                 foreach (GameObject go in s_selectedGizmoObjects)
                 {
-                    if (go.IsHiddenInSceneView) continue;
+                    if (go.IsHiddenInSceneView || (go.HideFlags & HideFlags.NoGizmos) != 0) continue;
                     foreach (Component comp in go.GetComponents())
                     {
+                        if ((comp.HideFlags & HideFlags.NoGizmos) != 0) continue;
                         if (!GizmoFilter.IsEnabled(comp.GetType())) continue;
-                        using GizmoBuilder.OwnerScope owner = GizmoBuilder.Owner(comp);
-                        comp.DrawGizmosSelected();
+                        using GizmoBuilder.OwnerScope owner = scene.Gizmos.Owner(comp);
+                        // Disabled components still draw, so that they can be seen while they are being set up.
+                        scene.Gizmos.Opacity = comp.EnabledInHierarchy ? 1f : DisabledGizmoOpacity;
+                        try { comp.DrawGizmosSelected(); }
+                        catch (Exception ex) { Debug.LogException($"[{go.Name}/{comp.GetType().Name}] {nameof(Component.DrawGizmosSelected)} threw", ex); }
                     }
                 }
             }
@@ -2508,8 +2481,12 @@ public partial class EditorApplication : Game
         finally
         {
             GizmoBuilder.RecordHitboxes = prevRecord;
+            scene.Gizmos.Opacity = 1f;
         }
     }
+
+    // How strongly the selected gizmos of a disabled component show, next to those of an enabled one.
+    private const float DisabledGizmoOpacity = 0.5f;
 
     private static readonly HashSet<GameObject> s_selectedGizmoObjects = [];
 

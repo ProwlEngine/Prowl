@@ -4,6 +4,7 @@ using System.IO;
 
 using Prowl.Editor.Build;
 using Prowl.Editor.Core;
+using Prowl.Editor.Migration;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
 
@@ -34,7 +35,21 @@ public static class Program
     /// <summary>Set by the --started-from-cli arg, which the prowl CLI passes when it starts the editor itself.</summary>
     public static bool StartedFromCli { get; private set; }
 
+    /// <summary>How to back up the startup project when migrating it, set by the --migrate and --no-backup args. Null if it may not be migrated without asking.</summary>
+    public static MigrationBackupMethod? Migrate => !s_migrate ? null : s_noBackup ? MigrationBackupMethod.None : MigrationBackupMethod.Minimal;
+
+    /// <summary>Where to write the reason if the startup project can't be opened, set by the --startup-error-file arg, which the prowl CLI passes.</summary>
+    public static string? StartupErrorFile { get; private set; }
+
+    /// <summary>The project at <see cref="StartupProjectPath"/>, which may have failed to open. Null if no path was given.</summary>
+    internal static StartupProject? StartupProject { get; private set; }
+
+    /// <summary>Whether the editor closes if the startup project can't be used, as nobody may be there to use the launcher.</summary>
+    internal static bool ExitsOnStartupError => BuildMode || PlayMode || StartedFromCli;
+
     private static bool s_xr;
+    private static bool s_migrate;
+    private static bool s_noBackup;
 
     /// <summary>Whether --xr loaded the project's assemblies before the graphics device opened.</summary>
     internal static bool LoadedEarly { get; private set; }
@@ -43,7 +58,7 @@ public static class Program
     {
         foreach ((string[] aliases, Action<List<string>> a, int m, string desc) in s_commands)
         {
-            if (args.Count == 0 || Array.Exists(aliases, (x) => x.Equals(args[0])))
+            if (desc.Length > 0 && (args.Count == 0 || Array.Exists(aliases, (x) => x.Equals(args[0]))))
                 Console.WriteLine($"[{string.Join(", ", aliases)}]: {desc}");
         }
 
@@ -78,8 +93,16 @@ public static class Program
         (["--output", "-output", "-o"], (args) => BuildOutputPath = args[0], 1,
             "Specifies the build output path when the editor builds a project"),
 
-        (["--started-from-cli"], (args) => StartedFromCli = true, 0,
-            "Indicates the editor was started by the Prowl CLI tool, which the CLI's status reports back"),
+        // Only intended for the Prowl CLI tool to use, so they have no description and --help leaves them out
+        (["--started-from-cli"], (args) => StartedFromCli = true, 0, ""),
+        (["--startup-error-file"], (args) => StartupErrorFile = args[0], 1, ""),
+
+        (["--migrate"], (args) => s_migrate = true, 0,
+            "Migrates the project passed to --project, --play or --buildmode without asking, if it was saved with an older version of Prowl. " +
+            "Keeps the originals of the files that change in the Backups folder"),
+
+        (["--no-backup"], (args) => s_noBackup = true, 0,
+            "Keeps no backup when migrating the project. Needs --migrate"),
 
         (["--xr", "-xr"], (args) => s_xr = true, 0,
             "Makes the graphics device for a connected headset, so XR can start in play mode. Needs --project or --play"),
@@ -94,8 +117,9 @@ public static class Program
         return root;
     }
 
-    private static void ReadArguments(string[] args)
+    internal static void ReadArguments(string[] args)
     {
+        s_migrate = s_noBackup = false;
         Queue<string> argQueue = new(args);
 
         while (argQueue.TryDequeue(out string result))
@@ -125,6 +149,9 @@ public static class Program
 
             action.Invoke(cmdArgs);
         }
+
+        if (s_noBackup && !s_migrate)
+            throw new Exception("--no-backup needs --migrate");
     }
 
 
@@ -139,11 +166,20 @@ public static class Program
 
         Runtime.EngineModules.Register(typeof(Program).Assembly);
 
+        // Before anything uses the project, and before the graphics device opens, which --xr needs the project for
+        LogHistory.EnsureSubscribed();
+        if (StartupProjectPath != null) StartupProject = StartupProject.Open(StartupProjectPath, Migrate);
+        if (StartupProject is { Project: null } && ExitsOnStartupError)
+        {
+            StartupProject.ExitWithError();
+            return;
+        }
+
         if (BuildMode)
         {
             EditorRegistries.Initialize();
 
-            var project = Project.Open(StartupProjectPath);
+            Project project = StartupProject!.Project!;
             project.SetActive();
 
             // A fresh clone may have only the package manifest: fetch the packages before anything compiles.
@@ -193,16 +229,16 @@ public static class Program
     // Packages configure the graphics device only if they load before it opens.
     private static void LoadEarly()
     {
-        if (StartupProjectPath == null)
+        if (StartupProject == null)
         {
             Runtime.Debug.LogWarning("--xr needs the project's path too: --xr --project <path>.");
             return;
         }
 
+        if (StartupProject.Project is not { } project) return;
+
         try
         {
-            var project = Project.Open(StartupProjectPath);
-            if (project.NeedsMigration || project.IsFromNewerEngine) return;
             Runtime.Application.IsEditor = true;
             ScriptAssemblyManager.LoadAssemblies(project);
             LoadedEarly = true;

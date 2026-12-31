@@ -2890,7 +2890,8 @@ public sealed class ModelMeshTool : SceneTool
             EditGizmo.Scale => OrigamiUI.Gizmo.TransformGizmoMode.ScaleAll,
             _ => OrigamiUI.Gizmo.TransformGizmoMode.Translate,
         };
-        bool changed = TransformHandles.TransformHandle(handles, MoveHandle, mode, ref position, ref rotation, ref scale, snapMove: false, out bool hot);
+        // The axes are turned the way the orientation asks for already
+        bool changed = TransformHandles.TransformHandle(handles, MoveHandle, mode, OrigamiUI.Gizmo.TransformGizmo.GizmoOrientation.Local, ref position, ref rotation, ref scale, snapMove: false, out bool hot);
         // Only while the drag is held, so letting go commits even with the cursor still on the handle.
         bool dragging = handles.IsHot(handles.GetControlID(MoveHandle));
         if (dragging && !_gizmoDragging)

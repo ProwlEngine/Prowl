@@ -110,7 +110,7 @@ internal static class GltfImporter
     }
 
     /// <summary>
-    /// Compressed geometry is the dangerous case and gets its own check. A compressed primitive's
+    /// Compressed geometry that cannot be decoded is the dangerous case and gets its own check. Its
     /// accessors carry no <c>bufferView</c>, and an accessor without one reads as all zeros, so
     /// without this the mesh imports as every vertex sitting on the origin with nothing to show
     /// that anything went wrong. Checked wherever the extension appears rather than only in
@@ -123,7 +123,7 @@ internal static class GltfImporter
 
         if (dom.ExtensionsUsed is { } used)
             foreach (string ext in used)
-                if (IsMeshCompression(ext)) { found = ext; break; }
+                if (IsUnsupportedMeshCompression(ext)) { found = ext; break; }
 
         if (found is null && dom.Meshes is { } meshes)
         {
@@ -133,7 +133,7 @@ internal static class GltfImporter
                 {
                     if (prim.Extensions is null) continue;
                     foreach (string key in prim.Extensions.Keys)
-                        if (IsMeshCompression(key)) { found = key; break; }
+                        if (IsUnsupportedMeshCompression(key)) { found = key; break; }
                     if (found is not null) break;
                 }
                 if (found is not null) break;
@@ -150,8 +150,8 @@ internal static class GltfImporter
             ctx.SourcePath, ctx.Format);
     }
 
-    private static bool IsMeshCompression(string extension) =>
-        extension is "KHR_draco_mesh_compression" or "EXT_meshopt_compression";
+    private static bool IsUnsupportedMeshCompression(string extension) =>
+        extension is "KHR_draco_mesh_compression";
 
     private static bool IsKnown(string extension) => extension switch
     {
@@ -172,7 +172,11 @@ internal static class GltfImporter
         // Quantized attributes need no special handling: the accessor reader already decodes every
         // integer component type the extension permits, normalized or not.
         "KHR_lights_punctual" or
-        "KHR_mesh_quantization" => true,
+        "KHR_mesh_quantization" or
+        "KHR_meshopt_compression" or
+        "EXT_meshopt_compression" or
+        "EXT_texture_webp" or
+        "MSFT_texture_dds" => true,
         _ => false,
     };
 

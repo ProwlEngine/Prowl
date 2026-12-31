@@ -129,7 +129,22 @@ public static class SceneToolManager
         }
     }
 
-    /// <summary>True when any live tool wants the object transform gizmo hidden.</summary>
+    /// <summary>What a live tool chooses to select in place of what the scene view clicked, or that object itself.</summary>
+    internal static GameObject? PickObject(SceneToolContext ctx, GameObject? picked)
+    {
+        foreach (SceneTool tool in s_live)
+        {
+            ctx.CurrentTool = tool;
+            try
+            {
+                if (tool.PickObject(ctx, picked) is { } chosen && chosen.IsValid())
+                    return chosen;
+            }
+            catch (Exception ex) { LogToolError(tool, nameof(SceneTool.PickObject), ex); }
+        }
+        return picked;
+    }
+
     /// <summary>The first live tool's points for a snapped move of these objects, or null to snap their pivot.</summary>
     internal static IReadOnlyList<Float3>? SnapPoints(IReadOnlyList<GameObject> objects)
     {
@@ -138,6 +153,17 @@ public static class SceneToolManager
         return null;
     }
 
+    /// <summary>The box around what every tool for an object takes it to fill, or null where none does.</summary>
+    internal static AABB? BoundsOf(GameObject go)
+    {
+        AABB? bounds = null;
+        foreach (SceneToolEntry entry in s_entries)
+            if ((entry.ComponentType == null || go.GetComponent(entry.ComponentType).IsValid()) && entry.Tool.BoundsOf(go) is { } own)
+                bounds = bounds is { } held ? held.Encapsulating(own) : own;
+        return bounds;
+    }
+
+    /// <summary>True when any live tool wants the object transform gizmo hidden.</summary>
     internal static bool AnySuppressesTransformGizmo()
     {
         foreach (SceneTool tool in s_live)

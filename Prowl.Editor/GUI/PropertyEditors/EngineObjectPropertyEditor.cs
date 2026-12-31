@@ -30,6 +30,7 @@ public class EngineObjectPropertyEditor : PropertyEditor
         var asset = eo as Asset;
         bool isAsset = asset is { IsFromDatabase: true };
         bool missing = asset is { IsMissing: true };
+        bool isReadOnly = Origami.IsReadOnly;
         OpenScene? holder = EditorSceneManager.DrawingScene;
         IReadOnlyList<OpenScene> holders = EditorSceneManager.DrawingScenes;
         Action<object?> pick = picked =>
@@ -46,13 +47,13 @@ public class EngineObjectPropertyEditor : PropertyEditor
             // Click pings what is assigned or opens the selector when empty, double click selects what is assigned.
             onClick: () =>
             {
-                if (eo.IsNotValid()) OpenAssetSelector(fieldType, pick, holder);
+                if (eo.IsNotValid() && !isReadOnly) OpenAssetSelector(fieldType, pick, holder);
                 else if (isAsset) Selection.Ping(asset!.AssetID);
                 else if (PingTarget(eo) is { } go) Selection.Ping(go.Identifier);
             },
             onDoubleClick: () => { if (eo.IsValid()) Selection.Select(eo); },
-            onPick: () => OpenAssetSelector(fieldType, pick, holder),
-            acceptDrops: () => HandleDrops(paper, fieldType, onChange, holders));
+            onPick: () => { if (!isReadOnly) OpenAssetSelector(fieldType, pick, holder); },
+            acceptDrops: () => { if (!isReadOnly) HandleDrops(paper, fieldType, onChange, holders); });
     }
 
     // Shows why a picked scene object cannot be held here, true when it was refused.
