@@ -317,22 +317,25 @@ internal static class ClayBackedImporter
             PMesh mesh = main.Mesh!;
             List<MeshLod> levels = [];
             float size = AuthoredLodScreenSize;
-            for (int i = 1; i < group.Count && levels.Count < Graphite.Rendering.LodSet.MaxLevels; i++, size *= 0.5f)
+            for (int i = 1; i < group.Count; i++, size *= 0.5f)
             {
                 PMesh level = group[i].Renderer.Mesh!;
-                levels.Add(new MeshLod(level, size));
+                if (levels.Count < Graphite.Rendering.LodSet.MaxLevels) levels.Add(new MeshLod(level, size));
                 meshes.Remove(level);
                 group[i].Renderer.GameObject.SetParent(null, false);
             }
             mesh.SetLods(levels);
             if (!string.IsNullOrEmpty(name)) main.GameObject.Name = name;
+            int used = levels.Count + 1;
+            if (group.Count > used)
+                Debug.LogWarning($"[Model] '{root.Name}' has {group.Count} LODs of '{main.GameObject.Name}', but at most {used} are supported, so the coarsest {group.Count - used} were left out.");
             authored.Add(mesh);
         }
 
         if (!settings.GenerateLods) return;
         foreach (PMesh mesh in meshes)
         {
-            if (authored.Contains(mesh) || mesh.HasBlendShapes || mesh.BoneIndices.Length > 0) continue;
+            if (mesh.MeshTopology != Topology.Triangles || authored.Contains(mesh) || mesh.HasBlendShapes || mesh.BoneIndices.Length > 0) continue;
             try
             {
                 mesh.GenerateLods(new Graphite.Rendering.Tools.LodBuildOptions { PixelError = settings.LodPixelError });
@@ -368,7 +371,8 @@ internal static class ClayBackedImporter
         var dst = new PMesh
         {
             Name = src.Name,
-            MeshTopology = Topology.Triangles,
+            // Clay splits meshes so that every submesh has the same topology
+            MeshTopology = src.SubMeshes.Length > 0 ? MapTopology(src.SubMeshes[0].Topology) : Topology.Triangles,
             // IndexFormat must be assigned BEFORE Indices below: Prowl's IndexFormat setter wipes
             // the index buffer as a side effect, so setting it after Indices would leave us with
             // a mesh that fails Upload() with "Mesh has no indices".

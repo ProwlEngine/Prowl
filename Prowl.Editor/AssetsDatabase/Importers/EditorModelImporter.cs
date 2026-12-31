@@ -23,7 +23,8 @@ public class EditorModelImporter : AssetImporter
     // 20: compressed animation clips are written in Motion format 3, with variable bit rates per segment.
     // 21: texture transforms are flipped along with the UVs and keep their rotation, and glTF files can use meshopt compression.
     // 22: materials take their index of refraction and specular reflectance from the file.
-    private const int BaseVersion = 22;
+    // 23: lines and points keep their topology, every part of a mesh that mixes them with triangles is kept, and LODs past the limit are left out.
+    private const int BaseVersion = 23;
 
     /// <summary>The settings the model importer stored at the top level before they moved under "animation".</summary>
     private static readonly string[] s_legacyAnimationKeys =
