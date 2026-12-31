@@ -59,7 +59,7 @@ public sealed partial class TerrainData
                 if (_pages.TryGetValue(key, out TerrainPage? page) && page != null)
                     edited[key] = page;
             Dictionary<TerrainPageKey, ushort[]> bounds = _entries.ToDictionary(e => e.Key, e => (ushort[])e.Value.Bounds.Clone());
-            return new TerrainState(edited, bounds, Trees.ToArray());
+            return new TerrainState(edited, bounds, CopyTrees());
         }
     }
 
@@ -75,7 +75,7 @@ public sealed partial class TerrainData
             changed.RemoveWhere(key => state.Edited.TryGetValue(key, out TerrainPage? page) && _pages.TryGetValue(key, out TerrainPage? now) && ReferenceEquals(page, now));
             List<TerrainPageArea> areas = [];
             foreach ((TerrainPageKey key, ushort[] bounds) in state.Bounds)
-                Array.Copy(bounds, _entries[key].Bounds, 8);
+                WriteBoundsAtomic(_entries[key].Bounds, bounds);
             foreach (TerrainPageKey key in changed)
             {
                 areas.Add(TerrainPageArea.Whole(key, Differing(key, state.Edited.GetValueOrDefault(key))));
@@ -107,7 +107,7 @@ public sealed partial class TerrainData
         lock (_editLock)
         {
             virtualState = _virtual;
-            trees = Trees.ToArray();
+            trees = CopyTrees();
         }
         int width = Header.QuadsX + 1, depth = Header.QuadsZ + 1, samples = width * depth;
         ushort[] heights = new ushort[samples];
@@ -116,16 +116,16 @@ public sealed partial class TerrainData
         byte[][] weights = Enumerable.Range(0, layers).Select(_ => new byte[samples]).ToArray();
         byte[][] details = Enumerable.Range(0, Header.Details).Select(_ => new byte[samples]).ToArray();
         (int pagesX, int pagesZ) = PagesAt(0);
-        ushort[]? scratchHeights = virtualState != null ? new ushort[TerrainPage.Samples] : null;
+        ushort[]? scratchHeights = null;
         for (int pz = 0; pz < pagesZ; pz++)
             for (int px = 0; px < pagesX; px++)
             {
                 TerrainPageKey key = new(0, px, pz);
                 ushort[] pageHeights;
                 byte[]? pageHoles, pageSplat, pageDetails;
-                if (virtualState != null && scratchHeights != null)
+                if (virtualState != null)
                 {
-                    pageHeights = scratchHeights;
+                    pageHeights = scratchHeights ??= new ushort[TerrainPage.Samples];
                     virtualState.Source.FillHeights(0, px * TerrainPage.Quads - TerrainPage.Apron, pz * TerrainPage.Quads - TerrainPage.Apron, TerrainPage.Size, TerrainPage.Size, pageHeights);
                     pageHoles = SynthesizeHoles(virtualState.Source, key);
                     SynthesizeSurface(virtualState.Source, key, out pageSplat, out pageDetails);

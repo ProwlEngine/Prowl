@@ -97,11 +97,13 @@ internal sealed class SplinePath
     /// <summary>How many straight-piece runs the path is grouped into.</summary>
     public int RunCount => _runs.Length;
 
-    /// <summary>The horizontal and vertical bounds of one run along the path.</summary>
-    public void GetRunBounds(int run, out Float2 min, out Float2 max, out float minY, out float maxY)
+    /// <summary>The terrain samples within <paramref name="reach"/> metres of one run along the path, with its vertical bounds.</summary>
+    public CellRect RunCells(int run, in StampGrid grid, float reach, out float minY, out float maxY)
     {
         ref readonly Run r = ref _runs[run];
-        (min, max, minY, maxY) = (r.Min, r.Max, r.MinY, r.MaxY);
+        (minY, maxY) = (r.MinY, r.MaxY);
+        Float2 margin = new(reach, reach);
+        return grid.CellsOver(r.Min - margin, r.Max + margin);
     }
 
     /// <summary>Whether the path is the one a stamp's points make as they stand.</summary>
@@ -122,10 +124,9 @@ internal sealed class SplinePath
     /// </summary>
     public void AddCells(in StampGrid grid, float reach, SplinePath? shared, CellRegion cells)
     {
-        Float2 margin = new(reach, reach);
         for (int i = 0; i < _runs.Length; i++)
             if (shared == null || !HasRunOf(shared, i))
-                cells.Add(grid.CellsOver(_runs[i].Min - margin, _runs[i].Max + margin));
+                cells.Add(RunCells(i, grid, reach, out _, out _));
     }
 
     private bool HasRunOf(SplinePath other, int run)
@@ -144,7 +145,7 @@ internal sealed class SplinePath
         foreach (ref readonly Run run in _runs.AsSpan())
         {
             float outX = MathF.Max(MathF.Max(run.Min.X - x, x - run.Max.X), 0f), outZ = MathF.Max(MathF.Max(run.Min.Y - z, z - run.Max.Y), 0f);
-            if (outX * outX + outZ * outZ >= nearest)
+            if (!(outX * outX + outZ * outZ < nearest))
                 continue;
             for (int i = run.Start; i < run.End; i++)
             {

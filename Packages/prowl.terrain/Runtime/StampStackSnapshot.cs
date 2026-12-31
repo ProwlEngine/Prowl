@@ -33,8 +33,6 @@ internal readonly struct StampIndex
     private StampIndex(int[] global, int[] offsets, int[] indices, int pagesX, int pagesZ, int stampCount) =>
         (_global, _offsets, _indices, _pagesX, _pagesZ, _stampCount) = (global, offsets, indices, pagesX, pagesZ, stampCount);
 
-    public int StampCount => _stampCount;
-
     public static StampIndex Build<T>(T[] stamps, in StampGrid grid, int pagesX, int pagesZ) where T : struct, IStampEval<T>
     {
         int count = stamps.Length;
@@ -54,39 +52,12 @@ internal readonly struct StampIndex
             for (int s = 0; s < count; s++)
             {
                 StampFootprint footprint = stamps[s].Footprint;
-                if (footprint.Path is { } path)
-                {
-                    float reach = footprint.ReachOf(path);
-                    Float2 margin = new(reach, reach);
-                    for (int r = 0; r < path.RunCount; r++)
-                    {
-                        path.GetRunBounds(r, out Float2 rMin, out Float2 rMax, out _, out _);
-                        CellRect cells = grid.CellsOver(rMin - margin, rMax + margin);
-                        if (!cells.IsEmpty)
-                            CountRect(cells, s, pagesX, pagesZ, counts, lastStamp, ref totalLocalized);
-                    }
-                    continue;
-                }
-
-                CellRect bounds = footprint.Bounds;
-                if (bounds.IsEmpty)
-                    continue;
-                int bx0 = Bucket(bounds.I0, pagesX), bx1 = Bucket(bounds.I1, pagesX);
-                int bz0 = Bucket(bounds.J0, pagesZ), bz1 = Bucket(bounds.J1, pagesZ);
-                if (footprint.Everywhere || bx0 == 0 && bx1 == pagesX - 1 && bz0 == 0 && bz1 == pagesZ - 1)
+                if (IsGlobal(in footprint, pagesX, pagesZ))
                 {
                     globals.Add(s);
                     continue;
                 }
-                for (int bz = bz0; bz <= bz1; bz++)
-                {
-                    int row = bz * pagesX;
-                    for (int bx = bx0; bx <= bx1; bx++)
-                    {
-                        counts[row + bx]++;
-                        totalLocalized++;
-                    }
-                }
+                totalLocalized += MarkStamp(in footprint, s, in grid, pagesX, pagesZ, counts, lastStamp, null);
             }
 
             int[] globalArray = globals.Count > 0 ? [.. globals] : [];
@@ -114,32 +85,7 @@ internal readonly struct StampIndex
                     nextGlobal++;
                     continue;
                 }
-                StampFootprint footprint = stamps[s].Footprint;
-                if (footprint.Path is { } path)
-                {
-                    float reach = footprint.ReachOf(path);
-                    Float2 margin = new(reach, reach);
-                    for (int r = 0; r < path.RunCount; r++)
-                    {
-                        path.GetRunBounds(r, out Float2 rMin, out Float2 rMax, out _, out _);
-                        CellRect cells = grid.CellsOver(rMin - margin, rMax + margin);
-                        if (!cells.IsEmpty)
-                            FillRect(cells, s, pagesX, pagesZ, counts, lastStamp, indices);
-                    }
-                    continue;
-                }
-
-                CellRect bounds = footprint.Bounds;
-                if (bounds.IsEmpty)
-                    continue;
-                int bx0 = Bucket(bounds.I0, pagesX), bx1 = Bucket(bounds.I1, pagesX);
-                int bz0 = Bucket(bounds.J0, pagesZ), bz1 = Bucket(bounds.J1, pagesZ);
-                for (int bz = bz0; bz <= bz1; bz++)
-                {
-                    int row = bz * pagesX;
-                    for (int bx = bx0; bx <= bx1; bx++)
-                        indices[counts[row + bx]++] = s;
-                }
+                MarkStamp(stamps[s].Footprint, s, in grid, pagesX, pagesZ, counts, lastStamp, indices);
             }
 
             return new StampIndex(globalArray, offsets, indices, pagesX, pagesZ, count);
@@ -229,27 +175,35 @@ internal readonly struct StampIndex
 
     private static int Bucket(int finestSample, int pages) => Math.Clamp(finestSample >> TileShift, 0, pages - 1);
 
-    private static void CountRect(CellRect cells, int stamp, int pagesX, int pagesZ, int[] counts, int[] lastStamp, ref int total)
+    private static bool IsGlobal(in StampFootprint footprint, int pagesX, int pagesZ)
     {
-        int bx0 = Bucket(cells.I0, pagesX), bx1 = Bucket(cells.I1, pagesX);
-        int bz0 = Bucket(cells.J0, pagesZ), bz1 = Bucket(cells.J1, pagesZ);
-        for (int bz = bz0; bz <= bz1; bz++)
-        {
-            int row = bz * pagesX;
-            for (int bx = bx0; bx <= bx1; bx++)
-            {
-                int b = row + bx;
-                if (lastStamp[b] == stamp)
-                    continue;
-                lastStamp[b] = stamp;
-                counts[b]++;
-                total++;
-            }
-        }
+        if (footprint.Path != null || footprint.Bounds.IsEmpty)
+            return false;
+        return footprint.Everywhere
+            || Bucket(footprint.Bounds.I0, pagesX) == 0 && Bucket(footprint.Bounds.I1, pagesX) == pagesX - 1
+            && Bucket(footprint.Bounds.J0, pagesZ) == 0 && Bucket(footprint.Bounds.J1, pagesZ) == pagesZ - 1;
     }
 
-    private static void FillRect(CellRect cells, int stamp, int pagesX, int pagesZ, int[] cursors, int[] lastStamp, int[] indices)
+    private static int MarkStamp(in StampFootprint footprint, int stamp, in StampGrid grid, int pagesX, int pagesZ, int[] countsOrCursors, int[] lastStamp, int[]? indices)
     {
+        int marked = 0;
+        if (footprint.Path is { } path)
+        {
+            float reach = footprint.ReachOf(path);
+            for (int r = 0; r < path.RunCount; r++)
+            {
+                CellRect cells = path.RunCells(r, in grid, reach, out _, out _);
+                if (!cells.IsEmpty)
+                    marked += MarkRect(cells, stamp, pagesX, pagesZ, countsOrCursors, lastStamp, indices);
+            }
+            return marked;
+        }
+        return footprint.Bounds.IsEmpty ? 0 : MarkRect(footprint.Bounds, stamp, pagesX, pagesZ, countsOrCursors, lastStamp, indices);
+    }
+
+    private static int MarkRect(CellRect cells, int stamp, int pagesX, int pagesZ, int[] countsOrCursors, int[] lastStamp, int[]? indices)
+    {
+        int marked = 0;
         int bx0 = Bucket(cells.I0, pagesX), bx1 = Bucket(cells.I1, pagesX);
         int bz0 = Bucket(cells.J0, pagesZ), bz1 = Bucket(cells.J1, pagesZ);
         for (int bz = bz0; bz <= bz1; bz++)
@@ -261,9 +215,14 @@ internal readonly struct StampIndex
                 if (lastStamp[b] == stamp)
                     continue;
                 lastStamp[b] = stamp;
-                indices[cursors[b]++] = stamp;
+                if (indices != null)
+                    indices[countsOrCursors[b]++] = stamp;
+                else
+                    countsOrCursors[b]++;
+                marked++;
             }
         }
+        return marked;
     }
 
     private static int MergeSorted(ReadOnlySpan<int> a, ReadOnlySpan<int> b, Span<int> destination)
@@ -287,7 +246,7 @@ internal readonly struct StampIndex
 
 /// <summary>
 /// Immutable stamp-stack snapshot synthesizing virtual Graphite pages on demand over a base terrain, safe for concurrent
-/// worker threads and reading base pages through <see cref="GTerrain.ReadPage"/> so base pages are never pinned.
+/// worker threads without pinning base terrain pages in CPU memory.
 /// </summary>
 internal sealed class StampStackSnapshot : ITerrainPageSource
 {
@@ -339,18 +298,13 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
         max = ushort.MaxValue;
         if (key.Level != 0 || (uint)key.X >= (uint)_pagesX0 || (uint)key.Z >= (uint)_pagesZ0 || (uint)quarter >= 4)
             return false;
-        if (!_base.TryGetQuarterBounds(key, quarter, out double minM, out double maxM))
+        if (!_base.TryGetQuarterSamples(key, quarter, out ushort baseMin, out ushort baseMax))
             return false;
         if (Header.Range <= 0.0)
         {
             min = max = 0;
             return true;
         }
-
-        double origin = Header.Bottom + _base.Position.Y;
-        double scale = 65535.0 / Header.Range;
-        ushort baseMin = (ushort)Math.Clamp(Math.Round((minM - origin) * scale), 0.0, 65535.0);
-        ushort baseMax = (ushort)Math.Clamp(Math.Round((maxM - origin) * scale), 0.0, 65535.0);
         if (_heights.Length == 0)
         {
             (min, max) = (baseMin, baseMax);
@@ -424,12 +378,10 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
         else if (stamp.Footprint.Path is { } path)
         {
             float reach = stamp.Footprint.ReachOf(path);
-            Float2 margin = new(reach, reach);
             float pathMinY = float.PositiveInfinity, pathMaxY = float.NegativeInfinity;
             for (int r = 0; r < path.RunCount; r++)
             {
-                path.GetRunBounds(r, out Float2 rMin, out Float2 rMax, out float rMinY, out float rMaxY);
-                if (_grid.CellsOver(rMin - margin, rMax + margin).Intersect(qRect).IsEmpty)
+                if (path.RunCells(r, in _grid, reach, out float rMinY, out float rMaxY).Intersect(qRect).IsEmpty)
                     continue;
                 if (!float.IsFinite(rMinY) || !float.IsFinite(rMaxY))
                     return false;
@@ -498,17 +450,14 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
         if (_heights.Length == 0)
             return;
 
-        int quadsX = Header.QuadsX, quadsZ = Header.QuadsZ;
-        int fx0 = Math.Clamp(x0 << level, 0, quadsX), fx1 = Math.Clamp((x0 + width - 1) << level, 0, quadsX);
-        int fz0 = Math.Clamp(z0 << level, 0, quadsZ), fz1 = Math.Clamp((z0 + depth - 1) << level, 0, quadsZ);
-
+        CellRect finest = FinestRect(level, x0, z0, width, depth);
         int[]? rentedActive = _heights.Length > StackStamps ? ArrayPool<int>.Shared.Rent(_heights.Length) : null;
         int[]? rentedRowActive = null;
         float[]? rentedMetres = null;
         try
         {
             Span<int> active = rentedActive != null ? rentedActive.AsSpan(0, _heights.Length) : stackalloc int[_heights.Length];
-            int activeCount = _heightIndex.Gather(fx0, fz0, fx1, fz1, active);
+            int activeCount = _heightIndex.Gather(finest.I0, finest.J0, finest.I1, finest.J1, active);
             if (activeCount == 0)
                 return;
 
@@ -517,7 +466,7 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
             rentedMetres = width > StackRowWidth ? ArrayPool<float>.Shared.Rent(width) : null;
             Span<float> rowMetres = rentedMetres != null ? rentedMetres.AsSpan(0, width) : stackalloc float[width];
 
-            int prevFz = -1;
+            int quadsX = Header.QuadsX, quadsZ = Header.QuadsZ, prevFz = -1;
             for (int z = 0; z < depth; z++)
             {
                 int fz = Math.Clamp((z0 + z) << level, 0, quadsZ);
@@ -588,73 +537,71 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
         if (_holes.Length == 0)
             return any;
 
-        int quadsX = Header.QuadsX, quadsZ = Header.QuadsZ;
-        int ox = key.X * TerrainPage.Quads, oz = key.Z * TerrainPage.Quads;
-        int x0 = ox - TerrainPage.Apron, z0 = oz - TerrainPage.Apron;
-        int fx0 = Math.Clamp(x0 << key.Level, 0, quadsX), fx1 = Math.Clamp((x0 + TerrainPage.Size - 1) << key.Level, 0, quadsX);
-        int fz0 = Math.Clamp(z0 << key.Level, 0, quadsZ), fz1 = Math.Clamp((z0 + TerrainPage.Size - 1) << key.Level, 0, quadsZ);
-
+        int x0 = key.X * TerrainPage.Quads - TerrainPage.Apron, z0 = key.Z * TerrainPage.Quads - TerrainPage.Apron;
+        CellRect finest = FinestRect(key.Level, x0, z0, TerrainPage.Size, TerrainPage.Size);
         int[]? rentedActive = _holes.Length > StackStamps ? ArrayPool<int>.Shared.Rent(_holes.Length) : null;
         int[]? rentedRowActive = null;
         try
         {
             Span<int> active = rentedActive != null ? rentedActive.AsSpan(0, _holes.Length) : stackalloc int[_holes.Length];
-            int activeCount = _holeIndex.Gather(fx0, fz0, fx1, fz1, active);
+            int activeCount = _holeIndex.Gather(finest.I0, finest.J0, finest.I1, finest.J1, active);
             if (activeCount == 0)
                 return any;
 
             bool needsShape = false, needsSlope = false;
-            for (int i = 0; i < activeCount; i++)
-            {
-                StampMaskEval mask = _holes[active[i]].Coverage.Mask;
-                needsShape |= mask.UsesTerrainShape;
-                needsSlope |= mask.Slope.On || mask.Curvature.On;
-            }
+            ScanMaskNeeds(_holes, active[..activeCount], ref needsShape, ref needsSlope);
 
             rentedRowActive = activeCount > StackStamps ? ArrayPool<int>.Shared.Rent(activeCount) : null;
             Span<int> rowActive = rentedRowActive != null ? rentedRowActive.AsSpan(0, activeCount) : stackalloc int[activeCount];
 
-            using ShapeSampler shape = new(this, key, fx0, fz0, fx1, fz1, needsShape, needsSlope);
-            float middle = _spacing * 0.5f;
-            int prevFz = -1;
-            for (int row = 0; row < TerrainPage.Size; row++)
+            ShapeSampler shape = new(this, key, finest, needsShape, needsSlope);
+            try
             {
-                int fz = Math.Clamp((z0 + row) << key.Level, 0, quadsZ);
-                if (row > 0 && fz == prevFz)
+                int quadsX = Header.QuadsX, quadsZ = Header.QuadsZ, prevFz = -1;
+                float middle = _spacing * 0.5f;
+                for (int row = 0; row < TerrainPage.Size; row++)
                 {
-                    holes.Slice((row - 1) * TerrainPage.Size, TerrainPage.Size).CopyTo(holes.Slice(row * TerrainPage.Size, TerrainPage.Size));
-                    continue;
-                }
-                prevFz = fz;
-
-                int rowCount = 0;
-                for (int i = 0; i < activeCount; i++)
-                {
-                    int s = active[i];
-                    CellRect bounds = _holes[s].Footprint.Bounds;
-                    if (fz >= bounds.J0 && fz <= bounds.J1)
-                        rowActive[rowCount++] = s;
-                }
-                if (rowCount == 0)
-                    continue;
-
-                float localZ = fz * _spacing;
-                for (int r = 0; r < rowCount; r++)
-                {
-                    ref readonly HoleEval stamp = ref _holes[rowActive[r]];
-                    SliceColumns(x0, TerrainPage.Size, key.Level, quadsX, stamp.Footprint.Bounds.I0, stamp.Footprint.Bounds.I1, out int c0, out int c1);
-                    bool stampShape = stamp.Coverage.Mask.UsesTerrainShape;
-                    for (int c = c0; c <= c1; c++)
+                    int fz = Math.Clamp((z0 + row) << key.Level, 0, quadsZ);
+                    if (row > 0 && fz == prevFz)
                     {
-                        int fx = Math.Clamp((x0 + c) << key.Level, 0, quadsX);
-                        GroundSample sample = stampShape ? shape.At(c, row, fx, fz) : new GroundSample(fx * _spacing, localZ, 0f, 0f, 0f);
-                        if (stamp.Coverage.Evaluate(sample, middle) is > 0f and float strength && strength >= stamp.EdgeCutoff)
+                        holes.Slice((row - 1) * TerrainPage.Size, TerrainPage.Size).CopyTo(holes.Slice(row * TerrainPage.Size, TerrainPage.Size));
+                        continue;
+                    }
+                    prevFz = fz;
+
+                    int rowCount = 0;
+                    for (int i = 0; i < activeCount; i++)
+                    {
+                        int s = active[i];
+                        CellRect bounds = _holes[s].Footprint.Bounds;
+                        if (fz >= bounds.J0 && fz <= bounds.J1)
+                            rowActive[rowCount++] = s;
+                    }
+                    if (rowCount == 0)
+                        continue;
+
+                    float localZ = fz * _spacing;
+                    for (int r = 0; r < rowCount; r++)
+                    {
+                        ref readonly HoleEval stamp = ref _holes[rowActive[r]];
+                        SliceColumns(x0, TerrainPage.Size, key.Level, quadsX, stamp.Footprint.Bounds.I0, stamp.Footprint.Bounds.I1, out int c0, out int c1);
+                        bool stampShape = stamp.Coverage.Mask.UsesTerrainShape;
+                        for (int c = c0; c <= c1; c++)
                         {
-                            holes[row * TerrainPage.Size + c] = stamp.Cut ? (byte)1 : (byte)0;
-                            any |= stamp.Cut;
+                            int fx = Math.Clamp((x0 + c) << key.Level, 0, quadsX);
+                            GroundSample sample = stampShape ? shape.At(c, row, fx, fz) : new GroundSample(fx * _spacing, localZ, 0f, 0f, 0f);
+                            if (TerrainStampStack.HitsHole(in stamp, in sample, middle))
+                            {
+                                holes[row * TerrainPage.Size + c] = stamp.Cut ? (byte)1 : (byte)0;
+                                any |= stamp.Cut;
+                            }
                         }
                     }
                 }
+            }
+            finally
+            {
+                shape.Dispose();
             }
             return any;
         }
@@ -686,10 +633,8 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
         if (!wantSplats && !wantDetails)
             return;
 
-        int quadsX = Header.QuadsX, quadsZ = Header.QuadsZ;
         int x0 = key.X * TerrainPage.Quads - TerrainPage.Apron, z0 = key.Z * TerrainPage.Quads - TerrainPage.Apron;
-        int fx0 = Math.Clamp(x0 << key.Level, 0, quadsX), fx1 = Math.Clamp((x0 + TerrainPage.Size - 1) << key.Level, 0, quadsX);
-        int fz0 = Math.Clamp(z0 << key.Level, 0, quadsZ), fz1 = Math.Clamp((z0 + TerrainPage.Size - 1) << key.Level, 0, quadsZ);
+        CellRect finest = FinestRect(key.Level, x0, z0, TerrainPage.Size, TerrainPage.Size);
 
         int[]? rentedSplat = wantSplats && _splats.Length > StackStamps ? ArrayPool<int>.Shared.Rent(_splats.Length) : null;
         int[]? rentedDetail = wantDetails && _details.Length > StackStamps ? ArrayPool<int>.Shared.Rent(_details.Length) : null;
@@ -699,34 +644,24 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
             Span<int> splatActive = wantSplats
                 ? (rentedSplat != null ? rentedSplat.AsSpan(0, _splats.Length) : stackalloc int[_splats.Length])
                 : Span<int>.Empty;
-            int splatCount = wantSplats ? _splatIndex.Gather(fx0, fz0, fx1, fz1, splatActive) : 0;
+            int splatCount = wantSplats ? _splatIndex.Gather(finest.I0, finest.J0, finest.I1, finest.J1, splatActive) : 0;
 
             Span<int> detailActive = wantDetails
                 ? (rentedDetail != null ? rentedDetail.AsSpan(0, _details.Length) : stackalloc int[_details.Length])
                 : Span<int>.Empty;
-            int detailCount = wantDetails ? _detailIndex.Gather(fx0, fz0, fx1, fz1, detailActive) : 0;
+            int detailCount = wantDetails ? _detailIndex.Gather(finest.I0, finest.J0, finest.I1, finest.J1, detailActive) : 0;
             if (splatCount == 0 && detailCount == 0)
                 return;
 
             bool needsShape = false, needsSlope = false;
-            for (int i = 0; i < splatCount; i++)
-            {
-                StampMaskEval mask = _splats[splatActive[i]].Coverage.Mask;
-                needsShape |= mask.UsesTerrainShape;
-                needsSlope |= mask.Slope.On || mask.Curvature.On;
-            }
-            for (int i = 0; i < detailCount; i++)
-            {
-                StampMaskEval mask = _details[detailActive[i]].Coverage.Mask;
-                needsShape |= mask.UsesTerrainShape;
-                needsSlope |= mask.Slope.On || mask.Curvature.On;
-            }
+            ScanMaskNeeds(_splats, splatActive[..splatCount], ref needsShape, ref needsSlope);
+            ScanMaskNeeds(_details, detailActive[..detailCount], ref needsShape, ref needsSlope);
 
             int maxRowCount = Math.Max(splatCount, detailCount);
             rentedRow = maxRowCount > StackStamps ? ArrayPool<int>.Shared.Rent(maxRowCount) : null;
             Span<int> rowActive = rentedRow != null ? rentedRow.AsSpan(0, maxRowCount) : stackalloc int[maxRowCount];
 
-            ShapeSampler shape = new(this, key, fx0, fz0, fx1, fz1, needsShape, needsSlope);
+            ShapeSampler shape = new(this, key, finest, needsShape, needsSlope);
             try
             {
                 if (splatCount > 0)
@@ -796,8 +731,7 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
                             mixed[layer] = splat[TerrainPage.SplatIndex(layer, sampleIndex)];
                         painted = true;
                     }
-                    for (int layer = 0; layer < layers; layer++)
-                        mixed[layer] = mixed[layer] * (1f - amount) + (layer == stamp.Layer ? 255f * amount : 0f);
+                    TerrainStampStack.MixSplat(mixed, stamp.Layer, amount);
                 }
                 if (!painted)
                     continue;
@@ -837,15 +771,11 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
                 {
                     int fx = Math.Clamp((x0 + c) << key.Level, 0, quadsX);
                     int sampleIndex = row * TerrainPage.Size + c;
-                    byte requiredWeight = 255;
-                    if (stamp.RequiredLayer >= 0)
-                    {
-                        requiredWeight = splat.IsEmpty
-                            ? (stamp.RequiredLayer == 0 ? (byte)255 : (byte)0)
-                            : splat[TerrainPage.SplatIndex(stamp.RequiredLayer, sampleIndex)];
-                        if (requiredWeight == 0)
-                            continue;
-                    }
+                    byte requiredWeight = stamp.RequiredLayer < 0
+                        ? (byte)255
+                        : splat.IsEmpty ? (stamp.RequiredLayer == 0 ? (byte)255 : (byte)0) : splat[TerrainPage.SplatIndex(stamp.RequiredLayer, sampleIndex)];
+                    if (requiredWeight == 0)
+                        continue;
                     GroundSample sample = stampShape ? shape.At(c, row, fx, fz) : new GroundSample(fx * _spacing, localZ, 0f, 0f, 0f);
                     float amount = stamp.Coverage.Evaluate(sample, 0f) * stamp.Strength;
                     if (stamp.RequiredLayer >= 0)
@@ -863,19 +793,28 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
                         continue;
                     }
                     int index = TerrainPage.DetailIndex(stamp.Prototype, sampleIndex);
-                    float before = details[index], full = stamp.Density * 255f;
-                    float after = stamp.Mode switch
-                    {
-                        TerrainDetailStampMode.Add => before + full * amount,
-                        TerrainDetailStampMode.Subtract => before - full * amount,
-                        _ => before + (full - before) * amount,
-                    };
-                    byte next = (byte)Math.Clamp(MathF.Round(after), 0f, 255f);
+                    byte next = TerrainStampStack.BlendDetail(details[index], in stamp, amount);
                     details[index] = next;
                     if (next != 0)
                         hasDetails = true;
                 }
             }
+        }
+    }
+
+    private CellRect FinestRect(int level, int x0, int z0, int width, int depth) => new(
+        Math.Clamp(x0 << level, 0, Header.QuadsX),
+        Math.Clamp(z0 << level, 0, Header.QuadsZ),
+        Math.Clamp((x0 + width - 1) << level, 0, Header.QuadsX),
+        Math.Clamp((z0 + depth - 1) << level, 0, Header.QuadsZ));
+
+    private static void ScanMaskNeeds<T>(T[] stamps, ReadOnlySpan<int> active, ref bool needsShape, ref bool needsSlope) where T : struct, ISurfaceEval
+    {
+        for (int i = 0; i < active.Length; i++)
+        {
+            StampMaskEval mask = stamps[active[i]].Coverage.Mask;
+            needsShape |= mask.UsesTerrainShape;
+            needsSlope |= mask.Slope.On || mask.Curvature.On;
         }
     }
 
@@ -954,7 +893,6 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
         c1 = b1 == quadsX ? width - 1 : Math.Min(width - 1, (b1 >> level) - x0);
     }
 
-    // Fixed 4x4 direct-mapped cache of Base L0 pages for coarse-level slope/curvature evaluation without pinning Base._pages.
     [InlineArray(16)]
     private struct PageSlots
     {
@@ -967,6 +905,7 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
         private int _element0;
     }
 
+    // Fixed 4x4 direct-mapped cache of base L0 pages read via ReadPage without pinning Base._pages.
     private struct BasePageWindow
     {
         private PageSlots _pages;
@@ -997,6 +936,8 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
         }
     }
 
+    private enum ShapeMode : byte { None, FinestGrid, CoarseHeight, CoarseFinest }
+
     // Composed height, slope and curvature at any page sample, using finest-grid central differences at L0 and L1+.
     private struct ShapeSampler : IDisposable
     {
@@ -1005,74 +946,74 @@ internal sealed class StampStackSnapshot : ITerrainPageSource
         private readonly int _h0x;
         private readonly int _h0z;
         private readonly int _hw;
-        private readonly bool _hasGrid;
-        private readonly bool _coarseHeightOnly;
-        private readonly bool _coarseFinest;
+        private readonly ShapeMode _mode;
         private BasePageWindow _baseWindow;
 
-        public ShapeSampler(StampStackSnapshot owner, TerrainPageKey key, int fx0, int fz0, int fx1, int fz1, bool needsShape, bool needsSlope)
+        public ShapeSampler(StampStackSnapshot owner, TerrainPageKey key, CellRect finest, bool needsShape, bool needsSlope)
         {
             _owner = owner;
             _grid = null;
             _h0x = _h0z = _hw = 0;
-            _hasGrid = _coarseHeightOnly = _coarseFinest = false;
+            _mode = ShapeMode.None;
             _baseWindow = default;
             if (!needsShape)
                 return;
 
             if (key.Level == 0)
             {
-                _h0x = Math.Max(fx0 - 1, 0);
-                int h1x = Math.Min(fx1 + 1, owner.Header.QuadsX);
-                _h0z = Math.Max(fz0 - 1, 0);
-                int h1z = Math.Min(fz1 + 1, owner.Header.QuadsZ);
+                _h0x = Math.Max(finest.I0 - 1, 0);
+                int h1x = Math.Min(finest.I1 + 1, owner.Header.QuadsX);
+                _h0z = Math.Max(finest.J0 - 1, 0);
+                int h1z = Math.Min(finest.J1 + 1, owner.Header.QuadsZ);
                 _hw = h1x - _h0x + 1;
                 int hd = h1z - _h0z + 1;
                 _grid = ArrayPool<ushort>.Shared.Rent(_hw * hd);
                 owner.FillHeights(0, _h0x, _h0z, _hw, hd, _grid.AsSpan(0, _hw * hd));
-                _hasGrid = true;
+                _mode = ShapeMode.FinestGrid;
             }
             else if (!needsSlope)
             {
                 _grid = ArrayPool<ushort>.Shared.Rent(TerrainPage.Samples);
                 owner.FillHeights(key.Level, key.X * TerrainPage.Quads - TerrainPage.Apron, key.Z * TerrainPage.Quads - TerrainPage.Apron,
                     TerrainPage.Size, TerrainPage.Size, _grid.AsSpan(0, TerrainPage.Samples));
-                _coarseHeightOnly = true;
+                _mode = ShapeMode.CoarseHeight;
             }
             else
             {
                 _baseWindow = new BasePageWindow();
-                _coarseFinest = true;
+                _mode = ShapeMode.CoarseFinest;
             }
         }
 
         public GroundSample At(int col, int row, int fx, int fz)
         {
             float spacing = _owner._spacing;
-            float x = fx * spacing, z = fz * spacing;
-            if (_coarseHeightOnly && _grid != null)
-                return new GroundSample(x, z, _grid[row * TerrainPage.Size + col] * _owner._unit, 0f, 0f);
-
             int quadsX = _owner.Header.QuadsX, quadsZ = _owner.Header.QuadsZ;
-            if (_hasGrid && _grid != null)
+            switch (_mode)
             {
-                float h = GridHeight(fx, fz);
-                (float dx, float bendX) = TerrainStampStack.Along(GridHeight(Math.Max(fx - 1, 0), fz), h, GridHeight(Math.Min(fx + 1, quadsX), fz), fx > 0 && fx < quadsX, spacing);
-                (float dz, float bendZ) = TerrainStampStack.Along(GridHeight(fx, Math.Max(fz - 1, 0)), h, GridHeight(fx, Math.Min(fz + 1, quadsZ)), fz > 0 && fz < quadsZ, spacing);
-                return new GroundSample(x, z, h, MathF.Atan(MathF.Sqrt(dx * dx + dz * dz)) * (180f / MathF.PI), bendX + bendZ);
+                case ShapeMode.CoarseHeight when _grid != null:
+                    return new GroundSample(fx * spacing, fz * spacing, _grid[row * TerrainPage.Size + col] * _owner._unit, 0f, 0f);
+                case ShapeMode.FinestGrid when _grid != null:
+                {
+                    float h = GridHeight(fx, fz);
+                    return TerrainStampStack.MakeGroundSample(fx, fz, h,
+                        GridHeight(Math.Max(fx - 1, 0), fz), GridHeight(Math.Min(fx + 1, quadsX), fz),
+                        GridHeight(fx, Math.Max(fz - 1, 0)), GridHeight(fx, Math.Min(fz + 1, quadsZ)),
+                        quadsX, quadsZ, spacing);
+                }
+                case ShapeMode.CoarseFinest:
+                {
+                    float h = _owner.EvaluateSingleFinestHeight(fx, fz, ref _baseWindow);
+                    return TerrainStampStack.MakeGroundSample(fx, fz, h,
+                        fx > 0 ? _owner.EvaluateSingleFinestHeight(fx - 1, fz, ref _baseWindow) : h,
+                        fx < quadsX ? _owner.EvaluateSingleFinestHeight(fx + 1, fz, ref _baseWindow) : h,
+                        fz > 0 ? _owner.EvaluateSingleFinestHeight(fx, fz - 1, ref _baseWindow) : h,
+                        fz < quadsZ ? _owner.EvaluateSingleFinestHeight(fx, fz + 1, ref _baseWindow) : h,
+                        quadsX, quadsZ, spacing);
+                }
+                default:
+                    return new GroundSample(fx * spacing, fz * spacing, 0f, 0f, 0f);
             }
-            if (_coarseFinest)
-            {
-                float h = _owner.EvaluateSingleFinestHeight(fx, fz, ref _baseWindow);
-                float left = fx > 0 ? _owner.EvaluateSingleFinestHeight(fx - 1, fz, ref _baseWindow) : h;
-                float right = fx < quadsX ? _owner.EvaluateSingleFinestHeight(fx + 1, fz, ref _baseWindow) : h;
-                float back = fz > 0 ? _owner.EvaluateSingleFinestHeight(fx, fz - 1, ref _baseWindow) : h;
-                float front = fz < quadsZ ? _owner.EvaluateSingleFinestHeight(fx, fz + 1, ref _baseWindow) : h;
-                (float dx, float bendX) = TerrainStampStack.Along(left, h, right, fx > 0 && fx < quadsX, spacing);
-                (float dz, float bendZ) = TerrainStampStack.Along(back, h, front, fz > 0 && fz < quadsZ, spacing);
-                return new GroundSample(x, z, h, MathF.Atan(MathF.Sqrt(dx * dx + dz * dz)) * (180f / MathF.PI), bendX + bendZ);
-            }
-            return new GroundSample(x, z, 0f, 0f, 0f);
         }
 
         private readonly float GridHeight(int fx, int fz) =>

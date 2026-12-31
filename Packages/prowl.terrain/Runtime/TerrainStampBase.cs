@@ -33,12 +33,15 @@ internal readonly record struct StampGrid(Float3 Origin, float Spacing, CellRect
     {
         if (float.IsNaN(min.X) || float.IsNaN(min.Y) || float.IsNaN(max.X) || float.IsNaN(max.Y))
             return CellRect.Empty;
-        return new CellRect(
-            (int)MathF.Floor(min.X / Spacing),
-            (int)MathF.Floor(min.Y / Spacing),
-            (int)MathF.Ceiling(max.X / Spacing),
-            (int)MathF.Ceiling(max.Y / Spacing)).Intersect(Cells);
+        CellRect box = new(
+            ClampCell(MathF.Floor(min.X / Spacing), Cells.I0, Cells.I1 + 1),
+            ClampCell(MathF.Floor(min.Y / Spacing), Cells.J0, Cells.J1 + 1),
+            ClampCell(MathF.Ceiling(max.X / Spacing), Cells.I0 - 1, Cells.I1),
+            ClampCell(MathF.Ceiling(max.Y / Spacing), Cells.J0 - 1, Cells.J1));
+        return box.IsEmpty ? CellRect.Empty : box;
     }
+
+    private static int ClampCell(float value, int low, int high) => value <= low ? low : value >= high ? high : (int)value;
 }
 
 /// <summary>A stamp at one moment, in the terrain's own metres. Two that are equal change the ground alike.</summary>

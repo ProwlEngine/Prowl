@@ -197,8 +197,7 @@ internal sealed class TerrainPool : IDisposable
                 break;
             if (_resident.ContainsKey(key) || !_loading.Add(key))
                 continue;
-            TerrainData data = _data;
-            Task.Run(() => _ready.Enqueue((key, data.ReadPage(key))));
+            StartLoad(key);
         }
 
         // Pages a skipped frame never uploaded go again
@@ -214,11 +213,7 @@ internal sealed class TerrainPool : IDisposable
             if (_staleLoading.Remove(item.Key))
             {
                 if (!_resident.ContainsKey(item.Key) && _wantedSet.Contains(item.Key) && _loading.Add(item.Key))
-                {
-                    TerrainData data = _data;
-                    TerrainPageKey reload = item.Key;
-                    Task.Run(() => _ready.Enqueue((reload, data.ReadPage(reload))));
-                }
+                    StartLoad(item.Key);
                 continue;
             }
             if (item.Page != null && _data.IsEdited(item.Key))
@@ -268,6 +263,23 @@ internal sealed class TerrainPool : IDisposable
         _current.Arrived.AddRange(arrived);
 
         Stats = new TerrainStreamingStats(_resident.Count, Capacity, _wanted.Count, _loading.Count, assigned, Count());
+    }
+
+    private void StartLoad(TerrainPageKey key)
+    {
+        TerrainData data = _data;
+        Task.Run(() =>
+        {
+            TerrainPage? page = null;
+            try
+            {
+                page = data.ReadPage(key);
+            }
+            finally
+            {
+                _ready.Enqueue((key, page));
+            }
+        });
     }
 
     private static bool HasHoles(TerrainPage page) => page.Holes != null && Array.Exists(page.Holes, h => h != 0);

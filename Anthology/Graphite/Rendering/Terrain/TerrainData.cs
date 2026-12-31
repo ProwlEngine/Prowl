@@ -24,6 +24,7 @@ public sealed partial class TerrainData : IDisposable
 {
     private readonly Stream? _stream;
     private readonly object _streamLock = new();
+    private bool _streamDisposed;
     private readonly Dictionary<TerrainPageKey, TerrainPageEntry> _entries;
     private readonly ConcurrentDictionary<TerrainPageKey, TerrainPage?> _pages = new();
     private readonly List<TerrainTree> _trees;
@@ -54,13 +55,12 @@ public sealed partial class TerrainData : IDisposable
     public (int X, int Z) PagesAt(int level) => (Header.PagesX(level), Header.PagesZ(level));
 
     /// <summary>The trees the package holds and edits since, see <see cref="SetTrees"/>.</summary>
-    public IReadOnlyList<TerrainTree> Trees
+    public IReadOnlyList<TerrainTree> Trees => CopyTrees();
+
+    private TerrainTree[] CopyTrees()
     {
-        get
-        {
-            lock (_trees)
-                return _trees.ToArray();
-        }
+        lock (_trees)
+            return _trees.ToArray();
     }
 
     /// <summary>Raised on the editing thread after the trees change.</summary>
@@ -213,11 +213,20 @@ public sealed partial class TerrainData : IDisposable
     public bool TryGetQuarterBounds(TerrainPageKey key, int quarter, out double min, out double max)
     {
         min = max = 0;
-        if ((uint)quarter >= 4 || !_entries.TryGetValue(key, out TerrainPageEntry entry))
+        if (!TryGetQuarterSamples(key, quarter, out ushort low, out ushort high))
             return false;
-        entry.ReadQuarter(quarter, out ushort low, out ushort high);
         min = Metres(low);
         max = Metres(high);
+        return true;
+    }
+
+    /// <summary>The lowest and highest 16-bit height samples under a quarter of the page, 0 to 3 for -x -z, +x -z, -x +z, +x +z.</summary>
+    public bool TryGetQuarterSamples(TerrainPageKey key, int quarter, out ushort min, out ushort max)
+    {
+        min = max = 0;
+        if ((uint)quarter >= 4 || !_entries.TryGetValue(key, out TerrainPageEntry entry))
+            return false;
+        entry.ReadQuarter(quarter, out min, out max);
         return true;
     }
 
@@ -401,14 +410,26 @@ public sealed partial class TerrainData : IDisposable
         if (_stream == null)
             return;
         lock (_streamLock)
+        {
+            if (_streamDisposed)
+                return;
+            _streamDisposed = true;
             _stream.Dispose();
+        }
     }
 
     private TerrainPage? Read(TerrainPageKey key)
     {
         if (_stream == null || !_entries.TryGetValue(key, out TerrainPageEntry entry))
             return null;
-        return TerrainPackage.DecodePage(key, Header, ReadBytes, entry);
+        try
+        {
+            return TerrainPackage.DecodePage(key, Header, ReadBytes, entry);
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
     }
 
     private byte[] ReadBytes(long offset, int length)
@@ -418,6 +439,7 @@ public sealed partial class TerrainData : IDisposable
             return bytes;
         lock (_streamLock)
         {
+            ObjectDisposedException.ThrowIf(_streamDisposed, this);
             _stream.Position = offset;
             _stream.ReadExactly(bytes);
         }

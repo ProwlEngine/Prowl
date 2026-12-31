@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -342,11 +343,21 @@ public sealed class TerrainData : Asset, ISerializable
 
     internal static float GetDetailDensity(GTerrain terrain, int prototype, int x, int z)
     {
-        if ((uint)prototype >= (uint)terrain.Header.Details)
+        int count = terrain.Header.Details;
+        if ((uint)prototype >= (uint)count)
             return 0f;
-        Span<byte> densities = stackalloc byte[terrain.Header.Details];
-        terrain.ReadDetailRegion(x, z, x, z, densities);
-        return densities[prototype] / 255f;
+        byte[]? rented = count > 64 ? ArrayPool<byte>.Shared.Rent(count) : null;
+        try
+        {
+            Span<byte> densities = rented != null ? rented.AsSpan(0, count) : stackalloc byte[count];
+            terrain.ReadDetailRegion(x, z, x, z, densities);
+            return densities[prototype] / 255f;
+        }
+        finally
+        {
+            if (rented != null)
+                ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     internal static float GetInterpolatedHeight(GTerrain terrain, float u, float v)

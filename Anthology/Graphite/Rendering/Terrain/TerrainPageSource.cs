@@ -1,12 +1,16 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Prowl.Graphite.Rendering;
+
+/// <summary>A finest-sample box and the page layers invalidated over it in one virtual terrain update.</summary>
+public readonly record struct TerrainDirtyRegion(int I0, int J0, int I1, int J1, TerrainPageLayers Layers);
 
 /// <summary>
 /// Supplies a terrain's pages, height bounds and trees on demand at any level of detail, without a pre-built package
@@ -55,7 +59,7 @@ internal sealed class VirtualPageSlot
     public VirtualPageEntry? Cached;
 }
 
-/// <summary>Immutable synthesized layers cached for one virtual page, upgraded in place as richer queries hit it.</summary>
+/// <summary>Synthesized layers cached for one virtual page, replaced when cached layers or occlusion change.</summary>
 internal sealed class VirtualPageEntry
 {
     public required ushort[] Heights { get; init; }
@@ -72,7 +76,15 @@ public sealed partial class TerrainData
 {
     public const int DefaultCacheCapacity = 256;
 
-    internal readonly record struct PageLayers(ushort[] Heights, byte[]? Holes, byte[]? Splat, byte[]? Details, byte[]? NormalAo);
+    internal readonly record struct PageLayers(ushort[] Heights, byte[]? Holes, byte[]? Splat, byte[]? Details, byte[]? NormalAo)
+    {
+        public byte[]? Of(TerrainPageLayers channel) => channel switch
+        {
+            TerrainPageLayers.Splat => Splat,
+            TerrainPageLayers.Holes => Holes,
+            _ => Details,
+        };
+    }
 
     private sealed record SourceState(ITerrainPageSource Source);
 
@@ -123,7 +135,7 @@ public sealed partial class TerrainData
             throw new ArgumentException("The terrain header dimensions, spacing and height range must be finite and valid.", nameof(header));
         if (header.Levels != TerrainHeader.LevelsFor(header.QuadsX, header.QuadsZ) || header.SplatLevels < 1 || header.SplatLevels > header.Levels)
             throw new ArgumentException("The terrain header level counts are out of range.", nameof(header));
-        if (header.SplatMaps < 0 || header.SplatMaps > TerrainLayers.MaxLayers / 4 || header.Details < 0 || header.Details > 64)
+        if (header.SplatMaps < 0 || header.SplatMaps > TerrainLayers.MaxLayers / 4 || header.Details < 0)
             throw new ArgumentException("The terrain header splat map or detail count is out of range.", nameof(header));
     }
 
@@ -141,17 +153,25 @@ public sealed partial class TerrainData
 
     /// <summary>
     /// Replaces the active <see cref="ITerrainPageSource"/> without invalidating pages yet, reloading trees when
-    /// <paramref name="treesChanged"/> is set. Pair with <see cref="InvalidateRegion"/> over each dirty sample box.
+    /// <paramref name="treesChanged"/> is set.
     /// </summary>
     public void SetSource(ITerrainPageSource source, bool treesChanged) =>
-        SetSource(source, 0, 0, -1, -1, TerrainPageLayers.None, bakeOcclusion: false, treesChanged);
+        SetSource(source, ReadOnlySpan<TerrainDirtyRegion>.Empty, bakeOcclusion: false, treesChanged);
 
     /// <summary>
     /// Replaces the active <see cref="ITerrainPageSource"/> and invalidates a box of finest samples from (i0, j0) to
     /// (i1, j1), both ends included. Without <paramref name="bakeOcclusion"/>, refreshed pages estimate occlusion until
     /// <see cref="BakeRegion"/> upgrades them.
     /// </summary>
-    public TerrainEdited SetSource(ITerrainPageSource source, int i0, int j0, int i1, int j1, TerrainPageLayers layers, bool bakeOcclusion, bool treesChanged)
+    public TerrainEdited SetSource(ITerrainPageSource source, int i0, int j0, int i1, int j1, TerrainPageLayers layers, bool bakeOcclusion, bool treesChanged) =>
+        SetSource(source, [new TerrainDirtyRegion(i0, j0, i1, j1, layers)], bakeOcclusion, treesChanged);
+
+    /// <summary>
+    /// Atomically replaces the active <see cref="ITerrainPageSource"/> and invalidates every dirty region under one
+    /// lock, raising one merged <see cref="Edited"/> event. Without <paramref name="bakeOcclusion"/>, refreshed pages
+    /// estimate occlusion until <see cref="BakeRegion"/> upgrades them.
+    /// </summary>
+    public TerrainEdited SetSource(ITerrainPageSource source, ReadOnlySpan<TerrainDirtyRegion> regions, bool bakeOcclusion, bool treesChanged)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (_virtual == null)
@@ -159,22 +179,18 @@ public sealed partial class TerrainData
         if (source.Header != Header)
             throw new ArgumentException("The new page source must match the terrain's header.", nameof(source));
 
-        Box box = InWorld(i0, j0, i1, j1);
-        bool ground = !box.IsEmpty && (layers & TerrainPageLayers.Ground) != 0;
-        ushort[]? nextBounds = null;
-        int px0 = 0, px1 = -1, pz0 = 0, pz1 = -1;
-        if (ground)
-            nextBounds = ReadFinestBounds(source, box, out px0, out px1, out pz0, out pz1);
+        List<PreparedDirtyRegion>? prepared = PrepareDirtyRegions(source, regions);
         IReadOnlyList<TerrainTree>? nextTrees = treesChanged ? source.GetTrees() : null;
 
         List<TerrainPageArea> areas = [];
+        Box union = default;
         lock (_editLock)
         {
             lock (_virtualLock)
             {
                 _virtual = new SourceState(source);
-                if (!box.IsEmpty && layers != TerrainPageLayers.None)
-                    InvalidateVirtualLocked(box, layers, bakeOcclusion, nextBounds, px0, px1, pz0, pz1, areas);
+                if (prepared != null)
+                    ApplyDirtyRegionsLocked(prepared, bakeOcclusion, areas, out union);
             }
             if (nextTrees != null)
             {
@@ -185,7 +201,7 @@ public sealed partial class TerrainData
                 }
             }
         }
-        TerrainEdited result = areas.Count == 0 ? new TerrainEdited(Position.XZ, Position.XZ, []) : Raise(Around(box, areas));
+        TerrainEdited result = areas.Count == 0 ? new TerrainEdited(Position.XZ, Position.XZ, []) : Raise(Around(union, areas));
         if (treesChanged)
             TreesChanged?.Invoke();
         return result;
@@ -196,29 +212,64 @@ public sealed partial class TerrainData
     /// included, raising <see cref="Edited"/> for affected page areas. Without <paramref name="bakeOcclusion"/>,
     /// refreshed pages estimate occlusion until <see cref="BakeRegion"/> upgrades them.
     /// </summary>
-    public TerrainEdited InvalidateRegion(int i0, int j0, int i1, int j1, TerrainPageLayers layers, bool bakeOcclusion)
+    public TerrainEdited InvalidateRegion(int i0, int j0, int i1, int j1, TerrainPageLayers layers, bool bakeOcclusion) =>
+        InvalidateRegions([new TerrainDirtyRegion(i0, j0, i1, j1, layers)], bakeOcclusion);
+
+    /// <summary>
+    /// Atomically invalidates cached pages and refreshes bounds across multiple dirty regions under one lock, raising
+    /// one merged <see cref="Edited"/> event. Without <paramref name="bakeOcclusion"/>, refreshed pages estimate
+    /// occlusion until <see cref="BakeRegion"/> upgrades them.
+    /// </summary>
+    public TerrainEdited InvalidateRegions(ReadOnlySpan<TerrainDirtyRegion> regions, bool bakeOcclusion)
     {
-        Box box = InWorld(i0, j0, i1, j1);
         List<TerrainPageArea> areas = [];
+        Box union = default;
         lock (_editLock)
         {
             SourceState current = _virtual ?? throw new InvalidOperationException("Only a virtual terrain supports region invalidation.");
-            if (!box.IsEmpty && layers != TerrainPageLayers.None)
-            {
-                ushort[]? nextBounds = null;
-                int px0 = 0, px1 = -1, pz0 = 0, pz1 = -1;
-                if ((layers & TerrainPageLayers.Ground) != 0)
-                    nextBounds = ReadFinestBounds(current.Source, box, out px0, out px1, out pz0, out pz1);
+            List<PreparedDirtyRegion>? prepared = PrepareDirtyRegions(current.Source, regions);
+            if (prepared != null)
                 lock (_virtualLock)
-                    InvalidateVirtualLocked(box, layers, bakeOcclusion, nextBounds, px0, px1, pz0, pz1, areas);
-            }
+                    ApplyDirtyRegionsLocked(prepared, bakeOcclusion, areas, out union);
         }
-        return areas.Count == 0 ? new TerrainEdited(Position.XZ, Position.XZ, []) : Raise(Around(box, areas));
+        return areas.Count == 0 ? new TerrainEdited(Position.XZ, Position.XZ, []) : Raise(Around(union, areas));
     }
 
-    private void InvalidateVirtualLocked(in Box box, TerrainPageLayers layers, bool bakeOcclusion, ushort[]? nextBounds, int px0, int px1, int pz0, int pz1, List<TerrainPageArea> areas)
+    private readonly record struct PreparedDirtyRegion(Box Box, TerrainPageLayers Layers, ushort[]? NextBounds, int Px0, int Px1, int Pz0, int Pz1);
+
+    private List<PreparedDirtyRegion>? PrepareDirtyRegions(ITerrainPageSource source, ReadOnlySpan<TerrainDirtyRegion> regions)
     {
+        List<PreparedDirtyRegion>? prepared = null;
+        foreach (ref readonly TerrainDirtyRegion region in regions)
+        {
+            if (region.Layers == TerrainPageLayers.None)
+                continue;
+            Box box = InWorld(region.I0, region.J0, region.I1, region.J1);
+            if (box.IsEmpty)
+                continue;
+            ushort[]? nextBounds = null;
+            int px0 = 0, px1 = -1, pz0 = 0, pz1 = -1;
+            if ((region.Layers & TerrainPageLayers.Ground) != 0)
+                nextBounds = ReadFinestBounds(source, box, out px0, out px1, out pz0, out pz1);
+            (prepared ??= []).Add(new PreparedDirtyRegion(box, region.Layers, nextBounds, px0, px1, pz0, pz1));
+        }
+        return prepared;
+    }
+
+    private void ApplyDirtyRegionsLocked(List<PreparedDirtyRegion> prepared, bool bakeOcclusion, List<TerrainPageArea> areas, out Box union)
+    {
+        union = new Box(int.MaxValue, int.MinValue, int.MaxValue, int.MinValue);
         Dictionary<TerrainPageKey, TerrainPageArea> merged = [];
+        foreach (PreparedDirtyRegion item in prepared)
+        {
+            union = new Box(Math.Min(union.I0, item.Box.I0), Math.Max(union.I1, item.Box.I1), Math.Min(union.J0, item.Box.J0), Math.Max(union.J1, item.Box.J1));
+            InvalidateVirtualLocked(item.Box, item.Layers, bakeOcclusion, item.NextBounds, item.Px0, item.Px1, item.Pz0, item.Pz1, merged);
+        }
+        areas.AddRange(merged.Values);
+    }
+
+    private void InvalidateVirtualLocked(in Box box, TerrainPageLayers layers, bool bakeOcclusion, ushort[]? nextBounds, int px0, int px1, int pz0, int pz1, Dictionary<TerrainPageKey, TerrainPageArea> merged)
+    {
         if ((layers & TerrainPageLayers.Ground) != 0)
         {
             for (int level = 0; level < Levels; level++)
@@ -257,7 +308,7 @@ public sealed partial class TerrainData
                 CommitVirtualBounds(nextBounds, px0, px1, pz0, pz1);
         }
 
-        TerrainPageLayers surfaceLayers = layers & (TerrainPageLayers.Splat | TerrainPageLayers.Holes | TerrainPageLayers.Details);
+        TerrainPageLayers surfaceLayers = layers & (TerrainPageLayers.All & ~TerrainPageLayers.Ground);
         if (Header.SplatMaps == 0)
             surfaceLayers &= ~TerrainPageLayers.Splat;
         if (Header.Details == 0)
@@ -292,8 +343,6 @@ public sealed partial class TerrainData
                 }
             }
         }
-
-        areas.AddRange(merged.Values);
     }
 
     private TerrainEdited BakeVirtualRegion(in Box box)
@@ -475,7 +524,7 @@ public sealed partial class TerrainData
         return false;
     }
 
-    private static bool Satisfies(VirtualPageEntry? entry, bool needSurface, bool needPage, bool fast) =>
+    private static bool Satisfies([NotNullWhen(true)] VirtualPageEntry? entry, bool needSurface, bool needPage, bool fast) =>
         entry != null && (!needSurface && !needPage || entry.SurfaceReady) && (!needPage || entry.Page != null && (entry.FullOcclusion || fast));
 
     private VirtualPageEntry? GetVirtualEntry(TerrainPageKey key, bool needSurface, bool needPage, bool cache)
@@ -484,7 +533,7 @@ public sealed partial class TerrainData
             return null;
 
         VirtualPageEntry? hit = Volatile.Read(ref slot.Cached);
-        if (Satisfies(hit, needSurface, needPage, Volatile.Read(ref slot.FastOcclusion)) && hit != null)
+        if (Satisfies(hit, needSurface, needPage, Volatile.Read(ref slot.FastOcclusion)))
         {
             Touch(hit);
             return hit;
@@ -502,7 +551,7 @@ public sealed partial class TerrainData
             version = slot.Version;
             fast = slot.FastOcclusion;
             existing = slot.Cached;
-            if (Satisfies(existing, needSurface, needPage, fast) && existing != null)
+            if (Satisfies(existing, needSurface, needPage, fast))
             {
                 Touch(existing);
                 return existing;
@@ -681,7 +730,7 @@ public sealed partial class TerrainData
             TerrainPageEntry.WriteQuarter(target, q, next[q * 2], next[q * 2 + 1]);
     }
 
-    private ushort[] ReadFinestBounds(ITerrainPageSource source, in Box box, out int px0, out int px1, out int pz0, out int pz1)
+    private void PageRange(in Box box, out int px0, out int px1, out int pz0, out int pz1)
     {
         const int Quads = TerrainPage.Quads;
         (int pagesX, int pagesZ) = PagesAt(0);
@@ -689,6 +738,11 @@ public sealed partial class TerrainData
         px1 = Math.Min(box.I1 / Quads, pagesX - 1);
         pz0 = Math.Max((box.J0 + Quads - 1) / Quads - 1, 0);
         pz1 = Math.Min(box.J1 / Quads, pagesZ - 1);
+    }
+
+    private ushort[] ReadFinestBounds(ITerrainPageSource source, in Box box, out int px0, out int px1, out int pz0, out int pz1)
+    {
+        PageRange(box, out px0, out px1, out pz0, out pz1);
         int width = Math.Max(px1 - px0 + 1, 0), depth = Math.Max(pz1 - pz0 + 1, 0);
         ushort[] result = new ushort[width * depth * 8];
         for (int pz = pz0; pz <= pz1; pz++)
@@ -755,7 +809,7 @@ public sealed partial class TerrainData
                     for (int px = 0; px < finestX; px++)
                         finestVersions[pz * finestX + px] = _entries[new TerrainPageKey(0, px, pz)].Virtual?.Version ?? 0;
             }
-            trees = Trees.ToArray();
+            trees = CopyTrees();
         }
 
         ITerrainPageSource source = state.Source;

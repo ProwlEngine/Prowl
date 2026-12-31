@@ -544,10 +544,7 @@ public sealed partial class TerrainData
     // Rewrites the quarter bounds over a box of finest samples, the finest pages' from their samples and each coarser one's from the pages below
     private void Bound(in Box box)
     {
-        const int Quads = TerrainPage.Quads;
-        (int pagesX, int pagesZ) = PagesAt(0);
-        int px0 = Math.Max((box.I0 + Quads - 1) / Quads - 1, 0), px1 = Math.Min(box.I1 / Quads, pagesX - 1);
-        int pz0 = Math.Max((box.J0 + Quads - 1) / Quads - 1, 0), pz1 = Math.Min(box.J1 / Quads, pagesZ - 1);
+        PageRange(box, out int px0, out int px1, out int pz0, out int pz1);
         Span<ushort> bounds = stackalloc ushort[8];
         for (int level = 0; level < Levels; level++)
             for (int z = pz0 >> level; z <= pz1 >> level; z++)
@@ -561,7 +558,7 @@ public sealed partial class TerrainData
                     else
                         TerrainBake.CoarseBounds(key, Header, (bx, bz) => _entries.TryGetValue(new TerrainPageKey(key.Level - 1, bx, bz), out TerrainPageEntry below) ? below.Bounds : [], bounds);
                     if (!bounds.SequenceEqual(current.Bounds))
-                        bounds.CopyTo(current.Bounds);
+                        WriteBoundsAtomic(current.Bounds, bounds);
                 }
     }
 }

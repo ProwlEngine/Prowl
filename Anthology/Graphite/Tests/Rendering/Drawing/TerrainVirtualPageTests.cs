@@ -493,7 +493,7 @@ public sealed class TerrainVirtualPageTests
         Assert.Equal(1, source.HoleFills);
         Assert.Equal(1, source.SurfaceFills);
 
-        // Direct GetPage on another page still supplies splats and details for callers like prowl.terrain's TerrainData.Sample
+        // Direct GetPage on another page still supplies splats and details for full-page callers
         TerrainPage detailPage = RequirePage(virtualTerrain, new TerrainPageKey(0, 1, 0));
         Assert.NotNull(detailPage.Details);
         Assert.True(detailPage.Density(0, TerrainPage.Index(20, 30)) > 0f);
@@ -684,5 +684,24 @@ public sealed class TerrainVirtualPageTests
             terrain.SetSource(new ThrowingSource(good.Header, throwBounds: false, throwTrees: true), treesChanged: true));
         Assert.Same(good, terrain.PageSource);
         Assert.Equal(treesBefore, terrain.Trees.Count);
+
+        // Atomic multi-region SetSource emits a single merged Edited event and TryGetQuarterSamples returns raw 16-bit bounds independent of Position
+        terrain.Position = new Double3(10, 500, -20);
+        Assert.True(terrain.TryGetQuarterSamples(new TerrainPageKey(0, 0, 0), 0, out ushort rawMin, out ushort rawMax));
+        Assert.True(rawMin <= rawMax);
+        Assert.True(terrain.TryGetQuarterBounds(new TerrainPageKey(0, 0, 0), 0, out double worldMin, out double worldMax));
+        Assert.Equal(terrain.Header.Bottom + 500 + rawMin / 65535.0 * terrain.Header.Range, worldMin, 9);
+        Assert.Equal(terrain.Header.Bottom + 500 + rawMax / 65535.0 * terrain.Header.Range, worldMax, 9);
+
+        List<TerrainEdited> multiEvents = [];
+        terrain.Edited += multiEvents.Add;
+        TerrainDirtyRegion[] regions =
+        [
+            new(5, 5, 15, 15, TerrainPageLayers.Ground),
+            new(80, 80, 95, 95, TerrainPageLayers.Splat | TerrainPageLayers.Details),
+        ];
+        TerrainEdited merged = terrain.SetSource(good, regions, bakeOcclusion: false, treesChanged: false);
+        Assert.Same(merged, Assert.Single(multiEvents));
+        Assert.Equal(TerrainPageLayers.Ground | TerrainPageLayers.Splat | TerrainPageLayers.Details, merged.Layers);
     }
 }

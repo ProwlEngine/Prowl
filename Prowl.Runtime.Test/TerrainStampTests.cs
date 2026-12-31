@@ -12,6 +12,9 @@ using Xunit;
 
 using GTerrain = Prowl.Graphite.Rendering.TerrainData;
 using TerrainBrush = Prowl.Graphite.Rendering.TerrainBrush;
+using TerrainEdited = Prowl.Graphite.Rendering.TerrainEdited;
+using TerrainExport = Prowl.Graphite.Rendering.TerrainExport;
+using TerrainImporter = Prowl.Graphite.Rendering.TerrainImporter;
 using TerrainPage = Prowl.Graphite.Rendering.TerrainPage;
 using TerrainPageKey = Prowl.Graphite.Rendering.TerrainPageKey;
 
@@ -296,9 +299,9 @@ public class TerrainStampTests : RuntimeTestBase
         terrain.SyncStamps(loadImages: false, bakeOcclusion: true);
         GTerrain? stamped = terrain.EffectiveTerrain;
         Assert.NotNull(stamped);
-        Prowl.Graphite.Rendering.TerrainExport export = stamped.Export();
+        TerrainExport export = stamped.Export();
         using MemoryStream stream = new();
-        Prowl.Graphite.Rendering.TerrainImporter.Import(export.Heights, export.Settings, stream);
+        TerrainImporter.Import(export.Heights, export.Settings, stream);
         stream.Position = 0;
         using GTerrain fresh = GTerrain.Load(stream);
         AssertSamePages(fresh, stamped);
@@ -2236,9 +2239,12 @@ public class TerrainStampTests : RuntimeTestBase
         Assert.DoesNotContain(data.Terrain.PageKeys, data.Terrain.IsLoaded);
         Assert.InRange(composed.PageKeys.Count(composed.IsLoaded), 1, 2);
 
-        // Dragging one spline control point leaves Base untouched and updates Composed lazily
+        // Dragging one spline control point leaves Base untouched, emits one atomic Edited event, and updates Composed lazily
+        List<TerrainEdited> dragEvents = [];
+        composed.Edited += dragEvents.Add;
         road.Points[1].LocalPosition = new Float3(2048f, 180f, 2048f);
         Assert.True(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
+        Assert.Single(dragEvents);
         Assert.Equal(180f, terrain.GetHeight(2048, 2048), 1);
         Assert.DoesNotContain(data.Terrain.PageKeys, data.Terrain.IsLoaded);
     }

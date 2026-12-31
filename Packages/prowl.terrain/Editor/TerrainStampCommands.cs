@@ -24,6 +24,7 @@ using Prowl.Runtime.Resources;
 using Prowl.Runtime.Terrain;
 using Prowl.Vector;
 
+using TerrainHeader = Prowl.Graphite.Rendering.TerrainHeader;
 using TerrainPageKey = Prowl.Graphite.Rendering.TerrainPageKey;
 
 namespace Prowl.Editor.Inspector;
@@ -222,7 +223,7 @@ internal static class TerrainStampCommands
             return (0f, 100f);
         if (ground.PageSource is { } source)
         {
-            Prowl.Graphite.Rendering.TerrainHeader header = ground.Header;
+            TerrainHeader header = ground.Header;
             int topLevel = ground.Levels - 1, step = 1 << topLevel;
             int width = (header.QuadsX + step - 1) / step + 1, depth = (header.QuadsZ + step - 1) / step + 1;
             int count = width * depth;
@@ -239,7 +240,10 @@ internal static class TerrainStampCommands
                 }
                 double unit = header.Range / 65535.0;
                 double lowHeight = header.Bottom + lowSample * unit, highHeight = header.Bottom + highSample * unit;
-                return highHeight - lowHeight < 1.0 ? (0f, terrain.TerrainHeight) : ((float)lowHeight, (float)highHeight);
+                if (highHeight - lowHeight >= 1.0)
+                    return ((float)lowHeight, (float)highHeight);
+                if (topLevel == 0)
+                    return (0f, terrain.TerrainHeight);
             }
             finally
             {
