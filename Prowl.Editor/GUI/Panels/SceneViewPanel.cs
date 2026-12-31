@@ -1347,7 +1347,7 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
         return found;
     }
 
-    private static void CollectRendererBounds(GameObject go, ref Float3 min, ref Float3 max, ref bool found)
+    internal static void CollectRendererBounds(GameObject go, ref Float3 min, ref Float3 max, ref bool found)
     {
         // Check MeshRenderer
         MeshRenderer? mr = go.GetComponent<MeshRenderer>();

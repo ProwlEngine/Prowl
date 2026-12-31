@@ -159,7 +159,10 @@ public class Camera : Component
     public float OrthographicSize = 5f;
     public float NearClipPlane = 0.1f;
 
-    /// <summary>The farthest distance the camera draws and effects such as fog and shadows reach.</summary>
+    /// <summary>
+    /// The farthest distance an orthographic camera draws. Perspective views have no far clip plane;
+    /// this distance sets the range used to bin lights, decals and reflection probes instead.
+    /// </summary>
     public float FarClipPlane = 100f;
 
     /// <summary>The part of the target the camera draws into, as x, y, width and height from 0 to 1, y down from the top.</summary>
