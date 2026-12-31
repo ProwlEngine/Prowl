@@ -730,4 +730,34 @@ public sealed class TerrainEditTests
         Assert.Equal(solidGround, trees.Cell(2, 2)[1].Position.Y, 6);
         Assert.Equal(3ul, Assert.Single(trees.Cell(0, 0)).Id);
     }
+
+    /// <summary>Filling a hole while workers build the cell never leaves a stale hole-omitted entry cached.</summary>
+    [Fact]
+    public async Task TreeInstances_ConcurrentHoleFill_NeverCachesStaleMissingTree()
+    {
+        using TerrainData data = Load(Rolling());
+        Double3 position = new(140.5, 99, 150.5);
+        data.AddTree(new TerrainTree(0, position, 0, 1, 1, TerrainTree.White));
+        using TerrainTreeInstances trees = new(data);
+        Assert.True(data.TryGetHeight(new Double2(position.X, position.Z), out double ground));
+
+        using CancellationTokenSource stop = new();
+        Task[] readers = [.. Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+                trees.Cell(2, 2);
+        }))];
+        byte[] cut = [1], fill = [0];
+        for (int i = 0; i < 200; i++)
+        {
+            data.ApplySurfaceRegion(140, 150, 140, 150, [], cut, []);
+            data.ApplySurfaceRegion(140, 150, 140, 150, [], fill, []);
+        }
+        stop.Cancel();
+        await Task.WhenAll(readers);
+
+        TerrainInstance restored = Assert.Single(trees.Cell(2, 2));
+        Assert.Equal(0ul, restored.Id);
+        Assert.Equal(ground, restored.Position.Y, 6);
+    }
 }

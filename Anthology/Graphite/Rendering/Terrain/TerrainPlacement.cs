@@ -71,8 +71,11 @@ public sealed class TerrainTreeInstances : ITerrainInstances, IDisposable
             return cached;
         long version = Interlocked.Read(ref _version);
         TerrainInstance[] built = Build(x, z);
-        if (Interlocked.Read(ref _version) == version)
-            _cells.TryAdd((x, z), built);
+        lock (_cells)
+        {
+            if (_version == version)
+                _cells.TryAdd((x, z), built);
+        }
         return built;
     }
 
@@ -86,17 +89,23 @@ public sealed class TerrainTreeInstances : ITerrainInstances, IDisposable
     {
         if (!edited.Heights && (edited.Layers & TerrainPageLayers.Holes) == 0)
             return;
-        Interlocked.Increment(ref _version);
-        foreach ((int, int) cell in ((ITerrainInstances)this).CellsUnder(edited.Min, edited.Max))
-            _cells.TryRemove(cell, out _);
+        lock (_cells)
+        {
+            Interlocked.Increment(ref _version);
+            foreach ((int, int) cell in ((ITerrainInstances)this).CellsUnder(edited.Min, edited.Max))
+                _cells.TryRemove(cell, out _);
+        }
         Changed?.Invoke(edited.Min, edited.Max);
     }
 
     private void OnTreesChanged()
     {
         Sort();
-        Interlocked.Increment(ref _version);
-        _cells.Clear();
+        lock (_cells)
+        {
+            Interlocked.Increment(ref _version);
+            _cells.Clear();
+        }
         Changed?.Invoke(Origin, Origin + new Double2(_data.SizeX, _data.SizeZ));
     }
 
