@@ -131,6 +131,50 @@ public class DockSpaceTests
         Assert.Equal(["docked", "first", "second", "afterSecond"], events);
     }
 
+    [Fact]
+    public void DraggedWindowIsDrawnUnderThePointer()
+    {
+        using var scene = new DockScene(new TestPanel(), new TestPanel(), new TestPanel());
+        scene.Drag(new Float2(400, 110), new Float2(420, 130), new Float2(350, 260));
+
+        Assert.Equal(new Float2(50, 250), scene.WindowRect.Min);
+    }
+
+    [Fact]
+    public void DetachedTabIsDrawnUnderThePointer()
+    {
+        using var scene = new DockScene(new TestPanel(), new TestPanel(), new TestPanel());
+        scene.Drag(new Float2(120, 110), new Float2(140, 130), new Float2(220, 260));
+
+        Assert.Equal(2, scene.Dock.FloatingWindows.Count);
+        Assert.Equal(new Float2(200, 250), scene.WindowRect.Min);
+    }
+
+    [Fact]
+    public void ResizedEdgeReturnsToThePointerAfterReachingTheMinimumSize()
+    {
+        using var scene = new DockScene(new TestPanel(), new TestPanel());
+        scene.Drag(new Float2(101, 250), new Float2(300, 250), new Float2(790, 250), new Float2(201, 250));
+
+        Assert.Equal(200, scene.WindowRect.Min.X);
+        Assert.Equal(600, scene.WindowRect.Max.X);
+    }
+
+    [Fact]
+    public void SplitterFollowsThePointerPastNestedSplitsAndLimits()
+    {
+        DockNode right = DockNode.Split(SplitDirection.Horizontal, 0.5f, DockNode.Leaf(new TestPanel()), DockNode.Leaf(new TestPanel()));
+        DockNode left = DockNode.Leaf(new RecordingPanel("left", []));
+        using var scene = new DockScene(DockNode.Split(SplitDirection.Horizontal, 0.5f, left, right));
+        scene.Frame();
+        float middle = Origami.Current.Metrics.SplitterSize / 2;
+
+        scene.Drag(new Float2(400, 300), new Float2(300, 300), new Float2(5, 300), new Float2(200, 300));
+
+        Assert.True(scene.Dock.TryGetPanelRect(typeof(RecordingPanel), out Rect rect));
+        Assert.Equal(200 - middle, rect.Max.X, 1f);
+    }
+
     private sealed class MutatingPanel(string name, List<string> events, Action mutate) : DockPanel
     {
         public override string Title => name;
@@ -196,6 +240,22 @@ public class DockSpaceTests
             Pointer(at, true);
             Pointer(at, false);
             Frame();
+        }
+
+        public Rect WindowRect
+        {
+            get
+            {
+                Assert.True(Dock.TryGetPanelRect(Dock.FloatingWindows[^1], typeof(DockPanel), out Rect rect));
+                return rect;
+            }
+        }
+
+        public void Drag(Float2 from, params Float2[] path)
+        {
+            Pointer(from, false);
+            Pointer(from, true);
+            foreach (Float2 at in path) Pointer(at, true);
         }
 
         private void Pointer(Float2 at, bool down)

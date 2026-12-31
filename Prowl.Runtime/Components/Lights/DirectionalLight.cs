@@ -25,6 +25,14 @@ public sealed class DirectionalLight : Light
     public float CascadeBlend { get => _cascadeBlend; set { _cascadeBlend = value; Wake(); } }
     [SerializeField, Range(0f, 1f)] [FormerlySerializedAs("cascadeBlend")] private float _cascadeBlend = 0.1f;
 
+    /// <summary>When the cascades are drawn again. Drawing fewer a frame is faster, but far shadows follow what moves later.</summary>
+    public CascadeStagger CascadeStagger { get => _cascadeStagger; set { _cascadeStagger = value; Wake(); } }
+    [SerializeField] private CascadeStagger _cascadeStagger = CascadeStagger.Distance;
+
+    /// <summary>How many cascades are drawn a frame with <see cref="CascadeStagger.Budget"/>.</summary>
+    public int CascadesPerFrame { get => _cascadesPerFrame; set { _cascadesPerFrame = Maths.Clamp(value, 1, 4); Wake(); } }
+    [SerializeField, Range(1f, 4f)] private int _cascadesPerFrame = 1;
+
     [System.NonSerialized, NotHeld] private Scene? _sunScene;
 
     private static readonly LightPreset[] s_presets =
@@ -49,6 +57,8 @@ public sealed class DirectionalLight : Light
         desc.Shadow.Cascades = (byte)Maths.Clamp((int)QualitySettings.Active.ShadowCascades, 1, 4);
         desc.Shadow.Distance = Maths.Max(QualitySettings.Active.ShadowDistance, 0.01f);
         desc.Shadow.CascadeBlend = CascadeBlend;
+        desc.Shadow.Stagger = CascadeStagger;
+        desc.Shadow.CascadesPerFrame = (byte)Maths.Clamp(CascadesPerFrame, 1, 4);
     }
 
     private protected override void OnSynced()
