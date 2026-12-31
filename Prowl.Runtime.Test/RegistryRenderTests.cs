@@ -47,4 +47,18 @@ public class RegistryRenderTests : RuntimeTestBase
 
         Assert.Equal(0, probe.Calls);
     }
+
+    [Fact]
+    public void DrawGizmos_SkipsNoGizmosHideFlagOnGameObject()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject go = CreateGameObject();
+        GizmoProbe probe = go.AddComponent<GizmoProbe>();
+        go.HideFlags = HideFlags.NoGizmos;
+        scene.Add(go);
+
+        scene.DrawGizmos();
+
+        Assert.Equal(0, probe.Calls);
+    }
 }

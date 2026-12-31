@@ -125,17 +125,21 @@ public sealed class GizmoBatch
     /// <summary>The distances from the camera the gizmos fade out between, no fade when the end is 0.</summary>
     public float FadeStart, FadeEnd;
 
+    /// <summary>Scales the alpha of everything added while it is set, from 0 to 1. <see cref="Clear"/> puts it back to 1.</summary>
+    public float Opacity { get; set => field = Math.Clamp(value, 0f, 1f); } = 1f;
+
     public int PrimitiveCount => _count;
 
     internal static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
-    /// <summary>Removes everything, and ends any transform or duration scope left open.</summary>
+    /// <summary>Removes everything, ends any transform or duration scope left open, and resets <see cref="Opacity"/>.</summary>
     public void Clear()
     {
         _matrices.Clear();
         _matrix = Float4x4.Identity;
         _durations.Clear();
         _duration = 0;
+        Opacity = 1f;
         if (_count == 0)
             return;
         _count = 0;
@@ -695,6 +699,7 @@ public sealed class GizmoBatch
         vertex.B = b;
         vertex.C = c;
         vertex.Shape = new Float4(size, (float)kind, extra, texture);
+        color.A = (byte)(color.A * Opacity + 0.5f);
         vertex.Color = color;
         if (_duration > 0)
         {

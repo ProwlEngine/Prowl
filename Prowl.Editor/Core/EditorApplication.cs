@@ -2464,12 +2464,16 @@ public partial class EditorApplication : Game
                     CollectSelectedGizmoObjects(go);
                 foreach (GameObject go in s_selectedGizmoObjects)
                 {
-                    if (go.IsHiddenInSceneView) continue;
+                    if (go.IsHiddenInSceneView || (go.HideFlags & HideFlags.NoGizmos) != 0) continue;
                     foreach (Component comp in go.GetComponents())
                     {
+                        if ((comp.HideFlags & HideFlags.NoGizmos) != 0) continue;
                         if (!GizmoFilter.IsEnabled(comp.GetType())) continue;
                         using GizmoBuilder.OwnerScope owner = GizmoBuilder.Owner(comp);
-                        comp.DrawGizmosSelected();
+                        // Disabled components still draw, so that they can be seen while they are being set up.
+                        scene.Gizmos.Opacity = comp.EnabledInHierarchy ? 1f : DisabledGizmoOpacity;
+                        try { comp.DrawGizmosSelected(); }
+                        catch (Exception ex) { Debug.LogException($"[{go.Name}/{comp.GetType().Name}] {nameof(Component.DrawGizmosSelected)} threw", ex); }
                     }
                 }
             }
@@ -2477,8 +2481,12 @@ public partial class EditorApplication : Game
         finally
         {
             GizmoBuilder.RecordHitboxes = prevRecord;
+            scene.Gizmos.Opacity = 1f;
         }
     }
+
+    // How strongly the selected gizmos of a disabled component show, next to those of an enabled one.
+    private const float DisabledGizmoOpacity = 0.5f;
 
     private static readonly HashSet<GameObject> s_selectedGizmoObjects = [];
 

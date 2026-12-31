@@ -709,6 +709,13 @@ public class GizmoBuilder
     /// <summary>A batch for this frame whose parts behind the scene's surfaces are not drawn at all.</summary>
     public GizmoBatch SurfaceBatch => _surfaceBuilding;
 
+    /// <summary>Scales the alpha of everything drawn while it is set, from 0 to 1. <see cref="Clear"/> puts it back to 1.</summary>
+    internal float Opacity
+    {
+        get => _building.Opacity;
+        set => _building.Opacity = _surfaceBuilding.Opacity = value;
+    }
+
     /// <summary>Whether nothing was drawn into this builder since it was last cleared.</summary>
     internal bool IsEmpty => _building.PrimitiveCount == 0;
 

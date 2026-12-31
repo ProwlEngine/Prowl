@@ -14,10 +14,20 @@ public sealed class SceneGizmoProbe : Component
 {
     public int Draws;
     public int SelectedDraws;
+    public float SelectedOpacity;
 
     public override void DrawGizmos() => Draws++;
 
-    public override void DrawGizmosSelected() => SelectedDraws++;
+    public override void DrawGizmosSelected()
+    {
+        SelectedDraws++;
+        SelectedOpacity = Scene.Active.Gizmos.Batch.Opacity;
+    }
+}
+
+public sealed class ThrowingGizmoProbe : Component
+{
+    public override void DrawGizmosSelected() => throw new InvalidOperationException("Gizmo failed");
 }
 
 public class SceneGizmoVisibilityTests : IDisposable
@@ -118,5 +128,74 @@ public class SceneGizmoVisibilityTests : IDisposable
         editor.BeginRender();
         editor.OnUpdate();
         Assert.Equal(1, probe.Draws);
+    }
+
+    [Fact]
+    public void SelectedGizmosRespectTheComponentsNoGizmosFlag()
+    {
+        using Scene scene = CreateScene(out SceneGizmoProbe hidden);
+        SceneGizmoProbe shown = hidden.GameObject.AddComponent<SceneGizmoProbe>();
+        hidden.HideFlags |= HideFlags.NoGizmos;
+
+        DrawSelected(scene, hidden.GameObject);
+        Assert.Equal(0, hidden.SelectedDraws);
+        Assert.Equal(1, shown.SelectedDraws);
+    }
+
+    [Fact]
+    public void SelectedGizmosRespectTheGameObjectsNoGizmosFlag()
+    {
+        using Scene scene = CreateScene(out SceneGizmoProbe probe);
+        probe.GameObject.HideFlags |= HideFlags.NoGizmos;
+
+        DrawSelected(scene, probe.GameObject);
+        Assert.Equal(0, probe.Draws);
+        Assert.Equal(0, probe.SelectedDraws);
+    }
+
+    [Fact]
+    public void SelectedGizmosAreDimmedForDisabledComponents()
+    {
+        using Scene scene = CreateScene(out SceneGizmoProbe disabled);
+        SceneGizmoProbe enabled = disabled.GameObject.AddComponent<SceneGizmoProbe>();
+        disabled.Enabled = false;
+
+        DrawSelected(scene, disabled.GameObject);
+        Assert.Equal(0, disabled.Draws);
+        Assert.Equal(1, disabled.SelectedDraws);
+        Assert.InRange(disabled.SelectedOpacity, 0.1f, 0.9f);
+        Assert.Equal(1f, enabled.SelectedOpacity);
+        Assert.Equal(1f, scene.Gizmos.Batch.Opacity);
+    }
+
+    [Fact]
+    public void ThrowingSelectedGizmoIsLoggedAndDoesNotStopTheOthers()
+    {
+        using var scene = new Scene(SceneMode.Edit);
+        var go = new GameObject("Gizmo probe");
+        go.AddComponent<ThrowingGizmoProbe>();
+        SceneGizmoProbe probe = go.AddComponent<SceneGizmoProbe>();
+        scene.Add(go);
+        scene.Activate();
+
+        int logged = 0;
+        void Capture(LogEvent e)
+        {
+            if (e.Message.Contains(nameof(ThrowingGizmoProbe), StringComparison.Ordinal)) logged++;
+        }
+        Debug.OnLog += Capture;
+        try { DrawSelected(scene, go); }
+        finally { Debug.OnLog -= Capture; }
+
+        Assert.Equal(1, probe.SelectedDraws);
+        Assert.Equal(1, logged);
+    }
+
+    private static void DrawSelected(Scene scene, GameObject go)
+    {
+        Selection.Select(go);
+        var editor = new EditorApplication();
+        editor.BeginRender();
+        new SceneViewPanel().DrawSceneGizmos(editor, scene);
     }
 }
