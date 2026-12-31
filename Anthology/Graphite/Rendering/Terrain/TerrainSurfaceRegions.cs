@@ -153,13 +153,14 @@ public sealed partial class TerrainData
 
     private byte[]? ChannelValues(TerrainPageKey key, TerrainPageLayers channel)
     {
-        if (_virtual == null)
-            return ValuesOf(Held(key), channel);
-        if (channel == TerrainPageLayers.Holes)
-            return TryGetGeometry(key, needSplat: false, out _, out byte[]? holes, out _) ? holes : throw new InvalidOperationException($"The terrain holds no page {key}.");
-        if (!TryGetSurface(key, out _, out _, out byte[]? splat, out byte[]? details))
+        if (!TryGetLayers(key, channel != TerrainPageLayers.Holes, needPage: false, out PageLayers layers))
             throw new InvalidOperationException($"The terrain holds no page {key}.");
-        return channel == TerrainPageLayers.Splat ? splat : details;
+        return channel switch
+        {
+            TerrainPageLayers.Splat => layers.Splat,
+            TerrainPageLayers.Holes => layers.Holes,
+            _ => layers.Details,
+        };
     }
 
     private static byte[]? ValuesOf(TerrainPage page, TerrainPageLayers channel) => channel switch

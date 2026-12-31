@@ -62,19 +62,22 @@ public sealed class TerrainPage
     public static int DetailIndex(int prototype, int index) => prototype * Samples + index;
 
     /// <summary>A layer's weight at a sample, 0 to 1.</summary>
-    public float Weight(int layer, int index)
-    {
-        if (Splat == null)
-            return layer == 0 ? 1f : 0f;
-        int map = layer >> 2;
-        return map < SplatMaps ? Splat[SplatIndex(layer, index)] / 255f : 0f;
-    }
+    public float Weight(int layer, int index) => WeightOf(Splat, SplatMaps, layer, index);
 
     public bool IsHole(int index) => Holes != null && Holes[index] != 0;
 
     /// <summary>A detail prototype's density at a sample, 0 to 1.</summary>
-    public float Density(int prototype, int index) =>
-        Details != null && (uint)prototype < (uint)DetailCount ? Details[DetailIndex(prototype, index)] / 255f : 0f;
+    public float Density(int prototype, int index) => DensityOf(Details, DetailCount, prototype, index);
+
+    internal static float WeightOf(byte[]? splat, int splatMaps, int layer, int index)
+    {
+        if (splat == null)
+            return layer == 0 ? 1f : 0f;
+        return layer >= 0 && (layer >> 2) < splatMaps ? splat[SplatIndex(layer, index)] / 255f : 0f;
+    }
+
+    internal static float DensityOf(byte[]? details, int detailCount, int prototype, int index) =>
+        details != null && (uint)prototype < (uint)detailCount ? details[DetailIndex(prototype, index)] / 255f : 0f;
 
     /// <summary>The page with some of its layers replaced, sharing the rest.</summary>
     public TerrainPage With(ushort[]? heights = null, byte[]? normalAo = null, byte[]? splat = null, byte[]? holes = null, byte[]? details = null) =>

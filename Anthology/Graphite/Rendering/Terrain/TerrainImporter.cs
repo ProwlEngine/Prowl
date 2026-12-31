@@ -243,6 +243,6 @@ public static class TerrainImporter
             return;
         }
         int pagesX = header.PagesX(page.Key.Level - 1);
-        TerrainBake.CoarseBounds(page.Key, header, (x, z) => below.AsSpan((z * pagesX + x) * 8, 8).ToArray(), bounds);
+        TerrainBake.CoarseBounds(page.Key, header, (x, z) => below.AsSpan((z * pagesX + x) * 8, 8), bounds);
     }
 }

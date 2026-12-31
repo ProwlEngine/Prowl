@@ -170,17 +170,19 @@ internal static class TerrainBake
         }
     }
 
-    /// <summary>A coarser page's quarter bounds, each covering exactly one page of the level below, given that page's bounds or null where it has none.</summary>
-    public static void CoarseBounds(TerrainPageKey key, TerrainHeader header, Func<int, int, ushort[]?> below, Span<ushort> bounds)
+    public delegate ReadOnlySpan<ushort> BoundsLookup(int x, int z);
+
+    /// <summary>A coarser page's quarter bounds, each covering exactly one page of the level below, given that page's bounds or empty where it has none.</summary>
+    public static void CoarseBounds(TerrainPageKey key, TerrainHeader header, BoundsLookup below, Span<ushort> bounds)
     {
         for (int q = 0; q < 4; q++)
         {
             int qx = q & 1, qz = q >> 1;
             int childX = Math.Min(key.X * 2 + qx, header.PagesX(key.Level - 1) - 1);
             int childZ = Math.Min(key.Z * 2 + qz, header.PagesZ(key.Level - 1) - 1);
-            ushort[]? child = below(childX, childZ);
+            ReadOnlySpan<ushort> child = below(childX, childZ);
             ushort min = ushort.MaxValue, max = 0;
-            for (int c = 0; child != null && c < 4; c++)
+            for (int c = 0; child.Length >= 8 && c < 4; c++)
             {
                 min = Math.Min(min, child[c * 2]);
                 max = Math.Max(max, child[c * 2 + 1]);

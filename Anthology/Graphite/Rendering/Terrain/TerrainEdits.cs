@@ -121,9 +121,14 @@ public sealed partial class TerrainData
     /// </summary>
     public void ReadHeightRegion(int i0, int j0, int i1, int j1, Span<ushort> destination)
     {
-        using TerrainGrid grid = new(i0, j0, i1 - i0 + 1, j1 - j0 + 1);
+        int width = i1 - i0 + 1, depth = j1 - j0 + 1;
+        if (width <= 0 || depth <= 0)
+            return;
+        if (destination.Length < width * depth)
+            throw new ArgumentException($"{width * depth} samples need {width * depth} heights, {destination.Length} were given.", nameof(destination));
+        using TerrainGrid grid = new(i0, j0, width, depth);
         Fill(grid, 0);
-        grid.Samples.AsSpan(0, grid.Width * grid.Depth).CopyTo(destination);
+        grid.Samples.AsSpan(0, width * depth).CopyTo(destination);
     }
 
     /// <summary>
@@ -217,6 +222,14 @@ public sealed partial class TerrainData
         return new Box(
             box.I0 == 0 ? -TerrainPage.Apron : (box.I0 + round) >> level, box.I1 == Header.QuadsX ? pagesX * TerrainPage.Quads + TerrainPage.Apron : box.I1 >> level,
             box.J0 == 0 ? -TerrainPage.Apron : (box.J0 + round) >> level, box.J1 == Header.QuadsZ ? pagesZ * TerrainPage.Quads + TerrainPage.Apron : box.J1 >> level);
+    }
+
+    private Box Halo(in Box on, int level, int reach)
+    {
+        (int pagesX, int pagesZ) = PagesAt(level);
+        return new Box(
+            Math.Max(on.I0 - reach, -TerrainPage.Apron), Math.Min(on.I1 + reach, pagesX * TerrainPage.Quads + TerrainPage.Apron),
+            Math.Max(on.J0 - reach, -TerrainPage.Apron), Math.Min(on.J1 + reach, pagesZ * TerrainPage.Quads + TerrainPage.Apron));
     }
 
     // A level's pages holding any sample of a box, aprons included, each with the part of the box in it as the page's own samples
@@ -463,8 +476,9 @@ public sealed partial class TerrainData
                 int z = Math.Clamp(j, 0, lastZ), pz = Math.Min(z / Quads, pagesZ - 1);
                 if (pageHeights == null || heldZ != pz)
                 {
-                    if (!TryGetHeights(new TerrainPageKey(level, px, pz), out pageHeights))
+                    if (!TryGetLayers(new TerrainPageKey(level, px, pz), needSurface: false, needPage: false, out PageLayers pageLayers))
                         continue;
+                    pageHeights = pageLayers.Heights;
                     heldZ = pz;
                 }
                 ReadOnlySpan<ushort> heights = pageHeights.AsSpan(TerrainPage.Index(0, z - pz * Quads), Quads + 1);
@@ -487,11 +501,8 @@ public sealed partial class TerrainData
         Box on = OnLevel(changed, level);
         if (on.IsEmpty)
             return;
-        (int pagesX, int pagesZ) = PagesAt(level);
         int reach = bakeOcclusion ? TerrainBake.Reach : TerrainBake.FastReach;
-        Box baked = new(
-            Math.Max(on.I0 - reach, -TerrainPage.Apron), Math.Min(on.I1 + reach, pagesX * TerrainPage.Quads + TerrainPage.Apron),
-            Math.Max(on.J0 - reach, -TerrainPage.Apron), Math.Min(on.J1 + reach, pagesZ * TerrainPage.Quads + TerrainPage.Apron));
+        Box baked = Halo(on, level, reach);
         using TerrainGrid grid = new(baked.I0 - reach, baked.J0 - reach, baked.Width + 2 * reach, baked.Depth + 2 * reach);
         Fill(grid, level);
         if (finest is { } samples)
@@ -567,7 +578,7 @@ public sealed partial class TerrainData
                     if (level == 0)
                         TerrainBake.FinestBounds(page, bounds);
                     else
-                        TerrainBake.CoarseBounds(key, Header, (bx, bz) => TryGetEntry(new TerrainPageKey(key.Level - 1, bx, bz), out TerrainPageEntry below) ? below.Bounds : null, bounds);
+                        TerrainBake.CoarseBounds(key, Header, (bx, bz) => TryGetEntry(new TerrainPageKey(key.Level - 1, bx, bz), out TerrainPageEntry below) ? below.Bounds : [], bounds);
                     if (bounds.SequenceEqual(current.Bounds))
                         continue;
                     // Bounds can change with finer samples than any the page holds

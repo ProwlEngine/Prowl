@@ -130,7 +130,7 @@ public sealed partial class TerrainData
             {
                 if (key.Level != level)
                     continue;
-                TerrainBake.CoarseBounds(key, Header, (bx, bz) => TryGetEntry(new TerrainPageKey(key.Level - 1, bx, bz), out TerrainPageEntry below) ? below.Bounds : null, bounds);
+                TerrainBake.CoarseBounds(key, Header, (bx, bz) => TryGetEntry(new TerrainPageKey(key.Level - 1, bx, bz), out TerrainPageEntry below) ? below.Bounds : [], bounds);
                 bounds.CopyTo(_entries[key].Bounds);
             }
     }
@@ -138,8 +138,13 @@ public sealed partial class TerrainData
     /// <summary>The finest level's heights, holes, layer weights and detail densities, one value per sample, and the trees.</summary>
     public TerrainExport Export()
     {
-        if (_virtual != null)
-            return ExportVirtual();
+        SourceState? virtualState;
+        TerrainTree[] trees;
+        lock (_editLock)
+        {
+            virtualState = _virtual;
+            trees = Trees.ToArray();
+        }
         int width = Header.QuadsX + 1, depth = Header.QuadsZ + 1, samples = width * depth;
         ushort[] heights = new ushort[samples];
         bool[]? holes = null;
@@ -147,11 +152,26 @@ public sealed partial class TerrainData
         byte[][] weights = Enumerable.Range(0, layers).Select(_ => new byte[samples]).ToArray();
         byte[][] details = Enumerable.Range(0, Header.Details).Select(_ => new byte[samples]).ToArray();
         (int pagesX, int pagesZ) = PagesAt(0);
+        ushort[]? scratchHeights = virtualState != null ? new ushort[TerrainPage.Samples] : null;
         for (int pz = 0; pz < pagesZ; pz++)
             for (int px = 0; px < pagesX; px++)
             {
-                if (ReadPage(new TerrainPageKey(0, px, pz)) is not { } page)
-                    continue;
+                TerrainPageKey key = new(0, px, pz);
+                ushort[] pageHeights;
+                byte[]? pageHoles, pageSplat, pageDetails;
+                if (virtualState != null && scratchHeights != null)
+                {
+                    pageHeights = scratchHeights;
+                    virtualState.Source.FillHeights(0, px * TerrainPage.Quads - TerrainPage.Apron, pz * TerrainPage.Quads - TerrainPage.Apron, TerrainPage.Size, TerrainPage.Size, pageHeights);
+                    pageHoles = SynthesizeHoles(virtualState.Source, key);
+                    SynthesizeSurface(virtualState.Source, key, out pageSplat, out pageDetails);
+                }
+                else
+                {
+                    if (ReadPage(key) is not { } page)
+                        continue;
+                    (pageHeights, pageHoles, pageSplat, pageDetails) = (page.Heights, page.Holes, page.Splat, page.Details);
+                }
                 for (int z = 0; z <= TerrainPage.Quads; z++)
                     for (int x = 0; x <= TerrainPage.Quads; x++)
                     {
@@ -159,13 +179,13 @@ public sealed partial class TerrainData
                         if (i >= width || j >= depth)
                             continue;
                         int at = j * width + i, index = TerrainPage.Index(x, z);
-                        heights[at] = page.Heights[index];
-                        if (page.IsHole(index))
+                        heights[at] = pageHeights[index];
+                        if (pageHoles != null && pageHoles[index] != 0)
                             (holes ??= new bool[samples])[at] = true;
                         for (int l = 0; l < layers; l++)
-                            weights[l][at] = (byte)Math.Round(page.Weight(l, index) * 255);
+                            weights[l][at] = pageSplat != null ? pageSplat[TerrainPage.SplatIndex(l, index)] : (l == 0 ? (byte)255 : (byte)0);
                         for (int d = 0; d < details.Length; d++)
-                            details[d][at] = page.Details?[d * TerrainPage.Samples + index] ?? 0;
+                            details[d][at] = pageDetails != null ? pageDetails[TerrainPage.DetailIndex(d, index)] : (byte)0;
                     }
             }
         return new TerrainExport
@@ -180,7 +200,7 @@ public sealed partial class TerrainData
                 Seed = Header.Seed,
                 Layers = weights.Select(w => new TerrainWeightMap(width, depth, w)).ToArray(),
                 Details = details.Select(d => new TerrainWeightMap(width, depth, d)).ToArray(),
-                Trees = Trees.ToArray(),
+                Trees = trees,
             },
         };
     }

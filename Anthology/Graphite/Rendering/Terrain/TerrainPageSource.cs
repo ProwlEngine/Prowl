@@ -49,7 +49,6 @@ public interface ITerrainPageSource
 /// <summary>Per-page state and cached layers for a virtual <see cref="TerrainData"/>.</summary>
 internal sealed class VirtualPageSlot
 {
-    public readonly ushort[] Bounds = new ushort[8];
     public long Version;
     public bool FastOcclusion;
     public bool Unbaked;
@@ -73,7 +72,9 @@ public sealed partial class TerrainData
 {
     public const int DefaultCacheCapacity = 256;
 
-    private sealed record SourceState(ITerrainPageSource Source, long Version);
+    internal readonly record struct PageLayers(ushort[] Heights, byte[]? Holes, byte[]? Splat, byte[]? Details, byte[]? NormalAo);
+
+    private sealed record SourceState(ITerrainPageSource Source);
 
     private volatile SourceState? _virtual;
     private readonly object _virtualLock = new();
@@ -81,18 +82,18 @@ public sealed partial class TerrainData
     private int _cacheCapacity;
     private int _interestCapacity;
     private long _cacheClock = 1;
+    private bool _virtualDisposed;
 
     private TerrainData(ITerrainPageSource source, int cacheCapacity)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentOutOfRangeException.ThrowIfLessThan(cacheCapacity, 1);
         TerrainHeader header = source.Header ?? throw new ArgumentException("A terrain page source must provide a header.", nameof(source));
-        if (header.QuadsX < 1 || header.QuadsZ < 1 || header.Levels < 1 || header.Spacing <= 0 || header.Range < 0)
-            throw new ArgumentException("The terrain header dimensions and spacing must be positive.", nameof(source));
+        ValidateHeader(header);
 
         Header = header;
         _cacheCapacity = cacheCapacity;
-        _virtual = new SourceState(source, 1);
+        _virtual = new SourceState(source);
 
         int totalPages = 0;
         for (int level = 0; level < header.Levels; level++)
@@ -106,11 +107,24 @@ public sealed partial class TerrainData
                 {
                     VirtualPageSlot slot = new();
                     TerrainPageKey key = new(level, px, pz);
-                    _entries[key] = new TerrainPageEntry { Bounds = slot.Bounds, Offsets = [], Lengths = [], Virtual = slot };
+                    _entries[key] = new TerrainPageEntry { Bounds = new ushort[8], Offsets = [], Lengths = [], Virtual = slot };
                 }
         }
-        RefreshVirtualBounds(source, new Box(0, header.QuadsX, 0, header.QuadsZ));
+        Box all = new(0, header.QuadsX, 0, header.QuadsZ);
+        ushort[] initialBounds = ReadFinestBounds(source, all, out int px0, out int px1, out int pz0, out int pz1);
+        CommitVirtualBounds(initialBounds, px0, px1, pz0, pz1);
         _trees = [.. source.GetTrees()];
+    }
+
+    private static void ValidateHeader(TerrainHeader header)
+    {
+        if (header.QuadsX < 1 || header.QuadsZ < 1 || !double.IsFinite(header.Spacing) || header.Spacing <= 0 ||
+            !double.IsFinite(header.Bottom) || !double.IsFinite(header.Range) || header.Range < 0)
+            throw new ArgumentException("The terrain header dimensions, spacing and height range must be finite and valid.", nameof(header));
+        if (header.Levels != TerrainHeader.LevelsFor(header.QuadsX, header.QuadsZ) || header.SplatLevels < 1 || header.SplatLevels > header.Levels)
+            throw new ArgumentException("The terrain header level counts are out of range.", nameof(header));
+        if (header.SplatMaps < 0 || header.SplatMaps > TerrainLayers.MaxLayers / 4 || header.Details < 0 || header.Details > 64)
+            throw new ArgumentException("The terrain header splat map or detail count is out of range.", nameof(header));
     }
 
     /// <summary>Whether the terrain synthesizes pages on demand from an <see cref="ITerrainPageSource"/>.</summary>
@@ -129,43 +143,47 @@ public sealed partial class TerrainData
     /// Replaces the active <see cref="ITerrainPageSource"/> without invalidating pages yet, reloading trees when
     /// <paramref name="treesChanged"/> is set. Pair with <see cref="InvalidateRegion"/> over each dirty sample box.
     /// </summary>
-    public void SetSource(ITerrainPageSource source, bool treesChanged)
-    {
-        ValidateNewSource(source);
-        lock (_editLock)
-        {
-            lock (_virtualLock)
-            {
-                SourceState current = _virtual ?? throw new InvalidOperationException("Only a virtual terrain has a page source.");
-                _virtual = new SourceState(source, current.Version + 1);
-            }
-            if (treesChanged)
-                ReloadSourceTrees(source);
-        }
-        if (treesChanged)
-            TreesChanged?.Invoke();
-    }
+    public void SetSource(ITerrainPageSource source, bool treesChanged) =>
+        SetSource(source, 0, 0, -1, -1, TerrainPageLayers.None, bakeOcclusion: false, treesChanged);
 
     /// <summary>
     /// Replaces the active <see cref="ITerrainPageSource"/> and invalidates a box of finest samples from (i0, j0) to
-    /// (i1, j1), both ends included. Without <paramref name="bakeOcclusion"/>, refreshed pages estimate occlusion via
-    /// <see cref="TerrainBake.BoxFast"/> until <see cref="BakeRegion"/> upgrades them.
+    /// (i1, j1), both ends included. Without <paramref name="bakeOcclusion"/>, refreshed pages estimate occlusion until
+    /// <see cref="BakeRegion"/> upgrades them.
     /// </summary>
     public TerrainEdited SetSource(ITerrainPageSource source, int i0, int j0, int i1, int j1, TerrainPageLayers layers, bool bakeOcclusion, bool treesChanged)
     {
-        ValidateNewSource(source);
+        ArgumentNullException.ThrowIfNull(source);
+        if (_virtual == null)
+            throw new InvalidOperationException("Only a virtual terrain has a page source.");
+        if (source.Header != Header)
+            throw new ArgumentException("The new page source must match the terrain's header.", nameof(source));
+
         Box box = InWorld(i0, j0, i1, j1);
+        bool ground = !box.IsEmpty && (layers & TerrainPageLayers.Ground) != 0;
+        ushort[]? nextBounds = null;
+        int px0 = 0, px1 = -1, pz0 = 0, pz1 = -1;
+        if (ground)
+            nextBounds = ReadFinestBounds(source, box, out px0, out px1, out pz0, out pz1);
+        IReadOnlyList<TerrainTree>? nextTrees = treesChanged ? source.GetTrees() : null;
+
         List<TerrainPageArea> areas = [];
         lock (_editLock)
         {
             lock (_virtualLock)
             {
-                SourceState current = _virtual ?? throw new InvalidOperationException("Only a virtual terrain has a page source.");
-                _virtual = new SourceState(source, current.Version + 1);
-                InvalidateVirtualLocked(source, box, layers, bakeOcclusion, areas);
+                _virtual = new SourceState(source);
+                if (!box.IsEmpty && layers != TerrainPageLayers.None)
+                    InvalidateVirtualLocked(box, layers, bakeOcclusion, nextBounds, px0, px1, pz0, pz1, areas);
             }
-            if (treesChanged)
-                ReloadSourceTrees(source);
+            if (nextTrees != null)
+            {
+                lock (_trees)
+                {
+                    _trees.Clear();
+                    _trees.AddRange(nextTrees);
+                }
+            }
         }
         TerrainEdited result = areas.Count == 0 ? new TerrainEdited(Position.XZ, Position.XZ, []) : Raise(Around(box, areas));
         if (treesChanged)
@@ -180,88 +198,63 @@ public sealed partial class TerrainData
     /// </summary>
     public TerrainEdited InvalidateRegion(int i0, int j0, int i1, int j1, TerrainPageLayers layers, bool bakeOcclusion)
     {
-        if (_virtual == null)
-            throw new InvalidOperationException("Only a virtual terrain supports region invalidation.");
         Box box = InWorld(i0, j0, i1, j1);
-        if (box.IsEmpty || layers == TerrainPageLayers.None)
-            return new TerrainEdited(Position.XZ, Position.XZ, []);
-
         List<TerrainPageArea> areas = [];
         lock (_editLock)
-            lock (_virtualLock)
+        {
+            SourceState current = _virtual ?? throw new InvalidOperationException("Only a virtual terrain supports region invalidation.");
+            if (!box.IsEmpty && layers != TerrainPageLayers.None)
             {
-                SourceState current = _virtual ?? throw new InvalidOperationException("Only a virtual terrain supports region invalidation.");
-                InvalidateVirtualLocked(current.Source, box, layers, bakeOcclusion, areas);
+                ushort[]? nextBounds = null;
+                int px0 = 0, px1 = -1, pz0 = 0, pz1 = -1;
+                if ((layers & TerrainPageLayers.Ground) != 0)
+                    nextBounds = ReadFinestBounds(current.Source, box, out px0, out px1, out pz0, out pz1);
+                lock (_virtualLock)
+                    InvalidateVirtualLocked(box, layers, bakeOcclusion, nextBounds, px0, px1, pz0, pz1, areas);
             }
+        }
         return areas.Count == 0 ? new TerrainEdited(Position.XZ, Position.XZ, []) : Raise(Around(box, areas));
     }
 
-    private void ValidateNewSource(ITerrainPageSource source)
+    private void InvalidateVirtualLocked(in Box box, TerrainPageLayers layers, bool bakeOcclusion, ushort[]? nextBounds, int px0, int px1, int pz0, int pz1, List<TerrainPageArea> areas)
     {
-        ArgumentNullException.ThrowIfNull(source);
-        if (_virtual == null)
-            throw new InvalidOperationException("Only a virtual terrain has a page source.");
-        if (source.Header != Header)
-            throw new ArgumentException("The new page source must match the terrain's header.", nameof(source));
-    }
-
-    private void ReloadSourceTrees(ITerrainPageSource source)
-    {
-        IReadOnlyList<TerrainTree> next = source.GetTrees();
-        lock (_trees)
-        {
-            _trees.Clear();
-            _trees.AddRange(next);
-        }
-    }
-
-    private void InvalidateVirtualLocked(ITerrainPageSource source, in Box box, TerrainPageLayers layers, bool bakeOcclusion, List<TerrainPageArea> areas)
-    {
-        if (box.IsEmpty || layers == TerrainPageLayers.None)
-            return;
-
         Dictionary<TerrainPageKey, TerrainPageArea> merged = [];
-        bool ground = (layers & TerrainPageLayers.Ground) != 0;
-        if (ground)
+        if ((layers & TerrainPageLayers.Ground) != 0)
         {
             for (int level = 0; level < Levels; level++)
             {
                 Box on = OnLevel(box, level);
                 if (on.IsEmpty)
                     continue;
-                (int pagesX, int pagesZ) = PagesAt(level);
-                Box fullHalo = new(
-                    Math.Max(on.I0 - TerrainBake.Reach, -TerrainPage.Apron), Math.Min(on.I1 + TerrainBake.Reach, pagesX * TerrainPage.Quads + TerrainPage.Apron),
-                    Math.Max(on.J0 - TerrainBake.Reach, -TerrainPage.Apron), Math.Min(on.J1 + TerrainBake.Reach, pagesZ * TerrainPage.Quads + TerrainPage.Apron));
+                Box fullHalo = Halo(on, level, TerrainBake.Reach);
+                Box activeHalo = bakeOcclusion ? fullHalo : Halo(on, level, TerrainBake.FastReach);
                 foreach ((TerrainPageKey key, Box _) in PagesUnder(fullHalo, level))
                 {
                     if (_entries[key].Virtual is not { } slot)
                         continue;
-                    Interlocked.Increment(ref slot.Version);
-                    EvictSlotLocked(key, slot);
+                    int ox = key.X * TerrainPage.Quads, oz = key.Z * TerrainPage.Quads;
+                    Box active = new(
+                        Math.Max(activeHalo.I0 - ox, -TerrainPage.Apron), Math.Min(activeHalo.I1 - ox, TerrainPage.Quads + TerrainPage.Apron),
+                        Math.Max(activeHalo.J0 - oz, -TerrainPage.Apron), Math.Min(activeHalo.J1 - oz, TerrainPage.Quads + TerrainPage.Apron));
                     if (bakeOcclusion)
                     {
                         Volatile.Write(ref slot.FastOcclusion, false);
                         Volatile.Write(ref slot.Unbaked, false);
                     }
                     else
+                    {
                         Volatile.Write(ref slot.Unbaked, true);
-                }
-
-                int reach = bakeOcclusion ? TerrainBake.Reach : TerrainBake.FastReach;
-                Box activeHalo = bakeOcclusion
-                    ? fullHalo
-                    : new Box(
-                        Math.Max(on.I0 - reach, -TerrainPage.Apron), Math.Min(on.I1 + reach, pagesX * TerrainPage.Quads + TerrainPage.Apron),
-                        Math.Max(on.J0 - reach, -TerrainPage.Apron), Math.Min(on.J1 + reach, pagesZ * TerrainPage.Quads + TerrainPage.Apron));
-                foreach ((TerrainPageKey key, Box part) in PagesUnder(activeHalo, level))
-                {
-                    if (!bakeOcclusion && _entries[key].Virtual is { } activeSlot)
-                        Volatile.Write(ref activeSlot.FastOcclusion, true);
-                    MergeArea(merged, new TerrainPageArea(key, part.I0, part.J0, part.I1, part.J1, TerrainPageLayers.Ground));
+                        if (!active.IsEmpty)
+                            Volatile.Write(ref slot.FastOcclusion, true);
+                    }
+                    EvictSlotLocked(key, slot);
+                    Interlocked.Increment(ref slot.Version);
+                    if (!active.IsEmpty)
+                        MergeArea(merged, new TerrainPageArea(key, active.I0, active.J0, active.I1, active.J1, TerrainPageLayers.Ground));
                 }
             }
-            RefreshVirtualBounds(source, box);
+            if (nextBounds != null)
+                CommitVirtualBounds(nextBounds, px0, px1, pz0, pz1);
         }
 
         TerrainPageLayers surfaceLayers = layers & (TerrainPageLayers.Splat | TerrainPageLayers.Holes | TerrainPageLayers.Details);
@@ -271,6 +264,7 @@ public sealed partial class TerrainData
             surfaceLayers &= ~TerrainPageLayers.Details;
         if (surfaceLayers != TerrainPageLayers.None)
         {
+            bool holesChanged = (surfaceLayers & TerrainPageLayers.Holes) != 0;
             int maxLevels = (surfaceLayers & (TerrainPageLayers.Splat | TerrainPageLayers.Holes)) != 0 ? Math.Min(Header.SplatLevels, Levels) : 1;
             for (int level = 0; level < maxLevels; level++)
             {
@@ -284,8 +278,16 @@ public sealed partial class TerrainData
                 {
                     if (_entries[key].Virtual is not { } slot)
                         continue;
+                    if (holesChanged)
+                        EvictSlotLocked(key, slot);
+                    else if (slot.Cached is { } cached && (cached.SurfaceReady || cached.Page != null))
+                        Volatile.Write(ref slot.Cached, new VirtualPageEntry
+                        {
+                            Heights = cached.Heights,
+                            Holes = cached.Holes,
+                            Stamp = Volatile.Read(ref cached.Stamp),
+                        });
                     Interlocked.Increment(ref slot.Version);
-                    EvictSlotLocked(key, slot);
                     MergeArea(merged, new TerrainPageArea(key, part.I0, part.J0, part.I1, part.J1, atLevel));
                 }
             }
@@ -305,17 +307,12 @@ public sealed partial class TerrainData
                     Box on = OnLevel(box, level);
                     if (on.IsEmpty)
                         continue;
-                    (int pagesX, int pagesZ) = PagesAt(level);
-                    Box baked = new(
-                        Math.Max(on.I0 - TerrainBake.Reach, -TerrainPage.Apron), Math.Min(on.I1 + TerrainBake.Reach, pagesX * TerrainPage.Quads + TerrainPage.Apron),
-                        Math.Max(on.J0 - TerrainBake.Reach, -TerrainPage.Apron), Math.Min(on.J1 + TerrainBake.Reach, pagesZ * TerrainPage.Quads + TerrainPage.Apron));
-                    foreach ((TerrainPageKey key, Box part) in PagesUnder(baked, level))
+                    foreach ((TerrainPageKey key, Box _) in PagesUnder(Halo(on, level, TerrainBake.Reach), level))
                     {
                         if (_entries[key].Virtual is not { } slot || !slot.Unbaked && !slot.FastOcclusion)
                             continue;
                         Volatile.Write(ref slot.FastOcclusion, false);
                         Volatile.Write(ref slot.Unbaked, false);
-                        Interlocked.Increment(ref slot.Version);
                         if (slot.Cached is { Page: not null, FullOcclusion: false } cached)
                             Volatile.Write(ref slot.Cached, new VirtualPageEntry
                             {
@@ -326,7 +323,8 @@ public sealed partial class TerrainData
                                 SurfaceReady = cached.SurfaceReady,
                                 Stamp = Volatile.Read(ref cached.Stamp),
                             });
-                        areas.Add(new TerrainPageArea(key, part.I0, part.J0, part.I1, part.J1, TerrainPageLayers.Ground));
+                        Interlocked.Increment(ref slot.Version);
+                        areas.Add(TerrainPageArea.Whole(key, TerrainPageLayers.Ground));
                     }
                 }
             }
@@ -366,10 +364,9 @@ public sealed partial class TerrainData
     {
         lock (_virtualLock)
         {
-            foreach (TerrainPageKey key in _cachedVirtual)
-                if (_entries.TryGetValue(key, out TerrainPageEntry entry) && entry.Virtual is { } slot)
-                    Volatile.Write(ref slot.Cached, null);
-            _cachedVirtual.Clear();
+            _virtualDisposed = true;
+            for (int i = _cachedVirtual.Count - 1; i >= 0; i--)
+                EvictAtLocked(i);
         }
     }
 
@@ -377,36 +374,48 @@ public sealed partial class TerrainData
     {
         lock (_virtualLock)
         {
+            if (_virtualDisposed)
+                return Task.CompletedTask;
             _interestCapacity = wanted.Count;
+            long now = Interlocked.Increment(ref _cacheClock);
             for (int i = _cachedVirtual.Count - 1; i >= 0; i--)
             {
                 TerrainPageKey key = _cachedVirtual[i];
-                if (key.Level != 0 || wanted.Contains(key))
+                if (wanted.Contains(key))
+                {
+                    if (_entries[key].Virtual?.Cached is { } kept)
+                        Volatile.Write(ref kept.Stamp, now);
                     continue;
-                if (_entries.TryGetValue(key, out TerrainPageEntry entry) && entry.Virtual is { } slot)
-                    Volatile.Write(ref slot.Cached, null);
-                _cachedVirtual[i] = _cachedVirtual[^1];
-                _cachedVirtual.RemoveAt(_cachedVirtual.Count - 1);
+                }
+                if (key.Level == 0)
+                    EvictAtLocked(i);
             }
             TrimCacheLocked();
         }
         return Task.WhenAll(wanted.Where(key => !IsVirtualLoaded(key)).Select(key => Task.Run(() =>
         {
-            GetVirtualEntry(key, needSurface: false, needPage: false, cache: true, forceFullOcclusion: false);
+            GetVirtualEntry(key, needSurface: false, needPage: false, cache: true);
         })));
+    }
+
+    private void EvictAtLocked(int index)
+    {
+        TerrainPageKey key = _cachedVirtual[index];
+        if (_entries.TryGetValue(key, out TerrainPageEntry entry) && entry.Virtual is { } slot)
+            Volatile.Write(ref slot.Cached, null);
+        _cachedVirtual[index] = _cachedVirtual[^1];
+        _cachedVirtual.RemoveAt(_cachedVirtual.Count - 1);
     }
 
     private void EvictSlotLocked(TerrainPageKey key, VirtualPageSlot slot)
     {
         if (slot.Cached == null)
             return;
-        Volatile.Write(ref slot.Cached, null);
         int index = _cachedVirtual.IndexOf(key);
         if (index >= 0)
-        {
-            _cachedVirtual[index] = _cachedVirtual[^1];
-            _cachedVirtual.RemoveAt(_cachedVirtual.Count - 1);
-        }
+            EvictAtLocked(index);
+        else
+            Volatile.Write(ref slot.Cached, null);
     }
 
     private void StoreCachedLocked(TerrainPageKey key, VirtualPageSlot slot, VirtualPageEntry entry)
@@ -438,115 +447,68 @@ public sealed partial class TerrainData
                     oldestIndex = i;
                 }
             }
-            TerrainPageKey victim = _cachedVirtual[oldestIndex];
-            if (_entries.TryGetValue(victim, out TerrainPageEntry entry) && entry.Virtual is { } slot)
-                Volatile.Write(ref slot.Cached, null);
-            _cachedVirtual[oldestIndex] = _cachedVirtual[^1];
-            _cachedVirtual.RemoveAt(_cachedVirtual.Count - 1);
+            EvictAtLocked(oldestIndex);
         }
     }
 
-    private TerrainPage? GetVirtualPage(TerrainPageKey key, bool cache, bool forceFullOcclusion) =>
-        GetVirtualEntry(key, needSurface: true, needPage: true, cache, forceFullOcclusion)?.Page;
+    private TerrainPage? GetVirtualPage(TerrainPageKey key, bool cache) =>
+        GetVirtualEntry(key, needSurface: true, needPage: true, cache)?.Page;
 
-    internal bool TryGetHeights(TerrainPageKey key, out ushort[] heights)
+    internal bool TryGetLayers(TerrainPageKey key, bool needSurface, bool needPage, out PageLayers layers)
     {
         if (_virtual != null)
         {
-            if (GetVirtualEntry(key, needSurface: false, needPage: false, cache: true, forceFullOcclusion: false) is { } virtualEntry)
+            if (GetVirtualEntry(key, needSurface, needPage, cache: true) is { } entry)
             {
-                heights = virtualEntry.Heights;
+                layers = new PageLayers(entry.Heights, entry.Holes, entry.Splat, entry.Details, entry.Page?.NormalAo);
                 return true;
             }
-            heights = [];
+            layers = default;
             return false;
         }
         if (GetPage(key) is { } page)
         {
-            heights = page.Heights;
+            layers = new PageLayers(page.Heights, page.Holes, page.Splat, page.Details, page.NormalAo);
             return true;
         }
-        heights = [];
+        layers = default;
         return false;
     }
 
-    internal bool TryGetGeometry(TerrainPageKey key, bool needSplat, out ushort[] heights, out byte[]? holes, out byte[]? splat)
-    {
-        if (_virtual != null)
-        {
-            bool surface = needSplat && Header.SplatMaps > 0 && key.Level < Header.SplatLevels;
-            if (GetVirtualEntry(key, surface, needPage: false, cache: true, forceFullOcclusion: false) is { } virtualEntry)
-            {
-                heights = virtualEntry.Heights;
-                holes = virtualEntry.Holes;
-                splat = virtualEntry.Splat;
-                return true;
-            }
-            heights = [];
-            holes = null;
-            splat = null;
-            return false;
-        }
-        if (GetPage(key) is { } page)
-        {
-            heights = page.Heights;
-            holes = page.Holes;
-            splat = page.Splat;
-            return true;
-        }
-        heights = [];
-        holes = null;
-        splat = null;
-        return false;
-    }
+    private static bool Satisfies(VirtualPageEntry? entry, bool needSurface, bool needPage, bool fast) =>
+        entry != null && (!needSurface && !needPage || entry.SurfaceReady) && (!needPage || entry.Page != null && (entry.FullOcclusion || fast));
 
-    internal bool TryGetSurface(TerrainPageKey key, out ushort[] heights, out byte[]? holes, out byte[]? splat, out byte[]? details)
+    private VirtualPageEntry? GetVirtualEntry(TerrainPageKey key, bool needSurface, bool needPage, bool cache)
     {
-        if (_virtual != null)
-        {
-            if (GetVirtualEntry(key, needSurface: true, needPage: false, cache: true, forceFullOcclusion: false) is { } virtualEntry)
-            {
-                heights = virtualEntry.Heights;
-                holes = virtualEntry.Holes;
-                splat = virtualEntry.Splat;
-                details = virtualEntry.Details;
-                return true;
-            }
-            heights = [];
-            holes = null;
-            splat = null;
-            details = null;
-            return false;
-        }
-        if (GetPage(key) is { } page)
-        {
-            heights = page.Heights;
-            holes = page.Holes;
-            splat = page.Splat;
-            details = page.Details;
-            return true;
-        }
-        heights = [];
-        holes = null;
-        splat = null;
-        details = null;
-        return false;
-    }
-
-    private VirtualPageEntry? GetVirtualEntry(TerrainPageKey key, bool needSurface, bool needPage, bool cache, bool forceFullOcclusion)
-    {
-        if (!_entries.TryGetValue(key, out TerrainPageEntry pageEntry) || pageEntry.Virtual is not { } slot || _virtual is not { } state)
+        if (!_entries.TryGetValue(key, out TerrainPageEntry pageEntry) || pageEntry.Virtual is not { } slot)
             return null;
 
-        bool fast = !forceFullOcclusion && Volatile.Read(ref slot.FastOcclusion);
-        VirtualPageEntry? existing = Volatile.Read(ref slot.Cached);
-        if (existing != null && (!needSurface && !needPage || existing.SurfaceReady) && (!needPage || existing.Page != null && (existing.FullOcclusion || fast)))
+        VirtualPageEntry? hit = Volatile.Read(ref slot.Cached);
+        if (Satisfies(hit, needSurface, needPage, Volatile.Read(ref slot.FastOcclusion)) && hit != null)
         {
-            Touch(existing);
-            return existing;
+            Touch(hit);
+            return hit;
         }
 
-        long version = Volatile.Read(ref slot.Version);
+        SourceState? state;
+        long version;
+        bool fast;
+        VirtualPageEntry? existing;
+        lock (_virtualLock)
+        {
+            state = _virtual;
+            if (state == null)
+                return null;
+            version = slot.Version;
+            fast = slot.FastOcclusion;
+            existing = slot.Cached;
+            if (Satisfies(existing, needSurface, needPage, fast) && existing != null)
+            {
+                Touch(existing);
+                return existing;
+            }
+        }
+
         ushort[] heights;
         byte[]? holes;
         byte[]? normalAo = null;
@@ -555,11 +517,12 @@ public sealed partial class TerrainData
             heights = existing.Heights;
             holes = existing.Holes;
             if (needPage)
-                normalAo = SynthesizeNormalAo(state.Source, key, fast);
+                normalAo = SynthesizeNormalAo(state.Source, key, fast, null);
         }
         else if (needPage)
         {
-            (heights, normalAo) = SynthesizeHeightsAndNormalAo(state.Source, key, fast);
+            heights = new ushort[TerrainPage.Samples];
+            normalAo = SynthesizeNormalAo(state.Source, key, fast, heights);
             holes = SynthesizeHoles(state.Source, key);
         }
         else
@@ -584,6 +547,7 @@ public sealed partial class TerrainData
         }
 
         TerrainPage? page = needPage && normalAo != null ? new TerrainPage(key, heights, normalAo, splat, holes, details) : existing?.Page;
+        bool fullOcclusion = page != null && (needPage ? !fast : existing is { FullOcclusion: true });
         VirtualPageEntry built = new()
         {
             Heights = heights,
@@ -592,53 +556,61 @@ public sealed partial class TerrainData
             Details = details,
             SurfaceReady = surfaceReady,
             Page = page,
-            FullOcclusion = page != null && (needPage ? !fast : existing is { FullOcclusion: true }),
+            FullOcclusion = fullOcclusion,
         };
 
         Span<ushort> finestBounds = stackalloc ushort[8];
-        if (key.Level == 0)
+        if (key.Level == 0 && existing == null)
             TerrainBake.FinestBounds(heights, finestBounds);
 
         lock (_virtualLock)
         {
-            if (slot.Version == version && ReferenceEquals(_virtual, state))
+            if (!_virtualDisposed && slot.Version == version && ReferenceEquals(_virtual, state))
             {
-                if (key.Level == 0)
+                if (key.Level == 0 && existing == null)
                     TightenFinestBoundsLocked(key, finestBounds);
-                if (cache || slot.Cached != null)
-                    StoreCachedLocked(key, slot, built);
+                if (cache)
+                    StoreCachedLocked(key, slot, MergeEntries(slot.Cached, built));
             }
         }
         return built;
     }
 
-    private (ushort[] Heights, byte[] NormalAo) SynthesizeHeightsAndNormalAo(ITerrainPageSource source, TerrainPageKey key, bool fast)
+    // Combines two entries synthesized for the same slot version so concurrent workers never downgrade cached layers
+    private static VirtualPageEntry MergeEntries(VirtualPageEntry? current, VirtualPageEntry incoming)
     {
-        int reach = fast ? TerrainBake.FastReach : TerrainBake.Reach;
-        int x0 = key.X * TerrainPage.Quads - TerrainPage.Apron, z0 = key.Z * TerrainPage.Quads - TerrainPage.Apron;
-        int gridWidth = TerrainPage.Size + 2 * reach;
-        using TerrainGrid grid = new(x0 - reach, z0 - reach, gridWidth, gridWidth);
-        source.FillHeights(key.Level, grid.X, grid.Z, grid.Width, grid.Depth, grid.Samples.AsSpan(0, grid.Width * grid.Depth));
-
-        ushort[] heights = new ushort[TerrainPage.Samples];
-        for (int z = 0; z < TerrainPage.Size; z++)
-            grid.Row(z0 + z).Slice(reach, TerrainPage.Size).CopyTo(heights.AsSpan(z * TerrainPage.Size, TerrainPage.Size));
-
-        byte[] normalAo = new byte[TerrainPage.Samples * 4];
-        if (fast)
-            TerrainBake.BoxFast(grid, x0, z0, TerrainPage.Size, TerrainPage.Size, SpacingAt(key.Level), Header.Range / 65535.0, normalAo);
+        if (current == null)
+            return incoming;
+        bool surfaceReady = current.SurfaceReady || incoming.SurfaceReady;
+        TerrainPage? page;
+        bool fullOcclusion;
+        if (incoming.Page != null && (incoming.FullOcclusion || current.Page == null))
+            (page, fullOcclusion) = (incoming.Page, incoming.FullOcclusion);
         else
-            TerrainBake.Box(grid, x0, z0, TerrainPage.Size, TerrainPage.Size, SpacingAt(key.Level), Header.Range / 65535.0, normalAo);
-        return (heights, normalAo);
+            (page, fullOcclusion) = (current.Page, current.FullOcclusion);
+        return new VirtualPageEntry
+        {
+            Heights = current.Heights,
+            Holes = current.Holes,
+            Splat = current.SurfaceReady ? current.Splat : incoming.Splat,
+            Details = current.SurfaceReady ? current.Details : incoming.Details,
+            SurfaceReady = surfaceReady,
+            Page = page,
+            FullOcclusion = fullOcclusion,
+        };
     }
 
-    private byte[] SynthesizeNormalAo(ITerrainPageSource source, TerrainPageKey key, bool fast)
+    private byte[] SynthesizeNormalAo(ITerrainPageSource source, TerrainPageKey key, bool fast, ushort[]? copyHeightsInto)
     {
         int reach = fast ? TerrainBake.FastReach : TerrainBake.Reach;
         int x0 = key.X * TerrainPage.Quads - TerrainPage.Apron, z0 = key.Z * TerrainPage.Quads - TerrainPage.Apron;
         int gridWidth = TerrainPage.Size + 2 * reach;
         using TerrainGrid grid = new(x0 - reach, z0 - reach, gridWidth, gridWidth);
         source.FillHeights(key.Level, grid.X, grid.Z, grid.Width, grid.Depth, grid.Samples.AsSpan(0, grid.Width * grid.Depth));
+
+        if (copyHeightsInto != null)
+            for (int z = 0; z < TerrainPage.Size; z++)
+                grid.Row(z0 + z).Slice(reach, TerrainPage.Size).CopyTo(copyHeightsInto.AsSpan(z * TerrainPage.Size, TerrainPage.Size));
 
         byte[] normalAo = new byte[TerrainPage.Samples * 4];
         if (fast)
@@ -703,47 +675,53 @@ public sealed partial class TerrainData
         }
     }
 
-    // Writes quarter bounds so lock-free readers never observe an inverted or narrower interval mid-write
-    private static void WriteBoundsSafe(ushort[] target, ReadOnlySpan<ushort> next)
+    private static void WriteBoundsAtomic(ushort[] target, ReadOnlySpan<ushort> next)
     {
         for (int q = 0; q < 4; q++)
-        {
-            int at = q * 2;
-            ushort low = Math.Min(next[at], next[at + 1]);
-            ushort high = Math.Max(next[at], next[at + 1]);
-            if (low <= target[at])
-            {
-                Volatile.Write(ref target[at], low);
-                Volatile.Write(ref target[at + 1], high);
-            }
-            else
-            {
-                Volatile.Write(ref target[at + 1], high);
-                Volatile.Write(ref target[at], low);
-            }
-        }
+            TerrainPageEntry.WriteQuarter(target, q, next[q * 2], next[q * 2 + 1]);
     }
 
-    private void RefreshVirtualBounds(ITerrainPageSource source, in Box box)
+    private ushort[] ReadFinestBounds(ITerrainPageSource source, in Box box, out int px0, out int px1, out int pz0, out int pz1)
     {
         const int Quads = TerrainPage.Quads;
         (int pagesX, int pagesZ) = PagesAt(0);
-        int px0 = Math.Max((box.I0 + Quads - 1) / Quads - 1, 0), px1 = Math.Min(box.I1 / Quads, pagesX - 1);
-        int pz0 = Math.Max((box.J0 + Quads - 1) / Quads - 1, 0), pz1 = Math.Min(box.J1 / Quads, pagesZ - 1);
-        Span<ushort> bounds = stackalloc ushort[8];
+        px0 = Math.Max((box.I0 + Quads - 1) / Quads - 1, 0);
+        px1 = Math.Min(box.I1 / Quads, pagesX - 1);
+        pz0 = Math.Max((box.J0 + Quads - 1) / Quads - 1, 0);
+        pz1 = Math.Min(box.J1 / Quads, pagesZ - 1);
+        int width = Math.Max(px1 - px0 + 1, 0), depth = Math.Max(pz1 - pz0 + 1, 0);
+        ushort[] result = new ushort[width * depth * 8];
         for (int pz = pz0; pz <= pz1; pz++)
             for (int px = px0; px <= px1; px++)
             {
                 TerrainPageKey key = new(0, px, pz);
+                int baseIndex = ((pz - pz0) * width + px - px0) * 8;
                 for (int q = 0; q < 4; q++)
                 {
                     if (!source.TryGetQuarterBounds(key, q, out ushort min, out ushort max))
                         (min, max) = (0, ushort.MaxValue);
-                    bounds[q * 2] = Math.Min(min, max);
-                    bounds[q * 2 + 1] = Math.Max(min, max);
+                    result[baseIndex + q * 2] = Math.Min(min, max);
+                    result[baseIndex + q * 2 + 1] = Math.Max(min, max);
                 }
-                WriteBoundsSafe(_entries[key].Bounds, bounds);
             }
+        return result;
+    }
+
+    private void CommitVirtualBounds(ushort[] finestBounds, int px0, int px1, int pz0, int pz1)
+    {
+        int width = px1 - px0 + 1;
+        for (int pz = pz0; pz <= pz1; pz++)
+            for (int px = px0; px <= px1; px++)
+            {
+                int baseIndex = ((pz - pz0) * width + px - px0) * 8;
+                WriteBoundsAtomic(_entries[new TerrainPageKey(0, px, pz)].Bounds, finestBounds.AsSpan(baseIndex, 8));
+            }
+        RollUpCoarseBoundsLocked(px0, px1, pz0, pz1);
+    }
+
+    private void RollUpCoarseBoundsLocked(int px0, int px1, int pz0, int pz1)
+    {
+        Span<ushort> bounds = stackalloc ushort[8];
         for (int level = 1; level < Levels; level++)
             for (int z = pz0 >> level; z <= pz1 >> level; z++)
                 for (int x = px0 >> level; x <= px1 >> level; x++)
@@ -751,31 +729,35 @@ public sealed partial class TerrainData
                     TerrainPageKey key = new(level, x, z);
                     if (!_entries.TryGetValue(key, out TerrainPageEntry entry))
                         continue;
-                    TerrainBake.CoarseBounds(key, Header, (bx, bz) => _entries.TryGetValue(new TerrainPageKey(level - 1, bx, bz), out TerrainPageEntry below) ? below.Bounds : null, bounds);
-                    WriteBoundsSafe(entry.Bounds, bounds);
+                    TerrainBake.CoarseBounds(key, Header, (bx, bz) => _entries.TryGetValue(new TerrainPageKey(level - 1, bx, bz), out TerrainPageEntry below) ? below.Bounds : [], bounds);
+                    WriteBoundsAtomic(entry.Bounds, bounds);
                 }
     }
 
     private void TightenFinestBoundsLocked(TerrainPageKey finestKey, ReadOnlySpan<ushort> exactBounds)
     {
-        WriteBoundsSafe(_entries[finestKey].Bounds, exactBounds);
-        Span<ushort> coarse = stackalloc ushort[8];
-        int x = finestKey.X, z = finestKey.Z;
-        for (int level = 1; level < Levels; level++)
-        {
-            x >>= 1;
-            z >>= 1;
-            TerrainPageKey parent = new(level, x, z);
-            if (!_entries.TryGetValue(parent, out TerrainPageEntry entry))
-                break;
-            TerrainBake.CoarseBounds(parent, Header, (bx, bz) => _entries.TryGetValue(new TerrainPageKey(level - 1, bx, bz), out TerrainPageEntry below) ? below.Bounds : null, coarse);
-            WriteBoundsSafe(entry.Bounds, coarse);
-        }
+        WriteBoundsAtomic(_entries[finestKey].Bounds, exactBounds);
+        RollUpCoarseBoundsLocked(finestKey.X, finestKey.X, finestKey.Z, finestKey.Z);
     }
 
     private void SaveVirtual(Stream stream)
     {
-        SourceState state = _virtual ?? throw new InvalidOperationException("Only a virtual terrain uses virtual package streaming.");
+        SourceState state;
+        TerrainTree[] trees;
+        int finestX = Header.PagesX(0), finestZ = Header.PagesZ(0);
+        long[] finestVersions = new long[finestX * finestZ];
+        lock (_editLock)
+        {
+            lock (_virtualLock)
+            {
+                state = _virtual ?? throw new InvalidOperationException("Only a virtual terrain uses virtual package streaming.");
+                for (int pz = 0; pz < finestZ; pz++)
+                    for (int px = 0; px < finestX; px++)
+                        finestVersions[pz * finestX + px] = _entries[new TerrainPageKey(0, px, pz)].Virtual?.Version ?? 0;
+            }
+            trees = Trees.ToArray();
+        }
+
         ITerrainPageSource source = state.Source;
         TerrainPackage.Writer writer = TerrainPackage.Begin(stream, Header);
         ushort[]? below = null;
@@ -798,7 +780,7 @@ public sealed partial class TerrainData
                     else
                     {
                         int belowPagesX = Header.PagesX(level - 1);
-                        TerrainBake.CoarseBounds(key, Header, (bx, bz) => below.AsSpan((bz * belowPagesX + bx) * 8, 8).ToArray(), pageBounds);
+                        TerrainBake.CoarseBounds(key, Header, (bx, bz) => below.AsSpan((bz * belowPagesX + bx) * 8, 8), pageBounds);
                     }
                 });
                 for (int px = 0; px < pagesX; px++)
@@ -808,75 +790,39 @@ public sealed partial class TerrainData
                     row[px] = null;
                 }
             }
-            lock (_virtualLock)
+            if (level == 0)
             {
-                if (ReferenceEquals(_virtual, state))
-                    for (int pz = 0; pz < pagesZ; pz++)
-                        for (int px = 0; px < pagesX; px++)
-                            WriteBoundsSafe(_entries[new TerrainPageKey(level, px, pz)].Bounds, bounds.AsSpan((pz * pagesX + px) * 8, 8));
+                lock (_virtualLock)
+                {
+                    if (ReferenceEquals(_virtual, state))
+                    {
+                        bool anyTightened = false;
+                        for (int pz = 0; pz < pagesZ; pz++)
+                            for (int px = 0; px < pagesX; px++)
+                            {
+                                TerrainPageKey key = new(0, px, pz);
+                                if (_entries[key].Virtual is { } slot && slot.Version == finestVersions[pz * pagesX + px])
+                                {
+                                    WriteBoundsAtomic(_entries[key].Bounds, bounds.AsSpan((pz * pagesX + px) * 8, 8));
+                                    anyTightened = true;
+                                }
+                            }
+                        if (anyTightened)
+                            RollUpCoarseBoundsLocked(0, pagesX - 1, 0, pagesZ - 1);
+                    }
+                }
             }
             below = bounds;
         }
-        writer.Finish(Trees);
+        writer.Finish(trees);
     }
 
     private TerrainPage SynthesizeSavePage(ITerrainPageSource source, TerrainPageKey key)
     {
-        (ushort[] heights, byte[] normalAo) = SynthesizeHeightsAndNormalAo(source, key, fast: false);
+        ushort[] heights = new ushort[TerrainPage.Samples];
+        byte[] normalAo = SynthesizeNormalAo(source, key, fast: false, heights);
         byte[]? holes = SynthesizeHoles(source, key);
         SynthesizeSurface(source, key, out byte[]? splat, out byte[]? details);
         return new TerrainPage(key, heights, normalAo, splat, holes, details);
-    }
-
-    private TerrainExport ExportVirtual()
-    {
-        SourceState state = _virtual ?? throw new InvalidOperationException("Only a virtual terrain uses virtual export.");
-        ITerrainPageSource source = state.Source;
-        int width = Header.QuadsX + 1, depth = Header.QuadsZ + 1, samples = width * depth;
-        ushort[] heights = new ushort[samples];
-        bool[]? holes = null;
-        int layers = Header.SplatMaps > 0 ? Header.Layers : 0;
-        byte[][] weights = Enumerable.Range(0, layers).Select(_ => new byte[samples]).ToArray();
-        byte[][] details = Enumerable.Range(0, Header.Details).Select(_ => new byte[samples]).ToArray();
-        (int pagesX, int pagesZ) = PagesAt(0);
-        ushort[] pageHeights = new ushort[TerrainPage.Samples];
-        for (int pz = 0; pz < pagesZ; pz++)
-            for (int px = 0; px < pagesX; px++)
-            {
-                TerrainPageKey key = new(0, px, pz);
-                source.FillHeights(0, px * TerrainPage.Quads - TerrainPage.Apron, pz * TerrainPage.Quads - TerrainPage.Apron, TerrainPage.Size, TerrainPage.Size, pageHeights);
-                byte[]? pageHoles = SynthesizeHoles(source, key);
-                SynthesizeSurface(source, key, out byte[]? pageSplat, out byte[]? pageDetails);
-                for (int z = 0; z <= TerrainPage.Quads; z++)
-                    for (int x = 0; x <= TerrainPage.Quads; x++)
-                    {
-                        int i = px * TerrainPage.Quads + x, j = pz * TerrainPage.Quads + z;
-                        if (i >= width || j >= depth)
-                            continue;
-                        int at = j * width + i, index = TerrainPage.Index(x, z);
-                        heights[at] = pageHeights[index];
-                        if (pageHoles != null && pageHoles[index] != 0)
-                            (holes ??= new bool[samples])[at] = true;
-                        for (int l = 0; l < layers; l++)
-                            weights[l][at] = pageSplat != null ? pageSplat[TerrainPage.SplatIndex(l, index)] : (l == 0 ? (byte)255 : (byte)0);
-                        for (int d = 0; d < details.Length; d++)
-                            details[d][at] = pageDetails != null ? pageDetails[TerrainPage.DetailIndex(d, index)] : (byte)0;
-                    }
-            }
-        return new TerrainExport
-        {
-            Heights = new TerrainHeightmap(width, depth, heights) { Holes = holes },
-            Settings = new TerrainImportSettings
-            {
-                Spacing = Header.Spacing,
-                Bottom = Header.Bottom,
-                Range = Header.Range,
-                SplatMaxSpacing = Header.Spacing * (1 << (Header.SplatLevels - 1)),
-                Seed = Header.Seed,
-                Layers = weights.Select(w => new TerrainWeightMap(width, depth, w)).ToArray(),
-                Details = details.Select(d => new TerrainWeightMap(width, depth, d)).ToArray(),
-                Trees = Trees.ToArray(),
-            },
-        };
     }
 }

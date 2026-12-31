@@ -259,7 +259,7 @@ internal sealed class TerrainPool : IDisposable
                 int before = slot.Detail, detail = TakeDetail(key, slot);
                 TerrainPageArea area = detail == before ? changed : TerrainPageArea.Whole(key, changed.Layers | TerrainPageLayers.Details);
                 uploads.Add(new PageUpload(slot.Slice, page, detail, area));
-                arrived.Add(changed);
+                arrived.Add(area);
             }
         }
 

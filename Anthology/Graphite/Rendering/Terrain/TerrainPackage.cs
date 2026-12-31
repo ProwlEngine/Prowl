@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace Prowl.Graphite.Rendering;
 
@@ -60,13 +62,30 @@ internal struct TerrainPageEntry
     public int[] Lengths;
     public VirtualPageSlot? Virtual;
 
+    public readonly void ReadQuarter(int quarter, out ushort min, out ushort max)
+    {
+        uint packed = Volatile.Read(ref Unsafe.As<ushort, uint>(ref Bounds[quarter * 2]));
+        if (BitConverter.IsLittleEndian)
+            (min, max) = ((ushort)packed, (ushort)(packed >> 16));
+        else
+            (min, max) = ((ushort)(packed >> 16), (ushort)packed);
+    }
+
+    public static void WriteQuarter(ushort[] bounds, int quarter, ushort min, ushort max)
+    {
+        ushort low = Math.Min(min, max), high = Math.Max(min, max);
+        uint packed = BitConverter.IsLittleEndian ? low | ((uint)high << 16) : ((uint)low << 16) | high;
+        Volatile.Write(ref Unsafe.As<ushort, uint>(ref bounds[quarter * 2]), packed);
+    }
+
     public readonly (ushort Min, ushort Max) PageBounds()
     {
         ushort min = ushort.MaxValue, max = 0;
         for (int q = 0; q < 4; q++)
         {
-            min = Math.Min(min, Bounds[q * 2]);
-            max = Math.Max(max, Bounds[q * 2 + 1]);
+            ReadQuarter(q, out ushort low, out ushort high);
+            min = Math.Min(min, low);
+            max = Math.Max(max, high);
         }
         return (min, max);
     }

@@ -168,7 +168,7 @@ public sealed partial class TerrainData : IDisposable
     public TerrainPage? GetPage(TerrainPageKey key)
     {
         if (_virtual != null)
-            return GetVirtualPage(key, cache: true, forceFullOcclusion: false);
+            return GetVirtualPage(key, cache: true);
         if (_pages.TryGetValue(key, out TerrainPage? page))
             return page;
         return _source != null ? _source.GetPage(key) : _pages.GetOrAdd(key, Read);
@@ -239,25 +239,25 @@ public sealed partial class TerrainData : IDisposable
         double spacing = Header.Spacing;
         int cx0 = Math.Max((int)Math.Floor((min.X - Position.X) / spacing), 0), cx1 = Math.Min((int)Math.Ceiling((max.X - Position.X) / spacing) - 1, Header.QuadsX - 1);
         int cz0 = Math.Max((int)Math.Floor((min.Z - Position.Z) / spacing), 0), cz1 = Math.Min((int)Math.Ceiling((max.Z - Position.Z) / spacing) - 1, Header.QuadsZ - 1);
-        bool needSplat = Header.SplatMaps > 0;
+        bool needSplat = Header.SplatMaps > 0 && Header.SplatLevels > 0;
         for (int cz = cz0; cz <= cz1; cz++)
         {
             for (int cx = cx0; cx <= cx1; cx++)
             {
                 int px = cx / TerrainPage.Quads, pz = cz / TerrainPage.Quads;
-                if (!TryGetGeometry(new TerrainPageKey(0, px, pz), needSplat, out ushort[] heights, out byte[]? holes, out byte[]? splat))
+                if (!TryGetLayers(new TerrainPageKey(0, px, pz), needSplat, needPage: false, out PageLayers page))
                     continue;
                 int lx = cx - px * TerrainPage.Quads, lz = cz - pz * TerrainPage.Quads;
                 int index = TerrainPage.Index(lx, lz);
-                if (holes != null && holes[index] != 0)
+                if (page.Holes != null && page.Holes[index] != 0)
                     continue;
-                double h00 = Metres(heights[TerrainPage.Index(lx, lz)]), h10 = Metres(heights[TerrainPage.Index(lx + 1, lz)]);
-                double h01 = Metres(heights[TerrainPage.Index(lx, lz + 1)]), h11 = Metres(heights[TerrainPage.Index(lx + 1, lz + 1)]);
+                double h00 = Metres(page.Heights[TerrainPage.Index(lx, lz)]), h10 = Metres(page.Heights[TerrainPage.Index(lx + 1, lz)]);
+                double h01 = Metres(page.Heights[TerrainPage.Index(lx, lz + 1)]), h11 = Metres(page.Heights[TerrainPage.Index(lx + 1, lz + 1)]);
                 if (Math.Max(Math.Max(h00, h10), Math.Max(h01, h11)) < min.Y || Math.Min(Math.Min(h00, h10), Math.Min(h01, h11)) > max.Y)
                     continue;
                 double x0 = Position.X + cx * spacing, z0 = Position.Z + cz * spacing;
                 Double3 p00 = new(x0, h00, z0), p10 = new(x0 + spacing, h10, z0), p01 = new(x0, h01, z0 + spacing), p11 = new(x0 + spacing, h11, z0 + spacing);
-                int layer = Strongest(splat, index);
+                int layer = Strongest(page.Splat, index);
                 triangles.Add(new TerrainTriangle(p00, p11, p10, layer));
                 triangles.Add(new TerrainTriangle(p00, p01, p11, layer));
             }
@@ -268,7 +268,7 @@ public sealed partial class TerrainData : IDisposable
     public TerrainPage? ReadPage(TerrainPageKey key)
     {
         if (_virtual != null)
-            return GetVirtualPage(key, cache: false, forceFullOcclusion: false);
+            return GetVirtualPage(key, cache: false);
         if (_pages.TryGetValue(key, out TerrainPage? kept))
             return kept;
         return _source != null ? _source.ReadPage(key) : Read(key);
@@ -281,10 +281,11 @@ public sealed partial class TerrainData : IDisposable
     public bool TryGetQuarterBounds(TerrainPageKey key, int quarter, out double min, out double max)
     {
         min = max = 0;
-        if (!TryGetEntry(key, out TerrainPageEntry entry))
+        if ((uint)quarter >= 4 || !TryGetEntry(key, out TerrainPageEntry entry))
             return false;
-        min = Metres(entry.Bounds[quarter * 2]);
-        max = Metres(entry.Bounds[quarter * 2 + 1]);
+        entry.ReadQuarter(quarter, out ushort low, out ushort high);
+        min = Metres(low);
+        max = Metres(high);
         return true;
     }
 
@@ -362,7 +363,7 @@ public sealed partial class TerrainData : IDisposable
             return false;
         byte[]? splat = cell.Splat;
         int maps = Header.SplatMaps;
-        weight = Blend(cell, (x, z) => WeightOf(splat, maps, layer, TerrainPage.Index(x, z)));
+        weight = Blend(cell, (x, z) => TerrainPage.WeightOf(splat, maps, layer, TerrainPage.Index(x, z)));
         return true;
     }
 
@@ -374,7 +375,7 @@ public sealed partial class TerrainData : IDisposable
             return false;
         byte[]? details = cell.Details;
         int count = Header.Details;
-        density = Blend(cell, (x, z) => DensityOf(details, count, prototype, TerrainPage.Index(x, z)));
+        density = Blend(cell, (x, z) => TerrainPage.DensityOf(details, count, prototype, TerrainPage.Index(x, z)));
         return true;
     }
 
@@ -389,23 +390,12 @@ public sealed partial class TerrainData : IDisposable
         float weight = -1f;
         for (int layer = 0; layer < Header.Layers; layer++)
         {
-            float w = WeightOf(splat, maps, layer, index);
+            float w = TerrainPage.WeightOf(splat, maps, layer, index);
             if (w > weight)
                 (best, weight) = (layer, w);
         }
         return best;
     }
-
-    private static float WeightOf(byte[]? splat, int splatMaps, int layer, int index)
-    {
-        if (splat == null)
-            return layer == 0 ? 1f : 0f;
-        int map = layer >> 2;
-        return (uint)map < (uint)splatMaps && layer >= 0 ? splat[TerrainPage.SplatIndex(layer, index)] / 255f : 0f;
-    }
-
-    private static float DensityOf(byte[]? details, int detailCount, int prototype, int index) =>
-        details != null && (uint)prototype < (uint)detailCount ? details[TerrainPage.DetailIndex(prototype, index)] / 255f : 0f;
 
     /// <summary>Whether the finest quad under a world x and z is cut out.</summary>
     public bool IsHole(Double2 xz) => TryCell(xz, 0, fullPage: false, needSurface: false, out Cell cell) && cell.Hole;
@@ -436,7 +426,7 @@ public sealed partial class TerrainData : IDisposable
             double y0 = o.Y + d.Y * pageEnter, y1 = o.Y + d.Y * pageExit;
             if (Math.Max(y0, y1) < min - Position.Y - step || Math.Min(y0, y1) > max - Position.Y + step)
                 continue;
-            if (!TryGetGeometry(key, needSplat: false, out ushort[] heights, out byte[]? holes, out _))
+            if (!TryGetLayers(key, needSurface: false, needPage: false, out PageLayers page))
                 continue;
 
             int px0 = px * TerrainPage.Quads, pz0 = pz * TerrainPage.Quads;
@@ -445,10 +435,10 @@ public sealed partial class TerrainData : IDisposable
             {
                 int cx = px0 + lx, cz = pz0 + lz;
                 int index = TerrainPage.Index(lx, lz);
-                if (holes != null && holes[index] != 0)
+                if (page.Holes != null && page.Holes[index] != 0)
                     continue;
-                double h00 = Metres(heights[index]) - Position.Y, h10 = Metres(heights[TerrainPage.Index(lx + 1, lz)]) - Position.Y;
-                double h01 = Metres(heights[TerrainPage.Index(lx, lz + 1)]) - Position.Y, h11 = Metres(heights[TerrainPage.Index(lx + 1, lz + 1)]) - Position.Y;
+                double h00 = Metres(page.Heights[index]) - Position.Y, h10 = Metres(page.Heights[TerrainPage.Index(lx + 1, lz)]) - Position.Y;
+                double h01 = Metres(page.Heights[TerrainPage.Index(lx, lz + 1)]) - Position.Y, h11 = Metres(page.Heights[TerrainPage.Index(lx + 1, lz + 1)]) - Position.Y;
                 Double3 p00 = new(cx * spacing, h00, cz * spacing), p10 = new((cx + 1) * spacing, h10, cz * spacing);
                 Double3 p01 = new(cx * spacing, h01, (cz + 1) * spacing), p11 = new((cx + 1) * spacing, h11, (cz + 1) * spacing);
                 double best = double.MaxValue;
@@ -534,45 +524,25 @@ public sealed partial class TerrainData : IDisposable
         (int pagesX, int pagesZ) = PagesAt(level);
         int px = Math.Min(cx / TerrainPage.Quads, pagesX - 1), pz = Math.Min(cz / TerrainPage.Quads, pagesZ - 1);
         TerrainPageKey key = new(level, px, pz);
-        ushort[] heights;
-        byte[]? holes;
-        byte[]? normalAo = null;
-        byte[]? splat = null;
-        byte[]? details = null;
-        if (fullPage)
-        {
-            if (GetPage(key) is not { } page)
-                return false;
-            heights = page.Heights;
-            holes = page.Holes;
-            normalAo = page.NormalAo;
-            splat = page.Splat;
-            details = page.Details;
-        }
-        else if (needSurface)
-        {
-            if (!TryGetSurface(key, out heights, out holes, out splat, out details))
-                return false;
-        }
-        else if (!TryGetGeometry(key, needSplat: false, out heights, out holes, out _))
+        if (!TryGetLayers(key, needSurface, fullPage, out PageLayers page))
             return false;
 
         int lx = cx - px * TerrainPage.Quads, lz = cz - pz * TerrainPage.Quads;
         int index = TerrainPage.Index(lx, lz);
         cell = new Cell
         {
-            NormalAo = normalAo,
-            Splat = splat,
-            Details = details,
+            NormalAo = page.NormalAo,
+            Splat = page.Splat,
+            Details = page.Details,
             Lx = lx,
             Lz = lz,
-            H00 = heights[index],
-            H10 = heights[TerrainPage.Index(lx + 1, lz)],
-            H01 = heights[TerrainPage.Index(lx, lz + 1)],
-            H11 = heights[TerrainPage.Index(lx + 1, lz + 1)],
+            H00 = page.Heights[index],
+            H10 = page.Heights[TerrainPage.Index(lx + 1, lz)],
+            H01 = page.Heights[TerrainPage.Index(lx, lz + 1)],
+            H11 = page.Heights[TerrainPage.Index(lx + 1, lz + 1)],
             Fx = u - cx,
             Fz = v - cz,
-            Hole = holes != null && holes[index] != 0,
+            Hole = page.Holes != null && page.Holes[index] != 0,
         };
         return true;
     }

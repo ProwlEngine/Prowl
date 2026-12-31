@@ -499,7 +499,23 @@ public sealed class TerrainVirtualPageTests
         Assert.True(detailPage.Density(0, TerrainPage.Index(20, 30)) > 0f);
         Assert.True(detailPage.Weight(2, TerrainPage.Index(20, 30)) > 0f);
 
-        // Bounded LRU cache (capacity 2) evicts older pages instead of pinning the whole world
+        // ReadPage on a geometry-cached page reuses cached heights without retaining NormalAo/surface in the cache
+        ProceduralLargeSource probeSource = new(256);
+        using TerrainData probeTerrain = TerrainData.Create(probeSource, cacheCapacity: 4);
+        Assert.True(probeTerrain.TryGetHeight(new Double2(20, 20), out _));
+        Assert.Equal(1, probeSource.SynthesizedPages);
+        Assert.NotNull(probeTerrain.ReadPage(new TerrainPageKey(0, 0, 0)));
+        // ReadPage baked NormalAo (1 grid fill), and a second ReadPage still synthesizes NormalAo because ReadPage did not bloat the geometry cache
+        Assert.Equal(2, probeSource.SynthesizedPages);
+        Assert.NotNull(probeTerrain.ReadPage(new TerrainPageKey(0, 0, 0)));
+        Assert.Equal(3, probeSource.SynthesizedPages);
+        // Once GetPage caches the full page, subsequent ReadPage hits the cached full page with zero synthesis
+        Assert.NotNull(probeTerrain.GetPage(new TerrainPageKey(0, 0, 0)));
+        Assert.Equal(4, probeSource.SynthesizedPages);
+        Assert.NotNull(probeTerrain.ReadPage(new TerrainPageKey(0, 0, 0)));
+        Assert.Equal(4, probeSource.SynthesizedPages);
+
+        // Bounded LRU cache (capacity 3) evicts older pages instead of pinning the whole world
         ProceduralLargeSource hugeSource = new(4096);
         using TerrainData huge = TerrainData.Create(hugeSource, cacheCapacity: 3);
         Assert.Equal(0, hugeSource.SynthesizedPages);
@@ -609,5 +625,64 @@ public sealed class TerrainVirtualPageTests
         virtualTerrain.SetSource(sourceB, treesChanged: true);
         Assert.Equal(1, treeEvents);
         Assert.Equal(3, virtualTerrain.Trees.Count);
+
+        // Surface-only invalidation preserves cached heights so geometry queries pay zero height re-evaluations
+        Assert.True(virtualTerrain.TryGetHeight(new Double2(20.0, 20.0), out _));
+        sourceB.ResetCounters();
+        virtualTerrain.InvalidateRegion(10, 10, 20, 20, TerrainPageLayers.Splat, bakeOcclusion: false);
+        Assert.True(virtualTerrain.TryGetHeight(new Double2(20.0, 20.0), out _));
+        Assert.Equal(0, sourceB.HeightFills);
+
+        // Settled BakeRegion emits Whole page areas so GPU slices streamed while FastOcclusion was active refresh completely
+        Assert.All(fullBake.Areas, area => Assert.Equal(TerrainPageArea.Whole(area.Key, TerrainPageLayers.Ground), area));
+    }
+
+    private sealed class ThrowingSource(TerrainHeader header, bool throwBounds, bool throwTrees) : ITerrainPageSource
+    {
+        public TerrainHeader Header { get; } = header;
+
+        public bool TryGetQuarterBounds(TerrainPageKey key, int quarter, out ushort min, out ushort max)
+        {
+            if (throwBounds)
+                throw new InvalidOperationException("Bounds failed.");
+            min = 0;
+            max = 1000;
+            return true;
+        }
+
+        public void FillHeights(int level, int x0, int z0, int width, int depth, Span<ushort> destination) => destination.Clear();
+        public bool FillHoles(TerrainPageKey key, Span<byte> holes) => false;
+        public void FillSurface(TerrainPageKey key, Span<byte> splat, Span<byte> details, out bool hasSplat, out bool hasDetails) =>
+            (hasSplat, hasDetails) = (false, false);
+
+        public IReadOnlyList<TerrainTree> GetTrees() =>
+            throwTrees ? throw new InvalidOperationException("Trees failed.") : [];
+    }
+
+    [Fact]
+    public void Validation_AndExceptionSafety_LeaveTerrainConsistent()
+    {
+        TerrainHeader valid = new() { Spacing = 1.0, Bottom = 0.0, Range = 100.0, QuadsX = 128, QuadsZ = 128, Levels = 1, SplatLevels = 1 };
+        Assert.Throws<ArgumentException>(() => TerrainData.Create(new ThrowingSource(valid with { SplatLevels = 0 }, false, false)));
+        Assert.Throws<ArgumentException>(() => TerrainData.Create(new ThrowingSource(valid with { Spacing = double.NaN }, false, false)));
+        Assert.Throws<ArgumentException>(() => TerrainData.Create(new ThrowingSource(valid with { Details = -1 }, false, false)));
+
+        (TerrainHeightmap map, TerrainImportSettings settings) = BuildSampleWorld(129, 129, spireBoost: 0);
+        MapPageSource good = new(map, settings, reportQuarterBounds: true, emitEmptySplat: false);
+        using TerrainData terrain = TerrainData.Create(good);
+        Assert.False(terrain.TryGetQuarterBounds(new TerrainPageKey(0, 0, 0), -1, out _, out _));
+        Assert.False(terrain.TryGetQuarterBounds(new TerrainPageKey(0, 0, 0), 4, out _, out _));
+
+        // Failed SetSource leaves previous source, cached page and trees intact
+        Assert.NotNull(terrain.GetPage(new TerrainPageKey(0, 0, 0)));
+        int treesBefore = terrain.Trees.Count;
+        Assert.Throws<InvalidOperationException>(() =>
+            terrain.SetSource(new ThrowingSource(good.Header, throwBounds: true, throwTrees: false), 0, 0, 10, 10, TerrainPageLayers.Ground, false, false));
+        Assert.Same(good, terrain.PageSource);
+        Assert.True(terrain.IsLoaded(new TerrainPageKey(0, 0, 0)));
+        Assert.Throws<InvalidOperationException>(() =>
+            terrain.SetSource(new ThrowingSource(good.Header, throwBounds: false, throwTrees: true), treesChanged: true));
+        Assert.Same(good, terrain.PageSource);
+        Assert.Equal(treesBefore, terrain.Trees.Count);
     }
 }
