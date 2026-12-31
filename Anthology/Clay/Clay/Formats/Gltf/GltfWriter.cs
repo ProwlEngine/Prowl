@@ -215,18 +215,29 @@ public static class GltfWriter
             {
                 gltf.EmissiveFactor = [material.Emission.X, material.Emission.Y, material.Emission.Z];
                 if (material.EmissionStrength != 1f)
-                {
-                    extensions.Add("KHR_materials_emissive_strength");
-                    gltf.Extensions = new Dictionary<string, JsonElement>
-                    {
-                        ["KHR_materials_emissive_strength"] = JsonSerializer.SerializeToElement(new Dictionary<string, float>
-                        {
-                            ["emissiveStrength"] = material.EmissionStrength
-                        }, GltfJsonContext.Default.KHRMaterialsEmissiveStrength),
-                    };
-                }
+                    Extend("KHR_materials_emissive_strength", Value("emissiveStrength", material.EmissionStrength));
             }
+            // glTF materials have an IOR of 1.5 unless the extension says otherwise
+            if (material.Ior != 1.5f)
+                Extend("KHR_materials_ior", Value("ior", material.Ior));
+            if (material.SpecularWeight != 1f || material.SpecularColor != Float3.One || material.SpecularWeightTexture >= 0 || material.SpecularColorTexture >= 0)
+                Extend("KHR_materials_specular", JsonSerializer.SerializeToElement(new GltfMaterialSpecular
+                {
+                    SpecularFactor = material.SpecularWeight,
+                    SpecularTexture = Info(material.SpecularWeightTexture),
+                    SpecularColorFactor = [material.SpecularColor.X, material.SpecularColor.Y, material.SpecularColor.Z],
+                    SpecularColorTexture = Info(material.SpecularColorTexture),
+                }, s_jsonCtx.GltfMaterialSpecular));
             return gltf;
+
+            static JsonElement Value(string name, float value)
+                => JsonSerializer.SerializeToElement(new Dictionary<string, float> { [name] = value }, GltfJsonContext.Default.SingleFloats);
+
+            void Extend(string name, JsonElement value)
+            {
+                extensions.Add(name);
+                (gltf.Extensions ??= [])[name] = value;
+            }
         }
 
         private GltfSkin Skin(ExportSkin skin)

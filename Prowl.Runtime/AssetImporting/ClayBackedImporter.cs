@@ -604,6 +604,8 @@ internal static class ClayBackedImporter
         SetMap(mat, "base_metalness_map", metallicRoughness, src.MetallicRoughnessTexture, src, channel: 2);
         SetMap(mat, "specular_roughness_map", metallicRoughness, src.MetallicRoughnessTexture, src, channel: 1);
 
+        ApplySpecular(mat, src, textureCache);
+
         // When a model packs ORM into one image both occlusion and metallic roughness point at it
         Texture2D? occlusion = src.OcclusionStrength > 0 ? ResolveTexture(src.OcclusionTexture, textureCache) : null;
         SetMap(mat, "ambient_occlusion_map", occlusion, src.OcclusionTexture, src, channel: 0);
@@ -619,6 +621,38 @@ internal static class ClayBackedImporter
         }
 
         return mat;
+    }
+
+    // The IOR and specular inputs, which glTF applies to dielectrics only while Lit's also change metals
+    private static void ApplySpecular(PMaterial mat, ClayMaterial src, Texture2D?[] textureCache)
+    {
+        if (src.Metallic >= 1f && src.MetallicRoughnessTexture is null) return;
+
+        const float DefaultIor = 1.5f, MaxIor = 3f;
+        float ior = src.Ior?.Ior ?? DefaultIor;
+        Color tint = src.Specular?.ColorFactor ?? Color.White;
+        float peak = MathF.Max(tint.R, MathF.Max(tint.G, tint.B));
+
+        // Lit takes IORs of 1 to 3 and tints up to 1. Files go past both to set the reflectance through the tint alone,
+        // with an IOR of 0 (which means infinite) or 1000. Lit's diffuse loses what the IOR reflects before the tint, so
+        // that would turn it black. The tint's peak moves into the IOR instead, which is held in range.
+        if (ior is < 1f or > MaxIor || peak > 1f)
+        {
+            float root = ior == 0f ? 1f : MathF.Abs((ior - 1f) / (ior + 1f));
+            root = MathF.Min(root * MathF.Sqrt(MathF.Max(peak, 0f)), (MaxIor - 1f) / (MaxIor + 1f));
+            ior = (1f + root) / (1f - root);
+            if (peak > 0f)
+                tint = new Color(tint.R / peak, tint.G / peak, tint.B / peak, 1f);
+        }
+
+        if (src.Ior is not null || ior != DefaultIor)
+            mat.SetFloat("specular_ior", ior);
+
+        if (src.Specular is not { } specular) return;
+        mat.SetFloat("specular_weight", specular.Factor);
+        mat.SetColor("specular_color", tint);
+        SetMap(mat, "specular_weight_map", ResolveTexture(specular.FactorTexture, textureCache), specular.FactorTexture, src, channel: 3);
+        SetMap(mat, "specular_color_map", ResolveTexture(specular.ColorTexture, textureCache), specular.ColorTexture, src);
     }
 
     // A map with its UV set, KHR_texture_transform scale, rotation and offset, and the channel a scalar input reads
@@ -653,12 +687,14 @@ internal static class ClayBackedImporter
         yield return src.NormalTexture;
         yield return src.OcclusionTexture;
         yield return src.EmissiveTexture;
+        yield return src.Specular?.FactorTexture;
+        yield return src.Specular?.ColorTexture;
     }
 
     private static Texture2D? ResolveTexture(MaterialTextureSlot? slot, Texture2D?[] cache)
         => slot is not null && (uint)slot.TextureIndex < (uint)cache.Length ? cache[slot.TextureIndex] : null;
 
-    // Textures some material samples as colour (base colour, emission); the rest are only read as data
+    // Textures some material samples as colour (base colour, emission, specular colour); the rest are only read as data
     private static bool[] ColourTextures(Model model)
     {
         bool[] colour = new bool[model.Textures.Count];
@@ -667,7 +703,7 @@ internal static class ClayBackedImporter
         {
             foreach (MaterialTextureSlot? slot in EnumerateSlots(material))
                 if (slot is not null && (uint)slot.TextureIndex < (uint)used.Length) used[slot.TextureIndex] = true;
-            foreach (MaterialTextureSlot? slot in new[] { material.BaseColorTexture, material.EmissiveTexture })
+            foreach (MaterialTextureSlot? slot in new[] { material.BaseColorTexture, material.EmissiveTexture, material.Specular?.ColorTexture })
                 if (slot is not null && (uint)slot.TextureIndex < (uint)colour.Length) colour[slot.TextureIndex] = true;
         }
         for (int i = 0; i < colour.Length; i++)
