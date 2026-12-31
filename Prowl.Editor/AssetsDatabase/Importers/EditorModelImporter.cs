@@ -270,7 +270,7 @@ internal sealed class EditorModelTextureResolver : IModelTextureResolver
         {
             using var ms = new MemoryStream(encodedBytes);
             var tex = Texture2D.FromStream(ms, mipmaps: true, srgb: srgb);
-            tex.Name = string.IsNullOrEmpty(name) ? "EmbeddedTexture" : name;
+            tex.Name = string.IsNullOrWhiteSpace(name) ? "EmbeddedTexture" : name;
             _ctx.AddSubAsset(tex.Name, tex, SubAssetIdentity.Order);
             return tex;
         }
