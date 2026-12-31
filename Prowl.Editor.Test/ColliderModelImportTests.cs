@@ -34,7 +34,7 @@ public class ColliderModelImportTests : RuntimeTestBase
     // ---- importing ---------------------------------------------------------------------------
 
     /// <summary>A glTF file with one mesh per shape. <paramref name="nodes"/> is the JSON of the nodes, the first the root.</summary>
-    private static string Gltf(string nodes, Shape[] shapes, int morphed = -1, int mode = 4)
+    private static string Gltf(string nodes, Shape[] shapes, int morphed = -1)
     {
         var bytes = new List<byte>();
         var views = new List<string>();
@@ -60,7 +60,7 @@ public class ColliderModelImportTests : RuntimeTestBase
             int position = Add(positions, 5126, "VEC3", count, bounds);
             int index = Add([.. shapes[i].Indices.Select(k => (uint)k)], 5125, "SCALAR", shapes[i].Indices.Count);
             string targets = i == morphed ? $$""", "targets": [ { "POSITION": {{position}} } ]""" : "";
-            meshes.Add($$"""{ "name": "Mesh{{i}}", "primitives": [ { "attributes": { "POSITION": {{position}} }, "indices": {{index}}, "mode": {{mode}}{{targets}} } ] }""");
+            meshes.Add($$"""{ "name": "Mesh{{i}}", "primitives": [ { "attributes": { "POSITION": {{position}} }, "indices": {{index}}, "mode": 4{{targets}} } ] }""");
         }
 
         return $$"""
@@ -254,6 +254,16 @@ public class ColliderModelImportTests : RuntimeTestBase
         Assert.NotSame(HullOf("A"), HullOf("C"));
         Assert.NotSame(HullOf("A"), HullOf("D"));
         Assert.Equal(3, result.SubAssets.Select(s => s.Key).Distinct().Count());
+    }
+
+    // Past 40 m, hulls can't be told to follow a mesh closely enough to keep its doorways open.
+    [Theory]
+    [InlineData(39, true)]
+    [InlineData(41, false)]
+    public void LongMeshes_GetNoHulls(double length, bool hasHulls)
+    {
+        Shape wall = new Shape().Box(Double3.Zero, new Double3(length, 3, 0.5));
+        Assert.Equal(hasHulls, Assert.Single(Import(Gltf(OneNode, [wall]), Hulls).GetComponentsInChildren<MeshCollider>()).Convex);
     }
 
     // Colliders placed by hand refer to hulls by these keys, so they may not move to the hulls of another size.

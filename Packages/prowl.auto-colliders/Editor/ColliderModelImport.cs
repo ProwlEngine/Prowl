@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 using Prowl.Runtime;
@@ -12,19 +13,28 @@ using Prowl.Vector;
 
 namespace Prowl.Editor.Colliders;
 
+/// <summary>Which of the fixed limits is used instead of <see cref="ColliderImportSettings.MaxErrorPercent"/>.</summary>
+internal enum ErrorLimit { None, Minimum, Maximum }
+
 /// <summary>Adds colliders to the objects of an imported model, around the meshes they draw.</summary>
 public sealed class ColliderModelImport : IModelImportExtension
 {
     public const string SettingsKey = "colliders";
 
     /// <summary>The least a collider may reach past its mesh, in metres. Any less only makes more of them.</summary>
-    private const double MinError = 0.01;
+    internal const double MinError = 0.01;
 
     /// <summary>The most a collider may reach past its mesh, in metres, so that large meshes keep their doorways.</summary>
-    private const double MaxError = 0.25;
+    internal const double MaxError = 0.25;
 
-    /// <summary>The same for hulls, as part of the mesh's longest side. CoACD isn't made for less.</summary>
-    private const double MinHullError = 0.00625;
+    /// <summary>
+    /// The least for hulls, as part of the mesh's longest side, when that is more than <see cref="MinError"/>. CoACD isn't
+    /// made for less.
+    /// </summary>
+    internal const double MinHullError = 0.00625;
+
+    /// <summary>For anything longer, in metres, the least error for hulls is over <see cref="MaxError"/>.</summary>
+    private const double MaxHullLength = MaxError / MinHullError;
 
     /// <summary>With more triangles than this, the budget only lasts for a few cuts.</summary>
     private const int MaxHullTriangles = 50_000;
@@ -60,27 +70,8 @@ public sealed class ColliderModelImport : IModelImportExtension
         var settings = (ColliderImportSettings)context.Settings;
         if (settings.Mode == ColliderGeneration.None) return;
 
-        var jobs = new List<Job>();
-        var jobsOf = new Dictionary<Mesh, List<Job>>();
-        var targets = new List<(GameObject Target, Job Job)>();
-        foreach (GameObject node in context.Nodes)
-        {
-            // Skinned renderers change shape, so a collider can't follow them. Coarser levels of detail have left the tree.
-            MeshRenderer? renderer = node.GetComponent<MeshRenderer>();
-            if (renderer.IsNotValid() || renderer.Mesh.IsNotValid() || !IsUnder(node, context.Root)) continue;
-
-            Float3x3 stretch = node.Transform.WorldStretch;
-            if (!jobsOf.TryGetValue(renderer.Mesh, out List<Job>? sameMesh)) jobsOf[renderer.Mesh] = sameMesh = [];
-            Job? job = sameMesh.Find(j => IsSameStretch(j.ExactStretch, stretch));
-            if (job == null)
-            {
-                job = new Job(renderer.Mesh, stretch);
-                ReadTriangles(job);
-                sameMesh.Add(job);
-                jobs.Add(job);
-            }
-            if (job.Indices.Length > 0) targets.Add((node, job));
-        }
+        // Coarser levels of detail have left the tree
+        (List<Job> jobs, List<(GameObject Target, Job Job)> targets) = FindJobs(context.Nodes.Where(node => IsUnder(node, context.Root)));
 
         if (settings.Mode == ColliderGeneration.Mesh)
         {
@@ -125,6 +116,57 @@ public sealed class ColliderModelImport : IModelImportExtension
             }
         }
     }
+
+    private static (List<Job> Jobs, List<(GameObject Target, Job Job)> Targets) FindJobs(IEnumerable<GameObject> nodes)
+    {
+        var jobs = new List<Job>();
+        var jobsOf = new Dictionary<Mesh, List<Job>>();
+        var targets = new List<(GameObject Target, Job Job)>();
+        foreach (GameObject node in nodes)
+        {
+            // Skinned renderers change shape, so a collider can't follow them.
+            MeshRenderer? renderer = node.GetComponent<MeshRenderer>();
+            if (renderer.IsNotValid() || renderer.Mesh.IsNotValid()) continue;
+
+            Float3x3 stretch = node.Transform.WorldStretch;
+            if (!jobsOf.TryGetValue(renderer.Mesh, out List<Job>? sameMesh)) jobsOf[renderer.Mesh] = sameMesh = [];
+            Job? job = sameMesh.Find(j => IsSameStretch(j.ExactStretch, stretch));
+            if (job == null)
+            {
+                job = new Job(renderer.Mesh, stretch);
+                ReadTriangles(job);
+                sameMesh.Add(job);
+                jobs.Add(job);
+            }
+            if (job.Indices.Length > 0) targets.Add((node, job));
+        }
+        return (jobs, targets);
+    }
+
+    /// <summary>
+    /// The sizes in metres of each mesh drawn by an imported model, one for each scale it is drawn at. Leaves out those that
+    /// never get colliders.
+    /// </summary>
+    internal static List<Double3[]> MeshSizes(GameObject model)
+    {
+        MeshRenderer[] renderers = [.. model.GetComponentsInChildren<MeshRenderer>(includeInactive: true).Where(r => r.Mesh.IsValid())];
+        foreach (MeshRenderer renderer in renderers) renderer.Mesh!.Load();
+        return [.. FindJobs(renderers.Select(r => r.GameObject)).Jobs.Where(job => job.Indices.Length > 0).GroupBy(job => job.Mesh, job => Size(job)).Select(sizes => sizes.ToArray())];
+    }
+
+    /// <summary>How far a collider may reach past a mesh of a size, all in metres.</summary>
+    internal static double ErrorFor(ColliderGeneration mode, double percent, Double3 size, out ErrorLimit limit)
+    {
+        double error = percent / 100.0 * Double3.Length(size);
+        double min = mode == ColliderGeneration.ConvexHulls ? Math.Clamp(MinHullError * LongestSide(size), MinError, MaxError) : MinError;
+        limit = error < min ? ErrorLimit.Minimum : error > MaxError ? ErrorLimit.Maximum : ErrorLimit.None;
+        return limit switch { ErrorLimit.Minimum => min, ErrorLimit.Maximum => MaxError, _ => error };
+    }
+
+    /// <summary>Whether a mesh of a size in metres is too long to have convex hulls that keep to <see cref="MaxError"/>.</summary>
+    internal static bool IsTooLongForHulls(Double3 size) => LongestSide(size) > MaxHullLength;
+
+    private static double LongestSide(Double3 size) => Math.Max(size.X, Math.Max(size.Y, size.Z));
 
     private static MeshCollider AddMeshCollider(GameObject target, Mesh mesh)
     {
@@ -205,10 +247,16 @@ public sealed class ColliderModelImport : IModelImportExtension
         }
 
         Double3 size = Size(job);
-        double maxError = Math.Max(MinError, Math.Min(settings.MaxErrorPercent / 100.0 * Double3.Length(size), MaxError));
+        if (settings.Mode == ColliderGeneration.ConvexHulls && IsTooLongForHulls(size))
+        {
+            job.Problem = $"is over {MaxHullLength} metres long, which is too large for convex hulls";
+            return;
+        }
+
+        double maxError = ErrorFor(settings.Mode, settings.MaxErrorPercent, size, out _);
         int maxColliders = Math.Max(1, settings.MaxColliders);
         if (settings.Mode == ColliderGeneration.ConvexHulls)
-            FindHulls(job, Math.Max(maxError, MinHullError * Math.Max(size.X, Math.Max(size.Y, size.Z))), maxColliders);
+            FindHulls(job, maxError, maxColliders);
         else
             FindPrimitives(job, maxError, maxColliders);
     }

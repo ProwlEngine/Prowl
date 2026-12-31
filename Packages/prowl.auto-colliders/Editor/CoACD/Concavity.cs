@@ -16,6 +16,12 @@ internal static class Concavity
 {
     private const double JustOutside = 1e-4;
 
+    /// <summary>What it takes to put a triangle in a tree, in <see cref="TriangleTree.Steps"/>.</summary>
+    private const int StepsPerTriangle = 20;
+
+    /// <summary>How many steps are taken before they are added to the budget, as threads would otherwise wait on each other.</summary>
+    private const int StepsAtOnce = 10_000;
+
     /// <summary>
     /// A quick estimate from volumes alone, which the search uses. It is part of the radius of a sphere that would fill the
     /// space between the mesh and its hull.
@@ -28,12 +34,13 @@ internal static class Concavity
 
     /// <summary>
     /// The larger of the estimate and the farthest that the surfaces of the mesh and the hull are from each other. Stops
-    /// at the first value over <paramref name="limit"/>.
+    /// at the first value over <paramref name="limit"/>. The result means nothing once <paramref name="budget"/> is spent.
     /// </summary>
-    public static double Measure(MeshPart mesh, ConvexHull hull, int resolution, double limit = double.PositiveInfinity)
+    public static double Measure(MeshPart mesh, ConvexHull hull, int resolution, WorkBudget budget, double limit = double.PositiveInfinity)
     {
         double concavity = FromVolumes(mesh.Volume, hull.Volume);
-        if (concavity > limit) return concavity;
+        if (concavity > limit || budget.IsSpent) return concavity;
+        budget.Spend(StepsPerTriangle * (mesh.Triangles.Length + hull.Indices.Length / 3));
 
         int[] meshIndices = new int[3 * mesh.Triangles.Length];
         bool[] skipped = new bool[mesh.Triangles.Length];
@@ -48,16 +55,16 @@ internal static class Concavity
         }
 
         var meshTree = new TriangleTree(mesh.Points, meshIndices);
-        concavity = Math.Max(concavity, Farthest(hull.Vertices, hull.Indices, null, null, meshTree, resolution, limit));
+        concavity = Math.Max(concavity, Farthest(hull.Vertices, hull.Indices, null, null, meshTree, resolution, budget, limit));
         if (concavity > limit) return concavity;
-        return Math.Max(concavity, Farthest(mesh.Points, meshIndices, skipped, meshTree, new TriangleTree(hull.Vertices, hull.Indices), resolution, limit));
+        return Math.Max(concavity, Farthest(mesh.Points, meshIndices, skipped, meshTree, new TriangleTree(hull.Vertices, hull.Indices), resolution, budget, limit));
     }
 
     /// <summary>
     /// The farthest that any of the points spread over a surface is from another. Leaves out the parts of the surface that
     /// are inside <paramref name="solid"/>, which are where solids overlap. CoACD expects meshes without those.
     /// </summary>
-    private static double Farthest(Double3[] points, int[] indices, bool[]? skipped, TriangleTree? solid, TriangleTree other, int resolution, double limit)
+    private static double Farthest(Double3[] points, int[] indices, bool[]? skipped, TriangleTree? solid, TriangleTree other, int resolution, WorkBudget budget, double limit)
     {
         int count = indices.Length / 3;
         double[] areas = new double[count];
@@ -73,6 +80,7 @@ internal static class Concavity
         int samples = Math.Max(1000, (int)(resolution * total));
         int every = count > samples ? count / samples : 2;
         double farthest = 0, u = 0.5, v = 0.5;
+        long spent = Steps();
         for (int i = 0; i < count; i++)
         {
             if (skipped != null && skipped[i]) continue;
@@ -80,6 +88,7 @@ internal static class Concavity
             for (int left = Math.Max(i % every == 0 ? 1 : 0, (int)(samples / total * areas[i])); left > 0; left--)
             {
                 // Roberts' R2 sequence, which spreads points evenly.
+                if (Steps() - spent > StepsAtOnce && !Spend()) return farthest;
                 u = (u + 0.7548776662466927) % 1;
                 v = (v + 0.5698402909980532) % 1;
                 double root = Math.Sqrt(u);
@@ -89,9 +98,24 @@ internal static class Concavity
                 if (solid != null && solid.IsInside(point + Double3.Normalize(Double3.Cross(b - a, c - a)) * JustOutside)) continue;
 
                 farthest = distance;
-                if (farthest > limit) return farthest;
+                if (farthest > limit)
+                {
+                    Spend();
+                    return farthest;
+                }
             }
         }
+        Spend();
         return farthest;
+
+        long Steps() => other.Steps + (solid?.Steps ?? 0);
+
+        bool Spend()
+        {
+            long steps = Steps();
+            budget.Spend(steps - spent);
+            spent = steps;
+            return !budget.IsSpent;
+        }
     }
 }

@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 using Prowl.Vector;
@@ -44,6 +45,12 @@ public sealed class CoacdOptions
     /// cut. Counted instead of timed, so every machine gives the same result.
     /// </summary>
     public int CutBudget = 250_000;
+
+    /// <summary>
+    /// The run fails when comparing parts with their hulls takes more <see cref="TriangleTree.Steps"/> than this. That is
+    /// most of the work for a mesh of many separate solids, which may not need any cuts.
+    /// </summary>
+    public long MeasureBudget = 150_000_000;
 }
 
 public enum CoacdStatus
@@ -54,7 +61,10 @@ public enum CoacdStatus
     /// have no volume, so there is no hull for them.
     /// </summary>
     MissingFlatPiece,
-    /// <summary>It took more than <see cref="CoacdOptions.CutBudget"/>. No hulls are returned.</summary>
+    /// <summary>
+    /// It took more than <see cref="CoacdOptions.CutBudget"/> or <see cref="CoacdOptions.MeasureBudget"/>. No hulls are
+    /// returned.
+    /// </summary>
     BudgetReached,
 }
 
@@ -114,12 +124,12 @@ public static class CoacdDecomposition
         double threshold = options.ThresholdInMeshUnits ? 0.8 * options.Threshold / unit : options.Threshold;
 
         List<MeshPart> solids = Solids(points.ConvertAll(p => (p - center) * (1 / unit)), triangles);
-        if (CutUp(solids, threshold, options) is not { } parts)
+        var budget = new WorkBudget(options.MeasureBudget);
+        if (CutUp(solids, threshold, options, budget) is not { } parts || new HullMerger(parts, threshold, options, budget).Run() is not { } hulls)
         {
             status = CoacdStatus.BudgetReached;
             return [];
         }
-        List<ConvexHull> hulls = new HullMerger(parts, threshold, options).Run();
         if (HasUncoveredFlatPiece(solids, hulls, threshold)) status = CoacdStatus.MissingFlatPiece;
 
         return [.. hulls
@@ -150,7 +160,7 @@ public static class CoacdDecomposition
             piece.Add(triangles[i]);
         }
 
-        var solids = new List<(List<int> Triangles, double Volume, TriangleTree Tree)>();
+        var solids = new List<(List<int> Triangles, double Volume)>();
         var cavities = new List<List<int>>();
         bool isInsideOut = Volume(triangles) < 0;
         foreach (List<int> piece in pieces.Values)
@@ -158,8 +168,9 @@ public static class CoacdDecomposition
             if (isInsideOut) piece.Reverse();
             double volume = Volume(piece);
             if (volume < 0) cavities.Add(piece);
-            else solids.Add((piece, volume, new TriangleTree(points.ToArray(), piece.ToArray())));
+            else solids.Add((piece, volume));
         }
+        List<TriangleTree> trees = cavities.Count == 0 ? [] : solids.ConvertAll(s => new TriangleTree(CollectionsMarshal.AsSpan(points), CollectionsMarshal.AsSpan(s.Triangles)));
 
         double Volume(List<int> piece)
         {
@@ -173,13 +184,13 @@ public static class CoacdDecomposition
         {
             List<int>? around = null;
             double smallest = double.PositiveInfinity;
-            foreach ((List<int> solid, double volume, TriangleTree tree) in solids)
-                if (volume < smallest && tree.IsInside(points[cavity[0]]))
-                    (smallest, around) = (volume, solid);
+            for (int i = 0; i < solids.Count; i++)
+                if (solids[i].Volume < smallest && trees[i].IsInside(points[cavity[0]]))
+                    (smallest, around) = (solids[i].Volume, solids[i].Triangles);
             if (around != null) around.AddRange(cavity);
             else parts.Add(Part(cavity));
         }
-        foreach ((List<int> solid, _, _) in solids) parts.Add(Part(solid));
+        foreach ((List<int> solid, _) in solids) parts.Add(Part(solid));
         return parts;
 
         MeshPart Part(List<int> piece)
@@ -196,7 +207,7 @@ public static class CoacdDecomposition
     }
 
     /// <summary>Cuts solids into parts that are all within the threshold of their hull, or returns null if that takes too much.</summary>
-    private static List<MeshPart>? CutUp(List<MeshPart> waiting, double threshold, CoacdOptions options)
+    private static List<MeshPart>? CutUp(List<MeshPart> waiting, double threshold, CoacdOptions options, WorkBudget budget)
     {
         var done = new List<MeshPart>();
         long work = 0;
@@ -206,8 +217,9 @@ public static class CoacdDecomposition
             Parallel.For(0, waiting.Count, i =>
             {
                 MeshPart part = waiting[i];
-                isConcave[i] = part.Hull != null && Concavity.Measure(part, part.Hull, options.SampleResolution, threshold) > threshold;
+                isConcave[i] = part.Hull != null && Concavity.Measure(part, part.Hull, options.SampleResolution, budget, threshold) > threshold;
             });
+            if (budget.IsSpent) return null;
 
             for (int i = 0; i < waiting.Count; i++)
                 if (isConcave[i]) work += waiting[i].Triangles.Length + TrianglesPerCut;

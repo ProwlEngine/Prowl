@@ -46,8 +46,11 @@ public sealed class DecompositionOptions
     /// <summary>The run fails after this many distance queries. Counted instead of timed, so every machine gives the same result.</summary>
     public int QueryBudget = 500_000;
 
-    /// <summary>The run fails after fitting primitives to this many points in total, or at once if it is sure to need more.</summary>
-    public int FitBudget = 75_000_000;
+    /// <summary>
+    /// The run fails after fitting primitives to this many points in total, or as soon as it is sure to need more. Every set
+    /// of axes that is tried counts as some points too.
+    /// </summary>
+    public int FitBudget = 200_000_000;
 }
 
 public enum DecompositionStatus
@@ -159,13 +162,20 @@ public static class ConvexPrimitiveDecomposition
             public bool Alive = true;
         }
 
-        private readonly record struct Merge(int A, int B, int VersionA, int VersionB, Node Result);
+        /// <summary>Holds no more than it has to, as millions can be waiting.</summary>
+        private readonly record struct Merge(int A, int B, int VersionA, int VersionB, FittedPrimitive Primitive);
 
         /// <summary>How many times triangles are halved at first, and how many more each time that isn't enough.</summary>
         private const int FirstSplitDepth = 4, SplitDepthStep = 2;
 
-        /// <summary>Even a smooth mesh takes fitting to more points than this for each triangle.</summary>
-        private const int LeastFitsPerTriangle = 500;
+        /// <summary>What trying a set of axes takes besides the points, as a number of them.</summary>
+        private const int PointsPerFrame = 40;
+
+        /// <summary>About what a smooth mesh takes of the budget for each triangle. Others take more.</summary>
+        private const int LeastFitsPerTriangle = 1333;
+
+        /// <summary>Two pieces of a triangle have at least four corners, and are fitted along three sets of axes.</summary>
+        private const int LeastFitsPerMerge = 3 * (4 + PointsPerFrame);
 
         private readonly DecompositionOptions _options;
         private readonly List<Double3> _vertices;
@@ -289,8 +299,8 @@ public static class ConvexPrimitiveDecomposition
         {
             if (a > b) (a, b) = (b, a);
             Group first = _groups[a], second = _groups[b];
-            Node merged = Merged(first.Node, second.Node);
-            double cost = PrimitiveFitter.WeightedVolume(merged.Primitive)
+            FittedPrimitive merged = FitBoth(first.Node, second.Node);
+            double cost = PrimitiveFitter.WeightedVolume(merged)
                 - PrimitiveFitter.WeightedVolume(first.Node.Primitive) - PrimitiveFitter.WeightedVolume(second.Node.Primitive);
             _merges.Enqueue(new Merge(a, b, first.Version, second.Version, merged), (cost, a, b));
         }
@@ -301,9 +311,9 @@ public static class ConvexPrimitiveDecomposition
             {
                 Group kept = _groups[merge.A], gone = _groups[merge.B];
                 if (!kept.Alive || !gone.Alive || kept.Version != merge.VersionA || gone.Version != merge.VersionB) continue;
-                if (limited && !Allowed(merge.Result.Primitive)) continue;
+                if (limited && !Allowed(merge.Primitive)) continue;
 
-                kept.Node = merge.Result;
+                kept.Node = Merged(kept.Node, gone.Node, merge.Primitive);
                 kept.Version++;
                 gone.Alive = false;
                 _alive--;
@@ -321,22 +331,19 @@ public static class ConvexPrimitiveDecomposition
             _merges.Clear();
         }
 
-        private Node Merged(Node left, Node right)
+        // The eigenvectors of a symmetric shape such as a cube can point anywhere, so the axes of both parts are tried too.
+        private FittedPrimitive FitBoth(Node left, Node right) => Fit(Union(left.Vertices, right.Vertices),
+            [(left.Directions + right.Directions).Eigenvectors(out _), left.Primitive.Axes, right.Primitive.Axes]);
+
+        private static Node Merged(Node left, Node right, FittedPrimitive primitive) => new()
         {
-            SymmetricMatrix directions = left.Directions + right.Directions;
-            int[] vertices = Union(left.Vertices, right.Vertices);
-            // The eigenvectors of a symmetric shape such as a cube can point anywhere, so the axes of both parts are tried too.
-            FittedPrimitive primitive = Fit(vertices, [directions.Eigenvectors(out _), left.Primitive.Axes, right.Primitive.Axes]);
-            return new Node
-            {
-                Directions = directions,
-                Vertices = vertices,
-                Primitive = primitive,
-                Triangle = Math.Min(left.Triangle, right.Triangle),
-                Left = left,
-                Right = right,
-            };
-        }
+            Directions = left.Directions + right.Directions,
+            Vertices = Union(left.Vertices, right.Vertices),
+            Primitive = primitive,
+            Triangle = Math.Min(left.Triangle, right.Triangle),
+            Left = left,
+            Right = right,
+        };
 
         private Node TriangleNode(int a, int b, int c, int triangle)
         {
@@ -359,7 +366,7 @@ public static class ConvexPrimitiveDecomposition
 
         private FittedPrimitive Fit(int[] vertices, ReadOnlySpan<Double3x3> frames)
         {
-            _fitted += (long)vertices.Length * frames.Length;
+            _fitted += (long)(vertices.Length + PointsPerFrame) * frames.Length;
             _fitter.SetPoints(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_vertices), vertices);
             return _fitter.Best(frames);
         }
@@ -403,6 +410,7 @@ public static class ConvexPrimitiveDecomposition
             var groupsOf = new List<int>[_triangles.Count / 3];
             for (int i = 0; i < groupsOf.Length; i++) groupsOf[i] = [];
 
+            long fitsToCome = 0;
             var pending = new Stack<Node>();
             for (int i = roots.Count - 1; i >= 0; i--) pending.Push(roots[i]);
             while (pending.TryPop(out Node? node) && !OverBudget)
@@ -415,7 +423,18 @@ public static class ConvexPrimitiveDecomposition
                     continue;
                 }
 
-                if (!allowed && Split(node, groupsOf[node.Triangle])) continue;
+                if (!allowed && Split(node, groupsOf[node.Triangle]))
+                {
+                    // Every two of the pieces will be fitted together, so this is caught before they are all in memory.
+                    long pieces = groupsOf[node.Triangle].Count;
+                    fitsToCome += pieces * (pieces - 1) / 2 * LeastFitsPerMerge;
+                    if (_fitted + fitsToCome > _options.FitBudget)
+                    {
+                        _fitted += fitsToCome;
+                        return;
+                    }
+                    continue;
+                }
                 foreach (int triangle in TrianglesOf(node)) groupsOf[triangle].Add(_groups.Count);
                 _groups.Add(new Group(node));
             }

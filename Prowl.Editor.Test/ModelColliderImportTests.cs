@@ -8,6 +8,7 @@ using Prowl.Editor.GUI;
 using Prowl.Editor.Inspector;
 using Prowl.Editor.Theming;
 using Prowl.PaperUI;
+using Prowl.PaperUI.LayoutEngine;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
@@ -80,6 +81,44 @@ public class ModelColliderImportTests : EditorTestHarness
 
         Assets.Reimport(guid);
         Assert.Equal(ids, Colliders(guid).Cast<MeshCollider>().Select(h => h.Mesh!.AssetID));
+    }
+
+    [Fact]
+    public void ErrorLimitNote_CountsTheMeshesAtEachLimit()
+    {
+        // Diagonals of 17.3, 1.73 and 0.17 metres, and the first is also drawn at another size
+        List<Double3[]> sizes = [[new Double3(10, 10, 10), new Double3(1, 1, 1)], [new Double3(1, 1, 1)], [new Double3(0.1, 0.1, 0.1)]];
+        string? Note(float percent, ColliderGeneration mode = ColliderGeneration.Primitives) => ColliderImportTab.ErrorLimitNote(mode, percent, sizes);
+
+        Assert.Equal("Based on the last import, 1 mesh will use the 0.25m fixed maximum error and 1 mesh will use the 0.01m fixed minimum error.", Note(3));
+        Assert.Equal("Based on the last import, 2 meshes will use the 0.25m fixed maximum error.", Note(20));
+        Assert.Equal("Based on the last import, 3 meshes will use the 0.01m fixed minimum error.", Note(0.05f));
+        Assert.Contains("1 mesh will use the fixed minimum error, which is 0.01m or 0.625% of the longest side if that's larger", Note(3, ColliderGeneration.ConvexHulls));
+        sizes.RemoveAt(0);
+        sizes.RemoveAt(1);
+        Assert.Null(Note(3));
+    }
+
+    [Fact]
+    public void ErrorFor_KeepsToTheLimits()
+    {
+        static (double, ErrorLimit) Error(ColliderGeneration mode, double percent, double size)
+            => (Math.Round(ColliderModelImport.ErrorFor(mode, percent, new Double3(size, 0, 0), out ErrorLimit limit), 6), limit);
+
+        Assert.Equal((0.03, ErrorLimit.None), Error(ColliderGeneration.Primitives, 3, 1));
+        Assert.Equal((0.25, ErrorLimit.Maximum), Error(ColliderGeneration.Primitives, 3, 100));
+        Assert.Equal((0.01, ErrorLimit.Minimum), Error(ColliderGeneration.ConvexHulls, 3, 0.1));
+        Assert.Equal((0.125, ErrorLimit.Minimum), Error(ColliderGeneration.ConvexHulls, 0.1, 20));
+    }
+
+    [Fact]
+    public void MeshSizes_AreInMetres()
+    {
+        Guid guid = WriteCrates();
+        GameObject model = GameObject.InstantiateDetached(Load<PrefabAsset>(guid)!)!;
+        model.Transform.LocalScale = new Float3(2);
+        Double3 size = Assert.Single(Assert.Single(ColliderModelImport.MeshSizes(model)));
+        Assert.Equal(new Double3(8, 2, 2), size);
     }
 
     /// <summary>A collider placed by hand may refer to a hull, so it has to stay the same one.</summary>
@@ -170,7 +209,16 @@ public class ModelColliderImportTests : EditorTestHarness
             Frame();
             Assert.Equal(before, settings.WriteToString());
 
-            if (mode != ColliderGeneration.None) return;
+            if (mode != ColliderGeneration.None)
+            {
+                // The crates are 4.2 metres across
+                settings[ColliderModelImport.SettingsKey]![ColliderImportSettings.MaxErrorPercentKey] = new EchoObject(20f);
+                Frame();
+                bool isNoted = Enumerable.Range(0, paper.ElementCount).Any(i => new ElementHandle(paper, i).Data.Paragraph is string text
+                    && text.StartsWith("Based on the last import, 1 mesh will use the 0.25m fixed maximum", StringComparison.Ordinal));
+                Assert.Equal(mode != ColliderGeneration.Mesh, isNoted);
+                return;
+            }
 
             // Opens the list of modes and clicks down it, until one of them is chosen.
             EchoObject? chosen = null;

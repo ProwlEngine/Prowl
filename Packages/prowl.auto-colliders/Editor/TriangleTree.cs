@@ -40,6 +40,9 @@ internal sealed class TriangleTree
     private readonly Node[] _nodes;
     private readonly int[] _stack = new int[128];
 
+    /// <summary>How much work the queries so far took, as the number of nodes they looked at.</summary>
+    public long Steps { get; private set; }
+
     /// <summary><paramref name="indices"/> holds three per triangle, wound so that normals point out of solid material.</summary>
     public TriangleTree(ReadOnlySpan<Double3> vertices, ReadOnlySpan<int> indices)
     {
@@ -100,10 +103,11 @@ internal sealed class TriangleTree
     public double Distance(Double3 point)
     {
         double best = double.PositiveInfinity;
-        int depth = 0;
+        int depth = 0, steps = 0;
         _stack[depth++] = 0;
         while (depth > 0)
         {
+            steps++;
             ref readonly Node node = ref _nodes[_stack[--depth]];
             if (DistanceSquared(point, node) >= best) continue;
 
@@ -118,6 +122,7 @@ internal sealed class TriangleTree
             _stack[depth++] = leftFirst ? node.Right : node.Start;
             _stack[depth++] = leftFirst ? node.Start : node.Right;
         }
+        Steps += steps;
         return Math.Sqrt(best);
     }
 
@@ -131,10 +136,11 @@ internal sealed class TriangleTree
         const double FarFactor = 2.5;
 
         double solidAngle = 0;
-        int depth = 0;
+        int depth = 0, steps = 0;
         _stack[depth++] = 0;
         while (depth > 0)
         {
+            steps++;
             ref readonly Node node = ref _nodes[_stack[--depth]];
             Double3 offset = node.AreaCenter - point;
             double distance = Double3.Length(offset);
@@ -154,6 +160,7 @@ internal sealed class TriangleTree
             foreach (ref readonly Triangle t in _triangles.AsSpan(node.Start, node.Count))
                 solidAngle += SolidAngle(t.A - point, t.B - point, t.C - point);
         }
+        Steps += steps;
         return solidAngle / (4 * Math.PI);
     }
 

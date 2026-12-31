@@ -190,10 +190,19 @@ public class CoacdDecompositionTests
         Assert.Empty(CoacdDecomposition.Run(shape.Vertices.ToArray(), shape.Indices.ToArray(), new CoacdOptions { CutBudget = 10 }, out CoacdStatus status));
         Assert.Equal(CoacdStatus.BudgetReached, status);
 
-        // Nothing has to be cut here.
+        // Nothing has to be cut here, but it is still compared with its hull.
         shape = new Shape().Box(Double3.Zero, new Double3(1, 1, 1));
         Assert.Single(CoacdDecomposition.Run(shape.Vertices.ToArray(), shape.Indices.ToArray(), new CoacdOptions { CutBudget = 10 }, out status));
         Assert.Equal(CoacdStatus.Complete, status);
+        Assert.Empty(CoacdDecomposition.Run(shape.Vertices.ToArray(), shape.Indices.ToArray(), new CoacdOptions { MeasureBudget = 10 }, out status));
+        Assert.Equal(CoacdStatus.BudgetReached, status);
+    }
+
+    [Fact]
+    public void BudgetReached_IsReportedWhileMerging()
+    {
+        MeshPart[] halves = [Part(new Shape().Box(Double3.Zero, new Double3(1, 1, 1))), Part(new Shape().Box(new Double3(1, 0, 0), new Double3(2, 1, 1)))];
+        Assert.Null(new HullMerger([.. halves], 0.05, new CoacdOptions(), new WorkBudget(1000)).Run());
     }
 
     [Fact]
@@ -256,7 +265,7 @@ public class CoacdDecompositionTests
     {
         Assert.True(Part(new Shape().Box(Double3.Zero, new Double3(2, 2, 2))).Cut(new CutPlane(0, 0.7), out MeshPart above, out MeshPart below));
         Assert.True(above.Close() && below.Close());
-        ConvexHull hull = Assert.Single(new HullMerger([above, below], 0.05, new CoacdOptions()).Run());
+        ConvexHull hull = Assert.Single(new HullMerger([above, below], 0.05, new CoacdOptions(), new WorkBudget(long.MaxValue)).Run()!);
         Assert.Equal(8, hull.Volume, 5);
     }
 }

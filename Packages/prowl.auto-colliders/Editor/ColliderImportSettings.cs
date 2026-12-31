@@ -34,7 +34,8 @@ public sealed class ColliderImportSettings : ISerializable
     public ColliderGeneration Mode = ColliderGeneration.None;
 
     /// <summary>
-    /// How far a collider may reach past its mesh into open space, in percent of the mesh's size, but never over 0.25 metres.
+    /// How far a collider may reach past its mesh into open space, in percent of the mesh's size. The distance
+    /// that comes to is kept within fixed limits.
     /// Gaps up to about twice as wide can be filled in, such as those between the rungs of a ladder.
     /// </summary>
     public float MaxErrorPercent = 3f;
