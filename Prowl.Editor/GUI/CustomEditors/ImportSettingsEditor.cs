@@ -106,6 +106,10 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
         // should win over it.
         MetaFileData meta = MetaFile.Read(metaPath);
         EchoObject merged = meta.Settings ?? EchoObject.NewCompound();
+        if (BaselineOf(entry.Guid) is EchoObject baseline)
+            foreach (string key in baseline.Tags.Keys)
+                if (!settings.Contains(key))
+                    merged.Remove(key);
         foreach (KeyValuePair<string, EchoObject> kvp in settings.Tags)
             merged[kvp.Key] = kvp.Value.Clone();
 

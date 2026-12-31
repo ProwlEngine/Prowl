@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Prowl.Runtime.Test" />
+    <InternalsVisibleTo Include="Prowl.Terrain.Editor" />
+    <InternalsVisibleTo Include="Prowl.Editor.Test" />
   </ItemGroup>
   <Import Project="../../Prowl.Package.targets" />
 </Project>

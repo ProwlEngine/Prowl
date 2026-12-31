@@ -59,24 +59,26 @@ public static class TransformHandles
     public static bool PositionHandle(HandleContext ctx, string id, ref Float3 position, Quaternion axes, bool snap, out bool hot)
     {
         Float3 scale = Float3.One;
-        return DoTransform(ctx, id, Gizmo.TransformGizmoMode.Translate, ref position, ref axes, ref scale, snap, out hot);
+        return DoTransform(ctx, id, Gizmo.TransformGizmoMode.Translate, Gizmo.TransformGizmo.GizmoOrientation.Local, ref position, ref axes, ref scale, snap, out hot);
     }
 
     /// A rotation handle pivoted at <paramref name="pivot"/>. Returns true if it rotated this frame; <paramref name="hot"/> is true while the handle is hovered or being dragged (callers should treat input as consumed and skip their own picking when hot).
     public static bool RotationHandle(HandleContext ctx, string id, Float3 pivot, ref Quaternion rotation, out bool hot)
     {
         Float3 scale = Float3.One;
-        return DoTransform(ctx, id, Gizmo.TransformGizmoMode.Rotate, ref pivot, ref rotation, ref scale, true, out hot);
+        return DoTransform(ctx, id, Gizmo.TransformGizmoMode.Rotate, Gizmo.TransformGizmo.GizmoOrientation.Local, ref pivot, ref rotation, ref scale, true, out hot);
     }
 
-    /// <summary>A full translate/rotate/scale handle. <paramref name="mode"/> selects which axes/planes show. Returns true
+    /// <summary>A full translate/rotate/scale handle. <paramref name="mode"/> selects which axes/planes show. Moving and
+    /// rotating are along the world's axes or those of <paramref name="rotation"/> by <paramref name="orientation"/>, and
+    /// scaling is along those of <paramref name="rotation"/> either way. Returns true
     /// if it changed this frame; <paramref name="hot"/> is true while the handle is hovered or being dragged (callers
     /// should treat input as consumed and skip their own picking when hot). A false <paramref name="snapMove"/> always
     /// gives the raw drag for moves, for callers that snap them themselves, and returns true for as long as a move lasts.
     /// Rotating and scaling still snap.</summary>
-    public static bool TransformHandle(HandleContext ctx, string id, Gizmo.TransformGizmoMode mode,
+    public static bool TransformHandle(HandleContext ctx, string id, Gizmo.TransformGizmoMode mode, Gizmo.TransformGizmo.GizmoOrientation orientation,
                                        ref Float3 position, ref Quaternion rotation, ref Float3 scale, bool snapMove, out bool hot)
-        => DoTransform(ctx, id, mode, ref position, ref rotation, ref scale, snapMove, out hot);
+        => DoTransform(ctx, id, mode, orientation, ref position, ref rotation, ref scale, snapMove, out hot);
 
     /// <summary>Draw every handle driven this frame, then clear the pending set. Call from <c>DrawOverlay</c>.</summary>
     public static void Draw(Canvas canvas)
@@ -91,7 +93,7 @@ public static class TransformHandles
         s_handles.Remove(id);
     }
 
-    private static bool DoTransform(HandleContext ctx, string id, Gizmo.TransformGizmoMode mode,
+    private static bool DoTransform(HandleContext ctx, string id, Gizmo.TransformGizmoMode mode, Gizmo.TransformGizmo.GizmoOrientation orientation,
                                     ref Float3 position, ref Quaternion rotation, ref Float3 scale, bool snapMove, out bool hot)
     {
         hot = false;
@@ -115,6 +117,7 @@ public static class TransformHandles
 
         g.UpdateCamera(ctx.Viewport, camera.ViewMatrix, camera.ProjectionMatrix,
             camGo.Transform.Up, camGo.Transform.Forward, camGo.Transform.Right, camGo.Transform.Position);
+        g.Orientation = orientation;
         g.SetTransform(position, rotation, scale);
 
         ControlID control = ctx.GetControlID(id);
@@ -172,8 +175,9 @@ public static class TransformHandles
             // A grab just past an arrow's tip counts from the tip, so the press already gives a small move.
             if (g.IsMouseDown) state.MoveGrab = total;
             total -= state.MoveGrab;
+            Quaternion axes = orientation == Gizmo.TransformGizmo.GizmoOrientation.Global ? Quaternion.Identity : rotation;
             Float3 target = snapMove && SceneTools.GridSnap != ctx.Ctrl
-                ? SceneViewPanel.SnapToGrid(state.MoveStart, total, SceneTools.MoveSnap, rotation) - state.MoveStart
+                ? SceneViewPanel.SnapToGrid(state.MoveStart, total, SceneTools.MoveSnap, axes) - state.MoveStart
                 : total;
             Float3 step = target - state.MoveApplied;
             position += step;

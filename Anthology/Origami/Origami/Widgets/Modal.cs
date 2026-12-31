@@ -440,8 +440,8 @@ public static class Modal
                     .Text(message, theme.Font);
             }
         };
-        entry.Button("Yes", () => { onYes(); Pop(); }, OrigamiVariant.Primary);
-        entry.Button("No", () => { onNo?.Invoke(); Pop(); });
+        entry.Button("Yes", () => { if (s_stack.Remove(entry)) onYes(); }, OrigamiVariant.Primary);
+        entry.Button("No", () => { if (s_stack.Remove(entry)) onNo?.Invoke(); });
         Push(entry);
     }
 
@@ -464,7 +464,7 @@ public static class Modal
                     .Text(message, theme.Font);
             }
         };
-        entry.Button("OK", Pop, OrigamiVariant.Primary);
+        entry.Button("OK", () => Remove(entry), OrigamiVariant.Primary);
         Push(entry);
     }
 

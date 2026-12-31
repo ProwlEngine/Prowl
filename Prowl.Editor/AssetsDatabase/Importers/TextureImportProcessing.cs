@@ -84,6 +84,10 @@ internal static class TextureImportProcessing
                 operations.Add(new MixChannelsOperation { Matrix = ChannelMatrix.RedFrom(settings.Channel == TextureChannel.Alpha ? 3 : 0) });
                 break;
 
+            case TextureImportType.Heightmap:
+                operations.Add(new MixChannelsOperation { Matrix = ChannelMatrix.RedFrom(0) });
+                break;
+
             case TextureImportType.LookupTable:
             case TextureImportType.Lightmap:
                 break;
@@ -97,7 +101,7 @@ internal static class TextureImportProcessing
                 break;
         }
 
-        if (settings.Type is not (TextureImportType.LookupTable or TextureImportType.Lightmap))
+        if (settings.Type is not (TextureImportType.LookupTable or TextureImportType.Lightmap or TextureImportType.Heightmap))
             operations.Add(new FitMaxSizeOperation { MaxSize = settings.MaxSize });
         // After the resize, which leaves fully transparent areas black.
         if (dilate)

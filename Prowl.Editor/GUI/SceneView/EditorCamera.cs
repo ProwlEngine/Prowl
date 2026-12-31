@@ -757,6 +757,7 @@ public class EditorCamera
             count++;
             positionSum += go.Transform.Position;
             Panels.SceneViewPanel.CollectRendererBounds(go, ref min, ref max, ref anyBounds);
+            CollectToolBounds(go, ref min, ref max, ref anyBounds);
         }
 
         if (count == 0)
@@ -806,6 +807,18 @@ public class EditorCamera
         _orbitDistance = dist;
         _position = target - GetForwardFromAngles() * dist;
         UpdateTransform();
+    }
+
+    private static void CollectToolBounds(GameObject go, ref Float3 min, ref Float3 max, ref bool any)
+    {
+        if (SceneToolManager.BoundsOf(go) is { } tb)
+        {
+            min = new Float3(MathF.Min(min.X, tb.Min.X), MathF.Min(min.Y, tb.Min.Y), MathF.Min(min.Z, tb.Min.Z));
+            max = new Float3(MathF.Max(max.X, tb.Max.X), MathF.Max(max.Y, tb.Max.Y), MathF.Max(max.Z, tb.Max.Z));
+            any = true;
+        }
+        foreach (GameObject child in go.Children)
+            CollectToolBounds(child, ref min, ref max, ref any);
     }
 
     /// <summary> Sets the camera's yaw and pitch without changing its position. Pitch is clamped to +/-89 degrees. </summary>
