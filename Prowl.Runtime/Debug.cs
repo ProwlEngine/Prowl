@@ -709,6 +709,13 @@ public class GizmoBuilder
     /// <summary>A batch for this frame whose parts behind the scene's surfaces are not drawn at all.</summary>
     public GizmoBatch SurfaceBatch => _surfaceBuilding;
 
+    /// <summary>Scales the alpha of everything drawn while it is set, from 0 to 1. <see cref="Clear"/> puts it back to 1.</summary>
+    internal float Opacity
+    {
+        get => _building.Opacity;
+        set => _building.Opacity = _surfaceBuilding.Opacity = value;
+    }
+
     /// <summary>Whether nothing was drawn into this builder since it was last cleared.</summary>
     internal bool IsEmpty => _building.PrimitiveCount == 0;
 
@@ -734,17 +741,25 @@ public class GizmoBuilder
     /// </summary>
     internal IReadOnlyList<GizmoHitbox> Hitboxes => _publishedHitboxes;
 
-    /// <summary>Makes <paramref name="owner"/> the component the hitboxes recorded until disposal belong to.</summary>
-    internal static OwnerScope Owner(Component? owner)
+    /// <summary>
+    /// Makes <paramref name="owner"/> the component the hitboxes recorded until disposal belong to.
+    /// Disposal also pops any matrices pushed meanwhile, so a callback that throws or forgets to pop can't move what draws next.
+    /// </summary>
+    internal OwnerScope Owner(Component? owner)
     {
         Component? previous = CurrentOwner;
         CurrentOwner = owner;
-        return new OwnerScope(previous);
+        return new OwnerScope(this, previous, _matrices.Count);
     }
 
-    internal readonly struct OwnerScope(Component? previous) : IDisposable
+    internal readonly struct OwnerScope(GizmoBuilder builder, Component? previous, int matrixCount) : IDisposable
     {
-        public void Dispose() => CurrentOwner = previous;
+        public void Dispose()
+        {
+            CurrentOwner = previous;
+            while (builder._matrices.Count > matrixCount)
+                builder.PopMatrix();
+        }
     }
 
     /// <summary>Lines drawn until disposal can be clicked to select the component drawing them.</summary>
