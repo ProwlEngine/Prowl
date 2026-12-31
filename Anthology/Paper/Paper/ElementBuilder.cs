@@ -2021,7 +2021,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
             // Seems a bit buggy in scribe so ignoring this for the time being
             case PaperKey.Tab:
-                if (!settings.ReadOnly)
+                if (!settings.ReadOnly && settings.CharFilter?.Invoke('\t', state.Value) != false)
                 {
                     if (state.HasSelection) state.DeleteSelection();
 
