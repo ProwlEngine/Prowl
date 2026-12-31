@@ -120,7 +120,7 @@ public class ConvexPrimitiveDecompositionTests
     private static void AssertSound(Shape shape, DecompositionResult result, DecompositionOptions options, int samples = 200)
     {
         var random = new Random(17);
-        if (result.Status == DecompositionStatus.BudgetReached) return;
+        Assert.NotEqual(DecompositionStatus.BudgetReached, result.Status);
 
         foreach (FittedPrimitive p in result.Primitives)
         {

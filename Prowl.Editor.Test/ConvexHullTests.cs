@@ -75,7 +75,7 @@ public class ConvexHullTests
             for (int k = 0; k < points.Length; k++)
                 points[k] = (i % 2 == 0 ? new Double3(random.Next(5), random.Next(5), random.Next(5)) : new Double3(random.NextDouble(), random.NextDouble(), random.NextDouble())) * size
                     + new Double3(offset, -offset, offset);
-            if (ConvexHull.Of(points) != null) AssertHull(points);
+            AssertHull(points);
         }
     }
 

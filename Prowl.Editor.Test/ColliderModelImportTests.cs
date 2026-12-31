@@ -184,12 +184,14 @@ public class ColliderModelImportTests : RuntimeTestBase
         .Quad(new Double3(x, y + size, z), new Double3(x + size, y + size, z), new Double3(x + size, y, z), new Double3(x, y, z));
 
     [Theory]
-    [InlineData(3, false)]
+    [InlineData(3, -0.25, 0.501, false)]
+    // Joined to a corner of the cube, so it only becomes a piece of its own once it is cut off
+    [InlineData(0.5, 0.5, 0.5, false)]
     // On the side of the cube, like a decal
-    [InlineData(-0.25, true)]
-    public void ConvexHulls_NeverLeaveOutAFlatPiece(double x, bool isCovered)
+    [InlineData(-0.25, -0.25, 0.501, true)]
+    public void ConvexHulls_NeverLeaveOutAFlatPiece(double x, double y, double z, bool isCovered)
     {
-        ModelImportResult result = ImportAll(Gltf(OneNode, [Card(Cube, x, -0.25, 0.501, 0.5)]), Hulls);
+        ModelImportResult result = ImportAll(Gltf(OneNode, [Card(Cube, x, y, z, 0.5)]), Hulls);
         var collider = Assert.IsType<MeshCollider>(Assert.Single(result.RootGO!.GetComponentsInChildren<Collider>()));
         Assert.Equal(isCovered, collider.Convex);
         Assert.Equal(isCovered ? 1 : 0, result.SubAssets.Count);

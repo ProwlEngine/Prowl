@@ -125,12 +125,13 @@ public static class CoacdDecomposition
 
         List<MeshPart> solids = Solids(points.ConvertAll(p => (p - center) * (1 / unit)), triangles);
         var budget = new WorkBudget(options.MeasureBudget);
-        if (CutUp(solids, threshold, options, budget) is not { } parts || new HullMerger(parts, threshold, options, budget).Run() is not { } hulls)
+        var flat = new List<MeshPart>();
+        if (CutUp(solids, threshold, options, budget, flat) is not { } parts || new HullMerger(parts, threshold, options, budget).Run() is not { } hulls)
         {
             status = CoacdStatus.BudgetReached;
             return [];
         }
-        if (HasUncoveredFlatPiece(solids, hulls, threshold)) status = CoacdStatus.MissingFlatPiece;
+        if (HasUncoveredFlatPiece(flat, hulls, threshold)) status = CoacdStatus.MissingFlatPiece;
 
         return [.. hulls
             .Select(h => new ConvexHull(Array.ConvertAll(h.Vertices, v => v * unit + center), h.Indices, h.Volume * unit * unit * unit))
@@ -206,8 +207,11 @@ public static class CoacdDecomposition
         }
     }
 
-    /// <summary>Cuts solids into parts that are all within the threshold of their hull, or returns null if that takes too much.</summary>
-    private static List<MeshPart>? CutUp(List<MeshPart> waiting, double threshold, CoacdOptions options, WorkBudget budget)
+    /// <summary>
+    /// Cuts solids into parts that are all within the threshold of their hull, or returns null if that takes too much. Those
+    /// without a hull are added to <paramref name="flat"/> instead.
+    /// </summary>
+    private static List<MeshPart>? CutUp(List<MeshPart> waiting, double threshold, CoacdOptions options, WorkBudget budget, List<MeshPart> flat)
     {
         var done = new List<MeshPart>();
         long work = 0;
@@ -236,18 +240,18 @@ public static class CoacdDecomposition
             {
                 if (cuts[i] is (MeshPart above, MeshPart below)) next.AddRange([above, below]);
                 else if (waiting[i].Hull != null) done.Add(waiting[i]);
+                else flat.Add(waiting[i]);
             }
             waiting = next;
         }
         return done;
     }
 
-    private static bool HasUncoveredFlatPiece(List<MeshPart> solids, List<ConvexHull> hulls, double threshold)
+    private static bool HasUncoveredFlatPiece(List<MeshPart> flat, List<ConvexHull> hulls, double threshold)
     {
         // Less than this is only a line, and has no surface to collide with.
         const double MinArea = 1e-6;
 
-        List<MeshPart> flat = solids.FindAll(s => s.Hull == null);
         if (flat.Count == 0) return false;
 
         List<(Double3 Normal, double Offset)[]> planes = hulls.ConvertAll(hull =>

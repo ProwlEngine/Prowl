@@ -30,11 +30,10 @@ internal sealed class HullMerger(List<MeshPart> parts, double threshold, CoacdOp
     public List<ConvexHull>? Run()
     {
         for (int i = 0; i < _parts.Count; i++) _costs.Add(new double[i]);
+        budget.Spend((long)_parts.Count * (_parts.Count - 1) / 2);
+        Parallel.For(0, _parts.Count, i => Parallel.For(0, i, j => _costs[i][j] = CostOf(i, j)));
+
         var pairs = new List<(int, int)>();
-        for (int i = 0; i < _parts.Count; i++)
-            for (int j = 0; j < i; j++)
-                pairs.Add((i, j));
-        Update(pairs);
 
         while (!budget.IsSpent)
         {
