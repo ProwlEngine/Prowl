@@ -283,18 +283,12 @@ public sealed class RenderTexture : Asset, ISerializable
         var key = new RenderTextureKey(renderTexture._width, renderTexture._height,
                                        renderTexture._hasDepthAttachment, renderTexture._textureFormats);
 
-        // Remove from active pool
-        if (s_active.TryGetValue(key, out List<(RenderTexture, long frameAcquired)>? activeList))
-        {
-            for (int i = activeList.Count - 1; i >= 0; i--)
-            {
-                if (activeList[i].Item1 == renderTexture)
-                {
-                    activeList.RemoveAt(i);
-                    break;
-                }
-            }
-        }
+        // Remove from active pool. One that is not in it was released before or never rented, so it is not pooled.
+        int rented = s_active.TryGetValue(key, out List<(RenderTexture, long frameAcquired)>? activeList)
+            ? activeList.FindLastIndex(entry => ReferenceEquals(entry.Item1, renderTexture))
+            : -1;
+        if (rented < 0) return;
+        activeList!.RemoveAt(rented);
 
         // Add to pool for reuse
         if (!s_pool.TryGetValue(key, out List<(RenderTexture, long frameCreated)>? list))
