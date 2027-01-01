@@ -1,3 +1,5 @@
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Courier?style=flat-square)
+
 # Prowl.Courier Networking
 
 A dependency free networking library built for the Prowl Game Engine. Courier gives you reliable and unreliable messages over UDP.

@@ -1,3 +1,5 @@
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Unwrapper?style=flat-square)
+
 # Prowl.Unwrapper UV Unwrapper
 
 A mesh UV unwrapper built for the Prowl Game Engine. Given an arbitrary triangle mesh, Prowl.Unwrapper produces a non-overlapping UV atlas suitable for lightmaps, AO bakes, signed-distance bakes, or any other texture-space workflow that needs a clean parametrisation.

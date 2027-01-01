@@ -1,3 +1,5 @@
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Aperture?style=flat-square)
+
 # Prowl.Aperture
 
 Image loading for the [Prowl game engine](https://github.com/ProwlEngine/Prowl). One

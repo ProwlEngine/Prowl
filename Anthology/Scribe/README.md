@@ -1,10 +1,6 @@
 <img src="Samples/RaylibTest/ProwlLogo.png" width="100%" alt="Scribe logo image">
 
-![Github top languages](https://img.shields.io/github/languages/top/prowlengine/prowl.scribe)
-[![GitHub version](https://img.shields.io/github/v/release/prowlengine/prowl.scribe?include_prereleases&style=flat-square)](https://github.com/prowlengine/prowl.scribe/releases)
-[![GitHub license](https://img.shields.io/github/license/prowlengine/prowl.scribe?style=flat-square)](LICENSE)
-[![GitHub issues](https://img.shields.io/github/issues/prowlengine/prowl.scribe?style=flat-square)](https://github.com/prowlengine/prowl.scribe/issues)
-[![GitHub stars](https://img.shields.io/github/stars/prowlengine/prowl.scribe?style=flat-square)](https://github.com/prowlengine/prowl.scribe/stargazers)
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Scribe?style=flat-square)
 [![Discord](https://img.shields.io/discord/1151582593519722668?logo=discord)](https://discord.gg/BqnJ9Rn4sn)
 
 > [!IMPORTANT]

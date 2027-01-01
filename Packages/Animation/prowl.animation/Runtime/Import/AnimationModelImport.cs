@@ -88,7 +88,7 @@ public sealed class AnimationModelImport : IModelImportExtension
 
     private static AnimationClip BuildClip(ClayAnim source, Clay.Model clayModel, ModelRigBuilder.Rig rig, Avatar avatar, AnimationImportSettings settings)
     {
-        string sourceName = string.IsNullOrEmpty(source.Name) ? "Animation" : source.Name;
+        string sourceName = string.IsNullOrWhiteSpace(source.Name) ? "Animation" : source.Name;
         ModelClipSettings overrides = default;
         settings.ClipOverrides?.TryGetValue(sourceName, out overrides);
 

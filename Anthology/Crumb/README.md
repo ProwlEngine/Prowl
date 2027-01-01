@@ -1,3 +1,5 @@
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Crumb?style=flat-square)
+
 # Prowl.Crumb
 
 A tiny, high-performance, reusable tokenizer for modern C#, targeting .NET 10.

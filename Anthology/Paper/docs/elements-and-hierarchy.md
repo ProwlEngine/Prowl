@@ -90,7 +90,7 @@ properties (those are covered in [Layout Engine](layout-engine.md) and
 | `IsNotFocusable()` | Excludes the element from tab focus / `SetFocus`. |
 | `TabIndex(int)` | Keyboard tab-navigation order; `-1` (default) excludes it from Tab entirely. |
 | `HookToParent()` | Fans out the parent's hover/active/focus/drag *state and events* to this child too — for compound widgets where a wrapper row is what's actually interactive but a label/icon inside it should read the same state. See [Events and Input](events-and-input.md). |
-| `StopEventPropagation()` | Prevents click/drag/scroll events from bubbling past this element to its ancestors. |
+| `StopEventPropagation()` | Prevents click/drag/scroll events from bubbling past this element to its ancestors. On a raised layer, also keeps the ancestors from counting as hovered (see [Events and Input](events-and-input.md)). |
 | `Layer(int)` | Rendering/hit-test tier — see below. |
 | `Clip()` | Clips children's rendering (and hit-testing) to this element's bounds. |
 | `ClampToScreen()` | After layout, clamps the element's position to stay fully on-screen (with a small margin); children move with it. |

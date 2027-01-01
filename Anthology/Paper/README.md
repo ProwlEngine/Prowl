@@ -1,10 +1,6 @@
 <img src="https://i.imgur.com/wtDdydO.png" width="100%" alt="Paper logo image">
 
-![Github top languages](https://img.shields.io/github/languages/top/prowlengine/prowl.paper)
-[![GitHub version](https://img.shields.io/github/v/release/prowlengine/prowl.paper?include_prereleases&style=flat-square)](https://github.com/prowlengine/prowl.paper/releases)
-[![GitHub license](https://img.shields.io/github/license/prowlengine/prowl.paper?style=flat-square)](https://github.com/prowlengine/prowl.paper/blob/main/LICENSE.txt)
-[![GitHub issues](https://img.shields.io/github/issues/prowlengine/prowl.paper?style=flat-square)](https://github.com/prowlengine/prowl.paper/issues)
-[![GitHub stars](https://img.shields.io/github/stars/prowlengine/prowl.paper?style=flat-square)](https://github.com/prowlengine/prowl.paper/stargazers)
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Paper?style=flat-square)
 [![Discord](https://img.shields.io/discord/1151582593519722668?logo=discord
 )](https://discord.gg/BqnJ9Rn4sn)
 

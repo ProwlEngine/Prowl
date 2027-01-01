@@ -9,6 +9,7 @@ using Xunit;
 
 namespace Prowl.OrigamiUI.Tests;
 
+[Collection("Navigation keys")]
 public class TreeTests
 {
     private const float TreeHeight = 300f;

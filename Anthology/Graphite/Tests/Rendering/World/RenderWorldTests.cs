@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 using Prowl.Graphite.ShaderDef;
 using Prowl.Graphite.ShaderDef.Compiler;
@@ -158,5 +160,44 @@ public sealed class RenderWorldTests : IDisposable
 
         Float3 naive = new Float3((float)position.X, (float)position.Y, (float)position.Z) - new Float3((float)camera.X, (float)camera.Y, (float)camera.Z);
         Assert.NotEqual(relative, naive);
+    }
+
+    [Fact]
+    public async Task TerrainProps_RemoveAndRestoreTrees_WhenHolesCutAndFilled()
+    {
+        TerrainHeader header = new() { Spacing = 1, Bottom = 0, Range = 10, QuadsX = TerrainPage.Quads, QuadsZ = TerrainPage.Quads, Levels = 1, SplatLevels = 1 };
+        using MemoryStream stream = new();
+        TerrainPackage.Writer writer = TerrainPackage.Begin(stream, header);
+        writer.Add(new TerrainPage(new TerrainPageKey(0, 0, 0), new ushort[TerrainPage.Samples], new byte[TerrainPage.Samples * 4]), new ushort[8]);
+        writer.Finish(
+        [
+            new TerrainTree(0, new Double3(10.5, 5, 10.5), 0, 1, 1, TerrainTree.White),
+            new TerrainTree(0, new Double3(20.5, 5, 10.5), 0, 1, 1, TerrainTree.White),
+        ]);
+        stream.Position = 0;
+        using TerrainData data = TerrainData.Load(stream);
+        using TerrainTreeInstances source = new(data);
+        using TerrainProps props = new(_world, source, [new TerrainPropKind { Mesh = _cube, Materials = [NewMaterial()] }]) { Range = 100 };
+        props.Update(new Double3(10, 0, 10));
+        await props.Settle();
+        props.Update(new Double3(10, 0, 10));
+        Assert.Equal(2, props.Count);
+        Assert.True(props.TryGetHandle(0, out RenderableHandle first));
+        Assert.True(props.TryGetHandle(1, out RenderableHandle kept));
+
+        data.ApplySurfaceRegion(10, 10, 10, 10, [], [1], []);
+        Assert.Equal(1, props.Count);
+        Assert.False(props.TryGetHandle(0, out _));
+        Assert.False(_world.IsAlive(first));
+        Assert.True(props.TryGetHandle(1, out RenderableHandle stillKept));
+        Assert.Equal(kept, stillKept);
+
+        data.ApplySurfaceRegion(10, 10, 10, 10, [], [0], []);
+        Assert.Equal(2, props.Count);
+        Assert.True(props.TryGetHandle(0, out RenderableHandle restored));
+        Assert.True(_world.IsAlive(restored));
+        Assert.Equal(0f, Frame().Transforms.Get<ObjectTransform>((uint)restored.Index).Row1.W);
+        Assert.True(props.TryGetHandle(1, out stillKept));
+        Assert.Equal(kept, stillKept);
     }
 }
