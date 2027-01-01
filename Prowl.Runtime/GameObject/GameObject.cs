@@ -1334,7 +1334,8 @@ public partial class GameObject : EngineObject, ISerializable
     /// <param name="includeSelf">If true, includes the current GameObject in the search.</param>
     /// <param name="includeInactive">If true, includes inactive GameObjects in the search.</param>
     /// <returns>An IEnumerable of components of type T.</returns>
-    public IEnumerable<T> GetComponentsInChildren<T>(bool includeSelf = true, bool includeInactive = false) where T : Component    {
+    public IEnumerable<T> GetComponentsInChildren<T>(bool includeSelf = true, bool includeInactive = false) where T : Component
+    {
         List<T> found = [];
         CollectInChildren(typeof(T), includeSelf, includeInactive, found);
         return found;

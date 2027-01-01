@@ -559,8 +559,6 @@ public class ParticleSystemComponent : Component, IRenderSync
             return;
         }
 
-
-
         if (IsInPlayingWorld && CullingMode != ParticleCullingMode.AlwaysSimulate && !IsDriven && Time.FrameCount - _lastVisibleFrame > 2)
         {
             UpdateCulled(dt);
