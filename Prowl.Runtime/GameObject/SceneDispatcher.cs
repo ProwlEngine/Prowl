@@ -226,6 +226,12 @@ internal sealed class SceneDispatcher
         foreach (Channel channel in _channels) channel.Clear();
     }
 
+    private bool Holds(Component c)
+    {
+        int slot = c._dispatchSlot;
+        return slot > 0 && slot <= _count && ReferenceEquals(_registered[slot - 1], c);
+    }
+
     private void MarkDirty(SceneCallbacks callbacks)
     {
         foreach (Channel channel in _channels)
@@ -245,6 +251,10 @@ internal sealed class SceneDispatcher
         private Component[] _items = Array.Empty<Component>();
         private int _count;
 
+        // The newest registration already in the items, so a rebuild only sorts what came after it.
+        private int _builtThrough;
+        private readonly List<Component> _arrivals = [];
+
         public Channel(SceneCallbacks bit) => Bit = bit;
 
         public bool Dirty = true;
@@ -253,6 +263,7 @@ internal sealed class SceneDispatcher
         {
             Array.Clear(_items, 0, _count);
             _count = 0;
+            _builtThrough = 0;
             Dirty = true;
         }
 
@@ -265,30 +276,40 @@ internal sealed class SceneDispatcher
 
         private void Rebuild(SceneDispatcher owner)
         {
-            Component[] source = owner._registered;
-            int sourceCount = owner._count;
-
-            if (_items.Length < sourceCount)
-                _items = new Component[Math.Max(sourceCount, 8)];
-
-            int n = 0;
             bool skipStarted = Bit == SceneCallbacks.Start;
 
-            for (int i = 0; i < sourceCount; i++)
+            int kept = 0;
+            for (int i = 0; i < _count; i++)
             {
-                Component c = source[i];
-                if ((c._callbacks & Bit) == 0) continue;
+                Component c = _items[i];
+                if (c._dispatchSequence > _builtThrough || !owner.Holds(c)) continue;
 
                 // A component only ever starts once, so it leaves this channel for good afterwards.
                 if (skipStarted && c.HasStarted) continue;
-
-                _items[n++] = c;
+                _items[kept++] = c;
             }
 
-            Array.Clear(_items, n, _items.Length - n);
-            _count = n;
+            for (int i = 0; i < owner._count; i++)
+            {
+                Component c = owner._registered[i];
+                if (c._dispatchSequence <= _builtThrough || (c._callbacks & Bit) == 0) continue;
+                if (skipStarted && c.HasStarted) continue;
+                _arrivals.Add(c);
+            }
+            if (_arrivals.Count > 1) _arrivals.Sort(DispatchOrder.Instance);
 
-            if (n > 1) Array.Sort(_items, 0, n, DispatchOrder.Instance);
+            int n = kept + _arrivals.Count;
+            if (_items.Length < n) Array.Resize(ref _items, Math.Max(n, _items.Length * 2));
+            if (_count > n) Array.Clear(_items, n, _count - n);
+
+            // Both runs are in order, so they merge from the back.
+            int into = n - 1, old = kept - 1;
+            for (int next = _arrivals.Count - 1; next >= 0;)
+                _items[into--] = old >= 0 && DispatchOrder.Instance.Compare(_items[old], _arrivals[next]) > 0 ? _items[old--] : _arrivals[next--];
+
+            _arrivals.Clear();
+            _count = n;
+            _builtThrough = owner._sequence;
             Dirty = false;
         }
     }
