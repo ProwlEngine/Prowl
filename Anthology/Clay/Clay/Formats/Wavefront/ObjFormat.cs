@@ -262,12 +262,9 @@ internal sealed class ObjFormat : IModelFormat
         public void RecordVertexColor(Color color)
         {
             // Backfill any earlier vertices that didn't have colors.
-            if (_vertexColors is null)
-            {
-                _vertexColors = [with(Positions.Count)];
-                for (int i = 0; i + 1 < Positions.Count; i++)
-                    _vertexColors.Add(new Color(1f, 1f, 1f, 1f));
-            }
+            _vertexColors ??= [with(Positions.Count)];
+            while (_vertexColors.Count + 1 < Positions.Count)
+                _vertexColors.Add(new Color(1f, 1f, 1f, 1f));
             _vertexColors.Add(color);
         }
 
