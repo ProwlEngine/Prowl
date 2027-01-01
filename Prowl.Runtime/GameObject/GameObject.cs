@@ -1334,7 +1334,11 @@ public partial class GameObject : EngineObject, ISerializable
     /// <param name="includeSelf">If true, includes the current GameObject in the search.</param>
     /// <param name="includeInactive">If true, includes inactive GameObjects in the search.</param>
     /// <returns>An IEnumerable of components of type T.</returns>
-    public IEnumerable<T> GetComponentsInChildren<T>(bool includeSelf = true, bool includeInactive = false) where T : Component => GetComponentsInChildren(typeof(T), includeSelf, includeInactive).Cast<T>();
+    public IEnumerable<T> GetComponentsInChildren<T>(bool includeSelf = true, bool includeInactive = false) where T : Component    {
+        List<T> found = [];
+        CollectInChildren(typeof(T), includeSelf, includeInactive, found);
+        return found;
+    }
 
     /// <summary>
     /// Gets all components of the specified type in the GameObject and its children.
@@ -1345,20 +1349,23 @@ public partial class GameObject : EngineObject, ISerializable
     /// <returns>An IEnumerable of components of the specified type.</returns>
     public IEnumerable<Component> GetComponentsInChildren(Type type, bool includeSelf = true, bool includeInactive = false)
     {
+        List<Component> found = [];
+        CollectInChildren(type, includeSelf, includeInactive, found);
+        return found;
+    }
+
+    private void CollectInChildren<T>(Type type, bool includeSelf, bool includeInactive, List<T> found) where T : Component
+    {
         // First check the current Object
         if (includeSelf && (EnabledInHierarchy || includeInactive))
-            foreach (Component component in GetComponents(type))
-                yield return component;
+            foreach (Component component in _components)
+                if (type.IsInstanceOfType(component))
+                    found.Add((T)component);
+
         // Now check all children
         foreach (GameObject child in Children)
-        {
-            // Skip inactive children unless includeInactive is true
-            if (!child.EnabledInHierarchy && !includeInactive)
-                continue;
-
-            foreach (Component component in child.GetComponentsInChildren(type, true, includeInactive))
-                yield return component;
-        }
+            if (child.EnabledInHierarchy || includeInactive)
+                child.CollectInChildren(type, true, includeInactive, found);
     }
 
     /// <summary>
