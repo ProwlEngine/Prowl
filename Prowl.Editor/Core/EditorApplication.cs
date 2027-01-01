@@ -1094,11 +1094,14 @@ public partial class EditorApplication : Game
             }
         }
 
-        // Console severity icon (Origami icon) + number, for the log counters.
+        // Console severity icon (Origami icon) + number, for the log counters. Opens the console.
         void CounterCell(string id, LogSeverity sev, int n)
         {
             (IOrigamiIcon? icon, System.Drawing.Color color) = ConsolePanel.SeverityStyle(sev);
-            using (paper.Row(id).Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (paper.Row(id).Width(UnitValue.Auto).Height(sh).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                .Padding(4, 4, 0, 0).Rounded(4).Hovered.BackgroundColor(EditorTheme.Hover).End()
+                .Tooltip(Loc.Get("editor.show_console")).Cursor(PaperCursor.Pointer)
+                .OnClick(_ => Instance?.OpenPanel<ConsolePanel>()).Enter())
             {
                 paper.Box(id + "_i").Width(14).Height(sh).Margin(0, 3, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
                     .Icon(paper, icon, color, size: 12f);
@@ -1118,28 +1121,10 @@ public partial class EditorApplication : Game
             .Position(0, h - sh).Size(w, sh)
             .BackgroundColor(EditorTheme.Neutral200).Enter())
         {
-            // ---------- Column 1: console (last log on the left, counters on the right) ----------
+            // ---------- Column 1: notices, or the last log when there are none, then the console counters ----------
             using (paper.Row("sb_console").Width(UnitValue.StretchOne).Height(sh).Padding(pad, 0).Enter())
             {
-                (LogSeverity severity, string message, string? source, int count)? last = ConsolePanel.LastLog();
-                if (last.HasValue)
-                {
-                    (LogSeverity sev, string? msg, string? src, int cnt) = last.Value;
-                    (IOrigamiIcon? icon, System.Drawing.Color color) = ConsolePanel.SeverityStyle(sev);
-                    paper.Box("sb_log_i").Width(16).Height(sh).Margin(0, 5, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
-                        .Icon(paper, icon, color, size: 13f);
-                    paper.Box("sb_log_m").Width(UnitValue.StretchOne).Height(sh).Margin(0, 6, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
-                        .Text(msg, font).TextTruncate().TextColor(EditorTheme.Ink400).FontSize(fs)
-                        .Alignment(PaperUI.TextAlignment.MiddleLeft).TextTruncate();
-                    if (!string.IsNullOrEmpty(src))
-                        paper.Box("sb_log_s").Width(UnitValue.Auto).Height(sh).Margin(0, 6, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
-                            .Text($"[{src}]", mono).TextColor(EditorTheme.InkDim).FontSize(fs - 1)
-                            .Alignment(PaperUI.TextAlignment.MiddleLeft);
-                    if (cnt > 1)
-                        paper.Box("sb_log_c").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
-                            .Text($"x{cnt}", font).TextColor(EditorTheme.InkDim).FontSize(fs - 1)
-                            .Alignment(PaperUI.TextAlignment.MiddleLeft);
-                }
+                if (!NoticesCell.Draw(paper, font, sh)) DrawLastLog();
 
                 //paper.Box("sb_console_spacer");
 
@@ -1160,16 +1145,14 @@ public partial class EditorApplication : Game
 
             Divider("sb_div2");
 
-            // ---------- Column 3: editor stats on the left, graphics backend + Git on the right ----------
+            // ---------- Column 3: background tasks on the left, memory, graphics backend + Git on the right ----------
             using (paper.Row("sb_stats").Height(sh).Padding(pad, 0).Enter())
             {
-                long memMb = s_dispMemMb;
-                GlyphCell("sb_sel", EditorIcons.ArrowPointer, EditorTheme.Ink300, Selection.Count.ToString(CultureInfo.CurrentCulture), dim, Loc.Get("editor.stat_selected"));
-                GlyphCell("sb_mem", EditorIcons.Microchip, EditorTheme.Ink300, $"{memMb} MB", dim, Loc.Get("editor.stat_memory"));
+                BackgroundTasksCell.Draw(paper, font, sh);
 
                 paper.Box("sb_stats_spacer");
 
-                DrawPackagesCell();
+                GlyphCell("sb_mem", EditorIcons.Microchip, EditorTheme.Ink300, $"{s_dispMemMb} MB", dim, Loc.Get("editor.stat_memory"));
                 GlyphCell("sb_gfx", EditorIcons.Display, EditorTheme.Ink300, Graphics.BackendName, EditorTheme.Ink400);
 
                 Divider("sb_div3");
@@ -1177,60 +1160,26 @@ public partial class EditorApplication : Game
             }
         }
 
-        // A running package change with its progress and a Cancel, and packages a pull left out of line.
-        void DrawPackagesCell()
+        // The latest console message.
+        void DrawLastLog()
         {
-            if (Packages.PackageManager.Instance is not { } packages) return;
+            if (ConsolePanel.LastLog() is not { } last) return;
 
-            if (packages.ActiveOperation is { } active)
-            {
-                string line = string.IsNullOrEmpty(active.Status) ? active.Title : active.Status;
-                using (paper.Row("sb_pkg_op").Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne)
-                    .Padding(6, 6, 0, 0).Gap(6).Rounded(4).Enter())
-                {
-                    paper.Box("sb_pkg_opi").Width(14).Height(sh).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
-                        .Text(EditorIcons.Cubes, font).TextColor(EditorTheme.AccentText).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleCenter);
-                    paper.Box("sb_pkg_opt").Width(UnitValue.Auto).Height(sh).Tooltip(line)
-                        .Text(line, font).TextColor(EditorTheme.Ink400).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleLeft);
-                    if (active.Progress >= 0f)
-                        paper.Box("sb_pkg_opp").Width(Math.Clamp(active.Progress, 0f, 1f) * 60f + 2f).Height(3).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
-                            .BackgroundColor(EditorTheme.AccentText).IsNotInteractable();
-                    paper.Box("sb_pkg_opx").Width(UnitValue.Auto).Height(sh).Padding(4, 4, 0, 0).Rounded(4)
-                        .Hovered.BackgroundColor(EditorTheme.Hover).End()
-                        .Tooltip(PackageManagerPanel.CancelTooltip(active)).Cursor(PaperCursor.Pointer)
-                        .OnClick(_ => { if (active.CanCancel) active.Cancel(); })
-                        .Text(Loc.Get("common.cancel"), font).TextColor(active.CanCancel ? EditorTheme.Ink400 : EditorTheme.Ink300).FontSize(fs)
-                        .Alignment(PaperUI.TextAlignment.MiddleCenter);
-                }
-                Divider("sb_div_pkg_op");
-            }
-
-            Packages.PackageBlock block = Packages.EditorPackageHost.Blocked;
-            if (PackageManagerPanel.ChangesStopped(block))
-                PackageCell("sb_pkg_b", PackageManagerPanel.BlockIcon(block), PackageManagerPanel.BlockColor(block), Packages.EditorPackageHost.BlockLabel(block),
-                    Loc.Get("pkg.status_blocked_tip", new { reason = packages.LoadError ?? "" }), PackageManagerPanel.Show);
-
-            int count = Packages.EditorPackageHost.NeedingAttention;
-            if (count == 0) return;
-            PackageCell("sb_pkg", EditorIcons.Cubes, EditorTheme.Amber400, Loc.GetPlural("pkg.status_attention", count), Loc.Get("pkg.status_attention_tip"), () =>
-            {
-                if (Packages.EditorPackageHost.FirstNeedingAttention is { } first) PackageManagerPanel.Reveal(first);
-                else PackageManagerPanel.Show();
-            });
-        }
-
-        void PackageCell(string id, string glyph, System.Drawing.Color glyphColor, string text, string tooltip, Action onClick)
-        {
-            using (paper.Row(id).Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne)
-                .Padding(6, 6, 0, 0).Rounded(4).Hovered.BackgroundColor(EditorTheme.Hover).End()
-                .Tooltip(tooltip).Cursor(PaperCursor.Pointer).OnClick(_ => onClick()).Enter())
-            {
-                paper.Box(id + "_i").Width(14).Height(sh).Margin(0, 4, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
-                    .Text(glyph, font).TextColor(glyphColor).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleCenter);
-                paper.Box(id + "_t").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
-                    .Text(text, font).TextColor(EditorTheme.Ink400).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleLeft);
-            }
-            Divider(id + "_div");
+            (LogSeverity sev, string msg, string? src, int cnt) = last;
+            (IOrigamiIcon? icon, System.Drawing.Color color) = ConsolePanel.SeverityStyle(sev);
+            paper.Box("sb_log_i").Width(16).Height(sh).Margin(0, 5, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                .Icon(paper, icon, color, size: 13f);
+            paper.Box("sb_log_m").Width(UnitValue.StretchOne).Height(sh).Margin(0, 6, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                .Text(msg, font).TextTruncate().TextColor(EditorTheme.Ink400).FontSize(fs)
+                .Alignment(PaperUI.TextAlignment.MiddleLeft).TextTruncate();
+            if (!string.IsNullOrEmpty(src))
+                paper.Box("sb_log_s").Width(UnitValue.Auto).Height(sh).Margin(0, 6, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                    .Text($"[{src}]", mono).TextColor(EditorTheme.InkDim).FontSize(fs - 1)
+                    .Alignment(PaperUI.TextAlignment.MiddleLeft);
+            if (cnt > 1)
+                paper.Box("sb_log_c").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
+                    .Text($"x{cnt}", font).TextColor(EditorTheme.InkDim).FontSize(fs - 1)
+                    .Alignment(PaperUI.TextAlignment.MiddleLeft);
         }
 
         // Git status for the open project (branch + dirty/clean colour), far right of the footer.

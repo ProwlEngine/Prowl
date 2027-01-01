@@ -11,6 +11,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.Projects;
 
 namespace Prowl.Editor.Packages;
@@ -562,6 +563,7 @@ public sealed class PackageManager : IDisposable
         }
 
         operation.Report("Waiting for the previous operation...");
+        BackgroundTasks.Add(operation);
         lock (_queueLock)
         {
             Task previous = _tail;

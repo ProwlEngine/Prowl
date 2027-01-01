@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using Prowl.Editor.Core;
+using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.Theming;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
@@ -661,6 +662,10 @@ public static class ScriptAssemblyManager
             // Undo history holds closures + references captured against the old code; a recompile is a natural
             // boundary, so drop it. Do this before the walk so watching the editor doesn't migrate it needlessly.
             try { Undo.ClearAll(); } catch { }
+
+            // The status bar would show these after their code is gone.
+            BackgroundTasks.RemoveFromScripts();
+            EditorNotices.RemoveFromScripts();
 
             // The walk carries modules over too, so only ones it won't reach are dropped.
             EngineModules.StopForReload(oldAssemblies, type => worlds.Count > 0

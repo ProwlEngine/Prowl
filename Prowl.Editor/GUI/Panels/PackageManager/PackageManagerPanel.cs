@@ -532,7 +532,7 @@ public sealed partial class PackageManagerPanel : DockPanel
                             .Tooltip(BusyTip(restoring, restoring != null || !CanChange(manager))).Show();
                         if (restoring != null)
                             Origami.Button(paper, "pm_restore_all_x", Loc.Get("common.cancel"), restoring.Cancel).Small().Ghost()
-                                .Disabled(!restoring.CanCancel).Tooltip(CancelTooltip(restoring)).Show();
+                                .Disabled(!restoring.CanCancel).Tooltip(restoring.CancelTooltip).Show();
                     });
                 }
             }

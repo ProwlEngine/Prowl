@@ -4,6 +4,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
+using Prowl.Editor.Core;
 using Prowl.Editor.Packages;
 using Prowl.Editor.Projects.Scripting;
 
@@ -322,6 +323,57 @@ public class PackageCompileTests : EditorTestHarness
         PackageManager.Detach();
 
         Assert.Null(PackageCache.PrivateRoot);
+    }
+
+    /// <summary>Checks that the status bar says when a package's files are missing, and stops once the project is closed.</summary>
+    [Fact]
+    public void AMissingPackageIsANotice()
+    {
+        Install("com.acme.gone");
+        PackageFiles.DeleteDirectory(Path.Combine(Project.PackagesPath, "com.acme.gone"));
+        RestoreOnOpenMode mode = PackageManager.RestoreMode;
+        PackageManager.RestoreMode = RestoreOnOpenMode.Manual;
+        try
+        {
+            EditorPackageHost.AttachTo(Project);
+            EditorPackageHost.Tick();
+            Assert.Equal(NoticeSeverity.Warning, Assert.Single(Notices()).Severity);
+        }
+        finally
+        {
+            PackageManager.RestoreMode = mode;
+            PackageManager.Detach();
+            EditorPackageHost.Tick();
+        }
+        Assert.Empty(Notices());
+    }
+
+    /// <summary>Checks that a package list that can't be read is an error, and the only notice.</summary>
+    [Fact]
+    public void AnUnreadablePackageListIsANotice()
+    {
+        Install("com.acme.unread");
+        PackageFiles.DeleteDirectory(Path.Combine(Project.PackagesPath, "com.acme.unread"));
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), "{ not json");
+        try
+        {
+            EditorPackageHost.AttachTo(Project);
+            EditorPackageHost.Tick();
+            Assert.Equal(NoticeSeverity.Error, Assert.Single(Notices()).Severity);
+        }
+        finally
+        {
+            PackageManager.Detach();
+            EditorPackageHost.Tick();
+        }
+    }
+
+    /// <summary>The notices the status bar would show.</summary>
+    private static List<EditorNotice> Notices()
+    {
+        var notices = new List<(string Key, EditorNotice Notice)>();
+        EditorNotices.CopyTo(notices);
+        return [.. notices.Select(n => n.Notice)];
     }
 
     // A package the manifest no longer lists stops a build until it is removed, unless its folder is gone already.

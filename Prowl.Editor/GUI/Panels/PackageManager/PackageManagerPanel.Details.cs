@@ -290,13 +290,9 @@ public sealed partial class PackageManagerPanel
                 Origami.ProgressBar(paper, "pm_d_op_bar", Math.Clamp(op.Progress, 0f, 1f)).Thin().Indeterminate(op.Progress < 0f).Show();
             }
             Origami.Button(paper, "pm_d_op_cancel", Loc.Get("common.cancel"), op.Cancel).Small().Margin(0, UnitValue.StretchOne).Ghost().Disabled(!op.CanCancel)
-                .Tooltip(CancelTooltip(op)).Show();
+                .Tooltip(op.CancelTooltip).Show();
         }
     }
-
-    // A restore of several packages stops between them, so what it has done by then stays done.
-    internal static string CancelTooltip(PackageOperation op)
-        => !op.CanCancel ? Loc.Get("pkg.cancel_too_late") : op.Stepwise ? Loc.Get("pkg.cancel_stepwise_tooltip") : Loc.Get("pkg.cancel_tooltip");
 
     private static string BusyTooltip(PackageManager manager, InstalledPackage package, bool busy) => BusyTip(manager.OperationFor(package.Name), busy);
 

@@ -710,7 +710,6 @@
   "header.theme_settings": "テーマ設定",
 
   "editor.untitled_scene": "無題",
-  "editor.stat_selected": "選択項目",
   "editor.stat_memory": "マネージドメモリ",
   "editor.git_not_installed": "Git がインストールされていません",
   "editor.git_not_installed_tip": "Git が PATH に見つかりません",

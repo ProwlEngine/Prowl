@@ -7,6 +7,10 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Prowl.Editor.Core.Tasks;
+using Prowl.Editor.Theming;
+using Prowl.Rosetta;
+
 namespace Prowl.Editor.Packages;
 
 public enum PackageSource
@@ -137,7 +141,7 @@ public enum OperationOrigin
     ChangeReview,
 }
 
-public sealed class PackageOperation
+public sealed class PackageOperation : IBackgroundTask, ITaskCancellation
 {
     private readonly CancellationTokenSource _cancel = new();
     private readonly List<string> _warnings = [];
@@ -207,7 +211,17 @@ public sealed class PackageOperation
 
     public bool IsDone => _state is PackageOperationState.Succeeded or PackageOperationState.Failed or PackageOperationState.Cancelled;
 
+    public bool IsRunning => _state == PackageOperationState.Running;
+
     public bool CanCancel => !IsDone && (!_committing || Stepwise);
+
+    // A restore of several packages stops between them, so what it has done by then stays done.
+    public string CancelTooltip
+        => !CanCancel ? Loc.Get("pkg.cancel_too_late") : Stepwise ? Loc.Get("pkg.cancel_stepwise_tooltip") : Loc.Get("pkg.cancel_tooltip");
+
+    string IBackgroundTask.Icon => EditorIcons.Cubes;
+
+    ITaskCancellation? IBackgroundTask.Cancellation => this;
 
     public Task Completion { get; internal set; } = Task.CompletedTask;
 

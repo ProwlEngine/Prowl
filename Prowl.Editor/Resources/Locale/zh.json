@@ -710,7 +710,6 @@
   "header.theme_settings": "主题设置",
 
   "editor.untitled_scene": "未命名",
-  "editor.stat_selected": "已选项目",
   "editor.stat_memory": "托管内存",
   "editor.git_not_installed": "未安装 Git",
   "editor.git_not_installed_tip": "在 PATH 中未找到 Git",

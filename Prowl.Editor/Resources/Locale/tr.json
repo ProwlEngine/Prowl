@@ -710,7 +710,6 @@
   "header.theme_settings": "Tema ayarlari",
 
   "editor.untitled_scene": "Adsiz",
-  "editor.stat_selected": "Secili ogeler",
   "editor.stat_memory": "Yonetilen bellek",
   "editor.git_not_installed": "Git kurulu degil",
   "editor.git_not_installed_tip": "Git PATH icinde bulunamadi",

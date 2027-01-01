@@ -710,7 +710,6 @@
   "header.theme_settings": "Impostazioni tema",
 
   "editor.untitled_scene": "Senza titolo",
-  "editor.stat_selected": "Elementi selezionati",
   "editor.stat_memory": "Memoria gestita",
   "editor.git_not_installed": "Git non installato",
   "editor.git_not_installed_tip": "Git non trovato nel PATH",

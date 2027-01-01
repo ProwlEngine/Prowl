@@ -710,7 +710,6 @@
   "header.theme_settings": "테마 설정",
 
   "editor.untitled_scene": "제목 없음",
-  "editor.stat_selected": "선택된 항목",
   "editor.stat_memory": "관리 메모리",
   "editor.git_not_installed": "Git가 설치되지 않음",
   "editor.git_not_installed_tip": "PATH에서 Git를 찾을 수 없습니다",
