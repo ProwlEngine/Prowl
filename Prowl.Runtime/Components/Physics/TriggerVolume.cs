@@ -69,6 +69,10 @@ public sealed class TriggerVolume : Component
     private HashSet<CharacterController> _currentCharacters = [];
     private HashSet<CharacterController> _previousCharacters = [];
 
+    // What one step reports, apart from the sets, which a handler that turns the volume off clears
+    private readonly List<Rigidbody3D> _reported = [];
+    private readonly List<CharacterController> _reportedCharacters = [];
+
     /// <summary>The rigidbodies currently inside the volume.</summary>
     public IReadOnlyCollection<Rigidbody3D> Overlapping => _current;
 
@@ -109,28 +113,42 @@ public sealed class TriggerVolume : Component
             _current.Add(other);
         }
 
-        foreach (Rigidbody3D rb in _current)
+        _reported.AddRange(_current);
+        foreach (Rigidbody3D rb in _previous)
+            if (!_current.Contains(rb)) _reported.Add(rb);
+
+        _reportedCharacters.AddRange(_currentCharacters);
+        foreach (CharacterController character in _previousCharacters)
+            if (!_currentCharacters.Contains(character)) _reportedCharacters.Add(character);
+
+        int inside = _current.Count, charactersInside = _currentCharacters.Count;
+
+        for (int i = 0; i < inside; i++)
         {
+            Rigidbody3D rb = _reported[i];
+            if (!_current.Contains(rb)) continue;
             if (_previous.Contains(rb)) SceneDispatcher.TriggerStay(GameObject, rb);
             else SceneDispatcher.TriggerEnter(GameObject, rb);
         }
 
-        foreach (Rigidbody3D rb in _previous)
-            if (!_current.Contains(rb)) RaiseExit(rb);
+        for (int i = inside; i < _reported.Count; i++) RaiseExit(_reported[i]);
 
-        foreach (CharacterController character in _currentCharacters)
+        for (int i = 0; i < charactersInside; i++)
         {
+            CharacterController character = _reportedCharacters[i];
+            if (!_currentCharacters.Contains(character)) continue;
             if (_previousCharacters.Contains(character)) SceneDispatcher.CharacterStay(GameObject, character);
             else SceneDispatcher.CharacterEnter(GameObject, character);
         }
 
-        foreach (CharacterController character in _previousCharacters)
-            if (!_currentCharacters.Contains(character)) RaiseExit(character);
+        for (int i = charactersInside; i < _reportedCharacters.Count; i++) RaiseExit(_reportedCharacters[i]);
 
         // The occupant set is rebuilt every step, so nothing is held longer than that, but the buffer
         // we just diffed against would otherwise pin its bodies until the step after next.
         _previous.Clear();
         _previousCharacters.Clear();
+        _reported.Clear();
+        _reportedCharacters.Clear();
     }
 
     public override void OnDisable()
