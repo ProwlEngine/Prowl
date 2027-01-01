@@ -645,7 +645,7 @@ public sealed class ModelMeshTool : SceneTool
         float nearest = float.MaxValue;
         foreach (GameObject go in world.Objects)
         {
-            if (go.GetComponent<ModelObject>() is not { } model || model.IsNotValid()) continue;
+            if (go.GetComponent<ModelObject>() is not { } model || model.IsNotValid() || model.Hidden) continue;
             Float4x4 toWorld = model.Transform.LocalToWorldMatrix;
             ElementSelection? selected = _selection.TryGetValue(model, out ElementSelection? s) ? s : null;
             ElementSelection? hidden = _hidden.TryGetValue(model, out ElementSelection? h) ? h : null;
@@ -2305,13 +2305,13 @@ public sealed class ModelMeshTool : SceneTool
         return nearest;
     };
 
-    /// <summary>The model objects of the world that are not being edited, which drawing and shrinkwrap land on.</summary>
+    /// <summary>The shown model objects of the world that are not being edited, which drawing and shrinkwrap land on.</summary>
     private List<ModelObject> OtherModels()
     {
         var others = new List<ModelObject>();
         if (ModelEditingMode.World is not { } world) return others;
         foreach (GameObject go in world.Objects)
-            if (go.GetComponent<ModelObject>() is { } model && model.IsValid() && !_edited.Contains(model)) others.Add(model);
+            if (go.GetComponent<ModelObject>() is { } model && model.IsValid() && !model.Hidden && !_edited.Contains(model)) others.Add(model);
         return others;
     }
 
