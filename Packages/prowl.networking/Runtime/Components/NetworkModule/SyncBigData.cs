@@ -603,7 +603,7 @@ namespace Prowl.Networking
 
             if (syncStatus.isDone)
             {
-                int uncompressedLength = LZ4Pickler.UnpickledSize(_compressedData);
+                int uncompressedLength = _compressedData.Length == 0 ? 0 : LZ4Pickler.UnpickledSize(_compressedData);
                 if (uncompressedLength > maxSizeBytes)
                 {
                     Debug.LogError($"Rejected {uncompressedLength} bytes for `<b>{GetType().Name} {name}</b>`, the limit is {maxSizeMB} MB.");
