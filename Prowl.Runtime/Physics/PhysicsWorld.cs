@@ -801,9 +801,9 @@ public class PhysicsWorld : SceneModule
     private static void InvokeStepEvent(Action<float> evt, float deltaTime, string stage)
     {
         if (evt == null) return;
-        foreach (Delegate d in evt.GetInvocationList())
+        foreach (Action<float> d in Delegate.EnumerateInvocationList(evt))
         {
-            try { ((Action<float>)d)(deltaTime); }
+            try { d(deltaTime); }
             catch (Exception ex)
             {
                 // Fires every step while the subscriber stays broken, so key it on the subscriber.
