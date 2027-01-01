@@ -535,6 +535,14 @@ public sealed class PackageManager : IDisposable
 
     public bool IsBusy => ActiveOperation != null;
 
+    /// <summary>How many operations have been queued since the project was opened, finished or not.</summary>
+    internal int QueuedOperations
+    {
+        get { lock (_operations) return _queued; }
+    }
+
+    private int _queued;
+
     public PackageOperation? OperationFor(string name)
     {
         lock (_operations) return _operations.LastOrDefault(o => !o.IsDone && o.IsFor(name));
@@ -553,6 +561,7 @@ public sealed class PackageManager : IDisposable
         lock (_operations)
         {
             _operations.Add(operation);
+            _queued++;
             int finished = _operations.Count(o => o.IsDone);
             for (int i = 0; i < _operations.Count && finished > KeptOperations; i++)
             {

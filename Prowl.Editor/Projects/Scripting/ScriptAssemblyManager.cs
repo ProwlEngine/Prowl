@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Prowl.Editor.Core;
 using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.Theming;
+using Prowl.Rosetta;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
 
@@ -32,6 +33,7 @@ public static class ScriptAssemblyManager
     private static readonly Lock s_pendingLock = new();
     private static ScriptCompiler.CompileResult? s_pendingResult; // published cross-thread under _pendingLock
     private static DateTime s_compileStartedUtc; // when the in-flight compile began, for the summary timing
+    private static CompileTask? s_compileTask; // shows the in-flight compile in the status bar
     private static TimeSpan s_debounceDelay = TimeSpan.FromSeconds(1);
 
     private static AssemblyLoadContext? s_scriptContext;
@@ -153,8 +155,46 @@ public static class ScriptAssemblyManager
     {
         var report = new CompileReport(success, reloaded, durationMs, diagnostics ?? [], DateTime.UtcNow);
         LastCompile = report;
+        s_compileTask?.Finish();
+        s_compileTask = null;
         try { CompileFinished?.Invoke(report); }
         catch (Exception ex) { Debug.LogException($"[ScriptAssemblyManager] A CompileFinished handler threw", ex); }
+    }
+
+    private const string CompileErrorsNotice = "scripts.errors";
+
+    /// <summary>Tells the user that scripts don't compile, for as long as that is so.</summary>
+    /// <param name="compiled">Whether the latest compile succeeded.</param>
+    /// <param name="diagnostics">What the latest compile reported.</param>
+    internal static void UpdateErrorNotice(bool compiled, IReadOnlyList<ScriptCompiler.CompileDiagnostic>? diagnostics)
+    {
+        if (compiled)
+        {
+            EditorNotices.Clear(CompileErrorsNotice);
+            return;
+        }
+
+        // None are listed when the compile itself broke, which still counts as a failure.
+        int errors = diagnostics?.Count(d => d.Severity == "Error") ?? 0;
+        string text = errors > 0 ? Loc.GetPlural("editor.script_errors", errors) : Loc.Get("editor.scripts_failed");
+        EditorNotices.Set(CompileErrorsNotice, new EditorNotice(NoticeSeverity.Error, text, Loc.Get("editor.script_errors_tip"),
+            static () => EditorApplication.Instance?.OpenPanel<GUI.Panels.ConsolePanel>()));
+    }
+
+    /// <summary>A compile as the status bar shows it, from when it starts until its code is loaded or it fails.</summary>
+    private sealed class CompileTask : IBackgroundTask
+    {
+        private volatile bool _done;
+
+        public string Title { get; } = Loc.Get("editor.task_compiling");
+        public string Status => "";
+        public float Progress => -1f;
+        public string Icon => EditorIcons.Code;
+        public bool IsRunning => !_done;
+        public bool IsDone => _done;
+
+        /// <summary>Marks the compile as over, however it went.</summary>
+        public void Finish() => _done = true;
     }
 
     /// <summary>Pending-recompile flag, so tests can assert that a change asked for one.</summary>
@@ -170,6 +210,7 @@ public static class ScriptAssemblyManager
         if (isStartup)
         {
             s_startupCompilePending = true;
+            EditorNotices.Clear(CompileErrorsNotice); // it may be about the project that was open before
             s_startupRequestedWhileCompiling = s_isCompiling;
         }
         s_lastScriptChange = DateTime.UtcNow;
@@ -226,16 +267,16 @@ public static class ScriptAssemblyManager
         {
             s_deferred = null;
             SettleStartupCompile();
+            UpdateErrorNotice(true, null);
             Finish(true, false, 0, null);
             return;
         }
 
         s_isCompiling = true;
         s_compileStartedUtc = DateTime.UtcNow;
-
-        // Toast that a compile started, only when scripts will actually reload.
-        if (hasScripts)
-            EditorApplication.Instance?.NotifyCompiling();
+        s_compileTask?.Finish();
+        s_compileTask = new CompileTask();
+        BackgroundTasks.Add(s_compileTask);
 
         // Compile on a background thread; the result is published to the main thread under _pendingLock.
         Task.Run(() =>
@@ -287,6 +328,7 @@ public static class ScriptAssemblyManager
             int n => $" (loaded {n} cached assemblies)",
         };
 
+        UpdateErrorNotice(result.Success, result.Diagnostics);
         if (!result.Success)
         {
             // The per line compiler errors are already in the console (the "why"); summarise and toast.

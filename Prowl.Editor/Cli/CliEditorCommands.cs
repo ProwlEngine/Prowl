@@ -17,6 +17,7 @@ using System.Xml.Linq;
 using Prowl.Echo;
 using Prowl.Editor.Build;
 using Prowl.Editor.Core;
+using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.GUI.SceneView;
@@ -117,7 +118,7 @@ public static partial class CliEditorCommands
     //  Editor
     // ================================================================
 
-    [CliCommand("status", "Open project, scene, play and compile state, selection, and the log sequence to pass to 'logs --since'")]
+    [CliCommand("status", "Open project, scene, play and compile state, problems that need attention, background tasks, selection, and the log sequence to pass to 'logs --since'")]
     public static object Status() => new
     {
         project = Project.Current?.Name,
@@ -126,15 +127,38 @@ public static partial class CliEditorCommands
         dirty = EditorSceneManager.HasDirtyScenes || IsolatedWorld.IsDirty,
         isPlaying = Application.IsPlaying,
         isPaused = EditorApplication.IsPlayPaused,
-        compiling = ScriptAssemblyManager.IsCompiling,
+        compiling = ScriptAssemblyManager.IsCompiling || Packages.EditorPackageHost.AwaitingCheck,
         lastCompile = ScriptAssemblyManager.LastCompile is { } c
             ? new { ok = c.Success, errors = c.Diagnostics.Count(d => d.Severity == "Error"), warnings = c.Diagnostics.Count(d => d.Severity == "Warning") }
             : null,
+        notices = Notices(),
+        tasks = RunningTasks(),
         selection = Selection.Selected.OfType<GameObject>().Where(g => g.IsValid()).Select(CliRefs.Summary).ToList(),
         focused = Window.IsFocused,
         logSeq = LogHistory.NextSeq,
         startedFromCli = Program.StartedFromCli,
     };
+
+    /// <summary>The problems the status bar asks the user to deal with, in the same order.</summary>
+    private static List<object> Notices()
+    {
+        var notices = new List<(string Key, EditorNotice Notice)>();
+        EditorNotices.CopyTo(notices);
+        return [.. notices.Select(n => new { id = n.Key, severity = n.Notice.Severity.ToString(), text = n.Notice.Text, detail = n.Notice.Tooltip })];
+    }
+
+    /// <summary>The background tasks the status bar shows, in the same order. Progress is left out while it isn't known.</summary>
+    private static List<object> RunningTasks()
+    {
+        var tasks = new List<IBackgroundTask>();
+        BackgroundTasks.CopyTo(tasks);
+        return [.. tasks.Select(t =>
+        {
+            bool running = t.IsRunning;
+            float progress = t.Progress;
+            return new { title = t.Title, status = t.Status, running, progress = running && progress >= 0f ? MathF.Round(progress, 2) : (float?)null };
+        })];
+    }
 
     /// <summary>
     /// Closes the editor once the reply has been sent. Refuses while anything is unsaved, unless told to save or discard it.
@@ -1386,7 +1410,7 @@ public static partial class CliEditorCommands
 
         long since = LogHistory.NextSeq;
         await operation.Completion;
-        if (!await CliServer.WaitUntil(() => !ScriptAssemblyManager.IsCompiling, TimeSpan.FromMinutes(5)))
+        if (!await CliServer.WaitUntil(() => !ScriptAssemblyManager.IsCompiling && !Packages.EditorPackageHost.AwaitingCheck, TimeSpan.FromMinutes(5)))
             throw new CliException("The package changed but scripts are still compiling.");
 
         if (operation.State != Packages.PackageOperationState.Succeeded)

@@ -10,10 +10,13 @@ using System.Runtime.InteropServices;
 using Prowl.Aperture;
 using Prowl.Aperture.Processing;
 using Prowl.Echo;
+using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Importers;
 using Prowl.Editor.Projects;
+using Prowl.Editor.Theming;
 using Prowl.Photonic;
+using Prowl.Rosetta;
 using Prowl.Runtime;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
@@ -39,8 +42,24 @@ public sealed class LightmapBakeService
         public AutoAtlasResult? Atlas;
     }
 
+    /// <summary>One bake as the status bar shows it.</summary>
+    private sealed class BakeTask(LightmapBakeService service) : IBackgroundTask, ITaskCancellation
+    {
+        public string Title { get; } = Loc.Get("env.task_bake");
+        public string Status => service.Status;
+        public float Progress => service.Progress;
+        public string Icon => EditorIcons.Sun;
+        public bool IsRunning => !IsDone;
+        public bool IsDone => !ReferenceEquals(service._task, this);
+        public ITaskCancellation? Cancellation => this;
+        public bool CanCancel => !IsDone;
+        public string CancelTooltip { get; } = Loc.Get("env.task_bake_cancel");
+        public void Cancel() => service.Cancel();
+    }
+
     private LightmapBaker? _baker;
     private Job? _job;
+    private BakeTask? _task;   // shows the in-flight bake in the status bar
     private readonly List<SceneBake> _scenes = [];
     private readonly Dictionary<Guid, BakeTexture?> _texCache = []; // diffuse albedo, deduped per texture asset
     private int _bakeTexCounter;                                       // unique names for Photonic textures (its registry is name-keyed)
@@ -175,8 +194,16 @@ public sealed class LightmapBakeService
         _targetIterations = Math.Max(1, settings.Samples);
         _job = baker.Start();
         Progress = 0f;
-        Status = "Baking...";
+        Status = "Baking lightmaps...";
+        _task = new BakeTask(this);
+        ShowTask();
         return true;
+    }
+
+    /// <summary>Shows the in-flight bake, if any, in the status bar. Needed again after a script reload, which removes it.</summary>
+    internal void ShowTask()
+    {
+        if (_task != null) BackgroundTasks.Add(_task);
     }
 
     /// <summary>Call once per editor frame while <see cref="IsBaking"/>. Finalizes when the target iterations are reached.</summary>
@@ -193,13 +220,13 @@ public sealed class LightmapBakeService
         }
 
         Progress = Math.Clamp(_job.IterationCount / (float)_targetIterations, 0f, 1f);
-        Status = $"Baking... {_job.IterationCount}/{_targetIterations}";
+        Status = $"Baking lightmaps... {_job.IterationCount}/{_targetIterations}";
         if (_job.IterationCount < _targetIterations) return;
 
         // The result marks the scenes it changed, which play mode never does, so it waits for play to end.
         if (Application.IsPlaying)
         {
-            Status = "Waiting for play mode to end";
+            Status = "Lightmaps are waiting for play mode to end";
             return;
         }
 
@@ -386,6 +413,7 @@ public sealed class LightmapBakeService
         _baker?.Dispose();
         _baker = null;
         _job = null;
+        _task = null;
         _world = null;
         _scenes.Clear();
         _texCache.Clear();

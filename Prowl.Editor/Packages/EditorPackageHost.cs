@@ -38,6 +38,7 @@ public sealed class EditorPackageHost : IPackageHost
         s_lastBlock = PackageBlock.None;
         s_nextCheck = DateTime.UtcNow;
         s_check = null;
+        s_operationsInCheck = s_operationsChecked = 0;
         s_coreUpdatesOffered = false;
         s_askedAbout.Clear();
         s_chainRestores.Clear();
@@ -86,6 +87,7 @@ public sealed class EditorPackageHost : IPackageHost
 
     private static DateTime s_nextCheck;
     private static Task<PackageChanges>? s_check;
+    private static int s_operationsInCheck, s_operationsChecked; // how many had been queued, when last none was running
     private static int s_outOfLineUntold;
     private static bool s_restorePending;
     private static PackageOperation? s_openRestore;
@@ -93,6 +95,11 @@ public sealed class EditorPackageHost : IPackageHost
 
     /// <summary>Until the restore on open has finished or turned out not to be needed.</summary>
     public static bool AwaitingOpenRestore => !s_openRestoreSettled;
+
+    /// <summary>Whether packages have changed, or may still, without the scripts having been asked to recompile if they need to.</summary>
+    // Play mode puts the checks off, so there is nothing to wait for until it ends.
+    public static bool AwaitingCheck => !Runtime.Application.IsPlaying
+        && PackageManager.Instance is { } manager && manager.QueuedOperations != s_operationsChecked;
 
     /// <summary>The restore on open while it runs.</summary>
     public static PackageOperation? OpenRestore => s_openRestore;
@@ -127,7 +134,14 @@ public sealed class EditorPackageHost : IPackageHost
         s_nextCheck = DateTime.UtcNow.AddSeconds(1);
         // Hashing runs off the main thread; its answer is taken up a second later.
         Task<PackageChanges>? done = s_check is { IsCompleted: true } ? s_check : null;
-        if (done != null || s_check == null) s_check = manager.CheckAsync();
+        if (done != null) s_operationsChecked = s_operationsInCheck;
+        if (done != null || s_check == null)
+        {
+            // Read before looking for a running one, so one queued in between is left for the next check.
+            int queued = manager.QueuedOperations;
+            if (!manager.IsBusy) s_operationsInCheck = queued;
+            s_check = manager.CheckAsync();
+        }
         if (done is { IsFaulted: true })
         {
             Runtime.Debug.LogWarning($"[Packages] Reading the package files failed: {done.Exception!.GetBaseException().Message}");

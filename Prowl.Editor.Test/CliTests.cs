@@ -11,6 +11,7 @@ using System.Text.Json.Nodes;
 
 using Prowl.Cli;
 using Prowl.Editor.Core;
+using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
@@ -690,6 +691,46 @@ public class CliEditorCommandTests : EditorTestHarness
     {
         // The test host never passes --started-from-cli, which only the CLI does when it launches the editor.
         Assert.False(Ok("status")!["startedFromCli"]!.GetValue<bool>());
+    }
+
+    /// <summary>Checks that status lists notices by key, and tasks with their progress only when it is known.</summary>
+    [Fact]
+    public void StatusListsNoticesAndTasks()
+    {
+        var known = new StatusTask("cli known", 0.5f);
+        var unknown = new StatusTask("cli unknown", -1f);
+        try
+        {
+            EditorNotices.Set("cli.test", new EditorNotice(NoticeSeverity.Error, "Broken", "Why", () => { }));
+            BackgroundTasks.Add(known);
+            BackgroundTasks.Add(unknown);
+
+            JsonNode status = Ok("status")!;
+            JsonNode notice = status["notices"]!.AsArray().Single(n => n!["id"]!.GetValue<string>() == "cli.test")!;
+            Assert.Equal("Error", notice["severity"]!.GetValue<string>());
+            Assert.Equal("Broken", notice["text"]!.GetValue<string>());
+            Assert.Equal("Why", notice["detail"]!.GetValue<string>());
+
+            JsonNode Listed(string title) => status["tasks"]!.AsArray().Single(t => t!["title"]!.GetValue<string>() == title)!;
+            Assert.True(Listed("cli known")["running"]!.GetValue<bool>());
+            Assert.Equal("0.5", Listed("cli known")["progress"]!.ToJsonString());
+            Assert.Null(Listed("cli unknown")["progress"]);
+        }
+        finally
+        {
+            EditorNotices.Clear("cli.test");
+            known.IsDone = unknown.IsDone = true;
+        }
+    }
+
+    private sealed class StatusTask(string title, float progress) : IBackgroundTask
+    {
+        public string Title => title;
+        public string Status => "";
+        public float Progress => progress;
+        public string Icon => "";
+        public bool IsRunning => !IsDone;
+        public bool IsDone { get; set; }
     }
 
     [Fact]

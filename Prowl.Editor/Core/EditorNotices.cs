@@ -36,7 +36,7 @@ public static class EditorNotices
     private static readonly List<(string Key, EditorNotice Notice)> s_notices = [];
 
     /// <summary>Shows a notice until it is cleared, in place of any other with the same key.</summary>
-    /// <param name="key">Names the problem, such as "packages.restore".</param>
+    /// <param name="key">Names the problem, such as "packages.restore". The CLI reports it, so keep it the same.</param>
     /// <param name="notice">The notice to show.</param>
     public static void Set(string key, EditorNotice notice)
     {

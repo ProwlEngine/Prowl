@@ -1671,9 +1671,6 @@ public partial class EditorApplication : Game
         Debug.ClearReportedOnce();
     }
 
-    /// <summary>Transient toast shown while a script recompile is in progress.</summary>
-    public void NotifyCompiling() => Toasts.Show("Compiling", "Compiling scripts...", ToastType.Info, 2f);
-
     /// <summary>Toast shown when scripts compiled successfully, whether rebuilt or taken from the cache.</summary>
     public void NotifyScriptsReloaded(string detail) => Toasts.Success("Scripts Reloaded", detail);
 

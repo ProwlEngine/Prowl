@@ -1,4 +1,7 @@
 {
+  "nav.task_bake": "Bake navmesh",
+  "nav.task_bake_cancel": "Stop baking and keep the navmesh as it was",
+  "nav.task_bake_status": "Baking navmesh for {{name}} ({{seconds}}s)",
   "scene.navigation": "Navigation",
   "scene.navmesh_always_show": "Always Show NavMesh",
   "scene.navmesh_show_detail": "Show NavMesh Height Detail",
