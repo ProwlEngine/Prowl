@@ -89,6 +89,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     internal int _syncIndex = -1;
     internal uint _captureStamp;
     internal bool _syncQueued;
+    internal int _writeDepth;
     internal PhysicsWorld _syncWorld;
 
     // Set while the physics write back moves the Transform, so that move is not mistaken for an edit.

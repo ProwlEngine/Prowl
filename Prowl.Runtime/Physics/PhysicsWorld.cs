@@ -963,8 +963,23 @@ public class PhysicsWorld : SceneModule
 
     internal void WriteTransforms()
     {
+        int deepest = 0;
         foreach (Rigidbody3D body in _movedBodies)
-            if (body.IsValid() && body.EnabledInHierarchy) body.WritePose();
+        {
+            if (!body.IsValid() || !body.EnabledInHierarchy) continue;
+
+            int depth = 0;
+            for (GameObject? above = body.GameObject.Parent; above.IsValid(); above = above.Parent) depth++;
+            body._writeDepth = depth;
+
+            if (depth == 0) body.WritePose();
+            else deepest = Math.Max(deepest, depth);
+        }
+
+        // A body under another is written after it, or the one above would carry it along.
+        for (int depth = 1; depth <= deepest; depth++)
+            foreach (Rigidbody3D body in _movedBodies)
+                if (body._writeDepth == depth && body.IsValid() && body.EnabledInHierarchy) body.WritePose();
     }
 
     /// <summary>
