@@ -1004,13 +1004,12 @@ public class ParticleSystemComponent : Component, IRenderSync
         if (InheritVelocity.Enabled)
             p.Velocity += InheritVelocity.SpawnVelocity(in p, emitterVelocity, time01);
 
-        if (TextureSheet.Enabled) TextureSheet.Apply(ref p, 0f, Float3.Length(p.Velocity));
-        if (CustomData.Enabled) CustomData.Apply(ref p, 0f);
     }
 
     /// <summary>Last step of every spawn, after any overrides have settled the particle's lifetime.</summary>
     private void FinishSpawn(ref Particle p)
     {
+        ApplyAppearance(ref p, 0f, Float3.Length(p.Velocity));
         if (Trails.Enabled) p._trailSlot = Trails.Allocate(in p);
     }
 
@@ -1055,6 +1054,16 @@ public class ParticleSystemComponent : Component, IRenderSync
         if (spin != Float3.Zero)
             p.Rotation += spin * (Initial.RotationSign(in p) * dt);
 
+        ApplyAppearance(ref p, age, speed);
+
+        if (p._trailSlot != 0) Trails.Record(this, in p, _simTime);
+        if (_hasBirthSubEmitters) QueueBirth(in p, previous, dt);
+
+        return p.Lifetime > 0f;
+    }
+
+    private void ApplyAppearance(ref Particle p, float age, float speed)
+    {
         Float3 size = p.StartSize;
         if (SizeOverLifetime.Enabled) size *= SizeOverLifetime.Evaluate(in p, age);
         if (SizeBySpeed.Enabled) size *= SizeBySpeed.Evaluate(in p, speed);
@@ -1067,10 +1076,6 @@ public class ParticleSystemComponent : Component, IRenderSync
 
         if (TextureSheet.Enabled) TextureSheet.Apply(ref p, age, speed);
         if (CustomData.Enabled) CustomData.Apply(ref p, age);
-        if (p._trailSlot != 0) Trails.Record(this, in p, _simTime);
-        if (_hasBirthSubEmitters) QueueBirth(in p, previous, dt);
-
-        return p.Lifetime > 0f;
     }
 
     private void Kill(int index)
