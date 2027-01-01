@@ -3012,6 +3012,8 @@ public sealed partial class Lowerer
                 (Op opcode, GlslType? type) = SpecBinaryOp(b.Op, common);
                 return TrackSpec(_m.SpecConstantOp(SpvType(type), opcode, l.Id, r.Id), type);
             }
+            case Call c when c.Args.Count == 0 && Types.Resolve(c.Name) is ScalarType or VectorType:
+                throw new GlslParseException($"'{c.Name}' : constructor does not have any arguments");
             case Call c when Types.Resolve(c.Name) is ScalarType target:
                 return SpecConstantConvert(SpecConstantExpr(c.Args[0]), target);
             // A vector constructor of specialization constants is an OpSpecConstantComposite; each scalar
