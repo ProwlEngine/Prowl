@@ -12,6 +12,8 @@ using System.Text.Json.Nodes;
 
 using Prowl.Echo;
 using Prowl.Editor.GUI;
+using Prowl.Editor.Packages;
+using Prowl.Editor.Utils;
 using Prowl.PaperUI;
 using Prowl.Runtime;
 
@@ -367,7 +369,7 @@ public static class Preferences
         try
         {
             Directory.CreateDirectory(folder);
-            File.WriteAllText(path, Serializer.Serialize(section.Instance, TypeMode.Auto).WriteToYaml());
+            PackageJson.WriteAtomic(path, Serializer.Serialize(section.Instance, TypeMode.Auto).WriteToYaml());
             section.KnownText = ReadFiles(section);
         }
         catch (Exception ex)

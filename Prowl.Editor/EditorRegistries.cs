@@ -740,7 +740,9 @@ public static class EditorRegistries
         try
         {
             EchoObject echo = Prowl.Echo.Serializer.Serialize(entry.Instance, TypeMode.Auto);
-            File.WriteAllText(path, echo.WriteToYaml());
+            string yaml = echo.WriteToYaml();
+            if (File.Exists(path) && File.ReadAllText(path) == yaml) return;
+            Packages.PackageJson.WriteAtomic(path, yaml);
         }
         catch (Exception ex) { Debug.LogError($"Failed to save settings '{entry.Name}': {ex.Message}"); }
     }
