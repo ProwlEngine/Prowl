@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
@@ -26,6 +27,7 @@ public sealed class BundledPackages
     {
         Root = root;
         Index = index;
+        _catalog = new Lazy<IReadOnlyList<CatalogEntry>>(ReadCatalog);
     }
 
     public static string EngineVersion { get; } = typeof(Component).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
@@ -65,6 +67,33 @@ public sealed class BundledPackages
     }
 
     public BundleEntry? Find(string name) => Index.Find(name);
+
+    private readonly Lazy<IReadOnlyList<CatalogEntry>> _catalog;
+
+    /// <summary>Every default package this engine supports, by title. The first call reads the archives.</summary>
+    public IReadOnlyList<CatalogEntry> Catalog => _catalog.Value;
+
+    private IReadOnlyList<CatalogEntry> ReadCatalog()
+        => [.. Index.Packages.Where(p => SupportsEngine(p.Engine)).Select(Describe).OrderBy(e => e.Title, StringComparer.OrdinalIgnoreCase)];
+
+    private CatalogEntry Describe(BundleEntry entry)
+    {
+        PackageDescriptor described = new() { Name = entry.Name };
+        try
+        {
+            using ZipArchive archive = ZipFile.OpenRead(Path.Combine(Root, entry.Archive));
+            if (archive.GetEntry(PackageDescriptor.FileName) is { } file)
+            {
+                using var reader = new StreamReader(file.Open());
+                described = PackageDescriptor.Parse(reader.ReadToEnd());
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            Debug.LogWarning($"[Packages] The description of {entry.Name} can't be read: {ex.Message}");
+        }
+        return new CatalogEntry(ProwlSource.Prefix + entry.Name, described.Title, described.Description, entry.Version, described.Author, null, null);
+    }
 
     /// <summary>The NuGet packages carried for the default packages, by version.</summary>
     public IEnumerable<(PackageVersion Version, string File)> NuGet(string id)
