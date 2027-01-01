@@ -393,6 +393,7 @@ namespace Prowl.Networking
         protected override void OnEarlySpawn()
         {
             base.OnEarlySpawn();
+            _knownParent = Transform.Parent;
             ResolvePositionTransform();
         }
 
@@ -656,6 +657,8 @@ namespace Prowl.Networking
 
         public void OnTick(float delta)
         {
+            DetectParentChange();
+
             if (!EnabledInHierarchy)
                 return;
 
@@ -1626,7 +1629,20 @@ namespace Prowl.Networking
 
         public void StopIgnoringParentChanges()
         {
+            DetectParentChange();
             _isIgnoringParentChanges = false;
+        }
+
+        private Transform _knownParent;
+
+        private void DetectParentChange()
+        {
+            var parent = Transform.Parent;
+            if (ReferenceEquals(parent, _knownParent))
+                return;
+
+            _knownParent = parent;
+            OnTransformParentChanged();
         }
 
         private void OnTransformParentChanged()

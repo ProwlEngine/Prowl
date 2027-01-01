@@ -48,7 +48,7 @@ internal sealed class SplitLargeMeshesStep : IPostProcess
             scene.Meshes[mi] = splits[0];
             for (int s = 1; s < splits.Count; s++)
             {
-                scene.Meshes.Add(splits[s]);
+                SortByPrimitiveTypeStep.AddSplit(scene, mi, splits[s]);
                 producedSplits++;
             }
         }

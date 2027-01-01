@@ -3,6 +3,7 @@
 
 using Prowl.Clay.Importer;
 using Prowl.Clay.Intermediate;
+using Prowl.Clay.PostProcess;
 using Prowl.Vector;
 
 namespace Prowl.Clay.Formats.Fbx;
@@ -108,6 +109,11 @@ internal static class FbxBlendShapeMapper
             };
         }
 
+        // Shape deltas are authored before the geometric transform the mesh vertices already carry.
+        Float4x4 deltaMatrix = geoMapping.Geometric ?? Float4x4.Identity;
+        Float4x4 normalDeltaMatrix = Float4x4.Invert(deltaMatrix, out Float4x4 inverse) ? Float4x4.Transpose(inverse) : deltaMatrix;
+        float normalDeltaScale = MathF.Cbrt(MathF.Abs(Float4x4.Determinant(deltaMatrix)));
+
         // Each shape contributes one frame across all affected meshes.
         for (int si = 0; si < shapes.Count; si++)
         {
@@ -145,6 +151,9 @@ internal static class FbxBlendShapeMapper
                 Float3 dn = hasNormalDeltas
                     ? new Float3((float)normalDeltasRaw![i * 3], (float)normalDeltasRaw[i * 3 + 1], (float)normalDeltasRaw[i * 3 + 2])
                     : default;
+
+                d = SceneBakerHelpers.TransformVector(deltaMatrix, d);
+                dn = SceneBakerHelpers.TransformVector(normalDeltaMatrix, dn) * normalDeltaScale;
 
                 int start = geoMapping.Starts[fbxV];
                 int end = geoMapping.Starts[fbxV + 1];

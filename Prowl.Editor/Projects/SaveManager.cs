@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 
 using Prowl.Editor.Core;
+using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.Rosetta;
@@ -188,7 +189,15 @@ public static class SaveManager
         AskToSave(unsaved, note,
             save: () =>
             {
-                RequestSave(false, () => ConfirmUnsaved(proceed));
+                Action ask = () => ConfirmUnsaved(proceed);
+                RequestSave(false, ask);
+                // Scenes are not saved under an isolated session, so a saved session closes first.
+                if (!s_saveAsStarted && !Application.IsPlaying && IsolatedWorld.Current is { IsDirty: false } session && Unsaved().Count > 0)
+                {
+                    session.Close();
+                    s_saveRequestedThisFrame = false;
+                    RequestSave(false, ask);
+                }
                 // A Save As dialog carries on by itself. Anything else still unsaved is asked about again.
                 if (!s_saveAsStarted) ConfirmUnsaved(proceed);
             },

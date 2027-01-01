@@ -642,6 +642,7 @@ public sealed class Renderer : IDisposable
             _materials.Extract(_changedMaterials, _shadowMaterials);
             _shadowMaterials.AddRange(_changedMaterials);
             _globals.Extract();
+            _geometry.Extract();
             foreach (WorldFrame world in _worlds.Values)
                 world.World.Extract();
 

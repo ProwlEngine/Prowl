@@ -87,6 +87,15 @@ internal static class GraphSync
         return weight;
     }
 
+    /// <summary>Blends a child's timing into a running blend's track and returns the blend's new duration.</summary>
+    public static float BlendTiming(SyncTrack blended, float duration, PoseNodeInstance child, float weight)
+    {
+        float timing = TimingWeight(duration, child.Duration, weight);
+        int blendedCount = blended.EventCount;
+        blended.SetToBlend(blended, child.SyncTrack, timing);
+        return SyncTrack.CalculateDurationSynchronized(duration, child.Duration, blendedCount, child.SyncTrack.EventCount, blended.EventCount, timing);
+    }
+
     /// <summary>Updates a child over a sync range, restoring the context afterwards.</summary>
     public static void UpdateSynchronized(GraphContext context, PoseNodeInstance child, SyncTrackTimeRange range)
     {

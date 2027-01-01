@@ -71,7 +71,7 @@ internal static class OrientOp
                 {
                     List<Float3> p = f.NeighborVertices().Select(v => v.Point).ToList();
                     if (flipped[f]) p.Reverse();
-                    var frame = new PlaneFrame(Float3.Normalize(Float3.Cross(p[1] - p[0], p[^1] - p[0])), p[0]);
+                    var frame = new PlaneFrame(flipped[f] ? -f.Normal() : f.Normal(), p[0]);
                     List<int> tris = Polygon2D.Triangulate(p.Select(frame.To2D).ToList());
                     for (int t = 0; t < tris.Count; t += 3)
                         volume += Float3.Dot(p[tris[t]], Float3.Cross(p[tris[t + 1]], p[tris[t + 2]])) / 6.0;

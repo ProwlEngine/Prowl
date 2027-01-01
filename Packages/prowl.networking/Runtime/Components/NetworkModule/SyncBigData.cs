@@ -321,26 +321,21 @@ namespace Prowl.Networking
 
         private void RequestMissingParts()
         {
+            const int MAX_TOTAL_ENTRIES = 300;
+
             var parts = DisposableList<Size>.Create();
-            for (int i = 1; i < _receivingState.confirmedParts.Count; i++)
+            for (int i = 1; i < _receivingState.confirmedParts.Count && parts.Count < MAX_TOTAL_ENTRIES; i++)
             {
                 var prev = _receivingState.confirmedParts[i - 1];
                 var curr = _receivingState.confirmedParts[i];
 
-                for (int j = prev + 1; j < curr; j++)
+                for (int j = prev + 1; j < curr && parts.Count < MAX_TOTAL_ENTRIES; j++)
                     parts.Add(j);
             }
 
             int lastConfirmed = _receivingState.confirmedParts[^1];
-            if (lastConfirmed < _totalParts - 1)
-            {
-                for (int j = lastConfirmed + 1; j < _totalParts; j++)
-                    parts.Add(j);
-            }
-
-            const int MAX_TOTAL_ENTRIES = 300;
-            if (parts.Count > MAX_TOTAL_ENTRIES)
-                parts.RemoveRange(MAX_TOTAL_ENTRIES, parts.Count - MAX_TOTAL_ENTRIES);
+            for (int j = lastConfirmed + 1; j < _totalParts && parts.Count < MAX_TOTAL_ENTRIES; j++)
+                parts.Add(j);
 
             const int MAX_ENTRIES = 100;
 
@@ -525,6 +520,12 @@ namespace Prowl.Networking
                 return false;
             }
 
+            if (totalParts != (totalLength + PART_SIZE - 1L) / PART_SIZE)
+            {
+                Debug.LogError($"Rejected {totalParts} parts for {totalLength} bytes for `<b>{GetType().Name} {name}</b>`.");
+                return false;
+            }
+
             if (_receivingState.id == tid && !_receivingState.confirmedParts.isDisposed)
             {
                 InsertConfirmedPart(data, 0);
@@ -575,23 +576,25 @@ namespace Prowl.Networking
             if (_receivingState.confirmedParts.isDisposed)
                 return;
 
-            int toInsert = _receivingState.confirmedParts.Count;
-            for (int i = 0; i < toInsert; i++)
-            {
-                if (_receivingState.confirmedParts[i] > partId)
-                {
-                    toInsert = i;
-                    break;
-                }
+            if (partId < 0 || partId >= Maths.Max(1, _receivingState.totalParts))
+                return;
 
+            int partSize = Maths.Min(PART_SIZE, _receivingState.totalLength - partId * PART_SIZE);
+            if (data.length != partSize)
+                return;
+
+            int toInsert = _receivingState.confirmedParts.Count;
+            while (toInsert > 0 && _receivingState.confirmedParts[toInsert - 1] >= partId)
+            {
                 // If we already have this part, we're done'
-                if (_receivingState.confirmedParts[i] == partId) return;
+                if (_receivingState.confirmedParts[toInsert - 1] == partId) return;
+
+                toInsert--;
             }
 
             _receivingState.confirmedParts.Insert(toInsert, partId);
             _receivingState.timeSinceLastReceivedPart = Time.UnscaledTotalTime;
 
-            int partSize = Maths.Min(PART_SIZE, _receivingState.totalLength - partId * PART_SIZE);
             if (partSize > 0)
                 Array.Copy(data.data, data.offset, _compressedData, partId * PART_SIZE, partSize);
 
@@ -603,7 +606,7 @@ namespace Prowl.Networking
 
             if (syncStatus.isDone)
             {
-                int uncompressedLength = LZ4Pickler.UnpickledSize(_compressedData);
+                int uncompressedLength = _compressedData.Length == 0 ? 0 : LZ4Pickler.UnpickledSize(_compressedData);
                 if (uncompressedLength > maxSizeBytes)
                 {
                     Debug.LogError($"Rejected {uncompressedLength} bytes for `<b>{GetType().Name} {name}</b>`, the limit is {maxSizeMB} MB.");
@@ -612,7 +615,7 @@ namespace Prowl.Networking
                 }
                 else
                 {
-                    _uncompressedData = LZ4Pickler.Unpickle(_compressedData);
+                    _uncompressedData = _compressedData.Length == 0 ? [] : LZ4Pickler.Unpickle(_compressedData);
                     OnDataReady();
                 }
             }

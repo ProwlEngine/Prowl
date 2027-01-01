@@ -88,12 +88,13 @@ Each frame, `HandleInteractions()`:
    `IsNotInteractable()` elements are skipped but their children can still be
    hit; `.Clip()` prunes children hit-testing when the pointer is outside the
    clipped parent's bounds.
-2. Builds the **bubble path** (hit element → root) for hover tracking. This is
-   independent of `StopPropagation` — hover state always reflects the full
-   ancestor chain regardless of propagation settings; only *event dispatch* is
-   affected by `StopPropagation`.
+2. Builds the **hover path** (hit element → root), so an element also counts as
+   hovered while the pointer is over one of its descendants. The path ends early
+   at a **pop-up**: an element that is both on a raised layer (`.Layer(...)`
+   above `Layer.Base`) and has `.StopEventPropagation()` set. The pop-up is
+   hovered, but the element it was declared in is not.
 3. **Hover/Enter/Leave**: computed from the set difference between this frame's
-   and last frame's bubble path. `OnEnter`/`OnLeave` fire only on the transition
+   and last frame's hover path. `OnEnter`/`OnLeave` fire only on the transition
    edge; `OnHover` fires every frame the pointer is within the path.
 4. **Cursor resolution** — see below.
 5. **Scroll** dispatches to the hovered element and bubbles.
@@ -169,13 +170,18 @@ to the focused element and its hooked children.
 cursor (the names mirror the common GLFW/SDL cross-platform set; fall back to
 `Default` for anything your windowing library doesn't provide). Resolution
 walks up the ancestor chain from the active (if dragging) or hovered element for
-the nearest non-`Inherit` value; while dragging, `CursorDragging` is preferred
-over `Cursor` at each step.
+the nearest non-`Inherit` value, ending at a pop-up as the hover path does;
+while dragging, `CursorDragging` is preferred over `Cursor` at each step.
 
 ## Gotchas
 
-- Hover state (via the bubble path) ignores `StopPropagation` entirely — only
-  event *dispatch* is blocked by it, not `IsElementHovered` for ancestors.
+- `.StopEventPropagation()` alone does not affect hover: the ancestors still
+  count as hovered. Nor does a raised layer alone, so a raised element that lets
+  its events through, such as an interactive readout, keeps its parent hovered.
+  Only the two together make a pop-up.
+- Something that stays open while hovered, such as a flyout submenu, must check
+  the pop-up as well as the element that opened it, as pointing at the pop-up
+  does not hover the opener.
 - `IsElementFocusWithin`/`IsParentFocusWithin` read a cache rebuilt at the very
   end of the previous frame's interaction handling, so they're one frame stale
   by design — this lets immediate-mode code check "does my not-yet-built

@@ -341,7 +341,7 @@ public class ScriptEditorWindow : DockPanel, IReloadAware
         public Guid Guid;
         public int Id;
         public bool OnFallback;
-        public bool HadBom;
+        public required Encoding FileEncoding;
         public DateTime DiskTime;
         public bool IsShader;
         public bool Asking;
@@ -500,16 +500,15 @@ public class ScriptEditorWindow : DockPanel, IReloadAware
 
     private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    private static bool TryRead(string path, out string text, out bool bom, out DateTime time)
+    private static bool TryRead(string path, out string text, out Encoding encoding, out DateTime time)
     {
         text = "";
-        bom = false;
+        encoding = s_utf8;
         time = default;
         try
         {
             byte[] bytes = File.ReadAllBytes(path);
-            bom = HasBom(bytes);
-            text = new UTF8Encoding(false).GetString(bytes, bom ? 3 : 0, bytes.Length - (bom ? 3 : 0));
+            text = Decode(bytes, out encoding);
             time = File.GetLastWriteTimeUtc(path);
             return true;
         }
@@ -523,7 +522,7 @@ public class ScriptEditorWindow : DockPanel, IReloadAware
     private ScriptTab? Load(string path)
     {
         string text;
-        bool bom = false;
+        Encoding encoding = s_utf8;
         DateTime time = default;
         bool library = !Path.IsPathRooted(path);
         if (library)
@@ -535,7 +534,7 @@ public class ScriptEditorWindow : DockPanel, IReloadAware
             }
             text = source.Text;
         }
-        else if (!TryRead(path, out text, out bom, out time)) return null;
+        else if (!TryRead(path, out text, out encoding, out time)) return null;
         bool readOnly = library || !Editable(path);
 
         bool onFallback = false;
@@ -551,7 +550,7 @@ public class ScriptEditorWindow : DockPanel, IReloadAware
         {
             Path = path, Editor = editor, Id = ++s_nextTabId,
             Guid = !readOnly && backend != null ? backend.PathToGuid(backend.ToRelativePath(path)) : Guid.Empty,
-            OnFallback = onFallback && !readOnly, IsShader = shaderKind != null, HadBom = bom, DiskTime = time, ReadOnly = readOnly,
+            OnFallback = onFallback && !readOnly, IsShader = shaderKind != null, FileEncoding = encoding, DiskTime = time, ReadOnly = readOnly,
         };
         Wire(editor);
         return tab;
@@ -591,7 +590,24 @@ public class ScriptEditorWindow : DockPanel, IReloadAware
         }
     }
 
-    private static bool HasBom(byte[] bytes) => bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+    private static readonly UTF8Encoding s_utf8 = new(false);
+
+    /// <summary>Reads a file's text and the encoding to write it back in. Bytes in no known encoding become one character each, so they are written back as they were.</summary>
+    internal static string Decode(byte[] bytes, out Encoding encoding)
+    {
+        foreach (Encoding marked in (ReadOnlySpan<Encoding>)[Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode])
+        {
+            if (!bytes.AsSpan().StartsWith(marked.Preamble)) continue;
+            encoding = marked;
+            return marked.GetString(bytes.AsSpan(marked.Preamble.Length));
+        }
+        encoding = System.Text.Unicode.Utf8.IsValid(bytes) ? s_utf8 : Encoding.Latin1;
+        return encoding.GetString(bytes);
+    }
+
+    /// <summary>The encoding to write text in: the file's own, or UTF-8 when it cannot hold every character.</summary>
+    internal static Encoding EncodingFor(string text, Encoding encoding)
+        => encoding == Encoding.Latin1 && text.AsSpan().ContainsAnyExceptInRange('\0', '\u00FF') ? s_utf8 : encoding;
 
     // Scripts opened before their unit compiled start on the fallback workspace and move once a compile has placed them.
     internal static void OnWorkspacesRefreshed()
@@ -668,7 +684,7 @@ public class ScriptEditorWindow : DockPanel, IReloadAware
 
         foreach (ScriptTab tab in _tabs)
         {
-            if (!tab.Editor.IsDirty) continue;
+            if (!tab.Editor.IsDirty || tab.Asking) continue;
             bool due = prefs.AutoSave switch
             {
                 ScriptAutoSave.AfterDelay => tab.Editor.TimeSinceLastEdit >= prefs.AutoSaveDelay,
@@ -683,7 +699,12 @@ public class ScriptEditorWindow : DockPanel, IReloadAware
     {
         if (index < 0 || index >= _tabs.Count) return;
         ScriptTab tab = _tabs[index];
-        if (save && tab.Editor.IsDirty) Save(tab);
+        if (save && tab.Editor.IsDirty && !Save(tab))
+        {
+            Origami.Confirm("Close without saving?", $"{tab.Name} could not be saved. Close it and lose its unsaved edits?",
+                () => CloseTab(_tabs.IndexOf(tab), save: false));
+            return;
+        }
         tab.Editor.Dispose();
         _tabs.RemoveAt(index);
         if (_active > index || _active >= _tabs.Count) _active = Math.Max(0, _active - 1);
@@ -775,10 +796,10 @@ public class ScriptEditorWindow : DockPanel, IReloadAware
     // In place, since a second editor cannot open a script its workspace still has open in the first.
     private static void Reload(ScriptTab tab)
     {
-        if (tab.IsLibrary || !TryRead(tab.Path, out string text, out bool bom, out DateTime time)) return;
+        if (tab.IsLibrary || !TryRead(tab.Path, out string text, out Encoding encoding, out DateTime time)) return;
         TextPosition caret = tab.Editor.Caret;
         tab.Editor.SetText(text);
-        tab.HadBom = bom;
+        tab.FileEncoding = encoding;
         tab.DiskTime = time;
         tab.Editor.GoTo(tab.Editor.Document.Clamp(caret), center: false);
     }
@@ -865,11 +886,11 @@ public class ScriptEditorWindow : DockPanel, IReloadAware
         try
         {
             byte[] bytes = File.ReadAllBytes(path);
-            bool bom = HasBom(bytes);
-            var text = new StringBuilder(new UTF8Encoding(false).GetString(bytes, bom ? 3 : 0, bytes.Length - (bom ? 3 : 0)));
+            var text = new StringBuilder(Decode(bytes, out Encoding encoding));
             foreach (CodeTextEdit e in fileEdits.OrderByDescending(e => e.Start))
                 text.Remove(e.Start, e.Length).Insert(e.Start, e.NewText);
-            File.WriteAllText(path, text.ToString(), new UTF8Encoding(bom));
+            string updated = text.ToString();
+            File.WriteAllText(path, updated, EncodingFor(updated, encoding));
             ImportAndRecompile(path);
         }
         catch (Exception e)
@@ -907,11 +928,13 @@ public class ScriptEditorWindow : DockPanel, IReloadAware
         if (prefs.LineEndings != LineEndingMode.Keep)
             editor.Document.LineEnding = prefs.LineEndings == LineEndingMode.CRLF ? "\r\n" : "\n";
         if (prefs.Encoding != FileEncodingMode.Keep)
-            tab.HadBom = prefs.Encoding == FileEncodingMode.Utf8Bom;
+            tab.FileEncoding = new UTF8Encoding(prefs.Encoding == FileEncodingMode.Utf8Bom);
 
         try
         {
-            File.WriteAllText(tab.Path, editor.Text, new UTF8Encoding(tab.HadBom));
+            string text = editor.Text;
+            tab.FileEncoding = EncodingFor(text, tab.FileEncoding);
+            File.WriteAllText(tab.Path, text, tab.FileEncoding);
             tab.DiskTime = File.GetLastWriteTimeUtc(tab.Path);
         }
         catch (Exception e)

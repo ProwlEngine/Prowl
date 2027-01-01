@@ -29,7 +29,7 @@ public static class MeshPicking
             if (skip != null && skip(face)) continue;
             foreach ((GeometryData.Vertex a, GeometryData.Vertex b, GeometryData.Vertex c) in Fan(face))
             {
-                if (!Intersection.RayTriangle(origin, direction, a.Point, b.Point, c.Point, out float t, out _, out _)) continue;
+                if (!Intersection.RayTriangle(origin, direction, a.Point, b.Point, c.Point, out float t, out _, out _) || !Covers(face, origin + direction * t)) continue;
                 float world = Float3.Distance(ray.Origin, Float4x4.TransformPoint(origin + direction * t, toWorld));
                 if (world < distance)
                 {
@@ -48,6 +48,26 @@ public static class MeshPicking
         GeometryData.Loop first = face.Loop;
         for (GeometryData.Loop loop = first.Next!; loop.Next != null && loop.Next != first; loop = loop.Next)
             yield return (first.Vert, loop.Vert, loop.Next.Vert);
+    }
+
+    /// <summary>Whether a point on one of a face's fan triangles is on the face, as a fan also covers the notches of a concave one.</summary>
+    internal static bool Covers(GeometryData.Face face, Float3 point)
+    {
+        if (face.VertCount <= 3) return true;
+
+        // Even odd over the outline, seen along the axis the face is widest across
+        Float3 normal = face.Normal();
+        Float3 size = new(MathF.Abs(normal.X), MathF.Abs(normal.Y), MathF.Abs(normal.Z));
+        (int u, int v) = size.X > size.Y && size.X > size.Z ? (1, 2) : size.Y > size.Z ? (0, 2) : (0, 1);
+        bool inside = false;
+        GeometryData.Loop loop = face.Loop!;
+        do
+        {
+            Float3 a = loop.Vert.Point, b = loop.Next!.Vert.Point;
+            if (a[v] > point[v] != b[v] > point[v] && point[u] < (b[u] - a[u]) * (point[v] - a[v]) / (b[v] - a[v]) + a[u]) inside = !inside;
+            loop = loop.Next;
+        } while (loop != face.Loop);
+        return inside;
     }
 
     /// <summary>
@@ -287,7 +307,8 @@ public sealed class MeshBvh
                 for (int i = node.Start; i < node.Start + node.Count; i++)
                 {
                     if (skip != null && skip(_faces[i])) continue;
-                    if (!Intersection.RayTriangle(origin, direction, _a[i].Point, _b[i].Point, _c[i].Point, out float t, out _, out _)) continue;
+                    if (!Intersection.RayTriangle(origin, direction, _a[i].Point, _b[i].Point, _c[i].Point, out float t, out _, out _)
+                        || !MeshPicking.Covers(_faces[i], origin + direction * t)) continue;
                     float world = Float3.Distance(ray.Origin, Float4x4.TransformPoint(origin + direction * t, toWorld));
                     if (world >= distance) continue;
                     distance = world;

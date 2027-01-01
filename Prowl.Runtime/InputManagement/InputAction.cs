@@ -21,6 +21,7 @@ public class InputAction
     private object _previousValue = 0.0f;
     private InputActionPhase _phase = InputActionPhase.Disabled;
     private float _startTime;
+    private float _updateTime;
     private List<InputCompositeBinding> _composites = [];
 
     /// <summary>The composite bindings for this action (read-only).</summary>
@@ -95,9 +96,12 @@ public class InputAction
     {
         if (_phase != InputActionPhase.Disabled)
         {
+            bool active = _phase is InputActionPhase.Started or InputActionPhase.Performed;
             _phase = InputActionPhase.Disabled;
             _currentValue = GetDefaultValue();
             _previousValue = GetDefaultValue();
+            _interactionStates.Clear();
+            if (active) InvokeCallback(Canceled, InputActionPhase.Canceled, _updateTime, _updateTime - _startTime);
             _activeBinding = null;
         }
     }
@@ -183,6 +187,7 @@ public class InputAction
         if (!Enabled)
             return;
 
+        _updateTime = currentTime;
         _previousValue = _currentValue;
         _performedThisFrame = false;
 
@@ -208,6 +213,7 @@ public class InputAction
                 _phase = InputActionPhase.Started;
                 _startTime = currentTime;
                 InvokeCallback(Started, InputActionPhase.Started, currentTime, 0);
+                if (!Enabled) return;
             }
 
             // Action is performing
@@ -222,7 +228,7 @@ public class InputAction
             _phase = InputActionPhase.Canceled;
             float duration = currentTime - _startTime;
             InvokeCallback(Canceled, InputActionPhase.Canceled, currentTime, duration);
-            _phase = InputActionPhase.Waiting;
+            if (Enabled) _phase = InputActionPhase.Waiting;
         }
     }
 
@@ -485,7 +491,7 @@ public class InputAction
         return binding.BindingType switch
         {
             InputBindingType.Key or InputBindingType.AnyKey or InputBindingType.MouseButton
-                or InputBindingType.GamepadButton or InputBindingType.AnyGamepadButton => binding.IsPressed(inputHandler) ? 1.0f : 0.0f,
+                or InputBindingType.GamepadButton or InputBindingType.AnyGamepadButton => binding.IsPressed(inputHandler) ? s_pressed : s_released,
             InputBindingType.GamepadAxis => binding.ReadGamepadAxis(inputHandler),
             InputBindingType.GamepadTrigger => binding.ReadGamepadTrigger(inputHandler),
             InputBindingType.MouseAxis => binding.ReadMouseAxis(inputHandler),
@@ -510,11 +516,14 @@ public class InputAction
         return false;
     }
 
+    // Boxed once, as most actions rest at these every frame.
+    private static readonly object s_released = 0.0f;
+    private static readonly object s_pressed = 1.0f;
+    private static readonly object s_zeroVector = Float2.Zero;
+
     private object GetDefaultValue()
     {
-        if (ExpectedValueType == typeof(Float2))
-            return Float2.Zero;
-        return 0.0f;
+        return ExpectedValueType == typeof(Float2) ? s_zeroVector : s_released;
     }
 
     private void InvokeCallback(Action<InputActionContext>? callback, InputActionPhase phase, float time, float duration)
@@ -531,7 +540,8 @@ public class InputAction
             duration
         );
 
-        callback.Invoke(context);
+        try { callback.Invoke(context); }
+        catch (Exception ex) { Debug.LogException($"[Input] A {phase} callback of '{Name}' threw", ex); }
     }
 
     public override string ToString() => $"{Name} ({ActionType})";

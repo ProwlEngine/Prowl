@@ -324,7 +324,7 @@ public class DockSpace
                 float gripLenAlong = horiz ? gripH : gripW;
                 float localPointer = horiz ? pointer.Y - rect.Min.Y : pointer.X - rect.Min.X;
                 float alongPos = Math.Clamp(localPointer - gripLenAlong / 2f,
-                    LineInset, axisLen - LineInset - gripLenAlong);
+                    LineInset, MathF.Max(LineInset, axisLen - LineInset - gripLenAlong));
 
                 float gx = rect.Min.X + (horiz ? (w - gripW) / 2f : alongPos);
                 float gy = rect.Min.Y + (horiz ? alongPos : (h - gripH) / 2f);
@@ -605,6 +605,10 @@ public class DockSpace
                         node.Tabs[node.ActiveTabIndex].OnGUI(paper, w, ch);
                 }
             }
+
+            // A press in a pop-up the panel opened focuses the panel too. The pop-up doesn't hover the leaf.
+            if (pressed && Origami.IsPointerWithinParent(paper))
+                FocusedNode = node;
 
             // Outer glass border, drawn last so it sits above the body and content edges.
             paper.Box("leaf_border")

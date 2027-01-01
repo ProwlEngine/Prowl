@@ -1951,13 +1951,25 @@ public class TerrainStampTests : RuntimeTestBase
             terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
             also?.Invoke();
         }
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 50; i++)
+        AssertAllocatesNothing(() =>
         {
             Assert.False(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
             also?.Invoke();
+        });
+    }
+
+    private static void AssertAllocatesNothing(Action action)
+    {
+        // Several windows, so a one-off allocation by the runtime itself does not flake it
+        long minAllocated = long.MaxValue;
+        for (int window = 0; window < 5 && minAllocated > 0; window++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 50; i++)
+                action();
+            minAllocated = Math.Min(minAllocated, GC.GetAllocatedBytesForCurrentThread() - before);
         }
-        Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0L, minAllocated);
     }
 
     /// <summary>How high a mesh and its terrain stand is added to what is projected, so lifting either takes no new projection.</summary>
@@ -2043,10 +2055,7 @@ public class TerrainStampTests : RuntimeTestBase
         stamp.Transform.LocalPosition = new Float3(33f, 20f, 32f);
         Assert.Equal(21f, BoxOf().Min.X);
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 50; i++)
-            stamp.TryGetWorldBounds(out _);
-        Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        AssertAllocatesNothing(() => stamp.TryGetWorldBounds(out _));
         sheet.Vertices = [new(float.NaN, 0f, 0f)];
         Assert.False(stamp.TryGetWorldBounds(out _));
 

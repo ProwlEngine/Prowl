@@ -978,19 +978,25 @@ public static class Undo
             restore.DisposeUnattached();
             s_isProcessing = false;
             Runtime.Debug.LogException($"{(undo ? "Undo" : "Redo")} of '{step.Name}' failed, so the history was cleared", ex);
+            MarkOwners();
             ClearAll();
             return false;
         }
         s_isProcessing = false;
 
-        if (mark && !Application.IsPlaying)
-            foreach (Record r in step.Records)
-                foreach (UndoOwner owner in r.Owners) Mark(owner);
+        MarkOwners();
 
         foreach (object target in restore.Touched)
             if (target is EngineObject eo && eo.IsValid())
                 PrefabUtility.NotifyEdited(target);
         return true;
+
+        void MarkOwners()
+        {
+            if (!mark || Application.IsPlaying) return;
+            foreach (Record r in step.Records)
+                foreach (UndoOwner owner in r.Owners) Mark(owner);
+        }
     }
 
     // ================================================================

@@ -70,12 +70,12 @@ internal static class TgaImageReader
             // An attribute channel left at zero everywhere is read as opaque rather than
             // invisible, since a file whose every pixel is clear carries no picture at all and
             // the descriptor is the only thing that would have said so.
-            if (channels == 4 && header.AlphaUsed && !anyAlpha)
+            if (channels is 2 or 4 && header.AlphaUsed && !anyAlpha)
             {
                 for (int y = 0; y < height; y++)
                 {
-                    Span<byte> row = destination.Slice(y * stride, width * 4);
-                    for (int at = 3; at < row.Length; at += 4)
+                    Span<byte> row = destination.Slice(y * stride, width * channels);
+                    for (int at = channels - 1; at < row.Length; at += channels)
                         row[at] = 255;
                 }
             }
@@ -263,7 +263,9 @@ internal static class TgaImageReader
 
             uint colour = header.IsPaletted
                 ? palette[pixel[0]]
-                : Unpack(pixel, header.Depth, header.AlphaUsed);
+                : header.IsGrayscale && bytesPerPixel == 2
+                    ? ((header.AlphaUsed ? pixel[1] : 255u) << 24) | (pixel[0] * 0x00010101u)
+                    : Unpack(pixel, header.Depth, header.AlphaUsed);
 
             int at = x * channels;
             if (channels == 1)
@@ -272,15 +274,22 @@ internal static class TgaImageReader
                 continue;
             }
 
-            destination[at] = (byte)(colour >> 16);
-            destination[at + 1] = (byte)(colour >> 8);
-            destination[at + 2] = (byte)colour;
+            if (channels != 2)
+            {
+                destination[at] = (byte)(colour >> 16);
+                destination[at + 1] = (byte)(colour >> 8);
+                destination[at + 2] = (byte)colour;
+            }
+            else
+            {
+                destination[at] = (byte)colour;
+            }
 
-            if (channels != 4)
+            if (channels == 3)
                 continue;
 
             byte alpha = (byte)(colour >> 24);
-            destination[at + 3] = alpha;
+            destination[at + channels - 1] = alpha;
             anyAlpha |= alpha != 0;
         }
 

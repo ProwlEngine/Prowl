@@ -392,7 +392,7 @@ public class DesktopBuildPipeline : BuildPipeline
         string outputDirectory = CreateBuildDirectory(request);
         context.Log($"Building into {outputDirectory}");
 
-        // Every dirty open scene is saved first: the build reads the cache, which comes from each .scene file. The open
+        // Every dirty open scene and asset is saved first: the build reads the cache, which comes from each file. The open
         // scenes and the asset database belong to the main thread.
         Core.EditorApplication.RunOnMainThread(() =>
         {
@@ -401,6 +401,8 @@ public class DesktopBuildPipeline : BuildPipeline
                 if (EditorSceneManager.SaveAll()) context.Log("Auto-saved the open scenes.");
                 else Runtime.Debug.LogWarning("[Build] An open scene has no file or failed to save, so the build uses what is on disk.");
             }
+
+            if (Core.EditorUtility.SaveDirtyAssets() is { } saved) context.Log($"Auto-saved {saved}.");
 
             EditorAssetBackend? db = EditorAssetBackend.Instance;
             foreach (Guid scene in request.Scenes)

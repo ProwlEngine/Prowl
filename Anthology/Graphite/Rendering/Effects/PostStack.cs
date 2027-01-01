@@ -734,6 +734,8 @@ public sealed class DepthOfField : LibraryEffect
         s_mainTex = "_MainTex", s_farTex = "_FarTex", s_nearTex = "_NearTex", s_nearMaxTex = "_NearMaxTex", s_direction = "_Direction",
         s_fromCoc = "_FromCoC";
 
+    private static readonly PixelFormat[] s_layers = [Hdr, Hdr];
+
     private readonly FullscreenProgram _coc, _prefilter, _nearMax, _bokeh, _postfilter, _combine, _focus;
     private readonly PropertySet _properties = new();
     private Settings _settings;
@@ -793,8 +795,8 @@ public sealed class DepthOfField : LibraryEffect
         state.Prefiltered = builder.Temporary("Prefiltered", view.Texture(Hdr, blur));
         state.NearMaxX = builder.Temporary("NearMaxX", view.Texture(PixelFormat.R16_Float, blur));
         state.NearMax = builder.Temporary("NearMax", view.Texture(PixelFormat.R16_Float, blur));
-        state.Bokeh = builder.Temporary("Bokeh", view.Texture(Hdr, blur) with { ColorFormats = [Hdr, Hdr] });
-        state.Smoothed = builder.Temporary("Smoothed", view.Texture(Hdr, blur) with { ColorFormats = [Hdr, Hdr] });
+        state.Bokeh = builder.Temporary("Bokeh", view.Texture(Hdr, blur) with { ColorFormats = s_layers });
+        state.Smoothed = builder.Temporary("Smoothed", view.Texture(Hdr, blur) with { ColorFormats = s_layers });
         state.Focus = builder.History("Focus", FeatureView.Shared(1, 1, PixelFormat.R32_Float), usage: TextureState.Attachment | TextureState.Sampled);
     }
 

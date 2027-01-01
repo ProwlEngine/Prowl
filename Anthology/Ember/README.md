@@ -1,3 +1,5 @@
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Ember?style=flat-square)
+
 # Prowl.Ember
 
 **In-place assembly state migration for hot reload**, for .NET.

@@ -1,3 +1,5 @@
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Scaffold?style=flat-square)
+
 # Prowl.Scaffold
 
 A persistent, rendering-independent layout engine for the Prowl Game Engine ecosystem. Scaffold owns

@@ -264,6 +264,8 @@ public class Camera : Component
     [SerializeIgnore, NonSerialized, NotHeld] private RenderView? _stereoView;
     [SerializeIgnore, NonSerialized, NotHeld] private ulong _viewsFrame = ulong.MaxValue;
     [SerializeIgnore, NonSerialized, NotHeld] private int _viewsUsed;
+    [SerializeIgnore, NonSerialized, NotHeld] private int _spareViewFrames;
+    private const int MaxSpareViewFrames = 60;
     [SerializeIgnore, NonSerialized, NotHeld] private readonly ExtensionSet<RenderFeature> _features = [];
     [SerializeIgnore, NonSerialized, NotHeld] private readonly ExtensionSet<RenderFeature> _previewFeatures = [];
     [SerializeIgnore, NonSerialized, NotHeld] private readonly List<RenderFeature> _activeFeatures = [];
@@ -558,10 +560,21 @@ public class Camera : Component
         if (_viewsFrame != Graphics.FrameIndex)
         {
             _viewsFrame = Graphics.FrameIndex;
+            TrimViews();
             _viewsUsed = 0;
         }
         if (_viewsUsed == _views.Count) _views.Add(Graphics.Renderer!.CreateView(world, Name));
         return _views[_viewsUsed++];
+    }
+
+    // Frees the views past those the last frame drew, once enough frames in a row have left some unused
+    private void TrimViews()
+    {
+        _spareViewFrames = _views.Count > _viewsUsed ? _spareViewFrames + 1 : 0;
+        if (_spareViewFrames <= MaxSpareViewFrames) return;
+        for (int i = _viewsUsed; i < _views.Count; i++) _views[i].Dispose();
+        _views.RemoveRange(_viewsUsed, _views.Count - _viewsUsed);
+        _spareViewFrames = 0;
     }
 
     internal static Float4 ClampViewport(Float4 rect)

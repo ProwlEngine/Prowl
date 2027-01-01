@@ -315,7 +315,7 @@ public sealed class EditorPackageHost : IPackageHost
     private static void Toast(Action show)
     {
         if (Program.BuildMode || EditorApplication.Instance == null) return;
-        GameTask.Post(show);
+        RunOnMainThread(show);
     }
 
     public Task<ChangedFilesChoice> AskAboutChangedFilesAsync(string package, IReadOnlyList<string> changedFiles, CancellationToken cancel)
@@ -323,14 +323,14 @@ public sealed class EditorPackageHost : IPackageHost
         if (Program.BuildMode || EditorApplication.Instance == null) return Task.FromResult(ChangedFilesChoice.Later);
         var answer = new TaskCompletionSource<ChangedFilesChoice>(TaskCreationOptions.RunContinuationsAsynchronously);
         DialogModal? dialog = null;
-        CancellationTokenRegistration called = cancel.Register(() => GameTask.Post(() =>
+        CancellationTokenRegistration called = cancel.Register(() =>
         {
-            if (dialog != null) Modal.Remove(dialog);
             answer.TrySetCanceled(cancel);
-        }));
+            RunOnMainThread(() => { if (dialog != null) Modal.Remove(dialog); });
+        });
         answer.Task.ContinueWith(_ => called.Dispose(), TaskScheduler.Default);
 
-        GameTask.Post(() =>
+        RunOnMainThread(() =>
         {
             if (answer.Task.IsCompleted) return;
             dialog = Origami.Dialog(Loc.Get("pkg.changed_title", new { name = package }), paper =>
@@ -361,7 +361,14 @@ public sealed class EditorPackageHost : IPackageHost
         return answer.Task;
     }
 
-    // Waits for the main thread, except while closing: the main thread then waits for this worker and runs nothing posted.
+    // Unlike GameTask.Post, a script reload or a change of play mode doesn't drop the work.
+    private static Task RunOnMainThread(Action work) => Task.Run(() => GameTask.Run(() =>
+    {
+        try { work(); }
+        catch (Exception ex) { Runtime.Debug.LogException("[Packages] Package work on the main thread failed", ex); }
+    }));
+
+    // Waits for the main thread, except while closing or switching project: the main thread then waits for this worker.
     private static void Dispatch(Action action, CancellationToken cancel = default)
     {
         if (Program.BuildMode || EditorApplication.Instance == null || GameTask.IsMainThread)
@@ -371,14 +378,12 @@ public sealed class EditorPackageHost : IPackageHost
         }
         if (EditorApplication.IsClosing) return;
 
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        GameTask.Post(() =>
+        Task done = RunOnMainThread(() =>
         {
-            try { action(); }
-            catch (Exception ex) { Runtime.Debug.LogException("[Packages] Refreshing the assets failed", ex); }
-            finally { done.TrySetResult(); }
+            // Nobody waits for it any more, and another project may be open by now.
+            if (!cancel.IsCancellationRequested) action();
         });
-        while (!done.Task.Wait(50))
+        while (!done.Wait(50))
             if (EditorApplication.IsClosing || cancel.IsCancellationRequested) return;
     }
 }

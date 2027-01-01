@@ -64,6 +64,16 @@ public sealed partial class MarkdownDocument
         return index;
     }
 
+    private int TrimEnd(int start, int end)
+    {
+        while (end > start && (_source[end - 1] == ' ' || _source[end - 1] == '\t'))
+        {
+            end--;
+        }
+
+        return end;
+    }
+
     private bool IsHorizontalRule(int start, int end)
     {
         if (start >= end)
@@ -111,11 +121,17 @@ public sealed partial class MarkdownDocument
         }
 
         i = SkipSpaces(i, end);
-        // Trailing hashes are decoration, not content.
-        int stop = end;
-        while (stop > i && (_source[stop - 1] == '#' || _source[stop - 1] == ' '))
+        // Trailing hashes are decoration, not content, unless they are part of the last word.
+        int stop = TrimEnd(i, end);
+        int hashes = stop;
+        while (hashes > i && _source[hashes - 1] == '#')
         {
-            stop--;
+            hashes--;
+        }
+
+        if (hashes == i || _source[hashes - 1] is ' ' or '\t')
+        {
+            stop = TrimEnd(i, hashes);
         }
 
         text = new TextSpan(i, Math.Max(0, stop - i));

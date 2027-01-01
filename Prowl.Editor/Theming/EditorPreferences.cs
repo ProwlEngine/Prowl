@@ -12,6 +12,8 @@ using System.Text.Json.Nodes;
 
 using Prowl.Echo;
 using Prowl.Editor.GUI;
+using Prowl.Editor.Packages;
+using Prowl.Editor.Utils;
 using Prowl.PaperUI;
 using Prowl.Runtime;
 
@@ -197,22 +199,26 @@ public static class Preferences
 
     internal static void ReloadIfChanged(PreferencesSection section)
     {
-        if (ReadFiles(section) != section.KnownText) Load(section);
+        // A file still being written is left for the next change event.
+        if (ReadFiles(section) is { } text && text != section.KnownText) Load(section);
     }
 
-    // The user's file then the project's, as one text, so a change to either is noticed.
-    private static string ReadFiles(PreferencesSection section)
+    // The user's file then the project's, as one text, so a change to either is noticed. Null while one cannot be opened.
+    private static string? ReadFiles(PreferencesSection section)
     {
-        string text = ReadOrEmpty(Path.Combine(FolderPath, section.FileName));
-        if (section.ProjectOverridable && ProjectFolderPath is { } folder)
-            text += "\n" + ReadOrEmpty(Path.Combine(folder, section.FileName));
-        return text;
-
-        static string ReadOrEmpty(string path)
+        try
         {
-            try { return File.Exists(path) ? File.ReadAllText(path) : ""; }
-            catch (IOException) { return ""; }
+            string text = ReadOrEmpty(Path.Combine(FolderPath, section.FileName));
+            if (section.ProjectOverridable && ProjectFolderPath is { } folder)
+                text += "\n" + ReadOrEmpty(Path.Combine(folder, section.FileName));
+            return text;
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        static string ReadOrEmpty(string path) => File.Exists(path) ? File.ReadAllText(path) : "";
     }
 
     /// <summary>Saves and applies a section after one of its values changed.</summary>
@@ -356,6 +362,7 @@ public static class Preferences
         catch (Exception ex)
         {
             Debug.LogWarning($"[Preferences] Could not read '{path}': {ex.Message}");
+            EditorUtils.KeepUnreadable(path);
             return false;
         }
     }
@@ -367,7 +374,7 @@ public static class Preferences
         try
         {
             Directory.CreateDirectory(folder);
-            File.WriteAllText(path, Serializer.Serialize(section.Instance, TypeMode.Auto).WriteToYaml());
+            PackageJson.WriteAtomic(path, Serializer.Serialize(section.Instance, TypeMode.Auto).WriteToYaml());
             section.KnownText = ReadFiles(section);
         }
         catch (Exception ex)

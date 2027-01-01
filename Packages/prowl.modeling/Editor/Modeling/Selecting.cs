@@ -128,10 +128,11 @@ public static class Selecting
         switch (mode)
         {
             case SelectMode.Vertex:
+                var vertices = new HashSet<GeometryData.Vertex>(selection.Vertices);
                 selection.Vertices.RemoveWhere(vertex =>
                 {
                     foreach (GeometryData.Edge edge in vertex.NeighborEdges())
-                        if (!selection.Vertices.Contains(edge.OtherVertex(vertex))) return true;
+                        if (!vertices.Contains(edge.OtherVertex(vertex))) return true;
                     return false;
                 });
                 break;

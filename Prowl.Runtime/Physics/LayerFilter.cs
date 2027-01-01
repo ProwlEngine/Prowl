@@ -51,6 +51,8 @@ public class LayerFilter : IBroadPhaseFilter
 
     internal void SetCollidesConnected(Constraint constraint, bool collides)
     {
+        if (collides == _collidingConstraints.Contains(constraint)) return;
+
         HashSet<Constraint> next = [];
         foreach (Constraint c in Volatile.Read(ref _collidingConstraints))
             if (c.IsValid) next.Add(c);

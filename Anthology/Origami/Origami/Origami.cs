@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Globalization;
 
 using Prowl.PaperUI;
+using Prowl.PaperUI.LayoutEngine;
 using Prowl.Vector;
 
 namespace Prowl.OrigamiUI;
@@ -59,6 +60,20 @@ public static partial class Origami
     public static bool IsPopupOpen => PopupDrawn || s_popupWasDrawn;
 
     internal static bool PopupDrawn { get; set; }
+
+    /// <summary>
+    /// Whether the pointer is over the current parent or anything declared inside it, including pop-ups, which don't
+    /// count towards <see cref="Paper.IsParentHovered"/>. Only sees what was declared before the call.
+    /// </summary>
+    internal static bool IsPointerWithinParent(Paper paper)
+    {
+        if (paper.HoveredElementId == 0) return false;
+
+        int parentId = paper.CurrentParent.Data.ID;
+        for (ElementHandle e = paper.FindElementByID(paper.HoveredElementId); e.IsValid; e = e.GetParentHandle())
+            if (e.Data.ID == parentId) return true;
+        return false;
+    }
 
     /// <summary>Scales every icon inside the box it is drawn in. Above 1 an icon can spill past its box.</summary>
     public static float IconScale { get; set; } = 1f;
@@ -727,11 +742,11 @@ public static partial class Origami
 
         TEnum[] all = Enum.GetValues<TEnum>();
         var nonZero = new List<TEnum>(all.Length);
-        ulong valueU = Convert.ToUInt64(value, CultureInfo.InvariantCulture);
+        ulong valueU = EnumBits(value);
         var current = new List<TEnum>(all.Length);
         foreach (TEnum v in all)
         {
-            ulong u = Convert.ToUInt64(v, CultureInfo.InvariantCulture);
+            ulong u = EnumBits(v);
             if (u == 0) continue;
             nonZero.Add(v);
             if ((valueU & u) == u) current.Add(v);
@@ -740,10 +755,16 @@ public static partial class Origami
         return new MultiDropdownBuilder<TEnum>(paper, id, current, list =>
         {
             ulong combined = 0;
-            foreach (TEnum f in list) combined |= Convert.ToUInt64(f, CultureInfo.InvariantCulture);
+            foreach (TEnum f in list) combined |= EnumBits(f);
             setter((TEnum)Enum.ToObject(typeof(TEnum), combined));
         }, nonZero, Current);
     }
+
+    /// <summary>The bits of an enum value, including negative ones.</summary>
+    internal static ulong EnumBits(object value)
+        => Enum.GetUnderlyingType(value.GetType()) == typeof(ulong)
+            ? Convert.ToUInt64(value, CultureInfo.InvariantCulture)
+            : unchecked((ulong)Convert.ToInt64(value, CultureInfo.InvariantCulture));
 }
 
 /// <summary>

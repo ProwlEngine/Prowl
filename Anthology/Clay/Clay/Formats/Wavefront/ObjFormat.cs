@@ -192,7 +192,13 @@ internal sealed class ObjFormat : IModelFormat
         }
         if (keyword.SequenceEqual("mtllib"))
         {
-            // Multiple libraries can be listed on one line.
+            // One name may hold spaces, or multiple libraries can be listed on one line.
+            string whole = tok.Rest().ToString();
+            if (whole.Contains(' ') && state.CanResolve(whole))
+            {
+                state.LoadMtlLibrary(whole);
+                return;
+            }
             while (!tok.AtEnd)
                 state.LoadMtlLibrary(tok.NextToken().ToString());
             return;
@@ -262,12 +268,9 @@ internal sealed class ObjFormat : IModelFormat
         public void RecordVertexColor(Color color)
         {
             // Backfill any earlier vertices that didn't have colors.
-            if (_vertexColors is null)
-            {
-                _vertexColors = [with(Positions.Count)];
-                for (int i = 0; i + 1 < Positions.Count; i++)
-                    _vertexColors.Add(new Color(1f, 1f, 1f, 1f));
-            }
+            _vertexColors ??= [with(Positions.Count)];
+            while (_vertexColors.Count + 1 < Positions.Count)
+                _vertexColors.Add(new Color(1f, 1f, 1f, 1f));
             _vertexColors.Add(color);
         }
 
@@ -306,6 +309,8 @@ internal sealed class ObjFormat : IModelFormat
             }
             _smoothingGroup = int.TryParse(value, out int group) ? group : 0;
         }
+
+        public bool CanResolve(string fileRef) => _ctx.SourcePath is not null && _ctx.Resolver.Resolve(_ctx.SourcePath, fileRef) is not null;
 
         public void LoadMtlLibrary(string fileRef)
         {
@@ -543,11 +548,15 @@ internal sealed class ObjFormat : IModelFormat
             var root = new IntermediateNode { Name = "<RootNode>" };
 
             var objectsInOrder = new List<string>();
-            var seenObjects = new HashSet<string>(StringComparer.Ordinal);
-            foreach ((string Obj, string Mat) key in _meshByKey.Keys)
+            var meshesByObject = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            foreach (((string obj, string _), int mesh) in _meshByKey)
             {
-                if (seenObjects.Add(key.Obj))
-                    objectsInOrder.Add(key.Obj);
+                if (!meshesByObject.TryGetValue(obj, out List<int>? meshes))
+                {
+                    meshesByObject[obj] = meshes = [];
+                    objectsInOrder.Add(obj);
+                }
+                meshes.Add(mesh);
             }
 
             foreach (string obj in objectsInOrder)
@@ -555,13 +564,7 @@ internal sealed class ObjFormat : IModelFormat
                 var objectNode = new IntermediateNode { Name = obj, Parent = root };
                 root.Children.Add(objectNode);
 
-                var meshesForObj = new List<int>();
-                foreach (KeyValuePair<(string Obj, string Mat), int> kvp in _meshByKey)
-                    if (kvp.Key.Obj == obj)
-                        meshesForObj.Add(kvp.Value);
-                if (meshesForObj.Count == 0)
-                    continue;
-
+                List<int> meshesForObj = meshesByObject[obj];
                 if (meshesForObj.Count == 1)
                 {
                     objectNode.MeshIndex = meshesForObj[0];

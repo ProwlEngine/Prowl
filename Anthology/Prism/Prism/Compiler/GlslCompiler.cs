@@ -32,7 +32,7 @@ public static class GlslCompiler
             // glslang type-checks uncalled functions too: re-lower a fresh parse (the AST carries per-compile
             // memos) with every body reachable, only for its errors.
             if (s_lowerer.SkippedUncalledFunctions)
-                new Lowerer().Reset(stage, target, autoMapLocations, autoMapBindings).ValidateAllFunctions().Lower(Parser.Parse(source, defines, includes));
+                new Lowerer().Reset(stage, target, autoMapLocations, autoMapBindings).ValidateAllFunctions().Lower(Parser.Parse(source, defines, includes, stage));
             if (optimize) s_lowerer.ReleaseCompileState();   // the front-end's state is dead weight while optimizing
             if (optimize) words = Optimizer.SpirVOptimizer.Optimize(words);
             return new Prowl.Prism.SpirVModule(words);

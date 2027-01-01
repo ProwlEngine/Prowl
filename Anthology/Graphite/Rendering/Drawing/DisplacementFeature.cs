@@ -57,6 +57,9 @@ public sealed class DisplacementFeature : RenderFeature
     private readonly Programs _programs;
     private readonly PropertySet _properties = new();
 
+    private static readonly PixelFormat[] s_displacedFormats = [PixelFormat.R16_G16_Float];
+    private static readonly PixelFormat[] s_heightFormats = [PixelFormat.R16_G16_B16_A16_Float];
+
     internal DisplacementFeature(Renderer renderer)
         : base(RenderSlot.GBuffer, 75, FeatureGroup.Displacement)
     {
@@ -84,7 +87,7 @@ public sealed class DisplacementFeature : RenderFeature
         {
             Width = (int)view.Width,
             Height = (int)view.Height,
-            ColorFormats = [PixelFormat.R16_G16_Float],
+            ColorFormats = s_displacedFormats,
             EnableDepth = true,
             DepthFormat = _shared.SceneDepthFormat,
             ArrayLayers = layers,
@@ -93,7 +96,7 @@ public sealed class DisplacementFeature : RenderFeature
         {
             Width = (int)view.Width,
             Height = (int)view.Height,
-            ColorFormats = [PixelFormat.R16_G16_B16_A16_Float],
+            ColorFormats = s_heightFormats,
             ArrayLayers = layers,
         });
         state.Scene = builder.WriteSceneTargets();

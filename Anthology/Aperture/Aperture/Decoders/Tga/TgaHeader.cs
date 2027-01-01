@@ -129,7 +129,7 @@ internal struct TgaHeader
         }
 
         header.PixelOffset = (int)start;
-        header.AlphaUsed = DecideAlpha(data, header.Depth, attributeBits);
+        header.AlphaUsed = DecideAlpha(data, header, attributeBits);
 
         error = ApertureError.None;
         return true;
@@ -139,10 +139,14 @@ internal struct TgaHeader
     /// Whether the attribute bits mean anything. A version two file says so outright in its
     /// extension area: three is useful alpha and four premultiplied, zero none, one and two
     /// undefined. Older files have only the descriptor, which writers routinely leave at zero, so
-    /// a thirty two bit pixel is read as carrying alpha whatever it claims.
+    /// a thirty two bit pixel and a sixteen bit grey one are read as carrying alpha whatever it claims.
     /// </summary>
-    private static bool DecideAlpha(ReadOnlySpan<byte> data, int depth, int attributeBits)
+    private static bool DecideAlpha(ReadOnlySpan<byte> data, in TgaHeader header, int attributeBits)
     {
+        // Grey has room for alpha only as a second byte.
+        if (header.IsGrayscale && header.Depth != 16)
+            return false;
+
         if (data.Length >= 26 && data[^18..].SequenceEqual(Footer))
         {
             uint extension = BinaryPrimitives.ReadUInt32LittleEndian(data[^26..]);
@@ -153,6 +157,6 @@ internal struct TgaHeader
             }
         }
 
-        return depth == 32 || attributeBits > 0;
+        return header.Depth == 32 || header.IsGrayscale || attributeBits > 0;
     }
 }

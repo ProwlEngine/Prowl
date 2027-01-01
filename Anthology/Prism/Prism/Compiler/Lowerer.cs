@@ -3012,6 +3012,8 @@ public sealed partial class Lowerer
                 (Op opcode, GlslType? type) = SpecBinaryOp(b.Op, common);
                 return TrackSpec(_m.SpecConstantOp(SpvType(type), opcode, l.Id, r.Id), type);
             }
+            case Call c when c.Args.Count == 0 && Types.Resolve(c.Name) is ScalarType or VectorType:
+                throw new GlslParseException($"'{c.Name}' : constructor does not have any arguments");
             case Call c when Types.Resolve(c.Name) is ScalarType target:
                 return SpecConstantConvert(SpecConstantExpr(c.Args[0]), target);
             // A vector constructor of specialization constants is an OpSpecConstantComposite; each scalar
@@ -6870,8 +6872,8 @@ public sealed partial class Lowerer
 
     Value DebugPrintf(Call call)
     {
-        if (call.Args[0] is not Literal { Kind: TokenKind.StringConst } fmt)
-            throw new NotSupportedException("debugPrintfEXT requires a string literal format");
+        if (call.Args.Count == 0 || call.Args[0] is not Literal { Kind: TokenKind.StringConst } fmt)
+            throw new GlslParseException("debugPrintfEXT requires a string literal format");
         uint strId = _m.StringConstant(fmt.Text);
         Value[] argVals = call.Args.Skip(1).Select(LowerExpr).ToArray();
         _m.AddExtension("SPV_KHR_non_semantic_info");
@@ -10710,7 +10712,8 @@ public sealed partial class Lowerer
             return midComp == dstComp ? Relaxed(new Value(mid, target, false), arg)
                                       : Relaxed(new Value(Emit(Op.Bitcast, dstType, mid), target, false), arg);
         }
-        return Relaxed(new Value(Emit(ConvertOp(srcComp, dstComp)!.Value, dstType, arg.Id), target, false), arg);
+        Op convert = ConvertOp(srcComp, dstComp) ?? throw new GlslParseException($"cannot convert '{Types.Name(arg.Type)}' to '{Types.Name(target)}'");
+        return Relaxed(new Value(Emit(convert, dstType, arg.Id), target, false), arg);
     }
 
     static GlslType WithComponent(GlslType t, Scalar c) => t is VectorType v ? new VectorType(c, v.Size) : new ScalarType(c);

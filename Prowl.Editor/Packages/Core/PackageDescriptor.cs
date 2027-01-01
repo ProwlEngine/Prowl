@@ -189,7 +189,7 @@ internal static class PackageJson
                 stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(temp, path, overwrite: true);
+            PackageFiles.ReplaceFile(temp, path);
         }
         catch
         {

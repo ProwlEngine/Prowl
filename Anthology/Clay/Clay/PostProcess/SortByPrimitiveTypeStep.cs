@@ -7,7 +7,8 @@ using Prowl.Clay.Intermediate;
 namespace Prowl.Clay.PostProcess;
 
 /// <summary>
-/// Splits any mesh that contains a mix of point/line/triangle faces into one mesh per topology.
+/// Splits any mesh that contains a mix of point/line/triangle faces into one mesh per topology. Each
+/// mesh split off gets a child node under every node that uses the original.
 /// </summary>
 /// <remarks>
 /// After this step every <see cref="IntermediateMesh"/> has exactly one
@@ -60,19 +61,19 @@ internal sealed class SortByPrimitiveTypeStep : IPostProcess
 
         if (triFaces.Count >= lineFaces.Count && triFaces.Count >= pointFaces.Count)
         {
-            keep = splitTris!;
+            keep = triFaces;
             keepKind = PrimitiveKind.Triangle;
             splitTris = null;
         }
         else if (lineFaces.Count >= pointFaces.Count)
         {
-            keep = splitLines!;
+            keep = lineFaces;
             keepKind = PrimitiveKind.Line;
             splitLines = null;
         }
         else
         {
-            keep = splitPoints!;
+            keep = pointFaces;
             keepKind = PrimitiveKind.Point;
             splitPoints = null;
         }
@@ -81,13 +82,36 @@ internal sealed class SortByPrimitiveTypeStep : IPostProcess
         mesh.PrimitiveKinds = keepKind;
 
         if (splitTris is not null)
-            scene.Meshes.Add(CloneWithFaces(mesh, splitTris, PrimitiveKind.Triangle));
+            AddSplit(scene, meshIndex, CloneWithFaces(mesh, splitTris, PrimitiveKind.Triangle));
         if (splitLines is not null)
-            scene.Meshes.Add(CloneWithFaces(mesh, splitLines, PrimitiveKind.Line));
+            AddSplit(scene, meshIndex, CloneWithFaces(mesh, splitLines, PrimitiveKind.Line));
         if (splitPoints is not null)
-            scene.Meshes.Add(CloneWithFaces(mesh, splitPoints, PrimitiveKind.Point));
+            AddSplit(scene, meshIndex, CloneWithFaces(mesh, splitPoints, PrimitiveKind.Point));
 
-        _ = meshIndex; _ = ctx;
+        _ = ctx;
+    }
+
+    internal static void AddSplit(IntermediateScene scene, int sourceIndex, IntermediateMesh split)
+    {
+        int splitIndex = scene.Meshes.Count;
+        scene.Meshes.Add(split);
+
+        for (int i = 0; i < scene.Nodes.Count; i++)
+        {
+            IntermediateNode node = scene.Nodes[i];
+            if (node.MeshIndex != sourceIndex) continue;
+
+            // As the first child, it belongs right after its parent in the depth-first node list
+            var child = new IntermediateNode
+            {
+                Name = $"{node.Name}_{split.PrimitiveKinds}",
+                Parent = node,
+                MeshIndex = splitIndex,
+                SkinIndex = node.SkinIndex,
+            };
+            node.Children.Insert(0, child);
+            scene.Nodes.Insert(i + 1, child);
+        }
     }
 
     private static IntermediateMesh CloneWithFaces(IntermediateMesh src, FaceList faces, PrimitiveKind kind)
@@ -114,7 +138,7 @@ internal sealed class SortByPrimitiveTypeStep : IPostProcess
         // Later steps edit blend shape deltas in place, so each mesh gets its own copy.
         foreach (IntermediateBlendShape bs in src.BlendShapes)
         {
-            var copy = new IntermediateBlendShape { Name = bs.Name };
+            var copy = new IntermediateBlendShape { Name = bs.Name, DefaultWeight = bs.DefaultWeight };
             foreach (IntermediateBlendShapeFrame frame in bs.Frames)
             {
                 copy.Frames.Add(new IntermediateBlendShapeFrame

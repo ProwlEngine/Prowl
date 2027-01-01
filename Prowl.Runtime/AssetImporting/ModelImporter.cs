@@ -161,23 +161,13 @@ public static class ModelImporter
     public static ModelImportResult Import(FileInfo assetPath, ModelImporterSettings? settings = null)
     {
         ModelImporterSettings s = settings ?? new ModelImporterSettings();
-        return PostProcess(ClayBackedImporter.Import(assetPath, s), s);
+        return ClayBackedImporter.Import(assetPath, s);
     }
 
     public static ModelImportResult Import(Stream stream, string virtualPath, ModelImporterSettings? settings = null)
     {
         ModelImporterSettings s = settings ?? new ModelImporterSettings();
-        return PostProcess(ClayBackedImporter.Import(stream, virtualPath, s), s);
-    }
-
-    private static ModelImportResult PostProcess(ModelImportResult result, ModelImporterSettings settings)
-    {
-        // Lightmap UV2 generation lives in the runtime import path so the built-in default models
-        // (parsed via this importer at runtime) get it too, not just editor-imported models.
-        if (settings.GenerateLightmapUVs)
-            for (int i = 0; i < result.Meshes.Count; i++)
-                LightmapUVGenerator.Generate(result.Meshes[i]);
-        return result;
+        return ClayBackedImporter.Import(stream, virtualPath, s);
     }
 }
 
@@ -244,7 +234,7 @@ public sealed class DefaultModelTextureResolver : IModelTextureResolver
         {
             using var ms = new MemoryStream(encodedBytes);
             var tex = Texture2D.FromStream(ms, mipmaps: true, srgb: srgb);
-            tex.Name = string.IsNullOrEmpty(name) ? "EmbeddedTexture" : name;
+            tex.Name = string.IsNullOrWhiteSpace(name) ? "EmbeddedTexture" : name;
             return tex;
         }
         catch (Exception ex)

@@ -401,9 +401,12 @@ public static partial class ProwlPackage
     /// </summary>
     public static ImportAction DetermineAction(ZipArchive archive, PackageAssetEntry packageAsset, ImportTargets targets)
     {
-        // New to the project: added at its path, unless that is in a package the project doesn't have.
+        // New to the project: added at its path, unless that is in a package the project doesn't have or another file is there.
         if (targets.Existing(packageAsset) is not (_, string existingAbsPath))
-            return targets.FileOf(packageAsset.Path) == null ? ImportAction.Unavailable : ImportAction.Add;
+        {
+            if (targets.FileOf(packageAsset.Path) is not { } file) return ImportAction.Unavailable;
+            return File.Exists(file) ? ImportAction.Replace : ImportAction.Add;
+        }
 
         // GUID exists in project, wherever it was moved to - compare file content.
         // Quick size check first

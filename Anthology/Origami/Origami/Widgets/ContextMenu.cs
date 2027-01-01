@@ -24,6 +24,9 @@ public sealed class ContextBuilder
     /// <summary>Indicates whether space should be reserved before the item label.</summary>
     internal bool ReserveLeadingSpace { get; private set; }
 
+    /// <summary>Whether the pointer is over the drawn menu or any pop-up open from it, such as a submenu.</summary>
+    internal bool IsPointerInside { get; set; }
+
     /// <summary>Add a clickable menu item.</summary>
     /// <param name="label">Row label.</param>
     /// <param name="onClick">Invoked on click (menu closes afterwards).</param>
@@ -297,7 +300,10 @@ public static class ContextMenu
             .StopEventPropagation();
 
         using (menuBox.Enter())
+        {
             DrawMenuBody(paper, id, builder, font, theme, close, layer);
+            builder.IsPointerInside = Origami.IsPointerWithinParent(paper);
+        }
     }
 
     /// <summary>
@@ -709,9 +715,9 @@ public static class ContextMenu
                     Rect parentRect = paper.GetElementStorage<Rect>(paper.CurrentParent, "srect", default);
                     RenderMenu(paper, $"{id}_s_{index}", Sub, parentRect, close, layer + 1);
 
-                    // If the mouse is actually hovering over the context menu (or the submenu), continually
+                    // While the mouse is over this row, its submenu or a pop-up opened from that, continually
                     // refresh the remaining time so the submenu doesn't close.
-                    if (hovered)
+                    if (hovered || Sub.IsPointerInside)
                         submenuState = new OpenSubmenuState { Index = index, RemainingTime = SystemInformation.MenuShowDelay + paper.DeltaTime };
                 }
             }

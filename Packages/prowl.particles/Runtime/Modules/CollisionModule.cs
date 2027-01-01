@@ -116,6 +116,7 @@ public class CollisionModule : ParticleSystemModule
         public Collider? Collider;
         public Transform? Transform;
         public long Frame;
+        public float Reach;
     }
 
     // Surfaces are cached per cell and per direction of travel, so a miss found by a particle moving one
@@ -252,13 +253,15 @@ public class CollisionModule : ParticleSystemModule
         float cell = MathF.Max(VoxelSize, 0.01f);
         (int, int, int, int) key = ((int)MathF.Floor(from.X / cell), (int)MathF.Floor(from.Y / cell), (int)MathF.Floor(from.Z / cell), DirectionBucket(direction));
 
-        if (!_cache.TryGetValue(key, out CachedSurface surface) || frame - surface.Frame > lifetime)
+        // A miss only counts as far as its ray reached.
+        float reach = distance + radius;
+        if (!_cache.TryGetValue(key, out CachedSurface surface) || frame - surface.Frame > lifetime || (!surface.HasSurface && reach > surface.Reach))
         {
             if (_queriesLeft <= 0) return false;
             _queriesLeft--;
 
-            surface = new CachedSurface { Frame = frame };
-            if (physics.Raycast(from, direction, MathF.Max(distance + radius, cell * 2f), out RaycastHit hit, CollidesWith))
+            surface = new CachedSurface { Frame = frame, Reach = MathF.Max(reach, cell * 2f) };
+            if (physics.Raycast(from, direction, surface.Reach, out RaycastHit hit, CollidesWith))
             {
                 surface.HasSurface = true;
                 surface.Point = hit.Point;

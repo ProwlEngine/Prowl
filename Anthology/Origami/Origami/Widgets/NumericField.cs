@@ -466,8 +466,8 @@ public sealed class NumericFieldBuilder<T> where T : struct, INumber<T>
                 }
                 else
                 {
-                    double pd = Convert.ToDouble(parsed, _culture);
-                    double sd = Convert.ToDouble(step, _culture);
+                    double pd = double.CreateChecked(parsed);
+                    double sd = double.CreateChecked(step);
                     double rounded = Math.Round(pd / sd, MidpointRounding.AwayFromZero) * sd;
                     parsed = T.CreateChecked(rounded);
                 }

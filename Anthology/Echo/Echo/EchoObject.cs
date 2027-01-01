@@ -301,8 +301,9 @@ public sealed partial class EchoObject : IEquatable<EchoObject>
 
         if (TagType == EchoType.Compound)
         {
+            // Summed, as equality ignores the order of the keys
             foreach (KeyValuePair<string, EchoObject> echo in Tags)
-                hash = HashCode.Combine(hash.GetHashCode(), echo.Key, echo.Value.GetHashCode());
+                hash += HashCode.Combine(echo.Key, echo.Value);
         }
         else if (TagType == EchoType.List)
         {

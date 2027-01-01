@@ -11,6 +11,7 @@ using Prowl.Editor.Build;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Projects.Settings;
+using Prowl.OrigamiUI;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
 
@@ -403,6 +404,9 @@ public abstract class EditorTestHarness : IDisposable
 
     public virtual void Dispose()
     {
+        // Modals outlive the test that opened them, and one left open would take the clicks of a later test.
+        try { Modal.PopAll(); } catch { }
+
         // Drop this test's world so the next one binds its own.
         try { Scene.Shutdown(); } catch { }
 

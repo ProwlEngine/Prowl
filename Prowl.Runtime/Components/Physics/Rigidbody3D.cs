@@ -89,6 +89,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     internal int _syncIndex = -1;
     internal uint _captureStamp;
     internal bool _syncQueued;
+    internal int _writeDepth;
     internal PhysicsWorld _syncWorld;
 
     // Set while the physics write back moves the Transform, so that move is not mistaken for an edit.
@@ -497,7 +498,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         // transform-sync set, and OnEnable would then skip creation because a body already exists.
         if (!IsSimulated)
         {
-            CreateBody(world);
+            if (EnabledInHierarchy) CreateBody(world);
             return;
         }
 
@@ -628,11 +629,13 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         // Get all colliders in this GameObject and its children
         IEnumerable<Collider> colliders = GetComponentsInChildren<Collider>();
 
-        // A collider under a nested rigidbody belongs to that one, not to this.
         foreach (Collider collider in colliders)
-            if (ReferenceEquals(collider.FindOwningRigidbody(), this))
+            if (Owns(collider) && !collider.IsAttachedTo(this))
                 collider.TryAttachTo(this);
     }
+
+    // A collider under a nested rigidbody belongs to that one, not to this.
+    private bool Owns(Collider collider) => collider.EnabledInHierarchy && ReferenceEquals(collider.FindOwningRigidbody(), this);
 
     public override void OnDisable()
     {
@@ -699,6 +702,9 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
 
     private const float MinMass = 0.001f;
 
+    // Set while several colliders attach, so the mass is worked out once for all of them.
+    private bool _attachingColliders;
+
     /// <summary>
     /// Pushes <see cref="Mass"/> onto the Jitter body, deriving the inertia tensor from its shapes.
     /// Shapes with no volume (the TriangleShapes of a concave MeshCollider) cannot report inertia, so
@@ -707,7 +713,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     internal void ApplyMassInertia()
     {
-        if (!IsSimulated) return;
+        if (!IsSimulated || _attachingColliders) return;
 
         _mass = MathF.Max(_mass, MinMass);
         if (_overrideInertia)
@@ -769,18 +775,22 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         rb.RemoveShapes(rb.Shapes, MassInertiaUpdateMode.Preserve);
 
         // Get all child colliders and have them re-attach
-        IEnumerable<Collider> colliders = GetComponentsInChildren<Collider>();
-        foreach (Collider collider in colliders)
+        _attachingColliders = true;
+        try
         {
-            // Detach the collider first (in case it's attached to us or static)
-            collider.Detach();
-            // Then try to attach it to this rigidbody
-            collider.TryAttachTo(this);
-        }
+            foreach (Collider collider in GetComponentsInChildren<Collider>())
+            {
+                if (!Owns(collider)) continue;
 
-        // If no colliders provided shapes, RegisterShapes was never called and mass was never set.
-        if (rb.Shapes.Count == 0)
-            ApplyMassInertia();
+                // Detach the collider first (in case it's attached to us or static)
+                collider.Detach();
+                // Then try to attach it to this rigidbody
+                collider.TryAttachTo(this);
+            }
+        }
+        finally { _attachingColliders = false; }
+
+        ApplyMassInertia();
     }
 
     /// <summary>Unconditionally pushes the Transform pose into the body. WHEN this runs is controlled
@@ -874,8 +884,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
 
     /// <summary>
     /// Applies a force at a world-space point, which also spins the body about its centre of mass.
-    /// Only <see cref="ForceMode.Force"/> and <see cref="ForceMode.Impulse"/> are meaningful here; the
-    /// mass-independent modes have no defined torque.
+    /// The mass independent modes scale the force by the body's mass first.
     /// </summary>
     public void AddForceAtPosition(Float3 force, Float3 worldPosition, ForceMode mode = ForceMode.Force)
     {
@@ -891,9 +900,14 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
             return;
         }
 
-        if (mode == ForceMode.Acceleration)
+        if (mode is ForceMode.Acceleration or ForceMode.VelocityChange)
         {
             if (body.MotionType != MotionType.Dynamic) return;
+            if (mode == ForceMode.VelocityChange)
+            {
+                ApplyImpulse(force * body.Mass, worldPosition);
+                return;
+            }
             jForce *= body.Mass;
         }
 

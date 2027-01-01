@@ -259,13 +259,15 @@ public class PaperSurface : Component
         try { DrawDesign(paper, size); }
         catch (Exception e) { Report("drawing its screen", e); }
         if (Gui != null)
-            foreach (Action<Paper> handler in Gui.GetInvocationList())
+            foreach (Action<Paper> handler in Delegate.EnumerateInvocationList(Gui))
             {
                 try { handler(paper); }
                 catch (Exception e) { Report("running a Gui handler", e); }
             }
-        foreach (Component component in GameObject.GetComponents<Component>())
+        if (GameObject.GetComponents() is not IReadOnlyList<Component> components) return;
+        for (int i = 0; i < components.Count; i++)
         {
+            Component component = components[i];
             if (component is not IPaperSurfaceGui gui || !component.EnabledInHierarchy) continue;
             try { gui.OnSurfaceGui(paper); }
             catch (Exception e) { Report($"running {component.GetType().Name}.OnSurfaceGui", e); }

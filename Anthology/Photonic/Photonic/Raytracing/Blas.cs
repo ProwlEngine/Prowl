@@ -76,6 +76,7 @@ internal sealed class Blas
         int triCount = 0;
         for (int g = 0; g < Mesh.MaterialGroups.Count; g++)
             triCount += Mesh.MaterialGroups[g].Indices.Length / 3;
+        if (triCount == 0) return;
 
         var tris = new TriRef[triCount];
         var centroids = new Float3[triCount];

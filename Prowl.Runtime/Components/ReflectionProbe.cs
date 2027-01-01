@@ -200,7 +200,11 @@ public class ReflectionProbe : Component, IRenderSync
         if (_bakeRequested)
         {
             _bakeRequested = false;
-            world.BakeReflectionProbe(_handle, baked => SetBaked(new BakedCubemap { Size = baked.Size, Mips = baked.Mips, Faces = baked.Faces, Exposure = baked.Exposure }));
+            world.BakeReflectionProbe(_handle, baked =>
+            {
+                if (this.IsValid())
+                    SetBaked(new BakedCubemap { Size = baked.Size, Mips = baked.Mips, Faces = baked.Faces, Exposure = baked.Exposure });
+            });
         }
         return true;
     }

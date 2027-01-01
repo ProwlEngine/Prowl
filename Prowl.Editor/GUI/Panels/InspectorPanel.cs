@@ -675,19 +675,8 @@ public class InspectorPanel : DockPanel
     private static void DrawSubAssetInspector(Paper paper, Scribe.FontFile font, ContentItem item, EditorAssetBackend db)
     {
         // Find the parent entry
-        AssetEntry? parentEntry = null;
-        SubAssetEntry? subEntry = null;
-        foreach (AssetEntry e in db.GetAllEntries())
-        {
-            if (e.SubAssets == null) continue;
-            SubAssetEntry? match = e.SubAssets.FirstOrDefault(s => s.Guid == item.Guid);
-            if (match != null)
-            {
-                parentEntry = e;
-                subEntry = match;
-                break;
-            }
-        }
+        AssetEntry? parentEntry = db.TryGetParentGuid(item.Guid, out Guid parentGuid) ? db.GetEntry(parentGuid) : null;
+        SubAssetEntry? subEntry = parentEntry?.SubAssets?.FirstOrDefault(s => s.Guid == item.Guid);
 
         // Header with sub-asset badge
         using (paper.Row("insp_sub_header").Height(28).PaddingLeft(8).Gap(6).Enter())

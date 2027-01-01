@@ -639,26 +639,26 @@ public static class PropertyGridRenderer
 
     private static void DrawFlagsEnum(Paper paper, string id, Type enumType, object? value, Action<object?> onChange)
     {
-        ulong valueU = value != null ? Convert.ToUInt64(value, CultureInfo.InvariantCulture) : 0;
+        ulong valueU = value != null ? Origami.EnumBits(value) : 0;
 
         var nonZero = new List<object>();
         var current = new List<object>();
         foreach (object? v in Enum.GetValues(enumType))
         {
-            ulong u = Convert.ToUInt64(v, CultureInfo.InvariantCulture);
+            ulong u = Origami.EnumBits(v!);
             if (u == 0) continue;              // skip the None/0 entry - clearing all boxes = no bits
             nonZero.Add(v!);
             if ((valueU & u) == u) current.Add(v!);
         }
 
         var before = new HashSet<ulong>();
-        foreach (object c in current) before.Add(Convert.ToUInt64(c, CultureInfo.InvariantCulture));
+        foreach (object c in current) before.Add(Origami.EnumBits(c));
 
         Origami.MultiDropdown<object>(paper, id, current,
             selected =>
             {
                 var after = new HashSet<ulong>();
-                foreach (object f in selected) after.Add(Convert.ToUInt64(f, CultureInfo.InvariantCulture));
+                foreach (object f in selected) after.Add(Origami.EnumBits(f));
 
                 ulong bits = valueU;
                 foreach (ulong u in before) if (!after.Contains(u)) bits &= ~u;

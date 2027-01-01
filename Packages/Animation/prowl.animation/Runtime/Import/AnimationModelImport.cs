@@ -88,7 +88,7 @@ public sealed class AnimationModelImport : IModelImportExtension
 
     private static AnimationClip BuildClip(ClayAnim source, Clay.Model clayModel, ModelRigBuilder.Rig rig, Avatar avatar, AnimationImportSettings settings)
     {
-        string sourceName = string.IsNullOrEmpty(source.Name) ? "Animation" : source.Name;
+        string sourceName = string.IsNullOrWhiteSpace(source.Name) ? "Animation" : source.Name;
         ModelClipSettings overrides = default;
         settings.ClipOverrides?.TryGetValue(sourceName, out overrides);
 
@@ -114,7 +114,7 @@ public sealed class AnimationModelImport : IModelImportExtension
         // Humanoid clips are baked to full precision muscle values, so compressing them first only adds error.
         bool compress = settings.CompressAnimations && settings.RigType != ModelRigType.Humanoid;
         Motion.AnimationClipBase sampled = ModelRigBuilder.BuildClip(
-            source, clayModel, rig, sampleRate, overrides.TrimStart, overrides.TrimEnd, root, compress);
+            source, clayModel, rig, sampleRate, overrides.TrimStart, overrides.TrimEnd, root, compress, overrides.RotationOffset);
 
         (float start, float end) = ModelRigBuilder.Trim(source, sampleRate, overrides.TrimStart, overrides.TrimEnd);
         List<ClipEvent>? events = overrides.Events is { Count: > 0 } onTake ? ModelRigBuilder.PlaceEvents(onTake, start, end) : null;

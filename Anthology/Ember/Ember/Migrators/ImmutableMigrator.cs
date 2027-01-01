@@ -55,7 +55,7 @@ public sealed class ImmutableMigrator : IValueMigrator
 
     private static ImmutableDictionary<TKey, TValue> RebuildDictionary<TKey, TValue>(object source, MigrationContext context) where TKey : notnull
     {
-        ImmutableDictionary<TKey, TValue>.Builder builder = ImmutableDictionary.CreateBuilder<TKey, TValue>();
+        ImmutableDictionary<TKey, TValue>.Builder builder = ImmutableDictionary.CreateBuilder(Comparer<TKey>(source, context), (IEqualityComparer<TValue>?)null);
 
         foreach (DictionaryEntry entry in (IDictionary)source)
             if (context.Map(entry.Key) is TKey key)
@@ -66,7 +66,7 @@ public sealed class ImmutableMigrator : IValueMigrator
 
     private static ImmutableHashSet<T> RebuildSet<T>(object source, MigrationContext context)
     {
-        ImmutableHashSet<T>.Builder builder = ImmutableHashSet.CreateBuilder<T>();
+        ImmutableHashSet<T>.Builder builder = ImmutableHashSet.CreateBuilder(Comparer<T>(source, context));
 
         foreach (object? item in (IEnumerable)source)
             if (context.Map(item) is T migrated)
@@ -74,6 +74,12 @@ public sealed class ImmutableMigrator : IValueMigrator
 
         return builder.ToImmutable();
     }
+
+    // The key comparer, carried over while the key type stays the same. Null gives the default one.
+    private static IEqualityComparer<T>? Comparer<T>(object source, MigrationContext context)
+        => source.GetType().GetProperty("KeyComparer")?.GetValue(source) is IEqualityComparer<T> comparer
+            ? context.Map(comparer) as IEqualityComparer<T>
+            : null;
 
     private sealed class ImmutablePlan : MigrationPlan
     {
