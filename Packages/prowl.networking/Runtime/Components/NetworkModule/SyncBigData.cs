@@ -612,7 +612,7 @@ namespace Prowl.Networking
                 }
                 else
                 {
-                    _uncompressedData = LZ4Pickler.Unpickle(_compressedData);
+                    _uncompressedData = _compressedData.Length == 0 ? [] : LZ4Pickler.Unpickle(_compressedData);
                     OnDataReady();
                 }
             }
