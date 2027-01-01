@@ -1386,13 +1386,15 @@ public partial class GameObject : EngineObject, ISerializable
     /// </summary>
     protected override void OnDispose()
     {
-        for (int i = Children.Count - 1; i >= 0; i--)
+        // Callbacks can take others out of either list, so the index is kept within what is left.
+        for (int i = Children.Count - 1; i >= 0; i = Math.Min(i, Children.Count) - 1)
         {
-            try { Children[i].Dispose(); }
-            catch (Exception ex) { Debug.LogException($"[{Children[i].Name}] Dispose threw, the rest of '{Name}' is still torn down", ex); }
+            GameObject child = Children[i];
+            try { child.Dispose(); }
+            catch (Exception ex) { Debug.LogException($"[{child.Name}] Dispose threw, the rest of '{Name}' is still torn down", ex); }
         }
 
-        for (int i = _components.Count - 1; i >= 0; i--)
+        for (int i = _components.Count - 1; i >= 0; i = Math.Min(i, _components.Count) - 1)
         {
             Component component = _components[i];
             if (component.IsDisposed) continue;
