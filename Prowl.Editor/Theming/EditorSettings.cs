@@ -208,6 +208,7 @@ public class EditorSettings
         catch (Exception ex)
         {
             Debug.LogWarning($"Failed to load editor settings: {ex.Message}");
+            EditorUtils.KeepUnreadable(s_filePath);
         }
 
         var def = new EditorSettings();

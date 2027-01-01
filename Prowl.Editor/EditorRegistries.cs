@@ -777,6 +777,7 @@ public static class EditorRegistries
                     }
                 }
                 catch (Exception ex) { Debug.LogError($"Failed to load settings '{entry.Name}': {ex.Message}"); }
+                if (!loaded) Utils.EditorUtils.KeepUnreadable(yamlPath);
             }
             if (!loaded) entry.Instance.ResetToDefaults();
             entry.Instance.Apply();

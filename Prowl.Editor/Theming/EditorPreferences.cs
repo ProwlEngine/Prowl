@@ -358,6 +358,7 @@ public static class Preferences
         catch (Exception ex)
         {
             Debug.LogWarning($"[Preferences] Could not read '{path}': {ex.Message}");
+            EditorUtils.KeepUnreadable(path);
             return false;
         }
     }
