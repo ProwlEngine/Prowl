@@ -1870,12 +1870,14 @@ public class Scene : EngineObject, ISerializable
                 removed.Add(obj);
         }
 
-        _allObj.RemoveAll(obj => obj.IsDisposed);
-        _allObjSet.RemoveWhere(obj => obj.IsDisposed);
+        _allObj.RemoveAll(static obj => obj.IsDisposed);
+        foreach (SceneSection section in _sections)
+            section._rootsList.RemoveAll(static root => root.IsDisposed);
 
         foreach (GameObject obj in removed)
         {
-            LeaveSection(obj);
+            _allObjSet.Remove(obj);
+            obj._section = null;
             Forget(obj.Identifier, obj);
             Unindex(obj);
             obj.Scene = null;
