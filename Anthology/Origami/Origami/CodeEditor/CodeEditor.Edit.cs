@@ -602,6 +602,7 @@ public sealed partial class CodeEditor
         {
             Edit(CodeEditKind.Other, () => ForEachSelection((_, s) =>
             {
+                if (!s.IsEmpty) return new CodeSelection(Document.Replace(s.Range, text).NewEnd);
                 Document.Insert(new TextPosition(s.Caret.Line, 0), text);
                 return null;
             }));
