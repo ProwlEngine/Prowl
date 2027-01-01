@@ -536,6 +536,9 @@ internal sealed class LightShadow
     // What its faces were last written from
     public FaceStamp Stamp;
     public bool Stamped;
+
+    /// <summary>Whether its faces were last written unshadowed.</summary>
+    public bool Blank;
     public readonly ShadowTile[] StampTiles = new ShadowTile[6];
     public readonly uint[] StampSlots = new uint[6];
 
@@ -1506,7 +1509,10 @@ internal sealed partial class FramePipeline
         {
             if (!light.HasTiles || !light.Seen || !light.Drawn)
             {
+                if (light.Blank)
+                    continue;
                 light.Stamped = false;
+                light.Blank = true;
                 for (int f = 0; f < WorldShadows.FacesPerLight; f++)
                     WriteFace(shadows, index, f, default, light);
                 continue;
@@ -1523,6 +1529,7 @@ internal sealed partial class FramePipeline
                 continue;
             light.Stamp = stamp;
             light.Stamped = true;
+            light.Blank = false;
             for (int f = 0; f < light.Faces; f++)
             {
                 light.StampTiles[f] = light.Tiles[f];
