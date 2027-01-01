@@ -395,12 +395,17 @@ public sealed class LightmapBakeService
 
     // ---- helpers ----
 
+    private static bool IsSurface(SubMeshDescriptor sub) => sub.Topology == Topology.Triangles && sub.IndexCount > 0;
+
     private bool TryBuildBakeMesh(BakeScene bake, Mesh? mesh, IReadOnlyList<Material> materials,
                                   string nameKey, ref int matCounter, out BakeMesh result, out bool hasLightmapUV)
     {
         result = null!;
         hasLightmapUV = false;
         if (mesh.IsNotValid() || mesh.VertexCount == 0) return false;
+
+        // Lines and points neither take a lightmap nor block light
+        if (!Enumerable.Range(0, mesh.SubMeshCount).Any(s => IsSurface(mesh.GetSubMesh(s)))) return false;
 
         // Lightmap UV: prefer the dedicated UV2 set (generated at import), fall back to the primary
         // UVs as a fallback. A mesh with no UVs at all still builds (as an occluder); zeros fill the
@@ -421,8 +426,8 @@ public sealed class LightmapBakeService
         for (int s = 0; s < subCount; s++)
         {
             SubMeshDescriptor sub = mesh.GetSubMesh(s);
+            if (!IsSurface(sub)) continue;
             int start = sub.IndexStart, count = sub.IndexCount;
-            if (count <= 0) continue;
             int[] groupIdx = new int[count];
             for (int k = 0; k < count; k++) groupIdx[k] = (int)indices[start + k];
 
