@@ -1,3 +1,5 @@
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Echo?style=flat-square)
+
 # Prowl.Echo Serializer
 
 A high-performance, flexible serialization system built for the Prowl Game Engine. Echo creates an intermediate representation (an "Echo") of your objects, allowing fast inspection and modification before converting to and from Binary or Text.

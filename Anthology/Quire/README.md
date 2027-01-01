@@ -1,3 +1,5 @@
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Quire?style=flat-square)
+
 # Prowl.Quire
 
 A fast Markdown parser for the Prowl Game Engine ecosystem. Quire turns Markdown

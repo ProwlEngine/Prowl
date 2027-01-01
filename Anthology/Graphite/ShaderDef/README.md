@@ -1,3 +1,5 @@
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Graphite.ShaderDef?style=flat-square)
+
 # ShaderDef
 
 ShaderDef is Graphite's shader authoring system: a ShaderLab-inspired markup format (`Shader { Pass { ... } }`) that wraps GLSL shader code in declarative render state, variant axes, and material properties. For the markup syntax itself see [`Core/ShaderSpec.md`](Core/ShaderSpec.md). For usage examples and the full API reference see the [ShaderDef docs](../docs/api/shaderdef.md). This document covers the library side: the object model, how variants and pass state actually work at runtime, how the Compiler project turns GLSL source into `ShaderDescription`s, and how the two projects fit into Graphite as a whole.

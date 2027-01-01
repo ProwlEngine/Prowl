@@ -1,3 +1,5 @@
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Origami?style=flat-square)
+
 # Prowl.Origami
 An Official Component Library For The Paper UI Library.
 
