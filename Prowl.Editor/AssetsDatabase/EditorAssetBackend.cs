@@ -467,10 +467,11 @@ public class EditorAssetBackend : AssetBackend
         // Read the .meta, or create one if the importer uses one
         MetaFileData meta = ResolveMeta(file, relativePath, importerName, importer, defaultSettings);
 
-        if (_pathToGuid.TryGetValue(relativePath, out Guid existingGuid))
+        if (_pathToGuid.TryGetValue(relativePath, out Guid existingGuid)
+            && _guidToEntry.TryGetValue(existingGuid, out AssetEntry? entry)
+            && entry.Path.Equals(relativePath, StringComparison.OrdinalIgnoreCase))
         {
             // Already tracked check if needs reimport
-            AssetEntry entry = _guidToEntry[existingGuid];
             long currentTicks = File.GetLastWriteTimeUtc(file).Ticks;
 
             // Only assets that produce an object have a cache to go missing. A script produces none,
@@ -504,51 +505,55 @@ public class EditorAssetBackend : AssetBackend
                     entry.SourceChangedOnDisk = true;
             }
 
+            if (meta.Guid == existingGuid) return;
+
             // Update GUID if meta was regenerated with different GUID
-            if (meta.Guid != existingGuid)
+            // Every existing reference to this asset (and any of its sub-assets) by the old
+            // GUID now silently resolves to null - warn so a lost/corrupted .meta doesn't
+            // look like an unrelated mystery bug later.
+            Runtime.Debug.LogWarning(
+                $"Asset '{relativePath}' has a new GUID ({existingGuid} -> {meta.Guid}), " +
+                "likely from a regenerated .meta file. Any existing references to the old " +
+                "GUID (including its sub-assets, if any) are now broken.");
+
+            // Clean up old GUID references
+            _guidToEntry.TryRemove(existingGuid, out _);
+            _pathToGuid.TryRemove(relativePath, out _);
+            AssetDatabase.MarkMissing(existingGuid);
+            _dependencies.RemoveAsset(existingGuid);
+
+            // Remove old sub-asset index entries
+            if (entry.SubAssets != null)
             {
-                // Every existing reference to this asset (and any of its sub-assets) by the old
-                // GUID now silently resolves to null - warn so a lost/corrupted .meta doesn't
-                // look like an unrelated mystery bug later.
-                Runtime.Debug.LogWarning(
-                    $"Asset '{relativePath}' has a new GUID ({existingGuid} -> {meta.Guid}), " +
-                    "likely from a regenerated .meta file. Any existing references to the old " +
-                    "GUID (including its sub-assets, if any) are now broken.");
-
-                // Clean up old GUID references
-                _guidToEntry.TryRemove(existingGuid, out _);
-                _pathToGuid.TryRemove(relativePath, out _);
-                AssetDatabase.MarkMissing(existingGuid);
-                _dependencies.RemoveAsset(existingGuid);
-
-                // Remove old sub-asset index entries
-                if (entry.SubAssets != null)
+                foreach (SubAssetEntry sub in entry.SubAssets)
                 {
-                    foreach (SubAssetEntry sub in entry.SubAssets)
-                    {
-                        _subAssetIndex.TryRemove(sub.Guid, out _);
-                        AssetDatabase.MarkMissing(sub.Guid);
-                        _dependencies.RemoveAsset(sub.Guid);
-                    }
+                    _subAssetIndex.TryRemove(sub.Guid, out _);
+                    AssetDatabase.MarkMissing(sub.Guid);
+                    _dependencies.RemoveAsset(sub.Guid);
                 }
+            }
 
-                // Delete old cache file
-                string oldCachePath = GetCachePath(existingGuid);
-                if (File.Exists(oldCachePath))
-                    try { File.Delete(oldCachePath); } catch { }
+            // Delete old cache file
+            string oldCachePath = GetCachePath(existingGuid);
+            if (File.Exists(oldCachePath))
+                try { File.Delete(oldCachePath); } catch { }
 
+            // Free to take unless another entry holds it, as when two files swapped places.
+            if (!_guidToEntry.ContainsKey(meta.Guid))
+            {
                 entry.Guid = meta.Guid;
                 entry.SubAssets = Array.Empty<SubAssetEntry>();
                 _guidToEntry[meta.Guid] = entry;
                 _pathToGuid[relativePath] = meta.Guid;
                 entry.NeedsReimport = true;
+                return;
             }
         }
-        else if (_guidToEntry.TryGetValue(meta.Guid, out AssetEntry? moved))
+
+        if (_guidToEntry.TryGetValue(meta.Guid, out AssetEntry? moved))
         {
-            AssetEntry entry = moved;
-            string oldPath = entry.Path;
-            bool originalStillExists = File.Exists(_project.GetAbsolutePath(oldPath))
+            string oldPath = moved.Path;
+            bool originalStillExists = HoldsGuid(oldPath, meta.Guid)
                 && !oldPath.Equals(relativePath, StringComparison.OrdinalIgnoreCase);
 
             if (originalStillExists)
@@ -570,11 +575,11 @@ public class EditorAssetBackend : AssetBackend
                 {
                     // The file already holding the GUID is the copy - move it off, then let this one take it.
                     MetaFileData displacedMeta = MetaFile.Read(MetaFile.GetMetaPath(claimedAbsolute));
-                    AssignFreshGuid(claimedAbsolute, oldPath, entry.ImporterType, displacedMeta);
+                    AssignFreshGuid(claimedAbsolute, oldPath, moved.ImporterType, displacedMeta);
 
                     _guidToEntry.TryRemove(meta.Guid, out _);
                     AssetDatabase.MarkMissing(meta.Guid);
-                    RemoveSubAssets(entry, includeThumbnails: true);
+                    RemoveSubAssets(moved, includeThumbnails: true);
 
                     _guidToEntry[meta.Guid] = new AssetEntry
                     {
@@ -590,15 +595,18 @@ public class EditorAssetBackend : AssetBackend
             else
             {
                 // The original is gone: this is a move/rename - just repoint the entry.
-                _pathToGuid.TryRemove(oldPath, out _);
-                entry.Path = relativePath;
+                _pathToGuid.TryRemove(new KeyValuePair<string, Guid>(oldPath, meta.Guid));
+                moved.Path = relativePath;
                 _pathToGuid[relativePath] = meta.Guid;
+                if (IsSourceNewerThanImport(moved)) moved.NeedsReimport = true;
+                UpdateAssetPaths(moved);
+                if (oldPath != relativePath) OnAssetMoved?.Invoke(oldPath, relativePath);
             }
         }
         else
         {
             // New asset
-            var entry = new AssetEntry
+            _guidToEntry[meta.Guid] = new AssetEntry
             {
                 Guid = meta.Guid,
                 Path = relativePath,
@@ -606,9 +614,15 @@ public class EditorAssetBackend : AssetBackend
                 ImporterVersion = meta.ImporterVersion,
                 NeedsReimport = true
             };
-            _guidToEntry[meta.Guid] = entry;
             _pathToGuid[relativePath] = meta.Guid;
         }
+    }
+
+    // Whether the file at a path still goes by a GUID. One with no .meta goes by the GUID it is tracked under.
+    private bool HoldsGuid(string relativePath, Guid guid)
+    {
+        string absolutePath = _project.GetAbsolutePath(relativePath);
+        return File.Exists(absolutePath) && (!MetaFile.Exists(absolutePath) || MetaFile.Read(MetaFile.GetMetaPath(absolutePath)).Guid == guid);
     }
 
     /// <summary>Of two files claiming one GUID, whether the first is the original that should keep it.
@@ -2352,30 +2366,12 @@ public class EditorAssetBackend : AssetBackend
     /// </summary>
     private void RegisterFileChange(string absolutePath, string relativePath, List<AssetEntry> toImport)
     {
-        string ext = Path.GetExtension(absolutePath);
-        string importerName = EditorRegistries.GetImporterTypeName(ext);
-        AssetImporter? importer = EditorRegistries.CreateImporterByName(importerName);
-        MetaFileData meta = ResolveMeta(absolutePath, relativePath, importerName, importer, importer?.DefaultSettings());
+        ScanAssetFile(absolutePath, relativePath);
+        AssetEntry entry = _guidToEntry[_pathToGuid[relativePath]];
+        entry.NeedsReimport = true;
 
-        if (_guidToEntry.TryGetValue(meta.Guid, out AssetEntry? existingEntry))
-        {
-            existingEntry.NeedsReimport = true;
-        }
-        else
-        {
-            existingEntry = new AssetEntry
-            {
-                Guid = meta.Guid,
-                Path = relativePath,
-                ImporterType = importerName,
-                NeedsReimport = true
-            };
-            _guidToEntry[meta.Guid] = existingEntry;
-            _pathToGuid[relativePath] = meta.Guid;
-        }
-
-        if (!toImport.Contains(existingEntry))
-            toImport.Add(existingEntry);
+        if (!toImport.Contains(entry))
+            toImport.Add(entry);
     }
 
     /// <summary>Import a file that was registered earlier in this batch. The import refills whatever is loaded from it.</summary>
