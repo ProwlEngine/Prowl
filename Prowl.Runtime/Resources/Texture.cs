@@ -274,6 +274,16 @@ public abstract class Texture : Asset
     private protected static uint FullChain(uint width, uint height, uint depth = 1)
         => 1 + (uint)Math.Floor(Math.Log2(Math.Max(width, Math.Max(height, Math.Max(depth, 1u)))));
 
+    /// <summary>Moves each time a texture that had loaded before is filled again, as by a reimport.</summary>
+    internal static int ReloadVersion => Volatile.Read(ref s_reloadVersion);
+    private static int s_reloadVersion;
+
+    protected override void TakeContent(Asset staging)
+    {
+        base.TakeContent(staging);
+        if (ContentVersion > 0) Interlocked.Increment(ref s_reloadVersion);
+    }
+
     protected override void OnUnload() => ReplaceGpu(null);
 
     // A runtime texture nothing references still has to free its GPU texture. Database textures are never collected.

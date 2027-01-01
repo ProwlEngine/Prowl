@@ -69,6 +69,7 @@ public sealed class SceneRendering : IDisposable
     private int _qualityVersion = -1;
     private int _graphicsVersion = -1;
     private int _sortingLayersVersion = -1;
+    private int _texturesVersion = -1;
 
     /// <summary>
     /// Moves once every scene sync. A Transform pushes its move to its renderers and its children's at most once a sync,
@@ -247,16 +248,18 @@ public sealed class SceneRendering : IDisposable
     }
 
     // Wakes the members drawing a mesh edited since the last sync, and every member after a lightmap rebake, a quality or
-    // graphics settings change or a sorting layer change
+    // graphics settings change, a sorting layer change or a texture reload
     internal void WakeChanged()
     {
         if (_scene._bakedLightingVersion != _lightingVersion || QualitySettings.Version != _qualityVersion
-            || Graphics.SettingsVersion != _graphicsVersion || TagLayerManager.SortingLayersVersion != _sortingLayersVersion)
+            || Graphics.SettingsVersion != _graphicsVersion || TagLayerManager.SortingLayersVersion != _sortingLayersVersion
+            || Texture.ReloadVersion != _texturesVersion)
         {
             _lightingVersion = _scene._bakedLightingVersion;
             _qualityVersion = QualitySettings.Version;
             _graphicsVersion = Graphics.SettingsVersion;
             _sortingLayersVersion = TagLayerManager.SortingLayersVersion;
+            _texturesVersion = Texture.ReloadVersion;
             UnparkAll();
         }
         while (_changedMeshes.TryDequeue(out Mesh? mesh))
