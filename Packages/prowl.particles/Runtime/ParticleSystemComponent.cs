@@ -712,10 +712,24 @@ public class ParticleSystemComponent : Component, IRenderSync
 
         if (prewarm)
         {
-            _prewarming = true;
-            StepTogether([this], EffectiveDuration, true);
-            _prewarming = false;
+            // Sub emitter children step along, so what they are handed ages with the rest.
+            var systems = new List<ParticleSystemComponent> { this };
+            for (int i = 0; i < systems.Count; i++)
+                systems[i].GatherDriven(systems);
+
+            foreach (ParticleSystemComponent system in systems) system._prewarming = true;
+            StepTogether(systems.ToArray(), EffectiveDuration, true);
+            foreach (ParticleSystemComponent system in systems) system._prewarming = false;
         }
+    }
+
+    private void GatherDriven(List<ParticleSystemComponent> systems)
+    {
+        if (!SubEmitters.Enabled) return;
+        ClaimSubEmitters();
+        foreach (SubEmitter entry in SubEmitters.Emitters)
+            if (entry.System.IsValid() && entry.System.EnabledInHierarchy && ReferenceEquals(entry.System._driver, this) && !systems.Contains(entry.System))
+                systems.Add(entry.System);
     }
 
     /// <summary>Advances <paramref name="systems"/> side by side in thirtieths of a second. <paramref name="stayStill"/> ignores emitter motion.</summary>
