@@ -883,8 +883,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
 
     /// <summary>
     /// Applies a force at a world-space point, which also spins the body about its centre of mass.
-    /// Only <see cref="ForceMode.Force"/> and <see cref="ForceMode.Impulse"/> are meaningful here; the
-    /// mass-independent modes have no defined torque.
+    /// The mass independent modes scale the force by the body's mass first.
     /// </summary>
     public void AddForceAtPosition(Float3 force, Float3 worldPosition, ForceMode mode = ForceMode.Force)
     {
@@ -900,9 +899,14 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
             return;
         }
 
-        if (mode == ForceMode.Acceleration)
+        if (mode is ForceMode.Acceleration or ForceMode.VelocityChange)
         {
             if (body.MotionType != MotionType.Dynamic) return;
+            if (mode == ForceMode.VelocityChange)
+            {
+                ApplyImpulse(force * body.Mass, worldPosition);
+                return;
+            }
             jForce *= body.Mass;
         }
 
