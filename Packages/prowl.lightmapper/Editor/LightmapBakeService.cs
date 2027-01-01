@@ -123,10 +123,11 @@ public sealed class LightmapBakeService
 
             Mesh? mesh;
             IReadOnlyList<Material> mats;
-            object renderer;
+            Component renderer;
             if (go.GetComponent<MeshRenderer>() is { } mr) { mesh = mr.Mesh; mats = mr.Materials; renderer = mr; }
             else if (go.GetComponent<SkinnedMeshRenderer>() is { } smr) { mesh = smr.SharedMesh; mats = smr.Materials; renderer = smr; }
             else continue;
+            if (!renderer.EnabledInHierarchy) continue;
 
             if (!TryBuildBakeMesh(bake, mesh, mats, $"r{meshKey++}", ref matCounter, out BakeMesh? bm, out bool hasLightmapUV))
                 continue;
