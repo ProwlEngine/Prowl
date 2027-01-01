@@ -290,7 +290,7 @@ internal static class FbxModelMapper
             dst = fallback;
     }
 
-    private static Quaternion EulerToQuat(Float3 eulerDegrees, int rotationOrder)
+    internal static Quaternion EulerToQuat(Float3 eulerDegrees, int rotationOrder)
     {
         float rx = eulerDegrees.X * MathF.PI / 180f;
         float ry = eulerDegrees.Y * MathF.PI / 180f;

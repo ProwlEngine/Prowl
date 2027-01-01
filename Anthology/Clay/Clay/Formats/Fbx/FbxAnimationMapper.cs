@@ -184,7 +184,7 @@ internal static class FbxAnimationMapper
             // chain, so each sample must be wrapped as (Pre * sampled * inverse(Post)) for the
             // runtime LocalRotation to evaluate the same composed transform.
             modelMapping.RotationOffsets.TryGetValue(targetFbxId, out (Quaternion Pre, Quaternion Post) pp);
-            EmitRotationBinding(targetNode, curveX, curveY, curveZ, pp.Pre, pp.Post, clip, ctx);
+            EmitRotationBinding(targetNode, curveX, curveY, curveZ, targetObj.Properties.GetIntOr("RotationOrder", 0), pp.Pre, pp.Post, clip, ctx);
         }
         else
         {
@@ -316,7 +316,7 @@ internal static class FbxAnimationMapper
 
     private static void EmitRotationBinding(
         IntermediateNode target,
-        ScalarCurve? curveX, ScalarCurve? curveY, ScalarCurve? curveZ,
+        ScalarCurve? curveX, ScalarCurve? curveY, ScalarCurve? curveZ, int rotationOrder,
         Quaternion preRotation, Quaternion postRotation,
         IntermediateAnimation clip, ImportContext ctx)
     {
@@ -343,10 +343,8 @@ internal static class FbxAnimationMapper
         for (int i = 0; i < mergedTimes.Length; i++)
         {
             float t = mergedTimes[i];
-            float rx = (curveX?.Sample(t) ?? 0f) * MathF.PI / 180f;
-            float ry = (curveY?.Sample(t) ?? 0f) * MathF.PI / 180f;
-            float rz = (curveZ?.Sample(t) ?? 0f) * MathF.PI / 180f;
-            Quaternion q = EulerToQuat(rx, ry, rz);
+            var euler = new Float3(curveX?.Sample(t) ?? 0f, curveY?.Sample(t) ?? 0f, curveZ?.Sample(t) ?? 0f);
+            Quaternion q = FbxModelMapper.EulerToQuat(euler, rotationOrder);
             if (needPre) q = preRotation * q;
             if (needPost) q = q * postInverse;
             binding.Values.Add(q.X); binding.Values.Add(q.Y); binding.Values.Add(q.Z); binding.Values.Add(q.W);
@@ -358,19 +356,6 @@ internal static class FbxAnimationMapper
     private static bool IsIdentity(Quaternion q) =>
         MathF.Abs(q.X) < 1e-7f && MathF.Abs(q.Y) < 1e-7f && MathF.Abs(q.Z) < 1e-7f && MathF.Abs(q.W - 1f) < 1e-7f;
 
-
-    private static Prowl.Vector.Quaternion EulerToQuat(float rx, float ry, float rz)
-    {
-        float cx = MathF.Cos(rx * 0.5f), sx = MathF.Sin(rx * 0.5f);
-        float cy = MathF.Cos(ry * 0.5f), sy = MathF.Sin(ry * 0.5f);
-        float cz = MathF.Cos(rz * 0.5f), sz = MathF.Sin(rz * 0.5f);
-        // Rz * Ry * Rx (XYZ Euler extrinsic).
-        return new Prowl.Vector.Quaternion(
-            sx * cy * cz - cx * sy * sz,
-            cx * sy * cz + sx * cy * sz,
-            cx * cy * sz - sx * sy * cz,
-            cx * cy * cz + sx * sy * sz);
-    }
 
     private static float[] MergeTimes(ScalarCurve? a, ScalarCurve? b, ScalarCurve? c)
     {
