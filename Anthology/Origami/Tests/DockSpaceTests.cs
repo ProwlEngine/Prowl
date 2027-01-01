@@ -191,6 +191,34 @@ public class DockSpaceTests
         public override void OnGUI(Paper paper, float width, float height) => events.Add(name);
     }
 
+    [Fact]
+    public void Pressing_a_popup_focuses_the_panel_that_opened_it()
+    {
+        var panel = new PopupPanel();
+        DockNode leaf = DockNode.Leaf(panel), other = DockNode.Leaf(new TestPanel());
+        using var scene = new DockScene(leaf, new FloatingWindow(other, new Float2(400, 300), new Float2(300, 200)));
+        scene.Frame();
+
+        scene.Drag(new Float2(600, 420));
+        scene.Frame();
+        Assert.Same(other, scene.Dock.FocusedNode);
+
+        scene.Drag((panel.Popup.Min + panel.Popup.Max) * 0.5f);
+        scene.Frame();
+        Assert.Same(leaf, scene.Dock.FocusedNode);
+    }
+
+    private sealed class PopupPanel : DockPanel
+    {
+        public Rect Popup;
+
+        public override string Title => "Popup";
+
+        public override void OnGUI(Paper paper, float width, float height)
+            => paper.Box("popup").PositionType(PositionType.SelfDirected).Position(20, 20).Size(60, 60)
+                .Layer(Layer.Topmost).StopEventPropagation().OnPostLayout((_, rect) => Popup = rect);
+    }
+
     private sealed class TestPanel : DockPanel
     {
         public bool Declines;

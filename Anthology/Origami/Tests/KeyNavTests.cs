@@ -11,6 +11,7 @@ using Color = System.Drawing.Color;
 namespace Prowl.OrigamiUI.Tests;
 
 /// <summary>Arrow key navigation in the widgets that list items.</summary>
+[Collection("Navigation keys")] // Which widget used a Page Up, Page Down, Home or End press is shared by every UI
 public class KeyNavTests
 {
     [Fact]

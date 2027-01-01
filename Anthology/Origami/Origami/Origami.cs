@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Globalization;
 
 using Prowl.PaperUI;
+using Prowl.PaperUI.LayoutEngine;
 using Prowl.Vector;
 
 namespace Prowl.OrigamiUI;
@@ -59,6 +60,20 @@ public static partial class Origami
     public static bool IsPopupOpen => PopupDrawn || s_popupWasDrawn;
 
     internal static bool PopupDrawn { get; set; }
+
+    /// <summary>
+    /// Whether the pointer is over the current parent or anything declared inside it, including pop-ups, which don't
+    /// count towards <see cref="Paper.IsParentHovered"/>. Only sees what was declared before the call.
+    /// </summary>
+    internal static bool IsPointerWithinParent(Paper paper)
+    {
+        if (paper.HoveredElementId == 0) return false;
+
+        int parentId = paper.CurrentParent.Data.ID;
+        for (ElementHandle e = paper.FindElementByID(paper.HoveredElementId); e.IsValid; e = e.GetParentHandle())
+            if (e.Data.ID == parentId) return true;
+        return false;
+    }
 
     /// <summary>Scales every icon inside the box it is drawn in. Above 1 an icon can spill past its box.</summary>
     public static float IconScale { get; set; } = 1f;

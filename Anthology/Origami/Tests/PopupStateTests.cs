@@ -73,6 +73,99 @@ public sealed class PopupStateTests : IDisposable
     }
 
     [Fact]
+    public void Dropdown_OpenListDropsTheTriggersHandCursor()
+    {
+        void Panel(Paper p) => Dropdown(p, "dd");
+        _ui.Paper.PointerPos = new Float2(10, 10);
+        _ui.Frame(Panel);
+        _ui.Frame(Panel);
+        Assert.Equal(PaperCursor.Pointer, _ui.Paper.CurrentCursor);
+
+        _ui.Click(new Float2(10, 10), Panel);
+        Assert.True(Origami.IsPopupOpen);
+        _ui.Paper.PointerPos = new Float2(500, 500);
+        _ui.Frame(Panel);
+
+        Assert.Equal(PaperCursor.Default, _ui.Paper.CurrentCursor);
+    }
+
+    [Fact]
+    public void Submenus_StayOpenWhileThePointerIsInTheDeepestOne()
+    {
+        bool outerDrawn = false, innerDrawn = false;
+        ElementHandle inner = default;
+        void Panel(Paper p)
+        {
+            outerDrawn = innerDrawn = false;
+            ContextMenu.Panel(p, "menu", 10, 10, 5, () => { }, b => b.Submenu("One", one => one.Submenu("Two", two => two.Item("Leaf", () => { }))));
+            // Each menu is a column inside the row that opened it.
+            if (Find(p, "menu_s_0_menu") is { IsValid: true }) outerDrawn = true;
+            inner = Find(p, "menu_s_0_s_0_menu");
+            innerDrawn = inner.IsValid;
+        }
+        void Settle() => SettleMenus(Panel);
+
+        _ui.Paper.PointerPos = new Float2(30, 30);
+        Settle();
+        Assert.True(outerDrawn);
+        _ui.Paper.PointerPos = Center(Find(_ui.Paper, "menu_s_0_menu"));
+        Settle();
+        Assert.True(innerDrawn);
+
+        _ui.Paper.PointerPos = Center(inner);
+        Settle();
+        Assert.True(outerDrawn && innerDrawn);
+
+        _ui.Paper.PointerPos = new Float2(700, 500);
+        Settle();
+        Assert.False(outerDrawn || innerDrawn);
+    }
+
+    [Fact]
+    public void Submenu_StaysOpenWhileADropdownInsideItIsOpen()
+    {
+        bool submenuDrawn = false;
+        void Panel(Paper p)
+        {
+            ContextMenu.Panel(p, "menu", 10, 10, 5, () => { }, b => b.Submenu("One", one => one.Custom(c => Dropdown(c, "dd"))));
+            submenuDrawn = Find(p, "menu_s_0_menu").IsValid;
+        }
+
+        _ui.Paper.PointerPos = new Float2(30, 30);
+        SettleMenus(Panel);
+        Assert.True(submenuDrawn);
+
+        Float2 trigger = Center(Find(_ui.Paper, "menu_s_0_menu"));
+        _ui.Click(trigger, Panel);
+        Assert.True(Origami.IsPopupOpen);
+        _ui.Paper.PointerPos = Center(Find(_ui.Paper, "dd_pop"));
+        SettleMenus(Panel);
+        Assert.True(submenuDrawn);
+    }
+
+    // Long enough for a hovered submenu to open and one left behind to close, whatever delay the system uses.
+    private void SettleMenus(Action<Paper> draw)
+    {
+        int frames = (int)(SystemInformation.MenuShowDelay / 0.125f) + 8;
+        for (int i = 0; i < frames; i++) _ui.Frame(draw);
+    }
+
+    private static Float2 Center(ElementHandle element) => (element.Data.LayoutRect.Min + element.Data.LayoutRect.Max) * 0.5f;
+
+    private static ElementHandle Find(Paper paper, string key) => Find(paper.RootElement, key);
+
+    private static ElementHandle Find(ElementHandle element, string key)
+    {
+        if (element.Data.Key == key) return element;
+        foreach (int child in element.Data.ChildIndices)
+        {
+            ElementHandle found = Find(new ElementHandle(element.Owner, child), key);
+            if (found.IsValid) return found;
+        }
+        return default;
+    }
+
+    [Fact]
     public void Escape_ClosesDropdownInModalButNotTheModal()
     {
         var modal = new CustomDrawModal((p, _, _) => Dropdown(p, "mdd"));

@@ -606,6 +606,10 @@ public class DockSpace
                 }
             }
 
+            // A press in a pop-up the panel opened focuses the panel too. The pop-up doesn't hover the leaf.
+            if (pressed && Origami.IsPointerWithinParent(paper))
+                FocusedNode = node;
+
             // Outer glass border, drawn last so it sits above the body and content edges.
             paper.Box("leaf_border")
                 .PositionType(PositionType.SelfDirected).Position(0, 0).Size(w, h)

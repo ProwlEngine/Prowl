@@ -9,6 +9,7 @@ using Xunit;
 
 namespace Prowl.OrigamiUI.Tests;
 
+[Collection("Navigation keys")]
 public class ScrollViewTests
 {
     [Fact]

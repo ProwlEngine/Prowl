@@ -89,6 +89,7 @@ paper.Box("scale").Tooltip(new TooltipContent
 - `Origami.ShowTooltip(elementId, text)` / `Origami.ShowTooltip(elementId, TooltipContent)` for manual hover reporting from custom hover handlers
 - `TooltipContent` also supports `Icon`, `Shortcut`, `MaxWidth`, and a `CustomDraw` callback for fully custom bodies
 - Most built-in widgets (e.g. `Button.Tooltip(text)`) wire this up for you already
+- A tooltip with nothing to show is ignored, so a hovered parent's tooltip appears instead if it has one
 
 Notes: only one tooltip is shown at a time, and it waits `TooltipSystem.ShowDelay` seconds
 (default 0.5) of continuous hover on the same element before appearing.
