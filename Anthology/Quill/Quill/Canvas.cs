@@ -1778,9 +1778,9 @@ public partial class Canvas
 
         // Calculate angle and tangent points
         float angle = Maths.Acos(v1.X * v2.X + v1.Y * v2.Y);
-        float tan = radius * Maths.Tan(angle / 2);
+        float tan = radius / Maths.Tan(angle / 2);
 
-        if (float.IsNaN(tan) || tan < 0.0001)
+        if (!float.IsFinite(tan) || tan < 0.0001)
         {
             LineTo(x1, y1);
             return;
@@ -1806,7 +1806,7 @@ public partial class Canvas
         float endAngle = Maths.Atan2(a2.Y, a2.X);
 
         // Draw the arc
-        Arc(center.X, center.Y, radius, startAngle, endAngle, (v1.X * v2.Y - v1.Y * v2.X) < 0);
+        Arc(center.X, center.Y, radius, startAngle, endAngle, (v1.X * v2.Y - v1.Y * v2.X) > 0);
     }
 
     /// <summary>
