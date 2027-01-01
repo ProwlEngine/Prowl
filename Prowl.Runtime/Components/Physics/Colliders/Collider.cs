@@ -105,6 +105,9 @@ public abstract class Collider : Component
     /// </summary>
     public bool IsClaimed => _attachedBody != null;
 
+    internal bool IsAttachedTo(Rigidbody3D rigidbody) =>
+        _attachedBody != null && ReferenceEquals(_attachedRigidbody3D, rigidbody) && ReferenceEquals(_attachedBody, rigidbody.Native);
+
     /// <summary>
     /// Attempts to attach this collider to a Rigidbody3D.
     /// Returns false if the collider is already claimed by another rigidbody.

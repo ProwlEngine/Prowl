@@ -629,7 +629,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         IEnumerable<Collider> colliders = GetComponentsInChildren<Collider>();
 
         foreach (Collider collider in colliders)
-            if (Owns(collider))
+            if (Owns(collider) && !collider.IsAttachedTo(this))
                 collider.TryAttachTo(this);
     }
 
@@ -701,6 +701,9 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
 
     private const float MinMass = 0.001f;
 
+    // Set while several colliders attach, so the mass is worked out once for all of them.
+    private bool _attachingColliders;
+
     /// <summary>
     /// Pushes <see cref="Mass"/> onto the Jitter body, deriving the inertia tensor from its shapes.
     /// Shapes with no volume (the TriangleShapes of a concave MeshCollider) cannot report inertia, so
@@ -709,7 +712,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
     /// </summary>
     internal void ApplyMassInertia()
     {
-        if (!IsSimulated) return;
+        if (!IsSimulated || _attachingColliders) return;
 
         _mass = MathF.Max(_mass, MinMass);
         if (_overrideInertia)
@@ -771,20 +774,22 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         rb.RemoveShapes(rb.Shapes, MassInertiaUpdateMode.Preserve);
 
         // Get all child colliders and have them re-attach
-        IEnumerable<Collider> colliders = GetComponentsInChildren<Collider>();
-        foreach (Collider collider in colliders)
+        _attachingColliders = true;
+        try
         {
-            if (!Owns(collider)) continue;
+            foreach (Collider collider in GetComponentsInChildren<Collider>())
+            {
+                if (!Owns(collider)) continue;
 
-            // Detach the collider first (in case it's attached to us or static)
-            collider.Detach();
-            // Then try to attach it to this rigidbody
-            collider.TryAttachTo(this);
+                // Detach the collider first (in case it's attached to us or static)
+                collider.Detach();
+                // Then try to attach it to this rigidbody
+                collider.TryAttachTo(this);
+            }
         }
+        finally { _attachingColliders = false; }
 
-        // If no colliders provided shapes, RegisterShapes was never called and mass was never set.
-        if (rb.Shapes.Count == 0)
-            ApplyMassInertia();
+        ApplyMassInertia();
     }
 
     /// <summary>Unconditionally pushes the Transform pose into the body. WHEN this runs is controlled
