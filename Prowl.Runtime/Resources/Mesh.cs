@@ -499,6 +499,14 @@ public class Mesh : Asset, ISerializable
 
     public Mesh() { }
 
+    /// <summary>Draws the given arrays as they are, without copying them. The caller may fill them again and call this again.</summary>
+    internal void UseArrays(Float3[] vertices, Float4[] tangents, Float2[] uv, Color[] colors, uint[] indices, AABB bounds)
+    {
+        (_vertices, _tangents, _uv, _colors, _indices) = (vertices, tangents, uv, colors, indices);
+        _bounds = bounds;
+        changed = true;
+    }
+
     public void Clear()
     {
         EnsureLoaded();
