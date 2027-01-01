@@ -20,7 +20,7 @@ internal sealed class ExrChannel
     public int Bytes => PixelType == 1 ? 2 : 4;
 
     /// <summary>Values this channel stores across a window that wide, which may be fewer than one a pixel.</summary>
-    public int SampledWidth(int width) => (width + XSampling - 1) / XSampling;
+    public int SampledWidth(int width) => ((width - 1) / XSampling) + 1;
 
     /// <summary>Whether this channel stores anything at all on the given row of the window.</summary>
     public bool PresentOn(int y) => YSampling <= 1 || y % YSampling == 0;
