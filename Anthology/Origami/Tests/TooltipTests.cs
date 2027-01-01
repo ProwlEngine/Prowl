@@ -83,6 +83,34 @@ public class TooltipTests
         Assert.Equal(new[] { "Child" }, scene.Frame(claims));
     }
 
+    [Fact]
+    public void EmptyTooltip_AddsNoHoverHandler()
+    {
+        using var scene = new TooltipScene();
+        scene.Build(p =>
+        {
+            Assert.Null(p.Box("text").Tooltip("").Handle.Data.OnHover);
+            Assert.Null(p.Box("title").Tooltip("", "").Handle.Data.OnHover);
+            Assert.Null(p.Box("content").Tooltip(new TooltipContent()).Handle.Data.OnHover);
+            Assert.Null(p.Box("null").Tooltip((TooltipContent)null!).Handle.Data.OnHover);
+
+            Assert.NotNull(p.Box("description").Tooltip("", "Description").Handle.Data.OnHover);
+            Assert.NotNull(p.Box("icon").Tooltip(new TooltipContent { Icon = "i" }).Handle.Data.OnHover);
+            Assert.NotNull(p.Box("shortcut").Tooltip(new TooltipContent { Shortcut = "F2" }).Handle.Data.OnHover);
+            Assert.NotNull(p.Box("custom").Tooltip(new TooltipContent { CustomDraw = _ => { } }).Handle.Data.OnHover);
+        });
+    }
+
+    [Fact]
+    public void Hover_EmptyClaimLeavesTheParentsTooltip()
+    {
+        using var scene = new TooltipScene();
+        var parent = (1, scene.Content("Parent", delay: 0), 1);
+        var child = (2, new TooltipContent(""), 2);
+
+        Assert.Equal(new[] { "Parent" }, scene.Frame(parent, child));
+    }
+
     [Theory]
     [InlineData(TooltipPlacement.Top, 210, 130)]
     [InlineData(TooltipPlacement.Bottom, 210, 290)]
@@ -326,6 +354,14 @@ public class TooltipTests
             Options = delay.HasValue ? new TooltipOptions { Delay = delay } : null,
             CustomDraw = _ => _drawn.Add(text)
         };
+
+        public void Build(Action<Paper> draw)
+        {
+            _paper.SetPointerAbsent(); // Nothing built here should claim the shared tooltip
+            _paper.BeginFrame(0.125f);
+            draw(_paper);
+            _paper.EndFrame();
+        }
 
         public string[] Frame(params (int Id, TooltipContent Content, int Depth)[] claims)
         {
