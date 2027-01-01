@@ -321,26 +321,21 @@ namespace Prowl.Networking
 
         private void RequestMissingParts()
         {
+            const int MAX_TOTAL_ENTRIES = 300;
+
             var parts = DisposableList<Size>.Create();
-            for (int i = 1; i < _receivingState.confirmedParts.Count; i++)
+            for (int i = 1; i < _receivingState.confirmedParts.Count && parts.Count < MAX_TOTAL_ENTRIES; i++)
             {
                 var prev = _receivingState.confirmedParts[i - 1];
                 var curr = _receivingState.confirmedParts[i];
 
-                for (int j = prev + 1; j < curr; j++)
+                for (int j = prev + 1; j < curr && parts.Count < MAX_TOTAL_ENTRIES; j++)
                     parts.Add(j);
             }
 
             int lastConfirmed = _receivingState.confirmedParts[^1];
-            if (lastConfirmed < _totalParts - 1)
-            {
-                for (int j = lastConfirmed + 1; j < _totalParts; j++)
-                    parts.Add(j);
-            }
-
-            const int MAX_TOTAL_ENTRIES = 300;
-            if (parts.Count > MAX_TOTAL_ENTRIES)
-                parts.RemoveRange(MAX_TOTAL_ENTRIES, parts.Count - MAX_TOTAL_ENTRIES);
+            for (int j = lastConfirmed + 1; j < _totalParts && parts.Count < MAX_TOTAL_ENTRIES; j++)
+                parts.Add(j);
 
             const int MAX_ENTRIES = 100;
 
