@@ -30,6 +30,7 @@ public class DtPathQueue
     private readonly DtCrowdConfig m_config;
     private LinkedList<DtPathQuery> m_queue;
     private int m_maxPathSize;
+    private DtNavMeshQuery m_navQuery; // Shared, as a query runs to its end before the next one starts.
 
     public DtPathQueue(DtCrowdConfig config)
     {
@@ -62,7 +63,9 @@ public class DtPathQueue
             // Handle query start.
             if (q.result.status.IsEmpty())
             {
-                q.navQuery = new DtNavMeshQuery(navMesh);
+                if (m_navQuery == null || m_navQuery.GetAttachedNavMesh() != navMesh)
+                    m_navQuery = new DtNavMeshQuery(navMesh);
+                q.navQuery = m_navQuery;
                 q.result.status = q.navQuery.InitSlicedFindPath(q.startRef, q.endRef, q.startPos, q.endPos, q.filter, 0);
             }
 
