@@ -31,6 +31,7 @@ namespace Prowl.Networking
         private T _lastValue;
         private int _currentId;
         private int _lastAckId;
+        private int _lastReceivedId;
         private bool _isDirty;
         private Dictionary<int, T> _history = new();
         private T _queuedHostValue, _lastQueuedHostValue;
@@ -104,11 +105,24 @@ namespace Prowl.Networking
             _lastValue = default;
             _currentId = 0;
             _lastAckId = 0;
+            _lastReceivedId = 0;
             _isDirty = false;
             _history.Clear();
             _queuedHostValue = _initialValue;
             _lastQueuedHostValue = _initialValue;
             _pendingHostInputs.Clear();
+        }
+
+        public override void OnDespawned() => _lastReceivedId = 0;
+
+        public override void OnOwnerChanged(PlayerID? oldOwner, PlayerID? newOwner, bool asServer) => _lastReceivedId = 0;
+
+        public override void OnOwnerReconnected(PlayerID ownerId) => _lastReceivedId = 0;
+
+        public override void OnObserverAdded(PlayerID player)
+        {
+            if (player == owner)
+                _lastReceivedId = 0;
         }
 
         public void OnBeforeSerialize()
@@ -206,9 +220,15 @@ namespace Prowl.Networking
         [ServerRpc(channel: Channel.Unreliable, immediate:true)]
         private void SendInputServerRpc(T value, int id, RPCInfo info = default)
         {
+            Acknowledge(info.sender, id);
+
+            // Unreliable packets can arrive late, the newest id wins
+            if (id < _lastReceivedId)
+                return;
+
+            _lastReceivedId = id;
             _lastValue = _value;
             _value = value;
-            Acknowledge(info.sender, id);
             if(!_lastValue.Equals(_value))
                 onChanged?.Invoke(_value);
         }
