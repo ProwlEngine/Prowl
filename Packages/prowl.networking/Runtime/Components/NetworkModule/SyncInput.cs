@@ -146,6 +146,7 @@ namespace Prowl.Networking
             if (_isDirty)
             {
                 _isDirty = false;
+                _history.Remove(_currentId);
                 _currentId++;
                 var current = isHost ? _queuedHostValue : _value;
                 _history[_currentId] = current;
