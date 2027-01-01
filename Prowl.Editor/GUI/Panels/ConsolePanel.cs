@@ -81,12 +81,14 @@ public partial class ConsolePanel : DockPanel
     // Cached filtered list (rebuilt when messages or filters change). Per-instance: each Console
     // tab has its own filter settings/selection, so the cache derived from them must be per-instance
     // too - a shared static cache lets two open tabs stomp each other's filtered view and selection.
-    private int _lastMessageCount;
+    private int _lastMessagesVersion = -1;
     private int _lastFilterHash;
     private bool _lastCollapseState;
     private readonly List<int> _filteredIndices = [];
     private int _selectedFilteredIndex = -1;
     private TextLayout? _ellipsis;
+
+    private static int s_messagesVersion; // Changes whenever s_messages does
 
     internal struct LogEntry
     {
@@ -117,7 +119,11 @@ public partial class ConsolePanel : DockPanel
     /// <summary>Removes every log shown in the Console.</summary>
     public static void Clear()
     {
-        lock (s_messagesLock) s_messages.Clear();
+        lock (s_messagesLock)
+        {
+            s_messages.Clear();
+            s_messagesVersion++;
+        }
     }
 
     // Helper class to redirect Console.WriteLine and Console.Error.WriteLine to the console panel.
@@ -231,6 +237,7 @@ public partial class ConsolePanel : DockPanel
 
     private static void Append(string message, DebugStackTrace? stackTrace, LogSeverity severity, DateTime time)
     {
+        s_messagesVersion++;
         if (s_messages.Count > 0)
         {
             // Search through the most recent N log entries to find an entry to collapse with.
@@ -376,9 +383,9 @@ public partial class ConsolePanel : DockPanel
     private void DrawMessages(Paper paper, FontFile font, float width, float height)
     {
         int filterHash = HashCode.Combine(_showInfo, _showWarnings, _showErrors, _searchText);
-        if (_lastMessageCount != s_messages.Count || _lastFilterHash != filterHash || _lastCollapseState != _collapse)
+        if (_lastMessagesVersion != s_messagesVersion || _lastFilterHash != filterHash || _lastCollapseState != _collapse)
         {
-            _lastMessageCount = s_messages.Count;
+            _lastMessagesVersion = s_messagesVersion;
             _lastFilterHash = filterHash;
             _lastCollapseState = _collapse;
             RebuildFilteredList();
