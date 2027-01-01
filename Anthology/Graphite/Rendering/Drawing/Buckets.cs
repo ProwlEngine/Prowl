@@ -62,7 +62,7 @@ internal sealed class RenderableTree(RenderWorld.RenderSide world, Func<int, boo
     private bool[] _demoted = [];
     private readonly Stack<uint> _stack = new();
 
-    public void Update(IReadOnlyList<int> drawChanged, IReadOnlyList<int> boundsChanged)
+    public void Update(List<int> drawChanged, List<int> boundsChanged)
     {
         if (_in.Length < world.Capacity)
         {
@@ -1203,7 +1203,7 @@ internal sealed class BucketSet
     /// Rebuilds the buckets of renderables whose draws changed, and of every renderable using a material whose draws
     /// changed, and moves changed renderables in the culling trees. Render thread.
     /// </summary>
-    public void Update(IReadOnlyList<int> drawChanged, IReadOnlyList<int> boundsChanged, IReadOnlyList<Material> changedMaterials)
+    public void Update(List<int> drawChanged, List<int> boundsChanged, IReadOnlyList<Material> changedMaterials)
     {
         _tree.Update(drawChanged, boundsChanged);
         _rebuild.Clear();
