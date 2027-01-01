@@ -228,6 +228,7 @@ internal sealed class DrawPrograms
     private readonly Dictionary<ushort, (bool Draws, bool Cutout)> _earlyDepth = [];
     private readonly Dictionary<ushort, int> _earlyEqual = [];
     private readonly Dictionary<ushort, bool> _fragmentDepth = [];
+    private readonly Dictionary<ushort, bool> _nearer = [];
     private readonly Dictionary<ushort, bool> _keepsVertices = [];
 
     public DrawPrograms() => Freed += _ =>
@@ -236,6 +237,7 @@ internal sealed class DrawPrograms
         _earlyDepth.Clear();
         _earlyEqual.Clear();
         _fragmentDepth.Clear();
+        _nearer.Clear();
         _keepsVertices.Clear();
     };
 
@@ -268,8 +270,13 @@ internal sealed class DrawPrograms
     /// <summary>Whether a program's pass may set its fragments nearer than its geometry. One promising depth_less never does, as depth is reversed.</summary>
     public bool DrawsNearer(ushort id)
     {
-        DrawProgram program = _programs[id];
-        return WritesFragmentDepth(id) && !program.Shader.Definition.Passes![program.PassIndex].Source.Contains("depth_less", StringComparison.Ordinal);
+        if (!_nearer.TryGetValue(id, out bool nearer))
+        {
+            DrawProgram program = _programs[id];
+            nearer = WritesFragmentDepth(id) && !program.Shader.Definition.Passes![program.PassIndex].Source.Contains("depth_less", StringComparison.Ordinal);
+            _nearer[id] = nearer;
+        }
+        return nearer;
     }
 
     public DrawProgram this[ushort id] => _programs[id];
