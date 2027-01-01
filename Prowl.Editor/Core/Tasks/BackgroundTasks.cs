@@ -66,15 +66,16 @@ public static class BackgroundTasks
 
     /// <summary>Shows a task until it is done. Any thread.</summary>
     /// <param name="task">The task to show.</param>
-    public static void Add(IBackgroundTask task)
+    /// <param name="started">The <see cref="Stopwatch"/> timestamp at which the task started, if that was before now.</param>
+    public static void Add(IBackgroundTask task, long? started = null)
     {
         // Forgets the tasks that are done, as without a status bar nothing else does.
         CopyTo([]);
         if (task.IsDone) return;
 
-        long started = task.IsRunning ? Stopwatch.GetTimestamp() : 0;
+        long start = started ?? (task.IsRunning ? Stopwatch.GetTimestamp() : 0);
         lock (s_lock)
-            if (IndexOf(task) < 0) s_tasks.Add((task, started));
+            if (IndexOf(task) < 0) s_tasks.Add((task, start));
     }
 
     /// <summary>

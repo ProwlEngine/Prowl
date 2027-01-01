@@ -134,7 +134,8 @@ public sealed class EditorPackageHost : IPackageHost
         s_nextCheck = DateTime.UtcNow.AddSeconds(1);
         // Hashing runs off the main thread; its answer is taken up a second later.
         Task<PackageChanges>? done = s_check is { IsCompleted: true } ? s_check : null;
-        if (done != null) s_operationsChecked = s_operationsInCheck;
+        // With a file in use, the operations stay unchecked until a later check can read it.
+        if (done != null && !(done.IsCompletedSuccessfully && done.Result.InputsInUse)) s_operationsChecked = s_operationsInCheck;
         if (done != null || s_check == null)
         {
             // Read before looking for a running one, so one queued in between is left for the next check.

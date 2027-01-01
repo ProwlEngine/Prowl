@@ -1152,16 +1152,17 @@ public partial class EditorApplication : Game
             string sceneName = EditorSceneManager.OpenScenes.Count == 0
                 ? Loc.Get("hierarchy.no_scene_loaded")
                 : string.Join(", ", EditorSceneManager.OpenScenes.Where(o => o.IsLoaded).Select(o => o.IsDirty ? o.Name + "*" : o.Name));
-            using (paper.Row("sb_scene").Width(UnitValue.Auto).Height(sh).Padding(pad, 0).Enter())
-                GlyphCell("sb_scene_cell", EditorIcons.Shapes, EditorTheme.Ink300, sceneName, EditorTheme.Ink400);
+            using (paper.Row("sb_scene").Width(UnitValue.Auto.Shrinkable()).Height(sh).Padding(pad, 0).Enter())
+                GlyphCell("sb_scene_cell", EditorIcons.Shapes, EditorTheme.Ink300, sceneName, EditorTheme.Ink400, sceneName, canShrink: true);
 
             Divider("sb_div2");
 
             // ---------- Column 3: background tasks, then graphics backend + Git ----------
-            using (paper.Row("sb_stats").Width(UnitValue.Auto.Shrinkable()).Height(sh).Padding(pad, 0).Enter())
+            // Not full width, so that a task's progress stays near its name on a wide screen.
+            float tasksWidth = Math.Clamp(w * 0.28f, 300f, 450f);
+            using (paper.Row("sb_stats").Width(UnitValue.Auto.Shrinkable()).MinWidth(UnitValue.Pixels(tasksWidth + pad * 2)).Height(sh).Padding(pad, 0).Enter())
             {
-                // Not full width, so that a task's progress stays near its name on a wide screen.
-                BackgroundTasksCell.Draw(paper, font, Math.Clamp(w * 0.28f, 300f, 450f), sh);
+                BackgroundTasksCell.Draw(paper, font, tasksWidth, sh);
 
                 GlyphCell("sb_gfx", EditorIcons.Display, EditorTheme.Ink300, Graphics.BackendName, EditorTheme.Ink400, Graphics.BackendName, canShrink: true);
 

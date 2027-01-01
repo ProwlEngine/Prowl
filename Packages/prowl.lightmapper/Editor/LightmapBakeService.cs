@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -45,6 +46,7 @@ public sealed class LightmapBakeService
     /// <summary>One bake as the status bar shows it.</summary>
     private sealed class BakeTask(LightmapBakeService service) : IBackgroundTask, ITaskCancellation
     {
+        public long Started { get; } = Stopwatch.GetTimestamp();
         public string Title { get; } = Loc.Get("env.task_bake");
         public string Status => service.Status;
         public float Progress => service.Progress;
@@ -204,7 +206,7 @@ public sealed class LightmapBakeService
     /// <summary>Shows the in-flight bake, if any, in the status bar. Needed again after a script reload, which removes it.</summary>
     internal void ShowTask()
     {
-        if (_task != null) BackgroundTasks.Add(_task);
+        if (_task != null) BackgroundTasks.Add(_task, _task.Started);
     }
 
     /// <summary>Call once per editor frame while <see cref="IsBaking"/>. Finalizes when the target iterations are reached.</summary>
