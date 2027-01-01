@@ -289,7 +289,7 @@ internal static class ConservativeTexelMapper
     /// scaling for instances, so the simple form is fine; we still build inverse-transpose for
     /// robustness.
     /// </summary>
-    private static Float4x4 NormalMatrix(Float4x4 m)
+    internal static Float4x4 NormalMatrix(Float4x4 m)
     {
         // upper-3x3 inverse-transpose via cofactor: cheap & branchless
         Float3 c0 = new Float3(m.C0.X, m.C0.Y, m.C0.Z);

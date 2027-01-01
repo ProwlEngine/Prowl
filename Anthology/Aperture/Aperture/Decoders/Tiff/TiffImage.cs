@@ -17,7 +17,7 @@ internal sealed class TiffImage
     public int Width;
     public int Height;
     public int SamplesPerPixel = 1;
-    public int BitsPerSample = 8;
+    public int BitsPerSample = 1;
 
     /// <summary>1 unsigned, 2 two's complement signed, 3 floating point.</summary>
     public int SampleFormat = 1;

@@ -46,6 +46,14 @@ public class TerrainCollisionFilter : IBroadPhaseFilter
     /// <summary>Whether a contact id names one of this terrain's triangles.</summary>
     internal bool OwnsId(ulong id) => id >= _minTriangleIndex && id - _minTriangleIndex < _triangleCount;
 
+    /// <summary>Whether the collision matrix lets this terrain and the body touch.</summary>
+    internal bool LayersCollide(RigidBody body)
+    {
+        if (_heightProvider is not Component owner || owner.IsNotValid() || owner.GameObject.IsNotValid()) return true;
+        if (body.Tag is not Rigidbody3D.RigidBodyUserData data) return true;
+        return CollisionMatrix.GetLayerCollision(data.Layer, owner.GameObject.LayerIndex);
+    }
+
     /// <summary>
     /// Filters collision between two proxies.
     /// Returns false if this is a terrain collision (handled here), true otherwise (defers to other filters).
@@ -69,6 +77,9 @@ public class TerrainCollisionFilter : IBroadPhaseFilter
         // Don't collide with static or inactive bodies
         RigidBodyData bodyData = rbs.RigidBody.Data;
         if (bodyData.MotionType != MotionType.Dynamic || !bodyData.IsActive)
+            return false;
+
+        if (!LayersCollide(rbs.RigidBody))
             return false;
 
         // Process the terrain collision

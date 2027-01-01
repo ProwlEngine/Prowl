@@ -467,10 +467,11 @@ public class EditorAssetBackend : AssetBackend
         // Read the .meta, or create one if the importer uses one
         MetaFileData meta = ResolveMeta(file, relativePath, importerName, importer, defaultSettings);
 
-        if (_pathToGuid.TryGetValue(relativePath, out Guid existingGuid))
+        if (_pathToGuid.TryGetValue(relativePath, out Guid existingGuid)
+            && _guidToEntry.TryGetValue(existingGuid, out AssetEntry? entry)
+            && entry.Path.Equals(relativePath, StringComparison.OrdinalIgnoreCase))
         {
             // Already tracked check if needs reimport
-            AssetEntry entry = _guidToEntry[existingGuid];
             long currentTicks = File.GetLastWriteTimeUtc(file).Ticks;
 
             // Only assets that produce an object have a cache to go missing. A script produces none,
@@ -504,51 +505,55 @@ public class EditorAssetBackend : AssetBackend
                     entry.SourceChangedOnDisk = true;
             }
 
+            if (meta.Guid == existingGuid) return;
+
             // Update GUID if meta was regenerated with different GUID
-            if (meta.Guid != existingGuid)
+            // Every existing reference to this asset (and any of its sub-assets) by the old
+            // GUID now silently resolves to null - warn so a lost/corrupted .meta doesn't
+            // look like an unrelated mystery bug later.
+            Runtime.Debug.LogWarning(
+                $"Asset '{relativePath}' has a new GUID ({existingGuid} -> {meta.Guid}), " +
+                "likely from a regenerated .meta file. Any existing references to the old " +
+                "GUID (including its sub-assets, if any) are now broken.");
+
+            // Clean up old GUID references
+            _guidToEntry.TryRemove(existingGuid, out _);
+            _pathToGuid.TryRemove(relativePath, out _);
+            AssetDatabase.MarkMissing(existingGuid);
+            _dependencies.RemoveAsset(existingGuid);
+
+            // Remove old sub-asset index entries
+            if (entry.SubAssets != null)
             {
-                // Every existing reference to this asset (and any of its sub-assets) by the old
-                // GUID now silently resolves to null - warn so a lost/corrupted .meta doesn't
-                // look like an unrelated mystery bug later.
-                Runtime.Debug.LogWarning(
-                    $"Asset '{relativePath}' has a new GUID ({existingGuid} -> {meta.Guid}), " +
-                    "likely from a regenerated .meta file. Any existing references to the old " +
-                    "GUID (including its sub-assets, if any) are now broken.");
-
-                // Clean up old GUID references
-                _guidToEntry.TryRemove(existingGuid, out _);
-                _pathToGuid.TryRemove(relativePath, out _);
-                AssetDatabase.MarkMissing(existingGuid);
-                _dependencies.RemoveAsset(existingGuid);
-
-                // Remove old sub-asset index entries
-                if (entry.SubAssets != null)
+                foreach (SubAssetEntry sub in entry.SubAssets)
                 {
-                    foreach (SubAssetEntry sub in entry.SubAssets)
-                    {
-                        _subAssetIndex.TryRemove(sub.Guid, out _);
-                        AssetDatabase.MarkMissing(sub.Guid);
-                        _dependencies.RemoveAsset(sub.Guid);
-                    }
+                    _subAssetIndex.TryRemove(sub.Guid, out _);
+                    AssetDatabase.MarkMissing(sub.Guid);
+                    _dependencies.RemoveAsset(sub.Guid);
                 }
+            }
 
-                // Delete old cache file
-                string oldCachePath = GetCachePath(existingGuid);
-                if (File.Exists(oldCachePath))
-                    try { File.Delete(oldCachePath); } catch { }
+            // Delete old cache file
+            string oldCachePath = GetCachePath(existingGuid);
+            if (File.Exists(oldCachePath))
+                try { File.Delete(oldCachePath); } catch { }
 
+            // Free to take unless another entry holds it, as when two files swapped places.
+            if (!_guidToEntry.ContainsKey(meta.Guid))
+            {
                 entry.Guid = meta.Guid;
                 entry.SubAssets = Array.Empty<SubAssetEntry>();
                 _guidToEntry[meta.Guid] = entry;
                 _pathToGuid[relativePath] = meta.Guid;
                 entry.NeedsReimport = true;
+                return;
             }
         }
-        else if (_guidToEntry.TryGetValue(meta.Guid, out AssetEntry? moved))
+
+        if (_guidToEntry.TryGetValue(meta.Guid, out AssetEntry? moved))
         {
-            AssetEntry entry = moved;
-            string oldPath = entry.Path;
-            bool originalStillExists = File.Exists(_project.GetAbsolutePath(oldPath))
+            string oldPath = moved.Path;
+            bool originalStillExists = HoldsGuid(oldPath, meta.Guid)
                 && !oldPath.Equals(relativePath, StringComparison.OrdinalIgnoreCase);
 
             if (originalStillExists)
@@ -570,11 +575,11 @@ public class EditorAssetBackend : AssetBackend
                 {
                     // The file already holding the GUID is the copy - move it off, then let this one take it.
                     MetaFileData displacedMeta = MetaFile.Read(MetaFile.GetMetaPath(claimedAbsolute));
-                    AssignFreshGuid(claimedAbsolute, oldPath, entry.ImporterType, displacedMeta);
+                    AssignFreshGuid(claimedAbsolute, oldPath, moved.ImporterType, displacedMeta);
 
                     _guidToEntry.TryRemove(meta.Guid, out _);
                     AssetDatabase.MarkMissing(meta.Guid);
-                    RemoveSubAssets(entry, includeThumbnails: true);
+                    RemoveSubAssets(moved, includeThumbnails: true);
 
                     _guidToEntry[meta.Guid] = new AssetEntry
                     {
@@ -590,15 +595,18 @@ public class EditorAssetBackend : AssetBackend
             else
             {
                 // The original is gone: this is a move/rename - just repoint the entry.
-                _pathToGuid.TryRemove(oldPath, out _);
-                entry.Path = relativePath;
+                _pathToGuid.TryRemove(new KeyValuePair<string, Guid>(oldPath, meta.Guid));
+                moved.Path = relativePath;
                 _pathToGuid[relativePath] = meta.Guid;
+                if (IsSourceNewerThanImport(moved)) moved.NeedsReimport = true;
+                UpdateAssetPaths(moved);
+                if (oldPath != relativePath) OnAssetMoved?.Invoke(oldPath, relativePath);
             }
         }
         else
         {
             // New asset
-            var entry = new AssetEntry
+            _guidToEntry[meta.Guid] = new AssetEntry
             {
                 Guid = meta.Guid,
                 Path = relativePath,
@@ -606,9 +614,15 @@ public class EditorAssetBackend : AssetBackend
                 ImporterVersion = meta.ImporterVersion,
                 NeedsReimport = true
             };
-            _guidToEntry[meta.Guid] = entry;
             _pathToGuid[relativePath] = meta.Guid;
         }
+    }
+
+    // Whether the file at a path still goes by a GUID. One with no .meta goes by the GUID it is tracked under.
+    private bool HoldsGuid(string relativePath, Guid guid)
+    {
+        string absolutePath = _project.GetAbsolutePath(relativePath);
+        return File.Exists(absolutePath) && (!MetaFile.Exists(absolutePath) || MetaFile.Read(MetaFile.GetMetaPath(absolutePath)).Guid == guid);
     }
 
     /// <summary>Of two files claiming one GUID, whether the first is the original that should keep it.
@@ -1047,7 +1061,7 @@ public class EditorAssetBackend : AssetBackend
             // crash/power-loss mid-write can't leave a truncated cache file behind.
             string tempPath = cachePath + ".tmp";
             echo.WriteToBinary(new FileInfo(tempPath));
-            lock (_cacheFileLock) File.Move(tempPath, cachePath, overwrite: true);
+            lock (_cacheFileLock) Packages.PackageFiles.ReplaceFile(tempPath, cachePath);
             return true;
         }
         catch (Exception ex)
@@ -1547,16 +1561,16 @@ public class EditorAssetBackend : AssetBackend
 
         // Create meta with correct importer version
         MetaFileData meta = MetaFile.CreateNew(importerName, importer?.Version ?? 1);
+        AssetEntry? entry = null;
+        // An asset created over another takes its GUID, so what references it gets the new one.
+        if (_pathToGuid.TryGetValue(relativePath, out Guid replaced) && _guidToEntry.TryGetValue(replaced, out entry))
+            meta.Guid = replaced;
         MetaFile.Write(MetaFile.GetMetaPath(absolutePath), meta);
 
         // Add to index and import
-        var entry = new AssetEntry
-        {
-            Guid = meta.Guid,
-            Path = relativePath,
-            ImporterType = importerName,
-            NeedsReimport = true
-        };
+        entry ??= new AssetEntry { Guid = meta.Guid, Path = relativePath };
+        entry.ImporterType = importerName;
+        entry.NeedsReimport = true;
         _guidToEntry[meta.Guid] = entry;
         _pathToGuid[relativePath] = meta.Guid;
         InvalidateFolderIndex();
@@ -1776,8 +1790,27 @@ public class EditorAssetBackend : AssetBackend
 
     private static void WriteEcho(EchoObject echo, string absolutePath, EchoSource source)
     {
-        if (source == EchoSource.Binary) echo.WriteToBinary(new FileInfo(absolutePath));
-        else File.WriteAllText(absolutePath, echo.WriteToString());
+        if (source == EchoSource.Binary) ReplaceFile(absolutePath, temp => echo.WriteToBinary(new FileInfo(temp)));
+        else ReplaceFile(absolutePath, temp => File.WriteAllText(temp, echo.WriteToString()));
+    }
+
+    /// <summary>Writes a file beside its path and moves it into place, so being cut short leaves the old file whole.</summary>
+    internal static void ReplaceFile(string absolutePath, Action<string> write)
+    {
+        // Hidden, so one left behind is never taken for an asset.
+        string temp = Path.Combine(Path.GetDirectoryName(absolutePath)!, $".{Path.GetFileName(absolutePath)}.tmp");
+        try
+        {
+            write(temp);
+            using (var stream = new FileStream(temp, FileMode.Open, FileAccess.Write)) stream.Flush(flushToDisk: true);
+            Packages.PackageFiles.ReplaceFile(temp, absolutePath);
+        }
+        catch
+        {
+            try { File.Delete(temp); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     /// <summary>
@@ -1966,8 +1999,9 @@ public class EditorAssetBackend : AssetBackend
             File.Move(oldAbsolute, newAbsolute);
             assetMoved = true;
 
+            // Nothing exists at the new path, so a .meta already there is an orphan and can be replaced.
             if (File.Exists(oldMeta))
-                File.Move(oldMeta, newMeta);
+                File.Move(oldMeta, newMeta, overwrite: true);
         }
         catch (Exception ex)
         {
@@ -2352,30 +2386,12 @@ public class EditorAssetBackend : AssetBackend
     /// </summary>
     private void RegisterFileChange(string absolutePath, string relativePath, List<AssetEntry> toImport)
     {
-        string ext = Path.GetExtension(absolutePath);
-        string importerName = EditorRegistries.GetImporterTypeName(ext);
-        AssetImporter? importer = EditorRegistries.CreateImporterByName(importerName);
-        MetaFileData meta = ResolveMeta(absolutePath, relativePath, importerName, importer, importer?.DefaultSettings());
+        ScanAssetFile(absolutePath, relativePath);
+        AssetEntry entry = _guidToEntry[_pathToGuid[relativePath]];
+        entry.NeedsReimport = true;
 
-        if (_guidToEntry.TryGetValue(meta.Guid, out AssetEntry? existingEntry))
-        {
-            existingEntry.NeedsReimport = true;
-        }
-        else
-        {
-            existingEntry = new AssetEntry
-            {
-                Guid = meta.Guid,
-                Path = relativePath,
-                ImporterType = importerName,
-                NeedsReimport = true
-            };
-            _guidToEntry[meta.Guid] = existingEntry;
-            _pathToGuid[relativePath] = meta.Guid;
-        }
-
-        if (!toImport.Contains(existingEntry))
-            toImport.Add(existingEntry);
+        if (!toImport.Contains(entry))
+            toImport.Add(entry);
     }
 
     /// <summary>Import a file that was registered earlier in this batch. The import refills whatever is loaded from it.</summary>
@@ -2487,14 +2503,11 @@ public class EditorAssetBackend : AssetBackend
         switch (type)
         {
             // Moved or deleted since, so its own Renamed or Deleted event does the bookkeeping.
-            case FileEventType.Created or FileEventType.Modified when !File.Exists(evt.Path):
+            case FileEventType.Created or FileEventType.Modified or FileEventType.Renamed when !File.Exists(evt.Path):
                 break;
 
             // Already imported as it now is, as after the editor's own save or import.
-            case FileEventType.Created or FileEventType.Modified
-                when _pathToGuid.TryGetValue(relativePath, out Guid known)
-                     && _guidToEntry.TryGetValue(known, out AssetEntry? current)
-                     && !current.NeedsReimport && !IsSourceNewerThanImport(current):
+            case FileEventType.Created or FileEventType.Modified when IsImportCurrent(relativePath):
                 break;
 
             case FileEventType.Created:
@@ -2544,14 +2557,17 @@ public class EditorAssetBackend : AssetBackend
                         if (AffectsCompilation(oldRelative) || AffectsCompilation(relativePath))
                             ScriptAssemblyManager.RequestRecompile();
 
-                        if (!_pathToGuid.TryGetValue(oldRelative, out Guid guid))
+                        // Another file may already be back at the old path, which then keeps what is tracked there.
+                        bool sameFile = oldRelative.Equals(relativePath, StringComparison.OrdinalIgnoreCase);
+                        if (!_pathToGuid.TryGetValue(oldRelative, out Guid guid) || (!sameFile && File.Exists(evt.OldPath)))
                         {
                             // The old path was never tracked e.g. the "write-to-temp-then-rename-
                             // into-place" atomic-save pattern collapses Created+Renamed within the
                             // debounce window before the temp file is ever imported. Treat the
                             // destination as a brand-new file instead of silently dropping it until
-                            // the next full rescan.
-                            RegisterFileChange(evt.Path, relativePath, toImport);
+                            // the next full rescan. The editor's own saves and moves are already imported.
+                            if (!IsImportCurrent(relativePath))
+                                RegisterFileChange(evt.Path, relativePath, toImport);
                         }
                         else
                         {
@@ -2580,10 +2596,13 @@ public class EditorAssetBackend : AssetBackend
                                 catch (Exception ex) { Runtime.Debug.LogError($"Failed to read the .meta of '{relativePath}': {ex.Message}"); }
                                 renamedEntry.ImporterType = newImporterName;
                                 renamedEntry.NeedsReimport = true;
-
-                                if (!toImport.Contains(renamedEntry))
-                                    toImport.Add(renamedEntry);
                             }
+
+                            // Edited as well as renamed
+                            if (IsSourceNewerThanImport(renamedEntry)) renamedEntry.NeedsReimport = true;
+
+                            if (renamedEntry.NeedsReimport && !toImport.Contains(renamedEntry))
+                                toImport.Add(renamedEntry);
 
                             OnAssetMoved?.Invoke(oldRelative, relativePath);
                         }
@@ -2656,6 +2675,12 @@ public class EditorAssetBackend : AssetBackend
             return null;
         }
     }
+
+    // Whether the file at a path is imported as it now is.
+    private bool IsImportCurrent(string relativePath)
+        => _pathToGuid.TryGetValue(relativePath, out Guid guid)
+           && _guidToEntry.TryGetValue(guid, out AssetEntry? entry)
+           && !entry.NeedsReimport && !IsSourceNewerThanImport(entry);
 
     /// <summary>True when the source file has been written since the entry was last imported, i.e. the
     /// cached import no longer represents what's on disk.</summary>

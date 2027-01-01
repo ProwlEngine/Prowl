@@ -116,11 +116,30 @@ public sealed class RenderTexture : Asset, ISerializable
     private void EnsureCreated()
     {
         EnsureLoaded();
-        if (_internalTextures != null) return;
+        if (_internalTextures == null) CreateTextures();
+        if (Graphics.Device == null || FramebufferIsCurrent()) return;
 
+        var colors = new Graphite.Texture[_internalTextures!.Length];
+        for (int i = 0; i < colors.Length; i++)
+            colors[i] = _internalTextures[i].GpuTexture!;
+        Graphics.DeferDispose(_frameBuffer);
+        _frameBuffer = Graphics.Device.ResourceFactory.CreateFramebuffer(new Graphite.FramebufferDescription(_internalDepth.IsValid() ? _internalDepth.GpuTexture : null, colors));
+        _frameBuffer.Name = Name;
+    }
+
+    // Whether the framebuffer draws into the GPU textures the attachments hold now, which generating mips replaces
+    private bool FramebufferIsCurrent()
+    {
+        if (_frameBuffer == null) return false;
+        for (int i = 0; i < _internalTextures!.Length; i++)
+            if (_internalTextures[i].GpuIfLoaded is { } color && _frameBuffer.ColorTargets[i].Target != color) return false;
+        return true;
+    }
+
+    private void CreateTextures()
+    {
         int numTextures = _textureFormats.Length;
         _internalTextures = new Texture2D[numTextures];
-        var colors = new Graphite.Texture[numTextures];
         for (int i = 0; i < numTextures; i++)
         {
             _internalTextures[i] = new Texture2D((uint)_width, (uint)_height, _textureFormats[i], srgb: _srgb, randomWrite: _enableRandomWrite)
@@ -130,15 +149,10 @@ public sealed class RenderTexture : Asset, ISerializable
                 IsRenderTarget = true,
             };
             _internalTextures[i].SetWrap(WrapMode.Clamp);
-            colors[i] = _internalTextures[i].GpuTexture!;
         }
 
         if (_hasDepthAttachment)
             _internalDepth = new Texture2D((uint)_width, (uint)_height, TextureFormat.Depth32Float) { Name = Name };
-
-        if (Graphics.Device == null) return;
-        _frameBuffer = Graphics.Device.ResourceFactory.CreateFramebuffer(new Graphite.FramebufferDescription(_internalDepth.IsValid() ? _internalDepth.GpuTexture : null, colors));
-        _frameBuffer.Name = Name;
     }
 
     private void ReleaseResources()
@@ -269,18 +283,12 @@ public sealed class RenderTexture : Asset, ISerializable
         var key = new RenderTextureKey(renderTexture._width, renderTexture._height,
                                        renderTexture._hasDepthAttachment, renderTexture._textureFormats);
 
-        // Remove from active pool
-        if (s_active.TryGetValue(key, out List<(RenderTexture, long frameAcquired)>? activeList))
-        {
-            for (int i = activeList.Count - 1; i >= 0; i--)
-            {
-                if (activeList[i].Item1 == renderTexture)
-                {
-                    activeList.RemoveAt(i);
-                    break;
-                }
-            }
-        }
+        // Remove from active pool. One that is not in it was released before or never rented, so it is not pooled.
+        int rented = s_active.TryGetValue(key, out List<(RenderTexture, long frameAcquired)>? activeList)
+            ? activeList.FindLastIndex(entry => ReferenceEquals(entry.Item1, renderTexture))
+            : -1;
+        if (rented < 0) return;
+        activeList!.RemoveAt(rented);
 
         // Add to pool for reuse
         if (!s_pool.TryGetValue(key, out List<(RenderTexture, long frameCreated)>? list))

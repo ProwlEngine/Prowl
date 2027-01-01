@@ -1089,7 +1089,13 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
 
     public override bool SerializeState(System.Text.Json.Nodes.JsonObject state)
     {
-        if (_editorCamera == null) return false;
+        if (_editorCamera == null)
+        {
+            // Nothing has changed before the first draw, so the restored state is still the state
+            if (_restoredState == null) return false;
+            foreach ((string key, System.Text.Json.Nodes.JsonNode? value) in _restoredState) state[key] = value?.DeepClone();
+            return true;
+        }
         Float3 p = _editorCamera.RestPosition;
         state["px"] = p.X; state["py"] = p.Y; state["pz"] = p.Z;
         state["yaw"] = _editorCamera.Yaw;
@@ -1122,6 +1128,7 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
 
     public override void RestoreState(System.Text.Json.Nodes.JsonObject state)
     {
+        _restoredState = state;
         float px = state["px"]?.GetValue<float>() ?? 0f;
         float py = state["py"]?.GetValue<float>() ?? 5f;
         float pz = state["pz"]?.GetValue<float>() ?? -15f;
@@ -1154,6 +1161,7 @@ public class SceneViewPanel : DockPanel, IEditCommandTarget
         if (state["rotationStep"]?.GetValue<float>() is float rotationStep && rotationStep > 0f) SceneTools.RotateSnap = rotationStep;
     }
 
+    private System.Text.Json.Nodes.JsonObject? _restoredState;
     private bool? _pendingGrid;
     private (float? Fov, float? Near, float? Far, float? Speed, float? Smoothing)? _pendingLens;
     private bool? _pendingGizmos;

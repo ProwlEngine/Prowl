@@ -328,7 +328,27 @@ public static class PackageFiles
         }
     }
 
+    /// <summary>Moves a finished temporary file over a path, waiting a moment when another program holds either one.</summary>
+    public static void ReplaceFile(string temp, string path)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(temp, path, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (OperatingSystem.IsWindows() && IsHeld(ex) && attempt < ReplaceAttempts && !IsReadOnly(path))
+            {
+                Thread.Sleep(20 * attempt);
+            }
+        }
+    }
+
+    private static bool IsReadOnly(string path) => new FileInfo(path) is { Exists: true, IsReadOnly: true };
+
     private const int MoveAttempts = 3;
+    private const int ReplaceAttempts = 6;
 
     private static bool IsHeld(Exception ex)
         => ex is UnauthorizedAccessException || ex is IOException && (ex.HResult & 0xFFFF) is 5 or 32 or 33;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Reflection;
 
 using Prowl.Echo;
@@ -146,7 +147,7 @@ public sealed class PlayerAssetBackend : AssetBackend, IDisposable
     {
         if (!Directory.Exists(_basePath)) return;
 
-        foreach (string pakFile in Directory.GetFiles(_basePath, "*.prowlpak"))
+        foreach (string pakFile in Directory.GetFiles(_basePath, "*.prowlpak").Order(StringComparer.OrdinalIgnoreCase))
         {
             try { _pakArchives.Add(ZipFile.OpenRead(pakFile)); }
             catch (Exception ex) { Debug.LogError($"[PlayerAssetBackend] Failed to open pak {pakFile}: {ex.Message}"); }

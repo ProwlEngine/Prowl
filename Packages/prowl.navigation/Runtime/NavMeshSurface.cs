@@ -118,7 +118,7 @@ public class NavMeshSurface : Component
 
     private void Register()
     {
-        if (_instance != null) return;
+        if (_instance != null || !EnabledInHierarchy) return;
         NavMeshWorld? world = World;
         if (world == null) return;
 

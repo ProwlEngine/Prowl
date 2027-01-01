@@ -372,6 +372,7 @@ public class PhysicsWorld : SceneModule
     internal void UnregisterBody(Rigidbody3D body)
     {
         if (ReferenceEquals(body._syncWorld, this)) body._syncWorld = null;
+        body._syncQueued = false;
         if (body.GameObject.IsValid() && ReferenceEquals(body.Transform._changeListener, body)) body.Transform._changeListener = null;
 
         int index = body._syncIndex;
@@ -800,9 +801,9 @@ public class PhysicsWorld : SceneModule
     private static void InvokeStepEvent(Action<float> evt, float deltaTime, string stage)
     {
         if (evt == null) return;
-        foreach (Delegate d in evt.GetInvocationList())
+        foreach (Action<float> d in Delegate.EnumerateInvocationList(evt))
         {
-            try { ((Action<float>)d)(deltaTime); }
+            try { d(deltaTime); }
             catch (Exception ex)
             {
                 // Fires every step while the subscriber stays broken, so key it on the subscriber.
@@ -963,8 +964,23 @@ public class PhysicsWorld : SceneModule
 
     internal void WriteTransforms()
     {
+        int deepest = 0;
         foreach (Rigidbody3D body in _movedBodies)
-            if (body.IsValid() && body.EnabledInHierarchy) body.WritePose();
+        {
+            if (!body.IsValid() || !body.EnabledInHierarchy) continue;
+
+            int depth = 0;
+            for (GameObject? above = body.GameObject.Parent; above.IsValid(); above = above.Parent) depth++;
+            body._writeDepth = depth;
+
+            if (depth == 0) body.WritePose();
+            else deepest = Math.Max(deepest, depth);
+        }
+
+        // A body under another is written after it, or the one above would carry it along.
+        for (int depth = 1; depth <= deepest; depth++)
+            foreach (Rigidbody3D body in _movedBodies)
+                if (body._writeDepth == depth && body.IsValid() && body.EnabledInHierarchy) body.WritePose();
     }
 
     /// <summary>
@@ -2033,11 +2049,20 @@ public class PhysicsWorld : SceneModule
             if (!body.IsValid() || !body.IsSimulated) continue;
 
             foreach (Arbiter arbiter in body.Native.Contacts)
-                if (!_layerFilter.BodiesCollide(arbiter.Body1, arbiter.Body2))
+                if (!_layerFilter.BodiesCollide(arbiter.Body1, arbiter.Body2) || TerrainRefuses(arbiter, body.Native))
                     _filteredArbiters.Add(arbiter);
         }
 
         RemoveGatheredContacts();
+    }
+
+    private bool TerrainRefuses(Arbiter arbiter, RigidBody body)
+    {
+        ArbiterKey key = arbiter.Handle.Data.Key;
+        foreach (TerrainCollisionFilter terrain in _terrainFilters.Keys)
+            if (terrain.OwnsId(key.Key1) || terrain.OwnsId(key.Key2)) return !terrain.LayersCollide(body);
+
+        return false;
     }
 
     // Both bodies are woken, as one at rest would not notice what held it is gone

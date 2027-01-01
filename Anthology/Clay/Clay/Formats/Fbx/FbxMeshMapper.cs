@@ -47,6 +47,8 @@ internal static class FbxMeshMapper
         public required int[] Starts;
         public required int[] MeshIndices;
         public required int[] VertexIndices;
+        /// <summary>The geometric transform baked into the vertices, or null before a Model claims the geometry.</summary>
+        public Float4x4? Geometric;
     }
 
     public static MeshMapping MapAll(FbxDocument doc, IntermediateScene scene, ImportContext ctx)
@@ -110,8 +112,8 @@ internal static class FbxMeshMapper
         }
 
         // Layered data: normals/UVs/colors/material indices.
-        Float3[]? unpackedNormals = ReadLayerVec3(node, "LayerElementNormal", "Normals", "NormalIndex", polyIndices.Length, vertexCount, faceSizes, unpackedVertexIndices, ctx);
-        Float3[]? unpackedTangents = ReadLayerVec3(node, "LayerElementTangent", "Tangents", "TangentIndex", polyIndices.Length, vertexCount, faceSizes, unpackedVertexIndices, ctx);
+        Float3[]? unpackedNormals = ReadLayerVec3(node, "LayerElementNormal", "Normals", "NormalsIndex", polyIndices.Length, vertexCount, faceSizes, unpackedVertexIndices, ctx);
+        Float3[]? unpackedTangents = ReadLayerVec3(node, "LayerElementTangent", "Tangents", "TangentsIndex", polyIndices.Length, vertexCount, faceSizes, unpackedVertexIndices, ctx);
         Float3[]? unpackedBinormals = ReadLayerVec3(node, "LayerElementBinormal", "Binormals", "BinormalsIndex", polyIndices.Length, vertexCount, faceSizes, unpackedVertexIndices, ctx);
         // UV: enumerate every LayerElementUV node (each carries its own slot index in property[0])
         // and route into the per-channel slots on the intermediate mesh. Slot indices that go out

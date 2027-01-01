@@ -1247,6 +1247,29 @@ public sealed partial class LightingTests : IDisposable
     }
 
     [Fact]
+    public void CascadeBudget_DrawsOneAFrameNearOnesMostAndMovedOnesFirst()
+    {
+        int[] age = new int[4], drawn = new int[4];
+        float[] overdue = new float[4];
+        for (int frame = 0; frame < 80; frame++)
+        {
+            for (int c = 0; c < 4; c++)
+                overdue[c] = ShadowMath.Overdue(c, 4, ++age[c], 0);
+            int due = ShadowMath.Most(overdue, 1);
+            Assert.Equal(1, System.Numerics.BitOperations.PopCount((uint)due));
+            int at = System.Numerics.BitOperations.TrailingZeroCount(due);
+            Assert.InRange(age[at], 1, 10);
+            (age[at], drawn[at]) = (0, drawn[at] + 1);
+        }
+        Assert.InRange(drawn[0], 36, 44);
+        Assert.InRange(drawn[1], 17, 23);
+        Assert.InRange(drawn[3], 8, 12);
+
+        Assert.Equal(1 << 3, ShadowMath.Most([ShadowMath.Overdue(0, 4, 2, 0), ShadowMath.Overdue(1, 4, 3, 0), ShadowMath.Overdue(2, 4, 3, 0), ShadowMath.Overdue(3, 4, 1, 0.5f)], 1));
+        Assert.Equal(0b0111, ShadowMath.Most([1, 1, 1, -1], 4));
+    }
+
+    [Fact]
     public void CascadeSpheres_HoldTheirSliceAndStayStillAsTheViewTurns()
     {
         float depth = ShadowMath.SliceSphere(2, 10, 0.5f, 0.3f, false, out float radius);

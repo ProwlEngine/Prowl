@@ -179,7 +179,7 @@ public class SpriteRenderer : Component, IMaterialRenderer, IRenderSync, IRaycas
             Sort = SortOrder(),
             Color = new Float4(color.R, color.G, color.B, color.A),
         });
-        return material.IsLoaded && tex.IsLoaded;
+        return material.ShaderReady && tex.IsLoaded && SecondaryTexturesLoaded(sprite);
     }
 
     void IRenderSync.Detach(RenderWorld world) => Detach(world);
@@ -190,6 +190,13 @@ public class SpriteRenderer : Component, IMaterialRenderer, IRenderSync, IRaycas
         _renderable.Detach(world);
         _ownedMaterial.Release();
         _secondaryBound.Clear();
+    }
+
+    private static bool SecondaryTexturesLoaded(Sprite sprite)
+    {
+        foreach (KeyValuePair<string, Texture2D> secondary in sprite.SecondaryTextures)
+            if (secondary.Value.IsValid() && !secondary.Value.IsLoaded) return false;
+        return true;
     }
 
     // Binds the sprite's secondary textures and unbinds the ones it no longer has

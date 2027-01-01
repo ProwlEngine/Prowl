@@ -499,6 +499,14 @@ public class Mesh : Asset, ISerializable
 
     public Mesh() { }
 
+    /// <summary>Draws the given arrays as they are, without copying them. The caller may fill them again and call this again.</summary>
+    internal void UseArrays(Float3[] vertices, Float4[] tangents, Float2[] uv, Color[] colors, uint[] indices, AABB bounds)
+    {
+        (_vertices, _tangents, _uv, _colors, _indices) = (vertices, tangents, uv, colors, indices);
+        _bounds = bounds;
+        changed = true;
+    }
+
     public void Clear()
     {
         EnsureLoaded();
@@ -630,7 +638,7 @@ public class Mesh : Asset, ISerializable
         lod._gpuIndices = Graphics.Renderer!.CreateMesh(new MeshData
         {
             VertexCount = (uint)_vertices.Length,
-            Streams = [new VertexStream { Semantic = GVertexSemantic.Position, Format = Graphite.VertexElementFormat.Float3, Data = MemoryMarshal.AsBytes(_vertices.AsSpan()).ToArray() }],
+            Streams = [new VertexStream { Semantic = GVertexSemantic.Position, Format = Graphite.VertexElementFormat.Float3, Data = new ArrayBytes<Float3>(_vertices).Memory }],
             Indices = lod.Indices,
             SubMeshes = subMeshes,
             VertexSource = _gpuMesh,
@@ -670,12 +678,13 @@ public class Mesh : Asset, ISerializable
 
     private void UploadGeometry()
     {
-        if (!changed && _gpuMesh != null)
+        if (!changed && (_gpuMesh != null || _uploadSkipped))
             return;
         changed = false;
 
         if (Graphics.Renderer == null)
             return;
+        _uploadSkipped = false;
 
         if (_vertices == null || _vertices.Length == 0)
             { WarnUploadSkipped("mesh has no vertices"); return; }
@@ -715,7 +724,13 @@ public class Mesh : Asset, ISerializable
 
     /// <summary>Logs why an upload was skipped, so <see cref="Upload"/> can bail without throwing into a loop.</summary>
     private void WarnUploadSkipped(string reason)
-        => Debug.LogWarning($"[Mesh] Upload skipped ({Name ?? "unnamed"}): {reason}");
+    {
+        _uploadSkipped = true;
+        Debug.LogWarning($"[Mesh] Upload skipped ({Name ?? "unnamed"}): {reason}");
+    }
+
+    // Whether the geometry as it stands was already tried and could not upload
+    [SerializeIgnore] private bool _uploadSkipped;
 
     // The mesh as Graphite takes it: one stream per attribute, 32 bit indices, list topologies for what Vulkan lacks
     private MeshData BuildMeshData()
@@ -731,13 +746,19 @@ public class Mesh : Asset, ISerializable
         if (_boneIndices is { Length: > 0 } && _boneIndices.Length == count) streams.Add(Stream(GVertexSemantic.BoneIndices, Graphite.VertexElementFormat.Float4, _boneIndices));
         if (_boneWeights is { Length: > 0 } && _boneWeights.Length == count) streams.Add(Stream(GVertexSemantic.BoneWeights, Graphite.VertexElementFormat.Float4, _boneWeights));
 
-        List<uint> outIndices = [with(_indices!.Length)];
+        bool wholeList = _subMeshes.Count <= 1 && DrawsWholeList(GetSubMesh(0));
+        List<uint> outIndices = wholeList ? [] : [with(_indices!.Length)];
         List<SubMesh> subMeshes = [];
         int subCount = _subMeshes.Count > 0 ? _subMeshes.Count : 1;
         for (int s = 0; s < subCount; s++)
         {
             SubMeshDescriptor sub = GetSubMesh(s);
-            int start = Math.Clamp(sub.IndexStart, 0, _indices.Length);
+            if (wholeList)
+            {
+                subMeshes.Add(new SubMesh { IndexCount = (uint)_indices!.Length, Topology = GraphicsFormats.ToTopology(sub.Topology) });
+                break;
+            }
+            int start = Math.Clamp(sub.IndexStart, 0, _indices!.Length);
             int length = Math.Clamp(sub.IndexCount, 0, _indices.Length - start);
             uint first = (uint)outIndices.Count;
             AppendAsList(_indices.AsSpan(start, length), sub.Topology, outIndices);
@@ -761,7 +782,7 @@ public class Mesh : Asset, ISerializable
         {
             VertexCount = (uint)count,
             Streams = [.. streams],
-            Indices = outIndices.ToArray(),
+            Indices = wholeList ? _indices : outIndices.ToArray(),
             SubMeshes = [.. subMeshes],
             BlendShapes = shapes,
         };
@@ -777,7 +798,32 @@ public class Mesh : Asset, ISerializable
     }
 
     private static VertexStream Stream<T>(GVertexSemantic semantic, Graphite.VertexElementFormat format, T[] data) where T : unmanaged
-        => new() { Semantic = semantic, Format = format, Data = MemoryMarshal.AsBytes(data.AsSpan()).ToArray() };
+        => new() { Semantic = semantic, Format = format, Data = new ArrayBytes<T>(data).Memory };
+
+    // An array's memory seen as bytes, as Graphite reads the streams before it returns and so needs no copy of its own
+    private sealed class ArrayBytes<T>(T[] array) : System.Buffers.MemoryManager<byte> where T : unmanaged
+    {
+        public override Span<byte> GetSpan() => MemoryMarshal.AsBytes(array.AsSpan());
+
+        public override unsafe System.Buffers.MemoryHandle Pin(int elementIndex = 0)
+        {
+            GCHandle handle = GCHandle.Alloc(array, GCHandleType.Pinned);
+            return new System.Buffers.MemoryHandle((byte*)handle.AddrOfPinnedObject() + elementIndex, handle);
+        }
+
+        // The handle Pin returns frees itself
+        public override void Unpin() { }
+
+        protected override void Dispose(bool disposing) { }
+    }
+
+    // Whether a submesh is every index of the mesh, in a topology Graphite draws as it is
+    private bool DrawsWholeList(SubMeshDescriptor sub) => sub.IndexStart == 0 && sub.IndexCount == _indices!.Length && sub.Topology switch
+    {
+        Topology.Triangles => _indices.Length % 3 == 0,
+        Topology.Lines => _indices.Length % 2 == 0,
+        _ => false,
+    };
 
     // Lists stay as they are, loops, fans and quads become lists Vulkan can draw
     private static void AppendAsList(ReadOnlySpan<uint> source, Topology topology, List<uint> output)

@@ -944,8 +944,15 @@ public sealed class CSGControlMesh
     {
         var result = new List<int>();
         for (int i = 0; i < _polygons.Count; i++)
-            if (Array.IndexOf(_polygons[i], a) >= 0 && Array.IndexOf(_polygons[i], b) >= 0) result.Add(i);
+            if (WalksAlong(_polygons[i], a, b)) result.Add(i);
         return result;
+    }
+
+    private static bool WalksAlong(int[] ring, int a, int b)
+    {
+        for (int i = 0, previous = ring.Length - 1; i < ring.Length; previous = i++)
+            if ((ring[previous] == a && ring[i] == b) || (ring[previous] == b && ring[i] == a)) return true;
+        return false;
     }
 
     /// <summary>Outward normal of one polygon.</summary>

@@ -353,7 +353,10 @@ public sealed class Ocean : Component, IRenderSync
     void IRenderSync.Detach(G.RenderWorld world)
     {
         if (_feature != null)
+        {
             world.FrameFeatures.Remove(_feature);
+            world.FrameFeatures.Remove(_feature.LocalPass);
+        }
         if (_queries != null)
         {
             foreach (G.FrameFeature feature in _queries.Features)

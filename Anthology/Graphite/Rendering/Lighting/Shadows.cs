@@ -536,6 +536,9 @@ internal sealed class LightShadow
     // What its faces were last written from
     public FaceStamp Stamp;
     public bool Stamped;
+
+    /// <summary>Whether its faces were last written unshadowed.</summary>
+    public bool Blank;
     public readonly ShadowTile[] StampTiles = new ShadowTile[6];
     public readonly uint[] StampSlots = new uint[6];
 
@@ -1342,10 +1345,13 @@ internal sealed partial class FramePipeline
             if (!desc.Shadow.Enabled || desc.Type is not (LightType.Spot or LightType.Point))
                 (gone ??= []).Add(index);
         }
-        foreach (int index in gone ?? [])
+        if (gone != null)
         {
-            ReleaseShadow(shadows, index, shadows.Lights[index], keepState: false);
-            shadows.Lights.Remove(index);
+            foreach (int index in gone)
+            {
+                ReleaseShadow(shadows, index, shadows.Lights[index], keepState: false);
+                shadows.Lights.Remove(index);
+            }
         }
 
         shadows.Planner.Plan(_shadowPlans, (long)((double)pageSize * pageSize * ShadowPlanner.FitHeadroom), minTile);
@@ -1503,7 +1509,10 @@ internal sealed partial class FramePipeline
         {
             if (!light.HasTiles || !light.Seen || !light.Drawn)
             {
+                if (light.Blank)
+                    continue;
                 light.Stamped = false;
+                light.Blank = true;
                 for (int f = 0; f < WorldShadows.FacesPerLight; f++)
                     WriteFace(shadows, index, f, default, light);
                 continue;
@@ -1520,6 +1529,7 @@ internal sealed partial class FramePipeline
                 continue;
             light.Stamp = stamp;
             light.Stamped = true;
+            light.Blank = false;
             for (int f = 0; f < light.Faces; f++)
             {
                 light.StampTiles[f] = light.Tiles[f];
@@ -1550,7 +1560,11 @@ internal sealed partial class FramePipeline
         world.World.StaticShadowAtlas = shadows.StaticPages.Count > 0 ? shadows.StaticPages[0].Texture.DepthTexture : null;
     }
 
-    private void ResolvePage(ShadowPage page) => page.Persistent.Resolve(_device, texture => _textures.ShadowSlot(texture.DepthTexture!), out _);
+    private void ResolvePage(ShadowPage page) => page.Persistent.Resolve(_device, _shadowSlotOf ??= ShadowSlotOf, out _);
+
+    private Func<RenderTexture, uint>? _shadowSlotOf;
+
+    private uint ShadowSlotOf(RenderTexture texture) => _textures.ShadowSlot(texture.DepthTexture!);
 
     // Lights whose shadows a caster's change touched: its old and new place, every user of a changed material
     private void InvalidateShadows(WorldFrame world, WorldShadows shadows, WorldLighting lighting)
@@ -2218,7 +2232,9 @@ internal sealed partial class FramePipeline
     {
         int count = CascadeCount(light);
         uint resolution = CascadeResolution(light);
-        int at = state.Lights.FindIndex(l => l.Slot == slot);
+        int at = state.Lights.Count - 1;
+        while (at >= 0 && state.Lights[at].Slot != slot)
+            at--;
         if (at >= 0 && (state.Lights[at].Light != index || state.Lights[at].Resolution != resolution || state.Lights[at].Count != count))
         {
             ReleaseCascades(state, at);
@@ -2306,7 +2322,7 @@ internal sealed partial class FramePipeline
                 cascade.Camera = ShadowCamera();
                 cascade.Valid = false;
             }
-            cascade.Texture.Resolve(_device, texture => _textures.ShadowSlot(texture.DepthTexture!), out bool replaced);
+            cascade.Texture.Resolve(_device, _shadowSlotOf ??= ShadowSlotOf, out bool replaced);
             if (replaced)
                 cascade.Valid = false;
 

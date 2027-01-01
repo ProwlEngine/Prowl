@@ -551,15 +551,13 @@ public class ParticleSystemComponent : Component, IRenderSync
 
         // Any frame the emitter is not simulated breaks its motion history, so a system that resumes
         // after a pause or a cull does not treat everything it missed as one frame of travel.
-        float dt = (UseUnscaledTime ? Time.UnscaledDeltaTime : Time.DeltaTime) * MathF.Max(0f, SimulationSpeed);
+        // A debugger pause or loading hitch must not turn into hundreds of simulation steps.
+        float dt = MathF.Min(UseUnscaledTime ? Time.UnscaledDeltaTime : Time.DeltaTime, MaxFrameDelta) * MathF.Max(0f, SimulationSpeed);
         if (!_isPlaying || _isPaused || dt <= 0f)
         {
             _hasEmitterHistory = false;
             return;
         }
-
-        // A debugger pause or loading hitch must not turn into hundreds of simulation steps.
-        dt = MathF.Min(dt, MaxFrameDelta);
 
         if (IsInPlayingWorld && CullingMode != ParticleCullingMode.AlwaysSimulate && !IsDriven && Time.FrameCount - _lastVisibleFrame > 2)
         {
@@ -712,10 +710,24 @@ public class ParticleSystemComponent : Component, IRenderSync
 
         if (prewarm)
         {
-            _prewarming = true;
-            StepTogether([this], EffectiveDuration, true);
-            _prewarming = false;
+            // Sub emitter children step along, so what they are handed ages with the rest.
+            var systems = new List<ParticleSystemComponent> { this };
+            for (int i = 0; i < systems.Count; i++)
+                systems[i].GatherDriven(systems);
+
+            foreach (ParticleSystemComponent system in systems) system._prewarming = true;
+            StepTogether(systems.ToArray(), EffectiveDuration, true);
+            foreach (ParticleSystemComponent system in systems) system._prewarming = false;
         }
+    }
+
+    private void GatherDriven(List<ParticleSystemComponent> systems)
+    {
+        if (!SubEmitters.Enabled) return;
+        ClaimSubEmitters();
+        foreach (SubEmitter entry in SubEmitters.Emitters)
+            if (entry.System.IsValid() && entry.System.EnabledInHierarchy && ReferenceEquals(entry.System._driver, this) && !systems.Contains(entry.System))
+                systems.Add(entry.System);
     }
 
     /// <summary>Advances <paramref name="systems"/> side by side in thirtieths of a second. <paramref name="stayStill"/> ignores emitter motion.</summary>
@@ -990,13 +1002,12 @@ public class ParticleSystemComponent : Component, IRenderSync
         if (InheritVelocity.Enabled)
             p.Velocity += InheritVelocity.SpawnVelocity(in p, emitterVelocity, time01);
 
-        if (TextureSheet.Enabled) TextureSheet.Apply(ref p, 0f, Float3.Length(p.Velocity));
-        if (CustomData.Enabled) CustomData.Apply(ref p, 0f);
     }
 
     /// <summary>Last step of every spawn, after any overrides have settled the particle's lifetime.</summary>
     private void FinishSpawn(ref Particle p)
     {
+        ApplyAppearance(ref p, 0f, Float3.Length(p.Velocity));
         if (Trails.Enabled) p._trailSlot = Trails.Allocate(in p);
     }
 
@@ -1041,6 +1052,16 @@ public class ParticleSystemComponent : Component, IRenderSync
         if (spin != Float3.Zero)
             p.Rotation += spin * (Initial.RotationSign(in p) * dt);
 
+        ApplyAppearance(ref p, age, speed);
+
+        if (p._trailSlot != 0) Trails.Record(this, in p, _simTime);
+        if (_hasBirthSubEmitters) QueueBirth(in p, previous, dt);
+
+        return p.Lifetime > 0f;
+    }
+
+    private void ApplyAppearance(ref Particle p, float age, float speed)
+    {
         Float3 size = p.StartSize;
         if (SizeOverLifetime.Enabled) size *= SizeOverLifetime.Evaluate(in p, age);
         if (SizeBySpeed.Enabled) size *= SizeBySpeed.Evaluate(in p, speed);
@@ -1053,10 +1074,6 @@ public class ParticleSystemComponent : Component, IRenderSync
 
         if (TextureSheet.Enabled) TextureSheet.Apply(ref p, age, speed);
         if (CustomData.Enabled) CustomData.Apply(ref p, age);
-        if (p._trailSlot != 0) Trails.Record(this, in p, _simTime);
-        if (_hasBirthSubEmitters) QueueBirth(in p, previous, dt);
-
-        return p.Lifetime > 0f;
     }
 
     private void Kill(int index)

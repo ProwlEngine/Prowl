@@ -294,7 +294,7 @@ internal static class ClayBackedImporter
     private const float AuthoredLodScreenSize = 0.5f;
 
     // Sibling renderers named Name_LOD0, Name_LOD1 become one renderer whose mesh holds the rest as levels,
-    // every other static mesh is simplified into levels when the import asks for them
+    // every other static mesh gets the lightmap UVs and simplified levels the import asks for
     private static void BuildLods(List<PMesh> meshes, GameObject root, ModelImporterSettings settings)
     {
         HashSet<PMesh> authored = [];
@@ -331,6 +331,11 @@ internal static class ClayBackedImporter
                 Debug.LogWarning($"[Model] '{root.Name}' has {group.Count} LODs of '{main.GameObject.Name}', but at most {used} are supported, so the coarsest {group.Count - used} were left out.");
             authored.Add(mesh);
         }
+
+        // Unwrapping splits vertices, so it comes before the levels that index them
+        if (settings.GenerateLightmapUVs)
+            foreach (PMesh mesh in meshes)
+                LightmapUVGenerator.Generate(mesh);
 
         if (!settings.GenerateLods) return;
         foreach (PMesh mesh in meshes)

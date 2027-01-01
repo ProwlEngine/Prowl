@@ -435,7 +435,7 @@ internal static class TiffImageReader
             return;
         }
 
-        for (int y = 0; y < rows; y++)
+        for (int y = 0; y < rows && y * rowBytes < raw.Length; y++)
         {
             Span<byte> row = raw.Slice(y * rowBytes, Math.Min(rowBytes, raw.Length - (y * rowBytes)));
 

@@ -324,7 +324,7 @@ public class DockSpace
                 float gripLenAlong = horiz ? gripH : gripW;
                 float localPointer = horiz ? pointer.Y - rect.Min.Y : pointer.X - rect.Min.X;
                 float alongPos = Math.Clamp(localPointer - gripLenAlong / 2f,
-                    LineInset, axisLen - LineInset - gripLenAlong);
+                    LineInset, MathF.Max(LineInset, axisLen - LineInset - gripLenAlong));
 
                 float gx = rect.Min.X + (horiz ? (w - gripW) / 2f : alongPos);
                 float gy = rect.Min.Y + (horiz ? alongPos : (h - gripH) / 2f);

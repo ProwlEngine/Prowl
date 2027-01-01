@@ -91,7 +91,7 @@ public static class MetaFile
         // permanently breaking every reference to the asset.
         string tempPath = metaFilePath + ".tmp";
         File.WriteAllText(tempPath, echo.WriteToString());
-        File.Move(tempPath, metaFilePath, overwrite: true);
+        Packages.PackageFiles.ReplaceFile(tempPath, metaFilePath);
     }
 
     /// <summary> Creates a new MetaFileData with a fresh GUID and the given importer type, version, and optional default settings. </summary>

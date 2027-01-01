@@ -302,6 +302,13 @@ public sealed partial class MarkdownDocument
     {
         for (int i = start; i + count <= end; i++)
         {
+            // A backslash escapes the next character everywhere but inside a code span.
+            if (_source[i] == '\\' && c != '`')
+            {
+                i++;
+                continue;
+            }
+
             if (_source[i] != c)
             {
                 continue;

@@ -4,6 +4,8 @@ using System.IO;
 using System.Text.Json;
 
 using Prowl.Editor.Core;
+using Prowl.Editor.Packages;
+using Prowl.Editor.Utils;
 using Prowl.Runtime;
 
 namespace Prowl.Editor.Theming;
@@ -177,7 +179,7 @@ public class EditorSettings
             string dir = Path.GetDirectoryName(s_filePath)!;
             Directory.CreateDirectory(dir);
             string json = JsonSerializer.Serialize(this, s_indented);
-            File.WriteAllText(s_filePath, json);
+            PackageJson.WriteAtomic(s_filePath, json);
             s_knownJson = json;
         }
         catch (Exception ex)
@@ -206,6 +208,7 @@ public class EditorSettings
         catch (Exception ex)
         {
             Debug.LogWarning($"Failed to load editor settings: {ex.Message}");
+            EditorUtils.KeepUnreadable(s_filePath);
         }
 
         var def = new EditorSettings();

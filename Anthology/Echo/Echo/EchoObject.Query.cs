@@ -210,7 +210,7 @@ public sealed partial class EchoObject
         EchoObject current = to;
 
         // Build path from property up to source
-        while (!object.ReferenceEquals(current, from) && current.Parent != null)
+        while (!object.ReferenceEquals(current, from))
         {
             if (current.Parent == null)
                 throw new ArgumentException("'to' must exist inside 'from'");

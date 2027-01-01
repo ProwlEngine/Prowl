@@ -37,6 +37,8 @@ internal static class TiffFax
             return (value >> shift) & 1;
         }
 
+        public void AlignToByte() => _at = (_at + 7) & ~7;
+
         public void Rewind(int count) => _at = Math.Max(0, _at - count);
     }
 
@@ -60,7 +62,10 @@ internal static class TiffFax
         {
             bool rowIs2d = twoDimensional;
 
-            if (!group4)
+            // Modified Huffman rows start on a byte and have no marker between them.
+            if (compression == 2)
+                reader.AlignToByte();
+            else if (!group4)
             {
                 SkipEndOfLine(ref reader);
 

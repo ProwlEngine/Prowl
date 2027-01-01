@@ -299,7 +299,7 @@ public sealed partial class PackageManagerPanel : DockPanel
 
     private void DrawToolbar(Paper paper, FontFile font, PackageManager manager, float width)
     {
-        float searchW = Math.Clamp(width - 470f, 120f, 240f);
+        float searchW = Math.Clamp(width - 560f, 120f, 240f);
 
         using (paper.Row("pm_tb").Width(width).Height(ToolbarH).Padding(10, 10, 0, 0).Gap(8).Enter())
         {
@@ -326,7 +326,8 @@ public sealed partial class PackageManagerPanel : DockPanel
                     .Height(26)
                     .Item(Loc.Get("pkg.scope_project"), EditorIcons.Cubes, Loc.Get("pkg.scope_project_tooltip"));
                 foreach (string scheme in catalogs)
-                    group = group.Item(SchemeLabel(scheme), EditorIcons.Globe, Loc.Get("pkg.scope_source_tooltip", new { source = SchemeLabel(scheme) }));
+                    group = group.Item(SchemeLabel(scheme), scheme == DefaultScheme ? EditorIcons.BoxOpen : EditorIcons.Globe,
+                        scheme == DefaultScheme ? Loc.Get("pkg.scope_default_tooltip") : Loc.Get("pkg.scope_source_tooltip", new { source = SchemeLabel(scheme) }));
                 group.Show();
             }
 
@@ -335,6 +336,7 @@ public sealed partial class PackageManagerPanel : DockPanel
             string find = ShortcutManager.GetDisplayString(ShortcutManager.GetBinding("PackageManager/Find"));
             string placeholder = _scope == Scope.Project ? Loc.Get("pkg.filter_placeholder", new { shortcut = find })
                 : _galleryScheme == "nuget" ? Loc.Get("pkg.gallery_placeholder", new { shortcut = find })
+                : BrowsingDefaults ? Loc.Get("pkg.gallery_placeholder_default", new { shortcut = find })
                 : Loc.Get("pkg.gallery_placeholder_source", new { source = SchemeLabel(_galleryScheme), shortcut = find });
             using (paper.Row("pm_search_wrap").Width(searchW).Height(26).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
             {
@@ -392,6 +394,7 @@ public sealed partial class PackageManagerPanel : DockPanel
         "nuget" => Loc.Get("pkg.source_nuget"),
         "folder" => Loc.Get("pkg.source_folder"),
         "zip" => Loc.Get("pkg.source_zip"),
+        DefaultScheme => Loc.Get("pkg.source_default"),
         _ => scheme,
     };
 

@@ -63,7 +63,7 @@ public static class AssetDatabase
             if (Array.IndexOf(s_mounts, source) >= 0) return;
             s_mounts = [source, .. s_mounts];
         }
-        RefreshAfterMountChange();
+        RefreshAfterMountChange(source);
     }
 
     /// <summary>
@@ -77,19 +77,18 @@ public static class AssetDatabase
             if (Array.IndexOf(s_mounts, source) < 0) return;
             s_mounts = [.. s_mounts.Where(mount => mount != source)];
         }
-        RefreshAfterMountChange();
+        RefreshAfterMountChange(source);
     }
 
     // Whatever now resolves to a different source, or to none, reads its content again on next use.
-    private static void RefreshAfterMountChange()
+    private static void RefreshAfterMountChange(AssetBackend changed)
     {
         s_indexedResources = null;
         foreach (Asset asset in s_assets.Values)
         {
-            if (BuiltInAssets.IsBuiltIn(asset.AssetID)) continue;
+            if (BuiltInAssets.IsBuiltIn(asset.AssetID) || changed.GetAssetType(asset.AssetID) == null) continue;
             if (GetAssetType(asset.AssetID) == null) MarkMissing(asset.AssetID);
-            else if (asset.State is AssetState.Missing or AssetState.Failed) Refill(asset, ReloadReason.Reimport);
-            else if (asset.IsLoaded) Refill(asset, ReloadReason.Reimport);
+            else Refill(asset, ReloadReason.Reimport);
         }
     }
 

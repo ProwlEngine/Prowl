@@ -43,7 +43,7 @@ internal static class ZLib
 
             return true;
         }
-        catch (InvalidDataException)
+        catch (Exception e) when (e is InvalidDataException or IOException)
         {
             return false;
         }
@@ -79,7 +79,7 @@ internal static class ZLib
                 return output.Length == 0 ? null : output.ToArray();
             }
         }
-        catch (InvalidDataException)
+        catch (Exception e) when (e is InvalidDataException or IOException)
         {
             return null;
         }

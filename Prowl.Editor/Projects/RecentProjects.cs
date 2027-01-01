@@ -125,7 +125,7 @@ public static class RecentProjects
             string dir = System.IO.Path.GetDirectoryName(s_filePath)!;
             Directory.CreateDirectory(dir);
             string json = JsonSerializer.Serialize(s_entries, s_indented);
-            File.WriteAllText(s_filePath, json);
+            Packages.PackageJson.WriteAtomic(s_filePath, json);
         }
         catch (Exception ex)
         {

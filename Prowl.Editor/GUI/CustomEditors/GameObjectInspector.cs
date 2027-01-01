@@ -206,31 +206,38 @@ public static partial class GameObjectInspector
             .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleLeft);
 
         Transform t0 = gos[0].Transform;
+        Float3 shownLocalPosition = t0.LocalPosition, shownLocalEulerAngles = t0.LocalEulerAngles, shownLocalScale = t0.LocalScale;
 
         bool posMixed = gos.Any(g => !g.Transform.LocalPosition.Equals(t0.LocalPosition));
         EditorGUI.Row(paper, "gim_pos", MixLabel(Loc.Get("inspector.position"), posMixed), () =>
-            Origami.Float3Field(paper, "gim_pos_vf", t0.LocalPosition, v =>
+            Origami.Float3Field(paper, "gim_pos_vf", shownLocalPosition, v =>
             {
                 Undo.RecordObjects(gos, "Change Position");
-                foreach (GameObject g in gos) g.Transform.LocalPosition = v;
+                foreach (GameObject g in gos) g.Transform.LocalPosition = WithChangedAxes(g.Transform.LocalPosition, shownLocalPosition, v);
             }).Show());
 
         bool rotMixed = gos.Any(g => !g.Transform.LocalEulerAngles.Equals(t0.LocalEulerAngles));
         EditorGUI.Row(paper, "gim_rot", MixLabel(Loc.Get("inspector.rotation"), rotMixed), () =>
-            Origami.Float3Field(paper, "gim_rot_vf", t0.LocalEulerAngles, v =>
+            Origami.Float3Field(paper, "gim_rot_vf", shownLocalEulerAngles, v =>
             {
                 Undo.RecordObjects(gos, "Change Rotation");
-                foreach (GameObject g in gos) g.Transform.LocalEulerAngles = v;
+                foreach (GameObject g in gos) g.Transform.LocalEulerAngles = WithChangedAxes(g.Transform.LocalEulerAngles, shownLocalEulerAngles, v);
             }).Show());
 
         bool scaleMixed = gos.Any(g => !g.Transform.LocalScale.Equals(t0.LocalScale));
         EditorGUI.Row(paper, "gim_scale", MixLabel(Loc.Get("inspector.scale"), scaleMixed), () =>
-            Origami.Float3Field(paper, "gim_scale_vf", t0.LocalScale, v =>
+            Origami.Float3Field(paper, "gim_scale_vf", shownLocalScale, v =>
             {
                 Undo.RecordObjects(gos, "Change Scale");
-                foreach (GameObject g in gos) g.Transform.LocalScale = v;
+                foreach (GameObject g in gos) g.Transform.LocalScale = WithChangedAxes(g.Transform.LocalScale, shownLocalScale, v);
             }).Show());
     }
+
+    /// <summary><paramref name="current"/> with the axes that differ between <paramref name="shown"/> and <paramref name="edited"/> taken from the edit.</summary>
+    internal static Float3 WithChangedAxes(Float3 current, Float3 shown, Float3 edited) => new(
+        edited.X != shown.X ? edited.X : current.X,
+        edited.Y != shown.Y ? edited.Y : current.Y,
+        edited.Z != shown.Z ? edited.Z : current.Z);
 
     private static void DrawMultiComponents(Paper paper, Prowl.Scribe.FontFile font, IReadOnlyList<GameObject> gos)
     {

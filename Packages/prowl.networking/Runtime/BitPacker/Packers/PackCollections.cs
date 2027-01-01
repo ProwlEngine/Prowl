@@ -185,6 +185,8 @@ namespace Prowl.Networking.Packing
                 return;
 
             int length = DeserializationLimits.ValidateCollectionLength<T>(Packer<Size>.Read(packer).value);
+            if (typeof(T) == typeof(byte))
+                DeserializationLimits.ValidateByteLength(packer, length);
             value = DisposableArray<T>.Create(length);
 
             try
@@ -628,6 +630,8 @@ namespace Prowl.Networking.Packing
             packer.ReadInteger(ref length, 31);
 
             DeserializationLimits.ValidateCollectionLength<T>(length);
+            if (typeof(T) == typeof(byte))
+                DeserializationLimits.ValidateByteLength(packer, length);
             int intLength = (int)length;
             if (value == null)
                 value = new T[intLength];

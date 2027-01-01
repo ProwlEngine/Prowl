@@ -142,7 +142,7 @@ public partial class GameObject : EngineObject, ISerializable
     public string Layer
     {
         get => TagLayerManager.GetLayer(LayerIndex);
-        set => LayerIndex = TagLayerManager.GetLayerIndex(value);
+        set => LayerIndex = Math.Max(0, TagLayerManager.GetLayerIndex(value));
     }
 
     /// <summary>
@@ -234,7 +234,7 @@ public partial class GameObject : EngineObject, ISerializable
     public Scene? Scene
     {
         get => _scene != null && _scene.TryGetTarget(out Scene? scene) ? scene : null;
-        internal set => _scene = new(value);
+        internal set => _scene = ReferenceEquals(value, null) ? null : value._self;
     }
 
     // The section a root is in while in a world. Children are in their root's.
@@ -515,6 +515,7 @@ public partial class GameObject : EngineObject, ISerializable
     {
         MainThreadContext.AssertOwner(this);
         MainThreadContext.AssertOwner(newParent);
+        if (newParent.IsNotValid()) newParent = null;
         if (newParent == _parent)
             return true;
 
@@ -830,7 +831,7 @@ public partial class GameObject : EngineObject, ISerializable
         MainThreadContext.AssertOwner(this, nameof(AddComponent));
         if (!CanConstruct(type)) return null;
 
-        if (RefusesAnother(type)) return null;
+        if (RefusesWhileDisposed(type) || RefusesAnother(type)) return null;
 
         pending ??= [];
         if (!pending.Add(type)) return null;
@@ -926,7 +927,7 @@ public partial class GameObject : EngineObject, ISerializable
         MainThreadContext.AssertOwner(comp.GameObject);
 
         if (ReferenceEquals(comp.GameObject, this)) return true;
-        if (RefusesAnother(comp.GetType())) return false;
+        if (RefusesWhileDisposed(comp.GetType()) || RefusesAnother(comp.GetType())) return false;
 
         // A component belongs to exactly one GameObject. Leaving it registered on its previous one
         // would have both report it from GetComponent, and would destroy it when that one is disposed.
@@ -942,6 +943,13 @@ public partial class GameObject : EngineObject, ISerializable
         AddLoadedComponent(comp);
 
         NotifyComponentAddedToScene(comp);
+        return true;
+    }
+
+    private bool RefusesWhileDisposed(Type type)
+    {
+        if (!IsDisposed) return false;
+        Debug.LogWarning($"'{Name}' has been destroyed, so the {type.Name} was not added.");
         return true;
     }
 
@@ -998,25 +1006,23 @@ public partial class GameObject : EngineObject, ISerializable
     /// <typeparam name="T">The type of components to remove.</typeparam>
     public void RemoveAll<T>() where T : Component
     {
-        if (_componentCache.TryGetValue(typeof(T), out List<Component>? components))
+        // Create a copy to avoid potential collection modification issues
+        List<Component> componentList = [.. GetComponents(typeof(T))];
+        if (componentList.Count == 0) return;
+
+        // OnDisable is only called if OnEnable was previously called
+        foreach (Component c in componentList)
+            if (c.HasBeenEnabled && c.EnabledInHierarchy)
+                c.InternalOnDisable();
+
+        foreach (Component c in componentList)
         {
-            // Create a copy to avoid potential collection modification issues
-            var componentList = components.ToList();
-
-            // OnDisable is only called if OnEnable was previously called
-            foreach (Component c in componentList)
-                if (c.HasBeenEnabled && c.EnabledInHierarchy)
-                    c.InternalOnDisable();
-
-            foreach (Component c in componentList)
-            {
-                c.Destroy(); // Will call Dispose at end of frame not immediately so the component technically is still usable
-                c.DetachFromGameObject();
-                _components.Remove(c);
-            }
-            _componentCache.Remove(typeof(T));
-            MarkSubtreeChanged();
+            c.Destroy(); // Will call Dispose at end of frame not immediately so the component technically is still usable
+            c.DetachFromGameObject();
+            _components.Remove(c);
+            UncacheComponent(c);
         }
+        MarkSubtreeChanged();
     }
 
     /// <summary>
@@ -1042,8 +1048,8 @@ public partial class GameObject : EngineObject, ISerializable
     /// </summary>
     /// <param name="component">The component instance to remove.</param>
     /// <returns>
-    /// Whether it was removed. False means the prefab provides it, which is the one case this refuses,
-    /// and a caller that needs it gone has to break the link or change the prefab first.
+    /// Whether it was removed. False means it is not on this GameObject, another component requires it, or the
+    /// prefab provides it, where a caller that needs it gone has to break the link or change the prefab first.
     /// </returns>
     public bool RemoveComponent(Component component)
     {
@@ -1056,33 +1062,31 @@ public partial class GameObject : EngineObject, ISerializable
             return false;
         }
 
-        RemoveComponentInternal(component);
-        return true;
+        return RemoveComponentInternal(component);
     }
 
     /// <summary>
     /// Removes a component without asking where it came from. For teardown, and for the prefab
     /// machinery taking one away precisely because the prefab stopped providing it.
     /// </summary>
-    internal void RemoveComponentInternal(Component component)
+    internal bool RemoveComponentInternal(Component component)
     {
         ArgumentNullException.ThrowIfNull(component, nameof(component));
         MainThreadContext.AssertOwner(this, nameof(RemoveComponent));
-        if (component.CanDestroy() == false) return;
+        if (component.CanDestroy() == false) return false;
+        if (!_components.Remove(component)) return false;
 
-        if (_components.Remove(component))
-        {
-            UncacheComponent(component);
-            MarkSubtreeChanged();
+        UncacheComponent(component);
+        MarkSubtreeChanged();
 
-            // OnDisable only if OnEnable ran, but disposal is unconditional: a component can take
-            // ownership of something from its constructor, long before it is ever enabled.
-            if (component.HasBeenEnabled && component.EnabledInHierarchy)
-                component.InternalOnDisable();
+        // OnDisable only if OnEnable ran, but disposal is unconditional: a component can take
+        // ownership of something from its constructor, long before it is ever enabled.
+        if (component.HasBeenEnabled && component.EnabledInHierarchy)
+            component.InternalOnDisable();
 
-            component.Destroy(); // Will call Dispose at end of frame not immediately so the component technically is still usable
-            component.DetachFromGameObject();
-        }
+        component.Destroy(); // Will call Dispose at end of frame not immediately so the component technically is still usable
+        component.DetachFromGameObject();
+        return true;
     }
 
     /// <summary>
@@ -1184,10 +1188,7 @@ public partial class GameObject : EngineObject, ISerializable
         if (type == typeof(Component))
             return [.. _components];
 
-        if (_componentCache.TryGetValue(type, out List<Component>? components))
-            return [.. components];
-
-        return [.. _components.Where(comp => comp.GetType().IsAssignableTo(type))];
+        return [.. _components.Where(type.IsInstanceOfType)];
     }
 
     /// <summary>
@@ -1333,7 +1334,12 @@ public partial class GameObject : EngineObject, ISerializable
     /// <param name="includeSelf">If true, includes the current GameObject in the search.</param>
     /// <param name="includeInactive">If true, includes inactive GameObjects in the search.</param>
     /// <returns>An IEnumerable of components of type T.</returns>
-    public IEnumerable<T> GetComponentsInChildren<T>(bool includeSelf = true, bool includeInactive = false) where T : Component => GetComponentsInChildren(typeof(T), includeSelf, includeInactive).Cast<T>();
+    public IEnumerable<T> GetComponentsInChildren<T>(bool includeSelf = true, bool includeInactive = false) where T : Component
+    {
+        List<T> found = [];
+        CollectInChildren(typeof(T), includeSelf, includeInactive, found);
+        return found;
+    }
 
     /// <summary>
     /// Gets all components of the specified type in the GameObject and its children.
@@ -1344,20 +1350,23 @@ public partial class GameObject : EngineObject, ISerializable
     /// <returns>An IEnumerable of components of the specified type.</returns>
     public IEnumerable<Component> GetComponentsInChildren(Type type, bool includeSelf = true, bool includeInactive = false)
     {
+        List<Component> found = [];
+        CollectInChildren(type, includeSelf, includeInactive, found);
+        return found;
+    }
+
+    private void CollectInChildren<T>(Type type, bool includeSelf, bool includeInactive, List<T> found) where T : Component
+    {
         // First check the current Object
         if (includeSelf && (EnabledInHierarchy || includeInactive))
-            foreach (Component component in GetComponents(type))
-                yield return component;
+            foreach (Component component in _components)
+                if (type.IsInstanceOfType(component))
+                    found.Add((T)component);
+
         // Now check all children
         foreach (GameObject child in Children)
-        {
-            // Skip inactive children unless includeInactive is true
-            if (!child.EnabledInHierarchy && !includeInactive)
-                continue;
-
-            foreach (Component component in child.GetComponentsInChildren(type, true, includeInactive))
-                yield return component;
-        }
+            if (child.EnabledInHierarchy || includeInactive)
+                child.CollectInChildren(type, true, includeInactive, found);
     }
 
     /// <summary>
@@ -1368,24 +1377,19 @@ public partial class GameObject : EngineObject, ISerializable
     /// <returns>True if the component is required, false otherwise.</returns>
     internal bool IsComponentRequired(Component requiredComponent, [NotNullWhen(true)] out Type? dependentType)
     {
-        Type componentType = requiredComponent.GetType();
-
-        // Check if there is multiple of the same type before checking if required.
-        int numType = _components.Count(x => x.GetType() == componentType);
-        if (numType > 1)
-        {
-            dependentType = null;
-            return false;
-        }
-
-        // If it is the last type on a GameObject, check if it is required by another component.
         foreach (Component component in _components)
         {
-            if (component.GetType().GetCustomAttributes<RequireComponentAttribute>().All(a => a.Types.All(type => type != componentType)))
-                continue;
+            if (ReferenceEquals(component, requiredComponent)) continue;
 
-            dependentType = component.GetType();
-            return true;
+            foreach (Type type in component.GetType().GetCustomAttributes<RequireComponentAttribute>().SelectMany(a => a.Types))
+            {
+                // Nothing is lost while another component still meets the requirement.
+                if (!type.IsInstanceOfType(requiredComponent)) continue;
+                if (_components.Exists(other => !ReferenceEquals(other, requiredComponent) && type.IsInstanceOfType(other))) continue;
+
+                dependentType = component.GetType();
+                return true;
+            }
         }
         dependentType = null;
         return false;
@@ -1398,13 +1402,15 @@ public partial class GameObject : EngineObject, ISerializable
     /// </summary>
     protected override void OnDispose()
     {
-        for (int i = Children.Count - 1; i >= 0; i--)
+        // Callbacks can take others out of either list, so the index is kept within what is left.
+        for (int i = Children.Count - 1; i >= 0; i = Math.Min(i, Children.Count) - 1)
         {
-            try { Children[i].Dispose(); }
-            catch (Exception ex) { Debug.LogException($"[{Children[i].Name}] Dispose threw, the rest of '{Name}' is still torn down", ex); }
+            GameObject child = Children[i];
+            try { child.Dispose(); }
+            catch (Exception ex) { Debug.LogException($"[{child.Name}] Dispose threw, the rest of '{Name}' is still torn down", ex); }
         }
 
-        for (int i = _components.Count - 1; i >= 0; i--)
+        for (int i = _components.Count - 1; i >= 0; i = Math.Min(i, _components.Count) - 1)
         {
             Component component = _components[i];
             if (component.IsDisposed) continue;

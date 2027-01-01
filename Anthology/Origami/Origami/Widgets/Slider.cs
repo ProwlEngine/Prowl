@@ -362,7 +362,6 @@ public sealed class SliderBuilder<T> where T : struct, INumber<T>
                         .Height(trackRowH)
                         .Min(_min).Max(_max)
                         .Format(_format);
-                    if (_step.HasValue) nf.Step(_step.Value);
                     // NumericField doesn't have a Disabled state today; use ReadOnly as the closest
                     // gate so disabled sliders also can't be retyped via the inline field.
                     if (_disabled || _readOnly) nf.ReadOnly();

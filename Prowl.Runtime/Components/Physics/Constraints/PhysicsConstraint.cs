@@ -193,6 +193,7 @@ public abstract class PhysicsConstraint : Component
     protected void RecreateConstraint()
     {
         DestroyConstraint();
+        if (_registeredWorld == null) return;
 
         Rigidbody3D body1 = Body1;
         if (body1.IsNotValid() || !body1.IsSimulated)

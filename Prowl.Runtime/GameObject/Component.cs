@@ -504,9 +504,8 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     /// <summary>Gated Start only runs in play mode or with [ExecuteAlways].</summary>
     internal void InternalStart()
     {
+        if (HasStarted || !RunsGameplay) return;
         using Scene.SceneScope active = EnterOwnWorld();
-        if (HasStarted) return;
-        if (!RunsGameplay) return;
         HasStarted = true;
         try { Start(); }
         catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] Start() threw", ex); }
@@ -529,7 +528,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
                 Join(scene);
             }
         }
-        if (!ShouldExecuteGameplay) return;
+        if (_gameplayEnabled || !ShouldExecuteGameplay) return;
         _gameplayEnabled = true;
         try { OnEnable(); }
         catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnEnable() threw", ex); }
@@ -575,8 +574,8 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     /// <summary>Gated updates and physics callbacks only run in play mode or with [ExecuteAlways].</summary>
     internal void InternalOnEvent<TEvent>(in TEvent evt) where TEvent : struct, IComponentEvent, allows ref struct
     {
-        using Scene.SceneScope active = EnterOwnWorld();
         if (!RunsGameplay) return;
+        using Scene.SceneScope active = EnterOwnWorld();
         try { evt.Invoke(this); }
         catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] {TEvent.Name}() threw", ex); }
     }
@@ -634,9 +633,9 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     /// </summary>
     protected override void OnDispose()
     {
-        // Teardown, not an edit, so it goes through regardless of whether a prefab provided this.
+        // Teardown, not an edit, so it goes through regardless of whether a prefab provided this or another component requires it.
         if (GameObject.IsValid())
-            GameObject.RemoveComponentInternal(this);
+            GameObject.DetachComponent(this);
     }
 
     #endregion

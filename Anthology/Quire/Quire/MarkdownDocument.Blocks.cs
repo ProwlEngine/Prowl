@@ -250,7 +250,8 @@ public sealed partial class MarkdownDocument
             if (contentEnd > line)
             {
                 ParseBlocks(item, ref line, markerColumn, contentEnd);
-                line = contentEnd;
+                // A fence runs to its closing line, which may be past a blank one.
+                line = Math.Max(line, contentEnd);
             }
         }
     }

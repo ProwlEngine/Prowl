@@ -103,13 +103,19 @@ public sealed class VariableStore
     {
         var (key, def) = Find(doc, node, name);
         if (key == null) return;
-        _values[key] = Coerce(value, def);
-        _version++;
+        Store(key, Coerce(value, def));
     }
 
     public void SetGlobal(string name, object value)
     {
-        _values["/" + name] = value;
+        Store("/" + name, value);
+    }
+
+    // Text built from variables is only built again when one of them really changes
+    private void Store(string key, object value)
+    {
+        if (_values.TryGetValue(key, out object old) && Equals(old, value)) return;
+        _values[key] = value;
         _version++;
     }
 

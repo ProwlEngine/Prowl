@@ -18,21 +18,23 @@ internal sealed class PersistentTexture(RenderResourceID id, GraphTextureDesc de
     }
 
     public RenderTexture Resolve(GraphicsDevice device, IMaterialResources resources, out bool changed)
-        => Resolve(device, texture => resources.TextureSlot(texture.ColorTextures[0], type, "black"), out changed);
+    {
+        changed = Texture == null;
+        if (changed)
+            Slot = resources.TextureSlot(Create(device).ColorTextures[0], type, "black");
+        return Texture!;
+    }
 
     public RenderTexture Resolve(GraphicsDevice device, Func<RenderTexture, uint> slotOf, out bool changed)
     {
         changed = Texture == null;
         if (changed)
-        {
-            Texture = new RenderTexture(device, Describe(description))
-            {
-                Name = RenderResourceID.ToString(Id) ?? string.Empty
-            };
-            Slot = slotOf(Texture);
-        }
+            Slot = slotOf(Create(device));
         return Texture!;
     }
+
+    private RenderTexture Create(GraphicsDevice device)
+        => Texture = new RenderTexture(device, Describe(description)) { Name = RenderResourceID.ToString(Id) ?? string.Empty };
 
     internal static RenderTextureDescription Describe(in GraphTextureDesc desc)
     {

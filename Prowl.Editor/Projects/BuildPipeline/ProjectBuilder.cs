@@ -170,9 +170,18 @@ public static class ProjectBuilder
         return progress;
     }
 
+    private static BuildProgress? s_running;
+
     /// <summary> Starts a build using the configured pipeline, optionally running it on a background thread. Returns a BuildProgress that tracks the build status. </summary>
     public static BuildProgress StartBuildAsync(bool andRun, string? outputPath, string? selectedPipeline, PlatformOverrides? overrides)
     {
+        // Builds share the project's temp folder.
+        if (s_running is { IsComplete: false })
+        {
+            Runtime.Debug.LogError("[Build] A build is already running. Wait for it to finish or cancel it first.");
+            return null;
+        }
+
         if (EditorApplication.Instance != null && Preferences.Get<PlayModePreferences>().ClearConsoleOnBuild)
             ConsolePanel.Clear();
 
@@ -213,6 +222,7 @@ public static class ProjectBuilder
         Runtime.Debug.Log($"[Build] Starting {pipeline.DisplayName} build to {outputPath}...");
 
         var progress = new BuildProgress();
+        s_running = progress;
         string projectPath = Project.Current?.RootPath ?? "";
 
         // In the editor the build runs beside the frame loop, which publishes any asset it loads. A command line
