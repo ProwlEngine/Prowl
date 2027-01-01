@@ -627,9 +627,7 @@ public class Transform : ISerializationCallbackReceiver
         if (current < 0) return;
         index = System.Math.Clamp(index, 0, siblings.Count - 1);
         if (index == current) return;
-        siblings.RemoveAt(current);
-        siblings.Insert(index, GameObject);
-        Changed();
+        GameObject.SetSiblingIndex(index);
     }
 
     /// <summary>Move this transform to the first position in its parent's child list.</summary>
