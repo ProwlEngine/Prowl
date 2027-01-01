@@ -602,6 +602,7 @@ public static class CSGSelection
             int count = go.Parent.IsValid() ? go.Parent!.Children.Count : int.MaxValue;
             int index = go.SiblingIndex + direction;
             if (index < 0 || index >= count) continue;
+            if (go.Parent.IsValid() && roots.Contains(go.Parent!.Children[index])) continue;
             Undo.SetSiblingIndex(go, index, direction < 0 ? "Move CSG Earlier" : "Move CSG Later");
         }
         MarkDirty();
