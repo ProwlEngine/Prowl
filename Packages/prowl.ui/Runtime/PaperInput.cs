@@ -157,7 +157,7 @@ public sealed class PaperInput : Component
         {
             if (!PaperSurface.RaycastScreen(scene, camera, screenPoint, out PaperSurface? hit, out _)
                 && (!PaperSurface.Raycast(scene, ray, out hit, out _, out float distance) || distance > mouse.MaxDistance)) return;
-            if (!hit.IsValid() || _holders.TryGetValue(hit, out PaperPointer? holder) && !ReferenceEquals(holder, mouse) && holder.IsValid()) return;
+            if (!hit.IsValid() || HeldByAnother(hit, mouse)) return;
             _fingers[touch.Id] = hit;
             Focus(hit);
         }
@@ -170,6 +170,9 @@ public sealed class PaperInput : Component
 
         if (touch.Phase == TouchPhase.Ended) _fingers.Remove(touch.Id);
     }
+
+    private bool HeldByAnother(PaperSurface surface, PaperPointer pointer)
+        => _holders.TryGetValue(surface, out PaperPointer? holder) && !ReferenceEquals(holder, pointer) && holder.IsValid() && ReferenceEquals(holder._holding, surface);
 
     private static MousePaperPointer? MouseOf(Scene scene)
     {
@@ -192,7 +195,7 @@ public sealed class PaperInput : Component
             hit = null;
 
         // A surface another pointer holds is out of reach until that pointer lets go
-        if (hit.IsValid() && _holders.TryGetValue(hit, out PaperPointer? holder) && !ReferenceEquals(holder, pointer) && holder.IsValid())
+        if (hit.IsValid() && HeldByAnother(hit, pointer))
             hit = null;
 
         PaperSurface? held = pointer._holding.IsValid() && pointer._holding.EnabledInHierarchy ? pointer._holding : null;
