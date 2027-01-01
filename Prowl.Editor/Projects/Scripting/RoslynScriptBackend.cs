@@ -61,26 +61,29 @@ internal static class RoslynScriptBackend
     private sealed class UnitState
     {
         public Dictionary<string, (ulong Hash, SyntaxTree Tree)> Trees = [with(StringComparer.OrdinalIgnoreCase)];
-        public string[] Scripts = [];
         public CSharpCompilation? Compilation;
+        public OptimizationLevel Optimization;
+
+        // What the last compile was asked for, whether it built, failed or was skipped. The code editor shows the same.
+        public string[] Scripts = [];
         public MetadataReference[] References = Array.Empty<MetadataReference>();
         public bool AllowUnsafe;
-        public OptimizationLevel Optimization;
 
         // The analyzer assemblies whose generators ran last, and the driver that ran them, so a rerun only redoes what changed.
         public string[] AnalyzerKeys = Array.Empty<string>();
         public GeneratorDriver? Driver;
 
-        // Snapshot of the last SUCCESSFUL compile, used to decide the whole unit skip.
+        // Snapshot of the last SUCCESSFUL compile, used to decide the whole unit skip and returned by it.
         public Dictionary<string, ulong> SuccessHashes = [with(StringComparer.OrdinalIgnoreCase)];
         public MetadataReference[] SuccessReferences = Array.Empty<MetadataReference>();
         public string[]? SuccessReferenceKeys;
         public string[] SuccessAnalyzerKeys = Array.Empty<string>();
         public string[] SuccessWeavers = Array.Empty<string>();
+        public bool SuccessAllowUnsafe;
+        public IReadOnlyList<Diagnostic> SuccessDiagnostics = Array.Empty<Diagnostic>();
         public byte[]? Image;
         public byte[]? ReferenceImage;
         public MetadataReference? SelfReference;
-        public IReadOnlyList<Diagnostic> Diagnostics = Array.Empty<Diagnostic>();
     }
 
     // API keys of the units' own images, so a body edit in one doesn't recompile its dependents.
@@ -101,23 +104,49 @@ internal static class RoslynScriptBackend
     internal static bool TryGetScriptContext(string projectRoot, string scriptPath, out ScriptContext? context)
     {
         context = null;
-        string prefix = projectRoot + "::";
         lock (s_lock)
         {
-            foreach ((string? key, UnitState? state) in s_states)
+            foreach ((string key, UnitState state) in s_states)
             {
-                // Player builds share the cache under a "::player:" suffix and are not what the editor runs.
-                if (!key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || key.Contains("::player:", StringComparison.Ordinal))
-                    continue;
+                if (EditorUnitName(projectRoot, key) is not { } unitName) continue;
                 string[] scripts = state.Scripts;
                 if (!scripts.Contains(scriptPath, StringComparer.OrdinalIgnoreCase)) continue;
 
-                context = new ScriptContext(key.Substring(prefix.Length), state.References, scripts,
+                context = new ScriptContext(unitName, state.References, scripts,
                     BuildOptions(state.AllowUnsafe, state.Optimization), s_editorParseOptions);
                 return true;
             }
         }
         return false;
+    }
+
+    // The unit a state key is for, or null when it is another project's. Player builds share the cache under a
+    // "::player:" suffix and are not what the editor runs, so they give null too.
+    private static string? EditorUnitName(string projectRoot, string key)
+    {
+        string prefix = projectRoot + "::";
+        return key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && !key.Contains("::player:", StringComparison.Ordinal)
+            ? key[prefix.Length..] : null;
+    }
+
+    /// <summary>
+    /// Tells which units an editor compile is about to build, so scripts that moved between units belong to their new
+    /// one even if it or the old one doesn't get compiled. The project's other editor units no longer own any.
+    /// </summary>
+    public static void SetEditorUnits(string projectRoot, IEnumerable<CompilationUnit> units)
+    {
+        var scripts = units.ToDictionary(u => u.Name, u => u.Scripts.Select(Path.GetFullPath).ToArray(), StringComparer.OrdinalIgnoreCase);
+        lock (s_lock)
+        {
+            foreach ((string key, UnitState state) in s_states)
+                if (EditorUnitName(projectRoot, key) is { } name) state.Scripts = scripts.GetValueOrDefault(name, []);
+        }
+    }
+
+    /// <summary>Drops the cached compilation state of one unit, so its next compile builds it again.</summary>
+    public static void Forget(string stateKey)
+    {
+        lock (s_lock) s_states.Remove(stateKey);
     }
 
     /// <summary>Drops all cached compilation state (call when a project closes).</summary>
@@ -197,7 +226,7 @@ internal static class RoslynScriptBackend
                 {
                     Scripts = scripts, References = refs, AllowUnsafe = unit.AllowUnsafe, Optimization = optimization,
                     AnalyzerKeys = analyzerKeys, SuccessHashes = currentHashes, SuccessReferences = refs,
-                    SuccessAnalyzerKeys = analyzerKeys, SuccessWeavers = weavers, Image = cachedBytes, ReferenceImage = cachedRef,
+                    SuccessAnalyzerKeys = analyzerKeys, SuccessWeavers = weavers, SuccessAllowUnsafe = unit.AllowUnsafe, Image = cachedBytes, ReferenceImage = cachedRef,
                     SuccessReferenceKeys = referenceKeys, SelfReference = MetadataReference.CreateFromImage(cachedRef ?? cachedBytes),
                 };
                 KeySelfReference(state.SelfReference, cachedRef ?? cachedBytes);
@@ -207,17 +236,23 @@ internal static class RoslynScriptBackend
 
             // 2. Whole unit skip: unchanged source + references since the last successful compile.
             if (state?.Image != null
-                && state.AllowUnsafe == unit.AllowUnsafe
+                && state.SuccessAllowUnsafe == unit.AllowUnsafe
                 && SameHashes(state.SuccessHashes, currentHashes)
                 && (SameReferences(state.SuccessReferences, references)
                     || referenceKeys != null && state.SuccessReferenceKeys?.SequenceEqual(referenceKeys, StringComparer.Ordinal) == true)
                 && state.SuccessAnalyzerKeys.SequenceEqual(analyzerKeys, StringComparer.OrdinalIgnoreCase)
                 && state.SuccessWeavers.SequenceEqual(weavers))
             {
+                lock (s_lock)
+                {
+                    state.Scripts = scripts;
+                    state.References = [.. references];
+                    state.AllowUnsafe = unit.AllowUnsafe;
+                }
                 return new CompileOutcome
                 {
                     Image = state.Image,
-                    Diagnostics = state.Diagnostics,
+                    Diagnostics = state.SuccessDiagnostics,
                     SelfReference = state.SelfReference,
                     Recompiled = false,
                     FromCache = fromCache,
@@ -247,7 +282,7 @@ internal static class RoslynScriptBackend
 
             // 4. Reuse the prior compilation, swapping only changed trees; otherwise create fresh.
             CSharpCompilation compilation;
-            if (state?.Compilation != null && state.AllowUnsafe == unit.AllowUnsafe)
+            if (state?.Compilation != null && state.Compilation.Options.AllowUnsafe == unit.AllowUnsafe)
             {
                 compilation = state.Compilation;
 
@@ -259,7 +294,8 @@ internal static class RoslynScriptBackend
                     if (!state.Trees.TryGetValue(path, out (ulong Hash, SyntaxTree Tree) oe) || !ReferenceEquals(oe.Tree, entry.Tree))
                         compilation = compilation.AddSyntaxTrees(entry.Tree);
 
-                if (!SameReferences(state.References, references))
+                // Not state.References: a skipped compile updates those but leaves the compilation as it was.
+                if (!SameReferences([.. compilation.ExternalReferences], references))
                     compilation = compilation.WithReferences(references);
             }
             else
@@ -330,7 +366,6 @@ internal static class RoslynScriptBackend
                 state.References = refArray;
                 state.AllowUnsafe = unit.AllowUnsafe;
                 state.Optimization = optimization;
-                state.Diagnostics = diagnostics;
                 state.AnalyzerKeys = analyzerKeys;
                 state.Driver = driver;
 
@@ -341,6 +376,8 @@ internal static class RoslynScriptBackend
                     state.SuccessReferenceKeys = referenceKeys;
                     state.SuccessAnalyzerKeys = analyzerKeys;
                     state.SuccessWeavers = weavers;
+                    state.SuccessAllowUnsafe = unit.AllowUnsafe;
+                    state.SuccessDiagnostics = diagnostics;
                     state.Image = image;
                     state.ReferenceImage = ReferenceEquals(unwoven, image) ? null : unwoven;
                     state.SelfReference = selfReference;

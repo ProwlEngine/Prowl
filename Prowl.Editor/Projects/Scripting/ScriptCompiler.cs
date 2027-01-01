@@ -107,6 +107,7 @@ public static partial class ScriptCompiler
         GenerateSolutionIfMissing(project, generated);
 
         var compileUnits = units.Where(u => u.Scripts.Count > 0).ToList();
+        RoslynScriptBackend.SetEditorUnits(project.RootPath, compileUnits.Where(u => u.Precompiled == null));
         CompileResult result;
         if (compileUnits.Count == 0)
             result = RestorePackagesOnly(project, units);
@@ -251,8 +252,9 @@ public static partial class ScriptCompiler
                 if (dependencies.Any(d => d.Result is not { Outcome.Image: not null }))
                     return ((RoslynScriptBackend.CompileOutcome, bool)?)null;
 
+                string stateKey = $"{project.RootPath}::{unit.Name}{stateSuffix}";
                 RoslynScriptBackend.CompileOutcome outcome = unit.Precompiled != null ? UsePrecompiled(unit, outputPath(unit))
-                    : RoslynScriptBackend.Compile($"{project.RootPath}::{unit.Name}{stateSuffix}", unit, optimization, peerRefs,
+                    : RoslynScriptBackend.Compile(stateKey, unit, optimization, peerRefs,
                         nugetRefs.TryGetValue(unit.Name, out List<string>? pkgs) ? pkgs : Array.Empty<string>(), parseOptions,
                         analyzers, weavers.Target.Properties, weavers, [.. ReferencedPeers(unit, unitsByName).Where(peerPaths.ContainsKey).Select(r => peerPaths[r])],
                         stateSuffix.Length == 0 ? outputPath(unit) : null, projectAssemblies, cacheOnly);
@@ -265,7 +267,13 @@ public static partial class ScriptCompiler
                 if (written)
                 {
                     if (stateSuffix.Length == 0) RoslynScriptBackend.ForgetCache(dllPath);
-                    File.WriteAllBytes(dllPath, outcome.Image);
+                    try { File.WriteAllBytes(dllPath, outcome.Image); }
+                    catch
+                    {
+                        // Or the next compile would take the file still there for this build.
+                        RoslynScriptBackend.Forget(stateKey);
+                        throw;
+                    }
                     if (stateSuffix.Length == 0) RoslynScriptBackend.SaveCache(dllPath, outcome);
                 }
                 if (outcome.SelfReference != null) peerRefs[unit.Name] = outcome.SelfReference;
