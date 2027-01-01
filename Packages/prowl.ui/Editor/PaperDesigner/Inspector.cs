@@ -1267,7 +1267,8 @@ internal sealed partial class Designer
 
     #region Prototype
 
-    private static readonly string[] s_triggerNames = { "On click", "Pointer enter", "Pointer leave" };
+    private static readonly string[] s_triggerNames = { "On click", "Pointer enter", "Pointer leave", "Focus", "Unfocus" };
+    private static readonly string[] s_inputTriggerNames = [.. s_triggerNames, "Text change", "Submit (Enter)"];
     private static readonly string[] s_actionNames = { "Navigate to", "Back", "Toggle visibility", "Show", "Hide", "Set variable", "Toggle variable", "Change variable by", "Set from pointer", "Send event" };
 
     private void PrototypeTab()
@@ -1295,7 +1296,7 @@ internal sealed partial class Designer
                 {
                     using (Row("trigger"))
                     {
-                        Origami.Dropdown(_ui, "t", (int)it.Trigger, v => { Record(); it.Trigger = (InteractionTrigger)v; node.InteractionsOverridden = node.IsInstance; }, s_triggerNames).Width(UnitValue.Stretch()).Height(28).Show();
+                        Origami.Dropdown(_ui, "t", (int)it.Trigger, v => { Record(); it.Trigger = (InteractionTrigger)v; node.InteractionsOverridden = node.IsInstance; }, node.Kind == NodeKind.Input ? s_inputTriggerNames : s_triggerNames).Width(UnitValue.Stretch()).Height(28).Show();
                         IconBox("del", Icons.Trash, T.Ink.C300, () => { Record(); node.Interactions.Remove(it); node.InteractionsOverridden = node.IsInstance; }, "Remove interaction");
                     }
                     using (Row("action"))
