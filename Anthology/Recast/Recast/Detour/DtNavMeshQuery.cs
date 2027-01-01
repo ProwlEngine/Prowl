@@ -40,6 +40,7 @@ public class DtNavMeshQuery
     protected readonly DtNodePool m_tinyNodePool; //< Pointer to small node pool. 
     protected readonly DtNodePool m_nodePool; //< Pointer to node pool. 
     protected readonly DtNodeQueue m_openList; //< Pointer to open list queue. 
+    private readonly Queue<DtNode> m_localQueue = new Queue<DtNode>(); //< Nodes still to visit in a local search.
 
     //////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1947,8 +1948,9 @@ public class DtNavMeshQuery
         startNode.total = 0;
         startNode.id = startRef;
         startNode.flags = DtNodeFlags.DT_NODE_CLOSED;
-        LinkedList<DtNode> stack = new LinkedList<DtNode>();
-        stack.AddLast(startNode);
+        Queue<DtNode> stack = m_localQueue;
+        stack.Clear();
+        stack.Enqueue(startNode);
 
         RcVec3f bestPos = new RcVec3f();
         float bestDist = float.MaxValue;
@@ -1967,8 +1969,7 @@ public class DtNavMeshQuery
         while (0 < stack.Count)
         {
             // Pop front.
-            DtNode curNode = stack.First?.Value;
-            stack.RemoveFirst();
+            DtNode curNode = stack.Dequeue();
 
             // Get poly and tile.
             // The API input has been checked already, skip checking internal data.
@@ -2067,7 +2068,7 @@ public class DtNavMeshQuery
                         // Mark as the node as visited and push to queue.
                         neighbourNode.pidx = m_tinyNodePool.GetNodeIdx(curNode);
                         neighbourNode.flags |= DtNodeFlags.DT_NODE_CLOSED;
-                        stack.AddLast(neighbourNode);
+                        stack.Enqueue(neighbourNode);
                     }
                 }
             }
@@ -3108,7 +3109,8 @@ public class DtNavMeshQuery
             return DtStatus.DT_FAILURE | DtStatus.DT_INVALID_PARAM;
         }
         
-        LinkedList<DtNode> stack = new LinkedList<DtNode>();
+        Queue<DtNode> stack = m_localQueue;
+        stack.Clear();
         
         m_tinyNodePool.Clear();
 
@@ -3116,7 +3118,7 @@ public class DtNavMeshQuery
         startNode.pidx = 0;
         startNode.id = startRef;
         startNode.flags = DtNodeFlags.DT_NODE_CLOSED;
-        stack.AddLast(startNode);
+        stack.Enqueue(startNode);
         
         float radiusSqr = RcMath.Sqr(radius);
 
@@ -3141,8 +3143,7 @@ public class DtNavMeshQuery
         while (0 < stack.Count)
         {
             // Pop front.
-            DtNode curNode = stack.First?.Value;
-            stack.RemoveFirst();
+            DtNode curNode = stack.Dequeue();
 
             // Get poly and tile.
             // The API input has been checked already, skip checking internal data.
@@ -3266,7 +3267,7 @@ public class DtNavMeshQuery
                     status |= DtStatus.DT_BUFFER_TOO_SMALL;
                 }
 			
-                stack.AddLast(neighbourNode);
+                stack.Enqueue(neighbourNode);
             }
         }
 
