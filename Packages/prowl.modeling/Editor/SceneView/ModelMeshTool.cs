@@ -198,7 +198,7 @@ public sealed class ModelMeshTool : SceneTool
     }
 
     /// <summary>Whether a transform or operator is part way through, the meshes showing its preview rather than a committed edit.</summary>
-    internal bool InProgress => _modal != null || _objectModal != null || _operator != null || _loopCut || _gizmoDragging;
+    internal bool InProgress => _modal != null || _objectModal != null || _operator != null || _loopCut || _gizmoDragging || _quadHeld != null;
 
     /// <summary>Leaves edit mode, putting back whatever was part way through.</summary>
     internal void Leave()
@@ -2618,6 +2618,11 @@ public sealed class ModelMeshTool : SceneTool
 
     private void EndQuads()
     {
+        if (_quadHeld is { } held && _quadHeldMoved)
+        {
+            held.Point = _quadHeldStart;
+            if (_quadModel.IsValid()) _quadModel!.RefreshPreview();
+        }
         _quadModel = null;
         _quadCorners.Clear();
         _quadHeld = null;
