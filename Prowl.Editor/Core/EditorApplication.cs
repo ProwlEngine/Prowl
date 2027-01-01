@@ -363,8 +363,7 @@ public partial class EditorApplication : Game
             if (Program.PlayMode) return;
             EditorSettings.Instance.WindowX = position.X;
             EditorSettings.Instance.WindowY = position.Y;
-
-            EditorSettings.Instance.Save();
+            SaveWindowPlacementSoon();
         };
 
         Window.Resize += (size) =>
@@ -372,15 +371,14 @@ public partial class EditorApplication : Game
             if (Program.PlayMode) return;
             EditorSettings.Instance.WindowWidth = size.X;
             EditorSettings.Instance.WindowHeight = size.Y;
-            EditorSettings.Instance.Save();
+            SaveWindowPlacementSoon();
         };
 
         Window.StateChanged += (state) =>
         {
             if (Program.PlayMode) return;
             EditorSettings.Instance.WindowMaximized = state == WindowState.Maximized;
-
-            EditorSettings.Instance.Save();
+            SaveWindowPlacementSoon();
         };
 
         Window.FileDrop += ExternalAssetDrop.Enqueue;
@@ -635,6 +633,11 @@ public partial class EditorApplication : Game
         {
             SaveManager.Update((float)Time.UnscaledDeltaTime);
             Preferences.ApplyFileChanges();
+            if (s_windowPlacementSaveAt is { } saveAt && Environment.TickCount64 >= saveAt)
+            {
+                s_windowPlacementSaveAt = null;
+                EditorSettings.Instance.Save();
+            }
         }
 
         // Detect project opened (launcher closed since last frame)
@@ -1749,6 +1752,11 @@ public partial class EditorApplication : Game
     // ================================================================
     //  Project Switching
     // ================================================================
+
+    private static long? s_windowPlacementSaveAt;
+
+    // Once the window has been still for a moment, as a drag reports every step.
+    private static void SaveWindowPlacementSoon() => s_windowPlacementSaveAt = Environment.TickCount64 + 500;
 
     /// <summary>
     /// Saves the editor window position, size and maximization state.
