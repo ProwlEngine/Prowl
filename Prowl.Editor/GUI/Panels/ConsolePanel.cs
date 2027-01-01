@@ -86,12 +86,15 @@ public partial class ConsolePanel : DockPanel
     private bool _lastCollapseState;
     private readonly List<int> _filteredIndices = [];
     private int _selectedFilteredIndex = -1;
+    private long _selectedId = -1;
     private TextLayout? _ellipsis;
 
     private static int s_messagesVersion; // Changes whenever s_messages does
+    private static long s_nextId;
 
     internal struct LogEntry
     {
+        public long Id;
         public string Message;
         public string FullMessage;
         public LogSeverity Severity;
@@ -265,6 +268,7 @@ public partial class ConsolePanel : DockPanel
 
         s_messages.Add(new LogEntry
         {
+            Id = s_nextId++,
             Message = firstLine,
             FullMessage = message,
             Severity = severity,
@@ -438,7 +442,9 @@ public partial class ConsolePanel : DockPanel
     {
         if (row < 0 || row >= _filteredIndices.Count) return false;
         _selectedFilteredIndex = row;
-        Selection.Select(new ConsoleLogSelection(s_messages[_filteredIndices[row]]));
+        LogEntry entry = s_messages[_filteredIndices[row]];
+        _selectedId = entry.Id;
+        Selection.Select(new ConsoleLogSelection(entry));
         return true;
     }
 
@@ -625,8 +631,10 @@ public partial class ConsolePanel : DockPanel
                 for (int t = 0; t < msg.Count; t++)
                     _filteredIndices.Add(i);
         }
-        if (_selectedFilteredIndex >= _filteredIndices.Count)
-            _selectedFilteredIndex = -1;
+
+        // The selection stays on its message as rows move
+        if (_selectedFilteredIndex >= 0)
+            _selectedFilteredIndex = _filteredIndices.FindIndex(i => s_messages[i].Id == _selectedId);
     }
 
     private bool ShouldShow(LogSeverity severity) => severity switch
