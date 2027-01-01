@@ -2221,7 +2221,7 @@ public static partial class PrefabUtility
         {
             // Same directory, so the move is a rename rather than a copy across volumes.
             File.WriteAllText(temporaryPath, contents);
-            File.Move(temporaryPath, absolutePath, overwrite: true);
+            Packages.PackageFiles.ReplaceFile(temporaryPath, absolutePath);
             return true;
         }
         catch (Exception ex)

@@ -1061,7 +1061,7 @@ public class EditorAssetBackend : AssetBackend
             // crash/power-loss mid-write can't leave a truncated cache file behind.
             string tempPath = cachePath + ".tmp";
             echo.WriteToBinary(new FileInfo(tempPath));
-            lock (_cacheFileLock) File.Move(tempPath, cachePath, overwrite: true);
+            lock (_cacheFileLock) Packages.PackageFiles.ReplaceFile(tempPath, cachePath);
             return true;
         }
         catch (Exception ex)
@@ -1803,7 +1803,7 @@ public class EditorAssetBackend : AssetBackend
         {
             write(temp);
             using (var stream = new FileStream(temp, FileMode.Open, FileAccess.Write)) stream.Flush(flushToDisk: true);
-            File.Move(temp, absolutePath, overwrite: true);
+            Packages.PackageFiles.ReplaceFile(temp, absolutePath);
         }
         catch
         {
