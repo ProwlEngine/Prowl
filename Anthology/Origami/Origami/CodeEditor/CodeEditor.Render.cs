@@ -52,6 +52,7 @@ public sealed partial class CodeEditor
     private readonly Dictionary<string, MinimapLine> _minimap = [with(ReferenceEqualityComparer.Instance)];
     private readonly List<CodeToken> _tokens = [];
     private readonly List<(int Start, int Length)> _matches = [];
+    private readonly HashSet<int> _caretLines = [];
     private CodeEditorColors? _themeColors;
     private OrigamiTheme? _themeColorsFor;
 
@@ -398,10 +399,10 @@ public sealed partial class CodeEditor
         ViewLayout v = _view;
         if (Options.HighlightCurrentLine && IsFocused)
         {
-            var seen = new HashSet<int>();
+            _caretLines.Clear();
             foreach (CodeSelection s in _selections)
             {
-                if (!s.IsEmpty || !seen.Add(s.Caret.Line) || IsLineHidden(s.Caret.Line)) continue;
+                if (!s.IsEmpty || !_caretLines.Add(s.Caret.Line) || IsLineHidden(s.Caret.Line)) continue;
                 int row = LineToDisplayRow(s.Caret.Line);
                 if (row < firstRow || row > lastRow) continue;
                 canvas.RectFilled(v.X, RowY(row), v.MinimapX - v.X, v.LineH, pal.CurrentLine);
@@ -962,8 +963,8 @@ public sealed partial class CodeEditor
         canvas.RectFilled(v.X, v.Y, v.GutterW, v.TextH, pal.GutterBackground);
 
         float numSize = FontSize;
-        var activeLines = new HashSet<int>();
-        foreach (CodeSelection s in _selections) activeLines.Add(s.Caret.Line);
+        _caretLines.Clear();
+        foreach (CodeSelection s in _selections) _caretLines.Add(s.Caret.Line);
 
         bool gutterHover = _pointerInGutter;
         for (int row = firstRow; row <= lastRow; row++)
@@ -975,7 +976,7 @@ public sealed partial class CodeEditor
 
             if (Options.ShowLineNumbers)
             {
-                FontColor color = ToFont(activeLines.Contains(line) ? pal.LineNumberActive : pal.LineNumber);
+                FontColor color = ToFont(_caretLines.Contains(line) ? pal.LineNumberActive : pal.LineNumber);
                 DrawNumber(canvas, font, line + 1, v.NumbersX + v.NumbersW - v.CharW * 0.25f, ty, color);
             }
 
