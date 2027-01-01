@@ -61,29 +61,24 @@ internal sealed class ColliderImportTab : ModelImportTab
                 + "which suits things that don't move. Skinned meshes and meshes with blend shapes get no colliders.");
         if (mode == ColliderGeneration.None) return;
 
-        PrefabAsset? asset = AssetDatabase.Get<PrefabAsset>(model.Entry.Guid);
-        Imported? imported = asset.IsValid() && asset.GameObjectData is { } data ? s_imported.GetValue(data, d => new Imported(asset, d)) : null;
-
+        float percent = Float(colliders, ColliderImportSettings.MaxErrorPercentKey, defaults.MaxErrorPercent);
         if (mode is ColliderGeneration.Primitives or ColliderGeneration.ConvexHulls)
         {
-            float percent = Float(colliders, ColliderImportSettings.MaxErrorPercentKey, defaults.MaxErrorPercent);
             EditorGUI.Row(paper, $"{id}_colError", "Max Error (% of size)", () =>
                 Origami.NumericField<float>(paper, $"{id}_colError_v", percent,
                     v => Set(ColliderImportSettings.MaxErrorPercentKey, new EchoObject(Math.Clamp(v, 0.1f, 100f)))).Min(0.1f).Max(100f).Show(),
                 tooltip: "How far a collider may reach past its mesh into open space, within fixed limits. Lower follows the mesh "
                     + "more closely with more colliders. Gaps up to about twice this wide can be filled in.");
-            if (imported != null && ErrorLimitNote(mode, percent, imported.MeshSizes) is { } limits) EditorGUI.Note(paper, $"{id}_colLimits", limits);
-
             EditorGUI.Row(paper, $"{id}_colMax", "Max Per Mesh", () =>
                 Origami.NumericField<int>(paper, $"{id}_colMax_v", Int(colliders, ColliderImportSettings.MaxCollidersKey, defaults.MaxColliders),
                     v => Set(ColliderImportSettings.MaxCollidersKey, new EchoObject(Math.Clamp(v, 1, 1024)))).Min(1).Max(1024).Show(),
                 tooltip: "A mesh that needs more colliders than this gets a mesh collider of its exact triangles, and a warning in the console.");
         }
 
-        if (imported == null) return;
-        int count = imported.Colliders;
-        EditorGUI.Note(paper, $"{id}_colNote", $"The last import made {count} {(count == 1 ? "collider" : "colliders")}. "
-            + "Importing again after a change can replace them, along with any overrides on them.");
+        PrefabAsset? asset = AssetDatabase.Get<PrefabAsset>(model.Entry.Guid);
+        if (asset.IsNotValid() || asset.GameObjectData is not { } data) return;
+        Imported imported = s_imported.GetValue(data, d => new Imported(asset, d));
+        EditorGUI.Note(paper, $"{id}_colNote", ImportNote(mode, percent, imported.Colliders, imported.MeshSizes));
     }
 
     private static List<Double3[]> SizesIn(PrefabAsset asset)
@@ -100,8 +95,15 @@ internal sealed class ColliderImportTab : ModelImportTab
         }
     }
 
-    /// <summary>Says how many meshes use a fixed limit instead of the percentage, or null when none do.</summary>
-    internal static string? ErrorLimitNote(ColliderGeneration mode, float percent, List<Double3[]> meshSizes)
+    /// <summary>Says what the last import made, and how many of its meshes are too large or small for the percentage.</summary>
+    internal static string ImportNote(ColliderGeneration mode, float percent, int colliders, List<Double3[]> meshSizes)
+    {
+        string limits = mode is ColliderGeneration.Primitives or ColliderGeneration.ConvexHulls ? ErrorLimits(mode, percent, meshSizes) : "";
+        return $"The last import made {colliders} {(colliders == 1 ? "collider" : "colliders")}. {limits}"
+            + "Importing again can replace the colliders, along with any overrides on them.";
+    }
+
+    private static string ErrorLimits(ColliderGeneration mode, float percent, List<Double3[]> meshSizes)
     {
         int Count(ErrorLimit limit) => meshSizes.Count(sizes => Array.Exists(sizes, size =>
         {
@@ -110,15 +112,20 @@ internal sealed class ColliderImportTab : ModelImportTab
             ColliderModelImport.ErrorFor(mode, percent, size, out ErrorLimit used);
             return used == limit;
         }));
-        static string Meshes(int count) => count == 1 ? "1 mesh" : $"{count} meshes";
+        static string Are(int count) => count == 1 ? "1 is" : $"{count} are";
 
-        int atMax = Count(ErrorLimit.Maximum), atMin = Count(ErrorLimit.Minimum);
-        if (atMax == 0 && atMin == 0) return null;
-        string max = string.Create(CultureInfo.InvariantCulture, $"{Meshes(atMax)} will use the {ColliderModelImport.MaxError}m fixed maximum error");
+        int tooLarge = Count(ErrorLimit.Maximum), tooSmall = Count(ErrorLimit.Minimum);
+        if (tooLarge == 0 && tooSmall == 0) return "";
+
+        string max = string.Create(CultureInfo.InvariantCulture, $"the {ColliderModelImport.MaxError}m maximum");
+        // The minimum for hulls is higher for long meshes
         string min = mode == ColliderGeneration.ConvexHulls
-            ? string.Create(CultureInfo.InvariantCulture, $"{Meshes(atMin)} will use the fixed minimum error, which is {ColliderModelImport.MinError}m or {ColliderModelImport.MinHullError * 100}% of the longest side if that's larger")
-            : string.Create(CultureInfo.InvariantCulture, $"{Meshes(atMin)} will use the {ColliderModelImport.MinError}m fixed minimum error");
-        return $"Based on the last import, {(atMin == 0 ? max : atMax == 0 ? min : $"{max} and {min}")}.";
+            ? string.Create(CultureInfo.InvariantCulture, $"the minimum of {ColliderModelImport.MinError}m or more")
+            : string.Create(CultureInfo.InvariantCulture, $"the {ColliderModelImport.MinError}m minimum");
+        string what = tooSmall == 0 ? $"{Are(tooLarge)} too large for the max error above and will use {max} instead"
+            : tooLarge == 0 ? $"{Are(tooSmall)} too small for the max error above and will use {min} instead"
+            : $"{Are(tooLarge)} too large for the max error above and will use {max}, and {Are(tooSmall)} too small and will use {min}";
+        return $"Based on the sizes of its meshes, {what}. ";
     }
 
     /// <summary>Counts the colliders on a serialized object and everything under it.</summary>

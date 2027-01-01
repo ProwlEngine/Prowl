@@ -84,19 +84,22 @@ public class ModelColliderImportTests : EditorTestHarness
     }
 
     [Fact]
-    public void ErrorLimitNote_CountsTheMeshesAtEachLimit()
+    public void ImportNote_CountsTheMeshesAtEachLimit()
     {
         // Diagonals of 17.3, 1.73 and 0.17 metres, and the first is also drawn at another size
         List<Double3[]> sizes = [[new Double3(10, 10, 10), new Double3(1, 1, 1)], [new Double3(1, 1, 1)], [new Double3(0.1, 0.1, 0.1)]];
-        string? Note(float percent, ColliderGeneration mode = ColliderGeneration.Primitives) => ColliderImportTab.ErrorLimitNote(mode, percent, sizes);
+        void AssertNote(string limits, float percent, ColliderGeneration mode = ColliderGeneration.Primitives) => Assert.Equal(
+            $"The last import made 5 colliders. {limits}Importing again can replace the colliders, along with any overrides on them.",
+            ColliderImportTab.ImportNote(mode, percent, 5, sizes));
 
-        Assert.Equal("Based on the last import, 1 mesh will use the 0.25m fixed maximum error and 1 mesh will use the 0.01m fixed minimum error.", Note(3));
-        Assert.Equal("Based on the last import, 2 meshes will use the 0.25m fixed maximum error.", Note(20));
-        Assert.Equal("Based on the last import, 3 meshes will use the 0.01m fixed minimum error.", Note(0.05f));
-        Assert.Contains("1 mesh will use the fixed minimum error, which is 0.01m or 0.625% of the longest side if that's larger", Note(3, ColliderGeneration.ConvexHulls));
+        AssertNote("Based on the sizes of its meshes, 1 is too large for the max error above and will use the 0.25m maximum, and 1 is too small and will use the 0.01m minimum. ", 3);
+        AssertNote("Based on the sizes of its meshes, 2 are too large for the max error above and will use the 0.25m maximum instead. ", 20);
+        AssertNote("Based on the sizes of its meshes, 3 are too small for the max error above and will use the 0.01m minimum instead. ", 0.05f);
+        AssertNote("Based on the sizes of its meshes, 3 are too small for the max error above and will use the minimum of 0.01m or more instead. ", 0.05f, ColliderGeneration.ConvexHulls);
+        AssertNote("", 3, ColliderGeneration.Mesh);
         sizes.RemoveAt(0);
         sizes.RemoveAt(1);
-        Assert.Null(Note(3));
+        AssertNote("", 3);
     }
 
     [Fact]
@@ -215,7 +218,7 @@ public class ModelColliderImportTests : EditorTestHarness
                 settings[ColliderModelImport.SettingsKey]![ColliderImportSettings.MaxErrorPercentKey] = new EchoObject(20f);
                 Frame();
                 bool isNoted = Enumerable.Range(0, paper.ElementCount).Any(i => new ElementHandle(paper, i).Data.Paragraph is string text
-                    && text.StartsWith("Based on the last import, 1 mesh will use the 0.25m fixed maximum", StringComparison.Ordinal));
+                    && text.Contains("1 is too large for the max error above and will use the 0.25m maximum", StringComparison.Ordinal));
                 Assert.Equal(mode != ColliderGeneration.Mesh, isNoted);
                 return;
             }
