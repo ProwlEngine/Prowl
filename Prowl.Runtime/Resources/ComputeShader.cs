@@ -185,6 +185,7 @@ public sealed partial class ComputeShader : Asset
     /// <summary>Binds a buffer to the storage block of that name for one kernel.</summary>
     public void SetBuffer(int kernel, string name, ComputeBuffer buffer)
     {
+        ObjectDisposedException.ThrowIf(buffer.IsDisposed, buffer);
         Kernel(kernel);
         _kernelBuffers[kernel][name] = buffer;
         if (buffer.Buffer != null) _kernelProperties[kernel].SetBuffer(name, buffer.Buffer);
@@ -207,6 +208,7 @@ public sealed partial class ComputeShader : Asset
     /// <summary>Runs <paramref name="kernel"/> with its group counts read from <paramref name="arguments"/> at an offset.</summary>
     public void DispatchIndirect(int kernel, ComputeBuffer arguments, uint argumentsOffset = 0)
     {
+        ObjectDisposedException.ThrowIf(arguments.IsDisposed, arguments);
         if (arguments.Buffer is not { } buffer) return;
         Run(kernel, cmd => cmd.DispatchIndirect(buffer, argumentsOffset));
     }
@@ -214,6 +216,8 @@ public sealed partial class ComputeShader : Asset
     private void Run(int kernel, Action<CommandBuffer> dispatch)
     {
         ComputeProgram? program = ProgramFor(kernel);
+        foreach (ComputeBuffer buffer in _kernelBuffers[kernel].Values)
+            ObjectDisposedException.ThrowIf(buffer.IsDisposed, buffer);
         if (program == null || Graphics.Device == null) return;
 
         PropertySet properties = _kernelProperties[kernel];
