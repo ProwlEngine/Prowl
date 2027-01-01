@@ -25,5 +25,8 @@ internal static class SceneBakerHelpers
         rotation = Quaternion.FromMatrix(new Float3x3(r0, r1, r2));
     }
 
+    /// <summary>Transforms a direction, ignoring the matrix's translation.</summary>
+    public static Float3 TransformVector(Float4x4 m, Float3 v) => m.C0.XYZ * v.X + m.C1.XYZ * v.Y + m.C2.XYZ * v.Z;
+
     private static Float3 Divide(Float3 v, float s) => s == 0f ? Float3.Zero : new Float3(v.X / s, v.Y / s, v.Z / s);
 }

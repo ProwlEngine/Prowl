@@ -653,10 +653,10 @@ public class SpriteEditorWindow : DockPanel
                     Float4 b = s.Border;
                     switch (_borderSide)
                     {
-                        case 0: b.X = Math.Clamp(content.X - dr.X, 0, dr.Z - b.Z); break;
-                        case 1: b.Z = Math.Clamp(dr.X + dr.Z - content.X, 0, dr.Z - b.X); break;
-                        case 2: b.Y = Math.Clamp(content.Y - dr.Y, 0, dr.W - b.W); break;
-                        default: b.W = Math.Clamp(dr.Y + dr.W - content.Y, 0, dr.W - b.Y); break;
+                        case 0: b.X = Math.Clamp(content.X - dr.X, 0, MathF.Max(0, dr.Z - b.Z)); break;
+                        case 1: b.Z = Math.Clamp(dr.X + dr.Z - content.X, 0, MathF.Max(0, dr.Z - b.X)); break;
+                        case 2: b.Y = Math.Clamp(content.Y - dr.Y, 0, MathF.Max(0, dr.W - b.W)); break;
+                        default: b.W = Math.Clamp(dr.Y + dr.W - content.Y, 0, MathF.Max(0, dr.W - b.Y)); break;
                     }
                     s.Border = b;
                     _dragChanged = true;

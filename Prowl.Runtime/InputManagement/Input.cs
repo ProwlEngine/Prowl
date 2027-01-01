@@ -692,8 +692,10 @@ public static class Input
         if (s_handlers.Count == 0)
             return;
 
-        foreach (InputActionMap map in s_actionMaps)
+        // Indexed, since a callback can register or unregister maps.
+        for (int i = 0; i < s_actionMaps.Count; i++)
         {
+            InputActionMap map = s_actionMaps[i];
             if (map.Enabled)
                 map.UpdateActions(Current, s_currentTime);
         }

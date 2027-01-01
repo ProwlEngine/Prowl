@@ -406,11 +406,12 @@ public partial class Paper
             // flip to the other side of it horizontally (this prevents submenus from overlapping with the parent menu
             // item) and line up with its bottom or top edge vertically. If neither side has enough room, go below or
             // above the area instead.
+            float maxX = Math.Max(0, screenWidth - rect.Width), maxY = Math.Max(0, screenHeight - rect.Height);
             float clampedX = data.X;
             if (data.X > screenWidth - rect.Width)
-                clampedX = Math.Clamp((data._clampToScreenAvoidanceArea != default ? data._clampToScreenAvoidanceArea.Min.X : data.X) - rect.Width, 0, screenWidth - rect.Width);
+                clampedX = Math.Clamp((data._clampToScreenAvoidanceArea != default ? data._clampToScreenAvoidanceArea.Min.X : data.X) - rect.Width, 0, maxX);
             else if (data.X < 0)
-                clampedX = Math.Clamp(data._clampToScreenAvoidanceArea != default ? data._clampToScreenAvoidanceArea.Max.X : data.X, 0, screenWidth - rect.Width);
+                clampedX = Math.Clamp(data._clampToScreenAvoidanceArea != default ? data._clampToScreenAvoidanceArea.Max.X : data.X, 0, maxX);
             float clampedY = data.Y;
             // The half pixel allows for rounding when the element sits right beside the area.
             bool overlapsArea = clampedX != data.X
@@ -421,12 +422,12 @@ public partial class Paper
                 clampedY = data._clampToScreenAvoidanceArea.Max.Y;
                 if (clampedY > screenHeight - rect.Height)
                     clampedY = data._clampToScreenAvoidanceArea.Min.Y - rect.Height;
-                clampedY = Math.Clamp(clampedY, 0, screenHeight - rect.Height);
+                clampedY = Math.Clamp(clampedY, 0, maxY);
             }
             else if (data.Y > screenHeight - rect.Height)
-                clampedY = Math.Clamp((data._clampToScreenAvoidanceArea != default ? data._clampToScreenAvoidanceArea.Max.Y : data.Y) - rect.Height, 0, screenHeight - rect.Height);
+                clampedY = Math.Clamp((data._clampToScreenAvoidanceArea != default ? data._clampToScreenAvoidanceArea.Max.Y : data.Y) - rect.Height, 0, maxY);
             else if (data.Y < 0)
-                clampedY = Math.Clamp(data._clampToScreenAvoidanceArea != default ? data._clampToScreenAvoidanceArea.Min.Y : data.Y, 0, screenHeight - rect.Height);
+                clampedY = Math.Clamp(data._clampToScreenAvoidanceArea != default ? data._clampToScreenAvoidanceArea.Min.Y : data.Y, 0, maxY);
             data.RelativeX += clampedX - data.X;
             data.RelativeY += clampedY - data.Y;
             data.X = clampedX;

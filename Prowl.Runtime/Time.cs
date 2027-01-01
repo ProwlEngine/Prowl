@@ -89,6 +89,7 @@ public sealed class SceneClock
     internal void Advance(float unscaledDelta)
     {
         float scale = EffectiveTimeScale;
+        if (!float.IsFinite(scale)) scale = 0f;
         DeltaTime = unscaledDelta * scale;
         TimeSinceStartup += DeltaTime;
         SmoothDeltaTime = Time.SmoothUnscaledDeltaTime * scale;

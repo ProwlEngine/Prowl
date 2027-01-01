@@ -31,7 +31,8 @@ public enum TransitionEase { Linear, EaseIn, EaseOut, EaseInOut, SineInOut, Cubi
 public enum ScrollMode { None, Vertical, Horizontal, Both }
 public enum AppearAnimation { None, Fade, SlideUp, SlideDown, SlideLeft, SlideRight, Pop }
 public enum IdleAnimation { None, Pulse, Spin, Bob, Sway, Blink }
-public enum InteractionTrigger { Click, PointerEnter, PointerLeave }
+/// <summary>What starts an interaction. Text change is typing in a text input, not text set from code, and submit is Enter in a single line one.</summary>
+public enum InteractionTrigger { Click, PointerEnter, PointerLeave, Focus, Unfocus, TextChange, Submit }
 public enum InteractionAction { NavigateTo, Back, Toggle, Show, Hide, SetVariable, ToggleVariable, StepVariable, SetFromPointer, Event }
 public enum VarType { Bool, Number, Text }
 public enum BindMode { Value, Toggle, Equals, Range }

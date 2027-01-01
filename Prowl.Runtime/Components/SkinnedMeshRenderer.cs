@@ -66,7 +66,7 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IRenderSync, IR
     [System.NonSerialized] private bool _resolved;
 
     // Skinning is only recomputed when the skeleton actually moves. The dirty check is the sum of every
-    // bone's Transform.Version plus the renderer's ancestors: versions are monotonic, so an unchanged sum
+    // bone's and bone ancestor's Transform.Version plus the renderer's ancestors and the mesh's version: versions are monotonic, so an unchanged sum
     // means a static pose and the whole skin loop is skipped.
     [System.NonSerialized] private ulong _lastSkeletonVersion = ulong.MaxValue;
     [System.NonSerialized] private RenderableHandle _bonesHandle;
@@ -215,6 +215,7 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IRenderSync, IR
     {
         if (_resolved) return;
         _resolved = true;
+        _lastSkeletonVersion = ulong.MaxValue;
 
         Transform? searchRoot = FindSearchRoot();
         if (searchRoot == null) return;
@@ -276,6 +277,17 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IRenderSync, IR
         _cachedBounds = anyBone ? Padded(mesh, new AABB(new Float3(minX, minY, minZ), new Float3(maxX, maxY, maxZ))) : mesh.Bounds;
     }
 
+    // The memo of the last recompute holds every bone and all of their ancestors
+    private ulong SkeletonVersion(Mesh mesh)
+    {
+        ulong version = mesh.Version;
+        for (Transform? t = Transform; t != null; t = t.Parent)
+            version += t.Version;
+        foreach (Transform t in _worldMemo.Keys)
+            version += t.Version;
+        return version;
+    }
+
     private static AABB Padded(Mesh mesh, AABB bounds)
     {
         float padding = MathF.Max(MathF.Max(mesh.Bounds.Size.X, mesh.Bounds.Size.Y), mesh.Bounds.Size.Z) * 0.5f;
@@ -325,17 +337,11 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IRenderSync, IR
                 _lastSkeletonVersion = ulong.MaxValue;
             }
 
-            ulong version = 0;
-            for (Transform? t = Transform; t != null; t = t.Parent)
-                version += t.Version;
-            for (int i = 0; i < _bones.Length; i++)
-                if (_bones[i] != null) version += _bones[i]!.Version;
-
-            if (version != _lastSkeletonVersion || _skinnedMesh != mesh)
+            if (SkeletonVersion(mesh) != _lastSkeletonVersion || _skinnedMesh != mesh)
             {
-                _lastSkeletonVersion = version;
                 _skinnedMesh = mesh;
                 RecomputeSkinning(mesh);
+                _lastSkeletonVersion = SkeletonVersion(mesh);
                 posed = true;
             }
         }

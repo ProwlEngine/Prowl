@@ -159,12 +159,26 @@ public static partial class Loc
         }
     }
 
+    // Loads every locale in use again, and keeps the old translations when a provider fails.
     private static void ReloadInternal()
     {
+        KeyValuePair<string, Dictionary<string, string>>[] previous = [.. s_cache];
         s_cache.Clear();
-        LoadLocale(s_currentLocale);
-        if (s_currentLocale != s_fallbackLocale)
+
+        try
+        {
+            LoadLocale(s_currentLocale);
             LoadLocale(s_fallbackLocale);
+            foreach ((string locale, _) in previous)
+                LoadLocale(locale);
+        }
+        catch
+        {
+            s_cache.Clear();
+            foreach ((string locale, Dictionary<string, string> translations) in previous)
+                s_cache[locale] = translations;
+            throw;
+        }
     }
 
     /// <summary>

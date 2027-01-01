@@ -503,7 +503,7 @@ public sealed class Kcp
         foreach (Segment seg in _snd_buf)
         {
             // if (Utils.TimeDiff(una, seg.sn) > 0)
-            if (seg._sn < una)
+            if (Utils.TimeDiff(seg._sn, una) < 0)
             {
                 // can't remove while iterating. remember how many to remove
                 // and do it after the loop.
@@ -526,13 +526,13 @@ public sealed class Kcp
         // if !(snd_una <= sn && sn < snd_nxt) return;
 
         // if (Utils.TimeDiff(sn, snd_una) < 0)
-        if (sn < _snd_una)
+        if (Utils.TimeDiff(sn, _snd_una) < 0)
         {
             return;
         }
 
         // if (Utils.TimeDiff(sn, snd_nxt) >= 0)
-        if (sn >= _snd_nxt)
+        if (Utils.TimeDiff(sn, _snd_nxt) >= 0)
         {
             return;
         }
@@ -540,7 +540,7 @@ public sealed class Kcp
         foreach (Segment seg in _snd_buf)
         {
             // if (Utils.TimeDiff(sn, seg.sn) < 0)
-            if (sn < seg._sn)
+            if (Utils.TimeDiff(sn, seg._sn) < 0)
             {
                 break;
             }

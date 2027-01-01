@@ -363,8 +363,7 @@ public partial class EditorApplication : Game
             if (Program.PlayMode) return;
             EditorSettings.Instance.WindowX = position.X;
             EditorSettings.Instance.WindowY = position.Y;
-
-            EditorSettings.Instance.Save();
+            SaveWindowPlacementSoon();
         };
 
         Window.Resize += (size) =>
@@ -372,15 +371,14 @@ public partial class EditorApplication : Game
             if (Program.PlayMode) return;
             EditorSettings.Instance.WindowWidth = size.X;
             EditorSettings.Instance.WindowHeight = size.Y;
-            EditorSettings.Instance.Save();
+            SaveWindowPlacementSoon();
         };
 
         Window.StateChanged += (state) =>
         {
             if (Program.PlayMode) return;
             EditorSettings.Instance.WindowMaximized = state == WindowState.Maximized;
-
-            EditorSettings.Instance.Save();
+            SaveWindowPlacementSoon();
         };
 
         Window.FileDrop += ExternalAssetDrop.Enqueue;
@@ -635,6 +633,11 @@ public partial class EditorApplication : Game
         {
             SaveManager.Update((float)Time.UnscaledDeltaTime);
             Preferences.ApplyFileChanges();
+            if (s_windowPlacementSaveAt is { } saveAt && Environment.TickCount64 >= saveAt)
+            {
+                s_windowPlacementSaveAt = null;
+                EditorSettings.Instance.Save();
+            }
         }
 
         // Detect project opened (launcher closed since last frame)
@@ -886,6 +889,17 @@ public partial class EditorApplication : Game
         }
     }
 
+    private static readonly string s_versionText = VersionText();
+
+    private static string VersionText()
+    {
+        string version = Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.0.1";
+        int plus = version.IndexOf('+');
+        return $"v{(plus >= 0 ? version[..plus] : version)}";
+    }
+
     /// <summary>Right-side status cluster: FPS, editor version and project name as themed chips,
     /// then a ghost cog that opens Project Settings.</summary>
     private void DrawHeaderStatus(Paper paper, float w, float band, Prowl.Scribe.FontFile font)
@@ -900,12 +914,6 @@ public partial class EditorApplication : Game
         string msText = $"{s_dispMs:F1}ms";
         System.Drawing.Color dotColor = fps >= 50 ? EditorTheme.Green400 : (fps >= 25 ? EditorTheme.Amber400 : EditorTheme.Red400);
 
-        string version = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.0.1";
-        int plus = version.IndexOf('+');
-        if (plus >= 0) version = version[..plus];
-        string versionText = $"v{version}";
         string projectText = Project.Current?.Name ?? Loc.Get("editor.no_project");
 
         // Cluster pinned to the right edge and vertically centered by margins; every child auto-sizes to
@@ -934,7 +942,7 @@ public partial class EditorApplication : Game
                     .Alignment(TextAlignment.MiddleRight);
             }
 
-            StatusChip(paper, "hs_ver", clH, versionText, font);
+            StatusChip(paper, "hs_ver", clH, s_versionText, font);
             StatusChip(paper, "hs_proj", clH, projectText, font);
 
             Origami.IconButton(paper, "hs_cog", EditorIcons.Gear_I, () => OpenPanel<ProjectSettingsPanel>())
@@ -1749,6 +1757,11 @@ public partial class EditorApplication : Game
     // ================================================================
     //  Project Switching
     // ================================================================
+
+    private static long? s_windowPlacementSaveAt;
+
+    // Once the window has been still for a moment, as a drag reports every step.
+    private static void SaveWindowPlacementSoon() => s_windowPlacementSaveAt = Environment.TickCount64 + 500;
 
     /// <summary>
     /// Saves the editor window position, size and maximization state.

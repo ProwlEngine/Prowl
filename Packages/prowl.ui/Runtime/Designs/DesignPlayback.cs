@@ -92,17 +92,38 @@ public sealed class UiRuntime
         ScreenShownAt = float.NaN;
         ShownAt.Clear();
         HiddenAt.Clear();
+        _focused.Clear();
+        _focusing.Clear();
+    }
+
+    private List<string> _focused = new(), _focusing = new();
+
+    /// <summary>Notes that a layer with focus interactions holds focus, itself or in a layer inside it, in the frame being built.</summary>
+    internal void NoteFocus(DesignNode node) => _focusing.Add(node.Id);
+
+    /// <summary>Runs the Focus and Unfocus interactions of layers that gained or lost focus since the last frame.</summary>
+    internal void RaiseFocusChanges(DesignDocument doc)
+    {
+        var (before, now) = (_focused, _focusing);
+        (_focused, _focusing) = (now, before);
+        foreach (string id in before)
+            if (!now.Contains(id)) Raise(doc, doc.FindNode(id), InteractionTrigger.Unfocus);
+        foreach (string id in now)
+            if (!before.Contains(id)) Raise(doc, doc.FindNode(id), InteractionTrigger.Focus);
+        before.Clear();
+    }
+
+    /// <summary>Runs every interaction a layer has for a trigger.</summary>
+    internal void Raise(DesignDocument doc, DesignNode node, InteractionTrigger trigger)
+    {
+        if (node == null) return;
+        foreach (var interaction in node.Interactions)
+            if (interaction.Action != InteractionAction.SetFromPointer && interaction.Trigger == trigger)
+                Run(doc, ComponentSync.Localize(interaction, node, doc), node);
     }
 
     /// <summary>Activates the focused layer the way a click would: confirm on a gamepad, Enter or Space on a keyboard.</summary>
-    public void Submit(DesignDocument doc)
-    {
-        var node = doc.FindNode(FocusedNode);
-        if (node == null) return;
-        foreach (var i in node.Interactions)
-            if (i.Trigger == InteractionTrigger.Click && i.Action != InteractionAction.SetFromPointer)
-                Run(doc, ComponentSync.Localize(i, node, doc), node);
-    }
+    public void Submit(DesignDocument doc) => Raise(doc, doc.FindNode(FocusedNode), InteractionTrigger.Click);
 
     /// <summary>Runs an interaction for <paramref name="node"/>. <paramref name="pointer"/> is where it was pressed, 0 to 1 across the node, for SetFromPointer.</summary>
     public void Run(DesignDocument doc, Interaction interaction, DesignNode node, Float2 pointer = default)
@@ -291,6 +312,7 @@ public sealed class DesignRenderer
         public readonly Action<ScrollEvent> Scroll;
         public readonly Action<ScrollIntoViewEvent> Reveal;
         public readonly Action<string> Typed;
+        public readonly Action<KeyEvent> FieldKey;
 
         public Hooks(DesignNode node, RenderPass pass, DesignDocument doc)
         {
@@ -303,7 +325,15 @@ public sealed class DesignRenderer
             Press = e => FromPointer(e);
             Drag = e => FromPointer(e);
             FieldPress = _ => Paper.SetFocus(Field);
-            Typed = v => Pass.Runtime.Inputs[Node.Id] = v;
+            Typed = v =>
+            {
+                Pass.Runtime.Inputs[Node.Id] = v;
+                Run(InteractionTrigger.TextChange);
+            };
+            FieldKey = e =>
+            {
+                if (!e.IsRepeat && e.Key is (PaperKey.Enter or PaperKey.KeypadEnter)) Run(InteractionTrigger.Submit);
+            };
             Scroll = e =>
             {
                 // A tilting wheel or trackpad scrolls sideways directly. Shift+wheel, or the wheel on a
@@ -339,12 +369,7 @@ public sealed class DesignRenderer
             if (snap) Pass.ScrollOffsets[Node.Id] = at;
         }
 
-        private void Run(InteractionTrigger trigger)
-        {
-            foreach (var interaction in Node.Interactions)
-                if (interaction.Action != InteractionAction.SetFromPointer && interaction.Trigger == trigger)
-                    Pass.Runtime.Run(Doc, ComponentSync.Localize(interaction, Node, Doc), Node);
-        }
+        private void Run(InteractionTrigger trigger) => Pass.Runtime.Raise(Doc, Node, trigger);
 
         private void FromPointer(ElementEvent e)
         {
@@ -425,6 +450,7 @@ public sealed class DesignRenderer
             root.Scale(pass.UiScale).TransformOrigin(0, 0);
 
         EmitNode(root, screen.Root, pass, true, false);
+        if (pass.Runtime != null && !pass.Design) pass.Runtime.RaiseFocusChanges(doc);
     }
 
     private void Emit(DesignNode node, RenderPass pass, bool parentAuto)
@@ -1035,6 +1061,7 @@ public sealed class DesignRenderer
                     {
                         inputHooks.Field = field.Handle;
                         b.OnPress(inputHooks.FieldPress);
+                        if (!multiline) field.OnKeyPressed(inputHooks.FieldKey);
                         if (pass.PaperNavigation)
                         {
                             field.Navigable();
@@ -1092,13 +1119,14 @@ public sealed class DesignRenderer
 
     private void WireInteractions(ElementBuilder b, DesignNode node, RenderPass pass)
     {
-        bool click = false, enter = false, leave = false, pointer = false;
+        bool click = false, enter = false, leave = false, pointer = false, focus = false;
         foreach (var interaction in node.Interactions)
         {
             if (interaction.Action == InteractionAction.SetFromPointer) pointer = true;
             else if (interaction.Trigger == InteractionTrigger.Click) click = true;
             else if (interaction.Trigger == InteractionTrigger.PointerEnter) enter = true;
             else if (interaction.Trigger == InteractionTrigger.PointerLeave) leave = true;
+            else if (interaction.Trigger is InteractionTrigger.Focus or InteractionTrigger.Unfocus) focus = true;
         }
         var hooks = HooksFor(node, pass);
         if (click) b.OnClick(hooks.Click);
@@ -1109,6 +1137,7 @@ public sealed class DesignRenderer
             b.OnPress(hooks.Press);
             b.OnDragging(hooks.Drag);
         }
+        if (focus && _paper.IsElementFocusWithin(b.Handle.Data.ID)) pass.Runtime.NoteFocus(node);
     }
 }
 

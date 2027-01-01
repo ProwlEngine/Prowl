@@ -66,13 +66,8 @@ internal static class SliderInternal
     public static T MultiplyByDouble<T>(T value, double factor) where T : struct, INumber<T>
         => FromDouble<T>(ToDouble(value) * factor);
 
-    /// <summary>Converts any INumber to double for math. Handles decimal explicitly to dodge a runtime check.</summary>
-    public static double ToDouble<T>(T value) where T : struct, INumber<T>
-    {
-        if (typeof(T) == typeof(decimal))
-            return (double)(decimal)(object)value;
-        return Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
-    }
+    /// <summary>Converts any INumber to double for math.</summary>
+    public static double ToDouble<T>(T value) where T : struct, INumber<T> => double.CreateChecked(value);
 
     /// <summary>Converts a double back into <typeparamref name="T"/>. Integer types round; others use CreateChecked directly.</summary>
     public static T FromDouble<T>(double value) where T : struct, INumber<T>

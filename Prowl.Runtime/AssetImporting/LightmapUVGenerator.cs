@@ -102,6 +102,7 @@ public static class LightmapUVGenerator
         Color32[]? colors32 = mesh.HasColors32 ? Remap(mesh.Colors32, sources) : null;
         Float4[]? boneIdx = mesh.HasBoneIndices ? Remap(mesh.BoneIndices, sources) : null;
         Float4[]? boneW = mesh.HasBoneWeights ? Remap(mesh.BoneWeights, sources) : null;
+        BlendShape[] shapes = Array.ConvertAll(mesh.BlendShapes, s => Remap(s, sources));
 
         // Vertices first: when the count changes the setter resets the dependent channels, so the
         // assignments below must follow. Index/topology length is unchanged so submeshes stay valid.
@@ -114,11 +115,28 @@ public static class LightmapUVGenerator
         else if (colors32 != null) mesh.Colors32 = colors32;
         if (boneIdx != null) mesh.BoneIndices = boneIdx;
         if (boneW != null) mesh.BoneWeights = boneW;
+        if (shapes.Length > 0) mesh.BlendShapes = shapes;
 
         if (sources.Count > ushort.MaxValue)
             mesh.IndexFormat = IndexFormat.UInt32;
         mesh.Indices = newIndices;
     }
+
+    private static BlendShape Remap(BlendShape shape, List<int> sources) => new()
+    {
+        Name = shape.Name,
+        Frames = Array.ConvertAll(shape.Frames, f => new BlendShapeFrame
+        {
+            Weight = f.Weight,
+            DeltaVertices = RemapDeltas(f.DeltaVertices, sources) ?? [],
+            DeltaNormals = RemapDeltas(f.DeltaNormals, sources),
+            DeltaTangents = RemapDeltas(f.DeltaTangents, sources),
+        }),
+    };
+
+    // Vertices past the end of the deltas do not move
+    private static Float3[]? RemapDeltas(Float3[]? deltas, List<int> sources)
+        => deltas is { Length: > 0 } ? [.. sources.ConvertAll(i => i < deltas.Length ? deltas[i] : Float3.Zero)] : null;
 
     // The source attribute of every new vertex, in new vertex order.
     private static T[] Remap<T>(T[] source, List<int> sources)

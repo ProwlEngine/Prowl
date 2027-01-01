@@ -440,12 +440,11 @@ public sealed class Preprocessor
             throw new GlslParseException($"version not supported: {v}", _directiveLine);
         _version = v;
         _sawVersion = true;
-        // GLSL 100 only exists as ES (desktop GLSL never had a version 100); glslang classifies it as
-        // ES even without the profile keyword.
-        if (v == 100) _isEs = true;
         if (dir.Count > 2 && dir[2].Text is not ("core" or "compatibility" or "es"))
             throw new GlslParseException($"invalid profile '{dir[2].Text}' in #version directive", _directiveLine);
-        _isEs = dir.Count > 2 && dir[2].Text == "es";
+        // GLSL 100 only exists as ES (desktop GLSL never had a version 100); glslang classifies it as
+        // ES even without the profile keyword.
+        _isEs = v == 100 || (dir.Count > 2 && dir[2].Text == "es");
         // glslang's DeduceVersionProfile: the ES-only versions need the profile spelled out.
         if (v is 300 or 310 or 320 && dir.Count <= 2)
             throw new GlslParseException("#version: versions 300, 310, and 320 require specifying the 'es' profile");

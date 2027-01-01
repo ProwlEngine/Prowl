@@ -104,6 +104,9 @@ namespace Prowl.Networking
 
                 if (isSpawned)
                 {
+                    if (_isDirty)
+                        FlushPendingChanges();
+
                     if (isServer)
                         SendResizeToAll(value);
                     else
@@ -178,6 +181,9 @@ namespace Prowl.Networking
 
                 if (isSpawned)
                 {
+                    if (_isDirty)
+                        FlushPendingChanges();
+
                     if (isServer)
                         SendSetToAll(index, value);
                     else
@@ -556,6 +562,7 @@ namespace Prowl.Networking
         private void SendResizeToServer(int newLength)
         {
             if (!_ownerAuth) return;
+            DeserializationLimits.ValidateCollectionLength<T>(newLength);
             SendResizeToOthers(newLength);
         }
 

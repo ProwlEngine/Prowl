@@ -252,6 +252,24 @@ public class ProwlPackageDefaultsTests : EditorTestHarness, IClassFixture<ProwlP
         Assert.Contains("prowl.ocean", ProjectManifest.Load(manifestPath).RemovedDefaults);
     }
 
+    [Fact]
+    public async Task Catalog_ListsInstalledAndAvailableDefaults_Offline()
+    {
+        var offline = HttpStub.ByUrl(_ => null);
+        (Project project, PackageManager manager) = NewProject(offline, only: "prowl.ocean");
+        PackageTestBed.Run(manager.RestoreMissing());
+
+        IReadOnlyList<CatalogEntry> all = await manager.SearchAsync("prowl", "", false, 0, int.MaxValue, TestContext.Current.CancellationToken);
+        Assert.Equal(_bundle.Packages.Select(p => "prowl:" + p.Name).Order(), all.Select(e => e.Spec).Order());
+        CatalogEntry xr = Assert.Single(await manager.SearchAsync("prowl", "OpenXR", false, 0, int.MaxValue, TestContext.Current.CancellationToken));
+        Assert.Equal(("prowl:prowl.xr", "XR"), (xr.Spec, xr.Title));
+
+        PackageTestBed.Run(manager.Add(xr.Spec));
+        PackageDependency added = ProjectManifest.Load(Path.Combine(project.PackagesPath, "manifest.json")).Dependencies["prowl.xr"];
+        Assert.Equal((null, BundledPackages.RangeFrom(xr.LatestVersion)), (added.Version, added.Range));
+        Assert.Empty(offline.Asked);
+    }
+
     // prowl.a needs prowl.b, and each version of either works only with the other of its own minor version.
     private BundledPackages Pair(string version, string? engine = null)
     {

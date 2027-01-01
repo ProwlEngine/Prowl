@@ -54,6 +54,13 @@ public class LineRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastR
     [System.NonSerialized] private bool _isDirty = true;
     [System.NonSerialized] private AABB _pointBounds;
 
+    // The mesh's own arrays, filled again in place while the point count stays the same
+    [System.NonSerialized] private Float3[] _vertices = [];
+    [System.NonSerialized] private Float4[] _tangents = [];
+    [System.NonSerialized] private Float2[] _uvs = [];
+    [System.NonSerialized] private Color[] _colors = [];
+    [System.NonSerialized] private uint[] _indices = [];
+
     // Cached state for change detection
     [System.NonSerialized] private List<Float3> _lastPoints = [];
     [System.NonSerialized] private float _lastStartWidth;
@@ -230,87 +237,77 @@ public class LineRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastR
     // Line shader pushes each one out by, sideways to the view.
     private void BuildMesh()
     {
-        List<Float3> points = [with(Points)];
-        if (Loop && points.Count > 2)
-            points.Add(points[0]);
+        ReadOnlySpan<Float3> given = CollectionsMarshal.AsSpan(Points);
+        int count = Loop && given.Length > 2 ? given.Length + 1 : given.Length;
+        int segmentCount = count - 1;
+        int vertexCount = count * 2;
 
-        int segmentCount = points.Count - 1;
-        int vertexCount = points.Count * 2;
-
-        Float3[] vertices = new Float3[vertexCount];
-        Float4[] tangents = new Float4[vertexCount];
-        Float2[] uvs = new Float2[vertexCount];
-        Color[] colors = new Color[vertexCount];
-        uint[] indices = new uint[segmentCount * 6];
-
-        float totalLength = 0f;
-        float[] segmentLengths = new float[segmentCount];
-        if (TextureMode == TextureWrapMode.RepeatPerSegment || TextureMode == TextureWrapMode.Tile)
+        bool resized = _vertices.Length != vertexCount;
+        if (resized)
         {
-            for (int i = 0; i < segmentCount; i++)
-            {
-                float length = (float)Float3.Distance(points[i], points[i + 1]);
-                segmentLengths[i] = length;
-                totalLength += length;
-            }
+            _vertices = new Float3[vertexCount];
+            _tangents = new Float4[vertexCount];
+            _uvs = new Float2[vertexCount];
+            _colors = new Color[vertexCount];
+            _indices = new uint[segmentCount * 6];
         }
 
-        Float3 min = points[0], max = points[0];
+        float totalLength = 0f;
+        bool tiled = TextureMode == TextureWrapMode.Tile;
+        for (int i = 0; tiled && i < segmentCount; i++)
+            totalLength += Float3.Distance(given[i], given[(i + 1) % given.Length]);
+
+        Float3 min = given[0], max = given[0];
         Float3 lastDirection = new(1, 0, 0);
         float accumulatedLength = 0f;
-        for (int i = 0; i < points.Count; i++)
+        for (int i = 0; i < count; i++)
         {
-            Float3 point = points[i];
+            Float3 point = given[i % given.Length];
             min = Maths.Min(min, point);
             max = Maths.Max(max, point);
 
-            Float3 along = i == 0 ? points[i + 1] - point
-                : i == points.Count - 1 ? point - points[i - 1]
-                : points[i + 1] - points[i - 1];
+            Float3 along = i == 0 ? given[i + 1] - point
+                : i == count - 1 ? point - given[i - 1]
+                : given[(i + 1) % given.Length] - given[i - 1];
             float alongLength = (float)Float3.Length(along);
             Float3 direction = alongLength > 1e-6f ? along / alongLength : lastDirection;
             lastDirection = direction;
 
-            float t = i / (float)(points.Count - 1);
+            float t = i / (float)(count - 1);
             float halfWidth = (float)Maths.Lerp(StartWidth, EndWidth, t) * 0.5f;
-            float u = CalculateUCoordinate(i, points.Count, accumulatedLength, totalLength);
+            float u = CalculateUCoordinate(i, count, accumulatedLength, totalLength);
             Color color = Color.Lerp(StartColor, EndColor, t);
 
-            vertices[i * 2] = point;
-            vertices[i * 2 + 1] = point;
-            tangents[i * 2] = new Float4(direction, -halfWidth);
-            tangents[i * 2 + 1] = new Float4(direction, halfWidth);
-            uvs[i * 2] = new Float2(u, 0);
-            uvs[i * 2 + 1] = new Float2(u, 1);
-            colors[i * 2] = color;
-            colors[i * 2 + 1] = color;
+            _vertices[i * 2] = point;
+            _vertices[i * 2 + 1] = point;
+            _tangents[i * 2] = new Float4(direction, -halfWidth);
+            _tangents[i * 2 + 1] = new Float4(direction, halfWidth);
+            _uvs[i * 2] = new Float2(u, 0);
+            _uvs[i * 2 + 1] = new Float2(u, 1);
+            _colors[i * 2] = color;
+            _colors[i * 2 + 1] = color;
 
-            if (i < segmentCount)
-                accumulatedLength += segmentLengths[i];
+            if (tiled && i < segmentCount)
+                accumulatedLength += Float3.Distance(point, given[(i + 1) % given.Length]);
         }
 
         int triIndex = 0;
-        for (int i = 0; i < segmentCount; i++)
+        for (int i = 0; resized && i < segmentCount; i++)
         {
             uint baseVertex = (uint)(i * 2);
 
-            indices[triIndex++] = baseVertex;
-            indices[triIndex++] = baseVertex + 2;
-            indices[triIndex++] = baseVertex + 1;
+            _indices[triIndex++] = baseVertex;
+            _indices[triIndex++] = baseVertex + 2;
+            _indices[triIndex++] = baseVertex + 1;
 
-            indices[triIndex++] = baseVertex + 1;
-            indices[triIndex++] = baseVertex + 2;
-            indices[triIndex++] = baseVertex + 3;
+            _indices[triIndex++] = baseVertex + 1;
+            _indices[triIndex++] = baseVertex + 2;
+            _indices[triIndex++] = baseVertex + 3;
         }
 
         if (_mesh.IsNotValid()) _mesh = new Mesh();
-        _mesh.Vertices = vertices;
-        _mesh.Tangents = tangents;
-        _mesh.UV = uvs;
-        _mesh.Colors = colors;
-        _mesh.Indices = indices;
-        _mesh.RecalculateBounds();
         _pointBounds = new AABB(min, max);
+        _mesh.UseArrays(_vertices, _tangents, _uvs, _colors, _indices, _pointBounds);
     }
 
     private float CalculateUCoordinate(int index, int totalPoints, float accumulatedLength, float totalLength)

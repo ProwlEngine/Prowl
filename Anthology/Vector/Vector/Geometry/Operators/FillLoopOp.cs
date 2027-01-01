@@ -25,7 +25,7 @@ internal static class FillLoopOp
         if (chain == null || !closed || chain.Count < 3) throw new InvalidOperationException("Select edges that form one closed loop");
 
         Float3 normal = Float3.Zero;
-        for (int i = 0; i < chain.Count; i++) normal += Float3.Cross(chain[i].Point, chain[(i + 1) % chain.Count].Point);
+        for (int i = 0; i < chain.Count; i++) normal += Float3.Cross(chain[i].Point - chain[0].Point, chain[(i + 1) % chain.Count].Point - chain[0].Point);
         if (Float3.LengthSquared(normal) < 1e-12f) throw new InvalidOperationException("The loop encloses no area");
         normal = Float3.Normalize(normal);
 
@@ -34,18 +34,16 @@ internal static class FillLoopOp
         {
             Edge? shared = mesh.FindEdge(chain[i], chain[(i + 1) % chain.Count]);
             if (shared?.Loop == null) continue;
-            if (shared.Loop.Vert == chain[i]) chain.Reverse();
+            if (shared.Loop.Vert == chain[i])
+            {
+                chain.Reverse();
+                normal = -normal;
+            }
             break;
         }
 
-        var frame = new PlaneFrame(Float3.Normalize(Float3.Cross(chain[1].Point - chain[0].Point, chain[^1].Point - chain[0].Point) + normal * 1e-6f), chain[0].Point);
+        var frame = new PlaneFrame(normal, chain[0].Point);
         var flat = chain.Select(v => frame.To2D(v.Point)).ToList();
-        if (Polygon2D.SignedArea(flat) < 0f)
-        {
-            chain.Reverse();
-            flat.Reverse();
-        }
-
         bool planar = chain.All(v => MathF.Abs(frame.Distance(v.Point)) < GeometryData.Epsilon * 2f);
         if (planar)
         {

@@ -43,7 +43,7 @@ public sealed partial class CodeEditor
     {
         if (query.Length == 0) return null;
         string pattern = regex ? query : Regex.Escape(query);
-        if (wholeWord) pattern = $@"(?<![\w]){pattern}(?![\w])";
+        if (wholeWord) pattern = $@"(?<![\w])(?:{pattern})(?![\w])";
         RegexOptions options = RegexOptions.CultureInvariant | (caseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase);
         if (_findRegex != null && _findRegexSource == pattern && _findRegexOptions == options) return _findRegex;
         try

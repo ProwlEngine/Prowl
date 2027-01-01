@@ -46,6 +46,7 @@ public sealed class TgaDecoder : DecoderBase
         int channels = target switch
         {
             PixelFormat.L8 when grayscale => 1,
+            PixelFormat.La8 when grayscale => 2,
             PixelFormat.Rgb8 => 3,
             PixelFormat.Rgba8 => 4,
             _ => 0,
@@ -202,10 +203,10 @@ public sealed class TgaDecoder : DecoderBase
         int attributeBits = descriptor & 0x0F;
         bool grayscale = imageType is 3 or 11;
         TgaHeader.TryRead(data, out TgaHeader parsed, out _);
-        bool hasAlpha = parsed.AlphaUsed && !grayscale;
+        bool hasAlpha = parsed.AlphaUsed;
         bool rle = imageType is 9 or 10 or 11 or 32 or 33;
 
-        int channels = grayscale ? 1 : hasAlpha ? 4 : 3;
+        int channels = (grayscale ? 1 : 3) + (hasAlpha ? 1 : 0);
         info = new ImageInfo
         {
             Format = ImageFormat.Tga,

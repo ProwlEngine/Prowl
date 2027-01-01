@@ -105,6 +105,9 @@ public abstract class Collider : Component
     /// </summary>
     public bool IsClaimed => _attachedBody != null;
 
+    internal bool IsAttachedTo(Rigidbody3D rigidbody) =>
+        _attachedBody != null && ReferenceEquals(_attachedRigidbody3D, rigidbody) && ReferenceEquals(_attachedBody, rigidbody.Native);
+
     /// <summary>
     /// Attempts to attach this collider to a Rigidbody3D.
     /// Returns false if the collider is already claimed by another rigidbody.
@@ -210,6 +213,10 @@ public abstract class Collider : Component
     {
         if (_attachedBody?.IsValid != true)
             return;
+
+        _lastTransformVersion = CurrentTransformVersion();
+        _lastBodyScale = _attachedRigidbody3D.IsValid() ? _attachedRigidbody3D.Transform.LocalScale : Float3.One;
+        _lastLayer = GameObject.LayerIndex;
 
         _attachedShapes = PlaceShapes(_attachedRigidbody3D);
 
@@ -393,8 +400,9 @@ public abstract class Collider : Component
     /// </summary>
     internal Rigidbody3D FindOwningRigidbody()
     {
-        foreach (Rigidbody3D rb in GetComponentsInParent<Rigidbody3D>())
-            if (rb.IsValid() && rb.EnabledInHierarchy) return rb;
+        for (GameObject? go = GameObject; go.IsValid(); go = go.Parent)
+            foreach (Component component in go._components)
+                if (component is Rigidbody3D { EnabledInHierarchy: true } rb && rb.IsValid()) return rb;
 
         return null;
     }
@@ -411,14 +419,16 @@ public abstract class Collider : Component
         if (rb.IsValid()) TryAttachTo(rb);
         else AttachToStatic();
 
-        _lastTransformVersion = CurrentTransformVersion();
-        _lastBodyScale = _attachedRigidbody3D.IsValid() ? _attachedRigidbody3D.Transform.LocalScale : Float3.One;
-        _lastLayer = GameObject.LayerIndex;
     }
 
     public override void OnEnable() => Reattach();
 
-    public override void OnDisable() => Detach();
+    public override void OnDisable()
+    {
+        Rigidbody3D body = _attachedRigidbody3D;
+        Detach();
+        if (body.IsValid() && body.EnabledInHierarchy) body.ApplyMassInertia();
+    }
 
     /// <summary>Asks the physics world to check this collider's placement before the next step.</summary>
     internal void QueueCheck() => _watchingWorld?.QueueCheck(this);

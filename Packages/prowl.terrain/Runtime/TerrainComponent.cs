@@ -659,7 +659,7 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     // Whether a texture is ready to read, loading it when it is not, adding what it holds to the hash
     private static bool Ready(Texture2D? texture, ref HashCode hash)
     {
-        if (texture.IsNotValid())
+        if (texture.IsNotValid() || texture.State is AssetState.Missing or AssetState.Failed)
         {
             hash.Add(0);
             return true;

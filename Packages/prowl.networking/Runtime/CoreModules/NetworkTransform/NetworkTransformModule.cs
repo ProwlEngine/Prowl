@@ -4238,6 +4238,9 @@ namespace Prowl.Networking.Modules
             if (_asServer)
                 UpdateAnchorAdoptDelay();
 
+            for (var i = 0; i < _networkTransforms.Count; i++)
+                _networkTransforms[i].DetectParentChange();
+
             RenderAdaptiveStates(localTick);
 
             // Catching up: only the frame's last tick sends; the earlier ones' states are

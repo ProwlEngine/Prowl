@@ -91,7 +91,7 @@ internal sealed class SortByPrimitiveTypeStep : IPostProcess
         _ = ctx;
     }
 
-    private static void AddSplit(IntermediateScene scene, int sourceIndex, IntermediateMesh split)
+    internal static void AddSplit(IntermediateScene scene, int sourceIndex, IntermediateMesh split)
     {
         int splitIndex = scene.Meshes.Count;
         scene.Meshes.Add(split);

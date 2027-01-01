@@ -186,7 +186,7 @@ public static class Graphics
     {
         if (PipelineCachePath == null || !System.IO.File.Exists(PipelineCachePath)) return null;
         try { return System.IO.File.ReadAllBytes(PipelineCachePath); }
-        catch (System.IO.IOException e)
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
         {
             Debug.LogWarning($"The pipeline cache could not be read, so pipelines build fresh: {e.Message}");
             return null;

@@ -29,6 +29,8 @@ internal static class TerrainTextures
     /// </summary>
     public static byte[]? Read(Texture2D texture, int size, bool colour = false)
     {
+        if (!texture.IsLoaded) return null;
+
         uint mip = 0;
         while (mip + 1 < texture.MipCount && Math.Min(texture.Width >> (int)(mip + 1), texture.Height >> (int)(mip + 1)) >= size)
             mip++;

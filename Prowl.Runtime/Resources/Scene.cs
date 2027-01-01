@@ -206,6 +206,9 @@ public class Scene : EngineObject, ISerializable
 
     private SceneState _state;
 
+    // Shared by every object in this world.
+    internal readonly WeakReference<Scene> _self;
+
     /// <summary>What kind of world this is, fixed at creation.</summary>
     public SceneMode Mode { get; }
 
@@ -1208,9 +1211,9 @@ public class Scene : EngineObject, ISerializable
         }
     }
 
-    // One index per component type or interface ever queried, kept as components join. A query drops what left or is
-    // queued for destroy, so those paths need not know about the indices. Flush drops what was disposed, since a type
-    // that is never queried again would otherwise keep every destroyed instance alive.
+    // One index per component type or interface ever queried, kept as components join. A query drops what left, so those
+    // paths need not know about the indices, and skips what is queued for destroy. Flush drops what was disposed, since a
+    // type that is never queried again would otherwise keep every destroyed instance alive.
     private readonly Dictionary<Type, TypeIndex> _typeIndices = [];
 
     private sealed class TypeIndex
@@ -1237,7 +1240,7 @@ public class Scene : EngineObject, ISerializable
             {
                 Component? component = Items[i];
                 if (ReferenceEquals(component, null)) continue;
-                if (component.IsDisposed || component.IsDestroyQueued || !ReferenceEquals(component.GameObject.Scene, world))
+                if (component.IsDisposed || !ReferenceEquals(component.GameObject.Scene, world))
                     Drop(component);
             }
             CloseGaps();
@@ -1325,7 +1328,7 @@ public class Scene : EngineObject, ISerializable
         EnsureLive();
         if (!_isActive) return null;
         foreach (Component? component in IndexFor(typeof(T)).Items)
-            if (!ReferenceEquals(component, null) && component.EnabledInHierarchy)
+            if (!ReferenceEquals(component, null) && component.EnabledInHierarchy && !component.IsDestroyQueued)
                 return component as T;
         return null;
     }
@@ -1337,7 +1340,7 @@ public class Scene : EngineObject, ISerializable
         List<Component?> items = IndexFor(typeof(T)).Items;
         var results = new List<T>(items.Count);
         foreach (Component? component in items)
-            if (!ReferenceEquals(component, null) && (includeDisabled || (_isActive && component.EnabledInHierarchy)))
+            if (!ReferenceEquals(component, null) && (includeDisabled || (_isActive && component.EnabledInHierarchy)) && !component.IsDestroyQueued)
                 results.Add((component as T)!);
         return [.. results];
     }
@@ -1348,7 +1351,7 @@ public class Scene : EngineObject, ISerializable
         EnsureLive();
         results.Clear();
         foreach (Component? component in IndexFor(typeof(T)).Items)
-            if (!ReferenceEquals(component, null) && (includeDisabled || (_isActive && component.EnabledInHierarchy)))
+            if (!ReferenceEquals(component, null) && (includeDisabled || (_isActive && component.EnabledInHierarchy)) && !component.IsDestroyQueued)
                 results.Add((component as T)!);
     }
 
@@ -1564,11 +1567,12 @@ public class Scene : EngineObject, ISerializable
     public Scene(SceneMode mode = SceneMode.Game)
     {
         Mode = mode;
+        _self = new WeakReference<Scene>(this);
         _sections.Add(new SceneSection(this, "Persistent", persistent: true));
         _activeSection = new SceneSection(this, "Untitled", persistent: false);
         _sections.Add(_activeSection);
         SyncModules();
-        lock (s_live) s_live.Add(new WeakReference<Scene>(this));
+        lock (s_live) s_live.Add(_self);
     }
 
     /// <summary>Wakes this world: it runs, and its components get OnEnable. A world made by Open stays dormant until this is called.</summary>
@@ -1866,12 +1870,14 @@ public class Scene : EngineObject, ISerializable
                 removed.Add(obj);
         }
 
-        _allObj.RemoveAll(obj => obj.IsDisposed);
-        _allObjSet.RemoveWhere(obj => obj.IsDisposed);
+        _allObj.RemoveAll(static obj => obj.IsDisposed);
+        foreach (SceneSection section in _sections)
+            section._rootsList.RemoveAll(static root => root.IsDisposed);
 
         foreach (GameObject obj in removed)
         {
-            LeaveSection(obj);
+            _allObjSet.Remove(obj);
+            obj._section = null;
             Forget(obj.Identifier, obj);
             Unindex(obj);
             obj.Scene = null;

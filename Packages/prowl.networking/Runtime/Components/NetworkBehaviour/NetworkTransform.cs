@@ -453,6 +453,7 @@ namespace Prowl.Networking
         protected override void OnEarlySpawn()
         {
             _trs = Transform;
+            _knownParent = _trs.Parent;
             _hasLivePose = false;
             InvalidateLatest();
             _resting = false;
@@ -1226,7 +1227,19 @@ namespace Prowl.Networking
             return new NetworkTransformData((CompressedVector3)pos, null, rot, scale);
         }
 
-        void OnTransformParentChanged()
+        private Transform _knownParent;
+
+        internal void DetectParentChange()
+        {
+            var parent = _trs.Parent;
+            if (ReferenceEquals(parent, _knownParent))
+                return;
+
+            _knownParent = parent;
+            OnTransformParentChanged();
+        }
+
+        private void OnTransformParentChanged()
         {
             _resting = false;
             InvalidateLatest();
@@ -1275,6 +1288,7 @@ namespace Prowl.Networking
 
         public void StopIgnoringParentChanges()
         {
+            DetectParentChange();
             _isIgnoringParentChanges = false;
         }
 

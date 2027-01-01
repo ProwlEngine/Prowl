@@ -841,7 +841,7 @@ public sealed class TerrainData : Asset, ISerializable
         if ((value.Get("DetailPrototypes") ?? value.Get("GrassTypes")) is { } details)
             foreach (EchoObject o in details.List)
                 _detailPrototypes.Add(ReadDetail(o, ctx));
-        if (_detailPrototypes.Count == 0)
+        else
             _detailPrototypes.Add(new());
 
         _treePrototypes = [];

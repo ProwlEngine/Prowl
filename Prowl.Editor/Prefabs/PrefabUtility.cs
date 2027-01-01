@@ -489,15 +489,14 @@ public static partial class PrefabUtility
         ReportDroppedSceneReferences(writeContext, applied.Count == 1 ? "Applying this override" : "Applying these overrides");
 
         string? newFileContent = echo?.WriteToString();
-        if (newFileContent != null && TryWriteFile(absolutePath, newFileContent))
-        {
-            // The asset was written, so whatever tracks that has to hear about it here too, not only
-            // from the whole-instance apply.
-            RaisePrefabSaved(prefabGuid);
-            InvalidateSource(prefabGuid);
-            db.Reimport(entry.Guid);
-        }
-        else newFileContent = null;
+        // The instance keeps its overrides when the asset could not take them.
+        if (newFileContent == null || !TryWriteFile(absolutePath, newFileContent)) return;
+
+        // The asset was written, so whatever tracks that has to hear about it here too, not only
+        // from the whole-instance apply.
+        RaisePrefabSaved(prefabGuid);
+        InvalidateSource(prefabGuid);
+        db.Reimport(entry.Guid);
 
         // Remove what was applied from the instance (overrides are stored on the root)
         RemoveApplied(goRef);
@@ -2222,7 +2221,7 @@ public static partial class PrefabUtility
         {
             // Same directory, so the move is a rename rather than a copy across volumes.
             File.WriteAllText(temporaryPath, contents);
-            File.Move(temporaryPath, absolutePath, overwrite: true);
+            Packages.PackageFiles.ReplaceFile(temporaryPath, absolutePath);
             return true;
         }
         catch (Exception ex)

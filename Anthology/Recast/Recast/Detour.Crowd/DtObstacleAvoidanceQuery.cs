@@ -224,7 +224,7 @@ public class DtObstacleAvoidanceQuery
         // (see how the penalty is calculated below to understand)
         float minPen = minPenalty - vpen - vcpen;
         float tThresold = (m_params.weightToi / minPen - 0.1f) * m_params.horizTime;
-        if (tThresold - m_params.horizTime > -float.MinValue)
+        if (minPen <= 0 || tThresold >= m_params.horizTime)
             return minPenalty; // already too much
 
         // Find min time of impact and exit amongst all obstacles.

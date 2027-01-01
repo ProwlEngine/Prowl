@@ -251,7 +251,7 @@ public class DtPathCorridor
         
         Span<long> res = stackalloc long[MAX_RES];
 
-        navquery.InitSlicedFindPath(m_path[0], m_path[^1], m_pos, m_target, filter, 0);
+        navquery.InitSlicedFindPath(m_path[0], m_path[m_npath - 1], m_pos, m_target, filter, 0);
         navquery.UpdateSlicedFindPath(maxIterations, out int _);
         DtStatus status = navquery.FinalizeSlicedFindPathPartial(m_path, m_npath, res, out int nres, MAX_RES);
 
@@ -372,7 +372,7 @@ public class DtPathCorridor
         // Move along navmesh and update new position.
         const int MAX_VISITED = 16;
         Span<long> visited = stackalloc long[MAX_VISITED];
-        DtStatus status = navquery.MoveAlongSurface(m_path[^1], m_target, npos, filter, out RcVec3f result, visited, out int nvisited, MAX_VISITED);
+        DtStatus status = navquery.MoveAlongSurface(m_path[m_npath - 1], m_target, npos, filter, out RcVec3f result, visited, out int nvisited, MAX_VISITED);
         if (status.Succeeded())
         {
             m_npath = DtPathUtils.MergeCorridorEndMoved(m_path, m_npath, m_maxPath, visited, nvisited);
@@ -412,16 +412,15 @@ public class DtPathCorridor
         m_pos = safePos;
         if (m_npath < 3 && m_npath > 0)
         {
+            m_path[2] = m_path[m_npath-1];
             m_path[0] = safeRef;
             m_path[1] = 0;
-            m_path[2] = m_path[m_npath-1];
             m_npath = 3;
         }
         else
         {
             m_path[0] = safeRef;
             m_path[1] = 0;
-            m_npath = 2;
         }
     }
 

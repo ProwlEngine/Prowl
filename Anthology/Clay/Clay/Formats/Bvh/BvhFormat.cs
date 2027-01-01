@@ -120,7 +120,7 @@ internal sealed class BvhFormat : IModelFormat
             throw new InvalidDataException($"Expected one value after 'Frames:' (line {reader.Line}).");
         int frameCount = reader.ParseInt(line[framesParts[1]]);
         if (frameCount < 0)
-            throw new InvalidDataException("The number of animation frames cannot be negative (line {reader.Line}).");
+            throw new InvalidDataException($"The number of animation frames cannot be negative (line {reader.Line}).");
 
         // Preallocate binding lists instead of resizing them multiple times.
         foreach (Joint joint in joints)

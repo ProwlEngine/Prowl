@@ -76,9 +76,7 @@ public class ProjectPanel : DockPanel, IEditCommandTarget
             if (EditorAssetBackend.Instance != null)
             {
                 Runtime.Debug.Log("Refreshing asset database...");
-                EditorAssetBackend.Instance.Dispose();
-                var db = new EditorAssetBackend(Project.Current!);
-                db.Initialize();
+                EditorAssetBackend.Instance.Refresh();
             }
         });
     }
@@ -1473,8 +1471,8 @@ public class ProjectPanel : DockPanel, IEditCommandTarget
                 bool success = EditorAssetBackend.Instance?.MoveFolder(item.RelativePath, newRelPath) ?? false;
                 if (!success)
                     Toasts.Show(Loc.Get("toast.rename_failed"), Loc.Get("toast.rename_exists", new { name = newName }), ToastType.Warning);
-                else if (_currentFolder == item.RelativePath)
-                    _currentFolder = newRelPath;
+                else if (_currentFolder == item.RelativePath || _currentFolder.StartsWith(item.RelativePath + "/", StringComparison.Ordinal))
+                    _currentFolder = newRelPath + _currentFolder[item.RelativePath.Length..];
             }
             else
             {

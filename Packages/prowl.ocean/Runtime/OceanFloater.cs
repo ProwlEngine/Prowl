@@ -36,6 +36,7 @@ public sealed class OceanFloater : Component
 
     [System.NonSerialized, NotHeld] private G.OceanQuery? _query;
     [System.NonSerialized, NotHeld] private Ocean? _ocean;
+    [System.NonSerialized, NotHeld] private Float3[] _world = [];
 
     public override void OnDisable()
     {
@@ -63,7 +64,9 @@ public sealed class OceanFloater : Component
         }
 
         _query.SpatialLength = SpatialLength;
-        Float3[] world = new Float3[Probes.Length];
+        if (_world.Length != Probes.Length)
+            _world = new Float3[Probes.Length];
+        Float3[] world = _world;
         for (int i = 0; i < Probes.Length; i++)
         {
             world[i] = Transform.TransformPoint(Probes[i]);

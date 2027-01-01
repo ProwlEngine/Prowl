@@ -27,8 +27,13 @@ internal sealed class OptimizeMeshesStep : IPostProcess
     public void Execute(IntermediateScene scene, ImportContext context)
     {
         var mergedAway = new HashSet<int>();
+        HashSet<IntermediateNode> moving = MovingNodes(scene);
+        int[] users = new int[scene.Meshes.Count];
+        foreach (IntermediateNode node in scene.Nodes)
+            if ((uint)node.MeshIndex < (uint)users.Length) users[node.MeshIndex]++;
+
         foreach (IntermediateNode parent in scene.Nodes)
-            MergeChildren(parent, scene, mergedAway);
+            MergeChildren(parent, scene, mergedAway, moving, users);
 
         if (mergedAway.Count == 0) return;
 
@@ -74,19 +79,20 @@ internal sealed class OptimizeMeshesStep : IPostProcess
                 node.MeshIndex = remap[node.MeshIndex];
     }
 
-    private static void MergeChildren(IntermediateNode parent, IntermediateScene scene, HashSet<int> mergedAway)
+    private static void MergeChildren(IntermediateNode parent, IntermediateScene scene, HashSet<int> mergedAway, HashSet<IntermediateNode> moving, int[] users)
     {
         var byMaterial = new Dictionary<int, IntermediateNode>();
 
         for (int i = 0; i < parent.Children.Count; i++)
         {
             IntermediateNode child = parent.Children[i];
-            if (!IsMergeCandidate(child, scene)) continue;
+            if (moving.Contains(child) || !IsMergeCandidate(child, scene)) continue;
 
             IntermediateMesh mesh = scene.Meshes[child.MeshIndex];
             if (!byMaterial.TryGetValue(mesh.MaterialIndex, out IntermediateNode? primaryNode))
             {
-                byMaterial[mesh.MaterialIndex] = child;
+                // Geometry appended to a mesh shows up under every node that uses it
+                if (users[child.MeshIndex] == 1) byMaterial[mesh.MaterialIndex] = child;
                 continue;
             }
 
@@ -99,8 +105,21 @@ internal sealed class OptimizeMeshesStep : IPostProcess
 
             AppendMeshIntoPrimary(primary, primaryNode, mesh, child);
             mergedAway.Add(child.MeshIndex);
+            users[child.MeshIndex]--;
             child.MeshIndex = -1;
         }
+    }
+
+    /// <summary>Nodes that move on their own at runtime, as animation targets or bones.</summary>
+    private static HashSet<IntermediateNode> MovingNodes(IntermediateScene scene)
+    {
+        var moving = new HashSet<IntermediateNode>();
+        foreach (IntermediateAnimation animation in scene.Animations)
+            foreach (IntermediateAnimationBinding binding in animation.Bindings)
+                if (binding.TargetNode is { } target) moving.Add(target);
+        foreach (IntermediateSkin skin in scene.Skins)
+            moving.UnionWith(skin.BoneNodes);
+        return moving;
     }
 
     private static bool IsMergeCandidate(IntermediateNode node, IntermediateScene scene)

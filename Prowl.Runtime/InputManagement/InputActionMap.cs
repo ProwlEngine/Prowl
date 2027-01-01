@@ -122,8 +122,10 @@ public class InputActionMap : Asset, ISerializable
     /// <summary>Internal method to update all actions in this map.</summary>
     internal void UpdateActions(IInputHandler inputHandler, float currentTime)
     {
-        foreach (InputAction action in _actions)
+        // Indexed, since a callback can add or remove actions.
+        for (int i = 0; i < _actions.Count; i++)
         {
+            InputAction action = _actions[i];
             if (action.Enabled)
                 action.UpdateState(inputHandler, currentTime);
         }

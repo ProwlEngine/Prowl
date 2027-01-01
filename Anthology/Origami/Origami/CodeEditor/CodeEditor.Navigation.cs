@@ -42,6 +42,13 @@ public sealed partial class CodeEditor
         return s.Length;
     }
 
+    // A surrogate pair is one character, so carets step over both halves.
+    private static int PreviousColumn(string s, int column)
+        => column >= 2 && char.IsSurrogatePair(s[column - 2], s[column - 1]) ? column - 2 : column - 1;
+
+    private static int NextColumn(string s, int column)
+        => column + 1 < s.Length && char.IsSurrogatePair(s[column], s[column + 1]) ? column + 2 : column + 1;
+
     internal static int FirstNonBlank(string s)
     {
         int i = 0;
@@ -135,7 +142,7 @@ public sealed partial class CodeEditor
             if (!extend && !s.IsEmpty && !word) return s.Start;
             TextPosition p = s.Caret;
             if (word) return WordLeft(p);
-            if (p.Column > 0) return new TextPosition(p.Line, p.Column - 1);
+            if (p.Column > 0) return new TextPosition(p.Line, PreviousColumn(Document[p.Line], p.Column));
             return PrevVisibleLineEnd(p.Line, p);
         }, extend);
     }
@@ -147,7 +154,7 @@ public sealed partial class CodeEditor
             if (!extend && !s.IsEmpty && !word) return s.End;
             TextPosition p = s.Caret;
             if (word) return WordRight(p);
-            if (p.Column < Document.GetLineLength(p.Line)) return new TextPosition(p.Line, p.Column + 1);
+            if (p.Column < Document.GetLineLength(p.Line)) return new TextPosition(p.Line, NextColumn(Document[p.Line], p.Column));
             int next = NextVisibleLine(p.Line);
             return next != p.Line ? new TextPosition(next, 0) : p;
         }, extend);

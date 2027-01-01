@@ -1056,7 +1056,10 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
         return this;
     }
 
-    /// <summary>Makes any event on this element not trigger any parent events.</summary>
+    /// <summary>
+    /// Makes any event on this element not trigger any parent events. Its parents still count as hovered while the
+    /// pointer is over it, unless it is also on a raised <see cref="Layer(int)"/>, as a pop-up is.
+    /// </summary>
     public ElementBuilder StopEventPropagation()
     {
         Handle.Data.StopPropagation = true;
@@ -2021,7 +2024,7 @@ public sealed class ElementBuilder : StyleSetterBase<ElementBuilder>, IDisposabl
 
             // Seems a bit buggy in scribe so ignoring this for the time being
             case PaperKey.Tab:
-                if (!settings.ReadOnly)
+                if (!settings.ReadOnly && settings.CharFilter?.Invoke('\t', state.Value) != false)
                 {
                     if (state.HasSelection) state.DeleteSelection();
 

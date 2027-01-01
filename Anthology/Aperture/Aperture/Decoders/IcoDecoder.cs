@@ -179,6 +179,10 @@ public sealed class IcoDecoder : DecoderBase
         int maskOffset = header.PixelOffset + (header.Stride * (header.Height / 2));
         header.Height /= 2;
 
+        // An icon keeps alpha in the byte a plain bitmap leaves undefined.
+        if (header.BitsPerPixel == 32 && header.AlphaMask == 0)
+            header.AlphaMask = 0xFF000000;
+
         // The directory and the image it points at have to agree about the size.
         if (header.Width != entry.Width || header.Height != entry.Height)
         {

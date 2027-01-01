@@ -14,6 +14,7 @@ using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
 using Prowl.Runtime;
 using Prowl.Runtime.AssetImporting;
+using Prowl.Vector;
 
 namespace Prowl.Editor.Inspector;
 
@@ -278,6 +279,13 @@ internal sealed class AnimationImportTab : ModelImportTab
             Origami.NumericField<float>(paper, $"{id}_clipTrimEnd_v", Float(block, AnimationImportSettings.ClipTrimEnd, 0f),
                 v => Write()[AnimationImportSettings.ClipTrimEnd] = new EchoObject(MathF.Max(0f, v))).Min(0f).Show());
 
+        Float3 rotationOffset = block != null && block.TryGet(AnimationImportSettings.ClipRotationOffset, out EchoObject offset)
+            ? Serializer.Deserialize<Float3>(offset) : Float3.Zero;
+        EditorGUI.Row(paper, $"{id}_clipRotationOffset", "Rotation Offset", () =>
+            Origami.Float3Field(paper, $"{id}_clipRotationOffset_v", rotationOffset,
+                v => Write()[AnimationImportSettings.ClipRotationOffset] = Serializer.Serialize(v)).Show(),
+            tooltip: "Turns the character by these angles in degrees, along with its root motion. Use it when a clip faces the wrong way.");
+
         // What the body does across the clip can move the character instead of staying in the pose.
         EditorGUI.SectionHeader(paper, $"{id}_h_clipRoot", "Root Motion");
         EditorGUI.SettingsToggle(paper, $"{id}_clipRootTravel", "Travel",
@@ -300,7 +308,7 @@ internal sealed class AnimationImportTab : ModelImportTab
             });
 
         EditorGUI.Note(paper, $"{id}_clipTrimNote",
-            $"The imported clip is {clip.Duration:0.00}s at {clip.FrameCount} frames. Trimming, renaming, root motion and events take effect on the next import. Event times are in seconds of the take, before trimming.");
+            $"The imported clip is {clip.Duration:0.00}s at {clip.FrameCount} frames. Trimming, renaming, rotation offset, root motion and events take effect on the next import. Event times are in seconds of the take, before trimming.");
     }
 
     private static void DrawClipTable(Paper paper, string id, OrigamiMetrics m, PreviewRig preview, ViewState view)

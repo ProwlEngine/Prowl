@@ -104,11 +104,12 @@ public class TextLayout
             return;
         }
 
+        // Stamped first, so a layout whose own glyphs made the atlas grow counts as stale
+        AtlasVersion = fontSystem.AtlasVersion;
+
         LayoutText(fontSystem);
         ApplyAlignment();
         CalculateSize();
-
-        AtlasVersion = fontSystem.AtlasVersion;
     }
 
     /// <summary>
@@ -681,12 +682,7 @@ public class TextLayout
 
         foreach (Line line in Lines)
         {
-            float offset = Settings.Alignment switch {
-                TextAlignment.Center => (maxWidth - line.Width) * 0.5f,
-                TextAlignment.Right => maxWidth - line.Width,
-                //TextAlignment.Justify => 0, // Handle separately
-                _ => 0
-            };
+            float offset = AlignmentOffset(line, maxWidth);
 
             //if (Settings.Alignment == TextAlignment.Justify)
             //{
@@ -704,6 +700,17 @@ public class TextLayout
             //}
         }
     }
+
+    // How far alignment moves a line's glyphs from the left edge.
+    private float AlignmentOffset(in Line line, float maxWidth) => Settings.Alignment switch
+    {
+        TextAlignment.Center => (maxWidth - line.Width) * 0.5f,
+        TextAlignment.Right => maxWidth - line.Width,
+        //TextAlignment.Justify => 0, // Handle separately
+        _ => 0
+    };
+
+    private float LineStartX(in Line line) => AlignmentOffset(line, Settings.MaxWidth > 0 ? Settings.MaxWidth : Size.X);
 
     private float GetMaxLineWidth()
     {
@@ -752,11 +759,12 @@ public class TextLayout
         foreach (Line line in Lines)
         {
             if (index < line.StartIndex)
-                return new Float2(0, line.Position.Y);
+                return new Float2(LineStartX(line), line.Position.Y);
 
             if (index <= line.EndIndex)
             {
-                float currentX = 0f;
+                float currentX = LineStartX(line);
+                float lineEnd = currentX + line.Width;
                 int currentIndex = line.StartIndex;
 
                 foreach (GlyphInstance glyph in line.Glyphs)
@@ -788,17 +796,17 @@ public class TextLayout
                 int trailing = line.EndIndex - currentIndex;
                 if (trailing > 0)
                 {
-                    float spaceWidth = trailing > 0 ? (line.Width - currentX) / trailing : 0f;
+                    float spaceWidth = trailing > 0 ? (lineEnd - currentX) / trailing : 0f;
                     float offset = index - currentIndex;
                     return new Float2(line.Position.X + currentX + spaceWidth * offset, line.Position.Y);
                 }
 
-                return new Float2(line.Position.X + line.Width, line.Position.Y);
+                return new Float2(line.Position.X + lineEnd, line.Position.Y);
             }
         }
 
         Line last = Lines[^1];
-        return new Float2(last.Width, last.Position.Y);
+        return new Float2(LineStartX(last) + last.Width, last.Position.Y);
     }
 
     public int GetCursorIndex(Float2 position)
@@ -821,7 +829,8 @@ public class TextLayout
             lineIndex = li;
         }
 
-        float currentX = 0f;
+        float currentX = LineStartX(line);
+        float lineEnd = currentX + line.Width;
         int currentIndex = line.StartIndex;
 
         foreach (GlyphInstance glyph in line.Glyphs)
@@ -861,7 +870,7 @@ public class TextLayout
         int trailingSpaces = line.EndIndex - currentIndex;
         if (trailingSpaces > 0)
         {
-            float spaceWidth = trailingSpaces > 0 ? (line.Width - currentX) / trailingSpaces : 0f;
+            float spaceWidth = trailingSpaces > 0 ? (lineEnd - currentX) / trailingSpaces : 0f;
             float rel = position.X - currentX;
             int offset = spaceWidth > 0 ? (int)Math.Clamp(MathF.Round(rel / spaceWidth), 0, trailingSpaces) : 0;
             int result = currentIndex + offset;
@@ -869,7 +878,7 @@ public class TextLayout
             // Special case: if this is the last line and we're hitting at/after the line width,
             // return the text length to handle trailing special characters properly
             bool isLastLine = lineIndex == Lines.Count - 1;
-            if (isLastLine && position.X >= line.Width)
+            if (isLastLine && position.X >= lineEnd)
             {
                 return Math.Max(result, Text.Length);
             }

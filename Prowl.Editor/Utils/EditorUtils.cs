@@ -56,6 +56,21 @@ public static class EditorUtils
         return safe.TrimStart('.').Length == 0 ? fallback : safe;
     }
 
+    /// <summary>Copies a settings file that could not be read beside itself, so saving over it loses nothing.</summary>
+    internal static void KeepUnreadable(string path)
+    {
+        string copy = path + ".unreadable";
+        try
+        {
+            File.Copy(path, copy, overwrite: true);
+            Runtime.Debug.LogWarning($"The unreadable file was kept as '{copy}'.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Runtime.Debug.LogWarning($"Could not keep a copy of '{path}': {ex.Message}");
+        }
+    }
+
     /// <summary>
     /// Every non framework type. Sourced from the live assembly set rather than the domain, so a hot reload's
     /// superseded build cannot contribute a second, stale copy of every user type.

@@ -108,7 +108,7 @@ public sealed class AssetWatcher : IDisposable
         lock (_lock) return _dead.Contains(watcher);
     }
 
-    private void QueueEvent(FileEventType type, string path, string? oldPath = null)
+    internal void QueueEvent(FileEventType type, string path, string? oldPath = null)
     {
         lock (_lock)
         {
@@ -146,10 +146,13 @@ public sealed class AssetWatcher : IDisposable
                 // Renames always win they're the most specific
                 if (evt.Type == FileEventType.Renamed)
                 {
-                    // Remove any pending event on the old path
-                    if (evt.OldPath != null)
-                        coalesced.Remove(evt.OldPath);
-                    coalesced[evt.Path] = evt;
+                    // A file renamed more than once counts as renamed from its first path
+                    FileEvent renamed = evt;
+                    if (evt.OldPath != null && coalesced.Remove(evt.OldPath, out FileEvent before) && before.Type == FileEventType.Renamed)
+                        renamed.OldPath = before.OldPath;
+                    if (renamed.OldPath == renamed.Path)
+                        renamed = new FileEvent { Type = FileEventType.Modified, Path = renamed.Path };
+                    coalesced[evt.Path] = renamed;
                     continue;
                 }
 
@@ -165,6 +168,9 @@ public sealed class AssetWatcher : IDisposable
                     // Any event followed by Delete = Delete
                     if (evt.Type == FileEventType.Deleted)
                     {
+                        // Its first path is gone too
+                        if (existing is { Type: FileEventType.Renamed, OldPath: { } first })
+                            coalesced.TryAdd(first, new FileEvent { Type = FileEventType.Deleted, Path = first });
                         coalesced[evt.Path] = evt;
                         continue;
                     }

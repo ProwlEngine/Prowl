@@ -394,7 +394,7 @@ internal static class ExrImageReader
 
         // Where each channel last stored a row, which for a sampled one is not always this row.
         Span<int> latest = stackalloc int[16];
-        latest.Clear();
+        latest.Fill(-1);
 
         int at = 0;
 
@@ -425,7 +425,7 @@ internal static class ExrImageReader
             for (int c = 0; c < outputs; c++)
             {
                 int index = c < 4 ? map[c] : -1;
-                if (index < 0 || index >= channels.Count || index >= 16)
+                if (index < 0 || index >= channels.Count || index >= 16 || latest[index] < 0)
                 {
                     for (int x = 0; x < width; x++)
                         BinaryPrimitives.WriteSingleLittleEndian(line[(((x * outputs) + c) * 4)..], 0f);
@@ -482,7 +482,7 @@ internal static class ExrImageReader
         for (int c = 0; c < outputs; c++)
         {
             int index = map[c];
-            if (index < 0 || index >= channels.Count || index >= 16)
+            if (index < 0 || index >= channels.Count || index >= 16 || latest[index] < 0)
                 return false;
 
             ExrChannel channel = channels[index];

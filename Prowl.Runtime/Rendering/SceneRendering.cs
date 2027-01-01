@@ -61,11 +61,15 @@ public sealed class SceneRendering : IDisposable
     // Emptied user sets kept for the next mesh to park, as a mover alone on its mesh empties and refills one every frame
     private readonly Stack<HashSet<IRenderSync>> _spareUserSets = [];
     private readonly System.Collections.Concurrent.ConcurrentQueue<Mesh> _changedMeshes = new();
+
+    // Whether members can be parked, as only then does a mesh edit have anyone to wake
+    private volatile bool _watchesMeshes;
     private readonly Action<Mesh> _onMeshChanged;
     private int _lightingVersion = -1;
     private int _qualityVersion = -1;
     private int _graphicsVersion = -1;
     private int _sortingLayersVersion = -1;
+    private int _texturesVersion = -1;
 
     /// <summary>
     /// Moves once every scene sync. A Transform pushes its move to its renderers and its children's at most once a sync,
@@ -79,7 +83,7 @@ public sealed class SceneRendering : IDisposable
     internal SceneRendering(Scene scene)
     {
         _scene = scene;
-        _onMeshChanged = _changedMeshes.Enqueue;
+        _onMeshChanged = mesh => { if (_watchesMeshes) _changedMeshes.Enqueue(mesh); };
         Mesh.GeometryChanged += _onMeshChanged;
     }
 
@@ -210,6 +214,7 @@ public sealed class SceneRendering : IDisposable
 
     private void Park(IRenderSync member)
     {
+        _watchesMeshes = true;
         _parked.Add(member);
         if (member.SyncedMesh is not { } mesh) return;
         if (!_meshUsers.TryGetValue(mesh, out HashSet<IRenderSync>? users))
@@ -243,16 +248,18 @@ public sealed class SceneRendering : IDisposable
     }
 
     // Wakes the members drawing a mesh edited since the last sync, and every member after a lightmap rebake, a quality or
-    // graphics settings change or a sorting layer change
+    // graphics settings change, a sorting layer change or a texture reload
     internal void WakeChanged()
     {
         if (_scene._bakedLightingVersion != _lightingVersion || QualitySettings.Version != _qualityVersion
-            || Graphics.SettingsVersion != _graphicsVersion || TagLayerManager.SortingLayersVersion != _sortingLayersVersion)
+            || Graphics.SettingsVersion != _graphicsVersion || TagLayerManager.SortingLayersVersion != _sortingLayersVersion
+            || Texture.ReloadVersion != _texturesVersion)
         {
             _lightingVersion = _scene._bakedLightingVersion;
             _qualityVersion = QualitySettings.Version;
             _graphicsVersion = Graphics.SettingsVersion;
             _sortingLayersVersion = TagLayerManager.SortingLayersVersion;
+            _texturesVersion = Texture.ReloadVersion;
             UnparkAll();
         }
         while (_changedMeshes.TryDequeue(out Mesh? mesh))
@@ -281,6 +288,7 @@ public sealed class SceneRendering : IDisposable
         bool playing = _scene.IsPlaying;
         if (!playing && _parked.Count > 0)
             UnparkAll();
+        _watchesMeshes = playing;
         WakeChanged();
         for (int i = 0; i < _members.Count; i++)
         {

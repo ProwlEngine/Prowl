@@ -58,6 +58,11 @@ public sealed class TooltipContent
 
     public TooltipContent() { }
     public TooltipContent(string text) => Text = text;
+
+    /// <summary>Whether there is nothing to show.</summary>
+    internal static bool IsNullOrEmpty(TooltipContent? content) => content == null
+        || (string.IsNullOrEmpty(content.Title) && string.IsNullOrEmpty(content.Text) && string.IsNullOrEmpty(content.Icon)
+            && string.IsNullOrEmpty(content.Shortcut) && content.CustomDraw == null);
 }
 
 /// <summary>
@@ -85,10 +90,12 @@ public static class TooltipSystem
 
     public static void Hover(int elementId, TooltipContent content) => Hover(elementId, content, 0);
 
-    /// <summary>Asks to show a tooltip for an element this frame. A deeper element outranks a shallower one.</summary>
+    /// <summary>
+    /// Asks to show a tooltip for an element this frame. A deeper element outranks a shallower one. Empty content is ignored.
+    /// </summary>
     public static void Hover(int elementId, TooltipContent content, int depth)
     {
-        if (depth < s_claimDepth)
+        if (depth < s_claimDepth || TooltipContent.IsNullOrEmpty(content))
             return;
 
         s_claim = content;
@@ -98,11 +105,19 @@ public static class TooltipSystem
     }
 
     public static void Hover(int elementId, string text)
-        => Hover(elementId, new TooltipContent(text));
+    {
+        if (!string.IsNullOrEmpty(text))
+            Hover(elementId, new TooltipContent(text));
+    }
 
-    /// <summary>Asks to show a tooltip for an element, ranked by how deep it sits in the tree.</summary>
+    /// <summary>
+    /// Asks to show a tooltip for an element, ranked by how deep it sits in the tree. Empty content is ignored.
+    /// </summary>
     public static void Hover(ElementHandle element, TooltipContent content)
     {
+        if (TooltipContent.IsNullOrEmpty(content))
+            return;
+
         int depth = Depth(element);
         if (depth < s_claimDepth)
             return;
@@ -112,7 +127,10 @@ public static class TooltipSystem
     }
 
     public static void Hover(ElementHandle element, string text)
-        => Hover(element, new TooltipContent(text));
+    {
+        if (!string.IsNullOrEmpty(text))
+            Hover(element, new TooltipContent(text));
+    }
 
     internal static int Depth(ElementHandle handle)
     {
@@ -390,14 +408,20 @@ public static class TooltipSystem
 /// </summary>
 public static class TooltipExtensions
 {
+    /// <summary>Shows text while the element is hovered. Does nothing if the text is empty.</summary>
     public static ElementBuilder Tooltip(this ElementBuilder builder, string text, TooltipOptions? options = null)
-        => builder.Tooltip(new TooltipContent(text) { Options = options });
+        => string.IsNullOrEmpty(text) ? builder : builder.Tooltip(new TooltipContent(text) { Options = options });
 
+    /// <summary>Shows a title and description while the element is hovered. Does nothing if both are empty.</summary>
     public static ElementBuilder Tooltip(this ElementBuilder builder, string title, string description, TooltipOptions? options = null)
-        => builder.Tooltip(new TooltipContent { Title = title, Text = description, Options = options });
+        => string.IsNullOrEmpty(title) && string.IsNullOrEmpty(description) ? builder
+            : builder.Tooltip(new TooltipContent { Title = title, Text = description, Options = options });
 
+    /// <summary>Shows a tooltip while the element is hovered. Does nothing if the content is empty.</summary>
     public static ElementBuilder Tooltip(this ElementBuilder builder, TooltipContent content)
     {
+        if (TooltipContent.IsNullOrEmpty(content)) return builder;
+
         builder.OnHover(content, (captured, e) => TooltipSystem.Hover(e.Source, captured));
         return builder;
     }

@@ -154,13 +154,13 @@ public class Transform : ISerializationCallbackReceiver
     public Float3 Right
     {
         get => Rotation * Float3.UnitX;
-        set => Rotation = Quaternion.FromToRotation(Float3.UnitX, value) * Rotation;
+        set => Rotation = Quaternion.FromToRotation(Right, value) * Rotation;
     }
 
     public Float3 Up
     {
         get => Rotation * Float3.UnitY;
-        set => Rotation = Quaternion.FromToRotation(Float3.UnitY, value) * Rotation;
+        set => Rotation = Quaternion.FromToRotation(Up, value) * Rotation;
     }
 
     /// <summary>
@@ -627,9 +627,7 @@ public class Transform : ISerializationCallbackReceiver
         if (current < 0) return;
         index = System.Math.Clamp(index, 0, siblings.Count - 1);
         if (index == current) return;
-        siblings.RemoveAt(current);
-        siblings.Insert(index, GameObject);
-        Changed();
+        GameObject.SetSiblingIndex(index);
     }
 
     /// <summary>Move this transform to the first position in its parent's child list.</summary>

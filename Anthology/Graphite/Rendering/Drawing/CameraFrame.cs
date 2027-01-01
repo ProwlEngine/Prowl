@@ -569,7 +569,9 @@ internal sealed class CameraFrame : IDisposable
             if (!Known(feature))
                 (stale ??= []).Add((feature, type));
         }
-        foreach ((RenderFeature, Type) key in stale ?? [])
+        if (stale == null)
+            return;
+        foreach ((RenderFeature, Type) key in stale)
         {
             (States[key] as IDisposable)?.Dispose();
             States.Remove(key);

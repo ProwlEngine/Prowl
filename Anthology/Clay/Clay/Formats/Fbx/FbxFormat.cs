@@ -120,7 +120,7 @@ internal sealed class FbxFormat : IModelFormat
         CoordinateSystem sourceCoord;
         if (upAxis == 1 && upAxisSign == 1 && frontAxis == 2 && frontAxisSign == 1 && coordAxis == 0 && coordAxisSign == 1)
             sourceCoord = CoordinateSystem.RightHandedYUp;
-        else if (upAxis == 2 && upAxisSign == 1 && frontAxis == 1 && frontAxisSign == 1 && coordAxis == 0 && coordAxisSign == 1)
+        else if (upAxis == 2 && upAxisSign == 1 && frontAxis == 1 && Math.Abs(frontAxisSign) == 1 && coordAxis == 0 && coordAxisSign == 1)
             sourceCoord = CoordinateSystem.RightHandedZUp;
         else
         {

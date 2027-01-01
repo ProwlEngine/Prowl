@@ -262,6 +262,7 @@ public sealed partial class CodeEditor : IDisposable
         }
 
         UpdateLineStates(change);
+        TrimBracketDepths(change.Range.Start.Line);
         ShiftFolds(change);
         ShiftDiagnostics(change);
         ShiftMarkers(change);
@@ -316,6 +317,7 @@ public sealed partial class CodeEditor : IDisposable
 
     private void ResetLineStates()
     {
+        _bracketDepths.Clear();
         _lineStates.Clear();
         for (int i = 0; i < Document.LineCount; i++) _lineStates.Add(0);
         _statesValid = 1;

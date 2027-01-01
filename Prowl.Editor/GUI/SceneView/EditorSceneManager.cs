@@ -612,7 +612,8 @@ public static class EditorSceneManager
             // save without it would lose those edits on the next refresh.
             PrefabUtility.ReconcileSection(section);
 
-            File.WriteAllText(absolutePath, section.CaptureTree().WriteToString());
+            string content = section.CaptureTree().WriteToString();
+            EditorAssetBackend.ReplaceFile(absolutePath, temp => File.WriteAllText(temp, content));
 
             // The stored scene takes what was written, so a build or a SceneAsset.Load of it sees this save.
             Guid guid = EditorAssetBackend.Instance?.ImportFile(relativePath) ?? Guid.Empty;

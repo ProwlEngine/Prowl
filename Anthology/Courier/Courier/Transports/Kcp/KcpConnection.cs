@@ -309,8 +309,9 @@ public sealed class KcpConnection : Connection
                 return;
 
             case KcpPacketType.Accept:
-                if (IsOutgoing && State == ConnectionState.Connecting && ReadNonce(packet) == ClientNonce &&
-                    length == (KeyExchange != null ? KcpPacket.EncryptedAcceptSize : KcpPacket.AcceptSize))
+                if (IsOutgoing && State == ConnectionState.Connecting &&
+                    length == (KeyExchange != null ? KcpPacket.EncryptedAcceptSize : KcpPacket.AcceptSize) &&
+                    ReadNonce(packet) == ClientNonce)
                 {
                     RecordPacketReceived(length);
                     SessionId = BinaryPrimitives.ReadUInt32LittleEndian(packet[5..]);

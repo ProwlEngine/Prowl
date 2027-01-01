@@ -141,8 +141,10 @@ internal static class ModelRigBuilder
     /// <param name="trimEnd">Where the kept slice ends, in seconds of the take. Zero or less keeps the rest of the take.</param>
     /// <param name="root">Which parts of the body bone's movement become root motion.</param>
     /// <param name="compress">Whether to compress the frames into a <see cref="CompressedAnimationClip"/>.</param>
+    /// <param name="rotationOffset">Euler angles in degrees to turn the whole character and its root motion by.</param>
     /// <returns>The sampled clip: compressed when <paramref name="compress"/> is set, otherwise uncompressed.</returns>
-    public static AnimationClipBase BuildClip(ClayAnim source, Model model, Rig rig, float sampleRate, float trimStart, float trimEnd, RootExtraction root, bool compress = true)
+    public static AnimationClipBase BuildClip(ClayAnim source, Model model, Rig rig, float sampleRate, float trimStart, float trimEnd, RootExtraction root,
+        bool compress = true, Float3 rotationOffset = default)
     {
         MotionSkeleton skeleton = rig.Skeleton;
         float rate = sampleRate > 0f ? sampleRate : 30f;
@@ -184,9 +186,29 @@ internal static class ModelRigBuilder
             poses[f] = pose;
         }
 
+        if (!rotationOffset.Equals(Float3.Zero))
+            Turn(poses, skeleton, Quaternion.FromEuler(rotationOffset));
+
         RootMotion? rootMotion = root.Any ? ExtractRootMotion(poses, skeleton, duration, root) : null;
         var clip = new MotionClip(skeleton, poses, duration, rootMotion: rootMotion);
         return compress ? new CompressedAnimationClip(clip) : clip;
+    }
+
+    // Turns the bones under the model's root rather than the root itself, which is the animator's own object and never posed.
+    private static void Turn(Pose[] poses, MotionSkeleton skeleton, Quaternion rotation)
+    {
+        var turn = new Transform3D(Float3.Zero, rotation, Float3.One);
+        for (int b = 0; b < skeleton.BoneCount; b++)
+        {
+            int root = skeleton.GetParentBoneIndex(b);
+            if (root < 0 || skeleton.GetParentBoneIndex(root) >= 0) continue;
+
+            foreach (Pose pose in poses)
+            {
+                Transform3D parent = pose.GetTransform(root);
+                pose.SetTransform(b, Delta(parent, Combine(turn, Combine(parent, pose.GetTransform(b)))));
+            }
+        }
     }
 
     /// <summary>

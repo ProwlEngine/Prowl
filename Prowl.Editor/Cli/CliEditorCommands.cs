@@ -557,6 +557,8 @@ public static partial class CliEditorCommands
     // Files in a locked package are written by nothing, the CLI included.
     private static void RequireWritable(string relative)
     {
+        if (!Project.Current!.KeepsAssetPath(relative))
+            throw new CliException($"Can't write '{relative}': it is not in Assets or inside a package.");
         if (FolderLock.IsLocked(relative.Replace('\\', '/').Trim('/'), out string reason))
             throw new CliException($"Can't write '{relative}': {reason}");
     }

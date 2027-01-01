@@ -504,12 +504,13 @@ public class HierarchyPanel : DockPanel, IEditCommandTarget
                     else if (bgHovered)
                     {
                         // Dropped on empty background unparent to root
-                        foreach (GameObject dragged in goDrop.GameObjects)
-                        {
-                            if (dragged.Parent.IsValid())
-                                Undo.SetTransformParent(dragged, null, true, "Unparent");
-                        }
+                        List<GameObject> dragged = ExcludeNestedSelections(goDrop.GameObjects);
+                        dragged.RemoveAll(g => g.IsNotValid() || g.Parent.IsNotValid());
                         DragDrop.EndDrag();
+                        if (PrefabUtility.NeedsBreaking(dragged))
+                            PrefabUtility.BreakThenRun(dragged, () => Unparent(dragged));
+                        else
+                            Unparent(dragged);
                     }
 
                     _dragHoverTarget = null;
@@ -888,6 +889,13 @@ public class HierarchyPanel : DockPanel, IEditCommandTarget
             if (header.Open != null) Undo.MoveGameObjectToScene(go, header.Open, "Move To Scene");
             else go.MoveTo(header.Section);
         }
+    }
+
+    private static void Unparent(List<GameObject> dragged)
+    {
+        foreach (GameObject go in dragged)
+            if (go.IsValid() && go.Parent.IsValid())
+                Undo.SetTransformParent(go, null, true, "Unparent");
     }
 
     // ================================================================
