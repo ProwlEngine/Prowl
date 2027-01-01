@@ -1040,8 +1040,8 @@ public partial class GameObject : EngineObject, ISerializable
     /// </summary>
     /// <param name="component">The component instance to remove.</param>
     /// <returns>
-    /// Whether it was removed. False means the prefab provides it, which is the one case this refuses,
-    /// and a caller that needs it gone has to break the link or change the prefab first.
+    /// Whether it was removed. False means it is not on this GameObject, another component requires it, or the
+    /// prefab provides it, where a caller that needs it gone has to break the link or change the prefab first.
     /// </returns>
     public bool RemoveComponent(Component component)
     {
@@ -1054,33 +1054,31 @@ public partial class GameObject : EngineObject, ISerializable
             return false;
         }
 
-        RemoveComponentInternal(component);
-        return true;
+        return RemoveComponentInternal(component);
     }
 
     /// <summary>
     /// Removes a component without asking where it came from. For teardown, and for the prefab
     /// machinery taking one away precisely because the prefab stopped providing it.
     /// </summary>
-    internal void RemoveComponentInternal(Component component)
+    internal bool RemoveComponentInternal(Component component)
     {
         ArgumentNullException.ThrowIfNull(component, nameof(component));
         MainThreadContext.AssertOwner(this, nameof(RemoveComponent));
-        if (component.CanDestroy() == false) return;
+        if (component.CanDestroy() == false) return false;
+        if (!_components.Remove(component)) return false;
 
-        if (_components.Remove(component))
-        {
-            UncacheComponent(component);
-            MarkSubtreeChanged();
+        UncacheComponent(component);
+        MarkSubtreeChanged();
 
-            // OnDisable only if OnEnable ran, but disposal is unconditional: a component can take
-            // ownership of something from its constructor, long before it is ever enabled.
-            if (component.HasBeenEnabled && component.EnabledInHierarchy)
-                component.InternalOnDisable();
+        // OnDisable only if OnEnable ran, but disposal is unconditional: a component can take
+        // ownership of something from its constructor, long before it is ever enabled.
+        if (component.HasBeenEnabled && component.EnabledInHierarchy)
+            component.InternalOnDisable();
 
-            component.Destroy(); // Will call Dispose at end of frame not immediately so the component technically is still usable
-            component.DetachFromGameObject();
-        }
+        component.Destroy(); // Will call Dispose at end of frame not immediately so the component technically is still usable
+        component.DetachFromGameObject();
+        return true;
     }
 
     /// <summary>
