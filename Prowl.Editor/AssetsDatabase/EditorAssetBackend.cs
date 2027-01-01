@@ -1790,8 +1790,27 @@ public class EditorAssetBackend : AssetBackend
 
     private static void WriteEcho(EchoObject echo, string absolutePath, EchoSource source)
     {
-        if (source == EchoSource.Binary) echo.WriteToBinary(new FileInfo(absolutePath));
-        else File.WriteAllText(absolutePath, echo.WriteToString());
+        if (source == EchoSource.Binary) ReplaceFile(absolutePath, temp => echo.WriteToBinary(new FileInfo(temp)));
+        else ReplaceFile(absolutePath, temp => File.WriteAllText(temp, echo.WriteToString()));
+    }
+
+    /// <summary>Writes a file beside its path and moves it into place, so being cut short leaves the old file whole.</summary>
+    internal static void ReplaceFile(string absolutePath, Action<string> write)
+    {
+        // Hidden, so one left behind is never taken for an asset.
+        string temp = Path.Combine(Path.GetDirectoryName(absolutePath)!, $".{Path.GetFileName(absolutePath)}.tmp");
+        try
+        {
+            write(temp);
+            using (var stream = new FileStream(temp, FileMode.Open, FileAccess.Write)) stream.Flush(flushToDisk: true);
+            File.Move(temp, absolutePath, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(temp); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     /// <summary>
