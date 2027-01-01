@@ -192,7 +192,13 @@ internal sealed class ObjFormat : IModelFormat
         }
         if (keyword.SequenceEqual("mtllib"))
         {
-            // Multiple libraries can be listed on one line.
+            // One name may hold spaces, or multiple libraries can be listed on one line.
+            string whole = tok.Rest().ToString();
+            if (whole.Contains(' ') && state.CanResolve(whole))
+            {
+                state.LoadMtlLibrary(whole);
+                return;
+            }
             while (!tok.AtEnd)
                 state.LoadMtlLibrary(tok.NextToken().ToString());
             return;
@@ -303,6 +309,8 @@ internal sealed class ObjFormat : IModelFormat
             }
             _smoothingGroup = int.TryParse(value, out int group) ? group : 0;
         }
+
+        public bool CanResolve(string fileRef) => _ctx.SourcePath is not null && _ctx.Resolver.Resolve(_ctx.SourcePath, fileRef) is not null;
 
         public void LoadMtlLibrary(string fileRef)
         {
