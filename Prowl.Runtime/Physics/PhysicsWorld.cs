@@ -2049,11 +2049,20 @@ public class PhysicsWorld : SceneModule
             if (!body.IsValid() || !body.IsSimulated) continue;
 
             foreach (Arbiter arbiter in body.Native.Contacts)
-                if (!_layerFilter.BodiesCollide(arbiter.Body1, arbiter.Body2))
+                if (!_layerFilter.BodiesCollide(arbiter.Body1, arbiter.Body2) || TerrainRefuses(arbiter, body.Native))
                     _filteredArbiters.Add(arbiter);
         }
 
         RemoveGatheredContacts();
+    }
+
+    private bool TerrainRefuses(Arbiter arbiter, RigidBody body)
+    {
+        ArbiterKey key = arbiter.Handle.Data.Key;
+        foreach (TerrainCollisionFilter terrain in _terrainFilters.Keys)
+            if (terrain.OwnsId(key.Key1) || terrain.OwnsId(key.Key2)) return !terrain.LayersCollide(body);
+
+        return false;
     }
 
     // Both bodies are woken, as one at rest would not notice what held it is gone
