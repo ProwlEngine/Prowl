@@ -1553,7 +1553,11 @@ internal sealed partial class FramePipeline
         world.World.StaticShadowAtlas = shadows.StaticPages.Count > 0 ? shadows.StaticPages[0].Texture.DepthTexture : null;
     }
 
-    private void ResolvePage(ShadowPage page) => page.Persistent.Resolve(_device, texture => _textures.ShadowSlot(texture.DepthTexture!), out _);
+    private void ResolvePage(ShadowPage page) => page.Persistent.Resolve(_device, _shadowSlotOf ??= ShadowSlotOf, out _);
+
+    private Func<RenderTexture, uint>? _shadowSlotOf;
+
+    private uint ShadowSlotOf(RenderTexture texture) => _textures.ShadowSlot(texture.DepthTexture!);
 
     // Lights whose shadows a caster's change touched: its old and new place, every user of a changed material
     private void InvalidateShadows(WorldFrame world, WorldShadows shadows, WorldLighting lighting)
@@ -2221,7 +2225,9 @@ internal sealed partial class FramePipeline
     {
         int count = CascadeCount(light);
         uint resolution = CascadeResolution(light);
-        int at = state.Lights.FindIndex(l => l.Slot == slot);
+        int at = state.Lights.Count - 1;
+        while (at >= 0 && state.Lights[at].Slot != slot)
+            at--;
         if (at >= 0 && (state.Lights[at].Light != index || state.Lights[at].Resolution != resolution || state.Lights[at].Count != count))
         {
             ReleaseCascades(state, at);
@@ -2309,7 +2315,7 @@ internal sealed partial class FramePipeline
                 cascade.Camera = ShadowCamera();
                 cascade.Valid = false;
             }
-            cascade.Texture.Resolve(_device, texture => _textures.ShadowSlot(texture.DepthTexture!), out bool replaced);
+            cascade.Texture.Resolve(_device, _shadowSlotOf ??= ShadowSlotOf, out bool replaced);
             if (replaced)
                 cascade.Valid = false;
 
