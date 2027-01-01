@@ -173,6 +173,7 @@ internal static class FbxAnimationMapper
         ScalarCurve? curveY = ResolveScalarCurve(curveNode, doc, "d|Y");
         ScalarCurve? curveZ = ResolveScalarCurve(curveNode, doc, "d|Z");
         if (curveX is null && curveY is null && curveZ is null) return;
+        Float3 rest = RestValue(curveNode, targetObj, property, prowlProp == AnimatedProperty.Scale ? 1d : 0d);
 
         // For rotation we sample Euler -> quaternion at the union of key times. For position
         // and scale we keep them as separate per-axis curves and resample on the merged time
@@ -184,12 +185,23 @@ internal static class FbxAnimationMapper
             // chain, so each sample must be wrapped as (Pre * sampled * inverse(Post)) for the
             // runtime LocalRotation to evaluate the same composed transform.
             modelMapping.RotationOffsets.TryGetValue(targetFbxId, out (Quaternion Pre, Quaternion Post) pp);
-            EmitRotationBinding(targetNode, curveX, curveY, curveZ, targetObj.Properties.GetIntOr("RotationOrder", 0), pp.Pre, pp.Post, clip, ctx);
+            EmitRotationBinding(targetNode, curveX, curveY, curveZ, rest, targetObj.Properties.GetIntOr("RotationOrder", 0), pp.Pre, pp.Post, clip, ctx);
         }
         else
         {
-            EmitVec3Binding(targetNode, prowlProp, curveX, curveY, curveZ, clip);
+            EmitVec3Binding(targetNode, prowlProp, curveX, curveY, curveZ, rest, clip);
         }
+    }
+
+    /// <summary>The value each axis holds when no curve animates it.</summary>
+    private static Float3 RestValue(FbxObject curveNode, FbxObject target, string property, double fallback)
+    {
+        if (!target.Properties.TryGetVec3(property, out double x, out double y, out double z))
+            x = y = z = fallback;
+        return new Float3(
+            (float)curveNode.Properties.GetDoubleOr("d|X", x),
+            (float)curveNode.Properties.GetDoubleOr("d|Y", y),
+            (float)curveNode.Properties.GetDoubleOr("d|Z", z));
     }
 
     /// <summary>Resolves the AnimationCurve attached to a CurveNode under a given property name.</summary>
@@ -285,14 +297,12 @@ internal static class FbxAnimationMapper
 
     private static void EmitVec3Binding(
         IntermediateNode target, AnimatedProperty property,
-        ScalarCurve? curveX, ScalarCurve? curveY, ScalarCurve? curveZ,
+        ScalarCurve? curveX, ScalarCurve? curveY, ScalarCurve? curveZ, Float3 rest,
         IntermediateAnimation clip)
     {
         // Merge the three axes onto a shared time axis. Sample each curve at the union.
         float[] mergedTimes = MergeTimes(curveX, curveY, curveZ);
         if (mergedTimes.Length == 0) return;
-
-        Float3 defaultValue = property == AnimatedProperty.Scale ? new Prowl.Vector.Float3(1f, 1f, 1f) : Prowl.Vector.Float3.Zero;
 
         var binding = new IntermediateAnimationBinding
         {
@@ -306,9 +316,9 @@ internal static class FbxAnimationMapper
         for (int i = 0; i < mergedTimes.Length; i++)
         {
             float t = mergedTimes[i];
-            float x = curveX?.Sample(t) ?? defaultValue.X;
-            float y = curveY?.Sample(t) ?? defaultValue.Y;
-            float z = curveZ?.Sample(t) ?? defaultValue.Z;
+            float x = curveX?.Sample(t) ?? rest.X;
+            float y = curveY?.Sample(t) ?? rest.Y;
+            float z = curveZ?.Sample(t) ?? rest.Z;
             binding.Values.Add(x); binding.Values.Add(y); binding.Values.Add(z);
         }
         clip.Bindings.Add(binding);
@@ -316,7 +326,7 @@ internal static class FbxAnimationMapper
 
     private static void EmitRotationBinding(
         IntermediateNode target,
-        ScalarCurve? curveX, ScalarCurve? curveY, ScalarCurve? curveZ, int rotationOrder,
+        ScalarCurve? curveX, ScalarCurve? curveY, ScalarCurve? curveZ, Float3 rest, int rotationOrder,
         Quaternion preRotation, Quaternion postRotation,
         IntermediateAnimation clip, ImportContext ctx)
     {
@@ -343,7 +353,7 @@ internal static class FbxAnimationMapper
         for (int i = 0; i < mergedTimes.Length; i++)
         {
             float t = mergedTimes[i];
-            var euler = new Float3(curveX?.Sample(t) ?? 0f, curveY?.Sample(t) ?? 0f, curveZ?.Sample(t) ?? 0f);
+            var euler = new Float3(curveX?.Sample(t) ?? rest.X, curveY?.Sample(t) ?? rest.Y, curveZ?.Sample(t) ?? rest.Z);
             Quaternion q = FbxModelMapper.EulerToQuat(euler, rotationOrder);
             if (needPre) q = preRotation * q;
             if (needPost) q = q * postInverse;
