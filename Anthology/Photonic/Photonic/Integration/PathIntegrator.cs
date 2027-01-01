@@ -36,10 +36,9 @@ internal sealed class PathIntegrator
     private readonly bool _useLUT;
     private readonly bool _ignoreAlbedo;
 
-    // Prowl renders with WindingOrder.CW (front = clockwise) and culls back faces. With cull=Back the
-    // Blas keep-positive-determinant flag reduces to the front-face winding, which for CW front is
-    // false. Backface culling is hardcoded to this convention so the bake matches Prowl's rasterizer.
-    private const bool ProwlKeepPositiveDet = false;
+    // Prowl draws the side of a triangle that cross(v1 - v0, v2 - v0) points to and culls the other. A ray that meets
+    // that side has a positive determinant in the Blas, so keeping those matches Prowl's rasterizer.
+    private const bool ProwlKeepPositiveDet = true;
 
     public PathIntegrator(BakeScene scene, Blas blas, BakeMaterial?[] mats, BakeOptions options)
     {
