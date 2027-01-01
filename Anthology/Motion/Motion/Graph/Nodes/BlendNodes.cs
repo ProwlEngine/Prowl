@@ -208,7 +208,11 @@ public readonly struct WeightedPose
     public FloatInput Weight { get; }
 }
 
-/// <summary>Blends any number of poses by normalized weights. Every input updates each frame.</summary>
+/// <summary>
+/// Blends any number of poses by normalized weights. Every input updates each frame. Inputs play at their
+/// own speeds, unless a synchronized parent drives the blend: then they share one clock whose duration is
+/// mixed by the weights.
+/// </summary>
 public sealed class WeightedBlendDefinition : PoseNodeDefinition
 {
     public WeightedBlendDefinition(IReadOnlyList<WeightedPose> inputs) => Inputs = new List<WeightedPose>(inputs).ToArray();
@@ -223,10 +227,15 @@ public sealed class WeightedBlendDefinition : PoseNodeDefinition
         private PoseNodeInstance[] _inputs = null!;
         private BoundFloat[] _weights = null!;
         private float[] _values = null!;
+        private int[] _loops = null!;
+        private readonly SyncTrack _blendedTrack = new();
+        private bool _timedOnBlendedTrack;
+        private int _lead;
 
         public Instance(WeightedBlendDefinition def) => _def = def;
 
-        public override SyncTrack SyncTrack => _inputs.Length > 0 ? _inputs[0].SyncTrack : SyncTrack.Default;
+        /// <summary>The track the reported times are measured on: the heaviest input's while the inputs play on their own clocks.</summary>
+        public override SyncTrack SyncTrack => _timedOnBlendedTrack ? _blendedTrack : _inputs[_lead].SyncTrack;
 
         public override void Bind(GraphBindContext context)
         {
@@ -237,6 +246,7 @@ public sealed class WeightedBlendDefinition : PoseNodeDefinition
             _inputs = new PoseNodeInstance[_def.Inputs.Length];
             _weights = new BoundFloat[_def.Inputs.Length];
             _values = new float[_def.Inputs.Length];
+            _loops = new int[_def.Inputs.Length];
             for (int i = 0; i < _inputs.Length; i++)
             {
                 _inputs[i] = context.PoseNode(_def.Inputs[i].Pose);
@@ -246,9 +256,13 @@ public sealed class WeightedBlendDefinition : PoseNodeDefinition
 
         protected override void OnInitialize(GraphContext context, SyncTrackTime? initialTime)
         {
-            foreach (PoseNodeInstance input in _inputs)
-                input.Initialize(context, initialTime);
-            CopyTimingFrom(_inputs[0]);
+            for (int i = 0; i < _inputs.Length; i++)
+            {
+                _inputs[i].Initialize(context, initialTime);
+                _values[i] = ReadWeight(context, i);
+            }
+            BlendTiming();
+            PreviousTime = NormalizedTime = initialTime.HasValue ? _blendedTrack.GetPercentageThrough(initialTime.Value) : 0f;
         }
 
         protected override void OnShutdown(GraphContext context)
@@ -262,23 +276,17 @@ public sealed class WeightedBlendDefinition : PoseNodeDefinition
             float total = 0f;
             for (int i = 0; i < _inputs.Length; i++)
             {
+                _loops[i] = _inputs[i].LoopCount;
                 _inputs[i].Update(context);
-                float weight = _weights[i].Get(context);
-                _values[i] = float.IsFinite(weight) && weight > 0f ? weight : 0f;
+                _values[i] = ReadWeight(context, i);
                 total += _values[i];
             }
 
-            CopyTimingFrom(_inputs[0]);
+            UpdateTiming(context);
 
             // An input fires its events as strongly as it shows, so a clip at weight 0 makes no footsteps.
             for (int i = 0; i < _inputs.Length; i++)
                 context.Events.UpdateWeights(_inputs[i].SampledEventRange, total > 0f ? _values[i] / total : i == 0 ? 1f : 0f);
-
-            if (total <= 0f)
-            {
-                CopyResultFrom(_inputs[0]);
-                return;
-            }
 
             Pose.CopyFrom(_inputs[0].Pose);
             RootMotionDelta = _inputs[0].RootMotionDelta;
@@ -292,6 +300,67 @@ public sealed class WeightedBlendDefinition : PoseNodeDefinition
                 Blender.Blend(Pose, Pose, _inputs[i].Pose, weight);
                 RootMotionDelta = Blender.BlendRootMotionDeltas(RootMotionDelta, _inputs[i].RootMotionDelta, weight);
             }
+        }
+
+        private float ReadWeight(GraphContext context, int input)
+        {
+            float weight = _weights[input].Get(context);
+            return float.IsFinite(weight) && weight > 0f ? weight : 0f;
+        }
+
+        private void UpdateTiming(GraphContext context)
+        {
+            if (context.SyncRange is { } range)
+            {
+                BlendTiming();
+                GraphSync.Resolve(_blendedTrack, range, out float from, out float to, out bool backward, out int wraps);
+                PreviousTime = from;
+                NormalizedTime = to;
+                PlayingBackward = backward;
+                LoopCount += backward ? -wraps : wraps;
+                return;
+            }
+
+            _timedOnBlendedTrack = false;
+            _lead = HeaviestInput();
+            PoseNodeInstance lead = _inputs[_lead];
+            // Only loops played while leading count, not those an input made unseen.
+            int loops = LoopCount + lead.LoopCount - _loops[_lead];
+            CopyTimingFrom(lead);
+            LoopCount = loops;
+        }
+
+        private void BlendTiming()
+        {
+            _timedOnBlendedTrack = true;
+            int first = Math.Max(0, Array.FindIndex(_values, static v => v > 0f));
+            _blendedTrack.SetToBlend(_inputs[first].SyncTrack, _inputs[first].SyncTrack, 0f);
+            float duration = _inputs[first].Duration;
+            float accumulated = _values[first];
+            for (int i = first + 1; i < _inputs.Length; i++)
+            {
+                if (_values[i] <= 0f)
+                    continue;
+                accumulated += _values[i];
+                duration = GraphSync.BlendTiming(_blendedTrack, duration, _inputs[i], _values[i] / accumulated);
+            }
+            Duration = duration;
+        }
+
+        /// <summary>The input showing most. One with no duration has no clock, so it only leads when nothing timed shows.</summary>
+        private int HeaviestInput()
+        {
+            int heaviest = 0;
+            for (int i = 1; i < _inputs.Length; i++)
+            {
+                if (_values[i] <= 0f)
+                    continue;
+                bool timed = _inputs[i].Duration > 1e-6f;
+                bool leadTimed = _values[heaviest] > 0f && _inputs[heaviest].Duration > 1e-6f;
+                if (timed == leadTimed ? _values[i] > _values[heaviest] : timed)
+                    heaviest = i;
+            }
+            return heaviest;
         }
     }
 }

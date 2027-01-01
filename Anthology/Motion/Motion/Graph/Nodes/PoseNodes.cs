@@ -207,12 +207,8 @@ public sealed class Blend2DDefinition : PoseNodeDefinition
             float accumulated = _active[0].Weight;
             for (int i = 1; i < _activeCount; i++)
             {
-                PoseNodeInstance child = _children[_active[i].Index];
-                float t = GraphSync.TimingWeight(duration, child.Duration, _active[i].Weight / (accumulated + _active[i].Weight));
-                int blendedCount = _blendedTrack.EventCount;
-                _blendedTrack.SetToBlend(_blendedTrack, child.SyncTrack, t);
-                duration = SyncTrack.CalculateDurationSynchronized(duration, child.Duration, blendedCount, child.SyncTrack.EventCount, _blendedTrack.EventCount, t);
                 accumulated += _active[i].Weight;
+                duration = GraphSync.BlendTiming(_blendedTrack, duration, _children[_active[i].Index], _active[i].Weight / accumulated);
             }
             Duration = duration;
         }
