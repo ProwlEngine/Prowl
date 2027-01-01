@@ -2241,6 +2241,8 @@ public sealed class NodeGraphBuilder
         return output ? PortSide.Right : PortSide.Left;
     }
 
+    private static readonly List<(Float2 p, int seg)> s_route = [];
+
     // How far a wire runs straight out of its port before turning toward the other end, in graph space.
     private const float WireNub = 16f;
 
@@ -2290,15 +2292,14 @@ public sealed class NodeGraphBuilder
     /// The straight lines a wire is drawn as, in graph space: a short nub straight out of each port,
     /// joined by a line, and through any reroute points in between. Each point carries the index of
     /// the span it ends, where span k lies between reroute points k-1 and k, so a click on span k
-    /// inserts a point at k.
+    /// inserts a point at k. The list is valid until the next call.
     /// </summary>
     private static List<(Float2 p, int seg)> WireRoute(Float2 a, IReadOnlyList<Float2> cps, Float2 b, PortSide sideA, PortSide sideB)
     {
-        var route = new List<(Float2, int)>(cps.Count + 4)
-        {
-            (a, 0),
-            (a + SideVector(sideA) * WireNub, 0),
-        };
+        List<(Float2, int)> route = s_route;
+        route.Clear();
+        route.Add((a, 0));
+        route.Add((a + SideVector(sideA) * WireNub, 0));
         for (int k = 0; k < cps.Count; k++) route.Add((cps[k], k));
         route.Add((b + SideVector(sideB) * WireNub, cps.Count));
         route.Add((b, cps.Count));
