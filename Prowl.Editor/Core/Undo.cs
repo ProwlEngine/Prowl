@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 
 using Prowl.Echo;
 using Prowl.Editor.GUI.SceneView;
@@ -39,7 +40,7 @@ public readonly struct UndoOwner : IEquatable<UndoOwner>
 
     /// <summary>The prefab being edited, which keeps its own dirty flag.</summary>
     /// <summary>The isolated session open over the edit world, such as a prefab being edited.</summary>
-    internal static UndoOwner OfSession => new(OwnerKind.Session);
+    public static UndoOwner OfSession => new(OwnerKind.Session);
 
     /// <summary>A file written straight to disk. Keys a step for dropping and marks nothing.</summary>
     public static UndoOwner OfAssetFile(Guid asset) => new(OwnerKind.AssetFile, asset);
@@ -76,6 +77,8 @@ public readonly struct UndoOwner : IEquatable<UndoOwner>
 
     public bool Equals(UndoOwner other) => Kind == other.Kind && AssetId == other.AssetId && SettingsType == other.SettingsType && ReferenceEquals(Scene, other.Scene);
     public override bool Equals(object? obj) => obj is UndoOwner o && Equals(o);
+    public static bool operator ==(UndoOwner a, UndoOwner b) => a.Equals(b);
+    public static bool operator !=(UndoOwner a, UndoOwner b) => !a.Equals(b);
     public override int GetHashCode() => HashCode.Combine(Kind, AssetId, SettingsType, Scene);
 }
 
@@ -106,7 +109,7 @@ public readonly struct UndoRedoInfo
     public bool IsRedo { get; init; }
 }
 
-/// <summary>One changed field of a recorded object, passed to <see cref="Undo.postprocessModifications"/>.</summary>
+/// <summary>One changed field of a recorded object, passed to <see cref="Undo.PostprocessModifications"/>.</summary>
 public readonly struct UndoPropertyModification
 {
     public object Target { get; init; }
@@ -120,7 +123,7 @@ public delegate UndoPropertyModification[] PostprocessModifications(UndoProperty
 /// <summary>Dirty state for edits that are not undoable.</summary>
 public static class EditorUtility
 {
-    private static readonly HashSet<Guid> _dirtyAssets = [];
+    private static readonly HashSet<Guid> s_dirtyAssets = [];
 
     /// <summary>Marks the object's scene, or the asset itself, as changed.</summary>
     public static void SetDirty(EngineObject obj)
@@ -130,13 +133,29 @@ public static class EditorUtility
         Undo.Mark(UndoOwner.Of(obj));
     }
 
-    public static bool IsDirty(Asset asset) => asset.IsFromDatabase && _dirtyAssets.Contains(asset.AssetID);
+    public static bool IsDirty(Asset asset) => asset.IsFromDatabase && s_dirtyAssets.Contains(asset.AssetID);
 
-    internal static IReadOnlyCollection<Guid> DirtyAssets => _dirtyAssets;
+    internal static IReadOnlyCollection<Guid> DirtyAssets => s_dirtyAssets;
 
-    internal static void MarkAssetDirty(Guid asset) => _dirtyAssets.Add(asset);
+    internal static void MarkAssetDirty(Guid asset) => s_dirtyAssets.Add(asset);
 
-    internal static void ClearAssetDirty(Guid asset) => _dirtyAssets.Remove(asset);
+    /// <summary>Marks an asset as no longer having unsaved changes, once it was saved.</summary>
+    public static void ClearAssetDirty(Guid asset) => s_dirtyAssets.Remove(asset);
+
+    /// <summary>Writes an asset to its file and clears its dirty mark. False if it could not be saved.</summary>
+    public static bool SaveAsset(Asset asset)
+    {
+        if (EditorAssetBackend.Instance?.SaveAsset(asset) != true) return false;
+        ClearAssetDirty(asset.AssetID);
+        return true;
+    }
+
+    /// <summary>Puts an asset back to its saved version and drops its undo steps, which would put the edits back.</summary>
+    public static void RevertAsset(Asset asset)
+    {
+        EditorAssetBackend.Instance?.RevertToSaved(asset);
+        Undo.DropAsset(asset.AssetID);
+    }
 
     /// <summary>Hooks the dirty asset set into Ctrl+S and the unsaved changes prompt.</summary>
     internal static void RegisterSaveHooks()
@@ -144,7 +163,7 @@ public static class EditorUtility
         Projects.SaveManager.OnSave += SaveDirtyAssets;
         Projects.SaveManager.CollectUnsaved += unsaved =>
         {
-            foreach (Guid id in _dirtyAssets)
+            foreach (Guid id in s_dirtyAssets)
                 if (AssetDatabase.TryGetExisting(id, out Asset asset)) unsaved.Add(asset.Name);
         };
     }
@@ -152,15 +171,15 @@ public static class EditorUtility
     /// <summary>Writes every dirty asset through the asset backend. Nothing during play, since play code may have changed loaded assets.</summary>
     internal static string? SaveDirtyAssets()
     {
-        if (_dirtyAssets.Count == 0 || Application.IsPlaying) return null;
+        if (s_dirtyAssets.Count == 0 || Application.IsPlaying) return null;
         if (EditorAssetBackend.Instance is not EditorAssetBackend backend) return null;
 
         var saved = new List<string>();
-        foreach (Guid id in _dirtyAssets.ToList())
+        foreach (Guid id in s_dirtyAssets.ToList())
         {
-            if (!AssetDatabase.TryGetExisting(id, out Asset asset)) { _dirtyAssets.Remove(id); continue; }
+            if (!AssetDatabase.TryGetExisting(id, out Asset asset)) { s_dirtyAssets.Remove(id); continue; }
             if (!backend.SaveAsset(asset)) continue;
-            _dirtyAssets.Remove(id);
+            s_dirtyAssets.Remove(id);
             saved.Add(asset.Name);
         }
         return saved.Count == 0 ? null : string.Join(", ", saved);
@@ -170,7 +189,7 @@ public static class EditorUtility
     internal static List<(Asset Asset, MemoryCopy Copy)> CopyDirtyAssets()
     {
         var copies = new List<(Asset, MemoryCopy)>();
-        foreach (Guid id in _dirtyAssets)
+        foreach (Guid id in s_dirtyAssets)
             if (AssetDatabase.TryGetExisting(id, out Asset asset) && asset.IsLoaded)
             {
                 var ctx = new DependencySerializationContext { LinkRuntimeAssets = true, ExternalReferences = new SceneReferenceResolver(asset) };
@@ -184,7 +203,11 @@ public static class EditorUtility
     {
         foreach ((Asset asset, MemoryCopy copy) in copies)
         {
-            try { AssetDatabase.Refill(asset, copy.Data, ReloadReason.Undo); }
+            try
+            {
+                if (!AssetDatabase.Refill(asset, copy.Data, ReloadReason.Undo))
+                    Runtime.Debug.LogWarning($"'{asset.Name}' lost its unsaved edits when play stopped, and has its saved content.");
+            }
             catch (Exception ex) { Runtime.Debug.LogException($"'{asset.Name}' lost its unsaved edits when play stopped", ex); }
         }
     }
@@ -199,22 +222,22 @@ public static class Undo
     //  State
     // ================================================================
 
-    private static List<Step> _undo = [];
-    private static List<Step> _redo = [];
-    private static List<Entry> _pending = [];
+    private static List<Step> s_undo = [];
+    private static List<Step> s_redo = [];
+    private static List<Entry> s_pending = [];
 
-    private static int _currentGroup = 1;
-    private static int _lastGroup = 1;
-    private static Dictionary<int, string> _groupNames = [];
-    private static long _nextStepId = 1;
-    private static bool _isProcessing;
+    private static int s_currentGroup = 1;
+    private static int s_lastGroup = 1;
+    private static Dictionary<int, string> s_groupNames = [];
+    private static long s_nextStepId = 1;
+    private static bool s_isProcessing;
 
-    private static bool _mouseHeld;
-    private static bool _interactionRecorded;
-    private static int _frame;
+    private static bool s_mouseHeld;
+    private static bool s_interactionRecorded;
+    private static int s_frame;
 
-    private static readonly Dictionary<object, (Capture Capture, int Frame)> _inspectorBaselines = new(ReferenceEqualityComparer.Instance);
-    private static readonly HashSet<Type> _warnedTypes = [];
+    private static readonly Dictionary<object, (Capture Capture, int Frame)> s_inspectorBaselines = [with(ReferenceEqualityComparer.Instance)];
+    private static readonly HashSet<Type> s_warnedTypes = [];
 
     /// <summary> Maximum number of undo steps kept in the undo stack. Defaults to 100. </summary>
     public static int MaxSteps { get; set; } = 100;
@@ -223,34 +246,34 @@ public static class Undo
     //  Events
     // ================================================================
 
-    public static event Action? undoRedoPerformed;
-    public static event Action<UndoRedoInfo>? undoRedoEvent;
-    public static event Action? willFlushUndoRecord;
+    public static event Action? UndoRedoPerformed;
+    public static event Action<UndoRedoInfo>? UndoRedoEvent;
+    public static event Action? WillFlushUndoRecord;
 
     /// <summary>A step was pushed, joined, undone, redone, dropped or cleared, or the live history changed context.</summary>
-    public static event Action? historyChanged;
+    public static event Action? HistoryChanged;
 
     /// <summary>Filters the field changes of each flush. Only the returned modifications are recorded.</summary>
-    public static PostprocessModifications? postprocessModifications;
+    public static PostprocessModifications? PostprocessModifications { get; set; }
 
     // ================================================================
     //  Queries
     // ================================================================
 
-    public static bool CanUndo => _undo.Count > 0 || _pending.Count > 0;
-    public static bool CanRedo => _redo.Count > 0 && !OpenGroupHasStep;
-    public static bool isProcessing => _isProcessing;
+    public static bool CanUndo => s_undo.Count > 0 || s_pending.Count > 0;
+    public static bool CanRedo => s_redo.Count > 0 && !OpenGroupHasStep;
+    public static bool IsProcessing => s_isProcessing;
 
     /// <summary>A mouse hold that has recorded something. Its records form one step.</summary>
-    public static bool InteractionActive => _mouseHeld && _interactionRecorded;
+    public static bool InteractionActive => s_mouseHeld && s_interactionRecorded;
 
-    public static string UndoDescription => _undo.Count > 0 ? $"Undo {_undo[^1].Name}" : "Undo";
-    public static string RedoDescription => _redo.Count > 0 ? $"Redo {_redo[^1].Name}" : "Redo";
+    public static string UndoDescription => s_undo.Count > 0 ? $"Undo {s_undo[^1].Name}" : "Undo";
+    public static string RedoDescription => s_redo.Count > 0 ? $"Redo {s_redo[^1].Name}" : "Redo";
 
-    public static IReadOnlyList<UndoStepInfo> UndoSteps => [.. _undo.Select(s => s.Info)];
-    public static IReadOnlyList<UndoStepInfo> RedoSteps => [.. Enumerable.Reverse(_redo).Select(s => s.Info)];
+    public static IReadOnlyList<UndoStepInfo> UndoSteps => [.. s_undo.Select(s => s.Info)];
+    public static IReadOnlyList<UndoStepInfo> RedoSteps => [.. Enumerable.Reverse(s_redo).Select(s => s.Info)];
 
-    private static bool OpenGroupHasStep => _undo.Count > 0 && _undo[^1].Groups.Contains(_currentGroup);
+    private static bool OpenGroupHasStep => s_undo.Count > 0 && s_undo[^1].Groups.Contains(s_currentGroup);
 
     // ================================================================
     //  Recording object state
@@ -276,7 +299,7 @@ public static class Undo
     }
 
     /// <summary>Records a plain object that is found again through <paramref name="resolve"/> when applied.</summary>
-    public static void RecordObject<T>(Func<T> resolve, UndoOwner owner, string name) where T : class
+    public static void RecordObject<T>(Func<T?> resolve, UndoOwner owner, string name) where T : class
     {
         T? target = resolve();
         if (target == null) return;
@@ -291,7 +314,7 @@ public static class Undo
     /// <see cref="RecordObject(EngineObject, string)"/> it is not an explicit record, so it never counts as an
     /// interaction, and it is skipped during play so game code never becomes a step.
     /// </summary>
-    internal static void WatchObject(EngineObject obj, string name)
+    public static void WatchObject(EngineObject obj, string name)
     {
         if (Application.IsPlaying || obj.IsNotValid()) return;
         RecordTarget(obj, TargetKey.For(obj), UndoOwner.Of(obj), name, explicitRecord: false);
@@ -306,22 +329,22 @@ public static class Undo
             return;
         }
 
-        int group = _currentGroup;
+        int group = s_currentGroup;
         if (FindMergeablePending(key, group) != null) { if (explicitRecord) NoteRecord(); return; }
 
         if (owner.Kind == UndoOwner.OwnerKind.None && target is EngineObject eo and not GameObject and not Component and not Asset { IsFromDatabase: true })
             WarnOnce(eo.GetType(), $"'{eo.GetType().Name}' is recorded with no owner, so undoing it marks nothing.");
 
         if (explicitRecord) NoteRecord();
-        _pending.Add(new PendingObject(target, key, owner, Capture.Of(target)) { Group = group, Name = name });
+        s_pending.Add(new PendingObject(target, key, owner, Capture.Of(target)) { Group = group, Name = name });
     }
 
     // A pending capture of the same target, in the same group or held open, with no structural change to it since.
     private static PendingObject? FindMergeablePending(TargetKey key, int group)
     {
-        for (int i = _pending.Count - 1; i >= 0; i--)
+        for (int i = s_pending.Count - 1; i >= 0; i--)
         {
-            Entry e = _pending[i];
+            Entry e = s_pending[i];
             if (e.Group != group && e is not PendingObject { Held: true }) continue;
             if (e is PendingObject po && po.Key.Same(key)) return po;
             if (key.ObjectId != Guid.Empty && e.Touches(key.ObjectId)) return null;
@@ -339,7 +362,7 @@ public static class Undo
         MainThreadContext.AssertMainThread();
         if (obj is not GameObject go || go.IsNotValid()) return;
         NoteRecord();
-        _pending.Add(new PendingCreated(go) { Group = _currentGroup, Name = name });
+        s_pending.Add(new PendingCreated(go) { Group = s_currentGroup, Name = name });
     }
 
     /// <summary>Destroys the object now and records it. Undo brings it back with its identifiers.</summary>
@@ -351,7 +374,7 @@ public static class Undo
             case GameObject go when go.IsValid():
                 if (DropCreatedInGroup(go)) { DestroyNow(go); return; }
                 NoteRecord();
-                _pending.Add(new ReadyEntry(Owned(DestroyRecord.Of(go), go)) { Group = _currentGroup, Name = $"Destroy {go.Name}" });
+                s_pending.Add(new ReadyEntry(Owned(DestroyRecord.Of(go), go)) { Group = s_currentGroup, Name = $"Destroy {go.Name}" });
                 DestroyNow(go);
                 break;
 
@@ -365,7 +388,7 @@ public static class Undo
                 if (!c.CanDestroy()) return;
                 if (DropAddedInGroup(c)) { DestroyComponentNow(c); return; }
                 NoteRecord();
-                _pending.Add(new ReadyEntry(Owned(DestroyComponentRecord.Of(c), c)) { Group = _currentGroup, Name = $"Remove {c.GetType().Name}" });
+                s_pending.Add(new ReadyEntry(Owned(DestroyComponentRecord.Of(c), c)) { Group = s_currentGroup, Name = $"Remove {c.GetType().Name}" });
                 DestroyComponentNow(c);
                 break;
         }
@@ -383,7 +406,7 @@ public static class Undo
         if (created.Count > 0)
         {
             NoteRecord();
-            _pending.Add(new PendingAddComponent(go, created) { Group = _currentGroup, Name = $"Add {type.Name}" });
+            s_pending.Add(new PendingAddComponent(go, created) { Group = s_currentGroup, Name = $"Add {type.Name}" });
         }
         return added;
     }
@@ -410,7 +433,7 @@ public static class Undo
         record.CaptureAfter(go);
         record.Scenes = [.. new[] { before, UndoOwner.Of(go) }.Distinct()];
         NoteRecord();
-        _pending.Add(new ReadyEntry(record) { Group = _currentGroup, Name = name });
+        s_pending.Add(new ReadyEntry(record) { Group = s_currentGroup, Name = name });
     }
 
     public static void SetSiblingIndex(GameObject go, int index, string name)
@@ -429,7 +452,7 @@ public static class Undo
     {
         MainThreadContext.AssertMainThread();
         NoteRecord();
-        _pending.Add(new PendingChildrenOrder(parent, section) { Group = _currentGroup, Name = name });
+        s_pending.Add(new PendingChildrenOrder(parent, section) { Group = s_currentGroup, Name = name });
     }
 
     /// <summary>Records the whole tree, its structure and prefab data. Undo makes the tree match the record.</summary>
@@ -438,7 +461,7 @@ public static class Undo
         MainThreadContext.AssertMainThread();
         if (root.IsNotValid()) return;
         NoteRecord();
-        _pending.Add(new PendingHierarchy(root) { Group = _currentGroup, Name = name });
+        s_pending.Add(new PendingHierarchy(root) { Group = s_currentGroup, Name = name });
     }
 
     /// <summary>Records the asset's pending import settings. Undo and redo restore them and never write to disk.</summary>
@@ -452,44 +475,58 @@ public static class Undo
         MainThreadContext.AssertMainThread();
         if (Inspector.ImportSettingsEditor.Pending(asset) is not EchoObject settings) return;
         if (explicitRecord) NoteRecord();
-        if (_pending.Any(e => e.Group == _currentGroup && e is PendingImporter && e.Touches(asset))) return;
-        _pending.Add(new PendingImporter(asset, settings.Clone()) { Group = _currentGroup, Name = name });
+        if (s_pending.Any(e => e.Group == s_currentGroup && e is PendingImporter && e.Touches(asset))) return;
+        s_pending.Add(new PendingImporter(asset, settings.Clone()) { Group = s_currentGroup, Name = name });
     }
 
     /// <summary>
-    /// Records the objects now and keeps the records open across frames until <see cref="ReleaseRecords"/>, so a tool
+    /// Records the objects now and keeps the records open across frames until <see cref="Held.Release"/>, so a tool
     /// that writes over many frames becomes one record from its first state to its last.
     /// </summary>
-    internal static object HoldRecords(IReadOnlyList<EngineObject> objs, string name)
+    public static Held Hold(IReadOnlyList<EngineObject> objs, string name)
     {
         MainThreadContext.AssertMainThread();
         var held = new List<PendingObject>();
         foreach (EngineObject obj in objs)
         {
             if (obj.IsNotValid()) continue;
-            var entry = new PendingObject(obj, TargetKey.For(obj), UndoOwner.Of(obj), Capture.Of(obj)) { Group = _currentGroup, Name = name, Held = true };
-            _pending.Add(entry);
+            var entry = new PendingObject(obj, TargetKey.For(obj), UndoOwner.Of(obj), Capture.Of(obj)) { Group = s_currentGroup, Name = name, Held = true };
+            s_pending.Add(entry);
             held.Add(entry);
         }
         NoteRecord();
-        return held;
+        return new Held(revert => ReleaseRecords(held, revert));
     }
 
-    /// <summary>Closes records opened by <see cref="HoldRecords"/>. They become a step at the next flush, or are reverted and dropped.</summary>
-    internal static void ReleaseRecords(object token, bool revert)
+    /// <summary>Records opened by <see cref="Hold"/>.</summary>
+    public sealed class Held
     {
-        if (token is not List<PendingObject> held) return;
+        private Action<bool>? _release;
+
+        internal Held(Action<bool> release) => _release = release;
+
+        /// <summary>Closes the records. They become a step at the next flush, or are reverted and dropped.</summary>
+        public void Release(bool revert)
+        {
+            Action<bool>? release = _release;
+            _release = null;
+            release?.Invoke(revert);
+        }
+    }
+
+    private static void ReleaseRecords(List<PendingObject> held, bool revert)
+    {
         foreach (PendingObject entry in held) entry.Held = false;
         if (!revert) return;
 
         FlushUndoRecordObjects();
         int group = held.Count > 0 ? held[0].Group : -1;
-        if (_undo.Count > 0 && _undo[^1].Groups.Contains(group))
+        if (s_undo.Count > 0 && s_undo[^1].Groups.Contains(group))
         {
-            Step step = _undo[^1];
-            _undo.RemoveAt(_undo.Count - 1);
+            Step step = s_undo[^1];
+            s_undo.RemoveAt(s_undo.Count - 1);
             Apply(step, undo: true, mark: false);
-            historyChanged?.Invoke();
+            HistoryChanged?.Invoke();
         }
     }
 
@@ -498,7 +535,7 @@ public static class Undo
     {
         MainThreadContext.AssertMainThread();
         NoteRecord();
-        _pending.Add(new ReadyEntry(new OperationRecord(operation)) { Group = _currentGroup, Name = operation.Name });
+        s_pending.Add(new ReadyEntry(new OperationRecord(operation)) { Group = s_currentGroup, Name = operation.Name });
     }
 
     private static void DestroyNow(GameObject go)
@@ -517,20 +554,20 @@ public static class Undo
     // An object created in the open group and destroyed in it leaves nothing to record.
     private static bool DropCreatedInGroup(GameObject go)
     {
-        int index = _pending.FindIndex(e => e.Group == _currentGroup && e is PendingCreated pc && ReferenceEquals(pc.Go, go));
+        int index = s_pending.FindIndex(e => e.Group == s_currentGroup && e is PendingCreated pc && ReferenceEquals(pc.Go, go));
         if (index < 0) return false;
         HashSet<Guid> ids = TreeIds(go);
-        _pending.RemoveAll(e => e.Group == _currentGroup && (ReferenceEquals((e as PendingCreated)?.Go, go) || ids.Any(e.Touches)));
+        s_pending.RemoveAll(e => e.Group == s_currentGroup && (ReferenceEquals((e as PendingCreated)?.Go, go) || ids.Any(e.Touches)));
         return true;
     }
 
     private static bool DropAddedInGroup(Component c)
     {
-        foreach (Entry e in _pending)
-            if (e.Group == _currentGroup && e is PendingAddComponent add && add.Components.Remove(c))
+        foreach (Entry e in s_pending)
+            if (e.Group == s_currentGroup && e is PendingAddComponent add && add.Components.Remove(c))
             {
-                if (add.Components.Count == 0) _pending.Remove(add);
-                _pending.RemoveAll(p => p.Group == _currentGroup && p is PendingObject po && po.Key.ObjectId == c.Identifier);
+                if (add.Components.Count == 0) s_pending.Remove(add);
+                s_pending.RemoveAll(p => p.Group == s_currentGroup && p is PendingObject po && po.Key.ObjectId == c.Identifier);
                 return true;
             }
         return false;
@@ -554,50 +591,50 @@ public static class Undo
     //  Groups
     // ================================================================
 
-    public static int GetCurrentGroup() => _currentGroup;
+    public static int GetCurrentGroup() => s_currentGroup;
 
-    public static string GetCurrentGroupName() => _groupNames.TryGetValue(_currentGroup, out string? n) ? n : "";
+    public static string GetCurrentGroupName() => s_groupNames.TryGetValue(s_currentGroup, out string? n) ? n : "";
 
     public static void SetCurrentGroupName(string name)
     {
-        _groupNames[_currentGroup] = name;
+        s_groupNames[s_currentGroup] = name;
         if (OpenGroupHasStep)
         {
-            _undo[^1].Name = name;
-            historyChanged?.Invoke();
+            s_undo[^1].Name = name;
+            HistoryChanged?.Invoke();
         }
     }
 
     /// <summary>Closes the current group and starts a new one. A step the closed group pushed clears redo.</summary>
     public static void IncrementCurrentGroup()
     {
-        if (OpenGroupHasStep && _redo.Count > 0)
+        if (OpenGroupHasStep && s_redo.Count > 0)
         {
-            _redo.Clear();
-            historyChanged?.Invoke();
+            s_redo.Clear();
+            HistoryChanged?.Invoke();
         }
-        _groupNames.Remove(_currentGroup);
-        _currentGroup = ++_lastGroup;
+        s_groupNames.Remove(s_currentGroup);
+        s_currentGroup = ++s_lastGroup;
     }
 
     /// <summary>Merges every group from <paramref name="groupIndex"/> up into one step.</summary>
     public static void CollapseUndoOperations(int groupIndex)
     {
-        foreach (Entry e in _pending)
+        foreach (Entry e in s_pending)
             if (e.Group > groupIndex) e.Group = groupIndex;
 
-        int first = _undo.Count;
-        while (first > 0 && _undo[first - 1].Groups.Max() >= groupIndex) first--;
-        if (_undo.Count - first < 2) return;
+        int first = s_undo.Count;
+        while (first > 0 && s_undo[first - 1].Groups.Max() >= groupIndex) first--;
+        if (s_undo.Count - first < 2) return;
 
-        Step merged = _undo[first];
-        for (int i = first + 1; i < _undo.Count; i++)
+        Step merged = s_undo[first];
+        for (int i = first + 1; i < s_undo.Count; i++)
         {
-            merged.Records.AddRange(_undo[i].Records);
-            merged.Groups.UnionWith(_undo[i].Groups);
+            merged.Records.AddRange(s_undo[i].Records);
+            merged.Groups.UnionWith(s_undo[i].Groups);
         }
-        _undo.RemoveRange(first + 1, _undo.Count - first - 1);
-        historyChanged?.Invoke();
+        s_undo.RemoveRange(first + 1, s_undo.Count - first - 1);
+        HistoryChanged?.Invoke();
     }
 
     /// <summary>Undoes everything recorded in the current group and drops it, leaving redo as it was.</summary>
@@ -607,13 +644,13 @@ public static class Undo
         FlushUndoRecordObjects();
         if (OpenGroupHasStep)
         {
-            Step step = _undo[^1];
-            _undo.RemoveAt(_undo.Count - 1);
+            Step step = s_undo[^1];
+            s_undo.RemoveAt(s_undo.Count - 1);
             Apply(step, undo: true, mark: false);
-            historyChanged?.Invoke();
+            HistoryChanged?.Invoke();
         }
-        _interactionRecorded = false;
-        _currentGroup = ++_lastGroup;
+        s_interactionRecorded = false;
+        s_currentGroup = ++s_lastGroup;
     }
 
     /// <summary>Undoes every step down to and including the given group's step, without keeping them for redo.</summary>
@@ -621,15 +658,15 @@ public static class Undo
     {
         MainThreadContext.AssertMainThread();
         FlushUndoRecordObjects();
-        while (_undo.Count > 0)
+        while (s_undo.Count > 0)
         {
-            Step step = _undo[^1];
-            _undo.RemoveAt(_undo.Count - 1);
+            Step step = s_undo[^1];
+            s_undo.RemoveAt(s_undo.Count - 1);
             Apply(step, undo: true, mark: true);
             if (step.Groups.Contains(groupIndex) || step.Groups.Min() < groupIndex) break;
         }
-        historyChanged?.Invoke();
-        _currentGroup = ++_lastGroup;
+        HistoryChanged?.Invoke();
+        s_currentGroup = ++s_lastGroup;
     }
 
     /// <summary>
@@ -667,7 +704,7 @@ public static class Undo
 
         NoteRecord();
         var record = new MoveRecord(from, scene, index, remap) { Scenes = [UndoOwner.OfScene(from), UndoOwner.OfScene(scene)] };
-        _pending.Add(new ReadyEntry(record) { Group = _currentGroup, Name = name });
+        s_pending.Add(new ReadyEntry(record) { Group = s_currentGroup, Name = name });
     }
 
     // A moving root with its children, and its owned roots with theirs, which move along with it.
@@ -702,7 +739,7 @@ public static class Undo
                 if (crosses(value)) found = true;
                 return value;
             }
-            ReferenceRebinder.RewriteMembers(holder, Probe, new HashSet<object>(ReferenceEqualityComparer.Instance) { holder });
+            ReferenceRebinder.RewriteMembers(holder, Probe, [with(ReferenceEqualityComparer.Instance), holder]);
             if (!found) return;
 
             RecordObject(holder, name);
@@ -712,7 +749,7 @@ public static class Undo
                 Runtime.Debug.LogWarning($"[Scene] '{holder.GameObject.Name}/{holder.GetType().Name}' lost its reference to '{(OwnerOf(value) is { } lost ? lost.Name : value)}', which is in another scene now.");
                 return null;
             }
-            ReferenceRebinder.RewriteMembers(holder, Null, new HashSet<object>(ReferenceEqualityComparer.Instance) { holder });
+            ReferenceRebinder.RewriteMembers(holder, Null, [with(ReferenceEqualityComparer.Instance), holder]);
         }
 
         bool OutOfTarget(object value)
@@ -735,7 +772,7 @@ public static class Undo
     // Marks the current interaction as having recorded, so its group stays open until the mouse is up.
     private static void NoteRecord()
     {
-        if (_mouseHeld && !_interactionRecorded) _interactionRecorded = true;
+        if (s_mouseHeld && !s_interactionRecorded) s_interactionRecorded = true;
     }
 
     // ================================================================
@@ -750,16 +787,16 @@ public static class Undo
 
         FlushUndoRecordObjects();
         IncrementCurrentGroup();
-        if (_undo.Count == 0) return;
+        if (s_undo.Count == 0) return;
 
-        Step step = _undo[^1];
-        _undo.RemoveAt(_undo.Count - 1);
+        Step step = s_undo[^1];
+        s_undo.RemoveAt(s_undo.Count - 1);
         if (Apply(step, undo: true, mark: true))
         {
-            _redo.Add(step);
-            TrimStack(_redo);
+            s_redo.Add(step);
+            TrimStack(s_redo);
         }
-        _currentGroup = ++_lastGroup;
+        s_currentGroup = ++s_lastGroup;
         Performed(step, isRedo: false);
     }
 
@@ -770,16 +807,16 @@ public static class Undo
         if (InteractionActive) return;
 
         FlushUndoRecordObjects();
-        if (_redo.Count == 0 || OpenGroupHasStep) return;
+        if (s_redo.Count == 0 || OpenGroupHasStep) return;
 
-        Step step = _redo[^1];
-        _redo.RemoveAt(_redo.Count - 1);
+        Step step = s_redo[^1];
+        s_redo.RemoveAt(s_redo.Count - 1);
         if (Apply(step, undo: false, mark: true))
         {
-            _undo.Add(step);
-            TrimStack(_undo);
+            s_undo.Add(step);
+            TrimStack(s_undo);
         }
-        _currentGroup = ++_lastGroup;
+        s_currentGroup = ++s_lastGroup;
         Performed(step, isRedo: true);
     }
 
@@ -788,12 +825,12 @@ public static class Undo
     {
         if (InteractionActive) return;
         FlushUndoRecordObjects();
-        if (!_undo.Any(s => s.Id == stepId)) return;
-        while (_undo.Count > 0)
+        if (!s_undo.Any(s => s.Id == stepId)) return;
+        while (s_undo.Count > 0)
         {
-            long top = _undo[^1].Id;
+            long top = s_undo[^1].Id;
             PerformUndo();
-            if (top == stepId || !_redo.Any(s => s.Id == top)) break;
+            if (top == stepId || !s_redo.Any(s => s.Id == top)) break;
         }
     }
 
@@ -802,20 +839,20 @@ public static class Undo
     {
         if (InteractionActive) return;
         FlushUndoRecordObjects();
-        if (!_redo.Any(s => s.Id == stepId)) return;
-        while (_redo.Count > 0 && !OpenGroupHasStep)
+        if (!s_redo.Any(s => s.Id == stepId)) return;
+        while (s_redo.Count > 0 && !OpenGroupHasStep)
         {
-            long top = _redo[^1].Id;
+            long top = s_redo[^1].Id;
             PerformRedo();
-            if (top == stepId || !_undo.Any(s => s.Id == top)) break;
+            if (top == stepId || !s_undo.Any(s => s.Id == top)) break;
         }
     }
 
     private static void Performed(Step step, bool isRedo)
     {
-        historyChanged?.Invoke();
-        undoRedoEvent?.Invoke(new UndoRedoInfo { Name = step.Name, Group = step.Groups.Min(), IsRedo = isRedo });
-        undoRedoPerformed?.Invoke();
+        HistoryChanged?.Invoke();
+        UndoRedoEvent?.Invoke(new UndoRedoInfo { Name = step.Name, Group = step.Groups.Min(), IsRedo = isRedo });
+        UndoRedoPerformed?.Invoke();
     }
 
     // ================================================================
@@ -825,12 +862,12 @@ public static class Undo
     /// <summary>Turns pending recordings into records, joined to the step of their group.</summary>
     public static void FlushUndoRecordObjects()
     {
-        if (_pending.Count == 0) return;
-        willFlushUndoRecord?.Invoke();
+        if (s_pending.Count == 0) return;
+        WillFlushUndoRecord?.Invoke();
 
-        List<Entry> entries = _pending;
-        _pending = [.. entries.Where(e => e is PendingObject { Held: true })];
-        if (_pending.Count == entries.Count) return;
+        List<Entry> entries = s_pending;
+        s_pending = [.. entries.Where(e => e is PendingObject { Held: true })];
+        if (s_pending.Count == entries.Count) return;
         entries = [.. entries.Where(e => e is not PendingObject { Held: true })];
 
         var records = new List<Record>();
@@ -845,12 +882,12 @@ public static class Undo
             records.Add(record);
         }
 
-        if (postprocessModifications != null) records = Postprocess(records);
+        if (PostprocessModifications != null) records = Postprocess(records);
 
         bool changed = false;
         foreach (Record record in records)
             changed |= Push(record);
-        if (changed) historyChanged?.Invoke();
+        if (changed) HistoryChanged?.Invoke();
     }
 
     private static List<Record> Postprocess(List<Record> records)
@@ -866,7 +903,7 @@ public static class Undo
         }
         if (modifications.Count == 0) return records;
 
-        UndoPropertyModification[] kept = postprocessModifications!([.. modifications]) ?? [];
+        UndoPropertyModification[] kept = PostprocessModifications!([.. modifications]) ?? [];
         var keep = new HashSet<(object, string)>(kept.Select(m => (m.Target, m.PropertyPath)));
 
         var result = new List<Record>(records.Count);
@@ -886,19 +923,19 @@ public static class Undo
     // Joins the record to the top step when it is of the same group, else pushes a new step.
     private static bool Push(Record record)
     {
-        Step? top = _undo.Count > 0 ? _undo[^1] : null;
+        Step? top = s_undo.Count > 0 ? s_undo[^1] : null;
         if (top != null && top.Groups.Contains(record.Group)) top.Join(record);
         else
         {
-            top = new Step(_nextStepId++, record.Group, _groupNames.TryGetValue(record.Group, out string? groupName) ? groupName : record.Name);
+            top = new Step(s_nextStepId++, record.Group, s_groupNames.TryGetValue(record.Group, out string? groupName) ? groupName : record.Name);
             top.Records.Add(record);
-            _undo.Add(top);
-            TrimStack(_undo);
+            s_undo.Add(top);
+            TrimStack(s_undo);
         }
 
         foreach (UndoOwner owner in record.Owners) Mark(owner);
 
-        if (record.Group != _currentGroup) _redo.Clear();
+        if (record.Group != s_currentGroup) s_redo.Clear();
         return true;
     }
 
@@ -906,7 +943,7 @@ public static class Undo
     {
         while (stack.Count > Math.Max(1, MaxSteps))
         {
-            if (ReferenceEquals(stack, _undo) && stack[0].Groups.Contains(_currentGroup)) break;
+            if (ReferenceEquals(stack, s_undo) && stack[0].Groups.Contains(s_currentGroup)) break;
             stack.RemoveAt(0);
         }
     }
@@ -918,7 +955,7 @@ public static class Undo
     // Applies the step's records in one restore. False when the restore failed and the history was cleared.
     private static bool Apply(Step step, bool undo, bool mark)
     {
-        _isProcessing = true;
+        s_isProcessing = true;
         var restore = new Restore(undo);
         IEnumerable<Record> ordered = undo ? Enumerable.Reverse(step.Records) : step.Records;
         try
@@ -939,12 +976,12 @@ public static class Undo
         catch (Exception ex)
         {
             restore.DisposeUnattached();
-            _isProcessing = false;
+            s_isProcessing = false;
             Runtime.Debug.LogException($"{(undo ? "Undo" : "Redo")} of '{step.Name}' failed, so the history was cleared", ex);
             ClearAll();
             return false;
         }
-        _isProcessing = false;
+        s_isProcessing = false;
 
         if (mark && !Application.IsPlaying)
             foreach (Record r in step.Records)
@@ -977,7 +1014,7 @@ public static class Undo
 
     private static void WarnOnce(Type type, string message)
     {
-        if (_warnedTypes.Add(type)) Runtime.Debug.LogWarning(message);
+        if (s_warnedTypes.Add(type)) Runtime.Debug.LogWarning(message);
     }
 
     // ================================================================
@@ -988,13 +1025,13 @@ public static class Undo
     internal static void FlushFrame()
     {
         FlushUndoRecordObjects();
-        _frame++;
-        if (_inspectorBaselines.Count > 0)
-            foreach (object key in _inspectorBaselines.Where(kv => kv.Value.Frame < _frame - 1).Select(kv => kv.Key).ToList())
-                _inspectorBaselines.Remove(key);
-        if (_inspectorRedirects.Count > 0)
-            foreach (object key in _inspectorRedirects.Where(kv => !_inspectorBaselines.ContainsKey(kv.Value)).Select(kv => kv.Key).ToList())
-                _inspectorRedirects.Remove(key);
+        s_frame++;
+        if (s_inspectorBaselines.Count > 0)
+            foreach (object key in s_inspectorBaselines.Where(kv => kv.Value.Frame < s_frame - 1).Select(kv => kv.Key).ToList())
+                s_inspectorBaselines.Remove(key);
+        if (s_inspectorRedirects.Count > 0)
+            foreach (object key in s_inspectorRedirects.Where(kv => !s_inspectorBaselines.ContainsKey(kv.Value)).Select(kv => kv.Key).ToList())
+                s_inspectorRedirects.Remove(key);
     }
 
     /// <summary>
@@ -1003,14 +1040,14 @@ public static class Undo
     /// </summary>
     internal static void BeginFrameInput(bool mouseDown, bool mouseHeld, bool shortcut)
     {
-        if (!mouseHeld && _mouseHeld) { _mouseHeld = false; _interactionRecorded = false; }
+        if (!mouseHeld && s_mouseHeld) { s_mouseHeld = false; s_interactionRecorded = false; }
 
         if (mouseDown || (shortcut && !InteractionActive))
         {
             OrigamiUI.TextFieldCommits.CommitAll();
             IncrementCurrentGroup();
         }
-        if (mouseDown) { _mouseHeld = true; _interactionRecorded = false; }
+        if (mouseDown) { s_mouseHeld = true; s_interactionRecorded = false; }
     }
 
     /// <summary>Starts a new group when keyboard focus moved to another element.</summary>
@@ -1023,7 +1060,7 @@ public static class Undo
     }
 
     /// <summary>Whether Undo or Redo pressed now should be ignored: the mouse is held and nothing has recorded yet.</summary>
-    internal static bool IgnoresUndoInput => _mouseHeld && !_interactionRecorded;
+    internal static bool IgnoresUndoInput => s_mouseHeld && !s_interactionRecorded;
 
     /// <summary>A level loaded by play code ends the play history, as opening a scene ends the edit history.</summary>
     internal static void OnSectionLoaded(SceneLoadedArgs args)
@@ -1037,7 +1074,7 @@ public static class Undo
         foreach (Guid id in EditorUtility.DirtyAssets)
             if (AssetDatabase.TryGetExisting(id, out Asset asset)) walker.Visit(asset);
 
-        IEnumerable<Step> steps = _undo.Concat(_redo).Concat(_contexts.SelectMany(c => c.Undo.Concat(c.Redo)));
+        IEnumerable<Step> steps = s_undo.Concat(s_redo).Concat(s_contexts.SelectMany(c => c.Undo.Concat(c.Redo)));
         foreach (Step step in steps)
             foreach (Record r in step.Records)
             {
@@ -1053,60 +1090,60 @@ public static class Undo
     //  Inspector
     // ================================================================
 
-    private static EngineObject? _inspectorHolder;
-    private static readonly Dictionary<object, EngineObject> _inspectorRedirects = new(ReferenceEqualityComparer.Instance);
+    private static EngineObject? s_inspectorHolder;
+    private static readonly Dictionary<object, EngineObject> s_inspectorRedirects = [with(ReferenceEqualityComparer.Instance)];
 
     /// <summary>
     /// While open, a plain object the inspector draws as its own root is recorded as part of <paramref name="holder"/>,
     /// so the record is keyed to the component and owned by its scene.
     /// </summary>
-    internal static IDisposable InspectorHolder(EngineObject holder)
+    public static IDisposable InspectorHolder(EngineObject holder)
     {
-        EngineObject? previous = _inspectorHolder;
-        _inspectorHolder = holder;
+        EngineObject? previous = s_inspectorHolder;
+        s_inspectorHolder = holder;
         return new HolderScope(previous);
     }
 
     private sealed class HolderScope(EngineObject? previous) : IDisposable
     {
-        public void Dispose() => _inspectorHolder = previous;
+        public void Dispose() => s_inspectorHolder = previous;
     }
 
     /// <summary>The inspector's capture of a target before it draws. Not a record.</summary>
     internal static void InspectorBaseline(object target)
     {
         if (target == null) return;
-        if (target is not EngineObject && _inspectorHolder.IsValid())
+        if (target is not EngineObject && s_inspectorHolder.IsValid())
         {
-            _inspectorRedirects[target] = _inspectorHolder;
-            target = _inspectorHolder;
+            s_inspectorRedirects[target] = s_inspectorHolder;
+            target = s_inspectorHolder;
         }
         if (target is EngineObject eo && eo.IsNotValid()) return;
-        _inspectorBaselines[target] = (Capture.Of(target), _frame);
+        s_inspectorBaselines[target] = (Capture.Of(target), s_frame);
     }
 
     /// <summary>The inspector changed a target. Records the keys that differ from its capture right now.</summary>
     internal static void InspectorChanged(object target, UndoOwner? owner = null)
     {
-        if (_inspectorRedirects.TryGetValue(target, out EngineObject? holder)) target = holder;
-        if (!_inspectorBaselines.TryGetValue(target, out (Capture Capture, int Frame) baseline)) return;
+        if (s_inspectorRedirects.TryGetValue(target, out EngineObject? holder)) target = holder;
+        if (!s_inspectorBaselines.TryGetValue(target, out (Capture Capture, int Frame) baseline)) return;
         if (target is EngineObject eo && eo.IsNotValid()) return;
 
         Capture after = Capture.Of(target);
-        _inspectorBaselines[target] = (after, _frame);
+        s_inspectorBaselines[target] = (after, s_frame);
         ObjectRecord? record = ObjectRecord.Diff(target, TargetKey.For(target), owner ?? DefaultOwner(target), baseline.Capture, after);
         if (record == null) return;
         if (target is Asset { IsFromDatabase: true } asset && !CanSave(asset)) return;
 
         NoteRecord();
         string name = $"Modify {target.GetType().Name}";
-        foreach (Entry e in _pending)
-            if (e.Group == _currentGroup && e is ReadyEntry { Record: ObjectRecord existing } && existing.Key.Same(record.Key))
+        foreach (Entry e in s_pending)
+            if (e.Group == s_currentGroup && e is ReadyEntry { Record: ObjectRecord existing } && existing.Key.Same(record.Key))
             {
                 existing.Merge(record);
                 return;
             }
-        _pending.Add(new ReadyEntry(record) { Group = _currentGroup, Name = name });
+        s_pending.Add(new ReadyEntry(record) { Group = s_currentGroup, Name = name });
     }
 
     private static UndoOwner DefaultOwner(object target) => target is EngineObject eo ? UndoOwner.Of(eo) : UndoOwner.None;
@@ -1118,20 +1155,21 @@ public static class Undo
     /// <summary>Clears the history, pending records and every context set aside.</summary>
     public static void ClearAll()
     {
-        _undo.Clear();
-        _redo.Clear();
-        _contexts.Clear();
+        s_undo.Clear();
+        s_redo.Clear();
+        s_contexts.Clear();
+        s_groupNames.Clear();
         ClearPending();
-        historyChanged?.Invoke();
+        HistoryChanged?.Invoke();
     }
 
     /// <summary>Clears the history. Called on scene load.</summary>
     public static void Clear()
     {
-        _undo.Clear();
-        _redo.Clear();
+        s_undo.Clear();
+        s_redo.Clear();
         ClearPending();
-        historyChanged?.Invoke();
+        HistoryChanged?.Invoke();
     }
 
     /// <summary>Drops every step with a record keyed to the object, never part of a step.</summary>
@@ -1141,12 +1179,12 @@ public static class Undo
         Guid id = obj switch { GameObject go => go.Identifier, Component c => c.Identifier, Asset a => a.AssetID, _ => Guid.Empty };
         if (id == Guid.Empty) return;
 
-        bool dropsOpen = OpenGroupHasStep && _undo[^1].Records.Any(r => r.Touches(id));
-        _undo.RemoveAll(s => s.Records.Any(r => r.Touches(id)));
-        _redo.RemoveAll(s => s.Records.Any(r => r.Touches(id)));
-        _pending.RemoveAll(e => e.Touches(id));
-        if (dropsOpen) _currentGroup = ++_lastGroup;
-        historyChanged?.Invoke();
+        bool dropsOpen = OpenGroupHasStep && s_undo[^1].Records.Any(r => r.Touches(id));
+        s_undo.RemoveAll(s => s.Records.Any(r => r.Touches(id)));
+        s_redo.RemoveAll(s => s.Records.Any(r => r.Touches(id)));
+        s_pending.RemoveAll(e => e.Touches(id));
+        if (dropsOpen) s_currentGroup = ++s_lastGroup;
+        HistoryChanged?.Invoke();
     }
 
     private static T Owned<T>(T record, EngineObject target) where T : Record
@@ -1159,11 +1197,11 @@ public static class Undo
     internal static void DropScene(OpenScene scene)
     {
         bool Owned(Record r) => r.Owners.Any(o => IsOfScene(o, scene));
-        bool dropsOpen = OpenGroupHasStep && _undo[^1].Records.Any(Owned);
-        int removed = _undo.RemoveAll(s => s.Records.Any(Owned)) + _redo.RemoveAll(s => s.Records.Any(Owned));
-        _pending.RemoveAll(e => e.BelongsTo(scene));
-        if (dropsOpen) _currentGroup = ++_lastGroup;
-        if (removed > 0) historyChanged?.Invoke();
+        bool dropsOpen = OpenGroupHasStep && s_undo[^1].Records.Any(Owned);
+        int removed = s_undo.RemoveAll(s => s.Records.Any(Owned)) + s_redo.RemoveAll(s => s.Records.Any(Owned));
+        s_pending.RemoveAll(e => e.BelongsTo(scene));
+        if (dropsOpen) s_currentGroup = ++s_lastGroup;
+        if (removed > 0) HistoryChanged?.Invoke();
     }
 
     /// <summary>Drops every step with a record owned by the asset, and its dirty mark. For an asset changed outside the editor.</summary>
@@ -1172,30 +1210,30 @@ public static class Undo
         EditorUtility.ClearAssetDirty(asset);
         bool Owned(Record r) => r.Owners.Any(o => o.AssetId == asset && o.Kind is UndoOwner.OwnerKind.Asset or UndoOwner.OwnerKind.AssetFile)
                                 || r is ObjectRecord { AssetId: { } id } && id == asset;
-        bool dropsOpen = OpenGroupHasStep && _undo[^1].Records.Any(Owned);
-        int removed = _undo.RemoveAll(s => s.Records.Any(Owned)) + _redo.RemoveAll(s => s.Records.Any(Owned));
-        foreach (UndoContext context in _contexts)
+        bool dropsOpen = OpenGroupHasStep && s_undo[^1].Records.Any(Owned);
+        int removed = s_undo.RemoveAll(s => s.Records.Any(Owned)) + s_redo.RemoveAll(s => s.Records.Any(Owned));
+        foreach (UndoContext context in s_contexts)
             removed += context.Undo.RemoveAll(s => s.Records.Any(Owned)) + context.Redo.RemoveAll(s => s.Records.Any(Owned));
-        _pending.RemoveAll(e => e is PendingObject po && po.Key.IsAsset && po.Key.Id == asset);
-        if (dropsOpen) _currentGroup = ++_lastGroup;
-        if (removed > 0) historyChanged?.Invoke();
+        s_pending.RemoveAll(e => e is PendingObject po && po.Key.IsAsset && po.Key.Id == asset);
+        if (dropsOpen) s_currentGroup = ++s_lastGroup;
+        if (removed > 0) HistoryChanged?.Invoke();
     }
 
     /// <summary>Drops edits that were captured but not yet recorded, keeping the undo and redo history.</summary>
     public static void ClearPending()
     {
-        _pending.Clear();
-        _inspectorBaselines.Clear();
-        _inspectorRedirects.Clear();
-        _mouseHeld = false;
-        _interactionRecorded = false;
+        s_pending.Clear();
+        s_inspectorBaselines.Clear();
+        s_inspectorRedirects.Clear();
+        s_mouseHeld = false;
+        s_interactionRecorded = false;
     }
 
     // ================================================================
     //  Contexts
     // ================================================================
 
-    private static readonly List<UndoContext> _contexts = [];
+    private static readonly List<UndoContext> s_contexts = [];
 
     private sealed record UndoContext(List<Step> Undo, List<Step> Redo, List<Entry> Pending, int Group);
 
@@ -1207,14 +1245,14 @@ public static class Undo
     {
         OrigamiUI.TextFieldCommits.CommitAll();
         FlushUndoRecordObjects();
-        var saved = new UndoContext(_undo, _redo, _pending, _currentGroup);
-        _contexts.Add(saved);
-        _undo = [];
-        _redo = [];
-        _pending = [];
+        var saved = new UndoContext(s_undo, s_redo, s_pending, s_currentGroup);
+        s_contexts.Add(saved);
+        s_undo = [];
+        s_redo = [];
+        s_pending = [];
         ClearPending();
-        _currentGroup = ++_lastGroup;
-        historyChanged?.Invoke();
+        s_currentGroup = ++s_lastGroup;
+        HistoryChanged?.Invoke();
         return saved;
     }
 
@@ -1222,16 +1260,16 @@ public static class Undo
     internal static void PopContext(object? context)
     {
         ClearPending();
-        _undo = [];
-        _redo = [];
-        _pending = [];
-        if (context is UndoContext saved && _contexts.Remove(saved))
+        s_undo = [];
+        s_redo = [];
+        s_pending = [];
+        if (context is UndoContext saved && s_contexts.Remove(saved))
         {
-            _undo = saved.Undo;
-            _redo = saved.Redo;
+            s_undo = saved.Undo;
+            s_redo = saved.Redo;
         }
-        _currentGroup = ++_lastGroup;
-        historyChanged?.Invoke();
+        s_currentGroup = ++s_lastGroup;
+        HistoryChanged?.Invoke();
     }
 
     private static GameObject? FindGO(Guid identifier)
@@ -1353,8 +1391,8 @@ public static class Undo
 
     private enum CaptureMode { GameObject, Members, Whole }
 
-    // Keys that are derived or identity, never diffed or restored.
-    private static readonly HashSet<string> s_skippedKeys = ["_identifier", "_enabledInHierarchy", "_prefabTemplateIdentity"];
+    // Identity keys, never diffed or restored.
+    private static readonly HashSet<string> s_skippedKeys = ["_identifier", "_prefabTemplateIdentity"];
 
     private sealed class Capture
     {
@@ -1441,7 +1479,6 @@ public static class Undo
                 case "LocalRotation": go.Transform.LocalRotation = Serializer.Deserialize<Quaternion>(value); break;
                 case "LocalScale": go.Transform.LocalScale = Serializer.Deserialize<Float3>(value); break;
             }
-        if (go.RectTransform is RectTransform rect) rect.MarkLayoutDirty();
     }
 
     // ================================================================
@@ -1479,7 +1516,7 @@ public static class Undo
         public override Record? Finish(List<Entry> flushing)
         {
             if (Target is EngineObject eo && eo.IsDisposed) return null;
-            return ObjectRecord.Diff(Target, Key, owner, before, Capture.Of(Target));
+            return ObjectRecord.Diff(Target, Key, Owner, before, Capture.Of(Target));
         }
 
         public override bool Touches(Guid id) => Key.ObjectId == id;
@@ -1576,7 +1613,7 @@ public static class Undo
     {
         var ids = new HashSet<Guid>();
         IEnumerable<Record> records = flushing.Where(e => e.Group == group).OfType<ReadyEntry>().Select(e => e.Record);
-        if (_undo.Count > 0 && _undo[^1].Groups.Contains(group)) records = records.Concat(_undo[^1].Records);
+        if (s_undo.Count > 0 && s_undo[^1].Groups.Contains(group)) records = records.Concat(s_undo[^1].Records);
         foreach (Record r in records)
             if (r is ParentRecord p) ids.Add(p.Id);
         foreach (Entry e in flushing)
@@ -1744,19 +1781,16 @@ public static class Undo
         {
             if (target is Asset { IsFromDatabase: true } asset)
             {
-                AssetDatabase.Refill(asset, data, ReloadReason.Undo);
+                if (!AssetDatabase.Refill(asset, data, ReloadReason.Undo))
+                    Runtime.Debug.LogWarning($"Undo could not restore '{asset.Name}', so it was left as it is.");
                 return;
             }
 
             SerializationContext ctx = restore.LinkContext();
             if (target is Component c)
             {
-                bool enabled = c._enabled, inHierarchy = c._enabledInHierarchy;
                 GameObject.PreservingIdentifiersWhile(() => { Fill(); return 0; });
-                bool wanted = c._enabled;
-                c._enabled = enabled;
-                c._enabledInHierarchy = inHierarchy;
-                c.Enabled = wanted;
+                c.HierarchyStateChanged();
                 return;
             }
             Fill();
@@ -2122,7 +2156,7 @@ public static class Undo
 
         private readonly Dictionary<Guid, EngineObject> _built = [];
         private readonly List<EngineObject> _builtRoots = [];
-        private readonly HashSet<EngineObject> _attached = new(ReferenceEqualityComparer.Instance);
+        private readonly HashSet<EngineObject> _attached = [with(ReferenceEqualityComparer.Instance)];
         private readonly List<(EchoObject Data, Type Type, Dictionary<int, object> Ids)> _fills = [];
         private readonly HashSet<Guid> _recreated = [];
 
@@ -2147,7 +2181,7 @@ public static class Undo
             Register(built);
             _builtRoots.Add(built);
             var ids = new Dictionary<int, object>();
-            foreach ((int key, object value) in ctx.idToObject)
+            foreach ((int key, object value) in ctx.IdToObject)
                 if (value is EngineObject or Transform) ids[key] = value;
             _fills.Add((data, type, ids));
         }
@@ -2167,7 +2201,7 @@ public static class Undo
         /// <summary>Builds and fills one tree at once, for a record that only knows what it needs at its turn.</summary>
         public void BuildNow(EchoObject data, Type type)
         {
-            if (_built.ContainsKey(Guid.Empty)) _built.Remove(Guid.Empty);
+            _built.Remove(Guid.Empty);
             SerializationContext ctx = LinkContext();
             EngineObject? built = GameObject.PreservingIdentifiersWhile(() => Serializer.Deserialize(data, type, ctx) as EngineObject);
             if (ReferenceEquals(built, null)) throw new InvalidOperationException("A recorded object could not be rebuilt.");
@@ -2220,7 +2254,6 @@ public static class Undo
                 return;
             }
 
-            c._enabledInHierarchy = false;
             go.AttachComponent(c, index);
             _attached.Add(c);
             _recreated.Add(c.Identifier);
@@ -2292,7 +2325,7 @@ public static class Undo
             _builtRoots.Clear();
         }
 
-        private bool IsInsideAttached(EngineObject obj)
+        private static bool IsInsideAttached(EngineObject obj)
             => obj is GameObject go && go.Scene.IsValid() || obj is Component c && c.GameObject.IsValid() && c.GameObject.Scene.IsValid();
 
         object? IExternalReferenceResolver.GetReferenceKey(object value) => null;
@@ -2328,15 +2361,14 @@ public static class Undo
 
             object? Map(object value)
             {
-                switch (value)
+                return value switch
                 {
-                    case GameObject go when live.TryGetValue(go.Identifier, out EngineObject? l) && !ReferenceEquals(l, go): return l;
-                    case Component c when live.TryGetValue(c.Identifier, out EngineObject? l) && !ReferenceEquals(l, c): return l;
-                    case Transform t when t.GameObject is GameObject owner && live.TryGetValue(owner.Identifier, out EngineObject? l)
-                                          && l is GameObject lg && !ReferenceEquals(lg, owner):
-                        return lg.Transform;
-                    default: return value;
-                }
+                    GameObject go when live.TryGetValue(go.Identifier, out EngineObject? l) && !ReferenceEquals(l, go) => l,
+                    Component c when live.TryGetValue(c.Identifier, out EngineObject? l) && !ReferenceEquals(l, c) => l,
+                    Transform t when t.GameObject is GameObject owner && live.TryGetValue(owner.Identifier, out EngineObject? l)
+                                                              && l is GameObject lg && !ReferenceEquals(lg, owner) => lg.Transform,
+                    _ => value,
+                };
             }
 
             foreach (GameObject go in scene.Objects.ToList())
@@ -2450,7 +2482,7 @@ public static class Undo
                 if (any)
                 {
                     type.GetMethod("Clear")!.Invoke(value, null);
-                    var add = type.GetMethod("Add")!;
+                    MethodInfo add = type.GetMethod("Add")!;
                     foreach (object? item in items) add.Invoke(value, [item]);
                 }
                 return value;

@@ -12,10 +12,10 @@ namespace Prowl.Runtime;
 /// serialize it with Echo, and write it to a file with the given extension.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false)]
-public class CreateAssetMenuAttribute : Attribute
+public class CreateAssetMenuAttribute(string name) : Attribute
 {
     /// <summary>Display name shown in the menu.</summary>
-    public string Name { get; }
+    public string Name { get; } = name;
 
     /// <summary>File extension including the leading dot (e.g. ".mat").</summary>
     public string Extension { get; set; } = ".asset";
@@ -25,9 +25,4 @@ public class CreateAssetMenuAttribute : Attribute
 
     /// <summary>Sort order within the menu. Lower values appear first.</summary>
     public int Order { get; set; } = 100;
-
-    public CreateAssetMenuAttribute(string name)
-    {
-        Name = name;
-    }
 }

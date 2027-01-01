@@ -75,7 +75,7 @@ public static partial class PrefabUtility
             return false;
         }
 
-        string absolutePath = Path.Combine(Project.Current.AssetsPath, relativeSavePath);
+        string absolutePath = Project.Current.GetAbsolutePath(relativeSavePath);
         if (!overwrite && File.Exists(absolutePath))
         {
             Runtime.Debug.LogWarning($"[Prefab] '{relativeSavePath}' already exists; pass overwrite to replace it.");
@@ -94,6 +94,7 @@ public static partial class PrefabUtility
         SerializationContext writeContext = TreeValueContext(cleanCopy);
         EchoObject echo = Serializer.Serialize(typeof(object), cleanCopy, writeContext);
         if (echo == null) return false;
+        ClearSceneViewFlags(echo);
 
         ReportDroppedSceneReferences(writeContext, "Creating this prefab");
 
@@ -273,7 +274,7 @@ public static partial class PrefabUtility
         }
 
         // Capture old prefab file for undo
-        string absolutePath = Path.Combine(Project.Current.AssetsPath, entry.Path);
+        string absolutePath = Project.Current.GetAbsolutePath(entry.Path);
         string? oldFileContent = File.Exists(absolutePath) ? File.ReadAllText(absolutePath) : null;
         var oldOverrides = instanceRoot.PrefabOverrides.ToList();
         Guid prefabGuid = instanceRoot.PrefabAssetId;
@@ -296,6 +297,7 @@ public static partial class PrefabUtility
         SerializationContext writeContext = TreeValueContext(cleanCopy);
         EchoObject echo = Serializer.Serialize(typeof(object), cleanCopy, writeContext);
         if (echo == null) return;
+        ClearSceneViewFlags(echo);
 
         ReportDroppedSceneReferences(writeContext, "Applying these overrides");
 
@@ -387,8 +389,15 @@ public static partial class PrefabUtility
 
         // Reverting brings the instance back into line with the prefab and drops what made it differ.
         // The objects themselves stay, so anything holding a reference to them still does.
-        ReconcileToSource(instanceRoot, source, instanceRoot.PrefabAssetId);
-        instanceRoot.PrefabOverrides.Clear();
+        try
+        {
+            ReconcileToSource(instanceRoot, source, instanceRoot.PrefabAssetId);
+            instanceRoot.PrefabOverrides.Clear();
+        }
+        finally
+        {
+            instanceRoot.RecomputeHierarchyState();
+        }
 
         Selection.Select(instanceRoot);
     }
@@ -448,7 +457,7 @@ public static partial class PrefabUtility
         if (prefab.IsNotValid() || prefab.GameObjectData == null) return;
 
         // Capture old prefab file content for undo
-        string absolutePath = System.IO.Path.Combine(Project.Current.AssetsPath, entry.Path);
+        string absolutePath = Project.Current.GetAbsolutePath(entry.Path);
         string? oldFileContent = System.IO.File.Exists(absolutePath) ? System.IO.File.ReadAllText(absolutePath) : null;
         // Copied, because the entries themselves are about to be taken off the instance's list.
         var applied = overrides.Select(o => new PropertyOverride { Path = o.Path, Value = o.Value }).ToList();
@@ -470,6 +479,7 @@ public static partial class PrefabUtility
             if (target != null && !string.IsNullOrEmpty(fieldPath))
                 ApplyFieldValue(target, fieldPath, ov.Value, source.Scene);
         }
+        source.RecomputeHierarchyState();
 
         // Save back to the .prefab file
         StripInstanceDataForEditing(source, prefabGuid);
@@ -823,7 +833,7 @@ public static partial class PrefabUtility
         GameObject? prefabRoot = GetPrefabInstanceRoot(instanceGO);
         GameObject root = prefabRoot.IsValid() ? prefabRoot! : instanceGO;
 
-        string absolutePath = Path.Combine(Project.Current.AssetsPath, entry.Path);
+        string absolutePath = Project.Current.GetAbsolutePath(entry.Path);
         string? oldFileContent = File.Exists(absolutePath) ? File.ReadAllText(absolutePath) : null;
 
         GameObject? source = GameObject.InstantiateDetached(prefab);
@@ -837,6 +847,7 @@ public static partial class PrefabUtility
 
         SerializationContext writeContext = TreeValueContext(source);
         EchoObject echo = Serializer.Serialize(typeof(object), source, writeContext);
+        if (echo != null) ClearSceneViewFlags(echo);
         string? newFileContent = echo?.WriteToString();
         if (newFileContent == null || !TryWriteFile(absolutePath, newFileContent)) return;
 
@@ -1147,6 +1158,17 @@ public static partial class PrefabUtility
 
     internal static void MarkInstancesStale(Guid prefabGuid) => s_staleInstances.Add(prefabGuid);
 
+    /// <summary>
+    /// Forgets everything kept about the previous project's prefabs, for when an asset database for another project
+    /// starts. A file without a .meta gets a GUID derived from its path, so the same path in two projects is the same
+    /// GUID, and a cached tree from the old project would otherwise become the baseline for the new one's instances.
+    /// </summary>
+    internal static void ResetProjectState()
+    {
+        s_sourceCache.Clear();
+        s_staleInstances.Clear();
+    }
+
     /// <summary>Refreshes the edit world instances of every prefab imported while they could not be.</summary>
     internal static void RefreshStaleInstances()
     {
@@ -1415,12 +1437,21 @@ public static partial class PrefabUtility
         // this instance's structure has been brought back into line with its own source.
         List<GameObject> nested = CollectNestedInstances(root, prefabGuid);
 
-        ReconcileToSource(root, source, prefabGuid);
+        // Recomputed once the overrides are back, so what they turn off never turns on in between, and in a
+        // finally so a throw part way still leaves the world's registrations matching the instance
+        try
+        {
+            ReconcileToSource(root, source, prefabGuid);
 
-        ApplyPropertyOverridesToInstance(root, savedOverrides);
-        foreach (GameObject nestedRoot in nested)
-            if (nestedRoot.IsValid())
-                ApplyPropertyOverridesToInstance(nestedRoot, nestedRoot.PrefabOverrides);
+            ApplyPropertyOverridesToInstance(root, savedOverrides);
+            foreach (GameObject nestedRoot in nested)
+                if (nestedRoot.IsValid())
+                    ApplyPropertyOverridesToInstance(nestedRoot, nestedRoot.PrefabOverrides);
+        }
+        finally
+        {
+            root.RecomputeHierarchyState();
+        }
 
         RaiseInstanceUpdated(root);
     }
@@ -1461,7 +1492,8 @@ public static partial class PrefabUtility
     }
 
     /// <summary>
-    /// Make an instance match the prefab it came from, in place.
+    /// Make an instance match the prefab it came from, in place, leaving its enabled state for the
+    /// caller to recompute once placement, adoption and any overrides are settled.
     /// <para/>
     /// Objects are paired by source identifier first, so the copy lands on the instance's own objects
     /// and every reference to them stays valid. Anything the instance added, which has no source
@@ -1476,11 +1508,10 @@ public static partial class PrefabUtility
         PairToSource(instance, source, boundaryPrefabId, map, placement, isInstanceRoot: true);
         DropWhatTheSourceNoLongerHas(instance, source, boundaryPrefabId);
 
-        ObjectCopy.CopyTo(source, instance, map);
+        ObjectCopy.CopyTo(source, instance, map, recompute: false);
 
         foreach (PlacementState state in placement)
             state.Restore();
-
 
         AdoptCopiedObjects(instance, source, boundaryPrefabId, map);
     }
@@ -1814,6 +1845,7 @@ public static partial class PrefabUtility
         // the instance) so that apply/revert/refresh - which operate on the root - see them all.
         GameObject? prefabRoot = GetPrefabInstanceRoot(instanceGO);
         GameObject root = prefabRoot.IsValid() ? prefabRoot : instanceGO;
+        EnsureCanonicalOverridePaths(root);
         CompareFields(instanceComp, sourceComp, path, root.PrefabOverrides);
     }
 
@@ -1915,7 +1947,9 @@ public static partial class PrefabUtility
 
         // Stored on the instance root so refresh/apply, which operate on the root, find child overrides.
         GameObject? prefabRoot = GetPrefabInstanceRoot(instanceGO);
-        List<PropertyOverride> overrides = (prefabRoot.IsValid() ? prefabRoot : instanceGO).PrefabOverrides;
+        GameObject root = prefabRoot.IsValid() ? prefabRoot : instanceGO;
+        EnsureCanonicalOverridePaths(root);
+        List<PropertyOverride> overrides = root.PrefabOverrides;
 
         CompareField(pathPrefix, "TagIndex", instanceGO.TagIndex, sourceGO.TagIndex, overrides);
         CompareField(pathPrefix, "LayerIndex", instanceGO.LayerIndex, sourceGO.LayerIndex, overrides);
@@ -1943,7 +1977,6 @@ public static partial class PrefabUtility
     private static readonly HashSet<string> s_skipFields =
     [
         "_identifier",          // regenerated per load; never per-instance state
-        "_enabledInHierarchy",  // derived from _enabled and the parent chain
         "_go",                  // back-reference to the owning GameObject
         "_hasStarted", "_hasBeenEnabled", "_executeAlwaysCached", // runtime lifecycle bookkeeping
         "HideFlags",            // editor presentation, not content
@@ -2183,6 +2216,7 @@ public static partial class PrefabUtility
     /// </summary>
     internal static bool TryWriteFile(string absolutePath, string contents)
     {
+        if (Project.Current?.GetAssetPath(absolutePath) is { } assetPath && EditorAssetBackend.RefusesWrite(assetPath)) return false;
         string temporaryPath = absolutePath + ".tmp";
         try
         {
@@ -2261,6 +2295,27 @@ public static partial class PrefabUtility
         // Strip prefab data from the clone
         StripInstanceDataForEditing(clone, source.PrefabAssetId);
         return clone;
+    }
+
+    private const HideFlags SceneViewFlags = HideFlags.NotPickable | HideFlags.HiddenInSceneView;
+
+    // Hidden or locked in the scene view belongs to one placement, so the asset never carries it to new instances.
+    // Walks the whole Echo graph rather than only Children, since a component referencing a child writes that child's
+    // full definition under Components and leaves only a $id stub under Children.
+    internal static void ClearSceneViewFlags(EchoObject echo)
+    {
+        if (echo.TagType == EchoType.Compound)
+        {
+            if (echo.TryGet("Transform", out _) && echo.TryGet("HideFlags", out EchoObject? flags) && flags.TagType == EchoType.Int)
+                echo["HideFlags"] = new EchoObject(flags.IntValue & ~(int)SceneViewFlags);
+            foreach (EchoObject value in echo.Tags.Values)
+                ClearSceneViewFlags(value);
+        }
+        else if (echo.TagType == EchoType.List && echo.List != null)
+        {
+            foreach (EchoObject item in echo.List)
+                ClearSceneViewFlags(item);
+        }
     }
 
     /// <summary>

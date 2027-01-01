@@ -170,17 +170,17 @@ public class TerrainTests
 
     #region Data
 
-    private const int kRes = 33;
+    private const int HeightmapRes = 33;
 
     /// <summary>A 32 metre terrain of 33 samples a side, 100 metres tall, whose height rises with U from 0 to 1.</summary>
     private static TerrainData RampTerrain()
     {
         var data = new TerrainData { Size = 32f, Height = 100f };
-        data.ResizeHeightmap(kRes);
-        float[] heights = new float[kRes * kRes];
-        for (int z = 0; z < kRes; z++)
-            for (int x = 0; x < kRes; x++)
-                heights[z * kRes + x] = x / (float)(kRes - 1);
+        data.ResizeHeightmap(HeightmapRes);
+        float[] heights = new float[HeightmapRes * HeightmapRes];
+        for (int z = 0; z < HeightmapRes; z++)
+            for (int x = 0; x < HeightmapRes; x++)
+                heights[z * HeightmapRes + x] = x / (float)(HeightmapRes - 1);
         data.SetHeights(heights);
         return data;
     }
@@ -188,7 +188,7 @@ public class TerrainTests
     private static TerrainData Small()
     {
         var data = new TerrainData { Size = 32f, Height = 100f };
-        data.ResizeHeightmap(kRes);
+        data.ResizeHeightmap(HeightmapRes);
         return data;
     }
 
@@ -206,8 +206,8 @@ public class TerrainTests
     {
         using TerrainData data = RampTerrain();
         float[] heights = data.GetHeights();
-        for (int x = 0; x < kRes; x++)
-            Assert.Equal(x / (float)(kRes - 1), heights[5 * kRes + x], 1f / 65535f);
+        for (int x = 0; x < HeightmapRes; x++)
+            Assert.Equal(x / (float)(HeightmapRes - 1), heights[5 * HeightmapRes + x], 1f / 65535f);
     }
 
     [Fact]
@@ -407,25 +407,25 @@ public class TerrainTests
     // over the splat grid with 0 for a hole, detail bytes over a detail grid, and trees across the terrain
     private static EchoObject LegacyEcho()
     {
-        const int res = 33, splat = 32, detail = 64;
-        short[] heights = new short[res * res];
-        for (int z = 0; z < res; z++)
-            for (int x = 0; x < res; x++)
-                heights[z * res + x] = (short)(x / (float)(res - 1) * 32766);
-        float[] splats = new float[splat * splat * 4];
-        for (int i = 0; i < splat * splat; i++)
-            splats[i * 4 + (i % splat < splat / 2 ? 0 : 1)] = 1f;
-        byte[] holes = Enumerable.Repeat((byte)255, splat * splat).ToArray();
+        const int Res = 33, Splat = 32, Detail = 64;
+        short[] heights = new short[Res * Res];
+        for (int z = 0; z < Res; z++)
+            for (int x = 0; x < Res; x++)
+                heights[z * Res + x] = (short)(x / (float)(Res - 1) * 32766);
+        float[] splats = new float[Splat * Splat * 4];
+        for (int i = 0; i < Splat * Splat; i++)
+            splats[i * 4 + (i % Splat < Splat / 2 ? 0 : 1)] = 1f;
+        byte[] holes = Enumerable.Repeat((byte)255, Splat * Splat).ToArray();
         holes[0] = 0;
-        byte[] density = new byte[detail * detail];
+        byte[] density = new byte[Detail * Detail];
         Array.Fill(density, (byte)255);
 
         static string Bytes<T>(T[] values) where T : struct => Convert.ToBase64String(System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan()).ToArray());
 
         EchoObject echo = EchoObject.NewCompound();
         echo.Add("Name", new EchoObject("Old"));
-        echo.Add("HeightmapResolution", new EchoObject(res));
-        echo.Add("SplatmapResolution", new EchoObject(splat));
+        echo.Add("HeightmapResolution", new EchoObject(Res));
+        echo.Add("SplatmapResolution", new EchoObject(Splat));
         echo.Add("Size", new EchoObject(32f));
         echo.Add("Height", new EchoObject(100f));
         EchoObject layers = EchoObject.NewList();
@@ -439,7 +439,7 @@ public class TerrainTests
         echo.Add("Heights16", new EchoObject(Bytes(heights)));
         echo.Add("Splats", new EchoObject(Bytes(splats)));
         echo.Add("Holes", new EchoObject(Convert.ToBase64String(holes)));
-        echo.Add("DetailResolution", new EchoObject(detail));
+        echo.Add("DetailResolution", new EchoObject(Detail));
         EchoObject prototypes = EchoObject.NewList();
         EchoObject prototype = EchoObject.NewCompound();
         prototype.Add("RenderMode", new EchoObject(1));

@@ -8,12 +8,12 @@ using System.Linq;
 using System.Reflection;
 
 using Prowl.Editor.Core;
-using Prowl.Ember;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.PropertyEditors;
 using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Theming;
 using Prowl.Editor.Utils;
+using Prowl.Ember;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -32,8 +32,7 @@ namespace Prowl.Editor.Inspector;
 /// </summary>
 public static class VolumeProfileGUI
 {
-    private static readonly HashSet<string> s_collapsed = [];
-    private static readonly ReloadCache<int, List<Type>> s_types = new(_ => [.. EditorUtils.GetAllTypes()
+    private static readonly ReloadCache<int, List<Type>> s_types = new(_ => [.. EditorUtils.GetEngineTypes()
         .Where(t => typeof(VolumeComponent).IsAssignableFrom(t) && !t.IsAbstract && t.GetConstructor(Type.EmptyTypes) != null)
         .OrderBy(VolumeComponent.MenuPath, StringComparer.OrdinalIgnoreCase)]);
 
@@ -55,7 +54,7 @@ public static class VolumeProfileGUI
         foreach (VolumeComponent component in components)
             DrawCard(paper, $"{id}_{component.GetType().Name}", profile, component, font, record, recordHolder);
 
-        using (paper.Row($"{id}_add_row").Height(28).Padding(Origami.Current.Metrics.PaddingLarge, Origami.Current.Metrics.PaddingLarge, 0, 0)
+        using (paper.Row($"{id}_add_row").Height(28).Padding(Origami.Current.Metrics.PaddingLarge, 0)
             .Margin(0, 0, Origami.Current.Metrics.Spacing, Origami.Current.Metrics.SpacingLarge).Enter())
         {
             Origami.Button(paper, $"{id}_add", $"{EditorIcons.Plus}  Add Override", () =>
@@ -96,42 +95,9 @@ public static class VolumeProfileGUI
 
     private static void DrawCard(Paper paper, string id, VolumeProfile profile, VolumeComponent component, Scribe.FontFile font, Action<string> record, EngineObject recordHolder)
     {
-        bool expanded = !s_collapsed.Contains(id);
-        Scribe.FontFile semi = EditorTheme.FontSemiBold ?? font;
         string title = Leaf(VolumeComponent.MenuPath(component.GetType()));
-
-        using (paper.Column($"{id}_card").Height(UnitValue.Auto).Margin(Origami.Current.Metrics.Padding, Origami.Current.Metrics.Padding, 0, Origami.Current.Metrics.Spacing)
-            .Rounded(EditorTheme.Roundness).BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
-        {
-            using (paper.Row($"{id}_head").Height(30).Padding(8, 6, 0, 0).Gap(6).Enter())
-            {
-                using (paper.Box($"{id}_en_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                    Origami.Checkbox(paper, $"{id}_en", component.Active, v => { record("Toggle Override"); component.Active = v; }).NoLabel().Show();
-
-                using (paper.Row($"{id}_click").Width(UnitValue.Stretch()).Height(30).Gap(6).Rounded(EditorTheme.Roundness)
-                    .Hovered.BackgroundColor(Color.FromArgb(13, EditorTheme.Purple400)).End()
-                    .OnClick(id, (key, _) => { if (!s_collapsed.Remove(key)) s_collapsed.Add(key); }).Enter())
-                {
-                    paper.Box($"{id}_chev").Width(11).Height(30).IsNotInteractable()
-                        .Text(expanded ? EditorIcons.ChevronDown : EditorIcons.ChevronRight, font)
-                        .TextColor(EditorTheme.Ink300).FontSize(10f).Alignment(TextAlignment.MiddleCenter);
-                    paper.Box($"{id}_title").Width(UnitValue.Stretch()).Height(30).IsNotInteractable()
-                        .Text(title, semi).TextColor(component.Active ? EditorTheme.Ink500 : EditorTheme.Ink300)
-                        .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleLeft);
-                }
-
-                HeaderText(paper, $"{id}_all", "All", () => { record("Override All"); component.SetAllOverrides(true); });
-                HeaderText(paper, $"{id}_none", "None", () => { record("Override None"); component.SetAllOverrides(false); });
-                EditorGUI.HeaderIconButton(paper, $"{id}_remove", EditorIcons.Trash, Loc.Get("inspector.remove"), () =>
-                {
-                    record("Remove Override");
-                    profile.Remove(component.GetType());
-                });
-            }
-
-            if (!expanded) return;
-
-            using (paper.Column($"{id}_body").Height(UnitValue.Auto).Padding(0, 0, 2, Origami.Current.Metrics.Spacing).Enter())
+        EditorCard.Draw(paper, id, title,
+            body: () =>
             {
                 CustomEditor? custom = EditorRegistries.GetCustomEditor(component.GetType());
                 if (custom != null)
@@ -140,13 +106,24 @@ public static class VolumeProfileGUI
                         custom.OnGUI(paper, $"{id}_custom", component);
                 }
                 else DrawParameters(paper, id, component, record);
-            }
-        }
+            },
+            active: component.Active,
+            setActive: v => { record("Toggle Override"); component.Active = v; },
+            headerExtras: () =>
+            {
+                HeaderText(paper, $"{id}_all", "All", () => { record("Override All"); component.SetAllOverrides(true); });
+                HeaderText(paper, $"{id}_none", "None", () => { record("Override None"); component.SetAllOverrides(false); });
+            },
+            onRemove: () =>
+            {
+                record("Remove Override");
+                profile.Remove(component.GetType());
+            });
     }
 
     private static void HeaderText(Paper paper, string id, string text, Action onClick)
     {
-        using (paper.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+        using (paper.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
             Origami.Button(paper, id, text, onClick).Small().Height(22).Ghost().Show();
     }
 
@@ -165,11 +142,11 @@ public static class VolumeProfileGUI
             Origami.Header(paper, $"{id}_hdr", header.Text).Show();
 
         OrigamiMetrics m = Origami.Current.Metrics;
-        using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight).Padding(m.PaddingLarge, 0, 0, 0).Gap(2).Enter())
+        using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight).PaddingLeft(m.PaddingLarge).Gap(2).Enter())
         {
             using (paper.Box($"{id}_ov_wrap").Width(UnitValue.Auto).Height(m.RowHeight).Enter())
-                using (paper.Box($"{id}_ov_c").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                    Origami.Checkbox(paper, $"{id}_ov", parameter.Override, v => { record("Toggle Parameter Override"); parameter.Override = v; }).NoLabel().Show();
+            using (paper.Box($"{id}_ov_c").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
+                Origami.Checkbox(paper, $"{id}_ov", parameter.Override, v => { record("Toggle Parameter Override"); parameter.Override = v; }).NoLabel().Show();
 
             using (paper.Column($"{id}_v").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Enter())
             {
@@ -185,25 +162,20 @@ public static class VolumeProfileGUI
         Type type = parameter.ValueType;
         RangeAttribute? range = field.GetCustomAttribute<RangeAttribute>();
         bool ranged = range != null && (type == typeof(float) || type == typeof(int));
-        if (ranged) RangeSliderDrawer.Pending = range;
+        if (ranged) RangeSliderDrawer.s_pending = range;
         try
         {
             PropertyGridUtils.DrawField(paper, id, label, type, parameter.BoxedValue, value =>
             {
                 record($"Change {label}");
-                parameter.BoxedValue = ranged ? Clamp(value, range!, type) : value;
+                parameter.BoxedValue = ranged ? RangeAttribute.Clamp(value, range!, type) : value;
             });
         }
         finally
         {
-            if (ranged) RangeSliderDrawer.Pending = null;
+            if (ranged) RangeSliderDrawer.s_pending = null;
         }
     }
-
-    private static object? Clamp(object? value, RangeAttribute range, Type type)
-        => type == typeof(float)
-            ? Math.Clamp((float)(value ?? 0f), range.Min, range.Max)
-            : Math.Clamp((int)(value ?? 0), (int)MathF.Round(range.Min), (int)MathF.Round(range.Max));
 
     /// <summary>
     /// A profile field with New and Clone beside it, and Save As Asset for a profile embedded in the scene.
@@ -214,8 +186,8 @@ public static class VolumeProfileGUI
         OrigamiMetrics m = Origami.Current.Metrics;
         PropertyGridUtils.DrawField(paper, id, label, typeof(VolumeProfile), profile, value => set(value as VolumeProfile));
 
-        using (paper.Row($"{id}_btns").Height(UnitValue.Auto).Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.Padding)
-            .Margin(0, 0, 0, m.SpacingLarge).Enter())
+        using (paper.Row($"{id}_btns").Height(UnitValue.Auto).Padding(m.PaddingLarge, 0).Gap(m.Padding)
+            .MarginBottom(m.SpacingLarge).Enter())
         {
             Origami.Button(paper, $"{id}_new", $"{EditorIcons.Plus}  New", () =>
                 set(new VolumeProfile { Name = $"{ownerName} Profile" })).Small().Show();

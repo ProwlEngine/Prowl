@@ -5,10 +5,12 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Version>1.0</Version>
     <NoWarn>8600;8601;8618;8602;8603;8604;8625</NoWarn>
-    <Win32Resource>prowl.res</Win32Resource>
+    <ApplicationIcon>prowl.ico</ApplicationIcon>
 
     <!-- Copy each package's XML docs next to its dll, so the CLI api command can show docs for every library. -->
     <CopyDocumentationFilesFromPackages>true</CopyDocumentationFilesFromPackages>
@@ -40,40 +42,35 @@
     <InternalsVisibleTo Include="Prowl.Editor.Test" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(ProwlLocalAnthology)' == 'true'">
-    <ProjectReference Include="$(AnthologyDir)Ember\Ember\Prowl.Ember.csproj" />
-    <ProjectReference Include="$(AnthologyDir)Ember\Analyzers\Prowl.Ember.Analyzers.csproj" />
-    <ProjectReference Include="$(AnthologyDir)Origami\Origami\Origami.csproj" />
-    <ProjectReference Include="$(AnthologyDir)Origami\CSharp\Prowl.Origami.CSharp.csproj" />
-    <ProjectReference Include="$(AnthologyDir)Origami\Graphite\Prowl.Origami.Graphite.csproj" />
-    <ProjectReference Include="$(AnthologyDir)Graphite\Debugger\Prowl.Graphite.Debugger.csproj" />
-    <ProjectReference Include="$(AnthologyDir)Graphite\Debugger\Viewer\Prowl.Graphite.Debugger.Viewer.csproj" />
-    <ProjectReference Include="$(AnthologyDir)Photonic\Photonic\Photonic.csproj" />
-    <ProjectReference Include="$(AnthologyDir)Rosetta\Rosetta\Rosetta.csproj" />
-    <ProjectReference Include="$(AnthologyDir)Unwrapper\Unwrapper\Unwrapper.csproj" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(ProwlLocalAnthology)' != 'true'">
-    <PackageReference Include="Prowl.Ember" Version="$(ProwlPackageVersion)" />
-    <PackageReference Include="Prowl.Ember.Analyzers" Version="$(ProwlPackageVersion)" />
-    <PackageReference Include="Prowl.Origami" Version="$(ProwlPackageVersion)" />
-    <PackageReference Include="Prowl.Origami.CSharp" Version="$(ProwlPackageVersion)" />
-    <PackageReference Include="Prowl.Origami.Graphite" Version="$(ProwlPackageVersion)" />
-    <PackageReference Include="Prowl.Graphite.Debugger" Version="$(ProwlPackageVersion)" />
-    <PackageReference Include="Prowl.Graphite.Debugger.Viewer" Version="$(ProwlPackageVersion)" />
-    <PackageReference Include="Prowl.Photonic" Version="$(ProwlPackageVersion)" />
-    <PackageReference Include="Prowl.Rosetta" Version="$(ProwlPackageVersion)" />
-    <PackageReference Include="Prowl.Unwrapper" Version="$(ProwlPackageVersion)" />
+  <ItemGroup>
+    <ProjectReference Include="..\Anthology\Ember\Ember\Prowl.Ember.csproj" />
+    <ProjectReference Include="..\Anthology\Ember\Analyzers\Prowl.Ember.Analyzers.csproj" />
+    <ProjectReference Include="..\Anthology\Ember\Weavers\Prowl.Ember.Weavers.csproj" />
+    <ProjectReference Include="..\Anthology\Origami\Origami\Origami.csproj" />
+    <ProjectReference Include="..\Anthology\Origami\CSharp\Prowl.Origami.CSharp.csproj" />
+    <ProjectReference Include="..\Anthology\Origami\Graphite\Prowl.Origami.Graphite.csproj" />
+    <ProjectReference Include="..\Anthology\Rosetta\Rosetta\Rosetta.csproj" />
+    <ProjectReference Include="..\Anthology\Unwrapper\Unwrapper\Unwrapper.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.6.0" />
+    <PackageReference Include="Microsoft.Build.Framework" Version="17.14.28" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="17.14.28" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+    <PackageReference Include="NuGet.Protocol" Version="8.0.0" />
+    <PackageReference Include="Octokit" Version="14.0.0" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
   </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Resources\**" />
+    <EmbeddedResource Include="prowl.png" LogicalName="prowl.png" />
     <!-- Named by their path inside a project, where AgentFiles writes them. -->
     <EmbeddedResource Update="Resources\Agent\**" LogicalName="$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PackageCompiler\Prowl.PackageCompiler\Prowl.PackageCompiler.csproj" />
   </ItemGroup>
 
   <!-- The prowl CLI ships next to the editor, and its wire types are shared from it. -->
@@ -84,5 +81,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Players\Desktop\Prowl.Player.Desktop.csproj" />
   </ItemGroup>
+  <Import Project="..\Packages\Prowl.Bundle.targets" />
 
 </Project>

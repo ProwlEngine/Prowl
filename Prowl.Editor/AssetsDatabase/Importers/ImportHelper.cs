@@ -10,6 +10,12 @@ namespace Prowl.Editor.Importers;
 /// <summary> Provides common import operations for Echo-serialized assets, including deserialization with dependency tracking, dependency collection, and prefab link flattening. </summary>
 public static class ImportHelper
 {
+    /// <summary>Gives an imported object a fixed identity, so instances keep their overrides across a reimport.</summary>
+    public static void SetIdentifier(GameObject go, Guid id) => go.SetIdentifier(id);
+
+    /// <summary>Gives an imported component a fixed identity, so instances keep their overrides across a reimport.</summary>
+    public static void SetIdentifier(Component component, Guid id) => component.Identifier = id;
+
     /// <summary>
     /// Creates a SerializationContext that records every asset a read or write reaches. Afterwards
     /// discoveredDependencies holds the GUIDs of the assets referenced by a plain field.

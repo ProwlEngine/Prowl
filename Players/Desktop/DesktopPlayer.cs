@@ -18,15 +18,20 @@ public sealed class DesktopPlayer : Game, IDisposable
     private readonly PlayerManifest _manifest;
     private PlayerAssetBackend? _assets;
 
-    public DesktopPlayer(PlayerManifest manifest) => _manifest = manifest;
+    public DesktopPlayer(PlayerManifest manifest)
+    {
+        _manifest = manifest;
+        // Before the graphics device opens, which modules configure.
+        LoadGameAssemblies();
+    }
 
     public override void InitializeWindow(string title, int width, int height)
     {
-        Silk.NET.Windowing.WindowState startState = _manifest.Fullscreen
-            ? Silk.NET.Windowing.WindowState.Fullscreen
+        WindowState startState = _manifest.Fullscreen
+            ? WindowState.Fullscreen
             : _manifest.WindowMaximized
-                ? Silk.NET.Windowing.WindowState.Maximized
-                : Silk.NET.Windowing.WindowState.Normal;
+                ? WindowState.Maximized
+                : WindowState.Normal;
 
         Window.InitWindow(title, width, height, startState);
     }
@@ -42,8 +47,6 @@ public sealed class DesktopPlayer : Game, IDisposable
         System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(
             typeof(Game).Assembly, NativeLibraryResolver.ResolveForImport);
 
-        LoadGameAssemblies();
-
         // Built-in assets first: anything loaded after this may reference them.
         BuiltInAssets.Initialize();
 
@@ -51,11 +54,11 @@ public sealed class DesktopPlayer : Game, IDisposable
         AssetDatabase.Backend = backend;
         _assets = backend;
 
-        string settingsDir = Path.Combine(Application.DataPath, "Content", "Settings");
+        string settingsPath = Path.Combine(Application.DataPath, "Content", PlayerSettingsLoader.FileName);
 
-        // Before anything loads, so the scene wakes up with the project's settings and XR already running. Physics
+        // Before anything loads, so the scene wakes up with the project's settings. Physics
         // settings reach the scene as it loads.
-        PlayerSettingsLoader.Apply(settingsDir);
+        PlayerSettingsLoader.Apply(settingsPath);
 
         SceneBuild.Set(_manifest.Scenes
             .Select(id => Guid.TryParse(id, out Guid guid) ? AssetDatabase.Get<SceneAsset>(guid) : null)
@@ -74,7 +77,7 @@ public sealed class DesktopPlayer : Game, IDisposable
         // The game is compiled into the player, so each one is found by name.
         foreach (string name in _manifest.AssemblyLoadOrder)
         {
-            try { Assembly.Load(new AssemblyName(name)); }
+            try { EngineModules.Register(Assembly.Load(new AssemblyName(name))); }
             catch (Exception e) { Debug.LogWarning($"[Player] Game assembly {name} is not in this build: {e.Message}"); }
         }
     }

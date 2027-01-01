@@ -1,0 +1,10 @@
+{
+  "name": "prowl.csg",
+  "displayName": "CSG",
+  "description": "CSG models built from brushes and groups, with generated meshes, colliders and lightmap UVs.",
+  "license": "MIT",
+  "dependencies": {},
+  "prowl": {
+    "kind": "runtime"
+  }
+}

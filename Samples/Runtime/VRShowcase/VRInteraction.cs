@@ -8,13 +8,13 @@
 //               shaft) and locks while the trigger is held.
 //   HandTarget  something a hand works without picking it up, such as a gun's slide or a bow's string.
 //   Socket      a slot an item goes into when let go nearby, such as a rack or a magazine well.
-//   UIPointer   a laser from the hands that works world space UI, the trigger clicks.
+//   HandUI      a laser and a fingertip poke from each hand that work Paper panels, the trigger presses.
 //   MovingPlatform, Spinner  kinematic platforms that carry the body and whatever else rides them.
 //
 
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
-using Prowl.Runtime.UI;
+using Prowl.Runtime.GUI;
 using Prowl.Vector;
 using Prowl.Vector.Geometry;
 
@@ -593,82 +593,83 @@ public sealed class Socket : Component
 }
 
 /// <summary>
-/// Points a laser from whichever empty hand aims at world space UI and drives the scene's <see cref="EventSystem"/>
-/// with it. The laser only shows while it is on a panel, and the trigger presses.
+/// Works Paper panels with one hand: a laser from the controller's aim pose, pressed with the trigger, and the index
+/// fingertip, which presses a panel by touching it. Both stand down while the hand holds or climbs, and the laser hides
+/// while the fingertip is on a panel so the two never fight over it.
 /// </summary>
-public sealed class UIPointer : Component
+[ExecutionOrder(-1200)]
+public sealed class HandUI : Component
 {
-    public PhysicsHand LeftHand = null!;
-    public PhysicsHand RightHand = null!;
-    public float MaxDistance = 4f;
+    public PhysicsHand Hand = null!;
 
-    private LineRenderer _laser = null!;
-    private PhysicsHand? _active;
-    private bool _wasPressed;
+    private RayPaperPointer _laser = null!;
+    private PokePaperPointer _poke = null!;
+    private GameObject? _tip, _middle;
 
     public override void OnEnable()
     {
-        if (_laser != null) return;
-        var laser = new GameObject("UI Laser");
-        laser.SetParent(GameObject);
-        _laser = laser.AddComponent<LineRenderer>();
-        _laser.Material = new Material(Shader.LoadDefault(DefaultShader.Line));
-        _laser.StartWidth = 0.006f;
-        _laser.EndWidth = 0.003f;
-        _laser.StartColor = new Color(0.4f, 0.8f, 1f, 0.2f);
-        _laser.EndColor = new Color(0.4f, 0.8f, 1f, 1f);
+        if (_laser.IsValid()) return;
+
+        var laser = new GameObject("Laser");
+        laser.SetParent(GameObject, false);
+        _laser = laser.AddComponent<RayPaperPointer>();
+        laser.AddComponent<XRPaperPointerInput>().Hand = Hand.Hand;
+        laser.AddComponent<PaperPointerHaptics>().Hand = Hand.Hand;
+        laser.AddComponent<PaperLaser>();
+
+        var poke = new GameObject("Fingertip");
+        poke.SetParent(GameObject, false);
+        _poke = poke.AddComponent<PokePaperPointer>();
+        poke.AddComponent<PaperPointerHaptics>().Hand = Hand.Hand;
     }
 
     public override void Update()
     {
-        _laser.Points.Clear();
-        EventSystem? events = EventSystem.Of(GameObject);
-        if (events.IsNotValid() || !XR.IsRunning)
+        bool usable = XR.IsRunning && !Hand.IsBusy;
+
+        bool touching = usable && PlaceFingertip();
+        _poke.Enabled = touching;
+
+        Ray ray = default;
+        bool aiming = usable && !_poke.Touching.IsValid() && TryAim(out ray);
+        _laser.Enabled = aiming;
+        if (aiming)
         {
-            if (events.IsValid()) events.WorldPointer = null;
-            return;
+            _laser.Transform.Position = ray.Origin;
+            _laser.Transform.LookAt(ray.Origin + ray.Direction);
         }
-
-        // The hand pressing keeps the pointer while it holds the trigger, so a drag is not handed to the other hand.
-        if (!(_active.IsValid() && _wasPressed))
-        {
-            _active = null;
-            float nearest = MaxDistance;
-            foreach (PhysicsHand hand in new[] { RightHand, LeftHand })
-                if (!hand.IsBusy && TryAim(hand, out Ray ray) && EventSystem.RaycastWorld(ray, out _, out float distance) && distance < nearest)
-                {
-                    nearest = distance;
-                    _active = hand;
-                }
-        }
-
-        if (_active.IsNotValid() || !TryAim(_active, out Ray aim))
-        {
-            events.WorldPointer = null;
-            _wasPressed = false;
-            return;
-        }
-
-        bool pressed = XRInput.GetTrigger(_active.Hand) > (_wasPressed ? 0.5f : 0.7f);
-        if (pressed && !_wasPressed) XRInput.Vibrate(_active.Hand, 0.2f, 0.02f);
-        _wasPressed = pressed;
-        events.WorldPointer = new EventSystem.RayPointer { Ray = aim, Pressed = pressed };
-
-        float length = events.WorldPointerDistance ?? (_wasPressed ? MaxDistance * 0.5f : 0f);
-        if (length <= 0f) return;
-        _laser.Points.Add(aim.Origin);
-        _laser.Points.Add(aim.Origin + aim.Direction * length);
     }
 
-    private static bool TryAim(PhysicsHand hand, out Ray ray)
+    // The fingertip sits past the last index joint by about the length of the bone before it
+    private bool PlaceFingertip()
     {
-        XRPose pose = XR.GetPose(hand.Hand == XRHand.Left ? XRNode.LeftHandAim : XRNode.RightHandAim);
-        Quaternion rotation = hand.Origin.Rotation * pose.Rotation;
-        ray = new Ray(hand.Origin.TransformPoint(pose.Position), rotation * Float3.UnitZ);
+        if (_tip.IsNotValid()) _tip = FindBone(Hand.GameObject, "Index3");
+        if (_middle.IsNotValid()) _middle = FindBone(Hand.GameObject, "Index2");
+        if (_tip.IsNotValid() || _middle.IsNotValid()) return false;
+        Float3 last = _tip.Transform.Position;
+        _poke.Transform.Position = last + (last - _middle.Transform.Position) * 0.9f;
+        return true;
+    }
+
+    private static GameObject? FindBone(GameObject root, string name)
+    {
+        foreach (GameObject child in root.Children)
+        {
+            if (child.Name == name) return child;
+            GameObject? found = FindBone(child, name);
+            if (found.IsValid()) return found;
+        }
+        return null;
+    }
+
+    private bool TryAim(out Ray ray)
+    {
+        XRPose pose = XR.GetPose(Hand.Hand == XRHand.Left ? XRNode.LeftHandAim : XRNode.RightHandAim);
+        Quaternion rotation = Hand.Origin.Rotation * pose.Rotation;
+        ray = new Ray(Hand.Origin.TransformPoint(pose.Position), rotation * Float3.UnitZ);
         return pose.IsValid;
     }
 }
-
 /// <summary>Moves a kinematic body back and forth between two points by velocity, pausing at each end, so whatever stands on it is carried.</summary>
 public sealed class MovingPlatform : Component
 {

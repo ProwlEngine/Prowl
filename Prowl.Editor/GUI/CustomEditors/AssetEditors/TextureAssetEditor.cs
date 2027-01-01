@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 
 using Prowl.Echo;
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI;
+using Prowl.Editor.GUI.PropertyEditors;
 using Prowl.Editor.Importers;
-using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
+using Prowl.Editor.Utils;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -22,6 +25,9 @@ namespace Prowl.Editor.Inspector;
 [CustomAssetEditor(typeof(Texture2D))]
 public class TextureAssetEditor : ImportSettingsEditor
 {
+    /// <summary>The extension slot under a sprite texture's settings. It has no target.</summary>
+    public const string SpriteSlot = "sprite";
+
     /// <summary>
     /// Folds the live sprite configuration into the import-settings compound. Sprite edits are authored
     /// on a separate object (shared with the Sprite Editor window), so they have to reach the compound
@@ -63,16 +69,16 @@ public class TextureAssetEditor : ImportSettingsEditor
                 .OnPostLayout((handle, rect) => paper.Draw(ref handle, (canvas, r) =>
                 {
                     // Checkerboard so texture alpha reads clearly.
-                    const float cell = 10f;
+                    const float Cell = 10f;
                     Color ca = Prowl.Vector.Color32.FromArgb(255, 44, 40, 54);
                     Color cb = Prowl.Vector.Color32.FromArgb(255, 34, 30, 44);
-                    int cols = (int)MathF.Ceiling((float)r.Size.X / cell);
-                    int crows = (int)MathF.Ceiling((float)r.Size.Y / cell);
+                    int cols = (int)MathF.Ceiling((float)r.Size.X / Cell);
+                    int crows = (int)MathF.Ceiling((float)r.Size.Y / Cell);
                     for (int cy = 0; cy < crows; cy++)
                         for (int cx = 0; cx < cols; cx++)
                         {
-                            float px = (float)r.Min.X + cx * cell, py = (float)r.Min.Y + cy * cell;
-                            float cw = MathF.Min(cell, (float)r.Max.X - px), ch = MathF.Min(cell, (float)r.Max.Y - py);
+                            float px = (float)r.Min.X + cx * Cell, py = (float)r.Min.Y + cy * Cell;
+                            float cw = MathF.Min(Cell, (float)r.Max.X - px), ch = MathF.Min(Cell, (float)r.Max.Y - py);
                             canvas.RectFilled(px, py, cw, ch, ((cx + cy) & 1) == 0 ? ca : cb);
                         }
 
@@ -101,6 +107,19 @@ public class TextureAssetEditor : ImportSettingsEditor
                 EditorGUI.StatChip(paper, $"{id}_st_size", $"{tex.Width} x {tex.Height}", font);
                 EditorGUI.StatChip(paper, $"{id}_st_fmt", tex.Srgb ? $"{tex.Format} sRGB" : tex.Format.ToString(), font);
                 EditorGUI.StatChip(paper, $"{id}_st_mip", tex.MipCount > 1 ? $"{tex.MipCount} Mips" : "No Mipmaps", font);
+
+                // Bytes the imported texture takes in its stored (possibly compressed) format, every mip level included and partial edge blocks counted whole.
+                static long ImportedSize(Texture2D tex)
+                {
+                    long bytes = 0;
+                    for (int mip = 0; mip < tex.MipCount; mip++)
+                        bytes += GraphicsFormats.DataSize(tex.Format, Math.Max(1u, tex.Width >> mip), Math.Max(1u, tex.Height >> mip));
+                    return bytes;
+                }
+
+                long bytes = ImportedSize(tex);
+                string fileSize = EditorUtils.FormatFileSize(bytes);
+                EditorGUI.StatChip(paper, $"{id}_st_bytes", fileSize, font);
                 paper.Box($"{id}_st_pad").Height(1).IsNotInteractable();
             }
         }
@@ -122,8 +141,7 @@ public class TextureAssetEditor : ImportSettingsEditor
         TextureImportSettings current = TextureImportSettings.Read(settings, texturePath);
         TextureImportType type = current.Type;
 
-        EditorGUI.Row(paper, $"{id}_type", "Texture Type", () =>
-            Origami.EnumDropdown(paper, $"{id}_type_v", type, v => ApplyType(entry, settings, spriteTarget, v)).Show());
+        EditorGUI.EnumRow(paper, $"{id}_type", "Texture Type", type, v => ApplyType(entry, settings, spriteTarget, v));
 
         switch (type)
         {
@@ -184,15 +202,15 @@ public class TextureAssetEditor : ImportSettingsEditor
 
         Origami.Header(paper, $"{id}_platform_hdr", "Default Platform").Show();
         EditorGUI.Row(paper, $"{id}_maxsize", "Max Size", () =>
-            Origami.Dropdown(paper, $"{id}_maxsize_v", current.MaxSize,
-                    v => { settings[TextureImportSettings.Keys.MaxSize] = new EchoObject(v); }, TextureImportSettings.MaxSizes)
-                .Display(v => v.ToString()).Show());
+            EditorGUI.NumericDropdown(paper, $"{id}_maxsize_v", current.MaxSize,
+                v => { settings[TextureImportSettings.Keys.MaxSize] = new EchoObject(v); }, TextureImportSettings.MaxSizes,
+                static v => v.ToString(CultureInfo.CurrentCulture)).Show());
         EnumRow(paper, $"{id}_compression", "Compression", settings, TextureImportSettings.Keys.Compression, current.Compression);
         if (current.Compression != TextureCompression.None)
             EnumRow(paper, $"{id}_format", "Format", settings, TextureImportSettings.Keys.Format, current.Format);
 
         if (type == TextureImportType.Sprite && current.Compression != TextureCompression.None
-            && spriteTarget.Settings.Mode == SpriteMode.Multiple && MisalignedSlices(spriteTarget.Settings, current) is int misaligned and > 0)
+            && spriteTarget.Settings.Mode == SpriteMode.Multiple && MisalignedSlices(spriteTarget.Settings, current, SourceInfo(texturePath)) is int misaligned and > 0)
             EditorGUI.Note(paper, $"{id}_bleed",
                 $"{EditorIcons.TriangleExclamation}  {misaligned} sprite(s) do not line up with the compression blocks, so colour can bleed between neighbouring sprites. Use Compression None, or slice on the block grid.");
 
@@ -224,14 +242,83 @@ public class TextureAssetEditor : ImportSettingsEditor
             Origami.Dropdown(paper, $"{id}_mesh_v", s.GenerateTightMesh ? 1 : 0,
                 v => EditSprite(guid, sprite, "Mesh Type", st => st.GenerateTightMesh = v == 1), s_meshTypes).Show());
 
-        Origami.Button(paper, $"{id}_spopen", $"{EditorIcons.PenToSquare}  Open Sprite Editor",
-            () => SpriteEditorWindow.OpenFor(entry.Guid)).Width(200).Show();
+        if (s.GenerateTightMesh)
+            EditorGUI.Row(paper, $"{id}_extrude", "Extrude Edges", () =>
+                Origami.Slider(paper, $"{id}_extrude_v", s.TightMeshExtrude,
+                    v => EditSprite(guid, sprite, "Extrude Edges", st => st.TightMeshExtrude = MathF.Round(v)), 0f, 32f)
+                    .Format("F0").Step(1f).Show());
+
+        EditorSlots.Draw(typeof(TextureAssetEditor), SpriteSlot, paper, id, new AssetSlotContext(entry.Guid, null));
+
+        SecondaryTextureRows(paper, id, guid, sprite);
+    }
+
+    /// <summary>Extra textures every sprite of the sheet binds by shader property name, such as a normal map.</summary>
+    private static void SecondaryTextureRows(Paper paper, string id, Guid guid, SpriteEditTarget sprite)
+    {
+        Origami.Header(paper, $"{id}_sec_hdr", "Secondary Textures").Show();
+
+        int i = 0;
+        foreach ((string name, Texture2D texture) in sprite.Settings.SecondaryTextures.ToArray())
+        {
+            int row = i++;
+            using (paper.Row($"{id}_sec_{row}").Height(24).Gap(4).PaddingLeft(8).PaddingRight(4).Enter())
+            {
+                using (paper.Box($"{id}_sec_name_{row}").Width(140).Height(22).Enter())
+                    Origami.TextField(paper, $"{id}_sec_name_tf_{row}", name, v =>
+                        {
+                            string trimmed = v.Trim();
+                            if (trimmed.Length == 0 || sprite.Settings.SecondaryTextures.ContainsKey(trimmed)) return;
+                            EditSprite(guid, sprite, "Rename Secondary Texture", st =>
+                            {
+                                st.SecondaryTextures.Remove(name);
+                                st.SecondaryTextures[trimmed] = texture;
+                            });
+                        }).CommitOnEnter().Show();
+
+                using (paper.Box($"{id}_sec_tex_{row}").Width(UnitValue.Stretch()).Height(22).Enter())
+                {
+                    EngineObjectPropertyEditor.SetFieldType(typeof(Texture2D));
+                    new EngineObjectPropertyEditor().OnGUI(paper, $"{id}_sec_tex_f_{row}", "", texture,
+                        picked => EditSprite(guid, sprite, "Set Secondary Texture", st => st.SecondaryTextures[name] = (picked as Texture2D)!), 0);
+                }
+
+                Origami.IconButton(paper, $"{id}_sec_del_{row}", EditorIcons.Xmark_I,
+                        () => EditSprite(guid, sprite, "Remove Secondary Texture", st => st.SecondaryTextures.Remove(name)))
+                    .Small().Width(20).Height(22).Ghost().Show();
+            }
+        }
+
+        Origami.Button(paper, $"{id}_sec_add", $"{EditorIcons.Plus}  Add Secondary Texture", () =>
+        {
+            string name = "_NormalMap";
+            for (int n = 1; sprite.Settings.SecondaryTextures.ContainsKey(name); n++)
+                name = $"_Texture{n}";
+            EditSprite(guid, sprite, "Add Secondary Texture", st => st.SecondaryTextures[name] = null!);
+        }).Show();
+    }
+
+    private static (string Path, DateTime Written, Aperture.ImageInfo? Info) s_source;
+
+    /// <summary>What a source image says about itself, or null when it cannot be read. Kept until another file is asked for or it changes, as the inspector asks every frame.</summary>
+    private static Aperture.ImageInfo? SourceInfo(string path)
+    {
+        DateTime written = File.GetLastWriteTimeUtc(path);
+        if (s_source.Path != path || s_source.Written != written)
+        {
+            Aperture.ImageInfo? info = null;
+            try { info = Aperture.Image.Identify(path); }
+            catch (Exception ex) { Runtime.Debug.LogWarning($"[Sprite] Could not read the source image '{path}': {ex.Message}"); }
+            s_source = (path, written, info);
+        }
+        return s_source.Info;
     }
 
     /// <summary>Slices whose edges fall inside a compression block of the format the sheet will be stored in.</summary>
-    private static int MisalignedSlices(SpriteImportSettings sprite, TextureImportSettings settings)
+    internal static int MisalignedSlices(SpriteImportSettings sprite, TextureImportSettings settings, Aperture.ImageInfo? source)
     {
-        TextureFormat format = TextureImporter.FormatFor(settings.Format, settings.Compression, settings.Type, hasAlpha: true);
+        TextureFormat format = TextureImporter.FormatFor(settings.Format, settings.Compression, settings.Type, source,
+            source != null && TextureImporter.IsOpaqueColour(settings, source));
         if (!GraphicsFormats.IsCompressed(format)) return 0;
 
         (uint blockWidth, uint blockHeight) = Graphite.FormatSizeHelpers.GetBlockDimensions(GraphicsFormats.ToPixelFormat(format));
@@ -308,9 +395,8 @@ public class TextureAssetEditor : ImportSettingsEditor
     private static void Toggle(Paper paper, string id, string label, EchoObject settings, string key, bool value)
         => EditorGUI.SettingsToggle(paper, id, label, value, v => { settings[key] = new EchoObject(v); });
 
+    // An enum row that stores the pick under the given key as its integer value.
     private static void EnumRow<T>(Paper paper, string id, string label, EchoObject settings, string key, T value) where T : struct, Enum
-        => EditorGUI.Row(paper, id, label, () =>
-            Origami.EnumDropdown(paper, $"{id}_v", value,
-                v => { settings[key] = new EchoObject(Convert.ToInt32(v)); }).Show());
+        => EditorGUI.EnumRow(paper, id, label, value, v => { settings[key] = new EchoObject(Convert.ToInt32(v, CultureInfo.InvariantCulture)); });
 
 }

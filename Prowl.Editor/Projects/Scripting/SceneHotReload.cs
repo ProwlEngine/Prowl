@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
+using Prowl.Editor.Core;
 using Prowl.Ember;
+using Prowl.OrigamiUI;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
 
@@ -42,6 +44,10 @@ public static class SceneHotReload
 
             options.Migrators.Add(new EchoCacheMigrator()); // the engine handles System.Text.Json itself
 
+            // A class renamed with [FormerlySerializedAs] carries over like any other, rather than every reference
+            // to it becoming null. Saved data already reads the old name the same way.
+            options.RenamedTypes = RenamedTypeResolver();
+
             // Keep the walk out of native and heavy third-party internals; they hold no user references.
             foreach (string prefix in s_excludedAssemblyPrefixes)
                 options.Scope.ExcludePrefix(prefix);
@@ -59,23 +65,86 @@ public static class SceneHotReload
                 options.Scope.Include(previous); // user statics live on the previous assembly
         });
 
-        ReloadRequest.Builder request = ReloadRequest.Create().Roots(worlds);
+        // The dock tree is in a skipped assembly, so open user panels are walked as roots and swapped in after.
+        var previousAssemblies = assemblyPairs.Select(p => p.Previous).ToHashSet();
+        EditorApplication? editor = EditorApplication.Instance;
+        List<DockPanel> userPanels = editor == null ? [] : [.. editor.EnumerateAllPanels().Where(p => previousAssemblies.Contains(p.GetType().Assembly))];
+
+        ReloadRequest.Builder request = ReloadRequest.Create().Roots(worlds).Roots(userPanels);
         foreach ((Assembly? previous, Assembly? current) in assemblyPairs)
             request.Replace(previous, current);
 
         ReloadReport report = engine.Apply(request.Build());
 
+        if (userPanels.Count > 0) editor!.ReplacePanels(report.Replaced, report.Dropped);
+
         // Asset objects of a user type were replaced too. The walk repoints the registry with everything else,
         // and this makes sure of it, so a GUID never answers with an object nothing else still uses.
         foreach ((object? old, object? replacement) in report.Replaced)
-            if (old is Asset { Registered: true } stale && replacement is Asset fresh)
+            if (old is Asset { _registered: true } stale && replacement is Asset fresh)
                 AssetDatabase.Replace(stale, fresh);
+
+        // An asset whose type is gone was nulled in the registry along with every other reference to it. Clear the
+        // entry, so the GUID makes a fresh object of whatever type the asset is now the next time it is asked for.
+        foreach (object dropped in report.Dropped)
+            if (dropped is Asset { _registered: true } asset)
+                AssetDatabase.Forget(asset);
 
         Summarize(report);
 
         // Re-derive per-frame membership, registries and lookups from the new types.
         foreach (Scene world in worlds)
             if (!world.IsDisposed) world.OnHotReload();
+    }
+
+    /// <summary>
+    /// A <see cref="ReloadOptions.RenamedTypes"/> resolver for one reload. It indexes each new build's
+    /// <c>[FormerlySerializedAs]</c> names the first time it is asked about that build, so a reload that removes
+    /// many types reads every type's attributes once rather than once per removed type.
+    /// </summary>
+    private static Func<Type, Assembly, Type?> RenamedTypeResolver()
+    {
+        var indexes = new Dictionary<Assembly, Dictionary<string, List<Type>>>();
+        return (previous, current) =>
+        {
+            if (!indexes.TryGetValue(current, out Dictionary<string, List<Type>>? index))
+                indexes[current] = index = IndexFormerNames(current);
+            return FindRenamedType(previous, index);
+        };
+    }
+
+    /// <summary>Maps each name an assembly's types give in <c>[FormerlySerializedAs]</c> to those types, in declaration order.</summary>
+    private static Dictionary<string, List<Type>> IndexFormerNames(Assembly assembly)
+    {
+        var index = new Dictionary<string, List<Type>>(StringComparer.Ordinal);
+        foreach (Type type in RuntimeUtils.GetLoadableTypes(assembly))
+        {
+            foreach (Echo.FormerlySerializedAsAttribute former in type.GetCustomAttributes<Echo.FormerlySerializedAsAttribute>(inherit: false))
+            {
+                if (!index.TryGetValue(former.OldName, out List<Type>? types))
+                    index[former.OldName] = types = [];
+                types.Add(type);
+            }
+        }
+        return index;
+    }
+
+    /// <summary>
+    /// The type in the new build whose <c>[FormerlySerializedAs]</c> names a type that is no longer there, by its
+    /// namespace qualified name first and then its short name, or null when none does. A type the previous build
+    /// already had is never the answer: it is its own successor, and an old attribute on it must not pull a deleted
+    /// type's objects in.
+    /// </summary>
+    private static Type? FindRenamedType(Type previous, Dictionary<string, List<Type>> formerNames)
+    {
+        foreach (string name in (ReadOnlySpan<string>)[previous.FullName ?? previous.Name, previous.Name])
+        {
+            if (!formerNames.TryGetValue(name, out List<Type>? candidates)) continue;
+            foreach (Type candidate in candidates)
+                if (candidate.FullName == null || previous.Assembly.GetType(candidate.FullName) == null)
+                    return candidate;
+        }
+        return null;
     }
 
     private static void Log(ReloadDiagnostic diagnostic, HashSet<string?> scripts)
@@ -111,7 +180,13 @@ public static class SceneHotReload
     // Native and heavy third-party assembly families the walk must not cascade into.
     private static readonly string[] s_excludedAssemblyPrefixes =
     [
-        "Silk.NET", "Jitter2", "Microsoft.CodeAnalysis",
+        "Silk.NET",
+        "Jitter2",
+        "Microsoft.CodeAnalysis",
+
+        // The package manager's NuGet client holds settings objects whose read-only dictionaries Ember cannot
+        // rebuild, and warns about, though they only ever hold strings.
+        "NuGet.",
     ];
 
     // Immediate mode UI: elements and their handlers are rebuilt from scratch every frame, so migrating them is

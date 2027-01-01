@@ -13,7 +13,7 @@ namespace Prowl.Runtime;
 /// Spherical zone of wind shaped like a downwash: air comes down through the middle, spreads out
 /// across the ground and dies at the rim. The middle is calm, not the strongest point, which is what
 /// makes it read as something hovering rather than a starburst.
-/// Foliage and grass blend the nearest <see cref="kMaxShaderZones"/> zones to the main camera each frame,
+/// Foliage and grass blend the nearest <see cref="MaxShaderZones"/> zones to the main camera each frame,
 /// particle systems take the single nearest one.
 /// </summary>
 [AddComponentMenu("Effects/Wind Zone")]
@@ -22,7 +22,7 @@ namespace Prowl.Runtime;
 public sealed class WindZone : Component
 {
     /// <summary>How many zones one shader can blend at once.</summary>
-    public const int kMaxShaderZones = 4;
+    public const int MaxShaderZones = 4;
 
     /// <summary>Radius of influence in world units. Wind is zero at and beyond this distance.</summary>
     public float Radius = 10f;
@@ -44,12 +44,12 @@ public sealed class WindZone : Component
     private static readonly string[] s_paramUniforms =
         ["_WindZoneParams0", "_WindZoneParams1", "_WindZoneParams2", "_WindZoneParams3"];
 
-    internal override void JoinWorld(Scene world)
+    protected internal override void JoinWorld(Scene world)
     {
-        if (!world.WindZoneList.Contains(this)) world.WindZoneList.Add(this);
+        if (!world._windZoneList.Contains(this)) world._windZoneList.Add(this);
     }
 
-    internal override void LeaveWorld(Scene world) => world.WindZoneList.Remove(this);
+    protected internal override void LeaveWorld(Scene world) => world._windZoneList.Remove(this);
 
     /// <summary>Wind velocity this zone applies at a world position, using the current time.</summary>
     public Float3 SampleWind(Float3 worldPosition) => SampleWind(worldPosition, Time.TimeSinceStartup);
@@ -69,7 +69,7 @@ public sealed class WindZone : Component
         if (horizontal >= radius || height >= radius) return Float3.Zero;
 
         // Height falls off on its own, so a zone parked high overhead barely stirs the ground
-        float vertical = 1f - Smoothstep(0f, radius, height);
+        float vertical = 1f - Maths.Smoothstep(0f, radius, height);
         float r = horizontal / radius;
 
         Float2 outward = horizontal > 1e-4f
@@ -77,9 +77,9 @@ public sealed class WindZone : Component
             : Float2.Zero;
 
         // Calm eye, peaking where the column spreads, then a long decay to the rim
-        float outflow = Smoothstep(0f, 0.22f, r) * (1f - Smoothstep(0.35f, 1f, r));
+        float outflow = Maths.Smoothstep(0f, 0.22f, r) * (1f - Maths.Smoothstep(0.35f, 1f, r));
         // The column itself, which is what the middle gets instead of outflow
-        float downdraft = 1f - Smoothstep(0f, 0.5f, r);
+        float downdraft = 1f - Maths.Smoothstep(0f, 0.5f, r);
 
         // Gust fronts travelling outward. Time is a phase on a wave running out from the middle,
         // never a multiplier on anything that moves with the zone, so nudging the zone shifts the
@@ -102,12 +102,6 @@ public sealed class WindZone : Component
         return new Float3(flow.X * speed * outflow, -speed * downdraft, flow.Y * speed * outflow);
     }
 
-    private static float Smoothstep(float edge0, float edge1, float x)
-    {
-        float t = Maths.Clamp((x - edge0) / MathF.Max(edge1 - edge0, 1e-6f), 0f, 1f);
-        return t * t * (3f - 2f * t);
-    }
-
     /// <summary>The zone in <paramref name="world"/> reaching <paramref name="worldPosition"/> from closest range, or null if there are none.</summary>
     public static WindZone? GetNearest(Scene? world, Float3 worldPosition)
     {
@@ -115,7 +109,7 @@ public sealed class WindZone : Component
         float nearestKey = float.MaxValue;
         if (world.IsNotValid()) return null;
 
-        List<WindZone> zones = world.WindZoneList;
+        List<WindZone> zones = world._windZoneList;
         for (int i = 0; i < zones.Count; i++)
         {
             WindZone zone = zones[i];
@@ -142,7 +136,7 @@ public sealed class WindZone : Component
         Span<float> keys = stackalloc float[destination.Length];
         int count = 0;
 
-        List<WindZone> zones = world.WindZoneList;
+        List<WindZone> zones = world._windZoneList;
         for (int i = 0; i < zones.Count; i++)
         {
             WindZone zone = zones[i];
@@ -174,10 +168,10 @@ public sealed class WindZone : Component
     /// <summary>Upload zones as _WindZone uniforms. Slots past <paramref name="count"/> are zeroed out.</summary>
     public static void SetMaterialUniforms(Material material, ReadOnlySpan<WindZone?> zones, int count)
     {
-        int used = Math.Min(count, Math.Min(zones.Length, kMaxShaderZones));
+        int used = Math.Min(count, Math.Min(zones.Length, MaxShaderZones));
         material.SetInt("_WindZoneCount", used);
 
-        for (int i = 0; i < kMaxShaderZones; i++)
+        for (int i = 0; i < MaxShaderZones; i++)
         {
             Float4 sphere = Float4.Zero;
             Float4 parameters = Float4.Zero;

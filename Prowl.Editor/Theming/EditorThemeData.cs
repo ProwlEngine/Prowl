@@ -6,6 +6,10 @@ using System.Text.Json.Serialization;
 
 using Prowl.OrigamiUI;
 
+using Float4 = Prowl.Vector.Float4;
+
+using VColor = Prowl.Vector.Color;
+
 namespace Prowl.Editor.Theming;
 
 /// <summary>Static editor-background style used when the animated background is off.</summary>
@@ -41,8 +45,8 @@ public class ColorRamp
     /// <summary>Index of the primary stop (0-based).</summary>
     [JsonIgnore] public int PrimaryIndex { get; set; }
 
-    /// <summary>RGB offsets from primary for each stop. Set by Init().</summary>
-    [JsonIgnore] public (int R, int G, int B)[] Offsets { get; set; } = [];
+    /// <summary>Lightness shift, saturation ratio and hue shift from the primary for each stop. Set by Init().</summary>
+    [JsonIgnore] public (float DL, float SRatio, float DH)[] Offsets { get; set; } = [];
 
     /// <summary>Get the resolved color for a stop index.</summary>
     public Color GetStop(int index)
@@ -55,11 +59,12 @@ public class ColorRamp
 
         Color p = ParseHex(Primary);
         if (index >= Offsets.Length) return p;
-        (int R, int G, int B) o = Offsets[index];
-        return Color.FromArgb(255,
-            Math.Clamp(p.R + o.R, 0, 255),
-            Math.Clamp(p.G + o.G, 0, 255),
-            Math.Clamp(p.B + o.B, 0, 255));
+        (float dl, float sRatio, float dh) = Offsets[index];
+        Float4 hsl = VColor.RGBToHSL(p);
+        float hue = (hsl.X + dh) % 360f;
+        if (hue < 0f) hue += 360f;
+        VColor rgb = VColor.HSLToRGB(new VColor(hue, Math.Clamp(hsl.Y * sRatio, 0f, 1f), Math.Clamp(hsl.Z + dl, 0f, 1f), 1f));
+        return Color.FromArgb(255, (int)MathF.Round(rgb.R * 255f), (int)MathF.Round(rgb.G * 255f), (int)MathF.Round(rgb.B * 255f));
     }
 
     /// <summary>Initialize offsets from default colors. Call once at startup.</summary>
@@ -68,9 +73,13 @@ public class ColorRamp
         StopCount = stopCount;
         PrimaryIndex = primaryIndex;
         Color pc = defaults[primaryIndex];
-        Offsets = new (int, int, int)[stopCount];
+        Float4 ph = VColor.RGBToHSL(pc);
+        Offsets = new (float, float, float)[stopCount];
         for (int i = 0; i < stopCount; i++)
-            Offsets[i] = (defaults[i].R - pc.R, defaults[i].G - pc.G, defaults[i].B - pc.B);
+        {
+            Float4 h = VColor.RGBToHSL(defaults[i]);
+            Offsets[i] = (h.Z - ph.Z, ph.Y > 0.01f ? Math.Min(h.Y / ph.Y, 8f) : 1f, h.X - ph.X);
+        }
 
         // Initialize overrides array from defaults if not set
         if (Overrides == null || Overrides.Length != stopCount)
@@ -97,6 +106,8 @@ public class ColorRamp
 /// </summary>
 public class EditorThemeData
 {
+    private static readonly JsonSerializerOptions s_indented = new() { WriteIndented = true };
+
     /// <summary> Display name of this theme. </summary>
     public string Name { get; set; } = "Indigo";
 
@@ -156,8 +167,8 @@ public class EditorThemeData
     public float RowHeight { get; set; } = 24f;
     /// <summary> Default font size in points. </summary>
     public float FontSize { get; set; } = 17f;
-    /// <summary> Width of property labels in pixels. </summary>
-    public float LabelWidth { get; set; } = 150f;
+    /// <summary> Share of a property row's width given to its label, as a percentage from 0 to 100. </summary>
+    public float LabelWidthPercent { get; set; } = 40f;
     /// <summary> Spacing between UI elements in pixels. </summary>
     public float Spacing { get; set; } = 2f;
     /// <summary> Padding inside UI elements in pixels. </summary>
@@ -243,7 +254,7 @@ public class EditorThemeData
 
     // Tabs and scrollbars
     /// <summary> Scrollbar thickness in pixels. </summary>
-    public float ScrollbarSize { get; set; } = 6f;
+    public float ScrollbarSize { get; set; } = 8f;
     /// <summary> Whether scrollbars only show while the pointer is over their view. </summary>
     public bool AutoHideScrollbars { get; set; } = true;
     /// <summary> How docked panel tabs are drawn. </summary>
@@ -255,26 +266,26 @@ public class EditorThemeData
 
     // Default ramp stops (RGB) = Origami's ramps. Customization is applied on top of Origami's
     // live theme, preserving each stop's alpha, so translucent glass surfaces stay glass.
-    private static readonly Color[] DefaultNeutral = [H("#06060E"), H("#96A0FF"), H("#161628"), H("#0E0E1C"), H("#181830"), H("#22223E"), H("#30304E")];
-    private static readonly Color[] DefaultPurple  = [H("#14153A"), H("#1E1F4D"), H("#2E3072"), H("#464B9E"), H("#6366F1"), H("#818CF8"), H("#A5B4FC")];
-    private static readonly Color[] DefaultBlue    = [H("#1A0F33"), H("#241547"), H("#372066"), H("#4E2E8C"), H("#8B5CF6"), H("#A78BFA"), H("#C4B5FD")];
-    private static readonly Color[] DefaultRed     = [H("#1F0E10"), H("#3A181E"), H("#5A242C"), H("#8C3442"), H("#FB7185"), H("#FC8C9C"), H("#FAAFBA")];
-    private static readonly Color[] DefaultGreen   = [H("#0F1F15"), H("#162C20"), H("#1F4530"), H("#2D6446"), H("#4ADE80"), H("#78E6A0"), H("#AAF0C3")];
-    private static readonly Color[] DefaultAmber   = [H("#1F1808"), H("#3A2A10"), H("#5C4017"), H("#825C28"), H("#FBBF24"), H("#FCD060"), H("#FAE0A0")];
-    private static readonly Color[] DefaultInk     = [H("#494960"), H("#6A6A86"), H("#9090AB"), H("#BBBBD4"), H("#EAEAF7"), H("#FFFFFF"), H("#FFFFFF")];
+    private static readonly Color[] s_defaultNeutral = [H("#06060E"), H("#96A0FF"), H("#161628"), H("#0E0E1C"), H("#181830"), H("#22223E"), H("#30304E")];
+    private static readonly Color[] s_defaultPurple  = [H("#14153A"), H("#1E1F4D"), H("#2E3072"), H("#464B9E"), H("#6366F1"), H("#818CF8"), H("#A5B4FC")];
+    private static readonly Color[] s_defaultBlue    = [H("#1A0F33"), H("#241547"), H("#372066"), H("#4E2E8C"), H("#8B5CF6"), H("#A78BFA"), H("#C4B5FD")];
+    private static readonly Color[] s_defaultRed     = [H("#1F0E10"), H("#3A181E"), H("#5A242C"), H("#8C3442"), H("#FB7185"), H("#FC8C9C"), H("#FAAFBA")];
+    private static readonly Color[] s_defaultGreen   = [H("#0F1F15"), H("#162C20"), H("#1F4530"), H("#2D6446"), H("#4ADE80"), H("#78E6A0"), H("#AAF0C3")];
+    private static readonly Color[] s_defaultAmber   = [H("#1F1808"), H("#3A2A10"), H("#5C4017"), H("#825C28"), H("#FBBF24"), H("#FCD060"), H("#FAE0A0")];
+    private static readonly Color[] s_defaultInk     = [H("#494960"), H("#6A6A86"), H("#9090AB"), H("#BBBBD4"), H("#EAEAF7"), H("#FFFFFF"), H("#FFFFFF")];
 
     private static Color H(string hex) => ColorTranslator.FromHtml(hex);
 
     /// <summary>Initialize ramp offsets from the Origami defaults. Must be called after deserialization.</summary>
     public void InitRamps()
     {
-        Neutral.Init(7, 4, DefaultNeutral);   // ★ = C500 (index 4)
-        Purple.Init(7, 4, DefaultPurple);
-        Blue.Init(7, 4, DefaultBlue);
-        Red.Init(7, 4, DefaultRed);
-        Green.Init(7, 4, DefaultGreen);
-        Amber.Init(7, 4, DefaultAmber);
-        Ink.Init(7, 4, DefaultInk);
+        Neutral.Init(7, 4, s_defaultNeutral);   // ★ = C500 (index 4)
+        Purple.Init(7, 4, s_defaultPurple);
+        Blue.Init(7, 4, s_defaultBlue);
+        Red.Init(7, 4, s_defaultRed);
+        Green.Init(7, 4, s_defaultGreen);
+        Amber.Init(7, 4, s_defaultAmber);
+        Ink.Init(7, 4, s_defaultInk);
     }
 
     /// <summary>Overlay this customization onto Origami's live theme: overwrite each ramp's RGB from the
@@ -342,7 +353,7 @@ public class EditorThemeData
     /// <summary> Serializes this theme to a JSON file at the given path. </summary>
     public void ExportToFile(string path)
     {
-        string json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
+        string json = JsonSerializer.Serialize(this, s_indented);
         File.WriteAllText(path, json);
     }
 

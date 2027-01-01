@@ -14,17 +14,15 @@ internal sealed class WindowPresent
 {
     private ShaderPass? _copy;
     private readonly PropertySet _properties = new();
-    private static readonly Keyword Present = new("MODE", "PRESENT");
+    private static readonly Keyword s_present = new("MODE", "PRESENT");
 
     public void Add(FrameGraph graph, Framebuffer swapchain, GTexture source)
     {
-        TextureHandle target = graph.ImportTarget(swapchain);
-        TextureHandle input = graph.Import(source);
-        graph.AddPass("Present", pass =>
+        graph.AddPass("Present", (Present: this, Target: graph.ImportTarget(swapchain), Input: graph.Import(source), Source: source), static (pass, s) =>
         {
-            pass.Write(target, firstWrite: new TargetLoadStoreOps(new AttachmentOps(LoadAction.DontCare, StoreAction.Store), AttachmentOps.Discard));
-            pass.Read(input);
-        }, context => Render(context.Command, source));
+            pass.Write(s.Target, firstWrite: new TargetLoadStoreOps(new AttachmentOps(LoadAction.DontCare, StoreAction.Store), AttachmentOps.Discard));
+            pass.Read(s.Input);
+        }, static (context, s) => s.Present.Render(context.Command, s.Source));
     }
 
     private void Render(CommandBuffer cmd, GTexture source)
@@ -38,7 +36,7 @@ internal sealed class WindowPresent
 
         _properties.SetTexture("_MainTex", source, Graphics.GetSampler(SamplerDescription.Point));
         _properties.SetFloat("_Offset", 1f);
-        cmd.SetShader(_copy, [Present]);
+        cmd.SetShader(_copy, [s_present]);
         cmd.SetVertexSource(VertexSource.None);
         cmd.SetProperties(_properties);
         cmd.Draw(3);

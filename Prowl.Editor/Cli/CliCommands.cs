@@ -22,11 +22,13 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Emit;
 
 using Prowl.Cli;
+using Prowl.Echo;
 using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Theming;
 using Prowl.Runtime;
+using Prowl.Runtime.Resources;
 
 namespace Prowl.Editor;
 
@@ -68,7 +70,7 @@ public static class CliCommands
 
     private sealed record Command(string Name, string Description, MethodInfo Method, Arg[] Args);
 
-    private static readonly Dictionary<string, Command> s_commands = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, Command> s_commands = [with(StringComparer.OrdinalIgnoreCase)];
 
     public const int MaxResultDepth = 6;
     public const int MaxResultItems = 1000;
@@ -351,6 +353,122 @@ public sealed class CliException(string message) : Exception(message);
 /// <summary> Compiles a C# snippet against every live assembly, including the project's scripts, and runs it once. </summary>
 public static class CliEval
 {
+    internal interface IEvalTracker : IDisposable
+    {
+        void Detach();
+    }
+
+    internal static IEvalTracker? TrackSceneChanges()
+    {
+        if (EditorSettings.Instance?.AllowCliEval != true || Application.IsPlaying) return null;
+
+        if (!IsolatedWorld.IsOpen)
+        {
+            var cleanScenes = new Dictionary<OpenScene, (SceneSection Section, EchoObject Before)>();
+            foreach (OpenScene open in EditorSceneManager.OpenScenes)
+            {
+                if (open.IsLoaded && !open.IsDirty && open.Section is { IsPersistent: false } section)
+                    cleanScenes[open] = (section, section.CaptureTree());
+            }
+            if (cleanScenes.Count == 0) return null;
+            return new SceneChangeTracker(cleanScenes);
+        }
+
+        if (IsolatedWorld.Current is { IsDirty: false } session
+            && session.World is { } world && world.IsValid()
+            && world.ActiveSection is { IsPersistent: false } isoSection)
+        {
+            return new IsolatedChangeTracker(session, world, isoSection, isoSection.CaptureTree());
+        }
+
+        return null;
+    }
+
+    private sealed class SceneChangeTracker : IEvalTracker
+    {
+        private readonly Dictionary<OpenScene, (SceneSection Section, EchoObject Before)> _cleanScenes;
+
+        public SceneChangeTracker(Dictionary<OpenScene, (SceneSection Section, EchoObject Before)> cleanScenes)
+        {
+            _cleanScenes = cleanScenes;
+            EditorSceneManager.SceneSaved += OnSceneSaved;
+        }
+
+        private void OnSceneSaved(OpenScene saved)
+        {
+            if (!_cleanScenes.ContainsKey(saved)) return;
+            if (saved.IsLoaded && saved.Section is { IsPersistent: false } section)
+                _cleanScenes[saved] = (section, section.CaptureTree());
+            else
+                _cleanScenes.Remove(saved);
+        }
+
+        public void Detach() => EditorSceneManager.SceneSaved -= OnSceneSaved;
+
+        public void Dispose()
+        {
+            Detach();
+            if (Application.IsPlaying || IsolatedWorld.IsOpen) return;
+
+            foreach ((OpenScene open, (SceneSection section, EchoObject before)) in _cleanScenes)
+            {
+                if (open.IsLoaded && !open.IsDirty && ReferenceEquals(open.Section, section) && !section.CaptureTree().Equals(before))
+                    EditorSceneManager.MarkDirty(open);
+            }
+        }
+    }
+
+    private sealed class IsolatedChangeTracker : IEvalTracker
+    {
+        private readonly IsolatedSession _session;
+        private readonly Scene _world;
+        private SceneSection? _section;
+        private EchoObject _before;
+
+        public IsolatedChangeTracker(IsolatedSession session, Scene world, SceneSection section, EchoObject before)
+        {
+            _session = session;
+            _world = world;
+            _section = section;
+            _before = before;
+            IsolatedWorld.SessionSaved += OnSessionSaved;
+        }
+
+        private void OnSessionSaved(IsolatedSession saved)
+        {
+            if (!ReferenceEquals(saved, _session)) return;
+            if (ReferenceEquals(IsolatedWorld.Current, _session)
+                && ReferenceEquals(_session.World, _world)
+                && _world.IsValid()
+                && _world.ActiveSection is { IsPersistent: false } section)
+            {
+                _section = section;
+                _before = section.CaptureTree();
+            }
+            else
+            {
+                _section = null;
+            }
+        }
+
+        public void Detach() => IsolatedWorld.SessionSaved -= OnSessionSaved;
+
+        public void Dispose()
+        {
+            Detach();
+            if (Application.IsPlaying) return;
+            if (ReferenceEquals(IsolatedWorld.Current, _session)
+                && !_session.IsDirty
+                && ReferenceEquals(_session.World, _world)
+                && _world.IsValid()
+                && _section != null
+                && ReferenceEquals(_world.ActiveSection, _section)
+                && !_section.CaptureTree().Equals(_before))
+            {
+                _session.IsDirty = true;
+            }
+        }
+    }
     private static readonly string[] s_defaultUsings =
     [
         "System", "System.Collections.Generic", "System.Linq", "System.Threading.Tasks",
@@ -404,7 +522,7 @@ public static class CliEval
             : "#line 1\n" + body + "\n#line default\nreturn null;";
 
         string source =
-            string.Concat(s_defaultUsings.Select(u => $"using {u};\n")) + userUsingsLine(usings) +
+            string.Concat(s_defaultUsings.Select(u => $"using {u};\n")) + UserUsingsLine(usings) +
             "#pragma warning disable CS1998, CS0162\n" +
             "public static class ProwlEval\n{\n" +
             "    public static async Task<object?> Run()\n    {\n" + runBody + "\n    }\n" +
@@ -440,7 +558,7 @@ public static class CliEval
             });
         throw new CliException(string.Join("\n", errors));
 
-        static string userUsingsLine(string usings) => usings.Length == 0 ? "" : usings + "\n";
+        static string UserUsingsLine(string usings) => usings.Length == 0 ? "" : usings + "\n";
     }
 
     private static bool IsExpression(string text)

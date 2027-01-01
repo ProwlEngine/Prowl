@@ -7,6 +7,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 
 using Prowl.Aperture;
+using Prowl.Aperture.Processing;
 using Prowl.Echo;
 
 namespace Prowl.Runtime.Resources;
@@ -20,7 +21,10 @@ public sealed class Texture2D : Texture, ISerializable
     private uint _width;
     private uint _height;
 
-    /// <summary>The compressed levels of a texture the GPU holds expanded, which a readback can no longer return.</summary>
+    /// <summary>
+    /// The levels as set of a texture the GPU holds in another format, which a readback can no longer return exactly.
+    /// Holds no level the GPU has written since; those are read back.
+    /// </summary>
     [NotHeld] private byte[][]? _expandedLevels;
 
     private protected override bool SupportsCompressed => true;
@@ -30,6 +34,22 @@ public sealed class Texture2D : Texture, ISerializable
 
     /// <summary>The height of this <see cref="Texture2D"/>.</summary>
     public uint Height { get { EnsureLoaded(); return _height; } }
+
+    /// <summary>
+    /// Gets or sets whether this texture's colour is already multiplied by its alpha. A <see cref="RenderTexture"/> sets
+    /// it on its colour textures, since what is drawn into them is blended premultiplied, and a texture made from an
+    /// image sets it when the image says its alpha is premultiplied. The UI uses it to blend the texture correctly.
+    /// </summary>
+    public bool IsPremultiplied { get; init; }
+
+    /// <summary>
+    /// Whether this texture holds colour as linear light because its format has no sRGB form, as a high dynamic range
+    /// image does. The UI uses it to encode the texture for display, which data in the same format must not be.
+    /// </summary>
+    public bool HoldsLinearColour { get { EnsureLoaded(); return LinearColourUnchecked; } }
+
+    /// <summary>Whether the texture belongs to a <see cref="RenderTexture"/>, so the GPU may change its texels at any time.</summary>
+    internal bool IsRenderTarget { get; init; }
 
     public Texture2D() : base(TextureFormat.RGBA8, false, WrapMode.Repeat) { }
 
@@ -141,7 +161,12 @@ public sealed class Texture2D : Texture, ISerializable
             Upload(kept[mip], 0, 0, 0, w, h, 1, mip);
         }
 
-        _expandedLevels = DecodesOnUpload ? kept : null;
+        _expandedLevels = ConvertsOnUpload && !IsRenderTarget ? kept : null;
+    }
+
+    private protected override void OnMipmapsGenerated()
+    {
+        if (_expandedLevels is { Length: > 1 }) _expandedLevels = [_expandedLevels[0]];
     }
 
     /// <summary>Reads the entire <see cref="Texture2D"/> back, its first row at V 0. Waits for the GPU.</summary>
@@ -174,16 +199,77 @@ public sealed class Texture2D : Texture, ISerializable
     }
 
     /// <summary>
-    /// One mip level as RGBA8, compressed blocks expanded on the CPU and R8 repeated into grey, its first row at V 0.
+    /// One mip level as an image at the texture's own precision, compressed blocks expanded to RGBA8, or to half floats
+    /// for BC6H, its first row at V 0. Single channel formats give a grey image. A texture that is not sRGB is labelled linear, as it samples.
     /// Null for formats holding other channel layouts. Waits for the GPU.
     /// </summary>
-    public byte[]? GetMipRgba8(uint mip = 0)
+    /// <param name="mip">The mip level to read.</param>
+    /// <returns>The level, which the caller disposes, or <c>null</c>.</returns>
+    public Aperture.Image? GetMipImage(uint mip = 0)
     {
         EnsureLoaded();
+        int width = (int)MipSize(_width, mip), height = (int)MipSize(_height, mip);
+        PixelFormat pixels = GraphicsFormats.GetDecompressedPixelFormat(Format);
+        if (pixels == PixelFormat.Unknown) return null;
+
+        byte[] data = GetMipData(mip);
+        if (GraphicsFormats.IsCompressed(Format)) data = TextureDecoder.Decode(data, width, height, GraphicsFormats.ToApertureTextureFormat(Format, Srgb), pixels);
+        return Aperture.Image.FromPixels(data, width, height, pixels,
+            colorSpace: Srgb ? ColorSpace.Srgb : ColorSpace.LinearSrgb,
+            alpha: IsPremultiplied ? AlphaMode.Premultiplied : AlphaMode.Straight, rowOrder: RowOrder.BottomFirst);
+    }
+
+    /// <summary>
+    /// One mip level as RGBA8, compressed blocks expanded on the CPU and single channels repeated into grey, its first
+    /// row at V 0. Wider formats are rounded to 8 bits and clipped to 0 to 1; <see cref="GetMipImage"/> keeps them whole.
+    /// Null for formats holding other channel layouts. Waits for the GPU.
+    /// </summary>
+    /// <param name="mip">The mip level to read.</param>
+    /// <param name="colour">
+    /// Whether the bytes are wanted as sRGB colour. Formats wider than 8 bits hold colour as linear light, and so does any
+    /// texture that <see cref="HoldsLinearColour"/>, so it is encoded when this is set. Other 8 bit and compressed
+    /// textures always return what they store.
+    /// </param>
+    /// <returns>The texels, or <c>null</c>.</returns>
+    public byte[]? GetMipRgba8(uint mip = 0, bool colour = false) => GetMipRgba8(out _, mip, colour);
+
+    /// <inheritdoc cref="GetMipRgba8(uint, bool)"/>
+    /// <param name="colorSpace">
+    /// How the returned bytes hold colour, which is not always how the texture does: sRGB when it stores sRGB or
+    /// <paramref name="colour"/> had its linear light encoded, otherwise linear.
+    /// </param>
+    /// <param name="mip">The mip level to read.</param>
+    /// <param name="colour">Whether the bytes are wanted as sRGB colour, as in the other overload.</param>
+    public byte[]? GetMipRgba8(out ColorSpace colorSpace, uint mip = 0, bool colour = false)
+    {
+        EnsureLoaded();
+        colorSpace = Srgb ? ColorSpace.Srgb : ColorSpace.LinearSrgb;
         if (Format == TextureFormat.RGBA8) return GetMipData(mip);
+        if (colour && LinearColourUnchecked)
+        {
+            colorSpace = ColorSpace.Srgb;
+            return NarrowToRgba8(mip, colorSpace);
+        }
         if (Format == TextureFormat.R8) return GreyFromRed(GetMipData(mip));
-        if (!GraphicsFormats.IsCompressed(Format)) return null;
-        return Aperture.TextureDecoder.Decode(GetMipData(mip), (int)MipSize(_width, mip), (int)MipSize(_height, mip), GraphicsFormats.ToAperture(Format, Srgb));
+        if (!GraphicsFormats.IsCompressed(Format) || Format == TextureFormat.BC6H)
+        {
+            colorSpace = colour ? ColorSpace.Srgb : ColorSpace.LinearSrgb;
+            return NarrowToRgba8(mip, colorSpace);
+        }
+        return Aperture.TextureDecoder.Decode(GetMipData(mip), (int)MipSize(_width, mip), (int)MipSize(_height, mip), GraphicsFormats.ToApertureTextureFormat(Format, Srgb));
+    }
+
+    private byte[]? NarrowToRgba8(uint mip, ColorSpace colorSpace)
+    {
+        using Aperture.Image? wide = GetMipImage(mip);
+        if (wide == null) return null;
+
+        using Aperture.Image narrow = ImageProcessor.Run(wide.RootFrame, new OutputSpecification
+        {
+            PixelFormat = PixelFormat.Rgba8,
+            ColorSpace = colorSpace,
+        });
+        return narrow.RootFrame.Pixels.ToArray();
     }
 
     private static byte[] GreyFromRed(byte[] red)
@@ -239,15 +325,15 @@ public sealed class Texture2D : Texture, ISerializable
             throw new ArgumentOutOfRangeException(nameof(rectWidth), rectWidth, nameof(rectWidth) + " must be greater than 0");
 
         if (rectHeight <= 0)
-            throw new ArgumentOutOfRangeException(nameof(rectHeight), rectHeight, nameof(rectHeight) + "must be greater than 0");
+            throw new ArgumentOutOfRangeException(nameof(rectHeight), rectHeight, nameof(rectHeight) + " must be greater than 0");
 
         if (rectWidth > Width - rectX || rectHeight > Height - rectY)
-            throw new ArgumentOutOfRangeException("Specified area is outside of the texture's storage");
+            throw new ArgumentOutOfRangeException(null, "Specified area is outside of the texture's storage");
     }
 
     protected internal override long EstimateBytes()
         => (long)((GraphicsFormats.DataSize(FormatUnchecked, _width, _height)
-            + (_expandedLevels != null ? GraphicsFormats.DataSize(TextureFormat.RGBA8, _width, _height) : 0))
+            + (_expandedLevels != null ? GraphicsFormats.DataSize(UploadFormat, _width, _height) : 0))
             * (MipCountUnchecked > 1 ? 4.0 / 3.0 : 1.0));
 
     public void Serialize(ref EchoObject compoundTag, SerializationContext ctx)
@@ -257,6 +343,7 @@ public sealed class Texture2D : Texture, ISerializable
         compoundTag.Add("Height", new(Height));
         compoundTag.Add("Format", new((int)Format));
         compoundTag.Add("Srgb", new(Srgb));
+        compoundTag.Add("LinearColour", new(HoldsLinearColour));
         compoundTag.Add("Filter", new((int)Filter));
         compoundTag.Add("WrapU", new((int)WrapU));
         compoundTag.Add("WrapV", new((int)WrapV));
@@ -274,7 +361,8 @@ public sealed class Texture2D : Texture, ISerializable
         uint height = value["Height"].UIntValue;
         EchoObject mips = value["Mips"];
 
-        SetFormat((TextureFormat)value["Format"].IntValue, value.Get("Srgb")?.BoolValue ?? false);
+        bool colour = value.Get("Srgb")?.BoolValue == true || value.Get("LinearColour")?.BoolValue == true;
+        SetFormat((TextureFormat)value["Format"].IntValue, colour);
         Resize(width, height, (uint)Math.Max(1, mips.Count));
         DeserializeHeader(value);
 
@@ -306,37 +394,67 @@ public sealed class Texture2D : Texture, ISerializable
     {
         TargetPixelFormat = PixelFormat.Rgba8,
         // Image textures hold their bottom row first, so UV (0, 0) is the image's lower left as everywhere in Prowl
-        FlipVertically = true,
+        RowOrder = RowOrder.BottomFirst,
         RowAlignment = 4,
     };
 
     /// <summary>
-    /// Creates a <see cref="Texture2D"/> from an already decoded Rgba8 image. With mipmaps it filters Trilinear,
-    /// without Bilinear. sRGB marks it as colour, decoded when sampled, off for normal maps and masks. A compressed
-    /// <paramref name="format"/> filters the mips on the CPU and compresses every level at <paramref name="quality"/>.
+    /// Creates a <see cref="Texture2D"/> from a decoded image in any pixel format, its rows uploaded in the order the
+    /// image holds them. With mipmaps it filters Trilinear, without Bilinear. A colour texture keeps the colour space
+    /// the image states, taking it as sRGB where it states none; a data texture, such as a normal map or a mask, reads
+    /// the image as stored. Colour is stored as linear light in a <paramref name="format"/> without an sRGB form, so it
+    /// samples the same in any format. Every format but RGBA8 builds its mips on the CPU, and a compressed one encodes
+    /// each level at <paramref name="quality"/>. The alpha is kept as the image holds it, and
+    /// <see cref="IsPremultiplied"/> says whether it is premultiplied.
     /// </summary>
+    /// <param name="image">The image to upload. Only its first frame is read.</param>
+    /// <param name="mipmaps">Whether the texture has a full mip chain.</param>
+    /// <param name="srgb">Whether the texture holds colour, decoded when sampled, rather than data.</param>
+    /// <param name="format">The format to store: a compressed one, or one <see cref="GraphicsFormats.ToAperturePixelFormat"/> knows.</param>
+    /// <param name="quality">How hard a compressed format searches for the best encoding.</param>
+    /// <returns>The new texture.</returns>
+    /// <exception cref="NotSupportedException">Images cannot be stored as <paramref name="format"/>.</exception>
     public static Texture2D FromImage(Aperture.Image image, bool mipmaps = false, bool srgb = true,
         TextureFormat format = TextureFormat.RGBA8, TextureEncodeQuality quality = TextureEncodeQuality.Balanced)
     {
         ArgumentNullException.ThrowIfNull(image);
 
-        if (image.PixelFormat != PixelFormat.Rgba8)
-            throw new ArgumentException(TextureFormatMustBeRgba8Error, nameof(image));
+        PixelFormat pixels = GraphicsFormats.GetDecompressedPixelFormat(format);
+        if (pixels == PixelFormat.Unknown)
+            throw new NotSupportedException($"An image cannot be stored as {format}.");
 
-        if (GraphicsFormats.IsCompressed(format))
-        {
-            byte[] pixels = new byte[image.Width * image.Height * 4];
-            image.RootFrame.CopyTo(pixels, image.Width * 4);
-            List<byte[]> levels = mipmaps
-                ? TextureProcessing.BuildMipChain(pixels, image.Width, image.Height, new MipChainOptions(srgb))
-                : [pixels];
-            return FromMipChain(levels, image.Width, image.Height, srgb, format, quality);
-        }
+        ImageFrame root = image.RootFrame;
+        ColorSpace stored = srgb && GraphicsFormats.SupportsSrgb(format) ? ColorSpace.Srgb : ColorSpace.LinearSrgb;
+        bool premultiplied = root.Alpha == AlphaMode.Premultiplied;
+        ColorSpace meaning = !srgb ? ColorSpace.LinearSrgb
+                           : root.ColorSpace == ColorSpace.Unspecified ? ColorSpace.Srgb
+                           : root.ColorSpace;
 
-        Texture2D texture = new((uint)image.Width, (uint)image.Height, TextureFormat.RGBA8, mipmaps, srgb);
+        // RGBA8 that already means what the texture stores goes up as it is.
+        if (format == TextureFormat.RGBA8 && root.PixelFormat == PixelFormat.Rgba8 && meaning == stored)
+            return Upload(root.Pixels, image.Width, image.Height, mipmaps, srgb, premultiplied);
+
+        using Aperture.Image source = Aperture.Image.FromPixels(root.Pixels, root.Width, root.Height, root.PixelFormat,
+            root.Stride, colorSpace: meaning, alpha: root.Alpha, rowOrder: root.RowOrder);
+
+        List<ImageOperation> operations = [new ClampOperation { MaxMagnitude = GraphicsFormats.MaxMagnitude(format) }];
+        if (format != TextureFormat.RGBA8 && mipmaps)
+            operations.Add(new BuildMipChainOperation());
+        using Aperture.Image result = ImageProcessor.Run(source, new OutputSpecification { PixelFormat = pixels, ColorSpace = stored }, operations);
+
+        if (format == TextureFormat.RGBA8)
+            return Upload(result.RootFrame.Pixels, result.Width, result.Height, mipmaps, srgb, premultiplied);
+
+        return FromMipChain(result.Frames, srgb, format, quality);
+    }
+
+    /// <summary>Uploads RGBA8 pixels as a new texture, with mips the GPU builds when asked for.</summary>
+    private static Texture2D Upload(ReadOnlySpan<byte> pixels, int width, int height, bool mipmaps, bool srgb, bool premultiplied)
+    {
+        Texture2D texture = new((uint)width, (uint)height, TextureFormat.RGBA8, mipmaps, srgb) { IsPremultiplied = premultiplied };
         try
         {
-            texture.SetData(image.RootFrame.Pixels, 0, 0, (uint)image.Width, (uint)image.Height);
+            texture.SetData(pixels, 0, 0, (uint)width, (uint)height);
             if (mipmaps)
             {
                 texture.GenerateMipmaps();
@@ -352,19 +470,48 @@ public sealed class Texture2D : Texture, ISerializable
     }
 
     /// <summary>
-    /// Creates a <see cref="Texture2D"/> from an RGBA8 mip chain, level 0 first, stored as <paramref name="format"/>.
-    /// Compressed formats encode every level at <paramref name="quality"/>, R8 keeps red. With more than one level it
-    /// filters Trilinear.
+    /// Creates a <see cref="Texture2D"/> from a mip chain, one frame a level, level 0 first, and stores it as
+    /// <paramref name="format"/>. An uncompressed format stores frames in the pixel format
+    /// <see cref="GraphicsFormats.ToAperturePixelFormat"/> gives as they are, so colour for one without an sRGB form has to
+    /// be linear already; a compressed format takes frames in any pixel format and encodes every one at
+    /// <paramref name="quality"/>. With more than one level it filters Trilinear.
+    /// <see cref="IsPremultiplied"/> is set when the levels say their alpha is premultiplied.
     /// </summary>
-    public static Texture2D FromMipChain(IReadOnlyList<byte[]> levels, int width, int height, bool srgb, TextureFormat format,
+    /// <param name="levels">The levels, level 0 first, all in one pixel format.</param>
+    /// <param name="srgb">Whether the texture holds colour, decoded when sampled, rather than data.</param>
+    /// <param name="format">The format to store.</param>
+    /// <param name="quality">How hard a compressed format searches for the best encoding.</param>
+    /// <returns>The new texture.</returns>
+    /// <exception cref="ArgumentException">
+    /// There are no levels, they differ in pixel format, or <paramref name="format"/> is uncompressed and they are not
+    /// in its pixel format.
+    /// </exception>
+    /// <exception cref="NotSupportedException">Images cannot be stored as <paramref name="format"/>.</exception>
+    public static Texture2D FromMipChain(IReadOnlyList<ImageFrame> levels, bool srgb, TextureFormat format,
         TextureEncodeQuality quality = TextureEncodeQuality.Balanced)
     {
+        ArgumentNullException.ThrowIfNull(levels);
         if (levels.Count == 0)
             throw new ArgumentException("A mip chain needs at least one level.", nameof(levels));
-        if (format != TextureFormat.RGBA8 && format != TextureFormat.R8 && !GraphicsFormats.IsCompressed(format))
-            throw new NotSupportedException($"An RGBA8 mip chain cannot be stored as {format}.");
 
-        Texture2D texture = new((uint)width, (uint)height, format, false, srgb);
+        PixelFormat source = levels[0].PixelFormat;
+        foreach (ImageFrame level in levels)
+        {
+            if (level.PixelFormat != source)
+                throw new ArgumentException("Every level of a mip chain needs the same pixel format.", nameof(levels));
+        }
+
+        bool compressed = GraphicsFormats.IsCompressed(format);
+        PixelFormat needed = compressed ? source : GraphicsFormats.ToAperturePixelFormat(format);
+        if (needed == PixelFormat.Unknown)
+            throw new NotSupportedException($"A mip chain cannot be stored as {format}.");
+        if (source != needed)
+            throw new ArgumentException($"{format} stores {needed} levels, not {source}.", nameof(levels));
+
+        Texture2D texture = new((uint)levels[0].Width, (uint)levels[0].Height, format, false, srgb)
+        {
+            IsPremultiplied = levels[0].Alpha == AlphaMode.Premultiplied,
+        };
         try
         {
             TextureEncodeOptions options = new() { Quality = quality };
@@ -372,13 +519,17 @@ public sealed class Texture2D : Texture, ISerializable
 
             for (int mip = 0; mip < levels.Count; mip++)
             {
-                int w = Math.Max(1, width >> mip), h = Math.Max(1, height >> mip);
-                stored[mip] = format switch
+                ImageFrame level = levels[mip];
+                if (compressed)
                 {
-                    TextureFormat.RGBA8 => levels[mip],
-                    TextureFormat.R8 => TextureProcessing.Red(levels[mip]),
-                    _ => TextureEncoder.Encode(levels[mip], w, h, GraphicsFormats.ToAperture(format, srgb), options),
-                };
+                    stored[mip] = TextureEncoder.Encode(level, GraphicsFormats.ToApertureTextureFormat(format, srgb), options);
+                }
+                else
+                {
+                    int row = level.Width * source.BytesPerPixel();
+                    stored[mip] = new byte[row * level.Height];
+                    level.CopyTo(stored[mip], row);
+                }
             }
 
             texture.SetMipChain(stored);
@@ -392,20 +543,43 @@ public sealed class Texture2D : Texture, ISerializable
         }
     }
 
-    /// <summary>Creates a <see cref="Texture2D"/> by decoding an image from a <see cref="Stream"/>.</summary>
+    /// <summary>
+    /// Creates a <see cref="Texture2D"/> by decoding an image from a <see cref="Stream"/>: RGBA16Float for a high dynamic
+    /// range image, which keeps values past 1, and RGBA8 for any other.
+    /// </summary>
     public static Texture2D FromStream(Stream stream, bool mipmaps = false, bool srgb = true)
     {
         ArgumentNullException.ThrowIfNull(stream);
 
-        using Aperture.Image image = Aperture.Image.Load(stream, DecodeToUploadLayout);
-        return FromImage(image, mipmaps, srgb);
+        using MemoryStream buffer = new();
+        stream.CopyTo(buffer);
+        ReadOnlySpan<byte> data = buffer.GetBuffer().AsSpan(0, (int)buffer.Length);
+
+        ImageInfo info = Aperture.Image.Identify(data);
+        using Aperture.Image image = Aperture.Image.Load(data, DecodeOptionsFor(info));
+        return FromImage(image, mipmaps, srgb, FormatFor(info));
     }
 
-    /// <summary>Creates a <see cref="Texture2D"/> by decoding an image file.</summary>
+    /// <summary>
+    /// Creates a <see cref="Texture2D"/> by decoding an image file: RGBA16Float for a high dynamic range image, which
+    /// keeps values past 1, and RGBA8 for any other.
+    /// </summary>
     public static Texture2D FromFile(string file, bool mipmaps = false, bool srgb = true)
     {
-        using Aperture.Image image = Aperture.Image.Load(file, DecodeToUploadLayout);
-        return FromImage(image, mipmaps, srgb);
+        ImageInfo info = Aperture.Image.Identify(file);
+        using Aperture.Image image = Aperture.Image.Load(file, DecodeOptionsFor(info));
+        return FromImage(image, mipmaps, srgb, FormatFor(info));
+    }
+
+    private static TextureFormat FormatFor(ImageInfo info) => info.IsHdr ? TextureFormat.RGBA16Float : TextureFormat.RGBA8;
+
+    /// <summary>Decodes 8 bit images straight to the upload layout, and wider ones as stored so any conversion starts from full precision.</summary>
+    private static DecodeOptions DecodeOptionsFor(ImageInfo info)
+    {
+        DecodeOptions options = DecodeToUploadLayout;
+        if (info.PreferredPixelFormat.BytesPerChannel() > 1)
+            options.TargetPixelFormat = PixelFormat.Unknown;
+        return options;
     }
 
     /// <summary>
@@ -429,7 +603,6 @@ public sealed class Texture2D : Texture, ISerializable
             DefaultTexture.White => ("default_white.png", true),
             DefaultTexture.Gray18 => ("default_gray18.png", false),
             DefaultTexture.Normal => ("default_normal.png", false),
-            DefaultTexture.Surface => ("default_surface.png", false),
             DefaultTexture.Emission => ("default_emission.png", true),
             DefaultTexture.Grid => ("grid.png", true),
             DefaultTexture.UIPanel => ("UI_Panel.png", true),
@@ -446,306 +619,5 @@ public sealed class Texture2D : Texture, ISerializable
         return result;
     }
 
-    internal const string TextureFormatMustBeRgba8Error = "The image must be decoded to Rgba8";
-
     #endregion
-}
-
-/// <summary>How <see cref="TextureProcessing.BuildMipChain"/> filters each level.</summary>
-/// <param name="Srgb">Colour averaged as light rather than as stored values.</param>
-/// <param name="NormalMap">Texels are tangent space normals, renormalized after averaging.</param>
-/// <param name="CoverageCutoff">Alpha test threshold whose coverage every level keeps, null to leave alpha alone.</param>
-public readonly record struct MipChainOptions(bool Srgb, bool NormalMap = false, float? CoverageCutoff = null);
-
-/// <summary>
-/// The CPU image work an import does before storing a texture: sizing, normal maps, alpha and mip chains. Every image
-/// is RGBA8 with its bottom row first, as textures hold them.
-/// </summary>
-public static class TextureProcessing
-{
-    private static readonly float[] SrgbToLinear = BuildSrgbTable();
-
-    /// <summary>Whether any pixel is less than opaque.</summary>
-    public static bool HasAlpha(ReadOnlySpan<byte> pixels)
-    {
-        for (int i = 3; i < pixels.Length; i += 4)
-            if (pixels[i] != 255) return true;
-        return false;
-    }
-
-    /// <summary>Halves the image until neither side exceeds <paramref name="maxSize"/>.</summary>
-    public static byte[] FitMaxSize(byte[] pixels, ref int width, ref int height, int maxSize, bool srgb)
-    {
-        while (width > maxSize || height > maxSize)
-            pixels = Downsample(pixels, ref width, ref height, srgb);
-        return pixels;
-    }
-
-    /// <summary>
-    /// Halves an image with a two by two box. At odd sizes the last row or column is left out, as the mip sizes round
-    /// down. sRGB colour is averaged as light rather than as stored values, as the GPU does for an sRGB mip chain.
-    /// </summary>
-    public static byte[] Downsample(byte[] source, ref int width, ref int height, bool srgb)
-    {
-        int sourceWidth = width, sourceHeight = height;
-        width = Math.Max(1, width / 2);
-        height = Math.Max(1, height / 2);
-        byte[] result = new byte[width * height * 4];
-
-        for (int y = 0; y < height; y++)
-        {
-            int y0 = Math.Min(y * 2, sourceHeight - 1), y1 = Math.Min((y * 2) + 1, sourceHeight - 1);
-            for (int x = 0; x < width; x++)
-            {
-                int x0 = Math.Min(x * 2, sourceWidth - 1), x1 = Math.Min((x * 2) + 1, sourceWidth - 1);
-                int a = ((y0 * sourceWidth) + x0) * 4, b = ((y0 * sourceWidth) + x1) * 4;
-                int c = ((y1 * sourceWidth) + x0) * 4, d = ((y1 * sourceWidth) + x1) * 4;
-                int to = ((y * width) + x) * 4;
-
-                for (int channel = 0; channel < 4; channel++)
-                {
-                    if (srgb && channel < 3)
-                    {
-                        float light = SrgbToLinear[source[a + channel]] + SrgbToLinear[source[b + channel]]
-                            + SrgbToLinear[source[c + channel]] + SrgbToLinear[source[d + channel]];
-                        result[to + channel] = LinearToSrgb(light * 0.25f);
-                    }
-                    else
-                    {
-                        result[to + channel] = (byte)((source[a + channel] + source[b + channel] + source[c + channel] + source[d + channel] + 2) >> 2);
-                    }
-                }
-            }
-        }
-
-        return result;
-    }
-
-    /// <summary>Every level from <paramref name="level0"/> down to one pixel, each filtered from the one above.</summary>
-    public static List<byte[]> BuildMipChain(byte[] level0, int width, int height, MipChainOptions options)
-    {
-        List<byte[]> levels = [level0];
-        float coverage = options.CoverageCutoff is float cutoff ? Coverage(level0, cutoff, 1f) : 0f;
-        byte[] level = level0;
-
-        while (width > 1 || height > 1)
-        {
-            level = Downsample(level, ref width, ref height, options.Srgb && !options.NormalMap);
-            if (options.NormalMap) Renormalize(level);
-            if (options.CoverageCutoff is float threshold) KeepCoverage(level, threshold, coverage);
-            levels.Add(level);
-        }
-
-        return levels;
-    }
-
-    /// <summary>Rebuilds each normal from its X and Y at unit length, as the shaders read it, which averaging shortens.</summary>
-    public static void Renormalize(byte[] pixels)
-    {
-        for (int i = 0; i < pixels.Length; i += 4)
-        {
-            float x = (pixels[i] / 127.5f) - 1f, y = (pixels[i + 1] / 127.5f) - 1f;
-            float z = MathF.Sqrt(MathF.Max(0f, 1f - (x * x) - (y * y)));
-            float length = MathF.Sqrt((x * x) + (y * y) + (z * z));
-            if (length < 1e-6f) { x = 0; y = 0; z = 1; length = 1; }
-            pixels[i] = Encode(x / length);
-            pixels[i + 1] = Encode(y / length);
-            pixels[i + 2] = Encode(z / length);
-        }
-    }
-
-    /// <summary>
-    /// Replaces the image with the normals of its brightness as a height field, tiling at the edges. Smooth takes the
-    /// slope across three by three texels, sharp across the nearest two.
-    /// </summary>
-    public static void NormalsFromHeight(byte[] pixels, int width, int height, float bumpiness, bool smooth)
-    {
-        float[] heights = new float[width * height];
-        for (int i = 0; i < heights.Length; i++)
-            heights[i] = ((pixels[i * 4] * 0.2126f) + (pixels[(i * 4) + 1] * 0.7152f) + (pixels[(i * 4) + 2] * 0.0722f)) / 255f;
-
-        float H(int x, int y) => heights[(((y % height) + height) % height * width) + (((x % width) + width) % width)];
-        float strength = bumpiness * 16f;
-
-        for (int y = 0; y < height; y++)
-        {
-            for (int x = 0; x < width; x++)
-            {
-                float dx, dy;
-                if (smooth)
-                {
-                    dx = ((H(x + 1, y - 1) + (2 * H(x + 1, y)) + H(x + 1, y + 1)) - (H(x - 1, y - 1) + (2 * H(x - 1, y)) + H(x - 1, y + 1))) / 8f;
-                    dy = ((H(x - 1, y + 1) + (2 * H(x, y + 1)) + H(x + 1, y + 1)) - (H(x - 1, y - 1) + (2 * H(x, y - 1)) + H(x + 1, y - 1))) / 8f;
-                }
-                else
-                {
-                    dx = (H(x + 1, y) - H(x - 1, y)) * 0.5f;
-                    dy = (H(x, y + 1) - H(x, y - 1)) * 0.5f;
-                }
-
-                float nx = -dx * strength, ny = -dy * strength;
-                float length = MathF.Sqrt((nx * nx) + (ny * ny) + 1f);
-                int at = ((y * width) + x) * 4;
-                pixels[at] = Encode(nx / length);
-                pixels[at + 1] = Encode(ny / length);
-                pixels[at + 2] = Encode(1f / length);
-                pixels[at + 3] = 255;
-            }
-        }
-    }
-
-    /// <summary>Inverts green, turning a Y down normal map into the Y up one Prowl reads.</summary>
-    public static void FlipGreen(byte[] pixels)
-    {
-        for (int i = 1; i < pixels.Length; i += 4)
-            pixels[i] = (byte)(255 - pixels[i]);
-    }
-
-    /// <summary>Sets alpha to the brightness of each pixel.</summary>
-    public static void AlphaFromGrayscale(byte[] pixels)
-    {
-        for (int i = 0; i < pixels.Length; i += 4)
-            pixels[i + 3] = (byte)(((pixels[i] * 54) + (pixels[i + 1] * 183) + (pixels[i + 2] * 19) + 128) >> 8);
-    }
-
-    /// <summary>Makes every pixel opaque.</summary>
-    public static void ClearAlpha(byte[] pixels)
-    {
-        for (int i = 3; i < pixels.Length; i += 4)
-            pixels[i] = 255;
-    }
-
-    /// <summary>Moves one channel into red, alpha when <paramref name="fromAlpha"/>, leaving the rest black and opaque.</summary>
-    public static void ToSingleChannel(byte[] pixels, bool fromAlpha)
-    {
-        for (int i = 0; i < pixels.Length; i += 4)
-        {
-            pixels[i] = fromAlpha ? pixels[i + 3] : pixels[i];
-            pixels[i + 1] = 0;
-            pixels[i + 2] = 0;
-            pixels[i + 3] = 255;
-        }
-    }
-
-    /// <summary>The red channel of every pixel.</summary>
-    public static byte[] Red(byte[] pixels)
-    {
-        byte[] red = new byte[pixels.Length / 4];
-        for (int i = 0; i < red.Length; i++)
-            red[i] = pixels[i * 4];
-        return red;
-    }
-
-    /// <summary>
-    /// Fills the colour of fully transparent pixels from their visible neighbours, so filtering and compression across
-    /// an edge do not pull in whatever colour the invisible pixels held. Alpha is untouched.
-    /// </summary>
-    public static void DilateTransparent(byte[] pixels, int width, int height)
-    {
-        int count = width * height;
-        bool[] known = new bool[count];
-        int unknown = 0;
-        long r = 0, g = 0, b = 0, visible = 0;
-
-        for (int i = 0; i < count; i++)
-        {
-            known[i] = pixels[(i * 4) + 3] != 0;
-            if (!known[i]) { unknown++; continue; }
-            r += pixels[i * 4];
-            g += pixels[(i * 4) + 1];
-            b += pixels[(i * 4) + 2];
-            visible++;
-        }
-
-        if (unknown == 0 || visible == 0) return;
-
-        bool[] next = new bool[count];
-        for (int pass = 0; pass < 16 && unknown > 0; pass++)
-        {
-            Array.Copy(known, next, count);
-            for (int y = 0; y < height; y++)
-            {
-                for (int x = 0; x < width; x++)
-                {
-                    int i = (y * width) + x;
-                    if (known[i]) continue;
-
-                    int sr = 0, sg = 0, sb = 0, n = 0;
-                    for (int oy = Math.Max(0, y - 1); oy <= Math.Min(height - 1, y + 1); oy++)
-                    {
-                        for (int ox = Math.Max(0, x - 1); ox <= Math.Min(width - 1, x + 1); ox++)
-                        {
-                            int j = (oy * width) + ox;
-                            if (!known[j]) continue;
-                            sr += pixels[j * 4];
-                            sg += pixels[(j * 4) + 1];
-                            sb += pixels[(j * 4) + 2];
-                            n++;
-                        }
-                    }
-
-                    if (n == 0) continue;
-                    pixels[i * 4] = (byte)(sr / n);
-                    pixels[(i * 4) + 1] = (byte)(sg / n);
-                    pixels[(i * 4) + 2] = (byte)(sb / n);
-                    next[i] = true;
-                    unknown--;
-                }
-            }
-
-            (known, next) = (next, known);
-        }
-
-        for (int i = 0; i < count; i++)
-        {
-            if (known[i]) continue;
-            pixels[i * 4] = (byte)(r / visible);
-            pixels[(i * 4) + 1] = (byte)(g / visible);
-            pixels[(i * 4) + 2] = (byte)(b / visible);
-        }
-    }
-
-    /// <summary>Fraction of pixels that pass an alpha test at <paramref name="cutoff"/> after alpha is scaled.</summary>
-    private static float Coverage(byte[] pixels, float cutoff, float scale)
-    {
-        int passed = 0;
-        for (int i = 3; i < pixels.Length; i += 4)
-            if (MathF.Min(1f, pixels[i] / 255f * scale) >= cutoff) passed++;
-        return passed / (float)(pixels.Length / 4);
-    }
-
-    /// <summary>Scales alpha so as many pixels pass the alpha test as in level 0, which plain averaging thins out.</summary>
-    private static void KeepCoverage(byte[] pixels, float cutoff, float target)
-    {
-        float low = 0f, high = 8f;
-        for (int step = 0; step < 16; step++)
-        {
-            float mid = (low + high) * 0.5f;
-            if (Coverage(pixels, cutoff, mid) < target) low = mid;
-            else high = mid;
-        }
-
-        float scale = (low + high) * 0.5f;
-        for (int i = 3; i < pixels.Length; i += 4)
-            pixels[i] = (byte)Math.Clamp((int)((pixels[i] * scale) + 0.5f), 0, 255);
-    }
-
-    private static byte Encode(float value) => (byte)Math.Clamp((int)(((value * 0.5f) + 0.5f) * 255f + 0.5f), 0, 255);
-
-    private static float[] BuildSrgbTable()
-    {
-        float[] table = new float[256];
-        for (int i = 0; i < 256; i++)
-        {
-            float v = i / 255f;
-            table[i] = v <= 0.04045f ? v / 12.92f : MathF.Pow((v + 0.055f) / 1.055f, 2.4f);
-        }
-        return table;
-    }
-
-    private static byte LinearToSrgb(float linear)
-    {
-        float v = linear <= 0.0031308f ? linear * 12.92f : (1.055f * MathF.Pow(linear, 1f / 2.4f)) - 0.055f;
-        return (byte)Math.Clamp((int)((v * 255f) + 0.5f), 0, 255);
-    }
 }

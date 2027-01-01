@@ -2,9 +2,10 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
-using System.Runtime.CompilerServices;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -13,7 +14,6 @@ using Prowl.PaperUI;
 using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Tasks;
-using Prowl.Runtime.UI;
 using Prowl.Vector;
 
 namespace Prowl.Runtime.Resources;
@@ -49,7 +49,7 @@ public class Scene : EngineObject, ISerializable
 {
     #region Scene Manager
 
-    private static Scene? _main;
+    private static Scene? s_main;
 
     // Weak, so a scene dropped without being disposed goes away with whatever it used rather than being walked forever.
     private static readonly List<WeakReference<Scene>> s_live = [];
@@ -85,7 +85,7 @@ public class Scene : EngineObject, ISerializable
     {
         get
         {
-            Scene? main = _main;
+            Scene? main = s_main;
             if (ReferenceEquals(main, null) || main._state == SceneState.Destroyed)
                 throw new InvalidOperationException("No world is bound as Scene.Main. The host binds it: the player at startup, the editor to the world it edits, a test through its test base.");
             return main;
@@ -96,16 +96,16 @@ public class Scene : EngineObject, ISerializable
     private static void Bind(Scene? value)
     {
         MainThreadContext.AssertMainThread(nameof(Main));
-        Scene? previous = _main;
+        Scene? previous = s_main;
         if (ReferenceEquals(previous, value)) return;
-        _main = value;
+        s_main = value;
         Raise(MainChanged, value, handler => handler(previous, value), nameof(MainChanged));
     }
 
     /// <summary>Whether a world is bound as <see cref="Main"/>.</summary>
-    public static bool HasMain => !ReferenceEquals(_main, null) && _main._state != SceneState.Destroyed;
+    public static bool HasMain => !ReferenceEquals(s_main, null) && s_main._state != SceneState.Destroyed;
 
-    /// <summary>Fires when a world is created with <see cref="Create"/>.</summary>
+    /// <summary>Fires when a world is created with <see cref="CreateScene(string, SceneMode)"/>.</summary>
     public static event Action<Scene>? Created;
 
     /// <summary>Fires when a world starts its teardown, inside that world.</summary>
@@ -126,10 +126,10 @@ public class Scene : EngineObject, ISerializable
         }
     }
 
-    /// <summary>Creates an empty, dormant world. Call <see cref="Activate"/> to start it.</summary>
-    public static Scene Create(string name, SceneMode mode = SceneMode.Game)
+    /// <summary>Creates an empty, dormant world. Call <see cref="Activate()"/> to start it.</summary>
+    public static Scene CreateScene(string name, SceneMode mode = SceneMode.Game)
     {
-        MainThreadContext.AssertMainThread(nameof(Create));
+        MainThreadContext.AssertMainThread(nameof(CreateScene));
         var world = new Scene(mode) { Name = name };
         world.ActiveSection.Name = name;
         Raise(Created, world, handler => handler(world), nameof(Created));
@@ -140,7 +140,7 @@ public class Scene : EngineObject, ISerializable
 
     /// <summary>
     /// The ambient world: the one whose code is running right now. While the engine runs a callback on a component it
-    /// is that component's scene, inside <see cref="Enter"/> it is that scene, and across an await it is whatever was
+    /// is that component's scene, inside <see cref="Enter()"/> it is that scene, and across an await it is whatever was
     /// active where the await started. Otherwise it is Main. Main thread only.
     /// </summary>
     public static Scene Active
@@ -165,7 +165,7 @@ public class Scene : EngineObject, ISerializable
         get
         {
             Scene? scene = s_active.Value;
-            if (ReferenceEquals(scene, null)) scene = _main;
+            if (ReferenceEquals(scene, null)) scene = s_main;
             return scene is { _state: not SceneState.Destroyed } ? scene : null;
         }
     }
@@ -242,11 +242,16 @@ public class Scene : EngineObject, ISerializable
     /// <summary>Whether a step is still waiting to run.</summary>
     internal bool IsStepPending => _stepRequested;
 
+    private long _lastTickedFrame = -1;
+
+    /// <summary>Whether this world ran in the current engine frame, which a paused one only does for a step.</summary>
+    internal bool RanThisFrame => _lastTickedFrame == Time.FrameCount;
+
     /// <summary>Whether the engine ticks this world: a running game world.</summary>
     internal bool TicksWithEngine => Mode == SceneMode.Game && _state == SceneState.Running;
 
     // True while the engine or a host runs a world's frame, so Step refuses to reenter it.
-    [ThreadStatic] private static bool t_ticking;
+    [ThreadStatic] private static bool s_ticking;
 
     /// <summary>
     /// One full frame of this world: its clock advances, then the fixed steps the frame yields, then Update. A paused
@@ -255,8 +260,8 @@ public class Scene : EngineObject, ISerializable
     internal void Tick(float unscaledDelta)
     {
         if (IsDisposed || _state != SceneState.Running) return;
-        bool wasTicking = t_ticking;
-        t_ticking = true;
+        bool wasTicking = s_ticking;
+        s_ticking = true;
         try
         {
             if (Paused && !_stepRequested)
@@ -266,6 +271,7 @@ public class Scene : EngineObject, ISerializable
                 return;
             }
             _stepRequested = false;
+            _lastTickedFrame = Time.FrameCount;
 
             bool wasExecuting = Application.IsGameplayExecuting;
             Application.IsGameplayExecuting = IsPlaying;
@@ -280,7 +286,7 @@ public class Scene : EngineObject, ISerializable
             }
             finally { Application.IsGameplayExecuting = wasExecuting; }
         }
-        finally { t_ticking = wasTicking; }
+        finally { s_ticking = wasTicking; }
     }
 
     /// <summary>
@@ -289,7 +295,7 @@ public class Scene : EngineObject, ISerializable
     /// </summary>
     public void Step(float deltaTime)
     {
-        if (t_ticking) throw new InvalidOperationException($"'{Name}' cannot step while a world's frame is running.");
+        if (s_ticking) throw new InvalidOperationException($"'{Name}' cannot step while a world's frame is running.");
         MainThreadContext.AssertOwner(this);
         if (_state != SceneState.Running) throw new InvalidOperationException($"'{Name}' is not running. Activate it first.");
         // A paused world steps exactly one frame, as asked.
@@ -309,7 +315,7 @@ public class Scene : EngineObject, ISerializable
     private static readonly List<object> s_queue = [];
 
     /// <summary>True from the start of an engine frame until its safe point. Outside one, a waited load activates at once.</summary>
-    internal static bool FrameRunning;
+    internal static bool s_frameRunning;
 
     /// <summary>The <see cref="SceneAsset.Load"/> queued for this world, null when there is none.</summary>
     public SceneLoad? PendingLoad
@@ -424,7 +430,7 @@ public class Scene : EngineObject, ISerializable
         SceneSection section;
         if (load.Kind == SceneLoadKind.Open)
         {
-            Scene world = Create(load.Scene.Name, load.OpenMode);
+            Scene world = CreateScene(load.Scene.Name, load.OpenMode);
             try
             {
                 section = world.ActiveSection;
@@ -615,7 +621,7 @@ public class Scene : EngineObject, ISerializable
             if (entry is SceneLoad load) load.Cancel();
         s_queue.Clear();
 
-        Scene? main = _main;
+        Scene? main = s_main;
         Bind(null);
         if (!ReferenceEquals(main, null) && !main.IsDisposed)
             main.Dispose();
@@ -690,9 +696,9 @@ public class Scene : EngineObject, ISerializable
                     if (_section != null)
                     {
                         if (_sectionIndex > 0) return false;
-                        _roots = _section.RootsList;
+                        _roots = _section._rootsList;
                     }
-                    else if (_sections != null && _sectionIndex < _sections.Count) _roots = _sections[_sectionIndex].RootsList;
+                    else if (_sections != null && _sectionIndex < _sections.Count) _roots = _sections[_sectionIndex]._rootsList;
                     else return false;
                     _rootIndex = -1;
                 }
@@ -749,7 +755,7 @@ public class Scene : EngineObject, ISerializable
     [SerializeIgnore]
     private List<GameObject> _allObj = [];
     [SerializeIgnore]
-    private HashSet<GameObject> _allObjSet = new(ReferenceEqualityComparer.Instance);
+    private HashSet<GameObject> _allObjSet = [with(ReferenceEqualityComparer.Instance)];
 
     // Set when one of this scene's GameObjects is disposed, so Flush only scans when there is something to drop.
     [SerializeIgnore]
@@ -757,22 +763,83 @@ public class Scene : EngineObject, ISerializable
 
     internal void MarkObjectDisposed() => _hasDisposedObjects = true;
 
-    // The worlds below only index the scene's own components, which the walk reaches through _allObj.
-    [NotHeld]
-    private PhysicsWorld _physics = new();
-
-    public PhysicsWorld Physics { get { EnsureLive(); return _physics; } }
-
+    // Modules only index the scene's own components, which the walk reaches through _allObj.
     [SerializeIgnore, NotHeld]
-    private readonly NavMeshWorld _navigation = new();
-    [NotHeld]
-    private readonly SceneAnimation _animation = new();
+    private SceneModule[] _modules = [];
 
-    /// <summary>This scene's navigation state (registered navmeshes, queries, crowd).</summary>
-    public NavMeshWorld Navigation { get { EnsureLive(); return _navigation; } }
+    /// <summary>This scene's module of type T. Throws when the module isn't loaded.</summary>
+    public T GetModule<T>() where T : SceneModule
+    {
+        EnsureLive();
+        return TryGetModule(out T? module) ? module : throw new InvalidOperationException($"'{Name}' has no {typeof(T).Name}. Its package may not be installed.");
+    }
 
-    /// <summary>Every animator in the scene, advanced once per frame in its own phase.</summary>
-    public SceneAnimation Animation { get { EnsureLive(); return _animation; } }
+    /// <summary>This scene's module of type T, if it is loaded.</summary>
+    public bool TryGetModule<T>([NotNullWhen(true)] out T? module) where T : SceneModule
+    {
+        foreach (SceneModule candidate in _modules)
+        {
+            if (candidate is not T found) continue;
+            module = found;
+            return true;
+        }
+        module = null;
+        return false;
+    }
+
+    /// <summary>Matches this scene's modules to the engine modules now loaded.</summary>
+    internal void SyncModules()
+    {
+        IReadOnlyList<EngineModule> owners = EngineModules.All;
+        List<SceneModule> modules = [];
+        foreach (SceneModule? module in _modules)
+        {
+            if (module == null) continue; // its type was removed by a hot reload
+            if (owners.Contains(module._owner)) modules.Add(module);
+            else Guarded(this, $"{module.GetType().Name}.Dispose", module.Dispose);
+        }
+
+        foreach (EngineModule owner in owners)
+        {
+            if (modules.Exists(module => ReferenceEquals(module._owner, owner))) continue;
+            try
+            {
+                if (owner.CreateSceneModule(this) is not { } made) continue;
+                made.Scene = this;
+                made._owner = owner;
+                modules.Add(made);
+            }
+            catch (Exception ex) { Debug.LogException($"[{owner.GetType().Name}] CreateSceneModule threw", ex); }
+        }
+
+        _modules = [.. modules.OrderBy(module => module.Order).ThenBy(module => EngineModules.IndexOf(module._owner))];
+    }
+
+    private enum ModulePhase { BeforeFixedUpdate, AfterFixedUpdate, BeforeUpdate, BetweenUpdates, AfterLateUpdate }
+
+    private void RunModules(ModulePhase phase)
+    {
+        foreach (SceneModule module in _modules)
+        {
+            try
+            {
+                switch (phase)
+                {
+                    case ModulePhase.BeforeFixedUpdate: module.BeforeFixedUpdate(); break;
+                    case ModulePhase.AfterFixedUpdate: module.AfterFixedUpdate(); break;
+                    case ModulePhase.BeforeUpdate: module.BeforeUpdate(); break;
+                    case ModulePhase.BetweenUpdates: module.BetweenUpdates(); break;
+                    case ModulePhase.AfterLateUpdate: module.AfterLateUpdate(); break;
+                }
+            }
+            catch (Exception ex)
+            {
+                // Whatever threw likely does so every frame, so it is reported once.
+                string name = module.GetType().Name;
+                Debug.LogErrorOnce($"{name}.{phase}Threw", $"[{name}] {phase} threw and was skipped this frame: {ex.Message}\n{ex.StackTrace}");
+            }
+        }
+    }
 
     // Rebuilds lazily, so it can still list removed components.
     [SerializeIgnore, NotHeld]
@@ -781,48 +848,38 @@ public class Scene : EngineObject, ISerializable
     /// <summary>The scene's dispatch point for per-frame component callbacks and physics events.</summary>
     internal SceneDispatcher Dispatcher => _dispatcher;
 
-    /// <summary>The enabled canvases in this scene, each added by its own OnEnable and removed by its OnDisable.</summary>
-    [SerializeIgnore, NotHeld]
-    internal readonly List<GameCanvas> Canvases = [];
-
     /// <summary>The enabled cameras in this world, so finding them each frame doesn't walk every object.</summary>
     [SerializeIgnore, NotHeld]
-    internal readonly List<Camera> Cameras = [];
+    internal readonly List<Camera> _cameras = [];
+
+    /// <summary>The enabled cameras in this scene.</summary>
+    public IReadOnlyList<Camera> Cameras => _cameras;
 
     [SerializeIgnore, NotHeld]
-    internal readonly List<WindZone> WindZoneList = [];
+    internal readonly List<WindZone> _windZoneList = [];
 
     /// <summary>The enabled wind zones in this world.</summary>
-    public IReadOnlyList<WindZone> WindZones => WindZoneList;
+    public IReadOnlyList<WindZone> WindZones => _windZoneList;
 
     [SerializeIgnore, NotHeld]
-    internal readonly List<Volume> VolumeList = [];
+    internal readonly List<Volume> _volumeList = [];
 
     /// <summary>The enabled volumes in this world, which its cameras blend.</summary>
-    public IReadOnlyList<Volume> Volumes => VolumeList;
+    public IReadOnlyList<Volume> Volumes => _volumeList;
 
-    [SerializeIgnore, NotHeld]
-    internal readonly List<AudioListener> AudioListeners = [];
+    [SerializeIgnore]
+    internal int _sortingGroupCount;
 
-    /// <summary>The first enabled audio listener in this world, or null. Only Main's listeners are heard.</summary>
-    public AudioListener? AudioListener => AudioListeners.Count > 0 ? AudioListeners[0] : null;
-
-    /// <summary>This world's UI input: its event system, its host viewport and pointer arbitration.</summary>
+    /// <summary>Where a host draws this world, which decides where its Paper surfaces read input from.</summary>
     public SceneInput Input { get; } = new();
-
-    [SerializeIgnore, NotHeld]
-    internal readonly LayoutUtility.Cache LayoutCache = new();
 
     private void ClearRegistries()
     {
-        Canvases.Clear();
-        Cameras.Clear();
+        _cameras.Clear();
         _mainCamera = null;
-        WindZoneList.Clear();
-        VolumeList.Clear();
-        AudioListeners.Clear();
-        Input.Clear();
-        LayoutCache.Sizes.Clear();
+        _windZoneList.Clear();
+        _volumeList.Clear();
+        _sortingGroupCount = 0;
     }
 
     [SerializeIgnore, NotHeld]
@@ -846,13 +903,19 @@ public class Scene : EngineObject, ISerializable
         foreach (GameObject go in _allObj)
             if (!ReferenceEquals(go, null) && !go.IsDisposed)
                 go.OnHotReload();
+        _treeIdentifiers.Clear();
+        foreach (SceneSection section in _sections)
+            foreach (GameObject root in section.LiveRoots)
+                IndexTree(root);
 
         // Re-registering from the live scene rather than from what was registered before is what lets a
         // component whose new type gained its first per-frame callback start dispatching at all.
         _dispatcher.Reset();
         ClearRegistries();
+        SyncModules();
         if (!_isActive) return;
 
+        List<Component> enabled = [];
         foreach (GameObject go in _allObj)
         {
             if (ReferenceEquals(go, null) || go.IsDisposed) continue;
@@ -864,8 +927,13 @@ public class Scene : EngineObject, ISerializable
                 _dispatcher.Register(comp);
                 comp._joinedWorld = null;
                 comp.Join(this);
+                enabled.Add(comp);
             }
         }
+
+        // OnEnable and OnDisable run user code, which may add or remove objects, so they run after the walk.
+        foreach (Component comp in enabled)
+            if (!comp.IsDisposed) comp.SyncGameplayAfterReload();
     }
 
     [SerializeIgnore]
@@ -1099,12 +1167,12 @@ public class Scene : EngineObject, ISerializable
     {
         _probes = probes;
         _probeVolume = null;
-        BakedLightingVersion++;
+        _bakedLightingVersion++;
     }
 
     /// <summary>Moves whenever the baked lighting changes, so the render world takes the new probes.</summary>
     [SerializeIgnore, NonSerialized]
-    internal int BakedLightingVersion;
+    internal int _bakedLightingVersion;
 
     /// <summary>How many objects are in this world, children included.</summary>
     public int ObjectCount { get { EnsureLive(); return _allObj.Count(o => !o.IsDisposed); } }
@@ -1150,7 +1218,7 @@ public class Scene : EngineObject, ISerializable
         // In join order, with a null where a component was dropped. Readers skip the nulls: closing a gap moves
         // everything after it, which would cost the list's length on every flush or query that follows a destroy.
         public readonly List<Component?> Items = [];
-        private readonly Dictionary<Component, int> _slots = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<Component, int> _slots = [with(ReferenceEqualityComparer.Instance)];
 
         public void Add(Component component)
         {
@@ -1343,20 +1411,102 @@ public class Scene : EngineObject, ISerializable
         return null;
     }
 
-    // One walk of the section's live objects and components. The caller owns both sets, so nothing is allocated here.
-    internal void FindIdentifiersIn(SceneSection section, HashSet<Guid> wanted, HashSet<Guid> found)
-    {
-        foreach (GameObject root in section.LiveRoots)
-            Gather(root);
+    // Every object and component in this world's section trees, joined or not, by identifier. One holder, or a list when
+    // several share an identifier. Entries can go stale and are checked on every hit, but every holder is listed.
+    private readonly Dictionary<Guid, object> _treeIdentifiers = [];
 
-        void Gather(GameObject go)
+    /// <summary>Lists an object, its components and everything below it in the section tree index.</summary>
+    internal void IndexTree(GameObject go)
+    {
+        IndexIdentifier(go, go.Identifier);
+        foreach (Component component in go._components)
+            if (!component.IsDisposed) IndexIdentifier(component, component.Identifier);
+        foreach (GameObject child in go.Children)
+            if (!child.IsDisposed) IndexTree(child);
+    }
+
+    /// <summary>Lists an object or component in the section tree index under the identifier it now has.</summary>
+    internal void IndexIdentifier(EngineObject holder, Guid identifier)
+    {
+        if (ReferenceEquals(holder._indexedIn, this) && holder._indexedAs == identifier && Lists(identifier, holder)) return;
+        if (!ReferenceEquals(holder._indexedIn, null)) holder._indexedIn.Unindex(holder);
+        holder._indexedIn = this;
+        holder._indexedAs = identifier;
+
+        if (!_treeIdentifiers.TryGetValue(identifier, out object? held))
+            _treeIdentifiers[identifier] = holder;
+        else if (held is List<EngineObject> holders)
         {
-            if (wanted.Contains(go.Identifier)) found.Add(go.Identifier);
-            foreach (Component component in go._components)
-                if (!component.IsDisposed && wanted.Contains(component.Identifier)) found.Add(component.Identifier);
-            foreach (GameObject child in go.Children)
-                if (!child.IsDisposed) Gather(child);
+            if (!holders.Contains(holder)) holders.Add(holder);
         }
+        else if (!ReferenceEquals(held, holder))
+            _treeIdentifiers[identifier] = new List<EngineObject> { (EngineObject)held, holder };
+    }
+
+    private bool Lists(Guid identifier, EngineObject holder) => _treeIdentifiers.TryGetValue(identifier, out object? held)
+        && (ReferenceEquals(held, holder) || (held is List<EngineObject> holders && holders.Contains(holder)));
+
+    private void Unindex(EngineObject holder)
+    {
+        if (!ReferenceEquals(holder._indexedIn, this)) return;
+        holder._indexedIn = null;
+        if (!_treeIdentifiers.TryGetValue(holder._indexedAs, out object? held)) return;
+        if (ReferenceEquals(held, holder))
+            _treeIdentifiers.Remove(holder._indexedAs);
+        else if (held is List<EngineObject> holders && holders.Remove(holder) && holders.Count == 1)
+            _treeIdentifiers[holder._indexedAs] = holders[0];
+    }
+
+    private void UnindexTree(GameObject go)
+    {
+        Unindex(go);
+        foreach (Component component in go._components)
+            Unindex(component);
+    }
+
+    /// <summary>Adds to <paramref name="found"/> each identifier of <paramref name="wanted"/> that an object or component of <paramref name="section"/> holds.</summary>
+    internal static void FindIdentifiersIn(SceneSection section, HashSet<Guid> wanted, HashSet<Guid> found)
+    {
+        Dictionary<Guid, object> index = section.Instance._treeIdentifiers;
+        foreach (Guid identifier in wanted)
+        {
+            if (!index.TryGetValue(identifier, out object? held)) continue;
+            if (held is List<EngineObject> holders)
+            {
+                foreach (EngineObject holder in holders)
+                    if (InSectionTree(holder, identifier, section))
+                    {
+                        found.Add(identifier);
+                        break;
+                    }
+            }
+            else if (InSectionTree((EngineObject)held, identifier, section))
+                found.Add(identifier);
+        }
+    }
+
+    // Whether the holder still wears the identifier and hangs, through live objects only, from a root of the section.
+    private static bool InSectionTree(EngineObject holder, Guid identifier, SceneSection section)
+    {
+        GameObject? go;
+        if (holder is Component component)
+        {
+            if (component.IsDisposed || component.Identifier != identifier) return false;
+            go = component.GameObject;
+            if (go.IsNotValid() || !go!._components.Contains(component)) return false;
+        }
+        else
+        {
+            go = (GameObject)holder;
+            if (go.IsDisposed || go.Identifier != identifier) return false;
+        }
+
+        while (!ReferenceEquals(go!.Parent, null))
+        {
+            go = go.Parent;
+            if (go.IsDisposed) return false;
+        }
+        return ReferenceEquals(go._section, section);
     }
 
     /// <summary>The object or component of <paramref name="section"/> with this identifier, or null. Exact even when another section holds the same identifier.</summary>
@@ -1410,13 +1560,14 @@ public class Scene : EngineObject, ISerializable
         return go.IsValid() && ReferenceEquals(go!.Scene, this) && (section == null || ReferenceEquals(go.Section, section));
     }
 
-    /// <summary>Creates an empty, dormant world. <see cref="Create"/> is the same and raises <see cref="Created"/>.</summary>
+    /// <summary>Creates an empty, dormant world. <see cref="CreateScene(string, SceneMode)"/> is the same and raises <see cref="Created"/>.</summary>
     public Scene(SceneMode mode = SceneMode.Game)
     {
         Mode = mode;
         _sections.Add(new SceneSection(this, "Persistent", persistent: true));
         _activeSection = new SceneSection(this, "Untitled", persistent: false);
         _sections.Add(_activeSection);
+        SyncModules();
         lock (s_live) s_live.Add(new WeakReference<Scene>(this));
     }
 
@@ -1497,7 +1648,7 @@ public class Scene : EngineObject, ISerializable
     /// Adds a detached root, or one from another world, with its children. A root goes into <paramref name="section"/>,
     /// else its owner's section, else <see cref="ActiveSection"/>.
     /// </summary>
-    internal void Add(GameObject obj, SceneSection? section = null)
+    public void Add(GameObject obj, SceneSection? section = null)
     {
         EnsureLive();
         MainThreadContext.AssertOwner(this);
@@ -1518,14 +1669,15 @@ public class Scene : EngineObject, ISerializable
     {
         if (!ReferenceEquals(section.Instance, this)) throw new InvalidOperationException($"'{section.Name}' is a section of another world.");
         if (!section.IsLoaded) throw new InvalidOperationException($"'{section.Name}' has been unloaded.");
-        root._section?.RootsList.Remove(root);
+        root._section?._rootsList.Remove(root);
         root._section = section;
-        section.RootsList.Add(root);
+        section._rootsList.Add(root);
+        IndexTree(root);
     }
 
     internal static void LeaveSection(GameObject root)
     {
-        root._section?.RootsList.Remove(root);
+        root._section?._rootsList.Remove(root);
         root._section = null;
     }
 
@@ -1643,6 +1795,7 @@ public class Scene : EngineObject, ISerializable
         foreach (GameObject child in children)
             RemoveObject(child);
 
+        UnindexTree(obj);
         if (_allObjSet.Remove(obj))
         {
             _allObj.Remove(obj);
@@ -1692,6 +1845,7 @@ public class Scene : EngineObject, ISerializable
         while (_disposedComponents.TryDequeue(out Component? component))
         {
             Forget(component.Identifier, component);
+            Unindex(component);
             foreach (TypeIndex index in _typeIndices.Values)
                 index.Drop(component);
             forgot = true;
@@ -1719,6 +1873,7 @@ public class Scene : EngineObject, ISerializable
         {
             LeaveSection(obj);
             Forget(obj.Identifier, obj);
+            Unindex(obj);
             obj.Scene = null;
         }
         PruneSectionHits();
@@ -1748,7 +1903,7 @@ public class Scene : EngineObject, ISerializable
         CancelToken();
         Raise(Destroying, this, handler => handler(this), nameof(Destroying));
 
-        if (ReferenceEquals(_main, this))
+        if (ReferenceEquals(s_main, this))
             Bind(null);
 
         Gizmos.Release();
@@ -1758,17 +1913,14 @@ public class Scene : EngineObject, ISerializable
 
         CancelProbeRebuild();
 
-        // Every section unloads in the same passes a level unload uses, while physics and navigation still answer.
+        // Every section unloads in the same passes a level unload uses, while its modules still answer.
         TearDownSections([.. _sections], rebuildProbes: false);
         _isActive = false;
         foreach (GameObject g in _allObj.ToArray())
             if (!g.IsDisposed) Guarded(g, "Dispose", g.Dispose);
 
-        _physics.Clear();
-        _physics.Detach();
-        // Waits out in flight queries.
-        _navigation.Clear();
-        _animation.Clear();
+        for (int i = _modules.Length - 1; i >= 0; i--)
+            Guarded(this, $"{_modules[i].GetType().Name}.Dispose", _modules[i].Dispose);
 
         // Clear any remaining references
         _allObj.Clear();
@@ -1802,35 +1954,17 @@ public class Scene : EngineObject, ISerializable
 
         _dispatcher.RunStart();
 
-        // Navigation (crowd steering) advances on the variable update, before component Updates
-        // so gameplay code sees fresh agent state. A crowd that blows up must not crash the frame,
-        // and does so every frame, so it is reported once.
-        using (FrameStats.Navigation.Scope())
-        {
-            try { _navigation.Update(Time.DeltaTime, steer: IsPlaying); }
-            catch (Exception ex) { Debug.LogErrorOnce("Navigation.UpdateThrew", $"[Navigation] Update threw and was skipped this frame: {ex.Message}\n{ex.StackTrace}"); }
-        }
-
-        // Rigidbodies that moved get their Transform written before gameplay code reads it.
-        Physics.WriteTransforms();
-
+        RunModules(ModulePhase.BeforeUpdate);
         _dispatcher.RunUpdate();
-
-        // Animation sits between the two so gameplay code reaching in to override a bone in
-        // LateUpdate finds the pose already written. An animator that blows up must not take the
-        // frame with it, and the manager reports each one rather than rethrowing.
-        // Animation is gameplay, so an edit world shows the pose it was left in.
-        if (IsPlaying)
-            using (FrameStats.Animation.Scope())
-                _animation.Update(Time.DeltaTime);
-
+        RunModules(ModulePhase.BetweenUpdates);
         _dispatcher.RunLateUpdate();
+        RunModules(ModulePhase.AfterLateUpdate);
 
         Flush();
     }
 
     /// <summary>
-    /// Executes physics update on all active GameObjects and their components.
+    /// Runs FixedUpdate and the physics step.
     /// FixedUpdate is gated internally by each component's ShouldExecuteGameplay.
     /// </summary>
     internal void FixedUpdate()
@@ -1843,20 +1977,9 @@ public class Scene : EngineObject, ISerializable
         // Update, so drive Start here too (RunStart is idempotent - it only starts un-started ones).
         _dispatcher.RunStart();
 
+        RunModules(ModulePhase.BeforeFixedUpdate);
         _dispatcher.RunFixedUpdate();
-
-        if (IsPlaying)
-            using (FrameStats.Animation.Scope())
-                _animation.FixedUpdate(Time.FixedDeltaTime);
-
-        Physics.TrackCollisions(_dispatcher.CollisionListeners > 0);
-        // A solver blow up (NaN or Inf transforms, degenerate collider) must not crash the frame.
-        using (FrameStats.Physics.Scope())
-        {
-            try { Physics.Update(); }
-            // A solver that blows up does so every frame, so report it once rather than per frame.
-            catch (Exception ex) { Debug.LogErrorOnce("Physics.StepThrew", $"[Physics] Step threw and was skipped this frame: {ex.Message}\n{ex.StackTrace}"); }
-        }
+        RunModules(ModulePhase.AfterFixedUpdate);
 
         Flush();
     }
@@ -1901,7 +2024,7 @@ public class Scene : EngineObject, ISerializable
     {
         var cameras = new List<Camera>();
 
-        foreach (Camera camera in Cameras)
+        foreach (Camera camera in _cameras)
         {
             if (!camera.EnabledInHierarchy) continue;
             if ((camera.GameObject.HideFlags & HideFlags.HideAndDontSave) != 0) continue; // not HasFlag: it boxes in unoptimized builds
@@ -1934,12 +2057,12 @@ public class Scene : EngineObject, ISerializable
     private int _mainCameraVersion = -1;
 
     /// <summary>The lines and shapes <see cref="Debug"/> draw calls made in this scene this frame.</summary>
-    internal GizmoBuilder Gizmos { get; } = new();
+    public GizmoBuilder Gizmos { get; } = new();
 
     private Camera? FindMainCamera()
     {
         Camera? main = null;
-        foreach (Camera camera in Cameras)
+        foreach (Camera camera in _cameras)
         {
             if (!camera.EnabledInHierarchy) continue;
             if ((camera.GameObject.HideFlags & HideFlags.HideAndDontSave) != 0) continue;
@@ -1960,7 +2083,7 @@ public class Scene : EngineObject, ISerializable
     public bool Render(RenderTexture? target = null, bool displayGizmos = false)
     {
         if (IsDisposed) return false;
-        if (t_ticking) throw new InvalidOperationException($"'{Name}' cannot render while a world's frame is running.");
+        if (s_ticking) throw new InvalidOperationException($"'{Name}' cannot render while a world's frame is running.");
         using SceneScope active = Enter(this);
 
         List<Camera> cameras = GatherActiveCameras();
@@ -2020,7 +2143,7 @@ public sealed class SceneSection
     /// <summary>Whether this section is still in its world.</summary>
     public bool IsLoaded { get; private set; } = true;
 
-    internal readonly List<GameObject> RootsList = [];
+    internal readonly List<GameObject> _rootsList = [];
 
     /// <summary>This section's root objects in sibling order. Enumerating does not allocate.</summary>
     public Scene.RootObjects Roots => new(null, this);
@@ -2040,7 +2163,7 @@ public sealed class SceneSection
     public SceneLighting Lighting
     {
         get => _lighting;
-        internal set
+        set
         {
             // Renderers still on the replaced lighting resolve their placement again.
             _lighting.MarkChanged();
@@ -2116,4 +2239,21 @@ public sealed class SceneSection
     }
 
     public override string ToString() => Name;
+}
+
+/// <summary>Where a host draws a world, so input comes from a region of a render target instead of the window.</summary>
+public sealed class SceneInput
+{
+    public struct HostViewport
+    {
+        public Float2 ReferenceSize;
+        public Float2 PointerPosition;
+        public bool ReceivesInput;
+    }
+
+    /// <summary>
+    /// Where the host draws this world, or null to read the OS window. Hosts like the editor game view write it every
+    /// frame. A host that stops being active sets <see cref="HostViewport.ReceivesInput"/> to false.
+    /// </summary>
+    public HostViewport? Viewport { get; set; }
 }

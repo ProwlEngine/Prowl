@@ -97,8 +97,5 @@ public struct ShapeCastHit
     /// <summary>
     /// Draws debug visualization gizmos with default colors (yellow for hit, red for normal).
     /// </summary>
-    public readonly void DrawGizmos()
-    {
-        DrawGizmos(Color.FromBytes(255, 255, 0, 200), Color.FromBytes(255, 0, 0, 255), 1.0f);
-    }
+    public readonly void DrawGizmos() => DrawGizmos(Color.FromBytes(255, 255, 0, 200), Color.FromBytes(255, 0, 0, 255), 1.0f);
 }

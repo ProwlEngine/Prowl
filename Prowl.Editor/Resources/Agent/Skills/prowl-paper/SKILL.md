@@ -5,7 +5,7 @@ description: Paper, the immediate mode UI library Prowl uses for OnGui game UI a
 
 # Paper UI
 
-Paper is immediate mode with a flexbox style layout engine. Read the prowl-ui skill first for where Paper fits in a Prowl game. This skill is the library itself.
+Paper is immediate mode with a flexbox style layout engine. See `prowl-ui` for choosing between `OnGui(Paper)` and `PaperSurface`. This skill covers the library itself (`FontAsset.LoadDefault().FontFile` provides the built-in font).
 
 ```csharp
 using Prowl.PaperUI;               // Paper, GuiProp, Layer, PaperCursor, PaperKey, LayoutType, PositionType
@@ -76,19 +76,17 @@ Free placement:
 
 - `PositionType(PositionType.SelfDirected)` takes an element out of the flow and places it in its parent's content box (the screen for top level elements).
 - `AnchorLeft/Right/Top/Bottom(px)` are pixel offsets from that box. Anchoring both edges of an axis sets the size on that axis.
-- Anchors take pixels, percentages of that box, or both: `AnchorLeft(UnitValue.Percentage(50, -100))` is 50 percent minus 100 pixels. Stretch or Auto anchors throw. Stretch margins also centre a fixed size element.
+- Anchors take pixels, percentages of that box, or both: `AnchorLeft(UnitValue.Percentage(50, -100))` is 50 percent minus 100 pixels. `UnitValue.Auto` (the default) leaves an edge unanchored; `UnitValue.Stretch` throws on anchors. Stretch margins also centre a fixed size element.
 - `ClampToScreen()` keeps a popup on screen.
 
 ## Styling
 
 - Colors are `Prowl.Vector.Color` with floats 0 to 1. **Integer arguments pick the byte overload**, so `new Color(1, 0, 0, 1)` is nearly black. Write `1f`.
-- `BackgroundColor`, `BorderColor`, `BorderWidth`, `Rounded(r)` or `Rounded(tl, tr, br, bl)`, `BoxShadow(x, y, blur, spread, color)`, `BackdropBlur(radius)`, `Opacity(0..1)` (for the whole subtree).
-- Gradients replace the background color: `BackgroundLinearGradient(x1, y1, x2, y2, c1, c2)` with coordinates as fractions 0 to 1 of the element, also radial and box gradients.
-- `BackgroundImage(texture)` and `Image(texture, tint, rotation, pivot, ImageScaleMode.Fit)` take a Prowl `Texture2D`. The rotation is in degrees.
-- Text: `.Text(string, FontFile)`, `FontSize` (default 16), `TextColor` (default white), `Alignment(TextAlignment.MiddleCenter)`, `Wrap(TextWrapMode.Wrap)` (default no wrap), `TextTruncate()`, `LineHeight`, `LetterSpacing`. Plain `Left`, `Center` and `Right` alignments are top aligned, use the `Middle` ones to centre vertically. Text is not clipped unless `.Clip()`.
-- Rich text: `.Text(text, font).RichText()` turns on tags like `<b>bold</>`, `<i>`, `<#f80>colour</>`, `<size 1.5>`, `<wave>`. Pass bold, italic and mono fonts to `RichText` for those styles.
-- Transforms are visual only and do not move layout: `Translate(x, y)`, `Scale(s)`, `Rotate(degrees)`, `TransformOrigin(0.5f, 0.5f)`.
-- `Cursor(PaperCursor.Pointer)` sets the mouse cursor while over the element.
+- `BackgroundLinearGradient(x1, y1, x2, y2, c1, c2)` replaces `BackgroundColor` using 0..1 fractions of the element (radial and box gradients exist too).
+- `Image(texture, tint, rotation, pivot, ImageScaleMode.Fit)` takes rotation in degrees.
+- Text: `.Text(string, FontFile)` (`FontSize` defaults to 16, `TextColor` to white, `Wrap` to no wrap). Plain `Left`/`Center`/`Right` alignments are top-aligned; use `Middle*` to centre vertically. Text is not clipped unless `.Clip()`. `.RichText()` enables tags (`<b>`, `<i>`, `<#f80>`, `<size 1.5>`, `<wave>`).
+- Visual transforms (`Translate`, `Scale`, `Rotate`, `TransformOrigin`) do not affect layout; `TransformOrigin` defaults to `(0.5, 0.5)`. Look up all style setters on `ElementBuilder` with `api --type`.
+- `PaperCanvas.shader` uses premultiplied alpha (`One`, `InverseSourceAlpha`), so UI sprite sheets imported with `alphaIsTransparency` on (which dilates neighbor RGB into transparent pixels) show tinted or white halos unless `alphaIsTransparency` is off and transparent pixels are black.
 
 State blocks style an element only while a state is on:
 
@@ -123,9 +121,9 @@ Paper runs on real time, so transitions and the helpers below keep animating whi
 | `OnRelease` | left or right button up, on the element that was pressed, even if the pointer has left |
 | `OnHeld` | every frame the left button is held |
 | `OnClick` | release over the element that was pressed, if it did not become a drag |
-| `OnDoubleClick` | second press within 0.25s |
+| `OnDoubleClick` | second press within `SystemInformation.DoubleClickTime` and `DoubleClickDistance` |
 | `OnRightClick` | right button released over the element it pressed, if it did not become a drag |
-| `OnDragStart`, `OnDragging`, `OnDragEnd` | after 5 pixels of movement. `e.Delta` this frame, `e.TotalDelta` |
+| `OnDragStart`, `OnDragging`, `OnDragEnd` | after moving past `paper.DragThreshold` (defaults to `SystemInformation.DragThreshold`). `e.Delta` this frame, `e.TotalDelta` |
 | `OnScroll` | `e.Delta` |
 | `OnHover`, `OnEnter`, `OnLeave` | pointer over, entering, leaving |
 | `OnKeyPressed`, `OnTextInput`, `OnFocusChange` | focused element only |
@@ -145,7 +143,7 @@ Paper has no buttons, sliders, toggles, dropdowns, tabs, tooltips or scroll view
 
 - `.TextField(value, font, onChange, textColor, placeholder, placeholderColor)` and `.TextArea(...)` on any box. Write the new value back to your field in `onChange`. While focused the field keeps its own text. Font size comes from `.FontSize()` and colour from the arguments, `.TextColor()` does nothing. Enter does not submit, add `.OnKeyPressed` for that. `TextInputSettings` adds `MaxLength`, `ReadOnly`, `MaskChar`, `CharFilter` and more.
 - `MarkdownBuilder` (namespace `Prowl.PaperUI.Markdown`) renders markdown. Keep the builder in a field.
-- F12 toggles Paper's dev tools in a running game.
+- F12 toggles Paper's DevTools when `paper.DevTools.Enabled = true` (enabled automatically in standalone builds, off in the editor's Game View).
 
 ## Popups and layers
 
@@ -155,16 +153,12 @@ Paper has no buttons, sliders, toggles, dropdowns, tabs, tooltips or scroll view
 
 ## Scrolling
 
-There is no scroll view. Clip a fixed size container, offset a free placed content column by the scroll amount, read its height in `OnPostLayout`, and change the amount in `OnScroll`. See the inventory example.
+There is no scroll view. Clip a fixed size container, offset a free placed content column by the scroll amount, read its height in `OnPostLayout`, and change the amount in `OnScroll`. See the inventory example in examples.md.
 
 ## Custom drawing
 
 - `paper.Draw((canvas, rect) => ...)` draws on the current parent, behind its children. `paper.DrawForeground` draws over them. At the top level of OnGui it draws behind all UI, so use it inside an element: `using (paper.Box("gauge").Width(96).Height(96).Enter()) paper.Draw(...)`.
-- `rect` is the element's box in screen pixels, origin top left, Y down. The canvas already has the element's transform, opacity and clip.
-- Wrap changes to the canvas state in `canvas.SaveState()` and `canvas.RestoreState()`.
-- Paths: `BeginPath`, `MoveTo`, `LineTo`, `Arc(cx, cy, r, startRadians, endRadians)`, `BezierCurveTo`, `RoundedRect`, `Circle`, `ClosePath`, then `SetFillColor` and `Fill()` (convex shapes only, use `FillComplex()` for concave) or `SetStrokeColor`, `SetStrokeWidth` and `Stroke()`. Angles are radians.
-- Shortcuts that skip the path: `RectFilled`, `RoundedRectFilled(x, y, w, h, r, color)`, `CircleFilled(x, y, r, color)`, `PieFilled`.
-- `DrawImage(texture, x, y, w, h)`, `DrawText(text, x, y, color, pixelSize, font)`, `MeasureText`.
+- `rect` is the element's box in screen pixels (origin top left, Y down), with transform, opacity and clip already applied. Wrap canvas state changes in `SaveState()` / `RestoreState()`. Path angles are in radians; use `FillComplex()` instead of `Fill()` for concave shapes. `Canvas.SetStrokeWidth` is in unscaled physical pixels (not scaled by canvas transforms), and call `BeginPath()` before `Ellipse`/`Circle` (which return early at `<= 0` radii). Look up `Canvas` drawing methods with `api --type`.
 
 ## Other
 
@@ -175,268 +169,4 @@ There is no scroll view. Clip a fixed size container, offset a free placed conte
 
 ## Examples
 
-A menu with styled, animated buttons:
-
-```csharp
-using System;
-using Prowl.PaperUI;
-using Prowl.PaperUI.LayoutEngine;
-using Prowl.Runtime;
-using Prowl.Runtime.Resources;
-using Prowl.Scribe;
-using Prowl.Vector;
-using TextAlignment = Prowl.PaperUI.TextAlignment;
-
-public sealed class MainMenu : Component
-{
-    private static readonly Color Idle = new(0.18f, 0.20f, 0.26f, 1f);
-    private static readonly Color Hover = new(0.26f, 0.30f, 0.40f, 1f);
-    private static readonly Color Pressed = new(0.12f, 0.13f, 0.18f, 1f);
-    private static readonly Color Accent = new(1f, 0.72f, 0.35f, 1f);
-    private int _plays;
-
-    public override void OnGui(Paper paper)
-    {
-        FontFile? font = FontAsset.LoadDefault().FontFile;
-        if (font == null) return;
-
-        paper.PushID(InstanceID);
-        using (paper.Column("menu")
-            .PositionType(PositionType.SelfDirected)
-            .AnchorLeft(40).AnchorTop(40)
-            .Width(220).Height(UnitValue.Auto)
-            .Gap(8)
-            .IsNotInteractable()
-            .Enter())
-        {
-            MenuButton(paper, font, "Play", () => _plays++, 0);
-            MenuButton(paper, font, "Quit", () => Debug.Log("Quit"), 1);
-        }
-        paper.PopID();
-    }
-
-    private static void MenuButton(Paper paper, FontFile font, string label, Action onClick, int id)
-    {
-        paper.Box("button", id)
-            .Height(40).Rounded(8)
-            .BackgroundColor(Idle).BorderWidth(1).BorderColor(new Color(1f, 1f, 1f, 0.1f))
-            .Scale(1f)
-            .Hovered.BackgroundColor(Hover).BorderColor(Accent).End()
-            .Active.BackgroundColor(Pressed).Scale(0.96f).End()
-            .Transition(GuiProp.BackgroundColor, 0.12f)
-            .Transition(GuiProp.BorderColor, 0.12f)
-            .Transition(GuiProp.ScaleX, 0.08f, Easing.CubicOut)
-            .Transition(GuiProp.ScaleY, 0.08f, Easing.CubicOut)
-            .Text(label, font).FontSize(16).TextColor(Color.White)
-            .Alignment(TextAlignment.MiddleCenter)
-            .Cursor(PaperCursor.Pointer)
-            .OnClick(_ => onClick());
-    }
-}
-```
-
-A scrolling, selectable list:
-
-```csharp
-using System;
-using System.Collections.Generic;
-using Prowl.PaperUI;
-using Prowl.PaperUI.LayoutEngine;
-using Prowl.Runtime;
-using Prowl.Runtime.Resources;
-using Prowl.Scribe;
-using Prowl.Vector;
-using TextAlignment = Prowl.PaperUI.TextAlignment;
-
-public sealed class InventoryList : Component
-{
-    private const float ViewHeight = 300f;
-    private readonly List<string> _items = new();
-    private float _scroll, _contentHeight;
-    private int _selected = -1;
-
-    public override void Start()
-    {
-        for (int i = 0; i < 40; i++) _items.Add($"Item {i + 1}");
-    }
-
-    public override void OnGui(Paper paper)
-    {
-        FontFile? font = FontAsset.LoadDefault().FontFile;
-        if (font == null) return;
-
-        using (paper.Column("inventory")
-            .PositionType(PositionType.SelfDirected)
-            .AnchorRight(20).AnchorTop(20)
-            .Width(260).Height(ViewHeight)
-            .BackgroundColor(new Color(0f, 0f, 0f, 0.6f)).Rounded(8)
-            .Clip()
-            .OnScroll(e =>
-            {
-                float max = MathF.Max(0f, _contentHeight - ViewHeight);
-                _scroll = Math.Clamp(_scroll - e.Delta * 30f, 0f, max);
-                e.StopPropagation();
-            })
-            .Enter())
-        {
-            using (paper.Column("content")
-                .PositionType(PositionType.SelfDirected)
-                .Top(-_scroll)
-                .Height(UnitValue.Auto)
-                .Padding(8).Gap(4)
-                .OnPostLayout((handle, rect) => _contentHeight = rect.Size.Y)
-                .Enter())
-            {
-                for (int i = 0; i < _items.Count; i++)
-                {
-                    int index = i;
-                    bool selected = index == _selected;
-                    paper.Box("row", i)
-                        .Height(28).Rounded(4).Padding(8, 8, 0, 0)
-                        .BackgroundColor(selected ? new Color(1f, 0.72f, 0.35f, 1f) : new Color(1f, 1f, 1f, 0.06f))
-                        .Hovered.BackgroundColor(new Color(1f, 1f, 1f, 0.14f)).End()
-                        .Text(_items[i], font).FontSize(14)
-                        .TextColor(selected ? new Color(0.05f, 0.05f, 0.08f, 1f) : Color.White)
-                        .Alignment(TextAlignment.MiddleLeft)
-                        .TextTruncate()
-                        .Cursor(PaperCursor.Pointer)
-                        .OnClick(_ => _selected = index);
-                }
-            }
-        }
-    }
-}
-```
-
-If the wheel scrolls the wrong way, flip the sign of `e.Delta`.
-
-A text field that keeps its value and submits on Enter, without the game reacting to the typing:
-
-```csharp
-using Prowl.PaperUI;
-using Prowl.PaperUI.LayoutEngine;
-using Prowl.Runtime;
-using Prowl.Runtime.Resources;
-using Prowl.Scribe;
-using Prowl.Vector;
-using TextAlignment = Prowl.PaperUI.TextAlignment;
-
-public sealed class NameEntry : Component
-{
-    private string _name = "";
-    private string _submitted = "";
-    private Paper? _paper;
-
-    public override void Update()
-    {
-        bool typing = _paper != null && _paper.WantsCaptureKeyboard;
-        if (!typing && Input.GetKeyDown(KeyCode.I)) Debug.Log("Inventory hotkey");
-    }
-
-    public override void OnGui(Paper paper)
-    {
-        _paper = paper;
-        FontFile? font = FontAsset.LoadDefault().FontFile;
-        if (font == null) return;
-
-        using (paper.Column("name panel")
-            .PositionType(PositionType.SelfDirected)
-            .AnchorLeft(40).AnchorBottom(40)
-            .Width(320).Height(UnitValue.Auto)
-            .BackgroundColor(new Color(0f, 0f, 0f, 0.7f)).Rounded(10).Padding(14).Gap(8)
-            .Enter())
-        {
-            paper.Box("name field")
-                .Height(34).Rounded(6).Padding(10, 10, 0, 0)
-                .BackgroundColor(new Color(1f, 1f, 1f, 0.08f))
-                .BorderWidth(1).BorderColor(new Color(1f, 1f, 1f, 0.15f))
-                .Focused.BorderColor(new Color(1f, 0.72f, 0.35f, 1f)).End()
-                .FontSize(16)
-                .Alignment(TextAlignment.MiddleLeft)
-                .TabIndex(0)
-                .TextField(_name, font, v => _name = v, Color.White, "Enter your name", new Color(1f, 1f, 1f, 0.4f))
-                .OnKeyPressed(e =>
-                {
-                    if (e.Key == PaperKey.Enter)
-                    {
-                        _submitted = _name;
-                        paper.ClearFocus();
-                    }
-                });
-
-            paper.Box("echo").Height(UnitValue.Auto)
-                .Text(_submitted.Length > 0 ? $"Hello {_submitted}" : "Press Enter to submit", font)
-                .FontSize(14).TextColor(new Color(0.7f, 0.75f, 0.85f, 1f))
-                .Wrap(TextWrapMode.Wrap);
-        }
-    }
-}
-```
-
-A panel that slides in with a progress bar, and a centred crosshair:
-
-```csharp
-using Prowl.PaperUI;
-using Prowl.PaperUI.LayoutEngine;
-using Prowl.Runtime;
-using Prowl.Runtime.Resources;
-using Prowl.Scribe;
-using Prowl.Vector;
-using TextAlignment = Prowl.PaperUI.TextAlignment;
-
-public sealed class LoadingPanel : Component
-{
-    private bool _open = true;
-    private float _progress;
-
-    public override void Update()
-    {
-        if (Input.GetKeyDown(KeyCode.F1)) _open = !_open;
-        _progress = (_progress + Time.DeltaTime * 0.1f) % 1f;
-    }
-
-    public override void OnGui(Paper paper)
-    {
-        FontFile? font = FontAsset.LoadDefault().FontFile;
-        if (font == null) return;
-
-        using (paper.Box("drawer host")
-            .PositionType(PositionType.SelfDirected)
-            .AnchorLeft(0).AnchorTop(80)
-            .Width(300).Height(UnitValue.Auto)
-            .IsNotInteractable()
-            .Enter())
-        {
-            float t = paper.AnimateBool(_open, 0.25f, Easing.CubicInOut);
-            float shown = paper.AnimateFloat(_progress, 10f);
-
-            using (paper.Column("drawer")
-                .Width(280).Height(UnitValue.Auto)
-                .TranslateX(-300f * (1f - t))
-                .Opacity(t)
-                .BackgroundColor(new Color(0.02f, 0.03f, 0.06f, 0.85f))
-                .Rounded(0, 10, 10, 0)
-                .Padding(14).Gap(8)
-                .IsNotInteractable()
-                .Enter())
-            {
-                paper.Box("label").Height(20)
-                    .Text($"Loading {shown * 100f:0}%", font).FontSize(14).TextColor(Color.White)
-                    .Alignment(TextAlignment.MiddleLeft);
-
-                using (paper.Box("track").Height(10).Rounded(5).BackgroundColor(new Color(1f, 1f, 1f, 0.1f)).Enter())
-                    paper.Box("fill").Width(UnitValue.Percentage(shown * 100f)).Rounded(5)
-                        .BackgroundColor(new Color(1f, 0.72f, 0.35f, 1f));
-            }
-        }
-
-        using (paper.Box("crosshair")
-            .PositionType(PositionType.SelfDirected)
-            .Width(8).Height(8)
-            .Margin(UnitValue.Stretch())
-            .IsNotInteractable()
-            .Enter())
-            paper.Draw((canvas, rect) => canvas.CircleFilled(rect.Min.X + 4f, rect.Min.Y + 4f, 3f, Color.White));
-    }
-}
-```
+See `examples.md` beside this file for complete, compilable components: a styled animated menu, a scrolling selectable list, a text field that submits on Enter, and an animated drawer with a progress bar and crosshair.

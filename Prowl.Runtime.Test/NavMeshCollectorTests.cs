@@ -101,7 +101,7 @@ public class NavMeshCollectorTests : RuntimeTestBase
             LayerMask.Everything, 0.25f, NavMeshAreas.Walkable, sources);
         Assert.Single(sources);
 
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), sources);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), sources, cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
         Assert.True(data!.HasTiles);
 
@@ -127,7 +127,7 @@ public class NavMeshCollectorTests : RuntimeTestBase
         List<NavMeshGeometrySource> sources = [];
         NavMeshGeometryCollector.Collect(scene.Objects.Where(o => o.EnabledInHierarchy), NavMeshCollectGeometry.PhysicsColliders,
             LayerMask.Everything, 0.25f, NavMeshAreas.Walkable, sources);
-        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), sources);
+        NavMeshData? data = NavMeshBuilder.Build(TestSettings(), sources, cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
 
         var world = new NavMeshWorld();
@@ -141,6 +141,26 @@ public class NavMeshCollectorTests : RuntimeTestBase
         bool posDiagonal = world.SamplePosition(new Float3(5f, 1f, 5f), out _, 2f, NavMeshAreaMask.Everything);
         bool negDiagonal = world.SamplePosition(new Float3(5f, 1f, -5f), out _, 2f, NavMeshAreaMask.Everything);
         Assert.True(posDiagonal ^ negDiagonal, $"Expected exactly one diagonal walkable (got +Z:{posDiagonal}, -Z:{negDiagonal}).");
+    }
+
+    // Matches where physics puts the collider: turned first, then stretched along the object's X.
+    [Fact]
+    public void RotatedBoxCollider_UnderNonUniformScale_CollectsSkewed()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject go = CreateGameObject("Skewed");
+        go.Transform.LocalScale = new Float3(4, 1, 1);
+        go.AddComponent<BoxCollider>().Rotation = new Float3(0, 0, 45);
+        scene.Add(go);
+
+        List<NavMeshGeometrySource> sources = [];
+        NavMeshGeometryCollector.Collect(scene.Objects.Where(o => o.EnabledInHierarchy), NavMeshCollectGeometry.PhysicsColliders,
+            LayerMask.Everything, 0.25f, NavMeshAreas.Walkable, sources);
+
+        NavMeshGeometrySource source = Assert.Single(sources);
+        List<Float3> corners = source.Vertices.Select(v => Float4x4.TransformPoint(v, source.Transform)).ToList();
+        Assert.Equal(4f * 1.41421f, corners.Max(v => v.X) - corners.Min(v => v.X), 0.01f);
+        Assert.Equal(1.41421f, corners.Max(v => v.Y) - corners.Min(v => v.Y), 0.01f);
     }
 
     /// <summary>An agent's own geometry, and geometry on its children, stay out of the bake.</summary>
@@ -183,16 +203,16 @@ public class NavMeshCollectorTests : RuntimeTestBase
         GameObject go = CreateGameObject("Terrain");
         scene.Add(go);
 
-        const int res = 129;
+        const int Res = 129;
         var data = new TerrainData { Size = TerrainSize, Height = height };
-        data.ResizeHeightmap(res);
+        data.ResizeHeightmap(Res);
         if (normalizedHeight != null)
         {
-            float cell = TerrainSize / (res - 1);
-            float[] heights = new float[res * res];
-            for (int z = 0; z < res; z++)
-                for (int x = 0; x < res; x++)
-                    heights[z * res + x] = normalizedHeight(x * cell, z * cell);
+            float cell = TerrainSize / (Res - 1);
+            float[] heights = new float[Res * Res];
+            for (int z = 0; z < Res; z++)
+                for (int x = 0; x < Res; x++)
+                    heights[z * Res + x] = normalizedHeight(x * cell, z * cell);
             data.SetHeights(heights);
         }
 
@@ -379,17 +399,17 @@ public class NavMeshCollectorTests : RuntimeTestBase
 
         // Coarse enough that sampling actually decimates (a stride of 1 samples every cell, and
         // then there is no phase to get wrong): 2 units over 0.5-unit cells strides by 4.
-        const float voxelSize = 2f;
+        const float VoxelSize = 2f;
         List<NavMeshGeometrySource> whole = [];
         NavMeshGeometryCollector.Collect(scene.Objects.Where(o => o.EnabledInHierarchy), NavMeshCollectGeometry.PhysicsColliders,
-            LayerMask.Everything, voxelSize, NavMeshAreas.Walkable, whole);
+            LayerMask.Everything, VoxelSize, NavMeshAreas.Walkable, whole);
         Assert.Single(whole);
 
         // A world-space region well inside the terrain, whatever the yaw is.
         var region = new AABB(new Float3(20, -8, 20), new Float3(28, 16, 28));
         List<NavMeshGeometrySource> bounded = [];
         NavMeshGeometryCollector.Collect(scene.Objects.Where(o => o.EnabledInHierarchy), NavMeshCollectGeometry.PhysicsColliders,
-            LayerMask.Everything, voxelSize, NavMeshAreas.Walkable, bounded, region);
+            LayerMask.Everything, VoxelSize, NavMeshAreas.Walkable, bounded, region);
         Assert.Single(bounded);
 
         Assert.True(bounded[0].TriangleCount < whole[0].TriangleCount / 4,
@@ -427,7 +447,7 @@ public class NavMeshCollectorTests : RuntimeTestBase
         List<NavMeshGeometrySource> whole = [];
         NavMeshGeometryCollector.Collect(scene.Objects.Where(o => o.EnabledInHierarchy), NavMeshCollectGeometry.PhysicsColliders,
             LayerMask.Everything, settings.EffectiveVoxelSize, NavMeshAreas.Walkable, whole);
-        NavMeshData? data = NavMeshBuilder.Build(settings, whole);
+        NavMeshData? data = NavMeshBuilder.Build(settings, whole, cancellation: TestContext.Current.CancellationToken);
         Assert.NotNull(data);
 
         var region = new AABB(new Float3(20, -8, 20), new Float3(24, 16, 24));

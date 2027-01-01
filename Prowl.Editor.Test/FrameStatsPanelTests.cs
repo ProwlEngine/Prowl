@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 
 using Prowl.Editor.Core.Diagnostics;
 using Prowl.Editor.GUI.Panels;
+using Prowl.Runtime;
 using Prowl.Runtime.Diagnostics;
 
 using Xunit;
@@ -25,9 +26,13 @@ public class FrameStatsPanelTestsCollection;
 [Collection(nameof(FrameStatsPanelTests))]
 public class FrameStatsPanelTests
 {
-    private static readonly TimeSpan Now = TimeSpan.Zero;
-    private static readonly TimeSpan Never = TimeSpan.MaxValue;
-    private static readonly HashSet<FrameStat> NoneHidden = [];
+    private static readonly TimeSpan s_now = TimeSpan.Zero;
+    private static readonly TimeSpan s_never = TimeSpan.MaxValue;
+    private static readonly HashSet<FrameStat> s_noneHidden = [];
+
+    // The editor's categories are registered when EditorFrameStats is first touched, which would otherwise happen partway
+    // through whichever test runs first.
+    static FrameStatsPanelTests() => System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(EditorFrameStats).TypeHandle);
 
     private static void Spin(double ms)
     {
@@ -66,7 +71,7 @@ public class FrameStatsPanelTests
         History history = Fresh();
 
         Frames(4, stat);
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
 
         History.Column column = Assert.IsType<History.Column>(history.Ago(0));
         Assert.Equal(1, history.Count);
@@ -80,12 +85,12 @@ public class FrameStatsPanelTests
         History history = Fresh();
 
         Frames(3);
-        history.Sample(Never, NoneHidden);
+        history.Sample(s_never, s_noneHidden);
         Frames(2);
-        history.Sample(Never, NoneHidden);
+        history.Sample(s_never, s_noneHidden);
         Assert.Equal(0, history.Count);
 
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
         Assert.Equal(5, history.Ago(0)!.Frames);
     }
 
@@ -94,7 +99,7 @@ public class FrameStatsPanelTests
     {
         History history = Fresh();
 
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
 
         Assert.Equal(0, history.Count);
     }
@@ -108,7 +113,7 @@ public class FrameStatsPanelTests
         for (int frames = 1; frames <= 5; frames++)
         {
             Frames(frames);
-            history.Sample(Now, NoneHidden);
+            history.Sample(s_now, s_noneHidden);
         }
 
         Assert.Equal(3, history.Count);
@@ -123,17 +128,17 @@ public class FrameStatsPanelTests
     {
         History history = Fresh(capacity: 3);
         Frames(1);
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
         long id = history.IdOf(0);
 
         Frames(1);
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
         Assert.Equal(1, history.AgoOf(id));
 
         for (int i = 0; i < 2; i++)
         {
             Frames(1);
-            history.Sample(Now, NoneHidden);
+            history.Sample(s_now, s_noneHidden);
         }
         Assert.Equal(-1, history.AgoOf(id));
         Assert.Equal(-1, history.AgoOf(-1));
@@ -145,10 +150,10 @@ public class FrameStatsPanelTests
         History history = Fresh();
 
         Frames(3);
-        history.Sample(Never, NoneHidden);
+        history.Sample(s_never, s_noneHidden);
         Frames(2);
         history.Skip();
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
 
         Assert.Equal(0, history.Count);
     }
@@ -163,7 +168,7 @@ public class FrameStatsPanelTests
         using (big.Scope()) Spin(10);
         using (small.Scope()) Spin(2);
         FrameStats.EndFrame();
-        history.Sample(Now, new HashSet<FrameStat>(FrameStats.Categories.Where(c => c != small)));
+        history.Sample(s_now, new HashSet<FrameStat>(FrameStats.Categories.Where(c => c != small)));
 
         float peak = history.Ago(0)!.PeakMs;
         Assert.True(peak >= 1.9f && peak < 9, $"peak {peak}");
@@ -177,9 +182,9 @@ public class FrameStatsPanelTests
 
         // One column of a single 10 ms frame, then one of three empty frames: 10 ms over 4 frames.
         Frames(1, stat, spinMs: 10);
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
         Frames(3);
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
 
         History.Totals totals = history.Summarise(FrameStats.Categories.Count, history.Count);
         float avg = totals.AvgMs[IndexOf(stat)];
@@ -195,13 +200,13 @@ public class FrameStatsPanelTests
         int i = IndexOf(stat);
 
         Frames(1, stat, spinMs: 10);
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
         Assert.True(history.Summarise(FrameStats.Categories.Count, 1).AvgMs[i] >= 9.9f);
 
         // Same number of columns as before the clear, so only the new data can tell the totals apart.
         history.Clear();
         Frames(1);
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
 
         Assert.Equal(1, history.Count);
         Assert.True(history.Summarise(FrameStats.Categories.Count, 1).AvgMs[i] < 1f);
@@ -223,7 +228,7 @@ public class FrameStatsPanelTests
     {
         History history = Fresh();
         Frames(1);
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
 
         FrameStats.GetCategory("PanelTest.Late." + Guid.NewGuid());
         int late = FrameStats.Categories.Count - 1;
@@ -241,7 +246,7 @@ public class FrameStatsPanelTests
         History history = Fresh();
 
         Frames(FrameStats.HistoryLength + 10);
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
 
         Assert.Equal(FrameStats.HistoryLength, history.Ago(0)!.Frames);
     }
@@ -288,9 +293,9 @@ public class FrameStatsPanelTests
     {
         History history = Fresh();
         Frames(3);
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
         Frames(1);
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
 
         // Only the newest column, of one frame, against both columns' four frames.
         History.Totals newest = history.Summarise(FrameStats.Categories.Count, 1);
@@ -307,7 +312,7 @@ public class FrameStatsPanelTests
         for (int i = 0; i < 8; i++)
         {
             Frames(1);
-            history.Sample(Now, NoneHidden);
+            history.Sample(s_now, s_noneHidden);
         }
         history.Summarise(FrameStats.Categories.Count, history.Count);
 
@@ -315,7 +320,7 @@ public class FrameStatsPanelTests
         for (int i = 0; i < 100; i++)
         {
             FrameStats.EndFrame();
-            history.Sample(Now, NoneHidden);
+            history.Sample(s_now, s_noneHidden);
             history.Summarise(FrameStats.Categories.Count, history.Count);
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
@@ -515,6 +520,9 @@ public class FrameStatsPanelTests
     [Fact]
     public void ShowingTheOtherRowOfAHiddenGroupShowsOnlyItsOwnTime()
     {
+        // Without children it is not a group.
+        Assert.NotEmpty(FrameStats.Editor.Children);
+
         var panel = new FrameStatsPanel();
         Assert.True(panel.IsOtherHidden(FrameStats.Editor));
 
@@ -542,7 +550,7 @@ public class FrameStatsPanelTests
         float firstMs = first.GetSample(1).Ms;
         float secondMs = second.GetSample(0).Ms;
 
-        history.Sample(Now, NoneHidden);
+        history.Sample(s_now, s_noneHidden);
         History.Column column = Assert.IsType<History.Column>(history.Ago(0));
         int g = IndexOf(group), sub = IndexOf(second.Parent!);
         Assert.Equal((firstMs + secondMs) / 2, column.TreeAvg(g), 4);

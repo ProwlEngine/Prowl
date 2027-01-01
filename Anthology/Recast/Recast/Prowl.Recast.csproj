@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>$(ProwlTargetFrameworksCompat)</TargetFrameworks>
+    <Nullable>disable</Nullable>
+
+    <PackageId>Prowl.Recast</PackageId>
+    <Title>Prowl.Recast</Title>
+    <Description>Navigation mesh generation and pathfinding. A port of DotRecast by ikpil, itself a port of recastnavigation and recast4j. Bundles Recast, Detour, Crowd, Dynamic, TileCache, Extras and the Toolset in a single package.</Description>
+    <PackageTags>navmesh;navigation;pathfinding;recast;detour;crowd-simulation;ai;gamedev;game-engine;prowl</PackageTags>
+
+    <!-- Vendored code, so the upstream copyright stands alongside the monorepo default. -->
+    <Copyright>Copyright (c) Prowl Group 2026. Portions copyright (c) Choi Ikpil, Piotr Piastucki and Mikko Mononen, and Ariya Hidayat for FastLZ.</Copyright>
+    <!-- DotRecast is zlib; the FastLZ port in Core/Compression is MIT. -->
+    <PackageLicenseExpression>Zlib AND MIT</PackageLicenseExpression>
+
+    <!-- Upstream treats the ref-readonly diagnostic as an error; kept so ported code stays honest. -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS9191</WarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- Unsafe.AsRef gives the fixed arrays their readonly indexer and spans. It is built into
+       net8.0 and later; on netstandard it comes from this package. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.0.0" />
+  </ItemGroup>
+
+</Project>

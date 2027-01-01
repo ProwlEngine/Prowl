@@ -8,11 +8,11 @@ using System.IO;
 using System.Runtime.InteropServices;
 
 using Prowl.Echo;
+using Prowl.Graphite.Rendering;
+using Prowl.Graphite.Rendering.Tools;
 using Prowl.Runtime.Rendering;
 using Prowl.Vector;
 using Prowl.Vector.Geometry;
-
-using Prowl.Graphite.Rendering;
 
 using GBlendShapeData = Prowl.Graphite.Rendering.BlendShapeData;
 using GBlendShapeFrame = Prowl.Graphite.Rendering.BlendShapeFrame;
@@ -27,6 +27,41 @@ public enum IndexFormat : byte
 }
 
 /// <summary>Defines a portion of a Mesh's index buffer as a submesh.</summary>
+/// <summary>A coarser level of a <see cref="Mesh"/>, drawn in its place once the mesh is small on screen.</summary>
+public sealed class MeshLod
+{
+    /// <summary>The level's own mesh, null for a level drawing its mesh's vertices through <see cref="Indices"/>.</summary>
+    public Mesh? Mesh;
+
+    /// <summary>
+    /// Indices into the vertices of the mesh this is a level of, its triangles split by <see cref="SubMeshes"/>, for a
+    /// level that keeps no vertices of its own. Null when it has a <see cref="Mesh"/>.
+    /// </summary>
+    public uint[]? Indices;
+    public SubMeshDescriptor[] SubMeshes = [];
+
+    /// <summary>The mesh's projected diameter over the view height, 0 to 1, below which this level draws.</summary>
+    public float ScreenSize;
+    public bool CastShadows;
+
+    internal GpuMesh? _gpuIndices;
+
+    public MeshLod(Mesh mesh, float screenSize, bool castShadows = true)
+    {
+        Mesh = mesh;
+        ScreenSize = screenSize;
+        CastShadows = castShadows;
+    }
+
+    public MeshLod(uint[] indices, SubMeshDescriptor[] subMeshes, float screenSize, bool castShadows = true)
+    {
+        Indices = indices;
+        SubMeshes = subMeshes;
+        ScreenSize = screenSize;
+        CastShadows = castShadows;
+    }
+}
+
 public struct SubMeshDescriptor
 {
     public int IndexStart;
@@ -71,52 +106,44 @@ public class Mesh : Asset, ISerializable
     private readonly bool _isWritable = true;
 
     /// <summary> Whether this mesh is readable by the CPU </summary>
-    public bool isReadable { get { EnsureLoaded(); return _isReadable; } }
+    public bool IsReadable { get { EnsureLoaded(); return _isReadable; } }
 
     /// <summary> Whether this mesh is writable </summary>
-    public bool isWritable { get { EnsureLoaded(); return _isWritable; } }
+    public bool IsWritable { get { EnsureLoaded(); return _isWritable; } }
 
     private AABB _bounds;
 
     /// <summary> The bounds of the mesh </summary>
-    public AABB bounds { get { EnsureLoaded(); return _bounds; } internal set => _bounds = value; }
+    public AABB Bounds { get { EnsureLoaded(); return _bounds; } internal set => _bounds = value; }
 
     /// <summary> The format of the indices for this mesh </summary>
     public IndexFormat IndexFormat
     {
-        get { EnsureLoaded(); return indexFormat; }
+        get { EnsureLoaded(); return _indexFormat; }
         set
         {
             EnsureLoaded();
-            if (isWritable == false) return;
+            if (IsWritable == false) return;
             changed = true;
-            indexFormat = value;
-            indices = [];
+            _indexFormat = value;
+            _indices = [];
         }
     }
 
     /// <summary> The mesh's primitive type </summary>
     public Topology MeshTopology
     {
-        get { EnsureLoaded(); return meshTopology; }
+        get { EnsureLoaded(); return _meshTopology; }
         set
         {
             EnsureLoaded();
-            if (isWritable == false) return;
+            if (IsWritable == false) return;
             changed = true;
-            meshTopology = value;
+            _meshTopology = value;
         }
     }
 
-    private T[] CopyArray<T>(T[] source)
-    {
-        if (source == null)
-            return [];
-        var copy = new T[source.Length];
-        for (int i = 0; i < source.Length; i++)
-            copy[i] = source[i];
-        return copy;
-    }
+    private static T[] CopyArray<T>(T[] source) => source == null ? [] : (T[])source.Clone();
 
     /// <summary>
     /// Sets or gets the current vertices.
@@ -125,27 +152,27 @@ public class Mesh : Asset, ISerializable
     /// </summary>
     public Float3[] Vertices
     {
-        get { EnsureLoaded(); return vertices ?? []; }
+        get { EnsureLoaded(); return _vertices ?? []; }
         set
         {
             EnsureLoaded();
-            if (isWritable == false)
+            if (IsWritable == false)
                 return;
-            bool needsReset = vertices == null || vertices.Length != value.Length;
+            bool needsReset = _vertices == null || _vertices.Length != value.Length;
 
             // Copy Vertices
-            vertices = CopyArray(value);
+            _vertices = CopyArray(value);
 
             changed = true;
             if (needsReset)
             {
-                normals = null;
-                tangents = null;
-                colors = null;
-                colors32 = null;
-                uv = null;
-                uv2 = null;
-                indices = null;
+                _normals = null;
+                _tangents = null;
+                _colors = null;
+                _colors32 = null;
+                _uv = null;
+                _uv2 = null;
+                _indices = null;
                 // Blend-shape deltas are indexed by vertex; a vertex-count change invalidates them.
                 _blendShapes = Array.Empty<BlendShape>();
             }
@@ -154,60 +181,60 @@ public class Mesh : Asset, ISerializable
 
     public Float3[] Normals
     {
-        get => ReadVertexData(() => normals ?? []);
-        set => WriteVertexData(ref normals, CopyArray(value), value.Length);
+        get => ReadVertexData(() => _normals ?? []);
+        set => WriteVertexData(ref _normals, CopyArray(value), value.Length);
     }
 
     public Float4[] Tangents
     {
-        get => ReadVertexData(() => tangents ?? []);
-        set => WriteVertexData(ref tangents, CopyArray(value), value.Length);
+        get => ReadVertexData(() => _tangents ?? []);
+        set => WriteVertexData(ref _tangents, CopyArray(value), value.Length);
     }
 
     public Color[] Colors
     {
-        get => ReadVertexData(() => colors ?? []);
-        set => WriteVertexData(ref colors, CopyArray(value), value.Length);
+        get => ReadVertexData(() => _colors ?? []);
+        set => WriteVertexData(ref _colors, CopyArray(value), value.Length);
     }
 
     public Color32[] Colors32
     {
-        get => ReadVertexData(() => colors32 ?? []);
-        set => WriteVertexData(ref colors32, CopyArray(value), value.Length);
+        get => ReadVertexData(() => _colors32 ?? []);
+        set => WriteVertexData(ref _colors32, CopyArray(value), value.Length);
     }
 
     public Float2[] UV
     {
-        get => ReadVertexData(() => uv ?? []);
-        set => WriteVertexData(ref uv, CopyArray(value), value.Length);
+        get => ReadVertexData(() => _uv ?? []);
+        set => WriteVertexData(ref _uv, CopyArray(value), value.Length);
     }
 
     public Float2[] UV2
     {
-        get => ReadVertexData(() => uv2 ?? []);
-        set => WriteVertexData(ref uv2, CopyArray(value), value.Length);
+        get => ReadVertexData(() => _uv2 ?? []);
+        set => WriteVertexData(ref _uv2, CopyArray(value), value.Length);
     }
 
     public uint[] Indices
     {
-        get => ReadVertexData(() => indices ?? []);
-        set => WriteVertexData(ref indices, CopyArray(value), value.Length, false);
+        get => ReadVertexData(() => _indices ?? []);
+        set => WriteVertexData(ref _indices, CopyArray(value), value.Length, false);
     }
 
     public Float4[] BoneIndices
     {
-        get => ReadVertexData(() => boneIndices ?? []);
-        set => WriteVertexData(ref boneIndices, CopyArray(value), value.Length);
+        get => ReadVertexData(() => _boneIndices ?? []);
+        set => WriteVertexData(ref _boneIndices, CopyArray(value), value.Length);
     }
 
     public Float4[] BoneWeights
     {
-        get => ReadVertexData(() => boneWeights ?? []);
-        set => WriteVertexData(ref boneWeights, CopyArray(value), value.Length);
+        get => ReadVertexData(() => _boneWeights ?? []);
+        set => WriteVertexData(ref _boneWeights, CopyArray(value), value.Length);
     }
 
-    public int VertexCount { get { EnsureLoaded(); return vertices?.Length ?? 0; } }
-    public int IndexCount { get { EnsureLoaded(); return indices?.Length ?? 0; } }
+    public int VertexCount { get { EnsureLoaded(); return _vertices?.Length ?? 0; } }
+    public int IndexCount { get { EnsureLoaded(); return _indices?.Length ?? 0; } }
 
     /// <summary>The Graphite mesh, made by <see cref="Upload"/>. Null when headless or before the mesh has geometry.</summary>
     public GpuMesh? GpuMesh { get { EnsureLoaded(); return _gpuMesh; } }
@@ -215,15 +242,112 @@ public class Mesh : Asset, ISerializable
     /// <summary>The Graphite mesh without loading, for code that runs every frame.</summary>
     internal GpuMesh? GpuIfLoaded => IsLoaded ? _gpuMesh : null;
 
-    public bool HasNormals { get { EnsureLoaded(); return (normals?.Length ?? 0) > 0; } }
-    public bool HasTangents { get { EnsureLoaded(); return (tangents?.Length ?? 0) > 0; } }
-    public bool HasColors { get { EnsureLoaded(); return (colors?.Length ?? 0) > 0; } }
-    public bool HasColors32 { get { EnsureLoaded(); return (colors32?.Length ?? 0) > 0; } }
-    public bool HasUV { get { EnsureLoaded(); return (uv?.Length ?? 0) > 0; } }
-    public bool HasUV2 { get { EnsureLoaded(); return (uv2?.Length ?? 0) > 0; } }
+    /// <summary>
+    /// The mesh's signed distance field on the CPU, saved with the mesh. Made by <see cref="GenerateSDF"/> headless or
+    /// when read back, null otherwise.
+    /// </summary>
+    public SdfVolume? SDF
+    {
+        get { EnsureLoaded(); return _sdf; }
+        set { EnsureLoaded(); _sdf = value; ReleaseGpuSdf(); }
+    }
 
-    public bool HasBoneIndices { get { EnsureLoaded(); return (boneIndices?.Length ?? 0) > 0; } }
-    public bool HasBoneWeights { get { EnsureLoaded(); return (boneWeights?.Length ?? 0) > 0; } }
+    /// <summary>The signed distance field as a Graphite 3D texture, uploaded on first use. Null when headless or there is none.</summary>
+    public GpuSdf? GpuSDF
+    {
+        get
+        {
+            EnsureLoaded();
+            if (_gpuSdf is { IsDisposed: false }) return _gpuSdf;
+            if (_sdf == null || Graphics.Renderer == null) return null;
+            return _gpuSdf = Graphics.Renderer.CreateSdf(_sdf);
+        }
+    }
+
+    /// <summary>
+    /// Builds the mesh's signed distance field, on the GPU when a device is open. <paramref name="readBack"/> also brings
+    /// it to <see cref="SDF"/> so it saves with the mesh. Blocks until done.
+    /// </summary>
+    public void GenerateSDF(SdfOptions options, bool readBack = false) => GenerateSDFs([this], options, readBack);
+
+    /// <summary>
+    /// Builds the signed distance field of every mesh, together on the GPU when a device is open. <paramref name="readBack"/>
+    /// also brings each to <see cref="SDF"/> so it saves with the mesh. <paramref name="worldScales"/> holds how much each
+    /// mesh is scaled in the world, so its voxels come out <see cref="SdfOptions.VoxelSize"/> across in world units. Blocks
+    /// until done.
+    /// </summary>
+    public static void GenerateSDFs(IReadOnlyList<Mesh> meshes, SdfOptions options, bool readBack = false, IReadOnlyList<float>? worldScales = null)
+    {
+        var sources = new SdfSource[meshes.Count];
+        var perMesh = new SdfOptions[meshes.Count];
+        for (int i = 0; i < meshes.Count; i++)
+        {
+            sources[i] = meshes[i].SdfSource();
+            perMesh[i] = options;
+            if (worldScales != null && worldScales[i] > 0f)
+                perMesh[i].VoxelSize = options.VoxelSize / worldScales[i];
+        }
+
+        if (Graphics.Renderer is { } renderer)
+        {
+            try
+            {
+                GpuSdf?[] sdfs = renderer.GenerateSdfs(sources, perMesh, readBack);
+                for (int i = 0; i < meshes.Count; i++)
+                {
+                    Mesh mesh = meshes[i];
+                    mesh.SDF = readBack ? sdfs[i]?.Volume : null;
+                    mesh._gpuSdf = sdfs[i];
+                    if (mesh._gpuMesh != null) mesh._gpuMesh.Sdf = sdfs[i];
+                }
+                return;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"GPU SDF generation failed, generating on the CPU instead: {e.Message}");
+            }
+        }
+
+        var volumes = new SdfVolume?[sources.Length];
+        System.Threading.Tasks.Parallel.For(0, sources.Length, i => volumes[i] = SdfGenerator.Generate(sources[i], perMesh[i]));
+        for (int i = 0; i < meshes.Count; i++)
+            meshes[i].SDF = volumes[i];
+    }
+
+    // The triangle sub meshes, for the signed distance field
+    private SdfSource SdfSource()
+    {
+        EnsureLoaded();
+        var subMeshes = new SubMesh[SubMeshCount];
+        for (int s = 0; s < subMeshes.Length; s++)
+        {
+            SubMeshDescriptor sub = GetSubMesh(s);
+            subMeshes[s] = new SubMesh
+            {
+                IndexStart = (uint)sub.IndexStart,
+                IndexCount = (uint)sub.IndexCount,
+                Topology = sub.Topology == Topology.Triangles ? Graphite.PrimitiveTopology.TriangleList : Graphite.PrimitiveTopology.PointList,
+            };
+        }
+        return new SdfSource(_vertices ?? [], _indices ?? [], subMeshes);
+    }
+
+    private void ReleaseGpuSdf()
+    {
+        Graphics.DeferDispose(_gpuSdf);
+        _gpuSdf = null;
+        if (_gpuMesh != null) _gpuMesh.Sdf = null;
+    }
+
+    public bool HasNormals { get { EnsureLoaded(); return (_normals?.Length ?? 0) > 0; } }
+    public bool HasTangents { get { EnsureLoaded(); return (_tangents?.Length ?? 0) > 0; } }
+    public bool HasColors { get { EnsureLoaded(); return (_colors?.Length ?? 0) > 0; } }
+    public bool HasColors32 { get { EnsureLoaded(); return (_colors32?.Length ?? 0) > 0; } }
+    public bool HasUV { get { EnsureLoaded(); return (_uv?.Length ?? 0) > 0; } }
+    public bool HasUV2 { get { EnsureLoaded(); return (_uv2?.Length ?? 0) > 0; } }
+
+    public bool HasBoneIndices { get { EnsureLoaded(); return (_boneIndices?.Length ?? 0) > 0; } }
+    public bool HasBoneWeights { get { EnsureLoaded(); return (_boneWeights?.Length ?? 0) > 0; } }
 
     private Float4x4[]? _bindPoses;
     private string[]? _boneNames;
@@ -283,7 +407,7 @@ public class Mesh : Asset, ISerializable
     {
         EnsureLoaded();
         if (_subMeshes.Count == 0)
-            return new SubMeshDescriptor(0, indices?.Length ?? 0, meshTopology);
+            return new SubMeshDescriptor(0, _indices?.Length ?? 0, _meshTopology);
         return _subMeshes[index];
     }
 
@@ -345,41 +469,49 @@ public class Mesh : Asset, ISerializable
         return true;
     }
 
-    Float3[]? vertices;
-    Float3[]? normals;
-    Float4[]? tangents;
-    Color[]? colors;
-    Color32[]? colors32;
-    Float2[]? uv;
-    Float2[]? uv2;
-    uint[]? indices;
-    Float4[]? boneIndices;
-    Float4[]? boneWeights;
+    Float3[]? _vertices;
+    Float3[]? _normals;
+    Float4[]? _tangents;
+    Color[]? _colors;
+    Color32[]? _colors32;
+    Float2[]? _uv;
+    Float2[]? _uv2;
+    uint[]? _indices;
+    Float4[]? _boneIndices;
+    Float4[]? _boneWeights;
 
-    IndexFormat indexFormat = IndexFormat.UInt16;
-    Topology meshTopology = Topology.Triangles;
+    IndexFormat _indexFormat = IndexFormat.UInt16;
+    Topology _meshTopology = Topology.Triangles;
 
     // Kept across reloads, so renderables drawing the mesh see its new geometry
     [SerializeIgnore, NotContent, NotHeld] private GpuMesh? _gpuMesh;
 
+    [SerializeIgnore] private SdfVolume? _sdf;
+    [SerializeIgnore, NotContent, NotHeld] private GpuSdf? _gpuSdf;
+
+    [SerializeIgnore] private List<MeshLod> _lods = [];
+    [SerializeIgnore] private float _lodCullScreenSize;
+    [SerializeIgnore, NotContent, NotHeld] private LodSet? _lodSet;
+    [SerializeIgnore, NotContent] private bool _lodsChanged;
+
     /// <summary>Cached physics bake (see <see cref="PhysicsWorld.BakeMesh"/>).</summary>
-    internal BakedPhysicsMesh? BakedPhysics;
+    internal BakedPhysicsMesh? _bakedPhysics;
 
     public Mesh() { }
 
     public void Clear()
     {
         EnsureLoaded();
-        vertices = null;
-        normals = null;
-        colors = null;
-        colors32 = null;
-        uv = null;
-        uv2 = null;
-        indices = null;
-        tangents = null;
-        boneIndices = null;
-        boneWeights = null;
+        _vertices = null;
+        _normals = null;
+        _colors = null;
+        _colors32 = null;
+        _uv = null;
+        _uv2 = null;
+        _indices = null;
+        _tangents = null;
+        _boneIndices = null;
+        _boneWeights = null;
 
         changed = true;
 
@@ -395,6 +527,149 @@ public class Mesh : Asset, ISerializable
     public void Upload()
     {
         EnsureLoaded();
+        UploadGeometry();
+        UploadLods();
+    }
+
+    /// <summary>The coarser levels drawn in this mesh's place as it shrinks on screen, finest first.</summary>
+    public IReadOnlyList<MeshLod> Lods { get { EnsureLoaded(); return _lods; } }
+
+    /// <summary>The screen size below which nothing draws, 0 to keep drawing the coarsest level.</summary>
+    public float LodCullScreenSize
+    {
+        get { EnsureLoaded(); return _lodCullScreenSize; }
+        set { EnsureLoaded(); _lodCullScreenSize = Math.Max(value, 0f); _lodsChanged = true; }
+    }
+
+    /// <summary>Replaces the coarser levels. Their screen sizes must fall from level to level.</summary>
+    public void SetLods(IEnumerable<MeshLod> lods)
+    {
+        EnsureLoaded();
+        ReleaseLodIndices();
+        _lods = [.. lods];
+        _lodsChanged = true;
+    }
+
+    private void ReleaseLodIndices()
+    {
+        foreach (MeshLod lod in _lods)
+        {
+            Graphics.DeferDispose(lod._gpuIndices);
+            lod._gpuIndices = null;
+        }
+    }
+
+    /// <summary>Simplifies the mesh into coarser levels, replacing any it has. Skinned and blend shape meshes are left without.</summary>
+    public void GenerateLods(LodBuildOptions? options = null)
+    {
+        EnsureLoaded();
+        if (_boneIndices is { Length: > 0 } || _blendShapes.Length > 0 || _vertices is not { Length: > 0 } || _indices is not { Length: > 0 })
+        {
+            SetLods([]);
+            return;
+        }
+        LodChain chain = LodBuilder.Build(BuildMeshData(), options);
+        List<MeshLod> lods = [];
+        for (int i = 0; i < chain.Levels.Count; i++)
+        {
+            if (lods.Count > 0 && chain.ScreenSizes[i] >= lods[^1].ScreenSize)
+                break;
+            lods.Add(chain.SourceIndices[i] is { } indices
+                ? new MeshLod(indices, Array.ConvertAll(chain.Levels[i].SubMeshes, s => new SubMeshDescriptor((int)s.IndexStart, (int)s.IndexCount)), chain.ScreenSizes[i])
+                : new MeshLod(FromMeshData(chain.Levels[i], $"{Name}_LOD{i + 1}"), chain.ScreenSizes[i]));
+        }
+        SetLods(lods);
+    }
+
+    /// <summary>The levels as Graphite draws them, null while the mesh has none or they have not uploaded.</summary>
+    public LodSet? GpuLods { get { EnsureLoaded(); return _lodSet; } }
+
+    private void UploadLods()
+    {
+        if (!_lodsChanged && (_lodSet != null || _lods.Count == 0))
+            return;
+        _lodsChanged = false;
+        _lodSet = null;
+        if (_lods.Count == 0 || Graphics.Renderer == null)
+            return;
+
+        LodLevel[] levels = new LodLevel[Math.Min(_lods.Count, LodSet.MaxLevels)];
+        try
+        {
+            for (int i = 0; i < levels.Length; i++)
+            {
+                MeshLod lod = _lods[i];
+                if (LodGpuMesh(lod) is not { } gpu)
+                {
+                    _lodsChanged = true;
+                    return;
+                }
+                levels[i] = new LodLevel(gpu, lod.ScreenSize, lod.CastShadows);
+            }
+            _lodSet = new LodSet(levels, Math.Min(_lodCullScreenSize, levels[^1].ScreenSize * 0.5f));
+        }
+        catch (ArgumentException e)
+        {
+            Debug.LogWarning($"[Mesh] LODs of {Name ?? "unnamed"} skipped: {e.Message}");
+        }
+    }
+
+    // A level's own mesh uploaded, or one drawing this mesh's vertices with the level's indices, null until either can
+    private GpuMesh? LodGpuMesh(MeshLod lod)
+    {
+        if (lod.Mesh is { } own)
+        {
+            own.Upload();
+            return own._gpuMesh;
+        }
+        if (_gpuMesh == null || _vertices == null || lod.Indices == null)
+            return null;
+        if (lod._gpuIndices is { IsDisposed: false } existing)
+            return existing;
+        SubMesh[] subMeshes = Array.ConvertAll(lod.SubMeshes, s => new SubMesh { IndexStart = (uint)s.IndexStart, IndexCount = (uint)s.IndexCount, Topology = Graphite.PrimitiveTopology.TriangleList });
+        lod._gpuIndices = Graphics.Renderer!.CreateMesh(new MeshData
+        {
+            VertexCount = (uint)_vertices.Length,
+            Streams = [new VertexStream { Semantic = GVertexSemantic.Position, Format = Graphite.VertexElementFormat.Float3, Data = MemoryMarshal.AsBytes(_vertices.AsSpan()).ToArray() }],
+            Indices = lod.Indices,
+            SubMeshes = subMeshes,
+            VertexSource = _gpuMesh,
+        });
+        return lod._gpuIndices;
+    }
+
+    // A mesh from Graphite geometry, one stream an attribute, triangle list submeshes
+    private static Mesh FromMeshData(MeshData data, string name)
+    {
+        int count = (int)data.VertexCount;
+        Mesh mesh = new() { Name = name };
+        foreach (VertexStream stream in data.Streams)
+        {
+            switch (stream.Semantic)
+            {
+                case GVertexSemantic.Position: mesh._vertices = MemoryMarshal.Cast<byte, Float3>(stream.Data.Span).ToArray(); break;
+                case GVertexSemantic.Normal: mesh._normals = MemoryMarshal.Cast<byte, Float3>(stream.Data.Span).ToArray(); break;
+                case GVertexSemantic.Tangent: mesh._tangents = MemoryMarshal.Cast<byte, Float4>(stream.Data.Span).ToArray(); break;
+                case GVertexSemantic.UV0: mesh._uv = MemoryMarshal.Cast<byte, Float2>(stream.Data.Span).ToArray(); break;
+                case GVertexSemantic.UV1: mesh._uv2 = MemoryMarshal.Cast<byte, Float2>(stream.Data.Span).ToArray(); break;
+                case GVertexSemantic.Color when stream.Format == Graphite.VertexElementFormat.Byte4_Norm:
+                    mesh._colors32 = MemoryMarshal.Cast<byte, Color32>(stream.Data.Span).ToArray();
+                    break;
+                case GVertexSemantic.Color: mesh._colors = MemoryMarshal.Cast<byte, Color>(stream.Data.Span).ToArray(); break;
+            }
+        }
+        mesh._indices = data.Indices.ToArray();
+        mesh._indexFormat = count > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16;
+        mesh._meshTopology = Topology.Triangles;
+        for (int s = 0; s < data.SubMeshes.Length; s++)
+            mesh._subMeshes.Add(new SubMeshDescriptor((int)data.SubMeshes[s].IndexStart, (int)data.SubMeshes[s].IndexCount));
+        mesh.RecalculateBounds();
+        mesh.changed = true;
+        return mesh;
+    }
+
+    private void UploadGeometry()
+    {
         if (!changed && _gpuMesh != null)
             return;
         changed = false;
@@ -402,10 +677,10 @@ public class Mesh : Asset, ISerializable
         if (Graphics.Renderer == null)
             return;
 
-        if (vertices == null || vertices.Length == 0)
+        if (_vertices == null || _vertices.Length == 0)
             { WarnUploadSkipped("mesh has no vertices"); return; }
 
-        if (indices == null || indices.Length == 0)
+        if (_indices == null || _indices.Length == 0)
             { WarnUploadSkipped("mesh has no indices"); return; }
 
         MeshData data;
@@ -425,6 +700,12 @@ public class Mesh : Asset, ISerializable
                 _gpuMesh = Graphics.Renderer.CreateMesh(data);
             else
                 _gpuMesh.SetData(data);
+            if (_lods.Exists(lod => lod.Indices != null))
+            {
+                ReleaseLodIndices();
+                _lodsChanged = true;
+            }
+            _gpuMesh.Sdf = GpuSDF;
         }
         catch (Exception e)
         {
@@ -439,27 +720,27 @@ public class Mesh : Asset, ISerializable
     // The mesh as Graphite takes it: one stream per attribute, 32 bit indices, list topologies for what Vulkan lacks
     private MeshData BuildMeshData()
     {
-        int count = vertices!.Length;
-        List<VertexStream> streams = [Stream(GVertexSemantic.Position, Graphite.VertexElementFormat.Float3, vertices)];
-        if (normals is { Length: > 0 } && normals.Length == count) streams.Add(Stream(GVertexSemantic.Normal, Graphite.VertexElementFormat.Float3, normals));
-        if (tangents is { Length: > 0 } && tangents.Length == count) streams.Add(Stream(GVertexSemantic.Tangent, Graphite.VertexElementFormat.Float4, tangents));
-        if (colors is { Length: > 0 } && colors.Length == count) streams.Add(Stream(GVertexSemantic.Color, Graphite.VertexElementFormat.Float4, colors));
-        else if (colors32 is { Length: > 0 } && colors32.Length == count) streams.Add(Stream(GVertexSemantic.Color, Graphite.VertexElementFormat.Byte4_Norm, colors32));
-        if (uv is { Length: > 0 } && uv.Length == count) streams.Add(Stream(GVertexSemantic.UV0, Graphite.VertexElementFormat.Float2, uv));
-        if (uv2 is { Length: > 0 } && uv2.Length == count) streams.Add(Stream(GVertexSemantic.UV1, Graphite.VertexElementFormat.Float2, uv2));
-        if (boneIndices is { Length: > 0 } && boneIndices.Length == count) streams.Add(Stream(GVertexSemantic.BoneIndices, Graphite.VertexElementFormat.Float4, boneIndices));
-        if (boneWeights is { Length: > 0 } && boneWeights.Length == count) streams.Add(Stream(GVertexSemantic.BoneWeights, Graphite.VertexElementFormat.Float4, boneWeights));
+        int count = _vertices!.Length;
+        List<VertexStream> streams = [Stream(GVertexSemantic.Position, Graphite.VertexElementFormat.Float3, _vertices)];
+        if (_normals is { Length: > 0 } && _normals.Length == count) streams.Add(Stream(GVertexSemantic.Normal, Graphite.VertexElementFormat.Float3, _normals));
+        if (_tangents is { Length: > 0 } && _tangents.Length == count) streams.Add(Stream(GVertexSemantic.Tangent, Graphite.VertexElementFormat.Float4, _tangents));
+        if (_colors is { Length: > 0 } && _colors.Length == count) streams.Add(Stream(GVertexSemantic.Color, Graphite.VertexElementFormat.Float4, _colors));
+        else if (_colors32 is { Length: > 0 } && _colors32.Length == count) streams.Add(Stream(GVertexSemantic.Color, Graphite.VertexElementFormat.Byte4_Norm, _colors32));
+        if (_uv is { Length: > 0 } && _uv.Length == count) streams.Add(Stream(GVertexSemantic.UV0, Graphite.VertexElementFormat.Float2, _uv));
+        if (_uv2 is { Length: > 0 } && _uv2.Length == count) streams.Add(Stream(GVertexSemantic.UV1, Graphite.VertexElementFormat.Float2, _uv2));
+        if (_boneIndices is { Length: > 0 } && _boneIndices.Length == count) streams.Add(Stream(GVertexSemantic.BoneIndices, Graphite.VertexElementFormat.Float4, _boneIndices));
+        if (_boneWeights is { Length: > 0 } && _boneWeights.Length == count) streams.Add(Stream(GVertexSemantic.BoneWeights, Graphite.VertexElementFormat.Float4, _boneWeights));
 
-        List<uint> outIndices = new(indices!.Length);
+        List<uint> outIndices = [with(_indices!.Length)];
         List<SubMesh> subMeshes = [];
         int subCount = _subMeshes.Count > 0 ? _subMeshes.Count : 1;
         for (int s = 0; s < subCount; s++)
         {
             SubMeshDescriptor sub = GetSubMesh(s);
-            int start = Math.Clamp(sub.IndexStart, 0, indices.Length);
-            int length = Math.Clamp(sub.IndexCount, 0, indices.Length - start);
+            int start = Math.Clamp(sub.IndexStart, 0, _indices.Length);
+            int length = Math.Clamp(sub.IndexCount, 0, _indices.Length - start);
             uint first = (uint)outIndices.Count;
-            AppendAsList(indices.AsSpan(start, length), sub.Topology, outIndices);
+            AppendAsList(_indices.AsSpan(start, length), sub.Topology, outIndices);
             subMeshes.Add(new SubMesh { IndexStart = first, IndexCount = (uint)outIndices.Count - first, Topology = GraphicsFormats.ToTopology(sub.Topology) });
         }
 
@@ -546,13 +827,13 @@ public class Mesh : Asset, ISerializable
     public void RecalculateBounds()
     {
         EnsureLoaded();
-        if (vertices == null)
+        if (_vertices == null)
             throw new ArgumentNullException();
 
         bool empty = true;
         Float3 minVec = Float3.One * float.MaxValue;
         Float3 maxVec = Float3.One * float.MinValue;
-        foreach (Float3 ptVector in vertices)
+        foreach (Float3 ptVector in _vertices)
         {
             minVec = Maths.Min(minVec, ptVector);
             maxVec = Maths.Max(maxVec, ptVector);
@@ -562,26 +843,26 @@ public class Mesh : Asset, ISerializable
         if (empty)
             throw new ArgumentException();
 
-        bounds = new AABB(minVec, maxVec);
+        Bounds = new AABB(minVec, maxVec);
     }
 
     public void RecalculateNormals()
     {
         EnsureLoaded();
-        if (vertices == null || vertices.Length < 3) return;
-        if (indices == null || indices.Length < 3) return;
+        if (_vertices == null || _vertices.Length < 3) return;
+        if (_indices == null || _indices.Length < 3) return;
 
-        var normals = new Float3[vertices.Length];
+        var normals = new Float3[_vertices.Length];
 
-        for (int i = 0; i < indices.Length; i += 3)
+        for (int i = 0; i < _indices.Length; i += 3)
         {
-            uint ai = indices[i];
-            uint bi = indices[i + 1];
-            uint ci = indices[i + 2];
+            uint ai = _indices[i];
+            uint bi = _indices[i + 1];
+            uint ci = _indices[i + 2];
 
             Float3 n = Float3.Normalize(Float3.Cross(
-                vertices[bi] - vertices[ai],
-                vertices[ci] - vertices[ai]
+                _vertices[bi] - _vertices[ai],
+                _vertices[ci] - _vertices[ai]
             ));
 
             normals[ai] += n;
@@ -589,7 +870,7 @@ public class Mesh : Asset, ISerializable
             normals[ci] += n;
         }
 
-        for (int i = 0; i < vertices.Length; i++)
+        for (int i = 0; i < _vertices.Length; i++)
         {
             // Float3.Normalize returns Zero (not NaN) for a zero-length vector, which a vertex no
             // triangle references - or one whose face normals cancel - ends up with. A zero normal
@@ -605,10 +886,33 @@ public class Mesh : Asset, ISerializable
     public void RecalculateTangents()
     {
         EnsureLoaded();
-        if (vertices == null || vertices.Length < 3) return;
-        if (indices == null || indices.Length < 3) return;
-        if (uv == null) return;
+        if (_vertices == null || _vertices.Length < 3) return;
+        if (_indices == null || _indices.Length < 3) return;
+        if (_uv == null) return;
 
+        Tangents = ComputeTangents(_vertices, _normals, _uv, _indices);
+    }
+
+    /// <summary>A new mesh holding these arrays as they are, for a builder handing over arrays nothing else holds.</summary>
+    public static Mesh FromOwned(string name, Float3[] vertices, Float3[] normals, Float2[] uv, Float4[] tangents, uint[] indices)
+    {
+        var mesh = new Mesh
+        {
+            Name = name,
+            IndexFormat = vertices.Length > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16,
+            _vertices = vertices,
+            _normals = normals,
+            _uv = uv,
+            _tangents = tangents,
+            _indices = indices,
+            changed = true
+        };
+        return mesh;
+    }
+
+    /// <summary>Per vertex tangents from positions, texture coordinates and triangles, the handedness in W.</summary>
+    public static Float4[] ComputeTangents(Float3[] vertices, Float3[]? normals, Float2[] uv, uint[] indices)
+    {
         var tan1 = new Float3[vertices.Length]; // tangent accumulator
         var tan2 = new Float3[vertices.Length]; // bitangent accumulator (for handedness)
 
@@ -666,7 +970,7 @@ public class Mesh : Asset, ISerializable
             result[i] = new Float4(orthoT.X, orthoT.Y, orthoT.Z, w);
         }
 
-        Tangents = result;
+        return result;
     }
 
     #region Raytracing
@@ -686,30 +990,30 @@ public class Mesh : Asset, ISerializable
         hitNormal = Float3.Zero;
 
         // Make sure we have vertices and indices
-        if (vertices == null || vertices.Length == 0 || indices == null || indices.Length == 0)
+        if (_vertices == null || _vertices.Length == 0 || _indices == null || _indices.Length == 0)
             return false;
 
         bool hit = false;
 
         // Iterate through triangles in the mesh
-        for (int i = 0; i < indices.Length; i += 3)
+        for (int i = 0; i < _indices.Length; i += 3)
         {
             // Ensure we have 3 indices for a triangle
-            if (i + 2 >= indices.Length)
+            if (i + 2 >= _indices.Length)
                 break;
 
             // Get triangle vertices
-            uint i1 = indices[i];
-            uint i2 = indices[i + 1];
-            uint i3 = indices[i + 2];
+            uint i1 = _indices[i];
+            uint i2 = _indices[i + 1];
+            uint i3 = _indices[i + 2];
 
             // Ensure indices are within bounds
-            if (i1 >= vertices.Length || i2 >= vertices.Length || i3 >= vertices.Length)
+            if (i1 >= _vertices.Length || i2 >= _vertices.Length || i3 >= _vertices.Length)
                 continue;
 
-            Float3 v1 = vertices[i1];
-            Float3 v2 = vertices[i2];
-            Float3 v3 = vertices[i3];
+            Float3 v1 = _vertices[i1];
+            Float3 v2 = _vertices[i2];
+            Float3 v3 = _vertices[i3];
 
             // Test ray-triangle intersection
             if (ray.Intersects(new Triangle(v1, v2, v3), out float distance, out _, out _) && distance < hitDistance)
@@ -721,7 +1025,7 @@ public class Mesh : Asset, ISerializable
                 if (HasNormals)
                 {
                     // Use the average of the vertex normals if available
-                    hitNormal = (normals[i1] + normals[i2] + normals[i3]) / 3.0f;
+                    hitNormal = (_normals[i1] + _normals[i2] + _normals[i3]) / 3.0f;
                 }
                 else
                 {
@@ -766,43 +1070,47 @@ public class Mesh : Asset, ISerializable
     protected override void TakeContent(Asset staging)
     {
         base.TakeContent(staging);
+        ReleaseGpuSdf();
         _version++;
         GeometryChanged?.Invoke(this);
     }
 
     protected internal override long EstimateBytes()
-        => (long)(vertices?.Length ?? 0) * 64 * 2 + (long)(indices?.Length ?? 0) * 4;
+        => (long)(_vertices?.Length ?? 0) * 64 * 2 + (long)(_indices?.Length ?? 0) * 4 + (long)(_sdf?.Values.Length ?? 0) * 2;
 
     // A runtime mesh nothing references still has to free its GPU buffers. Database meshes are never collected.
     ~Mesh()
     {
-        if (!Registered) Dispose();
+        if (!_registered) Dispose();
     }
 
-    private static Mesh fullScreenQuad;
+    private static Mesh s_fullScreenQuad;
     public static Mesh GetFullscreenQuad()
     {
-        if (fullScreenQuad.IsValid()) return fullScreenQuad;
-        Mesh mesh = new();
-        mesh.vertices = new Float3[4];
-        mesh.vertices[0] = new Float3(-1, -1, 0);
-        mesh.vertices[1] = new Float3(1, -1, 0);
-        mesh.vertices[2] = new Float3(-1, 1, 0);
-        mesh.vertices[3] = new Float3(1, 1, 0);
+        if (s_fullScreenQuad.IsValid()) return s_fullScreenQuad;
+        Mesh mesh = new()
+        {
+            _vertices = new Float3[4]
+        };
+        mesh._vertices[0] = new Float3(-1, -1, 0);
+        mesh._vertices[1] = new Float3(1, -1, 0);
+        mesh._vertices[2] = new Float3(-1, 1, 0);
+        mesh._vertices[3] = new Float3(1, 1, 0);
 
-        mesh.uv = new Float2[4];
-        mesh.uv[0] = new Float2(0, 0);
-        mesh.uv[1] = new Float2(1, 0);
-        mesh.uv[2] = new Float2(0, 1);
-        mesh.uv[3] = new Float2(1, 1);
+        mesh._uv = new Float2[4];
+        mesh._uv[0] = new Float2(0, 0);
+        mesh._uv[1] = new Float2(1, 0);
+        mesh._uv[2] = new Float2(0, 1);
+        mesh._uv[3] = new Float2(1, 1);
 
-        mesh.indices = [0, 2, 1, 2, 3, 1];
+        mesh._indices = [0, 2, 1, 2, 3, 1];
 
-        fullScreenQuad = mesh;
+        s_fullScreenQuad = mesh;
         return mesh;
     }
 
     /// <summary>A UV sphere with its poles on Y, u running around it and v from the bottom pole to the top.</summary>
+    /// <param name="radius">Distance from the centre to the surface.</param>
     /// <param name="rings">Bands from pole to pole.</param>
     /// <param name="slices">Segments around.</param>
     public static Mesh CreateSphere(float radius, int rings, int slices)
@@ -899,6 +1207,7 @@ public class Mesh : Asset, ISerializable
     /// A capsule on Y, centred on the origin: a cylinder with a hemisphere on each end. v runs along its profile from the
     /// bottom pole to the top, spaced by distance so the texture keeps its proportions.
     /// </summary>
+    /// <param name="radius">Radius of the cylinder and both caps.</param>
     /// <param name="height">Total height, caps included. Never less than the two caps.</param>
     /// <param name="slices">Segments around.</param>
     /// <param name="stacks">Bands in each hemisphere.</param>
@@ -1052,11 +1361,11 @@ public class Mesh : Asset, ISerializable
         {
             Mesh mesh = new()
             {
-                vertices = [.. _positions],
-                normals = [.. _normals],
-                tangents = [.. _tangents],
-                uv = [.. _uvs],
-                indices = [.. _indices],
+                _vertices = [.. _positions],
+                _normals = [.. _normals],
+                _tangents = [.. _tangents],
+                _uv = [.. _uvs],
+                _indices = [.. _indices],
             };
             mesh.RecalculateBounds();
             return mesh;
@@ -1065,9 +1374,11 @@ public class Mesh : Asset, ISerializable
 
     public static Mesh CreateTriangle(Float3 a, Float3 b, Float3 c)
     {
-        Mesh mesh = new();
-        mesh.vertices = [a, b, c];
-        mesh.indices = [0, 1, 2];
+        Mesh mesh = new()
+        {
+            _vertices = [a, b, c],
+            _indices = [0, 1, 2]
+        };
         mesh.RecalculateBounds();
         mesh.RecalculateNormals();
         mesh.RecalculateTangents();
@@ -1079,13 +1390,15 @@ public class Mesh : Asset, ISerializable
         if (!IsDisposed) return;
         Graphics.DeferDispose(_gpuMesh);
         _gpuMesh = null;
+        ReleaseLodIndices();
+        ReleaseGpuSdf();
     }
 
     // The field is read only after loading, so the first read of a mesh not yet loaded sees its data
     private T ReadVertexData<T>(Func<T> value)
     {
         EnsureLoaded();
-        if (isReadable == false)
+        if (IsReadable == false)
             throw new InvalidOperationException("Mesh is not readable");
         return value();
     }
@@ -1093,11 +1406,11 @@ public class Mesh : Asset, ISerializable
     private void WriteVertexData<T>(ref T target, T value, int length, bool mustMatchLength = true)
     {
         EnsureLoaded();
-        if (isWritable == false)
+        if (IsWritable == false)
             throw new InvalidOperationException("Mesh is not writable");
-        if (vertices?.Length == 0)
+        if (_vertices?.Length == 0)
             throw new ArgumentException("Vertices data must not be empty when assigning vertex data");
-        if ((value == null || length == 0 || length != (vertices?.Length ?? 0)) && mustMatchLength)
+        if ((value == null || length == 0 || length != (_vertices?.Length ?? 0)) && mustMatchLength)
             throw new ArgumentException("Array length should match vertices length");
         changed = true;
         target = value;
@@ -1108,13 +1421,13 @@ public class Mesh : Asset, ISerializable
         using (MemoryStream memoryStream = new())
         using (BinaryWriter writer = new(memoryStream))
         {
-            writer.Write((byte)indexFormat);
-            writer.Write((byte)meshTopology);
+            writer.Write((byte)_indexFormat);
+            writer.Write((byte)_meshTopology);
 
-            writer.Write(vertices?.Length ?? 0);
-            if (vertices != null)
+            writer.Write(_vertices?.Length ?? 0);
+            if (_vertices != null)
             {
-                foreach (Float3 vertex in vertices)
+                foreach (Float3 vertex in _vertices)
                 {
                     writer.Write(vertex.X);
                     writer.Write(vertex.Y);
@@ -1122,10 +1435,10 @@ public class Mesh : Asset, ISerializable
                 }
             }
 
-            writer.Write(normals?.Length ?? 0);
-            if (normals != null)
+            writer.Write(_normals?.Length ?? 0);
+            if (_normals != null)
             {
-                foreach (Float3 normal in normals)
+                foreach (Float3 normal in _normals)
                 {
                     writer.Write(normal.X);
                     writer.Write(normal.Y);
@@ -1133,10 +1446,10 @@ public class Mesh : Asset, ISerializable
                 }
             }
 
-            writer.Write(tangents?.Length ?? 0);
-            if (tangents != null)
+            writer.Write(_tangents?.Length ?? 0);
+            if (_tangents != null)
             {
-                foreach (Float4 tangent in tangents)
+                foreach (Float4 tangent in _tangents)
                 {
                     writer.Write(tangent.X);
                     writer.Write(tangent.Y);
@@ -1145,10 +1458,10 @@ public class Mesh : Asset, ISerializable
                 }
             }
 
-            writer.Write(colors?.Length ?? 0);
-            if (colors != null)
+            writer.Write(_colors?.Length ?? 0);
+            if (_colors != null)
             {
-                foreach (Color color in colors)
+                foreach (Color color in _colors)
                 {
                     writer.Write(color.R);
                     writer.Write(color.G);
@@ -1157,10 +1470,10 @@ public class Mesh : Asset, ISerializable
                 }
             }
 
-            writer.Write(colors32?.Length ?? 0);
-            if (colors32 != null)
+            writer.Write(_colors32?.Length ?? 0);
+            if (_colors32 != null)
             {
-                foreach (Color32 color in colors32)
+                foreach (Color32 color in _colors32)
                 {
                     writer.Write(color.R);
                     writer.Write(color.G);
@@ -1169,37 +1482,37 @@ public class Mesh : Asset, ISerializable
                 }
             }
 
-            writer.Write(uv?.Length ?? 0);
-            if (uv != null)
+            writer.Write(_uv?.Length ?? 0);
+            if (_uv != null)
             {
-                foreach (Float2 uv in uv)
+                foreach (Float2 uv in _uv)
                 {
                     writer.Write(uv.X);
                     writer.Write(uv.Y);
                 }
             }
 
-            writer.Write(uv2?.Length ?? 0);
-            if (uv2 != null)
+            writer.Write(_uv2?.Length ?? 0);
+            if (_uv2 != null)
             {
-                foreach (Float2 uv in uv2)
+                foreach (Float2 uv in _uv2)
                 {
                     writer.Write(uv.X);
                     writer.Write(uv.Y);
                 }
             }
 
-            writer.Write(indices?.Length ?? 0);
-            if (indices != null)
+            writer.Write(_indices?.Length ?? 0);
+            if (_indices != null)
             {
-                foreach (uint index in indices)
+                foreach (uint index in _indices)
                     writer.Write(index);
             }
 
-            writer.Write(boneIndices?.Length ?? 0);
-            if (boneIndices != null)
+            writer.Write(_boneIndices?.Length ?? 0);
+            if (_boneIndices != null)
             {
-                foreach (Float4 boneIndex in boneIndices)
+                foreach (Float4 boneIndex in _boneIndices)
                 {
                     //writer.Write(boneIndex.red);
                     //writer.Write(boneIndex.green);
@@ -1212,10 +1525,10 @@ public class Mesh : Asset, ISerializable
                 }
             }
 
-            writer.Write(boneWeights?.Length ?? 0);
-            if (boneWeights != null)
+            writer.Write(_boneWeights?.Length ?? 0);
+            if (_boneWeights != null)
             {
-                foreach (Float4 boneWeight in boneWeights)
+                foreach (Float4 boneWeight in _boneWeights)
                 {
                     writer.Write(boneWeight.X);
                     writer.Write(boneWeight.Y);
@@ -1289,24 +1602,107 @@ public class Mesh : Asset, ISerializable
 
             SerializeHeader(compoundTag);
             compoundTag.Add("MeshData", new EchoObject(memoryStream.ToArray()));
-            compoundTag.Add("MeshType", new EchoObject((int)meshTopology));
-            compoundTag.Add("MeshIndexFormat", new EchoObject((int)indexFormat));
-            compoundTag.Add("BoundsMinX", new EchoObject(bounds.Min.X));
-            compoundTag.Add("BoundsMinY", new EchoObject(bounds.Min.Y));
-            compoundTag.Add("BoundsMinZ", new EchoObject(bounds.Min.Z));
-            compoundTag.Add("BoundsMaxX", new EchoObject(bounds.Max.X));
-            compoundTag.Add("BoundsMaxY", new EchoObject(bounds.Max.Y));
-            compoundTag.Add("BoundsMaxZ", new EchoObject(bounds.Max.Z));
+            compoundTag.Add("MeshType", new EchoObject((int)_meshTopology));
+            compoundTag.Add("MeshIndexFormat", new EchoObject((int)_indexFormat));
+            compoundTag.Add("BoundsMinX", new EchoObject(Bounds.Min.X));
+            compoundTag.Add("BoundsMinY", new EchoObject(Bounds.Min.Y));
+            compoundTag.Add("BoundsMinZ", new EchoObject(Bounds.Min.Z));
+            compoundTag.Add("BoundsMaxX", new EchoObject(Bounds.Max.X));
+            compoundTag.Add("BoundsMaxY", new EchoObject(Bounds.Max.Y));
+            compoundTag.Add("BoundsMaxZ", new EchoObject(Bounds.Max.Z));
+            if (_sdf != null) compoundTag.Add("SDF", SerializeSdf(_sdf));
+            if (_lods.Count > 0) compoundTag.Add("Lods", SerializeLods(ctx));
         }
+    }
+
+    private EchoObject SerializeLods(SerializationContext ctx)
+    {
+        EchoObject list = EchoObject.NewList();
+        foreach (MeshLod lod in _lods)
+        {
+            EchoObject level = EchoObject.NewCompound();
+            if (lod.Mesh is { } own)
+            {
+                EchoObject mesh = EchoObject.NewCompound();
+                own.Serialize(ref mesh, ctx);
+                level.Add("Mesh", mesh);
+            }
+            else
+            {
+                level.Add("Indices", new EchoObject(MemoryMarshal.AsBytes((lod.Indices ?? []).AsSpan()).ToArray()));
+                level.Add("SubMeshes", new EchoObject(MemoryMarshal.AsBytes(lod.SubMeshes.AsSpan()).ToArray()));
+            }
+            level.Add("ScreenSize", new EchoObject(lod.ScreenSize));
+            level.Add("CastShadows", new EchoObject(lod.CastShadows));
+            list.ListAdd(level);
+        }
+        EchoObject tag = EchoObject.NewCompound();
+        tag.Add("Levels", list);
+        tag.Add("CullScreenSize", new EchoObject(_lodCullScreenSize));
+        return tag;
+    }
+
+    private void DeserializeLods(EchoObject tag, SerializationContext ctx)
+    {
+        ReleaseLodIndices();
+        _lods = [];
+        foreach (EchoObject level in tag["Levels"].List)
+        {
+            float size = level["ScreenSize"].FloatValue;
+            bool castShadows = level.TryGet("CastShadows", out EchoObject? shadows) ? shadows.BoolValue : true;
+            if (level.TryGet("Mesh", out EchoObject? meshTag))
+            {
+                Mesh mesh = new();
+                mesh.Deserialize(meshTag, ctx);
+                _lods.Add(new MeshLod(mesh, size, castShadows));
+            }
+            else
+            {
+                uint[] indices = MemoryMarshal.Cast<byte, uint>(level["Indices"].ByteArrayValue).ToArray();
+                SubMeshDescriptor[] subMeshes = MemoryMarshal.Cast<byte, SubMeshDescriptor>(level["SubMeshes"].ByteArrayValue).ToArray();
+                _lods.Add(new MeshLod(indices, subMeshes, size, castShadows));
+            }
+        }
+        _lodCullScreenSize = tag.TryGet("CullScreenSize", out EchoObject? cull) ? cull.FloatValue : 0f;
+        _lodsChanged = true;
+    }
+
+    private static EchoObject SerializeSdf(SdfVolume sdf)
+    {
+        EchoObject tag = EchoObject.NewCompound();
+        tag.Add("Bounds", new EchoObject(MemoryMarshal.AsBytes<Float3>([sdf.Bounds.Min, sdf.Bounds.Max]).ToArray()));
+        tag.Add("Resolution", new EchoObject(MemoryMarshal.AsBytes<Int3>([sdf.Resolution]).ToArray()));
+        tag.Add("VoxelSize", new EchoObject(sdf.VoxelSize));
+        tag.Add("MaxDistance", new EchoObject(sdf.MaxDistance));
+        tag.Add("Values", new EchoObject(MemoryMarshal.AsBytes(sdf.Values.AsSpan()).ToArray()));
+        if (sdf.SubMeshes.Length > 0) tag.Add("SubMeshes", new EchoObject(sdf.SubMeshes));
+        return tag;
+    }
+
+    private static SdfVolume DeserializeSdf(EchoObject tag)
+    {
+        ReadOnlySpan<Float3> bounds = MemoryMarshal.Cast<byte, Float3>(tag["Bounds"].ByteArrayValue);
+        return new SdfVolume
+        {
+            Bounds = new AABB(bounds[0], bounds[1]),
+            Resolution = MemoryMarshal.Read<Int3>(tag["Resolution"].ByteArrayValue),
+            VoxelSize = tag["VoxelSize"].FloatValue,
+            MaxDistance = tag["MaxDistance"].FloatValue,
+            Values = MemoryMarshal.Cast<byte, short>(tag["Values"].ByteArrayValue).ToArray(),
+            SubMeshes = tag.TryGet("SubMeshes", out EchoObject? subMeshes) ? subMeshes.ByteArrayValue : [],
+        };
     }
 
     public void Deserialize(EchoObject value, SerializationContext ctx)
     {
         DeserializeHeader(value);
 
-        meshTopology = (Topology)value["MeshType"].IntValue;
-        indexFormat = (IndexFormat)value["MeshIndexFormat"].IntValue;
-        bounds = new AABB(
+        _sdf = value.TryGet("SDF", out EchoObject? sdfTag) ? DeserializeSdf(sdfTag) : null;
+        if (value.TryGet("Lods", out EchoObject? lodsTag)) DeserializeLods(lodsTag, ctx);
+        else { _lods = []; _lodsChanged = true; }
+        _meshTopology = (Topology)value["MeshType"].IntValue;
+        _indexFormat = (IndexFormat)value["MeshIndexFormat"].IntValue;
+        Bounds = new AABB(
             new Float3(value["BoundsMinX"].FloatValue, value["BoundsMinY"].FloatValue, value["BoundsMinZ"].FloatValue),
             new Float3(value["BoundsMaxX"].FloatValue, value["BoundsMaxY"].FloatValue, value["BoundsMaxZ"].FloatValue)
         );
@@ -1314,94 +1710,94 @@ public class Mesh : Asset, ISerializable
         using (MemoryStream memoryStream = new(value["MeshData"].ByteArrayValue))
         using (BinaryReader reader = new(memoryStream))
         {
-            indexFormat = (IndexFormat)reader.ReadByte();
-            meshTopology = (Topology)reader.ReadByte();
+            _indexFormat = (IndexFormat)reader.ReadByte();
+            _meshTopology = (Topology)reader.ReadByte();
 
             int vertexCount = reader.ReadInt32();
-            vertices = new Float3[vertexCount];
+            _vertices = new Float3[vertexCount];
             for (int i = 0; i < vertexCount; i++)
-                vertices[i] = new Float3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                _vertices[i] = new Float3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
 
             int normalCount = reader.ReadInt32();
             if (normalCount > 0)
             {
-                normals = new Float3[normalCount];
+                _normals = new Float3[normalCount];
                 for (int i = 0; i < normalCount; i++)
-                    normals[i] = new Float3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                    _normals[i] = new Float3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
             }
 
             int tangentCount = reader.ReadInt32();
             if (tangentCount > 0)
             {
-                tangents = new Float4[tangentCount];
+                _tangents = new Float4[tangentCount];
                 for (int i = 0; i < tangentCount; i++)
-                    tangents[i] = new Float4(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                    _tangents[i] = new Float4(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
             }
 
             int colorCount = reader.ReadInt32();
             if (colorCount > 0)
             {
-                colors = new Color[colorCount];
+                _colors = new Color[colorCount];
                 for (int i = 0; i < colorCount; i++)
-                    colors[i] = new Color(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                    _colors[i] = new Color(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
             }
 
             int color32Count = reader.ReadInt32();
             if (color32Count > 0)
             {
-                colors32 = new Color32[color32Count];
+                _colors32 = new Color32[color32Count];
                 for (int i = 0; i < color32Count; i++)
-                    colors32[i] = new Color32(reader.ReadByte(), reader.ReadByte(), reader.ReadByte(), reader.ReadByte());
+                    _colors32[i] = new Color32(reader.ReadByte(), reader.ReadByte(), reader.ReadByte(), reader.ReadByte());
             }
 
             int uvCount = reader.ReadInt32();
             if (uvCount > 0)
             {
-                uv = new Float2[uvCount];
+                _uv = new Float2[uvCount];
                 for (int i = 0; i < uvCount; i++)
-                    uv[i] = new Float2(reader.ReadSingle(), reader.ReadSingle());
+                    _uv[i] = new Float2(reader.ReadSingle(), reader.ReadSingle());
             }
 
             int uv2Count = reader.ReadInt32();
             if (uv2Count > 0)
             {
-                uv2 = new Float2[uv2Count];
+                _uv2 = new Float2[uv2Count];
                 for (int i = 0; i < uv2Count; i++)
-                    uv2[i] = new Float2(reader.ReadSingle(), reader.ReadSingle());
+                    _uv2[i] = new Float2(reader.ReadSingle(), reader.ReadSingle());
             }
 
             int indexCount = reader.ReadInt32();
             if (indexCount > 0)
             {
-                indices = new uint[indexCount];
+                _indices = new uint[indexCount];
                 for (int i = 0; i < indexCount; i++)
-                    indices[i] = reader.ReadUInt32();
+                    _indices[i] = reader.ReadUInt32();
             }
 
             int boneIndexCount = reader.ReadInt32();
             if (boneIndexCount > 0)
             {
-                boneIndices = new Float4[boneIndexCount];
+                _boneIndices = new Float4[boneIndexCount];
                 for (int i = 0; i < boneIndexCount; i++)
                 {
                     //boneIndices[i] = new Color32(reader.ReadByte(), reader.ReadByte(), reader.ReadByte(), reader.ReadByte());
-                    boneIndices[i] = new Float4(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                    _boneIndices[i] = new Float4(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                 }
             }
 
             int boneWeightCount = reader.ReadInt32();
             if (boneWeightCount > 0)
             {
-                boneWeights = new Float4[boneWeightCount];
+                _boneWeights = new Float4[boneWeightCount];
                 for (int i = 0; i < boneWeightCount; i++)
-                    boneWeights[i] = new Float4(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                    _boneWeights[i] = new Float4(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
             }
 
-            int BindPosesCount = reader.ReadInt32();
-            if (BindPosesCount > 0)
+            int bindPosesCount = reader.ReadInt32();
+            if (bindPosesCount > 0)
             {
-                BindPoses = new Float4x4[BindPosesCount];
-                for (int i = 0; i < BindPosesCount; i++)
+                BindPoses = new Float4x4[bindPosesCount];
+                for (int i = 0; i < bindPosesCount; i++)
                 {
                     var val = new Float4x4();
 
@@ -1430,11 +1826,11 @@ public class Mesh : Asset, ISerializable
             }
 
             // Try to read bone names
-            int BoneNamesCount = reader.ReadInt32();
-            if (BoneNamesCount > 0)
+            int boneNamesCount = reader.ReadInt32();
+            if (boneNamesCount > 0)
             {
-                BoneNames = new string[BoneNamesCount];
-                for (int i = 0; i < BoneNamesCount; i++)
+                BoneNames = new string[boneNamesCount];
+                for (int i = 0; i < boneNamesCount; i++)
                     BoneNames[i] = reader.ReadString();
             }
 
@@ -1831,7 +2227,7 @@ public static class MeshGeometry
         {
             GeometryData.Vertex vertex = loop.Vert;
             if (!emitted.TryGetValue(vertex, out List<(GeometryData.Loop Loop, int Index)>? list))
-                emitted[vertex] = list = new List<(GeometryData.Loop, int)>(1);
+                emitted[vertex] = list = [with(1)];
             foreach ((GeometryData.Loop? other, int index) in list)
                 if (SameValues(other, loop, loopNames)) return index;
 
@@ -2001,7 +2397,7 @@ public static class MeshGeometry
 
     /// <summary>
     /// The triangles of a face that is not convex, cut by ear clipping in its plane, as indices into its corners. False
-    /// for a convex face, or one the clipping cannot cut whole, which fan out instead.
+    /// for a convex face, or one with no triangles to clip, which fan out instead.
     /// </summary>
     private static bool ConcaveCut(GeometryData.Face face, List<GeometryData.Loop> corners, List<Float2> flat, List<int> cut)
     {
@@ -2029,7 +2425,7 @@ public static class MeshGeometry
         if (convex) return false;
 
         List<int> triangles = Polygon2D.Triangulate(flat);
-        if (triangles.Count != (n - 2) * 3) return false;
+        if (triangles.Count == 0) return false;
         cut.Clear();
         cut.AddRange(triangles);
         return true;

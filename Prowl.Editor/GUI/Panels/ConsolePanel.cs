@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.Theming;
@@ -35,10 +37,13 @@ public sealed class ConsolePreferences : EditorPreferences
     public float TextSize => FontSize > 0f ? FontSize : EditorTheme.FontSizeSmall;
 }
 
-public class ConsolePanel : DockPanel
+public partial class ConsolePanel : DockPanel
 {
-    [MenuItem("Window/General/Console", priority: 0)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<ConsolePanel>();
+    [GeneratedRegex(@"^(?<path>[^\r\n]+?\.cs)\((?<line>\d+),(?<column>\d+)\)")]
+    private static partial Regex CompilerLocation();
+
+    [MenuItem("Window/Console", priority: 0)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<ConsolePanel>();
 
     public override string Title => Loc.Get("panel.console");
     public override string Icon => EditorIcons.Terminal;
@@ -53,12 +58,12 @@ public class ConsolePanel : DockPanel
     // What the cached layouts were built with, so a font or size change rebuilds them.
     private (float Size, FontFile? Mono, FontFile? Semi, FontFile? Bold) _layoutKey;
 
-    private static readonly List<LogEntry> _messages = [];
-    private static bool _subscribed;
+    private static readonly List<LogEntry> s_messages = [];
+    private static bool s_subscribed;
 
     // Every log waits here until a reader drains it into _messages, so logging from any thread never touches the list.
     private static readonly ConcurrentQueue<(string Message, DebugStackTrace? StackTrace, LogSeverity Severity, DateTime Time)> s_pending = new();
-    private static readonly object s_messagesLock = new();
+    private static readonly Lock s_messagesLock = new();
 
     // Settings
     private bool _showTime = true;
@@ -110,7 +115,7 @@ public class ConsolePanel : DockPanel
     /// <summary>Removes every log shown in the Console.</summary>
     public static void Clear()
     {
-        lock (s_messagesLock) _messages.Clear();
+        lock (s_messagesLock) s_messages.Clear();
     }
 
     // Helper class to redirect Console.WriteLine and Console.Error.WriteLine to the console panel.
@@ -129,8 +134,8 @@ public class ConsolePanel : DockPanel
     /// ConsolePanel is opened - the status-bar footer relies on this to show logs regardless.</summary>
     public static void EnsureSubscribed()
     {
-        if (_subscribed) return;
-        _subscribed = true;
+        if (s_subscribed) return;
+        s_subscribed = true;
         Debug.OnLog += OnLogMessage;
 
         // Anthology libraries don't have access to Debug.Log, so they use Console.WriteLine or Console.Error.WriteLine.
@@ -158,7 +163,7 @@ public class ConsolePanel : DockPanel
         {
             DrainPending();
             int info = 0, warn = 0, err = 0;
-            foreach (LogEntry m in _messages)
+            foreach (LogEntry m in s_messages)
             {
                 if (m.Severity == LogSeverity.Warning) warn += m.Count;
                 else if (m.Severity is LogSeverity.Error or LogSeverity.Exception) err += m.Count;
@@ -174,8 +179,8 @@ public class ConsolePanel : DockPanel
         lock (s_messagesLock)
         {
             DrainPending();
-            if (_messages.Count == 0) return null;
-            LogEntry m = _messages[^1];
+            if (s_messages.Count == 0) return null;
+            LogEntry m = s_messages[^1];
             return (m.Severity, m.Message, m.StackTrace?.TypeName, m.Count);
         }
     }
@@ -195,7 +200,7 @@ public class ConsolePanel : DockPanel
         {
             DrainPending();
             int count = 0;
-            foreach (LogEntry m in _messages)
+            foreach (LogEntry m in s_messages)
                 if (m.FullMessage == message) count += m.Count;
             return count;
         }
@@ -210,23 +215,23 @@ public class ConsolePanel : DockPanel
 
     private static void Append(string message, DebugStackTrace? stackTrace, LogSeverity severity, DateTime time)
     {
-        if (_messages.Count > 0)
+        if (s_messages.Count > 0)
         {
             // Search through the most recent N log entries to find an entry to collapse with.
             const int CollapseSearchWindow = 16;
-            int index = _messages.FindLastIndex(
-                startIndex: _messages.Count - 1,
-                count: int.Min(CollapseSearchWindow, _messages.Count),
+            int index = s_messages.FindLastIndex(
+                startIndex: s_messages.Count - 1,
+                count: int.Min(CollapseSearchWindow, s_messages.Count),
                 match: m => m.FullMessage == message && m.Severity == severity && string.Equals(m.StackTrace.ToString(), stackTrace?.ToString(), StringComparison.Ordinal));
             if (index != -1)
             {
-                LogEntry sameMessage = _messages[index];
+                LogEntry sameMessage = s_messages[index];
                 sameMessage.Count += 1;
-                sameMessage.TimeString = time.ToString("HH:mm:ss");
+                sameMessage.TimeString = time.ToString("T", CultureInfo.CurrentCulture);
                 sameMessage.StackTrace = stackTrace ?? sameMessage.StackTrace;
                 sameMessage.TimeLayout = null;
                 sameMessage.CountLayout = null;
-                _messages[index] = sameMessage;
+                s_messages[index] = sameMessage;
                 return;
             }
         }
@@ -235,18 +240,18 @@ public class ConsolePanel : DockPanel
         int newLineIndex = message.IndexOfAny('\r', '\n');
         string firstLine = newLineIndex >= 0 ? message.Substring(0, newLineIndex) : message;
 
-        _messages.Add(new LogEntry
+        s_messages.Add(new LogEntry
         {
             Message = firstLine,
             FullMessage = message,
             Severity = severity,
-            TimeString = time.ToString("HH:mm:ss"),
+            TimeString = time.ToString("T", CultureInfo.CurrentCulture),
             Count = 1,
             StackTrace = stackTrace,
         });
 
-        while (_messages.Count > MaxMessages)
-            _messages.RemoveAt(0);
+        while (s_messages.Count > MaxMessages)
+            s_messages.RemoveAt(0);
     }
 
     // ================================================================
@@ -270,7 +275,7 @@ public class ConsolePanel : DockPanel
     private void DrawToolbar(Paper paper, FontFile font, float width)
     {
         int infoCount = 0, warnCount = 0, errCount = 0;
-        foreach (LogEntry m in _messages)
+        foreach (LogEntry m in s_messages)
         {
             if (m.Severity == LogSeverity.Warning) warnCount += m.Count;
             else if (m.Severity is LogSeverity.Error or LogSeverity.Exception) errCount += m.Count;
@@ -284,23 +289,23 @@ public class ConsolePanel : DockPanel
                 LevelChip(paper, font, "con_collapse", EditorIcons.LayerGroup_I,
                     _collapse ? EditorTheme.AccentText : EditorTheme.InkDim, Loc.Get("console.collapse"), null, _collapse, false, () => _collapse = !_collapse);
 
-                paper.Box("con_div1").Width(1).Margin(4, 4, 0, 0).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
+                paper.Box("con_div1").Width(1).Margin(4, 0).BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
 
-                LevelChip(paper, font, "con_info", EditorIcons.CircleInfo_I, EditorTheme.Blue400, null, infoCount.ToString(), _showInfo, !_showInfo, () => _showInfo = !_showInfo);
-                LevelChip(paper, font, "con_warn", EditorIcons.TriangleExclamation_I, EditorTheme.Amber400, null, warnCount.ToString(), _showWarnings, !_showWarnings, () => _showWarnings = !_showWarnings);
-                LevelChip(paper, font, "con_err", EditorIcons.CircleExclamation_I, EditorTheme.Red400, null, errCount.ToString(), _showErrors, !_showErrors, () => _showErrors = !_showErrors);
+                LevelChip(paper, font, "con_info", EditorIcons.CircleInfo_I, EditorTheme.Blue400, null, infoCount.ToString(CultureInfo.CurrentCulture), _showInfo, !_showInfo, () => _showInfo = !_showInfo);
+                LevelChip(paper, font, "con_warn", EditorIcons.TriangleExclamation_I, EditorTheme.Amber400, null, warnCount.ToString(CultureInfo.CurrentCulture), _showWarnings, !_showWarnings, () => _showWarnings = !_showWarnings);
+                LevelChip(paper, font, "con_err", EditorIcons.CircleExclamation_I, EditorTheme.Red400, null, errCount.ToString(CultureInfo.CurrentCulture), _showErrors, !_showErrors, () => _showErrors = !_showErrors);
 
                 paper.Box("con_sp");
 
-                using (paper.Row("con_search_wrap").Width(130).Height(24).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (paper.Row("con_search_wrap").Width(130).Height(24).Margin(0, UnitValue.StretchOne).Enter())
                     Origami.SearchField(paper, "con_search", _searchText, v => _searchText = v, Loc.Get("console.filter")).Width(130).Height(24).Show();
 
                 bool hasSelection = SelectedEntry() != null;
                 LevelChip(paper, font, "con_copy", EditorIcons.Copy_I, EditorTheme.InkDim, Loc.Get("console.copy"), null, false, !hasSelection,
                     () => { if (SelectedEntry() is { } entry) paper.SetClipboard(CopyText(entry, withStack: true)); });
 
-                ToolbarIconBtn(paper, "con_clear", EditorIcons.Trash, Loc.Get("console.clear"), false, () => { Clear(); _filteredIndices.Clear(); _selectedFilteredIndex = -1; });
-                ToolbarIconBtn(paper, "con_opts", EditorIcons.EllipsisVertical, Loc.Get("console.options"), false,
+                ToolbarIconBtn(paper, "con_clear", EditorIcons.Trash, Loc.Get("console.clear"), () => { Clear(); _filteredIndices.Clear(); _selectedFilteredIndex = -1; });
+                ToolbarIconBtn(paper, "con_opts", EditorIcons.EllipsisVertical, Loc.Get("console.options"),
                     () => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, BuildOptionsMenu));
             }
             EditorGUI.Divider(paper, "con_tb_div");
@@ -308,12 +313,12 @@ public class ConsolePanel : DockPanel
     }
 
     // cs-lvl chip: icon + optional label + optional count; "on" gets a glass inset, "off" dims.
-    private void LevelChip(Paper p, FontFile font, string id, IOrigamiIcon icon, Color iconColor, string? label, string? count, bool on, bool dim, Action onClick)
+    private static void LevelChip(Paper p, FontFile font, string id, IOrigamiIcon icon, Color iconColor, string? label, string? count, bool on, bool dim, Action onClick)
     {
         FontFile mono = EditorTheme.FontMono ?? font;
         Color ic = dim ? Color.FromArgb(115, iconColor.R, iconColor.G, iconColor.B) : iconColor;
 
-        using (p.Row(id).Width(UnitValue.Auto).Height(24).Rounded(EditorTheme.Roundness).Padding(8, 8, 0, 0).Gap(5).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+        using (p.Row(id).Width(UnitValue.Auto).Height(24).Rounded(EditorTheme.Roundness).Padding(8, 0).Gap(5).Margin(0, UnitValue.StretchOne)
             .BackgroundColor(on ? EditorTheme.Glass : Color.Transparent)
             .BorderColor(on ? EditorTheme.BorderSoft : Color.Transparent).BorderWidth(1)
             .Transition(GuiProp.BackgroundColor, 0.15f).Transition(GuiProp.BorderColor, 0.15f)
@@ -321,13 +326,13 @@ public class ConsolePanel : DockPanel
             .OnClick(_ => onClick())
             .Enter())
         {
-            p.Box(id + "_i").Width(14).Height(24).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+            p.Box(id + "_i").Width(14).Height(24).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                 .Icon(p, icon, ic, size: 12f);
             if (!string.IsNullOrEmpty(label))
-                p.Box(id + "_l").Width(UnitValue.Auto).Height(24).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                p.Box(id + "_l").Width(UnitValue.Auto).Height(24).Margin(0, UnitValue.StretchOne)
                     .Text(label, font).TextColor(on ? EditorTheme.Ink500 : (dim ? EditorTheme.InkFaint : EditorTheme.InkDim)).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
             if (!string.IsNullOrEmpty(count))
-                p.Box(id + "_c").Width(UnitValue.Auto).Height(24).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                p.Box(id + "_c").Width(UnitValue.Auto).Height(24).Margin(0, UnitValue.StretchOne)
                     .Text(count, mono).TextColor(dim ? EditorTheme.InkFaint : EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
         }
     }
@@ -355,9 +360,9 @@ public class ConsolePanel : DockPanel
     private void DrawMessages(Paper paper, FontFile font, float width, float height)
     {
         int filterHash = HashCode.Combine(_showInfo, _showWarnings, _showErrors, _searchText);
-        if (_lastMessageCount != _messages.Count || _lastFilterHash != filterHash || _lastCollapseState != _collapse)
+        if (_lastMessageCount != s_messages.Count || _lastFilterHash != filterHash || _lastCollapseState != _collapse)
         {
-            _lastMessageCount = _messages.Count;
+            _lastMessageCount = s_messages.Count;
             _lastFilterHash = filterHash;
             _lastCollapseState = _collapse;
             RebuildFilteredList();
@@ -410,7 +415,7 @@ public class ConsolePanel : DockPanel
     {
         if (row < 0 || row >= _filteredIndices.Count) return false;
         _selectedFilteredIndex = row;
-        Selection.Select(new ConsoleLogSelection(_messages[_filteredIndices[row]]));
+        Selection.Select(new ConsoleLogSelection(s_messages[_filteredIndices[row]]));
         return true;
     }
 
@@ -418,17 +423,16 @@ public class ConsolePanel : DockPanel
     {
         if (_selectedFilteredIndex < 0 || _selectedFilteredIndex >= _filteredIndices.Count) return null;
         int index = _filteredIndices[_selectedFilteredIndex];
-        return index >= 0 && index < _messages.Count ? _messages[index] : null;
+        return index >= 0 && index < s_messages.Count ? s_messages[index] : null;
     }
 
-    private static readonly Regex s_compilerLocation = new(@"^(?<path>[^\r\n]+?\.cs)\((?<line>\d+),(?<column>\d+)\)", RegexOptions.Compiled);
 
     /// <summary>The script a log points at: a compiler message's "path(line,col)" prefix, else the first stack frame inside the project's Assets.</summary>
     internal static (string Path, int Line, int Column)? SourceLocationOf(LogEntry entry)
     {
-        Match match = s_compilerLocation.Match(entry.FullMessage);
+        Match match = CompilerLocation().Match(entry.FullMessage);
         if (match.Success && File.Exists(match.Groups["path"].Value))
-            return (match.Groups["path"].Value, int.Parse(match.Groups["line"].Value), int.Parse(match.Groups["column"].Value));
+            return (match.Groups["path"].Value, int.Parse(match.Groups["line"].Value, CultureInfo.InvariantCulture), int.Parse(match.Groups["column"].Value, CultureInfo.InvariantCulture));
 
         if (entry.StackTrace is not { } trace || Projects.Project.Current is not { } project) return null;
         string assets = Path.GetFullPath(project.AssetsPath) + Path.DirectorySeparatorChar;
@@ -436,15 +440,7 @@ public class ConsolePanel : DockPanel
     }
 
     private static void OpenSource((string Path, int Line, int Column) location)
-    {
-        if (Preferences.Get<ScriptEditor.ScriptEditorPreferences>().OpenScriptsIn == ScriptEditor.ScriptEditorMode.BuiltIn)
-        {
-            ScriptEditor.ScriptEditorWindow.OpenFor(location.Path, location.Line, location.Column);
-            return;
-        }
-        if (!ExternalTools.OpenScript(location.Path, location.Line, location.Column))
-            ExternalTools.OpenWithSystem(location.Path);
-    }
+        => ScriptEditors.Open(location.Path, location.Line, location.Column);
 
     internal static string CopyText(LogEntry entry, bool withStack)
     {
@@ -459,22 +455,22 @@ public class ConsolePanel : DockPanel
         FontFile bold = EditorTheme.FontBold ?? font;
         float textSize = TextSize;
 
-        var key = (textSize, EditorTheme.FontMono, EditorTheme.FontSemiBold, EditorTheme.FontBold);
+        (float textSize, FontFile? FontMono, FontFile? FontSemiBold, FontFile? FontBold) key = (textSize, EditorTheme.FontMono, EditorTheme.FontSemiBold, EditorTheme.FontBold);
         if (key != _layoutKey)
         {
             _layoutKey = key;
             _ellipsis = null;
-            for (int i = 0; i < _messages.Count; i++)
+            for (int i = 0; i < s_messages.Count; i++)
             {
-                LogEntry m = _messages[i];
+                LogEntry m = s_messages[i];
                 m.NameLayout = m.MessageLayout = m.TimeLayout = m.CountLayout = m.SourceLayout = m.StackLayout = null;
                 m.MessageCut = m.StackCut = null;
-                _messages[i] = m;
+                s_messages[i] = m;
             }
         }
 
         float left = (float)r.Min.X, right = (float)r.Max.X, top = (float)r.Min.Y, w = (float)r.Size.X;
-        const float padL = 12f, padR = 12f, gap = 8f, iconSize = 14f;
+        const float PadL = 12f, PadR = 12f, Gap = 8f, IconSize = 14f;
 
         Float2 ptr = paper.PointerPos;
         int hoverRow = (ptr.X >= left && ptr.X <= right && ptr.Y >= top && ptr.Y <= (float)r.Max.Y)
@@ -508,8 +504,8 @@ public class ConsolePanel : DockPanel
             // this deferred draw runs, so re-check bounds against the live collections.
             if (vi < 0 || vi >= _filteredIndices.Count) break;
             int msgIdx = _filteredIndices[vi];
-            if (msgIdx < 0 || msgIdx >= _messages.Count) continue;
-            LogEntry msg = _messages[msgIdx];
+            if (msgIdx < 0 || msgIdx >= s_messages.Count) continue;
+            LogEntry msg = s_messages[msgIdx];
             (IOrigamiIcon icon, Color color, string name) = LevelOf(msg.Severity);
             bool selected = vi == _selectedFilteredIndex;
 
@@ -525,23 +521,23 @@ public class ConsolePanel : DockPanel
             else if (vi == hoverRow)
                 canvas.RectFilled(left, rowY, w, rowH, EditorTheme.WithAlpha(EditorTheme.Accent, 13));
 
-            float ix = left + padL;
-            icon.Draw(canvas, new Rect(ix, line1 - iconSize * 0.5f, ix + iconSize, line1 + iconSize * 0.5f), color, 1.6f);
-            float cursorX = ix + iconSize + gap;
+            float ix = left + PadL;
+            icon.Draw(canvas, new Rect(ix, line1 - IconSize * 0.5f, ix + IconSize, line1 + IconSize * 0.5f), color, 1.6f);
+            float cursorX = ix + IconSize + Gap;
 
             msg.NameLayout ??= Make($"{name}:", semi, textSize);
             DrawMid(msg.NameLayout, cursorX, line1, color);
             cursorX += LW(msg.NameLayout) + 5f;
 
             // Right cluster, laid out from the right edge inward; message clips before it.
-            float rightCursor = right - padR;
+            float rightCursor = right - PadR;
 
             if (_showTime)
             {
                 msg.TimeLayout ??= Make(msg.TimeString, mono, textSize);
                 float tw = LW(msg.TimeLayout);
                 DrawMid(msg.TimeLayout, rightCursor - tw, line1, EditorTheme.InkFaint);
-                rightCursor -= tw + gap;
+                rightCursor -= tw + Gap;
             }
 
             string? src = msg.StackTrace?.TypeName;
@@ -550,17 +546,17 @@ public class ConsolePanel : DockPanel
                 msg.SourceLayout ??= Make($"[{src}]", mono, textSize);
                 float sw = LW(msg.SourceLayout);
                 DrawMid(msg.SourceLayout, rightCursor - sw, line1, EditorTheme.InkDim);
-                rightCursor -= sw + gap;
+                rightCursor -= sw + Gap;
             }
 
             if (_collapse && msg.Count > 1)
             {
-                msg.CountLayout ??= Make(msg.Count.ToString(), bold, textSize);
+                msg.CountLayout ??= Make(msg.Count.ToString(CultureInfo.CurrentCulture), bold, textSize);
                 float cw = LW(msg.CountLayout), badgeW = cw + 12f, badgeH = 16f;
                 float badgeX = rightCursor - badgeW, badgeY = line1 - badgeH * 0.5f;
                 canvas.RoundedRectFilled(badgeX, badgeY, badgeW, badgeH, EditorTheme.Roundness > 0f ? badgeH * 0.5f : 0f, EditorTheme.Neutral400);
                 canvas.DrawLayout(msg.CountLayout, badgeX + (badgeW - cw) * 0.5f, line1 - LH(msg.CountLayout) * 0.5f, EditorTheme.Ink300);
-                rightCursor -= badgeW + gap;
+                rightCursor -= badgeW + Gap;
             }
 
             float msgWidth = rightCursor - cursorX;
@@ -578,7 +574,7 @@ public class ConsolePanel : DockPanel
 
             canvas.RectFilled(left, rowY + rowH - 1f, w, 1f, EditorTheme.BorderSoft);
 
-            _messages[msgIdx] = msg;
+            s_messages[msgIdx] = msg;
         }
     }
 
@@ -593,9 +589,9 @@ public class ConsolePanel : DockPanel
     private void RebuildFilteredList()
     {
         _filteredIndices.Clear();
-        for (int i = _messages.Count - 1; i >= 0; i--)
+        for (int i = s_messages.Count - 1; i >= 0; i--)
         {
-            LogEntry msg = _messages[i];
+            LogEntry msg = s_messages[i];
             if (!ShouldShow(msg.Severity)) continue;
             if (!EditorUtils.MatchesSearch(msg.Message, _searchText))
                 continue;

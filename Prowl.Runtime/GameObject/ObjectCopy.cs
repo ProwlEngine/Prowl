@@ -14,22 +14,22 @@ namespace Prowl.Runtime;
 /// </summary>
 public sealed class CopyMap
 {
-    internal readonly Dictionary<object, object> Fills = new(ReferenceEqualityComparer.Instance);
-    internal readonly Dictionary<object, object> Links = new(ReferenceEqualityComparer.Instance);
+    internal readonly Dictionary<object, object> _fills = [with(ReferenceEqualityComparer.Instance)];
+    internal readonly Dictionary<object, object> _links = [with(ReferenceEqualityComparer.Instance)];
     private SerializationContext? _written, _read;
 
     /// <summary>The copy of <paramref name="source"/> is read into <paramref name="target"/>.</summary>
-    public void Fill(object source, object target) => Fills[source] = target;
+    public void Fill(object source, object target) => _fills[source] = target;
 
     /// <summary>References to <paramref name="source"/> land on <paramref name="target"/>, whose contents are left alone.</summary>
-    public void Link(object source, object target) => Links[source] = target;
+    public void Link(object source, object target) => _links[source] = target;
 
     /// <summary>What <paramref name="source"/> became: its pair, or once the copy has run, the object made for it.</summary>
     public bool TryGetTarget(object source, out object? target)
     {
-        if (Fills.TryGetValue(source, out target) || Links.TryGetValue(source, out target)) return true;
-        if (_written != null && _read != null && _written.objectToId.TryGetValue(source, out int id))
-            return _read.idToObject.TryGetValue(id, out target);
+        if (_fills.TryGetValue(source, out target) || _links.TryGetValue(source, out target)) return true;
+        if (_written != null && _read != null && _written.ObjectToId.TryGetValue(source, out int id))
+            return _read.IdToObject.TryGetValue(id, out target);
         target = null;
         return false;
     }
@@ -59,16 +59,21 @@ public static class ObjectCopy
     /// <summary>
     /// Copies a GameObject tree onto an existing one. Objects the map pairs, then components and children of the
     /// same type in the same place, are filled in place so references to them stay valid. What the target has
-    /// beyond the source is kept, what it lacks is added, and its objects keep their own identifiers.
+    /// beyond the source is kept, what it lacks is added, and its objects keep their own identifiers. Whatever the
+    /// copy turns on or off then gets its enable or disable. The map's pairs must lie in the two trees, and children
+    /// the copy adds are left for the caller to put in the target's scene.
     /// </summary>
     public static void CopyTo(GameObject source, GameObject target, CopyMap? map = null)
+        => CopyTo(source, target, map ?? new CopyMap(), recompute: true);
+
+    /// <summary>The public <see cref="CopyTo(GameObject, GameObject, CopyMap?)"/>, skipping the final recompute when <paramref name="recompute"/> is false, for a caller that recomputes after changing the tree further so nothing turns on only to turn off again.</summary>
+    internal static void CopyTo(GameObject source, GameObject target, CopyMap map, bool recompute)
     {
-        map ??= new CopyMap();
         map.Fill(source, target);
-        Pair(source, target, map, new HashSet<object>(map.Fills.Values, ReferenceEqualityComparer.Instance));
+        Pair(source, target, map, new HashSet<object>(map._fills.Values, ReferenceEqualityComparer.Instance));
 
         var identities = new List<(object Target, Guid Identifier)>();
-        foreach (object filled in map.Fills.Values)
+        foreach (object filled in map._fills.Values)
             if (filled is GameObject go) identities.Add((go, go.Identifier));
             else if (filled is Component component) identities.Add((component, component.Identifier));
 
@@ -77,16 +82,22 @@ public static class ObjectCopy
         EchoObject echo = Serializer.Serialize(typeof(object), source, written);
 
         var read = new SerializationContext { ExternalReferences = links };
-        foreach ((object? from, object? into) in map.Fills)
-            if (written.objectToId.TryGetValue(from, out int id))
+        foreach ((object? from, object? into) in map._fills)
+            if (written.ObjectToId.TryGetValue(from, out int id))
                 read.ReadInto(id, into);
 
-        Serializer.DeserializeInto(echo, target, read);
-        map.Ran(written, read);
-
-        foreach ((object? filled, Guid identifier) in identities)
-            if (filled is GameObject go) go.SetIdentifier(identifier);
-            else ((Component)filled).Identifier = identifier;
+        try
+        {
+            Serializer.DeserializeInto(echo, target, read);
+            map.Ran(written, read);
+        }
+        finally
+        {
+            foreach ((object filled, Guid identifier) in identities)
+                if (filled is GameObject go) go.SetIdentifier(identifier);
+                else ((Component)filled).Identifier = identifier;
+            if (recompute) target.RecomputeHierarchyState();
+        }
     }
 
     private static List<object> CloneRoots(List<object> roots, CopyMap map)
@@ -102,7 +113,7 @@ public static class ObjectCopy
 
         var copies = new List<object>(roots.Count);
         foreach (EchoObject echo in echoes)
-            copies.Add(Serializer.Deserialize(echo, typeof(object), read)!);
+            copies.Add(Serializer.Deserialize<object>(echo, read)!);
 
         map.Ran(written, read);
         return copies;
@@ -112,16 +123,16 @@ public static class ObjectCopy
     // lists line up. A pair is only made when the target object is still free.
     private static void Pair(GameObject source, GameObject target, CopyMap map, HashSet<object> taken)
     {
-        if (map.Links.ContainsKey(source)) return;
+        if (map._links.ContainsKey(source)) return;
 
-        if (!map.Fills.ContainsKey(source.Transform) && taken.Add(target.Transform))
+        if (!map._fills.ContainsKey(source.Transform) && taken.Add(target.Transform))
             map.Fill(source.Transform, target.Transform);
 
         List<Component> sourceComponents = source._components, targetComponents = target._components;
         for (int i = 0; i < sourceComponents.Count; i++)
         {
             Component component = sourceComponents[i];
-            if (component.IsNotValid() || map.Fills.ContainsKey(component) || map.Links.ContainsKey(component)) continue;
+            if (component.IsNotValid() || map._fills.ContainsKey(component) || map._links.ContainsKey(component)) continue;
             if (i < targetComponents.Count && targetComponents[i].IsValid() && targetComponents[i].GetType() == component.GetType()
                 && taken.Add(targetComponents[i]))
                 map.Fill(component, targetComponents[i]);
@@ -130,9 +141,9 @@ public static class ObjectCopy
         for (int i = 0; i < source.Children.Count; i++)
         {
             GameObject child = source.Children[i];
-            if (child.IsNotValid() || map.Links.ContainsKey(child)) continue;
+            if (child.IsNotValid() || map._links.ContainsKey(child)) continue;
 
-            if (map.Fills.TryGetValue(child, out object? paired))
+            if (map._fills.TryGetValue(child, out object? paired))
             {
                 Pair(child, (GameObject)paired, map, taken);
                 continue;
@@ -159,10 +170,10 @@ public static class ObjectCopy
 
         void AddTree(GameObject go)
         {
-            if (map.Links.ContainsKey(go)) return;
+            if (map._links.ContainsKey(go)) return;
             owned.Add(go);
             foreach (Component component in go._components)
-                if (component.IsValid() && !map.Links.ContainsKey(component)) owned.Add(component);
+                if (component.IsValid() && !map._links.ContainsKey(component)) owned.Add(component);
             foreach (GameObject child in go.Children)
                 if (child.IsValid()) AddTree(child);
         }
@@ -172,11 +183,11 @@ public static class ObjectCopy
     private sealed class SharedLinks(HashSet<object> owned, CopyMap map) : IExternalReferenceResolver
     {
         private readonly List<object> _linked = [];
-        private readonly Dictionary<object, int> _keys = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<object, int> _keys = [with(ReferenceEqualityComparer.Instance)];
 
         public object? GetReferenceKey(object value)
         {
-            bool linked = map.Links.TryGetValue(value, out object? target);
+            bool linked = map._links.TryGetValue(value, out object? target);
             if (!linked && (value is not EngineObject || owned.Contains(value))) return null;
 
             if (!_keys.TryGetValue(value, out int key))

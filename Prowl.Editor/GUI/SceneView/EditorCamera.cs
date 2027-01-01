@@ -18,6 +18,8 @@ public class EditorCamera
     private Camera _camera;
     private RenderTexture? _renderTarget;
     private PanelLockContext _lockContext = new();
+    private bool _rightClickStartedHere;
+    private Float2 _lastMousePos;
 
     // Camera state
     private Float3 _position = new Float3(0, 5, -15);
@@ -88,6 +90,67 @@ public class EditorCamera
 
     public bool IsOrthographic => _camera.IsOrthographic;
 
+    /// <summary>Looking straight down +Z with an orthographic lens at the XY plane, where navigation pans and zooms but never turns.</summary>
+    public bool Is2D { get; private set; }
+
+    /// <summary>The 3D view to go back to when 2D mode ends.</summary>
+    public readonly record struct View3D(Float3 Position, float Yaw, float Pitch, bool Orthographic, float OrthographicSize, float Distance);
+
+    /// <summary>The view 2D mode returns to, null outside 2D mode.</summary>
+    public View3D? Before2D { get; private set; }
+
+    /// <summary>Enters or leaves 2D mode. Entering keeps the point in view, leaving puts back the 3D view exactly as it was.</summary>
+    public void Set2D(bool on, View3D? returnTo = null)
+    {
+        if (on == Is2D) return;
+        ClearMovementSmoothing();
+        if (on)
+        {
+            Float3 focus = ViewFocusPoint;
+            Before2D = returnTo ?? new View3D(_position, _yaw, _pitch, _camera.IsOrthographic, _camera.OrthographicSize, _orbitDistance);
+            Is2D = true;
+            _yaw = 0f;
+            _pitch = 0f;
+            UpdateTransform();
+            _position = new Float3(focus.X, focus.Y, 0f) - _cameraObject.Transform.Forward * _orbitDistance;
+            UpdateTransform();
+            if (_camera.IsOrthographic) SyncOrthographicDepth();
+            else SwapProjection();
+            return;
+        }
+
+        Is2D = false;
+        View3D view = Before2D ?? new View3D(_position, _yaw, _pitch, false, _camera.OrthographicSize, _orbitDistance);
+        Before2D = null;
+        if (_camera.IsOrthographic != view.Orthographic) SwapProjection();
+        if (view.Orthographic) _camera.OrthographicSize = view.OrthographicSize;
+        SetPose(view.Position, view.Yaw, view.Pitch);
+        _orbitDistance = view.Distance;
+    }
+
+    // World units one pixel of the view covers, orthographic only
+    private float WorldPerPixel(Float2 panelSize) => 2f * _camera.OrthographicSize / MathF.Max(1f, panelSize.Y);
+
+    // Moves the view by a pointer delta in pixels, so the world under the pointer follows it exactly
+    private void Pan2D(Float2 delta, Float2 panelSize)
+    {
+        float scale = WorldPerPixel(panelSize);
+        _position -= _cameraObject.Transform.Right * delta.X * scale;
+        _position += _cameraObject.Transform.Up * delta.Y * scale;
+        UpdateTransform();
+    }
+
+    // Resizes the view about the point under the pointer, which stays where it is on screen
+    private void Zoom2D(float factor, Float2 pointer, Float2 panelSize)
+    {
+        Float2 offset = pointer - panelSize * 0.5f;
+        float before = WorldPerPixel(panelSize);
+        SetOrthographicSize(_camera.OrthographicSize * factor);
+        float shift = before - WorldPerPixel(panelSize);
+        _position += (_cameraObject.Transform.Right * offset.X - _cameraObject.Transform.Up * offset.Y) * shift;
+        UpdateTransform();
+    }
+
     /// <summary>
     /// Swaps between perspective and orthographic without changing what is on screen.
     /// </summary>
@@ -97,6 +160,11 @@ public class EditorCamera
     /// so the switch reads as a change of projection rather than a jump to somewhere else.
     /// </remarks>
     public void ToggleProjection()
+    {
+        if (!Is2D) SwapProjection();
+    }
+
+    private void SwapProjection()
     {
         ClearMovementSmoothing();
         Float3 focus = ViewFocusPoint;
@@ -212,6 +280,7 @@ public class EditorCamera
     /// <summary>Restores the lens to the defaults a fresh editor camera starts with.</summary>
     public void ResetLens()
     {
+        Set2D(false);
         if (_camera.IsOrthographic) ToggleProjection();
         _camera.FieldOfView = 60f;
         _camera.NearClipPlane = 0.01f;
@@ -244,9 +313,11 @@ public class EditorCamera
     {
         // Disabled, so joining the scene for each render does not count as enabling the camera, which would forget
         // its motion history every frame and break every temporal effect in the scene view
-        _cameraObject = new GameObject("EditorCamera");
-        _cameraObject.Enabled = false;
-        _cameraObject.HideFlags = HideFlags.HideAndDontSave | HideFlags.NoGizmos;
+        _cameraObject = new GameObject("EditorCamera")
+        {
+            Enabled = false,
+            HideFlags = HideFlags.HideAndDontSave | HideFlags.NoGizmos
+        };
 
         _camera = _cameraObject.AddComponent<Camera>();
         _camera.FieldOfView = 60f;
@@ -289,6 +360,7 @@ public class EditorCamera
         if (_renderTarget.IsNotValid()) return;
 
         MirrorSceneCamera(scene);
+        if (DebugView >= DebugViewMode.SdfNormals && scene.Rendering.World?.SceneSdf == null) DebugView = DebugViewMode.Lit;
         if (DebugView != DebugViewMode.Lit) _camera.PostProcessing = false;
 
         // Update camera pixel dimensions
@@ -304,8 +376,7 @@ public class EditorCamera
             FallbackTarget = _renderTarget,
             DisplayGizmos = ShowGizmos,
             Kind = Prowl.Graphite.Rendering.ViewKind.SceneView,
-            Features = ShowGrid ? GridFeature.SceneList : null,
-            Keywords = DebugViews.Keywords(DebugView),
+            Features = DebugViews.Features(DebugView, ShowGrid ? (Is2D ? GridFeature.Scene2DList : GridFeature.SceneList) : null),
         });
 
         // Remove from scene if we added it
@@ -323,8 +394,8 @@ public class EditorCamera
     private VolumeProfile? _defaultProfile;
     private float _defaultEv100;
 
-    // The scene view resolves volumes itself; only the main camera's base profile, volume layers, exposure, clear, HDR
-    // and anti aliasing are borrowed, a new camera's defaults standing in without one
+    // The scene view resolves volumes itself; only the main camera's base profile, volume layers, exposure, clear,
+    // rendering settings and anti aliasing are borrowed, a new camera's defaults standing in without one
     private void MirrorSceneCamera(Scene scene)
     {
         _camera.PostProcessing = PostProcessing;
@@ -336,7 +407,7 @@ public class EditorCamera
             _camera.VolumeMask = LayerMask.Everything;
             _camera.EV100 = _defaultEv100;
             _camera.Background = CameraBackground.Skybox;
-            _camera.HDR = true;
+            _camera.OverrideRendering = false;
             _camera.AntiAliasing = AntiAliasingMode.None;
             return;
         }
@@ -346,7 +417,10 @@ public class EditorCamera
         _camera.EV100 = sceneCamera.EV100;
         _camera.Background = sceneCamera.Background == CameraBackground.None ? CameraBackground.Skybox : sceneCamera.Background;
         _camera.BackgroundColor = sceneCamera.BackgroundColor;
+        _camera.OverrideRendering = sceneCamera.OverrideRendering;
         _camera.HDR = sceneCamera.HDR;
+        _camera.RenderingPath = sceneCamera.RenderingPath;
+        _camera.EarlyDepth = sceneCamera.EarlyDepth;
         _camera.AntiAliasing = sceneCamera.AntiAliasing;
         _camera.Fxaa = sceneCamera.Fxaa;
         _camera.Smaa = sceneCamera.Smaa;
@@ -398,6 +472,9 @@ public class EditorCamera
 
         bool consumed = false;
         float scroll = Input.MouseWheelDelta;
+
+        if (Is2D)
+            return Process2DInput(scroll, mousePos, panelOrigin, panelSize, dt);
 
         // Scroll to dolly forward/back (also adjusts orbit distance)
         if (scroll != 0 && !Input.GetMouseButton(1))
@@ -480,23 +557,29 @@ public class EditorCamera
             consumed = true;
         }
 
-        // Right mouse = look + WASD (with cursor lock)
-        if (Input.GetMouseButtonDown(1))
+        // Right mouse = look + WASD (with cursor lock). The press is recorded here rather than when the
+        // look starts, so a press released without moving is still recognised as a click.
+        if (!_rightClickStartedHere && Input.GetMouseButtonDown(1))
         {
+            _rightClickStartedHere = true;
             _rightDownAt = Runtime.Time.UnscaledTotalTime;
             RightClickPointer = mousePos;
             _rightTravel = 0f;
             _rightMoved = false;
             _rightDownYaw = _yaw;
             _rightDownPitch = _pitch;
+        }
+
+        if (_rightClickStartedHere && !_flying && Input.GetMouseButton(1) && _lastMousePos != mousePos)
+        {
             _lockContext.PanelOrigin = panelOrigin;
             _lockContext.PanelSize = panelSize;
             _flying = true;
             Input.PushLockContext(_lockContext);
             Input.LockCursor();
         }
-
-        if (Input.GetMouseButton(1))
+        _lastMousePos = mousePos;
+        if (Input.GetMouseButton(1) && _flying)
         {
             Float2 delta = Input.MouseDelta;
             _rightTravel += Float2.Length(delta);
@@ -545,9 +628,13 @@ public class EditorCamera
         // button is no longer held; a lock left engaged would strand the cursor at the lock center.
         if (Input.GetMouseButtonUp(1) || (_flying && !Input.GetMouseButton(1)))
         {
-            _flying = false;
-            Input.UnlockCursor();
-            Input.PopLockContext();
+            // Only release the lock if this press actually took one; a press that never moved never did.
+            if (_flying)
+            {
+                _flying = false;
+                Input.UnlockCursor();
+                Input.PopLockContext();
+            }
 
             // A quick press that went nowhere was a click, not a look around, so the view goes back as it was
             if (!_rightMoved && _rightTravel < 4f && Runtime.Time.UnscaledTotalTime - _rightDownAt < 0.3)
@@ -559,15 +646,53 @@ public class EditorCamera
             }
         }
 
-        // F = focus on selection
-        if (ShortcutManager.IsPressed("Scene/Focus") && !System.Linq.Enumerable.Any(SceneToolManager.Live, t => t.TakesShortcut("Scene/Focus")))
-        {
-            FocusSelection();
-            consumed = true;
-        }
+        if(Input.GetMouseButtonUp(1))
+            _rightClickStartedHere = false;
 
         ApplyMovementSmoothing(dt);
 
+        return consumed;
+    }
+
+    // 2D navigation: right, middle or Alt and left drag pans, the wheel zooms toward the pointer, Alt and right drag zooms
+    private bool Process2DInput(float scroll, Float2 mousePos, Float2 panelOrigin, Float2 panelSize, float dt)
+    {
+        bool consumed = false;
+        Float2 pointer = mousePos - panelOrigin;
+
+        if (scroll != 0)
+        {
+            ClearMovementSmoothing();
+            Zoom2D(MathF.Pow(0.9f, scroll), pointer, panelSize);
+            consumed = true;
+        }
+
+        if (Input.IsAltPressed && Input.GetMouseButton(1))
+        {
+            Float2 delta = Input.MouseDelta;
+            Zoom2D(1f - (delta.X + delta.Y) * 0.01f, panelSize * 0.5f, panelSize);
+            consumed = true;
+        }
+        else if (Input.GetMouseButton(2) || (Input.IsAltPressed && Input.GetMouseButton(0)) || Input.GetMouseButton(1))
+        {
+            Float2 delta = Input.MouseDelta;
+            if (Input.GetMouseButton(1)) _rightTravel += Float2.Length(delta);
+            ClearMovementSmoothing();
+            Pan2D(delta, panelSize);
+            consumed = true;
+        }
+
+        // A quick right press that went nowhere is a click, which opens the scene view's menu
+        if (Input.GetMouseButtonDown(1))
+        {
+            _rightDownAt = Runtime.Time.UnscaledTotalTime;
+            RightClickPointer = mousePos;
+            _rightTravel = 0f;
+        }
+        if (Input.GetMouseButtonUp(1) && _rightTravel < 4f && Runtime.Time.UnscaledTotalTime - _rightDownAt < 0.3)
+            _rightClicked = true;
+
+        ApplyMovementSmoothing(dt);
         return consumed;
     }
 
@@ -615,14 +740,11 @@ public class EditorCamera
         int count = 0;
         Float3 positionSum = Float3.Zero;
 
-        Float3 pivotNormal = Float3.Zero;
-
         foreach (GameObject go in Selection.GetSelected<GameObject>())
         {
             count++;
             positionSum += go.Transform.Position;
             AccumulateRendererBounds(go, ref min, ref max, ref anyBounds);
-            AccumulateUIBounds(go, ref min, ref max, ref anyBounds, ref pivotNormal);
         }
 
         if (anyBounds) return (min + max) * 0.5f;
@@ -639,19 +761,13 @@ public class EditorCamera
         int goCount = 0;
         Float3 positionSum = Float3.Zero;
 
-        bool anyRenderer = false;
-        Float3 uiNormal = Float3.Zero;
-        bool anyUI = false;
-
         foreach (GameObject go in Selection.GetSelected<GameObject>())
         {
             goCount++;
             positionSum += go.Transform.Position;
-            AccumulateRendererBounds(go, ref min, ref max, ref anyRenderer);
-            AccumulateUIBounds(go, ref min, ref max, ref anyUI, ref uiNormal);
+            AccumulateRendererBounds(go, ref min, ref max, ref anyBounds);
         }
         if (goCount == 0) return;
-        anyBounds = anyRenderer || anyUI;
 
         // Frame size is driven by renderer bounds when any are present; otherwise fall
         // back to the Transform position(s) so even empty GOs (lights, cameras) focus.
@@ -669,21 +785,23 @@ public class EditorCamera
             radius = 0.5f;
         }
 
-        // A UI-only selection is a flat rect, so the view swings around to face it from whichever side
-        // the camera is already on. Anything with geometry keeps the angle it was viewed from.
-        if (anyUI && !anyRenderer && Float3.LengthSquared(uiNormal) > 1e-8f)
-        {
-            Float3 facing = Float3.Normalize(uiNormal);
-            if (Float3.Dot(facing, _position - target) < 0f) facing = -facing;
-            FaceDirection(-facing);
-        }
-
         Frame(target, radius);
     }
 
     /// <summary>Moves the camera back along its view to fit a sphere, keeping the angle it looks from.</summary>
     public void Frame(Float3 target, float radius)
     {
+        if (_camera.IsOrthographic)
+        {
+            ClearMovementSmoothing();
+            if (Is2D) target = new Float3(target.X, target.Y, 0f);
+            _camera.OrthographicSize = Math.Clamp(radius * 1.1f, MinOrthographicSize, MaxOrthographicSize);
+            _position = target - GetForwardFromAngles() * _orbitDistance;
+            UpdateTransform();
+            SyncOrthographicDepth();
+            return;
+        }
+
         // Distance that fits the object in the vertical FOV, with a little padding.
         float fovRad = _camera.FieldOfView * MathF.PI / 180f;
         float dist = radius / MathF.Tan(fovRad * 0.5f) + radius;
@@ -701,7 +819,7 @@ public class EditorCamera
         MeshRenderer? mr = go.GetComponent<MeshRenderer>();
         if (mr.IsValid() && mr.Mesh.IsValid())
         {
-            AABB wb = mr.Mesh.bounds.TransformBy(go.Transform.LocalToWorldMatrix);
+            AABB wb = mr.Mesh.Bounds.TransformBy(go.Transform.LocalToWorldMatrix);
             min = new Float3(MathF.Min(min.X, wb.Min.X), MathF.Min(min.Y, wb.Min.Y), MathF.Min(min.Z, wb.Min.Z));
             max = new Float3(MathF.Max(max.X, wb.Max.X), MathF.Max(max.Y, wb.Max.Y), MathF.Max(max.Z, wb.Max.Z));
             any = true;
@@ -709,7 +827,7 @@ public class EditorCamera
         SkinnedMeshRenderer? smr = go.GetComponent<SkinnedMeshRenderer>();
         if (smr.IsValid() && smr.SharedMesh.IsValid())
         {
-            AABB wb = smr.SharedMesh.bounds.TransformBy(go.Transform.LocalToWorldMatrix);
+            AABB wb = smr.SharedMesh.Bounds.TransformBy(go.Transform.LocalToWorldMatrix);
             min = new Float3(MathF.Min(min.X, wb.Min.X), MathF.Min(min.Y, wb.Min.Y), MathF.Min(min.Z, wb.Min.Z));
             max = new Float3(MathF.Max(max.X, wb.Max.X), MathF.Max(max.Y, wb.Max.Y), MathF.Max(max.Z, wb.Max.Z));
             any = true;
@@ -718,65 +836,10 @@ public class EditorCamera
             AccumulateRendererBounds(child, ref min, ref max, ref any);
     }
 
-    /// <summary>
-    /// Grows the bounds by the world rect of any canvas or UI element on this object or below it, and
-    /// reports the facing of the last rect seen so the view can be squared up to it.
-    /// </summary>
-    private static void AccumulateUIBounds(GameObject go, ref Float3 min, ref Float3 max, ref bool any, ref Float3 normal)
-    {
-        GameCanvas? canvas = go.GetComponent<GameCanvas>();
-        if (canvas.IsValid())
-        {
-            Rect root = canvas.RootRect;
-            Float4x4 toWorld = canvas.CanvasToWorld;
-            Include(Float4x4.TransformPoint(new Float3((float)root.Min.X, (float)root.Min.Y, 0f), toWorld), ref min, ref max, ref any);
-            Include(Float4x4.TransformPoint(new Float3((float)root.Min.X, (float)root.Max.Y, 0f), toWorld), ref min, ref max, ref any);
-            Include(Float4x4.TransformPoint(new Float3((float)root.Max.X, (float)root.Max.Y, 0f), toWorld), ref min, ref max, ref any);
-            Include(Float4x4.TransformPoint(new Float3((float)root.Max.X, (float)root.Min.Y, 0f), toWorld), ref min, ref max, ref any);
-            normal = new Float3(toWorld.c2.X, toWorld.c2.Y, toWorld.c2.Z);
-        }
-
-        if (go.RectTransform is { } rect)
-        {
-            rect.ForceUpdateRectTransforms();
-            Float3[] corners = new Float3[4];
-            rect.GetWorldCorners(corners);
-            if (corners[0] != corners[2])
-            {
-                foreach (Float3 corner in corners)
-                    Include(corner, ref min, ref max, ref any);
-
-                Float3 edgeX = corners[3] - corners[0];
-                Float3 edgeY = corners[1] - corners[0];
-                normal = Float3.Cross(edgeX, edgeY);
-            }
-        }
-
-        foreach (GameObject child in go.Children)
-            AccumulateUIBounds(child, ref min, ref max, ref any, ref normal);
-    }
-
-    private static void Include(Float3 point, ref Float3 min, ref Float3 max, ref bool any)
-    {
-        min = new Float3(MathF.Min(min.X, point.X), MathF.Min(min.Y, point.Y), MathF.Min(min.Z, point.Z));
-        max = new Float3(MathF.Max(max.X, point.X), MathF.Max(max.Y, point.Y), MathF.Max(max.Z, point.Z));
-        any = true;
-    }
-
-    /// <summary>Points the camera along <paramref name="forward"/> without moving it.</summary>
-    private void FaceDirection(Float3 forward)
-    {
-        if (Float3.LengthSquared(forward) < 1e-8f) return;
-
-        forward = Float3.Normalize(forward);
-        _yaw = Maths.ToDegrees(MathF.Atan2(forward.X, forward.Z));
-        _pitch = Math.Clamp(Maths.ToDegrees(MathF.Asin(-forward.Y)), -89f, 89f);
-        UpdateTransform();
-    }
-
     /// <summary> Sets the camera's yaw and pitch without changing its position. Pitch is clamped to +/-89 degrees. </summary>
     public void SetOrientation(float yaw, float pitch)
     {
+        if (Is2D) return;
         _yaw = yaw;
         _pitch = MathF.Max(-89f, MathF.Min(89f, pitch));
         UpdateTransform();

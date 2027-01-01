@@ -69,11 +69,11 @@ public class EnableIfAttributeHandler : OrigamiUI.AttributeHandler
 {
     // OnBeforeDraw/OnAfterDraw run as a strict pair on one thread per field; the stack keeps
     // nested [EnableIf] objects balanced. The entry carries the pushed-theme scope to pop.
-    [ThreadStatic] private static Stack<IDisposable?>? t_scopes;
+    [ThreadStatic] private static Stack<IDisposable?>? s_scopes;
 
     // Faded clone of the active theme, rebuilt only when the theme object changes.
-    private static OrigamiUI.OrigamiTheme? _dimSource;
-    private static OrigamiUI.OrigamiTheme? _dimTheme;
+    private static OrigamiUI.OrigamiTheme? s_dimSource;
+    private static OrigamiUI.OrigamiTheme? s_dimTheme;
 
     private static bool EvaluateCondition(string member, object target)
     {
@@ -89,15 +89,15 @@ public class EnableIfAttributeHandler : OrigamiUI.AttributeHandler
 
     private static OrigamiUI.OrigamiTheme GetDimmedTheme(OrigamiUI.OrigamiTheme source)
     {
-        if (!ReferenceEquals(_dimSource, source) || _dimTheme == null)
+        if (!ReferenceEquals(s_dimSource, source) || s_dimTheme == null)
         {
             OrigamiTheme dim = source.Clone();
             FadeRamp(dim.Ink);      // labels + field text
             FadeRamp(dim.Neutral);  // field backgrounds/borders
-            _dimSource = source;
-            _dimTheme = dim;
+            s_dimSource = source;
+            s_dimTheme = dim;
         }
-        return _dimTheme;
+        return s_dimTheme;
     }
 
     private static void FadeRamp(OrigamiUI.OrigamiRamp ramp)
@@ -143,14 +143,14 @@ public class EnableIfAttributeHandler : OrigamiUI.AttributeHandler
             OrigamiUI.Origami.BeginReadOnly();
             scope = OrigamiUI.Origami.PushTheme(GetDimmedTheme(OrigamiUI.Origami.Current));
         }
-        (t_scopes ??= new()).Push(scope); // null = field was enabled
+        (s_scopes ??= new()).Push(scope); // null = field was enabled
         return true;
     }
 
     public override void OnAfterDraw(Paper paper, string id, Attribute attr, FieldInfo field, object target, int depth)
     {
-        if (t_scopes == null || t_scopes.Count == 0) return;
-        IDisposable? scope = t_scopes.Pop();
+        if (s_scopes == null || s_scopes.Count == 0) return;
+        IDisposable? scope = s_scopes.Pop();
         if (scope == null) return; // was enabled
         scope.Dispose();
         OrigamiUI.Origami.EndReadOnly();
@@ -165,7 +165,7 @@ public class InspectorNameAttributeHandler : OrigamiUI.AttributeHandler
     {
         // Nothing type-specific here: an enum's member names come from the field drawer
         // registered for its type, which DrawField resolves like any other.
-        PropertyGridUtils.DrawField(paper, id, ((InspectorNameAttribute)attr).DisplayName,
+        PropertyGridUtils.DrawField(paper, id, PropertyGridUtils.ResolveDisplayName((InspectorNameAttribute)attr, field.Name),
             field.FieldType, field.GetValue(target), onChange, depth);
         return true;
     }
@@ -200,25 +200,21 @@ public class RangeAttributeHandler : OrigamiUI.AttributeHandler
             return false; // no slider for this type: let the grid draw the field untouched
 
         var range = (RangeAttribute)attr;
-        RangeSliderDrawer.Pending = range;
+        RangeSliderDrawer.s_pending = range;
         try
         {
             // The grid makes a numeric field's label a drag-scrubber that writes straight through
             // onChange, so the bounds have to be enforced here rather than by the slider alone.
             PropertyGridUtils.DrawField(paper, id, label, type, field.GetValue(target),
-                v => onChange(Clamp(v, range, type)), depth);
+                v => onChange(RangeAttribute.Clamp(v, range, type)), depth);
         }
         finally
         {
-            RangeSliderDrawer.Pending = null;
+            RangeSliderDrawer.s_pending = null;
         }
         return true;
     }
 
-    private static object Clamp(object? value, RangeAttribute range, Type type)
-        => type == typeof(float)
-            ? Math.Clamp((float)(value ?? 0f), range.Min, range.Max)
-            : Math.Clamp((int)(value ?? 0), (int)MathF.Round(range.Min), (int)MathF.Round(range.Max));
 }
 
 /// <summary>[Tooltip("text")] - attaches a tooltip to the field row.</summary>
@@ -253,20 +249,23 @@ public class TextAreaAttributeHandler : OrigamiUI.AttributeHandler
         OrigamiMetrics m = theme.Metrics;
 
         using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight)
-            .Gap(m.SpacingMedium).Margin(0, 0, 0, m.SpacingSmall).Enter())
+            .Gap(m.SpacingMedium).MarginBottom(m.SpacingSmall).Enter())
         {
             FontFile? font = theme.Font;
             OrigamiRamp ink = theme.Ink;
             if (font != null)
                 paper.Box($"{id}_lbl")
-                    .Width(m.LabelWidth).Height(m.RowHeight).Padding(m.PaddingSmall, 0, 0, 0)
-                    .IsNotInteractable()
+                    .Width(m.LabelColumnWidth).Height(m.RowHeight).PaddingLeft(m.PaddingSmall)
                     .Text(label, font).TextColor(ink.C500)
-                    .FontSize(m.FontSize);
+                    .FontSize(m.FontSize).TextTruncate()
+                    .TooltipIfTruncated(label);
 
-            using (paper.Box($"{id}_ctl").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Enter())
+            // Grows with the text's line breaks from MinLines up to MaxLines. Wrapped lines don't count.
+            int lines = value.AsSpan().Count('\n') + 1;
+            int rows = Math.Clamp(lines, textArea.MinLines, Math.Max(textArea.MinLines, textArea.MaxLines));
+            using (paper.Box($"{id}_ctl").Width(m.ControlColumnWidth).Height(UnitValue.Auto).Enter())
             {
-                OrigamiUI.Origami.TextArea(paper, $"{id}_ta", value, v => onChange(v), textArea.MaxLines).Show();
+                OrigamiUI.Origami.TextArea(paper, $"{id}_ta", value, v => onChange(v), rows).Show();
             }
         }
 

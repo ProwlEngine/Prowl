@@ -30,7 +30,7 @@ public static class EditorSceneManager
     /// The world scenes are edited in. Bound as Main outside play mode, and dormant underneath during play and prefab
     /// editing, so it comes back exactly as it was.
     /// </summary>
-    internal static Scene? EditWorldOrNull => s_editWorld.IsValid() ? s_editWorld : null;
+    public static Scene? EditWorldOrNull => s_editWorld.IsValid() ? s_editWorld : null;
 
     public static Scene EditWorld
     {
@@ -60,7 +60,7 @@ public static class EditorSceneManager
     private static Scene BuildPlayWorld(List<(SceneSection Section, EchoObject Tree)> captured)
     {
         Scene edit = EditWorld;
-        Scene play = Scene.Create(edit.Name, SceneMode.Game);
+        Scene play = Scene.CreateScene(edit.Name, SceneMode.Game);
         s_playCopies.Clear();
         try
         {
@@ -85,7 +85,7 @@ public static class EditorSceneManager
     }
 
     // Each edit section and the play world section copied from it.
-    private static readonly Dictionary<SceneSection, SceneSection> s_playCopies = new(ReferenceEqualityComparer.Instance);
+    private static readonly Dictionary<SceneSection, SceneSection> s_playCopies = [with(ReferenceEqualityComparer.Instance)];
 
     /// <summary>The section of the edited world that shows <paramref name="scene"/>: its own, or in play the copy made of it.</summary>
     internal static SceneSection? SectionShowing(OpenScene scene)
@@ -110,15 +110,20 @@ public static class EditorSceneManager
 
     /// <summary>
     /// Captures the edit world, sends it dormant, restarts the session, and builds the play copy in the new session, so
-    /// work the copy starts as it fills belongs to play. A failed build wakes the edit world again and rethrows.
+    /// work the copy starts as it fills belongs to play. The edit world sleeps in edit mode and the copy fills in play
+    /// mode, as a player's first scene loads with <see cref="Application.IsPlaying"/> already set, so OnAddedToScene sees
+    /// the game running. A failed build leaves play mode, wakes the edit world again and rethrows.
     /// </summary>
     internal static Scene PreparePlayWorld()
     {
         List<(SceneSection Section, EchoObject Tree)> captured = CaptureEditSections();
         SleepEditWorld();
+        bool wasPlaying = Application.IsPlaying;
+        Application.IsPlaying = true;
         try { return BuildPlayWorld(captured); }
         catch
         {
+            Application.IsPlaying = wasPlaying;
             EditWorld.Activate();
             throw;
         }
@@ -127,7 +132,7 @@ public static class EditorSceneManager
     private static void TrackPlayWorld(Scene play)
     {
         s_playWorld = play;
-        s_worldsBeforePlay = new();
+        s_worldsBeforePlay = [];
         foreach (Scene world in Scene.Live)
             if (!ReferenceEquals(world, play)) s_worldsBeforePlay.Add(world, null);
     }
@@ -146,7 +151,7 @@ public static class EditorSceneManager
     }
 
     // The worlds that existed when play started. Every other world is play's own and goes when it stops.
-    private static ConditionalWeakTable<Scene, object?> s_worldsBeforePlay = new();
+    private static ConditionalWeakTable<Scene, object?> s_worldsBeforePlay = [];
 
     /// <summary>Destroys the play world and every world play opened, inside the session they ran in, and restarts the session.</summary>
     internal static void DestroyPlayWorld()
@@ -164,7 +169,7 @@ public static class EditorSceneManager
             try { world.Dispose(); }
             catch (Exception e) { Debug.LogException($"[Play] Destroying '{world.Name}' threw", e); }
         }
-        s_worldsBeforePlay = new();
+        s_worldsBeforePlay = [];
         s_playCopies.Clear();
         Runtime.Tasks.MainThreadContext.Restart();
     }
@@ -196,7 +201,7 @@ public static class EditorSceneManager
     /// point it is the scene being opened.
     /// </summary>
     public static OpenScene ActiveScene
-        => s_open.FirstOrDefault(o => o.IsActive) ?? s_open.FirstOrDefault(o => o.ActivatesOnLoad) ?? s_open.FirstOrDefault(o => o.IsLoaded)
+        => s_open.FirstOrDefault(o => o.IsActive) ?? s_open.FirstOrDefault(o => o._activatesOnLoad) ?? s_open.FirstOrDefault(o => o.IsLoaded)
            ?? throw new InvalidOperationException("No scene is open.");
 
     /// <summary>Fires when a scene is listed, loaded or not.</summary>
@@ -295,7 +300,7 @@ public static class EditorSceneManager
     }
 
     /// <summary>Applies the queued scene changes at once, before play or prefab editing sends the edit world dormant.</summary>
-    internal static void ApplyPendingNow()
+    public static void ApplyPendingNow()
     {
         while (s_pending.Count > 0)
         {
@@ -395,17 +400,17 @@ public static class EditorSceneManager
         Selection.Clear();
 
         s_open.Add(open);
-        open.ActivatesOnLoad = true;
-        open.LoadPending = true;
+        open._activatesOnLoad = true;
+        open._loadPending = true;
         SceneOpened?.Invoke(open);
         s_pending.Add(() =>
         {
-            open.LoadPending = false;
+            open._loadPending = false;
             if (!s_open.Contains(open)) return;
             open.Section = EditWorld.ReplaceContent(content, open.Name, open.Scene);
             open.Section.HiddenInSceneView = open.IsHiddenInSceneView;
-            open.ActivatesOnLoad = false;
-            open.Dirty = false;
+            open._activatesOnLoad = false;
+            open._dirty = false;
             SceneLoaded?.Invoke(open);
         });
         return open;
@@ -415,17 +420,17 @@ public static class EditorSceneManager
     public static void Load(OpenScene scene)
     {
         RequireEditing("load a scene");
-        if (!s_open.Contains(scene) || (scene.IsLoaded && !scene.UnloadPending) || scene.LoadPending) return;
+        if (!s_open.Contains(scene) || (scene.IsLoaded && !scene._unloadPending) || scene._loadPending) return;
         Queue(scene, scene.Scene.IsValid() ? ReadContent(scene.Scene) : new SceneContent());
     }
 
     private static void Queue(OpenScene open, SceneContent content)
     {
-        open.LoadPending = true;
+        open._loadPending = true;
         s_pending.Add(() =>
         {
-            if (!open.LoadPending) return;
-            open.LoadPending = false;
+            if (!open._loadPending) return;
+            open._loadPending = false;
             if (!s_open.Contains(open) || open.IsLoaded) return;
             Scene edit = EditWorld;
             open.Section = edit.AddContent(content, open.Name, open.Scene);
@@ -450,12 +455,12 @@ public static class EditorSceneManager
     // Scenes loaded once the queued changes apply.
     private static int LoadedCount => s_open.Count(WillBeLoaded);
 
-    private static bool WillBeLoaded(OpenScene scene) => (scene.IsLoaded && !scene.UnloadPending) || scene.LoadPending;
+    private static bool WillBeLoaded(OpenScene scene) => (scene.IsLoaded && !scene._unloadPending) || scene._loadPending;
 
     private static void RefuseClosing(OpenScene scene)
     {
         if (LoadedCount <= 1) throw new InvalidOperationException($"'{scene.Name}' is the last loaded scene. Open another scene to replace it.");
-        if (scene.ActivatesOnLoad && scene.LoadPending) throw new InvalidOperationException($"'{scene.Name}' is still opening.");
+        if (scene._activatesOnLoad && scene._loadPending) throw new InvalidOperationException($"'{scene.Name}' is still opening.");
     }
 
     /// <summary>
@@ -490,11 +495,11 @@ public static class EditorSceneManager
     private static void Close(OpenScene scene)
     {
         SceneClosing?.Invoke(scene);
-        scene.Dirty = false;
-        scene.ActivatesOnLoad = false;
-        if (scene.LoadPending)
+        scene._dirty = false;
+        scene._activatesOnLoad = false;
+        if (scene._loadPending)
         {
-            scene.LoadPending = false;
+            scene._loadPending = false;
             return;
         }
 
@@ -504,10 +509,10 @@ public static class EditorSceneManager
             if (selected is GameObject go && (!go.IsValid() || ReferenceEquals(go.Section, section)))
                 Selection.RemoveFromSelection(selected);
         Undo.DropScene(scene);
-        scene.UnloadPending = true;
+        scene._unloadPending = true;
         s_pending.Add(() =>
         {
-            scene.UnloadPending = false;
+            scene._unloadPending = false;
             if (section.IsLoaded) EditWorld.UnloadNow(section);
             if (ReferenceEquals(scene.Section, section)) scene.Section = null;
         });
@@ -533,16 +538,16 @@ public static class EditorSceneManager
     }
 
     /// <summary>Whether a scene has changes its file does not.</summary>
-    public static bool IsDirty(OpenScene scene) => scene.Dirty;
+    public static bool IsDirty(OpenScene scene) => scene._dirty;
 
     /// <summary>Whether any open scene has unsaved changes.</summary>
-    public static bool HasDirtyScenes => s_open.Any(o => o.Dirty);
+    public static bool HasDirtyScenes => s_open.Any(o => o._dirty);
 
     /// <summary>Marks a scene as changed. Nothing marks during play, since play scenes are never saved.</summary>
     public static void MarkDirty(OpenScene? scene)
     {
         if (scene == null || Application.IsPlaying || !scene.IsLoaded) return;
-        scene.Dirty = true;
+        scene._dirty = true;
     }
 
     /// <summary>Writes a loaded scene to its file. False for an untitled scene, which needs <see cref="SaveAs"/>.</summary>
@@ -574,20 +579,31 @@ public static class EditorSceneManager
     {
         bool all = true;
         foreach (OpenScene scene in s_open.ToArray())
-            if (scene.Dirty && scene.IsLoaded && !Save(scene)) all = false;
+            if (scene._dirty && scene.IsLoaded && !Save(scene)) all = false;
         return all;
     }
 
     private static bool Write(OpenScene scene, string relativePath)
     {
+        relativePath = EditorAssetBackend.NormalizePath(relativePath);
         if (Project.Current == null || scene.Section is not { IsLoaded: true } section) return false;
         if (IsolatedWorld.Current is { } session)
         {
             Debug.LogWarning($"Cannot save a scene while editing {session.Name}. Leave it first.");
             return false;
         }
+        if (!Project.Current.KeepsAssetPath(relativePath))
+        {
+            Debug.LogWarning($"'{relativePath}' was not saved: scenes are saved in Assets or inside a package.");
+            return false;
+        }
+        if (FolderLock.IsLocked(relativePath, out string reason))
+        {
+            Debug.LogWarning($"'{relativePath}' was not saved: {reason}");
+            return false;
+        }
 
-        string absolutePath = System.IO.Path.Combine(Project.Current.AssetsPath, relativePath);
+        string absolutePath = Project.Current.GetAbsolutePath(relativePath);
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(absolutePath)!);
 
         try
@@ -607,7 +623,7 @@ public static class EditorSceneManager
             }
             section.Name = scene.Name;
             if (ReferenceEquals(section, EditWorld.ActiveSection)) EditWorld.Name = scene.Name;
-            scene.Dirty = false;
+            scene._dirty = false;
 
             SceneSaved?.Invoke(scene);
             SetupChanged();
@@ -696,7 +712,7 @@ public static class EditorSceneManager
     {
         string? path = EditorAssetBackend.Instance?.GetEntry(scene.AssetID)?.Path;
         if (path == null || Project.Current == null) throw new InvalidOperationException($"'{scene.Name}' has no file in the project.");
-        string absolutePath = System.IO.Path.Combine(Project.Current.AssetsPath, path);
+        string absolutePath = Project.Current.GetAbsolutePath(path);
         if (!File.Exists(absolutePath)) throw new InvalidOperationException($"Scene file not found: {absolutePath}");
 
         var echo = EchoObject.ReadFromString(File.ReadAllText(absolutePath));
@@ -718,7 +734,7 @@ public static class EditorSceneManager
     /// </summary>
     public static void ConfirmClosing(Action proceed, IEnumerable<OpenScene>? closing = null)
     {
-        List<OpenScene> dirty = [.. (closing ?? s_open).Where(o => o.Dirty)];
+        List<OpenScene> dirty = [.. (closing ?? s_open).Where(o => o._dirty)];
         if (dirty.Count == 0 || !CanEditScenes)
         {
             proceed();
@@ -734,7 +750,7 @@ public static class EditorSceneManager
     {
         foreach (OpenScene scene in scenes)
         {
-            if (!scene.Dirty) continue;
+            if (!scene._dirty) continue;
             if (Save(scene)) continue;
             if (scene.Path == null) EditorApplication.PromptSaveAs(scene, () => SaveThen(scenes, proceed));
             return;
@@ -804,7 +820,7 @@ public static class EditorSceneManager
     // The setup is remembered whenever it changes, so the next session reopens it.
     internal static void RememberSetup()
     {
-        if (EditorRegistries.SettingsEntries.Count == 0 || !CanEditScenes) return;
+        if (EditorRegistries.SettingsEntries.Count == 0 || !CanEditScenes || Program.PlayMode) return;
         try
         {
             GeneralSettings general = EditorRegistries.GetSettings<GeneralSettings>();
@@ -831,15 +847,19 @@ public static class EditorSceneManager
     /// </summary>
     public static Scene CreateDefaultScene()
     {
-        var scene = new Scene(SceneMode.Edit);
-        scene.Name = "Untitled Scene";
+        var scene = new Scene(SceneMode.Edit)
+        {
+            Name = "Untitled Scene"
+        };
 
         Material? defaultMat = AssetDatabase.Get<Material>(BuiltInAssets.GuidFor(DefaultMaterial.Standard));
         Mesh? cubeMesh = AssetDatabase.Get<Mesh>(BuiltInAssets.GuidForMesh(DefaultModel.Cube));
         Mesh? planeMesh = AssetDatabase.Get<Mesh>(BuiltInAssets.GuidForMesh(DefaultModel.Plane));
 
-        var camGo = new GameObject("Main Camera");
-        camGo.Tag = "Main Camera";
+        var camGo = new GameObject("Main Camera")
+        {
+            Tag = "Main Camera"
+        };
         camGo.Transform.Position = new Float3(0, 5, -15);
         camGo.Transform.LocalEulerAngles = new Float3(15, 0, 0);
         Camera cam = camGo.AddComponent<Camera>();
@@ -918,7 +938,7 @@ public sealed class OpenScene
 
     public bool IsActive => Section is { IsLoaded: true } section && ReferenceEquals(section, section.Instance.ActiveSection);
 
-    public bool IsDirty => Dirty;
+    public bool IsDirty => _dirty;
 
     private bool _hidden;
 
@@ -934,10 +954,10 @@ public sealed class OpenScene
         }
     }
 
-    internal bool Dirty;
-    internal bool LoadPending;
-    internal bool UnloadPending;
-    internal bool ActivatesOnLoad;
+    internal bool _dirty;
+    internal bool _loadPending;
+    internal bool _unloadPending;
+    internal bool _activatesOnLoad;
 
     public override string ToString() => Name;
 }

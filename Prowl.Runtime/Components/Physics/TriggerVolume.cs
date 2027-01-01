@@ -34,12 +34,15 @@ public enum TriggerShape
 [ComponentIcon("")] // Square (region)
 public sealed class TriggerVolume : Component
 {
-    [SerializeField] private TriggerShape shape = TriggerShape.Box;
+    [SerializeField] [FormerlySerializedAs("shape")] private TriggerShape _shape = TriggerShape.Box;
 
     /// <summary>Local-space offset of the volume from the GameObject's origin. As <see cref="Collider.Center"/>.</summary>
     public Float3 Center = Float3.Zero;
 
-    /// <summary>Euler rotation of the volume relative to the GameObject, in degrees. As <see cref="Collider.Rotation"/>.</summary>
+    /// <summary>
+    /// Euler rotation of the volume relative to the GameObject, in degrees. Unlike <see cref="Collider.Rotation"/>, the
+    /// GameObject's scale applies along the volume's own rotated axes, so a non-uniform scale never skews the volume.
+    /// </summary>
     public Float3 Rotation = Float3.Zero;
 
     /// <summary>Box full extents (width, height, depth). Used when <see cref="Shape"/> is Box.</summary>
@@ -57,7 +60,7 @@ public sealed class TriggerVolume : Component
     /// <summary>Which layers the volume detects.</summary>
     public LayerMask LayerMask = LayerMask.Everything;
 
-    public TriggerShape Shape { get => shape; set => shape = value; }
+    public TriggerShape Shape { get => _shape; set => _shape = value; }
 
     private readonly List<ShapeCastHit> _hits = [];
     private HashSet<Rigidbody3D> _current = [];
@@ -72,9 +75,6 @@ public sealed class TriggerVolume : Component
     /// <summary>The character controllers currently inside the volume.</summary>
     public IReadOnlyCollection<CharacterController> OverlappingCharacters => _currentCharacters;
 
-    private PhysicsWorld ResolvePhysics() =>
-        GameObject.IsValid() && GameObject.Scene.IsValid() ? GameObject.Scene.Physics : null;
-
     private Rigidbody3D _selfBody;
 
     public override void OnEnable()
@@ -83,13 +83,13 @@ public sealed class TriggerVolume : Component
 
         // Sample once the step has returned: FixedUpdate runs before the step, so it would report
         // overlaps against poses the solver is about to change, and handlers may then move bodies.
-        PhysicsWorld physics = ResolvePhysics();
+        PhysicsWorld physics = ScenePhysics;
         if (physics != null) physics.StepFinished += OnStepFinished;
     }
 
     private void OnStepFinished(float deltaTime)
     {
-        PhysicsWorld physics = ResolvePhysics();
+        PhysicsWorld physics = ScenePhysics;
         if (physics == null) return;
 
         // Swap buffers: last step's occupants become the baseline we diff against.
@@ -135,7 +135,7 @@ public sealed class TriggerVolume : Component
 
     public override void OnDisable()
     {
-        PhysicsWorld physics = ResolvePhysics();
+        PhysicsWorld physics = ScenePhysics;
         if (physics != null) physics.StepFinished -= OnStepFinished;
 
         // Everything that was inside counts as having left when the volume turns off.
@@ -164,7 +164,7 @@ public sealed class TriggerVolume : Component
     private void CollectCharacters<TShape>(PhysicsWorld physics, in TShape shape, Quaternion orientation, Float3 position)
         where TShape : ISupportMappable
     {
-        foreach (CharacterController character in physics.Characters)
+        foreach (CharacterController character in physics._characters)
         {
             GameObject other = character.GameObject;
             if (other == GameObject || !LayerMask.HasLayer(other.LayerIndex)) continue;
@@ -181,7 +181,7 @@ public sealed class TriggerVolume : Component
         Quaternion orientation = WorldRotation;
         Float3 scale = Transform.LossyScale;
 
-        switch (shape)
+        switch (_shape)
         {
             case TriggerShape.Sphere:
                 float sphereRadius = Radius * MaxComponent(scale);
@@ -251,7 +251,7 @@ public sealed class TriggerVolume : Component
         Quaternion orientation = WorldRotation;
         Float3 scale = Transform.LossyScale;
 
-        switch (shape)
+        switch (_shape)
         {
             case TriggerShape.Sphere:
                 Debug.DrawWireSphere(worldCenter, Radius * MaxComponent(scale), color, 16);

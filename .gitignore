@@ -355,4 +355,9 @@ Design/
 .claude/
 Wulferis_Local/
 
-prowl.local.props
+# Keep the package sources, which **/packages/* would ignore
+!/Packages/
+!/Packages/**
+
+/Packages/**/.build/bin/
+/Packages/**/.build/obj/

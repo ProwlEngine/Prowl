@@ -4,6 +4,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json.Nodes;
@@ -30,15 +31,25 @@ namespace Prowl.Editor;
 /// to address one of its components, and a <c>scene:Name:</c> prefix to look in one open scene, like
 /// <c>scene:Level2:#guid</c> or <c>scene:Level2:/Player</c>.
 /// </summary>
-public static class CliRefs
+public static partial class CliRefs
 {
-    private static readonly Regex s_componentSuffix = new(@":(?<type>[A-Za-z_][A-Za-z0-9_.]*)(\[(?<index>\d+)\])?$", RegexOptions.Compiled);
-    private static readonly Regex s_indexedName = new(@"^(?<name>.*)\[(?<index>\d+)\]$", RegexOptions.Compiled);
+    [GeneratedRegex(@":(?<type>[A-Za-z_][A-Za-z0-9_.]*)(\[(?<index>\d+)\])?$")]
+    private static partial Regex ComponentSuffix();
+
+    [GeneratedRegex(@"^(?<name>.*)\[(?<index>\d+)\]$")]
+    private static partial Regex IndexedName();
+
+    [GeneratedRegex(@"^(?<name>[^\[]+)(?<indices>(\[\d+\])*)$")]
+    private static partial Regex IndexedPath();
+
+    [GeneratedRegex(@"\d+")]
+    private static partial Regex Digits();
+
 
     public static Scene Scene => EditorSceneManager.EditedWorld.IsValid() ? EditorSceneManager.EditedWorld : throw new CliException("No scene is open.");
 
     // The section a scene: prefix narrowed the lookup to, while the rest of that ref resolves.
-    [ThreadStatic] private static SceneSection? t_section;
+    [ThreadStatic] private static SceneSection? s_section;
 
     /// <summary>An open scene by path relative to Assets, or by name when only one open scene has it.</summary>
     public static OpenScene OpenSceneNamed(string name)
@@ -79,23 +90,23 @@ public static class CliRefs
             if (split < 0) throw new CliException($"'{text}' names a scene but no object. Write scene:Name:#guid or scene:Name:/Path.");
             OpenScene open = OpenSceneNamed(text["scene:".Length..split]);
             SceneSection section = SectionOf(open);
-            SceneSection? previous = t_section;
-            t_section = section;
+            SceneSection? previous = s_section;
+            s_section = section;
             try { return Resolve(text[(split + 1)..]); }
-            finally { t_section = previous; }
+            finally { s_section = previous; }
         }
 
-        Match suffix = s_componentSuffix.Match(text);
+        Match suffix = ComponentSuffix().Match(text);
         if (suffix.Success && LooksLikeSceneRef(text[..suffix.Index]))
         {
             GameObject go = ResolveGameObject(text[..suffix.Index]);
-            int index = suffix.Groups["index"].Success ? int.Parse(suffix.Groups["index"].Value) : 0;
+            int index = suffix.Groups["index"].Success ? int.Parse(suffix.Groups["index"].Value, CultureInfo.InvariantCulture) : 0;
             return Component(go, suffix.Groups["type"].Value, index);
         }
 
         if (text is "@selection" or "@active")
         {
-            object? selected = text == "@active" ? Selection.ActiveObject : Selection.Selected.FirstOrDefault();
+            object? selected = text == "@active" ? Selection.ActiveObject : Selection.Selected.Count > 0 ? Selection.Selected[0] : null;
             return selected is GameObject go && go.IsValid() ? go : throw new CliException($"{text} is not a GameObject. Select one, or use 'select'.");
         }
 
@@ -115,7 +126,7 @@ public static class CliRefs
     private static EngineObject? FindInScene(Guid id)
     {
         if (EditorSceneManager.EditedWorld.IsNotValid()) return null;
-        EngineObject? found = t_section != null ? t_section.Instance.FindObject(t_section, id) : EditorSceneManager.EditedWorld.FindObject<EngineObject>(id);
+        EngineObject? found = s_section != null ? s_section.Instance.FindObject(s_section, id) : EditorSceneManager.EditedWorld.FindObject<EngineObject>(id);
         return found.IsValid() ? found : null;
     }
 
@@ -146,18 +157,18 @@ public static class CliRefs
     private static GameObject FindByPath(string path)
     {
         string[] segments = path.Trim('/').Split('/');
-        IEnumerable<GameObject> level = t_section != null ? t_section.Roots : Scene.Roots;
+        IEnumerable<GameObject> level = s_section != null ? s_section.Roots : Scene.Roots;
         GameObject? current = null;
 
         foreach (string segment in segments)
         {
             string name = segment;
             int? index = null;
-            Match indexed = s_indexedName.Match(segment);
+            Match indexed = IndexedName().Match(segment);
             if (indexed.Success)
             {
                 name = indexed.Groups["name"].Value;
-                index = int.Parse(indexed.Groups["index"].Value);
+                index = int.Parse(indexed.Groups["index"].Value, CultureInfo.InvariantCulture);
             }
 
             var matches = level.Where(g => g.Name == name).ToList();
@@ -339,8 +350,8 @@ public static class CliRefs
         return json;
     }
 
-    // Identity and derived state, already in the summary or not meant to be set.
-    private static readonly string[] s_hiddenFields = ["_identifier", "_enabledInHierarchy", "_instanceID"];
+    // Identity, already in the summary or not meant to be set.
+    private static readonly string[] s_hiddenFields = ["_identifier", "_instanceID"];
 
     /// <summary>
     /// Writes one field path from JSON. A string is accepted for a scene reference (any ref) or an asset reference (a
@@ -380,8 +391,8 @@ public static class CliRefs
         {
             List<Segment> segments = ParsePath(path);
             if (segments.Count == 0) throw new CliException("Give a field path, for example speed or settings.radius.");
-            if (KeyFor(Unwrap(root), segments[0].Name) == null)
-                throw new CliException($"{target.GetType().Name} has no field '{segments[0].Name}'. Fields: {string.Join(", ", FieldNames(Unwrap(root)).Where(f => !s_hiddenFields.Contains(f)))}.");
+            if (MetaFile.KeyFor(MetaFile.Unwrap(root), segments[0].Name) == null)
+                throw new CliException($"{target.GetType().Name} has no field '{segments[0].Name}'. Fields: {string.Join(", ", FieldNames(MetaFile.Unwrap(root)).Where(f => !s_hiddenFields.Contains(f)))}.");
 
             Type memberType = MemberTypeAt(target, segments, path);
             Replace(root, segments, ValueFromJson(json, memberType), path);
@@ -395,7 +406,8 @@ public static class CliRefs
     {
         if (target is Asset { IsFromDatabase: true } asset)
         {
-            AssetDatabase.Refill(asset, root, ReloadReason.Reimport);
+            if (!AssetDatabase.Refill(asset, root, ReloadReason.Reimport))
+                throw new CliException($"Echo could not read the edited {asset.GetType().Name} back, so it is unchanged.");
             return;
         }
 
@@ -453,25 +465,13 @@ public static class CliRefs
         var segments = new List<Segment>();
         foreach (string part in path.Split('.', StringSplitOptions.RemoveEmptyEntries))
         {
-            Match match = Regex.Match(part, @"^(?<name>[^\[]+)(?<indices>(\[\d+\])*)$");
+            Match match = IndexedPath().Match(part);
             if (!match.Success) throw new CliException($"Bad field path '{path}'.");
-            var indices = Regex.Matches(match.Groups["indices"].Value, @"\d+").Select(m => int.Parse(m.Value)).ToList();
+            var indices = Digits().Matches(match.Groups["indices"].Value).Select(m => int.Parse(m.Value, CultureInfo.InvariantCulture)).ToList();
             segments.Add(new Segment(match.Groups["name"].Value, indices.Count > 0 ? indices[0] : null));
             foreach (int extra in indices.Skip(1)) segments.Add(new Segment("", extra));
         }
         return segments;
-    }
-
-    private static EchoObject Unwrap(EchoObject node)
-    {
-        while (node.TagType == EchoType.Compound)
-        {
-            if (node.TryGet("$value", out EchoObject? value) && node.Contains("$type")) node = value!;
-            else if (node.TryGet("$v", out EchoObject? compact) && node.Contains("$t")) node = compact!;
-            else if (node.TryGet("$values", out EchoObject? values)) node = values!;
-            else break;
-        }
-        return node;
     }
 
     private static EchoObject Navigate(EchoObject root, List<Segment> segments, string path)
@@ -479,9 +479,9 @@ public static class CliRefs
         EchoObject node = root;
         foreach (Segment segment in segments)
         {
-            node = Unwrap(node);
+            node = MetaFile.Unwrap(node);
             if (segment.Name.Length > 0) node = Child(node, segment.Name, path);
-            if (segment.Index is { } index) node = Element(Unwrap(node), index, path);
+            if (segment.Index is { } index) node = Element(MetaFile.Unwrap(node), index, path);
         }
         return node;
     }
@@ -490,17 +490,17 @@ public static class CliRefs
     {
         EchoObject parent = Navigate(root, [.. segments.Take(segments.Count - 1)], path);
         Segment last = segments[^1];
-        parent = Unwrap(parent);
+        parent = MetaFile.Unwrap(parent);
 
         if (last.Index is { } index)
         {
-            EchoObject list = Unwrap(last.Name.Length > 0 ? Child(parent, last.Name, path) : parent);
+            EchoObject list = MetaFile.Unwrap(last.Name.Length > 0 ? Child(parent, last.Name, path) : parent);
             Element(list, index, path);
             list.List[index] = value;
         }
         else
         {
-            string key = KeyFor(parent, last.Name) ?? throw new CliException($"No field '{last.Name}' in {path}. Fields: {string.Join(", ", FieldNames(parent))}.");
+            string key = MetaFile.KeyFor(parent, last.Name) ?? throw new CliException($"No field '{last.Name}' in {path}. Fields: {string.Join(", ", FieldNames(parent))}.");
             parent[key] = value;
         }
     }
@@ -508,7 +508,7 @@ public static class CliRefs
     private static EchoObject Child(EchoObject node, string name, string path)
     {
         if (node.TagType != EchoType.Compound) throw new CliException($"'{name}' in {path} is inside a value that has no fields.");
-        string key = KeyFor(node, name) ?? throw new CliException($"No field '{name}' in {path}. Fields: {string.Join(", ", FieldNames(node))}.");
+        string key = MetaFile.KeyFor(node, name) ?? throw new CliException($"No field '{name}' in {path}. Fields: {string.Join(", ", FieldNames(node))}.");
         return node[key];
     }
 
@@ -519,18 +519,15 @@ public static class CliRefs
         return node.List[index];
     }
 
-    private static string? KeyFor(EchoObject compound, string name)
-        => compound.Tags.Keys.FirstOrDefault(k => k == name) ?? compound.Tags.Keys.FirstOrDefault(k => k.Equals(name, StringComparison.OrdinalIgnoreCase));
-
     private static IEnumerable<string> FieldNames(EchoObject node)
         => node.TagType == EchoType.Compound ? node.Tags.Keys.Where(k => !k.StartsWith('$')) : [];
 
     private static FieldInfo? FindField(Type type, string name)
     {
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
         for (Type? t = type; t != null && t != typeof(object); t = t.BaseType)
         {
-            FieldInfo? field = t.GetField(name, flags) ?? t.GetFields(flags).FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            FieldInfo? field = t.GetField(name, Flags) ?? t.GetFields(Flags).FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             if (field != null) return field;
         }
         return null;
@@ -571,27 +568,153 @@ public static class CliRefs
     public static object? ConvertJson(string json, Type type)
         => Serializer.Deserialize(ValueFromJson(json, type), type, SceneReferenceResolver.ContextForLinking());
 
-    /// <summary> Writes a dotted key path into raw Echo data, creating missing blocks, for data with no class behind it such as import settings. </summary>
-    public static void SetEchoPath(EchoObject root, string path, string json)
+    /// <summary>
+    /// Merges a dotted key path into raw Echo data (and recursively merges nested objects), validating against
+    /// <paramref name="defaults"/> where a default exists at that path.
+    /// </summary>
+    public static void SetEchoPath(EchoObject root, string path, string json, EchoObject? defaults)
     {
         string[] keys = path.Split('.', StringSplitOptions.RemoveEmptyEntries);
         if (keys.Length == 0) throw new CliException("Give a settings key.");
 
-        EchoObject node = root;
-        foreach (string key in keys[..^1])
-        {
-            node = Unwrap(node);
-            string? existing = KeyFor(node, key);
-            if (existing == null) node[key] = EchoObject.NewCompound();
-            node = node[existing ?? key];
-        }
+        EchoObject rootNode = MetaFile.Unwrap(root);
+        if (rootNode.TagType != EchoType.Compound)
+            throw new CliException($"Setting '{path}' target is not an object.");
 
-        node = Unwrap(node);
         EchoObject value;
         try { value = EchoObject.ReadFromJson(json); }
         catch (Exception ex) when (ex is System.IO.InvalidDataException or FormatException) { value = new EchoObject(json); }
-        node[KeyFor(node, keys[^1]) ?? keys[^1]] = value;
+
+        EchoObject wrapped = value;
+        for (int i = keys.Length - 1; i >= 1; i--)
+        {
+            var box = EchoObject.NewCompound();
+            box[keys[i]] = wrapped;
+            wrapped = box;
+        }
+
+        EchoObject? defaultRoot = defaults != null ? MetaFile.Unwrap(defaults) : null;
+        EchoObject? topDefault = defaultRoot is { TagType: EchoType.Compound } && MetaFile.KeyFor(defaultRoot, keys[0]) is { } dk
+            ? defaultRoot[dk]
+            : null;
+
+        MergeEchoValue(rootNode, keys[0], wrapped, topDefault, keys[0], json);
     }
+
+    private static void MergeEchoValue(EchoObject parent, string rawKey, EchoObject value, EchoObject? defaultTarget, string fullPath, string rawJson)
+    {
+        EchoObject? expected = defaultTarget != null ? MetaFile.Unwrap(defaultTarget) : null;
+        string targetKey = MetaFile.KeyFor(parent, rawKey) ?? rawKey;
+
+        if (value.TagType == EchoType.Compound)
+        {
+            if (expected != null && expected.TagType != EchoType.Compound)
+                throw new CliException($"Setting '{fullPath}' expects a {DescribeEchoType(expected.TagType)}, got an object.");
+
+            EchoObject? existing = parent.TryGet(targetKey, out EchoObject? cur) ? MetaFile.Unwrap(cur) : null;
+            if (existing != null && existing.TagType != EchoType.Compound)
+                throw new CliException($"Setting '{fullPath}' is a {DescribeEchoType(existing.TagType)}, not an object.");
+
+            EchoObject destination = existing ?? EchoObject.NewCompound();
+            if (existing == null) parent[targetKey] = destination;
+
+            bool checkKeys = expected != null && FieldNames(expected).Any();
+            foreach ((string? subKey, EchoObject? subValue) in value.Tags)
+            {
+                if (subKey.StartsWith('$')) continue;
+                string subPath = $"{fullPath}.{subKey}";
+                EchoObject? subDefault = null;
+                if (expected != null)
+                {
+                    string? dk = MetaFile.KeyFor(expected, subKey);
+                    if (dk == null && checkKeys)
+                        throw new CliException($"Unknown setting '{subPath}'. Valid keys: {string.Join(", ", FieldNames(expected))}.");
+                    subDefault = dk != null ? expected[dk] : null;
+                }
+                MergeEchoValue(destination, subKey, subValue.Clone(), subDefault, subPath, subValue.WriteToJson());
+            }
+            return;
+        }
+
+        EchoObject finalValue = expected != null ? CoerceAndValidateEcho(value, expected, fullPath, rawJson) : value;
+        parent[targetKey] = finalValue;
+    }
+
+    private static EchoObject CoerceAndValidateEcho(EchoObject value, EchoObject expected, string path, string rawJson)
+    {
+        switch (expected.TagType)
+        {
+            case EchoType.Compound:
+                throw new CliException($"Setting '{path}' expects an object, got {rawJson}.");
+            case EchoType.List:
+                if (value.TagType != EchoType.List)
+                    throw new CliException($"Setting '{path}' expects a list, got {rawJson}.");
+                return value;
+            case EchoType.Bool:
+                if (value.TagType != EchoType.Bool)
+                    throw new CliException($"Setting '{path}' expects a boolean, got {rawJson}.");
+                return value;
+            case EchoType.String:
+                if (value.TagType is not (EchoType.String or EchoType.Null))
+                    throw new CliException($"Setting '{path}' expects a string, got {rawJson}.");
+                return value;
+            case EchoType.Byte or EchoType.SByte or EchoType.Short or EchoType.Int or EchoType.Long or EchoType.UShort or EchoType.UInt or EchoType.ULong:
+                if (!IsIntegerEcho(value))
+                    throw new CliException($"Setting '{path}' expects an integer, got {rawJson}.");
+                return CoerceIntegerEcho(value, expected.TagType, path, rawJson);
+            case EchoType.Float or EchoType.Double or EchoType.Decimal:
+                if (!IsNumericEcho(value))
+                    throw new CliException($"Setting '{path}' expects a number, got {rawJson}.");
+                return expected.TagType switch
+                {
+                    EchoType.Float => new EchoObject(value.FloatValue),
+                    EchoType.Double => new EchoObject(value.DoubleValue),
+                    _ => new EchoObject(value.DecimalValue),
+                };
+            default:
+                return value;
+        }
+    }
+
+    private static bool IsIntegerEcho(EchoObject value) => value.TagType is
+        EchoType.Byte or EchoType.SByte or EchoType.Short or EchoType.Int or EchoType.Long or
+        EchoType.UShort or EchoType.UInt or EchoType.ULong;
+
+    private static bool IsNumericEcho(EchoObject value)
+        => IsIntegerEcho(value) || value.TagType is EchoType.Float or EchoType.Double or EchoType.Decimal;
+
+    private static EchoObject CoerceIntegerEcho(EchoObject value, EchoType targetType, string path, string rawJson)
+    {
+        try
+        {
+            decimal v = value.TagType == EchoType.ULong ? value.ULongValue : value.LongValue;
+            return targetType switch
+            {
+                EchoType.Byte => new EchoObject(checked((byte)v)),
+                EchoType.SByte => new EchoObject(checked((sbyte)v)),
+                EchoType.Short => new EchoObject(checked((short)v)),
+                EchoType.UShort => new EchoObject(checked((ushort)v)),
+                EchoType.Int => new EchoObject(checked((int)v)),
+                EchoType.UInt => new EchoObject(checked((uint)v)),
+                EchoType.Long => new EchoObject(checked((long)v)),
+                _ => new EchoObject(checked((ulong)v)),
+            };
+        }
+        catch (OverflowException)
+        {
+            throw new CliException($"Setting '{path}' value {rawJson} is out of range for {DescribeEchoType(targetType)}.");
+        }
+    }
+
+    private static string DescribeEchoType(EchoType type) => type switch
+    {
+        EchoType.Bool => "boolean",
+        EchoType.String => "string",
+        EchoType.Compound => "object",
+        EchoType.List => "list",
+        EchoType.Float or EchoType.Double or EchoType.Decimal => "number",
+        _ => "integer",
+    };
 
     private static EchoObject ValueFromJson(string json, Type type)
     {
@@ -722,9 +845,9 @@ public static class CliRefs
         }
     }
 
-    private static JsonNode? SceneLink(EchoObject key)
+    private static JsonObject? SceneLink(EchoObject key)
     {
-        if (Serializer.Deserialize(key, typeof(object)) is not Guid id || id == Guid.Empty) return null;
+        if (Serializer.Deserialize<object>(key) is not Guid id || id == Guid.Empty) return null;
         return FindInScene(id) switch
         {
             GameObject go => new JsonObject { ["ref"] = PathOf(go), ["id"] = "#" + id },
@@ -733,7 +856,7 @@ public static class CliRefs
         };
     }
 
-    private static JsonNode AssetLink(Guid id)
+    private static JsonObject AssetLink(Guid id)
     {
         JsonObject summary = AssetSummary(id, AssetDatabase.GetAssetType(id));
         return new JsonObject { ["ref"] = summary["path"]?.GetValue<string>() ?? "#" + id, ["guid"] = id.ToString(), ["type"] = summary["type"]?.DeepClone() };
@@ -784,6 +907,7 @@ public static class CliEdit
     /// </summary>
     public static async Task WaitForEditor()
     {
+        while (EditorApplication.IsOpeningProject) await CliServer.NextFrame();
         if (!await CliServer.WaitUntil(() => !Undo.InteractionActive, s_interactionTimeout))
             throw new CliException("An editor interaction is in progress, such as a drag in the scene view. Try again once it ends.");
     }

@@ -80,11 +80,11 @@ public static class MaterialPropertyDrawer
         {
             OverrideRow(paper, $"{id}_surface_use", overridden, () => { material.Surface = null; onChanged?.Invoke(); }, () =>
                 EditorGUI.Row(paper, $"{id}_surface_use", "Override Render State", () =>
-                    Origami.Checkbox(paper, $"{id}_surface_use_v", current != null, on =>
+                    Origami.Switch(paper, $"{id}_surface_use_v", current != null, on =>
                     {
                         material.Surface = on ? new SurfaceSettings() : null;
                         onChanged?.Invoke();
-                    }).Show()));
+                    }).Primary().Show()));
             if (current == null) return;
         }
 
@@ -93,17 +93,14 @@ public static class MaterialPropertyDrawer
         void Revert() { material.Surface = null; onChanged?.Invoke(); }
 
         OverrideRow(paper, $"{id}_surface_type", overridden, Revert, () =>
-            EditorGUI.Row(paper, $"{id}_surface_type", "Type", () =>
-                Origami.EnumDropdown(paper, $"{id}_surface_type_v", surface.Type, v => Set(surface with { Type = v })).Show()));
+            EditorGUI.EnumRow(paper, $"{id}_surface_type", "Type", surface.Type, v => Set(surface with { Type = v })));
         if (surface.Type == SurfaceType.Transparent)
         {
             OverrideRow(paper, $"{id}_surface_blend", overridden, Revert, () =>
-                EditorGUI.Row(paper, $"{id}_surface_blend", "Blend", () =>
-                    Origami.EnumDropdown(paper, $"{id}_surface_blend_v", surface.Blend, v => Set(surface with { Blend = v })).Show()));
+                EditorGUI.EnumRow(paper, $"{id}_surface_blend", "Blend", surface.Blend, v => Set(surface with { Blend = v })));
         }
         OverrideRow(paper, $"{id}_surface_cull", overridden, Revert, () =>
-            EditorGUI.Row(paper, $"{id}_surface_cull", "Cull", () =>
-                Origami.EnumDropdown(paper, $"{id}_surface_cull_v", surface.Cull, v => Set(surface with { Cull = v })).Show()));
+            EditorGUI.EnumRow(paper, $"{id}_surface_cull", "Cull", surface.Cull, v => Set(surface with { Cull = v })));
     }
 
     private static void DrawKeywords(Paper paper, string id, Material material, Shader shader, Action? onChanged)
@@ -129,11 +126,11 @@ public static class MaterialPropertyDrawer
                     if (axis.IsToggle)
                     {
                         EditorGUI.Row(paper, rowId, Pretty(name), () =>
-                            Origami.Checkbox(paper, $"{rowId}_v", value == VariantSpace.ToggleValues[1], on =>
+                            Origami.Switch(paper, $"{rowId}_v", value == VariantSpace.ToggleValues[1], on =>
                             {
                                 material.SetKeyword(name, on);
                                 onChanged?.Invoke();
-                            }).Show());
+                            }).Primary().Show());
                         return;
                     }
                     int index = Math.Max(0, IndexOf(axis.Values, value));
@@ -160,11 +157,11 @@ public static class MaterialPropertyDrawer
                         onChanged?.Invoke();
                     }).Show()));
             EditorGUI.Row(paper, $"{id}_shadows", "Cast Shadows", () =>
-                Origami.Checkbox(paper, $"{id}_shadows_v", material.CastShadows, v =>
+                Origami.Switch(paper, $"{id}_shadows_v", material.CastShadows, v =>
                 {
                     material.CastShadows = v;
                     onChanged?.Invoke();
-                }).Show());
+                }).Primary().Show());
         });
     }
 
@@ -285,6 +282,13 @@ public static class MaterialPropertyDrawer
             case MaterialPropertyType.Int:
                 DrawNumber(paper, id, material, prop, name, label, onChanged);
                 break;
+            case MaterialPropertyType.Bool:
+                {
+                    bool on = material.GetBool(name);
+                    EditorGUI.Row(paper, id, label, () =>
+                        Origami.Switch(paper, $"{id}_v", on, v => { material.SetBool(name, v); onChanged?.Invoke(); }).Primary().Show());
+                    break;
+                }
             case MaterialPropertyType.Color:
                 {
                     Color val = material.GetColor(name);
@@ -338,10 +342,11 @@ public static class MaterialPropertyDrawer
             onChanged?.Invoke();
         }
 
-        if (TryGetArguments(prop, "Enum", out string[] names) && names.Length > 0)
+        if (TryGetArguments(prop, "Enum", out string[] enumArgs) && EnumOptions(enumArgs) is { } options)
         {
-            int index = Math.Clamp(material.GetInt(name), 0, names.Length - 1);
-            EditorGUI.Row(paper, id, label, () => Origami.Dropdown(paper, $"{id}_v", index, i => Set(i), names).Show());
+            int current = (int)MathF.Round(isInt ? material.GetInt(name) : material.GetFloat(name));
+            int index = Math.Max(0, Array.IndexOf(options.Values, current));
+            EditorGUI.Row(paper, id, label, () => Origami.Dropdown(paper, $"{id}_v", index, i => Set(options.Values[i]), options.Names).Show());
             return;
         }
 
@@ -356,7 +361,7 @@ public static class MaterialPropertyDrawer
         if (prop.HasAttribute("Toggle") && (isInt || !TryGetRange(prop, out _, out _)))
         {
             bool on = material.GetFloat(name) != 0;
-            EditorGUI.Row(paper, id, label, () => Origami.Checkbox(paper, $"{id}_v", on, v => Set(v ? 1 : 0)).Show());
+            EditorGUI.Row(paper, id, label, () => Origami.Switch(paper, $"{id}_v", on, v => Set(v ? 1 : 0)).Primary().Show());
             return;
         }
 
@@ -425,6 +430,48 @@ public static class MaterialPropertyDrawer
         }
         args = [];
         return false;
+    }
+
+    private static readonly string[] s_zTestNames = ["Disabled", .. Enum.GetNames<Prowl.Graphite.ComparisonKind>()];
+
+    // Enum(TYPE) names a pass state enum, Enum(A, 0, B, 1) pairs names with values, Enum(A, B, C) counts from 0
+    private static (string[] Names, int[] Values)? EnumOptions(string[] args)
+    {
+        if (args.Length == 0) return null;
+        string[]? names = args.Length == 1 ? args[0] switch
+        {
+            "ZTest" => s_zTestNames,
+            "ComparisonKind" => Enum.GetNames<Prowl.Graphite.ComparisonKind>(),
+            "Cull" or "FaceCullMode" => ["Back", "Front", "Off"],
+            "BlendFactor" => Enum.GetNames<Prowl.Graphite.BlendFactor>(),
+            "BlendOp" or "BlendFunction" => Enum.GetNames<Prowl.Graphite.BlendFunction>(),
+            "StencilOp" or "StencilOperation" => Enum.GetNames<Prowl.Graphite.StencilOperation>(),
+            _ => null,
+        } : null;
+        if (names != null)
+            return (names, Counting(names.Length));
+
+        bool paired = args.Length % 2 == 0;
+        for (int i = 1; paired && i < args.Length; i += 2)
+            paired = int.TryParse(args[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out _);
+        if (!paired)
+            return (Array.ConvertAll(args, Unquote), Counting(args.Length));
+
+        names = new string[args.Length / 2];
+        int[] values = new int[names.Length];
+        for (int i = 0; i < names.Length; i++)
+        {
+            names[i] = Unquote(args[i * 2]);
+            values[i] = int.Parse(args[i * 2 + 1], CultureInfo.InvariantCulture);
+        }
+        return (names, values);
+    }
+
+    private static int[] Counting(int count)
+    {
+        int[] values = new int[count];
+        for (int i = 0; i < count; i++) values[i] = i;
+        return values;
     }
 
     private static string Unquote(string text) => text.Length >= 2 && text[0] == '"' && text[^1] == '"' ? text[1..^1] : text;

@@ -1,0 +1,78 @@
+<Project>
+
+  <!-- Compiles one asmdef folder of a package. The shim project sets ProwlAssemblyFolder, and
+       ProwlEditorOnly for a folder whose asmdef is editor only. Its name is the asmdef's name. -->
+  <PropertyGroup>
+    <ProwlRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</ProwlRoot>
+    <ProwlAssemblyDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '$(ProwlAssemblyFolder)'))</ProwlAssemblyDir>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>8600;8601;8618;8602;8603;8604;8625</NoWarn>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <DefineConstants>$(DefineConstants);PROWL</DefineConstants>
+    <DefineConstants Condition="'$(ProwlEditorOnly)' == 'true'">$(DefineConstants);PROWL_EDITOR</DefineConstants>
+  </PropertyGroup>
+
+  <!-- Never a NuGet package of its own: Prowl.Runtime.nupkg carries the runtime assemblies. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(ProwlEditorOnly)' != 'true'">
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(ProwlAssemblyDir)**/*.cs" Exclude="$(ProwlAssemblyDir)Embedded/**" />
+    <!-- WithCulture stops a name like strings.fr.json from going to a satellite assembly. -->
+    <EmbeddedResource Include="$(ProwlAssemblyDir)Embedded/**" Exclude="$(ProwlAssemblyDir)Embedded/**/.*;$(ProwlAssemblyDir)Embedded/**/.*/**;$(ProwlAssemblyDir)Embedded/**/*.meta"
+                      LogicalName="$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)" WithCulture="false" Type="Non-Resx" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(ProwlRoot)Prowl.Runtime/Prowl.Runtime.csproj" Private="false" />
+    <ProjectReference Include="$(ProwlRoot)Prowl.Editor/Prowl.Editor.csproj" Private="false" Condition="'$(ProwlEditorOnly)' == 'true'" />
+    <ProjectReference Include="$(ProwlRoot)Prowl.Analyzers/Prowl.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="$(ProwlRoot)Anthology/Ember/Analyzers/Prowl.Ember.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- A package with a .weaver project weaves its own assembly as the editor would: the weaver is built against this
+       fresh compile, then prowl-pkg runs the repository's weavers over it before it is copied out. -->
+  <PropertyGroup>
+    <ProwlWeaverProjectDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '.weaver'))</ProwlWeaverProjectDir>
+    <ProwlSelfWeave Condition="'$(ProwlEditorOnly)' != 'true' and Exists('$(ProwlWeaverProjectDir)')">true</ProwlSelfWeave>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(ProwlSelfWeave)' == 'true'">
+    <ProjectReference Include="$(ProwlRoot)PackageCompiler/prowl-pkg/prowl-pkg.csproj" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishTrimmed;PublishAot;PublishSingleFile;OutputPath;OutDir;_CommandLineDefinedOutputPath" />
+    <_ProwlWeaverProject Include="$(ProwlWeaverProjectDir)*.csproj" />
+  </ItemGroup>
+
+  <!-- Weaves a copy, so the compiler's own output stays as it compiled and a changed weaver weaves it again. -->
+  <Target Name="ProwlSelfWeave" AfterTargets="CoreCompile" Condition="'$(ProwlSelfWeave)' == 'true'"
+          Inputs="@(IntermediateAssembly);$(ProwlWeaverProjectDir)**/*.cs;$(ProwlWeaverProjectDir)*.csproj"
+          Outputs="$(IntermediateOutputPath)woven/$(TargetFileName)">
+    <PropertyGroup>
+      <_ProwlCompiledAssembly>@(IntermediateAssembly->'%(FullPath)')</_ProwlCompiledAssembly>
+      <_ProwlWovenAssembly>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)woven', '$(TargetFileName)'))</_ProwlWovenAssembly>
+    </PropertyGroup>
+    <MSBuild Projects="@(_ProwlWeaverProject)" Targets="Build" Properties="WeaverPackageAssembly=$(_ProwlCompiledAssembly)" />
+    <Copy SourceFiles="$(_ProwlCompiledAssembly)" DestinationFiles="$(_ProwlWovenAssembly)" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)weave.refs" Lines="@(ReferencePath->'%(FullPath)')" Overwrite="true" />
+    <Exec Command="dotnet &quot;$(ProwlRoot)Build/PackageTool/prowl-pkg.dll&quot; weave &quot;$(_ProwlWovenAssembly)&quot; --repo &quot;$(ProwlRoot).&quot; --references &quot;$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)weave.refs'))&quot; --unit &quot;$(ProwlAssemblyDir).&quot;" />
+  </Target>
+
+  <!-- What gets copied out and referenced is the woven copy. -->
+  <Target Name="ProwlUseWovenAssembly" AfterTargets="ProwlSelfWeave" BeforeTargets="CopyFilesToOutputDirectory" Condition="'$(ProwlSelfWeave)' == 'true'">
+    <ItemGroup>
+      <IntermediateAssembly Remove="@(IntermediateAssembly)" />
+      <IntermediateAssembly Include="$(IntermediateOutputPath)woven/$(TargetFileName)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

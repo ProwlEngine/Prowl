@@ -183,10 +183,10 @@ public class WindZoneTests : RuntimeTestBase
         for (int i = 5; i >= 1; i--)
             CreateZone(scene, new Float3(i * 10f, 0f, 0f), 1f, 1f);
 
-        var zones = new WindZone?[WindZone.kMaxShaderZones];
+        var zones = new WindZone?[WindZone.MaxShaderZones];
         int count = WindZone.GetNearest(scene, Float3.Zero, zones);
 
-        Assert.Equal(WindZone.kMaxShaderZones, count);
+        Assert.Equal(WindZone.MaxShaderZones, count);
         for (int i = 0; i < count; i++)
             Assert.Equal((i + 1) * 10f, zones[i]!.Transform.Position.X, 3);
     }

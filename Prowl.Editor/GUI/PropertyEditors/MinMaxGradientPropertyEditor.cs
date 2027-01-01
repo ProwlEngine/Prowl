@@ -24,9 +24,8 @@ public class MinMaxGradientPropertyEditor : PropertyEditor
 
         using (paper.Column(id).Height(UnitValue.Auto).Enter())
         {
-            EditorGUI.Row(paper, $"{id}_mode", label, () =>
-                Origami.EnumDropdown(paper, $"{id}_mode_v", gradient.Mode,
-                    v => { gradient.Mode = v; onChange(gradient); }).Show());
+            EditorGUI.EnumRow(paper, $"{id}_mode", label, gradient.Mode,
+                v => { gradient.Mode = v; onChange(gradient); });
 
             switch (gradient.Mode)
             {

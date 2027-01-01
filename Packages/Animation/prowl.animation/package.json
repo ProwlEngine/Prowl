@@ -1,0 +1,12 @@
+{
+  "name": "prowl.animation",
+  "displayName": "Animation",
+  "description": "Animators, animation graphs, avatars and clips, the ragdoll, and the rig and clips of imported models.",
+  "license": "MIT",
+  "dependencies": {
+    "prowl.motion": { "source": "nuget:Prowl.Motion" }
+  },
+  "prowl": {
+    "kind": "runtime"
+  }
+}

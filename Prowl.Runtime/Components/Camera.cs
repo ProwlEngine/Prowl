@@ -26,7 +26,7 @@ public enum CameraBackground
     None,
 }
 
-/// <summary>Which headset eyes a camera renders to while XR is running.</summary>
+/// <summary>Which headset eyes a camera renders to.</summary>
 [Flags]
 public enum StereoTargetEyeMask
 {
@@ -54,20 +54,20 @@ public struct CameraRenderOptions
     /// <summary>Views that must draw before this one, such as ones whose targets it samples.</summary>
     public RenderView[]? DependsOn;
 
-    /// <summary>Global axis values for this render alone, such as a debug view's GRAPHITE_DEBUG.</summary>
+    /// <summary>Global axis values for this render alone, such as a PBR_TIER of its own.</summary>
     public GlobalKeyword[]? Keywords;
 
     /// <summary>
     /// A view of the caller's own, for a preview of the camera such as the editor's. The render draws the whole of
     /// <see cref="FallbackTarget"/> at its aspect, even when the camera has a <see cref="Camera.Target"/>, and keeps its
     /// history in this view. The camera's screen size, aspect and own views stay as its last real render left them.
-    /// It always draws through the forward path, whatever <see cref="Graphics.CameraPipeline"/> is.
+    /// It always draws through <see cref="StandardCameraPipeline"/>, whatever <see cref="Graphics.CameraPipeline"/> is.
     /// </summary>
     public RenderView? View;
 }
 
 /// <summary>
-/// How cameras become views of a frame. Prowl's own, <see cref="ForwardCameraPipeline"/>, draws each camera as a Graphite
+/// How cameras become views of a frame. Prowl's own, <see cref="StandardCameraPipeline"/>, draws each camera as a Graphite
 /// view running the world's features and the camera's effects. A pipeline of another design builds each camera's view
 /// with <see cref="Camera.BuildView"/> and adds it with features of its own. Set it on <see cref="Graphics.CameraPipeline"/>.
 /// </summary>
@@ -77,10 +77,10 @@ public abstract class CameraPipeline
     public abstract void Render(Camera camera, in CameraRenderOptions options);
 }
 
-/// <summary>Prowl's forward pipeline: each camera a Graphite view with the world's features and the camera's effects.</summary>
-public sealed class ForwardCameraPipeline : CameraPipeline
+/// <summary>Prowl's standard pipeline: each camera a Graphite view on its own rendering path, with the world's features and the camera's effects.</summary>
+public sealed class StandardCameraPipeline : CameraPipeline
 {
-    public override void Render(Camera camera, in CameraRenderOptions options) => camera.RenderForward(options);
+    public override void Render(Camera camera, in CameraRenderOptions options) => camera.RenderStandard(options);
 }
 
 [AddComponentMenu("Rendering/Camera")]
@@ -104,24 +104,44 @@ public class Camera : Component
     [ShowIf(nameof(UsesSmaa))] public SmaaSettings Smaa = new();
     [ShowIf(nameof(UsesTaa))] public TaaSettings Taa = new();
 
+    /// <summary>Uses this camera's own HDR, rendering path and early depth instead of the project's Graphics settings.</summary>
+    public bool OverrideRendering;
+
     /// <summary>
     /// Renders into 16 bit float colour, which a <see cref="Rendering.Tonemapping"/> volume component maps to the display.
     /// Off renders into 8 bit sRGB, where light above 1 clips.
     /// </summary>
-    public bool HDR = true;
+    [ShowIf(nameof(OverrideRendering))] public bool HDR = true;
+
+    /// <summary>
+    /// How the camera lights opaque surfaces. Deferred keeps them in a GBuffer and lights each pixel once, which
+    /// screen space reflections, ambient occlusion and global illumination need. Forward lights them as they draw.
+    /// </summary>
+    [ShowIf(nameof(OverrideRendering))] public RenderPath RenderingPath = RenderPath.Deferred;
+
+    /// <summary>Which surfaces a deferred camera draws depth for before its GBuffer, so hidden pixels are never kept.</summary>
+    [ShowIf(nameof(OverridesDeferred))] public EarlyDepth EarlyDepth = EarlyDepth.All;
+
+    /// <summary>The rendering path the camera draws with, its own or the project's.</summary>
+    public RenderPath ActiveRenderingPath => OverrideRendering ? RenderingPath : Graphics.RenderingPath;
+
+    private bool IsDeferred => ActiveRenderingPath == RenderPath.Deferred;
+    private bool OverridesDeferred => OverrideRendering && RenderingPath == RenderPath.Deferred;
+
+    [ShowIf(nameof(IsDeferred))] public DisplacementSettings Displacement = new();
 
     private bool UsesFxaa => AntiAliasing == AntiAliasingMode.FXAA;
     private bool UsesSmaa => AntiAliasing == AntiAliasingMode.SMAA;
     private bool UsesTaa => AntiAliasing == AntiAliasingMode.TAA;
     private bool UsesBackgroundColor => Background == CameraBackground.Color;
 
-    [SerializeField] private CameraBackground background = CameraBackground.Skybox;
+    [SerializeField] [FormerlySerializedAs("background")] private CameraBackground _background = CameraBackground.Skybox;
 
     /// <summary>What the camera clears to before drawing. None draws over what is there and is never the main camera.</summary>
     public CameraBackground Background
     {
-        get => background;
-        set { background = value; MainCameraChanged(); }
+        get => _background;
+        set { _background = value; MainCameraChanged(); }
     }
 
     [ShowIf(nameof(UsesBackgroundColor))] public Color BackgroundColor = new(0f, 0f, 0f, 1f);
@@ -145,13 +165,21 @@ public class Camera : Component
     /// <summary>The part of the target the camera draws into, as x, y, width and height from 0 to 1, y down from the top.</summary>
     public Float4 ViewportRect = new(0, 0, 1, 1);
 
-    [SerializeField] private int depth = -1;
+    /// <summary>Sorts this camera's transparent renderers by its own mode instead of the project's Graphics setting.</summary>
+    public bool OverrideTransparencySort;
+
+    [ShowIf(nameof(OverrideTransparencySort))] public TransparencySortMode TransparencySortMode;
+
+    /// <summary>The axis the custom axis mode sorts along, renderers further along it drawn first.</summary>
+    [ShowIf(nameof(OverrideTransparencySort))] public Float3 TransparencySortAxis = new(0, 1, 0);
+
+    [SerializeField] [FormerlySerializedAs("depth")] private int _depth = -1;
 
     /// <summary>Cameras draw lowest depth first, each over the ones before.</summary>
     public int Depth
     {
-        get => depth;
-        set { depth = value; MainCameraChanged(); }
+        get => _depth;
+        set { _depth = value; MainCameraChanged(); }
     }
 
     /// <summary>
@@ -173,11 +201,16 @@ public class Camera : Component
     /// </summary>
     public RenderTexture? Target
     {
-        get => target;
-        set { target = value; MainCameraChanged(); }
+        get => _target;
+        set { _target = value; MainCameraChanged(); }
     }
 
-    [SerializeField] private RenderTexture? target;
+    [SerializeField] [FormerlySerializedAs("target")] private RenderTexture? _target;
+
+    /// <summary>Where its last render drew, its own target or the host's fallback, null for the window. Previews leave it be.</summary>
+    public RenderTexture? LastTarget => _lastTarget;
+
+    [SerializeIgnore, NonSerialized, NotHeld] private RenderTexture? _lastTarget;
 
     // Moves whenever which camera is main could have changed, so each world finds it again only then.
     internal static int MainVersion => s_mainVersion;
@@ -200,8 +233,11 @@ public class Camera : Component
     /// </summary>
     public float EV100 = 14f;
 
+    /// <summary>Draws cameras somewhere other than the screen, or null.</summary>
+    public static ICameraOutputProvider? OutputProvider { get; set; }
+
     /// <summary>
-    /// The headset eyes this camera renders while XR is running. A perspective camera with no <see cref="Target"/>
+    /// The headset eyes this camera renders while one is in use. A perspective camera with no <see cref="Target"/>
     /// renders both eyes from its transform, which stands for the head, into the headset.
     /// </summary>
     public StereoTargetEyeMask StereoTargetEye = StereoTargetEyeMask.Both;
@@ -216,13 +252,20 @@ public class Camera : Component
     private Float4x4 _projectionMatrix;
     private bool _customProjectionMatrix;
 
+    /// <summary>Draws what occlusion culling would skip, for an editor view comparing with and without it.</summary>
+    [SerializeIgnore, NonSerialized, NotHeld] internal bool _skipsOcclusionCulling;
+
     [SerializeIgnore, NonSerialized, NotHeld] private readonly List<RenderView> _views = [];
+    [SerializeIgnore, NonSerialized, NotHeld] private readonly List<RenderView> _drawnViews = [];
+    [SerializeIgnore, NonSerialized, NotHeld] private ulong _drawnFrame = ulong.MaxValue;
     [SerializeIgnore, NonSerialized, NotHeld] private RenderView? _stereoView;
     [SerializeIgnore, NonSerialized, NotHeld] private ulong _viewsFrame = ulong.MaxValue;
     [SerializeIgnore, NonSerialized, NotHeld] private int _viewsUsed;
-    [SerializeIgnore, NonSerialized, NotHeld] private readonly ExtensionSet<RenderFeature> _features = new();
-    [SerializeIgnore, NonSerialized, NotHeld] private readonly ExtensionSet<RenderFeature> _previewFeatures = new();
+    [SerializeIgnore, NonSerialized, NotHeld] private readonly ExtensionSet<RenderFeature> _features = [];
+    [SerializeIgnore, NonSerialized, NotHeld] private readonly ExtensionSet<RenderFeature> _previewFeatures = [];
     [SerializeIgnore, NonSerialized, NotHeld] private readonly List<RenderFeature> _activeFeatures = [];
+    [SerializeIgnore, NonSerialized, NotHeld] private readonly HashSet<RenderFeature> _activeLookup = [];
+    [SerializeIgnore, NonSerialized, NotHeld] private readonly List<RenderFeature> _staleFeatures = [];
     [SerializeIgnore, NonSerialized, NotHeld] private VolumeStack? _volumes;
     [SerializeIgnore, NonSerialized, NotHeld] private AntiAliasingFeatures? _antiAliasing;
     [NonSerialized, NotHeld] private readonly Dictionary<Type, object> _renderData = [];
@@ -246,15 +289,15 @@ public class Camera : Component
             disposable.Dispose();
     }
 
-    internal override void JoinWorld(Scene world)
+    protected internal override void JoinWorld(Scene world)
     {
-        if (!world.Cameras.Contains(this)) world.Cameras.Add(this);
+        if (!world._cameras.Contains(this)) world._cameras.Add(this);
         MainCameraChanged();
     }
 
-    internal override void LeaveWorld(Scene world)
+    protected internal override void LeaveWorld(Scene world)
     {
-        world.Cameras.Remove(this);
+        world._cameras.Remove(this);
         MainCameraChanged();
     }
 
@@ -337,24 +380,11 @@ public class Camera : Component
         Frustum frustum = Frustum.FromMatrix(viewProjectionMatrix);
         Float3[] corners = frustum.GetCorners();
 
-        // Corner indices from GetCorners():
-        // 0: Near-Left-Bottom,  1: Near-Right-Bottom,  2: Near-Left-Top,  3: Near-Right-Top
-        // 4: Far-Left-Bottom,   5: Far-Right-Bottom,   6: Far-Left-Top,   7: Far-Right-Top
-
-        Debug.DrawLine(corners[0], corners[1], Color.White);
-        Debug.DrawLine(corners[1], corners[3], Color.White);
-        Debug.DrawLine(corners[3], corners[2], Color.White);
-        Debug.DrawLine(corners[2], corners[0], Color.White);
-
-        Debug.DrawLine(corners[4], corners[5], Color.White);
-        Debug.DrawLine(corners[5], corners[7], Color.White);
-        Debug.DrawLine(corners[7], corners[6], Color.White);
-        Debug.DrawLine(corners[6], corners[4], Color.White);
-
-        Debug.DrawLine(corners[0], corners[4], Color.White);
-        Debug.DrawLine(corners[1], corners[5], Color.White);
-        Debug.DrawLine(corners[2], corners[6], Color.White);
-        Debug.DrawLine(corners[3], corners[7], Color.White);
+        // GetCorners indexes by bit: 1 right, 2 top, 4 far. Each edge joins corners one bit apart.
+        for (int i = 0; i < 8; i++)
+            for (int bit = 1; bit < 8; bit <<= 1)
+                if ((i & bit) == 0)
+                    Debug.DrawLine(corners[i], corners[i | bit], Color.White);
     }
 
     /// <summary>
@@ -365,10 +395,23 @@ public class Camera : Component
     {
         using Scene.SceneScope active = EnterOwnWorld();
         using Diagnostics.FrameStatScope stats = Diagnostics.FrameStats.Render.Scope();
-        // A preview always draws through the forward path: a custom pipeline knows nothing of the caller's view, and
+        // A preview always draws through the standard pipeline: a custom pipeline knows nothing of the caller's view, and
         // would overwrite the camera's screen size and history with the preview's.
-        if (options.View != null) RenderForward(options);
+        if (options.View != null) RenderStandard(options);
         else Graphics.CameraPipeline.Render(this, options);
+    }
+
+    /// <summary>Whether a view of this frame, a preview's included, shows what this camera sees.</summary>
+    public bool DrewView(RenderView view) => _drawnFrame == Graphics.FrameIndex && _drawnViews.Contains(view);
+
+    private void NoteDrawn(RenderView view)
+    {
+        if (_drawnFrame != Graphics.FrameIndex)
+        {
+            _drawnFrame = Graphics.FrameIndex;
+            _drawnViews.Clear();
+        }
+        _drawnViews.Add(view);
     }
 
     /// <summary>
@@ -394,13 +437,15 @@ public class Camera : Component
         _stereoView = null;
     }
 
-    internal void RenderForward(in CameraRenderOptions options)
+    internal void RenderStandard(in CameraRenderOptions options)
     {
         if (Graphics.Renderer == null || !GameObject.IsValid() || !GameObject.Scene.IsValid()) return;
         Scene scene = GameObject.Scene;
         scene.Rendering.Sync();
         RenderWorld? world = scene.Rendering.World;
         if (world == null) return;
+        if ((options.Kind == ViewKind.SceneView || ReferenceEquals(this, Main)) && Volumes.ReadsSceneSdf)
+            scene.Rendering.RequestSceneSdf(Transform.Position, options.Kind == ViewKind.SceneView);
 
         if (options.View != null)
         {
@@ -413,42 +458,46 @@ public class Camera : Component
             preview.Features = BuildFeatures(options.Features, _previewFeatures);
             preview.Keywords = options.Keywords;
             Graphics.AddView(preview);
+            NoteDrawn(preview);
             return;
         }
 
         RenderTexture? target = UpdateRenderData(options.FallbackTarget);
+        _lastTarget = target;
         RenderTexture? window = Graphics.WindowTarget;
         Graphite.Framebuffer? framebuffer = target.IsValid() ? target.Framebuffer : window.IsValid() ? window.Framebuffer : null;
 
-        if (options.Kind == ViewKind.Game && XR.ShouldRenderStereo(this))
+        if (options.Kind == ViewKind.Game && OutputProvider is { } output && output.TryGetTarget(this, out Graphite.Framebuffer? outputTarget))
         {
-            if (XR.ClaimEyes(this, out Graphite.Framebuffer eyes))
+            if (outputTarget != null)
             {
-                RenderView stereo = BuildView(world, eyes, options.Kind);
-                stereo.Features = BuildFeatures(options.Features);
-                stereo.Keywords = options.Keywords;
-                Graphics.AddView(stereo);
+                RenderView outputView = BuildView(world, outputTarget, options.Kind);
+                outputView.Features = BuildFeatures(options.Features);
+                outputView.Keywords = options.Keywords;
+                Graphics.AddView(outputView);
+                NoteDrawn(outputView);
             }
-            if (framebuffer != null) XR.MirrorEyes(this, framebuffer);
+            if (framebuffer != null) output.Present(this, framebuffer);
             return;
         }
 
         if (framebuffer == null) return;
 
         RenderView view = BuildView(world, framebuffer, options.Kind);
-        XR.CoverMirror(framebuffer, view.Viewport);
+        OutputProvider?.ScreenViewAdded(framebuffer, view.Viewport);
         if (options.DependsOn != null) view.DependsOn.AddRange(options.DependsOn);
-        bool gizmos = options.DisplayGizmos && Application.IsEditor;
+        bool gizmos = options.DisplayGizmos && Debug.GizmosEnabled;
         view.Features = BuildFeatures(gizmos ? WithGizmos(options.Features) : options.Features);
         view.Keywords = options.Keywords;
         if (gizmos)
             Debug.SubmitGizmos(GameObject.Scene, world);
         Graphics.AddView(view);
+        NoteDrawn(view);
     }
 
     /// <summary>
     /// The camera's view drawing into <paramref name="framebuffer"/>, set up without effects, for hosts that draw a camera
-    /// their own way, such as XR or a preview. The camera owns it. Each render of the camera in one frame gets a view of
+    /// their own way, such as a headset or a preview. The camera owns it. Each render of the camera in one frame gets a view of
     /// its own, in the order it renders, so each keeps its own history.
     /// </summary>
     public RenderView BuildView(RenderWorld world, Graphite.Framebuffer framebuffer, ViewKind kind = ViewKind.Game)
@@ -457,7 +506,7 @@ public class Camera : Component
     // Into a caller's view (a preview), the view covers the whole target at the given aspect.
     private RenderView BuildViewInto(RenderWorld world, Graphite.Framebuffer framebuffer, ViewKind kind, RenderView? into, float aspect)
     {
-        bool stereo = into == null && framebuffer.ViewCount == 2;
+        bool stereo = into == null && framebuffer.ViewCount == 2 && OutputProvider != null;
         RenderView view = into ?? (stereo ? _stereoView ??= Graphics.Renderer!.CreateView(world, Name) : NextView(world));
         Float3 position = Transform.Position;
         view.World = world;
@@ -473,16 +522,22 @@ public class Camera : Component
         view.Viewport = stereo || into != null ? new Float4(0, 0, 1, 1) : ClampViewport(ViewportRect);
         view.RenderScale = Maths.Clamp(RenderScale * QualitySettings.Active.RenderScale, 0.1f, 2.0f);
         view.EV100 = EV100;
-        view.Ldr = !HDR;
+        view.Ldr = !(OverrideRendering ? HDR : Graphics.HDR);
+        view.Path = ActiveRenderingPath;
+        view.EarlyDepth = OverrideRendering ? EarlyDepth : Graphics.EarlyDepth;
+        view.OcclusionCulling = !_skipsOcclusionCulling;
+        view.TransparencySort = OverrideTransparencySort ? new TransparencySort(TransparencySortMode, TransparencySortAxis) : Graphics.TransparencySort;
+        DisplacementSettings displacement = Displacement ?? new();
+        view.DisplacementCell = displacement.Cell;
+        view.DisplacementCreaseBlend = displacement.CreaseBlend;
         view.Order = Depth;
         view.Features = null;
         view.Keywords = null;
         view.DependsOn.Clear();
 
-        // A two layer target is the headset's eyes, each layer drawn from its eye with the camera as the head
         if (stereo)
         {
-            view.Camera = new ViewCamera([EyeLayer(XR.GetEyeView(XR.EyeDrawnInLayer(this, 0))), EyeLayer(XR.GetEyeView(XR.EyeDrawnInLayer(this, 1)))], NearClipPlane, FarClipPlane);
+            view.Camera = new ViewCamera([OutputProvider!.GetLayer(this, 0), OutputProvider.GetLayer(this, 1)], NearClipPlane, FarClipPlane);
             return view;
         }
         view.Camera = new ViewCamera(new ViewLayer
@@ -505,27 +560,12 @@ public class Camera : Component
         return _views[_viewsUsed++];
     }
 
-    private ViewLayer EyeLayer(in XRView eye)
-    {
-        Float3 position = Transform.TransformPoint(eye.Position);
-        Quaternion rotation = Transform.Rotation * eye.Rotation;
-        float width = eye.TanRight - eye.TanLeft, height = eye.TanUp - eye.TanDown;
-        return new ViewLayer
-        {
-            View = Float4x4.CreateLookTo(Float3.Zero, Quaternion.Forward(rotation), Quaternion.Up(rotation)),
-            Projection = new Float4x4(
-                new Float4(2f / width, 0, 0, 0),
-                new Float4(0, 2f / height, 0, 0),
-                new Float4(-(eye.TanRight + eye.TanLeft) / width, -(eye.TanUp + eye.TanDown) / height, 0, 1),
-                new Float4(0, 0, Maths.Max(NearClipPlane, 0.0001f), 0)),
-            Position = new Double3(position.X, position.Y, position.Z),
-        };
-    }
-
     internal static Float4 ClampViewport(Float4 rect)
     {
-        float x = Maths.Clamp(rect.X, 0, 0.999f), y = Maths.Clamp(rect.Y, 0, 0.999f);
-        return new Float4(x, y, Maths.Clamp(rect.Z, 0.001f, 1 - x), Maths.Clamp(rect.W, 0.001f, 1 - y));
+        const float Min = 0.001f, Max = 0.999f;
+        float x = Maths.Clamp(rect.X, 0, Max), y = Maths.Clamp(rect.Y, 0, Max);
+        float mX = Maths.Max(1 - x, Min), mY = Maths.Max(1 - y, Min);
+        return new Float4(x, y, Maths.Clamp(rect.Z, Min, mX), Maths.Clamp(rect.W, Min, mY));
     }
 
     /// <summary>
@@ -537,10 +577,10 @@ public class Camera : Component
         if (_customProjectionMatrix)
         {
             Float4x4 p = _projectionMatrix;
-            p.c0.Z = p.c0.W - p.c0.Z;
-            p.c1.Z = p.c1.W - p.c1.Z;
-            p.c2.Z = p.c2.W - p.c2.Z;
-            p.c3.Z = p.c3.W - p.c3.Z;
+            p.C0.Z = p.C0.W - p.C0.Z;
+            p.C1.Z = p.C1.W - p.C1.Z;
+            p.C2.Z = p.C2.W - p.C2.Z;
+            p.C3.Z = p.C3.W - p.C3.Z;
             return p;
         }
         return ReversedProjection(aspect);
@@ -597,10 +637,12 @@ public class Camera : Component
         if (antiAliasing != null) _activeFeatures.Add(antiAliasing);
         if (extra != null) _activeFeatures.AddRange(extra);
 
-        List<RenderFeature> stale = [];
+        _activeLookup.Clear();
+        foreach (RenderFeature feature in _activeFeatures) _activeLookup.Add(feature);
+        _staleFeatures.Clear();
         foreach (RenderFeature feature in set)
-            if (!_activeFeatures.Contains(feature)) stale.Add(feature);
-        foreach (RenderFeature feature in stale) set.Remove(feature);
+            if (!_activeLookup.Contains(feature)) _staleFeatures.Add(feature);
+        foreach (RenderFeature feature in _staleFeatures) set.Remove(feature);
         foreach (RenderFeature feature in _activeFeatures)
             if (!set.Contains(feature)) set.Add(feature);
         return set;
@@ -612,8 +654,8 @@ public class Camera : Component
         RenderTexture? camTarget = Target;
         if (camTarget.IsNotValid()) camTarget = fallbackTarget;
 
-        int width = camTarget.IsValid() ? camTarget.Width : Window.InternalWindow != null ? Window.InternalWindow.FramebufferSize.X : 1;
-        int height = camTarget.IsValid() ? camTarget.Height : Window.InternalWindow != null ? Window.InternalWindow.FramebufferSize.Y : 1;
+        int width = camTarget.IsValid() ? camTarget.Width : Window.IsCreated ? Window.FramebufferSize.X : 1;
+        int height = camTarget.IsValid() ? camTarget.Height : Window.IsCreated ? Window.FramebufferSize.Y : 1;
         Float4 rect = ClampViewport(ViewportRect);
         width = Maths.Max(1, (int)(width * rect.Z));
         height = Maths.Max(1, (int)(height * rect.W));
@@ -622,7 +664,7 @@ public class Camera : Component
         // target (the editor's Game view included), window coordinates when drawing to the window.
         _screenSize = camTarget.IsValid()
             ? new Float2(camTarget.Width, camTarget.Height)
-            : Window.InternalWindow != null ? new Float2(Window.InternalWindow.Size.X, Window.InternalWindow.Size.Y) : Float2.One;
+            : Window.IsCreated ? new Float2(Window.Size.X, Window.Size.Y) : Float2.One;
 
         float renderScale = Maths.Clamp(RenderScale, 0.1f, 2.0f);
         PixelWidth = (uint)Maths.Max(1, (int)(width * renderScale));
@@ -661,7 +703,7 @@ public class Camera : Component
         get
         {
             if (_screenSize.X > 0 && _screenSize.Y > 0) return _screenSize;
-            if (Window.InternalWindow != null) return new Float2(Window.InternalWindow.Size.X, Window.InternalWindow.Size.Y);
+            if (Window.IsCreated) return new Float2(Window.Size.X, Window.Size.Y);
             return Float2.One;
         }
     }
@@ -713,21 +755,15 @@ public class Camera : Component
             1.0f - (screenPoint.Y / screenSize.Y) * 2.0f
         );
 
-        Float4 nearPointNDC = new(ndc.X, ndc.Y, 0.0f, 1.0f);
-        Float4 farPointNDC = new(ndc.X, ndc.Y, 1.0f, 1.0f);
+        Float4x4 inverse = ScreenViewProjection(screenSize).Invert();
+        Float3 origin = Unproject(inverse, ndc, 0f);
+        return new Ray(origin, Float3.Normalize(Unproject(inverse, ndc, 1f) - origin));
+    }
 
-        Float4x4 inverseViewProjectionMatrix = ScreenViewProjection(screenSize).Invert();
-
-        Float4 nearPointWorld = Float4x4.TransformPoint(nearPointNDC, inverseViewProjectionMatrix);
-        Float4 farPointWorld = Float4x4.TransformPoint(farPointNDC, inverseViewProjectionMatrix);
-
-        nearPointWorld /= nearPointWorld.W;
-        farPointWorld /= farPointWorld.W;
-
-        Float3 rayOrigin = new(nearPointWorld.X, nearPointWorld.Y, nearPointWorld.Z);
-        Float3 rayDirection = Float3.Normalize(new Float3(farPointWorld.X, farPointWorld.Y, farPointWorld.Z) - rayOrigin);
-
-        return new Ray(rayOrigin, rayDirection);
+    private static Float3 Unproject(in Float4x4 inverse, Float2 ndc, float depth)
+    {
+        Float4 p = Float4x4.TransformPoint(new Float4(ndc.X, ndc.Y, depth, 1f), inverse);
+        return p.XYZ / p.W;
     }
 
     // The projection from the field of view, or orthographic size, and clip planes, depth 0 near to 1 far

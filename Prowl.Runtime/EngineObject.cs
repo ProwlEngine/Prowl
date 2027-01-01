@@ -31,7 +31,11 @@ public abstract class EngineObject : IDisposable
     public bool IsDisposed => _disposed != 0;
 
     // The asset walk that last visited this object, so the walk needs no visited set for engine objects
-    [SerializeIgnore] internal int WalkStamp;
+    [SerializeIgnore] internal int _walkStamp;
+
+    // The world and identifier this object is listed under in a world's section tree index
+    [SerializeIgnore] internal Resources.Scene? _indexedIn;
+    [SerializeIgnore] internal Guid _indexedAs;
 
     public EngineObject() : this(null) { }
 
@@ -49,7 +53,7 @@ public abstract class EngineObject : IDisposable
 
     public void Dispose()
     {
-        if (this is Asset { Registered: true })
+        if (this is Asset { _registered: true })
             throw new InvalidOperationException($"'{Name}' ({GetType().Name}) belongs to the asset database. Use AssetDatabase.Unload to free its memory.");
 
         if (IsDisposed) return;
@@ -87,7 +91,7 @@ public abstract class EngineObject : IDisposable
     /// </summary>
     public void Destroy()
     {
-        if (this is Asset { Registered: true })
+        if (this is Asset { _registered: true })
             throw new InvalidOperationException($"'{Name}' ({GetType().Name}) belongs to the asset database. Use AssetDatabase.Unload to free its memory.");
 
         if (IsDisposed || _destroyQueued) return;
@@ -131,10 +135,7 @@ public abstract class EngineObject : IDisposable
     }
 
 
-    public static bool operator ==(EngineObject left, EngineObject right)
-    {
-        return ReferenceEquals(left, right);
-    }
+    public static bool operator ==(EngineObject left, EngineObject right) => ReferenceEquals(left, right);
     public static bool operator !=(EngineObject left, EngineObject right) => !(left == right);
     public override bool Equals(object? obj) => this == (obj as EngineObject);
     public override int GetHashCode() => _instanceID;
@@ -150,7 +151,7 @@ public abstract class EngineObject : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void ThrowDisposed(string? member)
+    private protected void ThrowDisposed(string? member)
         => throw new ObjectDisposedException(Name, $"'{Name}' ({GetType().Name}) was already disposed when '{member}' was accessed.");
 
     public override string ToString() => Name;

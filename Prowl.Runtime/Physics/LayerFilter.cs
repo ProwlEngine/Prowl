@@ -15,29 +15,17 @@ namespace Prowl.Runtime;
 
 public class LayerFilter : IBroadPhaseFilter
 {
-    private readonly struct Pair : IEquatable<Pair>
+    private readonly struct Pair(Rigidbody3D a, Rigidbody3D b) : IEquatable<Pair>
     {
-        private readonly Rigidbody3D _a, _b;
-
-        public Pair(Rigidbody3D shapeA, Rigidbody3D shapeB)
-        {
-            this._a = shapeA;
-            this._b = shapeB;
-        }
+        private readonly Rigidbody3D _a = a, _b = b;
 
         public bool IsAlive => _a.IsValid() && _b.IsValid();
 
         public bool Equals(Pair other) => ReferenceEquals(_a, other._a) && ReferenceEquals(_b, other._b);
 
-        public override bool Equals(object? obj)
-        {
-            return obj is Pair other && Equals(other);
-        }
+        public override bool Equals(object? obj) => obj is Pair other && Equals(other);
 
-        public override int GetHashCode()
-        {
-            return HashCode.Combine(RuntimeHelpers.GetHashCode(_a), RuntimeHelpers.GetHashCode(_b));
-        }
+        public override int GetHashCode() => HashCode.Combine(RuntimeHelpers.GetHashCode(_a), RuntimeHelpers.GetHashCode(_b));
     }
 
     private HashSet<Pair> _ignore = [];
@@ -127,12 +115,8 @@ public class LayerFilter : IBroadPhaseFilter
         if (ignore.Count == 0)
             return CollisionMatrix.GetLayerCollision(udA.Layer, udB.Layer);
 
-        bool isIgnored = false;
-        Rigidbody3D bodyA = udA.Rigidbody;
-        Rigidbody3D bodyB = udB.Rigidbody;
-        if (TryOrderPair(ref bodyA, ref bodyB))
-            isIgnored = ignore.Contains(new Pair(bodyA, bodyB));
-
-        return CollisionMatrix.GetLayerCollision(udA.Layer, udB.Layer) && !isIgnored;
+        Rigidbody3D bodyA = udA.Rigidbody, bodyB = udB.Rigidbody;
+        return CollisionMatrix.GetLayerCollision(udA.Layer, udB.Layer) &&
+            !(TryOrderPair(ref bodyA, ref bodyB) && ignore.Contains(new Pair(bodyA, bodyB)));
     }
 }

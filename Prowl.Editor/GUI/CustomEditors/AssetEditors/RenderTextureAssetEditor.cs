@@ -102,14 +102,13 @@ public class RenderTextureAssetEditor : AssetImporterEditor
         for (int i = 0; i < edits.Formats.Count; i++)
         {
             int index = i;
-            EditorGUI.Row(paper, $"{id}_fmt{index}", $"Format {index}", () =>
-                Origami.EnumDropdown(paper, $"{id}_fmt{index}_v", edits.Formats[index],
-                    v => { Record("Color Format"); edits.Formats[index] = v; }).Show());
+            EditorGUI.EnumRow(paper, $"{id}_fmt{index}", $"Format {index}", edits.Formats[index],
+                v => { Record("Color Format"); edits.Formats[index] = v; });
         }
 
         using (paper.Row($"{id}_fmt_btns").Height(UnitValue.Auto)
-            .Padding(Origami.Current.Metrics.PaddingLarge, Origami.Current.Metrics.PaddingLarge, 0, 0).Gap(Origami.Current.Metrics.Padding)
-            .Margin(0, 0, 0, Origami.Current.Metrics.SpacingLarge).Enter())
+            .Padding(Origami.Current.Metrics.PaddingLarge, 0).Gap(Origami.Current.Metrics.Padding)
+            .MarginBottom(Origami.Current.Metrics.SpacingLarge).Enter())
         {
             Origami.Button(paper, $"{id}_fmt_add", $"{EditorIcons.Plus}  Add",
                 () => { Record("Add Color Attachment"); edits.Formats.Add(TextureFormat.RGBA8); }).Width(90).Show();
@@ -122,7 +121,7 @@ public class RenderTextureAssetEditor : AssetImporterEditor
         DrawApplyRevertBar(paper, id, entry, asset);
     }
 
-    private bool Save(AssetEntry entry)
+    private static bool Save(AssetEntry entry)
     {
         try
         {

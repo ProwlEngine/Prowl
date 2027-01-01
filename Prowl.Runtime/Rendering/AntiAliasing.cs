@@ -37,6 +37,20 @@ public sealed class SmaaSettings
     [Range(0.05f, 0.2f)] public float EdgeThreshold = 0.1f;
 }
 
+/// <summary>
+/// Screen space displacement on a deferred camera: surfaces whose material has a height scale are pushed out along
+/// their normals by its height map.
+/// </summary>
+[Serializable]
+public sealed class DisplacementSettings
+{
+    /// <summary>The pixels between the corners of the grid that lifts the surfaces. Smaller follows finer relief and costs more. 0 turns it off.</summary>
+    [Range(0f, 16f)] public int Cell = 2;
+
+    /// <summary>The pixels over which the faces at a hard edge lean toward each other, so they stay joined as they lift.</summary>
+    [Range(0f, 8f)] public int CreaseBlend = 3;
+}
+
 /// <summary>Temporal anti aliasing: jittered frames blended over time.</summary>
 [Serializable]
 public sealed class TaaSettings
@@ -47,8 +61,6 @@ public sealed class TaaSettings
     /// <summary>How much history is kept where the image moves fast.</summary>
     [Range(0f, 0.99f)] public float MotionBlendFactor = 0.85f;
 
-    public float MotionScale = 2.0f;
-
     [Range(0f, 1f)] public float Sharpness = 0.025f;
 
     /// <summary>Sub pixel offsets before the jitter repeats.</summary>
@@ -58,6 +70,10 @@ public sealed class TaaSettings
 /// <summary>A camera's anti aliasing features, one per mode, made when first used.</summary>
 internal sealed class AntiAliasingFeatures : IDisposable
 {
+    private static readonly FxaaSettings s_fxaa = new();
+    private static readonly SmaaSettings s_smaa = new();
+    private static readonly TaaSettings s_taa = new();
+
     private Renderer? _renderer;
     private Fxaa? _fxaa;
     private Smaa? _smaa;
@@ -75,21 +91,20 @@ internal sealed class AntiAliasingFeatures : IDisposable
         {
             case AntiAliasingMode.FXAA:
                 _fxaa ??= new Fxaa(renderer);
-                fxaa ??= new FxaaSettings();
+                fxaa ??= s_fxaa;
                 _fxaa.EdgeThresholdMax = fxaa.EdgeThresholdMax;
                 _fxaa.EdgeThresholdMin = fxaa.EdgeThresholdMin;
                 _fxaa.SubpixelQuality = fxaa.SubpixelQuality;
                 return _fxaa;
             case AntiAliasingMode.SMAA:
                 _smaa ??= new Smaa(renderer);
-                _smaa.EdgeThreshold = (smaa ?? new SmaaSettings()).EdgeThreshold;
+                _smaa.EdgeThreshold = (smaa ?? s_smaa).EdgeThreshold;
                 return _smaa;
             case AntiAliasingMode.TAA:
                 _taa ??= new TemporalAntiAliasing(renderer);
-                taa ??= new TaaSettings();
+                taa ??= s_taa;
                 _taa.BlendFactor = taa.BlendFactor;
                 _taa.MotionBlendFactor = taa.MotionBlendFactor;
-                _taa.MotionScale = taa.MotionScale;
                 _taa.Sharpness = taa.Sharpness;
                 _taa.JitterSpread = taa.JitterSpread;
                 return _taa;

@@ -56,96 +56,78 @@ Shader "Hidden/Paper/Canvas"
 
             uniform vec4 textureTransform;
             uniform vec2 textureTranslation;
+            uniform bool texturePremultiplied;  // true when texture0 is premultiplied, false for straight-alpha
+            uniform bool textureLinear;  // true when texture0 holds colour as linear light, which the canvas needs encoded
 
-            uniform vec2 atlasTexelSize;
             uniform float sdfPxRange;
+            uniform vec4 textOutlineColor;
+            uniform vec4 textShadowColor;
+            uniform vec4 textEffect;
+            uniform float textEffectReach;
+
+            #define PAPER_TEXT_ATLAS fontTexture
+            #include "Prowl/Paper.glsl"
 
             uniform sampler2D backdropTexture;
             uniform sampler2D backdropSharpTexture;
             uniform vec2 viewportSize;
+            uniform vec2 viewportOrigin;
             uniform float backdropBlurAmount;
             uniform float backdropMix;
+            uniform bool linearOutput;
+            uniform bool topRowFirst;
 
-            vec2 applyTransform(vec4 xf, vec2 t, vec2 p) { return vec2(dot(xf.xy, p), dot(xf.zw, p)) + t; }
-
-            float calculateBrushFactor()
+            vec4 toOutput(vec4 premultiplied)
             {
-                vec2 transformedPoint = applyTransform(brushTransform, brushTranslation, fragPos);
-
-                if (brushType == 1)
-                {
-                    vec2 startPoint = brushParams.xy; vec2 endPoint = brushParams.zw;
-                    vec2 line = endPoint - startPoint; float lineLength = length(line);
-                    if (lineLength < 0.001) return 0.0;
-                    return clamp(dot(transformedPoint - startPoint, line) / (lineLength * lineLength), 0.0, 1.0);
-                }
-                if (brushType == 2)
-                {
-                    vec2 center = brushParams.xy;
-                    return clamp(smoothstep(brushParams.z, brushParams.w, length(transformedPoint - center)), 0.0, 1.0);
-                }
-                if (brushType == 3)
-                {
-                    vec2 center = brushParams.xy; vec2 halfSize = brushParams.zw;
-                    float radius = brushParams2.x; float feather = brushParams2.y;
-                    if (halfSize.x < 0.001 || halfSize.y < 0.001) return 0.0;
-                    vec2 q = abs(transformedPoint - center) - (halfSize - vec2(radius));
-                    float dist = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
-                    return smoothstep(-feather * 0.5, feather * 0.5, dist);
-                }
-                return 0.0;
-            }
-
-            float scissorMask(vec2 p)
-            {
-                if (scissorExt.x < 0.0 || scissorExt.y < 0.0) return 1.0;
-                vec2 smoothEdges = scissorExt - abs(applyTransform(scissorTransform, scissorTranslation, p));
-                return clamp(smoothEdges.x, 0.0, 1.0) * clamp(smoothEdges.y, 0.0, 1.0);
-            }
-
-            // The screen space span of one distance unit of the single channel SDF font atlas
-            float sdfScreenPxRange(vec2 uv)
-            {
-                vec2 unitRange = vec2(sdfPxRange) * atlasTexelSize;
-                vec2 screenTexSize = vec2(1.0) / fwidth(uv);
-                return max(0.5 * dot(unitRange, screenTexSize), 1.0);
-            }
-
-            float sampleCoverage(vec2 uv)
-            {
-                float d = texture(fontTexture, uv).r;
-                float sd = (d - 0.5) * sdfScreenPxRange(uv);
-                return clamp(sd + 0.5, 0.0, 1.0);
+                if (!linearOutput || premultiplied.a <= 0.0) return premultiplied;
+                return vec4(Paper_DecodeSrgb(premultiplied.rgb / premultiplied.a) * premultiplied.a, premultiplied.a);
             }
 
             void main()
             {
-                float mask = scissorMask(fragPos);
+                float mask = Paper_ScissorMask(scissorTransform, scissorTranslation, scissorExt, fragPos);
                 vec4 color = fragColor;
 
                 if (brushType > 0)
-                    color = mix(brushColor1, brushColor2, calculateBrushFactor());
+                    color = mix(brushColor1, brushColor2,
+                        Paper_BrushFactor(brushType, Paper_Affine(brushTransform, brushTranslation, fragPos), brushParams, brushParams2));
 
                 // Text: UV.x from 2.0 up samples the distance field atlas
                 if (fragTexCoord.x >= 2.0)
                 {
-                    finalColor = color * sampleCoverage(fragTexCoord - vec2(2.0)) * mask;
+                    vec4 text = Paper_Text(fragTexCoord, fragPos, color, fragColor.a, sdfPxRange,
+                        textOutlineColor, textShadowColor, textEffect, textEffectReach);
+                    finalColor = toOutput(text * mask);
                     return;
                 }
 
                 // Edge coverage baked into the fringe vertices, 1 for the solid core and 0 at the outer edge
                 float edgeAlpha = clamp(fragTexCoord.x, 0.0, 1.0);
-                vec4 fill = color * texture(texture0, applyTransform(textureTransform, textureTranslation, fragPos));
+
+                // The blend expects premultiplied colour, which Quill's vertex colours are but straight images are not
+                vec4 texel = texture(texture0, Paper_Affine(textureTransform, textureTranslation, fragPos));
+                bool straight = !texturePremultiplied;
+                if (textureLinear)
+                {
+                    if (!straight) texel.rgb /= max(texel.a, 1e-5);
+                    texel.rgb = Paper_EncodeSrgb(texel.rgb);
+                    straight = true;
+                }
+                if (straight) texel.rgb *= texel.a;
+                vec4 fill = color * texel;
 
                 if (backdropBlurAmount > 0.0)
                 {
-                    vec2 uv = vec2(fragPos.x / viewportSize.x, 1.0 - fragPos.y / viewportSize.y);
+                    vec2 local = (fragPos - viewportOrigin) / viewportSize;
+                    vec2 uv = vec2(local.x, topRowFirst ? local.y : 1.0 - local.y);
                     vec3 blurred = mix(texture(backdropSharpTexture, uv).rgb, texture(backdropTexture, uv).rgb, backdropMix);
-                    finalColor = vec4(blurred * (1.0 - fill.a) + fill.rgb, 1.0) * edgeAlpha * mask;
+                    // The backdrop already holds the target's own colour, so only the fill is converted
+                    vec4 over = toOutput(fill);
+                    finalColor = vec4(blurred * (1.0 - over.a) + over.rgb, 1.0) * edgeAlpha * mask;
                     return;
                 }
 
-                finalColor = fill * edgeAlpha * mask;
+                finalColor = toOutput(fill * edgeAlpha * mask);
             }
         }
         ENDGLSL

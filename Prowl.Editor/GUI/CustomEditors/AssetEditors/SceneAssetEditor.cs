@@ -57,7 +57,7 @@ public class SceneAssetEditor : AssetImporterEditor
 
         if (deps.Count == 0)
         {
-            paper.Box($"{id}_deps_empty").Height(40).Margin(m.PaddingLarge, m.PaddingLarge, 0, 0)
+            paper.Box($"{id}_deps_empty").Height(40).Margin(m.PaddingLarge, 0)
                 .IsNotInteractable().Text("This scene references no assets.", font)
                 .TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall)
                 .Alignment(TextAlignment.MiddleLeft);
@@ -138,7 +138,7 @@ public class SceneAssetEditor : AssetImporterEditor
                 ? AssetTypeStyles.Folder
                 : AssetTypeStyles.For(System.IO.Path.GetExtension(path), typeLabel);
 
-            ElementBuilder ic = paper.Box($"dep_ic_{guid}").Width(20).Height(rowH).Margin(6, 0, 0, 0).IsNotInteractable();
+            ElementBuilder ic = paper.Box($"dep_ic_{guid}").Width(20).Height(rowH).MarginLeft(6).IsNotInteractable();
             if (builtIn)
                 ic.Text(EditorIcons.Star, font).TextColor(EditorTheme.Amber400).FontSize(EditorTheme.FontSizeSmall)
                     .Alignment(TextAlignment.MiddleCenter);

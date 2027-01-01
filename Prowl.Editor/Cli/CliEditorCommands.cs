@@ -3,32 +3,34 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 
+using Prowl.Echo;
+using Prowl.Editor.Build;
 using Prowl.Editor.Core;
-using Prowl.Editor.GraphEditor;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.Panels;
-using Prowl.Editor.Inspector;
 using Prowl.Editor.GUI.SceneView;
+using Prowl.Editor.Inspector;
 using Prowl.Editor.Prefabs;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
-using Prowl.Runtime;
 using Prowl.Graphite.Rendering;
+using Prowl.Runtime;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
-using Prowl.Echo;
-using Prowl.Editor.Build;
-using Shader = Prowl.Runtime.Resources.Shader;
+
 using Material = Prowl.Runtime.Resources.Material;
+using Shader = Prowl.Runtime.Resources.Shader;
 
 namespace Prowl.Editor;
 
@@ -40,7 +42,7 @@ public static class LogHistory
     private const int Capacity = 4000;
     private static readonly Entry[] s_ring = new Entry[Capacity];
     private static long s_next = 1;
-    private static readonly object s_lock = new();
+    private static readonly Lock s_lock = new();
 
     /// <summary> The sequence number the next log will get. </summary>
     public static long NextSeq { get { lock (s_lock) return s_next; } }
@@ -89,8 +91,11 @@ public static class LogHistory
 }
 
 /// <summary> The built in commands an agent uses to drive the editor. </summary>
-public static class CliEditorCommands
+public static partial class CliEditorCommands
 {
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*$")]
+    private static partial Regex Identifier();
+
     public enum LogFilter { All, Warning, Error }
     public enum GoAction { Create, Delete, Duplicate, Rename, Parent, Active, Transform }
     public enum ComponentAction { Add, Remove, List }
@@ -116,7 +121,41 @@ public static class CliEditorCommands
         selection = Selection.Selected.OfType<GameObject>().Where(g => g.IsValid()).Select(CliRefs.Summary).ToList(),
         focused = Window.IsFocused,
         logSeq = LogHistory.NextSeq,
+        startedFromCli = Program.StartedFromCli,
     };
+
+    /// <summary>
+    /// Closes the editor once the reply has been sent. Refuses while anything is unsaved, unless told to save or discard it.
+    /// </summary>
+    /// <param name="save">Save every unsaved scene, and the prefab or model being edited, before closing.</param>
+    /// <param name="discard">Close without saving, losing any unsaved changes.</param>
+    /// <returns>The editor's process id, and the labels of any unsaved items that were discarded.</returns>
+    /// <exception cref="CliException">Something is unsaved and neither flag was given, both flags were given, or saving failed.</exception>
+    [CliCommand("quit", "Closes the editor. Fails while anything is unsaved, unless --save or --discard says what to do with it")]
+    public static object Quit(
+        [CliArg("save", "Save everything first")] bool save = false,
+        [CliArg("discard", "Close without saving, losing unsaved changes")] bool discard = false)
+    {
+        if (save && discard) throw new CliException("Pass --save or --discard, not both.");
+
+        if (save)
+        {
+            if (Application.IsPlaying)
+                throw new CliException("Play mode is running, and changes made in play mode are not saved. Stop play mode first, or pass --discard.");
+            if (IsolatedWorld.Current is { IsDirty: true } session && !session.Save())
+                throw new CliException($"Saving {session.SaveLabel} failed. See the logs.");
+            if (EditorSceneManager.OpenScenes.FirstOrDefault(o => o.IsDirty && o.Path == null) is { } untitled)
+                throw new CliException($"'{untitled.Name}' has never been saved. Use 'scene --action saveas --scene \"{untitled.Name}\" --path Scenes/Name.scene' first.");
+            if (!EditorSceneManager.SaveAll()) throw new CliException("Saving failed. See the logs.");
+        }
+
+        List<string> unsaved = SaveManager.Unsaved();
+        if (unsaved.Count > 0 && !discard)
+            throw new CliException($"Unsaved changes: {string.Join(", ", unsaved)}. Pass --save to save them first, or --discard to lose them.");
+
+        CliServer.CloseAfterReply();
+        return new { processId = Environment.ProcessId, discarded = unsaved };
+    }
 
     [CliCommand("logs", "Editor logs, oldest first. Without --since it returns the latest. Pass the nextSeq from the last call as --since to get only what is new")]
     public static object Logs(
@@ -139,7 +178,7 @@ public static class CliEditorCommands
             logs = entries.Select(e => new
             {
                 seq = e.Seq,
-                time = e.TimeUtc.ToString("HH:mm:ss.fff"),
+                time = e.TimeUtc.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture),
                 severity = e.Severity.ToString(),
                 message = e.Message,
                 stack = stack ? e.Stack?.ToString() : null,
@@ -166,8 +205,8 @@ public static class CliEditorCommands
     public static async Task<object> Compile([CliArg("wait", "Wait for the compile to finish")] bool wait = true)
     {
         var finished = new TaskCompletionSource<ScriptAssemblyManager.CompileReport>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void onFinished(ScriptAssemblyManager.CompileReport r) => finished.TrySetResult(r);
-        ScriptAssemblyManager.CompileFinished += onFinished;
+        void OnFinished(ScriptAssemblyManager.CompileReport r) => finished.TrySetResult(r);
+        ScriptAssemblyManager.CompileFinished += OnFinished;
         try
         {
             ScriptAssemblyManager.RequestRecompile();
@@ -184,7 +223,7 @@ public static class CliEditorCommands
         }
         finally
         {
-            ScriptAssemblyManager.CompileFinished -= onFinished;
+            ScriptAssemblyManager.CompileFinished -= OnFinished;
         }
     }
 
@@ -251,23 +290,23 @@ public static class CliEditorCommands
                 Guarded(() => EditorSceneManager.SetActive(Listed(scene)));
                 break;
             case SceneAction.Save when scene.Length > 0:
-            {
-                OpenScene listed = Listed(scene);
-                if (listed.Path == null) throw new CliException($"'{listed.Name}' has never been saved. Use --action saveas --scene \"{listed.Name}\" --path Scenes/Name.scene.");
-                if (!EditorSceneManager.Save(listed)) throw new CliException("Saving failed. See the logs.");
-                break;
-            }
+                {
+                    OpenScene listed = Listed(scene);
+                    if (listed.Path == null) throw new CliException($"'{listed.Name}' has never been saved. Use --action saveas --scene \"{listed.Name}\" --path Scenes/Name.scene.");
+                    if (!EditorSceneManager.Save(listed)) throw new CliException("Saving failed. See the logs.");
+                    break;
+                }
             case SceneAction.Save:
                 if (EditorSceneManager.OpenScenes.FirstOrDefault(o => o.IsDirty && o.Path == null) is { } untitled)
                     throw new CliException($"'{untitled.Name}' has never been saved. Use --action saveas --scene \"{untitled.Name}\" --path Scenes/Name.scene.");
                 if (!EditorSceneManager.SaveAll()) throw new CliException("Saving failed. See the logs.");
                 break;
             case SceneAction.SaveAs:
-            {
-                OpenScene listed = scene.Length > 0 ? Listed(scene) : EditorSceneManager.ActiveScene;
-                if (!EditorSceneManager.SaveAs(listed, CliRefs.AssetPath(Require(path, "path")))) throw new CliException("Saving failed. See the logs.");
-                break;
-            }
+                {
+                    OpenScene listed = scene.Length > 0 ? Listed(scene) : EditorSceneManager.ActiveScene;
+                    if (!EditorSceneManager.SaveAs(listed, CliRefs.AssetPath(Require(path, "path")))) throw new CliException("Saving failed. See the logs.");
+                    break;
+                }
         }
 
         // Commands run between frames, so the editor's queued scene changes apply at once.
@@ -425,14 +464,14 @@ public static class CliEditorCommands
                 });
 
             case GoAction.Delete:
-            {
+                {
                     List<GameObject> targets = Targets(target);
-                if (PrefabUtility.NeedsBreaking(targets))
-                    throw new CliException("Deleting this would change a prefab instance's structure. Run 'prefab --action unpack' on the instance first.");
-                var summaries = targets.Select(CliRefs.Summary).ToList();
-                CliEdit.Run("Delete", () => { foreach (GameObject go in targets) if (go.IsValid()) HierarchyPanel.DeleteOneGameObject(go); });
-                return new { deleted = summaries };
-            }
+                    if (PrefabUtility.NeedsBreaking(targets))
+                        throw new CliException("Deleting this would change a prefab instance's structure. Run 'prefab --action unpack' on the instance first.");
+                    var summaries = targets.Select(CliRefs.Summary).ToList();
+                    CliEdit.Run("Delete", () => { foreach (GameObject go in targets) if (go.IsValid()) HierarchyPanel.DeleteOneGameObject(go); });
+                    return new { deleted = summaries };
+                }
 
             case GoAction.Duplicate:
                 return CliEdit.Run("Duplicate", () =>
@@ -443,65 +482,72 @@ public static class CliEditorCommands
                 });
 
             case GoAction.Rename:
-            {
-                    GameObject go = CliRefs.ResolveGameObject(Require(target, "target"));
-                string newName = Require(name, "name");
-                CliEdit.Run("Rename", () =>
                 {
-                    Undo.RecordObject(go, "CLI: Rename");
-                    go.Name = newName;
-                });
-                return CliRefs.Summary(go);
-            }
+                    GameObject go = CliRefs.ResolveGameObject(Require(target, "target"));
+                    string newName = Require(name, "name");
+                    CliEdit.Run("Rename", () =>
+                    {
+                        Undo.RecordObject(go, "CLI: Rename");
+                        go.Name = newName;
+                    });
+                    return CliRefs.Summary(go);
+                }
 
             case GoAction.Parent:
-            {
-                    List<GameObject> targets = Targets(target);
-                GameObject? newParent = parent.Length == 0 || parent == "/" ? null : CliRefs.ResolveGameObject(parent);
-                if (PrefabUtility.NeedsBreaking(targets))
-                    throw new CliException("Moving this would change a prefab instance's structure. Run 'prefab --action unpack' on the instance first.");
-                foreach (GameObject go in targets)
-                    if (newParent.IsValid() && GameObject.IsChildOrSameTransform(newParent, go))
-                        throw new CliException($"{CliRefs.PathOf(newParent)} is {go.Name} or inside it.");
-
-                CliEdit.Run("Parent", () =>
                 {
+                    List<GameObject> targets = Targets(target);
+                    GameObject? newParent = parent.Length == 0 || parent == "/" ? null : CliRefs.ResolveGameObject(parent);
+                    if (PrefabUtility.NeedsBreaking(targets))
+                        throw new CliException("Moving this would change a prefab instance's structure. Run 'prefab --action unpack' on the instance first.");
                     foreach (GameObject go in targets)
+                        if (newParent.IsValid() && GameObject.IsChildOrSameTransform(newParent, go))
+                            throw new CliException($"{CliRefs.PathOf(newParent)} is {go.Name} or inside it.");
+
+                    CliEdit.Run("Parent", () =>
                     {
-                        Undo.SetTransformParent(go, newParent, world, "CLI: Parent");
-                        if (index >= 0) Undo.SetSiblingIndex(go, index, "CLI: Parent");
-                    }
-                });
-                return targets.Select(CliRefs.Summary).ToList();
-            }
+                        foreach (GameObject go in targets)
+                        {
+                            Undo.SetTransformParent(go, newParent, world, "CLI: Parent");
+                            if (index >= 0) Undo.SetSiblingIndex(go, index, "CLI: Parent");
+                        }
+                    });
+                    return targets.Select(CliRefs.Summary).ToList();
+                }
 
             case GoAction.Active:
-            {
-                    List<GameObject> targets = Targets(target);
-                CliEdit.Run("Active", () =>
                 {
-                    Undo.RecordObjects(targets, "CLI: Active");
-                    foreach (GameObject go in targets) go.Enabled = active;
-                });
-                return targets.Select(CliRefs.Summary).ToList();
-            }
+                    List<GameObject> targets = Targets(target);
+                    CliEdit.Run("Active", () =>
+                    {
+                        Undo.RecordObjects(targets, "CLI: Active");
+                        foreach (GameObject go in targets) go.Enabled = active;
+                    });
+                    return targets.Select(CliRefs.Summary).ToList();
+                }
 
             case GoAction.Transform:
-            {
-                    GameObject go = CliRefs.ResolveGameObject(Require(target, "target"));
-                CliEdit.Run("Transform", () =>
                 {
-                    Undo.RecordObject(go, "CLI: Transform");
-                    ApplyTransform(go, position, rotation, scale, world);
-                });
-                return Described(go);
-            }
+                    GameObject go = CliRefs.ResolveGameObject(Require(target, "target"));
+                    CliEdit.Run("Transform", () =>
+                    {
+                        Undo.RecordObject(go, "CLI: Transform");
+                        ApplyTransform(go, position, rotation, scale, world);
+                    });
+                    return Described(go);
+                }
         }
 
         throw new CliException($"Unknown action {action}.");
     }
 
     private static List<GameObject> Targets(string target) => CliRefs.ResolveGameObjects(Require(target, "target"));
+
+    // Files in a locked package are written by nothing, the CLI included.
+    private static void RequireWritable(string relative)
+    {
+        if (FolderLock.IsLocked(relative.Replace('\\', '/').Trim('/'), out string reason))
+            throw new CliException($"Can't write '{relative}': {reason}");
+    }
 
     private static string Require(string value, string name)
         => value.Length > 0 ? value : throw new CliException($"Give --{name}.");
@@ -546,38 +592,38 @@ public static class CliEditorCommands
                 return CliRefs.ResolveGameObject(target).GetComponents().Select(CliRefs.Summary).ToList();
 
             case ComponentAction.Add:
-            {
-                    GameObject go = CliRefs.ResolveGameObject(target);
-                Type componentType = CliRefs.FindType(Require(type, "type"), typeof(Component));
-                    List<(string Path, string Json)> fieldValues = ParseValues(values);
-                return CliEdit.Run("Add Component", () =>
                 {
-                    Component added = Undo.AddComponent(go, componentType);
-                    if (added.IsNotValid()) throw new CliException($"{componentType.Name} could not be added to {go.Name}. See the logs.");
-                    try
+                    GameObject go = CliRefs.ResolveGameObject(target);
+                    Type componentType = CliRefs.FindType(Require(type, "type"), typeof(Component));
+                    List<(string Path, string Json)> fieldValues = ParseValues(values);
+                    return CliEdit.Run("Add Component", () =>
                     {
-                        if (fieldValues.Count > 0) CliRefs.WriteFields(added, fieldValues);
-                    }
-                    catch
-                    {
-                        Undo.RevertAllInCurrentGroup();
-                        throw;
-                    }
-                    JsonObject summary = CliRefs.Summary(added);
-                    summary["fields"] = CliRefs.GetFields(added, "");
-                    return summary;
-                });
-            }
+                        Component added = Undo.AddComponent(go, componentType);
+                        if (added.IsNotValid()) throw new CliException($"{componentType.Name} could not be added to {go.Name}. See the logs.");
+                        try
+                        {
+                            if (fieldValues.Count > 0) CliRefs.WriteFields(added, fieldValues);
+                        }
+                        catch
+                        {
+                            Undo.RevertAllInCurrentGroup();
+                            throw;
+                        }
+                        JsonObject summary = CliRefs.Summary(added);
+                        summary["fields"] = CliRefs.GetFields(added, "");
+                        return summary;
+                    });
+                }
 
             case ComponentAction.Remove:
-            {
-                if (CliRefs.Resolve(target) is not Component component) throw new CliException("Give a component ref, for example /Player:Rigidbody3D.");
-                if (!component.CanDestroy()) throw new CliException($"{component.GetType().Name} can not be removed. Something else needs it.");
-                if (PrefabUtility.NeedsBreaking(component)) throw new CliException("This component comes from a prefab. Run 'prefab --action unpack' on the instance first.");
+                {
+                    if (CliRefs.Resolve(target) is not Component component) throw new CliException("Give a component ref, for example /Player:Rigidbody3D.");
+                    if (!component.CanDestroy()) throw new CliException($"{component.GetType().Name} can not be removed. Something else needs it.");
+                    if (PrefabUtility.NeedsBreaking(component)) throw new CliException("This component comes from a prefab. Run 'prefab --action unpack' on the instance first.");
                     JsonObject summary = CliRefs.Summary(component);
-                CliEdit.Run("Remove Component", () => GameObjectInspector.RemoveComponentWithUndo(component));
-                return new { removed = summary };
-            }
+                    CliEdit.Run("Remove Component", () => GameObjectInspector.RemoveComponentWithUndo(component));
+                    return new { removed = summary };
+                }
         }
 
         throw new CliException($"Unknown action {action}.");
@@ -641,7 +687,7 @@ public static class CliEditorCommands
     //  Menus
     // ================================================================
 
-    [CliCommand("menu", "Runs any editor menu item by path, such as GameObject/3D/Cube or Window/General/Console. Without --path lists them")]
+    [CliCommand("menu", "Runs any editor menu item by path, such as GameObject/3D/Cube or Window/Console (Window items close a panel that is already showing). Without --path lists them")]
     public static async Task<object> Menu(
         [CliArg("path", "Menu path, or a prefix to list under")] string path = "",
         [CliArg("context", "GameObject the item acts on, for items that use one")] string context = "",
@@ -724,36 +770,36 @@ public static class CliEditorCommands
         switch (action)
         {
             case AssetAction.Find:
-            {
-                string folder = CliRefs.AssetPath(path);
-                IEnumerable<(Guid Guid, string Path, Type? Type)> found = type.Length > 0
-                    ? assets.FindAllOfType(CliRefs.FindAssetType(type))
-                        .Select(f => (f.guid, assets.GetEntry(f.guid) != null ? f.parentPath : $"{f.parentPath}#{f.name}", (Type?)f.assetType))
-                    : assets.GetAllEntries().Select(e => (e.Guid, e.Path, e.MainAssetType));
-                var results = found
-                    .Where(f => folder.Length == 0 || f.Path.StartsWith(folder, StringComparison.OrdinalIgnoreCase))
-                    .Where(f => query.Length == 0 || f.Path.Contains(query, StringComparison.OrdinalIgnoreCase))
-                    .Take(Math.Clamp(limit, 1, 1000))
-                    .Select(f => new { guid = f.Guid.ToString(), path = f.Path, type = f.Type?.Name })
-                    .ToList();
-                return new { count = results.Count, results };
-            }
+                {
+                    string folder = CliRefs.AssetPath(path);
+                    IEnumerable<(Guid Guid, string Path, Type? Type)> found = type.Length > 0
+                        ? assets.FindAllOfType(CliRefs.FindAssetType(type))
+                            .Select(f => (f.guid, assets.GetEntry(f.guid) != null ? f.parentPath : $"{f.parentPath}#{f.name}", (Type?)f.assetType))
+                        : assets.GetAllEntries().Select(e => (e.Guid, e.Path, e.MainAssetType));
+                    var results = found
+                        .Where(f => folder.Length == 0 || f.Path.StartsWith(folder, StringComparison.OrdinalIgnoreCase))
+                        .Where(f => query.Length == 0 || f.Path.Contains(query, StringComparison.OrdinalIgnoreCase))
+                        .Take(Math.Clamp(limit, 1, 1000))
+                        .Select(f => new { guid = f.Guid.ToString(), path = f.Path, type = f.Type?.Name })
+                        .ToList();
+                    return new { count = results.Count, results };
+                }
 
             case AssetAction.Info:
-            {
-                Guid guid = CliRefs.ResolveAssetGuid(Require(path, "path"));
-                    AssetEntry? entry = assets.GetEntry(guid);
-                if (entry == null) return CliRefs.AssetSummary(guid, AssetDatabase.GetAssetType(guid));
-                return new
                 {
-                    guid = entry.Guid.ToString(),
-                    path = entry.Path,
-                    type = entry.MainAssetType?.Name,
-                    importer = entry.ImporterType,
-                    subAssets = entry.SubAssets.Select(s => new { name = s.Name, guid = s.Guid.ToString(), type = s.Type?.Name, @ref = $"{entry.Path}#{s.Name}" }).ToList(),
-                    dependencies = entry.Dependencies.Select(d => assets.GuidToPathIncludingSubAssets(d) ?? d.ToString()).ToList(),
-                };
-            }
+                    Guid guid = CliRefs.ResolveAssetGuid(Require(path, "path"));
+                    AssetEntry? entry = assets.GetEntry(guid);
+                    if (entry == null) return CliRefs.AssetSummary(guid, AssetDatabase.GetAssetType(guid));
+                    return new
+                    {
+                        guid = entry.Guid.ToString(),
+                        path = entry.Path,
+                        type = entry.MainAssetType?.Name,
+                        importer = entry.ImporterType,
+                        subAssets = entry.SubAssets.Select(s => new { name = s.Name, guid = s.Guid.ToString(), type = s.Type?.Name, @ref = $"{entry.Path}#{s.Name}" }).ToList(),
+                        dependencies = entry.Dependencies.Select(d => assets.GuidToPathIncludingSubAssets(d) ?? d.ToString()).ToList(),
+                    };
+                }
 
             case AssetAction.Types:
                 return EditorRegistries.AssetMenuEntries
@@ -762,46 +808,46 @@ public static class CliEditorCommands
                     .ToList();
 
             case AssetAction.Create:
-            {
-                string relative = CliRefs.AssetPath(Require(path, "path"));
-                string absolute = Path.Combine(Project.Current!.AssetsPath, relative);
-
-                if (type.Equals("Folder", StringComparison.OrdinalIgnoreCase))
                 {
-                    Directory.CreateDirectory(absolute);
-                    MetaFile.EnsureMeta(absolute, "DefaultImporter");
-                    assets.InvalidateFolderIndex();
-                    return new { created = relative, type = "Folder" };
-                }
+                    string relative = CliRefs.AssetPath(Require(path, "path"));
+                    RequireWritable(relative);
+                    string absolute = Project.Current!.GetAbsolutePath(relative);
+
+                    if (type.Equals("Folder", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Directory.CreateDirectory(absolute);
+                        assets.InvalidateFolderIndex();
+                        return new { created = relative, type = "Folder" };
+                    }
 
                     AssetMenuEntry entry = EditorRegistries.AssetMenuEntries.FirstOrDefault(e => e.Type.Name.Equals(Require(type, "type"), StringComparison.OrdinalIgnoreCase)
                                                                                || e.Name.Equals(type, StringComparison.OrdinalIgnoreCase));
-                if (entry.Type == null)
-                    throw new CliException($"No creatable asset type '{type}'. Run 'asset --action types' to list them.");
-                if (!string.IsNullOrEmpty(entry.Extension) && !relative.EndsWith(entry.Extension, StringComparison.OrdinalIgnoreCase))
-                    relative += entry.Extension;
-                absolute = Path.Combine(Project.Current!.AssetsPath, relative);
-                if (File.Exists(absolute) && !overwrite) throw new CliException($"'{relative}' already exists. Pass --overwrite to replace it.");
+                    if (entry.Type == null)
+                        throw new CliException($"No creatable asset type '{type}'. Run 'asset --action types' to list them.");
+                    if (!string.IsNullOrEmpty(entry.Extension) && !relative.EndsWith(entry.Extension, StringComparison.OrdinalIgnoreCase))
+                        relative += entry.Extension;
+                    absolute = Project.Current!.GetAbsolutePath(relative);
+                    if (File.Exists(absolute) && !overwrite) throw new CliException($"'{relative}' already exists. Pass --overwrite to replace it.");
 
-                Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
-                object instance = entry.Factory != null ? entry.Factory() : Activator.CreateInstance(entry.Type)!;
-                if (instance is Runtime.Asset asset) assets.CreateAsset(asset, relative);
-                else
-                {
-                    File.WriteAllText(absolute, Echo.Serializer.Serialize(typeof(object), instance).WriteToString());
-                    assets.ImportFile(relative);
+                    Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
+                    object instance = entry.Factory != null ? entry.Factory() : Activator.CreateInstance(entry.Type)!;
+                    if (instance is Runtime.Asset asset) assets.CreateAsset(asset, relative);
+                    else
+                    {
+                        File.WriteAllText(absolute, Echo.Serializer.Serialize(typeof(object), instance).WriteToString());
+                        assets.ImportFile(relative);
+                    }
+                    Guid guid = assets.PathToGuid(relative);
+                    return CliRefs.AssetSummary(guid, entry.Type);
                 }
-                Guid guid = assets.PathToGuid(relative);
-                return CliRefs.AssetSummary(guid, entry.Type);
-            }
 
             case AssetAction.Import:
-            {
-                string relative = CliRefs.AssetPath(Require(path, "path"));
-                Guid guid = assets.ImportFile(relative);
-                if (guid == Guid.Empty) throw new CliException($"Nothing to import at '{relative}'.");
-                return CliRefs.AssetSummary(guid, AssetDatabase.GetAssetType(guid));
-            }
+                {
+                    string relative = CliRefs.AssetPath(Require(path, "path"));
+                    Guid guid = assets.ImportFile(relative);
+                    if (guid == Guid.Empty) throw new CliException($"Nothing to import at '{relative}'.");
+                    return CliRefs.AssetSummary(guid, AssetDatabase.GetAssetType(guid));
+                }
 
             case AssetAction.Refresh:
                 assets.Refresh();
@@ -809,73 +855,73 @@ public static class CliEditorCommands
                 return new { assets = assets.GetAllEntries().Count() };
 
             case AssetAction.Reimport:
-            {
-                Guid guid = CliRefs.ResolveAssetGuid(Require(path, "path"));
-                assets.Reimport(guid);
-                return CliRefs.AssetSummary(guid, AssetDatabase.GetAssetType(guid));
-            }
+                {
+                    Guid guid = CliRefs.ResolveAssetGuid(Require(path, "path"));
+                    assets.ForceReimport(guid);
+                    return CliRefs.AssetSummary(guid, AssetDatabase.GetAssetType(guid));
+                }
 
             case AssetAction.Move:
-            {
-                string from = CliRefs.AssetPath(Require(path, "path"));
-                string target = CliRefs.AssetPath(Require(to, "to"));
-                bool isFolder = Directory.Exists(Path.Combine(Project.Current!.AssetsPath, from));
-                bool moved = isFolder ? assets.MoveFolder(from, target) : assets.MoveAsset(from, target);
-                if (!moved) throw new CliException($"Could not move '{from}' to '{target}'. See the logs.");
-                return new { moved = from, to = target };
-            }
+                {
+                    string from = CliRefs.AssetPath(Require(path, "path"));
+                    string target = CliRefs.AssetPath(Require(to, "to"));
+                    bool isFolder = Directory.Exists(Project.Current!.GetAbsolutePath(from));
+                    bool moved = isFolder ? assets.MoveFolder(from, target) : assets.MoveAsset(from, target);
+                    if (!moved) throw new CliException($"Could not move '{from}' to '{target}'. See the logs.");
+                    return new { moved = from, to = target };
+                }
 
             case AssetAction.Copy:
-            {
-                string from = CliRefs.AssetPath(Require(path, "path"));
-                bool isFolder = Directory.Exists(Path.Combine(Project.Current!.AssetsPath, from));
-                Guid source = isFolder ? Guid.Empty : CliRefs.ResolveAssetGuid(path);
-                AssetEntry? entry = isFolder ? null : assets.GetEntry(source);
-                bool isSubAsset = !isFolder && entry == null;
-                if (isSubAsset && !assets.TryGetParentGuid(source, out _)) throw new CliException($"No asset at '{path}'.");
-                if (entry != null) from = entry.Path;
-
-                string target = CliRefs.AssetPath(Require(to, "to"));
-                if (Directory.Exists(Path.Combine(Project.Current!.AssetsPath, target))) throw new CliException($"'{target}' already exists.");
-                string? extension = isFolder ? null
-                    : isSubAsset ? EditorRegistries.AssetMenuEntries.FirstOrDefault(e => e.Type == AssetDatabase.GetAssetType(source)).Extension
-                    : Path.GetExtension(from);
-                if (!string.IsNullOrEmpty(extension))
                 {
-                    if (Path.GetExtension(target).Length == 0) target += extension;
-                    else if (!Path.GetExtension(target).Equals(extension, StringComparison.OrdinalIgnoreCase))
-                        throw new CliException($"'{target}' needs the {extension} extension.");
-                }
-                string targetAbsolute = Path.Combine(Project.Current!.AssetsPath, target);
-                if (File.Exists(targetAbsolute) || Directory.Exists(targetAbsolute)) throw new CliException($"'{target}' already exists.");
+                    string from = CliRefs.AssetPath(Require(path, "path"));
+                    bool isFolder = Directory.Exists(Project.Current!.GetAbsolutePath(from));
+                    Guid source = isFolder ? Guid.Empty : CliRefs.ResolveAssetGuid(path);
+                    AssetEntry? entry = isFolder ? null : assets.GetEntry(source);
+                    bool isSubAsset = !isFolder && entry == null;
+                    if (isSubAsset && !assets.TryGetParentGuid(source, out _)) throw new CliException($"No asset at '{path}'.");
+                    if (entry != null) from = entry.Path;
 
-                if (!isSubAsset)
-                {
-                    if (!assets.CopyAsset(from, target)) throw new CliException($"Could not copy '{from}' to '{target}'. See the logs.");
-                }
-                else
-                {
-                    // ExtractSubAsset only takes a folder and picks its own name, so the copy is renamed after
-                    string folder = Path.GetDirectoryName(target)?.Replace('\\', '/') ?? "";
-                    Directory.CreateDirectory(Path.Combine(Project.Current!.AssetsPath, folder));
-                    string copied = assets.ExtractSubAsset(source, folder) ?? throw new CliException($"Could not copy '{from}' to '{target}'. See the logs.");
-                    if (!copied.Equals(target, StringComparison.Ordinal) && !assets.MoveAsset(copied, target))
-                        throw new CliException($"Copied '{from}' to '{copied}' but could not rename it to '{target}'. See the logs.");
-                }
+                    string target = CliRefs.AssetPath(Require(to, "to"));
+                    if (Directory.Exists(Project.Current!.GetAbsolutePath(target))) throw new CliException($"'{target}' already exists.");
+                    string? extension = isFolder ? null
+                        : isSubAsset ? EditorRegistries.AssetMenuEntries.FirstOrDefault(e => e.Type == AssetDatabase.GetAssetType(source)).Extension
+                        : Path.GetExtension(from);
+                    if (!string.IsNullOrEmpty(extension))
+                    {
+                        if (Path.GetExtension(target).Length == 0) target += extension;
+                        else if (!Path.GetExtension(target).Equals(extension, StringComparison.OrdinalIgnoreCase))
+                            throw new CliException($"'{target}' needs the {extension} extension.");
+                    }
+                    string targetAbsolute = Project.Current!.GetAbsolutePath(target);
+                    if (File.Exists(targetAbsolute) || Directory.Exists(targetAbsolute)) throw new CliException($"'{target}' already exists.");
 
-                if (isFolder) return new { copied = from, to = target };
-                Guid guid = assets.PathToGuid(target);
-                return CliRefs.AssetSummary(guid, AssetDatabase.GetAssetType(guid));
-            }
+                    if (!isSubAsset)
+                    {
+                        if (!assets.CopyAsset(from, target)) throw new CliException($"Could not copy '{from}' to '{target}'. See the logs.");
+                    }
+                    else
+                    {
+                        // ExtractSubAsset only takes a folder and picks its own name, so the copy is renamed after
+                        string folder = Path.GetDirectoryName(target)?.Replace('\\', '/') ?? "";
+                        Directory.CreateDirectory(Project.Current!.GetAbsolutePath(folder));
+                        string copied = assets.ExtractSubAsset(source, folder) ?? throw new CliException($"Could not copy '{from}' to '{target}'. See the logs.");
+                        if (!copied.Equals(target, StringComparison.Ordinal) && !assets.MoveAsset(copied, target))
+                            throw new CliException($"Copied '{from}' to '{copied}' but could not rename it to '{target}'. See the logs.");
+                    }
+
+                    if (isFolder) return new { copied = from, to = target };
+                    Guid guid = assets.PathToGuid(target);
+                    return CliRefs.AssetSummary(guid, AssetDatabase.GetAssetType(guid));
+                }
 
             case AssetAction.Delete:
-            {
-                string relative = CliRefs.AssetPath(Require(path, "path"));
-                if (!confirm) throw new CliException($"Deleting removes '{relative}' from disk. Pass --confirm to delete it.");
-                if (assets.GetEntry(relative) == null) throw new CliException($"No asset at '{relative}'.");
-                assets.DeleteAsset(relative);
-                return new { deleted = relative };
-            }
+                {
+                    string relative = CliRefs.AssetPath(Require(path, "path"));
+                    if (!confirm) throw new CliException($"Deleting removes '{relative}' from disk. Pass --confirm to delete it.");
+                    if (assets.GetEntry(relative) == null) throw new CliException($"No asset at '{relative}'.");
+                    assets.DeleteAsset(relative);
+                    return new { deleted = relative };
+                }
         }
 
         throw new CliException($"Unknown action {action}.");
@@ -891,7 +937,8 @@ public static class CliEditorCommands
 
         string relative = CliRefs.AssetPath(Require(path, "path"));
         if (!relative.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) relative += ".cs";
-        string absolute = Path.Combine(Project.Current!.AssetsPath, relative);
+        RequireWritable(relative);
+        string absolute = Project.Current!.GetAbsolutePath(relative);
         if (File.Exists(absolute)) throw new CliException($"'{relative}' already exists. Edit it directly instead.");
 
         ScriptTemplate tpl = EditorRegistries.ScriptTemplates.FirstOrDefault(t => t.Name.Equals(template, StringComparison.OrdinalIgnoreCase)
@@ -899,7 +946,7 @@ public static class CliEditorCommands
             ?? throw new CliException($"No script template '{template}'. Templates: {string.Join(", ", EditorRegistries.ScriptTemplates.Select(t => t.Name))}.");
 
         string className = Path.GetFileNameWithoutExtension(relative);
-        if (!System.Text.RegularExpressions.Regex.IsMatch(className, @"^[A-Za-z_][A-Za-z0-9_]*$"))
+        if (!Identifier().IsMatch(className))
             throw new CliException($"'{className}' is not a valid class name.");
 
         Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
@@ -929,63 +976,63 @@ public static class CliEditorCommands
         switch (action)
         {
             case PrefabAction.Create:
-            {
-                string relative = CliRefs.AssetPath(Require(path, "path"));
-                if (!relative.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase)) relative += ".prefab";
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Project.Current!.AssetsPath, relative))!);
-                bool saved = CliEdit.Run("Create Prefab", () => PrefabUtility.SaveAsPrefabAssetAndConnect(go, relative, overwrite));
-                if (!saved) throw new CliException($"Could not save '{relative}'. It may exist already (pass --overwrite), see the logs.");
-                Guid guid = CliRefs.Assets.ImportFile(relative);
-                return new { prefab = CliRefs.AssetSummary(guid, typeof(PrefabAsset)), instance = CliRefs.Summary(go) };
-            }
+                {
+                    string relative = CliRefs.AssetPath(Require(path, "path"));
+                    if (!relative.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase)) relative += ".prefab";
+                    Directory.CreateDirectory(Path.GetDirectoryName(Project.Current!.GetAbsolutePath(relative))!);
+                    bool saved = CliEdit.Run("Create Prefab", () => PrefabUtility.SaveAsPrefabAssetAndConnect(go, relative, overwrite));
+                    if (!saved) throw new CliException($"Could not save '{relative}'. It may exist already (pass --overwrite), see the logs.");
+                    Guid guid = CliRefs.Assets.ImportFile(relative);
+                    return new { prefab = CliRefs.AssetSummary(guid, typeof(PrefabAsset)), instance = CliRefs.Summary(go) };
+                }
             case PrefabAction.Apply:
-            {
+                {
                     GameObject root = Root();
-                Guid rootId = root.Identifier;
-                int overrides = PrefabUtility.CountOverrides(root);
+                    Guid rootId = root.Identifier;
+                    int overrides = PrefabUtility.CountOverrides(root);
                     List<PrefabUtility.AdditionDescription> additions = PrefabUtility.DescribeAdditions(root);
-                GameObject? LiveRoot() => EditorSceneManager.EditedWorld.IsValid() ? EditorSceneManager.EditedWorld.FindObject<GameObject>(rootId) : null;
-                CliEdit.Run("Apply Prefab", () =>
-                {
-                    PrefabUtility.ApplyOverrides(root);
-                    // Each apply refreshes the instance, which can replace its objects, so the root is found again every time.
-                    foreach (PrefabUtility.AdditionDescription addition in additions)
-                        if (LiveRoot() is { } live && live.IsValid())
-                            PrefabUtility.ApplyAddition(live, addition);
-                });
+                    GameObject? LiveRoot() => EditorSceneManager.EditedWorld.IsValid() ? EditorSceneManager.EditedWorld.FindObject<GameObject>(rootId) : null;
+                    CliEdit.Run("Apply Prefab", () =>
+                    {
+                        PrefabUtility.ApplyOverrides(root);
+                        // Each apply refreshes the instance, which can replace its objects, so the root is found again every time.
+                        foreach (PrefabUtility.AdditionDescription addition in additions)
+                            if (LiveRoot() is { } live && live.IsValid())
+                                PrefabUtility.ApplyAddition(live, addition);
+                    });
                     GameObject? applied = LiveRoot();
-                return new
-                {
-                    instance = applied.IsValid() ? CliRefs.Summary(applied!) : null,
-                    appliedOverrides = overrides,
-                    appliedAdditions = additions.Select(a => a.Label).ToList(),
-                };
-            }
+                    return new
+                    {
+                        instance = applied.IsValid() ? CliRefs.Summary(applied!) : null,
+                        appliedOverrides = overrides,
+                        appliedAdditions = additions.Select(a => a.Label).ToList(),
+                    };
+                }
             case PrefabAction.Revert:
-            {
-                    GameObject root = Root();
-                CliEdit.Run("Revert Prefab", () => PrefabUtility.RevertOverrides(root));
-                return CliRefs.Summary(root);
-            }
-            case PrefabAction.Unpack:
-            {
-                    GameObject root = Root();
-                CliEdit.Run("Unpack Prefab", () => PrefabUtility.UnpackPrefabInstance(root));
-                return CliRefs.Summary(root);
-            }
-            case PrefabAction.Overrides:
-            {
-                    GameObject root = Root();
-                return new
                 {
-                    overrides = PrefabUtility.DescribeOverrides(root)
-                        .Select(o => new { o.Path, o.ObjectName, o.ComponentName, o.MemberName, o.InstanceValue })
-                        .ToList(),
-                    additions = PrefabUtility.DescribeAdditions(root)
-                        .Select(a => new { @object = a.ObjectName, component = a.IsWholeObject ? null : a.ComponentName, id = "#" + a.Identifier })
-                        .ToList(),
-                };
-            }
+                    GameObject root = Root();
+                    CliEdit.Run("Revert Prefab", () => PrefabUtility.RevertOverrides(root));
+                    return CliRefs.Summary(root);
+                }
+            case PrefabAction.Unpack:
+                {
+                    GameObject root = Root();
+                    CliEdit.Run("Unpack Prefab", () => PrefabUtility.UnpackPrefabInstance(root));
+                    return CliRefs.Summary(root);
+                }
+            case PrefabAction.Overrides:
+                {
+                    GameObject root = Root();
+                    return new
+                    {
+                        overrides = PrefabUtility.DescribeOverrides(root)
+                            .Select(o => new { o.Path, o.ObjectName, o.ComponentName, o.MemberName, o.InstanceValue })
+                            .ToList(),
+                        additions = PrefabUtility.DescribeAdditions(root)
+                            .Select(a => new { @object = a.ObjectName, component = a.IsWholeObject ? null : a.ComponentName, id = "#" + a.Identifier })
+                            .ToList(),
+                    };
+                }
         }
 
         throw new CliException($"Unknown action {action}.");
@@ -1049,6 +1096,7 @@ public static class CliEditorCommands
         {
             MaterialPropertyType.Float => () => material.SetFloat(name, (float)Convert(typeof(float))!),
             MaterialPropertyType.Int => () => material.SetInt(name, (int)Convert(typeof(int))!),
+            MaterialPropertyType.Bool => () => material.SetBool(name, (bool)Convert(typeof(bool))!),
             MaterialPropertyType.Float2 => () => material.SetVector(name, (Float2)Convert(typeof(Float2))!),
             MaterialPropertyType.Float3 => () => material.SetVector(name, (Float3)Convert(typeof(Float3))!),
             MaterialPropertyType.Float4 => () => material.SetVector(name, (Float4)Convert(typeof(Float4))!),
@@ -1062,7 +1110,7 @@ public static class CliEditorCommands
 
     private static JsonNode? MaterialValue(Material material, MaterialProperty property)
     {
-        MaterialProperties state = material._properties;
+        MaterialProperties state = material.Properties;
         string name = property.Name.Text();
         bool set = material.IsOverridden(name);
         Float4 fallback = property.Default.Vector;
@@ -1070,6 +1118,7 @@ public static class CliEditorCommands
         {
             MaterialPropertyType.Float => set ? state.GetFloat(name) : fallback.X,
             MaterialPropertyType.Int => set ? state.GetInt(name) : property.Default.Int,
+            MaterialPropertyType.Bool => (set ? state.GetInt(name) : property.Default.Int) != 0,
             MaterialPropertyType.Float2 => set ? state.GetVector2(name) : new Float2(fallback.X, fallback.Y),
             MaterialPropertyType.Float3 => set ? state.GetVector3(name) : new Float3(fallback.X, fallback.Y, fallback.Z),
             MaterialPropertyType.Float4 => set ? state.GetVector4(name) : fallback,
@@ -1147,13 +1196,23 @@ public static class CliEditorCommands
             isPlaying = Application.IsPlaying,
             isPaused = EditorApplication.IsPlayPaused,
             frame = Time.FrameCount,
-            errors = LogHistory.Since(since, s => s is LogSeverity.Error or LogSeverity.Exception, 50).Select(e => e.Message).ToList(),
+            errors = ErrorsSince(since),
         };
     }
+
+    private static List<string> ErrorsSince(long since)
+        => [.. LogHistory.Since(since, s => s is LogSeverity.Error or LogSeverity.Exception, 50).Select(e => e.Message)];
 
     private static void RequirePlaying()
     {
         if (!Application.IsPlaying) throw new CliException("Play mode is not running. Run 'play --action start' first.");
+    }
+
+    // There is one pointer, so a second click or scroll would take it from under the first.
+    private static void RequireFreePointer()
+    {
+        if (SimulatedInput.AimedInputPending)
+            throw new CliException("Another click or scroll is still in progress. Try again once it is done, or drop it with 'input --action clear'.");
     }
 
     public enum InputAction { Key, Mouse, Look, Clear }
@@ -1171,13 +1230,14 @@ public static class CliEditorCommands
         if (action != InputAction.Clear) RequirePlaying();
         long since = LogHistory.NextSeq;
         double hold = Math.Clamp(seconds, 0.01, 60);
+        List<SimulatedInput.Hold> sent = [];
 
         switch (action)
         {
             case InputAction.Key:
                 var parsed = CliRefs.SplitList(Require(keys, "keys")).Select(k => Enum.TryParse(k, ignoreCase: true, out KeyCode code)
                     ? code : throw new CliException($"No key named '{k}'. Names follow the KeyCode enum, such as W, Space, ShiftLeft, Number1, Enter.")).ToList();
-                foreach (KeyCode code in parsed) SimulatedInput.Press(code, hold);
+                foreach (KeyCode code in parsed) sent.Add(SimulatedInput.Press(code, hold));
                 break;
             case InputAction.Mouse:
                 Int2? at = null;
@@ -1185,23 +1245,24 @@ public static class CliEditorCommands
                 {
                     JsonArray xy = JsonNode.Parse(position) as JsonArray ?? throw new CliException("--position expects [x, y].");
                     at = new Int2((int)xy[0]!.GetValue<float>(), (int)xy[1]!.GetValue<float>());
+                    RequireFreePointer();
                 }
-                SimulatedInput.PressButton(button, hold, at);
+                sent.Add(SimulatedInput.PressButton(button, hold, at));
                 break;
             case InputAction.Look:
                 JsonArray look = JsonNode.Parse(Require(delta, "delta")) as JsonArray ?? throw new CliException("--delta expects [x, y].");
-                SimulatedInput.Look(new Float2(look[0]!.GetValue<float>(), look[1]!.GetValue<float>()), hold);
+                sent.Add(SimulatedInput.Look(new Float2(look[0]!.GetValue<float>(), look[1]!.GetValue<float>()), hold));
                 break;
             case InputAction.Clear:
                 SimulatedInput.Clear();
                 return new { cleared = true };
         }
 
-        if (wait) await CliServer.WaitUntil(() => !SimulatedInput.Busy || !Application.IsPlaying, TimeSpan.FromSeconds(hold + 10));
+        if (wait) await CliServer.WaitUntil(() => sent.All(s => s.Finished), TimeSpan.FromSeconds(hold + 10));
         return new
         {
             isPlaying = Application.IsPlaying,
-            errors = LogHistory.Since(since, s => s is LogSeverity.Error or LogSeverity.Exception, 50).Select(e => e.Message).ToList(),
+            errors = ErrorsSince(since),
         };
     }
 
@@ -1230,8 +1291,8 @@ public static class CliEditorCommands
         };
         if (rt.IsNotValid() || rt!.MainTexture.IsNotValid())
             throw new CliException(view == ScreenshotView.Scene
-                ? "The scene view has not drawn yet. Open it with 'menu Window/General/Scene'."
-                : "The game view is not open or has not drawn. Open it with 'menu Window/General/Game'.");
+                ? "The scene view is not open or has not drawn yet. If it is not open, open it with 'menu --path Window/Scene'; if it is, try again."
+                : "The game view is not open or has not drawn yet. If it is not open, open it with 'menu --path Window/Game'; if it is, try again.");
 
         int width = rt.Width, height = rt.Height;
         byte[] pixels = new byte[width * height * 4];
@@ -1240,12 +1301,13 @@ public static class CliEditorCommands
         string root = Project.Current!.RootPath;
         string path = @out.Length > 0
             ? Path.GetFullPath(Path.IsPathRooted(@out) ? @out : Path.Combine(root, @out))
-            : Path.Combine(root, "Library", "Cli", "Screenshots", $"{view.ToString().ToLowerInvariant()}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
+            : Path.Combine(root, "Library", "Cli", "Screenshots", string.Create(CultureInfo.InvariantCulture, $"{view.ToString().ToLowerInvariant()}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png"));
         if (!path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) path += ".png";
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
-        using (var image = Aperture.Image.FromPixels(pixels, width, height, Aperture.PixelFormat.Rgba8))
-            image.Save(path, new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png, FlipVertically = true });
+        using (var image = Aperture.Image.FromPixels(pixels, width, height, Aperture.PixelFormat.Rgba8,
+                                                      rowOrder: Aperture.RowOrder.BottomFirst))
+            image.Save(path, new Aperture.EncodeOptions { Format = Aperture.ImageFormat.Png });
 
         return new { path, width, height };
     }
@@ -1257,7 +1319,7 @@ public static class CliEditorCommands
         [CliArg("wait", "Wait for the build to finish")] bool wait = true)
     {
         string path = Path.GetFullPath(Path.IsPathRooted(@out) ? @out : Path.Combine(Project.Current!.RootPath, @out));
-        BuildProgress progress = Build.ProjectBuilder.StartBuildAsync(run, path) ?? throw new CliException("The build did not start. See the logs.");
+        BuildProgress progress = Build.ProjectBuilder.StartBuildAsync(run, path, null, null) ?? throw new CliException("The build did not start. See the logs.");
         if (!wait) return new { started = true, output = path };
 
         await CliServer.WaitUntil(() => progress.IsComplete, TimeSpan.FromHours(2));
@@ -1270,80 +1332,6 @@ public static class CliEditorCommands
             seconds = result?.Duration.TotalSeconds ?? 0,
             errors = result?.Errors,
         };
-    }
-
-    // ================================================================
-    //  Animation graphs
-    // ================================================================
-
-    public enum GraphAction { Describe, Types, Edit }
-
-    [CliCommand("graph", "Reads an animation graph, lists node types, or edits it with a JSON list of --ops. See the description of each op in 'graph --action types'")]
-    public static async Task<object> Graph(
-        [CliArg("target", "Animation graph asset ref, not needed for types")] string target = "",
-        [CliArg("action")] GraphAction action = GraphAction.Describe,
-        [CliArg("ops", "JSON array of edits, applied in order as one undo step")] string ops = "",
-        [CliArg("filter", "Text a node type must contain, for types")] string filter = "",
-        [CliArg("save", "Save the graph after editing")] bool save = true)
-    {
-        await CliEdit.WaitForEditor();
-        if (action == GraphAction.Types) return CliGraph.Types(filter);
-
-        if (CliRefs.Resolve(Require(target, "target")) is not AnimationGraph graph) throw new CliException($"'{target}' is not an animation graph.");
-        if (action == GraphAction.Describe) return CliGraph.Describe(graph);
-
-        JsonArray list;
-        try { list = JsonNode.Parse(Require(ops, "ops")) as JsonArray ?? throw new CliException("--ops must be a JSON array."); }
-        catch (System.Text.Json.JsonException ex) { throw new CliException($"--ops is not valid JSON: {ex.Message}"); }
-
-        var results = new JsonArray();
-        void Change()
-        {
-            var ids = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (JsonNode? op in list)
-                results.Add(CliGraph.Apply(graph, op as JsonObject ?? throw new CliException("Each op must be a JSON object."), ids));
-            graph.Invalidate();
-        }
-
-        // Dry run on a copy first, so a bad op fails before anything changes.
-        AnimationGraph copy = Echo.Serializer.Deserialize<AnimationGraph>(Echo.Serializer.Serialize(typeof(AnimationGraph), graph))!;
-        var dryIds = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (JsonNode? op in list) CliGraph.Apply(copy, op as JsonObject ?? throw new CliException("Each op must be a JSON object."), dryIds);
-
-        if (!AnimationGraphWindow.TryEditOpen(graph.AssetID, "CLI: Graph", Change, save))
-        {
-            if (save) CliEdit.EditAsset(graph, "Graph", Change);
-            else EditLoadedGraph(graph, Change);
-        }
-
-        return new { results, graph = CliGraph.Describe(graph) };
-    }
-
-    /// <summary>Edits the loaded graph without saving it, as one undo step that marks the graph dirty.</summary>
-    private static void EditLoadedGraph(AnimationGraph graph, Action change)
-    {
-        var domain = new AnimationGraphDomain(graph);
-        EchoObject before = domain.Snapshot();
-        CliEdit.Run("Graph", () =>
-        {
-            change();
-            Undo.RegisterOperation(new LoadedGraphOperation(graph.AssetID, UndoOwner.Of(graph), before, domain.Snapshot()));
-        });
-    }
-
-    private sealed class LoadedGraphOperation(Guid graph, UndoOwner owner, EchoObject before, EchoObject after) : IUndoOperation
-    {
-        public string Name => "CLI: Graph";
-        public IReadOnlyList<UndoOwner> Owners { get; } = [owner];
-        public void Undo() => Restore(before);
-        public void Redo() => Restore(after);
-
-        private void Restore(EchoObject snapshot)
-        {
-            if (AnimationGraphWindow.TryRestoreOpen(graph, snapshot, true)) return;
-            if (AssetDatabase.TryGetExisting(graph, out Asset asset) && asset is AnimationGraph { IsLoaded: true } loaded)
-                new AnimationGraphDomain(loaded).Restore(snapshot, true);
-        }
     }
 
     // ================================================================
@@ -1363,7 +1351,43 @@ public static class CliEditorCommands
         throw new CliException("Give --search text or --type name.");
     }
 
-    [CliCommand("importer", "Shows an asset's import settings, or merges --values into them and reimports. Nested keys use dots, such as clips.Fire.loop")]
+    // ================================================================
+    //  Packages
+    // ================================================================
+
+    public enum PackageAction { List, Add, Remove }
+
+    [CliCommand("package", "Lists the project's packages, or adds or removes one and waits for it. Engine packages are added by name, such as prowl.xr")]
+    public static async Task<object> Package(
+        [CliArg("action")] PackageAction action = PackageAction.List,
+        [CliArg("name", "Package name, or a source such as prowl:prowl.xr or a git url, for add")] string name = "",
+        [CliArg("version", "Version to add, the latest by default")] string version = "")
+    {
+        Packages.PackageManager manager = Packages.PackageManager.Instance ?? throw new CliException("No project is open.");
+        if (action == PackageAction.List)
+            return manager.Packages.Select(p => new { name = p.Name, version = p.Version, source = p.Spec, problem = p.Problem }).ToList();
+
+        if (name.Length == 0) throw new CliException("Give --name.");
+        Packages.PackageOperation operation = action == PackageAction.Add
+            ? manager.Add(name.Contains(':') ? name : "prowl:" + name, version.Length > 0 ? version : null)
+            : manager.Remove(name);
+
+        long since = LogHistory.NextSeq;
+        await operation.Completion;
+        if (!await CliServer.WaitUntil(() => !ScriptAssemblyManager.IsCompiling, TimeSpan.FromMinutes(5)))
+            throw new CliException("The package changed but scripts are still compiling.");
+
+        if (operation.State != Packages.PackageOperationState.Succeeded)
+            throw new CliException(operation.Error ?? $"The package operation ended as {operation.State}.");
+        return new
+        {
+            package = operation.InstalledName ?? name,
+            warnings = operation.Warnings,
+            errors = ErrorsSince(since),
+        };
+    }
+
+    [CliCommand("importer", "Shows an asset's import settings, or merges --values into them and reimports. Nested keys use dots, such as animation.clips.Fire.loop")]
     public static async Task<object> Importer(
         [CliArg("target", "Asset ref")] string target,
         [CliArg("values", "JSON object of settings key to value")] string values = "")
@@ -1371,21 +1395,26 @@ public static class CliEditorCommands
         await CliEdit.WaitForEditor();
         Guid guid = CliRefs.ResolveAssetGuid(target);
         AssetEntry entry = CliRefs.Assets.GetEntry(guid) ?? throw new CliException($"'{target}' is a sub asset. Import settings belong to the file it came from.");
-        string metaPath = MetaFile.GetMetaPath(Path.Combine(Project.Current!.AssetsPath, entry.Path));
-        if (!File.Exists(metaPath)) throw new CliException($"'{entry.Path}' has no .meta file yet. Run 'asset --action import' first.");
+        string metaPath = MetaFile.GetMetaPath(Project.Current!.GetAbsolutePath(entry.Path));
+        if (!File.Exists(metaPath))
+        {
+            if (!EditorRegistries.UsesMetaFile(Path.GetExtension(entry.Path))) throw new CliException($"'{entry.Path}' has no import settings.");
+            throw new CliException($"'{entry.Path}' has no .meta file yet. Run 'asset --action import' first.");
+        }
 
         MetaFileData meta = MetaFile.Read(metaPath);
         EchoObject? before = meta.Settings?.Clone();
         EchoObject settings = meta.Settings ?? Echo.EchoObject.NewCompound();
-        EchoObject? defaults = EditorRegistries.CreateImporterByName(entry.ImporterType)?.DefaultSettings();
-        if (defaults != null)
-            foreach ((string? key, EchoObject? value) in defaults.Tags)
-                if (!settings.TryGet(key, out _)) settings[key] = value.Clone();
+        Importers.AssetImporter? importer = EditorRegistries.CreateImporterByName(entry.ImporterType);
+        importer?.UpgradeSettings(settings);
+        EchoObject? defaults = importer?.DefaultSettings();
+        if (defaults != null) MetaFile.MergeMissingDefaults(settings, defaults);
 
         List<(string Path, string Json)> changes = ParseValues(values);
         if (changes.Count > 0)
         {
-            foreach ((string? key, string? json) in changes) CliRefs.SetEchoPath(settings, key, json);
+            RequireWritable(entry.Path);
+            foreach ((string? key, string? json) in changes) CliRefs.SetEchoPath(settings, key, json, defaults);
             EchoObject after = settings.Clone();
             CliEdit.Run("Import Settings", () =>
             {
@@ -1408,7 +1437,7 @@ public static class CliEditorCommands
     {
         if (EditorAssetBackend.Instance is not EditorAssetBackend assets || Project.Current == null) return;
         if (assets.GetEntry(guid) is not AssetEntry entry) return;
-        string metaPath = MetaFile.GetMetaPath(Path.Combine(Project.Current.AssetsPath, entry.Path));
+        string metaPath = MetaFile.GetMetaPath(Project.Current.GetAbsolutePath(entry.Path));
         if (!File.Exists(metaPath)) return;
 
         MetaFileData meta = MetaFile.Read(metaPath);
@@ -1429,417 +1458,14 @@ public static class CliEditorCommands
 }
 
 /// <summary>
-/// Reading and editing animation graph records for the CLI, by node id and pin name, the way the graph editor does it.
-/// <para/>
-/// Ops: add {type, owner, name, as}, connect {from, to, pin}, disconnect {to, pin}, input {node, pin, value, position,
-/// flag, name, text}, set {node, key, value} or {node, name}, remove {node}, root {node}, param {name, kind, value,
-/// trigger, remove}, state {machine, name, default, graph, as}, transition {machine, from, to, duration, easing, sync,
-/// clampToSource, canInterrupt, remove}, gate {state, enter, exit}. A pin is an index, a pin name, or setting:Key to
-/// drive a setting. Ids may be written as $alias for something an earlier op named with "as", and a state's output
-/// node, where its pose and Enter and Exit conditions are wired, as $alias.output.
-/// </summary>
-internal static class CliGraph
-{
-    public static object Types(string filter) => AnimationNodeRegistry.All
-        .Where(t => !t.Hidden && (filter.Length == 0 || t.Id.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                                  || t.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                                  || t.Category.Contains(filter, StringComparison.OrdinalIgnoreCase)))
-        .Select(t => new
-        {
-            id = t.Id,
-            name = t.DisplayName,
-            category = t.Category,
-            description = t.Description.Length > 0 ? t.Description : null,
-            output = t.Output.ToString(),
-            pins = t.Inputs.Select(p => new { index = p.Index, name = p.Name, kind = p.Kind.ToString(), optional = p.Optional, repeats = p.Variadic }).ToList(),
-            settings = t.Properties.Select(s => new { key = s.Key, kind = s.Kind.ToString(), choices = s.Choices, drivable = s.Drivable }).ToList(),
-        })
-        .ToList();
-
-    public static JsonObject Describe(AnimationGraph graph)
-    {
-        var nodes = new JsonArray();
-        foreach (GraphNodeRecord record in graph.Nodes)
-        {
-            AnimationGraphNode? type = AnimationNodeRegistry.Get(record.Type);
-            var node = new JsonObject { ["id"] = record.Id, ["type"] = record.Type };
-            if (record.Name.Length > 0) node["name"] = record.Name;
-            if (record.Owner.Length > 0) node["owner"] = record.Owner;
-
-            var inputs = new JsonArray();
-            for (int i = 0; i < record.Inputs.Count; i++)
-            {
-                GraphInputRecord input = record.Inputs[i];
-                var pin = new JsonObject { ["pin"] = i, ["name"] = type?.PinAt(i)?.Name };
-                if (input.Node.Length > 0) pin["from"] = input.Node;
-                if (input.Value != 1f) pin["value"] = input.Value;
-                if (input.Flag) pin["flag"] = true;
-                if (input.Position != default) pin["position"] = new JsonArray(input.Position.X, input.Position.Y);
-                if (input.Name.Length > 0) pin["inputName"] = input.Name;
-                if (input.Text.Length > 0) pin["text"] = input.Text;
-                inputs.Add(pin);
-            }
-            if (inputs.Count > 0) node["inputs"] = inputs;
-
-            if (record.Properties.Count > 0)
-            {
-                var props = new JsonObject();
-                foreach ((string? key, NodeValue? value) in record.Properties) props[key] = ValueJson(value);
-                node["settings"] = props;
-            }
-            if (record.PropertyInputs.Count > 0)
-                node["drivenSettings"] = new JsonObject(record.PropertyInputs.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value))));
-
-            if (record.States.Count > 0)
-                node["states"] = new JsonArray(record.States.Select(s => (JsonNode)new JsonObject
-                {
-                    ["id"] = s.Id,
-                    ["name"] = s.Name,
-                    ["default"] = s.IsDefault,
-                    ["any"] = s.IsAny,
-                    ["graph"] = s.Graph.IsValid() ? CliRefs.AssetSummary(s.Graph!.AssetID, typeof(AnimationGraph)) : null,
-                    ["output"] = graph.OwnedNode(s.Id, AnimationNodeIds.StateOutput)?.Id,
-                    ["transitions"] = new JsonArray(s.Transitions.Select(t => (JsonNode)new JsonObject
-                    {
-                        ["to"] = t.To,
-                        ["duration"] = t.Duration,
-                        ["easing"] = t.Easing.ToString(),
-                        ["sync"] = t.Sync.ToString(),
-                        ["clampToSource"] = t.ClampToSource,
-                        ["canInterrupt"] = t.CanInterrupt,
-                    }).ToArray()),
-                }).ToArray());
-
-            nodes.Add(node);
-        }
-
-        return new JsonObject
-        {
-            ["graph"] = CliRefs.AssetSummary(graph.AssetID, typeof(AnimationGraph)),
-            ["root"] = graph.RootNode,
-            ["parameters"] = new JsonArray(graph.Parameters.Select(p => (JsonNode)new JsonObject
-            {
-                ["name"] = p.Name,
-                ["kind"] = p.Kind.ToString(),
-                ["value"] = p.Kind switch
-                {
-                    NodeValueKind.Flag => p.Flag,
-                    NodeValueKind.Integer => p.Integer,
-                    NodeValueKind.Vector => CliRefs.Json(p.Vector),
-                    NodeValueKind.Text or NodeValueKind.Id => p.Text,
-                    _ => p.Number,
-                },
-                ["trigger"] = p.Trigger ? true : null,
-            }).ToArray()),
-            ["nodes"] = nodes,
-        };
-    }
-
-    private static JsonNode? ValueJson(NodeValue value) => value.Kind switch
-    {
-        NodeValueKind.Number => value.Number,
-        NodeValueKind.Flag => value.Flag,
-        NodeValueKind.Integer => value.Integer,
-        NodeValueKind.Text or NodeValueKind.Id => value.Text,
-        NodeValueKind.Vector => CliRefs.Json(value.Vector),
-        NodeValueKind.Clip => AssetJson(value.Clip),
-        NodeValueKind.Mask => AssetJson(value.Mask),
-        NodeValueKind.Avatar => AssetJson(value.Avatar),
-        NodeValueKind.Graph => AssetJson(value.Graph),
-        NodeValueKind.Curve => value.Curve == null ? null : CliRefs.EchoToJson(Echo.Serializer.Serialize(typeof(AnimationCurve), value.Curve)),
-        _ => null,
-    };
-
-    private static JsonNode? AssetJson(Asset? asset)
-        => asset.IsValid() && asset!.IsFromDatabase ? CliRefs.AssetSummary(asset.AssetID, asset.GetType()) : null;
-
-    public static JsonNode? Apply(AnimationGraph graph, JsonObject op, Dictionary<string, string> ids)
-    {
-        var domain = new AnimationGraphDomain(graph);
-        string kind = Str(op, "op") ?? throw new CliException("Each op needs an \"op\".");
-        switch (kind)
-        {
-            case "add":
-            {
-                string typeId = Str(op, "type") ?? throw new CliException("add needs a \"type\". See 'graph --action types'.");
-                    AnimationGraphNode type = AnimationNodeRegistry.Get(typeId) ?? throw new CliException($"No node type '{typeId}'. See 'graph --action types'.");
-                string owner = Id(op, "owner", ids, graph, required: false) ?? "";
-                GraphNodeRecord record = domain.Create(type.Id, default, owner)!;
-                record.Name = Str(op, "name") ?? "";
-                Alias(op, ids, record.Id);
-                return new JsonObject { ["added"] = record.Id };
-            }
-
-            case "connect":
-            {
-                string from = Id(op, "from", ids, graph)!;
-                    GraphNodeRecord target = Node(graph, Id(op, "to", ids, graph)!);
-                if (Node(graph, from) == target) throw new CliException("A node can not feed itself.");
-                string? pinText = op["pin"] is JsonValue v && v.TryGetValue(out string? s) ? s : null;
-                if (pinText != null && pinText.StartsWith("setting:", StringComparison.OrdinalIgnoreCase))
-                {
-                    domain.SetSource(target, AnimationGraphDomain.PropertyPort(pinText[8..]), new WireEnd(from, AnimationGraphDomain.OutputPort));
-                    return new JsonObject { ["connected"] = from, ["to"] = target.Id, ["setting"] = pinText[8..] };
-                }
-
-                int pin = PinIndex(target, op["pin"], allowNext: true);
-                domain.SetSource(target, AnimationGraphDomain.PinId(pin), new WireEnd(from, AnimationGraphDomain.OutputPort));
-                domain.PadRepeating(target);
-                return new JsonObject { ["connected"] = from, ["to"] = target.Id, ["pin"] = pin };
-            }
-
-            case "disconnect":
-            {
-                    GraphNodeRecord target = Node(graph, Id(op, "to", ids, graph)!);
-                if (op["pin"] is JsonValue v && v.TryGetValue(out string? s) && s.StartsWith("setting:", StringComparison.OrdinalIgnoreCase))
-                {
-                    domain.SetSource(target, AnimationGraphDomain.PropertyPort(s[8..]), null);
-                    return null;
-                }
-                int pin = PinIndex(target, op["pin"], allowNext: false);
-                domain.Disconnect(target.Id, AnimationGraphDomain.PinId(pin));
-                return null;
-            }
-
-            case "input":
-            {
-                    GraphNodeRecord target = Node(graph, Id(op, "node", ids, graph)!);
-                int pin = PinIndex(target, op["pin"], allowNext: false);
-                while (target.Inputs.Count <= pin) target.Inputs.Add(new GraphInputRecord());
-                    GraphInputRecord input = target.Inputs[pin];
-                if (op["value"] is { } value) input.Value = value.GetValue<float>();
-                if (op["flag"] is { } flag) input.Flag = flag.GetValue<bool>();
-                if (op["name"] is { } name) input.Name = name.GetValue<string>();
-                if (op["text"] is { } text) input.Text = text.GetValue<string>();
-                if (op["position"] is JsonArray position) input.Position = new Float2(position[0]!.GetValue<float>(), position[1]!.GetValue<float>());
-                return null;
-            }
-
-            case "set":
-            {
-                    GraphNodeRecord target = Node(graph, Id(op, "node", ids, graph)!);
-                if (op["name"] is { } newName && op["key"] == null) { target.Name = newName.GetValue<string>(); return null; }
-                string key = Str(op, "key") ?? throw new CliException("set needs a \"key\", or a \"name\" to rename the node.");
-                    AnimationGraphNode? type = AnimationNodeRegistry.Get(target.Type);
-                    NodeSetting? setting = type?.Properties.FirstOrDefault(p => p.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
-                if (type != null && setting == null)
-                    throw new CliException($"{target.Type} has no setting '{key}'. It has: {string.Join(", ", type.Properties.Select(p => p.Key))}.");
-                target.Properties[setting?.Key ?? key] = ToValue(op["value"], setting?.Kind ?? Infer(op["value"]), setting);
-                return null;
-            }
-
-            case "remove":
-            {
-                    GraphNodeRecord target = Node(graph, Id(op, "node", ids, graph)!);
-                if (target.Type is AnimationNodeIds.StateOutput or AnimationNodeIds.GraphOutput)
-                    throw new CliException("Output nodes go with their state or graph. Remove the state instead.");
-
-                domain.Delete([target], []);
-                return null;
-            }
-
-            case "root":
-            {
-                    GraphNodeRecord target = Node(graph, Id(op, "node", ids, graph)!);
-                if (target.Owner.Length > 0) throw new CliException("The root must be a node of the graph itself, not one inside a state.");
-                graph.RootNode = target.Id;
-                return null;
-            }
-
-            case "param":
-            {
-                string name = Str(op, "name") ?? throw new CliException("param needs a \"name\".");
-                    GraphParameterRecord? existing = graph.Parameters.FirstOrDefault(p => p.Name == name);
-                if (op["remove"]?.GetValue<bool>() == true)
-                {
-                    if (existing != null) graph.Parameters.Remove(existing);
-                    return null;
-                }
-
-                    GraphParameterRecord parameter = existing ?? new GraphParameterRecord { Name = name };
-                if (Str(op, "kind") is { } kindText)
-                    parameter.Kind = Enum.TryParse(kindText, ignoreCase: true, out NodeValueKind parsed) ? parsed
-                        : throw new CliException($"Parameter kind must be one of {string.Join(", ", Enum.GetNames<NodeValueKind>())}.");
-                if (op["trigger"] is { } trigger) parameter.Trigger = trigger.GetValue<bool>();
-                if (op["value"] is { } value)
-                {
-                        NodeValue converted = ToValue(value, parameter.Kind, null);
-                    parameter.Number = converted.Number;
-                    parameter.Flag = converted.Flag;
-                    parameter.Integer = converted.Integer;
-                    parameter.Vector = converted.Vector;
-                    parameter.Text = converted.Text;
-                }
-                if (existing == null) graph.Parameters.Add(parameter);
-                return null;
-            }
-
-            case "state":
-            {
-                    GraphNodeRecord machine = Node(graph, Id(op, "machine", ids, graph)!);
-                if (machine.Type != AnimationNodeIds.StateMachine)
-                    throw new CliException($"{machine.Id} is a {machine.Type}, not a state machine.");
-                string name = Str(op, "name") ?? throw new CliException("state needs a \"name\".");
-                if (machine.States.Any(s => s.Name == name)) throw new CliException($"The machine already has a state named '{name}'.");
-
-                var state = new GraphStateRecord
-                {
-                    Id = domain.NewId(IdKind.Scope),
-                    Name = name,
-                    IsDefault = !machine.States.Exists(s => !s.IsAny),
-                };
-                if (op["default"]?.GetValue<bool>() == true)
-                {
-                    foreach (GraphStateRecord other in machine.States) other.IsDefault = false;
-                    state.IsDefault = true;
-                }
-                if (Str(op, "graph") is { } played)
-                    state.Graph = CliRefs.ResolveAsset(played) is AnimationGraph playedGraph ? playedGraph : throw new CliException($"'{played}' is not an animation graph.");
-
-                machine.States.Add(state);
-                    GraphNodeRecord output = domain.EnsureOutput(state.Id, AnimationNodeIds.StateOutput);
-                Alias(op, ids, state.Id);
-                if (Str(op, "as") is { } alias) ids[alias.TrimStart('$') + ".output"] = output.Id;
-                return new JsonObject { ["state"] = state.Id, ["output"] = output.Id };
-            }
-
-            case "transition":
-            {
-                    GraphNodeRecord machine = Node(graph, Id(op, "machine", ids, graph)!);
-                    GraphStateRecord from = StateNamed(machine, Str(op, "from"));
-                    GraphStateRecord to = StateNamed(machine, Str(op, "to"));
-                if (to.IsAny) throw new CliException("Nothing transitions into Any State.");
-                if (ReferenceEquals(from, to)) throw new CliException("A transition needs two different states.");
-
-                    GraphTransitionRecord? transition = from.Transitions.FirstOrDefault(t => t.To == to.Name);
-                if (op["remove"]?.GetValue<bool>() == true)
-                {
-                    if (transition != null) from.Transitions.Remove(transition);
-                    return null;
-                }
-                if (transition == null) from.Transitions.Add(transition = new GraphTransitionRecord { To = to.Name, Duration = 0.2f });
-                if (op["duration"] is { } duration) transition.Duration = duration.GetValue<float>();
-                if (Str(op, "easing") is { } easing) transition.Easing = Enum.Parse<Motion.TransitionEasing>(easing, ignoreCase: true);
-                if (Str(op, "sync") is { } sync) transition.Sync = Enum.Parse<Motion.TransitionSync>(sync, ignoreCase: true);
-                if (op["clampToSource"] is { } clamp) transition.ClampToSource = clamp.GetValue<bool>();
-                if (op["canInterrupt"] is { } interrupt) transition.CanInterrupt = interrupt.GetValue<bool>();
-                return null;
-            }
-
-            case "gate":
-            {
-                string stateId = Id(op, "state", ids, graph)!;
-                    GraphNodeRecord output = graph.OwnedNode(stateId, AnimationNodeIds.StateOutput)
-                    ?? throw new CliException($"No state '{stateId}'. Use the id a state op returned, or \"as\" to name it.");
-                while (output.Inputs.Count < 3) output.Inputs.Add(new GraphInputRecord());
-                if (op["enter"] is { } enter) output.Inputs[1].Flag = enter.GetValue<bool>();
-                if (op["exit"] is { } exit) output.Inputs[2].Flag = exit.GetValue<bool>();
-                return null;
-            }
-        }
-
-        throw new CliException($"Unknown op '{kind}'. Ops: add, connect, disconnect, input, set, remove, root, param, state, transition, gate.");
-    }
-
-    private static string? Str(JsonObject op, string key) => op[key] is JsonValue v && v.TryGetValue(out string? s) ? s : null;
-
-    private static void Alias(JsonObject op, Dictionary<string, string> ids, string id)
-    {
-        if (Str(op, "as") is { } alias) ids[alias.TrimStart('$')] = id;
-    }
-
-    private static string? Id(JsonObject op, string key, Dictionary<string, string> ids, AnimationGraph graph, bool required = true)
-    {
-        string? text = Str(op, key);
-        if (text == null || text.Length == 0)
-            return required ? throw new CliException($"This op needs \"{key}\".") : null;
-        if (text.StartsWith('$'))
-            return ids.TryGetValue(text[1..], out string? id) ? id : throw new CliException($"No earlier op was named {text}.");
-        return text;
-    }
-
-    private static GraphNodeRecord Node(AnimationGraph graph, string id)
-        => graph.Find(id) ?? throw new CliException($"The graph has no node '{id}'.");
-
-    private static GraphStateRecord StateNamed(GraphNodeRecord machine, string? name)
-        => machine.States.FirstOrDefault(s => s.Name == name || s.Id == name)
-           ?? throw new CliException($"The machine has no state '{name}'. It has: {string.Join(", ", machine.States.Select(s => s.Name))}.");
-
-    private static int PinIndex(GraphNodeRecord target, JsonNode? pin, bool allowNext)
-    {
-        AnimationGraphNode? type = AnimationNodeRegistry.Get(target.Type);
-        if (pin is JsonValue value && value.TryGetValue(out int index)) return index;
-
-        string? name = pin is JsonValue named && named.TryGetValue(out string? text) ? text : null;
-        if (name == null && !allowNext) throw new CliException("Give a \"pin\": an index or a pin name.");
-        if (type == null) return name == null ? target.Inputs.Count : throw new CliException($"Unknown node type {target.Type}, so pins must be given by index.");
-
-        InputPin? declared = name == null ? null : type.Inputs.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-            ?? throw new CliException($"{target.Type} has no pin '{name}'. Pins: {string.Join(", ", type.Inputs.Select(p => p.Name))}.");
-
-        if (declared is { Variadic: false }) return declared.Index;
-
-        // A repeating pin, or no pin given: the first free one of that name, or the same pin in a new group.
-        for (int i = 0; i < target.Inputs.Count; i++)
-        {
-            InputPin? at = type.PinAt(i);
-            bool fits = declared == null ? (i >= type.VariadicStart || at is { Variadic: false }) : at?.Name == declared.Name;
-            if (fits && target.Inputs[i].Node.Length == 0) return i;
-        }
-        if (declared == null && type.VariadicStride == 0) throw new CliException($"Every pin of {target.Id} is wired. Name a pin to replace its wire.");
-        int start = Math.Max(type.VariadicStart, type.WholeGroups(target.Inputs.Count));
-        return start + Math.Max(0, declared?.GroupOffset ?? 0);
-    }
-
-    private static NodeValueKind Infer(JsonNode? value) => value switch
-    {
-        JsonArray => NodeValueKind.Vector,
-        JsonValue v when v.TryGetValue(out bool _) => NodeValueKind.Flag,
-        JsonValue v when v.TryGetValue(out string? _) => NodeValueKind.Text,
-        _ => NodeValueKind.Number,
-    };
-
-    private static NodeValue ToValue(JsonNode? json, NodeValueKind kind, NodeSetting? setting)
-    {
-        string text = json?.ToJsonString() ?? "null";
-        T Convert<T>() => (T)(CliRefs.ConvertJson(text, typeof(T)) ?? throw new CliException($"Could not read {text} as {typeof(T).Name}."));
-        try
-        {
-            return kind switch
-            {
-                NodeValueKind.Number => NodeValue.FromNumber(json!.GetValue<float>()),
-                NodeValueKind.Flag => NodeValue.FromFlag(json!.GetValue<bool>()),
-                NodeValueKind.Integer => NodeValue.FromInteger(json!.GetValue<int>()),
-                NodeValueKind.Vector => NodeValue.FromVector(Convert<Float3>()),
-                NodeValueKind.Clip => NodeValue.FromClip(Convert<AnimationClip>()),
-                NodeValueKind.Mask => NodeValue.FromMask(Convert<AvatarMask>()),
-                NodeValueKind.Avatar => NodeValue.FromAvatar(Convert<Avatar>()),
-                NodeValueKind.Graph => NodeValue.FromGraph(Convert<AnimationGraph>()),
-                NodeValueKind.Curve => NodeValue.FromCurve(Convert<AnimationCurve>()),
-                NodeValueKind.Text or NodeValueKind.Id => Choice(json!.GetValue<string>(), kind, setting),
-                _ => throw new CliException($"Settings of kind {kind} can not be set from the CLI."),
-            };
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or FormatException or NullReferenceException)
-        {
-            throw new CliException($"'{setting?.Key ?? "value"}' expects a {kind}, got {text}.");
-        }
-    }
-
-    private static NodeValue Choice(string text, NodeValueKind kind, NodeSetting? setting)
-    {
-        if (setting?.Choices is { } choices && !choices.Contains(text, StringComparer.OrdinalIgnoreCase))
-            throw new CliException($"'{setting.Key}' must be one of {string.Join(", ", choices)}.");
-        return new NodeValue { Kind = kind, Text = text };
-    }
-}
-
-/// <summary>
 /// Looks up types and members by reflection over everything loaded, with summaries from the XML doc file next to each
 /// assembly, so an agent can find the real API instead of guessing it.
 /// </summary>
-internal static class CliApi
+internal static partial class CliApi
 {
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace();
+
     private const BindingFlags Members = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
     private static readonly string[] s_skippedPrefixes = ["System", "Microsoft", "netstandard", "mscorlib", "WindowsBase", "Mono.", "xunit", "testhost", "ProwlEval"];
     private static readonly Dictionary<Assembly, Dictionary<string, XElement>?> s_docs = [];
@@ -2017,10 +1643,22 @@ internal static class CliApi
 
     private static readonly Dictionary<Type, string> s_keywords = new()
     {
-        [typeof(void)] = "void", [typeof(bool)] = "bool", [typeof(byte)] = "byte", [typeof(sbyte)] = "sbyte", [typeof(short)] = "short",
-        [typeof(ushort)] = "ushort", [typeof(int)] = "int", [typeof(uint)] = "uint", [typeof(long)] = "long", [typeof(ulong)] = "ulong",
-        [typeof(float)] = "float", [typeof(double)] = "double", [typeof(decimal)] = "decimal", [typeof(char)] = "char",
-        [typeof(string)] = "string", [typeof(object)] = "object",
+        [typeof(void)] = "void",
+        [typeof(bool)] = "bool",
+        [typeof(byte)] = "byte",
+        [typeof(sbyte)] = "sbyte",
+        [typeof(short)] = "short",
+        [typeof(ushort)] = "ushort",
+        [typeof(int)] = "int",
+        [typeof(uint)] = "uint",
+        [typeof(long)] = "long",
+        [typeof(ulong)] = "ulong",
+        [typeof(float)] = "float",
+        [typeof(double)] = "double",
+        [typeof(decimal)] = "decimal",
+        [typeof(char)] = "char",
+        [typeof(string)] = "string",
+        [typeof(object)] = "object",
     };
 
     private static string TypeName(Type type, bool full)
@@ -2087,7 +1725,7 @@ internal static class CliApi
                 else sb.Append(Text(e));
             }
         }
-        string collapsed = Regex.Replace(sb.ToString(), @"\s+", " ").Trim();
+        string collapsed = Whitespace().Replace(sb.ToString(), " ").Trim();
         return collapsed.Length == 0 ? null : collapsed;
     }
 

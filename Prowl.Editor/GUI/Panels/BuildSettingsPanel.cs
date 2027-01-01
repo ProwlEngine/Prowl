@@ -4,14 +4,13 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Editor.Build;
 using Prowl.Editor.Core;
-using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.Popups;
 using Prowl.Editor.GUI.SceneView;
-using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Projects.Settings;
 using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
@@ -20,8 +19,6 @@ using Prowl.PaperUI.LayoutEngine;
 using Prowl.Rosetta;
 using Prowl.Runtime;
 using Prowl.Scribe;
-
-using static Prowl.Editor.GUI.EditorGUI;
 
 using TextAlignment = Prowl.PaperUI.TextAlignment;
 
@@ -54,11 +51,11 @@ public class BuildSettingsPanel : DockPanel
         public Type BuildPipelineType;
     }
 
-    public static string BuildState = "";
+    public static string BuildState { get; set; } = "";
 
-    public static float BuildProgress = 0f;
+    public static float BuildProgress { get; set; }
 
-    public static bool IsBuildRunning => _activeProgress != null && !_activeProgress.IsComplete;
+    public static bool IsBuildRunning => s_activeProgress != null && !s_activeProgress.IsComplete;
 
     public override string Title => Loc.Get("panel.build");
 
@@ -66,7 +63,7 @@ public class BuildSettingsPanel : DockPanel
 
     private BuildSettings _buildSettings;
 
-    private static BuildProgress _activeProgress;
+    private static BuildProgress s_activeProgress;
 
     private int _selectedIndex;
 
@@ -104,8 +101,8 @@ public class BuildSettingsPanel : DockPanel
 
         // Dropped once finished so nothing holds on to the last build's log for the rest of the
         // session. Progress itself is the modal's business now, not this window's.
-        if (_activeProgress is { IsComplete: true })
-            _activeProgress = null;
+        if (s_activeProgress is { IsComplete: true })
+            s_activeProgress = null;
 
         float bodyH = height - FooterH;
         float scenesW = Math.Max(width - PlatformW - 1, 200);
@@ -135,7 +132,7 @@ public class BuildSettingsPanel : DockPanel
                 EditorGUI.Chip(paper, "bp_scenes_add", $"{EditorIcons.Plus}  {Loc.Get("build.add_open")}", AddOpenScene));
 
             Origami.ScrollView(paper, "bp_scenes_list", colW, bodyH - HeaderH - 1)
-                .Padding(8, 8, 8, 8)
+                .Padding(8)
                 .Body(() =>
                 {
                     List<SceneBuildEntry> scenes = _buildSettings.Scenes;
@@ -170,9 +167,9 @@ public class BuildSettingsPanel : DockPanel
             ? System.IO.Path.GetFileNameWithoutExtension(scene.Path)
             : sk[..8];
 
-        const float rowH = 28f;
+        const float RowH = 28f;
 
-        ElementBuilder rowB = paper.Row($"bp_sc_{sk}").Height(rowH).Rounded(Origami.Current.Metrics.Rounding).Margin(0, 0, 0, 3)
+        ElementBuilder rowB = paper.Row($"bp_sc_{sk}").Height(RowH).Rounded(Origami.Current.Metrics.Rounding).MarginBottom(3)
             .Padding(8, 4, 0, 0).Gap(8)
             .BackgroundColor(beingDragged || on ? EditorTheme.Selected : Color.Transparent)
             .Hovered.BackgroundColor(on ? EditorTheme.Selected : EditorTheme.Hover).End();
@@ -220,11 +217,11 @@ public class BuildSettingsPanel : DockPanel
                 });
 
             paper.Box($"bp_sc_{sk}_idx").Width(20).IsNotInteractable()
-                .Text(buildIndex >= 0 ? buildIndex.ToString() : "-", mono)
+                .Text(buildIndex >= 0 ? buildIndex.ToString(CultureInfo.CurrentCulture) : "-", mono)
                 .TextColor(on ? EditorTheme.Ink400 : EditorTheme.Ink300)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
 
-            using (paper.Row($"bp_sc_{sk}_sww").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(4, 4, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+            using (paper.Row($"bp_sc_{sk}_sww").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(4, UnitValue.StretchOne).Enter())
                 Origami.Switch(paper, $"bp_sc_{sk}_sw", scene.Enabled, v =>
                 {
                     Record("Toggle Build Scene");
@@ -236,7 +233,7 @@ public class BuildSettingsPanel : DockPanel
                 .Text(displayName, font).TextColor(on ? EditorTheme.Ink500 : EditorTheme.Ink300)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
-            paper.Box($"bp_sc_{sk}_rm").Width(rowH).Rounded(Origami.Current.Metrics.Rounding)
+            paper.Box($"bp_sc_{sk}_rm").Width(RowH).Rounded(Origami.Current.Metrics.Rounding)
                 .Hovered.BackgroundColor(EditorTheme.Hover).End()
                 .Text(EditorIcons.Xmark, font).TextColor(EditorTheme.Ink300)
                 .Hovered.TextColor(EditorTheme.Red400).End()
@@ -287,7 +284,7 @@ public class BuildSettingsPanel : DockPanel
             return;
         }
 
-        if (_buildSettings.Scenes.Count(s => s.Enabled) == 0)
+        if (!_buildSettings.Scenes.Any(s => s.Enabled))
         {
             Toasts.Warning(Loc.Get("build.toast_no_scenes"), Loc.Get("build.toast_no_scenes_msg"));
             return;
@@ -299,11 +296,11 @@ public class BuildSettingsPanel : DockPanel
             return;
         }
 
-        _activeProgress = ProjectBuilder.StartBuildAsync(andRun, _buildSettings.OutputDirectory);
+        s_activeProgress = ProjectBuilder.StartBuildAsync(andRun, _buildSettings.OutputDirectory, null, null);
 
         // Every other reason to return null is logged where it happens, so this only has to stop the
         // click looking like it did nothing.
-        if (_activeProgress == null)
+        if (s_activeProgress == null)
         {
             Toasts.Warning(Loc.Get("build.toast_start_failed"), Loc.Get("build.toast_start_failed_msg"));
             return;
@@ -311,7 +308,7 @@ public class BuildSettingsPanel : DockPanel
 
         // Locks the editor for the duration. A build reads the asset database from another thread, so
         // importing or deleting something underneath it is a corrupted output at best.
-        BuildProgressModal.Show(_activeProgress);
+        BuildProgressModal.Show(s_activeProgress);
     }
 
     // ---------------------------------------------------------------------
@@ -335,26 +332,35 @@ public class BuildSettingsPanel : DockPanel
                     if (profile != null)
                     {
                         EditorGUI.SectionHeader(paper, "bp_prof_h", _buildPlatforms[_selectedIndex].Name, first: true);
-                        Prowl.Editor.Build.BuildProfileDrawers.Draw(paper, profile);
+                        BuildProfileDrawers.Draw(paper, profile);
                     }
                 }
 
                 EditorGUI.SectionHeader(paper, "bp_cfg_h", Loc.Get("build.configuration"));
 
                 EditorGUI.SettingsRow(paper, "bp_cfg_config", Loc.Get("build.configuration"), () =>
-                    Origami.EnumDropdown(paper, "bp_cfg_config_v", _buildSettings.Config,
+                    EditorGUI.EnumDropdown(paper, "bp_cfg_config_v", _buildSettings.Config,
                         v => { Record("Change Build Configuration"); _buildSettings.Config = v; EditorRegistries.SaveSettings(); }).Show(), separator: false);
 
                 EditorGUI.SettingsRow(paper, "bp_cfg_out", Loc.Get("build.output_dir"), () =>
                     Origami.TextField(paper, "bp_cfg_out_v", _buildSettings.OutputDirectory,
                         v => { Record("Change Build Output Directory"); _buildSettings.OutputDirectory = v; EditorRegistries.SaveSettings(); }).CommitOnEnter().Show(), separator: false);
 
+                EditorGUI.SettingsRow(paper, "bp_cfg_outname", Loc.Get("build.output_name"), () =>
+                    Origami.TextField(paper, "bp_cfg_outname_v", _buildSettings.OutputName,
+                        v => { Record("Change Build Output Name"); _buildSettings.OutputName = v; EditorRegistries.SaveSettings(); })
+                        .Placeholder(BuildSettings.DefaultOutputName)
+                        .CommitOnEnter()
+                        .Show(),
+                    separator: false,
+                    tooltip: "Name of the built executable. Supports $(CompanyName), $(ProductName), $(Version), $(ProjectName), and $(Configuration).");
+
                 EditorGUI.SettingsRow(paper, "bp_cfg_pkg", Loc.Get("build.asset_packaging"), () =>
-                    Origami.EnumDropdown(paper, "bp_cfg_pkg_v", _buildSettings.PackagingMode,
+                    EditorGUI.EnumDropdown(paper, "bp_cfg_pkg_v", _buildSettings.PackagingMode,
                         v => { Record("Change Asset Packaging"); _buildSettings.PackagingMode = v; EditorRegistries.SaveSettings(); }).Show(), separator: false);
 
                 EditorGUI.SettingsRow(paper, "bp_cfg_asset", Loc.Get("build.asset_export"), () =>
-                    Origami.EnumDropdown(paper, "bp_cfg_asset_v", _buildSettings.AssetMode,
+                    EditorGUI.EnumDropdown(paper, "bp_cfg_asset_v", _buildSettings.AssetMode,
                         v => { Record("Change Asset Export"); _buildSettings.AssetMode = v; EditorRegistries.SaveSettings(); }).Show(), separator: false);
 
                 if (_buildSettings.PackagingMode == AssetPackagingMode.ProwlPak)
@@ -389,7 +395,7 @@ public class BuildSettingsPanel : DockPanel
             slots.Add((null, null, -1));
 
         using (paper.Column("bp_grid").Height(UnitValue.Auto)
-            .Padding(10, 10, 10, 10).Gap(CardGap).Enter())
+            .Padding(10).Gap(CardGap).Enter())
         {
             for (int r = 0; r < slots.Count; r += 2)
                 using (paper.Row($"bp_grow_{r}").Height(UnitValue.Auto).Gap(CardGap).Enter())
@@ -407,7 +413,7 @@ public class BuildSettingsPanel : DockPanel
         bool sel = selectable && _selectedIndex == slot.realIndex;
 
         ElementBuilder card = paper.Column($"bp_card_{cell}").MinHeight(78)
-            .Rounded(Origami.Current.Metrics.ContainerRounding).Padding(6, 6, 11, 11).Gap(6)
+            .Rounded(Origami.Current.Metrics.ContainerRounding).Padding(6, 11).Gap(6)
             .BackgroundColor(sel ? EditorTheme.Selected : EditorTheme.Glass)
             .BorderColor(sel ? EditorTheme.Accent : EditorTheme.BorderSoft).BorderWidth(1);
 
@@ -429,7 +435,7 @@ public class BuildSettingsPanel : DockPanel
             Color fg = selectable ? (sel ? EditorTheme.Ink500 : EditorTheme.Ink400) : EditorTheme.Ink200;
 
             using (paper.Column($"bp_card_{cell}_c").Height(UnitValue.Auto)
-                .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Gap(6).Enter())
+                .Margin(0, UnitValue.StretchOne).Gap(6).Enter())
             {
                 paper.Box($"bp_card_{cell}_ic").Height(20).IsNotInteractable()
                     .Text(slot.icon, font).TextColor(fg)
@@ -463,9 +469,9 @@ public class BuildSettingsPanel : DockPanel
         string leftText = Loc.Get("build.scene_count", new { count = enabled })
             + $"  ·  {platName}  ·  {_buildSettings.Config}";
 
-        using (paper.Row("bp_footer").Width(width).Height(FooterH - 1).Padding(16, 16, 0, 0).Enter())
+        using (paper.Row("bp_footer").Width(width).Height(FooterH - 1).Padding(16, 0).Enter())
         {
-            paper.Box("bp_ftr_ic").Width(20).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+            paper.Box("bp_ftr_ic").Width(20).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                 .Text(EditorIcons.Hammer, font).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleCenter);
 
@@ -474,12 +480,12 @@ public class BuildSettingsPanel : DockPanel
                 .Text(leftText, mono).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
 
-            paper.Box("bp_ftr_spacer").Height(1).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            paper.Box("bp_ftr_spacer").Height(1).Margin(0, UnitValue.StretchOne)
                 .Width(UnitValue.Stretch()).IsNotInteractable();
 
             EditorGUI.Chip(paper, "bp_ftr_build", $"{EditorIcons.Hammer}  {Loc.Get("build.build")}", () => TryStartBuild(false));
 
-            paper.Box("bp_ftr_bgap").Width(8).Height(1).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable();
+            paper.Box("bp_ftr_bgap").Width(8).Height(1).Margin(0, UnitValue.StretchOne).IsNotInteractable();
 
             EditorGUI.CtaButton(paper, "bp_ftr_buildrun", $"{EditorIcons.Play}  {Loc.Get("build.build_run")}", EditorTheme.Accent, () => TryStartBuild(true));
         }
@@ -493,9 +499,9 @@ public class BuildSettingsPanel : DockPanel
     {
         FontFile semi = EditorTheme.FontSemiBold ?? font;
 
-        using (paper.Row(id).Height(HeaderH).Padding(14, 14, 0, 0).Gap(8).Enter())
+        using (paper.Row(id).Height(HeaderH).Padding(14, 0).Gap(8).Enter())
         {
-            paper.Box($"{id}_t").Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+            paper.Box($"{id}_t").Margin(0, UnitValue.StretchOne).IsNotInteractable()
                 .Text(title.ToUpperInvariant(), semi).TextColor(EditorTheme.AccentText)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
 
@@ -505,7 +511,7 @@ public class BuildSettingsPanel : DockPanel
     }
 
     /// <summary>A card per pipeline, from the same discovery the build itself uses.</summary>
-    public List<BuildPipelineInfo> GetBuildPlatforms()
+    private static List<BuildPipelineInfo> GetBuildPlatforms()
         => [.. ProjectBuilder.DiscoverPipelines()
             .Select(p => new BuildPipelineInfo
             {

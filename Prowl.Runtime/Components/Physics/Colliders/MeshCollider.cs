@@ -20,29 +20,21 @@ namespace Prowl.Runtime;
 [ComponentIcon("\uf1b3")] // Cubes
 public sealed class MeshCollider : Collider
 {
-    [SerializeField] private Mesh? mesh;
-    [SerializeField] private bool convex = false;
+    [SerializeField] [FormerlySerializedAs("mesh")] private Mesh? _mesh;
+    [SerializeField] [FormerlySerializedAs("convex")] private bool _convex = false;
 
-    public Mesh? Mesh
-    {
-        get => mesh;
-        set
-        {
-            mesh = value;
-            Rebuild();
-        }
-    }
+    public Mesh? Mesh { get => _mesh; set { _mesh = value; Rebuild(); } }
 
     /// <summary>
     /// Toggling this will rebuild the collider shapes.
     /// </summary>
     public bool Convex
     {
-        get => convex;
+        get => _convex;
         set
         {
-            if (convex == value) return;
-            convex = value;
+            if (_convex == value) return;
+            _convex = value;
             Rebuild();
         }
     }
@@ -56,7 +48,7 @@ public sealed class MeshCollider : Collider
     // Concave colliders bake the transform into their vertices instead of being wrapped: Jitter's
     // internal-edge filter tests `shape as TriangleShape`, so a wrapped triangle loses edge filtering
     // and back-face rejection. Convex hulls have no such requirement and take the wrapping path.
-    protected override RigidBodyShape[] CreateBakedShapes(Float4x4 transform) => convex ? null : BuildShapes(transform);
+    protected override RigidBodyShape[] CreateBakedShapes(Float4x4 transform) => _convex ? null : BuildShapes(transform);
 
     private RigidBodyShape[] BuildShapes(Float4x4 transform)
     {
@@ -75,8 +67,8 @@ public sealed class MeshCollider : Collider
             return null;
         }
 
-        if (convex)
-            return [BuildSampledConvexShape(baked)];
+        if (_convex)
+            return [baked.CreateConvexShape()];
 
         // Triangles have no volume, so a dynamic body built from them cannot derive an inertia tensor
         // and falls back to a box approximation. Concave dynamic collision is not really supported.
@@ -104,17 +96,6 @@ public sealed class MeshCollider : Collider
         for (int i = 0; i < count; i++)
             shapes[i] = new TriangleShape(triMesh, i);
         return shapes;
-    }
-
-    /// <summary>
-    /// A convex shape around any mesh. ConvexHullShape needs points that already lie on a valid hull, so
-    /// a concave or arbitrary mesh breaks it; sampling the hull and using a point cloud accepts anything,
-    /// and bounds the point count whatever the source mesh's size.
-    /// </summary>
-    private static PointCloudShape BuildSampledConvexShape(BakedPhysicsMesh baked)
-    {
-        List<JVector> points = ShapeHelper.SampleHull(baked.TriangleMesh.Vertices, subdivisions: 3);
-        return new PointCloudShape(points);
     }
 
     /// <summary>
@@ -151,7 +132,7 @@ public sealed class MeshCollider : Collider
     /// The mesh to build collision from: the assigned one, else a sibling MeshRenderer's. Loaded now, since
     /// the shapes are built once.
     /// </summary>
-    internal Mesh? ResolveMesh()
+    public Mesh? ResolveMesh()
     {
         Mesh? resolved = SourceMesh();
         if (resolved.IsValid()) resolved.Load();
@@ -160,7 +141,7 @@ public sealed class MeshCollider : Collider
 
     private Mesh? SourceMesh()
     {
-        if (mesh.IsValid()) return mesh;
+        if (_mesh.IsValid()) return _mesh;
         MeshRenderer? mr = GetComponent<MeshRenderer>();
         return mr.IsValid() ? mr.Mesh : null;
     }
@@ -181,7 +162,7 @@ public sealed class MeshCollider : Collider
     {
         // A concave rebuild re-bakes the whole triangle mesh and recreates one shape and one dynamic
         // tree leaf per triangle, so doing it every frame an animated collider moves is pathological.
-        if (!convex)
+        if (!_convex)
             Debug.LogWarningOnce($"MeshCollider.RelativeRebuild.{GameObject.Name}", $"MeshCollider on '{GameObject.Name}' moved relative to its body and re-baked its triangle mesh. Moving a concave mesh collider's local transform is expensive; keep it still, or mark it Convex.");
     }
 
@@ -197,11 +178,11 @@ public sealed class MeshCollider : Collider
 
     public override void OnEnable()
     {
-        if (mesh.IsNotValid())
+        if (_mesh.IsNotValid())
         {
             MeshRenderer? mr = GetComponent<MeshRenderer>();
             if (mr.IsValid())
-                mesh = mr.Mesh;
+                _mesh = mr.Mesh;
             else
                 Debug.LogWarning("MeshCollider could not find a MeshRenderer to get the mesh from.");
         }
@@ -212,25 +193,13 @@ public sealed class MeshCollider : Collider
 
     public override void DrawGizmosSelected()
     {
-        Mesh? m = mesh;
-        if (m.IsNotValid())
-        {
-            MeshRenderer? mr = GetComponent<MeshRenderer>();
-            if (mr.IsValid()) m = mr.Mesh;
-        }
+        Mesh? m = SourceMesh();
         if (m.IsNotValid()) return;
 
-        Float4x4 matrix = Float4x4.CreateTRS(Transform.Position, Transform.Rotation * Quaternion.FromEuler(Rotation), Transform.LossyScale);
-        Debug.PushMatrix(matrix);
+        Debug.PushMatrix(GizmoMatrix);
 
-        if (convex)
-        {
-            DrawConvexHullGizmo(m);
-        }
-        else
-        {
-            DrawMeshWireframeGizmo(m);
-        }
+        if (_convex) DrawConvexHullGizmo(m);
+        else DrawMeshWireframeGizmo(m);
 
         Debug.PopMatrix();
     }
@@ -247,9 +216,9 @@ public sealed class MeshCollider : Collider
             if (i0 >= vertices.Length || i1 >= vertices.Length || i2 >= vertices.Length)
                 continue;
 
-            Float3 v0 = vertices[i0] + Center;
-            Float3 v1 = vertices[i1] + Center;
-            Float3 v2 = vertices[i2] + Center;
+            Float3 v0 = vertices[i0];
+            Float3 v1 = vertices[i1];
+            Float3 v2 = vertices[i2];
 
             Debug.DrawLine(v0, v1, Color.Green);
             Debug.DrawLine(v1, v2, Color.Green);
@@ -263,7 +232,7 @@ public sealed class MeshCollider : Collider
         {
             BakedPhysicsMesh baked = PhysicsWorld.BakeMesh(m);
             if (baked.Triangles.Count == 0) return;
-            _cachedConvexShape = BuildSampledConvexShape(baked);
+            _cachedConvexShape = baked.CreateConvexShape();
         }
 
         _cachedHullTris ??= ShapeHelper.Tessellate(_cachedConvexShape, 2);
@@ -272,14 +241,13 @@ public sealed class MeshCollider : Collider
         foreach (JTriangle tri in _cachedHullTris)
         {
             // Hull vertices are CoM-centered; add Shift to convert back to mesh-local space.
-            Float3 a = new Float3(tri.V0.X + shift.X, tri.V0.Y + shift.Y, tri.V0.Z + shift.Z) + Center;
-            Float3 b = new Float3(tri.V1.X + shift.X, tri.V1.Y + shift.Y, tri.V1.Z + shift.Z) + Center;
-            Float3 c = new Float3(tri.V2.X + shift.X, tri.V2.Y + shift.Y, tri.V2.Z + shift.Z) + Center;
+            Float3 a = new Float3(tri.V0.X + shift.X, tri.V0.Y + shift.Y, tri.V0.Z + shift.Z);
+            Float3 b = new Float3(tri.V1.X + shift.X, tri.V1.Y + shift.Y, tri.V1.Z + shift.Z);
+            Float3 c = new Float3(tri.V2.X + shift.X, tri.V2.Y + shift.Y, tri.V2.Z + shift.Z);
 
             Debug.DrawLine(a, b, Color.Green);
             Debug.DrawLine(b, c, Color.Green);
             Debug.DrawLine(c, a, Color.Green);
         }
     }
-
 }

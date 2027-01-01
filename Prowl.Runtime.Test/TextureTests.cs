@@ -6,8 +6,8 @@ using Prowl.Runtime.Resources;
 
 using Xunit;
 
-using GFilter = Prowl.Graphite.FilterMode;
 using GAddress = Prowl.Graphite.SamplerAddressMode;
+using GFilter = Prowl.Graphite.FilterMode;
 
 namespace Prowl.Runtime.Test;
 
@@ -44,17 +44,21 @@ public class TextureTests
     {
         Assert.Equal(Graphite.PixelFormat.R8_G8_B8_A8_UNorm_SRgb, GraphicsFormats.ToPixelFormat(TextureFormat.RGBA8, true));
         Assert.Equal(Graphite.PixelFormat.BC1_Rgba_UNorm_SRgb, GraphicsFormats.ToPixelFormat(TextureFormat.BC1, true));
+        Assert.Equal(Graphite.PixelFormat.BC7_UNorm_SRgb, GraphicsFormats.ToPixelFormat(TextureFormat.BC7, true));
         Assert.Equal(Graphite.PixelFormat.ASTC_6x6_UNorm_SRgb, GraphicsFormats.ToPixelFormat(TextureFormat.ASTC6x6, true));
         Assert.True(new Texture2D(4, 4, TextureFormat.RGBA8, srgb: true).Srgb);
         Assert.True(new Texture2D(4, 4, TextureFormat.BC3, srgb: true).Srgb);
         Assert.False(new Texture2D(4, 4, TextureFormat.RGBA16Float, srgb: true).Srgb);
         Assert.False(new Texture2D(4, 4, TextureFormat.BC5, srgb: true).Srgb);
+        Assert.False(new Texture2D(4, 4, TextureFormat.BC6H, srgb: true).Srgb);
     }
 
     [Theory]
     [InlineData(TextureFormat.RGBA8, 13u, 7u, 13 * 7 * 4)]
     [InlineData(TextureFormat.BC1, 13u, 7u, 4 * 2 * 8)]
     [InlineData(TextureFormat.BC5, 1u, 1u, 16)]
+    [InlineData(TextureFormat.BC6H, 13u, 7u, 4 * 2 * 16)]
+    [InlineData(TextureFormat.BC7, 13u, 7u, 4 * 2 * 16)]
     [InlineData(TextureFormat.ASTC6x6, 13u, 7u, 3 * 2 * 16)]
     [InlineData(TextureFormat.ASTC12x12, 1u, 1u, 16)]
     public void DataSize_CountsPartialEdgeBlocks(TextureFormat format, uint width, uint height, long expected)
@@ -113,90 +117,33 @@ public class TextureTests
         => Assert.Throws<System.InvalidOperationException>(() => new Texture2D(8, 8, TextureFormat.BC1).GenerateMipmaps());
 
     [Fact]
-    public void NormalMapMips_StayUnitLength()
+    public void SingleChannelMipChain_StoresL8LevelsAsR8()
     {
-        byte[] pixels = new byte[2 * 2 * 4];
-        byte[][] normals = [[255, 128, 128], [128, 255, 128], [0, 128, 128], [128, 0, 128]];
-        for (int i = 0; i < 4; i++) { pixels[i * 4] = normals[i][0]; pixels[(i * 4) + 1] = normals[i][1]; pixels[(i * 4) + 2] = normals[i][2]; pixels[(i * 4) + 3] = 255; }
+        using Aperture.Image top = Aperture.Image.FromPixels(new byte[] { 30, 40, 50, 60 }, 2, 2, Aperture.PixelFormat.L8);
+        using Aperture.Image bottom = Aperture.Image.FromPixels(new byte[] { 45 }, 1, 1, Aperture.PixelFormat.L8);
 
-        byte[] top = TextureProcessing.BuildMipChain(pixels, 2, 2, new MipChainOptions(false, NormalMap: true))[1];
-        float x = (top[0] / 127.5f) - 1, y = (top[1] / 127.5f) - 1, z = (top[2] / 127.5f) - 1;
-        Assert.InRange(System.MathF.Sqrt((x * x) + (y * y) + (z * z)), 0.98f, 1.02f);
-        Assert.InRange(z, 0.98f, 1f);
-    }
-
-    [Fact]
-    public void NormalsFromHeight_TiltAwayFromRisingGround()
-    {
-        byte[] pixels = new byte[8 * 8 * 4];
-        for (int y = 0; y < 8; y++)
-            for (int x = 0; x < 8; x++)
-                pixels[((y * 8) + x) * 4] = pixels[(((y * 8) + x) * 4) + 1] = pixels[(((y * 8) + x) * 4) + 2] = (byte)(x * 20);
-
-        TextureProcessing.NormalsFromHeight(pixels, 8, 8, 0.5f, smooth: true);
-
-        int middle = ((4 * 8) + 4) * 4;
-        Assert.True(pixels[middle] < 128, "Height rising to the right tilts the normal to the left.");
-        Assert.InRange(pixels[middle + 1], 126, 130);
-    }
-
-    [Fact]
-    public void PreservedCoverage_KeepsTheAlphaTestedAreaInEveryMip()
-    {
-        // A checker of half opaque, half clear texels: plain averaging leaves every mip at half alpha, under a 0.6 cutoff.
-        byte[] pixels = new byte[8 * 8 * 4];
-        for (int i = 0; i < 64; i++) pixels[(i * 4) + 3] = (byte)((((i % 8) + (i / 8)) & 1) == 0 ? 255 : 0);
-
-        var plain = TextureProcessing.BuildMipChain((byte[])pixels.Clone(), 8, 8, new MipChainOptions(false));
-        var kept = TextureProcessing.BuildMipChain(pixels, 8, 8, new MipChainOptions(false, CoverageCutoff: 0.6f));
-
-        Assert.True(plain[1][3] < 153);
-        Assert.True(kept[1][3] >= 153);
-    }
-
-    [Fact]
-    public void DilateTransparent_BleedsColourWithoutTouchingAlpha()
-    {
-        byte[] pixels = new byte[3 * 1 * 4];
-        pixels[0] = 200; pixels[1] = 100; pixels[2] = 50; pixels[3] = 255;
-        TextureProcessing.DilateTransparent(pixels, 3, 1);
-
-        Assert.Equal(200, pixels[8]);
-        Assert.Equal(0, pixels[11]);
-    }
-
-    [Fact]
-    public void FitMaxSize_HalvesUntilBothSidesFit()
-    {
-        int width = 100, height = 30;
-        byte[] fitted = TextureProcessing.FitMaxSize(new byte[100 * 30 * 4], ref width, ref height, 32, srgb: false);
-        Assert.Equal((25, 7), (width, height));
-        Assert.Equal(25 * 7 * 4, fitted.Length);
-    }
-
-    [Fact]
-    public void SingleChannelMipChain_StoresRed()
-    {
-        byte[] pixels = [10, 1, 2, 30, 20, 1, 2, 40, 30, 1, 2, 50, 40, 1, 2, 60];
-        TextureProcessing.ToSingleChannel(pixels, fromAlpha: true);
-        Texture2D texture = Texture2D.FromMipChain([pixels], 2, 2, false, TextureFormat.R8);
+        Texture2D texture = Texture2D.FromMipChain([top.RootFrame, bottom.RootFrame], false, TextureFormat.R8);
         Assert.Equal(TextureFormat.R8, texture.Format);
-        Assert.Equal(30, pixels[0]);
-        Assert.Equal(255, pixels[3]);
+        Assert.Equal(2u, texture.MipCount);
     }
 
     [Fact]
-    public void Downsample_AveragesSrgbAsLight()
+    public void MipChain_RefusesLevelsTheFormatDoesNotStore()
     {
-        byte[] pixels = [0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255];
-        int width = 2, height = 2;
-        byte[] colour = TextureProcessing.Downsample(pixels, ref width, ref height, srgb: true);
-        Assert.Equal((1, 1), (width, height));
-        Assert.Equal(188, colour[0]);
-        Assert.Equal(128, colour[3]);
+        using Aperture.Image rgba = Aperture.Image.FromPixels(new byte[16], 2, 2, Aperture.PixelFormat.Rgba8);
+        Assert.Throws<System.ArgumentException>(() => Texture2D.FromMipChain([rgba.RootFrame], false, TextureFormat.R8));
+    }
 
-        width = height = 2;
-        Assert.Equal(128, TextureProcessing.Downsample(pixels, ref width, ref height, srgb: false)[0]);
+    [Fact]
+    public void FromImage_TakesAnyPixelFormat()
+    {
+        // Headless, a texture reads back as zeros, so only the shape is checked here; Aperture's tests check the pixels.
+        using Aperture.Image image = Aperture.Image.FromPixels(new byte[8 * 8 * 6], 8, 8, Aperture.PixelFormat.Rgb16);
+
+        Texture2D texture = Texture2D.FromImage(image, mipmaps: true, srgb: false, TextureFormat.BC1, Aperture.TextureEncodeQuality.Fast);
+
+        Assert.Equal(TextureFormat.BC1, texture.Format);
+        Assert.Equal(4u, texture.MipCount);
     }
 
     [Fact]
@@ -244,4 +191,120 @@ public class TextureTests
     [InlineData("Textures/Checker.png", true)]
     public void RuntimeImporter_ColourUnlessTheNameNamesData(string path, bool colour)
         => Assert.Equal(colour, !TextureRuntimeImporter.NamesData(path));
+
+    [Theory]
+    [InlineData(Aperture.AlphaMode.Premultiplied, Aperture.PixelFormat.Rgba8, TextureFormat.RGBA8, true)]
+    [InlineData(Aperture.AlphaMode.Premultiplied, Aperture.PixelFormat.Rgba16, TextureFormat.RGBA8, true)]
+    [InlineData(Aperture.AlphaMode.Premultiplied, Aperture.PixelFormat.Rgba8, TextureFormat.BC7, true)]
+    [InlineData(Aperture.AlphaMode.Straight, Aperture.PixelFormat.Rgba8, TextureFormat.RGBA8, false)]
+    [InlineData(Aperture.AlphaMode.Unspecified, Aperture.PixelFormat.Rgba16, TextureFormat.BC7, false)]
+    public void FromImage_SaysWhetherItsAlphaIsPremultiplied(Aperture.AlphaMode alpha, Aperture.PixelFormat pixels, TextureFormat format, bool premultiplied)
+    {
+        // RGBA8 goes up as it is, RGBA16 is converted first, and BC7 is compressed: every path keeps the image's alpha.
+        using Aperture.Image image = Aperture.Image.FromPixels(new byte[4 * 4 * (pixels == Aperture.PixelFormat.Rgba16 ? 8 : 4)], 4, 4, pixels, alpha: alpha);
+
+        Texture2D texture = Texture2D.FromImage(image, mipmaps: true, srgb: true, format, Aperture.TextureEncodeQuality.Fast);
+
+        Assert.Equal(premultiplied, texture.IsPremultiplied);
+    }
+
+    [Theory]
+    [InlineData(Aperture.AlphaMode.Premultiplied, true)]
+    [InlineData(Aperture.AlphaMode.Straight, false)]
+    public void MipChain_SaysWhetherItsAlphaIsPremultiplied(Aperture.AlphaMode alpha, bool premultiplied)
+    {
+        using Aperture.Image level = Aperture.Image.FromPixels(new byte[16], 2, 2, Aperture.PixelFormat.Rgba8, alpha: alpha);
+
+        Texture2D texture = Texture2D.FromMipChain([level.RootFrame], true, TextureFormat.RGBA8);
+
+        Assert.Equal(premultiplied, texture.IsPremultiplied);
+    }
+
+    /// <summary>A 2 by 2 Radiance file whose every pixel is 8, 4 and 2.</summary>
+    private static byte[] HdrFile()
+        => [.. "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 2\n"u8, 128, 64, 32, 132, 128, 64, 32, 132, 128, 64, 32, 132, 128, 64, 32, 132];
+
+    [Fact]
+    public void FromStream_KeepsHighDynamicRangeAsLinearHalfFloats()
+    {
+        Texture2D texture = Texture2D.FromStream(new System.IO.MemoryStream(HdrFile()), mipmaps: true, srgb: true);
+
+        Assert.Equal(TextureFormat.RGBA16Float, texture.Format);
+        Assert.False(texture.Srgb);
+        Assert.Equal(2u, texture.MipCount);
+    }
+
+    [Theory]
+    [InlineData(TextureFormat.RGBA8, true, false)]
+    [InlineData(TextureFormat.BC7, true, false)]
+    [InlineData(TextureFormat.BC6H, true, true)]
+    [InlineData(TextureFormat.RGBA16Float, true, true)]
+    [InlineData(TextureFormat.RGBA16Float, false, false)]
+    public void HoldsLinearColour_OnlyForColourWithoutAnSrgbForm(TextureFormat format, bool srgb, bool expected)
+    {
+        using Aperture.Image image = Aperture.Image.FromPixels(new byte[4 * 4 * 8], 4, 4, Aperture.PixelFormat.Rgba16);
+        Texture2D texture = Texture2D.FromImage(image, srgb: srgb, format: format);
+
+        Assert.Equal(expected, texture.HoldsLinearColour);
+
+        Texture2D loaded = Serializer.Deserialize<Texture2D>(Serializer.Serialize(texture))!;
+        Assert.Equal(expected, loaded.HoldsLinearColour);
+        Assert.Equal(texture.Srgb, loaded.Srgb);
+    }
+
+    [Theory]
+    [InlineData(TextureFormat.R16, Aperture.PixelFormat.L16)]
+    [InlineData(TextureFormat.RGBA16, Aperture.PixelFormat.Rgba16)]
+    [InlineData(TextureFormat.RGBA16Float, Aperture.PixelFormat.RgbaF16)]
+    [InlineData(TextureFormat.R32Float, Aperture.PixelFormat.LF32)]
+    [InlineData(TextureFormat.RGBA32Float, Aperture.PixelFormat.RgbaF32)]
+    [InlineData(TextureFormat.BC6H, Aperture.PixelFormat.RgbF16)]
+    public void WideFormats_TakeImagesAndReadBackAtTheirPrecision(TextureFormat format, Aperture.PixelFormat pixels)
+    {
+        using Aperture.Image image = Aperture.Image.FromPixels(new byte[8 * 4 * 6], 8, 4, Aperture.PixelFormat.Rgb16);
+
+        Texture2D texture = Texture2D.FromImage(image, mipmaps: true, srgb: true, format);
+        Assert.Equal(format, texture.Format);
+        Assert.False(texture.Srgb);
+        Assert.Equal(4u, texture.MipCount);
+
+        using Aperture.Image read = texture.GetMipImage(1)!;
+        Assert.Equal((4, 2, pixels), (read.Width, read.Height, read.PixelFormat));
+        Assert.Equal(Aperture.ColorSpace.LinearSrgb, read.ColorSpace);
+        Assert.Equal(8 * 4 * 4, texture.GetMipRgba8(colour: true)!.Length);
+    }
+
+    [Theory]
+    [InlineData(TextureFormat.RGBA8, true, true, Aperture.ColorSpace.Srgb)]
+    [InlineData(TextureFormat.RGBA8, false, true, Aperture.ColorSpace.LinearSrgb)]
+    [InlineData(TextureFormat.R8, false, true, Aperture.ColorSpace.LinearSrgb)]
+    [InlineData(TextureFormat.R8, true, true, Aperture.ColorSpace.Srgb)]
+    [InlineData(TextureFormat.R8, true, false, Aperture.ColorSpace.LinearSrgb)]
+    [InlineData(TextureFormat.BC4, true, true, Aperture.ColorSpace.Srgb)]
+    [InlineData(TextureFormat.BC4, false, true, Aperture.ColorSpace.LinearSrgb)]
+    [InlineData(TextureFormat.BC5, true, true, Aperture.ColorSpace.Srgb)]
+    [InlineData(TextureFormat.BC7, true, false, Aperture.ColorSpace.Srgb)]
+    [InlineData(TextureFormat.BC7, false, true, Aperture.ColorSpace.LinearSrgb)]
+    [InlineData(TextureFormat.BC6H, true, true, Aperture.ColorSpace.Srgb)]
+    [InlineData(TextureFormat.BC6H, true, false, Aperture.ColorSpace.LinearSrgb)]
+    [InlineData(TextureFormat.RGBA16Float, true, true, Aperture.ColorSpace.Srgb)]
+    [InlineData(TextureFormat.RGBA16Float, true, false, Aperture.ColorSpace.LinearSrgb)]
+    public void Rgba8Readback_SaysHowItsBytesHoldColour(TextureFormat format, bool srgb, bool colour, Aperture.ColorSpace expected)
+    {
+        new Texture2D(4, 4, format, srgb: srgb).GetMipRgba8(out Aperture.ColorSpace colorSpace, colour: colour);
+
+        Assert.Equal(expected, colorSpace);
+    }
+
+    [Fact]
+    public void UNorm16_SurvivesHalfFloatsToWithinTheirPrecision()
+    {
+        ushort[] values = [0, 1, 1000, 32768, 65534, 65535];
+        byte[] half = GraphicsFormats.UNorm16ToHalf(System.Runtime.InteropServices.MemoryMarshal.AsBytes<ushort>(values));
+        ushort[] back = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, ushort>(GraphicsFormats.HalfToUNorm16(half)).ToArray();
+
+        Assert.Equal(0, back[0]);
+        Assert.Equal(65535, back[5]);
+        for (int i = 0; i < values.Length; i++) Assert.InRange(back[i], values[i] - 16, values[i] + 16);
+    }
 }

@@ -1,0 +1,10 @@
+{
+  "name": "prowl.graph-editor",
+  "displayName": "Graph Editor",
+  "description": "The node graph window and canvas that graph tools build on.",
+  "license": "MIT",
+  "dependencies": {},
+  "prowl": {
+    "kind": "editor"
+  }
+}

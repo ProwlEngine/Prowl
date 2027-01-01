@@ -3,43 +3,24 @@
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-
-using Echo.Logging;
-
-using Prowl.Runtime.Audio;
 
 using Prowl.PaperUI;
 using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.GUI;
 using Prowl.Runtime.Resources;
-using Prowl.Runtime.UI;
 using Prowl.Vector;
 
-using Silk.NET.Maths;
-
 namespace Prowl.Runtime;
-
-public class EchoLogger : IEchoLogger
-{
-    public void Debug(string message) => Prowl.Runtime.Debug.Log(message);
-
-    public void Error(string message, Exception? exception = null) => Prowl.Runtime.Debug.LogError(message);
-
-    public void Info(string message) => Prowl.Runtime.Debug.Log(message);
-
-    public void Warning(string message) => Prowl.Runtime.Debug.LogWarning(message);
-}
 
 public abstract class Game
 {
     private PaperRenderer _paperRenderer;
     private Paper _paper;
-    private int frameCounter;
+    private int _frameCounter;
 
     public Paper PaperInstance => _paper;
 
-    public bool DrawGizmos { get; set; }
+    public bool DrawGizmos { get => Debug.GameDrawsGizmos; set => Debug.GameDrawsGizmos = value; }
 
     /// <summary>What the GUI frame counts as in <see cref="FrameStats"/>: the game's UI here, the editor's own in the editor.</summary>
     protected virtual FrameStat GuiFrameStat => FrameStats.UI;
@@ -50,33 +31,23 @@ public abstract class Game
     /// </summary>
     public virtual void InitializeWindow(string title, int width, int height)
     {
-        Window.InitWindow(title, width, height, Silk.NET.Windowing.WindowState.Normal);
+        Window.InitWindow(title, width, height, WindowState.Normal);
     } 
-
-    // Invariant culture ensures consistent float parsing (dot decimal separator)
-    // across all locales. Without this, embedded .mat/.shader files with "0.5"
-    // break on cultures that use comma separators. The defaults cover threads that
-    // start without this thread's execution context, like the compile and physics workers.
-    private static void UseInvariantCulture()
-    {
-        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-        CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
-        CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
-        CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
-    }
 
     public void Run(string title, int width, int height)
     {
-        UseInvariantCulture();
-
         // A bare standalone game is always "playing" so gameplay (component lifecycle, FixedUpdate,
         // physics stepping) runs. The editor overrides this back to false in its own Initialize and
         // drives play/pause itself. Set before Window.Load -> Initialize so that override wins.
         Application.IsPlaying = true;
+        Application.IsQuitting = false;
 
         // Installed on this thread, which is the one the loop runs on, so an await in game code resumes
         // where the scene actually lives. The editor restarts the session when play starts and stops.
         Tasks.MainThreadContext.Install();
+
+        // The device opens while the window is created, as neither needs the other until the swapchain is made.
+        Graphics.BeginOpeningDevice();
         InitializeWindow(title, width, height);
 
         Window.Load += () =>
@@ -97,12 +68,12 @@ public abstract class Game
 
         void Load()
         {
-            AudioContext.Initialize(44100, 2, 2048);
+            EngineModules.Initialize();
 
             // Renderer projection uses framebuffer (physical) pixels;
             // Paper resolution uses window (logical) size.
-            Vector2D<int> fbSize = Window.InternalWindow.FramebufferSize;
-            Vector2D<int> winSize = Window.InternalWindow.Size;
+            Int2 fbSize = Window.FramebufferSize;
+            Int2 winSize = Window.Size;
 
             _paperRenderer = new PaperRenderer();
             _paperRenderer.Initialize(fbSize.X, fbSize.Y);
@@ -114,40 +85,23 @@ public abstract class Game
 
             _paper.DevTools.Enabled = true;
 
-            BuiltInAssets.Initialize();
-            AssetLoader.SetMainThread();
-
-            Scene.Main = CreateMainWorld();
-            Initialize();
+            StartWorlds();
         }
 
         Window.Update += (delta) =>
         {
             try
             {
-                // First, so the wait for the headset's frame lands before this frame's time is measured and
-                // everything that updates sees the poses for when the frame is displayed.
-                XR.BeginFrame();
-
                 UpdatePaperInput();
 
-                AudioContext.Update();
+                EngineModules.BeginFrame();
 
-                Time.AdvanceFrame();
-                Scene.FrameRunning = true;
+                UpdateFrame();
 
-                UpdateInputActions();
-
-                BeginUpdate();
-
-                SimulationStep();
-
-                EndUpdate();
-
-                if (Debug.LogToConsole && (frameCounter++ % 60 == 0))
+                if (Debug.LogToConsole && (_frameCounter++ % 60 == 0))
                 {
                     double fps = delta > 0 ? 1.0 / delta : 0; // real (unscaled) frame rate
-                    try { Console.Title = $"{title} - {Window.InternalWindow.FramebufferSize.X}x{Window.InternalWindow.FramebufferSize.Y} - FPS: {fps:F0}"; }
+                    try { Console.Title = $"{title} - {Window.FramebufferSize.X}x{Window.FramebufferSize.Y} - FPS: {fps:F0}"; }
                     catch { /* no console in WinExe / non-console hosts */ }
                 }
 
@@ -162,8 +116,6 @@ public abstract class Game
         {
             try
             {
-                Scene? main = Scene.HasMain ? Scene.Main : null;
-
                 BeginRender();
 
                 if (PresentsWorlds) RenderPresentedWorlds();
@@ -182,9 +134,7 @@ public abstract class Game
                     _paper.EndFrame();
                 }
 
-                // After the GUI, since the editor renders its Game View, and with it the eyes, from there.
-                XR.RenderMissedEyes(main);
-                XR.EndFrame();
+                EngineModules.EndFrame();
 
                 // A point after every view and the GUI joined the frame, before it is submitted.
                 AfterGui();
@@ -193,21 +143,11 @@ public abstract class Game
 
                 Debug.ClearGizmos();
 
-                // Last thing in the frame: everything Destroy()ed stayed usable right through
-                // update, render and GUI, and is torn down here where nothing is mid-callback.
-                EngineObject.ProcessDestroyed();
-
-                // Then queued loads and unloads, so one requested this frame tears its sections down here rather
-                // than under whatever was still running.
-                Scene.ProcessPendingLoad();
-                Scene.FrameRunning = false;
-
-                // Frees what nothing reaches any more, after rendering, so no draw in flight still uses it.
-                AssetDatabase.EndFrame();
+                EndFrame();
             }
             catch (Exception e)
             {
-                Scene.FrameRunning = false;
+                Scene.s_frameRunning = false;
                 ReportLoopFailure("Render", e);
             }
         };
@@ -223,50 +163,78 @@ public abstract class Game
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e).Throw();
         }
 
-        Window.Resize += (size) =>
-        {
-            // Paper's resolution is resynced from PreparePaperFrame each render frame.
-            Resize(size.X, size.Y);
-        };
-
-        Window.FramebufferResize += (size) =>
-        {
-            _paperRenderer?.UpdateProjection(size.X, size.Y);
-        };
-
-        Window.Closing += () =>
-        {
-            Closing();
-
-            XR.Stop();
-
-            // Before anything shuts down, so work blocked on the main thread runs while it still can and
-            // worker loops watching the session token stop. Workers asking for the main thread from here
-            // on are refused rather than run alongside the shutdown.
-            Tasks.MainThreadContext.Stop();
-
-            // Dispose every world so everything in them runs its teardown callbacks.
-            Scene.Shutdown(everyWorld: true);
-
-            // Asset payloads go while the audio and graphics they belong to are still up.
-            AssetDatabase.Shutdown();
-
-            AudioContext.Deinitialize();
-
-            Tasks.MainThreadContext.Uninstall();
-
-            Debug.Log("Is terminating...");
-        };
+        // Paper's resolution is resynced from PreparePaperFrame each render frame.
+        Window.Resize += (size) => Resize(size.X, size.Y);
+        Window.FramebufferResize += (size) => _paperRenderer?.UpdateProjection(size.X, size.Y);
+        Window.Closing += () => Shutdown();
 
         Debug.LogSuccess("Initialization complete");
         Window.Start();
+    }
 
+    private void StartWorlds()
+    {
+        // Registers built-in asset loaders (no GPU work happens until something resolves them).
+        BuiltInAssets.Initialize();
+        AssetLoader.SetMainThread();
+        Scene.Main = CreateMainWorld();
+        Initialize();
+    }
+
+    private void UpdateFrame()
+    {
+        Time.AdvanceFrame();
+        Scene.s_frameRunning = true;
+
+        UpdateInputActions();
+
+        BeginUpdate();
+        SimulationStep();
+        EndUpdate();
+    }
+
+    private static void EndFrame()
+    {
+        // Last thing in the frame: everything Destroy()ed stayed usable right through
+        // update, render and GUI, and is torn down here where nothing is mid-callback.
+        EngineObject.ProcessDestroyed();
+
+        // Then queued loads and unloads, so one requested this frame tears its sections down here rather
+        // than under whatever was still running.
+        Scene.ProcessPendingLoad();
+        Scene.s_frameRunning = false;
+
+        // Frees what nothing reaches any more, after rendering, so no draw in flight still uses it.
+        AssetDatabase.EndFrame();
+    }
+
+    private void Shutdown()
+    {
+        Application.IsQuitting = true;
+        Closing();
+
+        EngineModules.Closing();
+
+        // Before anything shuts down, so work blocked on the main thread runs while it still can and
+        // worker loops watching the session token stop. Workers asking for the main thread from here
+        // on are refused rather than run alongside the shutdown.
+        Tasks.MainThreadContext.Stop();
+
+        // Dispose every world so everything in them runs its teardown callbacks.
+        Scene.Shutdown(everyWorld: true);
+
+        // Asset payloads go while the modules and graphics they belong to are still up.
+        AssetDatabase.Shutdown();
+
+        EngineModules.Shutdown();
+
+        Tasks.MainThreadContext.Uninstall();
     }
 
     private volatile bool _headlessQuitRequested;
 
     /// <summary>
-    /// Runs the game without a window, graphics device or audio - only the simulation loop
+    /// Runs the game without a window or graphics device - only the simulation loop
     /// (gameplay, physics, scripts). Intended for dedicated servers and for headless build
     /// verification. The loop runs until <see cref="RequestHeadlessQuit"/> / Ctrl+C, or until the
     /// frame/time limit in <paramref name="options"/> is reached.
@@ -275,24 +243,20 @@ public abstract class Game
     {
         options ??= new HeadlessRunOptions();
 
-        UseInvariantCulture();
-
         Application.IsPlaying = true;
+        Application.IsQuitting = false;
         Application.IsHeadless = true;
         Application.HeadlessQuit = RequestHeadlessQuit;
 
         Tasks.MainThreadContext.Install();
-        // Registers built-in asset loaders (no GPU work happens until something resolves them).
-        BuiltInAssets.Initialize();
-        AssetLoader.SetMainThread();
-        Scene.Main = CreateMainWorld();
-        Initialize();
+        EngineModules.Initialize();
+        StartWorlds();
 
         Debug.LogSuccess("Headless initialization complete");
 
         _headlessQuitRequested = false;
-        void cancelHandler(object? _, ConsoleCancelEventArgs e) { e.Cancel = true; _headlessQuitRequested = true; }
-        try { Console.CancelKeyPress += cancelHandler; } catch { /* no console in some hosts */ }
+        void CancelHandler(object? _, ConsoleCancelEventArgs e) { e.Cancel = true; _headlessQuitRequested = true; }
+        try { Console.CancelKeyPress += CancelHandler; } catch { /* no console in some hosts */ }
 
         Application.TargetFrameRate = options.TargetFrameRate;
         var runClock = System.Diagnostics.Stopwatch.StartNew();
@@ -304,24 +268,12 @@ public abstract class Game
         {
             while (!_headlessQuitRequested)
             {
-                Time.AdvanceFrame();
-                Scene.FrameRunning = true;
-
-                UpdateInputActions();
-
-                BeginUpdate();
-                SimulationStep();
-                EndUpdate();
+                EngineModules.BeginFrame();
+                UpdateFrame();
+                EngineModules.EndFrame();
 
                 // No render phase here, so the end of the simulation step is the end of the frame.
-                EngineObject.ProcessDestroyed();
-
-                // Then queued loads and unloads, applied where nothing is mid callback.
-                Scene.ProcessPendingLoad();
-                Scene.FrameRunning = false;
-
-                // Frees what nothing reaches any more, after rendering, so no draw in flight still uses it.
-                AssetDatabase.EndFrame();
+                EndFrame();
 
                 frame++;
                 bool lastFrame = (options.MaxFrames > 0 && frame >= options.MaxFrames)
@@ -339,12 +291,8 @@ public abstract class Game
         }
         finally
         {
-            try { Console.CancelKeyPress -= cancelHandler; } catch { }
-            Closing();
-            Tasks.MainThreadContext.Stop();
-            Scene.Shutdown(everyWorld: true);
-            AssetDatabase.Shutdown();
-            Tasks.MainThreadContext.Uninstall();
+            try { Console.CancelKeyPress -= CancelHandler; } catch { }
+            Shutdown();
             Application.TargetFrameRate = 0; // and with it the finer system timer a limit holds
             Application.IsHeadless = false;
             Application.HeadlessQuit = null;
@@ -383,15 +331,6 @@ public abstract class Game
         // Assets that finished loading in the background join at the start of the frame, all at once.
         AssetDatabase.Pump();
 
-        // Pausing play mode has to stop the sound as well as the simulation, or the music carries on
-        // over a frozen game. Only in the editor: pausing there is a debugging tool that freezes
-        // everything, while a shipped game pausing itself is a design decision, and that one reaches
-        // for AudioContext.Suspended when it wants the audio to stop too.
-        AudioContext.SuspendedByPause = Application.IsEditor && Application.IsPlaying && Scene.HasMain && Scene.Main.Paused;
-
-        // Before any world's event system ticks, so a menu drawn over the game takes the pointer from it.
-        UI.SceneInput.Arbitrate(InputWorlds());
-
         foreach (Scene world in Scene.All)
         {
             if (!world.TicksWithEngine) continue;
@@ -408,9 +347,6 @@ public abstract class Game
 
     /// <summary>Whether presented worlds draw to the window. A host that draws them itself, like the editor, turns it off.</summary>
     protected virtual bool PresentsWorlds => true;
-
-    /// <summary>The worlds whose UI input is arbitrated each frame, lowest render order first.</summary>
-    protected virtual List<Scene> InputWorlds() => PresentedWorlds();
 
     /// <summary>Every running world drawn to the game's output, lowest <see cref="Scene.RenderOrder"/> first.</summary>
     // Refilled on every call, so a caller iterates it before asking again.
@@ -461,7 +397,7 @@ public abstract class Game
     /// </summary>
     protected virtual Scene CreateMainWorld()
     {
-        Scene main = Scene.Create("Main");
+        Scene main = Scene.CreateScene("Main");
         main.Present = true;
         main.Activate();
         return main;
@@ -506,11 +442,11 @@ public abstract class Game
     /// </summary>
     protected virtual void PreparePaperFrame()
     {
-        Vector2D<int> fbSize = Window.InternalWindow.FramebufferSize;
+        Int2 fbSize = Window.FramebufferSize;
         float cs = Math.Max(0.01f, Window.ContentScale);
         // resolution × cs = fbSize, so vertices always span exactly [0, fbSize].
-        // Using fbSize (not winSize) handles DPI-unaware Windows where winSize == fbSize
-        // but glfwGetWindowContentScale still returns the system DPI factor (e.g. 1.25).
+        // Using fbSize (not winSize) handles Windows, where winSize == fbSize (both pixels)
+        // but ContentScale is the display's DPI factor (e.g. 1.25).
         _paper.SetResolution(fbSize.X / cs, fbSize.Y / cs);
         _paper.DisplayFramebufferScale = new Float2(cs, cs);
     }
@@ -518,25 +454,29 @@ public abstract class Game
     protected virtual Float2 GetPaperMousePosition()
     {
         Int2 p = Input.MousePosition;
-        Vector2D<int> fb = Window.InternalWindow.FramebufferSize;
-        Vector2D<int> win = Window.InternalWindow.Size;
+        Int2 fb = Window.FramebufferSize;
+        Int2 win = Window.Size;
         float cs = Math.Max(0.01f, Window.ContentScale);
         // Mouse is in winSize coords; paper space is [0, fbSize/cs].
         // csFbWin converts winSize → fbSize; dividing by cs then lands in paper space.
-        // On macOS cs == csFbWin so the ratio is 1. On DPI-unaware Windows csFbWin == 1
+        // On macOS cs == csFbWin so the ratio is 1. On Windows csFbWin == 1
         // and cs is the system DPI, so we divide mouse by cs.
         float csFbWin = win.X > 0 ? (float)fb.X / win.X : 1f;
         return new Float2(p.X * csFbWin / cs, p.Y * csFbWin / cs);
     }
 
-    private void UpdatePaperInput() => PaperInputBridge.Pump(_paper, GetPaperMousePosition());
+    private void UpdatePaperInput()
+    {
+        // Paper's canvas covers the whole window, whatever scale it is drawn at.
+        float touchScale = _paper.Width / Math.Max(1, Window.Size.X);
+        PaperInputBridge.Pump(_paper, GetPaperMousePosition(), true, touchScale);
+    }
 
 
     /// <summary>Closes the window. In the editor this closes the editor itself, so gameplay code uses <see cref="Application.Quit"/>.</summary>
     public static void Quit()
     {
         Window.Stop();
-        Debug.Log("Is terminating...");
     }
 }
 

@@ -13,6 +13,7 @@ public class ScriptRenameTests : EditorTestHarness
     [Fact]
     public void RenamingAScript_OffersToRenameItsClass()
     {
+        EditorRegistries.Initialize();
         WriteScript("Gun.cs", "public class Gun { }");
         Assets.Refresh();
         Modal.PopAll();

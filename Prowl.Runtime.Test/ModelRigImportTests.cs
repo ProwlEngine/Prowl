@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 using Prowl.Motion;
@@ -25,6 +26,11 @@ namespace Prowl.Runtime.Test;
 /// </summary>
 public class ModelRigImportTests
 {
+    static ModelRigImportTests() => RuntimeImporters.AddModelExtension(new AnimationModelImport());
+
+    private static ModelImporterSettings With(AnimationImportSettings animation)
+        => new() { Extensions = new() { [AnimationModelImport.SettingsKey] = animation } };
+
     // A model with a root and one child bone, and an animation sliding that bone from y=1 to y=3
     // over one second. Everything lives in a base64 buffer so the test carries its own asset.
     private static string RiggedGltf(float lastKeyTime = 1f, float endZ = 0f)
@@ -67,15 +73,39 @@ public class ModelRigImportTests
     }
 
     private static ModelImportResult Import(ModelRigType rig = ModelRigType.Generic, float sampleRate = 30f, float lastKeyTime = 1f,
-        float endZ = 0f, Dictionary<string, ModelClipSettings>? clips = null)
+        float endZ = 0f, Dictionary<string, ModelClipSettings>? clips = null, bool compress = true)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(RiggedGltf(lastKeyTime, endZ)));
-        return ClayBackedImporter.Import(stream, "rig.gltf", new ModelImporterSettings
+        return ClayBackedImporter.Import(stream, "rig.gltf", With(new AnimationImportSettings
         {
             RigType = rig,
             AnimationSampleRate = sampleRate,
             ClipOverrides = clips,
-        });
+            CompressAnimations = compress,
+        }));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CompressAnimationsPicksTheStorageFormat(bool compress)
+    {
+        ModelImportResult result = Import(compress: compress);
+        MotionClip? clip = result.Animations[0].GetClip(result.Avatar!.Runtime);
+
+        Assert.NotNull(clip);
+        if (compress) Assert.IsType<CompressedAnimationClip>(clip);
+        else Assert.IsType<Prowl.Motion.AnimationClip>(clip);
+    }
+
+    [Fact]
+    public void TheClipExposesTheSkeletonItWasAuthoredOn()
+    {
+        ModelImportResult result = Import();
+        AnimationClip asset = result.Animations[0];
+
+        Assert.Same(result.Avatar!.Skeleton, asset.Skeleton);
+        Assert.Same(asset.GetClip(null)!.Skeleton, asset.Skeleton);
     }
 
     [Fact]
@@ -93,7 +123,7 @@ public class ModelRigImportTests
         Assert.NotEqual(Skeleton.InvalidIndex, bone);
         Assert.Equal(root, skeleton.GetParentBoneIndex(bone));
         Assert.Equal(Skeleton.InvalidIndex, skeleton.GetParentBoneIndex(skeleton.GetParentBoneIndex(root)));
-        Assert.Equal(1.0, skeleton.GetBoneParentSpaceTransform(bone).position.Y, 3);
+        Assert.Equal(1.0, skeleton.GetBoneParentSpaceTransform(bone).Position.Y, 3);
     }
 
     // The point of resampling: the clip has to play back what the curve described.
@@ -108,14 +138,14 @@ public class ModelRigImportTests
 
         AnimationClip asset = result.Animations[0];
         Skeleton skeleton = result.Avatar!.Skeleton!;
-        MotionClip? clip = asset.GetClip(result.Avatar.Runtime);
+        MotionClip? clip = asset.GetClip(result.Avatar!.Runtime);
         Assert.NotNull(clip);
 
         var pose = new Pose(skeleton);
         clip!.GetPose(time, pose);
 
         int bone = skeleton.GetBoneIndex(new StringID("Bone"));
-        Assert.Equal(expectedY, pose.GetTransform(bone).position.Y, 1);
+        Assert.Equal(expectedY, pose.GetTransform(bone).Position.Y, 1);
     }
 
     [Fact]
@@ -123,6 +153,49 @@ public class ModelRigImportTests
     {
         Assert.Equal(31, Import(sampleRate: 30f).Animations[0].FrameCount);
         Assert.Equal(61, Import(sampleRate: 60f).Animations[0].FrameCount);
+    }
+
+    [Fact]
+    public void NoSampleRate_SamplesAtTheRateTheClipWasAuthoredAt()
+    {
+        // Keys on frames 0 and 10 of a 24 fps timeline, which 30 fps doesn't fit, so this is 24 fps.
+        Assert.Equal(11, Import(sampleRate: 0f, lastKeyTime: 10f / 24f).Animations[0].FrameCount);
+    }
+
+    [Fact]
+    public void NoSampleRate_AndNoAuthoredRate_SamplesAt30()
+    {
+        // A last key on no standard frame grid leaves the authored rate unknown.
+        Assert.Equal(31, Import(sampleRate: 0f, lastKeyTime: 1.013f).Animations[0].FrameCount);
+    }
+
+    [Fact]
+    public void NoSampleRate_CapsAnAuthoredRateAt240()
+    {
+        // 10 frames at 1000 fps: sampled as authored that would be 11 frames, but capped it's 3.
+        var bvh = new StringBuilder("""
+            HIERARCHY
+            ROOT Hips
+            {
+              OFFSET 0 0 0
+              CHANNELS 3 Xposition Yposition Zposition
+              End Site
+              {
+                OFFSET 0 1 0
+              }
+            }
+            MOTION
+            Frames: 11
+            Frame Time: 0.001
+
+            """);
+        for (int i = 0; i < 11; i++)
+            bvh.Append("0 ").Append(i).Append(" 0\n");
+
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(bvh.ToString()));
+        ModelImportResult result = ClayBackedImporter.Import(stream, "fast.bvh", With(new AnimationImportSettings { AnimationSampleRate = 0f }));
+
+        Assert.Equal(3, Assert.Single(result.Animations).FrameCount);
     }
 
     [Fact]
@@ -169,15 +242,15 @@ public class ModelRigImportTests
         // The same pose wherever it is sampled, which is what a clip with no length means.
         Skeleton skeleton = result.Avatar!.Skeleton!;
         int bone = skeleton.GetBoneIndex(new StringID("Bone"));
-        MotionClip runtime = clip.GetClip(result.Avatar.Runtime)!;
+        MotionClip runtime = clip.GetClip(result.Avatar!.Runtime)!;
 
         var start = new Pose(skeleton);
         var end = new Pose(skeleton);
         runtime.GetPose(0f, start);
         runtime.GetPose(1f, end);
 
-        Assert.Equal(1.0, start.GetTransform(bone).position.Y, 2);
-        Assert.Equal(start.GetTransform(bone).position.Y, end.GetTransform(bone).position.Y, 3);
+        Assert.Equal(1.0, start.GetTransform(bone).Position.Y, 2);
+        Assert.Equal(start.GetTransform(bone).Position.Y, end.GetTransform(bone).Position.Y, 3);
     }
 
     [Fact]
@@ -194,10 +267,10 @@ public class ModelRigImportTests
     private static ModelImportResult ImportWith(ModelClipSettings clip)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(RiggedGltf()));
-        return ClayBackedImporter.Import(stream, "rig.gltf", new ModelImporterSettings
+        return ClayBackedImporter.Import(stream, "rig.gltf", With(new AnimationImportSettings
         {
             ClipOverrides = new Dictionary<string, ModelClipSettings> { ["Slide"] = clip },
-        });
+        }));
     }
 
     [Fact]
@@ -231,10 +304,10 @@ public class ModelRigImportTests
 
         Skeleton skeleton = result.Avatar!.Skeleton!;
         var pose = new Pose(skeleton);
-        clip.GetClip(result.Avatar.Runtime)!.GetPose(0f, pose);
+        clip.GetClip(result.Avatar!.Runtime)!.GetPose(0f, pose);
 
         // Half way along a slide from 1 to 3.
-        Assert.Equal(2.0, pose.GetTransform(skeleton.GetBoneIndex(new StringID("Bone"))).position.Y, 1);
+        Assert.Equal(2.0, pose.GetTransform(skeleton.GetBoneIndex(new StringID("Bone"))).Position.Y, 1);
     }
 
     // Some files key every bone, so a root that stands still has a position track too. The hips moving under it are the body.
@@ -279,11 +352,11 @@ public class ModelRigImportTests
     public void AHandMadeBoneMapIsAppliedOverTheAutoMap()
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(RiggedGltf()));
-        ModelImportResult result = ClayBackedImporter.Import(stream, "rig.gltf", new ModelImporterSettings
+        ModelImportResult result = ClayBackedImporter.Import(stream, "rig.gltf", With(new AnimationImportSettings
         {
             RigType = ModelRigType.Humanoid,
             HumanoidBoneMap = new Dictionary<string, string> { ["Hips"] = "Bone" },
-        });
+        }));
 
         Avatar avatar = result.Avatar!;
         Skeleton skeleton = avatar.Skeleton!;
@@ -296,11 +369,11 @@ public class ModelRigImportTests
     public void AnEmptyEntryClearsABone()
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(RiggedGltf()));
-        ModelImportResult result = ClayBackedImporter.Import(stream, "rig.gltf", new ModelImporterSettings
+        ModelImportResult result = ClayBackedImporter.Import(stream, "rig.gltf", With(new AnimationImportSettings
         {
             RigType = ModelRigType.Humanoid,
             HumanoidBoneMap = new Dictionary<string, string> { ["Hips"] = "Bone", ["Spine"] = "" },
-        });
+        }));
 
         HumanDescription description = result.Avatar!.Description!;
         Assert.Equal(Skeleton.InvalidIndex, description.GetSkeletonBoneIndex(HumanBodyBone.Spine));
@@ -355,7 +428,14 @@ public class ModelRigImportTests
 
     private sealed class ReferenceTextureResolver : IModelTextureResolver
     {
-        public readonly Texture2D Texture = AssetDatabase.Get<Texture2D>(Guid.NewGuid());
+        public readonly Texture2D Texture;
+
+        public ReferenceTextureResolver()
+        {
+            Texture2D? texture = AssetDatabase.Get<Texture2D>(Guid.NewGuid());
+            Assert.NotNull(texture);
+            Texture = texture;
+        }
 
         public Texture2D? ResolveExternal(string sourcePath, bool srgb) => Texture;
 
@@ -365,12 +445,12 @@ public class ModelRigImportTests
     [Fact]
     public void AnOcclusionMapKeepsItsStrength()
     {
-        const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
         string gltf = MaterialGltf(
             """{ "name": "Red", "occlusionTexture": { "index": 0, "strength": 0.4 } }""",
             $$"""
 
-          "images": [ { "uri": "data:image/png;base64,{{png}}" } ],
+          "images": [ { "uri": "data:image/png;base64,{{Png}}" } ],
           "textures": [ { "source": 0 } ],
         """);
         var resolver = new ReferenceTextureResolver();
@@ -412,17 +492,17 @@ public class ModelRigImportTests
     {
         ModelImportResult result = Import(endZ: 2f);
         Skeleton skeleton = result.Avatar!.Skeleton!;
-        MotionClip clip = result.Animations[0].GetClip(result.Avatar.Runtime)!;
+        MotionClip clip = result.Animations[0].GetClip(result.Avatar!.Runtime)!;
 
         Assert.True(clip.HasRootMotion);
-        Assert.Equal(2.0, clip.RootMotion!.TotalDelta.position.Z, 2);
+        Assert.Equal(2.0, clip.RootMotion!.TotalDelta.Position.Z, 2);
 
         // The rise stays in the pose, since height is left alone unless asked for.
         var pose = new Pose(skeleton);
         clip.GetPose(1f, pose);
         int bone = skeleton.GetBoneIndex(new StringID("Bone"));
-        Assert.Equal(0.0, pose.GetTransform(bone).position.Z, 2);
-        Assert.Equal(3.0, pose.GetTransform(bone).position.Y, 2);
+        Assert.Equal(0.0, pose.GetTransform(bone).Position.Z, 2);
+        Assert.Equal(3.0, pose.GetTransform(bone).Position.Y, 2);
     }
 
     [Fact]
@@ -431,13 +511,13 @@ public class ModelRigImportTests
         var clips = new Dictionary<string, ModelClipSettings> { ["Slide"] = new() { RootTravel = false } };
         ModelImportResult result = Import(endZ: 2f, clips: clips);
         Skeleton skeleton = result.Avatar!.Skeleton!;
-        MotionClip clip = result.Animations[0].GetClip(result.Avatar.Runtime)!;
+        MotionClip clip = result.Animations[0].GetClip(result.Avatar!.Runtime)!;
 
-        Assert.Equal(0.0, clip.RootMotion!.TotalDelta.position.Z, 3);
+        Assert.Equal(0.0, clip.RootMotion!.TotalDelta.Position.Z, 3);
 
         var pose = new Pose(skeleton);
         clip.GetPose(1f, pose);
-        Assert.Equal(2.0, pose.GetTransform(skeleton.GetBoneIndex(new StringID("Bone"))).position.Z, 2);
+        Assert.Equal(2.0, pose.GetTransform(skeleton.GetBoneIndex(new StringID("Bone"))).Position.Z, 2);
     }
 
     // ---- rotational root motion -----------------------------------------------------------------
@@ -489,7 +569,7 @@ public class ModelRigImportTests
     {
         var pose = new Pose(skeleton);
         clip.GetPose(time, pose);
-        return pose.GetTransform(1).rotation;
+        return pose.GetTransform(1).Rotation;
     }
 
     [Fact]
@@ -500,7 +580,7 @@ public class ModelRigImportTests
         (MotionClip clip, Skeleton skeleton) = BuildTurningClip(Yaw(0f), Yaw(90f), root);
 
         Assert.True(clip.HasRootMotion);
-        Assert.Equal(0.0, HeadingOf(clip.RootMotion!.TotalDelta.rotation), 1);
+        Assert.Equal(0.0, HeadingOf(clip.RootMotion!.TotalDelta.Rotation), 1);
         Assert.Equal(90.0, HeadingOf(HipsAt(clip, skeleton, 1f)), 1);
     }
 
@@ -511,7 +591,7 @@ public class ModelRigImportTests
         var root = new ModelRigBuilder.RootExtraction(1, Travel: false, Turn: true, Height: false);
         (MotionClip clip, Skeleton skeleton) = BuildTurningClip(Yaw(90f), Yaw(150f), root);
 
-        Assert.Equal(60.0, HeadingOf(clip.RootMotion!.TotalDelta.rotation), 1);
+        Assert.Equal(60.0, HeadingOf(clip.RootMotion!.TotalDelta.Rotation), 1);
 
         // The body begins facing 90 degrees off the root, and that offset is the pose's to keep.
         Assert.Equal(90.0, HeadingOf(HipsAt(clip, skeleton, 0f)), 1);
@@ -527,7 +607,7 @@ public class ModelRigImportTests
         // 0 -> 40 -> 60 degrees. An even sweep would be at 30 half way along, 10 degrees short of the body.
         (MotionClip clip, Skeleton skeleton) = BuildTurningClip(Yaw(0f), Yaw(60f), root, middle: Yaw(40f));
 
-        Assert.Equal(60.0, HeadingOf(clip.RootMotion!.TotalDelta.rotation), 1);
+        Assert.Equal(60.0, HeadingOf(clip.RootMotion!.TotalDelta.Rotation), 1);
         Assert.Equal(0.0, HeadingOf(HipsAt(clip, skeleton, 0.25f)), 1);
         Assert.Equal(0.0, HeadingOf(HipsAt(clip, skeleton, 0.5f)), 1);
         Assert.Equal(0.0, HeadingOf(HipsAt(clip, skeleton, 1f)), 1);
@@ -564,5 +644,15 @@ public class ModelRigImportTests
         Assert.Equal(0.25f, clip.Events[0].Time, 3);
         Assert.Equal(0.35f, clip.Events[1].Time, 3);
         Assert.Equal(0.15f, clip.Events[1].Length, 3);
+    }
+}
+
+internal static class ModelImportResultAnimation
+{
+    extension(ModelImportResult result)
+    {
+        public List<AnimationClip> Animations => [.. result.SubAssets.Select(s => s.Asset).OfType<AnimationClip>()];
+
+        public Avatar? Avatar => result.SubAssets.Select(s => s.Asset).OfType<Avatar>().FirstOrDefault();
     }
 }

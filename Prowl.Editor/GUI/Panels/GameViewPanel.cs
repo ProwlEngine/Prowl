@@ -20,7 +20,6 @@ using Prowl.Vector.Spatial;
 
 using Color = System.Drawing.Color;
 // Aliased to avoid clashing with Prowl.PaperUI types used elsewhere in this file.
-using RuntimeEventSystem = Prowl.Runtime.UI.EventSystem;
 
 namespace Prowl.Editor.GUI.Panels;
 
@@ -62,8 +61,8 @@ public enum GameViewScale { Fit, PixelPerfect, Zoom }
 
 public class GameViewPanel : DockPanel
 {
-    [MenuItem("Window/General/Game", priority: 1)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<GameViewPanel>();
+    [MenuItem("Window/Game", priority: 1)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<GameViewPanel>();
 
     public override string Title => Loc.Get("panel.game");
     public override string Icon => EditorIcons.Gamepad;
@@ -89,11 +88,17 @@ public class GameViewPanel : DockPanel
     private PaperRenderer? _gamePaperRenderer;
     private Paper? _gamePaper;
 
+    /// <summary> The Paper the game's own UI is drawn with, or null before play mode has drawn any. </summary>
+    internal Paper? GamePaper => _gamePaper;
+
+    /// <summary> Drops the game's UI as play mode ends, so the next session starts without the last one's elements and focus. </summary>
+    internal void ForgetGamePaper() => _gamePaper = null;
+
     private readonly PanelLockContext _lockContext = new();
     private bool _lockContextPushed;
 
     // Negative sizes are an aspect ratio, zero is the panel's own size.
-    private static readonly (string name, int w, int h)[] BuiltInResolutions =
+    private static readonly (string name, int w, int h)[] s_builtInResolutions =
     [
         ("Free", 0, 0),
         ("16:9", -16, -9),
@@ -112,7 +117,7 @@ public class GameViewPanel : DockPanel
     // The built in sizes, then the project's own.
     private static (string name, int w, int h)[] Resolutions =>
     [
-        .. BuiltInResolutions,
+        .. s_builtInResolutions,
         .. EditorRegistries.GetSettings<ProjectsEditorSettings>().CustomResolutions
             .Select(r => (r.Name, r.Aspect ? -r.Width : r.Width, r.Aspect ? -r.Height : r.Height)),
     ];
@@ -126,10 +131,6 @@ public class GameViewPanel : DockPanel
 
         using (paper.Column("gv_root").Size(width, height).Enter())
         {
-            // Hover-scoped like the other panels' shortcuts.
-            if (paper.IsParentHovered && ShortcutManager.TryConsume("Game/ToggleMaximize"))
-                EditorApplication.Instance?.Maximizer.RequestToggle(this);
-
             DrawGameView(paper, font, width, height);
         }
     }
@@ -206,23 +207,23 @@ public class GameViewPanel : DockPanel
             Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, b =>
             {
                 b.Header(Loc.Get("panel.game"));
-                var resolutions = Resolutions;
+                (string name, int w, int h)[] resolutions = Resolutions;
                 b.Submenu(Loc.Get("game.resolution"), sub =>
                 {
                     for (int i = 0; i < resolutions.Length; i++)
                     {
                         int idx = i;
-                        if (i == BuiltInResolutions.Length) sub.Separator();
+                        if (i == s_builtInResolutions.Length) sub.Separator();
                         sub.Item(resolutions[i].name, () => SetResolution(idx), on: idx == ResolutionIndex);
                     }
                     sub.Separator();
                     sub.Item(Loc.Get("game.add_resolution"), AddCustomResolution, icon: EditorIcons.Plus);
-                    if (resolutions.Length > BuiltInResolutions.Length)
+                    if (resolutions.Length > s_builtInResolutions.Length)
                         sub.Submenu(Loc.Get("game.remove_resolution"), remove =>
                         {
-                            for (int i = BuiltInResolutions.Length; i < resolutions.Length; i++)
+                            for (int i = s_builtInResolutions.Length; i < resolutions.Length; i++)
                             {
-                                int custom = i - BuiltInResolutions.Length;
+                                int custom = i - s_builtInResolutions.Length;
                                 remove.Item(resolutions[i].name, () => RemoveCustomResolution(custom));
                             }
                         });
@@ -337,8 +338,9 @@ public class GameViewPanel : DockPanel
             List<Scene> hosted = HostedWorlds();
             foreach (Scene world in hosted)
             {
-                List<Camera> cameras = world.GatherActiveCameras();
-                cameras.RemoveAll(c => c.GameObject.HideFlags.HasFlag(HideFlags.HideAndDontSave));
+                List<Camera> cameras = [.. world.Cameras
+                    .Where(c => c.EnabledInHierarchy && !c.GameObject.HideFlags.HasFlag(HideFlags.HideAndDontSave))
+                    .OrderBy(c => c.Depth)];
                 if (_showGizmos)
                     EditorApplication.Instance?.DrawSceneGizmos(world);
 
@@ -364,6 +366,9 @@ public class GameViewPanel : DockPanel
             Float2 pointerInRT = Float2.Zero;
             bool pointerInside = false;
 
+            // The game's UI runs in the frames its scripts do, which while paused are the ones a step ran.
+            bool uiRuns = scene.IsPlaying && (!scene.Paused || scene.RanThisFrame);
+
             if (_displayAbsRect.Size.X > 0 && _displayAbsRect.Size.Y > 0)
             {
                 Float2 origin = new((float)_displayAbsRect.Min.X, (float)_displayAbsRect.Min.Y);
@@ -373,7 +378,12 @@ public class GameViewPanel : DockPanel
                 pointerInside = local.X >= 0 && local.Y >= 0 && local.X <= size.X && local.Y <= size.Y;
 
                 // A click the CLI simulates stands in for the real pointer, for scripts, Paper and GameObject UI alike.
-                if (SimulatedInput.Pointer is { } simulated)
+                // It is there only for gameplay: the UI below, and the scripts a pending step is about to run.
+                bool wasExecuting = Application.IsGameplayExecuting;
+                Application.IsGameplayExecuting = uiRuns || (scene.IsPlaying && scene.IsStepPending);
+                Int2? simulatedPointer = SimulatedInput.Pointer;
+                Application.IsGameplayExecuting = wasExecuting;
+                if (simulatedPointer is { } simulated)
                 {
                     pointerInRT = new Float2(simulated.X, simulated.Y);
                     pointerInside = true;
@@ -393,7 +403,7 @@ public class GameViewPanel : DockPanel
                 GameViewInputHandler.Viewport = new GameViewInputHandler.GameViewport(origin, size, new Int2(rtW, rtH));
 
                 foreach (Scene world in hosted)
-                    world.Input.Viewport = new RuntimeEventSystem.HostViewport
+                    world.Input.Viewport = new SceneInput.HostViewport
                     {
                         ReferenceSize = new Float2(rtW, rtH),
                         PointerPosition = pointerInRT,
@@ -410,25 +420,29 @@ public class GameViewPanel : DockPanel
             // Render game UI into the RT
             if (Application.IsPlaying && _rt.IsValid())
             {
-                EnsureGamePaper(rtW, rtH);
+                // Held here, since the game's own UI code can stop play mode, which forgets the field.
+                Paper gamePaper = EnsureGamePaper(rtW, rtH);
                 _gamePaperRenderer!.UpdateProjection(rtW, rtH);
                 _gamePaperRenderer.Target = _rt;
 
                 // The game's UI is gameplay, so it reads input the way the scene update does, simulated input included.
                 bool wasGameplay = Application.IsGameplayExecuting;
-                Application.IsGameplayExecuting = scene.IsPlaying && !scene.Paused;
+                Application.IsGameplayExecuting = uiRuns;
                 try
                 {
-                    PaperInputBridge.Pump(_gamePaper!, pointerInRT, hovered && pointerInside);
+                    bool receivesPointer = hovered && pointerInside;
+                    PaperInputBridge.Pump(gamePaper, pointerInRT, receivesPointer || Input.TouchCount > 0);
 
                     // Counted as UI, the same as in a build, not as the editor drawing it.
                     using (FrameStats.UI.Scope())
                     {
-                        _gamePaper!.BeginFrame(Time.UnscaledDeltaTime, -1f);
+                        gamePaper.BeginFrame(Time.UnscaledDeltaTime, -1f);
                         foreach (Scene world in hosted)
-                            world.OnGui(_gamePaper);
-                        _gamePaper.EndFrame();
+                            world.OnGui(gamePaper);
+                        gamePaper.EndFrame();
                     }
+                    // While a finger is down the UI is fed that instead of the pointer.
+                    if (uiRuns && receivesPointer && Input.TouchCount == 0) SimulatedInput.MarkReachedUI();
                 }
                 finally
                 {
@@ -544,11 +558,11 @@ public class GameViewPanel : DockPanel
 
     private void DrawStats(Paper paper, Scribe.FontFile font, float rightEdge, float top, float displayW)
     {
-        const float panelW = 220f;
-        const float graphH = 50f;
-        const float rowH = 13f;
+        const float PanelW = 220f;
+        const float GraphH = 50f;
+        const float RowH = 13f;
         float pad = 7f;
-        float x = rightEdge - panelW - 6;
+        float x = rightEdge - PanelW - 6;
         float y = top + 6;
         float fs = EditorTheme.FontSizeSmall;
 
@@ -558,9 +572,9 @@ public class GameViewPanel : DockPanel
         using (paper.Column("gv_stats")
             .PositionType(PositionType.SelfDirected)
             .Position(x, y)
-            .Width(panelW).Height(UnitValue.Auto)
+            .Width(PanelW).Height(UnitValue.Auto)
             .BackgroundColor(EditorTheme.Neutral200)
-            .Rounded(Origami.Current.Metrics.ContainerRounding).Padding(pad, pad, pad, pad).Gap(1)
+            .Rounded(Origami.Current.Metrics.ContainerRounding).Padding(pad).Gap(1)
             .Enter())
         {
             // FPS + frame time
@@ -576,29 +590,29 @@ public class GameViewPanel : DockPanel
 
             // Graph
             paper.Box("gv_st_graph")
-                .Width(UnitValue.Stretch()).Height(graphH)
+                .Width(UnitValue.Stretch()).Height(GraphH)
                 .IsNotInteractable()
                 .OnPostLayout((handle, rect) => paper.Draw(ref handle, (canvas, r) =>
                     DrawFrameTimeGraph(canvas, r, font)));
 
             // General info
             if (_rt.IsValid())
-                Row(paper, font, "gv_r", $"{_rt.Width}x{_rt.Height}", $"{s.Views} views", fs, rowH);
+                Row(paper, font, "gv_r", $"{_rt.Width}x{_rt.Height}", $"{s.Views} views", fs, RowH);
 
             Section(paper, font, "gv_ht", Loc.Get("gameview.sec_target"), "", fs);
-            Row(paper, font, "gv_tdc", Loc.Get("gameview.draws"), $"{s.DrawCalls} ({s.DrawCommands} meshes)", fs, rowH,
+            Row(paper, font, "gv_tdc", Loc.Get("gameview.draws"), $"{s.DrawCalls} ({s.DrawCommands} meshes)", fs, RowH,
                 "Indirect draw calls issued for the views this frame, and the mesh pieces drawn by them. Renderables sharing a shader and mesh page draw in one call.");
-            Row(paper, font, "gv_twa", Loc.Get("gameview.waited"), FormatMs((float)Graphics.LastFrameWaitMs), fs, rowH,
+            Row(paper, font, "gv_twa", Loc.Get("gameview.waited"), FormatMs((float)Graphics.LastFrameWaitMs), fs, RowH,
                 "Time the main thread spent blocked at end of frame waiting for the render thread. " +
                 "High values mean rendering is the bottleneck; near zero means the main thread takes longer than rendering.");
             if (s.ShaderCompiles > 0)
-                Row(paper, font, "gv_tsc", "Compiling", $"{s.ShaderCompiles} shaders", fs, rowH,
+                Row(paper, font, "gv_tsc", "Compiling", $"{s.ShaderCompiles} shaders", fs, RowH,
                     "Shader variants compiling in the background. What needs them draws once they are ready.");
 
             if (s.ShadowDrawCalls > 0)
             {
                 Section(paper, font, "gv_hs", Loc.Get("gameview.sec_shadows"), "", fs);
-                Row(paper, font, "gv_sdc", Loc.Get("gameview.draws"), $"{s.ShadowDrawCalls} ({s.ShadowDrawCommands} meshes)", fs, rowH,
+                Row(paper, font, "gv_sdc", Loc.Get("gameview.draws"), $"{s.ShadowDrawCalls} ({s.ShadowDrawCommands} meshes)", fs, RowH,
                     "Draw calls rendering shadow maps. Each shadowed light draws the casters it sees into its part of the shadow atlas.");
             }
         }
@@ -698,7 +712,7 @@ public class GameViewPanel : DockPanel
         fps >= 28 ? EditorTheme.Amber400 :
         EditorTheme.Red400;
 
-    private void EnsureGamePaper(int w, int h)
+    private Paper EnsureGamePaper(int w, int h)
     {
         if (_gamePaperRenderer == null)
         {
@@ -710,6 +724,7 @@ public class GameViewPanel : DockPanel
             _gamePaper = new Paper(_gamePaperRenderer, w, h, new Quill.FontAtlasSettings());
         else
             _gamePaper.SetResolution(w, h);
+        return _gamePaper;
     }
 
     private void EnsureRT(int w, int h)

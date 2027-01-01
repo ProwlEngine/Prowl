@@ -22,10 +22,10 @@ namespace Prowl.Runtime.Rendering;
 internal static class RobustPredicates
 {
     // Error bounds + the splitter, computed once by ExactInit.
-    private static readonly double splitter;     // = 2^ceil(p/2)+1, used to split a double into two halves
-    private static readonly double resulterrbound;
-    private static readonly double o3derrboundA, o3derrboundB, o3derrboundC;
-    private static readonly double isperrboundA, isperrboundB, isperrboundC;
+    private static readonly double s_splitter;     // = 2^ceil(p/2)+1, used to split a double into two halves
+    private static readonly double s_resulterrbound;
+    private static readonly double s_o3derrboundA, s_o3derrboundB, s_o3derrboundC;
+    private static readonly double s_isperrboundA, s_isperrboundB, s_isperrboundC;
 
     static RobustPredicates()
     {
@@ -47,14 +47,14 @@ internal static class RobustPredicates
         } while (check != 1.0);
         splt += 1.0;
 
-        splitter = splt;
-        resulterrbound = (3.0 + 8.0 * epsilon) * epsilon;
-        o3derrboundA = (7.0 + 56.0 * epsilon) * epsilon;
-        o3derrboundB = (3.0 + 28.0 * epsilon) * epsilon;
-        o3derrboundC = (26.0 + 288.0 * epsilon) * epsilon * epsilon;
-        isperrboundA = (16.0 + 224.0 * epsilon) * epsilon;
-        isperrboundB = (5.0 + 72.0 * epsilon) * epsilon;
-        isperrboundC = (71.0 + 1408.0 * epsilon) * epsilon * epsilon;
+        s_splitter = splt;
+        s_resulterrbound = (3.0 + 8.0 * epsilon) * epsilon;
+        s_o3derrboundA = (7.0 + 56.0 * epsilon) * epsilon;
+        s_o3derrboundB = (3.0 + 28.0 * epsilon) * epsilon;
+        s_o3derrboundC = (26.0 + 288.0 * epsilon) * epsilon * epsilon;
+        s_isperrboundA = (16.0 + 224.0 * epsilon) * epsilon;
+        s_isperrboundB = (5.0 + 72.0 * epsilon) * epsilon;
+        s_isperrboundC = (71.0 + 1408.0 * epsilon) * epsilon * epsilon;
     }
 
     // ---- arithmetic primitives (error-free two-sum / two-diff / split / two-product) ----
@@ -98,7 +98,7 @@ internal static class RobustPredicates
 
     private static void Split(double a, out double ahi, out double alo)
     {
-        double c = splitter * a;
+        double c = s_splitter * a;
         double abig = c - a;
         ahi = c - abig;
         alo = a - ahi;
@@ -136,8 +136,8 @@ internal static class RobustPredicates
     private static void TwoTwoDiff(double a1, double a0, double b1, double b0,
                                    out double x3, out double x2, out double x1, out double x0)
     {
-        TwoOneDiff(a1, a0, b0, out double j, out double _0, out x0);
-        TwoOneDiff(j, _0, b1, out x3, out x2, out x1);
+        TwoOneDiff(a1, a0, b0, out double j, out double t0, out x0);
+        TwoOneDiff(j, t0, b1, out x3, out x2, out x1);
     }
 
     // Two_One_Product: (a1,a0) * b  ->  (x3,x2,x1,x0)
@@ -146,8 +146,8 @@ internal static class RobustPredicates
     {
         Split(b, out double bhi, out double blo);
         TwoProductPresplit(a0, b, bhi, blo, out double i, out x0);
-        TwoProductPresplit(a1, b, bhi, blo, out double j, out double _0);
-        TwoSum(i, _0, out double k, out x1);
+        TwoProductPresplit(a1, b, bhi, blo, out double j, out double t0);
+        TwoSum(i, t0, out double k, out x1);
         FastTwoSum(j, k, out x3, out x2);
     }
 
@@ -258,7 +258,7 @@ internal static class RobustPredicates
         double permanent = (Math.Abs(bdxcdy) + Math.Abs(cdxbdy)) * Math.Abs(adz)
                          + (Math.Abs(cdxady) + Math.Abs(adxcdy)) * Math.Abs(bdz)
                          + (Math.Abs(adxbdy) + Math.Abs(bdxady)) * Math.Abs(cdz);
-        double errbound = o3derrboundA * permanent;
+        double errbound = s_o3derrboundA * permanent;
         if ((det > errbound) || (-det > errbound))
             return det;
 
@@ -311,7 +311,7 @@ internal static class RobustPredicates
         int finlength = FastExpansionSumZeroElim(ablen, abdet, clen, cdet, fin1);
 
         det = Estimate(finlength, fin1);
-        errbound = o3derrboundB * permanent;
+        errbound = s_o3derrboundB * permanent;
         if ((det >= errbound) || (-det >= errbound))
             return det;
 
@@ -330,7 +330,7 @@ internal static class RobustPredicates
             && (adztail == 0.0) && (bdztail == 0.0) && (cdztail == 0.0))
             return det;
 
-        errbound = o3derrboundC * permanent + resulterrbound * Math.Abs(det);
+        errbound = s_o3derrboundC * permanent + s_resulterrbound * Math.Abs(det);
         det += (adz * ((bdx * cdytail + cdy * bdxtail) - (bdy * cdxtail + cdx * bdytail))
                 + adztail * (bdx * cdy - bdy * cdx))
              + (bdz * ((cdx * adytail + ady * cdxtail) - (cdy * adxtail + adx * cdytail))
@@ -638,37 +638,37 @@ internal static class RobustPredicates
     private sealed class InSphereScratch
     {
         // InSphereAdapt
-        public readonly double[] ab = new double[4], bc = new double[4], cd = new double[4],
-                                 da = new double[4], ac = new double[4], bd = new double[4];
-        public readonly double[] t8a = new double[8], t8b = new double[8], t8c = new double[8],
-                                 t16 = new double[16], t24 = new double[24], t48 = new double[48];
-        public readonly double[] xdet = new double[96], ydet = new double[96], zdet = new double[96], xydet = new double[192];
-        public readonly double[] adet = new double[288], bdet = new double[288], cdet = new double[288], ddet = new double[288];
-        public readonly double[] abdet = new double[576], cddet = new double[576];
-        public readonly double[] fin = new double[1152];
+        public readonly double[] Ab = new double[4], Bc = new double[4], Cd = new double[4],
+                                 Da = new double[4], Ac = new double[4], Bd = new double[4];
+        public readonly double[] T8a = new double[8], T8b = new double[8], T8c = new double[8],
+                                 T16 = new double[16], T24 = new double[24], T48 = new double[48];
+        public readonly double[] Xdet = new double[96], Ydet = new double[96], Zdet = new double[96], Xydet = new double[192];
+        public readonly double[] Adet = new double[288], Bdet = new double[288], Cdet = new double[288], Ddet = new double[288];
+        public readonly double[] Abdet = new double[576], Cddet = new double[576];
+        public readonly double[] Fin = new double[1152];
 
         // InSphereExact (separate buffers; sized for the full exact in-sphere expansion)
-        public readonly double[] eab = new double[4], ebc = new double[4], ecd = new double[4],
-                                 ede = new double[4], eea = new double[4], eac = new double[4],
-                                 ebd = new double[4], ece = new double[4], eda = new double[4], eeb = new double[4];
-        public readonly double[] xt8a = new double[8], xt8b = new double[8], xt16 = new double[16];
-        public readonly double[] abc = new double[24], bcd = new double[24], cde = new double[24],
-                                 dea = new double[24], eabx = new double[24], abd = new double[24],
-                                 bce = new double[24], cda = new double[24], deb = new double[24], eacx = new double[24];
-        public readonly double[] t48a = new double[48], t48b = new double[48];
-        public readonly double[] abcd = new double[96], bcde = new double[96], cdea = new double[96],
-                                 deab = new double[96], eabc = new double[96];
-        public readonly double[] t192 = new double[192];
-        public readonly double[] d384x = new double[384], d384y = new double[384], d384z = new double[384];
-        public readonly double[] dxy = new double[768];
-        public readonly double[] xadet = new double[1152], xbdet = new double[1152], xcdet = new double[1152],
-                                 xddet = new double[1152], xedet = new double[1152];
-        public readonly double[] xabdet = new double[2304], xcddet = new double[2304], cdedet = new double[3456];
-        public readonly double[] deter = new double[5760];
+        public readonly double[] Eab = new double[4], Ebc = new double[4], Ecd = new double[4],
+                                 Ede = new double[4], Eea = new double[4], Eac = new double[4],
+                                 Ebd = new double[4], Ece = new double[4], Eda = new double[4], Eeb = new double[4];
+        public readonly double[] Xt8a = new double[8], Xt8b = new double[8], Xt16 = new double[16];
+        public readonly double[] Abc = new double[24], Bcd = new double[24], Cde = new double[24],
+                                 Dea = new double[24], Eabx = new double[24], Abd = new double[24],
+                                 Bce = new double[24], Cda = new double[24], Deb = new double[24], Eacx = new double[24];
+        public readonly double[] T48a = new double[48], T48b = new double[48];
+        public readonly double[] Abcd = new double[96], Bcde = new double[96], Cdea = new double[96],
+                                 Deab = new double[96], Eabc = new double[96];
+        public readonly double[] T192 = new double[192];
+        public readonly double[] D384x = new double[384], D384y = new double[384], D384z = new double[384];
+        public readonly double[] Dxy = new double[768];
+        public readonly double[] Xadet = new double[1152], Xbdet = new double[1152], Xcdet = new double[1152],
+                                 Xddet = new double[1152], Xedet = new double[1152];
+        public readonly double[] Xabdet = new double[2304], Xcddet = new double[2304], Cdedet = new double[3456];
+        public readonly double[] Deter = new double[5760];
     }
 
-    [ThreadStatic] private static InSphereScratch? _scratch;
-    private static InSphereScratch Scratch => _scratch ??= new InSphereScratch();
+    [ThreadStatic] private static InSphereScratch? s_scratch;
+    private static InSphereScratch Scratch => s_scratch ??= new InSphereScratch();
 
     /// <summary>
     /// Returns a positive value if point pe lies inside the sphere through pa,pb,pc,pd; negative if
@@ -711,7 +711,7 @@ internal static class RobustPredicates
                          + ((dexaeyplus + aexdeyplus) * cezplus + (aexceyplus + cexaeyplus) * dezplus + (cexdeyplus + dexceyplus) * aezplus) * blift
                          + ((aexbeyplus + bexaeyplus) * dezplus + (bexdeyplus + dexbeyplus) * aezplus + (dexaeyplus + aexdeyplus) * bezplus) * clift
                          + ((bexceyplus + cexbeyplus) * aezplus + (cexaeyplus + aexceyplus) * bezplus + (aexbeyplus + bexaeyplus) * cezplus) * dlift;
-        double errbound = isperrboundA * permanent;
+        double errbound = s_isperrboundA * permanent;
         if ((det > errbound) || (-det > errbound))
             return det;
 
@@ -721,11 +721,11 @@ internal static class RobustPredicates
     private static double InSphereAdapt(ReadOnlySpan<double> pa, ReadOnlySpan<double> pb, ReadOnlySpan<double> pc, ReadOnlySpan<double> pd, ReadOnlySpan<double> pe, double permanent)
     {
         InSphereScratch s = Scratch;
-        double[] ab = s.ab, bc = s.bc, cd = s.cd, da = s.da, ac = s.ac, bd = s.bd;
-        double[] t8a = s.t8a, t8b = s.t8b, t8c = s.t8c, t16 = s.t16, t24 = s.t24, t48 = s.t48;
-        double[] xdet = s.xdet, ydet = s.ydet, zdet = s.zdet, xydet = s.xydet;
-        double[] adet = s.adet, bdet = s.bdet, cdet = s.cdet, ddet = s.ddet;
-        double[] abdet = s.abdet, cddet = s.cddet, fin1 = s.fin;
+        double[] ab = s.Ab, bc = s.Bc, cd = s.Cd, da = s.Da, ac = s.Ac, bd = s.Bd;
+        double[] t8a = s.T8a, t8b = s.T8b, t8c = s.T8c, t16 = s.T16, t24 = s.T24, t48 = s.T48;
+        double[] xdet = s.Xdet, ydet = s.Ydet, zdet = s.Zdet, xydet = s.Xydet;
+        double[] adet = s.Adet, bdet = s.Bdet, cdet = s.Cdet, ddet = s.Ddet;
+        double[] abdet = s.Abdet, cddet = s.Cddet, fin1 = s.Fin;
 
         double aex = pa[0] - pe[0], bex = pb[0] - pe[0], cex = pc[0] - pe[0], dex = pd[0] - pe[0];
         double aey = pa[1] - pe[1], bey = pb[1] - pe[1], cey = pc[1] - pe[1], dey = pd[1] - pe[1];
@@ -764,7 +764,7 @@ internal static class RobustPredicates
         int finlength = FastExpansionSumZeroElim(ablen, abdet, cdlen, cddet, fin1);
 
         double det = Estimate(finlength, fin1);
-        double errbound = isperrboundB * permanent;
+        double errbound = s_isperrboundB * permanent;
         if ((det >= errbound) || (-det >= errbound))
             return det;
 
@@ -776,7 +776,7 @@ internal static class RobustPredicates
             && cextail == 0.0 && ceytail == 0.0 && ceztail == 0.0 && dextail == 0.0 && deytail == 0.0 && deztail == 0.0)
             return det;
 
-        errbound = isperrboundC * permanent + resulterrbound * Math.Abs(det);
+        errbound = s_isperrboundC * permanent + s_resulterrbound * Math.Abs(det);
         double ab3 = ab[3], bc3 = bc[3], cd3 = cd[3], da3 = da[3], ac3 = ac[3], bd3 = bd[3];
         double abeps = (aex * beytail + bey * aextail) - (aey * bextail + bex * aeytail);
         double bceps = (bex * ceytail + cey * bextail) - (bey * cextail + cex * beytail);
@@ -824,14 +824,14 @@ internal static class RobustPredicates
     private static double InSphereExact(ReadOnlySpan<double> pa, ReadOnlySpan<double> pb, ReadOnlySpan<double> pc, ReadOnlySpan<double> pd, ReadOnlySpan<double> pe)
     {
         InSphereScratch s = Scratch;
-        double[] ab = s.eab, bc = s.ebc, cd = s.ecd, de = s.ede, ea = s.eea, ac = s.eac, bd = s.ebd, ce = s.ece, da = s.eda, eb = s.eeb;
-        double[] t8a = s.xt8a, t8b = s.xt8b, t16 = s.xt16;
-        double[] abc = s.abc, bcd = s.bcd, cde = s.cde, dea = s.dea, eab = s.eabx, abd = s.abd, bce = s.bce, cda = s.cda, deb = s.deb, eac = s.eacx;
-        double[] t48a = s.t48a, t48b = s.t48b;
-        double[] abcd = s.abcd, bcde = s.bcde, cdea = s.cdea, deab = s.deab, eabc = s.eabc;
-        double[] t192 = s.t192, d384x = s.d384x, d384y = s.d384y, d384z = s.d384z, dxy = s.dxy;
-        double[] adet = s.xadet, bdet = s.xbdet, cdet = s.xcdet, ddet = s.xddet, edet = s.xedet;
-        double[] abdet = s.xabdet, cddet = s.xcddet, cdedet = s.cdedet, deter = s.deter;
+        double[] ab = s.Eab, bc = s.Ebc, cd = s.Ecd, de = s.Ede, ea = s.Eea, ac = s.Eac, bd = s.Ebd, ce = s.Ece, da = s.Eda, eb = s.Eeb;
+        double[] t8a = s.Xt8a, t8b = s.Xt8b, t16 = s.Xt16;
+        double[] abc = s.Abc, bcd = s.Bcd, cde = s.Cde, dea = s.Dea, eab = s.Eabx, abd = s.Abd, bce = s.Bce, cda = s.Cda, deb = s.Deb, eac = s.Eacx;
+        double[] t48a = s.T48a, t48b = s.T48b;
+        double[] abcd = s.Abcd, bcde = s.Bcde, cdea = s.Cdea, deab = s.Deab, eabc = s.Eabc;
+        double[] t192 = s.T192, d384x = s.D384x, d384y = s.D384y, d384z = s.D384z, dxy = s.Dxy;
+        double[] adet = s.Xadet, bdet = s.Xbdet, cdet = s.Xcdet, ddet = s.Xddet, edet = s.Xedet;
+        double[] abdet = s.Xabdet, cddet = s.Xcddet, cdedet = s.Cdedet, deter = s.Deter;
 
         TwoProduct(pa[0], pb[1], out double axby1, out double axby0);
         TwoProduct(pb[0], pa[1], out double bxay1, out double bxay0);

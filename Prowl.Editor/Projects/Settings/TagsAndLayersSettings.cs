@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 using Prowl.Editor.GUI;
 using Prowl.Editor.Inspector;
@@ -15,17 +16,17 @@ namespace Prowl.Editor.Projects.Settings;
 public class TagsAndLayersSettings : ProjectSettingsBase
 {
     /// <summary> The list of tags defined for the project. </summary>
-    public List<string> Tags = new(TagLayerManager.tags);
+    public List<string> Tags = [with(TagLayerManager.Tags)];
     /// <summary> The array of layers defined for the project. </summary>
-    public string[] Layers = (string[])TagLayerManager.layers.Clone();
+    public string[] Layers = (string[])TagLayerManager.Layers.Clone();
     /// <summary> Sorting layers back to front. </summary>
     public List<SortingLayerInfo> SortingLayers = CopyOf(TagLayerManager.SortingLayers);
 
     /// <summary> Applies the current tag and layer settings to TagLayerManager. </summary>
-    public override void Apply()
+    protected override void OnApply()
     {
-        TagLayerManager.tags = new List<string>(Tags);
-        Array.Copy(Layers, TagLayerManager.layers, Math.Min(Layers.Length, TagLayerManager.layers.Length));
+        TagLayerManager.Tags = [with(Tags)];
+        Array.Copy(Layers, TagLayerManager.Layers, Math.Min(Layers.Length, TagLayerManager.Layers.Length));
         TagLayerManager.SetSortingLayers(SortingLayers);
     }
 
@@ -33,14 +34,14 @@ public class TagsAndLayersSettings : ProjectSettingsBase
     public override void ResetToDefaults()
     {
         TagLayerManager.ResetDefault();
-        Tags = new List<string>(TagLayerManager.tags);
-        Layers = (string[])TagLayerManager.layers.Clone();
+        Tags = [with(TagLayerManager.Tags)];
+        Layers = (string[])TagLayerManager.Layers.Clone();
         SortingLayers = CopyOf(TagLayerManager.SortingLayers);
     }
 
     private static List<SortingLayerInfo> CopyOf(IReadOnlyList<SortingLayerInfo> layers)
     {
-        List<SortingLayerInfo> copy = new(layers.Count);
+        List<SortingLayerInfo> copy = [with(layers.Count)];
         foreach (SortingLayerInfo layer in layers)
             copy.Add(new SortingLayerInfo { Id = layer.Id, Name = layer.Name });
         return copy;
@@ -136,7 +137,7 @@ public class TagsAndLayersSettings : ProjectSettingsBase
                 {
                     paper.Box($"tl_layer_idx_{i}")
                         .Width(24).Height(22)
-                        .Text(i.ToString(), font).TextColor(EditorTheme.Ink400)
+                        .Text(i.ToString(CultureInfo.CurrentCulture), font).TextColor(EditorTheme.Ink400)
                         .FontSize(EditorTheme.FontSizeSmall)
                         .Alignment(TextAlignment.MiddleRight);
 

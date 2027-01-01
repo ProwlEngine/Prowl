@@ -243,7 +243,7 @@ public class BuildSystemTests : IDisposable
         });
 
         var context = new BuildContext(Request());
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Succeeded, string.Join("; ", outcome.Issues));
         Assert.Equal(["validate", "pack:from-validate"], order);
@@ -274,7 +274,7 @@ public class BuildSystemTests : IDisposable
         });
 
         var context = new BuildContext(Request());
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.False(outcome.Succeeded);
         Assert.False(laterRan);
@@ -296,7 +296,7 @@ public class BuildSystemTests : IDisposable
         });
 
         var context = new BuildContext(Request());
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.False(outcome.Succeeded);
         Assert.Equal(10, outcome.Issues.Count(i => i.Severity == BuildSeverity.Error));
@@ -328,7 +328,7 @@ public class BuildSystemTests : IDisposable
         });
 
         var context = new BuildContext(Request());
-        BuildOutcome outcome = await new BuildExecutor(new ExecutionLimits { CpuBound = 4 }).RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor(new ExecutionLimits { CpuBound = 4 }).RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Succeeded, string.Join("; ", outcome.Issues));
         Assert.True(peak > 1, $"expected overlap, peak concurrency was {peak}");
@@ -352,7 +352,7 @@ public class BuildSystemTests : IDisposable
         });
 
         var context = new BuildContext(Request());
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.False(outcome.Succeeded);
         Assert.False(File.Exists(destination));
@@ -377,7 +377,7 @@ public class BuildSystemTests : IDisposable
         });
 
         var context = new BuildContext(Request());
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Succeeded, string.Join("; ", outcome.Issues));
         Assert.Equal("hello", File.ReadAllText(destination));
@@ -475,7 +475,7 @@ public class BuildSystemTests : IDisposable
             [BuildStage.Finalize] = () => lastRan = true,
         });
 
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, new BuildContext(Request()));
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, new BuildContext(Request()), TestContext.Current.CancellationToken);
 
         Assert.True(lastRan, "A collected asset error stopped the stages that follow it.");
         Assert.False(outcome.Succeeded);
@@ -550,7 +550,7 @@ public class BuildSystemTests : IDisposable
         try
         {
             await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-                await new BuildExecutor().RunAsync(pipeline, context));
+                await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken));
 
             // Everything that started also finished, rather than being abandoned mid-flight.
             Assert.Equal(pipeline.Started, pipeline.Finished);
@@ -583,11 +583,11 @@ public class BuildSystemTests : IDisposable
         await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
             cache.WriteAsync(key, new MemoryStream(payload)).AsTask()));
 
-        Assert.True(await cache.ExistsAsync(key));
+        Assert.True(await cache.ExistsAsync(key, TestContext.Current.CancellationToken));
 
-        await using Stream? stored = await cache.OpenAsync(key);
+        await using Stream? stored = await cache.OpenAsync(key, TestContext.Current.CancellationToken);
         using var buffer = new MemoryStream();
-        await stored!.CopyToAsync(buffer);
+        await stored!.CopyToAsync(buffer, TestContext.Current.CancellationToken);
 
         // A shared temporary name would have let one writer truncate what another was serving.
         Assert.Equal(payload.Length, buffer.Length);
@@ -602,7 +602,7 @@ public class BuildSystemTests : IDisposable
         var pipeline = new ScriptedWrites(graph, Path.Combine(_root, "out"), 16);
         var context = new BuildContext(Request());
 
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Succeeded, string.Join("; ", outcome.Issues));
         Assert.Equal(16, Directory.GetFiles(Path.Combine(_root, "out")).Length);
@@ -637,7 +637,7 @@ public class BuildSystemTests : IDisposable
             Interlocked.Decrement(ref running);
         });
 
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, new BuildContext(Request()));
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, new BuildContext(Request()), TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Succeeded, string.Join("; ", outcome.Issues));
         Assert.True(peak > 1, $"independent stages did not overlap, peak was {peak}");
@@ -668,7 +668,7 @@ public class BuildSystemTests : IDisposable
             Interlocked.Decrement(ref running);
         });
 
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, new BuildContext(Request()));
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, new BuildContext(Request()), TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Succeeded, string.Join("; ", outcome.Issues));
         Assert.Equal(1, peak);
@@ -842,6 +842,53 @@ public class BuildSystemTests : IDisposable
         Assert.All(desktop, t => Assert.Equal("desktop", t.Family));
     }
 
+    [Fact]
+    public void BuildSettings_OutputName_DefaultsToProductNameAndResets()
+    {
+        var settings = new BuildSettings();
+        Assert.Equal("$(ProductName)", settings.OutputName);
+
+        settings.OutputName = "CustomName";
+        settings.ResetToDefaults();
+        Assert.Equal("$(ProductName)", settings.OutputName);
+    }
+
+    [Theory]
+    [InlineData("$(ProductName)", BuildConfiguration.Release, "Starfighter")]
+    [InlineData("$(CompanyName)_$(ProductName)_$(Version)_$(ProjectName)_$(Configuration)", BuildConfiguration.Release, "Acme_Starfighter_1.2.3_SpaceProj_Release")]
+    [InlineData("$(companyname)-$(PRODUCTNAME)-v$(VeRsIoN) ($(projectName)) [$(configuration)]", BuildConfiguration.Debug, "Acme-Starfighter-v1.2.3 (SpaceProj) [Debug]")]
+    [InlineData("CustomRunner.exe", BuildConfiguration.Release, "CustomRunner")]
+    [InlineData("$(ProductName).EXE", BuildConfiguration.Release, "Starfighter")]
+    [InlineData("", BuildConfiguration.Release, "Starfighter")]
+    [InlineData("   ", BuildConfiguration.Release, "Starfighter")]
+    [InlineData("Game: Part 1/2?", BuildConfiguration.Release, "Game_ Part 1_2_")]
+    public void BuildSettings_ResolveOutputName_ExpandsCaseInvariantHooksAndSanitizes(string template, BuildConfiguration config, string expected)
+    {
+        var general = new GeneralSettings
+        {
+            CompanyName = "Acme",
+            ProductName = "Starfighter",
+            Version = "1.2.3",
+        };
+        var settings = new BuildSettings { Config = config, OutputName = template };
+
+        Assert.Equal(expected, settings.ResolveOutputName("SpaceProj", general));
+    }
+
+    [Fact]
+    public void BuildSettings_ResolveOutputName_FallsBackToProjectNameWhenEmpty()
+    {
+        var general = new GeneralSettings
+        {
+            CompanyName = "",
+            ProductName = "",
+            Version = "",
+        };
+        var settings = new BuildSettings();
+
+        Assert.Equal("SpaceProj", settings.ResolveOutputName("SpaceProj", general));
+    }
+
     private sealed class PrivateConsoleProvider : IBuildTargetProvider
     {
         public IEnumerable<PlatformTarget> GetTargets()
@@ -882,12 +929,12 @@ public class BuildSystemTests : IDisposable
     private static AssetChunk Chunk(IReadOnlyList<AssetChunk> chunks, string name)
         => Assert.Single(chunks, c => c.Name == name);
 
-    private static readonly Dictionary<Guid, IReadOnlyList<Guid>> NoSubAssets = [];
+    private static readonly Dictionary<Guid, IReadOnlyList<Guid>> s_noSubAssets = [];
 
     private static IReadOnlyList<AssetChunk> Plan(Graph source, IReadOnlyList<Guid> scenes,
         IReadOnlyCollection<Guid> resources, HashSet<Guid> shipped,
         Dictionary<Guid, IReadOnlyList<Guid>>? subAssets = null)
-        => ChunkPlanner.Plan(source.Dependencies, scenes, resources, shipped, subAssets ?? NoSubAssets);
+        => ChunkPlanner.Plan(source.Dependencies, scenes, resources, shipped, subAssets ?? s_noSubAssets);
 
     // An asset only one scene needs ships with that scene, which is what makes streaming possible.
     [Fact]
@@ -1057,11 +1104,11 @@ public class BuildSystemTests : IDisposable
     {
         var cache = new LocalVariantCache(Path.Combine(_root, "cache"), maxBytes: 20);
 
-        await cache.WriteAsync(Key("aaaa"), Bytes("0123456789"));
-        await cache.WriteAsync(Key("bbbb"), Bytes("0123456789"));
-        await cache.WriteAsync(Key("cccc"), Bytes("0123456789"));
+        await cache.WriteAsync(Key("aaaa"), Bytes("0123456789"), TestContext.Current.CancellationToken);
+        await cache.WriteAsync(Key("bbbb"), Bytes("0123456789"), TestContext.Current.CancellationToken);
+        await cache.WriteAsync(Key("cccc"), Bytes("0123456789"), TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, await cache.PruneAsync());
+        Assert.Equal(1, await cache.PruneAsync(TestContext.Current.CancellationToken));
         Assert.Equal(2, Directory.GetFiles(Path.Combine(_root, "cache"), "*", SearchOption.AllDirectories).Length);
     }
 
@@ -1073,20 +1120,20 @@ public class BuildSystemTests : IDisposable
         string root = Path.Combine(_root, "cache");
         var cache = new LocalVariantCache(root, maxBytes: 10);
 
-        await cache.WriteAsync(Key("keep"), Bytes("0123456789"));
-        await cache.WriteAsync(Key("drop"), Bytes("0123456789"));
+        await cache.WriteAsync(Key("keep"), Bytes("0123456789"), TestContext.Current.CancellationToken);
+        await cache.WriteAsync(Key("drop"), Bytes("0123456789"), TestContext.Current.CancellationToken);
 
         // Both aged deliberately rather than by waiting, so the only thing separating them is the read
         // below and the test does not depend on how coarse the filesystem's timestamps are.
         foreach (string file in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
             File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-10));
 
-        Assert.True(await cache.ExistsAsync(Key("keep")));
+        Assert.True(await cache.ExistsAsync(Key("keep"), TestContext.Current.CancellationToken));
 
-        await cache.PruneAsync();
+        await cache.PruneAsync(TestContext.Current.CancellationToken);
 
-        Assert.True(await cache.ExistsAsync(Key("keep")));
-        Assert.False(await cache.ExistsAsync(Key("drop")));
+        Assert.True(await cache.ExistsAsync(Key("keep"), TestContext.Current.CancellationToken));
+        Assert.False(await cache.ExistsAsync(Key("drop"), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -1094,22 +1141,22 @@ public class BuildSystemTests : IDisposable
     {
         var cache = new LocalVariantCache(Path.Combine(_root, "cache"), maxAge: TimeSpan.Zero);
 
-        await cache.WriteAsync(Key(), Bytes("payload"));
+        await cache.WriteAsync(Key(), Bytes("payload"), TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, await cache.PruneAsync());
-        Assert.False(await cache.ExistsAsync(Key()));
+        Assert.Equal(1, await cache.PruneAsync(TestContext.Current.CancellationToken));
+        Assert.False(await cache.ExistsAsync(Key(), TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task Prune_OnAnEmptyCache_DoesNothing()
-        => Assert.Equal(0, await Cache().PruneAsync());
+        => Assert.Equal(0, await Cache().PruneAsync(TestContext.Current.CancellationToken));
 
     [Fact]
     public async Task Miss_ReturnsNull()
     {
         LocalVariantCache cache = Cache();
-        Assert.False(await cache.ExistsAsync(Key()));
-        Assert.Null(await cache.OpenAsync(Key()));
+        Assert.False(await cache.ExistsAsync(Key(), TestContext.Current.CancellationToken));
+        Assert.Null(await cache.OpenAsync(Key(), TestContext.Current.CancellationToken));
     }
 
     // Every part of the key has to actually discriminate, or a stale entry ships.
@@ -1120,9 +1167,9 @@ public class BuildSystemTests : IDisposable
     public async Task ChangingAnyPartOfTheKey_Misses(string hash, string target, int version)
     {
         LocalVariantCache cache = Cache();
-        await cache.WriteAsync(Key(), Bytes("original"));
+        await cache.WriteAsync(Key(), Bytes("original"), TestContext.Current.CancellationToken);
 
-        Assert.False(await cache.ExistsAsync(Key(hash, target, version)));
+        Assert.False(await cache.ExistsAsync(Key(hash, target, version), TestContext.Current.CancellationToken));
     }
 
     // Two targets must not evict each other, so several platforms can be built without a full rebuild.
@@ -1130,11 +1177,11 @@ public class BuildSystemTests : IDisposable
     public async Task TwoTargets_Coexist()
     {
         LocalVariantCache cache = Cache();
-        await cache.WriteAsync(Key(target: "windows-x64"), Bytes("windows"));
-        await cache.WriteAsync(Key(target: "android-arm64"), Bytes("android"));
+        await cache.WriteAsync(Key(target: "windows-x64"), Bytes("windows"), TestContext.Current.CancellationToken);
+        await cache.WriteAsync(Key(target: "android-arm64"), Bytes("android"), TestContext.Current.CancellationToken);
 
-        await using Stream? windows = await cache.OpenAsync(Key(target: "windows-x64"));
-        await using Stream? android = await cache.OpenAsync(Key(target: "android-arm64"));
+        await using Stream? windows = await cache.OpenAsync(Key(target: "windows-x64"), TestContext.Current.CancellationToken);
+        await using Stream? android = await cache.OpenAsync(Key(target: "android-arm64"), TestContext.Current.CancellationToken);
 
         Assert.Equal("windows", new StreamReader(windows!).ReadToEnd());
         Assert.Equal("android", new StreamReader(android!).ReadToEnd());
@@ -1147,9 +1194,9 @@ public class BuildSystemTests : IDisposable
         LocalVariantCache cache = Cache();
 
         await Assert.ThrowsAsync<IOException>(async () =>
-            await cache.WriteAsync(Key(), new ThrowingStream()));
+            await cache.WriteAsync(Key(), new ThrowingStream(), TestContext.Current.CancellationToken));
 
-        Assert.False(await cache.ExistsAsync(Key()));
+        Assert.False(await cache.ExistsAsync(Key(), TestContext.Current.CancellationToken));
         Assert.Empty(Directory.Exists(Path.Combine(_root, "cache"))
             ? Directory.GetFiles(Path.Combine(_root, "cache"), "*.partial", SearchOption.AllDirectories)
             : []);
@@ -1164,8 +1211,8 @@ public class BuildSystemTests : IDisposable
         var resolver = new AssetVariantResolver([processor], new LocalVariantCache(Path.Combine(_root, "cache")));
         PlatformTarget target = TargetPreferring("bc7");
 
-        ResolvedVariant first = await resolver.ResolveAsync(Asset("Textures/A.png"), WriteAsset("A.png", "same pixels"), target);
-        ResolvedVariant second = await resolver.ResolveAsync(Asset("Textures/B.png"), WriteAsset("B.png", "same pixels"), target);
+        ResolvedVariant first = await resolver.ResolveAsync(Asset("Textures/A.png"), WriteAsset("A.png", "same pixels"), target, TestContext.Current.CancellationToken);
+        ResolvedVariant second = await resolver.ResolveAsync(Asset("Textures/B.png"), WriteAsset("B.png", "same pixels"), target, TestContext.Current.CancellationToken);
 
         Assert.Equal(VariantOrigin.Processed, first.Origin);
         Assert.Equal(VariantOrigin.Cached, second.Origin);
@@ -1235,7 +1282,7 @@ public class BuildSystemTests : IDisposable
         var resolver = new AssetVariantResolver([], new LocalVariantCache(Path.Combine(_root, "cache")));
         string path = WriteAsset("Grass.png", "pixels");
 
-        ResolvedVariant resolved = await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7"));
+        ResolvedVariant resolved = await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7"), TestContext.Current.CancellationToken);
 
         Assert.Equal(VariantOrigin.Universal, resolved.Origin);
         Assert.Null(resolved.Key);
@@ -1250,8 +1297,8 @@ public class BuildSystemTests : IDisposable
         string path = WriteAsset("Grass.png", "pixels");
         PlatformTarget target = TargetPreferring("bc7");
 
-        ResolvedVariant first = await resolver.ResolveAsync(Asset(), path, target);
-        ResolvedVariant second = await resolver.ResolveAsync(Asset(), path, target);
+        ResolvedVariant first = await resolver.ResolveAsync(Asset(), path, target, TestContext.Current.CancellationToken);
+        ResolvedVariant second = await resolver.ResolveAsync(Asset(), path, target, TestContext.Current.CancellationToken);
 
         Assert.Equal(VariantOrigin.Processed, first.Origin);
         Assert.Equal(VariantOrigin.Cached, second.Origin);
@@ -1266,9 +1313,9 @@ public class BuildSystemTests : IDisposable
         string path = WriteAsset("Grass.png", "pixels");
         PlatformTarget target = TargetPreferring("bc7");
 
-        await resolver.ResolveAsync(Asset(), path, target);
+        await resolver.ResolveAsync(Asset(), path, target, TestContext.Current.CancellationToken);
         File.WriteAllText(path, "different pixels");
-        ResolvedVariant again = await resolver.ResolveAsync(Asset(), path, target);
+        ResolvedVariant again = await resolver.ResolveAsync(Asset(), path, target, TestContext.Current.CancellationToken);
 
         Assert.Equal(VariantOrigin.Processed, again.Origin);
         Assert.Equal(2, processor.Calls);
@@ -1283,10 +1330,10 @@ public class BuildSystemTests : IDisposable
         PlatformTarget target = TargetPreferring("bc7");
 
         var v1 = new CountingProcessor("bc7", version: 1);
-        await new AssetVariantResolver([v1], new LocalVariantCache(cacheRoot)).ResolveAsync(Asset(), path, target);
+        await new AssetVariantResolver([v1], new LocalVariantCache(cacheRoot)).ResolveAsync(Asset(), path, target, TestContext.Current.CancellationToken);
 
         var v2 = new CountingProcessor("bc7", version: 2);
-        ResolvedVariant resolved = await new AssetVariantResolver([v2], new LocalVariantCache(cacheRoot)).ResolveAsync(Asset(), path, target);
+        ResolvedVariant resolved = await new AssetVariantResolver([v2], new LocalVariantCache(cacheRoot)).ResolveAsync(Asset(), path, target, TestContext.Current.CancellationToken);
 
         Assert.Equal(VariantOrigin.Processed, resolved.Origin);
         Assert.Equal(1, v2.Calls);
@@ -1315,7 +1362,7 @@ public class BuildSystemTests : IDisposable
         var resolver = new AssetVariantResolver([new CountingProcessor("bc7")], new LocalVariantCache(Path.Combine(_root, "cache")));
         string path = WriteAsset("Grass.png", "pixels");
 
-        ResolvedVariant resolved = await resolver.ResolveAsync(Asset(), path, TargetPreferring("etc2"));
+        ResolvedVariant resolved = await resolver.ResolveAsync(Asset(), path, TargetPreferring("etc2"), TestContext.Current.CancellationToken);
 
         Assert.Equal(VariantOrigin.Universal, resolved.Origin);
     }
@@ -1326,7 +1373,7 @@ public class BuildSystemTests : IDisposable
         var resolver = new AssetVariantResolver([new CountingProcessor("bc7")], new LocalVariantCache(Path.Combine(_root, "cache")));
         string path = WriteAsset("Level.scene", "not a texture");
 
-        ResolvedVariant resolved = await resolver.ResolveAsync(Asset("Scenes/Level.scene"), path, TargetPreferring("bc7"));
+        ResolvedVariant resolved = await resolver.ResolveAsync(Asset("Scenes/Level.scene"), path, TargetPreferring("bc7"), TestContext.Current.CancellationToken);
 
         Assert.Equal(VariantOrigin.Universal, resolved.Origin);
     }
@@ -1337,8 +1384,8 @@ public class BuildSystemTests : IDisposable
         var resolver = new AssetVariantResolver([new CountingProcessor("bc7")], new LocalVariantCache(Path.Combine(_root, "cache")));
         string path = WriteAsset("Grass.png", "pixels");
 
-        ResolvedVariant resolved = await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7"));
-        await using Stream stream = await resolver.OpenAsync(resolved);
+        ResolvedVariant resolved = await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7"), TestContext.Current.CancellationToken);
+        await using Stream stream = await resolver.OpenAsync(resolved, TestContext.Current.CancellationToken);
 
         Assert.Equal("bc7:pixels", new StreamReader(stream).ReadToEnd());
     }
@@ -1351,8 +1398,8 @@ public class BuildSystemTests : IDisposable
         var resolver = new AssetVariantResolver([processor], new LocalVariantCache(Path.Combine(_root, "cache")));
         string path = WriteAsset("Grass.png", "pixels");
 
-        await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7") with { Id = "windows-x64" });
-        await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7") with { Id = "linux-x64" });
+        await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7") with { Id = "windows-x64" }, TestContext.Current.CancellationToken);
+        await resolver.ResolveAsync(Asset(), path, TargetPreferring("bc7") with { Id = "linux-x64" }, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, processor.Calls);
     }
@@ -1531,11 +1578,31 @@ public class BuildSystemTests : IDisposable
         Assert.Empty(Render(Minimal()).Descendants("ItemGroup"));
     }
 
+    // The game build tests that check these files ship are too slow for CI, so these check what they depend on.
+
+    [Fact]
+    public void ProjectFile_ShipsTheRuntimeNoticesWhenSelfContained()
+    {
+        XElement target = Render(Minimal()).Descendants("Target").Single(t => t.Attribute("Name")?.Value == "ProwlPublishRuntimeNotices");
+
+        Assert.Equal("Publish", target.Attribute("AfterTargets")!.Value);
+        Assert.Equal("$(PublishDir)DOTNET-THIRD-PARTY-NOTICES.TXT", target.Element("Copy")!.Attribute("DestinationFiles")!.Value);
+    }
+
+    [Fact]
+    public void EngineDirectory_HoldsTheNoticesGameBuildsCopy()
+    {
+        string engineDir = Path.GetDirectoryName(typeof(DesktopBuildPipeline).Assembly.Location)!;
+
+        Assert.True(File.Exists(Path.Combine(engineDir, "Prowl-THIRD-PARTY-NOTICES.md")),
+            "Prowl.Runtime did not copy its license notices beside the engine, so every game build would fail.");
+    }
+
     // ---------------------------------------------------------------- NewPlatformIntegrationTests
 
     // ---- everything below is what a platform author would write, outside the engine ----
 
-    private static readonly PlatformTarget HandheldTarget = new()
+    private static readonly PlatformTarget s_handheldTarget = new()
     {
         Id = "handheld-arm64",
         DisplayName = "Handheld (arm64)",
@@ -1554,13 +1621,13 @@ public class BuildSystemTests : IDisposable
 
     private sealed class HandheldProvider : IBuildTargetProvider
     {
-        public IEnumerable<PlatformTarget> GetTargets() => [HandheldTarget];
+        public IEnumerable<PlatformTarget> GetTargets() => [s_handheldTarget];
     }
 
     /// <summary>A pipeline with a stage the engine does not define, and a packaging step of its own.</summary>
     private sealed class HandheldPipeline(string output) : BuildPipeline
     {
-        private static readonly BuildStage SignCartridge = new("handheld-sign-cartridge");
+        private static readonly BuildStage s_signCartridge = new("handheld-sign-cartridge");
 
         public override string DisplayName => "Handheld";
         public List<string> Ran { get; } = [];
@@ -1577,7 +1644,7 @@ public class BuildSystemTests : IDisposable
             new StageNode { Stage = BuildStage.Validate, Resources = StageResources.Exclusive },
             new StageNode { Stage = BuildStage.ProcessAssets, DependsOn = [BuildStage.Validate], Resources = StageResources.CpuBound, OnFailure = StageFailurePolicy.CollectAndContinue },
             new StageNode { Stage = BuildStage.WriteManifest, DependsOn = [BuildStage.ProcessAssets] },
-            new StageNode { Stage = SignCartridge, DependsOn = [BuildStage.WriteManifest], Resources = StageResources.Network },
+            new StageNode { Stage = s_signCartridge, DependsOn = [BuildStage.WriteManifest], Resources = StageResources.Network },
         ]);
 
         public override async IAsyncEnumerable<BuildOperation> PlanStageAsync(
@@ -1604,11 +1671,11 @@ public class BuildSystemTests : IDisposable
                     var spec = new MSBuildProjectSpec
                     {
                         TargetFramework = "net11.0-handheld",
-                        RuntimeIdentifiers = HandheldTarget.RuntimeIdentifiers,
+                        RuntimeIdentifiers = s_handheldTarget.RuntimeIdentifiers,
                         Properties = new Dictionary<string, string>
                         {
                             ["AssemblyName"] = ctx.Request.ProjectName,
-                            ["DefineConstants"] = string.Join(';', HandheldTarget.Defines),
+                            ["DefineConstants"] = string.Join(';', s_handheldTarget.Defines),
                         },
                         Compile = ["Program.cs"],
                     };
@@ -1622,7 +1689,7 @@ public class BuildSystemTests : IDisposable
                     _ => Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes("cartridge"))),
                     Path.Combine(output, "cartridge.manifest"));
             }
-            else if (stage == SignCartridge)
+            else if (stage == s_signCartridge)
             {
                 yield return Custom("sign", (_, _) => { Ran.Add("sign"); return Task.CompletedTask; });
             }
@@ -1668,14 +1735,14 @@ public class BuildSystemTests : IDisposable
         var pipeline = new HandheldPipeline(_root);
 
         var context = new BuildContext(Request(Guid.NewGuid()));
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Succeeded, string.Join("; ", outcome.Issues));
         Assert.Equal(["validate", "process", "sign"], pipeline.Ran);
 
         // Its own stage ran, its manifest was written, and its project used the plural identifier form.
-        Assert.Equal("cartridge", await File.ReadAllTextAsync(Path.Combine(_root, "cartridge.manifest")));
-        string csproj = await File.ReadAllTextAsync(Path.Combine(_root, "Game.csproj"));
+        Assert.Equal("cartridge", await File.ReadAllTextAsync(Path.Combine(_root, "cartridge.manifest"), TestContext.Current.CancellationToken));
+        string csproj = await File.ReadAllTextAsync(Path.Combine(_root, "Game.csproj"), TestContext.Current.CancellationToken);
         Assert.Contains("<RuntimeIdentifiers>handheld-arm64;handheld-arm</RuntimeIdentifiers>", csproj);
         Assert.Contains("net11.0-handheld", csproj);
 
@@ -1691,7 +1758,7 @@ public class BuildSystemTests : IDisposable
         var pipeline = new HandheldPipeline(_root);
         var context = new BuildContext(RequestWithoutScenes());
 
-        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context);
+        BuildOutcome outcome = await new BuildExecutor().RunAsync(pipeline, context, TestContext.Current.CancellationToken);
 
         Assert.False(outcome.Succeeded);
         Assert.Contains(outcome.Issues, i => i.Message.Contains("at least one scene"));
@@ -1776,6 +1843,14 @@ public class BuildSystemTests : IDisposable
     public void Arm64Plugin_GetsAnArm64Identifier()
         => Assert.Equal("osx-arm64", Native("arm64").RuntimeIdentifierFor(BuildPlatforms.MacOS));
 
+    [Fact]
+    public void AnyCpuPlugin_GoesUnderTheBuildsOwnArchitecture()
+    {
+        Assert.Equal("osx-arm64", Native("AnyCPU").RuntimeIdentifierFor(BuildPlatforms.MacOS, "arm64"));
+        Assert.Equal("osx-x64", Native("AnyCPU").RuntimeIdentifierFor(BuildPlatforms.MacOS, "x64"));
+        Assert.Equal("osx-x64", Native("x64").RuntimeIdentifierFor(BuildPlatforms.MacOS, "arm64"));
+    }
+
     // Every desktop target's platform name has to be one the plugin copier recognises.
     [Theory]
     [InlineData("windows-x64", "win")]
@@ -1794,16 +1869,26 @@ public class BuildSystemTests : IDisposable
 
     [Theory]
     [InlineData(PlayerSettingsFiles.Physics)]
-    [InlineData(PlayerSettingsFiles.Audio)]
+    [InlineData("AudioSettings")]
     [InlineData(PlayerSettingsFiles.Time)]
     [InlineData(PlayerSettingsFiles.Assets)]
     [InlineData(PlayerSettingsFiles.TagsAndLayers)]
     [InlineData(PlayerSettingsFiles.Navigation)]
+    [InlineData(PlayerSettingsFiles.Graphics)]
     public void EveryFileThePlayerReads_IsExportedByATypeOfThatName(string expected)
     {
-        EditorRegistries.SettingsEntry entry = Assert.Single(EditorRegistries.SettingsEntries.Where(e => e.Type.Name == expected));
+        EditorRegistries.SettingsEntry entry = Assert.Single(EditorRegistries.SettingsEntries, e => e.Type.Name == expected);
 
         Assert.True(entry.ExportToBuild, $"'{expected}' is read by the player but is not exported to builds.");
+    }
+
+    private string WriteSettingsBundle(string key, Type type, object settings)
+    {
+        string path = Path.Combine(_root, Guid.NewGuid().ToString("N") + "_" + PlayerSettingsLoader.FileName);
+        var root = EchoObject.NewCompound();
+        root[key] = Prowl.Echo.Serializer.Serialize(type, settings, Prowl.Echo.TypeMode.None);
+        PlayerSettingsLoader.Write(root, path);
+        return path;
     }
 
     [Fact]
@@ -1813,15 +1898,12 @@ public class BuildSystemTests : IDisposable
         settings.Tags.Add("Enemy");
         settings.Layers[10] = "Ground";
 
-        string dir = Path.Combine(_root, "Settings");
-        Directory.CreateDirectory(dir);
-        EchoObject echo = Prowl.Echo.Serializer.Serialize(typeof(TagsAndLayersSettings), settings, Prowl.Echo.TypeMode.None);
-        File.WriteAllText(Path.Combine(dir, PlayerSettingsFiles.TagsAndLayers + ".yaml"), echo.WriteToYaml());
+        string path = WriteSettingsBundle(PlayerSettingsFiles.TagsAndLayers, typeof(TagsAndLayersSettings), settings);
 
         TagLayerManager.ResetDefault();
         try
         {
-            PlayerSettingsLoader.Apply(dir);
+            PlayerSettingsLoader.Apply(path);
 
             Assert.Equal("Enemy", TagLayerManager.GetTag(settings.Tags.Count - 1));
             Assert.Equal("Ground", TagLayerManager.GetLayer(10));
@@ -1836,20 +1918,94 @@ public class BuildSystemTests : IDisposable
         settings.SortingLayers.Insert(0, new SortingLayerInfo { Id = 4, Name = "Background" });
         settings.SortingLayers.Add(new SortingLayerInfo { Id = 9, Name = "Foreground" });
 
-        string dir = Path.Combine(_root, "Settings");
-        Directory.CreateDirectory(dir);
-        EchoObject echo = Prowl.Echo.Serializer.Serialize(typeof(TagsAndLayersSettings), settings, Prowl.Echo.TypeMode.None);
-        File.WriteAllText(Path.Combine(dir, PlayerSettingsFiles.TagsAndLayers + ".yaml"), echo.WriteToYaml());
+        string path = WriteSettingsBundle(PlayerSettingsFiles.TagsAndLayers, typeof(TagsAndLayersSettings), settings);
 
         TagLayerManager.ResetDefault();
         try
         {
-            PlayerSettingsLoader.Apply(dir);
+            PlayerSettingsLoader.Apply(path);
 
             Assert.Equal(["Background", "Default", "Foreground"], TagLayerManager.SortingLayers.Select(l => l.Name));
             Assert.Equal([4, SortingLayer.DefaultId, 9], TagLayerManager.SortingLayers.Select(l => l.Id));
         }
         finally { TagLayerManager.ResetDefault(); }
+    }
+
+    [Fact]
+    public void ProjectTransparencySort_ReachesThePlayer()
+    {
+        var settings = new GraphicsSettings { TransparencySortMode = Graphite.Rendering.TransparencySortMode.CustomAxis, TransparencySortAxis = new Vector.Float3(0, 1, -0.25f) };
+
+        string path = WriteSettingsBundle(PlayerSettingsFiles.Graphics, typeof(GraphicsSettings), settings);
+
+        Graphics.TransparencySort = default;
+        try
+        {
+            PlayerSettingsLoader.Apply(path);
+
+            Assert.Equal(new Graphite.Rendering.TransparencySort(Graphite.Rendering.TransparencySortMode.CustomAxis, new Vector.Float3(0, 1, -0.25f)), Graphics.TransparencySort);
+        }
+        finally { Graphics.TransparencySort = default; }
+    }
+
+    [Fact]
+    public void ProjectOcclusionCulling_ReachesThePlayer()
+    {
+        var settings = new GraphicsSettings { OcclusionCulling = false };
+
+        string path = WriteSettingsBundle(PlayerSettingsFiles.Graphics, typeof(GraphicsSettings), settings);
+
+        Graphics.OcclusionCulling = true;
+        try
+        {
+            PlayerSettingsLoader.Apply(path);
+
+            Assert.False(Graphics.OcclusionCulling);
+        }
+        finally { Graphics.OcclusionCulling = true; }
+    }
+
+    [Fact]
+    public void ProjectGraphicsSettings_ReachThePlayer()
+    {
+        var settings = new GraphicsSettings
+        {
+            RenderingPath = Graphite.Rendering.RenderPath.Forward,
+            EarlyDepth = Graphite.Rendering.EarlyDepth.AlphaCut,
+            HDR = false,
+            VSync = VSyncMode.Adaptive,
+            TargetFrameRate = 90,
+            ColorPrecision = Graphite.Rendering.ColorPrecision.Full,
+            ShadowPrecision = Graphite.Rendering.DepthPrecision.Depth32,
+            ReflectionPrecision = Graphite.Rendering.ColorPrecision.Compact,
+            LightCutoff = 0.5f,
+        };
+        settings.Shadows.PageSize = 4096;
+        settings.Lod.Transition = Graphite.Rendering.LodTransition.Pop;
+
+        string path = WriteSettingsBundle(PlayerSettingsFiles.Graphics, typeof(GraphicsSettings), settings);
+
+        try
+        {
+            PlayerSettingsLoader.Apply(path);
+
+            Assert.Equal(Graphite.Rendering.RenderPath.Forward, Graphics.RenderingPath);
+            Assert.Equal(Graphite.Rendering.EarlyDepth.AlphaCut, Graphics.EarlyDepth);
+            Assert.False(Graphics.HDR);
+            Assert.Equal(VSyncMode.Adaptive, Application.GameVSync);
+            Assert.Equal(90, Application.GameTargetFrameRate);
+            Assert.Equal(4096, Graphics.Shadows.PageSize);
+            Assert.Equal(Graphite.Rendering.LodTransition.Pop, Graphics.Lod.Transition);
+            Assert.Equal(Graphite.Rendering.ColorPrecision.Full, Graphics.ColorPrecision);
+            Assert.Equal(Graphite.Rendering.DepthPrecision.Depth32, Graphics.ShadowPrecision);
+            Assert.Equal(Graphite.Rendering.ColorPrecision.Compact, Graphics.ReflectionPrecision);
+            Assert.Equal(0.5f, Graphics.LightCutoff);
+        }
+        finally
+        {
+            new GraphicsSettings().Apply();
+            Application.TargetFrameRate = 0;
+        }
     }
 
     // ---------------------------------------------------------------- BuildTargetProviderScanTests

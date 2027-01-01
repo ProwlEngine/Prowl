@@ -1,13 +1,14 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI.Popups;
-using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.GUI.Registries;
+using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Theming;
 using Prowl.Editor.Utils;
@@ -25,13 +26,45 @@ using Color = System.Drawing.Color;
 
 namespace Prowl.Editor.GUI.Panels;
 
-public class ProjectPanel : DockPanel
+public class ProjectPanel : DockPanel, IEditCommandTarget
 {
-    [MenuItem("Window/General/Project", priority: 4)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<ProjectPanel>();
+    [MenuItem("Window/Project", priority: 4)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<ProjectPanel>();
 
-    public static ProjectPanel Instance;
+    public static ProjectPanel Instance { get; set; }
     public override string Title => Loc.Get("panel.project");
+
+    /// <summary>Whether an Edit command can run on the selected assets. Assets have no Frame Selected, Select Parent or Select Children.</summary>
+    /// <param name="command">The command to check.</param>
+    /// <returns><c>true</c> if the command can run; otherwise <c>false</c>.</returns>
+    public bool CanExecute(EditCommand command) => command switch
+    {
+        EditCommand.Paste => AssetClipboard.HasContent,
+        EditCommand.SelectAll => ShownItems().Any(),
+        EditCommand.SelectParent or EditCommand.SelectChildren or EditCommand.FrameSelected => false,
+        _ => Selection.GetSelected<ContentItem>().Any(),
+    };
+
+    /// <summary>Runs an Edit command on the selected assets. Paste puts the assets in the folder being shown.</summary>
+    /// <param name="command">The command to run.</param>
+    public void Execute(EditCommand command)
+    {
+        List<ContentItem> selected = [.. Selection.GetSelected<ContentItem>()];
+        switch (command)
+        {
+            case EditCommand.Cut: AssetClipboard.Cut(selected); break;
+            case EditCommand.Copy: AssetClipboard.Copy(selected); break;
+            case EditCommand.Paste: AssetClipboard.Paste(CurrentFolder); break;
+            case EditCommand.Duplicate: AssetClipboard.Duplicate(selected); break;
+            case EditCommand.Rename: if (selected.Count > 0) StartRename(selected[0]); break;
+            case EditCommand.Delete: DeleteSelectedItems(); break;
+            case EditCommand.SelectAll: Selection.ReplaceSelection(ShownItems()); break;
+        }
+    }
+
+    /// <summary>The assets and folders the panel is showing: the rows of the tree, or the current folder's contents.</summary>
+    private IEnumerable<ContentItem> ShownItems()
+        => _isTreeView ? (_contentTreeNodes ?? []).Select(n => n.UserData).OfType<ContentItem>() : _topLevelContent;
     public override string Icon => EditorIcons.Folder;
 
     // Refresh control lives in the leaf's tab-bar header (right side), matching the Nebula design.
@@ -105,10 +138,10 @@ public class ProjectPanel : DockPanel
     // lets "drop on empty space" fall back to the currently-open folder.
     private bool _contentBgHovered;
     // Rename state is managed by RenameOverlay
-    private static readonly HashSet<Guid> _expandedAssets = []; // files with sub-assets expanded
-    private static Guid _pendingPingNavigate; // Navigate to pinged asset's folder on next frame
-    private static int _lastPingVersion;
-    private static int _revealedPingVersion;
+    private static readonly HashSet<Guid> s_expandedAssets = []; // files with sub-assets expanded
+    private static Guid s_pendingPingNavigate; // Navigate to pinged asset's folder on next frame
+    private static int s_lastPingVersion;
+    private static int s_revealedPingVersion;
     private Guid _revealGuid; // Pinged item to scroll into view once it is laid out
     private Rect _contentViewRect;
     private const float MinThumbSize = 20f;  // Below this = list mode
@@ -240,16 +273,16 @@ public class ProjectPanel : DockPanel
         Instance = this;
 
         // A new ping, even of the same GUID again, navigates to the asset's folder.
-        if (Selection.PingVersion != _lastPingVersion)
+        if (Selection.PingVersion != s_lastPingVersion)
         {
-            _lastPingVersion = Selection.PingVersion;
-            if (Selection.PingedGuid != Guid.Empty) _pendingPingNavigate = Selection.PingedGuid;
+            s_lastPingVersion = Selection.PingVersion;
+            if (Selection.PingedGuid != Guid.Empty) s_pendingPingNavigate = Selection.PingedGuid;
         }
 
-        if (_pendingPingNavigate != Guid.Empty)
+        if (s_pendingPingNavigate != Guid.Empty)
         {
-            Guid pingGuid = _pendingPingNavigate;
-            _pendingPingNavigate = Guid.Empty;
+            Guid pingGuid = s_pendingPingNavigate;
+            s_pendingPingNavigate = Guid.Empty;
             EditorAssetBackend? db = EditorAssetBackend.Instance;
             if (db != null)
             {
@@ -260,7 +293,7 @@ public class ProjectPanel : DockPanel
                 {
                     path = parentPath;
                     isSubAsset = true;
-                    _expandedAssets.Add(parentGuid);
+                    s_expandedAssets.Add(parentGuid);
                     RebuildFlattenedContent();
                 }
 
@@ -381,15 +414,15 @@ public class ProjectPanel : DockPanel
             {
                 if (_isTreeView)
                 {
-                    using (paper.Row("proj_search_wrap").Width(UnitValue.StretchOne).Height(25).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                    using (paper.Row("proj_search_wrap").Width(UnitValue.StretchOne).Height(25).Margin(0, UnitValue.StretchOne).Enter())
                         Origami.SearchField(paper, "proj_search", _searchText, v => _searchText = v, Loc.Get("project.search")).Width(UnitValue.StretchOne).Height(25).Show();
 
                     DrawViewModeDropdown(paper, font);
                 }
                 else
                 {
-                    NavBtn(paper, "proj_back", EditorIcons.ChevronLeft_I, _navBack.Count > 0, NavBack);
-                    NavBtn(paper, "proj_fwd", EditorIcons.ChevronRight_I, _navForward.Count > 0, NavForward);
+                    ToolbarIconBtn(paper, "proj_back", EditorIcons.ChevronLeft, Loc.Get("project.nav_back"), NavBack, enabled: _navBack.Count > 0);
+                    ToolbarIconBtn(paper, "proj_fwd", EditorIcons.ChevronRight, Loc.Get("project.nav_forward"), NavForward, enabled: _navForward.Count > 0);
 
                     DrawCrumbs(paper, font);
 
@@ -397,11 +430,11 @@ public class ProjectPanel : DockPanel
 
                     DrawViewModeDropdown(paper, font);
 
-                    using (paper.Row("proj_search_wrap").Width(150).Height(25).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                    using (paper.Row("proj_search_wrap").Width(150).Height(25).Margin(0, UnitValue.StretchOne).Enter())
                         Origami.SearchField(paper, "proj_search", _searchText, v => _searchText = v, Loc.Get("project.search")).Width(150).Height(25).Show();
                 }
 
-                ToolbarIconBtn(paper, "proj_opts", EditorIcons.EllipsisVertical, Loc.Get("project.options"), false,
+                ToolbarIconBtn(paper, "proj_opts", EditorIcons.EllipsisVertical, Loc.Get("project.options"),
                     () => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y, BuildOptionsMenu));
             }
             EditorGUI.Divider(paper, "proj_tb_div");
@@ -411,7 +444,7 @@ public class ProjectPanel : DockPanel
     private void DrawViewModeDropdown(Paper paper, Scribe.FontFile font)
     {
         ViewMode cur = CurrentViewMode;
-        using (paper.Row("proj_view_wrap").Width(42).Height(25).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+        using (paper.Row("proj_view_wrap").Width(42).Height(25).Margin(0, UnitValue.StretchOne)
             .Tooltip(ViewModeLabel(cur)).Enter())
         {
             Origami.Dropdown(paper, "proj_view", cur, SetViewMode, s_viewModes)
@@ -423,7 +456,7 @@ public class ProjectPanel : DockPanel
                 {
                     paper.Box("proj_view_ic")
                         .Width(22).Height(25)
-                        .Margin(3, 0, 0, 0)
+                        .MarginLeft(3)
                         .IsNotInteractable()
                         .Text(ViewModeIcon(cur), font)
                         .TextColor(EditorTheme.Ink400)
@@ -431,7 +464,7 @@ public class ProjectPanel : DockPanel
                         .Alignment(TextAlignment.MiddleCenter);
                     paper.Box("proj_view_chev")
                         .Width(14).Height(25)
-                        .Margin(0, 3, 0, 0)
+                        .MarginRight(3)
                         .IsNotInteractable()
                         .Text(ctx.IsOpen ? EditorIcons.ChevronUp : EditorIcons.ChevronDown, font)
                         .TextColor(EditorTheme.Ink300)
@@ -465,24 +498,18 @@ public class ProjectPanel : DockPanel
         b.Toggle(Loc.Get("project.group_by_type"), () => _groupByType = !_groupByType, () => _groupByType);
     }
 
-    private static void NavBtn(Paper p, string id, IOrigamiIcon icon, bool enabled, Action onClick)
-    {
-        using (p.Box($"{id}_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-            Origami.IconButton(p, id, icon, onClick).Small().Width(24).Height(24).Ghost().Disabled(!enabled).Show();
-    }
-
     // Breadcrumb trail (Origami widget); the Assets root carries a folder icon, deeper segments are labels.
     private void DrawCrumbs(Paper p, Scribe.FontFile font)
     {
-        var items = new List<BreadcrumbItem> { new("Assets", EditorIcons.Folder_I, (object)"") };
-        if (!string.IsNullOrEmpty(_currentFolder))
+        bool packages = Project.IsPackagePath(_currentFolder);
+        string root = packages ? Project.PackagesPrefix : "";
+        string rest = packages ? _currentFolder[Project.PackagesPrefix.Length..].Trim('/', '\\') : _currentFolder;
+        var items = new List<BreadcrumbItem> { new(packages ? "Packages" : "Assets", EditorIcons.Folder_I, (object)root) };
+        string acc = root;
+        foreach (string seg in rest.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries))
         {
-            string acc = "";
-            foreach (string seg in _currentFolder.Split('/'))
-            {
-                acc = acc.Length > 0 ? acc + "/" + seg : seg;
-                items.Add(new BreadcrumbItem(seg, "", acc));
-            }
+            acc = acc.Length > 0 ? acc + "/" + seg : seg;
+            items.Add(new BreadcrumbItem(seg, "", acc));
         }
 
         using (p.Row("proj_crumbs").Width(UnitValue.Auto).Height(24).Clip().Margin(4, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
@@ -501,14 +528,14 @@ public class ProjectPanel : DockPanel
         int itemCount = _isTreeView ? _contentTreeItemCount : _topLevelContent.Count;
 
         using (paper.Row("proj_footer").Height(FooterHeight)
-            .Padding(11, 11, 0, 0)
+            .Padding(11, 0)
             .BackgroundColor(Color.FromArgb(36, 0, 0, 0))
             .Enter())
         {
             paper.Box("proj_foot_div").PositionType(PositionType.SelfDirected).Position(0, 0).Size(width, 1)
                 .BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
 
-            paper.Box("proj_foot_count").Width(UnitValue.Auto).Height(FooterHeight).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            paper.Box("proj_foot_count").Width(UnitValue.Auto).Height(FooterHeight).Margin(0, UnitValue.StretchOne)
                 .Text(Loc.Get("project.item_count", new { count = itemCount }), mono).TextColor(EditorTheme.InkDim).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
             if (selCount > 0)
                 paper.Box("proj_foot_sel").Width(UnitValue.Auto).Height(FooterHeight).Margin(6, 0, UnitValue.StretchOne, UnitValue.StretchOne)
@@ -518,7 +545,7 @@ public class ProjectPanel : DockPanel
 
             if (!_isTreeView)
             {
-                paper.Box("proj_foot_ico1").Width(14).Height(FooterHeight).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                paper.Box("proj_foot_ico1").Width(14).Height(FooterHeight).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                     .Text(EditorIcons.Image, font).TextColor(EditorTheme.InkFaint).FontSize(11f).Alignment(TextAlignment.MiddleCenter);
                 using (paper.Row("proj_foot_sld_wrap").Width(90).Height(FooterHeight).AlignItems(LayoutAlignment.Center).Margin(7, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
                     Origami.Slider(paper, "proj_thumb_slider", _thumbnailSize, v => _thumbnailSize = v, MinThumbSize, MaxThumbSize)
@@ -722,14 +749,14 @@ public class ProjectPanel : DockPanel
                     // Name (inline rename or label)
                     if (RenameOverlay.IsRenaming($"proj_folder_{relativePath}"))
                     {
-                        using (p.Box("proj_ft_rename_slot").Width(UnitValue.Stretch()).Height(22).Margin(4, 4, 0, 0).Opacity(opacity).Enter())
+                        using (p.Box("proj_ft_rename_slot").Width(UnitValue.Stretch()).Height(22).Margin(4, 0).Opacity(opacity).Enter())
                             RenameOverlay.Draw(p, $"proj_ft_rename_{node.Id.GetHashCode()}", 20);
                     }
                     else
                     {
                         p.Box("proj_fl")
                             .Height(22)
-                            .Margin(4, 0, 0, 0)
+                            .MarginLeft(4)
                             .Opacity(opacity)
                             .Text(node.Label, font)
                             .TextColor(EditorTheme.Ink500)
@@ -1038,24 +1065,9 @@ public class ProjectPanel : DockPanel
             BuildBackgroundContextMenu(paper, "proj_content_bg_ctx");
 
             // Project keyboard shortcuts
-            if (paper.IsParentHovered && !ShortcutManager.IsRebinding)
+            if (EditorApplication.IsFocused(this) && !ShortcutManager.IsRebinding)
             {
-                if (ShortcutManager.IsPressed("Project/Delete"))
-                    DeleteSelectedItems();
-                else if (ShortcutManager.IsPressed("Project/Rename"))
-                {
-                    ContentItem? first = Selection.GetSelected<ContentItem>().FirstOrDefault();
-                    if (first != null) StartRename(first);
-                }
-                else if (ShortcutManager.IsPressed("Project/Duplicate"))
-                    AssetClipboard.Duplicate(Selection.GetSelected<ContentItem>());
-                else if (ShortcutManager.IsPressed("Project/Copy"))
-                    AssetClipboard.Copy(Selection.GetSelected<ContentItem>());
-                else if (ShortcutManager.IsPressed("Project/Cut"))
-                    AssetClipboard.Cut(Selection.GetSelected<ContentItem>());
-                else if (ShortcutManager.IsPressed("Project/Paste"))
-                    AssetClipboard.Paste(CurrentFolder);
-                else if (ShortcutManager.IsPressed("Project/CancelCut"))
+                if (ShortcutManager.IsPressed("Project/CancelCut"))
                     AssetClipboard.CancelCut();
             }
 
@@ -1089,7 +1101,7 @@ public class ProjectPanel : DockPanel
                 Origami.ScrollView(paper, "proj_content", width, height).Body(() =>
                 {
                     using (paper.Column("proj_content_inner")
-                        .Margin(9, 9, 9, 9)
+                        .Margin(9)
                         .Height(UnitValue.Auto)
                         .Enter())
                     {
@@ -1150,7 +1162,7 @@ public class ProjectPanel : DockPanel
                 ContentItem it = _flattenedContent[i];
                 if (!it.IsFolder && it.Subs.Count > 0)
                 {
-                    if (!_expandedAssets.Remove(it.Guid)) _expandedAssets.Add(it.Guid);
+                    if (!s_expandedAssets.Remove(it.Guid)) s_expandedAssets.Add(it.Guid);
                     RebuildFlattenedContent();
                 }
                 else OpenItem(it);
@@ -1174,7 +1186,7 @@ public class ProjectPanel : DockPanel
     {
         string id = item.Guid != Guid.Empty ? item.Guid.ToString() : item.RelativePath;
         bool hasSubs = item.Subs.Count > 0;
-        bool expanded = hasSubs && _expandedAssets.Contains(item.Guid);
+        bool expanded = hasSubs && s_expandedAssets.Contains(item.Guid);
         float opacity = AssetClipboard.IsCut(item) ? CutOpacity : 1f;
 
         if (col == 0)
@@ -1186,7 +1198,7 @@ public class ProjectPanel : DockPanel
                     .StopEventPropagation()
                     .OnClick(item.Guid, (g, _) =>
                     {
-                        if (!_expandedAssets.Remove(g)) _expandedAssets.Add(g);
+                        if (!s_expandedAssets.Remove(g)) s_expandedAssets.Add(g);
                         RebuildFlattenedContent();
                     })
                     .Icon(paper, expanded ? EditorIcons.ChevronDown_I : EditorIcons.ChevronRight_I, EditorTheme.InkDim, size: 11f);
@@ -1204,7 +1216,7 @@ public class ProjectPanel : DockPanel
         else
         {
             paper.Box($"proj_tcsize_{id}").Height(TableRowH).Opacity(opacity).IsNotInteractable()
-                .Text(item.IsFolder || isSub ? "-" : FormatSize(item.Size), mono)
+                .Text(item.IsFolder || isSub ? "-" : EditorUtils.FormatFileSize(item.Size), mono)
                 .TextColor(isSub ? EditorTheme.InkFaint : EditorTheme.InkDim).FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleRight);
         }
     }
@@ -1224,7 +1236,7 @@ public class ProjectPanel : DockPanel
             ? FolderStyle(item.RelativePath)
             : AssetTypeStyles.For(Path.GetExtension(item.Name), item.TypeLabel);
 
-        ElementBuilder ic = p.Box($"proj_rico_{idKey}").Width(18).Height(rowH).Margin(2, 0, 0, 0).Opacity(opacity).IsNotInteractable();
+        ElementBuilder ic = p.Box($"proj_rico_{idKey}").Width(18).Height(rowH).MarginLeft(2).Opacity(opacity).IsNotInteractable();
         if (!item.IsFolder && style.Badge != null)
             ic.Text(style.Badge, mono).TextColor(style.Color).FontSize(10f).Alignment(TextAlignment.MiddleCenter);
         else
@@ -1237,7 +1249,7 @@ public class ProjectPanel : DockPanel
         }
         else
         {
-            p.Box($"proj_rlbl_{idKey}").Width(UnitValue.Auto).Height(rowH).Margin(6, 0, 0, 0).Opacity(opacity).Clip().IsNotInteractable()
+            p.Box($"proj_rlbl_{idKey}").Width(UnitValue.Auto).Height(rowH).MarginLeft(6).Opacity(opacity).Clip().IsNotInteractable()
                 .Text(DisplayName(item), font)
                 .TextColor(isSub ? EditorTheme.Ink400 : EditorTheme.Ink500)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
@@ -1246,12 +1258,12 @@ public class ProjectPanel : DockPanel
             {
                 p.Box($"proj_rtag_{idKey}").Width(UnitValue.Auto).Height(17)
                     .Rounded(Origami.Current.Metrics.SmallRounding)
-                    .Padding(6, 6, 0, 0)
+                    .Padding(6, 0)
                     .Margin(7, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                     .Opacity(opacity).IsNotInteractable()
                     .BackgroundColor(EditorTheme.Selected)
                     .BorderColor(Color.FromArgb(77, EditorTheme.Purple400)).BorderWidth(1)
-                    .Text(hasSubs ? item.Subs.Count.ToString() : "sub", semi)
+                    .Text(hasSubs ? item.Subs.Count.ToString(CultureInfo.CurrentCulture) : "sub", semi)
                     .TextColor(EditorTheme.AccentText)
                     .FontSize(hasSubs ? 11f : 10f).Alignment(TextAlignment.MiddleCenter);
             }
@@ -1294,25 +1306,25 @@ public class ProjectPanel : DockPanel
 
             builder.Item(Loc.Get("project.rename"), () => StartRename(item, inTree), enabled: !isMulti && !isRoot && CanRename(item), icon: EditorIcons.PenToSquare);
             builder.Item(Loc.Get("project.cut"), () => AssetClipboard.Cut(Selection.GetSelected<ContentItem>()),
-                enabled: !isRoot && !item.IsSubAsset, shortcut: ShortcutText("Project/Cut"), icon: EditorIcons.Scissors);
+                enabled: !isRoot && !item.IsSubAsset, shortcut: ShortcutText("Edit/Cut"), icon: EditorIcons.Scissors);
             builder.Item(Loc.Get("project.copy"), () => AssetClipboard.Copy(Selection.GetSelected<ContentItem>()),
-                enabled: !isRoot, shortcut: ShortcutText("Project/Copy"), icon: EditorIcons.Copy);
+                enabled: !isRoot, shortcut: ShortcutText("Edit/Copy"), icon: EditorIcons.Copy);
             builder.Item(Loc.Get("project.paste"), () => AssetClipboard.Paste(folder),
-                enabled: AssetClipboard.HasContent, shortcut: ShortcutText("Project/Paste"), icon: EditorIcons.Paste);
+                enabled: AssetClipboard.HasContent, shortcut: ShortcutText("Edit/Paste"), icon: EditorIcons.Paste);
             builder.Item(Loc.Get("project.duplicate"), () => AssetClipboard.Duplicate(Selection.GetSelected<ContentItem>()),
-                enabled: !isRoot, shortcut: ShortcutText("Project/Duplicate"), icon: EditorIcons.Clone);
-            builder.Item(Loc.Get("project.copy_path"), () => paper_SetClipboard(item.RelativePath), icon: EditorIcons.Copy);
+                enabled: !isRoot, shortcut: ShortcutText("Edit/Duplicate"), icon: EditorIcons.Clone);
+            builder.Item(Loc.Get("project.copy_path"), () => Paper_SetClipboard(item.RelativePath), icon: EditorIcons.Copy);
             if (!item.IsFolder && item.Guid != Guid.Empty)
-                builder.Item(Loc.Get("project.copy_guid"), () => paper_SetClipboard(item.Guid.ToString()), icon: EditorIcons.Fingerprint);
-            if (!item.IsFolder && item.Guid != Guid.Empty && ModelEditingMode.CanCreateModelFrom(item.Guid))
-                builder.Item(Loc.Get("project.create_model_from"), () => ModelEditingMode.CreateModelFrom(item.Guid), icon: EditorIcons.Shapes);
+                builder.Item(Loc.Get("project.copy_guid"), () => Paper_SetClipboard(item.Guid.ToString()), icon: EditorIcons.Fingerprint);
+            if (!item.IsFolder && item.Guid != Guid.Empty)
+                ContextMenus.AddItems(builder, new ProjectMenuTarget(item.Guid));
             if (!item.IsFolder)
                 builder.Item(Loc.Get("project.reimport"), () =>
                 {
                     EditorAssetBackend? db = EditorAssetBackend.Instance;
                     if (db == null) return;
                     foreach (ContentItem sel in Selection.GetSelected<ContentItem>())
-                        if (sel.Guid != Guid.Empty) db.Reimport(sel.Guid);
+                        if (sel.Guid != Guid.Empty) db.ForceReimport(sel.Guid);
                 }, icon: EditorIcons.ArrowsRotate);
 
             builder.Separator();
@@ -1340,9 +1352,9 @@ public class ProjectPanel : DockPanel
             builder.Item(Loc.Get("project.delete"), () => DeleteSelectedItems(), enabled: !isRoot, danger: true, icon: EditorIcons.Trash);
         };
 
-    private void paper_SetClipboard(string text) => _paper?.SetClipboard(text);
+    private void Paper_SetClipboard(string text) => _paper?.SetClipboard(text);
 
-    private static string ShortcutText(string id) => ShortcutManager.GetDisplayString(ShortcutManager.GetBinding(id));
+    private static string ShortcutText(string id) => ShortcutManager.GetKeysText(id);
 
     private void BuildBackgroundContextMenu(Paper paper, string id)
     {
@@ -1352,15 +1364,15 @@ public class ProjectPanel : DockPanel
 
             builder.Submenu(Loc.Get("project.create"), sub => MenuItemAttribute.BuildContextMenu(sub, "Assets/Create"), icon: EditorIcons.FileCirclePlus);
             builder.Item(Loc.Get("project.paste"), () => AssetClipboard.Paste(folder),
-                enabled: AssetClipboard.HasContent, shortcut: ShortcutText("Project/Paste"), icon: EditorIcons.Paste);
+                enabled: AssetClipboard.HasContent, shortcut: ShortcutText("Edit/Paste"), icon: EditorIcons.Paste);
             builder.Separator();
 
             builder.Item(Loc.Get("project.show_in_explorer"), () =>
             {
-                string absPath = Path.Combine(Project.Current!.AssetsPath, folder);
+                string absPath = Project.Current!.GetAbsolutePath(folder);
                 EditorUtils.OpenFileSystemPath(absPath);
             }, icon: EditorIcons.FolderOpen);
-            builder.Item(Loc.Get("project.open_terminal"), () => ExternalTools.OpenTerminal(Path.Combine(Project.Current!.AssetsPath, folder)), icon: EditorIcons.Terminal);
+            builder.Item(Loc.Get("project.open_terminal"), () => ExternalTools.OpenTerminal(Project.Current!.GetAbsolutePath(folder)), icon: EditorIcons.Terminal);
 
             builder.Separator();
 
@@ -1369,9 +1381,9 @@ public class ProjectPanel : DockPanel
                 EditorAssetBackend? db = EditorAssetBackend.Instance;
                 if (db == null) return;
                 foreach (AssetEntry? e in db.GetAllEntries().ToList())
-                    db.Reimport(e.Guid);
+                    db.ForceReimport(e.Guid);
                 Runtime.Debug.Log("[AssetDatabase] Reimported all assets.");
-            }, icon: EditorIcons.ArrowsRotate);
+            }, icon: EditorIcons.FileImport);
 
             builder.Item(Loc.Get("menu.assets.reload_scripts"),
                 () => Prowl.Editor.Projects.Scripting.ScriptAssemblyManager.RequestRecompile(),
@@ -1390,7 +1402,7 @@ public class ProjectPanel : DockPanel
         {
             Name = Path.GetFileName(relativePath),
             RelativePath = relativePath,
-            IsFolder = Directory.Exists(Path.Combine(Project.Current!.AssetsPath, relativePath)),
+            IsFolder = Directory.Exists(Project.Current!.GetAbsolutePath(relativePath)),
             Icon = EditorIcons.File
         };
         Selection.Select(newItem);
@@ -1404,7 +1416,7 @@ public class ProjectPanel : DockPanel
 
         string names = selected.Count == 1 ? selected[0].Name : Loc.Get("project.item_count", new { count = selected.Count });
 
-        Origami.Confirm(Loc.Get("dialog.delete_assets"), Loc.Get("project.delete_confirm_body", new { names = names }), () =>
+        Origami.Confirm(Loc.Get("dialog.delete_assets"), Loc.Get("project.delete_confirm_body", new { names }), () =>
         {
             EditorAssetBackend? db = EditorAssetBackend.Instance;
             if (db == null) return;
@@ -1413,15 +1425,15 @@ public class ProjectPanel : DockPanel
                 if (string.IsNullOrEmpty(sel.RelativePath) || sel.IsSubAsset) continue;
                 if (sel.IsFolder)
                 {
-                    string absPath = Path.Combine(Project.Current!.AssetsPath, sel.RelativePath);
+                    string absPath = Project.Current!.GetAbsolutePath(sel.RelativePath);
                     if (Directory.Exists(absPath))
                         db.DeleteAssetFolder(sel.RelativePath);
-                    if (_currentFolder == sel.RelativePath || _currentFolder.StartsWith(sel.RelativePath + "/"))
+                    if (_currentFolder == sel.RelativePath || _currentFolder.StartsWith(sel.RelativePath + "/", StringComparison.Ordinal))
                         _currentFolder = "";
                 }
                 else
                 {
-                    string absPath = Path.Combine(Project.Current!.AssetsPath, sel.RelativePath);
+                    string absPath = Project.Current!.GetAbsolutePath(sel.RelativePath);
                     if (File.Exists(absPath))
                         db.DeleteAsset(sel.RelativePath);
                 }
@@ -1460,7 +1472,7 @@ public class ProjectPanel : DockPanel
             {
                 bool success = EditorAssetBackend.Instance?.MoveFolder(item.RelativePath, newRelPath) ?? false;
                 if (!success)
-                    Toasts.Show(Loc.Get("toast.rename_failed"), Loc.Get("toast.rename_exists", new { name = newName }), ToastType.Warning, 3f);
+                    Toasts.Show(Loc.Get("toast.rename_failed"), Loc.Get("toast.rename_exists", new { name = newName }), ToastType.Warning);
                 else if (_currentFolder == item.RelativePath)
                     _currentFolder = newRelPath;
             }
@@ -1468,7 +1480,7 @@ public class ProjectPanel : DockPanel
             {
                 bool success = EditorAssetBackend.Instance?.MoveAsset(item.RelativePath, newRelPath) ?? false;
                 if (!success)
-                    Toasts.Show(Loc.Get("toast.rename_failed"), Loc.Get("toast.rename_exists", new { name = newName }), ToastType.Warning, 3f);
+                    Toasts.Show(Loc.Get("toast.rename_failed"), Loc.Get("toast.rename_exists", new { name = newName }), ToastType.Warning);
             }
         });
     }
@@ -1491,7 +1503,7 @@ public class ProjectPanel : DockPanel
         if (!ExternalTools.OpenOnDoubleClick(absPath)) ExternalTools.OpenWithSystem(absPath);
     }
 
-    private static string AbsolutePath(ContentItem item) => Path.Combine(Project.Current!.AssetsPath, item.RelativePath);
+    private static string AbsolutePath(ContentItem item) => Project.Current!.GetAbsolutePath(item.RelativePath);
 
     // The system app, then every tool set up for the file's extension.
     private static void OpenWithMenu(ContextBuilder menu, ContentItem item)
@@ -1506,7 +1518,7 @@ public class ProjectPanel : DockPanel
 
     private static void ShowInExplorer(ContentItem item)
     {
-        string absPath = Path.Combine(Project.Current!.AssetsPath, item.RelativePath);
+        string absPath = Project.Current!.GetAbsolutePath(item.RelativePath);
         EditorUtils.OpenFileSystemPath(absPath);
     }
 
@@ -1530,7 +1542,7 @@ public class ProjectPanel : DockPanel
                 if (item.IsSubAsset)
                     continue;
                 DrawGridItem(paper, font, item, i, cellSize);
-                if (item.Subs.Count > 0 && _expandedAssets.Contains(item.Guid))
+                if (item.Subs.Count > 0 && s_expandedAssets.Contains(item.Guid))
                 {
                     DrawSubDrawer(paper, font, item, globalIndex: i);
                     while (i < _flattenedContent.Count - 1 && _flattenedContent[i + 1].IsSubAsset)
@@ -1574,29 +1586,30 @@ public class ProjectPanel : DockPanel
     /// <summary>Brings the Project panel forward when an asset is pinged, so a ping from the inspector shows even when its tab is hidden.</summary>
     internal static void RevealPings()
     {
-        if (Selection.PingVersion == _revealedPingVersion) return;
-        _revealedPingVersion = Selection.PingVersion;
+        if (Selection.PingVersion == s_revealedPingVersion) return;
+        s_revealedPingVersion = Selection.PingVersion;
         if (Instance == null || Selection.PingTimer < 0.5f) return;
         if (EditorAssetBackend.Instance?.GuidToPathIncludingSubAssets(Selection.PingedGuid) == null) return;
-        EditorApplication.Instance?.FocusPanelInstance(Instance);
+        // Shown, not focused: a ping from the Inspector shouldn't take the keys away from it.
+        EditorApplication.Instance?.ShowPanelInstance(Instance);
     }
 
     private void DrawSubDrawer(Paper paper, Scribe.FontFile font, ContentItem parent, int globalIndex)
     {
         string pid = parent.Guid.ToString();
         using (paper.Column($"proj_drawer_{pid}").Width(UnitValue.Percentage(100)).Height(UnitValue.Auto)
-            .Margin(0, 0, 3, 7).Padding(11, 11, 10, 10).Rounded(Origami.Current.Metrics.ContainerRounding)
+            .Margin(0, 0, 3, 7).Padding(11, 10).Rounded(Origami.Current.Metrics.ContainerRounding)
             .BackgroundColor(Color.FromArgb(61, 0, 0, 0)).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .Enter())
         {
-            using (paper.Row($"proj_drawerlbl_{pid}").Height(18).Margin(0, 0, 0, 9).Enter())
+            using (paper.Row($"proj_drawerlbl_{pid}").Height(18).MarginBottom(9).Enter())
             {
                 paper.Box($"proj_drawerico_{pid}").Width(14).Height(18).Margin(0, 6, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
                     .Icon(paper, EditorIcons.LayerGroup_I, EditorTheme.AccentText, size: 12f);
                 paper.Box($"proj_drawernm_{pid}").Width(UnitValue.Auto).Height(18).Margin(0, 6, UnitValue.StretchOne, UnitValue.StretchOne)
                     .Text(parent.Name, EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.AccentText)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
-                paper.Box($"proj_drawercnt_{pid}").Width(UnitValue.Auto).Height(18).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                paper.Box($"proj_drawercnt_{pid}").Width(UnitValue.Auto).Height(18).Margin(0, UnitValue.StretchOne)
                     .Text("- " + Loc.Get("project.sub_asset_count", new { count = parent.Subs.Count }), font).TextColor(EditorTheme.InkDim)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
             }
@@ -1615,12 +1628,12 @@ public class ProjectPanel : DockPanel
         bool isSelected = SelectionHelper.IsSelected(sub);
 
         using (paper.Column($"proj_sub_{sub.Guid}").Width(62).Height(UnitValue.Auto).Margin(0, 6, 0, 6)
-            .Padding(3, 3, 5, 5).Rounded(Origami.Current.Metrics.ContainerRounding).Gap(5)
+            .Padding(3, 5).Rounded(Origami.Current.Metrics.ContainerRounding).Gap(5)
             .BackgroundColor(isSelected ? EditorTheme.Selected : Color.Transparent)
             .Hovered.BackgroundColor(isSelected ? EditorTheme.Selected : EditorTheme.Hover).End()
             .HandleMultiSelect(paper, sub, _flattenedContent, globalIndex, ItemContextMenu)
             .OnDragStart(sub, (s, _) => StartItemDrag(s))
-            .Tooltip(sub.Name)
+            .OnHover(sub, (it, e) => TooltipSystem.Hover(e.Source, ItemTooltip(it)))
             .OnPostLayout((handle, rect) =>
             {
                 if (sub.Guid == Guid.Empty || sub.Guid != Selection.PingedGuid) return;
@@ -1633,7 +1646,7 @@ public class ProjectPanel : DockPanel
             float thumbRound = EditorTheme.Roundness;
             if (thumbTex.IsValid())
             {
-                paper.Box($"proj_subth_{sub.Guid}").Width(42).Height(42).Margin(UnitValue.StretchOne, UnitValue.StretchOne, 0, 0)
+                paper.Box($"proj_subth_{sub.Guid}").Width(42).Height(42).Margin(UnitValue.StretchOne, 0)
                     .OnPostLayout((handle, rect) => paper.Draw(ref handle, (canvas, r) =>
                     {
                         float x = (float)r.Min.X, y = (float)r.Min.Y, w = (float)r.Size.X, h = (float)r.Size.Y;
@@ -1650,7 +1663,7 @@ public class ProjectPanel : DockPanel
             }
             else
             {
-                paper.Box($"proj_subth_{sub.Guid}").Width(42).Height(42).Margin(UnitValue.StretchOne, UnitValue.StretchOne, 0, 0).Rounded(thumbRound)
+                paper.Box($"proj_subth_{sub.Guid}").Width(42).Height(42).Margin(UnitValue.StretchOne, 0).Rounded(thumbRound)
                     .BackgroundLinearGradient(0, 0, 1, 1, Color.FromArgb(58, style.Color), Color.FromArgb(16, style.Color))
                     .BorderColor(Color.FromArgb(68, style.Color)).BorderWidth(1)
                     .Icon(paper, style.Icon, style.Color, size: 20f);
@@ -1681,7 +1694,7 @@ public class ProjectPanel : DockPanel
             {
                 if (!it.IsFolder && it.HasSubAssets)
                 {
-                    if (!_expandedAssets.Remove(it.Guid)) _expandedAssets.Add(it.Guid);
+                    if (!s_expandedAssets.Remove(it.Guid)) s_expandedAssets.Add(it.Guid);
                     RebuildFlattenedContent();
                 }
                 else
@@ -1693,7 +1706,7 @@ public class ProjectPanel : DockPanel
                 if (!it.IsFolder) return;
                 if (DropHoverTrackingActive) _dragHoverFolderNext = it.RelativePath;
             })
-            .Tooltip(item.Name)
+            .OnHover(item, (it, e) => TooltipSystem.Hover(e.Source, ItemTooltip(it)))
             .OnPostLayout((handle, rect) =>
             {
                 if (!isPinged) return;
@@ -1767,22 +1780,22 @@ public class ProjectPanel : DockPanel
             // Sub-asset count badge (top-right pill); clicking toggles the sub-asset drawer below the row.
             if (hasSubs)
             {
-                bool expanded = _expandedAssets.Contains(item.Guid);
+                bool expanded = s_expandedAssets.Contains(item.Guid);
                 using (paper.Row("sb").PositionType(PositionType.SelfDirected).Position(cellSize - 34, -2)
-                    .Width(UnitValue.Auto).Height(17).Rounded(EditorTheme.Roundness > 0f ? 9 : 0).Padding(6, 6, 0, 0).Gap(3)
+                    .Width(UnitValue.Auto).Height(17).Rounded(EditorTheme.Roundness > 0f ? 9 : 0).Padding(6, 0).Gap(3)
                     .BackgroundColor(EditorTheme.Accent).DropShadow(0, 2, 8, 0, Color.FromArgb(128, 0, 0, 0))
                     .StopEventPropagation()
                     .OnClick(item.Guid, (guid, _) =>
                     {
-                        if (!_expandedAssets.Remove(guid)) _expandedAssets.Add(guid);
+                        if (!s_expandedAssets.Remove(guid)) s_expandedAssets.Add(guid);
                         RebuildFlattenedContent();
                     })
                     .Enter())
                 {
-                    paper.Box("sbico").Width(11).Height(17).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                    paper.Box("sbico").Width(11).Height(17).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                         .Icon(paper, expanded ? EditorIcons.ChevronDown_I : EditorIcons.LayerGroup_I, Color.White, size: 10f);
-                    paper.Box("sbn").Width(UnitValue.Auto).Height(17).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
-                        .Text(item.Subs.Count.ToString(), EditorTheme.FontBold ?? font).TextColor(Color.White)
+                    paper.Box("sbn").Width(UnitValue.Auto).Height(17).Margin(0, UnitValue.StretchOne).IsNotInteractable()
+                        .Text(item.Subs.Count.ToString(CultureInfo.CurrentCulture), EditorTheme.FontBold ?? font).TextColor(Color.White)
                         .FontSize(9.5f).Alignment(TextAlignment.MiddleCenter);
                 }
             }
@@ -1861,7 +1874,7 @@ public class ProjectPanel : DockPanel
         foreach (ContentItem ci in _topLevelContent)
         {
             _flattenedContent.Add(ci);
-            if (ci.Subs.Count > 0 && _expandedAssets.Contains(ci.Guid))
+            if (ci.Subs.Count > 0 && s_expandedAssets.Contains(ci.Guid))
                 foreach (ContentItem s in ci.Subs) _flattenedContent.Add(s);
         }
     }
@@ -1889,7 +1902,7 @@ public class ProjectPanel : DockPanel
             {
                 Name = fileName, RelativePath = relPath, IsFolder = false,
                 Icon = GetFileIcon(ext),
-                TypeLabel = entry?.MainAssetType?.Name ?? ext.TrimStart('.').ToUpperInvariant(),
+                TypeLabel = entry?.MainAssetType?.Name ?? UnknownFileTypeLabel(ext),
                 Guid = entry?.Guid ?? Guid.Empty, HasSubAssets = hasSubAssets,
                 Size = fileRec.Size, Modified = fileRec.Modified,
             };
@@ -1947,13 +1960,26 @@ public class ProjectPanel : DockPanel
     private string DisplayName(ContentItem item) =>
         (_showExtensions || item.IsFolder || item.IsSubAsset) ? item.Name : Path.GetFileNameWithoutExtension(item.Name);
 
-    private static string FormatSize(long bytes)
+    /// <summary>Names the type of a file that no importer recognizes, from its extension, such as "DAT file".</summary>
+    private static string UnknownFileTypeLabel(string ext) =>
+        ext.Length > 1 ? Loc.Get("project.file_type", new { ext = ext.TrimStart('.').ToUpperInvariant() }) : "";
+
+    /// <summary>Builds the hover text for an item: its name, then the type of a file or sub-asset and the size and date modified of a file.</summary>
+    private static TooltipContent ItemTooltip(ContentItem item)
     {
-        if (bytes <= 0) return "-";
-        string[] u = ["B", "KB", "MB", "GB"];
-        double s = bytes; int i = 0;
-        while (s >= 1024 && i < u.Length - 1) { s /= 1024; i++; }
-        return $"{(i == 0 ? s.ToString("0") : s.ToString("0.#"))} {u[i]}";
+        if (item.IsFolder) return new TooltipContent { Text = item.Name };
+
+        var sb = new System.Text.StringBuilder(capacity: 80);
+        if (!string.IsNullOrEmpty(item.TypeLabel))
+            sb.Append(Loc.Get("inspector.type")).Append(": ").Append(item.TypeLabel);
+        if (!item.IsSubAsset)
+        {
+            if (sb.Length > 0) sb.Append('\n');
+            sb.Append(Loc.Get("inspector.size")).Append(": ").Append(EditorUtils.FormatFileSize(item.Size));
+            if (item.Modified != default)
+                sb.Append('\n').Append(Loc.Get("project.date_modified")).Append(": ").Append(item.Modified.ToLocalTime().ToString("g", CultureInfo.CurrentCulture));
+        }
+        return new TooltipContent { Title = item.Name, Text = sb.ToString() };
     }
 
     private static string GetFileIcon(string ext) => EditorRegistries.GetFileIconForExtension(ext);
@@ -1963,7 +1989,7 @@ public class ProjectPanel : DockPanel
         if (type == null) return EditorIcons.File;
         if (typeof(Runtime.Resources.Mesh).IsAssignableFrom(type)) return EditorIcons.VectorSquare;
         if (typeof(Runtime.Resources.Material).IsAssignableFrom(type)) return EditorIcons.Palette;
-        if (typeof(AnimationClip).IsAssignableFrom(type)) return EditorIcons.Film;
+        if (type.Name == "AnimationClip") return EditorIcons.Film;
         if (typeof(Runtime.Resources.Texture2D).IsAssignableFrom(type)) return EditorIcons.FileImage;
         return EditorIcons.File;
     }

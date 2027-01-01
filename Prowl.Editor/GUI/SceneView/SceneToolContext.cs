@@ -106,12 +106,12 @@ public sealed class SceneToolContext
 /// </summary>
 public sealed class ToolUndoScope : IDisposable
 {
-    private object? _held;
+    private Undo.Held? _held;
 
     internal ToolUndoScope(string description, GameObject[] targets)
     {
         if (targets.Length > 0)
-            _held = Undo.HoldRecords(targets, description);
+            _held = Undo.Hold(targets, description);
         else
         {
             Undo.FlushUndoRecordObjects();
@@ -123,7 +123,7 @@ public sealed class ToolUndoScope : IDisposable
     public void Cancel()
     {
         if (_held == null) return;
-        Undo.ReleaseRecords(_held, revert: true);
+        _held.Release(revert: true);
         _held = null;
     }
 
@@ -131,7 +131,7 @@ public sealed class ToolUndoScope : IDisposable
     public void Dispose()
     {
         if (_held == null) return;
-        Undo.ReleaseRecords(_held, revert: false);
+        _held.Release(revert: false);
         _held = null;
     }
 }

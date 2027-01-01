@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ProwlAssemblyFolder>InputEditorBridge</ProwlAssemblyFolder>
+    <ProwlEditorOnly>true</ProwlEditorOnly>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="Prowl.XR.csproj" />
+    <ProjectReference Include="../../prowl.input-editor/.build/Prowl.InputEditor.csproj" />
+  </ItemGroup>
+  <Import Project="../../Prowl.Package.targets" />
+</Project>

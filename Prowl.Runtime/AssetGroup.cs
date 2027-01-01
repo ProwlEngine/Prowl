@@ -25,13 +25,11 @@ public sealed class AssetGroup : IDisposable
         _weights = [.. assets.Select(a => Math.Max(1, AssetDatabase.SourceOf(a.AssetID)?.GetEstimatedSize(a.AssetID) ?? 1))];
         _totalWeight = Math.Max(1, _weights.Sum());
 
-        var loads = new List<Task>();
-        foreach (Asset asset in assets)
+        Completion = Task.WhenAll(assets.Select(asset =>
         {
             AssetDatabase.Hold(asset, this);
-            loads.Add(asset.LoadAsync());
-        }
-        Completion = Task.WhenAll(loads);
+            return asset.LoadAsync();
+        }));
     }
 
     /// <summary>How much of the group is loaded, from 0 to 1, weighted by each asset's size.</summary>

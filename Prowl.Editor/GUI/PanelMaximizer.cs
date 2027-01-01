@@ -116,6 +116,8 @@ internal sealed class PanelMaximizer
         _layout = _dock.Root;
         _view = new StandIn(host, panel);
         _dock.Root = _view;
+        // Focus follows the panel to the leaf that now shows it, so its tab keeps the focus accent.
+        if (_dock.FocusedNode == host) _dock.FocusedNode = _view;
         return true;
     }
 
@@ -156,6 +158,9 @@ internal sealed class PanelMaximizer
             ? Replace(current, view, host)
             : DockNode.Split(SplitDirection.Horizontal, 0.5f, host, current);
         _dock.Root = Replace(layout, host, replacement);
+
+        // Focus on the stand-in goes back to the leaf that takes its place.
+        if (_dock.FocusedNode == view) _dock.FocusedNode = host;
     }
 
     /// <summary>Forget the maximized panel without restoring anything, for when the whole layout is being replaced.</summary>

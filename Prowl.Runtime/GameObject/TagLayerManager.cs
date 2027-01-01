@@ -16,7 +16,9 @@ public static class TagLayerManager
     /// <summary>
     /// List of available tags for GameObjects.
     /// </summary>
-    public static List<string> tags =
+    public static List<string> Tags { get; set; } = DefaultTags();
+
+    private static List<string> DefaultTags() =>
     [
         "Untagged",
         "Main Camera",
@@ -30,7 +32,9 @@ public static class TagLayerManager
     /// <summary>
     /// Array of available layers for GameObjects.
     /// </summary>
-    public static string[] layers =
+    public static string[] Layers { get; set; } = DefaultLayers();
+
+    private static string[] DefaultLayers() =>
     [
         "Default",
         "TransparentFX",
@@ -50,24 +54,14 @@ public static class TagLayerManager
     /// </summary>
     /// <param name="index">The index of the tag to retrieve.</param>
     /// <returns>The tag name at the specified index, or "Untagged" if the index is out of range.</returns>
-    public static string GetTag(int index)
-    {
-        if (index < 0 || index >= tags.Count)
-            return "Untagged";
-        return tags[index];
-    }
+    public static string GetTag(int index) => index < 0 || index >= Tags.Count ? "Untagged" : Tags[index];
 
     /// <summary>
     /// Retrieves the layer name associated with the given index.
     /// </summary>
     /// <param name="index">The index of the layer to retrieve.</param>
     /// <returns>The layer name at the specified index, "Default" If index is out of range.</returns>
-    public static string GetLayer(int index)
-    {
-        if (index < 0 || index >= layers.Length)
-            return "Default";
-        return layers[index];
-    }
+    public static string GetLayer(int index) => index < 0 || index >= Layers.Length ? "Default" : Layers[index];
 
     /// <summary>
     /// Retrieves the index of the specified tag.
@@ -76,8 +70,8 @@ public static class TagLayerManager
     /// <returns>The index of the tag, or -1 if the tag is not found.</returns>
     public static int GetTagIndex(string tag)
     {
-        for (int i = 0; i < tags.Count; i++)
-            if (tags[i].Equals(tag, StringComparison.OrdinalIgnoreCase))
+        for (int i = 0; i < Tags.Count; i++)
+            if (Tags[i].Equals(tag, StringComparison.OrdinalIgnoreCase))
                 return i;
         return -1;
     }
@@ -89,8 +83,8 @@ public static class TagLayerManager
     /// <returns>The index of the layer, or -1 if the layer is not found.</returns>
     public static int GetLayerIndex(string layer)
     {
-        for (int i = 0; i < layers.Length; i++)
-            if (layers[i].Equals(layer, StringComparison.OrdinalIgnoreCase))
+        for (int i = 0; i < Layers.Length; i++)
+            if (Layers[i].Equals(layer, StringComparison.OrdinalIgnoreCase))
                 return i;
         return -1;
     }
@@ -99,7 +93,7 @@ public static class TagLayerManager
     /// Retrieves a copy of the layers array.
     /// </summary>
     /// <returns>A new array containing all layer names.</returns>
-    public static IReadOnlyList<string> GetLayers() => layers;
+    public static IReadOnlyList<string> GetLayers() => Layers;
 
     private static List<SortingLayerInfo> s_sortingLayers = DefaultSortingLayers();
 
@@ -135,12 +129,20 @@ public static class TagLayerManager
     /// </summary>
     public static int SortingOrderOf(int layerId, int order)
     {
+        int clamped = Math.Clamp(order, short.MinValue, short.MaxValue);
+        if (layerId == SortingLayer.DefaultId) return clamped;
         int index = SortingLayerIndex(layerId);
         int rank = index < 0 ? 0 : index - SortingLayerIndex(SortingLayer.DefaultId);
-        return rank * 65536 + Math.Clamp(order, short.MinValue, short.MaxValue);
+        return rank * 65536 + clamped;
     }
 
-    private static int SortingLayerIndex(int id) => s_sortingLayers.FindIndex(l => l.Id == id);
+    private static int SortingLayerIndex(int id)
+    {
+        for (int i = 0; i < s_sortingLayers.Count; i++)
+            if (s_sortingLayers[i].Id == id)
+                return i;
+        return -1;
+    }
 
     private static List<SortingLayerInfo> DefaultSortingLayers() => [new SortingLayerInfo { Id = SortingLayer.DefaultId, Name = "Default" }];
 
@@ -149,31 +151,8 @@ public static class TagLayerManager
         s_sortingLayers = DefaultSortingLayers();
         SortingLayersVersion++;
 
-        tags =
-        [
-            "Untagged",
-            "Main Camera",
-            "Player",
-            "Editor Only",
-            "Re-spawn",
-            "Finish",
-            "Game Controller"
-        ];
-
-        // Array of available layers for GameObjects.
-        layers =
-        [
-            "Default",
-            "TransparentFX",
-            "Ignore Raycast",
-            "Water",
-            "", "", "", "", "",
-            "", "", "", "", "",
-            "", "", "", "", "",
-            "", "", "", "", "",
-            "", "", "", "", "",
-            "", "", ""
-        ];
+        Tags = DefaultTags();
+        Layers = DefaultLayers();
     }
 }
 

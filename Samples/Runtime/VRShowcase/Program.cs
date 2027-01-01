@@ -47,7 +47,7 @@ using Prowl.PaperUI;
 using Prowl.Runtime;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
-using Prowl.Runtime.UI;
+using Prowl.Runtime.GUI;
 using Prowl.Samples;
 using Prowl.Scribe;
 using Prowl.Vector;
@@ -166,6 +166,7 @@ public sealed partial class VRShowcaseGame : StationGame
         camera.AntiAliasing = AntiAliasingMode.FXAA;
         head.AddComponent<TrackedPoseDriver>().Node = XRNode.Head;
         head.AddComponent<AudioListener>();
+        head.AddComponent<MousePaperPointer>();
 
         // The hands are rigidbodies of their own, so they live at the root of the scene rather than under the rig.
         PhysicsHand Hand(XRHand side)
@@ -184,12 +185,12 @@ public sealed partial class VRShowcaseGame : StationGame
         vrRig.RightHand = Hand(XRHand.Right);
         Add(rig);
 
-        var pointer = new GameObject("UI Pointer");
-        UIPointer uiPointer = pointer.AddComponent<UIPointer>();
-        uiPointer.LeftHand = vrRig.LeftHand;
-        uiPointer.RightHand = vrRig.RightHand;
-        Add(pointer);
-
+        foreach (PhysicsHand hand in new[] { vrRig.LeftHand, vrRig.RightHand })
+        {
+            var ui = new GameObject($"{hand.Hand} Hand UI");
+            ui.AddComponent<HandUI>().Hand = hand;
+            Add(ui);
+        }
         return vrRig;
     }
 
@@ -390,142 +391,22 @@ public sealed partial class VRShowcaseGame : StationGame
     //  World space menu
     // ----------------------------------------------------------------
 
-    /// <summary>A panel of world space UI to point a hand at: the laser shows on it and the trigger presses. Without a headset the mouse works it.</summary>
+    /// <summary>A Paper panel to point a hand at or touch with a fingertip. Without a headset the mouse works it.</summary>
     private void BuildMenu(Float3 center, float yaw)
     {
-        var events = new GameObject("Event System");
-        events.AddComponent<EventSystem>();
-        Add(events);
+        var input = new GameObject("Paper Input");
+        input.AddComponent<PaperInput>();
+        Add(input);
 
-        Float2 size = new(600f, 440f);
-        const float scale = 0.0016f;
-        Quaternion rotation = Quaternion.FromEuler(0f, yaw, 0f);
-
-        var canvasObject = new GameObject("Menu");
-        canvasObject.Transform.Rotation = rotation;
-        canvasObject.Transform.LocalScale = new Float3(scale);
-        canvasObject.Transform.Position = center - rotation * new Float3(size.X * scale * 0.5f, size.Y * scale * 0.5f, 0f);
-        GameCanvas canvas = canvasObject.AddComponent<GameCanvas>();
-        canvas.RenderMode = Prowl.Runtime.UI.RenderMode.WorldSpace;
-        canvas.ReferenceResolution = size;
-
-        UIElement(canvasObject, "Background", Float2.Zero, size).AddComponent<UIImage>().Color = new Color(0.05f, 0.06f, 0.08f, 1f);
-        MenuLabel(canvasObject, "VR Playground", new Float2(30f, 370f), new Float2(540f, 50f), 36);
-
-        UIToggle smoothTurn = MenuToggle(canvasObject, "Smooth turning", new Float2(30f, 300f), _rig.Turning == TurnMode.Smooth);
-        smoothTurn.OnValueChanged += on => _rig.Turning = on ? TurnMode.Smooth : TurnMode.Snap;
-        UIToggle teleport = MenuToggle(canvasObject, "Teleporting", new Float2(30f, 250f), _rig.Teleporting);
-        teleport.OnValueChanged += on => _rig.Teleporting = on;
-        UIToggle handWalk = MenuToggle(canvasObject, "Walk where the left hand points", new Float2(30f, 200f), _rig.MoveRelativeTo == MoveDirection.LeftHand);
-        handWalk.OnValueChanged += on => _rig.MoveRelativeTo = on ? MoveDirection.LeftHand : MoveDirection.Head;
-
-        TextComponent speedLabel = MenuLabel(canvasObject, $"Walk speed {_rig.WalkSpeed:0.0} m/s", new Float2(30f, 140f), new Float2(260f, 40f), 24);
-        UISlider speed = MenuSlider(canvasObject, new Float2(300f, 148f), new Float2(260f, 24f), 1f, 5f, _rig.WalkSpeed);
-        speed.OnValueChanged += v =>
-        {
-            _rig.WalkSpeed = v;
-            speedLabel.Text = $"Walk speed {v:0.0} m/s";
-        };
-
-        int presses = 0;
-        UIButton counter = MenuButton(canvasObject, "Pressed 0 times", new Float2(30f, 40f), new Float2(260f, 60f), out TextComponent counterLabel);
-        counter.OnClick += () => counterLabel.Text = $"Pressed {++presses} times";
-        MenuButton(canvasObject, "Back to spawn", new Float2(310f, 40f), new Float2(260f, 60f), out _).OnClick += _rig.Respawn;
-
-        Add(canvasObject);
+        var panel = new GameObject("Menu");
+        panel.Transform.Rotation = Quaternion.FromEuler(0f, yaw, 0f);
+        panel.Transform.Position = center;
+        PaperSurface surface = panel.AddComponent<PaperSurface>();
+        surface.Size = new Float2(600f, 440f);
+        surface.PixelsPerUnit = 625f;
+        panel.AddComponent<PlaygroundMenu>().Rig = _rig;
+        Add(panel);
     }
-
-    /// <summary>A UI element placed by its bottom left corner, in the canvas's design pixels.</summary>
-    private static GameObject UIElement(GameObject parent, string name, Float2 corner, Float2 size)
-    {
-        var go = new GameObject(name);
-        go.SetParent(parent, false);
-        RectTransform rect = go.EnsureRectTransform();
-        rect.AnchorMin = Float2.Zero;
-        rect.AnchorMax = Float2.Zero;
-        rect.Pivot = Float2.Zero;
-        rect.AnchoredPosition = corner;
-        rect.SizeDelta = size;
-        return go;
-    }
-
-    private static TextComponent MenuLabel(GameObject parent, string text, Float2 corner, Float2 size, int fontSize, Prowl.Runtime.UI.TextAlignment alignment = Prowl.Runtime.UI.TextAlignment.CenterLeft)
-    {
-        TextComponent label = UIElement(parent, "Label", corner, size).AddComponent<TextComponent>();
-        label.Text = text;
-        label.Size = fontSize;
-        label.Alignment = alignment;
-        label.Color = new Color(0.9f, 0.92f, 0.95f, 1f);
-        label.RaycastTarget = false;
-        return label;
-    }
-
-    private static UIToggle MenuToggle(GameObject parent, string text, Float2 corner, bool on)
-    {
-        GameObject box = UIElement(parent, "Toggle", corner, new Float2(36f, 36f));
-        UIImage image = box.AddComponent<UIImage>();
-        image.Color = new Color(0.2f, 0.22f, 0.26f, 1f);
-        UIToggle toggle = box.AddComponent<UIToggle>();
-
-        UIImage mark = UIElement(box, "Check", new Float2(7f, 7f), new Float2(22f, 22f)).AddComponent<UIImage>();
-        mark.Color = Orange;
-        mark.RaycastTarget = false;
-
-        toggle.TargetGraphic = image;
-        toggle.Colors = Tints(new Color(0.2f, 0.22f, 0.26f, 1f));
-        toggle.Checkmark = mark;
-        toggle.IsOn = on;
-        MenuLabel(parent, text, corner + new Float2(50f, -2f), new Float2(480f, 40f), 24);
-        return toggle;
-    }
-
-    private static UISlider MenuSlider(GameObject parent, Float2 corner, Float2 size, float min, float max, float value)
-    {
-        GameObject go = UIElement(parent, "Slider", corner, size);
-        go.AddComponent<UIImage>().Color = new Color(0.2f, 0.22f, 0.26f, 1f);
-        UISlider slider = go.AddComponent<UISlider>();
-
-        GameObject fill = UIElement(go, "Fill", Float2.Zero, Float2.Zero);
-        UIImage fillImage = fill.AddComponent<UIImage>();
-        fillImage.Color = Orange;
-        fillImage.RaycastTarget = false;
-
-        GameObject handle = UIElement(go, "Handle", Float2.Zero, new Float2(22f, 0f));
-        UIImage handleImage = handle.AddComponent<UIImage>();
-        handleImage.RaycastTarget = false;
-
-        slider.FillRect = fill.RectTransform;
-        slider.HandleRect = handle.RectTransform;
-        slider.TargetGraphic = handleImage;
-        slider.MinValue = min;
-        slider.MaxValue = max;
-        slider.Value = value;
-        return slider;
-    }
-
-    /// <summary>How a widget is tinted at rest, under the pointer and while pressed.</summary>
-    private static ColorBlock Tints(Color normal)
-    {
-        ColorBlock colors = ColorBlock.Default;
-        colors.NormalColor = normal;
-        colors.SelectedColor = normal;
-        colors.HighlightedColor = new Color(normal.R + 0.15f, normal.G + 0.15f, normal.B + 0.17f, 1f);
-        colors.PressedColor = Orange;
-        return colors;
-    }
-
-    private static UIButton MenuButton(GameObject parent, string text, Float2 corner, Float2 size, out TextComponent label)
-    {
-        GameObject go = UIElement(parent, "Button", corner, size);
-        UIImage image = go.AddComponent<UIImage>();
-        image.Color = new Color(0.25f, 0.27f, 0.32f, 1f);
-        UIButton button = go.AddComponent<UIButton>();
-        button.TargetGraphic = image;
-        button.Colors = Tints(new Color(0.25f, 0.27f, 0.32f, 1f));
-        label = MenuLabel(go, text, Float2.Zero, size, 24, Prowl.Runtime.UI.TextAlignment.CenterMiddle);
-        return button;
-    }
-
     // ----------------------------------------------------------------
     //  Panel
     // ----------------------------------------------------------------
@@ -539,3 +420,75 @@ public sealed partial class VRShowcaseGame : StationGame
     }
 }
 
+/// <summary>The playground's settings, drawn with Paper on the menu's <see cref="PaperSurface"/>.</summary>
+public sealed class PlaygroundMenu : Component, IPaperSurfaceGui
+{
+    public VRRig Rig = null!;
+
+    private static readonly Color32 PanelColor = new(13, 15, 20, 245);
+    private static readonly Color32 WidgetColor = new(51, 56, 66, 255);
+    private static readonly Color32 HoverColor = new(78, 84, 98, 255);
+    private static readonly Color32 AccentColor = new(255, 82, 10, 255);
+    private static readonly Color32 TextColor = new(230, 235, 242, 255);
+
+    private int _presses;
+
+    public void OnSurfaceGui(Paper paper)
+    {
+        FontFile font = FontAsset.LoadDefault().FontFile!;
+        using (paper.Column("menu").Width(paper.Percent(100)).Height(paper.Percent(100)).BackgroundColor(PanelColor).Rounded(18).Padding(30).Gap(16).Enter())
+        {
+            paper.Box("title").Height(50).Text("VR Playground", font).FontSize(36).TextColor(TextColor);
+
+            Toggle(paper, font, "Smooth turning", Rig.Turning == TurnMode.Smooth, on => Rig.Turning = on ? TurnMode.Smooth : TurnMode.Snap);
+            Toggle(paper, font, "Teleporting", Rig.Teleporting, on => Rig.Teleporting = on);
+            Toggle(paper, font, "Walk where the left hand points", Rig.MoveRelativeTo == MoveDirection.LeftHand,
+                on => Rig.MoveRelativeTo = on ? MoveDirection.LeftHand : MoveDirection.Head);
+
+            using (paper.Row("speed").Height(40).Gap(14).Enter())
+            {
+                paper.Box("speed label").Width(260).Text($"Walk speed {Rig.WalkSpeed:0.0} m/s", font).FontSize(24).TextColor(TextColor);
+                Slider(paper, "speed slider", 1f, 5f, Rig.WalkSpeed, v => Rig.WalkSpeed = v);
+            }
+
+            using (paper.Row("buttons").Height(60).Gap(20).Enter())
+            {
+                Button(paper, font, "counter", $"Pressed {_presses} times", () => _presses++);
+                Button(paper, font, "respawn", "Back to spawn", Rig.Respawn);
+            }
+        }
+    }
+
+    private static void Toggle(Paper paper, FontFile font, string label, bool on, Action<bool> changed)
+    {
+        using (paper.Row(label).Height(40).Gap(14).OnClick(_ => changed(!on)).Enter())
+        {
+            using (paper.Box(label + " box").Width(36).Height(36).BackgroundColor(WidgetColor).Rounded(6).Padding(7)
+                .Hovered.BackgroundColor(HoverColor).End().Enter())
+            {
+                if (on) paper.Box(label + " check").Width(22).Height(22).BackgroundColor(AccentColor).Rounded(4).IsNotInteractable();
+            }
+            paper.Box(label + " text").Text(label, font).FontSize(24).TextColor(TextColor).IsNotInteractable();
+        }
+    }
+
+    private static void Slider(Paper paper, string id, float min, float max, float value, Action<float> changed)
+    {
+        float t = Math.Clamp((value - min) / (max - min), 0f, 1f);
+        void Set(Prowl.PaperUI.Events.ElementEvent e) => changed(min + (max - min) * Math.Clamp((float)e.NormalizedPosition.X, 0f, 1f));
+
+        using (paper.Box(id).Width(260).Height(24).BackgroundColor(WidgetColor).Rounded(12)
+            .OnPress(e => Set(e)).OnDragging(e => Set(e)).Enter())
+        {
+            paper.Box(id + " fill").Width(paper.Percent(t * 100f)).Height(24).BackgroundColor(AccentColor).Rounded(12).IsNotInteractable();
+        }
+    }
+
+    private static void Button(Paper paper, FontFile font, string id, string label, Action clicked)
+    {
+        paper.Box(id).Width(260).Height(60).BackgroundColor(WidgetColor).Rounded(10)
+            .Hovered.BackgroundColor(HoverColor).End()
+            .Text(label, font).FontSize(24).TextColor(TextColor).Alignment(Prowl.PaperUI.TextAlignment.MiddleCenter)
+            .OnClick(_ => clicked());
+    }
+}

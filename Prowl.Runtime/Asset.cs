@@ -42,18 +42,21 @@ public abstract class Asset : EngineObject
     private int _contentVersion;
 
     // Database bookkeeping, owned by AssetDatabase.
-    internal bool Registered;
-    internal int LoadCount;
-    internal bool WasEvicted;
-    internal int MarkEpoch;
-    internal int UnreachedWalks;
-    internal long LastReached;
-    internal int ReadGeneration;
-    internal bool ReportedEmpty;
+    internal bool _registered;
+    internal int _loadCount;
+    internal bool _wasEvicted;
+    internal int _markEpoch;
+    internal int _unreachedWalks;
+    internal long _lastReached;
+    internal int _readGeneration;
+    internal bool _reportedEmpty;
 
     protected Asset() { }
 
     protected Asset(string name) : base(name) { }
+
+    /// <summary>Whether the asset database holds this asset.</summary>
+    public bool IsRegistered => _registered;
 
     public Guid AssetID => _assetId;
     public string AssetPath => _assetPath;
@@ -70,6 +73,12 @@ public abstract class Asset : EngineObject
     public void Load() => AssetLoader.LoadBlocking(this);
 
     public Task LoadAsync(CancellationToken cancel = default) => AssetLoader.LoadAsync(this, cancel);
+
+    /// <summary>Starts a background load when the asset is unloaded.</summary>
+    public void RequestLoad()
+    {
+        if (State == AssetState.Unloaded) _ = LoadAsync();
+    }
 
     /// <summary>True once each time <see cref="ContentVersion"/> moves past what the caller last saw.</summary>
     public bool HasChanged(ref int seenVersion)
@@ -95,15 +104,15 @@ public abstract class Asset : EngineObject
     private void LoadOnAccess(string? member)
     {
         if (IsDisposed)
-            throw new ObjectDisposedException(Name, $"'{Name}' ({GetType().Name}) was already disposed when '{member}' was accessed.");
+            ThrowDisposed(member);
 
         switch (State)
         {
             case AssetState.Missing:
             case AssetState.Failed:
-                if (!ReportedEmpty)
+                if (!_reportedEmpty)
                 {
-                    ReportedEmpty = true;
+                    _reportedEmpty = true;
                     Debug.LogWarning($"{GetType().Name} '{Name}' ({_assetId}) is {State.ToString().ToLowerInvariant()}, so '{member}' reads it as empty.");
                 }
                 return;
@@ -115,7 +124,7 @@ public abstract class Asset : EngineObject
             return;
         }
 
-        if (WasEvicted && LoadCount > 0)
+        if (_wasEvicted && _loadCount > 0)
             Debug.LogWarningOnce($"Asset.Reload.{_assetId}",
                 $"{GetType().Name} '{Name}' was read by '{member}' after it was unloaded. Keep it in a field or hold it.");
 
@@ -150,17 +159,14 @@ public abstract class Asset : EngineObject
 
     internal void SetState(AssetState state) => Volatile.Write(ref _state, (int)state);
 
-    internal bool TrySetState(AssetState from, AssetState to)
-        => Interlocked.CompareExchange(ref _state, (int)to, (int)from) == (int)from;
-
     internal void Fill(Asset staging)
     {
         FreeNative();
         TakeContent(staging);
-        GC.SuppressFinalize(staging);
+        AssetContent.Emptied(staging);
         _contentVersion++;
-        LoadCount++;
-        ReportedEmpty = false;
+        _loadCount++;
+        _reportedEmpty = false;
         SetState(AssetState.Loaded);
     }
 
@@ -193,7 +199,7 @@ public abstract class Asset : EngineObject
 
 /// <summary>A field of an asset that is not its content, such as a change counter, so loads, unloads and refills leave it alone.</summary>
 [AttributeUsage(AttributeTargets.Field)]
-internal sealed class NotContentAttribute : Attribute { }
+public sealed class NotContentAttribute : Attribute { }
 
 /// <summary>Moves and resets an asset's payload fields: every instance field declared below <see cref="Asset"/>, except events.</summary>
 internal static class AssetContent
@@ -218,8 +224,12 @@ internal static class AssetContent
     {
         Asset shell = AssetDatabase.CreateShell(asset.GetType());
         Move(shell, asset);
-        GC.SuppressFinalize(shell);
+        Emptied(shell);
     }
+
+    /// <summary>Stops the finalizer of an asset whose content moved out, so it never frees what it no longer owns.</summary>
+    [SuppressMessage("Usage", "CA1816", Justification = "The asset is not disposed, only emptied")]
+    public static void Emptied(Asset asset) => GC.SuppressFinalize(asset);
 
     public static FieldInfo[] FieldsOf(Type type) => s_fields[type];
 

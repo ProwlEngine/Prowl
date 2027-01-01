@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text;
 
 using Prowl.Editor.Build;
 using Prowl.Editor.GUI;
@@ -29,6 +32,11 @@ public class SceneBuildEntry
 [ProjectSettings("Build", EditorIcons.Hammer, order: 50, exportToBuild: false)]
 public sealed class BuildSettings : ProjectSettingsBase
 {
+    public const string DefaultOutputName = "$(ProductName)";
+
+    private static readonly HashSet<char> s_invalidExecutableChars =
+        [.. Path.GetInvalidFileNameChars(), '\\', '/', ':', '*', '?', '"', '<', '>', '|'];
+
     public override bool DrawInProjectSettingsPanel => false;
 
     public List<SceneBuildEntry> Scenes = [];
@@ -48,6 +56,11 @@ public sealed class BuildSettings : ProjectSettingsBase
 
     public BuildConfiguration Config = BuildConfiguration.Release;
     public string OutputDirectory = "Builds";
+    /// <summary>
+    /// Template for the built executable name (without extension). Supports case-insensitive
+    /// <c>$(CompanyName)</c>, <c>$(ProductName)</c>, <c>$(Version)</c>, <c>$(ProjectName)</c>, and <c>$(Configuration)</c> hooks.
+    /// </summary>
+    public string OutputName = DefaultOutputName;
     public AssetPackagingMode PackagingMode = AssetPackagingMode.ProwlPak;
     public AssetExportMode AssetMode = AssetExportMode.DependenciesOnly;
     public int MaxPakSizeMB = 2048;
@@ -61,51 +74,77 @@ public sealed class BuildSettings : ProjectSettingsBase
     /// </summary>
     public List<PlatformBuildProfile> PlatformProfiles = [];
 
-    /// <summary>
-    /// Returns (or lazily creates) the profile for the given target.
-    /// </summary>
-    public T GetProfile<T>(Type pipelineType) where T : PlatformBuildProfile
+    public T GetOrCreateProfile<T>() where T : PlatformBuildProfile, new()
     {
-        PlatformBuildProfile? profile = PlatformProfiles.FirstOrDefault(profile => pipelineType == profile.GetPipelineType());
-        if (profile == null)
+        T? profile = PlatformProfiles.OfType<T>().FirstOrDefault();
+        return profile ?? AddProfile(new T());
+    }
+
+    public PlatformBuildProfile? GetOrCreateProfile(Type pipelineType)
+    {
+        PlatformBuildProfile? profile = PlatformProfiles.FirstOrDefault(p => p.GetPipelineType() == pipelineType);
+        if (profile != null) return profile;
+
+        foreach (Type type in EditorUtils.GetEngineTypes())
         {
-            profile = System.Activator.CreateInstance<T>();
-            PlatformProfiles.Add(profile);
+            if (type.IsAbstract || !type.IsSubclassOf(typeof(PlatformBuildProfile))) continue;
+            PlatformBuildProfile candidate = (PlatformBuildProfile)Activator.CreateInstance(type)!;
+            if (candidate.GetPipelineType() == pipelineType)
+                return AddProfile(candidate);
         }
-        return (T)profile;
+        return null;
+    }
+
+    T AddProfile<T>(T profile) where T : PlatformBuildProfile
+    {
+        PlatformProfiles.Add(profile);
+        EditorRegistries.SaveSettings();
+        return profile;
     }
 
     /// <summary>
-    /// Returns or creates the profile for the given target.
-    /// If not present, returns null.
+    /// Resolves <see cref="OutputName"/> by substituting case-insensitive <c>$(CompanyName)</c>,
+    /// <c>$(ProductName)</c>, <c>$(Version)</c>, <c>$(ProjectName)</c>, and <c>$(Configuration)</c> hooks from
+    /// <paramref name="general"/>, <paramref name="projectName"/>, and <see cref="Config"/>, returning a sanitized file name without extension.
     /// </summary>
-    public PlatformBuildProfile GetOrCreateProfile(Type pipelineType)
+    public string ResolveOutputName(string projectName, GeneralSettings? general)
+        => ResolveOutputName(OutputName, projectName, Config, general);
+
+    /// <summary>
+    /// Resolves an output name template by substituting case-insensitive <c>$(CompanyName)</c>,
+    /// <c>$(ProductName)</c>, <c>$(Version)</c>, <c>$(ProjectName)</c>, and <c>$(Configuration)</c> hooks from
+    /// <paramref name="general"/>, <paramref name="projectName"/>, and <paramref name="configuration"/>, returning a sanitized file name without extension.
+    /// </summary>
+    public static string ResolveOutputName(string? outputNameTemplate, string projectName, BuildConfiguration configuration, GeneralSettings? general)
     {
-        PlatformBuildProfile? profile = PlatformProfiles.FirstOrDefault(profile => pipelineType == profile.GetPipelineType());
+        string template = string.IsNullOrWhiteSpace(outputNameTemplate) ? DefaultOutputName : outputNameTemplate;
+        string fallbackProject = SanitizeExecutableName(projectName, "Game");
 
-        // If the profile is null, create the profile
-        if (profile == null)
-        {
-            Type targetType = null;
-            foreach (Type type in EditorUtils.GetAllTypes())
-            {
-                if (!type.IsSubclassOf(typeof(PlatformBuildProfile)) || type == typeof(PlatformBuildProfile)) continue;
-                var check = Activator.CreateInstance(type) as PlatformBuildProfile;
-                if (check?.GetPipelineType() == pipelineType)
-                {
-                    targetType = type;
-                    break;
-                }
-            }
+        string resolved = template
+            .Replace("$(CompanyName)", general?.CompanyName ?? "", StringComparison.OrdinalIgnoreCase)
+            .Replace("$(ProductName)", general?.ProductName ?? "", StringComparison.OrdinalIgnoreCase)
+            .Replace("$(Version)", general?.Version ?? "", StringComparison.OrdinalIgnoreCase)
+            .Replace("$(ProjectName)", projectName ?? "", StringComparison.OrdinalIgnoreCase)
+            .Replace("$(Configuration)", configuration.ToString(), StringComparison.OrdinalIgnoreCase)
+            .Trim();
 
-            if (targetType != null)
-            {
-                profile = (PlatformBuildProfile)System.Activator.CreateInstance(targetType);
-                PlatformProfiles.Add(profile);
-                EditorRegistries.SaveSettings();
-            }
-        }
-        return profile;
+        if (resolved.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            resolved = resolved[..^4].TrimEnd();
+
+        return SanitizeExecutableName(resolved, fallbackProject);
+    }
+
+    private static string SanitizeExecutableName(string? raw, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return fallback;
+
+        var sb = new StringBuilder(raw.Length);
+        foreach (char c in raw)
+            sb.Append(char.IsControl(c) || s_invalidExecutableChars.Contains(c) ? '_' : c);
+
+        string safe = sb.ToString().Trim().TrimEnd('.');
+        return safe.TrimStart('.').Length == 0 ? fallback : safe;
     }
 
     /// <summary> Draws the build settings UI in the project settings panel. </summary>
@@ -127,7 +166,7 @@ public sealed class BuildSettings : ProjectSettingsBase
                 // Index
                 paper.Box($"bld_si_{i}")
                     .Width(20).Height(EditorTheme.RowHeight)
-                    .Text(i.ToString(), font).TextColor(EditorTheme.Ink400)
+                    .Text(i.ToString(CultureInfo.CurrentCulture), font).TextColor(EditorTheme.Ink400)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleCenter);
 
                 // Enable toggle
@@ -182,6 +221,7 @@ public sealed class BuildSettings : ProjectSettingsBase
 
         EditorGUI.SettingsEnumDropdown(paper, "bld_config", "Configuration", Config, v => Config = v);
         EditorGUI.SettingsTextField(paper, "bld_output", "Output Directory", OutputDirectory, v => OutputDirectory = v);
+        EditorGUI.SettingsTextField(paper, "bld_outputname", "Output Name", OutputName, v => OutputName = v);
         EditorGUI.SettingsEnumDropdown(paper, "bld_packaging", "Asset Packaging", PackagingMode, v => PackagingMode = v);
         EditorGUI.SettingsEnumDropdown(paper, "bld_assetmode", "Asset Export", AssetMode, v => AssetMode = v);
 
@@ -195,6 +235,7 @@ public sealed class BuildSettings : ProjectSettingsBase
     public override void ResetToDefaults()
     {
         Scenes.Clear();
+        OutputName = DefaultOutputName;
         PlatformProfiles.ForEach(p => p.ToDefault());
     }
 }

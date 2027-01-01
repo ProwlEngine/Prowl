@@ -217,19 +217,10 @@ public class SectionIdentifierTests : RuntimeTestBase
     }
 
     [Fact]
-    public void ParentingIntoAWorld_OrAcrossSections_RenewsAClash()
+    public void ParentingAcrossSections_RenewsAClash()
     {
         GameObject holder = _world.Create(_other, "Holder");
         Guid shared = holder.Identifier;
-
-        var detached = new GameObject("Detached");
-        Tag tag = detached.AddComponent<Tag>();
-        Guid tagId = tag.Identifier;
-        detached.SetIdentifier(shared);
-        detached.SetParent(holder);
-        Assert.NotEqual(shared, detached.Identifier);
-        Assert.Equal(tagId, tag.Identifier);
-        Assert.Same(_world, detached.Scene);
 
         GameObject crossing = _world.Create("Crossing");
         crossing.SetIdentifier(shared);

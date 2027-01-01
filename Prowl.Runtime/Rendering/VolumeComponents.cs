@@ -45,7 +45,15 @@ public sealed class Tonemapping : VolumeComponent<G.Tonemapper>
 
     protected override G.Tonemapper CreateFeature(G.Renderer renderer) => new(renderer);
 
-    protected override void Apply(G.Tonemapper feature, Camera camera) => feature.Operator = (G.TonemapOperator)((int)Mode.Value - 1);
+    protected override void Apply(G.Tonemapper feature, Camera camera) => feature.Operator = Mode.Value switch
+    {
+        TonemappingMode.AgXNeutral => G.TonemapOperator.AgXNeutral,
+        TonemappingMode.AgXPunchy => G.TonemapOperator.AgXPunchy,
+        TonemappingMode.Reinhard => G.TonemapOperator.Reinhard,
+        TonemappingMode.RomBinDaHouse => G.TonemapOperator.RomBinDaHouse,
+        TonemappingMode.Uncharted2 => G.TonemapOperator.Uncharted2,
+        _ => G.TonemapOperator.Aces,
+    };
 }
 
 /// <summary>Adapts exposure to the scene's brightness over time, in place of the camera's EV100.</summary>
@@ -137,13 +145,39 @@ public sealed class AmbientOcclusion : VolumeComponent<G.Gtao>
     }
 }
 
-/// <summary>Stochastic screen space reflections over the opaque scene.</summary>
+/// <summary>
+/// Short shadows marched through a deferred camera's depth toward the sun, for the small gaps shadow maps miss. Off
+/// at zero length.
+/// </summary>
+[VolumeComponentMenu("Lighting/Contact Shadows")]
+public sealed class ContactShadows : VolumeComponent<G.ContactShadows>
+{
+    /// <summary>How far a ray reaches, as a part of the pixel's distance from the camera.</summary>
+    [Range(0f, 0.2f)] public VolumeParameter<float> Length = new(0f);
+    [Range(1f, 64f)] public VolumeParameter<int> Steps = new(8);
+
+    /// <summary>How thick what the depth shows is taken to be, as a part of the pixel's distance from the camera.</summary>
+    [Range(0f, 0.2f)] public VolumeParameter<float> Thickness = new(0.02f);
+
+    public override bool IsActive => Length.Value > 0f;
+
+    protected override G.ContactShadows CreateFeature(G.Renderer renderer) => new(renderer);
+
+    protected override void Apply(G.ContactShadows feature, Camera camera)
+    {
+        feature.Length = Length;
+        feature.Steps = Steps;
+        feature.Thickness = Thickness;
+    }
+}
+
+/// <summary>Stochastic screen space reflections on a deferred camera's GBuffer surfaces.</summary>
 [VolumeComponentMenu("Lighting/Screen Space Reflections")]
 public sealed class ScreenSpaceReflections : VolumeComponent<G.ScreenSpaceReflections>
 {
     public VolumeParameter<bool> Enabled = new(false);
     public VolumeParameter<EffectResolution> RayResolution = new(EffectResolution.Half);
-    [Range(1f, 100f)] public VolumeParameter<float> RayDistance = new(70f);
+    [FormerlySerializedAs("RayDistance")] [Range(1, 100)] public VolumeParameter<int> MaxSteps = new(70);
     [Range(0f, 1f)] public VolumeParameter<float> BRDFBias = new(0.7f);
     public VolumeParameter<bool> RayReuse = new(true);
     public VolumeParameter<bool> Normalization = new(true);
@@ -162,7 +196,7 @@ public sealed class ScreenSpaceReflections : VolumeComponent<G.ScreenSpaceReflec
     protected override void Apply(G.ScreenSpaceReflections feature, Camera camera)
     {
         feature.RayResolution = (G.EffectResolution)RayResolution.Value;
-        feature.RayDistance = RayDistance;
+        feature.MaxSteps = MaxSteps;
         feature.BrdfBias = BRDFBias;
         feature.RayReuse = RayReuse;
         feature.Normalization = Normalization;

@@ -1,6 +1,7 @@
 ﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
@@ -11,6 +12,7 @@ using System.Text.Json.Nodes;
 using Prowl.Cli;
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI.SceneView;
+using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Theming;
 using Prowl.Runtime;
@@ -203,13 +205,13 @@ public class CliTests : EditorTestHarness
         CliServer.Start(Project.RootPath, Project.LibraryPath);
 
         using var tcp = new System.Net.Sockets.TcpClient();
-        await tcp.ConnectAsync(IPAddress.Loopback, CliServer.Port);
+        await tcp.ConnectAsync(IPAddress.Loopback, CliServer.Port, TestContext.Current.CancellationToken);
         NetworkStream stream = tcp.GetStream();
         byte[] head = System.Text.Encoding.ASCII.GetBytes($"POST /run HTTP/1.1\r\nHost: 127.0.0.1:{CliServer.Port}\r\nContent-Length: 10000000\r\n\r\n");
-        await stream.WriteAsync(head);
+        await stream.WriteAsync(head, TestContext.Current.CancellationToken);
 
         using var reader = new StreamReader(stream);
-        string? line = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        string? line = await reader.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.StartsWith("HTTP/1.1 401", line);
     }
 
@@ -220,7 +222,7 @@ public class CliTests : EditorTestHarness
         using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{CliServer.Port}") };
         client.DefaultRequestHeaders.Add(CliProtocol.TokenHeader, CliServer.Token);
         client.DefaultRequestHeaders.Host = "evil.example";
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(CliProtocol.CommandsPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(CliProtocol.CommandsPath, TestContext.Current.CancellationToken)).StatusCode);
     }
 
     [Fact]
@@ -301,20 +303,20 @@ public class CliTests : EditorTestHarness
         Assert.Equal(Environment.ProcessId, lockFile.ProcessId);
 
         using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{lockFile.Port}") };
-        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(CliProtocol.CommandsPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(CliProtocol.CommandsPath, TestContext.Current.CancellationToken)).StatusCode);
 
         client.DefaultRequestHeaders.Add(CliProtocol.TokenHeader, lockFile.Token);
-        List<CliCommandInfo>? commands = await client.GetFromJsonAsync<List<CliCommandInfo>>(CliProtocol.CommandsPath, CliProtocol.Json);
+        List<CliCommandInfo>? commands = await client.GetFromJsonAsync<List<CliCommandInfo>>(CliProtocol.CommandsPath, CliProtocol.Json, cancellationToken: TestContext.Current.CancellationToken);
         CliCommandInfo add = commands!.Single(c => c.Name == "test_add");
         Assert.Equal(["a", "b"], add.Args.Select(a => a.Name));
         Assert.False(add.Args[1].Required);
 
-        HttpResponseMessage chunked = await client.PostAsJsonAsync(CliProtocol.RunPath, new CliRunRequest { Command = "status" }, CliProtocol.Json);
+        HttpResponseMessage chunked = await client.PostAsJsonAsync(CliProtocol.RunPath, new CliRunRequest { Command = "status" }, CliProtocol.Json, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.LengthRequired, chunked.StatusCode);
 
         string json = JsonSerializer.Serialize(new CliRunRequest { Command = "eval", Positional = ["40 + 2"] }, CliProtocol.Json);
-        HttpResponseMessage post = await client.PostAsync(CliProtocol.RunPath, new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
-        CliRunResponse? response = await post.Content.ReadFromJsonAsync<CliRunResponse>(CliProtocol.Json);
+        HttpResponseMessage post = await client.PostAsync(CliProtocol.RunPath, new StringContent(json, System.Text.Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken);
+        CliRunResponse? response = await post.Content.ReadFromJsonAsync<CliRunResponse>(CliProtocol.Json, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(response!.Ok, response.Error);
         Assert.Equal(42, response.Result!.GetValue<long>());
 
@@ -335,7 +337,7 @@ public class CliTests : EditorTestHarness
 
             using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{CliServer.Port}"), Timeout = TimeSpan.FromSeconds(5) };
             for (int i = 0; i < 3; i++)
-                Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(CliProtocol.CommandsPath)).StatusCode);
+                Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(CliProtocol.CommandsPath, TestContext.Current.CancellationToken)).StatusCode);
         }
         finally
         {
@@ -343,6 +345,92 @@ public class CliTests : EditorTestHarness
             MainThreadContext.Uninstall();
             SynchronizationContext.SetSynchronizationContext(previous);
         }
+    }
+
+    [Fact]
+    public void FindEditorStopsAtGitBoundary()
+    {
+        // Parent checkout has a live lock file; a worktree inside it has a .git file and no lock file.
+        string parent = Path.Combine(Project.RootPath, "ParentCheckout");
+        string worktree = Path.Combine(parent, ".claude", "worktrees", "feature");
+        string nested = Path.Combine(worktree, "Assets", "Scripts");
+        Directory.CreateDirectory(Path.Combine(parent, "Library"));
+        Directory.CreateDirectory(nested);
+
+        CliLockFile parentLock = new() { Port = 12345, Token = "parent", ProcessId = Environment.ProcessId, ProjectPath = parent };
+        File.WriteAllText(Path.Combine(parent, "Library", CliProtocol.LockFileName), JsonSerializer.Serialize(parentLock, CliProtocol.Json));
+        File.WriteAllText(Path.Combine(worktree, ".git"), "gitdir: ../../.git/worktrees/feature\n");
+
+        // Must not walk past the worktree's .git file into the parent checkout.
+        CliUsageException ex = Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindEditor(null, nested));
+        Assert.Contains("No running Prowl editor found", ex.Message);
+
+        // Once the worktree has its own lock file, walking up from a subfolder finds it.
+        Directory.CreateDirectory(Path.Combine(worktree, "Library"));
+        CliLockFile worktreeLock = new() { Port = 23456, Token = "worktree", ProcessId = Environment.ProcessId, ProjectPath = worktree };
+        File.WriteAllText(Path.Combine(worktree, "Library", CliProtocol.LockFileName), JsonSerializer.Serialize(worktreeLock, CliProtocol.Json));
+        Assert.Equal("worktree", Prowl.Cli.Program.FindEditor(null, nested).Token);
+
+        // A .git directory is also a boundary.
+        string repo = Path.Combine(parent, "SubRepo");
+        string repoChild = Path.Combine(repo, "Sub");
+        Directory.CreateDirectory(Path.Combine(repo, ".git"));
+        Directory.CreateDirectory(repoChild);
+        Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindEditor(null, repoChild));
+    }
+
+    [Fact]
+    public void FindProjectRootNeedsProwlFileWhenSearching()
+    {
+        string root = Path.Combine(Project.RootPath, "LaunchSearch");
+        string nested = Path.Combine(root, "Assets", "Scripts");
+        Directory.CreateDirectory(nested);
+        File.WriteAllText(Path.Combine(root, ".git"), "gitdir: elsewhere\n");
+
+        // An Assets folder alone (as in a Unity project) is not enough when searching.
+        Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindProjectRoot(null, nested));
+
+        File.WriteAllText(Path.Combine(root, "LaunchSearch.prowl"), "");
+        Assert.Equal(Path.GetFullPath(root), Prowl.Cli.Program.FindProjectRoot(null, nested));
+    }
+
+    [Fact]
+    public void FindProjectRootAcceptsNamedFolderWithAssets()
+    {
+        string root = Path.Combine(Project.RootPath, "LaunchNamed");
+        Directory.CreateDirectory(root);
+        Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindProjectRoot(root, null));
+
+        // A named folder needs only an Assets folder; the editor writes the .prowl file when it opens it.
+        Directory.CreateDirectory(Path.Combine(root, "Assets"));
+        Assert.Equal(Path.GetFullPath(root), Prowl.Cli.Program.FindProjectRoot(root, null));
+
+        // --project takes a folder, not the .prowl file inside it.
+        string prowlFile = Path.Combine(root, "LaunchNamed.prowl");
+        File.WriteAllText(prowlFile, "");
+        Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindProjectRoot(prowlFile, null));
+    }
+
+    [Fact]
+    public void FindEditorExecutablePrefersOverrideThenCliFolder()
+    {
+        string cliDir = Path.Combine(Project.RootPath, "LaunchCli");
+        Directory.CreateDirectory(cliDir);
+        string editorName = OperatingSystem.IsWindows() ? "Prowl.Editor.exe" : "Prowl.Editor";
+
+        CliUsageException missing = Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindEditorExecutable(null, cliDir));
+        Assert.Contains(Prowl.Cli.Program.EditorPathVariable, missing.Message);
+
+        string beside = Path.Combine(cliDir, editorName);
+        File.WriteAllText(beside, "");
+        Assert.Equal(Path.GetFullPath(beside), Prowl.Cli.Program.FindEditorExecutable(null, cliDir));
+        Assert.Equal(Path.GetFullPath(beside), Prowl.Cli.Program.FindEditorExecutable("  ", cliDir));
+
+        string custom = Path.Combine(Project.RootPath, "LaunchCustom", "MyEditor.exe");
+        Assert.Throws<CliUsageException>(() => Prowl.Cli.Program.FindEditorExecutable(custom, cliDir));
+        Directory.CreateDirectory(Path.GetDirectoryName(custom)!);
+        File.WriteAllText(custom, "");
+        Assert.Equal(Path.GetFullPath(custom), Prowl.Cli.Program.FindEditorExecutable(custom, cliDir));
     }
 }
 
@@ -562,15 +650,22 @@ public class CliEditorCommandTests : EditorTestHarness
     }
 
     [Fact]
+    public void StatusSaysTheEditorWasNotStartedFromTheCli()
+    {
+        // The test host never passes --started-from-cli, which only the CLI does when it launches the editor.
+        Assert.False(Ok("status")!["startedFromCli"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void LogsReturnOnlyWhatIsNewSinceTheLastCall()
     {
         long seq = Ok("status")!["logSeq"]!.GetValue<long>();
         Debug.Log("cli first");
         Debug.LogError("cli second");
 
-        JsonNode result = Ok("logs", "--since", seq.ToString())!;
+        JsonNode result = Ok("logs", "--since", seq.ToString(CultureInfo.InvariantCulture))!;
         Assert.Equal(["cli first", "cli second"], result["logs"]!.AsArray().Select(l => l!["message"]!.GetValue<string>()));
-        Assert.Single(Ok("logs", "--since", seq.ToString(), "--level", "error")!["logs"]!.AsArray());
+        Assert.Single(Ok("logs", "--since", seq.ToString(CultureInfo.InvariantCulture), "--level", "error")!["logs"]!.AsArray());
         Assert.Empty(Ok("logs", "--since", result["nextSeq"]!.ToJsonString())!["logs"]!.AsArray());
     }
 
@@ -605,7 +700,7 @@ public class CliEditorCommandTests : EditorTestHarness
     public void SceneNewReportsTheNewScene()
     {
         Ok("go", "create", "--name", "OnlyInTheOldScene");
-        EditorSceneManager.ActiveScene.Dirty = false;
+        EditorSceneManager.ActiveScene._dirty = false;
 
         JsonNode created = Ok("scene", "--action", "new")!;
 
@@ -777,6 +872,152 @@ public class CliEditorCommandTests : EditorTestHarness
 
         Assert.Equal("A", a.Name);
     }
+
+    [Fact]
+    public void EvalMarksModifiedScenesDirtyAndSavePersistsThem()
+    {
+        CreateSceneAsset(new Scene(SceneMode.Edit), "Main.scene");
+        CreateSceneAsset(new Scene(SceneMode.Edit), "Other.scene");
+        Ok("scene", "--action", "open", "--path", "Main.scene");
+        Ok("scene", "--action", "openadditive", "--path", "Other.scene");
+
+        // A read only eval leaves both clean.
+        Assert.Equal(2, Ok("eval", "1 + 1")!.GetValue<long>());
+        Assert.False(Ok("status")!["dirty"]!.GetValue<bool>());
+
+        // Mutating the active scene via eval marks only that scene dirty so scene save writes it.
+        Ok("eval", "new GameObject(\"MadeInEval\").MoveTo(Scene.Main);");
+        JsonArray scenes = Ok("scene")!["scenes"]!.AsArray();
+        Assert.True(scenes[0]!["dirty"]!.GetValue<bool>());
+        Assert.False(scenes[1]!["dirty"]!.GetValue<bool>());
+
+        Ok("scene", "--action", "save");
+        Assert.False(Ok("status")!["dirty"]!.GetValue<bool>());
+
+        // Reopening from disk confirms the eval change was actually written.
+        Ok("scene", "--action", "open", "--path", "Main.scene");
+        Assert.Contains(Scene.Main.Objects, g => g.Name == "MadeInEval");
+
+        // An existing undo step stays valid and undoable around eval edits.
+        Ok("go", "create", "--name", "UndoTarget");
+        Ok("scene", "--action", "save");
+        Ok("eval", "Scene.Main.FindObject(\"MadeInEval\")!.Transform.LocalPosition = new Float3(1, 2, 3);");
+        Assert.True(Ok("status")!["dirty"]!.GetValue<bool>());
+        Ok("undo");
+        Assert.DoesNotContain(Scene.Main.Objects, g => g.Name == "UndoTarget");
+    }
+
+    [Fact]
+    public void EvalInIsolatedPrefabModeTracksDirtyAndInEvalSave()
+    {
+        Ok("go", "create", "--name", "PrefTarget");
+        Ok("prefab", "create", "/PrefTarget", "--path", "Prefabs/PrefTarget");
+        Guid prefabGuid = CliRefs.ResolveAssetGuid("Prefabs/PrefTarget.prefab");
+
+        PrefabEditingMode.Enter(prefabGuid);
+        try
+        {
+            Assert.False(IsolatedWorld.IsDirty);
+
+            // Read-only eval leaves the prefab session clean.
+            Assert.Equal(2, Ok("eval", "1 + 1")!.GetValue<long>());
+            Assert.False(IsolatedWorld.IsDirty);
+
+            // Mutating without saving marks the session dirty.
+            Ok("eval", """
+                using Prowl.Editor.GUI.SceneView;
+                PrefabEditingMode.World!.Roots.First(r => (r.HideFlags & HideFlags.HideAndDontSave) == 0).Name = "DirtyName";
+                """);
+            Assert.True(IsolatedWorld.IsDirty);
+            Assert.True(PrefabEditingMode.Save());
+            Assert.False(IsolatedWorld.IsDirty);
+
+            // Mutating and saving inside eval keeps the session clean.
+            Ok("eval", """
+                using Prowl.Editor.GUI.SceneView;
+                var root = PrefabEditingMode.World!.Roots.First(r => (r.HideFlags & HideFlags.HideAndDontSave) == 0);
+                root.Name = "SavedInEval";
+                PrefabEditingMode.Save();
+                """);
+            Assert.False(IsolatedWorld.IsDirty);
+
+            // Mutating after saving inside eval marks the session dirty again.
+            Ok("eval", """
+                using Prowl.Editor.GUI.SceneView;
+                var root = PrefabEditingMode.World!.Roots.First(r => (r.HideFlags & HideFlags.HideAndDontSave) == 0);
+                root.Name = "SavedThenEdited";
+                PrefabEditingMode.Save();
+                root.Name = "EditedAfterSave";
+                """);
+            Assert.True(IsolatedWorld.IsDirty);
+        }
+        finally
+        {
+            if (PrefabEditingMode.IsEditing) PrefabEditingMode.Exit();
+        }
+    }
+
+    [Fact]
+    public void QuitClosesAfterReplyWhenNothingIsUnsaved()
+    {
+        CliServer.TakeCloseRequest();
+        JsonNode result = Ok("quit")!;
+
+        Assert.Equal(Environment.ProcessId, result["processId"]!.GetValue<int>());
+        Assert.Empty(result["discarded"]!.AsArray());
+        Assert.True(CliServer.TakeCloseRequest());
+        Assert.False(CliServer.TakeCloseRequest());
+    }
+
+    [Fact]
+    public void QuitRefusesUnsavedChangesUnlessDiscarded()
+    {
+        // The editor's own unsaved-change sources are not wired up in tests, so stand in for one.
+        Action<List<string>> collect = unsaved => unsaved.Add("Scene: Pending");
+        SaveManager.CollectUnsaved += collect;
+        try
+        {
+            CliServer.TakeCloseRequest();
+            Assert.Contains("Unsaved changes: Scene: Pending", Fails("quit"));
+            Assert.Contains("not both", Fails("quit", "--save", "--discard"));
+            Assert.False(CliServer.TakeCloseRequest());
+
+            JsonNode result = Ok("quit", "--discard")!;
+            Assert.Equal(["Scene: Pending"], result["discarded"]!.AsArray().Select(n => n!.GetValue<string>()));
+            Assert.True(CliServer.TakeCloseRequest());
+        }
+        finally
+        {
+            SaveManager.CollectUnsaved -= collect;
+            CliServer.TakeCloseRequest();
+        }
+    }
+
+    [Fact]
+    public void QuitSaveWritesDirtyScenesAndRefusesUntitledOnes()
+    {
+        try
+        {
+            EditorSceneManager.MarkDirty(EditorSceneManager.ActiveScene);
+            Assert.Null(EditorSceneManager.ActiveScene.Path);
+            Assert.Contains("never been saved", Fails("quit", "--save"));
+            Assert.False(CliServer.TakeCloseRequest());
+
+            EditorSceneManager.ActiveScene._dirty = false;
+            CreateSceneAsset(new Scene(SceneMode.Edit), "QuitSave.scene");
+            Ok("scene", "--action", "open", "--path", "QuitSave.scene");
+            Ok("go", "create", "--name", "MadeBeforeQuit");
+            Assert.True(EditorSceneManager.ActiveScene.IsDirty);
+
+            Ok("quit", "--save");
+            Assert.False(EditorSceneManager.ActiveScene.IsDirty);
+            Assert.True(CliServer.TakeCloseRequest());
+        }
+        finally
+        {
+            CliServer.TakeCloseRequest();
+        }
+    }
 }
 
 
@@ -853,7 +1094,7 @@ public class CliAssetCommandTests : EditorTestHarness
         Assert.IsType<SceneAsset>(AssetDatabase.Get(Assets.PathToGuid("Levels/First.scene")));
 
         Ok("scene", "--action", "open", "--path", "Levels/First.scene");
-        Assert.Contains(EditorSceneManager.EditWorld.ActiveSection.Roots, go => go.GetComponent<Camera>() != null);
+        Assert.Contains(EditorSceneManager.EditWorld.ActiveSection.Roots, go => go.GetComponent<Camera>() is not null);
     }
 
     [Fact]
@@ -928,6 +1169,47 @@ public class CliAssetCommandTests : EditorTestHarness
         Assert.True(result["settings"]!["clips"]!["Fire"]!["loop"]!.GetValue<bool>());
         string meta = File.ReadAllText(AssetAbsolutePath("Masks/M.mask") + ".meta");
         Assert.Contains("Fire", meta);
+
+        // Nested JSON objects merge into existing compounds without wiping sibling keys.
+        JsonNode merged = Ok("importer", "Masks/M.mask", "--values", """{"clips": {"Idle": {"loop": false}, "Fire": {"name": "Shoot"}}}""")!;
+        Assert.True(merged["settings"]!["clips"]!["Fire"]!["loop"]!.GetValue<bool>());
+        Assert.Equal("Shoot", merged["settings"]!["clips"]!["Fire"]!["name"]!.GetValue<string>());
+        Assert.False(merged["settings"]!["clips"]!["Idle"]!["loop"]!.GetValue<bool>());
+        Assert.Equal(2, merged["settings"]!["scale"]!.GetValue<long>());
+
+        Assert.Contains("not an object", Fails("importer", "Masks/M.mask", "--values", """{"scale.nested": 1}"""));
+    }
+
+    [Fact]
+    public void ImportSettingsValidateTypesAndNestedDefaults()
+    {
+        string pngPath = AssetAbsolutePath("Textures/Icon.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(pngPath)!);
+        TestImages.WriteSolidPng(pngPath, 4, 255, 255, 255, 255);
+        Assets.ImportFile("Textures/Icon.png");
+
+        JsonNode updated = Ok("importer", "Textures/Icon.png", "--values", """{"sprite": {"Mode": 1}, "textureType": 3}""")!;
+        Assert.Equal(1, updated["settings"]!["sprite"]!["Mode"]!.GetValue<long>());
+        Assert.Equal(100f, updated["settings"]!["sprite"]!["PixelsPerUnit"]!.GetValue<float>());
+        Assert.Equal(3, updated["settings"]!["textureType"]!.GetValue<long>());
+
+        Assert.Contains("expects an integer", Fails("importer", "Textures/Icon.png", "--values", """{"sprite.Mode": "Multiple"}"""));
+        Assert.Contains("Unknown setting", Fails("importer", "Textures/Icon.png", "--values", """{"sprite.NoSuchField": 1}"""));
+        Assert.Contains("Unknown setting", Fails("importer", "Textures/Icon.png", "--values", """{"sprite": {"NoSuchField": 1}}"""));
+        Assert.Equal(1, Ok("importer", "Textures/Icon.png")!["settings"]!["sprite"]!["Mode"]!.GetValue<long>());
+
+        string dllPath = AssetAbsolutePath("Plugins/Test.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(dllPath)!);
+        File.WriteAllBytes(dllPath, [0x4D, 0x5A]);
+        Assets.ImportFile("Plugins/Test.dll");
+
+        Assert.Contains("expects a boolean", Fails("importer", "Plugins/Test.dll", "--values", """{"editorOnly": "yes"}"""));
+        Assert.Contains("expects a string", Fails("importer", "Plugins/Test.dll", "--values", """{"cpu": 42}"""));
+
+        JsonNode plugin = Ok("importer", "Plugins/Test.dll", "--values", """{"editorOnly": true, "cpu": "arm64"}""")!;
+        Assert.True(plugin["settings"]!["editorOnly"]!.GetValue<bool>());
+        Assert.True(plugin["settings"]!["autoReferenced"]!.GetValue<bool>());
+        Assert.Equal("arm64", plugin["settings"]!["cpu"]!.GetValue<string>());
     }
 
     [Fact]
@@ -955,7 +1237,7 @@ public class CliGraphCommandTests : EditorTestHarness
         EditorSettings.Instance = new EditorSettings();
         EditorRegistries.Initialize();
         CliCommands.Clear();
-        foreach (Type? type in new[] { typeof(CliCommands), typeof(CliEditorCommands) })
+        foreach (Type? type in new[] { typeof(CliCommands), typeof(CliEditorCommands), typeof(CliAnimationCommands) })
             foreach (MethodInfo method in type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
                 CliCommands.Scan(method);
         Undo.Clear();
@@ -1105,10 +1387,10 @@ public class CliApiCommandTests : EditorTestHarness
         JsonNode type = Ok("--type", "AssetRef");
         Assert.Equal("Prowl.Runtime.AssetRef<T>", type["name"]!.GetValue<string>());
         Assert.Contains("asset", type["summary"]!.GetValue<string>());
-        Assert.Contains(type["members"]!.AsArray(), m => m!["signature"]!.GetValue<string>() == "public T Load()");
+        Assert.Contains(type["members"]!.AsArray(), m => m!["signature"]!.GetValue<string>() == "public T LoadImmediate()");
 
         JsonNode member = Ok("--type", "Prowl.Runtime.Debug", "--member", "EnsureMainThread")["members"]![0]!;
-        Assert.Contains(member["parameters"]!.AsArray(), p => p!.GetValue<string>().StartsWith("member: Defaults to the calling member"));
+        Assert.Contains(member["parameters"]!.AsArray(), p => p!.GetValue<string>().StartsWith("member: Defaults to the calling member", StringComparison.Ordinal));
         Assert.Contains("main thread", member["returns"]!.GetValue<string>());
     }
 
@@ -1136,6 +1418,7 @@ public class CliApiCommandTests : EditorTestHarness
 public class AgentFilesTests : EditorTestHarness
 {
     private string ClaudeMd => Path.Combine(Project.RootPath, "CLAUDE.md");
+    private string AgentsMd => Path.Combine(Project.RootPath, "AGENTS.md");
     private string Skill => Path.Combine(Project.RootPath, ".claude", "skills", "prowl-cli", "SKILL.md");
 
     // A file as an older editor version would have left it: different content, with a marker that matches it.
@@ -1147,7 +1430,30 @@ public class AgentFilesTests : EditorTestHarness
         AgentFiles.Write(Project.RootPath, Project.LibraryPath);
 
         Assert.True(File.Exists(ClaudeMd));
-        Assert.True(File.Exists(Path.Combine(Project.RootPath, "AGENTS.md")));
+        Assert.StartsWith("@AGENTS.md\n", File.ReadAllText(ClaudeMd));
+
+        Assert.True(File.Exists(AgentsMd));
+        string agents = File.ReadAllText(AgentsMd);
+        Assert.DoesNotContain("<!-- prowl:skills -->", agents);
+        Assert.Contains("`.claude/skills/prowl-cli/SKILL.md`:", agents);
+        Assert.Contains("`.claude/skills/prowl-rendering/SKILL.md`:", agents);
+        Assert.True(File.Exists(Path.Combine(Project.RootPath, ".claude", "skills", "prowl-paper", "examples.md")));
+        Assert.DoesNotContain("examples.md", agents);
+
+        // Every embedded SKILL.md frontmatter appears in the generated AGENTS.md index.
+        Assembly assembly = typeof(AgentFiles).Assembly;
+        foreach (string name in assembly.GetManifestResourceNames().Where(n => n.StartsWith("Agent/Skills/", StringComparison.Ordinal) && n.EndsWith("/SKILL.md", StringComparison.Ordinal)))
+        {
+            using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
+            string text = reader.ReadToEnd().ReplaceLineEndings("\n");
+            Assert.True(AgentFiles.TryParseFrontmatter(text, out string? skillName, out string? description));
+            Assert.Contains($"- `.claude/skills/{skillName}/SKILL.md`: {description}", agents);
+        }
+
+        Assert.True(AgentFiles.TryParseFrontmatter("---\r\nname: test\r\ndescription: crlf line\r\n---\r\nbody\r\n", out string? crlfName, out string? crlfDesc));
+        Assert.Equal("test", crlfName);
+        Assert.Equal("crlf line", crlfDesc);
+
         Assert.StartsWith("---\nname: prowl-cli", File.ReadAllText(Skill));
         Assert.Contains("prowl:generated", File.ReadAllText(Skill));
 
@@ -1165,10 +1471,12 @@ public class AgentFilesTests : EditorTestHarness
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Skill)!);
         File.WriteAllText(Skill, OldVersion("---\nname: prowl-cli\n---\nold advice\n"));
+        File.WriteAllText(AgentsMd, OldVersion("# Old agents index\n"));
 
         AgentFiles.Write(Project.RootPath, Project.LibraryPath);
         Assert.DoesNotContain("old advice", File.ReadAllText(Skill));
         Assert.Contains("# Driving the Prowl editor", File.ReadAllText(Skill));
+        Assert.Contains("`.claude/skills/prowl-cli/SKILL.md`:", File.ReadAllText(AgentsMd));
     }
 
     [Fact]
@@ -1176,13 +1484,16 @@ public class AgentFilesTests : EditorTestHarness
     {
         AgentFiles.Write(Project.RootPath, Project.LibraryPath);
 
-        string edited = File.ReadAllText(ClaudeMd).Replace("This is a game", "This is MY game");
-        File.WriteAllText(ClaudeMd, edited);
+        string editedAgents = File.ReadAllText(AgentsMd).Replace("This is a game", "This is MY game");
+        File.WriteAllText(AgentsMd, editedAgents);
+        string editedClaude = File.ReadAllText(ClaudeMd).Replace("@AGENTS.md", "@MY_AGENTS.md");
+        File.WriteAllText(ClaudeMd, editedClaude);
         string optedOut = OldVersion("old skill text\n").Split("<!--")[0];
         File.WriteAllText(Skill, optedOut);
 
         AgentFiles.Write(Project.RootPath, Project.LibraryPath);
-        Assert.Equal(edited, File.ReadAllText(ClaudeMd));
+        Assert.Equal(editedAgents, File.ReadAllText(AgentsMd));
+        Assert.Equal(editedClaude, File.ReadAllText(ClaudeMd));
         Assert.Equal(optedOut, File.ReadAllText(Skill));
     }
 

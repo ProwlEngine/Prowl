@@ -1,0 +1,74 @@
+// This file is part of the Prowl Game Engine
+// Licensed under the MIT License. See the LICENSE file in the project root for details.
+
+using Prowl.Clay.Importer;
+using Prowl.Clay.Intermediate;
+using Prowl.Vector;
+
+namespace Prowl.Clay.PostProcess;
+
+/// <summary>
+/// Bakes a uniform scale factor into vertex positions, node translations, bone bind matrices,
+/// and position animation curves. Use this for "Scale Factor" style import settings.
+/// </summary>
+/// <remarks>
+/// Affects only translation data; rotations, normals/tangents (unit length), UV coords, and
+/// non-position curves are untouched. Combines naturally with FBX-style cm-to-m conversion
+/// (set <see cref="ModelImporterSettings.GlobalScale"/> to 0.01).
+/// </remarks>
+internal sealed class GlobalScaleStep : IPostProcess
+{
+    public PostProcessFlags Flag => PostProcessFlags.GlobalScale;
+    public string Name => "GlobalScale";
+
+    public void Execute(IntermediateScene scene, ImportContext context)
+    {
+        // Compose the per-file unit-conversion factor (FBX is centimeters by default;
+        // SourceUnitToMeters carries 0.01 there) with the caller's explicit GlobalScale. Both
+        // multiply onto every position and translation in the scene.
+        float scale = context.Settings.GlobalScale * scene.SourceUnitToMeters;
+        if (scale == 1f) return;
+
+        foreach (IntermediateMesh mesh in scene.Meshes)
+        {
+            for (int i = 0; i < mesh.Positions.Count; i++)
+                mesh.Positions[i] *= scale;
+
+            foreach (IntermediateBlendShape bs in mesh.BlendShapes)
+            {
+                foreach (IntermediateBlendShapeFrame frame in bs.Frames)
+                {
+                    Float3[] dp = frame.DeltaPositions;
+                    for (int i = 0; i < dp.Length; i++)
+                        dp[i] *= scale;
+                }
+            }
+        }
+
+        foreach (IntermediateNode node in scene.Nodes)
+            node.LocalPosition *= scale;
+
+        foreach (IntermediateSkin skin in scene.Skins)
+        {
+            for (int i = 0; i < skin.InverseBindPoses.Count; i++)
+                skin.InverseBindPoses[i] = ScaleTranslation(skin.InverseBindPoses[i], scale);
+        }
+
+        foreach (IntermediateAnimation anim in scene.Animations)
+        {
+            foreach (IntermediateAnimationBinding b in anim.Bindings)
+            {
+                if (b.Property != AnimatedProperty.Position) continue;
+                for (int i = 0; i < b.Values.Count; i++)
+                    b.Values[i] *= scale;
+            }
+        }
+    }
+
+    private static Float4x4 ScaleTranslation(Float4x4 m, float s)
+    {
+        // Scale only the translation column (c3.xyz), keeping rotation/scale of the basis intact.
+        var c3 = new Float4(m.C3.X * s, m.C3.Y * s, m.C3.Z * s, m.C3.W);
+        return new Float4x4(m.C0, m.C1, m.C2, c3);
+    }
+}

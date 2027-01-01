@@ -1,0 +1,10 @@
+{
+  "name": "prowl.sprite-editor",
+  "displayName": "Sprite Editor",
+  "description": "The editor for slicing textures into sprites.",
+  "license": "MIT",
+  "dependencies": {},
+  "prowl": {
+    "kind": "editor"
+  }
+}

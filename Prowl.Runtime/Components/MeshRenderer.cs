@@ -41,52 +41,44 @@ public static class ShadowCastingExtensions
 /// </summary>
 [AddComponentMenu("Rendering/Mesh Renderer")]
 [ComponentIcon("")] // Cube
-public class MeshRenderer : Component, IMaterialRenderer, IRenderSync
+public class MeshRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastRenderer
 {
-    int IMaterialRenderer.MaterialSlotCount => materials.Count;
-    Material? IMaterialRenderer.GetMaterial(int slot) => MaterialSlots.Get(materials, slot);
-    void IMaterialRenderer.SetMaterial(int slot, Material? material) { MaterialSlots.Set(materials, slot, material); Wake(); }
+    int IMaterialRenderer.MaterialSlotCount => _materials.Count;
+    Material? IMaterialRenderer.GetMaterial(int slot) => MaterialSlots.Get(_materials, slot);
+    void IMaterialRenderer.SetMaterial(int slot, Material? material) { MaterialSlots.Set(_materials, slot, material); Wake(); }
 
-    [SerializeField] private Mesh? mesh;
-    [SerializeField] private List<Material> materials = [];
-    [SerializeField] private ShadowCasting shadowCasting = ShadowCasting.On;
-    [SerializeField] private bool receiveShadows = true;
+    [SerializeField] [FormerlySerializedAs("mesh")] private Mesh? _mesh;
+    [SerializeField] [FormerlySerializedAs("materials")] private List<Material> _materials = [];
+    [SerializeField] [FormerlySerializedAs("shadowCasting")] private ShadowCasting _shadowCasting = ShadowCasting.On;
+    [SerializeField] [FormerlySerializedAs("receiveShadows")] private bool _receiveShadows = true;
 
-    public Mesh? Mesh
-    {
-        get => mesh;
-        set { mesh = value; Wake(); }
-    }
+    public Mesh? Mesh { get => _mesh; set { _mesh = value; Wake(); } }
 
     /// <summary>Materials, one per submesh. Submeshes past the list draw with its last material. Set a new list to change them.</summary>
-    public IReadOnlyList<Material> Materials
-    {
-        get => materials;
-        set { materials = [.. value]; Wake(); }
-    }
+    public IReadOnlyList<Material> Materials { get => _materials; set { _materials = [.. value]; Wake(); } }
 
     /// <summary>Gets or sets Materials[0].</summary>
     public Material? Material
     {
-        get => materials.Count > 0 ? materials[0] : default;
+        get => _materials.Count > 0 ? _materials[0] : default;
         set
         {
-            if (materials.Count == 0) materials.Add(value!); else materials[0] = value!;
+            if (_materials.Count == 0) _materials.Add(value!); else _materials[0] = value!;
             Wake();
         }
     }
 
-    public ShadowCasting ShadowCasting
-    {
-        get => shadowCasting;
-        set { shadowCasting = value; Wake(); }
-    }
+    public ShadowCasting ShadowCasting { get => _shadowCasting; set { _shadowCasting = value; Wake(); } }
 
-    public bool ReceiveShadows
-    {
-        get => receiveShadows;
-        set { receiveShadows = value; Wake(); }
-    }
+    public bool ReceiveShadows { get => _receiveShadows; set { _receiveShadows = value; Wake(); } }
+
+    /// <summary>The layer its transparent materials draw in. Later layers draw in front, whatever the render queue or depth.</summary>
+    public SortingLayer SortingLayer { get => _sortingLayer; set { _sortingLayer = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("sortingLayer")] private SortingLayer _sortingLayer;
+
+    /// <summary>Higher values draw in front of lower ones in the same sorting layer. Clamped to -32768 to 32767.</summary>
+    public int SortingOrder { get => _sortingOrder; set { _sortingOrder = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("sortingOrder")] private int _sortingOrder;
 
     Mesh? IRenderSync.SyncedMesh => DrawnMesh;
 
@@ -98,7 +90,7 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync
     /// Editor only: draws another mesh in place of <see cref="Mesh"/> without changing what is saved, copied or baked.
     /// Null draws the real one, unless <paramref name="drawNothing"/> leaves the renderer drawing nothing at all.
     /// </summary>
-    internal void SetDrawOverride(Mesh? drawn, IReadOnlyList<Material>? materials, bool drawNothing = false)
+    public void SetDrawOverride(Mesh? drawn, IReadOnlyList<Material>? materials, bool drawNothing = false)
     {
         if (ReferenceEquals(_drawOverride, drawn) && ReferenceEquals(_drawOverrideMaterials, materials) && _drawNothing == drawNothing) return;
         _drawOverride = drawn;
@@ -111,7 +103,7 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync
 
     internal bool DrawsNothing => _drawNothing;
 
-    private Mesh? DrawnMesh => _drawNothing ? null : _drawOverride.IsValid() ? _drawOverride : mesh;
+    private Mesh? DrawnMesh => _drawNothing ? null : _drawOverride.IsValid() ? _drawOverride : _mesh;
 
     // Syncs it again next frame, for a setting that changed
     private void Wake() => SceneRendering.Wake(this, GameObject);
@@ -133,7 +125,7 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync
         IReadOnlyList<Material> materials = _drawOverride.IsValid() && _drawOverrideMaterials != null ? _drawOverrideMaterials : Materials;
         if (mesh.IsNotValid() || !mesh.IsLoaded)
         {
-            if (mesh.IsValid() && mesh.State == AssetState.Unloaded) _ = mesh.LoadAsync();
+            if (mesh.IsValid()) mesh.RequestLoad();
             _renderable.Detach(world);
             return false;
         }
@@ -144,6 +136,7 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync
         _renderable.Sync(world, new RenderableState.Desc
         {
             Mesh = mesh.GpuIfLoaded,
+            Lods = mesh.GpuLods,
             Materials = RenderableState.MaterialsFor(materials, mesh.SubMeshCount, ref _gpuMaterials),
             Transform = (Double4x4)matrix,
             TransformVersion = Transform.WorldVersion,
@@ -151,6 +144,7 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync
             LayerMask = RenderableState.LayerBit(GameObject.LayerIndex),
             ObjectId = (uint)InstanceID,
             Lightmap = lightmap,
+            Sort = SortingGroup.OrderOf(GameObject, SortingLayer, SortingOrder),
         });
         return RenderableState.MaterialsReady(materials) && !(lightmap.Lightmapped && lightmap.Texture == null);
     }
@@ -160,28 +154,28 @@ public class MeshRenderer : Component, IMaterialRenderer, IRenderSync
     /// <summary>
     /// Raycast against this renderer's mesh in world space.
     /// </summary>
-    public bool Raycast(Ray worldRay, out float distance)
+    public bool Raycast(Ray worldRay, out float distance) => RaycastMesh(Transform, DrawnMesh, worldRay, out distance);
+
+    /// <summary>Casts a world ray at a mesh drawn at a transform, the distance in world units.</summary>
+    internal static bool RaycastMesh(Transform transform, Mesh? mesh, Ray worldRay, out float distance)
     {
         distance = float.MaxValue;
-        Mesh? mesh = Mesh;
         if (mesh is not { IsLoaded: true }) return false;
 
-        Float4x4 worldToLocal = Transform.WorldToLocalMatrix;
+        Float4x4 worldToLocal = transform.WorldToLocalMatrix;
         Float3 localOrigin = Float4x4.TransformPoint(worldRay.Origin, worldToLocal);
         Float3 localDirRaw = Float4x4.TransformPoint(worldRay.Origin + worldRay.Direction, worldToLocal) - localOrigin;
         Float3 localDir = Float3.Normalize(localDirRaw);
         var localRay = new Ray(localOrigin, localDir);
 
-        if (!localRay.Intersects(mesh.bounds, out _, out _))
+        if (!localRay.Intersects(mesh.Bounds, out _, out _))
             return false;
 
-        if (mesh.Raycast(localRay, out float localDist))
-        {
-            Float3 localHit = localOrigin + localDir * localDist;
-            Float3 worldHit = Float4x4.TransformPoint(localHit, Transform.LocalToWorldMatrix);
-            distance = Float3.Distance(worldRay.Origin, worldHit);
-            return true;
-        }
-        return false;
+        if (!mesh.Raycast(localRay, out float localDist))
+            return false;
+
+        Float3 worldHit = Float4x4.TransformPoint(localOrigin + localDir * localDist, transform.LocalToWorldMatrix);
+        distance = Float3.Distance(worldRay.Origin, worldHit);
+        return true;
     }
 }

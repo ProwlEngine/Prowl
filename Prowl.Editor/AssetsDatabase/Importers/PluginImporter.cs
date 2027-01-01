@@ -33,12 +33,13 @@ public class PluginImporter : AssetImporter
         return true;
     }
 
-    /// <summary> Returns the default per-plugin settings compound with editor-only, auto-referenced, platform, and CPU architecture defaults. </summary>
+    /// <summary> Returns the default per-plugin settings compound with editor-only, auto-referenced, Native AOT, platform, and CPU architecture defaults. </summary>
     public override EchoObject? DefaultSettings()
     {
         var s = EchoObject.NewCompound();
         s[PluginInfo.Keys.EditorOnly] = new EchoObject(false);
         s[PluginInfo.Keys.AutoReferenced] = new EchoObject(true);
+        s[PluginInfo.Keys.KeepWholeInNativeAot] = new EchoObject(true);
         s[PluginInfo.Keys.AnyPlatform] = new EchoObject(true);
         s[PluginInfo.Keys.Windows] = new EchoObject(false);
         s[PluginInfo.Keys.Linux] = new EchoObject(false);

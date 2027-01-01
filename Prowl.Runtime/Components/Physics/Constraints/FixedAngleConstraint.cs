@@ -15,22 +15,20 @@ namespace Prowl.Runtime;
 /// Also known as a weld joint (when combined with position constraints).
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Fixed Angle")]
-public class FixedAngleConstraint : PhysicsConstraint
+public class FixedAngleConstraint : PhysicsConstraint<FixedAngle>
 {
-    [SerializeField] private float softness = 0.001f;
-    [SerializeField] private float biasFactor = 0.2f;
-
-    private FixedAngle constraint;
+    [SerializeField] [FormerlySerializedAs("softness")] private float _softness = 0.001f;
+    [SerializeField] [FormerlySerializedAs("biasFactor")] private float _biasFactor = 0.2f;
 
     /// <summary>
     /// Softness of the constraint. Higher values make the constraint softer.
     /// </summary>
     public float Softness
     {
-        get => softness;
+        get => _softness;
         set
         {
-            softness = value;
+            _softness = value;
             if (IsLive(constraint)) constraint.Softness = value;
         }
     }
@@ -40,10 +38,10 @@ public class FixedAngleConstraint : PhysicsConstraint
     /// </summary>
     public float BiasFactor
     {
-        get => biasFactor;
+        get => _biasFactor;
         set
         {
-            biasFactor = value;
+            _biasFactor = value;
             if (IsLive(constraint)) constraint.Bias = value;
         }
     }
@@ -51,30 +49,14 @@ public class FixedAngleConstraint : PhysicsConstraint
     /// <summary>
     /// Gets the accumulated impulse applied by this constraint.
     /// </summary>
-    public Float3 Impulse
-    {
-        get
-        {
-            if (!IsLive(constraint)) return Float3.Zero;
-            Jitter2.LinearMath.JVector impulse = constraint.Impulse;
-            return impulse.ToProwl();
-        }
-    }
-
-    protected override Constraint GetConstraint() => constraint;
+    public Float3 Impulse => IsLive(constraint) ? constraint.Impulse.ToProwl() : Float3.Zero;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         constraint = world.CreateConstraint<FixedAngle>(body1, body2);
         constraint.Initialize();
-        constraint.Softness = softness;
-        constraint.Bias = biasFactor;
-    }
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
+        constraint.Softness = _softness;
+        constraint.Bias = _biasFactor;
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);

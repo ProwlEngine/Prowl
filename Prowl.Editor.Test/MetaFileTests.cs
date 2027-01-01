@@ -125,4 +125,70 @@ public class MetaFileTests : IDisposable
     {
         Assert.Equal("Foo/Bar/Baz.scene", EditorAssetBackend.NormalizePath("Foo\\Bar\\Baz.scene"));
     }
+
+    [Fact]
+    public void MergeMissingDefaults_FillsMissingNestedDefaultsWhilePreservingExistingValues()
+    {
+        var settings = EchoObject.NewCompound();
+        settings["scale"] = new EchoObject(2);
+        settings["custom"] = new EchoObject("keep");
+        settings["FilterMode"] = new EchoObject("Point");
+
+        var settingsSprite = EchoObject.NewCompound();
+        settingsSprite["Mode"] = new EchoObject(1);
+        settings["sprite"] = settingsSprite;
+
+        var wrappedSettings = EchoObject.NewCompound();
+        wrappedSettings["$type"] = new EchoObject("WrappedType");
+        var wrappedSettingsValue = EchoObject.NewCompound();
+        wrappedSettingsValue["A"] = new EchoObject(9);
+        wrappedSettings["$value"] = wrappedSettingsValue;
+        settings["wrapped"] = wrappedSettings;
+
+        var defaults = EchoObject.NewCompound();
+        defaults["$type"] = new EchoObject("SkipMetadata");
+        defaults["scale"] = new EchoObject(1);
+        defaults["generateMipMaps"] = new EchoObject(true);
+        defaults["filterMode"] = new EchoObject("Bilinear");
+
+        var defaultSprite = EchoObject.NewCompound();
+        defaultSprite["$type"] = new EchoObject("SpriteSettings");
+        defaultSprite["Mode"] = new EchoObject(0);
+        defaultSprite["PixelsPerUnit"] = new EchoObject(100f);
+        var defaultPivot = EchoObject.NewCompound();
+        defaultPivot["X"] = new EchoObject(0.5f);
+        defaultPivot["Y"] = new EchoObject(0.5f);
+        defaultSprite["Pivot"] = defaultPivot;
+        defaults["sprite"] = defaultSprite;
+
+        var wrappedDefaults = EchoObject.NewCompound();
+        wrappedDefaults["$type"] = new EchoObject("WrappedType");
+        var wrappedDefaultsValue = EchoObject.NewCompound();
+        wrappedDefaultsValue["A"] = new EchoObject(1);
+        wrappedDefaultsValue["B"] = new EchoObject(2);
+        wrappedDefaults["$value"] = wrappedDefaultsValue;
+        defaults["wrapped"] = wrappedDefaults;
+
+        MetaFile.MergeMissingDefaults(settings, defaults);
+
+        Assert.Equal(2, settings["scale"].IntValue);
+        Assert.Equal("keep", settings["custom"].StringValue);
+        Assert.True(settings["generateMipMaps"].BoolValue);
+        Assert.False(settings.Contains("$type"));
+
+        // Case-insensitive match preserves the existing key without adding a lowercase duplicate.
+        Assert.Equal("Point", settings["FilterMode"].StringValue);
+        Assert.False(settings.TryGet("filterMode", out _));
+
+        EchoObject mergedSprite = settings["sprite"];
+        Assert.Equal(1, mergedSprite["Mode"].IntValue);
+        Assert.Equal(100f, mergedSprite["PixelsPerUnit"].FloatValue);
+        Assert.Equal(0.5f, mergedSprite["Pivot"]["X"].FloatValue);
+        Assert.Equal(0.5f, mergedSprite["Pivot"]["Y"].FloatValue);
+        Assert.False(mergedSprite.Contains("$type"));
+
+        EchoObject mergedWrappedValue = settings["wrapped"]["$value"];
+        Assert.Equal(9, mergedWrappedValue["A"].IntValue);
+        Assert.Equal(2, mergedWrappedValue["B"].IntValue);
+    }
 }

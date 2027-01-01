@@ -1,0 +1,12 @@
+{
+  "name": "Prowl.XR.Editor",
+  "references": ["Prowl.XR"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "defineConstraints": [],
+  "noEngineReferences": false
+}

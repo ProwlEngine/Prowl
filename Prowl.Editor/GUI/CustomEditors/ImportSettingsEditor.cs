@@ -46,18 +46,19 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
     /// <summary> Drops the cached settings for an asset whose <c>.meta</c> was written elsewhere, so the inspector reads it again. </summary>
     public static void Forget(Guid guid) => s_settings.Remove(guid);
 
-    /// <summary> Applies an external <c>.meta</c> settings patch onto the cached settings if currently loaded. </summary>
-    internal static void PatchIfLoaded(Guid guid, Action<EchoObject> patch)
-    {
-        if (s_settings.TryGetValue(guid, out EchoObject settings)) patch(settings);
-    }
-
     /// <summary>An asset's pending import settings, read from disk if nothing has edited them yet. Null when the asset is unknown.</summary>
     internal static EchoObject? Pending(Guid guid)
     {
         if (s_settings.TryGetValue(guid, out EchoObject cached)) return cached;
         if (EditorAssetBackend.Instance?.GetEntry(guid) is not AssetEntry entry) return null;
         return s_settings[guid] = ReadFromDisk(entry);
+    }
+
+    /// <summary>Applies a change already written to disk to the pending settings and the clean baseline. Other unapplied edits stay.</summary>
+    public static void Edit(Guid guid, Action<EchoObject> patch)
+    {
+        if (s_settings.TryGetValue(guid, out EchoObject pending)) patch(pending);
+        PatchBaseline(guid, patch);
     }
 
     /// <summary>Replaces an asset's pending import settings, as undo does. Nothing is written or reimported.</summary>
@@ -67,7 +68,7 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
     protected static string? MetaPathOf(AssetEntry entry)
     {
         if (Project.Current == null) return null;
-        return MetaFile.GetMetaPath(Path.Combine(Project.Current.AssetsPath, entry.Path));
+        return MetaFile.GetMetaPath(Project.Current.GetAbsolutePath(entry.Path));
     }
 
     private static EchoObject ReadFromDisk(AssetEntry entry)
@@ -79,11 +80,11 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
             settings = MetaFile.Read(metaPath).Settings ?? EchoObject.NewCompound();
 
         // Top up with any key the importer has gained since this meta was written.
-        EchoObject? defaults = EditorRegistries.CreateImporterByName(entry.ImporterType)?.DefaultSettings();
+        Importers.AssetImporter? importer = EditorRegistries.CreateImporterByName(entry.ImporterType);
+        importer?.UpgradeSettings(settings);
+        EchoObject? defaults = importer?.DefaultSettings();
         if (defaults != null)
-            foreach (KeyValuePair<string, EchoObject> kvp in defaults.Tags)
-                if (!settings.TryGet(kvp.Key, out _))
-                    settings[kvp.Key] = kvp.Value.Clone();
+            MetaFile.MergeMissingDefaults(settings, defaults);
 
         return settings;
     }
@@ -96,7 +97,7 @@ public abstract class ImportSettingsEditor : AssetImporterEditor
         if (!s_settings.TryGetValue(entry.Guid, out EchoObject settings)) return false;
 
         string? metaPath = MetaPathOf(entry);
-        if (metaPath == null || !File.Exists(metaPath)) return false;
+        if (metaPath == null || !File.Exists(metaPath) || EditorAssetBackend.RefusesWrite(entry.Path)) return false;
 
         OnBeforeApply(entry, settings);
 

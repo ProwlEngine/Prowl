@@ -6,7 +6,6 @@ using Prowl.Runtime;
 using Prowl.Runtime.Resources;
 
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Prowl.Editor.Test;
 

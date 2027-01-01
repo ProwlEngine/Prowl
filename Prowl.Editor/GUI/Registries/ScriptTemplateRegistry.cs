@@ -14,7 +14,9 @@ public sealed class ScriptTemplateAttribute : Attribute
 
     public ScriptTemplateAttribute(string name, string description, string icon)
     {
-        Name = name; Description = description; Icon = icon;
+        Name = name;
+        Description = description;
+        Icon = icon;
     }
 }
 
@@ -31,6 +33,10 @@ public sealed class ScriptTemplate
 
     public ScriptTemplate(string name, string description, string icon, int order, Func<string, string> generate)
     {
-        Name = name; Description = description; Icon = icon; Order = order; Generate = generate;
+        Name = name;
+        Description = description;
+        Icon = icon;
+        Order = order;
+        Generate = generate;
     }
 }

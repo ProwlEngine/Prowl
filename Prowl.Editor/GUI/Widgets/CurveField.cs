@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Globalization;
 
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
@@ -238,7 +239,7 @@ public static class CurveRenderer
             float px = x + (t - minT) / range * w;
             canvas.BeginPath(); canvas.MoveTo(px, y + h - 5); canvas.LineTo(px, y + h); canvas.Stroke();
             if (font != null)
-                canvas.DrawText(t.ToString("G3"), px + 2, y + 2, Color32.FromArgb(100, 200, 200, 200), 9, font, 0);
+                canvas.DrawText(t.ToString("G3", CultureInfo.CurrentCulture), px + 2, y + 2, Color32.FromArgb(100, 200, 200, 200), 9, font, 0);
         }
     }
 
@@ -257,7 +258,7 @@ public static class CurveRenderer
             float py = y + h - (v - minV) / range * h;
             canvas.BeginPath(); canvas.MoveTo(x + w - 5, py); canvas.LineTo(x + w, py); canvas.Stroke();
             if (font != null)
-                canvas.DrawText(v.ToString("G3"), x + 1, py - 4, Color32.FromArgb(100, 200, 200, 200), 9, font, 0);
+                canvas.DrawText(v.ToString("G3", CultureInfo.CurrentCulture), x + 1, py - 4, Color32.FromArgb(100, 200, 200, 200), 9, font, 0);
         }
     }
 

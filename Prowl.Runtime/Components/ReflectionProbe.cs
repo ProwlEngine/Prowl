@@ -60,47 +60,47 @@ public enum ReflectionProbeTimeSlicing
 [ComponentIcon("")] // Dot circle
 public class ReflectionProbe : Component, IRenderSync
 {
-    public ReflectionProbeMode Mode { get => mode; set { mode = value; Wake(); } }
-    [SerializeField] private ReflectionProbeMode mode = ReflectionProbeMode.Baked;
+    public ReflectionProbeMode Mode { get => _mode; set { _mode = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("mode")] private ReflectionProbeMode _mode = ReflectionProbeMode.Baked;
 
-    public ReflectionProbeRefreshMode RefreshMode { get => refreshMode; set { refreshMode = value; Wake(); } }
-    [SerializeField, ShowIf(nameof(IsRealtime))] private ReflectionProbeRefreshMode refreshMode = ReflectionProbeRefreshMode.OnEnable;
+    public ReflectionProbeRefreshMode RefreshMode { get => _refreshMode; set { _refreshMode = value; Wake(); } }
+    [SerializeField, ShowIf(nameof(IsRealtime))] [FormerlySerializedAs("refreshMode")] private ReflectionProbeRefreshMode _refreshMode = ReflectionProbeRefreshMode.OnEnable;
 
-    public ReflectionProbeTimeSlicing TimeSlicing { get => timeSlicing; set { timeSlicing = value; Wake(); } }
-    [SerializeField, ShowIf(nameof(IsRealtime))] private ReflectionProbeTimeSlicing timeSlicing = ReflectionProbeTimeSlicing.AllFacesAtOnce;
+    public ReflectionProbeTimeSlicing TimeSlicing { get => _timeSlicing; set { _timeSlicing = value; Wake(); } }
+    [SerializeField, ShowIf(nameof(IsRealtime))] [FormerlySerializedAs("timeSlicing")] private ReflectionProbeTimeSlicing _timeSlicing = ReflectionProbeTimeSlicing.AllFacesAtOnce;
 
     /// <summary>Wins over overlapping probes with a lower value, whatever their size.</summary>
-    public int Importance { get => importance; set { importance = value; Wake(); } }
-    [SerializeField] private int importance = 1;
+    public int Importance { get => _importance; set { _importance = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("importance")] private int _importance = 1;
 
-    public float Intensity { get => intensity; set { intensity = value; Wake(); } }
-    [SerializeField] private float intensity = 1f;
+    public float Intensity { get => _intensity; set { _intensity = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("intensity")] private float _intensity = 1f;
 
     /// <summary>Size of the box the probe affects and projects reflections onto, turned with the object.</summary>
-    public Float3 BoxSize { get => boxSize; set { boxSize = value; Wake(); } }
-    [SerializeField, Header("Box")] private Float3 boxSize = new(10f, 10f, 10f);
+    public Float3 BoxSize { get => _boxSize; set { _boxSize = value; Wake(); } }
+    [SerializeField, Header("Box")] [FormerlySerializedAs("boxSize")] private Float3 _boxSize = new(10f, 10f, 10f);
 
     /// <summary>Where the box sits relative to the object, which is where the capture is taken from.</summary>
-    public Float3 BoxOffset { get => boxOffset; set { boxOffset = value; Wake(); } }
-    [SerializeField] private Float3 boxOffset = Float3.Zero;
+    public Float3 BoxOffset { get => _boxOffset; set { _boxOffset = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("boxOffset")] private Float3 _boxOffset = Float3.Zero;
 
     /// <summary>How far in from the box faces reflections fade in, so neighbouring probes blend.</summary>
-    public float BlendDistance { get => blendDistance; set { blendDistance = value; Wake(); } }
-    [SerializeField] private float blendDistance = 1f;
+    public float BlendDistance { get => _blendDistance; set { _blendDistance = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("blendDistance")] private float _blendDistance = 1f;
 
     /// <summary>Projects reflections onto the box rather than treating them as infinitely far away.</summary>
-    public bool BoxProjection { get => boxProjection; set { boxProjection = value; Wake(); } }
-    [SerializeField] private bool boxProjection = true;
+    public bool BoxProjection { get => _boxProjection; set { _boxProjection = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("boxProjection")] private bool _boxProjection = true;
 
     /// <summary>Edge length of a realtime capture's cube, a power of two.</summary>
-    public int Resolution { get => resolution; set { resolution = value; Wake(); } }
-    [SerializeField, Header("Capture")] private int resolution = 128;
-    public float NearClip { get => nearClip; set { nearClip = value; Wake(); } }
-    [SerializeField] private float nearClip = 0.1f;
-    public float FarClip { get => farClip; set { farClip = value; Wake(); } }
-    [SerializeField] private float farClip = 1000f;
-    public LayerMask CullingMask { get => cullingMask; set { cullingMask = value; Wake(); } }
-    [SerializeField] private LayerMask cullingMask = LayerMask.Everything;
+    public int Resolution { get => _resolution; set { _resolution = value; Wake(); } }
+    [SerializeField, Header("Capture")] [FormerlySerializedAs("resolution")] private int _resolution = 128;
+    public float NearClip { get => _nearClip; set { _nearClip = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("nearClip")] private float _nearClip = 0.1f;
+    public float FarClip { get => _farClip; set { _farClip = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("farClip")] private float _farClip = 1000f;
+    public LayerMask CullingMask { get => _cullingMask; set { _cullingMask = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("cullingMask")] private LayerMask _cullingMask = LayerMask.Everything;
 
     [SerializeField, HideInInspector] private BakedCubemap? _baked;
 
@@ -240,24 +240,11 @@ public class ReflectionProbe : Component, IRenderSync
 
     public override void DrawGizmosSelected()
     {
-        DrawBox(BoxSize * 0.5f, new Color(1f, 0.85f, 0.3f, 1f));
+        Debug.DrawWireCube(CapturePosition, BoxSize * 0.5f, Transform.Rotation, new Color(1f, 0.85f, 0.3f, 1f));
         float blend = MathF.Max(BlendDistance, 0f);
         if (blend > 0f)
-            DrawBox(Maths.Max(BoxSize * 0.5f - new Float3(blend), Float3.Zero), new Color(0.4f, 0.7f, 1f, 1f));
+            Debug.DrawWireCube(CapturePosition, Maths.Max(BoxSize * 0.5f - new Float3(blend), Float3.Zero), Transform.Rotation, new Color(0.4f, 0.7f, 1f, 1f));
         Debug.DrawWireSphere(CapturePosition, 0.25f, new Color(0.6f, 0.8f, 1f, 1f));
-    }
-
-    private void DrawBox(Float3 half, Color color)
-    {
-        Quaternion rotation = Transform.Rotation;
-        Float3 center = CapturePosition;
-        Span<Float3> c = stackalloc Float3[8];
-        for (int i = 0; i < 8; i++)
-            c[i] = center + rotation * new Float3((i & 1) != 0 ? half.X : -half.X, (i & 2) != 0 ? half.Y : -half.Y, (i & 4) != 0 ? half.Z : -half.Z);
-        for (int i = 0; i < 8; i++)
-            for (int axis = 1; axis < 8; axis <<= 1)
-                if ((i & axis) == 0)
-                    Debug.DrawLine(c[i], c[i | axis], color);
     }
 
     /// <summary>A prefiltered capture held as raw half float faces, every mip of every face in order.</summary>

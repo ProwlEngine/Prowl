@@ -16,26 +16,24 @@ namespace Prowl.Runtime;
 /// This constraint removes one angular degree of freedom when the limit is enforced.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Twist Angle")]
-public class TwistAngleConstraint : PhysicsConstraint
+public class TwistAngleConstraint : PhysicsConstraint<TwistAngle>
 {
-    [SerializeField] private Float3 axis1 = Float3.UnitX;
-    [SerializeField] private Float3 axis2 = Float3.UnitX;
-    [SerializeField] private float minAngle = -45.0f;
-    [SerializeField] private float maxAngle = 45.0f;
-    [SerializeField] private float softness = 0.0001f;
-    [SerializeField] private float biasFactor = 0.2f;
-
-    private TwistAngle constraint;
+    [SerializeField] [FormerlySerializedAs("axis1")] private Float3 _axis1 = Float3.UnitX;
+    [SerializeField] [FormerlySerializedAs("axis2")] private Float3 _axis2 = Float3.UnitX;
+    [SerializeField] [FormerlySerializedAs("minAngle")] private float _minAngle = -45.0f;
+    [SerializeField] [FormerlySerializedAs("maxAngle")] private float _maxAngle = 45.0f;
+    [SerializeField] [FormerlySerializedAs("softness")] private float _softness = 0.0001f;
+    [SerializeField] [FormerlySerializedAs("biasFactor")] private float _biasFactor = 0.2f;
 
     /// <summary>
     /// The first twist axis in local space of this rigidbody.
     /// </summary>
     public Float3 Axis1
     {
-        get => axis1;
+        get => _axis1;
         set
         {
-            axis1 = RequireAxis(value);
+            _axis1 = RequireAxis(value);
             RecreateConstraint();
         }
     }
@@ -46,10 +44,10 @@ public class TwistAngleConstraint : PhysicsConstraint
     /// </summary>
     public Float3 Axis2
     {
-        get => axis2;
+        get => _axis2;
         set
         {
-            axis2 = RequireAxis(value);
+            _axis2 = RequireAxis(value);
             RecreateConstraint();
         }
     }
@@ -59,10 +57,10 @@ public class TwistAngleConstraint : PhysicsConstraint
     /// </summary>
     public float MinAngle
     {
-        get => minAngle;
+        get => _minAngle;
         set
         {
-            minAngle = value;
+            _minAngle = value;
             UpdateLimits();
         }
     }
@@ -72,10 +70,10 @@ public class TwistAngleConstraint : PhysicsConstraint
     /// </summary>
     public float MaxAngle
     {
-        get => maxAngle;
+        get => _maxAngle;
         set
         {
-            maxAngle = value;
+            _maxAngle = value;
             UpdateLimits();
         }
     }
@@ -85,10 +83,10 @@ public class TwistAngleConstraint : PhysicsConstraint
     /// </summary>
     public float Softness
     {
-        get => softness;
+        get => _softness;
         set
         {
-            softness = value;
+            _softness = value;
             if (IsLive(constraint)) constraint.Softness = value;
         }
     }
@@ -98,10 +96,10 @@ public class TwistAngleConstraint : PhysicsConstraint
     /// </summary>
     public float BiasFactor
     {
-        get => biasFactor;
+        get => _biasFactor;
         set
         {
-            biasFactor = value;
+            _biasFactor = value;
             if (IsLive(constraint)) constraint.Bias = value;
         }
     }
@@ -109,51 +107,30 @@ public class TwistAngleConstraint : PhysicsConstraint
     /// <summary>
     /// Gets the current twist angle in degrees.
     /// </summary>
-    public float Angle
-    {
-        get
-        {
-            if (!IsLive(constraint)) return 0.0f;
-            return constraint.Angle.Degree;
-        }
-    }
+    public float Angle => IsLive(constraint) ? constraint.Angle.Degree : 0.0f;
 
     /// <summary>
     /// Gets the accumulated impulse applied by this constraint.
     /// </summary>
     public float Impulse => IsLive(constraint) ? constraint.Impulse : 0.0f;
 
-    protected override Constraint GetConstraint() => constraint;
-
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
-        JVector worldAxis1 = LocalDirToWorld(axis1, Body1.Transform);
-        JVector worldAxis2 = connectedBody.IsValid()
-            ? LocalDirToWorld(axis2, connectedBody.Transform)
-            : axis2.ToJitter();
+        JVector worldAxis1 = LocalDirToWorld(_axis1, Body1.Transform);
+        JVector worldAxis2 = ConnectedDirToWorld(_axis2);
 
         constraint = world.CreateConstraint<TwistAngle>(body1, body2);
 
-        var limit = AngularLimit.FromDegree(minAngle, maxAngle);
+        var limit = AngularLimit.FromDegree(_minAngle, _maxAngle);
         constraint.Initialize(worldAxis1, worldAxis2, limit);
 
-        constraint.Softness = softness;
-        constraint.Bias = biasFactor;
-    }
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
+        constraint.Softness = _softness;
+        constraint.Bias = _biasFactor;
     }
 
     private void UpdateLimits()
     {
-        if (IsLive(constraint))
-        {
-            var limit = AngularLimit.FromDegree(minAngle, maxAngle);
-            constraint.Limit = limit;
-        }
+        if (IsLive(constraint)) constraint.Limit = AngularLimit.FromDegree(_minAngle, _maxAngle);
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);
@@ -164,14 +141,14 @@ public class TwistAngleConstraint : PhysicsConstraint
     {
         float scale = GizmoScale;
         Float3 pivot = WorldPivot;
-        Float3 a = WorldAxis(axis1);
-        Float3 b = WorldConnectedAxis(axis2);
+        Float3 a = WorldAxis(_axis1);
+        Float3 b = WorldConnectedAxis(_axis2);
 
         DrawJointMarker(pivot);
         Debug.DrawAxisLine(pivot, a, scale * 1.2f, AnchorColor);
         Debug.DrawAxisLine(pivot, b, scale * 1.0f, ConnectedColor);
 
         Debug.PerpendicularAxes(a, out Float3 zero, out _);
-        Debug.DrawArcRange(pivot, a, zero, scale * 0.7f, minAngle, maxAngle, RangeColor, LimitColor);
+        Debug.DrawArcRange(pivot, a, zero, scale * 0.7f, _minAngle, _maxAngle, RangeColor, LimitColor);
     }
 }

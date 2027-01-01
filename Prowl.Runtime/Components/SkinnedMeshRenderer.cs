@@ -24,12 +24,11 @@ namespace Prowl.Runtime;
 /// </summary>
 [AddComponentMenu("Rendering/Skinned Mesh Renderer")]
 [ComponentIcon("\uf1b3")] // Cubes
-public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRenderSync
+public class SkinnedMeshRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastRenderer
 {
     int IMaterialRenderer.MaterialSlotCount => Materials.Count;
     Material? IMaterialRenderer.GetMaterial(int slot) => MaterialSlots.Get(Materials, slot);
     void IMaterialRenderer.SetMaterial(int slot, Material? material) => MaterialSlots.Set(Materials, slot, material);
-    Color IColorTint.Tint { get => MainColor; set => MainColor = value; }
 
     /// <summary>The mesh to render (may contain submeshes).</summary>
     public Mesh? SharedMesh;
@@ -48,11 +47,17 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
     [SerializeField]
     public string[]? BonePaths;
 
-    /// <summary>Tint every material draws with in place of its own base_color, or _MainColor in Prowl's own shaders.</summary>
-    public Color MainColor = Color.White;
+    /// <summary>Casts a world ray at the mesh in its bind pose, the distance in world units.</summary>
+    public bool Raycast(Ray worldRay, out float distance) => MeshRenderer.RaycastMesh(Transform, SharedMesh, worldRay, out distance);
 
     public ShadowCasting ShadowCasting = ShadowCasting.On;
     public bool ReceiveShadows = true;
+
+    /// <summary>The layer its transparent materials draw in. Later layers draw in front, whatever the render queue or depth.</summary>
+    public SortingLayer SortingLayer;
+
+    /// <summary>Higher values draw in front of lower ones in the same sorting layer. Clamped to -32768 to 32767.</summary>
+    public int SortingOrder;
 
     // Resolved at runtime
     [System.NonSerialized] private Transform? _rootBone;
@@ -73,9 +78,7 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
     [System.NonSerialized] private readonly Dictionary<Transform, Float4x4> _worldMemo = [];
 
     [System.NonSerialized, NotHeld] private readonly RenderableState _renderable = new();
-    [System.NonSerialized, NotHeld] private GMaterial[] _baseMaterials = [];
     [System.NonSerialized, NotHeld] private GMaterial[] _gpuMaterials = [];
-    [System.NonSerialized, NotHeld] private OwnedMaterial[] _tinted = [];
 
     /// <summary>
     /// Per-blend-shape weights (0-100). Length tracks the mesh's blend-shape count.
@@ -119,8 +122,7 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
     {
         int count = BlendShapeCount;
         if (index < 0 || index >= count) return;
-        EnsureWeightsArray(count);
-        _blendShapeWeights![index] = weight;
+        EnsureWeightsArray(count)[index] = weight;
     }
 
     /// <summary>Set a blend-shape weight by name.</summary>
@@ -130,13 +132,13 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
         if (index >= 0) SetBlendShapeWeight(index, weight);
     }
 
-    private void EnsureWeightsArray(int count)
+    private float[] EnsureWeightsArray(int count)
     {
-        if (_blendShapeWeights != null && _blendShapeWeights.Length == count) return;
+        if (_blendShapeWeights != null && _blendShapeWeights.Length == count) return _blendShapeWeights;
         float[] resized = new float[count];
         if (_blendShapeWeights != null)
             Array.Copy(_blendShapeWeights, resized, Math.Min(_blendShapeWeights.Length, count));
-        _blendShapeWeights = resized;
+        return _blendShapeWeights = resized;
     }
 
     /// <summary>Get the resolved root bone Transform.</summary>
@@ -271,12 +273,12 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
         }
 
         // Pad by the mesh's max extent so vertices attached to edge bones aren't clipped.
-        _cachedBounds = anyBone ? Padded(mesh, new AABB(new Float3(minX, minY, minZ), new Float3(maxX, maxY, maxZ))) : mesh.bounds;
+        _cachedBounds = anyBone ? Padded(mesh, new AABB(new Float3(minX, minY, minZ), new Float3(maxX, maxY, maxZ))) : mesh.Bounds;
     }
 
     private static AABB Padded(Mesh mesh, AABB bounds)
     {
-        float padding = MathF.Max(MathF.Max(mesh.bounds.Size.X, mesh.bounds.Size.Y), mesh.bounds.Size.Z) * 0.5f;
+        float padding = MathF.Max(MathF.Max(mesh.Bounds.Size.X, mesh.Bounds.Size.Y), mesh.Bounds.Size.Z) * 0.5f;
         Float3 pad = new(padding);
         return new AABB(bounds.Min - pad, bounds.Max + pad);
     }
@@ -304,7 +306,7 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
         Mesh? mesh = SharedMesh;
         if (mesh.IsNotValid() || !mesh.IsLoaded || Materials.Count == 0)
         {
-            if (mesh.IsValid() && mesh.State == AssetState.Unloaded) _ = mesh.LoadAsync();
+            if (mesh.IsValid()) mesh.RequestLoad();
             Detach(world);
             return false;
         }
@@ -338,18 +340,19 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
             }
         }
 
-        AABB? bounds = skinned ? _cachedBounds : mesh.HasBlendShapes ? Padded(mesh, mesh.bounds) : null;
+        AABB? bounds = skinned ? _cachedBounds : mesh.HasBlendShapes ? Padded(mesh, mesh.Bounds) : null;
 
         _renderable.Sync(world, new RenderableState.Desc
         {
             Mesh = mesh.GpuIfLoaded,
-            Materials = TintedMaterials(mesh.SubMeshCount),
+            Materials = RenderableState.MaterialsFor(Materials, mesh.SubMeshCount, ref _gpuMaterials),
             Transform = (Double4x4)matrix,
             TransformVersion = Transform.WorldVersion,
             Flags = RenderableState.FlagsFor(GameObject, false, ReceiveShadows, motionVectors: true) | ShadowCasting.ToFlags(),
             LayerMask = RenderableState.LayerBit(GameObject.LayerIndex),
             ObjectId = (uint)InstanceID,
             Lightmap = BakedLightingBinding.For(GameObject, ref _lightmapCache),
+            Sort = SortingGroup.OrderOf(GameObject, SortingLayer, SortingOrder),
             Bounds = bounds,
         });
 
@@ -363,43 +366,11 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IColorTint, IRe
         }
 
         int shapeCount = mesh.BlendShapeCount;
-        if (shapeCount > 0)
-        {
-            EnsureWeightsArray(shapeCount);
-            world.SetBlendShapeWeights(handle, _blendShapeWeights);
-        }
-        else
-        {
-            world.SetBlendShapeWeights(handle, ReadOnlySpan<float>.Empty);
-        }
+        world.SetBlendShapeWeights(handle, shapeCount > 0 ? EnsureWeightsArray(shapeCount) : ReadOnlySpan<float>.Empty);
         return false;
-    }
-
-    // Each slot's material as a child carrying MainColor as its base_color, or _MainColor in Prowl's own shaders
-    private GMaterial[] TintedMaterials(int subMeshCount)
-    {
-        GMaterial[] materials = RenderableState.MaterialsFor(Materials, subMeshCount, ref _baseMaterials);
-        if (_tinted.Length != materials.Length)
-        {
-            foreach (OwnedMaterial old in _tinted) old.Release();
-            _tinted = new OwnedMaterial[materials.Length];
-            for (int i = 0; i < _tinted.Length; i++) _tinted[i] = new OwnedMaterial();
-        }
-        if (_gpuMaterials.Length != materials.Length) _gpuMaterials = new GMaterial[materials.Length];
-        for (int i = 0; i < materials.Length; i++)
-        {
-            _gpuMaterials[i] = _tinted[i].Of(materials[i])!;
-            _tinted[i].SetColor("base_color", MainColor);
-            _tinted[i].SetColor("_MainColor", MainColor);
-        }
-        return _gpuMaterials;
     }
 
     void IRenderSync.Detach(RenderWorld world) => Detach(world);
 
-    private void Detach(RenderWorld world)
-    {
-        _renderable.Detach(world);
-        foreach (OwnedMaterial tinted in _tinted) tinted.Release();
-    }
+    private void Detach(RenderWorld world) => _renderable.Detach(world);
 }

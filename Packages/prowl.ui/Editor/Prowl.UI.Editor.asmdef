@@ -1,0 +1,22 @@
+{
+  "name": "Prowl.UI.Editor",
+  "references": [
+    "Prowl.UI"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [
+
+  ],
+  "allowUnsafeCode": false,
+  "autoReferenced": true,
+  "overrideReferences": false,
+  "precompiledReferences": [
+
+  ],
+  "defineConstraints": [
+
+  ],
+  "noEngineReferences": false
+}

@@ -105,7 +105,7 @@ public static class GizmoTypes
     private static List<GizmoType> Gather()
     {
         var result = new List<GizmoType>();
-        foreach (Type type in EditorUtils.GetAllTypes())
+        foreach (Type type in EditorUtils.GetEngineTypes())
         {
             if (!typeof(Component).IsAssignableFrom(type) || type.IsAbstract || type == typeof(Component)) continue;
             if (!DrawsGizmos(type)) continue;

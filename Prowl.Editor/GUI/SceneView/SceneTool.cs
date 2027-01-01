@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Collections.Generic;
 
 using Prowl.Editor.Theming;
 using Prowl.PaperUI;
@@ -46,6 +47,9 @@ public abstract class SceneTool
     /// </summary>
     public virtual bool SuppressTransformGizmo => false;
 
+    /// <summary>World points a snapped move of these objects lands on the grid by their bounds, or null to snap their pivot.</summary>
+    public virtual IReadOnlyList<Float3>? SnapPoints(IReadOnlyList<GameObject> objects) => null;
+
     /// <summary>Replace the viewport's default transform tool strip with <see cref="OnToolStripGUI"/>.
     /// When false (the default) the tool's buttons are appended after the built-in ones.</summary>
     public virtual bool OverridesToolStrip => false;
@@ -87,8 +91,13 @@ public abstract class SceneTool
     /// <summary>Where a world ray first meets what the tool edits, for placing the 3D cursor, or null.</summary>
     public virtual Float3? SurfaceUnder(SceneToolContext ctx, Ray ray) => null;
 
-    /// <summary>Whether the tool uses a scene view shortcut's key for something else right now, so the scene view leaves it.</summary>
-    public virtual bool TakesShortcut(string shortcut) => false;
+    /// <summary>
+    /// Whether the tool keeps an Edit menu command, or its shortcut, from acting on the selected objects right now,
+    /// because the tool is editing something else, such as a mesh's elements.
+    /// </summary>
+    /// <param name="command">The command to check.</param>
+    /// <returns><c>true</c> to grey the command out while the scene view is focused; otherwise <c>false</c>.</returns>
+    public virtual bool BlocksEditCommand(Core.EditCommand command) => false;
 
     /// <summary>Selects what <paramref name="ray"/> right clicked before the menu opens, in place of the scene's own pick. True when handled.</summary>
     public virtual bool OnSceneContextPick(SceneToolContext ctx, Ray ray) => false;

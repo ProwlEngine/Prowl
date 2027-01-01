@@ -1,7 +1,7 @@
 using Prowl.Runtime;
 
 [CreateAssetMenu("{[className]}", Extension = ".asset")]
-public class {[className]} : EngineObject
+public class {[className]} : Asset
 {
     public float ExampleFloat = 1f;
     public string ExampleText = "";

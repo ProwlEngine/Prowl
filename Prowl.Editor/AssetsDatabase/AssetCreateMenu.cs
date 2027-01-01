@@ -1,11 +1,9 @@
 using System;
 using System.IO;
-using System.Linq;
 
 using Prowl.Echo;
 using Prowl.Editor.Core;
 using Prowl.Editor.Core.Tasks;
-using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.GUI.Popups;
 using Prowl.Editor.Prefabs;
@@ -14,7 +12,6 @@ using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.Rosetta;
 using Prowl.Runtime;
-using Prowl.Runtime.Resources;
 
 namespace Prowl.Editor;
 
@@ -24,29 +21,17 @@ public static class AssetCreateMenu
     [MenuItem("Assets/Create/Folder", priority: 0, Icon = EditorIcons.Folder)]
     static void CreateFolderItem() => CreateAssetTask.Begin(GetCurrentFolder(), "New Folder", "", WriteFolder, isFolder: true);
 
-    [MenuItem("Assets/Create/Prefab From Selection", priority: 100, Icon = EditorIcons.Cubes, Separator = true)]
-    static void CreatePrefabFromSelectionItem()
-    {
-        var selected = Selection.GetSelected<GameObject>().ToList();
-        if (selected.Count == 0)
-        {
-            Runtime.Debug.LogWarning("[Prefab] Select a GameObject in the scene to make a prefab from it.");
-            return;
-        }
-
-        // Roots only, so a prefab of a parent is not immediately torn apart by making one of its child.
-        foreach (GameObject go in GameObjectClipboard.FilterToRoots(selected))
-            CreatePrefabIn(go, GetCurrentFolder());
-    }
-
     /// <summary>
     /// Save a GameObject as a new prefab in a project folder, named so it does not collide with what
     /// is already there.
     /// <para/>
-    /// Shared by the three places that offer this, which each worked out the same name and path and
-    /// each threw away the result. A refused write reached the console and nowhere else, so the user
-    /// saw a menu item do nothing at all.
+    /// Shared by the places that offer this (the hierarchy's Create Prefab and dropping objects on
+    /// the project panel), which each worked out the same name and path and each threw away the
+    /// result. A refused write reached the console and nowhere else, so the user saw nothing happen.
     /// </summary>
+    /// <param name="go">The GameObject to save.</param>
+    /// <param name="relativeFolder">The project folder to save it in, relative to the assets folder.</param>
+    /// <returns><c>true</c> if the prefab was saved; otherwise <c>false</c>, after telling the user why.</returns>
     internal static bool CreatePrefabIn(GameObject go, string relativeFolder)
     {
         string absoluteFolder = GetAbsoluteFolder(relativeFolder);
@@ -62,15 +47,8 @@ public static class AssetCreateMenu
         return false;
     }
 
-    [MenuItem("Assets/Create/Model", priority: 101, Icon = EditorIcons.Shapes)]
-    static void CreateModelItem() => CreateAssetTask.Begin(GetCurrentFolder(), "New Model", Modeling.PMeshDocument.Extension, WriteModel);
-
-    private static bool WriteModel(string path, string name)
-    {
-        var cube = new Modeling.PMeshObject { Name = name, Mesh = Modeling.Primitives.Make(Modeling.PrimitiveKind.Cube) };
-        File.WriteAllBytes(path, new Modeling.PMeshDocument { Objects = { cube } }.Write());
-        return true;
-    }
+    [MenuItem("Assets/Create/Empty Prefab", priority: 102, Icon = EditorIcons.Box, Separator = true)]
+    static void CreateEmptyPrefab() => CreateAssetTask.Begin(GetCurrentFolder(), "EmptyPrefab", ".prefab", WriteEmptyPrefab);
 
     [MenuItem("Assets/Create/Shader", priority: 1000, Icon = EditorIcons.WandMagicSparkles, Separator = true)]
     static void CreateShaderItem() => CreateAssetTask.Begin(GetCurrentFolder(), "New Shader", ".shader", WriteShader);
@@ -103,10 +81,15 @@ public static class AssetCreateMenu
         return true;
     };
 
+    private static bool WriteEmptyPrefab(string path, string name) 
+    {
+        var empty = new GameObject() { Name = name };
+        return CreatePrefabIn(empty, Path.GetDirectoryName(path));
+    }
+
     private static bool WriteFolder(string path, string _)
     {
         Directory.CreateDirectory(path);
-        MetaFile.EnsureMeta(path, "DefaultImporter");
         return true;
     }
 
@@ -134,6 +117,7 @@ public static class AssetCreateMenu
         string absFolder = GetAbsoluteFolder(relativeFolder);
         if (!Directory.Exists(absFolder)) return null;
         string name = FindUniqueName(absFolder, defaultName, extension);
+        if (EditorAssetBackend.RefusesWrite(string.IsNullOrEmpty(relativeFolder) ? name : relativeFolder + "/" + name)) return null;
         try
         {
             if (!write(Path.Combine(absFolder, name), Path.GetFileNameWithoutExtension(name))) return null;
@@ -169,14 +153,14 @@ public static class AssetCreateMenu
         if (Project.Current == null) return "";
         return string.IsNullOrEmpty(relativeFolder)
             ? Project.Current.AssetsPath
-            : Path.Combine(Project.Current.AssetsPath, relativeFolder);
+            : Project.Current.GetAbsolutePath(relativeFolder);
     }
 
     /// <summary> Returns a unique file name in the given folder by appending a number suffix if the base name already exists. </summary>
     public static string FindUniqueName(string folder, string baseName, string ext)
         => Utils.UniqueNames.ForFile(folder, baseName, ext);
 
-    /// <summary> Creates a new folder in the project at the given relative path, with a unique name and a DefaultImporter meta file. Returns the relative path of the created folder, or null if the parent folder does not exist. </summary>
+    /// <summary> Creates a new folder in the project at the given relative path, with a unique name. Returns the relative path of the created folder, or null if the parent folder does not exist. </summary>
     public static string? CreateFolder(string relativeFolder) => CreateNow(relativeFolder, "New Folder", "", WriteFolder);
 
     /// <summary> Creates a new assembly definition file in the project at the given relative path, with a unique name. Returns the relative path of the created file, or null if the parent folder does not exist. </summary>

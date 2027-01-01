@@ -36,7 +36,7 @@ public sealed class EditorSvgIcon : IOrigamiIcon
     {
         if (_element == null)
         {
-            var path = new SvgPathElement { tag = SvgElement.TagType.path };
+            var path = new SvgPathElement { Tag = SvgElement.TagType.path };
             path.Attributes["d"] = _pathData;
             path.Attributes["fill"] = "#ffffff"; // placeholder; the draw colour overrides this per call
             path.Attributes["fill-rule"] = "evenodd";
@@ -53,8 +53,8 @@ public sealed class EditorSvgIcon : IOrigamiIcon
 
         // Tint the whole shape to the requested colour (icons are drawn in the host's colour).
         SvgElement element = GetElement();
-        element.fillType = SvgElement.ColorType.specific;
-        element.fill = Color32.FromArgb(color.A, color.R, color.G, color.B);
+        element.FillType = SvgElement.ColorType.specific;
+        element.Fill = Color32.FromArgb(color.A, color.R, color.G, color.B);
 
         float scale = (float)Math.Min(rect.Size.X / _viewWidth, rect.Size.Y / _viewHeight);
         float ox = (float)(rect.Min.X + (rect.Size.X - _viewWidth * scale) / 2.0);

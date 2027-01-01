@@ -189,7 +189,7 @@ public sealed class RuntimeImportContext
 {
     private readonly Func<string?, Guid> _guidOf;
     private readonly Func<string, Type, Guid> _find;
-    private readonly HashSet<string> _subNames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _subNames = [with(StringComparer.OrdinalIgnoreCase)];
 
     internal RuntimeImportContext(AssetFileSource source, string path, Func<string?, Guid> guidOf, Func<string, Type, Guid> find)
     {
@@ -264,7 +264,6 @@ public static class RuntimeImporters
         Register(new MaterialRuntimeImporter());
         Register(new ShaderRuntimeImporter());
         Register(new ComputeShaderRuntimeImporter());
-        Register(new AudioRuntimeImporter());
     }
 
     /// <summary>Makes <paramref name="importer"/> the one for each of its extensions, in place of any before it.</summary>
@@ -274,8 +273,28 @@ public static class RuntimeImporters
             s_byExtension[extension] = importer;
     }
 
+    /// <summary>Removes <paramref name="importer"/> from each extension it is still the one for.</summary>
+    public static void Unregister(RuntimeImporter importer)
+    {
+        foreach (string extension in importer.Extensions)
+            s_byExtension.TryRemove(new KeyValuePair<string, RuntimeImporter>(extension, importer));
+    }
+
     public static RuntimeImporter? For(string path)
         => s_byExtension.TryGetValue(Path.GetExtension(path), out RuntimeImporter? importer) ? importer : null;
+
+    private static readonly ConcurrentDictionary<string, IModelImportExtension> s_modelExtensions = new(StringComparer.Ordinal);
+
+    /// <summary>Runs <paramref name="extension"/> on every model import, in place of any before it with its key.</summary>
+    public static void AddModelExtension(IModelImportExtension extension) => s_modelExtensions[extension.Key] = extension;
+
+    /// <summary>Removes <paramref name="extension"/>, if it is still the one for its key.</summary>
+    public static void RemoveModelExtension(IModelImportExtension extension)
+        => s_modelExtensions.TryRemove(new KeyValuePair<string, IModelImportExtension>(extension.Key, extension));
+
+    /// <summary>The model import extensions, in the order they run: by key.</summary>
+    public static IReadOnlyList<IModelImportExtension> ModelExtensions
+        => [.. s_modelExtensions.Values.OrderBy(extension => extension.Key, StringComparer.Ordinal)];
 }
 
 /// <summary>
@@ -325,21 +344,19 @@ internal sealed class ModelRuntimeImporter : RuntimeImporter
 
     public override void Import(RuntimeImportContext context)
     {
-        var importer = new ModelImporter();
         var settings = new ModelImporterSettings { MaterialResolver = new MaterialFiles(context) };
         string? local = context.LocalPath;
         ModelImportResult result;
-        if (local != null) result = importer.Import(new FileInfo(local), settings);
+        if (local != null) result = ModelImporter.Import(new FileInfo(local), settings);
         else
         {
             using Stream stream = context.Open();
-            result = importer.Import(stream, context.Path, settings);
+            result = ModelImporter.Import(stream, context.Path, settings);
         }
 
         foreach (Mesh mesh in result.Meshes) context.AddSubAsset(mesh.Name, mesh);
         foreach (Material material in result.Materials) context.AddSubAsset(material.Name, material);
-        foreach (AnimationClip clip in result.Animations) context.AddSubAsset(clip.Name, clip);
-        if (result.Avatar.IsValid()) context.AddSubAsset("Avatar", result.Avatar);
+        foreach (ModelSubAsset sub in result.SubAssets) context.AddSubAsset(sub.Name, sub.Asset);
 
         var prefab = new PrefabAsset { InstanceType = PrefabInstanceType.Model };
         if (result.RootGO.IsValid()) prefab.GameObjectData = Serializer.Serialize(typeof(object), result.RootGO);
@@ -413,16 +430,6 @@ internal sealed class ComputeShaderRuntimeImporter : RuntimeImporter
     }
 }
 
-/// <summary>Sounds, decoded from the file's bytes.</summary>
-internal sealed class AudioRuntimeImporter : RuntimeImporter
-{
-    public override IReadOnlyList<string> Extensions { get; } = [".wav", ".mp3", ".flac", ".ogg"];
-
-    public override Type AssetType => typeof(AudioClip);
-
-    public override void Import(RuntimeImportContext context) => context.SetMain(new AudioClip(context.ReadAllBytes()));
-}
-
 #endregion
 
 /// <summary>
@@ -484,13 +491,8 @@ public sealed class SourceAssetBackend : AssetBackend
     public Guid GuidFor(string path, string? subAsset = null)
         => BuiltInAssets.DeterministicGuid(subAsset == null ? $"{Files.Name}:{path}" : $"{Files.Name}:{path}#{subAsset}");
 
-    private Guid FindInSource(string loadPath, Type type)
-    {
-        foreach (ResourceEntry resource in _resources)
-            if (string.Equals(resource.LoadPath, loadPath, StringComparison.OrdinalIgnoreCase) && _entries.TryGetValue(resource.Guid, out Entry? entry) && type.IsAssignableFrom(entry.Type))
-                return resource.Guid;
-        return Guid.Empty;
-    }
+    private Guid FindInSource(string loadPath, Type type) => _resources.FirstOrDefault(resource => string.Equals(resource.LoadPath, loadPath, StringComparison.OrdinalIgnoreCase)
+        && _entries.TryGetValue(resource.Guid, out Entry? entry) && type.IsAssignableFrom(entry.Type)).Guid;
 
     private static string LoadPathOf(string path)
     {
@@ -527,7 +529,7 @@ public sealed class SourceAssetBackend : AssetBackend
         }
 
         AssetContent.Move(built, staging);
-        GC.SuppressFinalize(built);
+        AssetContent.Emptied(built);
         return true;
     }
 

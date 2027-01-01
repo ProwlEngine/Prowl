@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ProwlAssemblyFolder>Editor</ProwlAssemblyFolder>
+    <ProwlEditorOnly>true</ProwlEditorOnly>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Prowl.Editor.Test" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(ProwlRoot)Anthology/Origami/CSharp/Prowl.Origami.CSharp.csproj" />
+    <ProjectReference Include="$(ProwlRoot)Anthology/Origami/Graphite/Prowl.Origami.Graphite.csproj" />
+  </ItemGroup>
+  <Import Project="../../Prowl.Package.targets" />
+</Project>

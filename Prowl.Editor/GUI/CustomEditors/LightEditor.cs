@@ -55,7 +55,7 @@ public class LightEditor : CustomEditor
         if (light is LocalLight local) ReachRow(paper, id, local);
 
         Row(paper, $"{id}_bake", "Bake", BakeHelp, () =>
-            Origami.EnumDropdown(paper, $"{id}_bake_v", light.BakeMode, v => Edit(light, () => light.BakeMode = v)).Show(), "bakeMode");
+            EditorGUI.EnumDropdown(paper, $"{id}_bake_v", light.BakeMode, v => Edit(light, () => light.BakeMode = v)).Show(), "_bakeMode");
 
         if (light.CanCastShadows) ShadowRows(paper, id, light);
         LayerAndProfileRows(paper, id, light);
@@ -89,7 +89,7 @@ public class LightEditor : CustomEditor
             for (int i = 0; i < units.Count; i++)
                 if (units[i] == unit) selected = i;
             Origami.Dropdown(paper, $"{id}_unit_v", selected, i => _units[light.GetType()] = units[i], names).Width(80).Show();
-        }, "intensity");
+        }, "_intensity");
     }
 
     private void ReadoutRow(Paper paper, string id, Light light)
@@ -120,7 +120,7 @@ public class LightEditor : CustomEditor
 
         Row(paper, $"{id}_read", "", help, () =>
         {
-            paper.Box($"{id}_read_dot").Width(6).Height(6).Rounded(3).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+            paper.Box($"{id}_read_dot").Width(6).Height(6).Rounded(3).Margin(0, UnitValue.Stretch())
                 .BackgroundColor(tone).IsNotInteractable();
             paper.Box($"{id}_read_t").Height(EditorTheme.RowHeight).IsNotInteractable()
                 .Text(text, EditorTheme.DefaultFont).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
@@ -134,7 +134,7 @@ public class LightEditor : CustomEditor
         {
             if (light.UseTemperature)
             {
-                paper.Box($"{id}_col_sw").Width(22).Height(22).Rounded(4).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                paper.Box($"{id}_col_sw").Width(22).Height(22).Rounded(4).Margin(0, UnitValue.Stretch())
                     .BackgroundColor(Display(light.FinalColor)).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
                     .Tooltip("The colour the light shines");
                 Origami.Slider(paper, $"{id}_col_k", Maths.Clamp(light.Temperature, MinKelvin, MaxKelvin),
@@ -155,23 +155,23 @@ public class LightEditor : CustomEditor
                 else light.Color = Color.White;
                 light.UseTemperature = !light.UseTemperature;
             })).Small().Width(40).Tooltip("Switch between Kelvin and RGB").Show();
-        }, "useTemperature", "temperature", "color");
+        }, "_useTemperature", "_temperature", "_color");
     }
 
     // The slider's track as the colours of the temperatures under it
     private static void KelvinTrack(Quill.Canvas canvas, SliderTrackContext ctx)
     {
-        const int segments = 44;
-        const float thumb = 6f, thickness = 6f;
+        const int Segments = 44;
+        const float Thumb = 6f, Thickness = 6f;
         float x = (float)ctx.Rect.Min.X, width = (float)ctx.Rect.Size.X;
-        float y = (float)(ctx.Rect.Min.Y + ctx.Rect.Size.Y * 0.5f) - thickness * 0.5f;
-        float step = width / segments;
-        for (int i = 0; i < segments; i++)
+        float y = (float)(ctx.Rect.Min.Y + ctx.Rect.Size.Y * 0.5f) - Thickness * 0.5f;
+        float step = width / Segments;
+        for (int i = 0; i < Segments; i++)
         {
             float centre = x + step * (i + 0.5f);
-            float t = Maths.Clamp((centre - x - thumb) / MathF.Max(width - 2f * thumb, 1f), 0f, 1f);
+            float t = Maths.Clamp((centre - x - Thumb) / MathF.Max(width - 2f * Thumb, 1f), 0f, 1f);
             DColor c = Display(ColorTemperature.ToLinear(MinKelvin + t * (MaxKelvin - MinKelvin)));
-            canvas.RectFilled(x + step * i, y, step + 0.5f, thickness, Color32.FromArgb(255, c.R, c.G, c.B));
+            canvas.RectFilled(x + step * i, y, step + 0.5f, Thickness, Color32.FromArgb(255, c.R, c.G, c.B));
         }
     }
 
@@ -183,13 +183,13 @@ public class LightEditor : CustomEditor
                 .Step(1f).Format("0").ValueWidth(44).Show();
             Origami.Slider(paper, $"{id}_cone_s", light.SpotSoftness, v => Edit(light, () => light.SpotSoftness = v), 0f, 1f)
                 .Format("0.00").ValueWidth(44).Show();
-        }, "spotAngle", "spotSoftness");
+        }, "_spotAngle", "_spotSoftness");
     }
 
     private void ShapeRows(Paper paper, string id, Light light)
     {
         string keep = UnitOf(light) == LightUnit.Lumen ? "Keeps lumens, so bigger spreads the same light thinner." : "Keeps nits, so bigger puts out more light.";
-        const string radiusHelp = "Bulb radius in metres. Softens highlights and contact shadows.";
+        const string RadiusHelp = "Bulb radius in metres. Softens highlights and contact shadows.";
         switch (light)
         {
             case DirectionalLight sun:
@@ -197,18 +197,18 @@ public class LightEditor : CustomEditor
                     "angularRadius", sun.AngularRadius, 0f, 90f, "deg", v => Edit(sun, () => sun.AngularRadius = v));
                 break;
             case PunctualLight punctual:
-                ShapeField(paper, $"{id}_rad", "Radius", radiusHelp, "sourceRadius", punctual.SourceRadius, 0f, float.MaxValue, "m", v => Edit(punctual, () => punctual.SourceRadius = v));
+                ShapeField(paper, $"{id}_rad", "Radius", RadiusHelp, "_sourceRadius", punctual.SourceRadius, 0f, float.MaxValue, "m", v => Edit(punctual, () => punctual.SourceRadius = v));
                 break;
             case RectLight rect:
-                ShapeField(paper, $"{id}_w", "Width", keep, "width", rect.Width, 0.05f, float.MaxValue, "m", v => KeepLumens(rect, () => rect.Width = v));
-                ShapeField(paper, $"{id}_h", "Height", keep, "height", rect.Height, 0.05f, float.MaxValue, "m", v => KeepLumens(rect, () => rect.Height = v));
+                ShapeField(paper, $"{id}_w", "Width", keep, "_width", rect.Width, 0.05f, float.MaxValue, "m", v => KeepLumens(rect, () => rect.Width = v));
+                ShapeField(paper, $"{id}_h", "Height", keep, "_height", rect.Height, 0.05f, float.MaxValue, "m", v => KeepLumens(rect, () => rect.Height = v));
                 break;
             case DiskLight disk:
-                ShapeField(paper, $"{id}_w", "Diameter", keep, "diameter", disk.Diameter, 0.05f, float.MaxValue, "m", v => KeepLumens(disk, () => disk.Diameter = v));
+                ShapeField(paper, $"{id}_w", "Diameter", keep, "_diameter", disk.Diameter, 0.05f, float.MaxValue, "m", v => KeepLumens(disk, () => disk.Diameter = v));
                 break;
             case TubeLight tube:
-                ShapeField(paper, $"{id}_len", "Length", keep, "length", tube.Length, 0.05f, float.MaxValue, "m", v => KeepLumens(tube, () => tube.Length = v));
-                ShapeField(paper, $"{id}_rad", "Radius", keep, "radius", tube.Radius, 0.001f, float.MaxValue, "m", v => KeepLumens(tube, () => tube.Radius = v));
+                ShapeField(paper, $"{id}_len", "Length", keep, "_length", tube.Length, 0.05f, float.MaxValue, "m", v => KeepLumens(tube, () => tube.Length = v));
+                ShapeField(paper, $"{id}_rad", "Radius", keep, "_radius", tube.Radius, 0.001f, float.MaxValue, "m", v => KeepLumens(tube, () => tube.Radius = v));
                 break;
         }
     }
@@ -219,10 +219,10 @@ public class LightEditor : CustomEditor
 
     private static void ReachRow(Paper paper, string id, LocalLight light)
     {
-        string cutoff = QualitySettings.Active.LightCutoff.ToString("0.###", CultureInfo.InvariantCulture);
+        string cutoff = Graphics.LightCutoff.ToString("0.###", CultureInfo.InvariantCulture);
         string help = light.OverrideRange
             ? "Set by hand. The light stops at this distance."
-            : $"Worked out from intensity: where the light falls below {cutoff} lux, the light cutoff in Quality settings.";
+            : $"Worked out from intensity: where the light falls below {cutoff} lux, the light cutoff in Graphics settings.";
         Row(paper, $"{id}_reach", "Reach", help, () =>
         {
             if (light.OverrideRange)
@@ -240,7 +240,7 @@ public class LightEditor : CustomEditor
                 Origami.Button(paper, $"{id}_reach_set", "Set", () => Edit(light, () => light.Range = light.AutomaticRange))
                     .Small().Width(56).Tooltip("Set the reach by hand").Show();
             }
-        }, "overrideRange", "range");
+        }, "_overrideRange", "_range");
     }
 
     private void ShadowRows(Paper paper, string id, Light light)
@@ -249,14 +249,14 @@ public class LightEditor : CustomEditor
         {
             Origami.Checkbox(paper, $"{id}_sh_on", light.CastShadows, v => Edit(light, () => light.CastShadows = v)).NoLabel().Show();
             if (!light.CastShadows) return;
-            using (paper.Box($"{id}_sh_tip").Height(UnitValue.Auto).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch()).Tooltip("Shadow strength").Enter())
+            using (paper.Box($"{id}_sh_tip").Height(UnitValue.Auto).Margin(0, UnitValue.Stretch()).Tooltip("Shadow strength").Enter())
                 Origami.Slider(paper, $"{id}_sh_str", light.ShadowStrength, v => Edit(light, () => light.ShadowStrength = v), 0f, 1f)
                     .Format("0.00").ValueWidth(44).Show();
             ButtonBuilder settings = Origami.IconButton(paper, $"{id}_sh_set", EditorIcons.Sliders, () => _shadowSettings = !_shadowSettings)
                 .Small().Tooltip("Shadow settings");
             if (_shadowSettings) settings.Primary(); else settings.Ghost();
             settings.Show();
-        }, "castShadows", "shadowStrength");
+        }, "_castShadows", "_shadowStrength");
 
         if (!light.CastShadows || !_shadowSettings) return;
 
@@ -268,7 +268,7 @@ public class LightEditor : CustomEditor
             Origami.Dropdown(paper, $"{id}_map_res", light.ShadowResolution, v => Edit(light, () => light.ShadowResolution = v), s_resolutions)
                 .Display(r => ((int)r).ToString(CultureInfo.InvariantCulture)).Show();
             Origami.Dropdown(paper, $"{id}_map_f", (int)light.ShadowFilter, i => Edit(light, () => light.ShadowFilter = (ShadowFilter)i), s_filterNames).Show();
-        }, "shadowResolution", "shadowFilter");
+        }, "_shadowResolution", "_shadowFilter");
 
         Row(paper, $"{id}_bias", "Bias", BiasHelp, () =>
         {
@@ -276,12 +276,12 @@ public class LightEditor : CustomEditor
                 .Format("0.###").Prefix("depth", EditorTheme.InkDim).Show();
             Origami.NumericField<float>(paper, $"{id}_bias_n", light.NormalBias, v => Edit(light, () => light.NormalBias = v))
                 .Format("0.###").Prefix("normal", EditorTheme.InkDim).Show();
-        }, "depthBias", "normalBias");
+        }, "_depthBias", "_normalBias");
 
         if (light is DirectionalLight sun)
             Row(paper, $"{id}_blend", "Blend", "How much of each cascade blends into the next. Cascade count and distance come from Quality settings.", () =>
                 Origami.Slider(paper, $"{id}_blend_v", sun.CascadeBlend, v => Edit(sun, () => sun.CascadeBlend = v), 0f, 1f)
-                    .Format("0.00").ValueWidth(44).Show(), "cascadeBlend");
+                    .Format("0.00").ValueWidth(44).Show(), "_cascadeBlend");
     }
 
     private static void LayerAndProfileRows(Paper paper, string id, Light light)
@@ -302,10 +302,10 @@ public class LightEditor : CustomEditor
         OrigamiMetrics m = theme.Metrics;
         bool overridden = false;
         foreach (string field in fields)
-            overridden |= PropertyGridUtils.OverriddenFields?.Contains(field) == true;
+            overridden |= PropertyGridUtils.s_overriddenFields?.Contains(field) == true;
 
         using (paper.Row(id).Height(UnitValue.Auto).MinHeight(m.RowHeight)
-            .Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(m.Padding).Margin(0, 0, 0, m.SpacingLarge).Enter())
+            .Padding(m.PaddingLarge, 0).Gap(m.Padding).MarginBottom(m.SpacingLarge).Enter())
         {
             if (overridden)
                 using (paper.Box($"{id}_ov").Width(8).Height(m.RowHeight).IsNotInteractable().Enter())
@@ -313,14 +313,13 @@ public class LightEditor : CustomEditor
                         .Margin(1, UnitValue.Stretch(), UnitValue.Stretch(), UnitValue.Stretch())
                         .BackgroundColor(theme.Primary.C500).IsNotInteractable();
 
-            ElementBuilder labelBox = paper.Box($"{id}_l").Width(m.LabelWidth).Height(m.RowHeight)
-                .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+            ElementBuilder labelBox = paper.Box($"{id}_l").Width(m.LabelColumnWidth).Height(m.RowHeight)
+                .Margin(0, UnitValue.Stretch())
                 .Text(label, EditorTheme.DefaultFont).TextColor(overridden ? theme.Primary.C700 : theme.Ink.C300)
-                .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
-            if (help != null) labelBox.Tooltip(help);
-            else labelBox.IsNotInteractable();
+                .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate()
+                .TooltipIfTruncated(label, help);
 
-            ElementBuilder controls = paper.Row($"{id}_c").Height(UnitValue.Auto).Gap(m.Padding).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch());
+            ElementBuilder controls = paper.Row($"{id}_c").Width(m.ControlColumnWidth).Height(UnitValue.Auto).Gap(m.Padding).Margin(0, UnitValue.Stretch());
             if (help != null && label.Length == 0) controls.Tooltip(help);
             using (controls.Enter())
                 draw();

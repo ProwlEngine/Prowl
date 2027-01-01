@@ -5,9 +5,9 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json.Nodes;
 
-using Prowl.Editor.GUI.SceneView;
 using Prowl.Echo;
 using Prowl.Editor.Core;
+using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Importers;
 using Prowl.Editor.Inspector;
 using Prowl.Editor.Projects;
@@ -27,8 +27,8 @@ namespace Prowl.Editor.GUI.Panels;
 
 public class InspectorPanel : DockPanel
 {
-    [MenuItem("Window/General/Inspector", priority: 3)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<InspectorPanel>();
+    [MenuItem("Window/Inspector", priority: 3)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<InspectorPanel>();
 
     public override string Title => Loc.Get("panel.inspector");
     public override string Icon => EditorIcons.Sliders;
@@ -144,7 +144,10 @@ public class InspectorPanel : DockPanel
 
         string name = Path.GetFileName(entry.Path);
         DialogModal dialog = Origami.Dialog(Loc.Get("dialog.unapplied_settings"),
-            p => Origami.Label(p, "insp_unapplied_msg", Loc.Get("dialog.unapplied_settings_body", new { name })).Show());
+            p => p.Box("insp_unapplied_msg")
+                  .Size(UnitValue.Auto)
+                  .Wrap(Scribe.TextWrapMode.Wrap)
+                  .Text(Loc.Get("dialog.unapplied_settings_body", new { name }), EditorTheme.Font!));
 
         dialog.CloseOnEscape = true;
         dialog.CloseOnBackdrop = false;
@@ -235,7 +238,7 @@ public class InspectorPanel : DockPanel
             .IsNotInteractable()
             .OnPostLayout((_, rect) => _viewportRect = rect);
 
-        Origami.ScrollView(paper, "insp_scroll", width, height).Padding(0, 0, 0, 0).Body(() =>
+        Origami.ScrollView(paper, "insp_scroll", width, height).Padding(0).Body(() =>
         {
             // Determine what to inspect: current selection, unless it's a folder
             object? active = Selection.ActiveObject;
@@ -338,7 +341,7 @@ public class InspectorPanel : DockPanel
     {
         if (!DragDrop.IsDragging && !DragDrop.IsDropFrame) return;
         if (DragDrop.Payload is not AssetDragPayload payload) return;
-        if (!ScriptComponentResolver.IsScriptAsset(payload) || ModelEditingMode.IsEditing) return;
+        if (!ScriptComponentResolver.IsScriptAsset(payload) || IsolatedWorld.Current is { AllowsComponents: false }) return;
         if (Selection.ActiveObject is not GameObject) return;
 
         var gos = Selection.GetSelected<GameObject>().Where(g => g.IsValid()).ToList();
@@ -384,7 +387,7 @@ public class InspectorPanel : DockPanel
         }
     }
 
-    private void DrawEmpty(Paper paper, Scribe.FontFile font)
+    private static void DrawEmpty(Paper paper, Scribe.FontFile font)
     {
         paper.Box("insp_empty").Height(80)
             .Text(Loc.Get("inspector.nothing_selected"), font)
@@ -399,7 +402,7 @@ public class InspectorPanel : DockPanel
             .Alignment(TextAlignment.MiddleCenter);
     }
 
-    private void DrawAssetHeader(Paper paper, Scribe.FontFile font, ContentItem ci)
+    private static void DrawAssetHeader(Paper paper, Scribe.FontFile font, ContentItem ci)
     {
         string icon = ci.IsFolder ? EditorIcons.Folder : GetExtensionIcon(Path.GetExtension(ci.Name).ToLowerInvariant());
         string name = ci.Name;
@@ -407,12 +410,12 @@ public class InspectorPanel : DockPanel
 
         OrigamiMetrics m = Origami.Current.Metrics;
         using (paper.Row("insp_header")
-            .Height(56).Padding(m.PaddingLarge, m.PaddingLarge, 0, 0).Gap(10)
+            .Height(56).Padding(m.PaddingLarge, 0).Gap(10)
             .Enter())
         {
             // Large icon
             paper.Box("insp_h_icon")
-                .Width(36).Height(36).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                .Width(36).Height(36).Margin(0, UnitValue.StretchOne)
                 .BackgroundColor(EditorTheme.Hover)
                 .Rounded(EditorTheme.Roundness)
                 .Text(icon, font)
@@ -421,7 +424,7 @@ public class InspectorPanel : DockPanel
                 .Alignment(TextAlignment.MiddleCenter);
 
             using (paper.Column("insp_h_info").Height(UnitValue.Auto).Gap(2)
-                .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                .Margin(0, UnitValue.StretchOne).Enter())
             {
                 paper.Box("insp_h_name")
                     .Height(22)
@@ -503,7 +506,7 @@ public class InspectorPanel : DockPanel
 
             // Last modified
             DateTime lastMod = new DateTime(entry.LastModifiedTicks, DateTimeKind.Utc).ToLocalTime();
-            Origami.Label(paper, "insp_lastmod", $"{Loc.Get("inspector.modified")}: {lastMod:yyyy-MM-dd HH:mm:ss}").Show();
+            Origami.Label(paper, "insp_lastmod", $"{Loc.Get("inspector.modified")}: {lastMod:G}").Show();
 
             // Dependencies
             if (entry.Dependencies.Length > 0)
@@ -536,7 +539,7 @@ public class InspectorPanel : DockPanel
         // Import Settings
         if (entry != null && Project.Current != null)
         {
-            string absPath = Path.Combine(Project.Current.AssetsPath, entry.Path);
+            string absPath = Project.Current.GetAbsolutePath(entry.Path);
             string metaPath = MetaFile.GetMetaPath(absPath);
 
             if (File.Exists(metaPath))
@@ -597,7 +600,7 @@ public class InspectorPanel : DockPanel
         Origami.Separator(paper, "insp_sep_actions").Show();
         if (entry != null)
         {
-            Origami.Button(paper, "insp_reimport", $"{EditorIcons.ArrowsRotate}  {Loc.Get("inspector.reimport")}", () => db.Reimport(entry.Guid)).Show();
+            Origami.Button(paper, "insp_reimport", $"{EditorIcons.ArrowsRotate}  {Loc.Get("inspector.reimport")}", () => db.ForceReimport(entry.Guid)).Show();
         }
     }
 
@@ -610,6 +613,7 @@ public class InspectorPanel : DockPanel
     internal static void SaveImportSettings(EditorAssetBackend db, Guid guid, string metaPath)
     {
         if (ImportSettingsEditor.Pending(guid) is not EchoObject settings || !File.Exists(metaPath)) return;
+        if (db.GuidToPath(guid) is { } assetPath && EditorAssetBackend.RefusesWrite(assetPath)) return;
 
         MetaFileData meta = MetaFile.Read(metaPath);
         EchoObject merged = meta.Settings ?? EchoObject.NewCompound();
@@ -624,13 +628,13 @@ public class InspectorPanel : DockPanel
 
 
 
-    private void DrawFolderInfo(Paper paper, Scribe.FontFile font, ContentItem item)
+    private static void DrawFolderInfo(Paper paper, Scribe.FontFile font, ContentItem item)
     {
         Origami.Header(paper, "insp_h_folder", Loc.Get("inspector.folder")).Show();
         Origami.Label(paper, "insp_folder_path", $"{Loc.Get("inspector.path")}: {item.RelativePath}").Show();
 
         if (Project.Current == null) return;
-        string absPath = Path.Combine(Project.Current.AssetsPath, item.RelativePath);
+        string absPath = Project.Current.GetAbsolutePath(item.RelativePath);
         if (!Directory.Exists(absPath)) return;
 
         (int Files, int Folders)? counts = GetFolderCounts(item.RelativePath, absPath);
@@ -642,33 +646,33 @@ public class InspectorPanel : DockPanel
 
     // Recursive folder counts are cached rather than walked every frame, since the inspector redraws
     // continuously while a folder stays selected. Dropped whenever the asset database content moves.
-    private static readonly Dictionary<string, (int Files, int Folders)> _folderCounts = [];
-    private static int _folderCountsVersion = -1;
+    private static readonly Dictionary<string, (int Files, int Folders)> s_folderCounts = [];
+    private static int s_folderCountsVersion = -1;
 
     private static (int Files, int Folders)? GetFolderCounts(string relativePath, string absPath)
     {
         int version = EditorAssetBackend.Instance?.IndexVersion ?? -1;
-        if (_folderCountsVersion != version)
+        if (s_folderCountsVersion != version)
         {
-            _folderCounts.Clear();
-            _folderCountsVersion = version;
+            s_folderCounts.Clear();
+            s_folderCountsVersion = version;
         }
 
-        if (_folderCounts.TryGetValue(relativePath, out (int Files, int Folders) cached)) return cached;
+        if (s_folderCounts.TryGetValue(relativePath, out (int Files, int Folders) cached)) return cached;
 
         try
         {
             int files = Directory.GetFiles(absPath, "*", SearchOption.AllDirectories)
-                .Count(f => !f.EndsWith(".meta"));
+                .Count(f => !f.EndsWith(".meta", StringComparison.Ordinal));
             int folders = Directory.GetDirectories(absPath, "*", SearchOption.AllDirectories).Length;
             (int files, int folders) counts = (files, folders);
-            _folderCounts[relativePath] = counts;
+            s_folderCounts[relativePath] = counts;
             return counts;
         }
         catch { return null; }
     }
 
-    private void DrawSubAssetInspector(Paper paper, Scribe.FontFile font, ContentItem item, EditorAssetBackend db)
+    private static void DrawSubAssetInspector(Paper paper, Scribe.FontFile font, ContentItem item, EditorAssetBackend db)
     {
         // Find the parent entry
         AssetEntry? parentEntry = null;
@@ -753,7 +757,7 @@ public class InspectorPanel : DockPanel
                 DrawAssetLink(paper, font, $"insp_sub_dep_{i}", subEntry.Dependencies[i], db);
         }
 
-        // Dependents (who references this sub-asset directly, e.g. a UIImage pointing at this Sprite)
+        // Dependents (who references this sub-asset directly, e.g. a SpriteRenderer pointing at this Sprite)
         IReadOnlySet<Guid> subDependents = db.Dependencies.GetDependents(item.Guid);
         if (subDependents.Count > 0)
         {
@@ -774,7 +778,7 @@ public class InspectorPanel : DockPanel
         Origami.Button(paper, "insp_sub_extract", $"{EditorIcons.FileExport}  {Loc.Get("inspector.extract_as_asset")}", () => ExtractSubAsset(db, item, parentEntry)).Show();
     }
 
-    private void ExtractSubAsset(EditorAssetBackend db, ContentItem item, AssetEntry? parentEntry)
+    private static void ExtractSubAsset(EditorAssetBackend db, ContentItem item, AssetEntry? parentEntry)
     {
         if (parentEntry == null) return;
 
@@ -787,7 +791,7 @@ public class InspectorPanel : DockPanel
     /// Draws an asset's own serialized fields for types that have no editor of their own, which is
     /// what makes a custom <see cref="EngineObject"/> asset editable without writing one.
     /// </summary>
-    private void DrawAssetFieldsFallback(Paper paper, ContentItem item, AssetEntry? entry)
+    private static void DrawAssetFieldsFallback(Paper paper, ContentItem item, AssetEntry? entry)
     {
         if (entry?.MainAssetType == null) return;
         if (!typeof(EngineObject).IsAssignableFrom(entry.MainAssetType)) return;
@@ -827,7 +831,7 @@ public class InspectorPanel : DockPanel
         }
     }
 
-    private void DrawEngineObjectInspector(Paper paper, Scribe.FontFile font, EngineObject obj)
+    private static void DrawEngineObjectInspector(Paper paper, Scribe.FontFile font, EngineObject obj)
     {
         Origami.Header(paper, "insp_h_eo", obj.GetType().Name).Show();
 
@@ -845,7 +849,7 @@ public class InspectorPanel : DockPanel
         PropertyGridUtils.Draw(paper, "insp_pg", obj);
     }
 
-    private void DrawConsoleLogInspector(Paper paper, Scribe.FontFile font, ConsoleLogSelection log)
+    private static void DrawConsoleLogInspector(Paper paper, Scribe.FontFile font, ConsoleLogSelection log)
     {
         float fs = EditorTheme.FontSize;
 
@@ -882,7 +886,7 @@ public class InspectorPanel : DockPanel
         paper.Box("log_msg")
             .Width(UnitValue.Stretch()).Height(UnitValue.Auto).MinHeight(40)
             .BackgroundColor(EditorTheme.Neutral400).Rounded(EditorTheme.Roundness)
-            .Padding(8, 8, 6, 6)
+            .Padding(8, 6)
             .Text(log.Message, font).TextColor(textColor)
             .Wrap(Scribe.TextWrapMode.Wrap)
             .FontSize(fs - 1);
@@ -911,7 +915,7 @@ public class InspectorPanel : DockPanel
         }
     }
 
-    private void DrawGenericInspector(Paper paper, Scribe.FontFile font, object obj)
+    private static void DrawGenericInspector(Paper paper, Scribe.FontFile font, object obj)
     {
         // An editor registered for the type draws it, the same as it would for a component.
         if (EditorRegistries.GetCustomEditor(obj.GetType()) is { } editor)

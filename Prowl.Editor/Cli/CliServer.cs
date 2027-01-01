@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -37,6 +38,7 @@ public static class CliServer
     private const int MaxConnections = 32;
     private const int MaxLogLines = 500;
     private static readonly TimeSpan s_readTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan s_drainTimeout = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan s_lockCheckInterval = TimeSpan.FromSeconds(2);
 
     private sealed class Server(TcpListener listener, string token, string projectRoot, string libraryPath)
@@ -82,6 +84,19 @@ public static class CliServer
         }
     }
 
+    // Set by the quit command, then handed to the main thread once the reply is written, so closing never cuts the reply off.
+    private static bool s_closeAfterReply;
+    private static volatile bool s_closeNow;
+
+    /// <summary>
+    /// Asks for the editor to close, without asking about unsaved changes, once the reply to the running command has
+    /// been sent.
+    /// </summary>
+    public static void CloseAfterReply() => Volatile.Write(ref s_closeAfterReply, true);
+
+    /// <summary>Clears a pending <see cref="CloseAfterReply"/> request and says whether there was one.</summary>
+    internal static bool TakeCloseRequest() => Interlocked.Exchange(ref s_closeAfterReply, false);
+
     private static void BeginActivity() => Interlocked.Increment(ref s_running);
 
     private static void EndActivity()
@@ -100,6 +115,12 @@ public static class CliServer
         GUI.SimulatedInput.Tick();
         PumpContinuations();
         if (s_shutDown) return;
+
+        if (s_closeNow)
+        {
+            s_closeNow = false;
+            Window.Stop(force: true);
+        }
 
         Project? project = Project.Current;
         string? root = project?.RootPath;
@@ -289,9 +310,26 @@ public static class CliServer
             {
                 (int status, string? body) = await ReadAndRouteAsync(stream, server).ConfigureAwait(false);
                 await WriteResponseAsync(stream, status, body, server.Cts.Token).ConfigureAwait(false);
+                if (status >= 400)
+                    await DrainAsync(client, stream, server.Cts.Token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException) { }
+            finally
+            {
+                // Even if the reply could not be sent, the editor was asked to close.
+                if (TakeCloseRequest()) s_closeNow = true;
+            }
         }
+    }
+
+    // Reads what the peer is still sending, so closing with unread bytes does not reset the connection before it reads the response.
+    private static async Task DrainAsync(TcpClient client, NetworkStream stream, CancellationToken ct)
+    {
+        client.Client.Shutdown(SocketShutdown.Send);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(s_drainTimeout);
+        byte[] scratch = new byte[4096];
+        while (await stream.ReadAsync(scratch, timeout.Token).ConfigureAwait(false) > 0) { }
     }
 
     private static async Task<(int Status, string Body)> ReadAndRouteAsync(NetworkStream stream, Server server)
@@ -363,10 +401,16 @@ public static class CliServer
         var clock = Stopwatch.StartNew();
 
         BeginActivity();
+        CliEval.IEvalTracker? evalTracker = null;
         try
         {
             object? result = null;
-            RunOnMain(server, () => result = InvokeInCliContext(request, capture), timeout);
+            RunOnMain(server, () =>
+            {
+                if (request.Command.Equals("eval", StringComparison.OrdinalIgnoreCase) && AssetLoader.IsMainThread)
+                    evalTracker = CliEval.TrackSceneChanges();
+                result = InvokeInCliContext(request, capture);
+            }, timeout);
 
             if (result is Task task)
             {
@@ -376,7 +420,13 @@ public static class CliServer
             }
 
             JsonNode? json = null;
-            RunOnMain(server, () => json = CliCommands.ToJson(result), Remaining(timeout, clock));
+            RunOnMain(server, () =>
+            {
+                CliEval.IEvalTracker? tracker = evalTracker;
+                evalTracker = null;
+                tracker?.Dispose();
+                json = CliCommands.ToJson(result);
+            }, Remaining(timeout, clock));
             response.Result = json;
             response.Ok = true;
         }
@@ -392,6 +442,11 @@ public static class CliServer
         }
         finally
         {
+            if (evalTracker != null)
+            {
+                try { RunOnMain(server, evalTracker.Dispose, TimeSpan.FromSeconds(5)); }
+                catch { evalTracker.Detach(); }
+            }
             EndActivity();
         }
 
@@ -468,7 +523,7 @@ public static class CliServer
     {
         Type type = task.GetType();
         if (!type.IsGenericType || type.GetGenericArguments()[0].Name == "VoidTaskResult") return null;
-        return type.GetProperty("Result")!.GetValue(task);
+        return type.GetProperty(nameof(Task<>.Result))!.GetValue(task);
     }
 
     private static void CaptureLog(LogEvent e) => s_capture.Value?.Add(e.Severity, e.Message);
@@ -606,6 +661,7 @@ public static class CliServer
 public static class AgentFiles
 {
     private const string Prefix = "Agent/";
+    private const string SkillsPlaceholder = "<!-- prowl:skills -->";
     private const string MarkerStart = "<!-- prowl:generated ";
     private const string MarkerEnd = " Remove this line to stop the Prowl editor updating this file. -->";
 
@@ -616,17 +672,42 @@ public static class AgentFiles
             WriteLauncher(libraryPath);
 
             Assembly assembly = typeof(AgentFiles).Assembly;
+            var resources = new List<(string Relative, string Content)>();
+            var skillEntries = new List<(string Name, string Line)>();
+
             foreach (string name in assembly.GetManifestResourceNames())
             {
                 if (!name.StartsWith(Prefix, StringComparison.Ordinal)) continue;
 
-                // Kept as Skills/ in the editor's source, since the repository ignores .claude folders.
                 string relative = name[Prefix.Length..];
-                if (relative.StartsWith("Skills/", StringComparison.Ordinal)) relative = ".claude/skills/" + relative["Skills/".Length..];
-                string target = Path.Combine(projectRoot, relative.Replace('/', Path.DirectorySeparatorChar));
-
                 using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
                 string content = reader.ReadToEnd().ReplaceLineEndings("\n").TrimEnd('\n') + "\n";
+
+                if (relative.StartsWith("Skills/", StringComparison.Ordinal))
+                {
+                    // Kept as Skills/ in the editor's source, since the repository ignores .claude folders.
+                    relative = ".claude/skills/" + relative["Skills/".Length..];
+                    if (relative.EndsWith("/SKILL.md", StringComparison.Ordinal)
+                        && TryParseFrontmatter(content, out string? skillName, out string? description))
+                    {
+                        string entryName = skillName ?? relative[".claude/skills/".Length..^"/SKILL.md".Length];
+                        skillEntries.Add((entryName, $"- `{relative}`: {description}"));
+                    }
+                }
+
+                resources.Add((relative, content));
+            }
+
+            string skillIndex = string.Join("\n", skillEntries
+                .OrderBy(e => e.Name, StringComparer.Ordinal)
+                .Select(e => e.Line));
+
+            foreach ((string relative, string rawContent) in resources)
+            {
+                string content = relative == "AGENTS.md"
+                    ? rawContent.Replace(SkillsPlaceholder, skillIndex, StringComparison.Ordinal)
+                    : rawContent;
+                string target = Path.Combine(projectRoot, relative.Replace('/', Path.DirectorySeparatorChar));
 
                 if (File.Exists(target) && !IsUntouchedAndOutdated(File.ReadAllText(target), content)) continue;
 
@@ -638,6 +719,27 @@ public static class AgentFiles
         {
             Debug.LogWarning($"[CLI] Could not write the agent files into the project: {ex.Message}");
         }
+    }
+
+    internal static bool TryParseFrontmatter(string markdown, out string? name, out string? description)
+    {
+        name = null;
+        description = null;
+        string normalized = markdown.ReplaceLineEndings("\n");
+        if (!normalized.StartsWith("---\n", StringComparison.Ordinal)) return false;
+        int end = normalized.IndexOf("\n---\n", 4, StringComparison.Ordinal);
+        if (end < 0) return false;
+
+        foreach (string line in normalized[4..end].Split('\n'))
+        {
+            int colon = line.IndexOf(':');
+            if (colon <= 0) continue;
+            string key = line[..colon].Trim();
+            string value = line[(colon + 1)..].Trim().Trim('"', '\'');
+            if (key == "name") name = value;
+            else if (key == "description") description = value;
+        }
+        return !string.IsNullOrEmpty(description);
     }
 
     // True when the file still holds exactly what the editor last wrote there and the editor now has something different.

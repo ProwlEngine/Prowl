@@ -15,27 +15,25 @@ namespace Prowl.Runtime;
 /// A hinge joint that can optionally enforce angle limits.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Hinge Angle")]
-public class HingeAngleConstraint : PhysicsConstraint
+public class HingeAngleConstraint : PhysicsConstraint<HingeAngle>
 {
-    [SerializeField] private Float3 hingeAxis = Float3.UnitY;
-    [SerializeField] private float minAngle = -180.0f;
-    [SerializeField] private float maxAngle = 180.0f;
-    [SerializeField] private float softness = 0.001f;
-    [SerializeField] private float limitSoftness = 0.001f;
-    [SerializeField] private float biasFactor = 0.2f;
-    [SerializeField] private float limitBias = 0.1f;
-
-    private HingeAngle constraint;
+    [SerializeField] [FormerlySerializedAs("hingeAxis")] private Float3 _hingeAxis = Float3.UnitY;
+    [SerializeField] [FormerlySerializedAs("minAngle")] private float _minAngle = -180.0f;
+    [SerializeField] [FormerlySerializedAs("maxAngle")] private float _maxAngle = 180.0f;
+    [SerializeField] [FormerlySerializedAs("softness")] private float _softness = 0.001f;
+    [SerializeField] [FormerlySerializedAs("limitSoftness")] private float _limitSoftness = 0.001f;
+    [SerializeField] [FormerlySerializedAs("biasFactor")] private float _biasFactor = 0.2f;
+    [SerializeField] [FormerlySerializedAs("limitBias")] private float _limitBias = 0.1f;
 
     /// <summary>
     /// The hinge axis in local space of this rigidbody.
     /// </summary>
     public Float3 HingeAxis
     {
-        get => hingeAxis;
+        get => _hingeAxis;
         set
         {
-            hingeAxis = RequireAxis(value);
+            _hingeAxis = RequireAxis(value);
             RecreateConstraint();
         }
     }
@@ -45,10 +43,10 @@ public class HingeAngleConstraint : PhysicsConstraint
     /// </summary>
     public float MinAngle
     {
-        get => minAngle;
+        get => _minAngle;
         set
         {
-            minAngle = value;
+            _minAngle = value;
             UpdateLimits();
         }
     }
@@ -58,10 +56,10 @@ public class HingeAngleConstraint : PhysicsConstraint
     /// </summary>
     public float MaxAngle
     {
-        get => maxAngle;
+        get => _maxAngle;
         set
         {
-            maxAngle = value;
+            _maxAngle = value;
             UpdateLimits();
         }
     }
@@ -71,10 +69,10 @@ public class HingeAngleConstraint : PhysicsConstraint
     /// </summary>
     public float Softness
     {
-        get => softness;
+        get => _softness;
         set
         {
-            softness = value;
+            _softness = value;
             if (IsLive(constraint)) constraint.Softness = value;
         }
     }
@@ -84,10 +82,10 @@ public class HingeAngleConstraint : PhysicsConstraint
     /// </summary>
     public float LimitSoftness
     {
-        get => limitSoftness;
+        get => _limitSoftness;
         set
         {
-            limitSoftness = value;
+            _limitSoftness = value;
             if (IsLive(constraint)) constraint.LimitSoftness = value;
         }
     }
@@ -97,10 +95,10 @@ public class HingeAngleConstraint : PhysicsConstraint
     /// </summary>
     public float BiasFactor
     {
-        get => biasFactor;
+        get => _biasFactor;
         set
         {
-            biasFactor = value;
+            _biasFactor = value;
             if (IsLive(constraint)) constraint.Bias = value;
         }
     }
@@ -110,10 +108,10 @@ public class HingeAngleConstraint : PhysicsConstraint
     /// </summary>
     public float LimitBias
     {
-        get => limitBias;
+        get => _limitBias;
         set
         {
-            limitBias = value;
+            _limitBias = value;
             if (IsLive(constraint)) constraint.LimitBias = value;
         }
     }
@@ -121,60 +119,33 @@ public class HingeAngleConstraint : PhysicsConstraint
     /// <summary>
     /// Gets the current hinge angle in degrees.
     /// </summary>
-    public float Angle
-    {
-        get
-        {
-            if (!IsLive(constraint)) return 0.0f;
-            return constraint.Angle.Degree;
-        }
-    }
+    public float Angle => IsLive(constraint) ? constraint.Angle.Degree : 0.0f;
 
     /// <summary>
     /// Gets the accumulated impulse applied by this constraint.
     /// </summary>
-    public Float3 Impulse
-    {
-        get
-        {
-            if (!IsLive(constraint)) return Float3.Zero;
-            Jitter2.LinearMath.JVector impulse = constraint.Impulse;
-            return impulse.ToProwl();
-        }
-    }
-
-    protected override Constraint GetConstraint() => constraint;
+    public Float3 Impulse => IsLive(constraint) ? constraint.Impulse.ToProwl() : Float3.Zero;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
         // Jitter drives and measures the connected side relative to this body, so the axis is reversed to
         // make a positive motor, angle or distance mean this body moving along +axis.
-        Jitter2.LinearMath.JVector worldAxis = -LocalDirToWorld(hingeAxis, Body1.Transform);
+        Jitter2.LinearMath.JVector worldAxis = -LocalDirToWorld(_hingeAxis, Body1.Transform);
 
         constraint = world.CreateConstraint<HingeAngle>(body1, body2);
 
-        var limit = AngularLimit.FromDegree(minAngle, maxAngle);
+        var limit = AngularLimit.FromDegree(_minAngle, _maxAngle);
         constraint.Initialize(worldAxis, limit);
 
-        constraint.Softness = softness;
-        constraint.LimitSoftness = limitSoftness;
-        constraint.Bias = biasFactor;
-        constraint.LimitBias = limitBias;
-    }
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
+        constraint.Softness = _softness;
+        constraint.LimitSoftness = _limitSoftness;
+        constraint.Bias = _biasFactor;
+        constraint.LimitBias = _limitBias;
     }
 
     private void UpdateLimits()
     {
-        if (IsLive(constraint))
-        {
-            var limit = AngularLimit.FromDegree(minAngle, maxAngle);
-            constraint.Limit = limit;
-        }
+        if (IsLive(constraint)) constraint.Limit = AngularLimit.FromDegree(_minAngle, _maxAngle);
     }
 
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);
@@ -184,7 +155,7 @@ public class HingeAngleConstraint : PhysicsConstraint
     {
         float scale = GizmoScale;
         Float3 pivot = WorldPivot;
-        Float3 axis = WorldAxis(hingeAxis);
+        Float3 axis = WorldAxis(_hingeAxis);
 
         DrawJointMarker(pivot);
         Debug.DrawAxisLine(pivot, axis, scale * 1.2f, AxisColor);
@@ -192,6 +163,6 @@ public class HingeAngleConstraint : PhysicsConstraint
 
         // Measured from a fixed reference in the hinge plane, so dragging the limits sweeps the wedge.
         Debug.PerpendicularAxes(axis, out Float3 zero, out _);
-        Debug.DrawArcRange(pivot, axis, zero, scale, minAngle, maxAngle, RangeColor, LimitColor);
+        Debug.DrawArcRange(pivot, axis, zero, scale, _minAngle, _maxAngle, RangeColor, LimitColor);
     }
 }

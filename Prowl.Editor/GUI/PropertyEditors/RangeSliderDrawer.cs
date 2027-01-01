@@ -19,7 +19,7 @@ public sealed class RangeSliderDrawer : OrigamiUI.FieldDrawer
     /// <summary>The [Range] of the field being drawn right now, published by
     /// <see cref="RangeAttributeHandler"/> around its one <c>DrawField</c> call. The grid draws
     /// fields one at a time on the UI thread, so at most one is ever in flight.</summary>
-    [ThreadStatic] public static RangeAttribute? Pending;
+    [ThreadStatic] internal static RangeAttribute? s_pending;
 
     private readonly OrigamiUI.FieldDrawer _inner;
 
@@ -46,8 +46,8 @@ public sealed class RangeSliderDrawer : OrigamiUI.FieldDrawer
     {
         // Consume on read: one publish draws one slider, so a range can never bleed into the next
         // numeric field even if this drawer is reached by some path the handler doesn't bracket.
-        RangeAttribute? range = Pending;
-        Pending = null;
+        RangeAttribute? range = s_pending;
+        s_pending = null;
 
         if (range == null)
         {
@@ -60,8 +60,8 @@ public sealed class RangeSliderDrawer : OrigamiUI.FieldDrawer
                 v => onChange(v), range.Min, range.Max)
                 .Format("F2").Show();
         else
-            OrigamiUI.Origami.Slider(paper, $"{id}_sl", (float)(int)(value ?? 0),
-                v => onChange((int)MathF.Round(v)), range.Min, range.Max)
-                .Format("F0").Step(1f).Show();
+            OrigamiUI.Origami.IntSlider(paper, $"{id}_sl", (int)(value ?? 0),
+                v => onChange(v), (int)MathF.Round(range.Min), (int)MathF.Round(range.Max))
+                .Format("F0").Step(1).Show();
     }
 }

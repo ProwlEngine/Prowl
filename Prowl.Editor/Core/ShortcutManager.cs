@@ -1,6 +1,7 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -60,6 +61,29 @@ public class ShortcutDefinition
     /// <summary>True when both can fire on the same key press: one of them is global, or both belong to the same panel.</summary>
     public bool SharesScopeWith(ShortcutDefinition other) => IsGlobal || other.IsGlobal || Category == other.Category;
 
+    private (KeyCode Key, bool Ctrl, bool Shift, bool Alt) _keysTextFor;
+    private string? _keysText;
+
+    /// <summary>
+    /// The binding as a menu shows it beside an item, such as "Ctrl+D", or empty when the shortcut has no key. Kept
+    /// between calls and only rebuilt when the binding changes, so menus can ask for it every frame.
+    /// </summary>
+    public string KeysText
+    {
+        get
+        {
+            ShortcutBinding binding = Binding;
+            if (!binding.IsBound) return "";
+            var keys = (binding.Key, binding.Ctrl, binding.Shift, binding.Alt);
+            if (_keysText == null || keys != _keysTextFor)
+            {
+                _keysText = ShortcutManager.GetDisplayString(binding);
+                _keysTextFor = keys;
+            }
+            return _keysText;
+        }
+    }
+
     /// <summary> Initializes a new shortcut definition. Category is derived from the id path (the part before the last '/'), or "General" if there is no slash. </summary>
     public ShortcutDefinition(string id, string displayName, ShortcutBinding defaultBinding)
     {
@@ -73,6 +97,34 @@ public class ShortcutDefinition
 }
 
 /// <summary>
+/// One tab of the keyboard shortcuts window: the shortcuts whose id starts with its category, under a readable name,
+/// and keys or gestures that are fixed rather than rebindable. A tool registering shortcuts under a new category gets
+/// a group of its own, named from the category unless it registers a better name.
+/// </summary>
+public sealed class ShortcutGroup(string category)
+{
+    public string Category { get; } = category;
+    public string DisplayName { get; internal set; } = Nicify(category);
+    public int Order { get; internal set; } = 100;
+
+    /// <summary>Fixed keys and mouse gestures the group lists beside its shortcuts, such as "Space drag" to pan.</summary>
+    public List<(string Keys, string Action)> Gestures { get; } = [];
+
+    // "MeshEdit" reads as "Mesh Edit"
+    private static string Nicify(string category)
+    {
+        var sb = new StringBuilder(category.Length + 4);
+        for (int i = 0; i < category.Length; i++)
+        {
+            char c = category[i];
+            if (i > 0 && char.IsUpper(c) && char.IsLower(category[i - 1])) sb.Append(' ');
+            sb.Append(c == '/' ? ' ' : c);
+        }
+        return sb.ToString();
+    }
+}
+
+/// <summary>
 /// Central registry for named, rebindable keyboard shortcuts.
 /// Shortcuts are registered at startup and checked each frame via <see cref="IsPressed"/>.
 /// User overrides are persisted in <see cref="EditorSettings.ShortcutOverrides"/>.
@@ -82,11 +134,12 @@ public static class ShortcutManager
     /// <summary>The category of shortcuts that fire anywhere in the editor.</summary>
     public const string GlobalCategory = "Global";
 
-    private static readonly Dictionary<string, ShortcutDefinition> _shortcuts = [];
+    private static readonly Dictionary<string, ShortcutDefinition> s_shortcuts = [];
+    private static readonly Dictionary<string, ShortcutGroup> s_groups = [];
 
     /// <summary>Goes up whenever a binding changes, so anything built from the bindings knows to rebuild.</summary>
     public static int Version { get; private set; }
-    private static bool _overridesLoaded;
+    private static bool s_overridesLoaded;
 
     /// <summary>
     /// When true, all <see cref="IsPressed"/> calls return false.
@@ -94,31 +147,42 @@ public static class ShortcutManager
     /// </summary>
     public static bool IsRebinding { get; set; }
 
+    // Keys something has acted on this frame, so that shortcuts checked later in the frame can stand down.
+    private static readonly HashSet<KeyCode> s_claimedKeys = [];
+
     // ================================================================
     //  Registration
     // ================================================================
 
-    /// <summary>Register a shortcut with a default binding.</summary>
+    /// <summary>Drops every shortcut and group. [InitializeOnLoad] methods register them again.</summary>
+    internal static void ClearRegistrations()
+    {
+        s_shortcuts.Clear();
+        s_groups.Clear();
+        Version++;
+    }
+
+    /// <summary>Register a shortcut with a default binding. Call from [InitializeOnLoad].</summary>
     public static void Register(string id, string displayName, KeyCode key,
         bool ctrl = false, bool shift = false, bool alt = false)
     {
         // Most Mac keyboards (laptops especially) have no dedicated forward-delete
         // key; the key labeled "delete" reports as Backspace. Default Delete-bound
         // shortcuts to Backspace on macOS so they work out of the box.
-        if (key == KeyCode.Delete && RuntimeUtils.IsMac())
+        if (key == KeyCode.Delete && OperatingSystem.IsMacOS())
             key = KeyCode.Backspace;
 
         var def = new ShortcutDefinition(id, displayName, new ShortcutBinding(key, ctrl, shift, alt));
 
         // If overrides have been loaded and one exists for this id, apply it
-        if (_overridesLoaded)
+        if (s_overridesLoaded)
         {
             Dictionary<string, ShortcutBinding> overrides = EditorSettings.Instance.ShortcutOverrides;
             if (overrides.TryGetValue(id, out ShortcutBinding? ov))
                 def.Override = ov;
         }
 
-        _shortcuts[id] = def;
+        s_shortcuts[id] = def;
         Version++;
     }
 
@@ -127,33 +191,63 @@ public static class ShortcutManager
     // ================================================================
 
     /// <summary>
-    /// Returns true if the shortcut was triggered this frame.
-    /// Checks <see cref="Input.GetKeyDown"/> for the primary key and enforces
+    /// Returns true if the shortcut was triggered this frame, and claims its key for the rest of the frame (see
+    /// <see cref="IsClaimed"/>). Checks <see cref="Input.GetKeyDown"/> for the primary key and enforces
     /// exact modifier state. On macOS the "Ctrl" modifier is interpreted as Cmd
     /// (Super) so platform-native shortcuts like Cmd+S work without rebinding.
     /// </summary>
+    /// <param name="id">The shortcut's id, such as "Edit/Copy".</param>
+    /// <returns><c>true</c> if the shortcut's keys were pressed this frame; otherwise <c>false</c>.</returns>
     public static bool IsPressed(string id)
     {
-        if (IsRebinding) return false;
+        if (!IsTriggered(id, out KeyCode key)) return false;
+        s_claimedKeys.Add(key);
+        return true;
+    }
+
+    /// <summary>Whether a shortcut's keys were pressed this frame, without claiming its key.</summary>
+    private static bool IsTriggered(string id, out KeyCode key)
+    {
+        key = KeyCode.Unknown;
+        if (IsRebinding || EditorApplication.IsOpeningProject) return false;
 
         // Don't fire shortcuts when Paper has keyboard focus (e.g. text field is active)
         if (EditorApplication.Instance?.PaperInstance?.WantsCaptureKeyboard == true) return false;
 
-        if (!_shortcuts.TryGetValue(id, out ShortcutDefinition? def)) return false;
+        if (!s_shortcuts.TryGetValue(id, out ShortcutDefinition? def)) return false;
 
         ShortcutBinding b = def.Binding;
         if (!b.IsBound || !Input.GetKeyDown(b.Key)) return false;
         if (b.Ctrl != IsPlatformCtrlPressed()) return false;
         if (b.Shift != Input.IsShiftPressed) return false;
         if (b.Alt != Input.IsAltPressed) return false;
+        key = b.Key;
         return true;
     }
 
-    /// <summary>Whether any shortcut other than the given ones was triggered this frame.</summary>
+    /// <summary>
+    /// Marks a key as acted on this frame, so code that checks <see cref="IsClaimed"/> later in the frame leaves it
+    /// alone. <see cref="IsPressed"/> claims the keys of the shortcuts it reports, so a panel or scene tool that acts
+    /// on its own shortcut keeps the Edit shortcut on the same key from also running. Call this for a raw key.
+    /// </summary>
+    /// <param name="key">The key that was acted on.</param>
+    public static void ClaimKey(KeyCode key) => s_claimedKeys.Add(key);
+
+    /// <summary>Whether the key of a shortcut was claimed this frame with <see cref="ClaimKey"/>.</summary>
+    /// <param name="id">The shortcut's id.</param>
+    /// <returns><c>true</c> if something already acted on the shortcut's key this frame; otherwise <c>false</c>.</returns>
+    public static bool IsClaimed(string id) => s_shortcuts.TryGetValue(id, out ShortcutDefinition? def) && s_claimedKeys.Contains(def.Binding.Key);
+
+    /// <summary>Forgets the keys claimed last frame. Called at the start of every editor frame.</summary>
+    internal static void BeginFrame() => s_claimedKeys.Clear();
+
+    /// <summary>Whether any shortcut other than the given ones was triggered this frame. Only asks, so claims no keys.</summary>
+    /// <param name="excluded">The ids of the shortcuts to leave out.</param>
+    /// <returns><c>true</c> if another shortcut's keys were pressed this frame; otherwise <c>false</c>.</returns>
     public static bool AnyPressedExcept(params string[] excluded)
     {
-        foreach (string id in _shortcuts.Keys)
-            if (System.Array.IndexOf(excluded, id) < 0 && IsPressed(id)) return true;
+        foreach (string id in s_shortcuts.Keys)
+            if (System.Array.IndexOf(excluded, id) < 0 && IsTriggered(id, out _)) return true;
         return false;
     }
 
@@ -164,7 +258,7 @@ public static class ShortcutManager
     public static bool TryConsume(string id)
     {
         if (!IsPressed(id)) return false;
-        GUI.GameViewInputHandler.SuppressKeyUntilRelease(_shortcuts[id].Binding.Key);
+        GUI.GameViewInputHandler.SuppressKeyUntilRelease(s_shortcuts[id].Binding.Key);
         return true;
     }
 
@@ -174,17 +268,22 @@ public static class ShortcutManager
     /// </summary>
     private static bool IsPlatformCtrlPressed()
     {
-        if (RuntimeUtils.IsMac())
+        if (OperatingSystem.IsMacOS())
             return Input.GetKey(KeyCode.SuperLeft) || Input.GetKey(KeyCode.SuperRight);
         return Input.IsCtrlPressed;
     }
 
     /// <summary>The shortcut registered under an id, or null.</summary>
-    public static ShortcutDefinition? Find(string id) => _shortcuts.TryGetValue(id, out ShortcutDefinition? def) ? def : null;
+    public static ShortcutDefinition? Find(string id) => s_shortcuts.TryGetValue(id, out ShortcutDefinition? def) ? def : null;
 
     /// <summary>Get the effective binding for a shortcut.</summary>
     public static ShortcutBinding? GetBinding(string id)
-        => _shortcuts.TryGetValue(id, out ShortcutDefinition? def) ? def.Binding : null;
+        => s_shortcuts.TryGetValue(id, out ShortcutDefinition? def) ? def.Binding : null;
+
+    /// <summary>The keys of a shortcut as a menu shows them beside an item. Cheap enough to call every frame.</summary>
+    /// <param name="id">The shortcut's id, such as "Edit/Copy".</param>
+    /// <returns>The keys, such as "Ctrl+C", or empty when there is no such shortcut or it has no key.</returns>
+    public static string GetKeysText(string id) => s_shortcuts.TryGetValue(id, out ShortcutDefinition? def) ? def.KeysText : "";
 
     /// <summary>Formats a tooltip using the shortcut's current binding.</summary>
     public static string GetTooltip(string label, string id)
@@ -192,11 +291,55 @@ public static class ShortcutManager
 
     /// <summary>Get the default binding for a shortcut.</summary>
     public static ShortcutBinding? GetDefault(string id)
-        => _shortcuts.TryGetValue(id, out ShortcutDefinition? def) ? def.Default : null;
+        => s_shortcuts.TryGetValue(id, out ShortcutDefinition? def) ? def.Default : null;
 
     /// <summary>Get all registered shortcut definitions.</summary>
     public static IEnumerable<ShortcutDefinition> GetAllShortcuts()
-        => _shortcuts.Values.OrderBy(s => s.Category).ThenBy(s => s.DisplayName);
+        => s_shortcuts.Values.OrderBy(s => s.Category).ThenBy(s => s.DisplayName);
+
+    // ================================================================
+    //  Groups
+    // ================================================================
+
+    /// <summary>Names the group of shortcuts under a category and places it among the others, lower first.</summary>
+    public static ShortcutGroup RegisterGroup(string category, string displayName, int order = 100)
+    {
+        ShortcutGroup group = GroupFor(category);
+        group.DisplayName = displayName;
+        group.Order = order;
+        return group;
+    }
+
+    /// <summary>Lists a fixed key or mouse gesture in a group, for help only: it is not rebindable and never fires.</summary>
+    public static void RegisterGesture(string category, string keys, string action)
+    {
+        ShortcutGroup group = GroupFor(category);
+        if (!group.Gestures.Contains((keys, action))) group.Gestures.Add((keys, action));
+    }
+
+    private static ShortcutGroup GroupFor(string category)
+    {
+        if (!s_groups.TryGetValue(category, out ShortcutGroup? group))
+            s_groups[category] = group = new ShortcutGroup(category);
+        return group;
+    }
+
+    /// <summary>Every group that has shortcuts or gestures, Global first, then by order and name.</summary>
+    public static List<ShortcutGroup> GetGroups()
+    {
+        foreach (ShortcutDefinition def in s_shortcuts.Values) GroupFor(def.Category);
+        return s_groups.Values
+            .Where(g => g.Gestures.Count > 0 || s_shortcuts.Values.Any(s => s.Category == g.Category))
+            .OrderBy(g => g.Category == GlobalCategory ? 0 : 1).ThenBy(g => g.Order).ThenBy(g => g.DisplayName)
+            .ToList();
+    }
+
+    /// <summary>The readable name of the group a category belongs to.</summary>
+    public static string GroupName(string category) => GroupFor(category).DisplayName;
+
+    /// <summary>The shortcuts of one group, by name.</summary>
+    public static IEnumerable<ShortcutDefinition> ShortcutsIn(string category)
+        => s_shortcuts.Values.Where(s => s.Category == category).OrderBy(s => s.DisplayName);
 
     // ================================================================
     //  Override Management
@@ -205,7 +348,7 @@ public static class ShortcutManager
     /// <summary>Set a user override for a shortcut and persist to settings.</summary>
     public static void SetOverride(string id, ShortcutBinding binding)
     {
-        if (!_shortcuts.TryGetValue(id, out ShortcutDefinition? def)) return;
+        if (!s_shortcuts.TryGetValue(id, out ShortcutDefinition? def)) return;
         def.Override = binding;
         SaveOverrides();
     }
@@ -213,7 +356,7 @@ public static class ShortcutManager
     /// <summary>Clear the user override for a shortcut (reverts to default) and persist.</summary>
     public static void ClearOverride(string id)
     {
-        if (!_shortcuts.TryGetValue(id, out ShortcutDefinition? def)) return;
+        if (!s_shortcuts.TryGetValue(id, out ShortcutDefinition? def)) return;
         def.Override = null;
         SaveOverrides();
     }
@@ -221,8 +364,9 @@ public static class ShortcutManager
     /// <summary>Clear all user overrides and persist.</summary>
     public static void ClearAllOverrides()
     {
-        foreach (ShortcutDefinition def in _shortcuts.Values)
+        foreach (ShortcutDefinition def in s_shortcuts.Values)
             def.Override = null;
+        EditorSettings.Instance.ShortcutOverrides = [];
         SaveOverrides();
     }
 
@@ -230,7 +374,7 @@ public static class ShortcutManager
     public static List<ShortcutDefinition> FindConflicts(ShortcutDefinition shortcut, ShortcutBinding binding)
     {
         var conflicts = new List<ShortcutDefinition>();
-        foreach (ShortcutDefinition other in _shortcuts.Values)
+        foreach (ShortcutDefinition other in s_shortcuts.Values)
             if (binding.IsBound && other != shortcut && other.Binding.Equals(binding) && shortcut.SharesScopeWith(other))
                 conflicts.Add(other);
         return conflicts;
@@ -243,8 +387,8 @@ public static class ShortcutManager
     /// <summary>Load user overrides from EditorSettings. Called once during initialization.</summary>
     public static void LoadOverrides()
     {
-        if (_overridesLoaded) return;
-        _overridesLoaded = true;
+        if (s_overridesLoaded) return;
+        s_overridesLoaded = true;
         ReloadOverrides();
     }
 
@@ -252,19 +396,21 @@ public static class ShortcutManager
     public static void ReloadOverrides()
     {
         Dictionary<string, ShortcutBinding> overrides = EditorSettings.Instance.ShortcutOverrides;
-        foreach ((string id, ShortcutDefinition def) in _shortcuts)
+        foreach ((string id, ShortcutDefinition def) in s_shortcuts)
             def.Override = overrides.TryGetValue(id, out ShortcutBinding? binding) ? binding : null;
         Version++;
     }
 
-    /// <summary>Save current overrides to EditorSettings.</summary>
+    /// <summary>Save current overrides to EditorSettings, keeping those of shortcuts whose package is not loaded.</summary>
     public static void SaveOverrides()
     {
-        var overrides = new Dictionary<string, ShortcutBinding>();
-        foreach ((string? id, ShortcutDefinition? def) in _shortcuts)
+        var overrides = new Dictionary<string, ShortcutBinding>(EditorSettings.Instance.ShortcutOverrides);
+        foreach ((string? id, ShortcutDefinition? def) in s_shortcuts)
         {
             if (def.Override != null)
                 overrides[id] = def.Override;
+            else
+                overrides.Remove(id);
         }
         EditorSettings.Instance.ShortcutOverrides = overrides;
         EditorSettings.Instance.Save();
@@ -282,7 +428,7 @@ public static class ShortcutManager
     {
         if (binding == null || !binding.IsBound) return Rosetta.Loc.Get("pref.not_bound");
 
-        bool isMac = RuntimeUtils.IsMac();
+        bool isMac = OperatingSystem.IsMacOS();
         var sb = new StringBuilder();
         if (binding.Ctrl) sb.Append(isMac ? "Cmd+" : "Ctrl+");
         if (binding.Shift) sb.Append("Shift+");
@@ -336,19 +482,30 @@ internal static class BuiltInShortcuts
         ShortcutManager.Register("Global/Redo", "Redo", KeyCode.Y, ctrl: true);
         ShortcutManager.Register("Global/TogglePlay", "Play / Stop", KeyCode.F5);
         ShortcutManager.Register("Global/TogglePause", "Pause / Resume", KeyCode.F7);
+        ShortcutManager.Register("Global/ToggleMaximize", "Maximize / Restore Panel", KeyCode.F3);
+
+        ShortcutManager.RegisterGroup(ShortcutManager.GlobalCategory, "Global", 0);
+
+        // Edit: sent to the focused panel, like the Edit menu's commands
+        ShortcutManager.RegisterGroup("Edit", "Edit", 1);
+        ShortcutManager.Register("Edit/Cut", "Cut", KeyCode.X, ctrl: true);
+        ShortcutManager.Register("Edit/Copy", "Copy", KeyCode.C, ctrl: true);
+        ShortcutManager.Register("Edit/Paste", "Paste", KeyCode.V, ctrl: true);
+        ShortcutManager.Register("Edit/Duplicate", "Duplicate", KeyCode.D, ctrl: true);
+        ShortcutManager.Register("Edit/Rename", "Rename", KeyCode.F2);
+        ShortcutManager.Register("Edit/Delete", "Delete", KeyCode.Delete);
+        ShortcutManager.Register("Edit/FrameSelected", "Frame Selected", KeyCode.F);
+        ShortcutManager.Register("Edit/SelectAll", "Select All", KeyCode.A, ctrl: true);
+        ShortcutManager.RegisterGroup("Scene", "Scene View", 10);
+        ShortcutManager.RegisterGroup("Hierarchy", "Hierarchy", 12);
+        ShortcutManager.RegisterGroup("Project", "Project", 13);
 
         // Scene View
-        ShortcutManager.Register("Scene/Focus", "Focus Selection", KeyCode.F);
-        ShortcutManager.Register("Scene/Delete", "Delete Selected", KeyCode.Delete);
-        ShortcutManager.Register("Scene/Duplicate", "Duplicate Selected", KeyCode.D, ctrl: true);
-        ShortcutManager.Register("Scene/Copy", "Copy Selected", KeyCode.C, ctrl: true);
-        ShortcutManager.Register("Scene/Paste", "Paste", KeyCode.V, ctrl: true);
         ShortcutManager.Register("Scene/ToolTranslate", "Translate Tool", KeyCode.W);
         ShortcutManager.Register("Scene/ToolRotate", "Rotate Tool", KeyCode.E);
         ShortcutManager.Register("Scene/ToolScale", "Scale Tool", KeyCode.R);
-        ShortcutManager.Register("Scene/ToolUniversal", "Universal Tool", KeyCode.T);
-        ShortcutManager.Register("Scene/ToggleMaximize", "Toggle Maximize", KeyCode.F3);
-        ShortcutManager.Register("Scene/Rename", "Rename Selected", KeyCode.F2);
+        ShortcutManager.Register("Scene/ToolUniversal", "Universal Tool", KeyCode.Y);
+        ShortcutManager.Register("Scene/ToolRect", "Rect Tool", KeyCode.T);
         ShortcutManager.Register("Scene/FrameSelected", "Frame Selected", KeyCode.KeypadDecimal);
         ShortcutManager.Register("Scene/ViewFront", "Front View", KeyCode.Keypad1);
         ShortcutManager.Register("Scene/ViewBack", "Back View", KeyCode.Keypad1, ctrl: true);
@@ -358,139 +515,16 @@ internal static class BuiltInShortcuts
         ShortcutManager.Register("Scene/ViewBottom", "Bottom View", KeyCode.Keypad7, ctrl: true);
         ShortcutManager.Register("Scene/TogglePerspective", "Toggle Perspective", KeyCode.Keypad5);
 
-        // Game View
-        ShortcutManager.Register("Game/ToggleMaximize", "Toggle Maximize", KeyCode.F3);
-
         // Hierarchy
-        ShortcutManager.Register("Hierarchy/Delete", "Delete Selected", KeyCode.Delete);
-        ShortcutManager.Register("Hierarchy/Duplicate", "Duplicate Selected", KeyCode.D, ctrl: true);
-        ShortcutManager.Register("Hierarchy/Copy", "Copy Selected", KeyCode.C, ctrl: true);
-        ShortcutManager.Register("Hierarchy/Paste", "Paste", KeyCode.V, ctrl: true);
-        ShortcutManager.Register("Hierarchy/Rename", "Rename Selected", KeyCode.F2);
         ShortcutManager.Register("Hierarchy/CreateEmptyChild", "Create Empty Child", KeyCode.N, shift: true, alt: true);
         ShortcutManager.Register("Hierarchy/CreateEmptyParent", "Create Empty Parent", KeyCode.G, ctrl: true, shift: true);
 
         // Project
-        ShortcutManager.Register("Project/Delete", "Delete Selected", KeyCode.Delete);
-        ShortcutManager.Register("Project/Rename", "Rename Selected", KeyCode.F2);
-        ShortcutManager.Register("Project/Duplicate", "Duplicate Selected", KeyCode.D, ctrl: true);
-        ShortcutManager.Register("Project/Copy", "Copy Selected", KeyCode.C, ctrl: true);
-        ShortcutManager.Register("Project/Cut", "Cut Selected", KeyCode.X, ctrl: true);
-        ShortcutManager.Register("Project/Paste", "Paste", KeyCode.V, ctrl: true);
         ShortcutManager.Register("Project/CancelCut", "Cancel Cut", KeyCode.Escape);
 
-        // Graph Editor
-        ShortcutManager.Register("GraphEditor/Delete", "Delete Selected", KeyCode.Delete);
-        ShortcutManager.Register("GraphEditor/Duplicate", "Duplicate Selected", KeyCode.D, ctrl: true);
-        ShortcutManager.Register("GraphEditor/Copy", "Copy Selected", KeyCode.C, ctrl: true);
-        ShortcutManager.Register("GraphEditor/Paste", "Paste", KeyCode.V, ctrl: true);
-        ShortcutManager.Register("GraphEditor/SelectAll", "Select All", KeyCode.A, ctrl: true);
-        ShortcutManager.Register("GraphEditor/FrameSelection", "Frame Selection", KeyCode.F);
-        ShortcutManager.Register("GraphEditor/Recenter", "Recenter View", KeyCode.Space);
-        ShortcutManager.Register("GraphEditor/GroupSelection", "Group Selected", KeyCode.G, ctrl: true);
-
-        ShortcutManager.Register("CSG/ModeSelect", "Select Tool", KeyCode.Number1, alt: true);
-        ShortcutManager.Register("CSG/ModeCreate", "Create Tool", KeyCode.Number2, alt: true);
-        ShortcutManager.Register("CSG/ModeEdit", "Edit Tool", KeyCode.Number3, alt: true);
-        ShortcutManager.Register("CSG/ModeSurface", "Surface Tool", KeyCode.Number4, alt: true);
-        ShortcutManager.Register("CSG/SetAdditive", "Set Additive", KeyCode.Equal);
-        ShortcutManager.Register("CSG/SetSubtractive", "Set Subtractive", KeyCode.Minus);
-        ShortcutManager.Register("CSG/SetIntersecting", "Set Intersecting", KeyCode.BackSlash);
-        ShortcutManager.Register("CSG/SetPassThrough", "Set Pass Through", KeyCode.Slash);
-        ShortcutManager.Register("CSG/SnapToGrid", "Snap Selection To Grid", KeyCode.End, ctrl: true);
-        ShortcutManager.Register("MeshEdit/VertexMode", "Vertex Mode", KeyCode.Number1);
-        ShortcutManager.Register("MeshEdit/EdgeMode", "Edge Mode", KeyCode.Number2);
-        ShortcutManager.Register("MeshEdit/FaceMode", "Face Mode", KeyCode.Number3);
-        ShortcutManager.Register("MeshEdit/SelectAll", "Select All Elements", KeyCode.A);
-        ShortcutManager.Register("MeshEdit/SelectNone", "Select No Elements", KeyCode.A, alt: true);
-        ShortcutManager.Register("MeshEdit/Invert", "Invert Element Selection", KeyCode.I, ctrl: true);
-        ShortcutManager.Register("MeshEdit/More", "Select More", KeyCode.Equal, ctrl: true);
-        ShortcutManager.Register("MeshEdit/Less", "Select Less", KeyCode.Minus, ctrl: true);
-        ShortcutManager.Register("MeshEdit/Linked", "Select Linked", KeyCode.L, ctrl: true);
-        ShortcutManager.Register("MeshEdit/Similar", "Select Similar", KeyCode.G, shift: true);
-        ShortcutManager.Register("MeshEdit/XRay", "X Ray", KeyCode.Z, alt: true);
-        ShortcutManager.Register("MeshEdit/Hide", "Hide Elements", KeyCode.H);
-        ShortcutManager.Register("MeshEdit/HideUnselected", "Hide Unselected Elements", KeyCode.H, shift: true);
-        ShortcutManager.Register("MeshEdit/Reveal", "Reveal Elements", KeyCode.H, alt: true);
-        ShortcutManager.Register("MeshEdit/Frame", "Frame Selected Elements", KeyCode.Home);
-        ShortcutManager.Register("MeshEdit/Fill", "Fill", KeyCode.F);
-        ShortcutManager.Register("MeshEdit/Grab", "Grab", KeyCode.G);
-        ShortcutManager.Register("MeshEdit/Extrude", "Extrude Region", KeyCode.E);
-        ShortcutManager.Register("MeshEdit/Bevel", "Bevel", KeyCode.B, ctrl: true);
-        ShortcutManager.Register("MeshEdit/BevelPoints", "Bevel Points", KeyCode.B, ctrl: true, shift: true);
-        ShortcutManager.Register("MeshEdit/ExtrudeMenu", "Extrude Menu", KeyCode.E, alt: true);
-        ShortcutManager.Register("MeshEdit/ShrinkFatten", "Shrink Fatten", KeyCode.S, alt: true);
-        ShortcutManager.Register("MeshEdit/ToSphere", "To Sphere", KeyCode.S, shift: true, alt: true);
-        ShortcutManager.Register("MeshEdit/Split", "Split", KeyCode.Y);
-        ShortcutManager.Register("MeshEdit/LoopCut", "Loop Cut", KeyCode.R, ctrl: true);
-        ShortcutManager.Register("MeshEdit/Knife", "Knife", KeyCode.K);
-        ShortcutManager.Register("MeshEdit/SnapToBrushes", "Snap To Brushes", KeyCode.Tab, shift: true);
-        ShortcutManager.Register("MeshEdit/Proportional", "Proportional Editing", KeyCode.O);
-        ShortcutManager.Register("ModelEdit/Toggle", "Model Edit Mode", KeyCode.Tab);
-        ShortcutManager.Register("ModelEdit/Join", "Join Model Objects", KeyCode.J, ctrl: true);
-        ShortcutManager.Register("ModelEdit/Add", "Add Model Object", KeyCode.A, shift: true);
-        ShortcutManager.Register("ModelEdit/Apply", "Apply Transform", KeyCode.A, ctrl: true);
-        ShortcutManager.Register("ModelEdit/ClearLocation", "Clear Location", KeyCode.G, alt: true);
-        ShortcutManager.Register("ModelEdit/ClearRotation", "Clear Rotation", KeyCode.R, alt: true);
-        ShortcutManager.Register("ModelEdit/ClearScale", "Clear Scale", KeyCode.S, alt: true);
-        ShortcutManager.Register("MeshEdit/Inset", "Inset Faces", KeyCode.I);
-        ShortcutManager.Register("MeshEdit/Triangulate", "Triangulate Faces", KeyCode.T, ctrl: true);
-        ShortcutManager.Register("MeshEdit/TrisToQuads", "Triangles To Quads", KeyCode.J, alt: true);
-        ShortcutManager.Register("MeshEdit/Bridge", "Bridge Faces", KeyCode.Unknown);
-        ShortcutManager.Register("MeshEdit/EdgeMenu", "Edge Menu", KeyCode.E, ctrl: true);
-        ShortcutManager.Register("MeshEdit/Symmetrize", "Symmetrize", KeyCode.M, ctrl: true, shift: true);
-        ShortcutManager.Register("MeshEdit/MergeByDistance", "Merge By Distance", KeyCode.M, shift: true);
-        ShortcutManager.Register("MeshEdit/Separate", "Separate", KeyCode.P);
-        ShortcutManager.Register("MeshEdit/Smooth", "Smooth", KeyCode.Unknown);
-        ShortcutManager.Register("MeshEdit/SnapMenu", "Snap Menu", KeyCode.S, shift: true);
-        ShortcutManager.Register("MeshEdit/Dissolve", "Dissolve", KeyCode.X, ctrl: true);
-        ShortcutManager.Register("MeshEdit/LimitedDissolve", "Limited Dissolve", KeyCode.X, ctrl: true, shift: true);
-        ShortcutManager.Register("MeshEdit/DeleteMenu", "Delete", KeyCode.X);
-        ShortcutManager.Register("MeshEdit/Rip", "Rip", KeyCode.V);
-        ShortcutManager.Register("MeshEdit/Slide", "Slide", KeyCode.V, shift: true);
-        ShortcutManager.Register("MeshEdit/Crease", "Crease", KeyCode.E, shift: true);
-        ShortcutManager.Register("MeshEdit/Duplicate", "Duplicate", KeyCode.D, shift: true);
-        ShortcutManager.Register("MeshEdit/Unwrap", "Unwrap", KeyCode.U);
-        ShortcutManager.Register("MeshEdit/DrawLine", "Draw Lines", KeyCode.L, alt: true);
-        ShortcutManager.Register("MeshEdit/DrawQuads", "Draw Quads", KeyCode.Q, alt: true);
-        ShortcutManager.Register("MeshEdit/PickLinked", "Select Linked Under Mouse", KeyCode.L);
-        ShortcutManager.Register("MeshEdit/UnpickLinked", "Deselect Linked Under Mouse", KeyCode.L, shift: true);
-        ShortcutManager.Register("MeshEdit/DeleteFace", "Delete Face", KeyCode.Delete, ctrl: true);
-        ShortcutManager.Register("MeshEdit/Merge", "Merge", KeyCode.M);
-        ShortcutManager.Register("MeshEdit/Connect", "Connect Points", KeyCode.J);
-        ShortcutManager.Register("MeshEdit/Flatten", "Flatten", KeyCode.F, shift: true);
-        ShortcutManager.Register("MeshEdit/Rotate", "Rotate", KeyCode.R);
-        ShortcutManager.Register("MeshEdit/Scale", "Scale", KeyCode.S);
-        ShortcutManager.Register("CSG/FlipX", "Flip On X", KeyCode.X, ctrl: true, alt: true);
-        ShortcutManager.Register("CSG/FlipY", "Flip On Y", KeyCode.Y, ctrl: true, alt: true);
-        ShortcutManager.Register("CSG/FlipZ", "Flip On Z", KeyCode.Z, ctrl: true, alt: true);
-        ShortcutManager.Register("CSG/RotateLeft", "Rotate Anticlockwise", KeyCode.Comma, ctrl: true);
-        ShortcutManager.Register("CSG/RotateRight", "Rotate Clockwise", KeyCode.Period, ctrl: true);
-        ShortcutManager.Register("CSG/Hide", "Hide Selected", KeyCode.H);
-        ShortcutManager.Register("CSG/HideUnselected", "Hide Unselected", KeyCode.H, ctrl: true);
-        ShortcutManager.Register("CSG/ToggleVisibility", "Toggle Visibility", KeyCode.H, shift: true);
-        ShortcutManager.Register("CSG/UnhideAll", "Unhide All", KeyCode.U);
-        ShortcutManager.Register("CSG/HalveGrid", "Halve Grid", KeyCode.LeftBracket);
-        ShortcutManager.Register("CSG/DoubleGrid", "Double Grid", KeyCode.RightBracket);
-        ShortcutManager.Register("CSG/NudgeLeft", "Nudge Left", KeyCode.Left, ctrl: true, shift: true);
-        ShortcutManager.Register("CSG/NudgeRight", "Nudge Right", KeyCode.Right, ctrl: true, shift: true);
-        ShortcutManager.Register("CSG/NudgeBack", "Nudge Back", KeyCode.Down, ctrl: true, shift: true);
-        ShortcutManager.Register("CSG/NudgeForward", "Nudge Forward", KeyCode.Up, ctrl: true, shift: true);
-        ShortcutManager.Register("CSG/NudgeDown", "Nudge Down", KeyCode.PageDown, ctrl: true, shift: true);
-        ShortcutManager.Register("CSG/NudgeUp", "Nudge Up", KeyCode.PageUp, ctrl: true, shift: true);
-        ShortcutManager.Register("CSG/Smear", "Paint Surface Look (hold)", KeyCode.G);
-        ShortcutManager.Register("CSG/ClipSwapSide", "Swap Kept Side", KeyCode.Tab);
-        ShortcutManager.Register("CSG/Confirm", "Confirm Cut or Shape", KeyCode.Enter);
-        ShortcutManager.Register("CSG/RepeatClone", "Repeat Last Clone", KeyCode.D, ctrl: true, shift: true);
-        ShortcutManager.Register("CSG/GroupSelection", "Group Selection", KeyCode.G, ctrl: true);
-        ShortcutManager.Register("CSG/Earlier", "Move Earlier in CSG Order", KeyCode.LeftBracket, ctrl: true);
-        ShortcutManager.Register("CSG/Later", "Move Later in CSG Order", KeyCode.RightBracket, ctrl: true);
-        ShortcutManager.Register("CSG/ShapeBox", "Draw Box", KeyCode.B);
-        ShortcutManager.Register("CSG/ShapeCylinder", "Draw Cylinder", KeyCode.C);
-        ShortcutManager.Register("CSG/ShapeSphere", "Draw Sphere", KeyCode.K);
-        ShortcutManager.Register("CSG/ShapeLinearStairs", "Draw Stairs", KeyCode.L);
-        ShortcutManager.Register("CSG/ShapeSpiralStairs", "Draw Spiral Stairs", KeyCode.P);
-        ShortcutManager.Register("CSG/ShapeRoom", "Draw Room", KeyCode.O);
-        ShortcutManager.Register("CSG/ShapePolygon", "Draw Polygon", KeyCode.N);
+        // Package Manager
+        ShortcutManager.Register("PackageManager/Find", "Find Package", KeyCode.F, ctrl: true);
+        ShortcutManager.Register("PackageManager/Remove", "Remove Package", KeyCode.Delete);
+        ShortcutManager.Register("PackageManager/CheckForUpdates", "Check for Updates", KeyCode.R, ctrl: true);
     }
 }

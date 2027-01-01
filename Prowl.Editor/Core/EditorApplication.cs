@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
-using Prowl.Echo;
 using Prowl.Editor.Core.Diagnostics;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.Panels;
@@ -17,7 +17,6 @@ using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Projects.Settings;
 using Prowl.Editor.Theming;
 using Prowl.Editor.Thumbnails;
-using Prowl.Graphite.Debugger.Viewer;
 using Prowl.Editor.Utils;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
@@ -28,13 +27,10 @@ using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
-using Silk.NET.Core.Contexts;
-using Silk.NET.Maths;
-
 namespace Prowl.Editor.Core;
 
 /// <summary> The editor application, the main entry point for the Prowl editor. Extends Game and manages the editor window, panels, play mode, asset pipeline, and UI lifecycle. </summary>
-public class EditorApplication : Game
+public partial class EditorApplication : Game
 {
     /// <summary> Gets the singleton EditorApplication instance. Set during Initialize(). </summary>
     public static EditorApplication? Instance { get; private set; }
@@ -46,25 +42,49 @@ public class EditorApplication : Game
     private bool _sceneGizmosDrawn;
     private PanelMaximizer _panelMaximizer = null!;
 
-    /// <summary>Feeds the render profiler panels, null headless.</summary>
-    internal RenderProfilerSource? RenderProfiler { get; private set; }
+    /// <summary>The dock every panel lives in.</summary>
+    public DockSpace DockSpace => _dockSpace;
+
+    /// <summary>Raised as play mode starts, before its scene loads. Hook it up from [InitializeOnLoad].</summary>
+    public static event Action? EnteringPlayMode;
+
+    /// <summary>Raised as play mode stops, before its scene is destroyed. Hook it up from [InitializeOnLoad].</summary>
+    public static event Action? ExitingPlayMode;
+
+    /// <summary>Drops what scripts and packages hooked up, before their assemblies unload.</summary>
+    internal static void ClearHooks()
+    {
+        EnteringPlayMode = null;
+        ExitingPlayMode = null;
+        s_panelFactories.Clear();
+    }
+
+    private static readonly Dictionary<string, Func<DockPanel?>> s_panelFactories = [];
+
+    /// <summary>Sets how a saved layout gets back a panel with no default constructor, null to leave it out. Register from [InitializeOnLoad].</summary>
+    public static void RegisterPanelFactory(Type panelType, Func<DockPanel?> create) => s_panelFactories[panelType.FullName!] = create;
 
     /// <summary>Maximizes docked panels over the rest of the layout, and brings the layout back.</summary>
     internal PanelMaximizer Maximizer => _panelMaximizer;
 
     private GUI.NebulaBackground? _nebula;
-    private double _introTime = double.MaxValue;
-    private const double IntroCloseDuration = 1.6; // bars close over launcher
-    private const double IntroBrandStart = 0.4;    // logo starts spinning in while the bars close
-    private const double IntroOpenStart = 3.95;    // bars open once the logo animation has played
-    private const double IntroOpenDuration = 1.55; // bars open revealing editor
-    private const double IntroDuration = IntroOpenStart + IntroOpenDuration;
-    private bool _introClosing; // true = closing phase (bars sliding in)
+    private readonly GUI.ProjectIntro _intro = new();
     private bool _launcherWasOpen = true;
     private bool _wasFocused = true;
     private bool _wasCliActive;
     // A project's scene is queued here and opened by the frame loop once its scripts have been built.
     private bool _sceneLoadPending;
+
+    /// <summary>Whether the project's first scene, or play only start, is still waiting to open.</summary>
+    public bool SceneLoadPending => _sceneLoadPending;
+
+    /// <summary>Whether a project is opening, and has no scene to edit or play yet.</summary>
+    public static bool IsOpeningProject => Instance is { _sceneLoadPending: true };
+
+    /// <summary>Whether the splash is over the editor.</summary>
+    public static bool IsSplashShown => Instance is { } app && app._intro.IsPlaying;
+
+    private bool _toldAwaitingRestore;
     private bool _quitRequested;
     private IDisposable? _origamiScope;
 
@@ -86,10 +106,19 @@ public class EditorApplication : Game
     /// <summary> Initializes the editor window with the given title, width and height, restoring saved position and maximization state from EditorSettings. </summary>
     public override void InitializeWindow(string title, int width, int height)
     {
-        EditorSettings instance = EditorSettings.Instance;
-        Window.InitWindow(title, width, height, instance.WindowMaximized ? Silk.NET.Windowing.WindowState.Maximized : Silk.NET.Windowing.WindowState.Normal);
+        // Set before the window is created, since Window reads it to pick editor or game window behaviour.
+        Application.IsEditor = true;
+        Application.IsPlaying = false;
 
-        Window.Position = new Silk.NET.Maths.Vector2D<int>(
+        EditorSettings instance = EditorSettings.Instance;
+
+        // Before the window, so the swapchain is created in this mode. ApplyFramePacing setting it later would remake
+        // the swapchain, and with it pay the first present's cost of a few hundred milliseconds a second time.
+        Application.VSync = EditorVSync(instance);
+
+        // Initialize the window.
+        Window.InitWindow(title, width, height, instance.WindowMaximized ? WindowState.Maximized : WindowState.Normal);
+        Window.Position = new Int2(
             instance.WindowX > 0 ? instance.WindowX : Window.Position.X,
             instance.WindowY > 0 ? instance.WindowY : Window.Position.Y);
     }
@@ -97,7 +126,7 @@ public class EditorApplication : Game
     /// <summary>The edit world, empty until a project's scene opens, so panels always have a world to show.</summary>
     protected override Scene CreateMainWorld()
     {
-        Scene edit = Scene.Create("Untitled", SceneMode.Edit);
+        Scene edit = Scene.CreateScene("Untitled", SceneMode.Edit);
         edit.Activate();
         EditorSceneManager.EditWorld = edit;
         return edit;
@@ -106,17 +135,16 @@ public class EditorApplication : Game
     // The game view draws and feeds the presented worlds, never the editor window.
     protected override bool PresentsWorlds => false;
 
-    protected override List<Scene> InputWorlds() => GameViewPanel.HostedWorlds();
-
     /// <summary> Initializes the editor: sets the singleton instance, loads fonts and settings, initializes the dock space, localization, registries, menus, and the PropertyGrid config. Opens a project if one was provided via --project, otherwise shows the project launcher. </summary>
     public override void Initialize()
     {
         Instance = this;
-        Application.IsEditor = true;
-        Application.IsPlaying = false;
 
         // Gameplay asking to quit stops play mode. Deferred to the GUI phase so the play scene is not torn down mid Update.
         Application.QuitHandler = () => _quitRequested = true;
+
+        // Read while the rest of the editor starts up. Only a theme that names an installed font waits for them before then.
+        BeginLoadingSystemFonts();
 
         InitializeFont();
 
@@ -128,22 +156,25 @@ public class EditorApplication : Game
         EditorTheme.FontIconOutline = LoadFallbackFont("Prowl.Editor.Resources.fa-regular-400.ttf");
         EditorTheme.FontIconSolid = LoadFallbackFont("Prowl.Editor.Resources.fa-solid-900.ttf");
 
-        // Load CJK/international fallback fonts from system for localization support
-        LoadSystemFallbackFonts();
-
         // Load editor settings (global, persists across projects)
         _ = EditorSettings.Instance; // triggers load + ApplyTheme
         Preferences.WatchFiles();
 
         ApplyFramePacing();
 
-        _dockSpace = new DockSpace(CreateDefaultLayout());
+        // Initialize localization
+        Prowl.Rosetta.Loc.Configure(cfg => cfg
+            .SetFallbackLocale("en")
+            .AddProvider(new EmbeddedResourceProvider(
+                System.Reflection.Assembly.GetExecutingAssembly(), "Prowl.Editor.Resources.Locale"))
+            .AddProvider(PackageLocales.Instance)
+            .SetLocale(EditorSettings.Instance.Locale)
+            .OnMissingKey(Prowl.Rosetta.MissingKeyBehavior.ReturnFallback)
+        );
+
+        _dockSpace = new DockSpace(CreateDefaultLayout()) { CloseTooltip = Loc.Get("common.close") };
+        Loc.LocaleChanged += (_, _) => _dockSpace.CloseTooltip = Loc.Get("common.close");
         _panelMaximizer = new PanelMaximizer(_dockSpace);
-        if (!Graphics.IsHeadless)
-        {
-            RenderProfiler = new RenderProfilerSource();
-            RenderProfiler.Attach(_dockSpace);
-        }
 
         // Open windows and the selection keep what they show loaded, through their fields like a scene's objects.
         AssetDatabase.WalkingRoots += WalkEditorRoots;
@@ -164,8 +195,8 @@ public class EditorApplication : Game
                 {
                     project.SetActive();
 
-                    // Load user script assemblies before registry scanning
-                    ScriptAssemblyManager.LoadAssemblies(project);
+                    // Load user script assemblies before registry scanning, unless the startup compile will replace them
+                    if (!Program.LoadedEarly) ScriptAssemblyManager.LoadAssembliesOrDefer(project);
 
                     // RequestStartupCompile skips the debounce time entirely and starts the compile process right away.
                     // This is crucial since without assemblies correctly compiled the scene would load in with broken
@@ -173,7 +204,7 @@ public class EditorApplication : Game
                     ScriptAssemblyManager.RequestRecompile(true);
 
                     projectAlreadyInitialized = true;
-                    Window.InternalWindow.Title = $"Prowl Editor - {project.Name}";
+                    Window.Title = $"Prowl Editor - {project.Name}";
                 }
             }
             catch (Exception ex)
@@ -182,39 +213,39 @@ public class EditorApplication : Game
             }
         }
 
-        // Initialize localization
-        Prowl.Rosetta.Loc.Configure(cfg => cfg
-            .SetFallbackLocale("en")
-            .AddProvider(new EmbeddedResourceProvider(
-                System.Reflection.Assembly.GetExecutingAssembly(), "Prowl.Editor.Resources.Locale"))
-            .SetLocale(EditorSettings.Instance.Locale)
-            .OnMissingKey(Prowl.Rosetta.MissingKeyBehavior.ReturnKey)
-        );
-
         EditorRegistries.Initialize();
+
+        // CJK and other international fallback fonts from the system, for localization. After the registry scan, so the
+        // system fonts have been read on a worker thread by now. Nothing has drawn any text yet.
+        LoadSystemFallbackFonts();
 
         // Cursor lock toasts
         Input.OnCursorLocked += () =>
-            Toasts.Show(Loc.Get("toast.cursor_locked"), Loc.Get("toast.cursor_locked_msg"), ToastType.Info, 3f);
+            Toasts.Show(Loc.Get("toast.cursor_locked"), Loc.Get("toast.cursor_locked_msg"), ToastType.Info);
         Input.OnCursorLockFailed += () =>
-            Toasts.Show(Loc.Get("toast.cursor_lock_failed"), Loc.Get("toast.cursor_lock_failed_msg"), ToastType.Warning, 3f);
-
-        RegisterMenus();
+            Toasts.Show(Loc.Get("toast.cursor_lock_failed"), Loc.Get("toast.cursor_lock_failed_msg"), ToastType.Warning);
 
         if (projectAlreadyInitialized)
         {
-            // Project settings load first, since some decide how assets import
-            EditorRegistries.Initialize();
-            EditorRegistries.OnProjectOpened();
+            // LoadAssembliesOrDefer/LoadAssemblies triggers EditorRegistries.Initialize via ScriptCompiler.EditorDefines -> GetSettings<CSharpSettings>() before script assemblies load.
+            ReinitializeRegistries();
+
+            // Missing packages are restored in the background from the first frame, not before the project opens.
+            Packages.EditorPackageHost.AttachTo(Project.Current!);
 
             // Initialize asset database for the already-opened project
             var db = new EditorAssetBackend(Project.Current!);
             db.Initialize();
 
-            // Restore layout
-            DockNode? savedLayout = LoadDockLayout();
-            if (savedLayout != null)
+            if (Program.PlayMode)
+            {
+                SetDockLayout(DockNode.Leaf(new GameViewPanel()));
+                Window.Title = Project.Current!.Name;
+            }
+            else if (LoadDockLayout() is { } savedLayout)
+            {
                 SetDockLayout(savedLayout);
+            }
 
             // Rather than loading the scene here, we queue it: the frame loop opens it once the startup compile settles,
             // so the scene is never read against types that have not been built yet.
@@ -223,11 +254,18 @@ public class EditorApplication : Game
             // Skip launcher and intro animation entirely
             ProjectLauncher.Close();
             _launcherWasOpen = false;
-            _introClosing = false;
-            _introTime = IntroDuration + 1; // past the end no animation
+            _intro.StartWithoutLauncher(waitForRestore: !Program.PlayMode && Packages.EditorPackageHost.WillRestore); // its packages still have to load
+        }
+        else if (Program.PlayMode)
+        {
+            Console.Error.WriteLine(outdatedStartupProject
+                ? $"'{Program.StartupProjectPath}' needs migrating. Open it in the editor first."
+                : $"Could not open '{Program.StartupProjectPath}'.");
+            Environment.Exit(1);
         }
         else
         {
+            RegisterMenus();
             // Start with the project launcher, which asks before migrating a project from another version
             ProjectLauncher.Initialize();
             if (outdatedStartupProject)
@@ -241,7 +279,7 @@ public class EditorApplication : Game
         PropertyGridConfig = new OrigamiUI.PropertyGridConfig();
         OrigamiUI.BuiltInFieldDrawers.Register(PropertyGridConfig.Drawers);
         RangeSliderDrawer.Register(PropertyGridConfig.Drawers); // wraps the built-in float/int drawers
-        PropertyGridConfig.Drawers.Register(typeof(SortingLayer), new Projects.Settings.SortingLayerDrawer());
+        PropertyGridConfig.Drawers.Register<SortingLayer>(new Projects.Settings.SortingLayerDrawer());
         BuiltInAttributeHandlers.Register(PropertyGridConfig.Handlers);
         PropertyGridConfig.OnBeginRoot = Undo.InspectorBaseline;
         PropertyGridConfig.OnFieldChanged = target =>
@@ -335,7 +373,7 @@ public class EditorApplication : Game
         };
         Window.CloseRequested = () =>
         {
-            if (SaveManager.Unsaved().Count == 0) return true;
+            if (Program.PlayMode || SaveManager.Unsaved().Count == 0) return true;
             SaveManager.ConfirmUnsaved(() => Window.Stop(force: true));
             return false;
         };
@@ -345,43 +383,34 @@ public class EditorApplication : Game
             return null;
         };
 
-        // Set Windows title bar to match Darkest theme color
-        ApplyDarkTitleBar();
-
         // Attach to the window events to save the position and state of the window
-        Window.InternalWindow.Move += (position) =>
+        Window.Move += (position) =>
         {
+            if (Program.PlayMode) return;
             EditorSettings.Instance.WindowX = position.X;
             EditorSettings.Instance.WindowY = position.Y;
 
             EditorSettings.Instance.Save();
         };
 
-        Window.InternalWindow.Resize += (size) =>
+        Window.Resize += (size) =>
         {
+            if (Program.PlayMode) return;
             EditorSettings.Instance.WindowWidth = size.X;
             EditorSettings.Instance.WindowHeight = size.Y;
             EditorSettings.Instance.Save();
         };
 
-        Window.InternalWindow.StateChanged += (state) =>
+        Window.StateChanged += (state) =>
         {
-            EditorSettings.Instance.WindowMaximized = state == Silk.NET.Windowing.WindowState.Maximized;
+            if (Program.PlayMode) return;
+            EditorSettings.Instance.WindowMaximized = state == WindowState.Maximized;
 
             EditorSettings.Instance.Save();
         };
 
-        Window.InternalWindow.Closing += () =>
-        {
-            SceneToolManager.StoreSettings();
-            SaveEditorWindowState();
-        };
-
         Window.FileDrop += ExternalAssetDrop.Enqueue;
     }
-
-    [DllImport("dwmapi.dll", PreserveSig = true)]
-    private static extern int DwmSetWindowAttribute(nint hwnd, int attr, ref int value, int size);
 
     /// <summary>The family name of the bundled UI font. Any other font name is a system font family or a font file path.</summary>
     public const string BundledFontName = "Geist";
@@ -394,10 +423,20 @@ public class EditorApplication : Game
 
     private Scribe.FontFile? _geistRegular, _geistMedium, _geistSemiBold, _geistBold, _jetBrainsMono, _jetBrainsMonoMedium;
     private Scribe.FontFile[]? _systemFonts;
-    private readonly Dictionary<string, Scribe.FontFile?> _fileFonts = new(StringComparer.OrdinalIgnoreCase);
+    private Task<Scribe.FontFile[]>? _systemFontsLoading;
+    private readonly Dictionary<string, Scribe.FontFile?> _fileFonts = [with(StringComparer.OrdinalIgnoreCase)];
 
-    /// <summary>Every font installed on this machine, read once on first use.</summary>
-    public IReadOnlyList<Scribe.FontFile> SystemFonts => _systemFonts ??= [.. PaperInstance.EnumerateSystemFonts()];
+    /// <summary>Every font installed on this machine, read once, by a worker thread as the editor starts up.</summary>
+    public IReadOnlyList<Scribe.FontFile> SystemFonts
+        => _systemFonts ??= _systemFontsLoading?.GetAwaiter().GetResult() ?? [.. PaperInstance.EnumerateSystemFonts()];
+
+    /// <summary>Starts reading the installed fonts on a worker thread. This reads every font file, which takes a fifth of a second or so.</summary>
+    private void BeginLoadingSystemFonts()
+    {
+        // The enumeration is lazy, so nothing is read here. It only touches the files, never the Paper instance.
+        IEnumerable<Scribe.FontFile> fonts = PaperInstance.EnumerateSystemFonts();
+        _systemFontsLoading = Task.Run(() => fonts.ToArray());
+    }
 
     /// <summary> Loads the editor fonts and resolves the UI, bold and mono fonts from the theme's font names, then syncs the Origami theme. Does nothing when the names have not changed. </summary>
     public void InitializeFont()
@@ -509,7 +548,7 @@ public class EditorApplication : Game
     /// <summary> Sets the Paper resolution and framebuffer scale, accounting for content scale and user scale. </summary>
     protected override void PreparePaperFrame()
     {
-        Vector2D<int> fbSize = Window.InternalWindow.FramebufferSize;
+        Int2 fbSize = Window.FramebufferSize;
         float cs = Math.Max(0.01f, Window.ContentScale);
         float us = Math.Max(0.01f, EditorTheme.UserScale);
         PaperInstance.SetResolution(fbSize.X / (cs * us), fbSize.Y / (cs * us));
@@ -520,25 +559,12 @@ public class EditorApplication : Game
     protected override Float2 GetPaperMousePosition()
     {
         Int2 p = Input.MousePosition;
-        Vector2D<int> fb = Window.InternalWindow.FramebufferSize;
-        Vector2D<int> win = Window.InternalWindow.Size;
+        Int2 fb = Window.FramebufferSize;
+        Int2 win = Window.Size;
         float cs = Math.Max(0.01f, Window.ContentScale);
         float csFbWin = win.X > 0 ? (float)fb.X / win.X : 1f;
         float us = Math.Max(0.01f, EditorTheme.UserScale);
         return new Float2(p.X * csFbWin / (cs * us), p.Y * csFbWin / (cs * us));
-    }
-
-    private void ApplyDarkTitleBar()
-    {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return;
-
-        INativeWindow? native = Window.InternalWindow.Native;
-        nint hwnd = native?.Win32?.Hwnd ?? 0;
-        if (hwnd == 0) return;
-
-        // DWMWA_USE_IMMERSIVE_DARK_MODE = 20
-        int darkMode = 1;
-        DwmSetWindowAttribute(hwnd, 20, ref darkMode, sizeof(int));
     }
 
     // Panels act inside the world they edit, so Camera.Main, Physics and Debug.Draw reach it rather than Main.
@@ -547,7 +573,12 @@ public class EditorApplication : Game
     /// <summary> Begins the editor GUI frame: flushes the undo system, handles global keyboard shortcuts, pushes the Origami theme, processes asset changes, and draws the project launcher or editor backdrop and header. </summary>
     public override void BeginGui(Paper paper)
     {
-        (Input.Current as GameViewInputHandler)?.UpdateSuppressedKeys();
+        ShortcutManager.BeginFrame();
+        if (Input.Current is GameViewInputHandler gameInput)
+        {
+            gameInput.UpdateSuppressedKeys();
+            gameInput.UpdateTouches();
+        }
 
         // Flush undo system FIRST Paper callbacks fired in the previous frame's EndFrame(),
         // so mutations from OnValueChanged are now visible. FlushFrame compares the Snapshot
@@ -604,7 +635,7 @@ public class EditorApplication : Game
 
         // Keeps the editor view outside of UI input's reach, to prevent false positives when clicking around
         foreach (Scene world in GameViewPanel.HostedWorlds())
-            world.Input.Viewport = new Runtime.UI.EventSystem.HostViewport { ReceivesInput = false };
+            world.Input.Viewport = new SceneInput.HostViewport { ReceivesInput = false };
 
         float w = paper.ScreenRect.Size.X;
         float h = paper.ScreenRect.Size.Y;
@@ -633,32 +664,33 @@ public class EditorApplication : Game
         }
 
         // Detect project opened (launcher closed since last frame)
-        if (!ProjectLauncher.IsOpen && !_introClosing && _launcherWasOpen)
+        if (!ProjectLauncher.IsOpen && !_intro.IsClosing && _launcherWasOpen)
         {
-            _introTime = 0;
-            _introClosing = true;
+            _intro.Start(newProject: ProjectLauncher.ClosedOnNewProject);
             _launcherWasOpen = false;
             if (Project.Current != null)
             {
                 using FrameStatScope projectStats = FrameStats.Editor.Scope();
-                Window.InternalWindow.Title = $"Prowl Editor - {Project.Current.Name}";
+                Window.Title = $"Prowl Editor - {Project.Current.Name}";
 
-                // Project settings load first, since some decide how assets import
-                EditorRegistries.Initialize();
-                EditorRegistries.OnProjectOpened();
+                // Load a current build before the registries scan it, as the --project path does; a stale one is left to the
+                // startup compile, and files waiting on an importer it registers import once it loads.
+                ScriptAssemblyManager.LoadAssembliesOrDefer(Project.Current);
+
+                // Rebuild the scan-based registries (importers, mesh features, menu items) against the loaded
+                // assemblies. This also loads the project settings, which must come first since some decide how
+                // assets import.
+                ReinitializeRegistries();
+
+                // Missing packages are restored in the background from the first frame, not before the project opens.
+                Packages.EditorPackageHost.AttachTo(Project.Current);
 
                 // Initialize the asset database for the opened project
                 var db = new EditorAssetBackend(Project.Current);
                 db.Initialize();
 
-                // Load user script assemblies and re-register all types
-                ScriptAssemblyManager.LoadAssemblies(Project.Current);
-
                 // Compile before the scene is read - see the --project path above for why.
                 ScriptAssemblyManager.RequestRecompile(true);
-
-                // Rebuild the scan-based registries (mesh features, menu items) against the loaded assemblies.
-                ReinitializeRegistries();
 
                 // Restore layout from project (or use default)
                 SetDockLayout(LoadDockLayout() ?? CreateDefaultLayout());
@@ -686,8 +718,9 @@ public class EditorApplication : Game
         using (EditorFrameStats.Assets.Scope())
             ExternalAssetDrop.ProcessPending();
         GUI.Panels.SceneViewPanel.SweepDropGhosts();
-        using (FrameStats.Editor.Scope())
-            CliServer.Update();
+        if (!Program.PlayMode)
+            using (FrameStats.Editor.Scope())
+                CliServer.Update();
 
         if (_quitRequested)
         {
@@ -709,51 +742,51 @@ public class EditorApplication : Game
         // Check for script recompilation. Not gated behind canProcessAssets while a startup compile is
         // outstanding: the project's first scene load is waiting on that compile, and reimport gating
         // (or an unfocused window) must not be able to strand the editor with no scene open.
-        if (canProcessAssets || ScriptAssemblyManager.AwaitingStartupCompile)
+        // Scripts may use packages, so nothing compiles until those restored on opening are in place.
+        bool awaitingRestore = Packages.EditorPackageHost.AwaitingOpenRestore;
+        if (!awaitingRestore && (canProcessAssets || ScriptAssemblyManager.AwaitingStartupCompile))
         {
             using FrameStatScope scriptStats = EditorFrameStats.Scripts.Scope();
             ScriptAssemblyManager.Update();
         }
 
-        // The project's scene opens only once its scripts have been built, so it is never deserialized
-        // against types that do not exist yet.
-        if (_sceneLoadPending && !ScriptAssemblyManager.AwaitingStartupCompile)
+        // The project's scene opens only once its packages are restored and its scripts built, so it is never
+        // deserialized against types that do not exist yet.
+        if (Program.PlayMode && _sceneLoadPending && awaitingRestore && !_toldAwaitingRestore)
+        {
+            _toldAwaitingRestore = true;
+            Runtime.Debug.Log("[Play] Waiting for the project's packages to restore before playing.");
+        }
+        if (_sceneLoadPending && !ScriptAssemblyManager.AwaitingStartupCompile && !awaitingRestore)
         {
             using FrameStatScope sceneStats = FrameStats.Editor.Scope();
             _sceneLoadPending = false;
-            EditorSceneManager.EnsureSceneLoaded();
+            if (Program.PlayMode) StartPlayOnly();
+            else EditorSceneManager.EnsureSceneLoaded();
         }
 
         // Layout auto-save is handled by SaveManager's auto-save timer.
 
         // Show project launcher or intro close phase
-        if (ProjectLauncher.IsOpen || _introClosing)
+        if (ProjectLauncher.IsOpen || _intro.IsClosing)
         {
             // Always draw the launcher background during close transition
-            ProjectLauncher.Draw(paper, (float)Time.UnscaledDeltaTime, forceDraw: _introClosing);
+            bool closing = _intro.IsClosing;
+            ProjectLauncher.Draw(paper, (float)Time.UnscaledDeltaTime, forceDraw: closing);
 
             if (ProjectLauncher.IsOpen)
                 _launcherWasOpen = true;
 
-            // Block input during close animation
-            if (_introClosing)
-            {
-                paper.Box("intro_blocker")
-                    .PositionType(PositionType.SelfDirected).Position(0, 0)
-                    .Size(w, h)
-                    .Layer(Layer.Overlay)
-                    .OnClick(0, (_, _) => { }); // absorb all clicks
+            // The launcher is still active, or the intro hasn't covered it yet: don't draw the editor.
+            if (!closing || _intro.UpdateClose(paper, w, h))
+                return;
+        }
 
-                // Switch to editor once screen is fully covered (hold phase)
-                if (_introTime >= IntroCloseDuration)
-                    _introClosing = false; // next frame draws editor behind open phase
-                else
-                    return;
-            }
-            else
-            {
-                return; // launcher still active, don't draw editor
-            }
+        if (Program.PlayMode)
+        {
+            HandlePlayModeShortcuts();
+            FindOpenPanel<GameViewPanel>()?.OnGUI(paper, w, h);
+            return;
         }
 
         // Editor backdrop (behind the translucent glass panels) shared with the launcher.
@@ -775,11 +808,16 @@ public class EditorApplication : Game
         float pad = EditorTheme.DockPadding;
         float dockY = EditorTheme.MenuBarHeight + pad;
         float dockH = h - dockY - pad - EditorTheme.StatusBarHeight;
+        // Before the panels, as they ask whether they are focused while they draw
+        EnsureFocusedPanel();
         _panelMaximizer.Draw(paper, pad, dockY, w - pad * 2, dockH);
+        // After the panels, so a scene tool that handled the key this frame has claimed it
+        HandleEditShortcuts();
+        HandleMaximizeShortcut();
 
         DrawStatusBar(paper, w, h);
 
-        if (Project.Current != null && !ProjectLauncher.IsOpen && _introTime >= IntroDuration)
+        if (Project.Current != null && !ProjectLauncher.IsOpen && !_intro.IsPlaying)
             GUI.EditorSetup.ShowOnFirstLaunch();
     }
 
@@ -805,14 +843,14 @@ public class EditorApplication : Game
         }
     }
 
-    private void HandlePlayModeShortcuts()
+    private static void HandlePlayModeShortcuts()
     {
         if (ShortcutManager.TryConsume("Global/TogglePlay")) RequestTogglePlayMode();
         else if (ShortcutManager.TryConsume("Global/TogglePause")) TogglePause();
     }
 
     /// <summary>Centered rounded "pill" holding the play / pause / step transport buttons.</summary>
-    private void DrawPlayPill(Paper paper, float w, float band, Prowl.Scribe.FontFile font)
+    private static void DrawPlayPill(Paper paper, float w, float band, Prowl.Scribe.FontFile font)
     {
         using (paper.Row("play_pill").PositionType(PositionType.SelfDirected)
             .Size(UnitValue.Auto).Rounded(EditorTheme.Roundness)
@@ -846,31 +884,31 @@ public class EditorApplication : Game
 
     // Smoothed perf readouts. FPS and frame time average the frames of the last few seconds, memory samples once a second.
     private const float PerfAverageSeconds = 2.5f;
-    private static readonly Queue<float> _frameTimes = new();
-    private static double _frameTimeSum;
-    private static double _perfWindow;
-    private static int _dispFps;
-    private static float _dispMs;
-    private static long _dispMemMb;
+    private static readonly Queue<float> s_frameTimes = new();
+    private static double s_frameTimeSum;
+    private static double s_perfWindow;
+    private static int s_dispFps;
+    private static float s_dispMs;
+    private static long s_dispMemMb;
 
     private static void TickPerfStats(float dt)
     {
         if (dt <= 0f) return;
 
-        _frameTimes.Enqueue(dt);
-        _frameTimeSum += dt;
-        while (_frameTimes.Count > 1 && _frameTimeSum - _frameTimes.Peek() >= PerfAverageSeconds)
-            _frameTimeSum -= _frameTimes.Dequeue();
+        s_frameTimes.Enqueue(dt);
+        s_frameTimeSum += dt;
+        while (s_frameTimes.Count > 1 && s_frameTimeSum - s_frameTimes.Peek() >= PerfAverageSeconds)
+            s_frameTimeSum -= s_frameTimes.Dequeue();
 
-        float averageMs = (float)(_frameTimeSum * 1000.0 / _frameTimes.Count);
-        _dispMs = averageMs;
-        _dispFps = Math.Min(9999, (int)MathF.Round(1000f / averageMs));
+        float averageMs = (float)(s_frameTimeSum * 1000.0 / s_frameTimes.Count);
+        s_dispMs = averageMs;
+        s_dispFps = Math.Min(9999, (int)MathF.Round(1000f / averageMs));
 
-        _perfWindow += dt;
-        if (_perfWindow >= 1.0 || _dispMemMb == 0)
+        s_perfWindow += dt;
+        if (s_perfWindow >= 1.0 || s_dispMemMb == 0)
         {
-            _dispMemMb = GC.GetTotalMemory(false) / (1024 * 1024);
-            _perfWindow = 0.0;
+            s_dispMemMb = GC.GetTotalMemory(false) / (1024 * 1024);
+            s_perfWindow = 0.0;
         }
     }
 
@@ -883,9 +921,9 @@ public class EditorApplication : Game
         float blur = EditorTheme.DockedBlur;
         float rectPadX = 10f, dot = 8f;
 
-        int fps = _dispFps;
-        string fpsNum = fps.ToString();
-        string msText = $"{_dispMs:F1}ms";
+        int fps = s_dispFps;
+        string fpsNum = fps.ToString(CultureInfo.CurrentCulture);
+        string msText = $"{s_dispMs:F1}ms";
         System.Drawing.Color dotColor = fps >= 50 ? EditorTheme.Green400 : (fps >= 25 ? EditorTheme.Amber400 : EditorTheme.Red400);
 
         string version = Assembly.GetExecutingAssembly()
@@ -905,19 +943,19 @@ public class EditorApplication : Game
             // FPS chip: [status dot + count] left-anchored, [FPS + X.Xms] right-anchored, spacer between.
             // Auto width with a 120px floor lets the count grow into the spacer without moving anything.
             using (paper.Row("hs_fps").Width(UnitValue.Auto).MinWidth(UnitValue.Pixels(120)).Height(clH).Rounded(Origami.Current.Metrics.ContainerRounding)
-                .Padding(rectPadX, rectPadX, 0, 0).BackdropBlur(blur)
+                .Padding(rectPadX, 0).BackdropBlur(blur)
                 .BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
             {
                 paper.Box("hs_fps_dot").Width(dot).Height(dot).Margin(0, 7, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(dot / 2f)
                     .BackgroundColor(dotColor).IsNotInteractable();
-                paper.Box("hs_fps_num").Width(UnitValue.Auto).Height(clH).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                paper.Box("hs_fps_num").Width(UnitValue.Auto).Height(clH).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                     .Text(fpsNum, font).TextColor(EditorTheme.Ink500).FontSize(EditorTheme.FontSize)
                     .Alignment(TextAlignment.MiddleLeft);
                 paper.Box("hs_fps_sp").Height(1).IsNotInteractable();
                 paper.Box("hs_fps_lbl").Width(UnitValue.Auto).Height(clH).Margin(0, 4, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
                     .Text("FPS", font).TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall)
                     .Alignment(TextAlignment.MiddleRight);
-                paper.Box("hs_fps_ms").Width(UnitValue.Auto).MinWidth(UnitValue.Pixels(33)).Height(clH).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                paper.Box("hs_fps_ms").Width(UnitValue.Auto).MinWidth(UnitValue.Pixels(33)).Height(clH).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                     .Text(msText, font).TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall)
                     .Alignment(TextAlignment.MiddleRight);
             }
@@ -933,12 +971,12 @@ public class EditorApplication : Game
     // A themed glass chip that auto-sizes to its text (horizontal padding + Auto width, no MeasureText).
     private static void StatusChip(Paper paper, string id, float hRect, string text, Prowl.Scribe.FontFile font)
     {
-        using (paper.Row(id).Width(UnitValue.Auto).Height(hRect).Padding(10, 10, 0, 0).Rounded(Origami.Current.Metrics.ContainerRounding)
+        using (paper.Row(id).Width(UnitValue.Auto).Height(hRect).Padding(10, 0).Rounded(Origami.Current.Metrics.ContainerRounding)
             .BackdropBlur(EditorTheme.DockedBlur)
             .BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
             .IsNotInteractable().Enter())
         {
-            paper.Box(id + "_t").Width(UnitValue.Auto).Height(hRect).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+            paper.Box(id + "_t").Width(UnitValue.Auto).Height(hRect).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                 .Text(text, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
                 .Alignment(TextAlignment.MiddleCenter);
         }
@@ -948,7 +986,7 @@ public class EditorApplication : Game
     public override void EndGui(Paper paper)
     {
         // Play mode spotlight on the Game view (above panels, below popups/toasts).
-        if (Project.Current != null && !ProjectLauncher.IsOpen)
+        if (Project.Current != null && !ProjectLauncher.IsOpen && !Program.PlayMode)
         {
             // The docked window's own rect, tab bar included, so the ring sits on the window's edge.
             Vector.Rect? gameRect = _dockSpace.TryGetPanelRect(typeof(GameViewPanel), out Vector.Rect r) ? r : null;
@@ -962,37 +1000,14 @@ public class EditorApplication : Game
         Undo.EndFrame(OrigamiUI.TextFieldCommits.AnyFocused);
 
         // Intro animation overlay
-        if (_introTime < IntroDuration)
-        {
-            // Clamp delta to avoid jumping the animation after heavy loading frames.
-            // A normal frame is ~16ms; anything above 100ms is a loading stall.
-            double introDelta = Math.Min(Time.UnscaledDeltaTime, 0.05);
-            _introTime += introDelta;
-            DrawIntro(paper);
-        }
+        _intro.Draw(paper, Time.UnscaledDeltaTime);
 
         // Cycling tip strip drawn last so it sits on top of both the launcher card
         // and the intro animation bars, giving the user something to read while the
         // project loads. The strip fades out as the bars slide away to reveal the
         // editor so it never lingers over a loaded project.
-        if (ProjectLauncher.IsOpen || _introTime < IntroDuration)
-        {
-            float tipAlpha = 1f;
-            // Only run the fade while the intro is actually playing. Before any project
-            // is opened _introTime sits at double.MaxValue, which would otherwise read
-            // as "past the open phase" and zero the tip out on the launcher.
-            if (_introTime < IntroDuration)
-            {
-                const double fadeOutDuration = 0.8;
-                if (_introTime >= IntroOpenStart)
-                {
-                    float t = (float)((_introTime - IntroOpenStart) / fadeOutDuration);
-                    tipAlpha = 1f - Math.Clamp(t, 0f, 1f);
-                }
-            }
-
-            ProjectLauncher.DrawTipStrip(paper, (float)Time.UnscaledDeltaTime, tipAlpha);
-        }
+        if (ProjectLauncher.IsOpen || _intro.IsPlaying)
+            ProjectLauncher.DrawTipStrip(paper, (float)Time.UnscaledDeltaTime, _intro.TipAlpha);
 
         // Pop the editor Origami theme now that all rendering (including overlays) is done.
         _origamiScope?.Dispose();
@@ -1029,7 +1044,7 @@ public class EditorApplication : Game
 
             // Quick-access to Preferences > Theme (theming is a big part of the editor now).
             paper.Box("hdr_theme_btn").Width(barH).Height(barH)
-                .Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch()).Rounded(EditorTheme.Roundness)
+                .Margin(0, UnitValue.Stretch()).Rounded(EditorTheme.Roundness)
                 .Hovered.BackgroundColor(EditorTheme.Hover).End()
                 .Text(EditorIcons.Palette, font).TextColor(EditorTheme.Ink400)
                 .Hovered.TextColor(EditorTheme.Ink500).End()
@@ -1064,7 +1079,8 @@ public class EditorApplication : Game
             }
             else
             {
-                ctx.Item(label, item.OnClick ?? (() => { }), enabled, icon: item.Icon, on: item.IsCheckedFunc?.Invoke() ?? false);
+                ctx.Item(label, item.OnClick ?? (() => { }), enabled, icon: item.Icon, on: item.IsCheckedFunc?.Invoke() ?? false,
+                    shortcut: item.Shortcut.Length > 0 ? ShortcutManager.GetKeysText(item.Shortcut) : "");
             }
         }
     }
@@ -1078,7 +1094,7 @@ public class EditorApplication : Game
     private static void InitializeStatusBar() => ConsolePanel.EnsureSubscribed();
 
 
-    private void DrawStatusBar(Paper paper, float w, float h)
+    private static void DrawStatusBar(Paper paper, float w, float h)
     {
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         if (font == null) return;
@@ -1112,11 +1128,11 @@ public class EditorApplication : Game
                 paper.Box(id + "_i").Width(14).Height(sh).Margin(0, 3, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
                     .Icon(paper, icon, color, size: 12f);
                 paper.Box(id + "_t").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
-                    .Text(n.ToString(), font).TextColor(dim).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleLeft);
+                    .Text(n.ToString(CultureInfo.CurrentCulture), font).TextColor(dim).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleLeft);
             }
         }
 
-        void Divider(string id) => paper.Box(id).Width(1).Height(sh).Margin(0, 0, 5, 5)
+        void Divider(string id) => paper.Box(id).Width(1).Height(sh).Margin(0, 5)
             .BackgroundColor(EditorTheme.BorderSoft).IsNotInteractable();
 
         // Uniform edge padding: the footer's left/right edges and both sides of every divider
@@ -1128,7 +1144,7 @@ public class EditorApplication : Game
             .BackgroundColor(EditorTheme.Neutral200).Enter())
         {
             // ---------- Column 1: console (last log on the left, counters on the right) ----------
-            using (paper.Row("sb_console").Width(UnitValue.StretchOne).Height(sh).Padding(pad, pad, 0, 0).Enter())
+            using (paper.Row("sb_console").Width(UnitValue.StretchOne).Height(sh).Padding(pad, 0).Enter())
             {
                 (LogSeverity severity, string message, string? source, int count)? last = ConsolePanel.LastLog();
                 if (last.HasValue)
@@ -1164,25 +1180,82 @@ public class EditorApplication : Game
             string sceneName = EditorSceneManager.OpenScenes.Count == 0
                 ? Loc.Get("hierarchy.no_scene_loaded")
                 : string.Join(", ", EditorSceneManager.OpenScenes.Where(o => o.IsLoaded).Select(o => o.IsDirty ? o.Name + "*" : o.Name));
-            using (paper.Row("sb_scene").Width(UnitValue.Auto).Height(sh).Padding(pad, pad, 0, 0).Enter())
+            using (paper.Row("sb_scene").Width(UnitValue.Auto).Height(sh).Padding(pad, 0).Enter())
                 GlyphCell("sb_scene_cell", EditorIcons.Shapes, EditorTheme.Ink300, sceneName, EditorTheme.Ink400);
 
             Divider("sb_div2");
 
             // ---------- Column 3: editor stats on the left, graphics backend + Git on the right ----------
-            using (paper.Row("sb_stats").Height(sh).Padding(pad, pad, 0, 0).Enter())
+            using (paper.Row("sb_stats").Height(sh).Padding(pad, 0).Enter())
             {
-                long memMb = _dispMemMb;
-                GlyphCell("sb_sel", EditorIcons.ArrowPointer, EditorTheme.Ink300, Selection.Count.ToString(), dim, Loc.Get("editor.stat_selected"));
+                long memMb = s_dispMemMb;
+                GlyphCell("sb_sel", EditorIcons.ArrowPointer, EditorTheme.Ink300, Selection.Count.ToString(CultureInfo.CurrentCulture), dim, Loc.Get("editor.stat_selected"));
                 GlyphCell("sb_mem", EditorIcons.Microchip, EditorTheme.Ink300, $"{memMb} MB", dim, Loc.Get("editor.stat_memory"));
 
                 paper.Box("sb_stats_spacer");
 
+                DrawPackagesCell();
                 GlyphCell("sb_gfx", EditorIcons.Display, EditorTheme.Ink300, Graphics.BackendName, EditorTheme.Ink400);
 
                 Divider("sb_div3");
                 DrawGitCell();
             }
+        }
+
+        // A running package change with its progress and a Cancel, and packages a pull left out of line.
+        void DrawPackagesCell()
+        {
+            if (Packages.PackageManager.Instance is not { } packages) return;
+
+            if (packages.ActiveOperation is { } active)
+            {
+                string line = string.IsNullOrEmpty(active.Status) ? active.Title : active.Status;
+                using (paper.Row("sb_pkg_op").Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne)
+                    .Padding(6, 6, 0, 0).Gap(6).Rounded(4).Enter())
+                {
+                    paper.Box("sb_pkg_opi").Width(14).Height(sh).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                        .Text(EditorIcons.Cubes, font).TextColor(EditorTheme.AccentText).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleCenter);
+                    paper.Box("sb_pkg_opt").Width(UnitValue.Auto).Height(sh).Tooltip(line)
+                        .Text(line, font).TextColor(EditorTheme.Ink400).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleLeft);
+                    if (active.Progress >= 0f)
+                        paper.Box("sb_pkg_opp").Width(Math.Clamp(active.Progress, 0f, 1f) * 60f + 2f).Height(3).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                            .BackgroundColor(EditorTheme.AccentText).IsNotInteractable();
+                    paper.Box("sb_pkg_opx").Width(UnitValue.Auto).Height(sh).Padding(4, 4, 0, 0).Rounded(4)
+                        .Hovered.BackgroundColor(EditorTheme.Hover).End()
+                        .Tooltip(PackageManagerPanel.CancelTooltip(active)).Cursor(PaperCursor.Pointer)
+                        .OnClick(_ => { if (active.CanCancel) active.Cancel(); })
+                        .Text(Loc.Get("common.cancel"), font).TextColor(active.CanCancel ? EditorTheme.Ink400 : EditorTheme.Ink300).FontSize(fs)
+                        .Alignment(PaperUI.TextAlignment.MiddleCenter);
+                }
+                Divider("sb_div_pkg_op");
+            }
+
+            Packages.PackageBlock block = Packages.EditorPackageHost.Blocked;
+            if (PackageManagerPanel.ChangesStopped(block))
+                PackageCell("sb_pkg_b", PackageManagerPanel.BlockIcon(block), PackageManagerPanel.BlockColor(block), Packages.EditorPackageHost.BlockLabel(block),
+                    Loc.Get("pkg.status_blocked_tip", new { reason = packages.LoadError ?? "" }), PackageManagerPanel.Show);
+
+            int count = Packages.EditorPackageHost.NeedingAttention;
+            if (count == 0) return;
+            PackageCell("sb_pkg", EditorIcons.Cubes, EditorTheme.Amber400, Loc.GetPlural("pkg.status_attention", count), Loc.Get("pkg.status_attention_tip"), () =>
+            {
+                if (Packages.EditorPackageHost.FirstNeedingAttention is { } first) PackageManagerPanel.Reveal(first);
+                else PackageManagerPanel.Show();
+            });
+        }
+
+        void PackageCell(string id, string glyph, System.Drawing.Color glyphColor, string text, string tooltip, Action onClick)
+        {
+            using (paper.Row(id).Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne)
+                .Padding(6, 6, 0, 0).Rounded(4).Hovered.BackgroundColor(EditorTheme.Hover).End()
+                .Tooltip(tooltip).Cursor(PaperCursor.Pointer).OnClick(_ => onClick()).Enter())
+            {
+                paper.Box(id + "_i").Width(14).Height(sh).Margin(0, 4, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                    .Text(glyph, font).TextColor(glyphColor).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleCenter);
+                paper.Box(id + "_t").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
+                    .Text(text, font).TextColor(EditorTheme.Ink400).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleLeft);
+            }
+            Divider(id + "_div");
         }
 
         // Git status for the open project (branch + dirty/clean colour), far right of the footer.
@@ -1250,8 +1323,6 @@ public class EditorApplication : Game
         string? startPath = null, string[]? filters = null, string[]? filterLabels = null)
         => OrigamiUI.FileDialog.Open(mode, onComplete, startPath ?? Project.Current?.RootPath, filters, filterLabels, FileDialogConfig);
 
-    private const int BarCount = 10;
-
     /// <summary> Reads an embedded resource file and returns its content as a string. </summary>
     public static string GetEmbeddedResourceText(string resource)
     {
@@ -1298,157 +1369,6 @@ public class EditorApplication : Game
         return File.OpenRead(pathToFile);
     }
 
-    private void DrawIntro(Paper paper)
-    {
-        float w = paper.ScreenRect.Size.X;
-        float h = paper.ScreenRect.Size.Y;
-
-        paper.Box("intro_overlay")
-            .PositionType(PositionType.SelfDirected).Position(0, 0).Size(w, h)
-            .IsNotInteractable()
-            .OnPostLayout((handle, rect) => paper.Draw(ref handle, (canvas, r) =>
-            {
-                Scribe.FontFile? font = EditorTheme.FontLogo ?? EditorTheme.DefaultBoldFont;
-                Vector.Color black = Prowl.Vector.Color32.FromArgb(255, 8, 8, 10);
-                float barH = (float)h / BarCount;
-                double time = _introTime;
-                float brandFade = 1f;
-
-                // -- CLOSE PHASE: Bars slide IN --
-                if (time < IntroCloseDuration)
-                {
-                    float t = (float)(time / IntroCloseDuration);
-                    for (int i = 0; i < BarCount; i++)
-                    {
-                        float barPhase = Math.Clamp((t - i * 0.04f) / 0.5f, 0f, 1f);
-                        float eased = EaseInOutQuart(barPhase);
-                        float slideX = (i % 2 == 0) ? -(1f - eased) * w : (1f - eased) * w;
-                        canvas.RectFilled(slideX, i * barH, w, barH + 1, black);
-                    }
-                }
-                // -- HOLD PHASE: the logo animation plays out --
-                else if (time < IntroOpenStart)
-                {
-                    canvas.RectFilled(0, 0, w, h, black);
-                }
-                // -- OPEN PHASE: Bars slide OUT, brand fades out --
-                else
-                {
-                    float t = Math.Clamp((float)((time - IntroOpenStart) / IntroOpenDuration), 0f, 1f);
-                    for (int i = 0; i < BarCount; i++)
-                    {
-                        float barPhase = Math.Clamp((t - i * 0.05f) / 0.5f, 0f, 1f);
-                        float eased = EaseInOutQuart(barPhase);
-                        float slideX = (i % 2 == 0) ? -eased * w : eased * w;
-                        canvas.RectFilled(slideX, i * barH, w, barH + 1, black);
-                    }
-                    brandFade = EaseOutQuart(1f - Math.Clamp(t / 0.3f, 0f, 1f));
-                }
-
-                if (time >= IntroBrandStart && brandFade > 0f)
-                    DrawIntroBrand(canvas, w / 2f, h / 2f, (float)(time - IntroBrandStart), brandFade, font);
-            }));
-    }
-
-    // Brand animation timeline, in seconds from IntroBrandStart.
-    private const float SpinInEnd = 1.0f;      // edge on to facing, slowing but never stopping
-    private const float SpinOutEnd = 2.25f;    // one more full turn while shrinking, settling facing
-    private const float MoveStart = 1.95f;     // logo slides aside into the lockup
-    private const float MoveEnd = 2.75f;
-    private const float TextStart = 2.2f;      // wordmark fades in and unblurs
-    private const float TextEnd = 3.2f;
-    private const float SpinStartScale = 1.8f; // logo size while spinning, relative to its lockup size
-    private const float TextStartBlur = 18f;
-
-    // The intro brand lockup: the Prowl logo to the LEFT of the PROWL wordmark, the pair centered on (cx, cy).
-    // The logo spins in about its vertical axis at the screen center, shrinks, then slides aside while the
-    // wordmark fades in under a clearing blur that sits between the text and the logo.
-    private static void DrawIntroBrand(Prowl.Quill.Canvas canvas, float cx, float cy, float time, float fade, Scribe.FontFile? font)
-    {
-        const string word = "PROWL";
-        const float letterSpacing = 10f, gap = 8f;
-
-        // Size the logo to the wordmark's height and measure the text (with its spacing) so the
-        // [logo | gap | text] lockup can be centered horizontally as a whole.
-        float textW = 0f, lockupH = 88f;
-        if (font != null)
-        {
-            Float2 m = canvas.MeasureText(word, EditorTheme.FontSizeLogo, font, letterSpacing);
-            textW = (float)m.X;
-            lockupH = (float)m.Y;
-        }
-        float logoH = lockupH * 1.375f;        // logo drawn ~38% larger than the wordmark height
-        float logoW = logoH * (282f / 264f);   // logo viewBox aspect
-        float totalW = logoW + (textW > 0f ? gap + textW : 0f);
-        float left = cx - totalW / 2f;
-        float textX = left + logoW + gap;
-
-        if (font != null && time > TextStart)
-        {
-            float t = EaseOutCubic(Math.Clamp((time - TextStart) / (TextEnd - TextStart), 0f, 1f));
-            float drift = (1f - t) * 16f;
-            Vector.Color textColor = Prowl.Vector.Color32.FromArgb((byte)(t * fade * 255), 230, 230, 230);
-            canvas.DrawText(word, textX + drift, cy, textColor, EditorTheme.FontSizeLogo, font,
-                letterSpacing, new Float2(0f, 0.5f), quality: Scribe.FontQuality.Ultra);
-
-            float blur = TextStartBlur * MathF.Pow(1f - t, 1.5f);
-            if (blur > 0.5f)
-            {
-                float pad = blur * 2f + 4f;
-                canvas.SetBackdropBlur(blur);
-                canvas.RectFilled(textX - pad, cy - lockupH / 2f - pad, textW + drift + pad * 2f, lockupH + pad * 2f,
-                    Prowl.Vector.Color32.FromArgb(0, 0, 0, 0));
-                canvas.ClearBackdropBlur();
-            }
-        }
-
-        float angle = SpinAngle(time);
-        float facing = MathF.Cos(angle * MathF.PI / 180f);
-        float width = MathF.Abs(facing);
-        if (width < 0.01f) return;
-
-        float shrink = SmoothStep(Math.Clamp((time - SpinInEnd) / (SpinOutEnd - SpinInEnd), 0f, 1f));
-        float scale = SpinStartScale + (1f - SpinStartScale) * shrink;
-        float move = EaseInOutCubic(Math.Clamp((time - MoveStart) / (MoveEnd - MoveStart), 0f, 1f));
-        float logoX = cx + (left + logoW / 2f - cx) * move;
-
-        // The back face reads darker, and both faces dim as they turn edge on.
-        float shade = (facing >= 0f ? 230f : 120f) * (0.55f + 0.45f * width);
-        float appear = Math.Clamp(time / 0.2f, 0f, 1f);
-        var tint = System.Drawing.Color.FromArgb((byte)(appear * fade * 255), (byte)shade, (byte)shade, (byte)shade);
-
-        canvas.SaveState();
-        canvas.TransformBy(Prowl.Vector.Spatial.Transform2D.CreateTranslation(logoX, cy));
-        canvas.TransformBy(Prowl.Vector.Spatial.Transform2D.CreateScale(scale * width, scale));
-        EditorIcons.ProwlLogo.Draw(canvas, new Rect(-logoW / 2f, -logoH / 2f, logoW / 2f, logoH / 2f), tint, 1f);
-        canvas.RestoreState();
-    }
-
-    // Degrees about the vertical axis, 90 is edge on and multiples of 360 face the viewer. Two hermite
-    // segments: fast in from edge on and slow through facing, then a faster full turn that settles facing.
-    private static float SpinAngle(float time)
-    {
-        if (time < SpinInEnd)
-            return Hermite(90f, 600f, 360f, 45f, SpinInEnd, time / SpinInEnd);
-        if (time < SpinOutEnd)
-            return Hermite(360f, 45f, 720f, 0f, SpinOutEnd - SpinInEnd, (time - SpinInEnd) / (SpinOutEnd - SpinInEnd));
-        return 720f;
-    }
-
-    // Cubic hermite from p0 to p1 over duration seconds, with start and end speeds m0 and m1 per second.
-    private static float Hermite(float p0, float m0, float p1, float m1, float duration, float s)
-    {
-        float s2 = s * s, s3 = s2 * s;
-        return (2f * s3 - 3f * s2 + 1f) * p0 + (s3 - 2f * s2 + s) * duration * m0
-            + (-2f * s3 + 3f * s2) * p1 + (s3 - s2) * duration * m1;
-    }
-
-    private static float SmoothStep(float x) => x * x * (3f - 2f * x);
-    private static float EaseOutCubic(float x) => 1f - MathF.Pow(1f - x, 3f);
-    private static float EaseInOutCubic(float x) => x < 0.5f ? 4f * x * x * x : 1f - MathF.Pow(-2f * x + 2f, 3f) / 2f;
-    private static float EaseOutQuart(float x) => 1f - MathF.Pow(1f - x, 4f);
-    private static float EaseInOutQuart(float x) => x < 0.5f ? 8f * x * x * x * x : 1f - MathF.Pow(-2f * x + 2f, 4f) / 2f;
-
     private Scribe.FontFile? LoadFallbackFont(string resourceName)
     {
         using Stream? stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName);
@@ -1459,6 +1379,7 @@ public class EditorApplication : Game
         return fontFile;
     }
 
+    /// <summary>Adds the installed fonts that cover CJK and other scripts the bundled fonts lack as fallbacks for text.</summary>
     private void LoadSystemFallbackFonts()
     {
         // CJK and international font fallback chain. Tries common system fonts
@@ -1548,8 +1469,35 @@ public class EditorApplication : Game
             walker.Visit(selected is ContentItem { Guid: var guid } && guid != Guid.Empty ? AssetDatabase.Get(guid) : selected);
     }
 
+    /// <summary>Swaps panels a hot reload replaced into the dock tree, and removes those whose type was deleted.</summary>
+    internal void ReplacePanels(IReadOnlyDictionary<object, object> replaced, IReadOnlyList<object> dropped)
+    {
+        var droppedSet = dropped.ToHashSet(ReferenceEqualityComparer.Instance);
+        var visited = new HashSet<DockNode>(ReferenceEqualityComparer.Instance);
+        ReplaceInNode(_panelMaximizer.LayoutRoot);
+        ReplaceInNode(_dockSpace.Root);
+        foreach (FloatingWindow fw in _dockSpace.FloatingWindows)
+            ReplaceInNode(fw.Node);
+
+        void ReplaceInNode(DockNode? node)
+        {
+            if (node == null || !visited.Add(node)) return;
+            if (node.Tabs == null)
+            {
+                ReplaceInNode(node.ChildA);
+                ReplaceInNode(node.ChildB);
+                return;
+            }
+            for (int i = node.Tabs.Count - 1; i >= 0; i--)
+            {
+                if (droppedSet.Contains(node.Tabs[i])) node.RemoveTab(i);
+                else if (replaced.TryGetValue(node.Tabs[i], out object? fresh) && fresh is DockPanel panel) node.Tabs[i] = panel;
+            }
+        }
+    }
+
     /// <summary>Enumerate every open panel across the docked tree and all floating windows.</summary>
-    private IEnumerable<DockPanel> EnumerateAllPanels()
+    internal IEnumerable<DockPanel> EnumerateAllPanels()
     {
         foreach (DockPanel p in EnumerateNodePanels(_panelMaximizer.LayoutRoot))
             yield return p;
@@ -1575,8 +1523,11 @@ public class EditorApplication : Game
     /// <summary>
     /// Open a panel. If it's already open, focus it. Otherwise create a new instance as a floating window.
     /// </summary>
+    /// <typeparam name="TPanel">The type of panel to open.</typeparam>
+    /// <param name="width">The width of the floating window a new panel opens in.</param>
+    /// <param name="height">The height of the floating window a new panel opens in.</param>
     /// <returns>The open panel, or the new one.</returns>
-    public TPanel OpenPanel<TPanel>() where TPanel : DockPanel, new()
+    public TPanel OpenPanel<TPanel>(float width = 800, float height = 560) where TPanel : DockPanel, new()
     {
         // Check if already open
         TPanel? existing = FindOpenPanel<TPanel>();
@@ -1590,18 +1541,22 @@ public class EditorApplication : Game
         }
 
         // Create new instance
-        var newPanel = Activator.CreateInstance<TPanel>();
-        OpenPanelInstance(newPanel);
+        TPanel newPanel = Activator.CreateInstance<TPanel>();
+        OpenPanelInstance(newPanel, width, height);
         return newPanel;
     }
 
-    /// <summary>Open a pre-created panel instance as a floating window.</summary>
+    /// <summary>Opens a pre-created panel instance as a floating window, and gives it keyboard focus.</summary>
+    /// <param name="panel">The panel to open.</param>
+    /// <param name="width">The width of the floating window.</param>
+    /// <param name="height">The height of the floating window.</param>
     public void OpenPanelInstance(DockPanel panel, float width = 800, float height = 560)
     {
         var node = DockNode.Leaf(panel);
         _dockSpace.FloatingWindows.Add(new FloatingWindow(node,
             new Float2(200, 200),
             new Float2(width, height)));
+        _dockSpace.FocusedNode = node;
     }
 
     /// <summary>
@@ -1615,6 +1570,36 @@ public class EditorApplication : Game
     public bool IsPanelOpen<TPanel>() where TPanel : DockPanel => FindOpenPanel<TPanel>() != null;
 
     /// <summary>
+    /// Closes the panel of the given type if it is open and showing, and otherwise opens it or brings it into view, as
+    /// <see cref="OpenPanel{TPanel}"/> does.
+    /// </summary>
+    /// <typeparam name="TPanel">The type of panel to show or close.</typeparam>
+    /// <param name="width">The width of the floating window a new panel opens in.</param>
+    /// <param name="height">The height of the floating window a new panel opens in.</param>
+    public void TogglePanel<TPanel>(float width = 800, float height = 560) where TPanel : DockPanel, new()
+    {
+        if (FindOpenPanel<TPanel>() is { } panel && IsPanelShowing(panel)) ClosePanel(panel);
+        else OpenPanel<TPanel>(width, height);
+    }
+
+    /// <summary>
+    /// Whether a panel is in view: open, the selected tab where it is docked or floating, and not hidden behind a
+    /// maximized panel.
+    /// </summary>
+    /// <param name="panel">The panel to check.</param>
+    /// <returns><c>true</c> if the panel can be seen; otherwise <c>false</c>.</returns>
+    public bool IsPanelShowing(DockPanel panel)
+        => FindHostNode(panel) is { Tabs: { } tabs } node && node.ActiveTabIndex >= 0 && node.ActiveTabIndex < tabs.Count
+            && tabs[node.ActiveTabIndex] == panel;
+
+    /// <summary>Closes a panel as its tab's close button does, so the panel can still ask first.</summary>
+    /// <param name="panel">The panel to close.</param>
+    public void ClosePanel(DockPanel panel)
+    {
+        if (panel.OnCloseRequested(() => _dockSpace.Close(panel))) _dockSpace.Close(panel);
+    }
+
+    /// <summary>
     /// Prompt for a scene file path and save <paramref name="scene"/>, the active scene by default, there.
     /// <paramref name="onSaved"/> runs only if the save succeeds.
     /// </summary>
@@ -1624,10 +1609,9 @@ public class EditorApplication : Game
         scene ??= EditorSceneManager.ActiveScene;
         OpenFileDialog(FileDialogMode.Save, path =>
         {
-            if (path == null || Project.Current == null) return;
-            string rel = EditorAssetBackend.NormalizePath(
-                System.IO.Path.GetRelativePath(Project.Current.AssetsPath, path));
-            if (!rel.EndsWith(".scene")) rel += ".scene";
+            if (path == null || EditorAssetBackend.Instance is not { } db) return;
+            string rel = db.ToRelativePath(path);
+            if (!rel.EndsWith(".scene", StringComparison.Ordinal)) rel += ".scene";
 
             if (EditorSceneManager.SaveAs(scene, rel))
             {
@@ -1647,49 +1631,74 @@ public class EditorApplication : Game
         string file = Loc.Get("menu.file");
         string edit = Loc.Get("menu.edit");
 
-        // File menu
-        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.new_scene")}", EditorSceneManager.NewWithPrompt);
+        // File menu. The priorities let [MenuItem("File/...")] items slot in among these: 0-9 open, 10-19 save
+        // and export, 20-29 build, 30 and up exit.
+        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.new_scene")}", EditorSceneManager.NewWithPrompt, icon: EditorIcons.FileCirclePlus, priority: 0,
+            shortcut: "Global/NewScene");
         MenuRegistry.Register($"{file}/{Loc.Get("menu.file.open_scene")}", () =>
         {
             EditorApplication.OpenFileDialog(FileDialogMode.Open, path =>
             {
-                if (path == null || Project.Current == null) return;
-                string rel = EditorAssetBackend.NormalizePath(
-                    System.IO.Path.GetRelativePath(Project.Current.AssetsPath, path));
-                EditorSceneManager.OpenWithPrompt(rel);
+                if (path != null && EditorAssetBackend.Instance is { } db) EditorSceneManager.OpenWithPrompt(db.ToRelativePath(path));
             }, Project.Current?.AssetsPath,
                ["*.scene"], [Loc.Get("editor.filter_scene")]);
-        });
-        MenuRegistry.RegisterSeparator(file);
+        }, icon: EditorIcons.FolderOpen, priority: 1);
+        MenuRegistry.RegisterSeparator(file, priority: 10);
         MenuRegistry.Register($"{file}/{Loc.Get("menu.file.save_scene")}", () =>
         {
             if (EditorSceneManager.OpenScenes.Count > 0 && !EditorSceneManager.Save(EditorSceneManager.ActiveScene))
                 PromptSaveAs();
-        });
-        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.save_scene_as")}", () => PromptSaveAs());
-        MenuRegistry.RegisterSeparator(file);
-        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.build_project")}", () => OpenPanel<BuildSettingsPanel>());
-        MenuRegistry.RegisterSeparator(file);
-        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.exit")}", () => Game.Quit());
+        }, icon: EditorIcons.FloppyDisk, priority: 10);
+        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.save_scene_as")}", () => PromptSaveAs(), icon: EditorIcons.FilePen, priority: 11,
+            shortcut: "Global/SaveAs");
+        // Saves everything with unsaved changes (open scenes, assets, graphs, scripts), as Ctrl+S does
+        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.save_all")}", () => SaveManager.RequestSave(), icon: EditorIcons.FileCircleCheck,
+            priority: 12, shortcut: "Global/Save");
+        MenuRegistry.RegisterSeparator(file, priority: 20);
+        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.build_project")}", () => OpenPanel<BuildSettingsPanel>(), icon: EditorIcons.Hammer, priority: 20);
+        MenuRegistry.RegisterSeparator(file, priority: 30);
+        MenuRegistry.Register($"{file}/{Loc.Get("menu.file.exit")}", () => Game.Quit(), icon: EditorIcons.RightFromBracket, priority: 30);
 
         // Edit menu
         MenuRegistry.Register($"{edit}/{Loc.Get("menu.edit.undo")}", () => Undo.PerformUndo(),
             isEnabled: () => Undo.CanUndo,
-            dynamicLabel: () => Undo.UndoDescription);
+            dynamicLabel: () => Undo.UndoDescription, icon: EditorIcons.ArrowRotateLeft, shortcut: "Global/Undo");
         MenuRegistry.Register($"{edit}/{Loc.Get("menu.edit.redo")}", () => Undo.PerformRedo(),
             isEnabled: () => Undo.CanRedo,
-            dynamicLabel: () => Undo.RedoDescription);
+            dynamicLabel: () => Undo.RedoDescription, icon: EditorIcons.ArrowRotateRight, shortcut: "Global/Redo");
         MenuRegistry.RegisterSeparator(edit);
-        MenuRegistry.Register($"{edit}/{Loc.Get("menu.edit.project_settings")}", () => OpenPanel<ProjectSettingsPanel>());
-        MenuRegistry.Register($"{edit}/{Loc.Get("menu.edit.save_layout")}", () => SaveProjectState());
+        GUI.SceneView.SceneViewMenu.RegisterEditMenu(edit);
         MenuRegistry.RegisterSeparator(edit);
-        MenuRegistry.Register($"{edit}/{Loc.Get("menu.edit.preferences")}", () => OpenPanel<PreferencesPanel>());
+        MenuRegistry.Register($"{edit}/{Loc.Get("menu.edit.project_settings")}", () => OpenPanel<ProjectSettingsPanel>(), icon: EditorIcons.Sliders);
+        MenuRegistry.Register($"{edit}/{Loc.Get("menu.edit.preferences")}", () => OpenPanel<PreferencesPanel>(), icon: EditorIcons.Gear);
 
         // All [MenuItem] methods: populates Assets/Create/*, Window/*, GameObject/*, and any custom roots
         MenuItemAttribute.PopulateMenuRegistry();
 
+        // Window menu: Spacing Presets and Dock Layout go at the bottom, after the panels, which come from
+        // [MenuItem("Window/...")]. It uses the same untranslated name as those, so that both end up in one menu.
+        string window = "Window";
+        MenuRegistry.RegisterSeparator(window);
+        string spacing = $"{window}/{Loc.Get("menu.window.spacing_presets")}";
+        foreach (LayoutPreset preset in ThemePresets.Layouts)
+            MenuRegistry.Register($"{spacing}/{preset.Name}", () => PreferencesPanel.ApplyLayout(EditorSettings.Instance, preset),
+                isChecked: () => preset.Matches(EditorSettings.Instance.Theme));
+        MenuRegistry.RegisterBranchIcon(spacing, EditorIcons.ArrowsLeftRightToLine);
+        string dock = $"{window}/{Loc.Get("menu.window.dock_layout")}";
+        MenuRegistry.Register($"{dock}/{Loc.Get("menu.window.reset_layout")}", ResetDockLayout, isEnabled: () => !Program.PlayMode);
+        // Disabled while SaveProjectState would leave the layout unsaved, so the toast never claims a save that did not happen
+        MenuRegistry.Register($"{dock}/{Loc.Get("menu.window.save_layout")}", () =>
+        {
+            SaveProjectState();
+            Toasts.Success(Loc.Get("save.saved"), Loc.Get("save.layout"));
+        }, isEnabled: () => Project.Current != null && !Program.PlayMode && !Application.IsPlaying);
+        MenuRegistry.RegisterBranchIcon(dock, EditorIcons.TableColumns);
+        MenuRegistry.RegisterBranchIcon($"{window}/Debug", EditorIcons.Bug);
+
         // Remaining Assets menu items that live here due to needing OpenFileDialog or db access
         string assets = Loc.Get("menu.assets");
+        // The same icon as the Project panel's Create submenu, rather than its first item's (Folder)
+        MenuRegistry.RegisterBranchIcon("Assets/Create", EditorIcons.FileCirclePlus);
         MenuRegistry.RegisterSeparator(assets);
         MenuRegistry.Register($"{assets}/{Loc.Get("menu.assets.refresh")}", () =>
         {
@@ -1699,15 +1708,15 @@ public class EditorApplication : Game
                 var db = new EditorAssetBackend(Project.Current);
                 db.Initialize();
             }
-        });
+        }, icon: EditorIcons.Rotate);
         MenuRegistry.Register($"{assets}/{Loc.Get("menu.assets.reimport_all")}", () =>
         {
             EditorAssetBackend? db = EditorAssetBackend.Instance;
             if (db == null) return;
             foreach (AssetEntry? entry in db.GetAllEntries().ToList())
-                db.Reimport(entry.Guid);
+                db.ForceReimport(entry.Guid);
             Runtime.Debug.Log("[AssetDatabase] Reimported all assets.");
-        });
+        }, icon: EditorIcons.FileImport);
         MenuRegistry.RegisterSeparator(assets);
         MenuRegistry.Register($"{assets}/{Loc.Get("menu.assets.import_package")}", () =>
         {
@@ -1719,7 +1728,7 @@ public class EditorApplication : Game
             startPath: Project.Current?.PackagesPath,
             filters: ["*.prowlpackage"],
             filterLabels: [Loc.Get("editor.filter_package")]);
-        });
+        }, icon: EditorIcons.FileZipper);
     }
 
     // ================================================================
@@ -1741,7 +1750,7 @@ public class EditorApplication : Game
     /// <summary>Transient toast shown while a script recompile is in progress.</summary>
     public void NotifyCompiling() => Toasts.Show("Compiling", "Compiling scripts...", ToastType.Info, 2f);
 
-    /// <summary>Toast shown when scripts recompiled and hot reloaded successfully.</summary>
+    /// <summary>Toast shown when scripts compiled successfully, whether rebuilt or taken from the cache.</summary>
     public void NotifyScriptsReloaded(string detail) => Toasts.Success("Scripts Reloaded", detail);
 
     /// <summary>Toast shown when a script recompile failed; the errors are in the console.</summary>
@@ -1755,8 +1764,6 @@ public class EditorApplication : Game
         // Scan-based registries and type caches the hot-reload walk can't re-derive: reset them so they
         // re-scan the new assemblies (picking up newly-compiled types and dropping removed ones). Runs on
         // both the migrate and initial-load paths.
-        Prowl.Runtime.MeshFeatures.MeshFeatureRegistry.ClearCache();
-        AnimationNodeRegistry.Reset();
         EditorRegistries.Reinitialize();
         Inspector.GameObjectInspector.ClearAddComponentCache();
         GizmoTypes.ClearCache();
@@ -1771,7 +1778,7 @@ public class EditorApplication : Game
     /// <summary>
     /// Saves the editor window position, size and maximization state.
     /// </summary>
-    public void SaveEditorWindowState()
+    private static void SaveEditorWindowState()
     {
         EditorSettings.Instance.WindowX = Window.Position.X;
         EditorSettings.Instance.WindowY = Window.Position.Y;
@@ -1779,7 +1786,7 @@ public class EditorApplication : Game
         EditorSettings.Instance.WindowWidth = Window.Size.X;
         EditorSettings.Instance.WindowHeight = Window.Size.Y;
 
-        EditorSettings.Instance.WindowMaximized = Window.InternalWindow.WindowState == Silk.NET.Windowing.WindowState.Maximized;
+        EditorSettings.Instance.WindowMaximized = Window.State == WindowState.Maximized;
 
         EditorSettings.Instance.Save();
     }
@@ -1787,17 +1794,119 @@ public class EditorApplication : Game
     /// <summary>Clear editor caches: cached thumbnails, the saved dock layout (reset to default), and more.</summary>
     public void ClearEditorCache()
     {
-        try { Thumbnails.ThumbnailGenerator.DeleteAll(); } catch { }
-        EditorAssetBackend.Instance?.ClearThumbnailTextureCache();
+        try { EditorAssetBackend.Instance?.RegenerateThumbnails(); }
+        catch (Exception ex) { Runtime.Debug.LogWarning($"Failed to regenerate thumbnails: {ex.Message}"); }
         try
         {
             if (Project.Current != null && System.IO.File.Exists(Project.Current.EditorStatePath))
                 System.IO.File.Delete(Project.Current.EditorStatePath);
         }
         catch (Exception ex) { Runtime.Debug.LogWarning($"Failed to clear layout: {ex.Message}"); }
-        SetDockLayout(CreateDefaultLayout());
-
+        ResetDockLayout();
     }
+
+    // ================================================================
+    //  Edit commands
+    // ================================================================
+
+    // The Edit shortcuts and the commands they send to the focused panel
+    private static readonly (string Id, EditCommand Command)[] s_editShortcuts =
+    [
+        ("Edit/Cut", EditCommand.Cut),
+        ("Edit/Copy", EditCommand.Copy),
+        ("Edit/Paste", EditCommand.Paste),
+        ("Edit/Duplicate", EditCommand.Duplicate),
+        ("Edit/Rename", EditCommand.Rename),
+        ("Edit/Delete", EditCommand.Delete),
+        ("Edit/FrameSelected", EditCommand.FrameSelected),
+        ("Edit/SelectAll", EditCommand.SelectAll),
+    ];
+
+    /// <summary>
+    /// Where the Edit menu and its shortcuts send their commands: the focused panel, if it takes them. When it does not,
+    /// such as the Inspector or the Game view, this is <c>null</c> and the commands are greyed out.
+    /// </summary>
+    public IEditCommandTarget? EditTarget => FocusedPanel as IEditCommandTarget;
+
+    /// <summary>
+    /// The panel that takes keyboard input: the selected tab of the panel that was clicked last, with any mouse button.
+    /// <c>null</c> when nothing has been clicked yet, or that panel has since closed or been hidden behind a maximized one,
+    /// or the leaf that was clicked is no longer in the layout.
+    /// </summary>
+    public DockPanel? FocusedPanel
+    {
+        get
+        {
+            if (_dockSpace.FocusedNode is not { Tabs: { } tabs } node || node.ActiveTabIndex < 0 || node.ActiveTabIndex >= tabs.Count)
+                return null;
+            DockPanel panel = tabs[node.ActiveTabIndex];
+            // The leaf the dock shows the panel in must be the focused leaf itself, not just hold the panel: a leaf
+            // set aside by a maximize, or a maximize's stand-in once the layout is back, is not drawn.
+            return FindHostNode(panel) == node ? panel : null;
+        }
+    }
+
+    /// <summary>
+    /// Gives a panel keyboard focus when none has it: at startup, after the layout is replaced, or once the focused
+    /// panel has closed. A leaf showing the Scene view is preferred, then the first docked leaf.
+    /// </summary>
+    private void EnsureFocusedPanel()
+    {
+        if (FocusedPanel != null) return;
+        DockNode? node = FindLeaf(_dockSpace.Root, leaf => leaf.Tabs![leaf.ActiveTabIndex] is SceneViewPanel)
+            ?? FindLeaf(_dockSpace.Root, _ => true);
+        if (node != null) _dockSpace.FocusedNode = node;
+    }
+
+    /// <summary>The first leaf, in layout order, that shows a tab and matches <paramref name="match"/>.</summary>
+    private static DockNode? FindLeaf(DockNode? node, Func<DockNode, bool> match)
+    {
+        if (node == null) return null;
+        if (node.IsLeaf)
+            return node.Tabs is { Count: > 0 } tabs && node.ActiveTabIndex >= 0 && node.ActiveTabIndex < tabs.Count && match(node) ? node : null;
+        return FindLeaf(node.ChildA, match) ?? FindLeaf(node.ChildB, match);
+    }
+
+    /// <summary>Whether a panel takes keyboard input, so its shortcuts should run. See <see cref="FocusedPanel"/>.</summary>
+    /// <param name="panel">The panel to check.</param>
+    /// <returns><c>true</c> if <paramref name="panel"/> is the focused panel; otherwise <c>false</c>.</returns>
+    public static bool IsFocused(DockPanel panel) => Instance?.FocusedPanel == panel;
+
+    /// <summary>
+    /// Whether a dialog, file dialog or menu is open over the panels. It has the keys then, so the shortcuts that act on
+    /// the focused panel stand down, as they did when they needed the pointer over the panel.
+    /// </summary>
+    private static bool PanelKeysBlocked => Modal.IsOpen || ContextMenu.IsOpen || FileDialog.IsOpen;
+
+    /// <summary>
+    /// Sends the Edit shortcuts to the focused panel, unless something claimed the key this frame or a dialog or menu
+    /// is open.
+    /// </summary>
+    private void HandleEditShortcuts()
+    {
+        if (PanelKeysBlocked || EditTarget is not { } target) return;
+        foreach ((string id, EditCommand command) in s_editShortcuts)
+        {
+            // Claimed first, as IsPressed claims the key itself
+            if (ShortcutManager.IsClaimed(id) || !ShortcutManager.IsPressed(id)) continue;
+            if (target.CanExecute(command)) target.Execute(command);
+            return;
+        }
+    }
+
+    /// <summary>
+    /// Maximizes the focused panel, or brings the layout back if it is the maximized one. A panel in a floating window
+    /// can't be maximized, so the key does nothing there, nor while a dialog or menu is open. The key is kept from the
+    /// game, as the play keys are.
+    /// </summary>
+    private void HandleMaximizeShortcut()
+    {
+        if (PanelKeysBlocked || ShortcutManager.IsClaimed("Global/ToggleMaximize") || !ShortcutManager.TryConsume("Global/ToggleMaximize")) return;
+        if (FocusedPanel is { } panel) _panelMaximizer.RequestToggle(panel);
+    }
+
+    /// <summary>Puts the panels back in the editor's default arrangement.</summary>
+    public void ResetDockLayout() => SetDockLayout(CreateDefaultLayout());
 
     /// <summary>Replace the whole docked layout, dropping any maximized panel along with the old one.</summary>
     private void SetDockLayout(DockNode root)
@@ -1806,9 +1915,9 @@ public class EditorApplication : Game
         _dockSpace.Root = root;
     }
 
-    internal void SaveDockLayout()
+    public void SaveDockLayout()
     {
-        if (Project.Current == null) return;
+        if (Project.Current == null || Program.PlayMode) return;
         try
         {
             // Save the layout as the user arranged it, which a maximized panel only covers for the moment.
@@ -1830,13 +1939,7 @@ public class EditorApplication : Game
             string json = System.IO.File.ReadAllText(path);
             return DockSerializer.Deserialize(json, _dockSpace.FloatingWindows, (typeName, state) =>
             {
-                // The profiler's panels hold its views, so they come from it rather than a default constructor.
-                if (RenderProfiler?.Windows is { } profiler)
-                {
-                    if (typeName == typeof(LiveProfilerPanel).FullName) return profiler.Live;
-                    if (typeName == typeof(SnapshotViewerPanel).FullName) return profiler.Snapshots;
-                    if (typeName == typeof(ResourcePreviewPanel).FullName) return null;
-                }
+                if (s_panelFactories.TryGetValue(typeName, out Func<DockPanel?>? create)) return create();
                 Type? type = null;
                 foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
                 {
@@ -1861,7 +1964,7 @@ public class EditorApplication : Game
     /// <summary>Save layout and settings for the current project.</summary>
     public void SaveProjectState()
     {
-        if (Project.Current == null) return;
+        if (Project.Current == null || Program.PlayMode) return;
         SaveEditorWindowState();
 
         // Skip layout persistence while the game is running panel state snapshots
@@ -1887,7 +1990,7 @@ public class EditorApplication : Game
     /// <summary>Asks to start play mode. Held if any handler has something outstanding.</summary>
     public static void RequestPlayMode()
     {
-        if (Application.IsPlaying || Instance == null) return;
+        if (Application.IsPlaying || Instance == null || IsOpeningProject) return;
 
         if (Held(entering: true)) return;
 
@@ -1934,6 +2037,9 @@ public class EditorApplication : Game
         return true;
     }
 
+    // The preference stays a bool so saved settings still load, and on keeps the adaptive vsync it has always meant.
+    private static VSyncMode EditorVSync(EditorSettings settings) => settings.VSync ? VSyncMode.Adaptive : VSyncMode.Mailbox;
+
     /// <summary>
     /// Puts the editor's vsync and frame rate preferences back in charge. Does nothing while the
     /// game is playing, which is what leaves play mode free to pace itself.
@@ -1943,8 +2049,7 @@ public class EditorApplication : Game
         if (Application.IsPlaying) return;
 
         EditorSettings settings = EditorSettings.Instance;
-        // The preference stays a bool so saved settings still load, and on keeps the adaptive vsync it has always meant
-        Application.VSync = settings.VSync ? VSyncMode.Adaptive : VSyncMode.Mailbox;
+        Application.VSync = EditorVSync(settings);
 
         int limit = settings.TargetFrameRate;
         int unfocused = settings.UnfocusedFrameRate;
@@ -2023,10 +2128,10 @@ public class EditorApplication : Game
             _maximizedBeforePlay = maximizedBefore;
         }
 
-        // The editor's vsync and frame limit are its preference, not the game's, so play starts
-        // unpaced and whatever the game's own code sets from here is what it runs at.
-        Application.VSync = VSyncMode.Mailbox;
-        Application.TargetFrameRate = 0;
+        // The editor's vsync and frame limit are its preference, not the game's, so play starts paced as the project
+        // says and whatever the game's own code sets from here is what it runs at.
+        Application.VSync = Application.GameVSync;
+        Application.TargetFrameRate = Application.GameTargetFrameRate;
 
         Runtime.Debug.Log("Entered play mode.");
     }
@@ -2047,10 +2152,7 @@ public class EditorApplication : Game
         // Push play-mode input handler (only forwards input when Game View focused)
         Input.PushHandler(new GameViewInputHandler(Input.Current));
 
-        // Before the scene loads, so components choosing between a headset and a desktop setup in OnEnable see it running.
-        XRSettings xr = EditorRegistries.GetSettings<XRSettings>();
-        xr.Apply();
-        if (xr.StartInPlayMode) XR.Start(xr.TrackingOrigin);
+        EnteringPlayMode?.Invoke();
 
         // The edit world goes dormant and the play world starts in a fresh session, with OnEnable and Start.
         EditorSceneManager.EnterPlayWorld(playWorld);
@@ -2060,7 +2162,7 @@ public class EditorApplication : Game
     private void AbandonPlayMode(Scene playWorld)
     {
         Application.IsPlaying = false;
-        Guarded("Stopping XR", XR.Stop);
+        Guarded("Exiting play mode", () => ExitingPlayMode?.Invoke());
         if (Input.Current is GameViewInputHandler) Input.PopHandler();
         Guarded("Destroying the play world", () => EditorSceneManager.AbandonPlayWorld(playWorld));
         Guarded("Reverting assets play changed", RevertAssetsAfterPlay);
@@ -2080,10 +2182,7 @@ public class EditorApplication : Game
         // Clear flags first
         Application.IsPlaying = false;
 
-        // A session the game started belongs to play mode, just like everything else it set up, and so do the
-        // handlers its code added, which would otherwise fire into the next play session.
-        XR.Stop();
-        XR.ForgetHandlers();
+        Guarded("Exiting play mode", () => ExitingPlayMode?.Invoke());
 
         // Play objects go with the play world. The edit selection comes back once the edit world is bound again.
         Selection.Clear();
@@ -2115,6 +2214,8 @@ public class EditorApplication : Game
         if (Input.Current is GameViewInputHandler)
             Input.PopHandler();
         GameViewInputHandler.ClearSuppressedKeys();
+        SimulatedInput.Clear();
+        FindOpenPanel<GameViewPanel>()?.ForgetGamePaper();
 
         // Undo play mode's swap: end the Game view maximize it made, then maximize again whatever the user had
         // maximized before play. Any change the user made to the maximize during play (F3, a double-click) is kept.
@@ -2134,6 +2235,28 @@ public class EditorApplication : Game
         ApplyFramePacing();
 
         Runtime.Debug.Log("Exited play mode.");
+
+        if (Program.PlayMode) Window.Stop(force: true);
+    }
+
+    /// <summary>Opens the project's first build scene, or the last open scenes when it has none, and plays it.</summary>
+    private void StartPlayOnly()
+    {
+        if (ScriptAssemblyManager.LastCompile is { Success: false })
+        {
+            Runtime.Debug.LogError("[Play] Scripts failed to compile, so the project cannot play.");
+            Environment.ExitCode = 1;
+            Window.Stop(force: true);
+            return;
+        }
+
+        BuildSettings build = EditorRegistries.GetSettings<BuildSettings>();
+        Guid first = build.Scenes.FirstOrDefault(s => s.Enabled && s.SceneGuid != Guid.Empty)?.SceneGuid ?? Guid.Empty;
+        SceneAsset startScene = AssetDatabase.Get<SceneAsset>(first);
+        if (startScene.IsValid()) EditorSceneManager.Open(startScene, force: true);
+        else EditorSceneManager.EnsureSceneLoaded();
+
+        RequestPlayMode();
     }
 
     private static void Guarded(string what, Action step)
@@ -2153,7 +2276,7 @@ public class EditorApplication : Game
     }
 
     /// <summary>Whether play mode is on and its world is paused.</summary>
-    internal static bool IsPlayPaused => Application.IsPlaying && Scene.HasMain && Scene.Main.Paused;
+    public static bool IsPlayPaused => Application.IsPlaying && Scene.HasMain && Scene.Main.Paused;
 
     internal static void TogglePause()
     {
@@ -2198,6 +2321,7 @@ public class EditorApplication : Game
         _savedActiveTabIndex = -1;
     }
 
+    /// <summary>Brings the first panel of a type to the front of its leaf and gives it keyboard focus.</summary>
     private void FocusPanel(Type panelType)
     {
         // Behind a maximized panel this only picks the tab its leaf will show once the layout is back.
@@ -2218,27 +2342,42 @@ public class EditorApplication : Game
                 if (node.Tabs[i].GetType() == panelType)
                 {
                     node.ActiveTabIndex = i;
+                    _dockSpace.FocusedNode = node;
                     return;
                 }
             }
         }
     }
 
-    /// <summary>Brings one particular panel to the front of whatever leaf holds it.</summary>
+    /// <summary>Brings one particular panel to the front of whatever leaf holds it, and gives it keyboard focus.</summary>
+    /// <param name="panel">The panel to focus.</param>
     public void FocusPanelInstance(DockPanel panel)
     {
-        DockNode? node = FindNodeContainingInstance(_dockSpace.Root, panel);
-        if (node == null)
-            foreach (FloatingWindow fw in _dockSpace.FloatingWindows)
-            {
-                node = FindNodeContainingInstance(fw.Node, panel);
-                if (node != null) break;
-            }
+        if (ShowPanelInstance(panel) is { } node) _dockSpace.FocusedNode = node;
+    }
 
-        if (node?.Tabs == null) return;
+    /// <summary>Brings one particular panel to the front of whatever leaf holds it, leaving keyboard focus where it is.</summary>
+    /// <param name="panel">The panel to show.</param>
+    /// <returns>The leaf that holds the panel, or <c>null</c> if it is not open or is hidden behind a maximized panel.</returns>
+    public DockNode? ShowPanelInstance(DockPanel panel)
+    {
+        DockNode? node = FindHostNode(panel);
+        if (node?.Tabs == null) return null;
 
         int index = node.Tabs.IndexOf(panel);
-        if (index >= 0) node.ActiveTabIndex = index;
+        if (index < 0) return null;
+        node.ActiveTabIndex = index;
+        return node;
+    }
+
+    /// <summary>The leaf the dock shows a panel in, docked or floating. Null for a panel hidden behind a maximized one.</summary>
+    private DockNode? FindHostNode(DockPanel panel)
+    {
+        // A plain loop rather than LINQ: this runs several times a frame, for every panel that asks whether it is focused.
+        if (FindNodeContainingInstance(_dockSpace.Root, panel) is { } docked) return docked;
+        foreach (FloatingWindow fw in _dockSpace.FloatingWindows)
+            if (FindNodeContainingInstance(fw.Node, panel) is { } floating) return floating;
+        return null;
     }
 
     private static DockNode? FindNodeContainingInstance(DockNode? node, DockPanel panel)
@@ -2283,10 +2422,25 @@ public class EditorApplication : Game
 
     private static volatile bool s_closing;
 
+    internal static bool IsClosing => s_closing;
+
+    /// <summary>
+    /// Saves the scene tool settings and window state, then stops the main thread taking work and shuts down the
+    /// CLI server. Runs first in the engine's shutdown, so the settings are saved before anything is torn down.
+    /// </summary>
     public override void Closing()
     {
+        if (!Program.PlayMode)
+        {
+            SceneToolManager.StoreSettings();
+            if (Window.IsCreated) SaveEditorWindowState();
+        }
+
         s_closing = true;
         CliServer.Shutdown();
+
+        // Cancels package work that has not started changing the project, and waits for any that has.
+        Packages.PackageManager.Detach();
         base.Closing();
     }
 
@@ -2296,14 +2450,12 @@ public class EditorApplication : Game
 
         Tasks.EditorTask.Poll();
         PreviewWidget.ReleaseUndrawn();
+        Packages.EditorPackageHost.Tick();
 
         // The engine ticks the play world. The edit and prefab worlds are the editor's to tick, where only
         // [ExecuteAlways] components run.
         if (Scene.HasMain && EditorSceneManager.EditedWorld is { Mode: SceneMode.Edit, State: SceneState.Running } edited)
             edited.Tick(Runtime.Time.UnscaledDeltaTime);
-
-        using (FrameStats.Navigation.Scope())
-            Navigation.NavMeshBakeService.Instance.Poll();
     }
 
     public override void BeginRender()
@@ -2317,11 +2469,6 @@ public class EditorApplication : Game
         if (_sceneGizmosDrawn || !scene.IsValid()) return;
         _sceneGizmosDrawn = true;
 
-        // Editor gizmos are a scene-view concept, and the scene view edits UI in world space, so queue
-        // them with the world-space canvas override active - otherwise the canvas wireframe would be
-        // laid out at the screen/RT size and disagree with the world-space UI it's drawn around.
-        bool prevWorldSpace = GameCanvas.EditorWorldSpaceOverride;
-        GameCanvas.EditorWorldSpaceOverride = true;
         // The scene view picks gizmos, so this pass records what each one can be clicked by.
         bool prevRecord = GizmoBuilder.RecordHitboxes;
         GizmoBuilder.RecordHitboxes = true;
@@ -2341,7 +2488,7 @@ public class EditorApplication : Game
                     CollectSelectedGizmoObjects(go);
                 foreach (GameObject go in s_selectedGizmoObjects)
                 {
-                    if (go.Section is { HiddenInSceneView: true }) continue;
+                    if (go.IsHiddenInSceneView) continue;
                     foreach (Component comp in go.GetComponents())
                     {
                         if (!GizmoFilter.IsEnabled(comp.GetType())) continue;
@@ -2353,7 +2500,6 @@ public class EditorApplication : Game
         }
         finally
         {
-            GameCanvas.EditorWorldSpaceOverride = prevWorldSpace;
             GizmoBuilder.RecordHitboxes = prevRecord;
         }
     }

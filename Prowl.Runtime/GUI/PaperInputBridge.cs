@@ -9,8 +9,6 @@ using Prowl.PaperUI;
 using Prowl.Runtime.Diagnostics;
 using Prowl.Vector;
 
-using Silk.NET.Maths;
-
 namespace Prowl.Runtime.GUI;
 
 /// <summary>
@@ -30,12 +28,18 @@ public static class PaperInputBridge
     /// <summary>The engine key for a Paper key.</summary>
     public static bool TryGetKeyCode(PaperKey paperKey, out KeyCode key) => s_fromPaper.TryGetValue(paperKey, out key);
 
-    public static void Pump(Paper paper, Float2 pointerPos, bool receivesInput = true)
+    /// <summary>Feeds this frame's pointer, fingers, wheel and keys into a Paper.</summary>
+    /// <param name="paper">The Paper to feed.</param>
+    /// <param name="pointerPos">The mouse, in the Paper's canvas units.</param>
+    /// <param name="receivesInput">Whether the Paper can be reached at all. When not, whatever it held is let go.</param>
+    /// <param name="touchScale">Canvas units per unit of <see cref="Input.GetTouch"/> positions.</param>
+    public static void Pump(Paper paper, Float2 pointerPos, bool receivesInput = true, float touchScale = 1f)
     {
         using FrameStatScope stats = FrameStats.Input.Scope();
 
         if (!receivesInput)
         {
+            paper.CancelTouches();
             paper.SetPointerState(PaperMouseBtn.Unknown, -1f, -1f, false, true);
             paper.SetPointerState(PaperMouseBtn.Left, -1f, -1f, false, false);
             paper.SetPointerState(PaperMouseBtn.Right, -1f, -1f, false, false);
@@ -43,14 +47,9 @@ public static class PaperInputBridge
             return;
         }
 
-        pointerPos = ApplyPointerWrap(paper, pointerPos);
-        float x = pointerPos.X;
-        float y = pointerPos.Y;
-        paper.SetPointerState(PaperMouseBtn.Unknown, x, y, false, true);
-
-        PumpButton(paper, 0, PaperMouseBtn.Left, x, y);
-        PumpButton(paper, 1, PaperMouseBtn.Right, x, y);
-        PumpButton(paper, 2, PaperMouseBtn.Middle, x, y);
+        PumpTouches(paper, touchScale);
+        if (!Input.IsMouseFromTouch && Input.TouchCount == 0)
+            PumpMouse(paper, pointerPos);
 
         float wheelDelta = Input.MouseWheelDelta;
         if (wheelDelta != 0)
@@ -59,6 +58,62 @@ public static class PaperInputBridge
         if (wheelDeltaX != 0)
             paper.SetPointerWheelX(wheelDeltaX);
 
+        PumpKeys(paper);
+    }
+
+    private static void PumpMouse(Paper paper, Float2 pointerPos)
+    {
+        pointerPos = ApplyPointerWrap(paper, pointerPos);
+        float x = pointerPos.X;
+        float y = pointerPos.Y;
+        paper.SetPointerState(PaperMouseBtn.Unknown, x, y, false, true);
+
+        PumpButton(paper, 0, PaperMouseBtn.Left, x, y);
+        PumpButton(paper, 1, PaperMouseBtn.Right, x, y);
+        PumpButton(paper, 2, PaperMouseBtn.Middle, x, y);
+    }
+
+    private static void PumpTouches(Paper paper, float scale)
+    {
+        for (int i = 0; i < Input.TouchCount; i++)
+        {
+            Touch touch = Input.GetTouch(i);
+            FeedTouch(paper, touch, touch.Position * scale);
+        }
+        CancelLostTouches(paper);
+    }
+
+    /// <summary>Feeds what a finger did this frame into a Paper.</summary>
+    /// <param name="paper">The Paper to feed.</param>
+    /// <param name="touch">The finger.</param>
+    /// <param name="position">Where it is, in the Paper's canvas units.</param>
+    public static void FeedTouch(Paper paper, in Touch touch, Float2 position)
+    {
+        if (touch.Phase == TouchPhase.Began) paper.TouchDown(touch.Id, position);
+        else if (touch.Phase == TouchPhase.Ended) paper.TouchUp(touch.Id, position);
+        else paper.TouchMove(touch.Id, position);
+    }
+
+    /// <summary>Cancels the fingers a Paper still holds that are no longer on the screen, for one that missed them lifting.</summary>
+    public static void CancelLostTouches(Paper paper)
+    {
+        for (int i = paper.TouchCount - 1; i >= 0; i--)
+        {
+            long id = paper.GetTouch(i).Id;
+            if (!IsOnScreen(id)) paper.TouchCancel(id);
+        }
+    }
+
+    private static bool IsOnScreen(long id)
+    {
+        for (int i = 0; i < Input.TouchCount; i++)
+            if (Input.GetTouch(i).Id == id) return true;
+        return false;
+    }
+
+    /// <summary>Feeds this frame's key presses, releases and typed characters into a Paper.</summary>
+    public static void PumpKeys(Paper paper)
+    {
         // InputString is read non-destructively, so every Paper and any user UI sees the same characters.
         foreach (char ch in Input.InputString)
             paper.AddInputCharacter(ch.ToString());
@@ -72,6 +127,14 @@ public static class PaperInputBridge
         }
     }
 
+    /// <summary>Releases every key a Paper still holds, for one losing the keyboard mid press so it stops repeating.</summary>
+    public static void ReleaseKeys(Paper paper)
+    {
+        foreach ((KeyCode _, PaperKey mapped) in s_keyMap)
+            if (paper.IsKeyDown(mapped))
+                paper.SetKeyState(mapped, false);
+    }
+
     /// <summary>
     /// Honour <see cref="Paper.WantsPointerWrap"/>: while a widget is mid-drag, teleport the OS cursor
     /// to the opposite window edge instead of letting it run out of screen. Paper is told the jump so
@@ -79,7 +142,7 @@ public static class PaperInputBridge
     /// </summary>
     private static Float2 ApplyPointerWrap(Paper paper, Float2 pointerPos)
     {
-        Vector2D<int> size = Window.Size;
+        Int2 size = Window.Size;
         if (!paper.TryWrapPointer(pointerPos, size.X, size.Y, out Float2 wrapped))
             return pointerPos;
 

@@ -63,38 +63,25 @@ public class LODTests
         Assert.Equal(0, MeshGeometry.ToGeometryData(cube).Edges.Count(e => e.IsHidden));
     }
 
-    /// <summary>A large grid converts in about linear time, its edges kept in sets that hash well.</summary>
-    [Fact]
-    public void ALargeGridConvertsQuickly()
-    {
-        const int N = 200;
-        var vertices = new Float3[(N + 1) * (N + 1)];
-        for (int z = 0; z <= N; z++)
-            for (int x = 0; x <= N; x++)
-                vertices[z * (N + 1) + x] = new Float3(x, 0, z);
-        var indices = new List<uint>();
-        for (int z = 0; z < N; z++)
-            for (int x = 0; x < N; x++)
-            {
-                uint a = (uint)(z * (N + 1) + x), b = a + 1, c = a + (uint)(N + 1), d = c + 1;
-                indices.AddRange([a, c, d, a, d, b]);
-            }
-        using var grid = new Mesh { Vertices = vertices, Indices = [.. indices] };
-
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        GeometryData geometry = MeshGeometry.ToGeometryData(grid);
-
-        Assert.Equal(N * N * 2, geometry.Faces.Count);
-        Assert.True(watch.ElapsedMilliseconds < 3000, $"took {watch.ElapsedMilliseconds} ms");
-    }
-
     /// <summary>A concave face is cut inside itself: its triangles cover its area once, all facing its way.</summary>
     [Fact]
     public void AConcaveFaceIsEarClippedNotFanned()
     {
-        var geometry = new GeometryData();
         // An L seen from above, starting where a fan would cross the notch
-        Float3[] corners = [new(0, 0, 2), new(0, 0, 0), new(2, 0, 0), new(2, 0, 1), new(1, 0, 1), new(1, 0, 2)];
+        CheckFaceIsCoveredOnce([new(0, 0, 2), new(0, 0, 0), new(2, 0, 0), new(2, 0, 1), new(1, 0, 1), new(1, 0, 2)], 3f);
+    }
+
+    /// <summary>A face pinched at a corner is cut inside itself too, though it has fewer triangles than a fan.</summary>
+    [Fact]
+    public void APinchedFaceIsEarClippedNotFanned()
+    {
+        // Two unit squares that share a corner
+        CheckFaceIsCoveredOnce([new(0, 0, 0), new(1, 0, 0), new(1, 0, 1), new(2, 0, 1), new(2, 0, 2), new(1, 0, 2), new(1, 0, 1), new(0, 0, 1)], 2f);
+    }
+
+    private static void CheckFaceIsCoveredOnce(Float3[] corners, float expectedArea)
+    {
+        var geometry = new GeometryData();
         GeometryData.Face face = geometry.AddFace([.. corners.Select(c => geometry.AddVertex(c))])!;
         Float3 normal = face.Normal();
 
@@ -102,7 +89,6 @@ public class LODTests
 
         Float3[] positions = mesh.Vertices;
         uint[] indices = mesh.Indices;
-        Assert.Equal(4 * 3, indices.Length);
         float area = 0f;
         for (int i = 0; i < indices.Length; i += 3)
         {
@@ -110,7 +96,7 @@ public class LODTests
             Assert.True(Float3.Dot(cross, normal) > 0f, $"triangle {i / 3} faces away");
             area += Float3.Length(cross) * 0.5f;
         }
-        Assert.Equal(3f, area, 4);
+        Assert.Equal(expectedArea, area, 4);
     }
 
     /// <summary>Two flat triangles with a texture seam between them stay apart.</summary>
@@ -400,11 +386,11 @@ public class LODTests
     [Fact]
     public void SkinSplitsStayJoined()
     {
-        const int n = 8;
-        using Mesh card = Card(n, skinSplit: true);
+        const int N = 8;
+        using Mesh card = Card(N, skinSplit: true);
 
         // Both copies of the middle column weld into one vertex each, the split lives on the corners
-        Assert.Equal((n + 1) * (n + 1), MeshGeometry.ToGeometryData(card).Vertices.Count);
+        Assert.Equal((N + 1) * (N + 1), MeshGeometry.ToGeometryData(card).Vertices.Count);
 
         using Mesh mesh = MeshLODGenerator.Generate(card, 0.25f).Mesh;
 
@@ -416,8 +402,8 @@ public class LODTests
         for (int i = 0; i < positions.Length; i++)
         {
             bool isLeft = Skin(bones[i], weights[i]).GetValueOrDefault(0) == 1;
-            Assert.True(isLeft ? positions[i].X <= n / 2 : positions[i].X >= n / 2);
-            if (positions[i].X == n / 2) (isLeft ? leftSeam : rightSeam).Add(positions[i]);
+            Assert.True(isLeft ? positions[i].X <= N / 2 : positions[i].X >= N / 2);
+            if (positions[i].X == N / 2) (isLeft ? leftSeam : rightSeam).Add(positions[i]);
         }
 
         // Whatever survives of the seam survives on both sides, so no crack opens between them

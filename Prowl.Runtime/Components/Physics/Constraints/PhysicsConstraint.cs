@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using Jitter2;
 using Jitter2.Dynamics;
 using Jitter2.Dynamics.Constraints;
+using Jitter2.LinearMath;
 
 using Prowl.Echo;
 using Prowl.Vector;
@@ -83,8 +84,7 @@ public abstract class PhysicsConstraint : Component
 
     public override void OnEnable()
     {
-        Resources.Scene scene = GameObject.Scene;
-        _registeredWorld = scene.IsValid() ? scene.Physics : null;
+        _registeredWorld = ScenePhysics;
         _registeredWorld?.RegisterConstraint(this);
         RecreateConstraint();
     }
@@ -200,8 +200,7 @@ public abstract class PhysicsConstraint : Component
 
         // Reached from property setters as well as the lifecycle, so the scene can be mid-teardown
         // here; Scene.Physics throws once the scene is disposed.
-        Resources.Scene scene = GameObject.IsValid() ? GameObject.Scene : null;
-        World world = scene.IsValid() ? scene.Physics?.World : null;
+        World world = ScenePhysics?.World;
         if (world == null) return;
 
         // No connected body means "anchor to the world". Jitter keeps a pinned static NullBody for
@@ -226,11 +225,11 @@ public abstract class PhysicsConstraint : Component
 
     private void ApplyCollideConnected()
     {
-        Resources.Scene scene = GameObject.IsValid() ? GameObject.Scene : null;
-        if (scene.IsNotValid() || scene.Physics == null) return;
+        PhysicsWorld physics = ScenePhysics;
+        if (physics == null) return;
 
         foreach (Constraint constraint in GetConstraints())
-            scene.Physics.SetCollidesConnected(constraint, collideConnected);
+            physics.SetCollidesConnected(constraint, collideConnected);
     }
 
     #region Gizmos
@@ -317,12 +316,19 @@ public abstract class PhysicsConstraint : Component
         Debug.DrawDashedLine(worldAnchor, worldConnectedAnchor, LinkColor);
     }
 
+    // Enough sweep to read as a direction even at rest, growing with speed but capped so a fast motor
+    // does not wrap into an unreadable spiral.
+    protected static float DriveSweep(float velocity)
+        => (velocity < 0.0f ? -1.0f : 1.0f) * Maths.Min(0.7f + Maths.Abs(velocity) * 0.3f, Maths.PI * 1.4f);
+
+    protected static Color DriveColor(float force) => force > 0.0f ? MotorColor : InactiveColor;
+
     #endregion
 
     /// <summary>
     /// Converts a local position to world space.
     /// </summary>
-    protected Jitter2.LinearMath.JVector LocalToWorld(Float3 localPos, Transform transform)
+    protected static Jitter2.LinearMath.JVector LocalToWorld(Float3 localPos, Transform transform)
     {
         // A moving body's Transform is interpolated and can trail where the solver has it, so a joint made while
         // it moves would be built off to one side and snap. The pose the solver uses is what the joint must match.
@@ -334,12 +340,20 @@ public abstract class PhysicsConstraint : Component
     /// <summary>
     /// Converts a local direction to world space.
     /// </summary>
-    protected Jitter2.LinearMath.JVector LocalDirToWorld(Float3 localDir, Transform transform)
+    protected static Jitter2.LinearMath.JVector LocalDirToWorld(Float3 localDir, Transform transform)
     {
         if (TryGetJointPose(transform, out _, out Quaternion rotation))
             return (rotation * localDir).ToJitter();
         return transform.TransformDirection(localDir).ToJitter();
     }
+
+    /// <summary>A point on the connected body in world space, or the point itself when anchored to the world.</summary>
+    protected JVector ConnectedPointToWorld(Float3 localPos)
+        => connectedBody.IsValid() ? LocalToWorld(localPos, connectedBody.Transform) : localPos.ToJitter();
+
+    /// <summary>A direction on the connected body in world space, or the direction itself when anchored to the world.</summary>
+    protected JVector ConnectedDirToWorld(Float3 localDir)
+        => connectedBody.IsValid() ? LocalDirToWorld(localDir, connectedBody.Transform) : localDir.ToJitter();
 
     private static bool TryGetJointPose(Transform transform, out Float3 position, out Quaternion rotation)
     {
@@ -348,5 +362,21 @@ public abstract class PhysicsConstraint : Component
         position = default;
         rotation = default;
         return false;
+    }
+}
+
+/// <summary>
+/// Base class for constraints built from a single Jitter2 constraint.
+/// </summary>
+public abstract class PhysicsConstraint<T> : PhysicsConstraint where T : Constraint
+{
+    protected T constraint;
+
+    protected override Constraint GetConstraint() => constraint;
+
+    protected override void DestroyConstraint()
+    {
+        RemoveConstraint(constraint);
+        constraint = null;
     }
 }

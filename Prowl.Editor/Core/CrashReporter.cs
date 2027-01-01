@@ -3,8 +3,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Prowl.Editor.Projects;
@@ -19,7 +21,7 @@ namespace Prowl.Editor.Core;
 public static class CrashReporter
 {
     private static bool s_installed;
-    private static readonly object s_gate = new();
+    private static readonly Lock s_gate = new();
 
     /// <summary>Installs the handlers. Call this first, before anything that can fail.</summary>
     public static void Install()
@@ -57,7 +59,7 @@ public static class CrashReporter
                 try
                 {
                     Directory.CreateDirectory(directory);
-                    string path = Path.Combine(directory, $"crash-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+                    string path = Path.Combine(directory, string.Create(CultureInfo.InvariantCulture, $"crash-{DateTime.Now:yyyyMMdd-HHmmss}.log"));
                     File.WriteAllText(path, report);
                     return path;
                 }
@@ -71,11 +73,11 @@ public static class CrashReporter
     private static string Compose(string what, Exception? exception)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"Prowl editor {what} at {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"Prowl editor {what} at {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
 
         try
         {
-            if (Project.Current is not null) sb.AppendLine($"Project: {Project.Current.RootPath}");
+            if (Project.Current is not null) sb.AppendLine(CultureInfo.InvariantCulture, $"Project: {Project.Current.RootPath}");
         }
         catch { }
 

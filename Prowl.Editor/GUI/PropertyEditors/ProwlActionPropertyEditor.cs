@@ -42,7 +42,7 @@ public class ProwlActionPropertyEditor : PropertyEditor
     public override void OnGUI(Paper paper, string id, string label, object? value, Action<object?> onChange, int depth)
     {
         // A null action draws as an empty one, assigned by the first edit through onChange.
-        var action = value as ProwlAction ?? new ProwlAction();
+        ProwlAction action = value as ProwlAction ?? new ProwlAction();
 
         Prowl.Scribe.FontFile? font = EditorTheme.Font;
         if (font == null) return;
@@ -57,7 +57,7 @@ public class ProwlActionPropertyEditor : PropertyEditor
         using (paper.Column($"{id}_box").Height(UnitValue.Auto)
             .Rounded(Origami.Current.Metrics.ContainerRounding).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Clip().Enter())
         {
-            using (paper.Row($"{id}_hdr").Height(28).RoundedTop(Origami.Current.Metrics.ContainerRounding).Padding(10, 10, 0, 0)
+            using (paper.Row($"{id}_hdr").Height(28).RoundedTop(Origami.Current.Metrics.ContainerRounding).Padding(10, 0)
                 .BackgroundColor(EditorTheme.Glass).Enter())
             {
                 paper.Box($"{id}_hl").Height(28).IsNotInteractable()
@@ -66,7 +66,7 @@ public class ProwlActionPropertyEditor : PropertyEditor
             }
             EditorGUI.Divider(paper, $"{id}_hd");
 
-            using (paper.Column($"{id}_body").Height(UnitValue.Auto).Padding(6, 6, 6, 6).Gap(6).Enter())
+            using (paper.Column($"{id}_body").Height(UnitValue.Auto).Padding(6).Gap(6).Enter())
             {
                 if (calls.Count == 0)
                     paper.Box($"{id}_empty").Height(24).IsNotInteractable()
@@ -107,13 +107,13 @@ public class ProwlActionPropertyEditor : PropertyEditor
                 paper.Box($"{id}_ct").Height(26).IsNotInteractable()
                     .Text($"Call {index}", mono).TextColor(EditorTheme.InkDim)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
-                using (paper.Box($"{id}_cx_w").Width(UnitValue.Auto).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
-                    Origami.IconButton(paper, $"{id}_cx", EditorIcons.Xmark_I, remove).Small().Width(20).Height(20).Ghost().Show();
+                Origami.IconButton(paper, $"{id}_cx", EditorIcons.Xmark_I, remove)
+                    .Width(20).Height(20).Margin(0, UnitValue.StretchOne).Ghost().Show();
             }
             EditorGUI.Divider(paper, $"{id}_cd");
 
             // Card body: target, function, argument.
-            using (paper.Column($"{id}_cb").Height(UnitValue.Auto).Padding(2, 2, 4, 4).Enter())
+            using (paper.Column($"{id}_cb").Height(UnitValue.Auto).Padding(2, 4).Enter())
             {
                 PropertyGridUtils.DrawField(paper, $"{id}_tgt", "Target", typeof(GameObject), owner, v =>
                 {
@@ -190,12 +190,12 @@ public class ProwlActionPropertyEditor : PropertyEditor
     private static void AddMembers(List<MemberOption> list, EngineObject target, string group, object host)
     {
         Type t = host.GetType();
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
+        const BindingFlags Flags = BindingFlags.Public | BindingFlags.Instance;
 
         // Action-style methods only: void return, no property accessors/operators/generics, and either
         // no parameter or a single simple one. A method that returns a value is a query, not an action,
         // so it's hidden.
-        foreach (MethodInfo m in t.GetMethods(flags))
+        foreach (MethodInfo m in t.GetMethods(Flags))
         {
             if (m.IsSpecialName || m.IsGenericMethodDefinition || m.ContainsGenericParameters) continue;
             // Skip engine plumbing - members that come from EngineObject (or above), even when a derived
@@ -211,7 +211,7 @@ public class ProwlActionPropertyEditor : PropertyEditor
         }
 
         // Settable properties of a supported type.
-        foreach (PropertyInfo p in t.GetProperties(flags))
+        foreach (PropertyInfo p in t.GetProperties(Flags))
         {
             if (!p.CanWrite || p.GetIndexParameters().Length > 0) continue;
             MethodInfo? accessor = p.GetMethod ?? p.SetMethod;
@@ -221,7 +221,7 @@ public class ProwlActionPropertyEditor : PropertyEditor
         }
 
         // Public fields of a supported type.
-        foreach (FieldInfo f in t.GetFields(flags))
+        foreach (FieldInfo f in t.GetFields(Flags))
         {
             if (IsFromEngineObject(f.DeclaringType)) continue;
             if (ProwlActionArg.TryFromType(f.FieldType, out ProwlActionArgType at) && at != ProwlActionArgType.None)

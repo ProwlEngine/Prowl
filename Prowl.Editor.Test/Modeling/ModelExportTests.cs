@@ -42,7 +42,8 @@ public class ModelExportTests : EditorTestHarness
             ModelExport.WriteGlb(document, file, _ => null, _ => null);
         Assets.Refresh();
 
-        GameObject root = GameObject.InstantiateDetached(Load<PrefabAsset>(Assets.GetEntry("Exported.glb")!.Guid)!);
+        GameObject? root = GameObject.InstantiateDetached(Load<PrefabAsset>(Assets.GetEntry("Exported.glb")!.Guid)!);
+        Assert.NotNull(root);
         SkinnedMeshRenderer skinned = root.GetComponentsInChildren<SkinnedMeshRenderer>().Single();
         Assert.Equal("Body", skinned.GameObject.Name);
         Assert.True(Float3.Distance(skinned.GameObject.Transform.LocalPosition, new Float3(2, 0, 0)) < 1e-4f);

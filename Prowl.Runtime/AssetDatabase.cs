@@ -5,6 +5,7 @@ using System;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -46,7 +47,7 @@ public static class AssetDatabase
     public static AssetBackend? Backend { get; set; }
 
     private static AssetBackend[] s_mounts = [];
-    private static readonly object s_mountLock = new();
+    private static readonly Lock s_mountLock = new();
 
     /// <summary>Extra sources of assets, newest first: content packs, mods, files on disk or on a web server.</summary>
     public static IReadOnlyList<AssetBackend> Mounts => s_mounts;
@@ -176,7 +177,7 @@ public static class AssetDatabase
         // Two threads can build one at once. Only the one that goes in stays registered.
         Asset created = CreateStable(assetId, type, state);
         if (s_assets.TryAdd(assetId, created)) return created;
-        created.Registered = false;
+        created._registered = false;
         return s_assets[assetId];
     }
 
@@ -185,10 +186,17 @@ public static class AssetDatabase
         Asset asset = CreateShell(type);
         string path = GetAssetPath(assetId) ?? string.Empty;
         asset.SetIdentity(assetId, path);
-        if (path.Length > 0) asset.Name = BuiltInAssets.Entries.TryGetValue(assetId, out BuiltInAssets.BuiltInEntry builtIn) ? builtIn.Name : AssetNames.FromPath(path);
+        if (path.Length > 0) asset.Name = BuiltInAssets.Entries.TryGetValue(assetId, out BuiltInAssets.BuiltInEntry builtIn) ? builtIn.Name : NameFromPath(path);
         asset.SetState(state);
-        asset.Registered = true;
+        asset._registered = true;
         return asset;
+    }
+
+    // The part after '#' for a sub asset, else the file name without its extension.
+    private static string NameFromPath(string path)
+    {
+        int hash = path.LastIndexOf('#');
+        return hash >= 0 ? path[(hash + 1)..] : System.IO.Path.GetFileNameWithoutExtension(path);
     }
 
     /// <summary>An empty object of an asset type, made with its parameterless constructor, which must touch nothing.</summary>
@@ -203,11 +211,11 @@ public static class AssetDatabase
     /// </summary>
     public static void Register(Asset asset, Guid assetId, string path)
     {
-        if (asset.Registered && asset.AssetID == assetId) return;
-        if (asset.Registered) throw new InvalidOperationException($"'{asset.Name}' is already the asset {asset.AssetID}.");
+        if (asset._registered && asset.AssetID == assetId) return;
+        if (asset._registered) throw new InvalidOperationException($"'{asset.Name}' is already the asset {asset.AssetID}.");
 
         asset.SetIdentity(assetId, path);
-        asset.Registered = true;
+        asset._registered = true;
         asset.SetState(AssetState.Loaded);
         if (s_assets.TryGetValue(assetId, out Asset? previous) && previous != asset)
             Unregister(previous);
@@ -219,9 +227,21 @@ public static class AssetDatabase
     {
         if (!s_assets.TryGetValue(old.AssetID, out Asset? current) || !ReferenceEquals(current, old) && !ReferenceEquals(current, replacement)) return;
         replacement.SetIdentity(old.AssetID, old.AssetPath);
-        replacement.Registered = true;
+        replacement._registered = true;
         s_assets[old.AssetID] = replacement;
-        if (!ReferenceEquals(old, replacement)) old.Registered = false;
+        if (!ReferenceEquals(old, replacement)) old._registered = false;
+    }
+
+    /// <summary>
+    /// Clears the registration of an asset that hot reload dropped because its type is gone. The walk has already
+    /// nulled the registry's reference to it, so the entry holds null, or the dropped object if the walk missed it.
+    /// Either way it is removed, and the GUID makes a fresh object the next time it is asked for.
+    /// </summary>
+    internal static void Forget(Asset dropped)
+    {
+        dropped._registered = false;
+        if (s_assets.TryGetValue(dropped.AssetID, out Asset? current) && (ReferenceEquals(current, null) || ReferenceEquals(current, dropped)))
+            s_assets.TryRemove(new KeyValuePair<Guid, Asset>(dropped.AssetID, current!));
     }
 
     /// <summary>Whether a GUID has a stable object yet, without making one.</summary>
@@ -254,17 +274,45 @@ public static class AssetDatabase
         if (backend == null) return false;
         if (mayImport && backend.NeedsMainThread(assetId)) backend.PrepareOnMainThread(assetId);
 
+        return ReadWhole(staging, context => backend.ReadContent(assetId, staging, context));
+    }
+
+    /// <summary>Runs a read into a staging asset, and says whether it read anything and left the asset whole.</summary>
+    private static bool ReadWhole(Asset staging, Func<SerializationContext, bool> read)
+    {
         var context = new SerializationContext();
-        return backend.ReadContent(assetId, staging, context);
+        if (!read(context)) return false;
+
+        // Echo carries on past an error and keeps whatever it read, and has logged it. When the asset's own reader
+        // or callback threw, the asset did not finish reading or setting itself up, so it fails rather than load as
+        // if complete. One field it could not read only leaves that field at its default, so it still loads, as
+        // does an asset with an error further down, inside an object it holds.
+        foreach (SerializationError error in context.Errors)
+            if (ReferenceEquals(error.Target, staging) &&
+                error.Kind is SerializationErrorKind.Custom or SerializationErrorKind.Callback)
+                return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Reads new content for a loaded asset into a fresh copy and moves it into the asset. When the read fails or
+    /// leaves the copy incomplete, the asset keeps its current content.
+    /// </summary>
+    private static bool FillAgain(Asset asset, Func<Asset, bool> read)
+    {
+        Asset staging = CreateShell(asset.GetType());
+        if (!read(staging)) return false;
+        asset.Fill(staging);
+        return true;
     }
 
     internal static void Publish(Asset asset, Asset staging, ReloadReason reason)
     {
-        bool first = asset.LoadCount == 0 || asset.WasEvicted;
-        asset.WasEvicted = false;
+        bool first = asset._loadCount == 0 || asset._wasEvicted;
+        asset._wasEvicted = false;
         asset.Fill(staging);
-        asset.LastReached = Stopwatch.GetTimestamp();
-        asset.UnreachedWalks = 0;
+        asset._lastReached = Stopwatch.GetTimestamp();
+        asset._unreachedWalks = 0;
 
         if (reason == ReloadReason.Load && first) Raise(Loaded, asset);
         else RaiseReloaded(asset, reason);
@@ -290,39 +338,37 @@ public static class AssetDatabase
         // A read already in flight has the old content, so it reads again when it publishes.
         if (asset.State == AssetState.Loading)
         {
-            Interlocked.Increment(ref asset.ReadGeneration);
+            Interlocked.Increment(ref asset._readGeneration);
             return;
         }
 
         // Its source exists again, or imports now, so the next use or walk loads it.
         if (asset.State is AssetState.Missing or AssetState.Failed)
         {
-            asset.ReportedEmpty = false;
+            asset._reportedEmpty = false;
             asset.SetState(AssetState.Unloaded);
             return;
         }
         if (asset.State != AssetState.Loaded) return;
 
         // Reading may import first, and the import refills this asset too. The read here already has the result.
-        if (!(t_refilling ??= new(ReferenceEqualityComparer.Instance)).Add(asset)) return;
+        if (!(s_refilling ??= [with(ReferenceEqualityComparer.Instance)]).Add(asset)) return;
         try
         {
-            Asset staging = CreateShell(asset.GetType());
-            if (!ReadContent(asset.AssetID, staging))
+            if (!FillAgain(asset, staging => ReadContent(asset.AssetID, staging)))
             {
-                Debug.LogWarning($"Could not read {asset.GetType().Name} '{asset.Name}' again, it keeps its old content.");
+                Debug.LogWarning($"Could not read {asset.GetType().Name} '{asset.Name}' again, it keeps its current content.");
                 return;
             }
-            asset.Fill(staging);
         }
         finally
         {
-            t_refilling.Remove(asset);
+            s_refilling.Remove(asset);
         }
         RaiseReloaded(asset, reason);
     }
 
-    [ThreadStatic] private static HashSet<Asset>? t_refilling;
+    [ThreadStatic] private static HashSet<Asset>? s_refilling;
 
     /// <summary>
     /// Frees an asset's payload and reads it again, so nothing built on its old content, such as a listener on one of its
@@ -336,13 +382,21 @@ public static class AssetDatabase
         asset.Load();
     }
 
-    /// <summary>Fills an asset from a tree written earlier with the asset as its root, for undo and play mode revert.</summary>
-    public static void Refill(Asset asset, EchoObject content, ReloadReason reason)
+    /// <summary>
+    /// Fills an asset from a tree written earlier with the asset as its root, for undo and play mode revert. When
+    /// the tree cannot be read whole, the asset keeps its current content; the caller reports that, since only it
+    /// knows what was lost.
+    /// </summary>
+    /// <param name="asset">The asset to fill.</param>
+    /// <param name="content">The tree to read, with the asset as its root.</param>
+    /// <param name="reason">Why the asset is filled again, passed on to <see cref="Reloaded"/>.</param>
+    /// <returns><c>true</c> if the asset now holds the tree's content; <c>false</c> if it kept its current content.</returns>
+    public static bool Refill(Asset asset, EchoObject content, ReloadReason reason)
     {
-        Asset staging = CreateShell(asset.GetType());
-        Serializer.DeserializeInto(content, staging, new SerializationContext());
-        asset.Fill(staging);
+        if (!FillAgain(asset, staging => ReadWhole(staging, context => AssetBackend.ReadInto(content, staging, context))))
+            return false;
         RaiseReloaded(asset, reason);
+        return true;
     }
 
     /// <summary>Frees an asset's payload for a GUID that no longer exists. It keeps its GUID, so references to it survive.</summary>
@@ -372,7 +426,7 @@ public static class AssetDatabase
     {
         AssetLoader.Cancel(asset);
         asset.MarkMissing();
-        asset.Registered = false;
+        asset._registered = false;
     }
 
     private static void Raise(Action<Asset>? handler, Asset asset)
@@ -424,7 +478,7 @@ public static class AssetDatabase
         AssetLoader.Pump();
     }
 
-    /// <summary>Stops loading and frees every payload while graphics and audio are still up.</summary>
+    /// <summary>Stops loading and frees every payload while graphics and the other engine modules are still up.</summary>
     public static void Shutdown()
     {
         AssetLoader.Stop();
@@ -444,7 +498,7 @@ public static class AssetDatabase
     private const char SubAssetSeparator = '#';
 
     private static IReadOnlyList<ResourceEntry>? s_indexedResources;
-    private static Dictionary<string, List<ResourceEntry>> s_resourcesByPath = new(StringComparer.OrdinalIgnoreCase);
+    private static Dictionary<string, List<ResourceEntry>> s_resourcesByPath = [with(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>
     /// The asset at a load path, loaded. A load path is the asset's path below its nearest Resources folder without
@@ -470,7 +524,7 @@ public static class AssetDatabase
         string? key = ToLoadPath(folder);
         var found = new List<T>();
         foreach (ResourceEntry entry in Resources)
-            if ((key == null || IsAtOrBelow(entry.LoadPath, key)) && IsOfType<T>(entry) && Get(entry.Guid) is T asset)
+            if ((key == null || IsAtOrBelow(entry.LoadPath, key)) && IsOfType(entry, typeof(T)) && Get(entry.Guid) is T asset)
                 found.Add(asset);
 
         using AssetGroup group = LoadGroup(found, withDependencies: false);
@@ -481,14 +535,14 @@ public static class AssetDatabase
     /// <summary>The GUID at a load path, or empty. Nothing is loaded.</summary>
     public static Guid FindResourceGuid<T>(string loadPath) where T : Asset
     {
-        foreach (ResourceEntry entry in Candidates<T>(loadPath))
+        foreach (ResourceEntry entry in Candidates(loadPath, typeof(T)))
             return entry.Guid;
         return Guid.Empty;
     }
 
     private static T? FindUnloaded<T>(string loadPath) where T : Asset
     {
-        foreach (ResourceEntry entry in Candidates<T>(loadPath))
+        foreach (ResourceEntry entry in Candidates(loadPath, typeof(T)))
             if (Get(entry.Guid) is T asset)
                 return asset;
         return null;
@@ -530,21 +584,13 @@ public static class AssetDatabase
         return Guid.Empty;
     }
 
-    private static IEnumerable<ResourceEntry> Candidates<T>(string loadPath) => Candidates(loadPath, typeof(T));
-
     private static IEnumerable<ResourceEntry> Candidates(string loadPath, Type type)
     {
         IReadOnlyList<ResourceEntry> resources = Resources;
         if (!ReferenceEquals(resources, s_indexedResources))
         {
-            var byPath = new Dictionary<string, List<ResourceEntry>>(StringComparer.OrdinalIgnoreCase);
-            foreach (ResourceEntry entry in resources)
-            {
-                if (!byPath.TryGetValue(entry.LoadPath, out List<ResourceEntry>? list))
-                    byPath[entry.LoadPath] = list = [];
-                list.Add(entry);
-            }
-            s_resourcesByPath = byPath;
+            s_resourcesByPath = resources.GroupBy(entry => entry.LoadPath, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
             s_indexedResources = resources;
         }
 
@@ -554,8 +600,6 @@ public static class AssetDatabase
     }
 
     // An entry whose type can't be resolved is still a candidate, and is checked once loaded.
-    private static bool IsOfType<T>(ResourceEntry entry) => IsOfType(entry, typeof(T));
-
     [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",
         Justification = "Serialized and user types are resolved by name, and the application's trim configuration must preserve them.")]
     private static bool IsOfType(ResourceEntry entry, Type wanted)
@@ -582,12 +626,8 @@ public static class AssetDatabase
 
         // The nearest Resources folder, so nested Resources folders load relative to the innermost one.
         // The last segment is the file itself and never counts as the folder.
-        int resources = -1;
-        for (int i = segments.Length - 2; i >= 0 && resources < 0; i--)
-        {
-            if (segments[i].Equals(ResourcesFolder, StringComparison.OrdinalIgnoreCase))
-                resources = i;
-        }
+        int resources = segments.Length < 2 ? -1
+            : Array.FindLastIndex(segments, segments.Length - 2, segment => segment.Equals(ResourcesFolder, StringComparison.OrdinalIgnoreCase));
         if (resources < 0) return null;
 
         string loadPath = string.Join("/", segments, resources + 1, segments.Length - resources - 1);
@@ -634,7 +674,7 @@ public static class AssetDatabase
 
     private static readonly ConditionalWeakTable<object, HashSet<Asset>> s_holds = [];
     private static readonly List<WeakReference<object>> s_roots = [];
-    private static readonly object s_holdLock = new();
+    private static readonly Lock s_holdLock = new();
 
     /// <summary>Keeps an asset loaded while <paramref name="owner"/> is alive, or until released. Holding twice is one hold.</summary>
     public static void Hold(Asset asset, object owner)
@@ -832,20 +872,24 @@ public static class AssetDatabase
         while (s_sweep.MoveNext())
         {
             Asset asset = s_sweep.Current.Value;
-            bool reached = asset.MarkEpoch == epoch;
-            if (!reached) asset.UnreachedWalks++;
+
+            // A hot reload nulls the entry of an asset whose type it dropped, until the entry is forgotten.
+            if (ReferenceEquals(asset, null)) continue;
+
+            bool reached = asset._markEpoch == epoch;
+            if (!reached) asset._unreachedWalks++;
             if (asset.IsLoaded)
             {
                 s_sweepResident += asset.EstimateBytes();
-                if (canEvict && !reached && (ignoreGrace || asset.UnreachedWalks >= 2)
-                    && (ignoreGrace || MemoryBudget > 0 || Stopwatch.GetElapsedTime(asset.LastReached, s_evictionsQueuedAt) >= GracePeriod))
+                if (canEvict && !reached && (ignoreGrace || asset._unreachedWalks >= 2)
+                    && (ignoreGrace || MemoryBudget > 0 || Stopwatch.GetElapsedTime(asset._lastReached, s_evictionsQueuedAt) >= GracePeriod))
                     s_evictions.Add(asset);
             }
 
             // A missing GUID nothing refers to any more has no identity worth keeping.
-            if (asset.IsMissing && asset.UnreachedWalks >= 2 && GetAssetType(asset.AssetID) == null
+            if (asset.IsMissing && asset._unreachedWalks >= 2 && GetAssetType(asset.AssetID) == null
                 && s_assets.TryRemove(new KeyValuePair<Guid, Asset>(asset.AssetID, asset)))
-                asset.Registered = false;
+                asset._registered = false;
 
             if (++sinceCheck < SweepsPerClockCheck) continue;
             sinceCheck = 0;
@@ -858,7 +902,7 @@ public static class AssetDatabase
         s_completedEpoch = epoch;
         s_completedWalks++;
         // Oldest first, so a memory budget frees what was used longest ago
-        if (MemoryBudget > 0) s_evictions.Sort((a, b) => a.LastReached.CompareTo(b.LastReached));
+        if (MemoryBudget > 0) s_evictions.Sort((a, b) => a._lastReached.CompareTo(b._lastReached));
         return true;
     }
 
@@ -869,7 +913,7 @@ public static class AssetDatabase
         for (int pass = 0; pass < 8; pass++)
         {
             Walk();
-            var pending = s_assets.Values.Where(a => a.MarkEpoch == s_epoch && a.State is AssetState.Unloaded or AssetState.Loading).ToList();
+            var pending = s_assets.Values.Where(a => a._markEpoch == s_epoch && a.State is AssetState.Unloaded or AssetState.Loading).ToList();
             if (pending.Count == 0) return;
             foreach (Asset asset in pending)
                 asset.Load();
@@ -892,7 +936,7 @@ public static class AssetDatabase
     }
 
     private static bool CanEvict(Asset asset)
-        => asset.Registered && asset.IsLoaded && !BuiltInAssets.IsBuiltIn(asset.AssetID)
+        => asset._registered && asset.IsLoaded && !BuiltInAssets.IsBuiltIn(asset.AssetID)
            && !AssetLoader.IsInFlight(asset);
 
     /// <summary>Frees queued assets until the frame's budget is spent, always at least one. Returns how many were freed.</summary>
@@ -902,7 +946,7 @@ public static class AssetDatabase
         while (s_nextEviction < s_evictions.Count)
         {
             Asset asset = s_evictions[s_nextEviction];
-            bool graceOver = Stopwatch.GetElapsedTime(asset.LastReached, s_evictionsQueuedAt) >= GracePeriod;
+            bool graceOver = Stopwatch.GetElapsedTime(asset._lastReached, s_evictionsQueuedAt) >= GracePeriod;
             if (!s_evictIgnoresGrace && !graceOver && (MemoryBudget == 0 || ResidentBytes <= MemoryBudget))
             {
                 s_nextEviction = s_evictions.Count;
@@ -911,7 +955,7 @@ public static class AssetDatabase
             s_nextEviction++;
 
             // Loaded or used again since it was queued
-            if (asset.UnreachedWalks == 0 || !CanEvict(asset)) continue;
+            if (asset._unreachedWalks == 0 || !CanEvict(asset)) continue;
 
             long bytes = asset.EstimateBytes();
             Evict(asset);
@@ -936,7 +980,7 @@ public static class AssetDatabase
     private static void Evict(Asset asset)
     {
         asset.Unload();
-        asset.WasEvicted = true;
+        asset._wasEvicted = true;
         asset.SetState(AssetState.Unloaded);
         Raise(Unloaded, asset);
     }
@@ -944,17 +988,17 @@ public static class AssetDatabase
     /// <summary>State, size, holders and whether the last walk reached the asset.</summary>
     public static AssetResidency Explain(Asset asset)
     {
-        bool reached = asset.MarkEpoch == s_completedEpoch && s_completedWalks > 0;
+        bool reached = asset._markEpoch == s_completedEpoch && s_completedWalks > 0;
         string? reachedBy = reached ? s_walker.PathTo(asset) : null;
         return new AssetResidency(asset.State, asset.IsLoaded ? asset.EstimateBytes() : 0, reached, reachedBy,
-            HoldOwnersOf(asset), Stopwatch.GetElapsedTime(asset.LastReached), asset.LoadCount);
+            HoldOwnersOf(asset), Stopwatch.GetElapsedTime(asset._lastReached), asset._loadCount);
     }
 
     /// <summary>Records the first object that reached each asset in a walk, for <see cref="Explain"/>. Costs a little per walk.</summary>
     public static bool RecordReachPaths
     {
-        get => s_walker.RecordPaths;
-        set => s_walker.RecordPaths = value;
+        get => s_walker._recordPaths;
+        set => s_walker._recordPaths = value;
     }
 
     internal static void ClearForTests()
@@ -994,11 +1038,15 @@ public sealed class AssetWalker
     private sealed class Plan
     {
         public Kind Kind;
-        public Func<object, object?>[] Fields = [];
+        public Action<AssetWalker, object>? VisitFields;
+        // Set for a collection of structs, whose elements are read through its typed interfaces and never boxed
+        public Action<AssetWalker, object, int>? VisitAt;
+        public Action<AssetWalker, IEnumerator>? VisitCurrent;
     }
 
     private static readonly ReloadCache<Type, Plan> s_plans = new(BuildPlan);
     private static readonly ReloadCache<Type, bool> s_canHold = new();
+    private static readonly MethodInfo s_visitField = ((Action<AssetWalker, object?>)VisitField).Method;
     private static readonly string[] s_skippedAssemblies =
         ["System", "Microsoft", "Silk.NET", "Jitter2", "Prowl.Motion", "Prowl.Vector", "Prowl.Recast", "Prowl.Paper", "Prowl.Scribe", "Prowl.Echo", "Prowl.Quill", "Prowl.Ember", "Prowl.Graphite"];
 
@@ -1007,9 +1055,9 @@ public sealed class AssetWalker
     // Never reset, so a stamp an earlier walk left on an engine object can never match a later walk
     private static int s_stamp;
 
-    private readonly HashSet<object> _visited = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> _visited = [with(ReferenceEqualityComparer.Instance)];
     private readonly Stack<object> _pending = new();
-    private readonly Dictionary<object, object> _parents = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, object> _parents = [with(ReferenceEqualityComparer.Instance)];
     private int _epoch;
     private int _walkStamp;
     private long _now;
@@ -1026,7 +1074,7 @@ public sealed class AssetWalker
     private long _stepBudget;
     private int _sinceCheck;
 
-    internal bool RecordPaths;
+    internal bool _recordPaths;
 
     internal void Begin(int epoch, long now)
     {
@@ -1060,17 +1108,17 @@ public sealed class AssetWalker
         if (value == null) return;
         if (value is EngineObject engineObject)
         {
-            if (engineObject.WalkStamp == _walkStamp) return;
-            engineObject.WalkStamp = _walkStamp;
+            if (engineObject._walkStamp == _walkStamp) return;
+            engineObject._walkStamp = _walkStamp;
         }
         else if (!_visited.Add(value)) return;
-        if (RecordPaths && _current != null) _parents.TryAdd(value, _current);
+        if (_recordPaths && _current != null) _parents.TryAdd(value, _current);
 
         if (value is Asset asset)
         {
-            asset.MarkEpoch = _epoch;
-            asset.LastReached = _now;
-            asset.UnreachedWalks = 0;
+            asset._markEpoch = _epoch;
+            asset._lastReached = _now;
+            asset._unreachedWalks = 0;
             if (asset.State == AssetState.Unloaded) AssetLoader.Request(asset);
             if (!asset.IsLoaded) return;
         }
@@ -1136,22 +1184,27 @@ public sealed class AssetWalker
         Plan plan = s_plans[value.GetType()];
         if (plan.Kind == Kind.Skip) return;
 
-        foreach (Func<object, object?> field in plan.Fields)
-            if (field(value) is { } member) VisitMember(member);
-
+        plan.VisitFields?.Invoke(this, value);
         if (plan.Kind != Kind.Enumerable) return;
 
-        // Indexed where possible, since enumerating through the interface boxes an enumerator per collection
-        if (value is IList list) WalkList(list, 0, canPause);
-        else WalkEnumerator(value, ((IEnumerable)value).GetEnumerator(), canPause);
+        // Indexed where possible, since enumerating through the interface boxes an enumerator per collection. Only an array
+        // of one dimension from zero has a flat index, and the base library's non-generic dictionaries box each entry they enumerate
+        if (value is IList list && (value is not Array || value.GetType().IsSZArray)) WalkList(list, 0, canPause, plan.VisitAt);
+        else if (value is IDictionary dictionary and (Hashtable or SortedList or ListDictionary or HybridDictionary or OrderedDictionary))
+        {
+            Visit(dictionary.Keys);
+            Visit(dictionary.Values);
+        }
+        else WalkEnumerator(value, ((IEnumerable)value).GetEnumerator(), canPause, plan.VisitCurrent);
     }
 
-    private void WalkList(IList list, int from, bool canPause)
+    private void WalkList(IList list, int from, bool canPause, Action<AssetWalker, object, int>? visitAt)
     {
         int count = list.Count;
         for (int i = from; i < list.Count; i++)
         {
-            if (list[i] is { } item) VisitMember(item);
+            if (visitAt != null) visitAt(this, list, i);
+            else if (list[i] is { } item) VisitMember(item);
             if (!canPause || !OutOfBudget()) continue;
 
             _pausedOwner = list;
@@ -1162,11 +1215,12 @@ public sealed class AssetWalker
         }
     }
 
-    private void WalkEnumerator(object owner, IEnumerator enumerator, bool canPause)
+    private void WalkEnumerator(object owner, IEnumerator enumerator, bool canPause, Action<AssetWalker, IEnumerator>? visitCurrent)
     {
         while (enumerator.MoveNext())
         {
-            if (enumerator.Current is { } item) VisitMember(item);
+            if (visitCurrent != null) visitCurrent(this, enumerator);
+            else if (enumerator.Current is { } item) VisitMember(item);
             if (!canPause || !OutOfBudget()) continue;
 
             _pausedOwner = owner;
@@ -1190,15 +1244,16 @@ public sealed class AssetWalker
 
         if (list != null)
         {
-            WalkList(list, changed ? 0 : index, canPause: !changed);
+            WalkList(list, changed ? 0 : index, canPause: !changed, s_plans[list.GetType()].VisitAt);
             return;
         }
 
-        try { WalkEnumerator(owner, enumerator!, canPause: true); }
+        Action<AssetWalker, IEnumerator>? visitCurrent = s_plans[owner.GetType()].VisitCurrent;
+        try { WalkEnumerator(owner, enumerator!, canPause: true, visitCurrent); }
         catch (InvalidOperationException)
         {
             (enumerator as IDisposable)?.Dispose();
-            WalkEnumerator(owner, ((IEnumerable)owner).GetEnumerator(), canPause: false);
+            WalkEnumerator(owner, ((IEnumerable)owner).GetEnumerator(), canPause: false, visitCurrent);
         }
     }
 
@@ -1209,10 +1264,15 @@ public sealed class AssetWalker
         else Visit(member);
     }
 
+    private static void VisitField(AssetWalker walker, object? member)
+    {
+        if (member != null) walker.VisitMember(member);
+    }
+
     /// <summary>The chain of objects the last walk followed to reach <paramref name="target"/>, when paths were recorded.</summary>
     internal string? PathTo(object target)
     {
-        if (!RecordPaths) return null;
+        if (!_recordPaths) return null;
         var chain = new List<string>();
         for (object? current = target; current != null && chain.Count < 32; current = _parents.GetValueOrDefault(current))
             chain.Add(current switch
@@ -1227,10 +1287,7 @@ public sealed class AssetWalker
 
     // Only a collection is enumerated, since enumerating anything else runs code that may be lazy or never end.
     // A base library collection is walked through its elements alone, any other through its fields as well.
-    private sealed class StaticRoot(string name)
-    {
-        public string Name { get; } = name;
-    }
+    private sealed record StaticRoot(string Name);
 
     private static readonly ConditionalWeakTable<Assembly, FieldInfo[]> s_heldStatics = [];
 
@@ -1250,7 +1307,7 @@ public sealed class AssetWalker
                 }
                 if (value == null) continue;
 
-                _current = RecordPaths ? new StaticRoot($"static {field.DeclaringType?.Name}.{field.Name}") : null;
+                _current = _recordPaths ? new StaticRoot($"static {field.DeclaringType?.Name}.{field.Name}") : null;
                 VisitMember(value);
             }
         _current = null;
@@ -1283,68 +1340,127 @@ public sealed class AssetWalker
     }
 
     // NativeAOT keeps no reference list, so there every assembly is scanned.
+    [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",
+        Justification = "Only reads assembly names, a missing list falls back to scanning the assembly.")]
     private static bool MayReference(Assembly assembly, Assembly engine)
     {
         try { return assembly.GetReferencedAssemblies().Any(reference => reference.Name == engine.GetName().Name); }
         catch (PlatformNotSupportedException) { return true; }
     }
 
+    private static Plan BuildPlan(Type type)
+    {
+        if (!CanHold(type)) return new Plan { Kind = Kind.Skip };
+        if (type.IsArray) return ElementPlan(type);
+
+        bool collection = type != typeof(string) && !typeof(EngineObject).IsAssignableFrom(type) && IsCollection(type);
+        if (collection && Skipped(type)) return ElementPlan(type);
+
+        Plan plan = collection ? ElementPlan(type) : new Plan { Kind = Kind.Object };
+        plan.VisitFields = FieldVisitor(type);
+        if (plan.Kind == Kind.Skip && plan.VisitFields != null) plan.Kind = Kind.Object;
+        if (plan.Kind == Kind.Object && typeof(Asset).IsAssignableFrom(type)) plan.Kind = Kind.Asset;
+        return plan;
+    }
+
+    // A collection of structs that compiles gets typed element reads, so its elements are walked where they sit
+    [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",
+        Justification = "The indexer and Current are members of the generic collection interfaces the type implements.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075:DynamicallyAccessedMembers",
+        Justification = "The indexer and Current are members of the generic collection interfaces the type implements.")]
+    private static Plan ElementPlan(Type type)
+    {
+        var plan = new Plan { Kind = ElementCanHold(type) ? Kind.Enumerable : Kind.Skip };
+        if (plan.Kind == Kind.Skip || ElementType(type) is not { } element || !InPlace(element) || !Compiles(element)) return plan;
+        if (!HeldFields(element).Any()) return new Plan { Kind = Kind.Skip };
+
+        ParameterExpression walker = Expression.Parameter(typeof(AssetWalker)), collection = Expression.Parameter(typeof(object));
+        if (typeof(IList).IsAssignableFrom(type) && (!type.IsArray || type.IsSZArray)
+            && Interface(type, typeof(IList<>), element) is { } list)
+        {
+            ParameterExpression index = Expression.Parameter(typeof(int));
+            plan.VisitAt = Expression.Lambda<Action<AssetWalker, object, int>>(
+                VisitFieldsOf(walker, Expression.Property(Expression.Convert(collection, list), "Item", index)), walker, collection, index).Compile();
+            return plan;
+        }
+
+        if (Interface(type, typeof(IEnumerable<>), element)?.GetMethod(nameof(IEnumerable.GetEnumerator))?.ReturnType is not { } typed) return plan;
+        // An enumerator without the typed Current is read boxed
+        ParameterExpression enumerator = Expression.Parameter(typeof(IEnumerator));
+        plan.VisitCurrent = Expression.Lambda<Action<AssetWalker, IEnumerator>>(Expression.IfThenElse(Expression.TypeIs(enumerator, typed),
+            VisitFieldsOf(walker, Expression.Property(Expression.Convert(enumerator, typed), "Current")),
+            Expression.Call(s_visitField, walker, Expression.Property(enumerator, "Current"))), walker, enumerator).Compile();
+        return plan;
+    }
+
+    // The instance fields of a type and its bases that can lead to an asset.
     [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers",
         Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
     [UnconditionalSuppressMessage("Trimming", "IL2075:DynamicallyAccessedMembers",
         Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
-    private static Plan BuildPlan(Type type)
+    private static IEnumerable<FieldInfo> HeldFields(Type type)
     {
-        if (!CanHold(type)) return new Plan { Kind = Kind.Skip };
-        if (type.IsArray) return new Plan { Kind = ElementCanHold(type) ? Kind.Enumerable : Kind.Skip };
-
-        bool collection = type != typeof(string) && !typeof(EngineObject).IsAssignableFrom(type) && IsCollection(type);
-        if (collection && Skipped(type)) return new Plan { Kind = ElementCanHold(type) ? Kind.Enumerable : Kind.Skip };
-
-        var fields = new List<Func<object, object?>>();
         for (Type? current = type; current != null && current != typeof(object); current = current.BaseType)
             foreach (FieldInfo field in current.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                 if (!field.IsDefined(typeof(NotHeldAttribute)) && CanHold(field.FieldType))
-                    fields.Add(Getter(field));
-
-        Kind kind = collection && ElementCanHold(type) ? Kind.Enumerable : typeof(Asset).IsAssignableFrom(type) ? Kind.Asset : Kind.Object;
-        return new Plan { Kind = kind, Fields = [.. fields] };
+                    yield return field;
     }
 
-    // A compiled read is many times faster than reflection. Types a hot reload can unload keep the reflection read,
-    // so no generated code holds on to them.
-    private static Func<object, object?> Getter(FieldInfo field)
+    private static Action<AssetWalker, object>? FieldVisitor(Type type)
     {
-        Type owner = field.DeclaringType!;
-        if (!RuntimeFeature.IsDynamicCodeCompiled || owner.Assembly.IsCollectible || field.FieldType.Assembly.IsCollectible)
-            return field.GetValue;
+        FieldInfo[] fields = [.. HeldFields(type)];
+        if (fields.Length == 0) return null;
+        if (!Compiles(type)) return (walker, value) => { foreach (FieldInfo field in fields) VisitField(walker, field.GetValue(value)); };
 
-        ParameterExpression target = Expression.Parameter(typeof(object));
-        Expression read = Expression.Field(Expression.Convert(target, owner), field);
-        return Expression.Lambda<Func<object, object?>>(Expression.Convert(read, typeof(object)), target).Compile();
+        ParameterExpression walkerParameter = Expression.Parameter(typeof(AssetWalker)), valueParameter = Expression.Parameter(typeof(object));
+        return Expression.Lambda<Action<AssetWalker, object>>(VisitFieldsOf(walkerParameter, Expression.Convert(valueParameter, type)),
+            walkerParameter, valueParameter).Compile();
     }
+
+    // A compiled walk is many times faster than reflection and reads structs where they sit. Types a hot reload can
+    // unload keep the reflection read, so no generated code holds on to them.
+    private static bool Compiles(Type type) => RuntimeFeature.IsDynamicCodeCompiled && !type.IsCollectible;
+
+    // Reads the value into a local once, so an indexer or Current runs once for all its fields
+    private static Expression VisitFieldsOf(ParameterExpression walker, Expression value)
+    {
+        ParameterExpression local = Expression.Variable(value.Type);
+        var body = new List<Expression> { Expression.Assign(local, value) };
+        AddFieldVisits(body, walker, local);
+        return Expression.Block(typeof(void), [local], body);
+    }
+
+    private static void AddFieldVisits(List<Expression> body, ParameterExpression walker, Expression owner)
+    {
+        foreach (FieldInfo field in HeldFields(owner.Type))
+        {
+            Expression read = Expression.Field(owner, field);
+            if (InPlace(field.FieldType)) AddFieldVisits(body, walker, read);
+            else body.Add(Expression.Call(s_visitField, walker, Expression.Convert(read, typeof(object))));
+        }
+    }
+
+    // A struct read field by field walks as its box would, except a nullable, whose empty value boxes to nothing.
+    // One that is walkable or a collection is boxed, since walking it runs more than its fields.
+    private static bool InPlace(Type type) => type.IsValueType && Nullable.GetUnderlyingType(type) == null
+        && !typeof(IAssetWalkable).IsAssignableFrom(type) && !IsCollection(type);
 
     [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers",
         Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
-    private static bool IsCollection(Type type)
-    {
-        if (typeof(ICollection).IsAssignableFrom(type)) return true;
-        foreach (Type iface in type.GetInterfaces())
-            if (iface.IsGenericType && (iface.GetGenericTypeDefinition() == typeof(ICollection<>) || iface.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)))
-                return true;
-        return false;
-    }
+    private static bool IsCollection(Type type) => typeof(ICollection).IsAssignableFrom(type) || type.GetInterfaces().Any(iface => iface.IsGenericType
+        && (iface.GetGenericTypeDefinition() == typeof(ICollection<>) || iface.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>)));
+
+    private static bool ElementCanHold(Type type) => ElementType(type) is not { } element || CanHold(element);
 
     [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers",
         Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
-    private static bool ElementCanHold(Type type)
-    {
-        if (type.IsArray) return CanHold(type.GetElementType()!);
-        foreach (Type iface in type.GetInterfaces())
-            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-                return CanHold(iface.GetGenericArguments()[0]);
-        return true;
-    }
+    private static Type? ElementType(Type type) => type.IsArray ? type.GetElementType()
+        : type.GetInterfaces().FirstOrDefault(iface => iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GenericTypeArguments[0];
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers",
+        Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
+    private static Type? Interface(Type type, Type definition, Type element) => type.GetInterfaces()
+        .FirstOrDefault(iface => iface.IsGenericType && iface.GetGenericTypeDefinition() == definition && iface.GenericTypeArguments[0] == element);
 
     /// <summary>Whether a value of this static type can lead to an asset.</summary>
     private static bool CanHold(Type type)
@@ -1356,35 +1472,26 @@ public sealed class AssetWalker
         return result;
     }
 
-    [UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers",
-        Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
-    [UnconditionalSuppressMessage("Trimming", "IL2075:DynamicallyAccessedMembers",
-        Justification = "Serialized types keep their fields, which the application's trim configuration must preserve.")]
     private static bool Decide(Type type)
     {
         if (type.IsPrimitive || type.IsEnum || type.IsPointer || type == typeof(string) || type == typeof(Type) || typeof(Delegate).IsAssignableFrom(type)) return false;
-        if (typeof(EngineObject).IsAssignableFrom(type) || type == typeof(object)) return true;
+        if (typeof(EngineObject).IsAssignableFrom(type) || type == typeof(object) || type == typeof(DictionaryEntry)) return true;
         if (type.IsArray) return CanHold(type.GetElementType()!);
 
         // Collections, pairs and tuples of the base library hold whatever their type arguments can.
-        if (Skipped(type)) return type.IsGenericType && type.GetGenericArguments().Any(CanHold);
+        // A non-generic base library collection holds objects, except BitArray, whose walk would box every bit.
+        if (Skipped(type))
+            return (type.IsGenericType && type.GetGenericArguments().Any(CanHold))
+                || (!type.IsGenericType && IsCollection(type) && type != typeof(BitArray) && ElementCanHold(type));
         if (type.IsInterface) return true;
         if (!type.IsValueType && !type.IsSealed) return true;
-
-        for (Type? current = type; current != null && current != typeof(object); current = current.BaseType)
-            foreach (FieldInfo field in current.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-                if (!field.IsDefined(typeof(NotHeldAttribute)) && CanHold(field.FieldType))
-                    return true;
-        return false;
+        return HeldFields(type).Any();
     }
 
     private static bool Skipped(Type type)
     {
         string name = type.Assembly.GetName().Name ?? "";
-        foreach (string skipped in s_skippedAssemblies)
-            if (name == skipped || name.StartsWith(skipped + ".", StringComparison.Ordinal))
-                return true;
-        return false;
+        return s_skippedAssemblies.Any(skipped => name == skipped || name.StartsWith(skipped + ".", StringComparison.Ordinal));
     }
 }
 

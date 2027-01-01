@@ -17,29 +17,27 @@ namespace Prowl.Runtime;
 /// Useful for creating slider joints with rails.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Point On Line")]
-public class PointOnLineConstraint : PhysicsConstraint
+public class PointOnLineConstraint : PhysicsConstraint<PointOnLine>
 {
-    [SerializeField] private Float3 lineAxis = Float3.UnitX;
-    [SerializeField] private Float3 anchor1 = Float3.Zero;
-    [SerializeField] private Float3 anchor2 = Float3.Zero;
-    [SerializeField] private float minDistance = float.NegativeInfinity;
-    [SerializeField] private float maxDistance = float.PositiveInfinity;
-    [SerializeField] private float softness = 0.00001f;
-    [SerializeField] private float limitSoftness = 0.0001f;
-    [SerializeField] private float biasFactor = 0.01f;
-    [SerializeField] private float limitBias = 0.2f;
-
-    private PointOnLine constraint;
+    [SerializeField] [FormerlySerializedAs("lineAxis")] private Float3 _lineAxis = Float3.UnitX;
+    [SerializeField] [FormerlySerializedAs("anchor1")] private Float3 _anchor1 = Float3.Zero;
+    [SerializeField] [FormerlySerializedAs("anchor2")] private Float3 _anchor2 = Float3.Zero;
+    [SerializeField] [FormerlySerializedAs("minDistance")] private float _minDistance = float.NegativeInfinity;
+    [SerializeField] [FormerlySerializedAs("maxDistance")] private float _maxDistance = float.PositiveInfinity;
+    [SerializeField] [FormerlySerializedAs("softness")] private float _softness = 0.00001f;
+    [SerializeField] [FormerlySerializedAs("limitSoftness")] private float _limitSoftness = 0.0001f;
+    [SerializeField] [FormerlySerializedAs("biasFactor")] private float _biasFactor = 0.01f;
+    [SerializeField] [FormerlySerializedAs("limitBias")] private float _limitBias = 0.2f;
 
     /// <summary>
     /// The line axis in local space of the first rigidbody.
     /// </summary>
     public Float3 LineAxis
     {
-        get => lineAxis;
+        get => _lineAxis;
         set
         {
-            lineAxis = RequireAxis(value);
+            _lineAxis = RequireAxis(value);
             RecreateConstraint();
         }
     }
@@ -49,10 +47,10 @@ public class PointOnLineConstraint : PhysicsConstraint
     /// </summary>
     public Float3 Anchor1
     {
-        get => anchor1;
+        get => _anchor1;
         set
         {
-            anchor1 = value;
+            _anchor1 = value;
             RecreateConstraint();
         }
     }
@@ -62,10 +60,10 @@ public class PointOnLineConstraint : PhysicsConstraint
     /// </summary>
     public Float3 Anchor2
     {
-        get => anchor2;
+        get => _anchor2;
         set
         {
-            anchor2 = value;
+            _anchor2 = value;
             RecreateConstraint();
         }
     }
@@ -75,10 +73,10 @@ public class PointOnLineConstraint : PhysicsConstraint
     /// </summary>
     public float MinDistance
     {
-        get => minDistance;
+        get => _minDistance;
         set
         {
-            minDistance = value;
+            _minDistance = value;
             RecreateConstraint();
         }
     }
@@ -88,10 +86,10 @@ public class PointOnLineConstraint : PhysicsConstraint
     /// </summary>
     public float MaxDistance
     {
-        get => maxDistance;
+        get => _maxDistance;
         set
         {
-            maxDistance = value;
+            _maxDistance = value;
             RecreateConstraint();
         }
     }
@@ -101,10 +99,10 @@ public class PointOnLineConstraint : PhysicsConstraint
     /// </summary>
     public float Softness
     {
-        get => softness;
+        get => _softness;
         set
         {
-            softness = value;
+            _softness = value;
             if (IsLive(constraint)) constraint.Softness = value;
         }
     }
@@ -114,10 +112,10 @@ public class PointOnLineConstraint : PhysicsConstraint
     /// </summary>
     public float LimitSoftness
     {
-        get => limitSoftness;
+        get => _limitSoftness;
         set
         {
-            limitSoftness = value;
+            _limitSoftness = value;
             if (IsLive(constraint)) constraint.LimitSoftness = value;
         }
     }
@@ -127,10 +125,10 @@ public class PointOnLineConstraint : PhysicsConstraint
     /// </summary>
     public float BiasFactor
     {
-        get => biasFactor;
+        get => _biasFactor;
         set
         {
-            biasFactor = value;
+            _biasFactor = value;
             if (IsLive(constraint)) constraint.Bias = value;
         }
     }
@@ -140,10 +138,10 @@ public class PointOnLineConstraint : PhysicsConstraint
     /// </summary>
     public float LimitBias
     {
-        get => limitBias;
+        get => _limitBias;
         set
         {
-            limitBias = value;
+            _limitBias = value;
             if (IsLive(constraint)) constraint.LimitBias = value;
         }
     }
@@ -156,55 +154,37 @@ public class PointOnLineConstraint : PhysicsConstraint
     /// <summary>
     /// Gets the accumulated impulse applied by this constraint.
     /// </summary>
-    public Float3 Impulse
-    {
-        get
-        {
-            if (!IsLive(constraint)) return Float3.Zero;
-            JVector impulse = constraint.Impulse;
-            return impulse.ToProwl();
-        }
-    }
-
-    protected override Constraint GetConstraint() => constraint;
+    public Float3 Impulse => IsLive(constraint) ? constraint.Impulse.ToProwl() : Float3.Zero;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
-        JVector worldAxis = LocalDirToWorld(lineAxis, Body1.Transform);
-        JVector worldAnchor1 = LocalToWorld(anchor1, Body1.Transform);
-        JVector worldAnchor2 = connectedBody.IsValid()
-            ? LocalToWorld(anchor2, connectedBody.Transform)
-            : anchor2.ToJitter();
+        JVector worldAxis = LocalDirToWorld(_lineAxis, Body1.Transform);
+        JVector worldAnchor1 = LocalToWorld(_anchor1, Body1.Transform);
+        JVector worldAnchor2 = ConnectedPointToWorld(_anchor2);
 
         constraint = world.CreateConstraint<PointOnLine>(body1, body2);
 
-        var limit = new LinearLimit(minDistance, maxDistance);
+        var limit = new LinearLimit(_minDistance, _maxDistance);
         constraint.Initialize(worldAxis, worldAnchor1, worldAnchor2, limit);
 
-        constraint.Softness = softness;
-        constraint.LimitSoftness = limitSoftness;
-        constraint.Bias = biasFactor;
-        constraint.LimitBias = limitBias;
+        constraint.Softness = _softness;
+        constraint.LimitSoftness = _limitSoftness;
+        constraint.Bias = _biasFactor;
+        constraint.LimitBias = _limitBias;
     }
 
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
-    }
-
-    public override void DrawGizmos() => DrawJointMarker(WorldAnchor(anchor1));
+    public override void DrawGizmos() => DrawJointMarker(WorldAnchor(_anchor1));
 
     // A bead on a wire: the wire, the bead, and how far along it may travel.
     public override void DrawGizmosSelected()
     {
         float scale = GizmoScale;
-        Float3 a = WorldAnchor(anchor1);
-        Float3 b = WorldConnectedAnchor(anchor2);
-        Float3 dir = WorldAxis(lineAxis);
+        Float3 a = WorldAnchor(_anchor1);
+        Float3 b = WorldConnectedAnchor(_anchor2);
+        Float3 dir = WorldAxis(_lineAxis);
 
         DrawAnchorPair(a, b);
         Debug.DrawAxisLine(a, dir, scale * 2.0f, AxisColor);
-        Debug.DrawLinearRange(a, dir, minDistance, maxDistance, scale * 2.5f, scale * 0.35f, RangeColor, LimitColor);
+        Debug.DrawLinearRange(a, dir, _minDistance, _maxDistance, scale * 2.5f, scale * 0.35f, RangeColor, LimitColor);
     }
 }

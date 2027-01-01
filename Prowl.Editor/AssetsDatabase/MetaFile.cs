@@ -1,5 +1,8 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 
 using Prowl.Echo;
 
@@ -22,11 +25,29 @@ public class MetaFileData
 
 /// <summary>
 /// Reads and writes .meta companion files in Echo string format (human-readable).
-/// Every asset file in Assets/ gets a .meta companion containing its stable GUID and import settings.
+/// An asset file whose importer uses one (see <see cref="Importers.AssetImporter.UsesMetaFile"/>) gets a .meta
+/// companion containing its stable GUID and import settings.
 /// </summary>
 public static class MetaFile
 {
     public static string GetMetaPath(string assetPath) => assetPath + ".meta";
+
+    /// <summary>
+    /// The GUID for an asset outside a package kept without a .meta, derived from its path so it comes out the same on
+    /// every machine and after the asset index is rebuilt. Paths differing only in case give the same GUID, matching the
+    /// database. A package's files get <see cref="Packages.PackageFiles.StableGuid"/> instead, as installing it does.
+    /// </summary>
+    /// <param name="relativePath">The asset path, like <c>Assets/Scripts/Player.cs</c>.</param>
+    /// <returns>A name-based (version 5) GUID for the path.</returns>
+    public static Guid PathGuid(string relativePath)
+    {
+        string normalized = relativePath.Replace('\\', '/').ToLowerInvariant();
+        byte[] hash = SHA1.HashData(Encoding.UTF8.GetBytes($"prowl-asset:{normalized}"));
+        byte[] bytes = hash[..16];
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x50); // version 5
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80); // RFC 4122 variant
+        return new Guid(bytes, bigEndian: true);
+    }
 
     public static bool Exists(string assetPath) => File.Exists(GetMetaPath(assetPath));
 
@@ -40,7 +61,7 @@ public static class MetaFile
         var data = new MetaFileData();
 
         if (echo.TryGet("guid", out EchoObject? guidTag))
-            Guid.TryParse(guidTag.StringValue, out data.Guid);
+            _ = Guid.TryParse(guidTag.StringValue, out data.Guid);
 
         if (echo.TryGet("importer", out EchoObject? importerTag))
             data.ImporterType = importerTag.StringValue;
@@ -130,4 +151,44 @@ public static class MetaFile
         Write(metaPath, data);
         return data;
     }
+
+    /// <summary>
+    /// Merges missing keys from <paramref name="defaults"/> into <paramref name="settings"/> recursively without
+    /// overwriting existing values, skipping <c>$</c> metadata keys and matching keys case-insensitively.
+    /// </summary>
+    public static void MergeMissingDefaults(EchoObject settings, EchoObject defaults)
+    {
+        if (Unwrap(settings) is not { TagType: EchoType.Compound } target) return;
+        if (Unwrap(defaults) is not { TagType: EchoType.Compound } source) return;
+
+        foreach ((string? key, EchoObject? value) in source.Tags)
+        {
+            if (key.StartsWith('$')) continue;
+            string? existing = KeyFor(target, key);
+            if (existing == null)
+            {
+                target[key] = value.Clone();
+            }
+            else if (Unwrap(target[existing]).TagType == EchoType.Compound && Unwrap(value).TagType == EchoType.Compound)
+            {
+                MergeMissingDefaults(target[existing], value);
+            }
+        }
+    }
+
+    internal static EchoObject Unwrap(EchoObject node)
+    {
+        while (node.TagType == EchoType.Compound)
+        {
+            if (node.TryGet("$value", out EchoObject? value) && node.Contains("$type")) node = value!;
+            else if (node.TryGet("$v", out EchoObject? compact) && node.Contains("$t")) node = compact!;
+            else if (node.TryGet("$values", out EchoObject? values)) node = values!;
+            else break;
+        }
+        return node;
+    }
+
+    internal static string? KeyFor(EchoObject compound, string name)
+        => compound.Tags.Keys.FirstOrDefault(k => k == name)
+        ?? compound.Tags.Keys.FirstOrDefault(k => k.Equals(name, StringComparison.OrdinalIgnoreCase));
 }

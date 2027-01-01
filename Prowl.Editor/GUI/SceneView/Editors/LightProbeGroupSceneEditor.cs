@@ -62,11 +62,11 @@ public class LightProbeGroupSceneEditor : SceneTool
         HandleContext ctx = toolCtx.Handles;
         _cam = ctx.Camera;
 
-        // --- Keyboard shortcuts (ctx.GetKeyDown yields while a text field is being typed into) ---
-        if (_selection.Count > 0 && (ctx.GetKeyDown(KeyCode.Delete) || ctx.GetKeyDown(KeyCode.Backspace)))
+        // --- Keyboard shortcuts (ctx.KeyDown claims the key, so the Edit menu's Delete and Duplicate don't also act on the group) ---
+        if (_selection.Count > 0 && (ctx.KeyDown(KeyCode.Delete) || ctx.KeyDown(KeyCode.Backspace)))
         { DeleteSelected(); DrawProbes(); return; }
-        if (ctx.Ctrl && ctx.GetKeyDown(KeyCode.D) && _selection.Count > 0) { DuplicateSelected(); DrawProbes(); return; }
-        if (ctx.Ctrl && ctx.GetKeyDown(KeyCode.A)) { SelectAll(); DrawProbes(); return; }
+        if (ctx.Ctrl && _selection.Count > 0 && ctx.KeyDown(KeyCode.D)) { DuplicateSelected(); DrawProbes(); return; }
+        if (ctx.Ctrl && ctx.KeyDown(KeyCode.A)) { SelectAll(); DrawProbes(); return; }
 
         // --- Move handle for the current selection ---
         bool handleHot = false;

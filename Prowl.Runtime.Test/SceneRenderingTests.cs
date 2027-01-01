@@ -147,6 +147,27 @@ public class SceneRenderingTests : RuntimeTestBase
     }
 
     [Fact]
+    public void HidingAParentInTheSceneView_WakesAndHidesItsChildren()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject parent = CreateGameObject();
+        GameObject child = CreateGameObject();
+        scene.Add(parent);
+        child.SetParent(parent);
+        MeshRenderer renderer = Settled(scene, child);
+        Assert.Equal(RenderableFlags.None, RenderableState.ViewFlagsFor(child));
+
+        parent.HideFlags |= HideFlags.HiddenInSceneView;
+        Assert.False(scene.Rendering.IsParked(renderer));
+        Assert.Equal(RenderableFlags.SceneViewHidden, RenderableState.ViewFlagsFor(child));
+
+        // Flags that leave the scene view alone do not wake anything.
+        scene.Rendering.Settle(renderer);
+        parent.HideFlags |= HideFlags.NotPickable;
+        Assert.True(scene.Rendering.IsParked(renderer));
+    }
+
+    [Fact]
     public void ParkedRenderers_WakeWhenAnAncestorMoves()
     {
         Scene scene = CreateScene(enable: true);
@@ -251,5 +272,35 @@ public class SceneRenderingTests : RuntimeTestBase
         after.Vertices = [new(0, 0, 0), new(2, 0, 0), new(0, 2, 0)];
         scene.Rendering.WakeChanged();
         Assert.False(scene.Rendering.IsParked(renderer));
+    }
+
+    [Fact]
+    public void FogVolumes_JoinTheirSceneWhileEnabled()
+    {
+        Scene scene = CreateScene(enable: true);
+        GameObject go = CreateGameObject();
+        scene.Add(go);
+        FogVolume volume = go.AddComponent<FogVolume>();
+        Assert.Contains(volume, scene.Rendering.FogVolumeComponents);
+
+        volume.Enabled = false;
+        Assert.DoesNotContain(volume, scene.Rendering.FogVolumeComponents);
+
+        volume.Enabled = true;
+        go.Enabled = false;
+        Assert.DoesNotContain(volume, scene.Rendering.FogVolumeComponents);
+    }
+
+    [Fact]
+    public void FogVolumes_InAnEditScene_JoinWithoutPlaying()
+    {
+        using (EditMode())
+        {
+            Scene scene = CreateScene(enable: true);
+            GameObject go = CreateGameObject();
+            scene.Add(go);
+            FogVolume volume = go.AddComponent<FogVolume>();
+            Assert.Contains(volume, scene.Rendering.FogVolumeComponents);
+        }
     }
 }

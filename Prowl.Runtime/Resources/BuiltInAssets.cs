@@ -1,16 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 
+using Prowl.Echo;
 using Prowl.Runtime.AssetImporting;
 using Prowl.Runtime.Resources;
 
 namespace Prowl.Runtime;
 
 /// <summary>
-/// Assets embedded in the runtime assembly, with deterministic GUIDs so they are referenced like any other asset.
+/// Assets embedded in the runtime or a package's assembly, with deterministic GUIDs so they are referenced like any other asset.
 /// The asset database asks here before its backend, and never unloads them.
 /// </summary>
 public static class BuiltInAssets
@@ -22,18 +24,20 @@ public static class BuiltInAssets
         public string Path; // e.g. "$Default:Standard"
         public Type AssetType;
         public Func<Asset> Loader;
+        internal Func<string>? _shaderSource;
     }
 
-    private static readonly Dictionary<Guid, BuiltInEntry> _entries = [];
-    private static readonly object _initLock = new();
-    private static volatile bool _initialized;
+    // Copy on write, as loading threads read it while a module registers.
+    private static volatile Dictionary<Guid, BuiltInEntry> s_entries = [];
+    private static readonly object s_initLock = new();
+    private static volatile bool s_initialized;
 
     public static IReadOnlyDictionary<Guid, BuiltInEntry> Entries
     {
         get
         {
             Initialize();
-            return _entries;
+            return s_entries;
         }
     }
 
@@ -55,24 +59,57 @@ public static class BuiltInAssets
     /// </summary>
     public static void Initialize()
     {
-        if (_initialized) return;
-        lock (_initLock)
+        if (s_initialized) return;
+        lock (s_initLock)
         {
-            if (_initialized) return;
-            RegisterAll();
-            _initialized = true;
+            if (s_initialized) return;
+            Dictionary<Guid, BuiltInEntry> entries = new(s_entries);
+            RegisterAll(entries);
+            s_entries = entries;
+            s_initialized = true;
         }
     }
 
-    private static void RegisterAll()
+    /// <summary>
+    /// Adds a default asset embedded in an assembly, at "$Default:kind/name", which its GUID comes from. Shaders, PNG
+    /// textures and fonts load from their own formats, anything else from Echo text.
+    /// </summary>
+    public static void Register<T>(string kind, string name, Assembly assembly, string resource) where T : Asset
+    {
+        Initialize();
+        lock (s_initLock)
+        {
+            Dictionary<Guid, BuiltInEntry> entries = new(s_entries);
+            Register(entries, $"$Default:{kind}/{name}", name, typeof(T), () => Read<T>(assembly, resource, name),
+                typeof(T) == typeof(Shader) ? () => EmbeddedResources.ReadAllText(resource, assembly) : null);
+            s_entries = entries;
+        }
+    }
+
+    private static Asset Read<T>(Assembly assembly, string resource, string name) where T : Asset
+    {
+        if (typeof(T) == typeof(Shader)) return Shader.FromSource(EmbeddedResources.ReadAllText(resource, assembly), resource);
+        using Stream stream = EmbeddedResources.GetStream(resource, assembly);
+        if (typeof(T) == typeof(Texture2D)) return Texture2D.FromStream(stream, true, true);
+        if (typeof(T) == typeof(FontAsset))
+        {
+            using MemoryStream font = new();
+            stream.CopyTo(font);
+            return new FontAsset(name, font.ToArray());
+        }
+        using StreamReader reader = new(stream);
+        return Serializer.Deserialize<T>(EchoObject.ReadFromString(reader.ReadToEnd()))!;
+    }
+
+    private static void RegisterAll(Dictionary<Guid, BuiltInEntry> entries)
     {
         // Shaders loader calls the raw parse so LoadDefault can route through the cache
         // without recursing through itself.
         foreach (DefaultShader s in Enum.GetValues<DefaultShader>())
         {
             DefaultShader shader = s;
-            Register($"$Default:Shader/{shader}", shader.ToString(), typeof(Shader),
-                () => Shader.ParseDefault(shader));
+            Register(entries, $"$Default:Shader/{shader}", shader.ToString(), typeof(Shader),
+                () => Shader.ParseDefault(shader), () => Shader.GetDefaultSource(shader));
         }
 
 
@@ -80,15 +117,15 @@ public static class BuiltInAssets
         foreach (DefaultModel m in Enum.GetValues<DefaultModel>())
         {
             DefaultModel model = m;
-            Register($"$Default:Model/{model}", model.ToString(), typeof(PrefabAsset), () => DefaultModels.Load(model));
-            Register($"$Default:Model/{model}/Mesh/0", model.ToString(), typeof(Mesh), () => DefaultModels.Generate(model));
+            Register(entries, $"$Default:Model/{model}", model.ToString(), typeof(PrefabAsset), () => DefaultModels.Load(model));
+            Register(entries, $"$Default:Model/{model}/Mesh/0", model.ToString(), typeof(Mesh), () => DefaultModels.Generate(model));
         }
 
         // Materials register the raw parse so LoadDefault routes through this cache.
         foreach (DefaultMaterial m in Enum.GetValues<DefaultMaterial>())
         {
             DefaultMaterial mat = m;
-            Register($"$Default:Material/{mat}", mat.ToString(), typeof(Material),
+            Register(entries, $"$Default:Material/{mat}", mat.ToString(), typeof(Material),
                 () => Material.ParseDefault(mat));
         }
 
@@ -96,7 +133,7 @@ public static class BuiltInAssets
         foreach (DefaultTexture t in Enum.GetValues<DefaultTexture>())
         {
             DefaultTexture tex = t;
-            Register($"$Default:Texture/{tex}", tex.ToString(), typeof(Texture2D),
+            Register(entries, $"$Default:Texture/{tex}", tex.ToString(), typeof(Texture2D),
                 () => Texture2D.ParseDefault(tex));
         }
 
@@ -104,7 +141,7 @@ public static class BuiltInAssets
         foreach (DefaultSprite sp in Enum.GetValues<DefaultSprite>())
         {
             DefaultSprite sprite = sp;
-            Register($"$Default:Sprite/{sprite}", sprite.ToString(), typeof(Sprite),
+            Register(entries, $"$Default:Sprite/{sprite}", sprite.ToString(), typeof(Sprite),
                 () => Sprite.ParseDefault(sprite));
         }
 
@@ -112,28 +149,29 @@ public static class BuiltInAssets
         foreach (DefaultFont f in Enum.GetValues<DefaultFont>())
         {
             DefaultFont font = f;
-            Register($"$Default:Font/{font}", font.ToString(), typeof(FontAsset),
+            Register(entries, $"$Default:Font/{font}", font.ToString(), typeof(FontAsset),
                 () => FontAsset.ParseDefault(font));
         }
     }
 
-    private static void Register(string path, string name, Type type, Func<Asset> loader)
+    private static void Register(Dictionary<Guid, BuiltInEntry> entries, string path, string name, Type type, Func<Asset> loader, Func<string>? shaderSource = null)
     {
         Guid guid = DeterministicGuid(path);
-        _entries[guid] = new BuiltInEntry
+        entries[guid] = new BuiltInEntry
         {
             Guid = guid,
             Name = name,
             Path = path,
             AssetType = type,
             Loader = loader,
+            _shaderSource = shaderSource,
         };
     }
 
     /// <summary>Builds a built-in asset into the staging copy the database fills its stable object from.</summary>
     internal static bool ReadContent(Guid guid, Asset staging)
     {
-        if (!_entries.TryGetValue(guid, out BuiltInEntry entry)) return false;
+        if (!s_entries.TryGetValue(guid, out BuiltInEntry entry)) return false;
 
         try
         {
@@ -144,7 +182,7 @@ public static class BuiltInAssets
                 return false;
             }
             AssetContent.Move(built, staging);
-            GC.SuppressFinalize(built);
+            AssetContent.Emptied(built);
             return true;
         }
         catch (Exception ex)
@@ -175,8 +213,34 @@ public static class BuiltInAssets
     /// <summary>Check if a GUID corresponds to a built-in asset.</summary>
     public static bool IsBuiltIn(Guid guid) => Entries.ContainsKey(guid);
 
+    // The GUIDs of one kind of default asset, made once, as code that runs every frame looks them up
+    private sealed class DefaultGuids<T> where T : struct, Enum
+    {
+        private readonly string _kind;
+        private readonly Dictionary<T, Guid> _guids = [];
+
+        public DefaultGuids(string kind)
+        {
+            _kind = kind;
+            foreach (T value in Enum.GetValues<T>()) _guids[value] = Make(value);
+        }
+
+        public Guid this[T value] => _guids.TryGetValue(value, out Guid guid) ? guid : Make(value);
+
+        private Guid Make(T value) => DeterministicGuid($"$Default:{_kind}/{value}");
+    }
+
+    // Above s_placeholders, whose initializer reads them
+    private static readonly DefaultGuids<DefaultShader> s_shaderGuids = new("Shader");
+    private static readonly DefaultGuids<DefaultModel> s_modelGuids = new("Model");
+    private static readonly DefaultGuids<DefaultMaterial> s_materialGuids = new("Material");
+    private static readonly DefaultGuids<DefaultTexture> s_textureGuids = new("Texture");
+    private static readonly DefaultGuids<DefaultSprite> s_spriteGuids = new("Sprite");
+    private static readonly DefaultGuids<DefaultFont> s_fontGuids = new("Font");
+
+    // The surface stand in is gone, but materials that still name it read the slot as empty
     private static readonly HashSet<Guid> s_placeholders =
-        [GuidFor(DefaultTexture.White), GuidFor(DefaultTexture.Gray18), GuidFor(DefaultTexture.Normal), GuidFor(DefaultTexture.Surface), GuidFor(DefaultTexture.Emission)];
+        [GuidFor(DefaultTexture.White), GuidFor(DefaultTexture.Gray18), GuidFor(DefaultTexture.Normal), DeterministicGuid("$Default:Texture/Surface"), GuidFor(DefaultTexture.Emission)];
 
     /// <summary>Whether a texture is a built in stand in (white, gray, flat normal), which a material slot treats as empty.</summary>
     public static bool IsPlaceholderTexture(Guid guid) => s_placeholders.Contains(guid);
@@ -184,26 +248,26 @@ public static class BuiltInAssets
     /// <summary>
     /// Get the deterministic GUID for a specific default shader.
     /// </summary>
-    public static Guid GuidFor(DefaultShader shader) => DeterministicGuid($"$Default:Shader/{shader}");
+    public static Guid GuidFor(DefaultShader shader) => s_shaderGuids[shader];
 
     /// <summary>
     /// Get the deterministic GUID for a specific default model. Its mesh is a separate
     /// sub-asset - see <see cref="GuidForMesh"/>.
     /// </summary>
-    public static Guid GuidFor(DefaultModel model) => DeterministicGuid($"$Default:Model/{model}");
+    public static Guid GuidFor(DefaultModel model) => s_modelGuids[model];
 
     /// <summary>
     /// Get the deterministic GUID for a specific default texture.
     /// </summary>
-    public static Guid GuidFor(DefaultMaterial material) => DeterministicGuid($"$Default:Material/{material}");
+    public static Guid GuidFor(DefaultMaterial material) => s_materialGuids[material];
 
-    public static Guid GuidFor(DefaultTexture tex) => DeterministicGuid($"$Default:Texture/{tex}");
+    public static Guid GuidFor(DefaultTexture tex) => s_textureGuids[tex];
 
     /// <summary>Get the deterministic GUID for a specific default sprite.</summary>
-    public static Guid GuidFor(DefaultSprite sprite) => DeterministicGuid($"$Default:Sprite/{sprite}");
+    public static Guid GuidFor(DefaultSprite sprite) => s_spriteGuids[sprite];
 
     /// <summary>Deterministic GUID for a built-in default font.</summary>
-    public static Guid GuidFor(DefaultFont font) => DeterministicGuid($"$Default:Font/{font}");
+    public static Guid GuidFor(DefaultFont font) => s_fontGuids[font];
 
     /// <summary>
     /// Get the deterministic GUID for a default model's first mesh.

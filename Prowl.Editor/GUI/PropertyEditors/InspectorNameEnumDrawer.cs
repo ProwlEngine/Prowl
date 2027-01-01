@@ -20,15 +20,6 @@ public sealed class InspectorNameEnumDrawer : OrigamiUI.FieldDrawer
     /// <summary>Stateless, so every enum that wants one shares the instance.</summary>
     private static readonly InspectorNameEnumDrawer s_instance = new();
 
-    /// <summary>Display name for an enum member: its [InspectorName] if present, else the
-    /// nicified member name.</summary>
-    public static string GetEnumDisplayName(Type enumType, object value)
-    {
-        string name = Enum.GetName(enumType, value) ?? value.ToString() ?? "";
-        InspectorNameAttribute? attr = enumType.GetField(name)?.GetCustomAttribute<InspectorNameAttribute>();
-        return attr?.DisplayName ?? PropertyGridUtils.NicifyName(name);
-    }
-
     /// <summary>Whether this type needs the drawer at all — only enums that actually rename a
     /// member, so every other enum keeps the grid's own rendering.</summary>
     public static bool AppliesTo(Type type)
@@ -50,7 +41,13 @@ public sealed class InspectorNameEnumDrawer : OrigamiUI.FieldDrawer
         foreach (object v in Enum.GetValues(type)) values.Add(v);
 
         OrigamiUI.Origami.Dropdown(paper, $"{id}_dd", current, v => onChange(v), values)
-            .Display(v => GetEnumDisplayName(type, v))
+            .Display(v =>
+            {
+                // Each member shows its [InspectorName] if it has one, else its nicified name.
+                string name = Enum.GetName(type, v) ?? v.ToString() ?? "";
+                InspectorNameAttribute? attr = type.GetField(name)?.GetCustomAttribute<InspectorNameAttribute>();
+                return PropertyGridUtils.ResolveDisplayName(attr, name);
+            })
             .Show();
     }
 }

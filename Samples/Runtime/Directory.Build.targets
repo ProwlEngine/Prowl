@@ -1,0 +1,6 @@
+<Project>
+
+  <Import Project="../../Directory.Build.targets" />
+  <Import Project="../../Packages/Prowl.Packages.targets" />
+
+</Project>

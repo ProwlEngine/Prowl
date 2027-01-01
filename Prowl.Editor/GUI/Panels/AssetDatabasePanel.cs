@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 
 using Prowl.Editor.Core;
 using Prowl.Editor.Theming;
+using Prowl.Editor.Utils;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
@@ -30,7 +32,7 @@ namespace Prowl.Editor.GUI.Panels;
 public class AssetDatabasePanel : DockPanel
 {
     [MenuItem("Window/Debug/Asset Database", priority: 101)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<AssetDatabasePanel>();
+    static void Open() => EditorApplication.Instance?.TogglePanel<AssetDatabasePanel>();
 
     public override string Title => "Asset Database";
     public override string Icon => EditorIcons.Database;
@@ -128,7 +130,7 @@ public class AssetDatabasePanel : DockPanel
 
         foreach (Asset asset in AssetDatabase.All)
         {
-            if (!asset.Registered || AssetDatabase.IsBuiltIn(asset)) continue;
+            if (!asset._registered || AssetDatabase.IsBuiltIn(asset)) continue;
             if (asset.IsLoaded) _loadedCount++;
             if (!_showUnloaded && !asset.IsLoaded) continue;
 
@@ -219,26 +221,26 @@ public class AssetDatabasePanel : DockPanel
         {
             using (paper.Row("adb_tb1").Height(33).Padding(10, 8, 6, 0).Gap(6).Enter())
             {
-                using (paper.Row("adb_search_wrap").Width(160).Height(24).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (paper.Row("adb_search_wrap").Width(160).Height(24).Margin(0, UnitValue.StretchOne).Enter())
                     Origami.SearchField(paper, "adb_search", _searchText, v => _searchText = v, "Filter by name/path").Width(160).Height(24).Show();
 
-                EditorGUI.ToolbarIconBtn(paper, "adb_unloaded_f", EditorIcons.Circle, "Show unloaded assets", _showUnloaded, () => _showUnloaded = !_showUnloaded);
-                EditorGUI.ToolbarIconBtn(paper, "adb_unreached_f", EditorIcons.Hourglass, "Show only unreached assets", _showOnlyUnreached, () => _showOnlyUnreached = !_showOnlyUnreached);
-                EditorGUI.ToolbarIconBtn(paper, "adb_paths_f", EditorIcons.Crosshairs, "Record reach paths", AssetDatabase.RecordReachPaths,
-                    () => AssetDatabase.RecordReachPaths = !AssetDatabase.RecordReachPaths);
+                EditorGUI.ToolbarIconBtn(paper, "adb_unloaded_f", EditorIcons.Circle, "Show unloaded assets", () => _showUnloaded = !_showUnloaded, _showUnloaded);
+                EditorGUI.ToolbarIconBtn(paper, "adb_unreached_f", EditorIcons.Hourglass, "Show only unreached assets", () => _showOnlyUnreached = !_showOnlyUnreached, _showOnlyUnreached);
+                EditorGUI.ToolbarIconBtn(paper, "adb_paths_f", EditorIcons.Crosshairs, "Record reach paths",
+                    () => AssetDatabase.RecordReachPaths = !AssetDatabase.RecordReachPaths, AssetDatabase.RecordReachPaths);
 
-                using (paper.Row("adb_type_wrap").Width(120).Height(UnitValue.Auto).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                using (paper.Row("adb_type_wrap").Width(120).Height(UnitValue.Auto).Margin(0, UnitValue.StretchOne).Enter())
                     Origami.Dropdown(paper, "adb_type_dd",
                         Math.Max(0, _typeOptions.IndexOf(string.IsNullOrEmpty(_typeFilter) ? "All Types" : _typeFilter)),
                         v => _typeFilter = v == 0 ? "" : _typeOptions[v],
                         _typeOptions.ToArray()).Width(120).Show();
 
-                paper.Box("adb_graph").Width(70).Height(20).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                paper.Box("adb_graph").Width(70).Height(20).Margin(0, UnitValue.StretchOne).IsNotInteractable()
                     .OnPostLayout((handle, rect) => paper.Draw(ref handle, (canvas, r) => DrawSparkline(canvas, r)));
 
                 paper.Box("adb_sp");
 
-                EditorGUI.ToolbarIconBtn(paper, "adb_export", EditorIcons.Clipboard, "Export to clipboard", false, () => ExportToClipboard(paper));
+                EditorGUI.ToolbarIconBtn(paper, "adb_export", EditorIcons.Clipboard, "Export to clipboard", () => ExportToClipboard(paper));
                 EditorGUI.CtaButton(paper, "adb_unused", "Unload Unused", EditorTheme.Accent, () =>
                     Runtime.Debug.Log($"[Assets] Unloaded {AssetDatabase.UnloadUnused()} assets nothing was using."));
             }
@@ -288,7 +290,7 @@ public class AssetDatabasePanel : DockPanel
     }
 
     private static void AppendRow(StringBuilder sb, Row row, string path)
-        => sb.AppendLine($"{row.Name}\t{row.TypeName}\t{path}\t{StatusOf(row)}\t{FormatBytes(row.SizeBytes)}\t{FormatSince(row.SinceReached)}\t{row.LoadCount}");
+        => sb.AppendLine(CultureInfo.InvariantCulture, $"{row.Name}\t{row.TypeName}\t{path}\t{StatusOf(row)}\t{FormatBytes(row.SizeBytes)}\t{FormatSince(row.SinceReached)}\t{row.LoadCount}");
 
     #endregion
 
@@ -343,8 +345,7 @@ public class AssetDatabasePanel : DockPanel
                 (FamilyGroup? g, Row _, bool isSub) = visible[i];
                 if (!isSub && g.Subs.Count > 0)
                 {
-                    if (_expandedFamilies.Contains(g.Root.Guid)) _expandedFamilies.Remove(g.Root.Guid);
-                    else _expandedFamilies.Add(g.Root.Guid);
+                    if (!_expandedFamilies.Remove(g.Root.Guid)) _expandedFamilies.Add(g.Root.Guid);
                 }
             })
             .OnRowContext(i =>
@@ -377,8 +378,8 @@ public class AssetDatabasePanel : DockPanel
         AssetResidency r = AssetDatabase.Explain(asset);
         var sb = new StringBuilder($"{asset.GetType().Name} '{asset.Name}' ({asset.AssetID}): {r.State}, {FormatBytes(r.Bytes)}, loaded {r.LoadCount} times, ");
         sb.Append(r.Reached ? "reached by the last walk" : $"unreached for {FormatSince(r.SinceReached)}");
-        if (r.ReachedBy != null) sb.Append($"\n  Reached by: {r.ReachedBy}");
-        if (r.HeldBy.Count > 0) sb.Append($"\n  Held by: {string.Join(", ", r.HeldBy.Select(h => h.GetType().Name))}");
+        if (r.ReachedBy != null) sb.Append(CultureInfo.InvariantCulture, $"\n  Reached by: {r.ReachedBy}");
+        if (r.HeldBy.Count > 0) sb.Append(CultureInfo.InvariantCulture, $"\n  Held by: {string.Join(", ", r.HeldBy.Select(h => h.GetType().Name))}");
         return sb.ToString();
     }
 
@@ -399,21 +400,20 @@ public class AssetDatabasePanel : DockPanel
                         .StopEventPropagation()
                         .OnClick(group.Root.Guid, (g, _) =>
                         {
-                            if (_expandedFamilies.Contains(g)) _expandedFamilies.Remove(g);
-                            else _expandedFamilies.Add(g);
+                            if (!_expandedFamilies.Remove(g)) _expandedFamilies.Add(g);
                         })
                         .Icon(paper, expanded ? EditorIcons.ChevronDown_I : EditorIcons.ChevronRight_I, EditorTheme.InkDim, size: 11f);
                 else
                     paper.Box($"adb_sp_{id}").Width(15).Height(RowH).IsNotInteractable();
 
-                paper.Box($"adb_name_{id}").Width(UnitValue.Auto).Height(RowH).Margin(6, 0, 0, 0).Clip()
+                paper.Box($"adb_name_{id}").Width(UnitValue.Auto).Height(RowH).MarginLeft(6).Clip()
                     .Text(row.Name, font).TextColor(isSub ? EditorTheme.Ink400 : EditorTheme.Ink500)
                     .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
 
                 if (hasSubs)
-                    paper.Box($"adb_tag_{id}").Width(UnitValue.Auto).Height(17).Rounded(Origami.Current.Metrics.SmallRounding).Padding(6, 6, 0, 0).Margin(7, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                    paper.Box($"adb_tag_{id}").Width(UnitValue.Auto).Height(17).Rounded(Origami.Current.Metrics.SmallRounding).Padding(6, 0).Margin(7, 0, UnitValue.StretchOne, UnitValue.StretchOne)
                         .BackgroundColor(EditorTheme.Selected).BorderColor(Color.FromArgb(77, EditorTheme.Purple400)).BorderWidth(1)
-                        .Text(group.Subs.Count.ToString(), EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.AccentText)
+                        .Text(group.Subs.Count.ToString(CultureInfo.CurrentCulture), EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.AccentText)
                         .FontSize(11f).Alignment(TextAlignment.MiddleCenter);
                 break;
 
@@ -469,15 +469,8 @@ public class AssetDatabasePanel : DockPanel
         return $"{(int)ts.TotalHours}h ago";
     }
 
-    private static string FormatBytes(long bytes)
-    {
-        if (bytes <= 0) return "-";
-        string[] u = ["B", "KB", "MB", "GB"];
-        double s = bytes;
-        int i = 0;
-        while (s >= 1024 && i < u.Length - 1) { s /= 1024; i++; }
-        return $"{(i == 0 ? s.ToString("0") : s.ToString("0.#"))} {u[i]}";
-    }
+    // Shows "-" for a size that is unknown or not loaded.
+    private static string FormatBytes(long bytes) => bytes > 0 ? EditorUtils.FormatFileSize(bytes) : "-";
 
     #endregion
 
@@ -487,7 +480,7 @@ public class AssetDatabasePanel : DockPanel
     {
         FontFile mono = EditorTheme.FontMono ?? font;
 
-        using (paper.Column("adb_details").Width(width).Height(DetailsHeight).Padding(10, 10, 6, 6).Enter())
+        using (paper.Column("adb_details").Width(width).Height(DetailsHeight).Padding(10, 6).Enter())
         {
             EditorGUI.Divider(paper, "adb_details_div");
 

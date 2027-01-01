@@ -72,60 +72,51 @@ public partial class GameObject
             return null;
         }
 
-        if (trackSources) StampPrefabId(clone, prefab.AssetID);
-        else MarkAsPrefabInstance(clone, prefab.AssetID);
+        StampPrefabId(clone, prefab.AssetID, trackSources);
 
         return clone;
     }
 
     /// <summary>
-    /// Says which prefab a tree came from and nothing else. What a player and a running game can
-    /// observe of an instance is <see cref="IsPrefabInstance"/> and <see cref="PrefabAssetId"/>, and a
-    /// scene ships with only those, so a spawn while playing records only those.
-    /// </summary>
-    private static void MarkAsPrefabInstance(GameObject go, Guid prefabAssetId)
-    {
-        if (go.IsPrefabInstance && go.PrefabAssetId != prefabAssetId)
-            return; // a nested instance, with a link of its own
-
-        go.EnsurePrefabLink().AssetId = prefabAssetId;
-
-        foreach (GameObject child in go.Children)
-            MarkAsPrefabInstance(child, prefabAssetId);
-    }
-
-    /// <summary>
-    /// Marks a freshly built tree as an instance of the prefab it came from, recording which prefab
-    /// object each one is. Stops at objects that already belong to a different prefab, which are
-    /// nested instances with their own link.
+    /// Marks a freshly built tree as an instance of the prefab it came from. Stops at objects that
+    /// already belong to a different prefab, which are nested instances with their own link.
     /// <para/>
-    /// The tree still wears the prefab's own identifiers at this point, so each object is holding the
-    /// answer already: it notes down what it came in as and is given a fresh identity of its own.
-    /// Reading the correspondence back off the serialized data instead meant pairing objects with the
-    /// nodes that produced them by position, which is only true while nothing failed to load.
+    /// Without <paramref name="trackSources"/> it says which prefab the tree came from and nothing else.
+    /// What a player and a running game can observe of an instance is <see cref="IsPrefabInstance"/> and
+    /// <see cref="PrefabAssetId"/>, and a scene ships with only those, so a spawn while playing records only those.
+    /// <para/>
+    /// With it, each object also records which prefab object it is. The tree still wears the prefab's own
+    /// identifiers at this point, so each object is holding the answer already: it notes down what it came
+    /// in as and is given a fresh identity of its own. Reading the correspondence back off the serialized
+    /// data instead meant pairing objects with the nodes that produced them by position, which is only
+    /// true while nothing failed to load.
     /// </summary>
-    private static void StampPrefabId(GameObject go, Guid prefabAssetId)
+    private static void StampPrefabId(GameObject go, Guid prefabAssetId, bool trackSources)
     {
         if (go.IsPrefabInstance && go.PrefabAssetId != prefabAssetId)
             return; // a nested instance, with a link of its own
 
         PrefabLink link = go.EnsurePrefabLink();
         link.AssetId = prefabAssetId;
-        link.SourceIdentifier = go.Identifier;
-        go.SetIdentifier(Guid.NewGuid());
 
-        foreach (Component component in go._components)
+        if (trackSources)
         {
-            if (component.IsNotValid()) continue;
+            link.SourceIdentifier = go.Identifier;
+            go.SetIdentifier(Guid.NewGuid());
 
-            // The identifier the component came in under is the asset's, which is what it records as
-            // where it came from before taking an identity of its own.
-            component.SourceIdentifier = component.Identifier;
-            component.Identifier = Guid.NewGuid();
+            foreach (Component component in go._components)
+            {
+                if (component.IsNotValid()) continue;
+
+                // The identifier the component came in under is the asset's, which is what it records as
+                // where it came from before taking an identity of its own.
+                component.SourceIdentifier = component.Identifier;
+                component.Identifier = Guid.NewGuid();
+            }
         }
 
         foreach (GameObject child in go.Children)
-            StampPrefabId(child, prefabAssetId);
+            StampPrefabId(child, prefabAssetId, trackSources);
     }
 
     /// <summary>
@@ -135,7 +126,7 @@ public partial class GameObject
     /// </summary>
     internal static GameObject? DeserializePreservingIdentifiers(EchoObject data, SerializationContext? context = null)
     {
-        PreservingIdentifiers = true;
+        s_preservingIdentifiers = true;
         try
         {
             return context == null
@@ -144,17 +135,17 @@ public partial class GameObject
         }
         finally
         {
-            PreservingIdentifiers = false;
+            s_preservingIdentifiers = false;
         }
     }
 
     /// <summary>Runs a read with stored identifiers kept, for anything restored that must come back as the same object.</summary>
     internal static T PreservingIdentifiersWhile<T>(Func<T> read)
     {
-        bool previous = PreservingIdentifiers;
-        PreservingIdentifiers = true;
+        bool previous = s_preservingIdentifiers;
+        s_preservingIdentifiers = true;
         try { return read(); }
-        finally { PreservingIdentifiers = previous; }
+        finally { s_preservingIdentifiers = previous; }
     }
 
     /// <summary>
@@ -162,7 +153,7 @@ public partial class GameObject
     /// thread cannot change what another thread's load does.
     /// </summary>
     [ThreadStatic]
-    internal static bool PreservingIdentifiers;
+    internal static bool s_preservingIdentifiers;
 
     /// <summary>Spawn a prefab into <see cref="Resources.Scene.Active"/>, the scene whose code is running.</summary>
     public static GameObject? Instantiate(PrefabAsset prefab) => Instantiate(prefab, Resources.Scene.Active);

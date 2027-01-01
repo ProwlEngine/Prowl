@@ -1,0 +1,11 @@
+<Project>
+
+  <Import Project="../Directory.Build.props" />
+
+  <!-- Shim projects build into Build/, so package folders hold only what ships. -->
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)../Build/PackageShims/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)../Build/PackageShims/bin/$(MSBuildProjectName)/</BaseOutputPath>
+  </PropertyGroup>
+
+</Project>

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -110,6 +111,10 @@ public static class NativeLibraryResolver
             rid = dash > 0 ? rid[..dash] : string.Empty;
         }
 
+        // A distribution's own .NET names itself above, as in ubuntu.24.04-x64, while builds use the portable name.
+        string os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux";
+        yield return $"{os}-{RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()}";
+
         yield return "any";
         yield return string.Empty;
     }
@@ -152,7 +157,7 @@ public static class NativeLibraryResolver
         if (LogPath is not { } path) return;
 
         // A file, because the console may not exist yet when resolution starts.
-        try { File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}"); }
+        try { File.AppendAllText(path, string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}")); }
         catch { }
     }
 }

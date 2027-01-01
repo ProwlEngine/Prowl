@@ -9,7 +9,7 @@ public enum AssetPackagingMode
     LooseFiles,
 
     /// <summary>ZipArchive .prowlpak files. Production desktop builds. Streamable, auto-split.</summary>
-    ProwlPak,
+    [InspectorName("ProwlPak")] ProwlPak,
 
     /// <summary>Embedded resources in the player assembly. Required for web/WASM builds.</summary>
     Embedded,

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ProwlAssemblyFolder>Runtime</ProwlAssemblyFolder>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Prowl.Runtime.Test" />
+    <InternalsVisibleTo Include="Prowl.Editor.Test" />
+  </ItemGroup>
+  <Import Project="../../Prowl.Package.targets" />
+</Project>

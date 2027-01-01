@@ -1,0 +1,10 @@
+{
+  "name": "prowl.ui",
+  "displayName": "UI",
+  "description": "World-space and screen UI surfaces, designed UI screens and the Paper designer.",
+  "license": "MIT",
+  "dependencies": {},
+  "prowl": {
+    "kind": "runtime"
+  }
+}

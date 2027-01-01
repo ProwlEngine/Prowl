@@ -1,0 +1,4 @@
+# Names are from stb_truetype. Remove this file when refactoring.
+
+[*.cs]
+dotnet_diagnostic.IDE1006.severity = none

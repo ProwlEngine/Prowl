@@ -1,16 +1,18 @@
 ---
 name: prowl-cli
-description: Drive the open Prowl editor from the terminal with the prowl CLI. Use for building or changing scenes, creating and editing assets, writing and compiling scripts, entering play mode to test, simulating input, taking screenshots, and building the game.
+description: Drive the Prowl editor from the terminal with the prowl CLI, which starts the editor if needed and can close it. Use for building or changing scenes, creating and editing assets, writing and compiling scripts, entering play mode to test, simulating input, taking screenshots, and building the game.
 ---
 
 # Driving the Prowl editor
 
-The editor must be open with this project. Run the CLI from the project root (from a subfolder use the path to it, such as `../../Library/prowl`):
+Run the CLI from the project root (from a subfolder use the path to it, such as `../../Library/prowl`):
 
 - bash: `Library/prowl <verb> ...`
 - cmd or PowerShell: `Library\prowl.cmd <verb> ...`
 
-The verbs are `status`, `command`, `eval` and `eval_file`. **Every command in this guide runs as `Library/prowl command <name> ...`**, for example `Library/prowl command tree --depth 2`. `Library/prowl command` on its own lists every command with its arguments and defaults.
+If no editor has the project open, every verb except `status` and `quit` starts the editor and waits for it to finish opening the project, which can take a few minutes. Pass `--no-launch` to fail instead. `status` reports whether an editor is running without starting one.
+
+The verbs are `status`, `quit`, `command`, `eval` and `eval_file`. `quit` closes the editor and waits for it to exit. It refuses while anything is unsaved: `quit --save` saves every changed scene and the prefab or model being edited first (stop play mode first, and give never saved scenes a path with `scene --action saveas`), and `quit --discard` loses the changes. With no editor running, `quit` does nothing and succeeds. **Every command in this guide runs as `Library/prowl command <name> ...`**, for example `Library/prowl command tree --depth 2`. `Library/prowl command` on its own lists every command with its arguments and defaults.
 
 Arguments are positional in declared order, or `--name value`, or `--name=value`. A bool flag needs no value. Everything after `--` is positional. An argument that is just `-` is read from stdin, for example `command set /Player:Stats --values - < stats.json`. Add `--json` for raw JSON and `--timeout <seconds>` for long commands. Exit code 0 is success, 1 is an error with the reason on stderr, 130 is cancelled. Logs written while a command ran come back on stderr too.
 
@@ -37,13 +39,14 @@ Results describe objects as `{id, path, name}`, plus `scene` when more than one 
 3. Write scripts as `.cs` files under `Assets` (or `script Scripts/Gun --template Component`), then `compile`. It waits for the hot reload and returns errors with file, line and column. Fix them and compile again until `ok` is true.
 4. Build the scene with the commands below, then `scene --action save`, which saves every changed scene (or `scene --action saveas --path Scenes/Level.scene` for the active one).
 5. Check your work: `play --action start`, `input`, `play --action wait --seconds 2`, read state with `get`, `logs --level error`, `screenshot`, then `play --action stop`.
+6. If you launched the editor (`startedFromCli` is true in `status`), close it with `quit` once you are done. Otherwise leave it open.
 
-Scene, component, field, material, prefab and graph edits are one undo step each, and `undo` and `undo --redo` step through them outside play mode. File operations (`asset create`, `copy`, `move`, `delete`, `import`, `importer`, `script`) and `eval` are not undoable, and `asset delete` is permanent.
+Scene, component, field, material, import settings (`importer`), prefab and graph edits are one undo step each, and `undo` and `undo --redo` step through them outside play mode. File operations (`asset create`, `copy`, `move`, `delete`, `import`, `script`) and `eval` are not undoable, and `asset delete` is permanent.
 
 ## Scenes and objects
 
 - `scene` lists the open scenes with whether each is loaded, active and dirty. Several can be open at once: `scene --action openadditive --path Scenes/Lighting.scene` adds one, then `load`, `unload`, `remove` and `setactive` take `--scene <name>`. New objects go into the active scene, or into the scene of their parent, or `go create --scene <name>`. `tree` groups roots under their scene. A reference field never points into another scene: moving an object to another scene clears such references.
-- `scene --action new` makes a scene with a Main Camera (no post processing profile), a Directional Light, and Floor, Cube and Cube (1), none of which have colliders. Delete what you do not need.
+- `scene --action new` makes a scene with a Main Camera (configured with `VolumeProfile.CreateCameraDefault("Main Camera Profile")`: `TonemappingMode.ACES` and `AutoExposure` enabled), a Directional Light, and Floor, Cube and Cube (1), none of which have colliders. Delete what you do not need.
 - `go create --name Gun --parent /Player --position '[0,1,0]' --components Rigidbody3D,BoxCollider`. Quote JSON arrays, unquoted brackets are a shell glob.
 - `go create --prefab Models/Gun.fbx --parent /Player/Hand` instantiates a prefab or model
 - `go rename|delete|duplicate|active|transform|parent --target <ref> ...`. Rotation is euler degrees. Positions are local unless `--world`. `go active --target /X --active false` deactivates.
@@ -53,7 +56,7 @@ Scene, component, field, material, prefab and graph edits are one undo step each
 - `set /Player:CharacterController Height 1.8`, or several at once with `--values '{"Height": 1.8, "Radius": 0.4}'`
 - Field paths go inside: `Settings.Radius`, `Points[2]`, `Materials[0]`. Vectors and colors are arrays `[1, 2, 3]`.
 - A string sets a reference: `set /Gun:Weapon Muzzle /Gun/Muzzle` for a scene object, `set /Cube:MeshRenderer "Materials[0]" Materials/Red.mat` for an asset.
-- `menu --list --path GameObject` lists editor menu items. `menu --path "GameObject/3D Object/Cube"` runs one and returns the new selection. Without `--context`, create items parent the new object under the current selection, so run `select` with no refs first to create at the root. `GameObject/3D Object/*` primitives have only a MeshRenderer and no collider, so add one with `component add`. `--context /Canvas` runs it on an object, for example `menu --path "GameObject/UI/Button" --context /Canvas`.
+- `menu --list --path GameObject` lists editor menu items. `menu --path "GameObject/3D Object/Cube"` runs one and returns the new selection. Without `--context`, create items parent the new object under the current selection, so run `select` with no refs first to create at the root. `GameObject/3D Object/*` primitives include a `MeshRenderer` and a matching collider (`BoxCollider`, `SphereCollider`, `CapsuleCollider`, `CylinderCollider`, `ConeCollider`, `MeshCollider`), whereas bare objects from `go create` do not. `--context /Player` runs it on an object, for example `menu --path "GameObject/Empty Child" --context /Player`.
 - `select /Player --frame` selects and frames an object so the person watching can see it.
 
 ## Assets
@@ -63,9 +66,11 @@ Scene, component, field, material, prefab and graph edits are one undo step each
 - After writing files into Assets yourself: `asset import --path <file>` or `asset refresh`
 - `asset copy --path Materials/Metal.mat --to Materials/Red.mat` copies a file, folder or sub asset (`Models/Gun.fbx#Metal`) under a fresh GUID with the same import settings. Use it rather than copying a file together with its `.meta`, which reuses the original's GUID.
 - `asset move --path A.mat --to B.mat`, `asset delete --path A.mat --confirm`, `asset reimport --path ...`
-- `material Materials/Metal.mat` lists shader properties. `--values '{"_MainColor": [1, 0, 0], "_Roughness": 0.3, "_MainTex": "Textures/Metal.png"}'` sets them. `--shader <ref>` swaps the shader.
-- `importer Models/Gun.fbx` shows import settings and sub assets. `--values` merges keys (dots for nested keys) and reimports. Values keep their JSON type, so pass numbers as numbers: `--values '{"rigType": 2}'` (0 none, 1 generic, 2 humanoid). Animation import settings are in the prowl-animation skill.
+- `material Materials/Metal.mat` lists shader properties. `--values '{"base_color": [1, 0, 0, 1], "specular_roughness": 0.3, "base_color_map": "Textures/Metal.png"}'` sets them. `--shader <ref>` swaps the shader.
+- `importer Models/Gun.fbx` shows import settings and sub assets. `--values` merges dotted keys and nested JSON objects into existing settings (preserving sibling keys), validates values against importer defaults when present, and reimports. Values keep their JSON type, so pass numbers as numbers: `--values '{"animation.rigType": 2}'` (0 none, 1 generic, 2 humanoid). Animation import settings are in the prowl-animation skill.
 - `prefab create /Gun --path Prefabs/Gun`, then `prefab apply|revert|unpack|overrides --target <instance>`. `overrides` lists changed values and additions (components and objects the instance has and the prefab does not). `apply` writes both into the prefab.
+
+`package` lists the installed packages. `package --action add --name prowl.xr` adds an engine package by name (or any source, such as a git url), `--action remove` removes one. Both wait for the scripts to compile.
 
 Animation graphs are built with the `graph` command. See the prowl-animation skill.
 
@@ -73,7 +78,8 @@ Animation graphs are built with the `graph` command. See the prowl-animation ski
 
 - `play --action start|stop|pause|resume|step|wait|status`. Each returns the errors logged meanwhile.
 - `input --action key --keys W,ShiftLeft --seconds 1` holds keys, `input --action mouse --button 0`, `input --action mouse --position '[640,360]'` clicks at that point in game view pixels, as measured on a game screenshot, which presses UI buttons there, `input --action look --delta '[5,0]' --seconds 0.5`. Key names are listed in the prowl-scenes skill.
-- `screenshot --view scene` or `--view game` saves a PNG and returns its path. Open the view first if needed with `menu --path Window/General/Game`.
+- `ui` reads and drives the game's Paper UI without measuring a screenshot. `ui tree --depth 4` and `ui query "Play"` list elements with their id, key, text and `[x, y, width, height]`. `ui click --query "Play"` clicks one, `ui scroll --query inventory --delta -3` turns the wheel over one (negative is down), and either takes `--id` when several match. `ui overflow` lists what the viewport or a clipping parent cuts off, with the pixels lost on each side, at the Game view's current resolution.
+- `screenshot --view scene` or `--view game` saves a PNG and returns its path. Open the view first if it is not open with `menu --path Window/Game`; the Window items toggle, so running one on a panel that is already showing closes it.
 - `logs --since <nextSeq>` returns only what is new since the last call.
 - `snapshot --action capture`, `snapshot_dump` and `snapshot_replay` inspect how a frame was rendered and write images of pass outputs. See the prowl-profiler skill.
 
@@ -83,7 +89,7 @@ Animation graphs are built with the `graph` command. See the prowl-animation ski
 
 ## eval
 
-`eval '<C#>'` runs code on the editor main thread and returns the value. Statements with `return`, leading `using` lines and `await` work. For multi line code pipe it in with `eval -`. Use it for anything no command covers. It can be turned off in Editor Preferences. Changes made with eval are not undoable and do not mark the scene dirty, so run `scene --action save` yourself afterwards. Recipes for things with no command:
+`eval '<C#>'` runs code on the editor main thread and returns the value. Statements with `return`, leading `using` lines and `await` work. For multi line code pipe it in with `eval -`. Use it for anything no command covers. It can be turned off in Editor Preferences. Changes made with eval mark modified scenes dirty and are not undoable, so run `scene --action save` to write them to disk. Recipes for things with no command:
 
 ```csharp
 // prowl eval: add a tag and name layer 8

@@ -10,28 +10,28 @@ namespace Prowl.Editor.GUI;
 /// </summary>
 public static class InputBindingListener
 {
-    private static bool _listening;
-    private static Action<InputBinding>? _callback;
+    private static bool s_listening;
+    private static Action<InputBinding>? s_callback;
 
-    public static bool IsListening => _listening;
+    public static bool IsListening => s_listening;
 
     /// <summary>Start listening for the next input. Calls callback with the detected binding.</summary>
     public static void Start(Action<InputBinding> onDetected)
     {
-        _listening = true;
-        _callback = onDetected;
+        s_listening = true;
+        s_callback = onDetected;
     }
 
     public static void Cancel()
     {
-        _listening = false;
-        _callback = null;
+        s_listening = false;
+        s_callback = null;
     }
 
     /// <summary>Call each frame while listening. Returns true if input was captured.</summary>
     public static bool Update()
     {
-        if (!_listening) return false;
+        if (!s_listening) return false;
 
         // Escape cancels
         if (Input.GetKeyDown(KeyCode.Escape))
@@ -46,9 +46,9 @@ public static class InputBindingListener
             if (key == KeyCode.Unknown || key == KeyCode.Escape) continue;
             if (Input.GetKeyDown(key))
             {
-                _callback?.Invoke(InputBinding.CreateKeyBinding(key));
-                _listening = false;
-                _callback = null;
+                s_callback?.Invoke(InputBinding.CreateKeyBinding(key));
+                s_listening = false;
+                s_callback = null;
                 return true;
             }
         }
@@ -58,9 +58,9 @@ public static class InputBindingListener
         {
             if (Input.GetMouseButtonDown(mb))
             {
-                _callback?.Invoke(InputBinding.CreateMouseButtonBinding((MouseButton)mb));
-                _listening = false;
-                _callback = null;
+                s_callback?.Invoke(InputBinding.CreateMouseButtonBinding((MouseButton)mb));
+                s_listening = false;
+                s_callback = null;
                 return true;
             }
         }
@@ -75,9 +75,9 @@ public static class InputBindingListener
                 if (gb == GamepadButton.Unknown) continue;
                 if (Input.GetGamepadButtonDown(gb, device))
                 {
-                    _callback?.Invoke(InputBinding.CreateGamepadButtonBinding(gb, device));
-                    _listening = false;
-                    _callback = null;
+                    s_callback?.Invoke(InputBinding.CreateGamepadButtonBinding(gb, device));
+                    s_listening = false;
+                    s_callback = null;
                     return true;
                 }
             }

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
+using Prowl.Aperture.Processing;
 using Prowl.Echo;
 using Prowl.Editor.Projects;
 using Prowl.Runtime;
@@ -37,30 +38,21 @@ public class TextureImporter : AssetImporter
     // 7: Graphite sampling settings, sRGB colour textures, stored mips
     // 8: block compression, Balanced by default
     // 9: texture types with their own processing, CPU mip chains, max size
+    // 10: Aperture's processing pipeline, BC7 by default
+    // 11: high dynamic range and 16 bit formats, BC6H
     /// <summary> The import-format version. Incremented when the importer's output changes, triggering reimport of all assets using this importer. </summary>
-    public override int Version => 9;
+    public override int Version => 11;
 
     public override bool Import(ImportContext ctx)
     {
         TextureImportSettings s = TextureImportSettings.Read(ctx.Settings, ctx.AbsolutePath);
 
-        using Aperture.Image image = Aperture.Image.Load(ctx.AbsolutePath, Texture2D.DecodeToUploadLayout);
-        int width = image.Width, height = image.Height;
-        byte[] pixels = new byte[width * height * 4];
-        image.RootFrame.CopyTo(pixels, width * 4);
+        byte[] data = File.ReadAllBytes(ctx.AbsolutePath);
+        Aperture.ImageInfo info = Aperture.Image.Identify(data);
+        TextureFormat format = FormatFor(s.Format, s.Compression, s.Type, info, IsOpaqueColour(s, info));
+        using Aperture.Image levels = TextureImportProcessing.Process(data, s, format);
 
-        Process(pixels, width, height, s);
-        if (s.Type is not (TextureImportType.LookupTable or TextureImportType.Lightmap))
-            pixels = TextureProcessing.FitMaxSize(pixels, ref width, ref height, s.MaxSize, s.Srgb && s.Type != TextureImportType.NormalMap);
-        if (s.Type == TextureImportType.NormalMap) TextureProcessing.Renormalize(pixels);
-
-        List<byte[]> levels = s.Mipmaps
-            ? TextureProcessing.BuildMipChain(pixels, width, height,
-                new MipChainOptions(s.Srgb, s.Type == TextureImportType.NormalMap, s.PreserveCoverage ? s.AlphaCutoff : null))
-            : [pixels];
-
-        TextureFormat format = FormatFor(s.Format, s.Compression, s.Type, TextureProcessing.HasAlpha(pixels));
-        Texture2D texture = Texture2D.FromMipChain(levels, width, height, s.Srgb, format, QualityOf(s.Compression));
+        Texture2D texture = Texture2D.FromMipChain(levels.Frames, TextureImportProcessing.IsColour(s), format, QualityOf(s.Compression));
         texture.Name = ctx.FileName;
         texture.Filter = s.Filter;
         texture.WrapU = s.WrapU;
@@ -80,36 +72,10 @@ public class TextureImporter : AssetImporter
         foreach (KeyValuePair<string, Texture2D> kv in spriteSettings.SecondaryTextures)
             if (kv.Value.IsValid()) ctx.AddDependency(kv.Value.AssetID);
 
-        foreach ((SpriteSliceData? slice, Sprite? sprite) in SpriteBuilder.Build(texture, spriteSettings, image.Width, image.Height, pixels))
+        foreach ((SpriteSliceData? slice, Sprite? sprite) in SpriteBuilder.Build(texture, spriteSettings, info.Width, info.Height, levels.RootFrame))
             ctx.AddSubAsset(slice.Name, sprite, SpriteBuilder.IdentityOf(spriteSettings, slice));
 
         return true;
-    }
-
-    /// <summary>The per type work on the source pixels: normals from height, a single channel, or an alpha source.</summary>
-    private static void Process(byte[] pixels, int width, int height, TextureImportSettings s)
-    {
-        switch (s.Type)
-        {
-            case TextureImportType.NormalMap:
-                if (s.CreateFromGrayscale) TextureProcessing.NormalsFromHeight(pixels, width, height, s.Bumpiness, s.BumpFiltering == NormalMapFiltering.Smooth);
-                if (s.FlipGreen) TextureProcessing.FlipGreen(pixels);
-                TextureProcessing.ClearAlpha(pixels);
-                return;
-
-            case TextureImportType.SingleChannel:
-                TextureProcessing.ToSingleChannel(pixels, s.Channel == TextureChannel.Alpha);
-                return;
-
-            case TextureImportType.LookupTable:
-            case TextureImportType.Lightmap:
-                return;
-        }
-
-        if (s.AlphaSource == TextureAlphaSource.None) TextureProcessing.ClearAlpha(pixels);
-        else if (s.AlphaSource == TextureAlphaSource.FromGrayscale) TextureProcessing.AlphaFromGrayscale(pixels);
-
-        if (s.AlphaIsTransparency) TextureProcessing.DilateTransparent(pixels, width, height);
     }
 
     /// <summary>The settings a new texture starts with. Everything else follows its type until set.</summary>
@@ -122,11 +88,38 @@ public class TextureImporter : AssetImporter
 
     /// <summary>
     /// The format a texture is stored in. Automatic keeps lookup tables exact and gives normal maps BC5, single channel
-    /// textures BC4, and everything else BC1, or BC3 when any pixel is translucent. No compression stores RGBA8, or R8
-    /// for a single channel.
+    /// textures BC4, and everything else BC7. No compression stores RGBA8, or R8 for a single channel. A
+    /// <paramref name="source"/> those would clip or round where it matters gets a wider format instead: a high dynamic
+    /// range one BC6H if that loses nothing, otherwise RGBA16Float, or R32Float for a single channel, and one past 8 bits
+    /// RGBA16 for a lookup table and R16 for an uncompressed single channel. Normal maps and lightmaps stay within 0 to 1,
+    /// so their source never matters.
     /// </summary>
-    public static TextureFormat FormatFor(TextureImportFormat format, TextureCompression compression, TextureImportType type, bool hasAlpha)
+    /// <param name="format">The format the settings ask for.</param>
+    /// <param name="compression">The compression the settings ask for.</param>
+    /// <param name="type">What the texture holds.</param>
+    /// <param name="source">What the source image says about itself, if known.</param>
+    /// <param name="opaqueColour">Whether the texture is colour without alpha. BC6H holds neither alpha nor values below zero, which data may have.</param>
+    /// <returns>The format to store.</returns>
+    public static TextureFormat FormatFor(TextureImportFormat format, TextureCompression compression, TextureImportType type,
+        Aperture.ImageInfo? source = null, bool opaqueColour = false)
     {
+        bool automatic = compression == TextureCompression.None || format == TextureImportFormat.Automatic;
+        if (automatic && source != null && type is not (TextureImportType.NormalMap or TextureImportType.Lightmap))
+        {
+            bool single = type == TextureImportType.SingleChannel;
+            if (source.IsHdr)
+            {
+                return single ? TextureFormat.R32Float
+                    : opaqueColour && compression != TextureCompression.None && type != TextureImportType.LookupTable ? TextureFormat.BC6H
+                    : TextureFormat.RGBA16Float;
+            }
+            if (Aperture.PixelFormatInfo.BytesPerChannel(source.PreferredPixelFormat) > 1)
+            {
+                if (type == TextureImportType.LookupTable) return TextureFormat.RGBA16;
+                if (single && compression == TextureCompression.None) return TextureFormat.R16;
+            }
+        }
+
         if (compression == TextureCompression.None)
             return type == TextureImportType.SingleChannel ? TextureFormat.R8 : TextureFormat.RGBA8;
 
@@ -137,14 +130,21 @@ public class TextureImporter : AssetImporter
                 TextureImportType.LookupTable or TextureImportType.Lightmap => TextureFormat.RGBA8,
                 TextureImportType.NormalMap => TextureFormat.BC5,
                 TextureImportType.SingleChannel => TextureFormat.BC4,
-                _ => hasAlpha ? TextureFormat.BC3 : TextureFormat.BC1,
+                _ => TextureFormat.BC7,
             },
             TextureImportFormat.RGBA8 => TextureFormat.RGBA8,
             TextureImportFormat.R8 => TextureFormat.R8,
+            TextureImportFormat.R16 => TextureFormat.R16,
+            TextureImportFormat.RGBA16 => TextureFormat.RGBA16,
+            TextureImportFormat.RGBA16Float => TextureFormat.RGBA16Float,
+            TextureImportFormat.R32Float => TextureFormat.R32Float,
+            TextureImportFormat.RGBA32Float => TextureFormat.RGBA32Float,
             TextureImportFormat.BC1 => TextureFormat.BC1,
             TextureImportFormat.BC3 => TextureFormat.BC3,
             TextureImportFormat.BC4 => TextureFormat.BC4,
             TextureImportFormat.BC5 => TextureFormat.BC5,
+            TextureImportFormat.BC6H => TextureFormat.BC6H,
+            TextureImportFormat.BC7 => TextureFormat.BC7,
             TextureImportFormat.ASTC4x4 => TextureFormat.ASTC4x4,
             TextureImportFormat.ASTC5x5 => TextureFormat.ASTC5x5,
             TextureImportFormat.ASTC6x6 => TextureFormat.ASTC6x6,
@@ -153,6 +153,10 @@ public class TextureImporter : AssetImporter
             _ => TextureFormat.ASTC12x12,
         };
     }
+
+    /// <summary>Whether the imported texture is colour, rather than data, and every pixel of it opaque.</summary>
+    internal static bool IsOpaqueColour(TextureImportSettings settings, Aperture.ImageInfo source)
+        => settings.Srgb && (settings.AlphaSource == TextureAlphaSource.None || (settings.AlphaSource != TextureAlphaSource.FromGrayscale && !source.HasAlpha));
 
     private static Aperture.TextureEncodeQuality QualityOf(TextureCompression compression) => compression switch
     {
@@ -305,25 +309,34 @@ public enum TextureCompression
     Thorough,
 }
 
-/// <summary>The stored format of an imported texture, Automatic choosing one from its type and content.</summary>
+/// <summary>The stored format of an imported texture, Automatic choosing one from its type.</summary>
+/// <remarks>The enum values are stored in metas so they should not be changed.</remarks>
 public enum TextureImportFormat
 {
-    Automatic,
-    RGBA8,
-    BC1,
-    BC3,
-    BC4,
-    BC5,
-    ASTC4x4,
-    ASTC5x5,
-    ASTC6x6,
-    ASTC8x8,
-    ASTC10x10,
-    ASTC12x12,
-    R8,
+    Automatic = 0,
+    RGBA8 = 1,
+    R8 = 12,
+    R16 = 14,
+    RGBA16 = 15,
+    [InspectorName("RGBA16Float")] RGBA16Float = 16,
+    [InspectorName("R32Float")] R32Float = 17,
+    [InspectorName("RGBA32Float")] RGBA32Float = 18,
+    BC1 = 2,
+    BC3 = 3,
+    BC4 = 4,
+    BC5 = 5,
+    [InspectorName("BC6H")] BC6H = 19,
+    BC7 = 13,
+    [InspectorName("ASTC 4x4")] ASTC4x4 = 6,
+    [InspectorName("ASTC 5x5")] ASTC5x5 = 7,
+    [InspectorName("ASTC 6x6")] ASTC6x6 = 8,
+    [InspectorName("ASTC 8x8")] ASTC8x8 = 9,
+    [InspectorName("ASTC 10x10")] ASTC10x10 = 10,
+    [InspectorName("ASTC 12x12")] ASTC12x12 = 11,
 }
 
-/// <summary>What a texture holds, which decides how it is processed, stored and sampled. The numbers are stored in metas.</summary>
+/// <summary>What a texture holds, which decides how it is processed, stored and sampled.</summary>
+/// <remarks>The enum values are stored in metas so they should not be changed.</remarks>
 public enum TextureImportType
 {
     /// <summary>Colour or data on a surface, sRGB unless the name says data.</summary>
@@ -444,6 +457,8 @@ public class SpriteImportSettings
     public float TightMeshDetail = 1.5f;
     /// <summary> Alpha values below this threshold are treated as transparent when generating a tight mesh. </summary>
     public byte TightMeshAlphaThreshold = 1;
+    /// <summary> Pixels the tight mesh reaches past the sprite's outline, so filtering at its edge is not cut off. </summary>
+    public float TightMeshExtrude = 1f;
 
     /// <summary>Named secondary maps (e.g. "_NormalMap") applied to every sprite in this texture.</summary>
     public Dictionary<string, Texture2D> SecondaryTextures = [];
@@ -571,12 +586,13 @@ public static class TextureSpriteMeta
     /// <summary>Writes the sprite settings into a texture's <c>.meta</c> and reimports it.</summary>
     public static void Save(Guid textureGuid, SpriteImportSettings s)
     {
+        if (EditorAssetBackend.Instance?.GuidToPath(textureGuid) is { } assetPath && EditorAssetBackend.RefusesWrite(assetPath)) return;
         string abs = AbsolutePath(textureGuid);
         string metaPath = MetaFile.GetMetaPath(abs);
 
         MetaFileData meta = File.Exists(metaPath)
             ? MetaFile.Read(metaPath)
-            : MetaFile.CreateNew(nameof(TextureImporter));
+            : new MetaFileData { Guid = textureGuid, ImporterType = nameof(TextureImporter), ImporterVersion = new TextureImporter().Version };
 
         meta.Settings ??= EchoObject.NewCompound();
         WriteInto(meta.Settings, s);
@@ -584,10 +600,10 @@ public static class TextureSpriteMeta
         EditorAssetBackend.Instance?.Reimport(textureGuid);
     }
 
-    private static string AbsolutePath(Guid textureGuid)
+    internal static string AbsolutePath(Guid textureGuid)
     {
         string rel = EditorAssetBackend.Instance?.GuidToPath(textureGuid) ?? "";
-        return Path.Combine(Project.Current.AssetsPath, rel);
+        return Project.Current.GetAbsolutePath(rel);
     }
 
     /// <summary>The source image's size, which slices are authored in, or zero when it cannot be read.</summary>
@@ -611,9 +627,15 @@ public static class TextureSpriteMeta
         try
         {
             using Aperture.Image image = Aperture.Image.Load(AbsolutePath(textureGuid), Texture2D.DecodeToUploadLayout);
-            byte[] rgba = new byte[image.Width * image.Height * 4];
-            image.RootFrame.CopyTo(rgba, image.Width * 4);
-            return SpriteBuilder.AlphaOf(rgba);
+            // An animation's first frame may cover only part of the canvas slices are drawn on.
+            Aperture.ImageFrame frame = image.RootFrame;
+            return SpriteBuilder.AlphaOf(frame, new CropOperation
+            {
+                Left = -frame.OffsetX,
+                Right = frame.OffsetX + frame.Width - image.Width,
+                Top = -frame.OffsetY,
+                Bottom = frame.OffsetY + frame.Height - image.Height,
+            });
         }
         catch (Exception ex)
         {
@@ -652,12 +674,12 @@ public sealed class SpriteEditTarget
 /// </summary>
 public static class SpriteEditRegistry
 {
-    private static readonly Dictionary<Guid, SpriteEditTarget> _targets = [];
+    private static readonly Dictionary<Guid, SpriteEditTarget> s_targets = [];
 
     /// <summary>Gets the shared target for a texture, loading its settings from the <c>.meta</c> on first use.</summary>
     public static SpriteEditTarget Get(Guid textureGuid)
     {
-        if (!_targets.TryGetValue(textureGuid, out SpriteEditTarget? t))
+        if (!s_targets.TryGetValue(textureGuid, out SpriteEditTarget? t))
         {
             t = new SpriteEditTarget
             {
@@ -665,7 +687,7 @@ public static class SpriteEditRegistry
                 Settings = TextureSpriteMeta.Load(textureGuid, out bool failed),
                 LoadFailed = failed,
             };
-            _targets[textureGuid] = t;
+            s_targets[textureGuid] = t;
         }
         return t;
     }
@@ -681,18 +703,18 @@ public static class SpriteEditRegistry
     }
 
     /// <summary> Returns true if the texture's sprite settings have been modified and not yet re-serialized. </summary>
-    public static bool IsDirty(Guid textureGuid) => _targets.TryGetValue(textureGuid, out SpriteEditTarget? t) && t.Dirty;
+    public static bool IsDirty(Guid textureGuid) => s_targets.TryGetValue(textureGuid, out SpriteEditTarget? t) && t.Dirty;
 
     /// <summary> Clears the dirty flag for the given texture, acknowledging that the settings have been re-serialized. </summary>
     public static void ClearDirty(Guid textureGuid)
     {
-        if (_targets.TryGetValue(textureGuid, out SpriteEditTarget? t)) t.Dirty = false;
+        if (s_targets.TryGetValue(textureGuid, out SpriteEditTarget? t)) t.Dirty = false;
     }
 
     /// <summary>Reloads the target's settings from disk, discarding unsaved edits.</summary>
     public static void Reload(Guid textureGuid)
     {
-        if (_targets.TryGetValue(textureGuid, out SpriteEditTarget? t))
+        if (s_targets.TryGetValue(textureGuid, out SpriteEditTarget? t))
         {
             t.Settings = TextureSpriteMeta.Load(textureGuid, out bool failed);
             t.LoadFailed = failed;
@@ -869,18 +891,8 @@ public static class SpriteSlicer
     {
         try
         {
-            if (tex.GetMipRgba8() is byte[] expanded)
-                return SpriteBuilder.AlphaOf(expanded);
-
-            if (tex.Format != TextureFormat.RGBA16)
-                return null;
-
-            int count = (int)tex.Width * (int)tex.Height;
-            ushort[] rgba = new ushort[count * 4];
-            tex.GetData<ushort>(rgba.AsMemory());
-            byte[] alpha = new byte[count];
-            for (int i = 0; i < count; i++) alpha[i] = (byte)(rgba[i * 4 + 3] >> 8);
-            return alpha;
+            using Aperture.Image? image = tex.GetMipImage();
+            return image != null ? SpriteBuilder.AlphaOf(image.RootFrame, new SpriteRect(0, 0, image.Width, image.Height)) : null;
         }
         catch (Exception ex)
         {
@@ -1007,29 +1019,31 @@ public static class SpriteBuilder
 
     /// <summary>Builds Sprite sub-assets for a texture that is its own source, reading tight mesh alpha back from it.</summary>
     public static List<(SpriteSliceData slice, Sprite sprite)> Build(Texture2D tex, SpriteImportSettings s)
-        => Build(tex, s, (int)tex.Width, (int)tex.Height, s.GenerateTightMesh ? tex.GetMipRgba8() : null);
+    {
+        using Aperture.Image? pixels = s.GenerateTightMesh ? tex.GetMipImage() : null;
+        return Build(tex, s, (int)tex.Width, (int)tex.Height, pixels?.RootFrame);
+    }
 
     /// <summary>
     /// Builds Sprite sub-assets from the texture and its sprite settings. Slices, borders and pivots are authored in the
     /// source image's pixels and scaled to the imported size, so a Max Size limit changes neither where a sprite cuts
-    /// nor how large it is in the world. Single mode always covers the whole texture. <paramref name="pixels"/> are the
-    /// imported RGBA8 texels tight meshes trace.
+    /// nor how large it is in the world. Single mode always covers the whole texture. <paramref name="pixels"/> is the
+    /// imported image tight meshes trace, the size of the texture, or null to give every sprite a quad.
     /// </summary>
-    public static List<(SpriteSliceData slice, Sprite sprite)> Build(Texture2D tex, SpriteImportSettings s, int sourceWidth, int sourceHeight, byte[]? pixels)
+    public static List<(SpriteSliceData slice, Sprite sprite)> Build(Texture2D tex, SpriteImportSettings s, int sourceWidth, int sourceHeight, Aperture.ImageFrame? pixels)
     {
         var result = new List<(SpriteSliceData, Sprite)>();
         int texW = (int)tex.Width, texH = (int)tex.Height;
         if (texW <= 0 || texH <= 0 || sourceWidth <= 0 || sourceHeight <= 0) return result;
 
         float sx = texW / (float)sourceWidth, sy = texH / (float)sourceHeight;
-        byte[]? alpha = s.GenerateTightMesh && pixels != null ? AlphaOf(pixels) : null;
         int clampedCount = 0;
 
         foreach (SpriteSliceData slice in ResolveSlices(s, sourceWidth, sourceHeight, tex.Name))
         {
             SpriteRect source = ClampToTexture(slice.Rect, sourceWidth, sourceHeight);
             if (!SameRect(source, slice.Rect)) clampedCount++;
-            result.Add((slice, BuildOne(tex, s, slice, source, Scale(source, sx, sy, texW, texH), sx, sy, texW, texH, alpha)));
+            result.Add((slice, BuildOne(tex, s, slice, source, Scale(source, sx, sy, texW, texH), sx, sy, texW, texH, pixels)));
         }
 
         // Replacing the source image with a smaller one leaves the stored rects describing the old
@@ -1043,13 +1057,19 @@ public static class SpriteBuilder
         return result;
     }
 
-    /// <summary>The alpha channel of RGBA8 texels.</summary>
-    public static byte[] AlphaOf(byte[] rgba)
+    /// <summary>The 8 bit alpha of the part of an image inside a rect, bottom row first.</summary>
+    internal static byte[] AlphaOf(Aperture.ImageFrame image, SpriteRect rect)
+        => AlphaOf(image, new CropOperation { Left = rect.X, Right = image.Width - rect.MaxX, Top = image.Height - rect.MaxY, Bottom = rect.Y });
+
+    /// <summary>The 8 bit alpha of a cropped image, bottom row first.</summary>
+    internal static byte[] AlphaOf(Aperture.ImageFrame image, CropOperation crop)
     {
-        byte[] alpha = new byte[rgba.Length / 4];
-        for (int i = 0; i < alpha.Length; i++)
-            alpha[i] = rgba[(i * 4) + 3];
-        return alpha;
+        // Linear, so the alpha that ends up in the grey channel is stored as it is.
+        using Aperture.Image alpha = ImageProcessor.Run(image,
+            new OutputSpecification { PixelFormat = Aperture.PixelFormat.L8, ColorSpace = Aperture.ColorSpace.LinearSrgb, RowOrder = Aperture.RowOrder.BottomFirst },
+            crop,
+            new MixChannelsOperation { Matrix = ChannelMatrix.RedFrom(3) });
+        return alpha.RootFrame.Pixels.ToArray();
     }
 
     /// <summary>A source pixel rect in the imported texture's pixels, never empty.</summary>
@@ -1101,7 +1121,7 @@ public static class SpriteBuilder
     /// imported texture. Pixel sizes scale with it so the sprite keeps its world size.
     /// </summary>
     private static Sprite BuildOne(Texture2D tex, SpriteImportSettings s, SpriteSliceData slice, SpriteRect source, SpriteRect rect,
-        float sx, float sy, int texW, int texH, byte[]? alpha)
+        float sx, float sy, int texW, int texH, Aperture.ImageFrame? pixels)
     {
         Float4 border = slice.Border;
         var sprite = new Sprite
@@ -1112,14 +1132,13 @@ public static class SpriteBuilder
             Pivot = ResolvePivot(slice, source),
             PixelsPerUnit = s.PixelsPerUnit * sx,
             Border = new Float4(border.X * sx, border.Y * sy, border.Z * sx, border.W * sy),
-            SecondaryTextures = new Dictionary<string, Texture2D>(s.SecondaryTextures),
+            SecondaryTextures = [with(s.SecondaryTextures)],
         };
 
-        if (s.GenerateTightMesh && alpha != null && rect.Width > 0 && rect.Height > 0)
+        if (s.GenerateTightMesh && pixels != null && rect.Width > 0 && rect.Height > 0)
         {
-            byte[] rectAlpha = ExtractRectAlpha(alpha, texW, texH, rect);
-            SpriteMeshTracer.TracedMesh traced = SpriteMeshTracer.Generate(rectAlpha, rect.Width, rect.Height,
-                s.TightMeshAlphaThreshold, s.TightMeshDetail);
+            SpriteMeshTracer.TracedMesh traced = SpriteMeshTracer.Generate(AlphaOf(pixels, rect), rect.Width, rect.Height,
+                s.TightMeshAlphaThreshold, s.TightMeshDetail, s.TightMeshExtrude);
             sprite.BuildTightGeometry(traced, texW, texH);
         }
         else
@@ -1142,24 +1161,6 @@ public static class SpriteBuilder
             return new Float2(slice.CustomPivot.X / w, slice.CustomPivot.Y / h);
         }
         return slice.CustomPivot;
-    }
-
-    private static byte[] ExtractRectAlpha(byte[] fullAlpha, int texW, int texH, SpriteRect rect)
-    {
-        int rw = rect.Width, rh = rect.Height;
-        byte[] a = new byte[rw * rh];
-        for (int ly = 0; ly < rh; ly++)
-        {
-            int sy = rect.Y + ly;
-            if (sy < 0 || sy >= texH) continue;
-            for (int lx = 0; lx < rw; lx++)
-            {
-                int sx = rect.X + lx;
-                if (sx < 0 || sx >= texW) continue;
-                a[ly * rw + lx] = fullAlpha[sy * texW + sx];
-            }
-        }
-        return a;
     }
 }
 

@@ -1,9 +1,8 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using Prowl.Runtime.Resources;
 using Prowl.Runtime.Rendering;
-using Prowl.Runtime.UI;
+using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
 using Xunit;
@@ -290,7 +289,7 @@ public class SceneManagementTests : RuntimeTestBase
     [Fact]
     public void ANewWorld_HasPersistentThenOneActiveSection()
     {
-        Scene world = Scene.Create("Level");
+        Scene world = Scene.CreateScene("Level");
         try
         {
             Assert.Equal(2, world.Sections.Count);
@@ -449,7 +448,7 @@ public class SceneManagementTests : RuntimeTestBase
     [Fact]
     public void DestroyingMain_RaisesMainChangedToNothing()
     {
-        Scene world = Scene.Create("Bound");
+        Scene world = Scene.CreateScene("Bound");
         Scene.Main = world;
         (Scene? From, Scene? To)? changed = null;
         void Handler(Scene? from, Scene? to) => changed = (from, to);
@@ -619,7 +618,7 @@ public class SceneManagementTests : RuntimeTestBase
         Assert.Equal(1, b.SiblingIndex);
         b.SiblingIndex = 0;
         Assert.Equal(["B", "A"], world.ActiveSection.Roots.Select(r => r.Name));
-        Assert.DoesNotContain(child, world.ActiveSection.RootsList);
+        Assert.DoesNotContain(child, world.ActiveSection._rootsList);
     }
 
     [Fact]
@@ -773,8 +772,8 @@ public class SceneManagementTests : RuntimeTestBase
     private sealed class JoinCounter : Component
     {
         public int Joins, Leaves;
-        internal override void JoinWorld(Scene world) => Joins++;
-        internal override void LeaveWorld(Scene world) => Leaves++;
+        protected internal override void JoinWorld(Scene world) => Joins++;
+        protected internal override void LeaveWorld(Scene world) => Leaves++;
     }
 
     private sealed class DisableOther : Component
@@ -860,7 +859,7 @@ public class SceneManagementTests : RuntimeTestBase
         Scene main = Scene.Main;
         GameObject keeper = main.Create("Keeper");
         TickCounter comp = keeper.AddComponent<TickCounter>();
-        GameCanvas canvas = keeper.AddComponent<GameCanvas>();
+        Camera camera = keeper.AddComponent<Camera>();
         GameObject doomed = main.Create("Doomed");
         keeper.Persistent = true;
         Update(main);
@@ -873,7 +872,7 @@ public class SceneManagementTests : RuntimeTestBase
         Assert.Equal(2, comp.Updates);
         Assert.Equal(1, comp.Enables);
         Assert.Equal(0, comp.Disables);
-        Assert.Equal([canvas], main.Canvases);
+        Assert.Same(camera, main.MainCamera);
     }
 
     [Fact]
@@ -972,7 +971,7 @@ public class SceneManagementTests : RuntimeTestBase
     }
 
     [Fact]
-    public void Active_FlowsThroughAwait_AndScopesNest()
+    public async Task Active_FlowsThroughAwait_AndScopesNest()
     {
         Scene a = CreateScene(enable: true);
         Scene b = CreateScene(enable: true);
@@ -982,7 +981,7 @@ public class SceneManagementTests : RuntimeTestBase
         {
             using (b.Enter())
             {
-                afterAwait = AfterYield().GetAwaiter().GetResult();
+                afterAwait = await AfterYield();
                 Assert.Same(b, Scene.Active);
             }
             Assert.Same(a, Scene.Active);
@@ -1085,13 +1084,13 @@ public class SceneManagementTests : RuntimeTestBase
     private sealed class TeardownLog : Component
     {
         public static readonly List<string> Events = [];
-        public string Tag = "";
+        public string Label = "";
         public bool ThrowOnDispose;
-        public override void OnDisable() => Events.Add($"disable {Tag}");
-        public override void OnRemovedFromScene() => Events.Add($"removed {Tag}");
+        public override void OnDisable() => Events.Add($"disable {Label}");
+        public override void OnRemovedFromScene() => Events.Add($"removed {Label}");
         protected override void OnDispose()
         {
-            Events.Add($"dispose {Tag}");
+            Events.Add($"dispose {Label}");
             base.OnDispose();
             if (ThrowOnDispose) throw new InvalidOperationException("teardown test");
         }
@@ -1105,11 +1104,11 @@ public class SceneManagementTests : RuntimeTestBase
         Scene scene = CreateScene(enable: true);
         GameObject a = CreateGameObject("A");
         TeardownLog first = a.AddComponent<TeardownLog>();
-        first.Tag = "A";
+        first.Label = "A";
         first.ThrowOnDispose = true;
         GameObject b = CreateGameObject("B");
         TeardownLog second = b.AddComponent<TeardownLog>();
-        second.Tag = "B";
+        second.Label = "B";
         scene.Add(a);
         scene.Add(b);
 
@@ -1131,15 +1130,12 @@ public class SceneManagementTests : RuntimeTestBase
         Scene second = CreateScene(enable: true);
         WindZone zone = first.Create("Wind").AddComponent<WindZone>();
         Volume volume = first.Create("Volume").AddComponent<Volume>();
-        EventSystem events = second.Create("Events").AddComponent<EventSystem>();
         Camera camera = second.Create("Camera").AddComponent<Camera>();
 
         Assert.Equal([zone], first.WindZones);
         Assert.Empty(second.WindZones);
         Assert.Equal([volume], first.Volumes);
         Assert.Empty(second.Volumes);
-        Assert.Same(events, second.Input.EventSystem);
-        Assert.Null(first.Input.EventSystem);
         Assert.Same(camera, second.MainCamera);
         Assert.Null(first.MainCamera);
 
@@ -1166,5 +1162,59 @@ public class SceneManagementTests : RuntimeTestBase
 
         Assert.True(comp.IsInWorld);
         Assert.Same(world, comp.Scene);
+    }
+
+    private sealed class SectionWatcher : Component
+    {
+        public readonly List<(SceneSection? from, SceneSection? to)> Changes = [];
+        public override void OnSectionChanged(SceneSection previous) => Changes.Add((previous, GameObject.Section));
+    }
+
+    [Fact]
+    public void MovingToAnotherSection_TellsEveryComponentInTheTree()
+    {
+        Scene world = CreateScene(enable: true);
+        SceneSection start = world.ActiveSection;
+        SceneSection other = world.CreateSection("Other");
+        GameObject root = world.Create("Root");
+        SectionWatcher onRoot = root.AddComponent<SectionWatcher>();
+        SectionWatcher onChild = world.Create("Child", root).AddComponent<SectionWatcher>();
+
+        root.MoveTo(other);
+
+        Assert.Equal([(start, other)], onRoot.Changes);
+        Assert.Equal([(start, other)], onChild.Changes);
+    }
+
+    [Fact]
+    public void ParentingIntoAnotherSection_TellsTheMovedTree()
+    {
+        Scene world = CreateScene(enable: true);
+        SceneSection start = world.ActiveSection;
+        SceneSection other = world.CreateSection("Other");
+        SectionWatcher mover = world.Create("Mover").AddComponent<SectionWatcher>();
+        GameObject anchor = world.Create(other, "Anchor");
+        SectionWatcher stays = anchor.AddComponent<SectionWatcher>();
+
+        mover.GameObject.SetParent(anchor);
+        mover.GameObject.SetParent(null);
+        mover.GameObject.SetParent(anchor);
+
+        Assert.Equal([(start, other)], mover.Changes);
+        Assert.Empty(stays.Changes);
+    }
+
+    [Fact]
+    public void MovingWithinTheSameSection_OrToAnotherWorld_DoesNotReportASectionChange()
+    {
+        Scene world = CreateScene(enable: true);
+        GameObject parent = world.Create("Parent");
+        SectionWatcher mover = world.Create("Mover").AddComponent<SectionWatcher>();
+
+        mover.GameObject.SetParent(parent);
+        parent.MoveTo(world.ActiveSection);
+        parent.MoveTo(CreateScene(enable: true));
+
+        Assert.Empty(mover.Changes);
     }
 }

@@ -30,10 +30,10 @@ public static class GizmoTypesPopover
 
     private const float SearchHeight = 28f;
 
-    private static string _search = "";
+    private static string s_search = "";
 
     /// <summary>Clears the search, so the list opens unfiltered. Call when the popover is opened.</summary>
-    public static void ResetSearch() => _search = "";
+    public static void ResetSearch() => s_search = "";
 
     /// <summary>Draws the popover below <paramref name="trigger"/>. Call from inside the trigger's scope.</summary>
     public static void Draw(Paper paper, string id, ElementHandle trigger)
@@ -52,7 +52,7 @@ public static class GizmoTypesPopover
             .BorderColor(EditorTheme.BorderStrong).BorderWidth(1)
             .DropShadow(0, 14, 40, -6, EditorTheme.Shadow)
             .Rounded(Origami.Current.Metrics.ContainerRounding)
-            .Padding(Pad, Pad, Pad, Pad)
+            .Padding(Pad)
             .Gap(4f)
             .HookToParent()
             .Layer(Layer.Topmost)
@@ -69,12 +69,12 @@ public static class GizmoTypesPopover
 
             using (paper.Row($"{id}_search_row").Height(SearchHeight).Enter())
             {
-                Origami.SearchField(paper, $"{id}_search", _search, v => _search = v, Loc.Get("scene.gizmos.search"))
+                Origami.SearchField(paper, $"{id}_search", s_search, v => s_search = v, Loc.Get("scene.gizmos.search"))
                     .AutoFocus()
                     .Show();
             }
 
-            string search = _search.Trim();
+            string search = s_search.Trim();
             var groups = GizmoTypes.All.GroupBy(t => t.Category)
                 .Select(g => (Category: g.Key, Types: Filter(g.Key, [.. g], search)))
                 .Where(g => g.Types.Length > 0)
@@ -90,7 +90,7 @@ public static class GizmoTypesPopover
                 .Padding(0)
                 .Body(() =>
                 {
-                    using var body = paper.Column($"{id}_body").Height(UnitValue.Auto).PaddingRight(ScrollbarGutter).Enter();
+                    using IDisposable body = paper.Column($"{id}_body").Height(UnitValue.Auto).PaddingRight(ScrollbarGutter).Enter();
                     // IDs come from names, not list positions, so a row keeps its hover and checkbox state while
                     // the search adds and removes rows around it.
                     for (int index = 0; index < groups.Count; index++)

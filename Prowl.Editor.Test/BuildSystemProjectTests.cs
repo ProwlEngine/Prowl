@@ -30,6 +30,9 @@ namespace Prowl.Editor.Test;
 public class BuildSystemProjectTests : EditorTestHarness
 {
     private readonly string _previousTarget;
+    private readonly bool _previousAot;
+    private readonly string _previousOutputName;
+    private readonly BuildConfiguration _previousConfig;
 
     public BuildSystemProjectTests()
     {
@@ -37,16 +40,24 @@ public class BuildSystemProjectTests : EditorTestHarness
         EditorRegistries.OnProjectOpened();
 
         _previousTarget = Profile().SelectedTargetId;
+        _previousAot = Profile().PublishAot;
+        BuildSettings build = EditorRegistries.GetSettings<BuildSettings>();
+        _previousOutputName = build.OutputName;
+        _previousConfig = build.Config;
     }
 
     /// <summary>
-    /// Build profiles are shared editor state that survives a project being reopened, so a test picking
-    /// a target has to put it back. Leaving Linux selected makes every later build in the run produce a
+    /// Build profiles are shared editor state that survives a project being reopened, so a test changing
+    /// one has to put it back. Leaving Linux selected makes every later build in the run produce a
     /// Linux player and fail on the executable name.
     /// </summary>
     public override void Dispose()
     {
         Profile().SelectedTargetId = _previousTarget;
+        Profile().PublishAot = _previousAot;
+        BuildSettings build = EditorRegistries.GetSettings<BuildSettings>();
+        build.OutputName = _previousOutputName;
+        build.Config = _previousConfig;
         base.Dispose();
     }
 
@@ -73,8 +84,8 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         try
         {
-            BuildResult first = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, outDir).GetAwaiter().GetResult();
-            BuildResult second = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, outDir).GetAwaiter().GetResult();
+            BuildResult first = new DesktopBuildPipeline { SkipPublish = true }.BuildAsync(Project.RootPath, build, outDir, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+            BuildResult second = new DesktopBuildPipeline { SkipPublish = true }.BuildAsync(Project.RootPath, build, outDir, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
             Assert.True(first.Success, first.Errors);
             Assert.True(second.Success, second.Errors);
@@ -85,6 +96,27 @@ public class BuildSystemProjectTests : EditorTestHarness
             Assert.EndsWith(" (1)", second.OutputPath);
 
             Assert.True(File.Exists(sentinel), "Existing files must not be touched.");
+
+            // A shipped game has to carry the license notices of everything the engine bundles.
+            string notices = Path.Combine(first.OutputPath, "Prowl-THIRD-PARTY-NOTICES.md");
+            Assert.True(File.Exists(notices), "The build did not ship Prowl-THIRD-PARTY-NOTICES.md.");
+            Assert.Contains("Xiph.org Foundation", File.ReadAllText(notices));
+
+            // Exported settings pack into a single Zstandard-compressed Echo binary rather than loose YAML files.
+            string settingsBin = Path.Combine(first.OutputPath, "Content", PlayerSettingsLoader.FileName);
+            Assert.True(File.Exists(settingsBin), $"The build did not ship Content/{PlayerSettingsLoader.FileName}.");
+            Assert.False(Directory.Exists(Path.Combine(first.OutputPath, "Content", "Settings")),
+                "The build should not create a loose Content/Settings directory.");
+            Assert.Empty(Directory.GetFiles(Path.Combine(first.OutputPath, "Content"), "*.yaml", SearchOption.AllDirectories));
+
+            byte[] rawSettings = File.ReadAllBytes(settingsBin);
+            Assert.True(rawSettings.Length >= 4 && rawSettings[0] == 0x28 && rawSettings[1] == 0xB5 && rawSettings[2] == 0x2F && rawSettings[3] == 0xFD,
+                $"Expected Content/{PlayerSettingsLoader.FileName} to be Zstandard-compressed.");
+
+            EchoObject exportedSettings = PlayerSettingsLoader.ReadBundle(settingsBin);
+            foreach (string expected in PlayerSettingsFiles.All)
+                Assert.True(exportedSettings.TryGet(expected, out EchoObject? entry) && entry.TagType == EchoType.Compound,
+                    $"Expected '{expected}' compound in {PlayerSettingsLoader.FileName}.");
         }
         finally { TryDeleteDir(outDir); }
     }
@@ -176,7 +208,7 @@ public class BuildSystemProjectTests : EditorTestHarness
         scene.Add(go);
         Guid sceneGuid = CreateSceneAsset(scene, "Main.scene");
 
-        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, [sceneGuid], dependenciesOnly: true);
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.Read(Project), [sceneGuid], dependenciesOnly: true);
 
         Assert.Contains(spriteGuid, collected.AllAssets); // sub-asset itself, via parent backfill
         Assert.Contains(texGuidB, collected.AllAssets);   // what the sub-asset ITSELF depends on
@@ -242,7 +274,7 @@ public class BuildSystemProjectTests : EditorTestHarness
         scene.Add(go);
         Guid sceneGuid = CreateSceneAsset(scene, "Main.scene");
 
-        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, [sceneGuid], dependenciesOnly: true);
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.Read(Project), [sceneGuid], dependenciesOnly: true);
 
         Assert.Contains(texGuid, collected.AllAssets);
     }
@@ -260,9 +292,28 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         Guid sceneGuid = AuthorEmptyScene("Main.scene");
 
-        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, [sceneGuid], dependenciesOnly: false);
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.Read(Project), [sceneGuid], dependenciesOnly: false);
 
         Assert.DoesNotContain(texGuid, collected.AllAssets);
+    }
+
+    [Fact]
+    public void Collect_ExcludesResourcesOfAnEditorOnlyPackage()
+    {
+        string package = Path.Combine(Project.PackagesPath, "com.acme.tools");
+        Directory.CreateDirectory(Path.Combine(package, "Resources"));
+        File.WriteAllText(Path.Combine(package, "package.json"), """{ "name": "com.acme.tools", "version": "1.0.0" }""");
+        File.WriteAllText(Path.Combine(Project.PackagesPath, "manifest.json"), """{ "dependencies": {}, "editorOnly": ["com.acme.tools"] }""");
+        TestImages.WriteSolidPng(Path.Combine(package, "Resources", "Icon.png"), 4, 8, 9, 10, 255);
+        Guid texGuid = Assets.ImportFile("Packages:/com.acme.tools/Resources/Icon.png");
+        Assert.NotEqual(Guid.Empty, texGuid);
+
+        Guid sceneGuid = AuthorEmptyScene("Main.scene");
+
+        AssetCollector.CollectionResult collected = AssetCollector.Collect(EditorAssetBackend.Instance!, Prowl.Editor.Packages.EditorOnlyPackages.Read(Project), [sceneGuid], dependenciesOnly: false);
+
+        Assert.DoesNotContain(texGuid, collected.AllAssets);
+        Assert.DoesNotContain(collected.ResourcesMap, r => r.Guid == texGuid);
     }
 
     // A HashSet does not promise an iteration order, so the same content could lay out differently on
@@ -353,6 +404,33 @@ public class BuildSystemProjectTests : EditorTestHarness
             if (++Opened >= opened) source.Cancel();
             return new MemoryStream([1, 2, 3, 4]);
         }
+    }
+
+    // A command line build blocks the main thread on the build, so assets its worker stages load must still publish.
+    [Fact]
+    public void ProcessBuild_OnTheMainThread_PublishesAssetsLoadedByStages()
+    {
+        Guid sceneGuid = CreateSceneAsset(new Scene(SceneMode.Edit), "Loaded.scene");
+        SceneAsset asset = Load<SceneAsset>(sceneGuid)!;
+        Assert.True(AssetDatabase.Unload(asset));
+
+        var pipeline = new WorkerLoadPipeline(asset);
+        var progress = new BuildProgress();
+        ProjectBuilder.ProcessBuild(Project.RootPath, pipeline, EditorRegistries.GetSettings<BuildSettings>(), Project.RootPath, progress, andRun: false);
+
+        Assert.True(pipeline.Loaded, "The worker's load never published.");
+    }
+
+    private sealed class WorkerLoadPipeline(Asset asset) : OrderProbePipeline
+    {
+        public bool Loaded { get; private set; }
+
+        public override Task<BuildResult> BuildAsync(string projectPath, BuildSettings settings, string? outputDirectory = null, BuildProgress? progress = null, CancellationToken cancellation = default)
+            => Task.Run(() =>
+            {
+                Loaded = Task.Run(asset.Load).Wait(TimeSpan.FromSeconds(10)) && asset.IsLoaded;
+                return new BuildResult { Success = Loaded };
+            });
     }
 
     /// <summary>Exposes the protected manifest writer; the abstract members are never reached.</summary>
@@ -454,7 +532,7 @@ public class BuildSystemProjectTests : EditorTestHarness
         {
             // 7. Build.
             var pipeline = new DesktopBuildPipeline();
-            BuildResult result = pipeline.BuildAsync(Project.RootPath, build, buildOut).GetAwaiter().GetResult();
+            BuildResult result = pipeline.BuildAsync(Project.RootPath, build, buildOut, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
             Assert.True(result.Success, $"Build failed: {result.Errors}");
 
             string exe = pipeline.GetExecutablePath(result.OutputPath, build);
@@ -592,7 +670,7 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         try
         {
-            BuildResult result = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, buildOut).GetAwaiter().GetResult();
+            BuildResult result = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, buildOut, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
             Assert.True(result.Success, $"Build failed: {result.Errors}");
 
             string stdout = RunPlayerHeadless(result.OutputPath, frames: 60);
@@ -635,7 +713,7 @@ public class BuildSystemProjectTests : EditorTestHarness
         try
         {
             var pipeline = new DesktopBuildPipeline();
-            BuildResult result = pipeline.BuildAsync(Project.RootPath, build, buildOut).GetAwaiter().GetResult();
+            BuildResult result = pipeline.BuildAsync(Project.RootPath, build, buildOut, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
             Assert.True(result.Success, $"Build failed: {result.Errors}");
 
             // The framework is what a self contained publish put in the root, so if any of it is here
@@ -650,6 +728,8 @@ public class BuildSystemProjectTests : EditorTestHarness
 
             Assert.True(File.Exists(Path.Combine(result.OutputPath, "System.Threading.dll")),
                 "A self contained build did not put the framework in its output root.");
+            Assert.True(File.Exists(Path.Combine(result.OutputPath, "DOTNET-THIRD-PARTY-NOTICES.TXT")),
+                "A self contained build did not ship the .NET runtime's license notices.");
 
             string stdout = RunPlayerHeadless(result.OutputPath, frames: 5);
             Assert.DoesNotContain("Could not load file or assembly", stdout);
@@ -661,6 +741,23 @@ public class BuildSystemProjectTests : EditorTestHarness
         }
     }
 
+    // Looks for the linker the way the .NET SDK does on Windows. Elsewhere the build itself reports a missing one.
+    private static void SkipWithoutNativeAotTools()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string vswhere = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft Visual Studio", "Installer", "vswhere.exe");
+        bool found = false;
+        if (File.Exists(vswhere))
+        {
+            using var process = Process.Start(new ProcessStartInfo(vswhere,
+                "-latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath")
+                { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+            found = !string.IsNullOrWhiteSpace(process.StandardOutput.ReadToEnd());
+            process.WaitForExit();
+        }
+        Assert.SkipUnless(found, "Native AOT needs the Visual Studio C++ build tools.");
+    }
+
     /// <summary>
     /// A NativeAOT build compiles the game scripts into the executable, so nothing is loaded from a dll and
     /// the scene still finds its components and asset references through reflection on the compiled types.
@@ -668,6 +765,8 @@ public class BuildSystemProjectTests : EditorTestHarness
     [Fact]
     public void NativeAotBuild_RunsGameCodeAndResolvesAssets()
     {
+        SkipWithoutNativeAotTools();
+
         string pngPath = AssetAbsolutePath("AotTexture.png");
         TestImages.WriteSolidPng(pngPath, TexSize, TexR, TexG, TexB, TexA);
         Guid texGuid = Assets.ImportFile("AotTexture.png");
@@ -682,10 +781,12 @@ public class BuildSystemProjectTests : EditorTestHarness
                 public Texture2D? MyTexture;
                 public List<int> Numbers = new();
                 public Dictionary<string, float> Named = new();
+                public MinMaxCurve Size = new();
+                public Prowl.PaperUI.BoxShadow Shadow = default;
 
                 public override void Start()
                 {
-                    System.Console.WriteLine($"PROWL_AOT|tex={MyTexture.IsValid()}|width={(MyTexture.IsValid() ? MyTexture.Width : 0)}|numbers={string.Join(",", Numbers)}|named={(Named.TryGetValue("a", out float a) ? a : -1)}");
+                    System.Console.WriteLine($"PROWL_AOT|tex={MyTexture.IsValid()}|width={(MyTexture.IsValid() ? MyTexture.Width : 0)}|numbers={string.Join(",", Numbers)}|named={(Named.TryGetValue("a", out float a) ? a : -1)}|curve={Size.Curve?.Count ?? -1}|blur={Shadow.Blur}");
                 }
             }
             """);
@@ -702,6 +803,8 @@ public class BuildSystemProjectTests : EditorTestHarness
         compType.GetField("MyTexture")!.SetValue(comp, AssetDatabase.Get<Texture2D>(texGuid));
         compType.GetField("Numbers")!.SetValue(comp, new List<int> { 1, 2, 3 });
         compType.GetField("Named")!.SetValue(comp, new Dictionary<string, float> { ["a"] = 2.5f });
+        compType.GetField("Size")!.SetValue(comp, new MinMaxCurve(new Prowl.Vector.AnimationCurve([new(0f, 0f), new(0.5f, 1f), new(1f, 0f)])));
+        compType.GetField("Shadow")!.SetValue(comp, new Prowl.PaperUI.BoxShadow(0f, 0f, 12f, 0f, default));
         scene.Add(go);
         Guid sceneGuid = CreateSceneAsset(scene, "Main.scene");
 
@@ -719,17 +822,93 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         try
         {
-            BuildResult result = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, buildOut).GetAwaiter().GetResult();
+            BuildResult result = new DesktopBuildPipeline().BuildAsync(Project.RootPath, build, buildOut, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
             Assert.True(result.Success, $"Build failed: {result.Errors}");
             Assert.False(File.Exists(Path.Combine(result.OutputPath, "Prowl.Runtime.dll")), "A NativeAOT build shipped managed assemblies.");
+            Assert.True(File.Exists(Path.Combine(result.OutputPath, "DOTNET-THIRD-PARTY-NOTICES.TXT")),
+                "A NativeAOT build did not ship the .NET runtime's license notices.");
 
             string stdout = RunPlayerHeadless(result.OutputPath, frames: 5);
-            Assert.Contains($"PROWL_AOT|tex=True|width={TexSize}|numbers=1,2,3|named=2.5", stdout);
+            TestContext.Current.TestOutputHelper?.WriteLine(stdout);
+            Assert.Contains($"PROWL_AOT|tex=True|width={TexSize}|numbers=1,2,3|named=2.5|curve=3|blur=12", stdout);
         }
         finally
         {
             profile.PublishAot = wasAot;
             try { if (Directory.Exists(buildOut)) Directory.Delete(buildOut, true); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// A NativeAOT build keeps a plugin's components and data classes whole, though no game code creates them.
+    /// </summary>
+    [Fact]
+    public void NativeAotBuild_LoadsSavedTypesFromAPlugin()
+    {
+        SkipWithoutNativeAotTools();
+
+        // The plugin is compiled as a script assembly, which can use the engine, then its scripts are removed.
+        WriteAssemblyDefinition("Source", new AssemblyDefinition { Name = "Acme.Saved" });
+        WriteScript("Source/Saved.cs", """
+            using Prowl.Runtime;
+
+            namespace Acme;
+
+            public class SavedData { public int Value; }
+
+            public class SavedComponent : Component
+            {
+                public int Value;
+
+                public override void Start() => System.Console.WriteLine($"PROWL_AOT_PLUGIN|component={Value}");
+            }
+            """);
+        ScriptCompiler.CompileResult library = ScriptCompiler.CompileAll(Project);
+        Assert.True(library.Success, $"Plugin compile failed:\n{library.Errors}\n{library.Output}");
+        CopyIntoAssets(Path.Combine(Project.ScriptAssemblyPath, "Acme.Saved.dll"), Path.Combine("Plugins", "Acme.Saved.dll"));
+        // The AOT compiler finds an assembly by its file name, so this one cannot be kept whole and must not fail the build.
+        CopyIntoAssets(CompileLibrary("Acme.Inside", "public class Inside { }"), Path.Combine("Plugins", "Renamed.dll"));
+        Directory.Delete(AssetAbsolutePath("Source"), true);
+
+        // Declares the data class and never creates one, so nothing but the plugin being kept whole keeps its constructor.
+        WriteScript("PluginDataUser.cs", """
+            using Prowl.Runtime;
+
+            public class PluginDataUser : Component
+            {
+                public Acme.SavedData? Data;
+
+                public override void Start() => System.Console.WriteLine($"PROWL_AOT_PLUGIN|data={Data?.Value ?? -1}");
+            }
+            """);
+        // In the default context so the game assembly finds it, and from memory so the file is not held open.
+        Assembly plugin = System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(File.ReadAllBytes(AssetAbsolutePath("Plugins/Acme.Saved.dll"))));
+        Type userType = CompileGameAssembly().GetType("PluginDataUser")!;
+
+        object data = Activator.CreateInstance(plugin.GetType("Acme.SavedData")!)!;
+        data.GetType().GetField("Value")!.SetValue(data, 7);
+
+        var scene = new Scene(SceneMode.Edit);
+        var go = new GameObject("Plugin");
+        userType.GetField("Data")!.SetValue(go.AddComponent(userType), data);
+        Type componentType = plugin.GetType("Acme.SavedComponent")!;
+        componentType.GetField("Value")!.SetValue(go.AddComponent(componentType), 5);
+        scene.Add(go);
+        Guid sceneGuid = CreateSceneAsset(scene, "Main.scene");
+
+        Profile().PublishAot = true;
+        string? output = null;
+        try
+        {
+            output = RunBuild(sceneGuid);
+            string stdout = RunPlayerHeadless(output, frames: 5);
+            TestContext.Current.TestOutputHelper?.WriteLine(stdout);
+            Assert.Contains("PROWL_AOT_PLUGIN|data=7", stdout);
+            Assert.Contains("PROWL_AOT_PLUGIN|component=5", stdout);
+        }
+        finally
+        {
+            if (output != null) TryDeleteDir(output);
         }
     }
 
@@ -782,14 +961,14 @@ public class BuildSystemProjectTests : EditorTestHarness
     {
         Guid sceneGuid = CreateScene();
 
-        var first = new DesktopBuildPipeline();
+        var first = new DesktopBuildPipeline { SkipPublish = true };
         var firstProcessor = new RecordingProcessor();
         first.AssetProcessors.Add(firstProcessor);
         RunBuildWith(first, sceneGuid, out _);
 
         Assert.True(firstProcessor.Calls > 0);
 
-        var second = new DesktopBuildPipeline();
+        var second = new DesktopBuildPipeline { SkipPublish = true };
         var secondProcessor = new RecordingProcessor();
         second.AssetProcessors.Add(secondProcessor);
         RunBuildWith(second, sceneGuid, out _);
@@ -819,7 +998,7 @@ public class BuildSystemProjectTests : EditorTestHarness
     {
         Guid sceneGuid = CreateScene();
 
-        var pipeline = new DesktopBuildPipeline();
+        var pipeline = new DesktopBuildPipeline { SkipPublish = true };
         pipeline.AssetProcessors.Add(new RewritingProcessor());
 
         try
@@ -842,7 +1021,7 @@ public class BuildSystemProjectTests : EditorTestHarness
     {
         Guid sceneGuid = CreateScene();
 
-        var pipeline = new DesktopBuildPipeline();
+        var pipeline = new DesktopBuildPipeline { SkipPublish = true };
         pipeline.AssetProcessors.Add(new RewritingProcessor());
 
         try
@@ -868,7 +1047,7 @@ public class BuildSystemProjectTests : EditorTestHarness
     {
         Guid sceneGuid = CreateScene();
 
-        RunBuildWith(new DesktopBuildPipeline(), sceneGuid, out _);
+        RunBuildWith(new DesktopBuildPipeline { SkipPublish = true }, sceneGuid, out _);
 
         string cacheRoot = Path.Combine(Project.RootPath, "Library", "BuildCache");
         Assert.False(Directory.Exists(cacheRoot), "A build with no processors should not create a variant cache.");
@@ -879,7 +1058,7 @@ public class BuildSystemProjectTests : EditorTestHarness
     // ---------------------------------------------------------------- DesktopTargetValidationTests
 
     private static DesktopBuildProfile Profile()
-        => EditorRegistries.GetSettings<BuildSettings>().GetProfile<DesktopBuildProfile>(typeof(DesktopBuildPipeline));
+        => EditorRegistries.GetSettings<BuildSettings>().GetOrCreateProfile<DesktopBuildProfile>();
 
     private BuildSettings SettingsFor(PlatformTarget target)
     {
@@ -903,13 +1082,150 @@ public class BuildSystemProjectTests : EditorTestHarness
         BuildSettings build = SettingsFor(BuiltInTargets.MacOSUniversal);
 
         BuildResult result = new DesktopBuildPipeline()
-            .BuildAsync(Project.RootPath, build, build.OutputDirectory).GetAwaiter().GetResult();
+            .BuildAsync(Project.RootPath, build, build.OutputDirectory, cancellation: TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
         Assert.False(result.Success);
         Assert.Contains("osx-x64", result.Errors);
         Assert.Contains("osx-arm64", result.Errors);
 
         TryDeleteDir(Path.Combine(Path.GetTempPath(), "ProwlTargetOut"));
+    }
+
+    private string PlayerCsprojFor(PlatformTarget target)
+    {
+        BuildSettings build = SettingsFor(target);
+        string dir = Path.Combine(Path.GetTempPath(), "ProwlIconCsproj", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            new DesktopBuildPipeline().GeneratePlayerCsproj(Project, build, Profile(), dir, []);
+            return File.ReadAllText(Path.Combine(dir, $"{Project.Name}.Player.csproj"));
+        }
+        finally
+        {
+            TryDeleteDir(dir);
+        }
+    }
+
+    [Fact]
+    public void WindowsPlayerProject_SetsTheExeIconButNoWindowIcon()
+    {
+        // The window takes the exe's icon on Windows, so there is no window icon to embed.
+        string csproj = PlayerCsprojFor(BuiltInTargets.WindowsX64);
+
+        // The project's own Directory.Build.props is imported first, and an icon or resource file it sets wins.
+        Assert.Contains(
+            "<ApplicationIcon Condition=\"&apos;$(ApplicationIcon)&apos; == &apos;&apos; and &apos;$(Win32Resource)&apos; == &apos;&apos;\">" +
+            "icon.ico</ApplicationIcon>",
+            csproj);
+        Assert.DoesNotContain("prowl-icon.rgba", csproj);
+    }
+
+    [Fact]
+    public void LinuxPlayerProject_EmbedsTheWindowIconButNoExeIcon()
+    {
+        string csproj = PlayerCsprojFor(BuiltInTargets.LinuxX64);
+
+        Assert.DoesNotContain("ApplicationIcon", csproj);
+        Assert.Contains("<EmbeddedResource Include=\"prowl-icon.rgba\">", csproj);
+        Assert.Contains("<LogicalName>Game.prowl-icon.rgba</LogicalName>", csproj);
+    }
+
+    // A Mac app takes its icon from the bundle; a window icon would replace it in the Dock.
+    [Fact]
+    public void MacPlayerProject_HasNeitherAnExeIconNorAWindowIcon()
+    {
+        string csproj = PlayerCsprojFor(BuiltInTargets.MacOSArm64);
+
+        Assert.DoesNotContain("ApplicationIcon", csproj);
+        Assert.DoesNotContain("prowl-icon.rgba", csproj);
+    }
+
+    [Fact]
+    public void NativeAotPlayerProject_KeepsAPluginWholeUnlessItsSettingIsOff()
+    {
+        CopyIntoAssets(CompileLibrary("Acme.Kept", "public class Kept { }"), Path.Combine("Plugins", "Acme.Kept.dll"));
+        CopyIntoAssets(CompileLibrary("Acme.Trimmed", "public class Trimmed { }"), Path.Combine("Plugins", "Acme.Trimmed.dll"));
+        EchoObject settings = new PluginImporter().DefaultSettings()!;
+        settings[PluginInfo.Keys.KeepWholeInNativeAot] = new EchoObject(false);
+        MetaFile.Write(MetaFile.GetMetaPath(AssetAbsolutePath("Plugins/Acme.Trimmed.dll")), MetaFile.CreateNew("PluginImporter", 1, settings));
+
+        Profile().PublishAot = true;
+        string csproj = PlayerCsprojFor(BuiltInTargets.WindowsX64);
+
+        Assert.Contains("<TrimmerRootAssembly Include=\"Acme.Kept\" />", csproj);
+        Assert.DoesNotContain("<TrimmerRootAssembly Include=\"Acme.Trimmed\" />", csproj);
+        // Game code can still use it.
+        Assert.Contains("<Reference Include=\"Acme.Trimmed\">", csproj);
+    }
+
+    [Fact]
+    public void BundleMacApp_CopiesTheIcnsIntoResourcesAndNamesItInTheInfoPlist()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ProwlIconBundle", Guid.NewGuid().ToString("N"));
+        string output = Path.Combine(root, "out");
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "Game"), "exe");
+        using Aperture.Image icon = TestImages.Solid(32, 1, 2, 3);
+        byte[] icns = GameIcon.ToIcns(GameIcon.MacImages(icon));
+        string iconPath = Path.Combine(root, GameIcon.MacFile);
+        File.WriteAllBytes(iconPath, icns);
+        try
+        {
+            DesktopBuildPipeline.BundleMacApp(output, iconPath, "Game", "Game", "Company", "1.0.0");
+
+            string contents = Path.Combine(output, "Game.app", "Contents");
+            Assert.Equal(icns, File.ReadAllBytes(Path.Combine(contents, "Resources", GameIcon.MacFile)));
+            Assert.Contains($"<key>CFBundleIconFile</key><string>{GameIcon.MacFile}</string>", File.ReadAllText(Path.Combine(contents, "Info.plist")));
+        }
+        finally
+        {
+            TryDeleteDir(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(BuildPlatforms.Windows, new[] { "icon.ico" }, new[] { "icon.icns", "prowl-icon.rgba" })]
+    [InlineData(BuildPlatforms.Linux, new[] { "prowl-icon.rgba" }, new[] { "icon.ico", "icon.icns" })]
+    [InlineData(BuildPlatforms.MacOS, new[] { "icon.icns" }, new[] { "icon.ico", "prowl-icon.rgba" })]
+    public void GenerateIconFiles_WritesOnlyTheFilesThePlatformReads(string platform, string[] written, string[] absent)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "ProwlIconFiles", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var request = new BuildRequest
+            {
+                ProjectName = Project.Name,
+                ProjectRoot = dir,
+                AssetCachePath = dir,
+                TempPath = dir,
+                OutputDirectory = dir,
+                Scenes = [],
+                Configuration = BuildConfiguration.Release,
+                Packaging = AssetPackagingMode.LooseFiles,
+                DependenciesOnly = false,
+            };
+            var plan = new DesktopBuildPipeline.DesktopPlan
+            {
+                Profile = Profile(),
+                TargetPlatform = platform,
+                OutputDirectory = dir,
+                ContentDir = dir,
+                BuildTempDir = dir,
+                DefaultScene = Guid.Empty,
+                Assemblies = [],
+            };
+
+            DesktopBuildPipeline.GenerateIconFiles(new BuildContext(request), plan);
+
+            foreach (string file in written) Assert.True(File.Exists(Path.Combine(dir, file)), file);
+            foreach (string file in absent) Assert.False(File.Exists(Path.Combine(dir, file)), file);
+        }
+        finally
+        {
+            TryDeleteDir(dir);
+        }
     }
 
     // Build and Run has to know it cannot start a binary this machine does not run.
@@ -920,6 +1236,80 @@ public class BuildSystemProjectTests : EditorTestHarness
 
         Assert.True(pipeline.CanRunOnHost(SettingsFor(HostTarget())));
         Assert.False(pipeline.CanRunOnHost(SettingsFor(ForeignTarget())));
+    }
+
+    [Fact]
+    public void PlayerProject_AndExecutablePath_UseResolvedOutputNameHooks()
+    {
+        GeneralSettings general = EditorRegistries.GetSettings<GeneralSettings>();
+        general.CompanyName = "ProwlWorks";
+        general.ProductName = "SkyRunner";
+        general.Version = "2.4.0";
+
+        BuildSettings build = EditorRegistries.GetSettings<BuildSettings>();
+        build.Config = BuildConfiguration.Debug;
+        build.OutputName = "$(companyname)_$(PRODUCTNAME)_v$(Version)_$(projectName)_$(configuration)";
+
+        string csproj = PlayerCsprojFor(BuiltInTargets.WindowsX64);
+        string expectedName = $"ProwlWorks_SkyRunner_v2.4.0_{Project.Name}_Debug";
+        Assert.Contains($"<AssemblyName>{expectedName}</AssemblyName>", csproj);
+
+        var pipeline = new DesktopBuildPipeline();
+
+        Profile().SelectTarget(BuiltInTargets.WindowsX64);
+        Assert.Equal(
+            Path.Combine("Out", $"{expectedName}.exe"),
+            pipeline.GetExecutablePath("Out", build));
+
+        Profile().SelectTarget(BuiltInTargets.LinuxX64);
+        Assert.Equal(
+            Path.Combine("Out", expectedName),
+            pipeline.GetExecutablePath("Out", build));
+
+        Profile().SelectTarget(BuiltInTargets.MacOSArm64);
+        Assert.Equal(
+            Path.Combine("Out", $"{expectedName}.app", "Contents", "MacOS", expectedName),
+            pipeline.GetExecutablePath("Out", build));
+    }
+
+    [Fact]
+    public void FullPipeline_CustomOutputNameWithHooks_ProducesAndRunsNamedExecutable()
+    {
+        GeneralSettings general = EditorRegistries.GetSettings<GeneralSettings>();
+        general.CompanyName = "Acme";
+        general.ProductName = "Rocket Game";
+        general.Version = "1.5.0";
+
+        Profile().SelectTarget(HostTarget());
+        EditorRegistries.GetSettings<BuildSettings>().OutputName = "$(companyname) - $(PRODUCTNAME) $(version) ($(projectName))";
+
+        WriteScript("HookCheck.cs", """
+            using Prowl.Runtime;
+
+            public class HookCheck : Component
+            {
+                public override void Start() => System.Console.WriteLine("PROWL_OUTPUT_NAME_OK");
+            }
+            """);
+        CompileGameAssembly();
+
+        Guid sceneGuid = AuthorSceneWithComponent("HookCheck");
+        string? output = null;
+        try
+        {
+            output = RunBuild(sceneGuid);
+            string expectedBaseName = $"Acme - Rocket Game 1.5.0 ({Project.Name})";
+            string exe = new DesktopBuildPipeline().GetExecutablePath(output, EditorRegistries.GetSettings<BuildSettings>());
+            Assert.Equal(expectedBaseName, Path.GetFileNameWithoutExtension(exe));
+            Assert.True(File.Exists(exe), $"Expected executable at '{exe}'");
+
+            string stdout = RunPlayerHeadless(output, frames: 5);
+            Assert.Contains("PROWL_OUTPUT_NAME_OK", stdout);
+        }
+        finally
+        {
+            if (output != null) TryDeleteDir(output);
+        }
     }
 
     private static PlatformTarget HostTarget()

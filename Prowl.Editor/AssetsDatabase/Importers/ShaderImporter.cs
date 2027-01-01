@@ -44,7 +44,7 @@ public class ShaderImporter : AssetImporter
 
         if (Project.Current != null)
         {
-            string assetsPath = Path.Combine(Project.Current.AssetsPath, includePath);
+            string assetsPath = Project.Current.GetAbsolutePath(includePath);
             if (File.Exists(assetsPath))
                 return File.ReadAllText(assetsPath);
         }

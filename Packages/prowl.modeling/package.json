@@ -1,0 +1,10 @@
+{
+  "name": "prowl.modeling",
+  "displayName": "Modeling",
+  "description": "Model editing: .pmesh models, the mesh tools, the UV editor and glTF export.",
+  "license": "MIT",
+  "dependencies": {},
+  "prowl": {
+    "kind": "editor"
+  }
+}

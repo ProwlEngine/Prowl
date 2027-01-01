@@ -1,10 +1,11 @@
-// This file is part of the Prowl Game Engine
+﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
 using System.Collections.Generic;
 using System.IO;
 
+using Prowl.Clay.Importer;
 using Prowl.Runtime.Resources;
 
 namespace Prowl.Runtime.AssetImporting;
@@ -37,9 +38,6 @@ public struct ModelImporterSettings
     /// Build the materials the file describes. Off makes every renderer fall back to the default
     /// </summary>
     public bool ImportMaterials = true;
-
-    /// <summary>Build the animation clips the file describes, and the component that plays them.</summary>
-    public bool ImportAnimations = true;
 
     /// <summary>
     /// Keep morph targets. Off drops them, which is worth doing for a model whose shapes the game
@@ -83,34 +81,21 @@ public struct ModelImporterSettings
     /// <summary>Create a light component for every punctual light the file defines.</summary>
     public bool ImportLights = true;
 
-    /// <summary>
-    /// Whether imported clips loop. Model formats carry no looping flag of their own, so this is a
-    /// choice the importer has to make rather than read. Looping suits the cycles most character
-    /// animation ships as; a one-shot clip (a door, a chest, an emote) does not.
-    /// </summary>
-    public bool LoopAnimations = true;
-
-    /// <summary>
-    /// How the rig is built. Generic drives the bones as the file names them; Humanoid also maps them
-    /// to the human body, so clips retarget onto any humanoid rig whatever its proportions.
-    /// </summary>
-    public ModelRigType RigType = ModelRigType.Generic;
-
-    /// <summary>
-    /// Frames per second clips are sampled at. Curves are resampled on import because a shipped game
-    /// only ever samples, and frames compress and blend where curves do neither.
-    /// </summary>
-    public float AnimationSampleRate = 30f;
-
     /// <summary>Generate a lightmap UV set (UV2) for every mesh via Prowl.Unwrapper. Off by default
     /// (it's slow and some models ship their own UV2); the built-in default models force it on.</summary>
     public bool GenerateLightmapUVs = false;
 
     /// <summary>
-    /// Per clip overrides, keyed by the name the clip has in the file. A clip with no entry takes the
-    /// settings above.
+    /// Simplifies every static mesh into coarser levels drawn as it shrinks on screen. Meshes on nodes named
+    /// like Name_LOD0, Name_LOD1 under one parent take those as their levels instead.
     /// </summary>
-    public Dictionary<string, ModelClipSettings>? ClipOverrides;
+    public bool GenerateLods = true;
+
+    /// <summary>
+    /// How many pixels a generated level's simplification may shift the surface by on a 1080 pixel high view before
+    /// a finer level takes over. Higher drops to coarser levels sooner.
+    /// </summary>
+    public float LodPixelError = 4f;
 
     /// <summary>
     /// Where a material comes from. Null builds every material the file describes; an implementation
@@ -118,66 +103,23 @@ public struct ModelImporterSettings
     /// </summary>
     public IModelMaterialResolver? MaterialResolver;
 
-    /// <summary>
-    /// Humanoid bone name to the skeleton bone playing it, applied over whatever the auto mapper found.
-    /// An empty value clears a bone the auto mapper got wrong. Only read for a humanoid rig.
-    /// </summary>
-    public Dictionary<string, string>? HumanoidBoneMap;
-
     /// <summary>Strategy for turning a model's texture references into textures. Null (the default)
     /// uses <see cref="DefaultModelTextureResolver"/>, which decodes/GPU-uploads immediately - correct
     /// for a direct runtime load with no separate asset-tracking step. The editor importer supplies
     /// its own resolver that only ever produces database textures, with no decode of its own.</summary>
     public IModelTextureResolver? TextureResolver;
 
+    /// <summary>
+    /// File resolver to be used for external file references or streams.
+    /// </summary>
+    public IFileResolver? FileResolver;
+
+    /// <summary>
+    /// Settings per <see cref="IModelImportExtension"/>, by its key. An extension with no entry takes its defaults.
+    /// </summary>
+    public Dictionary<string, object>? Extensions;
+
     public ModelImporterSettings() { }
-}
-
-/// <summary>
-/// What one clip of a model should become, for the clips that want something other than the defaults.
-/// </summary>
-public struct ModelClipSettings
-{
-    /// <summary>A new name for the clip, or null to keep the one in the file.</summary>
-    public string? Name;
-
-    /// <summary>Whether this clip loops, or null to take the import's setting.</summary>
-    public bool? Loop;
-
-    /// <summary>Seconds trimmed from the start of the clip.</summary>
-    public float TrimStart;
-
-    /// <summary>The clip's new end, in seconds from its original start. Zero keeps the original end.</summary>
-    public float TrimEnd;
-
-    /// <summary>
-    /// Whether the body's travel across the ground moves the character instead of staying in the pose,
-    /// or null for the default, which is on.
-    /// </summary>
-    public bool? RootTravel;
-
-    /// <summary>Whether the body's turn moves the character, or null for the default, which is on.</summary>
-    public bool? RootTurn;
-
-    /// <summary>
-    /// The clip's markers, timed in seconds of the take as the file holds it rather than of the trimmed
-    /// clip, so changing the trim leaves each one on the moment it marks. Any the trim cuts away are dropped.
-    /// </summary>
-    public List<ClipEvent>? Events;
-
-    /// <summary>
-    /// Component method invocation events authored on this clip, timed in seconds of the take (before trimming)
-    /// so changing trim bounds leaves events anchored to the moment they mark. Re-applied on every reimport.
-    /// </summary>
-    public List<AnimationClipEvent>? PropertyEvents;
-
-    /// <summary>
-    /// Whether the body's rise and fall moves the character, or null for the default, which is off: a
-    /// jump usually wants its height in the pose, over a controller that stays on the ground.
-    /// </summary>
-    public bool? RootHeight;
-
-    public ModelClipSettings() { }
 }
 
 /// <summary>
@@ -204,23 +146,9 @@ public class ModelImportResult
     public List<Mesh> Meshes = [];
     /// <summary>The materials this import built and owns. Extracted ones are referenced, not listed.</summary>
     public List<Material> Materials = [];
-    public List<AnimationClip> Animations = [];
 
-    /// <summary>The rig the model's clips play on, or null when it has no bones and no animation.</summary>
-    public Avatar? Avatar;
-}
-
-/// <summary>How a model's rig is built on import.</summary>
-public enum ModelRigType
-{
-    /// <summary>No skeleton and no clips, for a model that is only geometry.</summary>
-    None,
-    /// <summary>Bones as the file names them.</summary>
-    Generic,
-    /// <summary>Bones mapped to the human body, so clips retarget across rigs.</summary>
-    Humanoid,
-    /// <summary>No skeleton rig; node and blend-shape animations import directly as editable property curve tracks on AnimationClips.</summary>
-    Property,
+    /// <summary>What the <see cref="IModelImportExtension"/>s added, in order.</summary>
+    public List<ModelSubAsset> SubAssets = [];
 }
 
 /// <summary>
@@ -228,15 +156,15 @@ public enum ModelRigType
 /// Prowl.Clay library (the previous in-tree GltfImporter / ObjImporter were retired in favor of
 /// this single unified path).
 /// </summary>
-public class ModelImporter
+public static class ModelImporter
 {
-    public ModelImportResult Import(FileInfo assetPath, ModelImporterSettings? settings = null)
+    public static ModelImportResult Import(FileInfo assetPath, ModelImporterSettings? settings = null)
     {
         ModelImporterSettings s = settings ?? new ModelImporterSettings();
         return PostProcess(ClayBackedImporter.Import(assetPath, s), s);
     }
 
-    public ModelImportResult Import(Stream stream, string virtualPath, ModelImporterSettings? settings = null)
+    public static ModelImportResult Import(Stream stream, string virtualPath, ModelImporterSettings? settings = null)
     {
         ModelImporterSettings s = settings ?? new ModelImporterSettings();
         return PostProcess(ClayBackedImporter.Import(stream, virtualPath, s), s);
@@ -269,11 +197,11 @@ public interface IModelTextureResolver
 {
     /// <summary>
     /// Resolve a texture referenced by a sibling file on disk. <paramref name="sourcePath"/> is
-    /// always an already-resolved, existing, absolute path.
+    /// always an already-resolved, existing, absolute path. <paramref name="srgb"/> says whether materials sample it as
+    /// colour, so the GPU decodes it; normal, surface and occlusion maps are data.
     /// </summary>
     /// <returns>The texture, or null if it can't/shouldn't be resolved - the caller falls back to the
     /// material slot's built-in default texture (Grid/Normal/Surface/Emission).</returns>
-    /// <param name="srgb">Whether materials sample it as colour, so the GPU decodes it; normal, surface and occlusion maps are data.</param>
     Texture2D? ResolveExternal(string sourcePath, bool srgb);
 
     /// <summary>

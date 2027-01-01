@@ -25,8 +25,6 @@ using Prowl.Runtime.Resources;
 using Prowl.Scribe;
 using Prowl.Vector;
 
-using Silk.NET.Maths;
-
 using Gradient = Prowl.Vector.Gradient;
 using MouseButton = Prowl.Runtime.MouseButton;
 using TextAlignment = Prowl.PaperUI.TextAlignment;
@@ -670,7 +668,7 @@ public sealed class PhysicsGrabber : Component
     {
         if (_line == null) CreateLine();
         Camera camera = GetComponent<Camera>()!;
-        Vector2D<int> size = Window.InternalWindow.Size;
+        Int2 size = Window.Size;
         Ray ray = camera.ScreenPointToRay(new Float2(Input.MousePosition.X, Input.MousePosition.Y), new Float2(size.X, size.Y));
 
         bool overUi = Game.PaperInstance != null && Game.PaperInstance.WantsCapturePointer;
@@ -1213,7 +1211,7 @@ public static class Sample
         using (paper.Column("slider " + text, id).Height(UnitValue.Auto).Gap(2).Enter())
         {
             paper.Box("label").Height(18)
-                .Text($"{text}  {value.ToString(format)}", font).FontSize(14).TextColor(SampleHud.Bright)
+                .Text($"{text}  {value.ToString(format, CultureInfo.CurrentCulture)}", font).FontSize(14).TextColor(SampleHud.Bright)
                 .Alignment(TextAlignment.MiddleLeft);
 
             void Set(ElementEvent e) => onChange(min + Saturate(e.NormalizedPosition.X) * (max - min));

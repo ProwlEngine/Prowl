@@ -9,6 +9,7 @@ using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
+using Prowl.Rosetta;
 using Prowl.Runtime;
 
 using Color = System.Drawing.Color;
@@ -59,18 +60,19 @@ public static class PropertyGridUtils
         bool hasLabel = !string.IsNullOrEmpty(label);
 
         using (paper.Row(id).Height(UnitValue.Auto).MinHeight(rh)
-            .Padding(hasLabel ? m.PaddingLarge : 0, hasLabel ? m.PaddingLarge : 0, 0, 0)
+            .Padding(hasLabel ? m.PaddingLarge : 0, 0)
             .Gap(m.Padding).Enter())
         {
             if (hasLabel)
                 paper.Box($"{id}_lbl")
-                    .Width(m.LabelWidth).Height(rh).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
-                    .IsNotInteractable()
+                    .Width(m.LabelColumnWidth).Height(rh).Margin(0, UnitValue.Stretch())
                     .Text(label, font).TextColor(theme.Ink.C300)
-                    .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate();
+                    .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft).TextTruncate()
+                    .TooltipIfTruncated(label);
 
+            // Label/field split by the theme's LabelWidthPercent, matching EditorGUI.Row(); a list element (no label) fills the row.
             ElementBuilder field = paper.Row($"{id}_field")
-                .Height(rh)
+                .Width(m.ControlColumnWidth).Height(rh)
                 .BackgroundColor(isDragTarget ? EditorTheme.WithAlpha(EditorTheme.Accent, 60) : EditorTheme.Glass)
                 .Hovered.BorderColor(EditorTheme.BorderStrong).End()
                 .Rounded(m.Rounding).Padding(m.SpacingLarge, m.PaddingSmall, 0, 0).Gap(m.SpacingLarge)
@@ -95,7 +97,7 @@ public static class PropertyGridUtils
                     .FontSize(m.FontSize).Alignment(TextAlignment.MiddleLeft);
 
                 paper.Box($"{id}_pick")
-                    .Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, 0, UnitValue.Stretch(), UnitValue.Stretch())
+                    .Width(18).Height(18).Rounded(m.SmallRounding).Margin(0, UnitValue.Stretch())
                     .Text(EditorIcons.CircleDot, font).TextColor(theme.Ink.C200)
                     .FontSize(12f).Alignment(TextAlignment.MiddleCenter)
                     .Hovered.BackgroundColor(theme.Hover).End()
@@ -109,7 +111,7 @@ public static class PropertyGridUtils
     /// Set by the inspector before drawing a prefab instance's component.
     /// </summary>
     [ThreadStatic]
-    public static HashSet<string>? OverriddenFields;
+    internal static HashSet<string>? s_overriddenFields;
 
     /// <summary>Draw a full property grid for an object.</summary>
     public static void Draw(Paper paper, string id, object target, Action<object>? onChanged = null, int depth = 0)
@@ -117,7 +119,7 @@ public static class PropertyGridUtils
         using EditorSceneManager.DrawingScope? scope = target is GameObject or Component ? EditorSceneManager.DrawingFor([target]) : null;
         Origami.PropertyGrid(paper, id, target, EditorApplication.PropertyGridConfig)
             .OnChanged(onChanged ?? (_ => { }))
-            .Overrides(OverriddenFields)
+            .Overrides(s_overriddenFields)
             .Depth(depth)
             .Show();
     }
@@ -129,7 +131,7 @@ public static class PropertyGridUtils
         using EditorSceneManager.DrawingScope? scope = targets.Any(t => t is GameObject or Component) ? EditorSceneManager.DrawingFor(targets) : null;
         Origami.PropertyGrid(paper, id, targets, EditorApplication.PropertyGridConfig)
             .OnChanged(onChanged ?? (_ => { }))
-            .Overrides(OverriddenFields)
+            .Overrides(s_overriddenFields)
             .Depth(depth)
             .Show();
     }
@@ -144,6 +146,19 @@ public static class PropertyGridUtils
 
     /// <summary>Convert "myFieldName" to "My Field Name".</summary>
     public static string NicifyName(string name) => PropertyGridRenderer.FormatFieldName(name);
+
+    /// <summary>
+    /// Picks the name to show for a field or enum member: the translation of the attribute's <see cref="InspectorNameAttribute.LocalizationKey"/>
+    /// if one resolves, else its <see cref="InspectorNameAttribute.DisplayName"/> if given, else the nicified member name.
+    /// </summary>
+    /// <param name="attr">The member's <see cref="InspectorNameAttribute"/>, or <c>null</c> if it has none.</param>
+    /// <param name="memberName">The member's symbol name.</param>
+    /// <returns>The name to display.</returns>
+    public static string ResolveDisplayName(InspectorNameAttribute? attr, string memberName)
+    {
+        if (attr?.LocalizationKey != null && Loc.TryGet(attr.LocalizationKey, out string? translation)) return translation;
+        return attr?.DisplayName ?? NicifyName(memberName);
+    }
 
     /// <summary>Get serializable fields for a type.</summary>
     public static FieldInfo[] GetSerializableFields(Type type) => PropertyGridRenderer.GetSerializableFields(type);

@@ -4,7 +4,6 @@ using System.IO;
 
 using Prowl.Echo;
 using Prowl.Runtime;
-using Prowl.Runtime.MeshFeatures;
 using Prowl.Runtime.Resources;
 
 namespace Prowl.Editor.Importers;
@@ -18,7 +17,7 @@ public class MeshImporter : AssetImporter
 {
     private const int BaseVersion = 2;
 
-    public override int Version => BaseVersion + MeshFeatureRegistry.AggregateVersion;
+    public override int Version => BaseVersion + MeshSDFImport.Version;
 
     public override EchoSource Source => EchoSource.Text;
 
@@ -44,7 +43,7 @@ public class MeshImporter : AssetImporter
             foreach (Guid dep in dependencies)
                 ctx.AddDependency(dep);
 
-            MeshFeatureImporter.GenerateAll([mesh], ctx.Settings, ctx, ["main"]);
+            MeshSDFImport.Generate([mesh], ctx.Settings);
         }
         catch (Exception ex)
         {
@@ -57,7 +56,7 @@ public class MeshImporter : AssetImporter
     public override EchoObject? DefaultSettings()
     {
         var s = EchoObject.NewCompound();
-        MeshFeatureRegistry.PopulateDefaultSettings(s);
+        MeshSDFImport.PopulateDefaults(s);
         return s;
     }
 }

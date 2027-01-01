@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ProwlAssemblyFolder>Editor</ProwlAssemblyFolder>
+    <ProwlEditorOnly>true</ProwlEditorOnly>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="Prowl.Networking.csproj" />
+  </ItemGroup>
+  <Import Project="../../Prowl.Package.targets" />
+  <PropertyGroup>
+    <Nullable>annotations</Nullable>
+    <NoWarn>$(NoWarn);IDE1006;IDE0161;EMBA001;CS0649;CS0169;CS0414;CS0067;SYSLIB0050;SYSLIB0051;SYSLIB0057;CS0419;CS1572;CS1573;CS1574;CS1584;CS1658;CS1587;CS1570;CS1734</NoWarn>
+  </PropertyGroup>
+</Project>

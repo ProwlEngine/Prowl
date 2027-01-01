@@ -1,9 +1,11 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
-using Prowl.Echo;
+using System;
 using System.Collections.Generic;
 
+using Prowl.Echo;
+using Prowl.Graphite;
 using Prowl.Graphite.Rendering;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
@@ -18,55 +20,51 @@ namespace Prowl.Runtime;
 
 /// <summary>
 /// Draws a <see cref="Sprite"/> in world space on the XY plane at its native size (pixels-per-unit). It uses
-/// the sprite's own geometry, so a tight-mesh sprite renders tight. (Nine-slice / tiled / filled are UI
-/// concerns handled by <c>UIImage</c>, not by world sprites.)
+/// the sprite's own geometry, so a tight-mesh sprite renders tight.
 /// </summary>
 [AddComponentMenu("Rendering/Sprite Renderer")]
 [ComponentIcon("")] // Image
-public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderSync
+public class SpriteRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastRenderer
 {
     int IMaterialRenderer.MaterialSlotCount => 1;
     Material? IMaterialRenderer.GetMaterial(int slot) { MaterialSlots.CheckSingle(slot); return Material; }
     void IMaterialRenderer.SetMaterial(int slot, Material? material) { MaterialSlots.CheckSingle(slot); Material = material; }
-    Color IColorTint.Tint { get => Color; set => Color = value; }
 
-    public Sprite? Sprite { get => sprite; set { sprite = value; Wake(); } }
-    [SerializeField] private Sprite? sprite;
+    public Sprite? Sprite { get => _sprite; set { _sprite = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("sprite")] private Sprite? _sprite;
 
     /// <summary>Tint multiplied into the sprite, given to the shader as the object colour.</summary>
-    public Color Color { get => color; set { color = value; Wake(); } }
-    [SerializeField] private Color color = Color.White;
+    public Color Color { get => _color; set { _color = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("color")] private Color _color = Color.White;
 
-    public bool FlipX { get => flipX; set { flipX = value; Wake(); } }
-    [SerializeField] private bool flipX;
-    public bool FlipY { get => flipY; set { flipY = value; Wake(); } }
-    [SerializeField] private bool flipY;
+    public bool FlipX { get => _flipX; set { _flipX = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("flipX")] private bool _flipX;
+    public bool FlipY { get => _flipY; set { _flipY = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("flipY")] private bool _flipY;
 
     /// <summary>Optional material override. Defaults to the built-in unlit alpha-blended sprite material.</summary>
-    public Material? Material { get => material; set { material = value; Wake(); } }
-    [SerializeField] private Material? material;
+    public Material? Material { get => _material; set { _material = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("material")] private Material? _material;
 
     /// <summary>The layer it draws in. Later layers draw in front, whatever the render queue or depth.</summary>
-    public SortingLayer SortingLayer { get => sortingLayer; set { sortingLayer = value; Wake(); } }
-    [SerializeField] private SortingLayer sortingLayer;
+    public SortingLayer SortingLayer { get => _sortingLayer; set { _sortingLayer = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("sortingLayer")] private SortingLayer _sortingLayer;
 
     /// <summary>Higher values draw in front of lower ones in the same sorting layer. Clamped to -32768 to 32767.</summary>
-    public int SortingOrder { get => sortingOrder; set { sortingOrder = value; Wake(); } }
-    [SerializeField] private int sortingOrder;
+    public int SortingOrder { get => _sortingOrder; set { _sortingOrder = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("sortingOrder")] private int _sortingOrder;
 
-    public ShadowCasting ShadowCasting { get => shadowCasting; set { shadowCasting = value; Wake(); } }
-    [SerializeField] private ShadowCasting shadowCasting = ShadowCasting.Off;
+    public ShadowCasting ShadowCasting { get => _shadowCasting; set { _shadowCasting = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("shadowCasting")] private ShadowCasting _shadowCasting = ShadowCasting.Off;
 
-    [System.NonSerialized] private Mesh? _mesh;
     [System.NonSerialized, NotHeld] private readonly RenderableState _renderable = new();
-    [System.NonSerialized, NotHeld] private readonly OwnedMaterial _material = new();
+    [System.NonSerialized, NotHeld] private readonly OwnedMaterial _ownedMaterial = new();
     [System.NonSerialized, NotHeld] private readonly GMaterial[] _gpuMaterials = new GMaterial[1];
+    [System.NonSerialized, NotHeld] private readonly HashSet<string> _secondaryBound = [];
+    [System.NonSerialized, NotHeld] private readonly List<string> _secondaryStale = [];
     [System.NonSerialized] private uint _worldVersion, _transformVersion;
-
-    // Snapshot of the inputs the baked mesh was built from, so we only rebuild when something changes.
-    [System.NonSerialized] private Sprite? _bakedSprite;
-    [System.NonSerialized] private int _bakedContent;
-    [System.NonSerialized] private bool _bakedFlipX, _bakedFlipY;
+    [System.NonSerialized] private bool _drawnFlipX, _drawnFlipY;
+    [System.NonSerialized] private Mesh? _drawnMesh;
 
     private static Material? s_defaultMaterial;
 
@@ -80,20 +78,55 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
     // Syncs it again next frame, for a setting that changed
     internal void Wake() => SceneRendering.Wake(this, GameObject);
 
-    /// <summary>Its own sorting layer and order, or inside the nearest enabled <see cref="SortingGroup"/> above it, the group's first.</summary>
-    internal TransparentOrder SortOrder()
+    /// <summary>Casts a world ray at the sprite's shape, its quad or tight mesh as flipped, the distance in world units.</summary>
+    public bool Raycast(Ray worldRay, out float distance)
     {
-        int own = TagLayerManager.SortingOrderOf(SortingLayer.Id, SortingOrder);
-        for (GameObject? go = GameObject; go.IsValid(); go = go.Parent)
+        distance = float.MaxValue;
+        Sprite? sprite = Sprite;
+        if (sprite.IsNotValid()) return false;
+        Float2[] vertices = sprite.Vertices;
+        ushort[] indices = sprite.Indices;
+        if (vertices.Length < 3 || indices.Length < 3) return false;
+
+        Float4x4 worldToLocal = Transform.WorldToLocalMatrix;
+        Float3 origin = Float4x4.TransformPoint(worldRay.Origin, worldToLocal);
+        Float3 direction = Float4x4.TransformPoint(worldRay.Origin + worldRay.Direction, worldToLocal) - origin;
+        if (MathF.Abs(direction.Z) < 1e-8f) return false;
+        float t = -origin.Z / direction.Z;
+        if (t < 0) return false;
+
+        Float3 local = origin + direction * t;
+        Float2 point = new(FlipX ? -local.X : local.X, FlipY ? -local.Y : local.Y);
+        for (int i = 0; i + 2 < indices.Length; i += 3)
         {
-            if (go.GetComponent<SortingGroup>() is not { } group || !group.IsValid() || !group.EnabledInHierarchy)
-                continue;
-            Float3 anchor = group.Transform.Position;
-            return new TransparentOrder(TagLayerManager.SortingOrderOf(group.SortingLayer.Id, group.SortingOrder), (uint)group.InstanceID,
-                new Double3(anchor.X, anchor.Y, anchor.Z), own);
+            if (!InTriangle(point, vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]])) continue;
+            distance = Float3.Distance(worldRay.Origin, Float4x4.TransformPoint(local, Transform.LocalToWorldMatrix));
+            return true;
         }
-        return new TransparentOrder(own);
+        return false;
     }
+
+    private static bool InTriangle(Float2 p, Float2 a, Float2 b, Float2 c)
+    {
+        float d1 = (b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X);
+        float d2 = (c.X - b.X) * (p.Y - b.Y) - (c.Y - b.Y) * (p.X - b.X);
+        float d3 = (a.X - c.X) * (p.Y - c.Y) - (a.Y - c.Y) * (p.X - c.X);
+        return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+    }
+
+    /// <summary>The mesh it draws, its sprite's, shared with every renderer drawing that sprite.</summary>
+    internal Mesh? DrawnMesh() => Sprite is { } sprite && sprite.IsValid() ? sprite.Mesh : null;
+
+    Mesh? IRenderSync.SyncedMesh => _drawnMesh;
+
+    /// <summary>The object matrix it draws with, mirrored about the pivot along each flipped axis.</summary>
+    internal Float4x4 DrawMatrix()
+    {
+        Float4x4 world = Transform.LocalToWorldMatrix;
+        return FlipX || FlipY ? world * Float4x4.CreateScale(new Float3(FlipX ? -1 : 1, FlipY ? -1 : 1, 1)) : world;
+    }
+
+    internal TransparentOrder SortOrder() => SortingGroup.OrderOf(GameObject, SortingLayer, SortingOrder);
 
     bool IRenderSync.Sync(RenderWorld world)
     {
@@ -105,8 +138,8 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
             return false;
         }
 
-        EnsureMesh(sprite);
-        Mesh? mesh = _mesh;
+        Mesh? mesh = DrawnMesh();
+        _drawnMesh = mesh;
         if (mesh.IsNotValid())
         {
             Detach(world);
@@ -115,21 +148,21 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
 
         Material assigned = Material;
         Material material = assigned.IsValid() ? assigned : DefaultSpriteMaterial;
-        GMaterial? gpu = _material.Of(material.IsLoaded ? material.GpuMaterial : null);
+        GMaterial? gpu = _ownedMaterial.Of(material.IsLoaded ? material.GpuMaterial : null);
         if (gpu == null)
         {
-            if (material.State == AssetState.Unloaded) _ = material.LoadAsync();
+            material.RequestLoad();
             _renderable.Detach(world);
             return false;
         }
-        _material.SetTexture("_MainTex", tex);
-        foreach (KeyValuePair<string, Texture2D> secondary in sprite.SecondaryTextures)
-            if (secondary.Value.IsValid()) _material.SetTexture(secondary.Key, secondary.Value);
+        _ownedMaterial.SetTexture("_MainTex", tex);
+        BindSecondaryTextures(sprite);
         _gpuMaterials[0] = gpu;
 
-        if (_worldVersion != Transform.WorldVersion)
+        if (_worldVersion != Transform.WorldVersion || _drawnFlipX != FlipX || _drawnFlipY != FlipY)
         {
             _worldVersion = Transform.WorldVersion;
+            (_drawnFlipX, _drawnFlipY) = (FlipX, FlipY);
             _transformVersion++;
         }
 
@@ -138,7 +171,7 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
         {
             Mesh = mesh.GpuIfLoaded,
             Materials = _gpuMaterials,
-            Transform = (Double4x4)Transform.LocalToWorldMatrix,
+            Transform = (Double4x4)DrawMatrix(),
             TransformVersion = _transformVersion,
             Flags = RenderableState.FlagsFor(GameObject, false, false) | ShadowCasting.ToFlags(),
             LayerMask = RenderableState.LayerBit(GameObject.LayerIndex),
@@ -153,66 +186,30 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
 
     private void Detach(RenderWorld world)
     {
+        _drawnMesh = null;
         _renderable.Detach(world);
-        _material.Release();
+        _ownedMaterial.Release();
+        _secondaryBound.Clear();
     }
 
-    private void EnsureMesh(Sprite sprite)
+    // Binds the sprite's secondary textures and unbinds the ones it no longer has
+    private void BindSecondaryTextures(Sprite sprite)
     {
-        if (!NeedsRebuild(sprite)) return;
-
-        Float2[] srcVerts = sprite.Vertices;
-        Float2[] srcUV = sprite.UV;
-        ushort[] srcIdx = sprite.Indices;
-        int n = srcVerts.Length;
-        if (n < 3 || srcIdx.Length < 3 || srcUV.Length != n)
-            return; // nothing valid to draw; keep the previous mesh (if any)
-
-        if (_mesh.IsNotValid()) _mesh = new Mesh();
-
-        // Flip mirrors the geometry about the pivot - vertices are already pivot-relative, so negating
-        // an axis is the whole operation. Mirroring the UVs instead would slide the artwork across a
-        // silhouette that stayed put: invisible on a quad, but a tight mesh would then clip its own
-        // image against the wrong edges.
-        float flipX = FlipX ? -1f : 1f;
-        float flipY = FlipY ? -1f : 1f;
-
-        var verts = new Float3[n];
-        var uvs = new Float2[n];
-        for (int i = 0; i < n; i++)
+        _secondaryStale.Clear();
+        foreach (string name in _secondaryBound)
+            if (!sprite.SecondaryTextures.TryGetValue(name, out Texture2D? texture) || texture.IsNotValid())
+                _secondaryStale.Add(name);
+        foreach (string name in _secondaryStale)
         {
-            verts[i] = new Float3(srcVerts[i].X * flipX, srcVerts[i].Y * flipY, 0f);
-            uvs[i] = srcUV[i];
+            _ownedMaterial.ClearTexture(name);
+            _secondaryBound.Remove(name);
         }
-
-        uint[] idx = new uint[srcIdx.Length];
-        for (int i = 0; i < srcIdx.Length; i++) idx[i] = srcIdx[i];
-
-        // Mirroring exactly one axis reverses the winding. The built-in sprite shader is Cull Off, but
-        // an assigned material need not be, so put the orientation back.
-        if (FlipX ^ FlipY)
-            for (int i = 0; i + 2 < idx.Length; i += 3)
-                (idx[i + 1], idx[i + 2]) = (idx[i + 2], idx[i + 1]);
-
-        _mesh.Vertices = verts; // sets first so length-matched arrays below validate
-        _mesh.UV = uvs;
-        _mesh.Indices = idx;
-        _mesh.RecalculateBounds();
-        _mesh.Upload();
-
-        Snapshot(sprite);
-    }
-
-    private bool NeedsRebuild(Sprite sprite) =>
-        _mesh.IsNotValid() ||
-        !ReferenceEquals(_bakedSprite, sprite) || _bakedContent != sprite.ContentVersion ||
-        _bakedFlipX != FlipX || _bakedFlipY != FlipY;
-
-    private void Snapshot(Sprite sprite)
-    {
-        _bakedSprite = sprite;
-        _bakedContent = sprite.ContentVersion;
-        _bakedFlipX = FlipX; _bakedFlipY = FlipY;
+        foreach (KeyValuePair<string, Texture2D> secondary in sprite.SecondaryTextures)
+        {
+            if (secondary.Value.IsNotValid()) continue;
+            _ownedMaterial.SetTexture(secondary.Key, secondary.Value);
+            _secondaryBound.Add(secondary.Key);
+        }
     }
 
     public override void DrawGizmosSelected()
@@ -231,16 +228,12 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
 
         // Rect outline, following the GameObject's transform (so rotation/scale are respected).
         Float4x4 world = Transform.LocalToWorldMatrix;
-        Float3 a = Float4x4.TransformPoint(new Float3(x0, y0, 0f), world);
-        Float3 b = Float4x4.TransformPoint(new Float3(x1, y0, 0f), world);
-        Float3 c = Float4x4.TransformPoint(new Float3(x1, y1, 0f), world);
-        Float3 d = Float4x4.TransformPoint(new Float3(x0, y1, 0f), world);
-
-        var outline = new Color(0.4f, 1f, 0.55f, 1f);
-        Debug.DrawLine(a, b, outline);
-        Debug.DrawLine(b, c, outline);
-        Debug.DrawLine(c, d, outline);
-        Debug.DrawLine(d, a, outline);
+        Debug.DrawWireQuad(
+            Float4x4.TransformPoint(new Float3(x0, y0, 0f), world),
+            Float4x4.TransformPoint(new Float3(x1, y0, 0f), world),
+            Float4x4.TransformPoint(new Float3(x1, y1, 0f), world),
+            Float4x4.TransformPoint(new Float3(x0, y1, 0f), world),
+            new Color(0.4f, 1f, 0.55f, 1f));
 
         // Pivot cross at the sprite's origin (the GameObject position).
         Float3 p = Transform.Position;
@@ -250,39 +243,76 @@ public class SpriteRenderer : Component, IMaterialRenderer, IColorTint, IRenderS
         Debug.DrawLine(p - right, p + right, pivotColor);
         Debug.DrawLine(p - up, p + up, pivotColor);
     }
-
-    protected override void OnDispose()
-    {
-        if (_mesh.IsValid()) _mesh.Dispose();
-        _mesh = null;
-        base.OnDispose();
-    }
 }
 
 /// <summary>
-/// Draws every <see cref="SpriteRenderer"/> below it together: they sort as one item at this GameObject's position by the
-/// group's sorting layer and order, then among themselves by their own.
+/// Draws every renderer below it together: they sort as one item at this GameObject's position by the group's sorting
+/// layer and order, then among themselves by their own. A group inside another sorts as one item among the outer's members.
 /// </summary>
 [AddComponentMenu("Rendering/Sorting Group")]
 public class SortingGroup : Component
 {
     /// <summary>The layer the group draws in, as one item.</summary>
-    public SortingLayer SortingLayer { get => sortingLayer; set { sortingLayer = value; WakeMembers(); } }
-    [SerializeField] private SortingLayer sortingLayer;
+    public SortingLayer SortingLayer { get => _sortingLayer; set { _sortingLayer = value; WakeMembers(); } }
+    [SerializeField] [FormerlySerializedAs("sortingLayer")] private SortingLayer _sortingLayer;
 
     /// <summary>The group's order in its layer. Clamped to -32768 to 32767.</summary>
-    public int SortingOrder { get => sortingOrder; set { sortingOrder = value; WakeMembers(); } }
-    [SerializeField] private int sortingOrder;
+    public int SortingOrder { get => _sortingOrder; set { _sortingOrder = value; WakeMembers(); } }
+    [SerializeField] [FormerlySerializedAs("sortingOrder")] private int _sortingOrder;
+
+    [System.NonSerialized] private SortGroupLevel[]? _chain, _outerChain;
+    [System.NonSerialized] private SortGroupLevel _level;
+
+    protected internal override void JoinWorld(Scene world) => world._sortingGroupCount++;
+
+    protected internal override void LeaveWorld(Scene world) => world._sortingGroupCount--;
 
     public override void OnEnable() => WakeMembers();
 
     public override void OnDisable() => WakeMembers();
 
+    /// <summary>Where a renderer on a GameObject draws among transparent ones: its own layer and order, inside every enabled group above it.</summary>
+    public static TransparentOrder OrderOf(GameObject gameObject, SortingLayer layer, int order)
+        => new(TagLayerManager.SortingOrderOf(layer.Id, order), ChainAt(gameObject));
+
+    /// <summary>The nearest enabled group on the GameObject or above it, or null.</summary>
+    public static SortingGroup? Nearest(GameObject? gameObject)
+    {
+        if (gameObject.IsNotValid()) return null;
+        if (gameObject.Scene is { ComponentsEnabled: true } scene && scene._sortingGroupCount == 0) return null;
+        for (; gameObject.IsValid(); gameObject = gameObject.Parent)
+            if (gameObject.GetComponent<SortingGroup>() is { } group && group.IsValid() && group.EnabledInHierarchy)
+                return group;
+        return null;
+    }
+
+    /// <summary>The chain of the nearest enabled group on the GameObject or above it, or null.</summary>
+    public static SortGroupLevel[]? ChainAt(GameObject? gameObject)
+    {
+        SortingGroup? group = Nearest(gameObject);
+        return group.IsValid() ? group.Chain() : null;
+    }
+
+    /// <summary>This group and every enabled group above it, outermost first. The same array while none of them changes.</summary>
+    public SortGroupLevel[] Chain()
+    {
+        SortGroupLevel[]? outer = ChainAt(GameObject.Parent);
+        Float3 anchor = Transform.Position;
+        SortGroupLevel level = new(TagLayerManager.SortingOrderOf(_sortingLayer.Id, _sortingOrder), (uint)InstanceID, new Double3(anchor.X, anchor.Y, anchor.Z));
+        if (_chain != null && level == _level && ReferenceEquals(outer, _outerChain))
+            return _chain;
+        _level = level;
+        _outerChain = outer;
+        _chain = outer == null ? [level] : [.. outer, level];
+        return _chain;
+    }
+
     private void WakeMembers()
     {
         if (GameObject.IsNotValid()) return;
-        foreach (SpriteRenderer sprite in GameObject.GetComponentsInChildren<SpriteRenderer>())
-            sprite.Wake();
+        foreach (Component component in GameObject.GetComponentsInChildren<Component>())
+            if (component is IRenderSync member)
+                SceneRendering.Wake(member, component.GameObject);
     }
 }
 
@@ -326,11 +356,18 @@ internal sealed class OwnedMaterial
     {
         if (_child == null) return;
         GTexture? gpu = texture.IsValid() ? texture.GpuIfLoaded : null;
-        if (texture.IsValid() && gpu == null && texture.State == AssetState.Unloaded) _ = texture.LoadAsync();
+        if (texture.IsValid() && gpu == null) texture.RequestLoad();
         Prowl.Graphite.SamplerDescription sampler = texture.IsValid() ? texture.SamplerUnchecked : Prowl.Graphite.SamplerDescription.Linear;
-        if (_textures.TryGetValue(name, out var bound) && bound.Texture == gpu && bound.Sampler.Equals(sampler)) return;
+        if (_textures.TryGetValue(name, out (GTexture? Texture, SamplerDescription Sampler) bound) && bound.Texture == gpu && bound.Sampler.Equals(sampler)) return;
         _textures[name] = (gpu, sampler);
         if (_child.Shader.FindProperty(name) >= 0) _child.SetTexture(name, gpu, sampler);
+    }
+
+    /// <summary>Drops the child's texture, so the parent's or the shader default draws.</summary>
+    public void ClearTexture(string name)
+    {
+        if (_child == null || !_textures.Remove(name)) return;
+        _child.ClearOverride(name);
     }
 
     /// <summary>Gives the child a colour when its shader has the property and the colour changed.</summary>

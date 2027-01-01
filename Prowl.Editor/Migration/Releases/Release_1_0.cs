@@ -13,6 +13,9 @@ namespace Prowl.Editor.Migration.Releases;
 
 internal sealed partial class Release_1_0 : MigrationRelease
 {
+    [GeneratedRegex(@"Prowl\.Runtime\.Resources\.Scene(?=[,\]]|$)")]
+    private static partial Regex LegacySceneType();
+
     public override string Name => "1.0";
 
     public override MigrationStep[] Steps =>
@@ -33,7 +36,30 @@ internal sealed partial class Release_1_0 : MigrationRelease
         new("Camera background, depth and target saved behind properties", ctx => RenameSettings(ctx, s_cameraRenames)),
         new("The scene asset renamed to SceneAsset, as Scene now names the live world", ctx => ctx.RewriteEcho(SceneAssetName)),
         new("CSG brushes saved as their points and faces instead of planes", ctx => ctx.RewriteEchoAssets(BrushesAsPoints)),
+        new("Cameras that set their own HDR, rendering path or early depth keep them over the project's Graphics settings", ctx => ctx.RewriteEchoAssets(CameraRenderingOverride)),
+        new("A .gitignore left as Prowl wrote it also ignores Builds/ and IDE files, and only the root's generated projects", UpdateDefaultGitIgnore),
+        new("Scripts and folders tracked without a .meta, so the .meta files of .cs files and folders are deleted", DeleteScriptAndFolderMetas),
     ];
+
+    // RenderPath.Deferred and EarlyDepth.All, the camera defaults the project's Graphics settings now hold
+    private const long DeferredPath = 1, AllEarlyDepth = 0;
+
+    /// <summary>A camera whose HDR, rendering path or early depth differs from the defaults turns OverrideRendering on.</summary>
+    internal static EchoObject? CameraRenderingOverride(EchoObject echo)
+    {
+        bool changed = false;
+        ForEachCompound(echo, tag =>
+        {
+            if (TypeName(tag) != CameraType || tag.TryGet("OverrideRendering", out _)) return;
+            bool own = (tag.TryGet("HDR", out EchoObject? hdr) && !hdr!.BoolValue)
+                || (tag.TryGet("RenderingPath", out EchoObject? path) && path!.LongValue != DeferredPath)
+                || (tag.TryGet("EarlyDepth", out EchoObject? early) && early!.LongValue != AllEarlyDepth);
+            if (!own) return;
+            tag["OverrideRendering"] = new EchoObject(true);
+            changed = true;
+        });
+        return changed ? echo : null;
+    }
 
     private static readonly Dictionary<string, (string From, string To)[]> s_cameraRenames = new()
     {
@@ -81,7 +107,7 @@ internal sealed partial class Release_1_0 : MigrationRelease
     internal static void CameraTonemappingToProfile(MigrationContext ctx)
     {
         Dictionary<Guid, long> sharedProfiles = [];
-        HashSet<string> cameras = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> cameras = [with(StringComparer.OrdinalIgnoreCase)];
         ctx.RewriteEchoAssets(echo => MoveCameraTonemapping(echo, sharedProfiles, cameras));
         ctx.RewriteEchoAssets((guid, echo) =>
             sharedProfiles.TryGetValue(guid, out long mode) && TypeName(echo) == VolumeProfileType && AddTonemapping(echo, mode) ? echo : null);
@@ -269,7 +295,7 @@ internal sealed partial class Release_1_0 : MigrationRelease
     // Every component of the renamed types is found first, so prefab overrides on them in other files can be renamed too
     internal static void RenameSettings(MigrationContext ctx, IReadOnlyDictionary<string, (string From, string To)[]> renames)
     {
-        Dictionary<string, string> components = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> components = [with(StringComparer.OrdinalIgnoreCase)];
         ctx.RewriteEchoAssets(echo => { CollectComponents(echo, renames, components); return null; });
         ctx.RewriteEchoAssets(echo => RenameSettings(echo, renames, components));
     }
@@ -821,7 +847,7 @@ internal sealed partial class Release_1_0 : MigrationRelease
         ForEachCompound(echo, tag =>
         {
             if (!tag.TryGet("$type", out EchoObject? type) || type!.TagType != EchoType.String) return;
-            string renamed = Regex.Replace(type.StringValue, @"Prowl\.Runtime\.Resources\.Scene(?=[,\]]|$)", "Prowl.Runtime.Resources.SceneAsset");
+            string renamed = LegacySceneType().Replace(type.StringValue, "Prowl.Runtime.Resources.SceneAsset");
             if (renamed == type.StringValue) return;
             tag["$type"] = new EchoObject(renamed);
             changed = true;

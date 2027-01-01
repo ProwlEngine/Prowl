@@ -41,7 +41,7 @@ public class MissingComponent : Component, ISerializable
         compound["Name"] = Serializer.Serialize(typeof(string), Name, ctx);
         compound["_identifier"] = Serializer.Serialize(typeof(Guid), Identifier, ctx);
         compound["_enabled"] = new EchoObject(_enabled);
-        compound["_enabledInHierarchy"] = new EchoObject(_enabledInHierarchy);
+        compound.Remove("_enabledInHierarchy");
         compound["HideFlags"] = Serializer.Serialize(typeof(HideFlags), HideFlags, ctx);
         if (IsFromPrefab)
             compound["_prefabTemplateIdentity"] = Serializer.Serialize(typeof(Guid), SourceIdentifier, ctx);
@@ -69,10 +69,10 @@ public class MissingComponent : Component, ISerializable
             int id = idTag!.IntValue;
             ctx.Defer(() =>
             {
-                if (!ctx.unresolvedDefinitions.TryGetValue(id, out EchoObject? definition)) return;
+                if (!ctx.UnresolvedDefinitions.TryGetValue(id, out EchoObject? definition)) return;
                 Load(definition, definition, ctx);
                 _loadedIdentifier = Identifier;
-                if (!GameObject.PreservingIdentifiers)
+                if (!GameObject.s_preservingIdentifiers)
                     Identifier = Guid.NewGuid();
                 CaptureReferences(ctx);
             });
@@ -89,15 +89,17 @@ public class MissingComponent : Component, ISerializable
         Name = Read(fields, "Name", Name, ctx);
         Identifier = Read(fields, "_identifier", Guid.Empty, ctx);
         _enabled = Read(fields, "_enabled", true, ctx);
-        _enabledInHierarchy = Read(fields, "_enabledInHierarchy", true, ctx);
         HideFlags = Read(fields, "HideFlags", default(HideFlags), ctx);
         SourceIdentifier = Read(fields, "_prefabTemplateIdentity", Guid.Empty, ctx);
     }
 
+    // The generic overload casts and throws on a mismatch, this falls back instead
+#pragma warning disable CA2263
     private static T Read<T>(EchoObject compound, string key, T fallback, SerializationContext ctx)
         => compound.TryGet(key, out EchoObject? tag) && tag!.TagType != EchoType.Null && Serializer.Deserialize(tag, typeof(T), ctx) is T value
             ? value
             : fallback;
+#pragma warning restore CA2263
 
     private void CaptureReferences(SerializationContext ctx)
     {
@@ -122,7 +124,7 @@ public class MissingComponent : Component, ISerializable
         {
             if (isRoot)
                 _references[idTag!.IntValue] = this;
-            else if (ctx.idToObject.TryGetValue(idTag!.IntValue, out object? live))
+            else if (ctx.IdToObject.TryGetValue(idTag!.IntValue, out object? live))
             {
                 _references[idTag.IntValue] = live;
                 return;
@@ -136,7 +138,7 @@ public class MissingComponent : Component, ISerializable
             {
                 try
                 {
-                    if (Serializer.Deserialize(node, typeof(object), ctx) is { } resolved)
+                    if (Serializer.Deserialize<object>(node, ctx) is { } resolved)
                         _references[key] = resolved;
                 }
                 catch (Exception e)
@@ -190,7 +192,7 @@ public class MissingComponent : Component, ISerializable
             }
 
             // Only ever existed inside this component's data, so it keeps its body under a fresh id.
-            int newId = ctx.nextId++;
+            int newId = ctx.NextId++;
             newIds[id] = newId;
             result["$id"] = new EchoObject(EchoType.Int, newId);
         }

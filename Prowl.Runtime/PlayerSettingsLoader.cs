@@ -1,279 +1,197 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 
 using Prowl.Echo;
-using Prowl.Runtime.Audio;
+using Prowl.Graphite.Rendering;
 using Prowl.Runtime.Resources;
+using Prowl.Vector;
 
 namespace Prowl.Runtime;
 
 /// <summary>
-/// Loads and applies project settings from Echo YAML files in the built player.
-/// Reads from Content/Settings/ folder and applies physics, audio, time, and tags/layers.
+/// Loads and applies project settings from the Zstandard-compressed Echo binary file (<c>Content/settings.bin</c>)
+/// in the built player. Modules read their own entry with <see cref="Read(string)"/>.
 /// </summary>
 public static class PlayerSettingsLoader
 {
-    /// <summary>
-    /// Applies every project setting and starts XR if the project asks for it. Runs before the first scene loads, so the
-    /// scene wakes up with them: assets resolved in OnEnable see the budget, navmesh worlds read their settings as their
-    /// surfaces register, and components can see XR running. Physics settings become the defaults every new world copies.
-    /// </summary>
-    public static void Apply(string settingsDir)
+    public const string FileName = "settings.bin";
+
+    private static readonly string s_defaultPath = Path.Combine(AppContext.BaseDirectory, "Content", FileName);
+    private static EchoObject? s_defaultBundle;
+    private static bool s_defaultLoaded;
+
+    /// <summary>Writes a settings compound to <paramref name="path"/> as a Zstandard-compressed Echo binary.</summary>
+    public static void Write(EchoObject bundle, string path)
     {
-        if (!Directory.Exists(settingsDir))
+        if (Path.GetDirectoryName(path) is { Length: > 0 } dir)
+            Directory.CreateDirectory(dir);
+
+        using FileStream file = File.Create(path);
+        using ZstandardStream compressed = new(file, CompressionLevel.Optimal);
+        EchoBinaryFormat.WriteToFile(bundle, compressed);
+    }
+
+    /// <summary>Reads a Zstandard-compressed settings compound written by <see cref="Write"/>.</summary>
+    public static EchoObject ReadBundle(string path)
+    {
+        using FileStream file = File.OpenRead(path);
+        using ZstandardStream compressed = new(file, CompressionMode.Decompress);
+        return EchoBinaryFormat.ReadFromFile(compressed);
+    }
+
+    /// <summary>
+    /// One of the project's settings entries in a built player, by type name, or null in the editor or
+    /// when it is missing. Readable from <see cref="EngineModule.ConfigureGraphics"/> on.
+    /// </summary>
+    public static EchoObject? Read(string name)
+    {
+        if (Application.IsEditor) return null;
+
+        if (!s_defaultLoaded)
         {
-            Debug.LogWarning($"[PlayerSettings] Settings directory not found: {settingsDir}");
-            return;
+            s_defaultLoaded = true;
+            s_defaultBundle = LoadBundle(s_defaultPath, warnIfMissing: false);
         }
 
-        ApplyAssetConfig(settingsDir);
-        ApplyNavigation(settingsDir);
-        ApplyAudio(settingsDir);
-        ApplyTime(settingsDir);
-        ApplyTagsAndLayers(settingsDir);
-        ApplyQuality(settingsDir);
-
-        ApplyPhysics(settingsDir);
-
-        ApplyXR(settingsDir);
+        return GetEntry(s_defaultBundle, name);
     }
+
+    /// <summary>
+    /// Applies every project setting from <paramref name="settingsPath"/>. Runs before the first scene loads, so the
+    /// scene wakes up with them: assets resolved in OnEnable see the budget, navmesh worlds read their settings as their
+    /// surfaces register. Physics settings become the defaults every new world copies.
+    /// </summary>
+    public static void Apply(string settingsPath)
+    {
+        EchoObject? bundle = s_defaultLoaded && s_defaultBundle != null && PathsEqual(settingsPath, s_defaultPath)
+            ? s_defaultBundle
+            : LoadBundle(settingsPath, warnIfMissing: true);
+
+        if (bundle == null) return;
+        Apply(bundle);
+    }
+
+    /// <summary>Applies every project setting from an already-loaded settings compound.</summary>
+    public static void Apply(EchoObject bundle)
+    {
+        Apply(bundle, PlayerSettingsFiles.Assets, "asset config", ApplyAssetConfig);
+        Apply(bundle, PlayerSettingsFiles.Time, "time", ApplyTime);
+        Apply(bundle, PlayerSettingsFiles.TagsAndLayers, "tags/layers", ApplyTagsAndLayers);
+        Apply(bundle, PlayerSettingsFiles.Quality, "quality", ApplyQuality);
+        Apply(bundle, PlayerSettingsFiles.Graphics, "graphics", ApplyGraphics);
+    }
+
+    private static void Apply(EchoObject bundle, string name, string what, Action<EchoObject> apply)
+    {
+        if (GetEntry(bundle, name) is not { } settings) return;
+        try { apply(settings); }
+        catch (Exception ex) { Debug.LogWarning($"[PlayerSettings] Failed to apply {what}: {ex.Message}"); }
+    }
+
+    private static EchoObject? GetEntry(EchoObject? bundle, string name)
+        => bundle is { TagType: EchoType.Compound } && bundle.TryGet(name, out EchoObject? entry) && entry.TagType == EchoType.Compound
+            ? entry
+            : null;
 
     /// <summary>How long unused assets stay loaded, and how much memory they may use.</summary>
-    private static void ApplyAssetConfig(string dir)
+    private static void ApplyAssetConfig(EchoObject settings)
     {
-        EchoObject? settings = Read(dir, PlayerSettingsFiles.Assets);
-        if (settings == null) return;
-
-        try
-        {
-            if (settings.TryGet("GracePeriodSeconds", out EchoObject? grace))
-                AssetDatabase.GracePeriod = TimeSpan.FromSeconds(grace!.FloatValue);
-            if (settings.TryGet("MemoryBudgetMB", out EchoObject? budget))
-                AssetDatabase.MemoryBudget = (long)budget!.IntValue * 1024 * 1024;
-        }
-        catch (Exception ex) { Debug.LogWarning($"[PlayerSettings] Failed to apply asset config: {ex.Message}"); }
+        if (settings.TryGet("GracePeriodSeconds", out EchoObject? grace))
+            AssetDatabase.GracePeriod = TimeSpan.FromSeconds(grace.FloatValue);
+        if (settings.TryGet("MemoryBudgetMB", out EchoObject? budget))
+            AssetDatabase.MemoryBudget = (long)budget.IntValue * 1024 * 1024;
     }
 
-    private static void ApplyPhysics(string dir)
+    private static void ApplyTime(EchoObject settings)
     {
-        EchoObject? settings = Read(dir, PlayerSettingsFiles.Physics);
-        if (settings == null) return;
+        float fixedDt = settings.GetValue<float>("FixedTimestep", 1f / 60f);
+        float timeScale = settings.GetValue<float>("DefaultTimeScale", 1f);
+        int maxIter = settings.GetValue<int>("MaxFixedIterations", 3);
 
-        try
-        {
-            float gx = settings.TryGet("GravityX", out EchoObject? gxp) ? gxp!.FloatValue : 0;
-            float gy = settings.TryGet("GravityY", out EchoObject? gyp) ? gyp!.FloatValue : -9.81f;
-            float gz = settings.TryGet("GravityZ", out EchoObject? gzp) ? gzp!.FloatValue : 0;
-            int solverIter = settings.TryGet("SolverIterations", out EchoObject? si) ? si!.IntValue : 12;
-            int relaxIter = settings.TryGet("RelaxIterations", out EchoObject? ri) ? ri!.IntValue : 4;
-            int subSteps = settings.TryGet("SubSteps", out EchoObject? ss) ? ss!.IntValue : 3;
-            bool sleep = !settings.TryGet("AllowSleep", out EchoObject? sl) || sl!.BoolValue;
-            bool mt = !settings.TryGet("UseMultithreading", out EchoObject? mtp) || mtp!.BoolValue;
-            bool sync = !settings.TryGet("AutoSyncTransforms", out EchoObject? st) || st!.BoolValue;
-
-            // Advanced settings
-            bool determ = settings.TryGet("EnhancedDeterminism", out EchoObject? dt) && dt!.BoolValue;
-            bool persistThreads = settings.TryGet("ThreadModel", out EchoObject? tmp)
-                && tmp!.IntValue == (int)PhysicsThreadModel.Persistent;
-            bool auxcp = !settings.TryGet("EnableAuxiliaryContactPoints", out EchoObject? ax) || ax!.BoolValue;
-            bool persistManifold = !settings.TryGet("PersistentContactManifold", out EchoObject? pm) || pm!.BoolValue;
-            float specRelax = settings.TryGet("SpeculativeRelaxationFactor", out EchoObject? sr) ? sr!.FloatValue : 0.9f;
-
-            PhysicsWorld.Defaults = new PhysicsWorldSettings
-            {
-                Gravity = new Vector.Float3(gx, gy, gz),
-                SolverIterations = solverIter,
-                RelaxIterations = relaxIter,
-                Substep = subSteps,
-                AllowSleep = sleep,
-                UseMultithreading = mt,
-                AutoSyncTransforms = sync,
-                EnhancedDeterminism = determ,
-                ThreadModel = persistThreads ? PhysicsThreadModel.Persistent : PhysicsThreadModel.Regular,
-                EnableAuxiliaryContactPoints = auxcp,
-                PersistentContactManifold = persistManifold,
-                SpeculativeRelaxationFactor = specRelax,
-            };
-
-            // Settings load before the first scene, but worlds already made get them too.
-            foreach (Scene world in Scene.All)
-                world.Physics.ApplySettings(PhysicsWorld.Defaults);
-
-            // Collision matrix (uint[] serializes as a compound holding an "array" list)
-            if (settings.TryGet("CollisionMatrixRows", out EchoObject? cmProp) && cmProp!.TryGet("array", out EchoObject? rows)
-                && rows!.TagType == EchoType.List)
-            {
-                uint[] packed = new uint[CollisionMatrix.LayerCount];
-                int i = 0;
-                foreach (EchoObject row in rows.List)
-                {
-                    if (i >= packed.Length) break;
-                    packed[i++] = row.UIntValue;
-                }
-
-                CollisionMatrix.SetRows(packed);
-            }
-
-            Debug.Log("[PlayerSettings] Physics applied.");
-        }
-        catch (Exception ex) { Debug.LogWarning($"[PlayerSettings] Failed to apply physics: {ex.Message}"); }
-    }
-
-    private static void ApplyAudio(string dir)
-    {
-        EchoObject? settings = Read(dir, PlayerSettingsFiles.Audio);
-        if (settings == null) return;
-
-        try
-        {
-            float vol = settings.TryGet("GlobalVolume", out EchoObject? v) ? v!.FloatValue : 1f;
-            AudioContext.MasterVolume = vol;
-
-            // Reopens the device only if the project asked for a format other than the one the game
-            // loop opened it with.
-            int rate = settings.TryGet("SampleRate", out EchoObject? r) ? r!.IntValue : AudioContext.SampleRate;
-            int channels = settings.TryGet("Channels", out EchoObject? c) ? c!.IntValue : AudioContext.Channels;
-            int buffer = settings.TryGet("BufferSize", out EchoObject? b) ? b!.IntValue : AudioContext.PeriodSizeInFrames;
-
-            if (rate > 0 && channels > 0 && buffer > 0)
-                AudioContext.Restart((uint)rate, (uint)channels, (uint)buffer);
-
-            Debug.Log("[PlayerSettings] Audio applied.");
-        }
-        catch (Exception ex) { Debug.LogWarning($"[PlayerSettings] Failed to apply audio: {ex.Message}"); }
-    }
-
-    /// <summary>Makes the graphics device for the headset when the project starts XR in the player. Runs before the window opens.</summary>
-    public static void ApplyBeforeWindow(string settingsDir)
-    {
-        EchoObject? settings = Read(settingsDir, PlayerSettingsFiles.XR);
-        if (settings != null && settings.TryGet("StartInPlayer", out EchoObject? start) && start!.BoolValue)
-            XR.InitializeOnStartup = true;
-    }
-
-    /// <summary>Sets the XR render scale and starts XR when the project asks a built player to, which needs the window up.</summary>
-    private static void ApplyXR(string dir)
-    {
-        EchoObject? settings = Read(dir, PlayerSettingsFiles.XR);
-        if (settings == null) return;
-
-        try
-        {
-            if (settings.TryGet("RenderScale", out EchoObject? scale)) XR.RenderScale = scale!.FloatValue;
-            bool start = settings.TryGet("StartInPlayer", out EchoObject? sp) && sp!.BoolValue;
-            XRTrackingOrigin origin = settings.TryGet("TrackingOrigin", out EchoObject? to) ? (XRTrackingOrigin)to!.LongValue : XRTrackingOrigin.Floor;
-            if (start) XR.Start(origin);
-        }
-        catch (Exception ex) { Debug.LogWarning($"[PlayerSettings] Failed to apply XR: {ex.Message}"); }
-    }
-
-    private static void ApplyTime(string dir)
-    {
-        EchoObject? settings = Read(dir, PlayerSettingsFiles.Time);
-        if (settings == null) return;
-
-        try
-        {
-            float fixedDt = settings.TryGet("FixedTimestep", out EchoObject? ft) ? ft!.FloatValue : 1f / 60f;
-            float timeScale = settings.TryGet("DefaultTimeScale", out EchoObject? ts) ? ts!.FloatValue : 1f;
-            int maxIter = settings.TryGet("MaxFixedIterations", out EchoObject? mi) ? mi!.IntValue : 3;
-
-            Time.FixedDeltaTime = fixedDt;
-            Time.MaxFixedIterations = maxIter;
-            SceneClock.Defaults = new SceneClockSettings { TimeScale = timeScale };
-            foreach (Scene world in Scene.All)
-                world.Clock.TimeScale = timeScale;
-            Debug.Log("[PlayerSettings] Time applied.");
-        }
-        catch (Exception ex) { Debug.LogWarning($"[PlayerSettings] Failed to apply time: {ex.Message}"); }
+        Time.FixedDeltaTime = fixedDt;
+        Time.MaxFixedIterations = maxIter;
+        SceneClock.Defaults = new SceneClockSettings { TimeScale = timeScale };
+        foreach (Scene world in Scene.All)
+            world.Clock.TimeScale = timeScale;
     }
 
     /// <summary>The quality levels and the one the player starts at.</summary>
-    private static void ApplyQuality(string dir)
+    private static void ApplyQuality(EchoObject settings)
     {
-        EchoObject? settings = Read(dir, PlayerSettingsFiles.Quality);
-        if (settings == null) return;
-
-        try
-        {
-            List<QualityLevel> levels = settings.TryGet("Levels", out EchoObject? levelsProp) ? Serializer.Deserialize<List<QualityLevel>>(levelsProp) ?? [] : [];
-            int active = settings.TryGet("Active", out EchoObject? activeProp) ? activeProp!.IntValue : 0;
-            QualitySettings.Set(levels, active);
-            Debug.Log($"[PlayerSettings] Quality applied ({QualitySettings.Active.Name}).");
-        }
-        catch (Exception ex) { Debug.LogWarning($"[PlayerSettings] Failed to apply quality: {ex.Message}"); }
+        List<QualityLevel> levels = settings.TryGet("Levels", out EchoObject? levelsProp) ? Serializer.Deserialize<List<QualityLevel>>(levelsProp) ?? [] : [];
+        QualitySettings.Set(levels, settings.GetValue<int>("Active", 0));
     }
 
-    private static void ApplyTagsAndLayers(string dir)
+    private static void ApplyGraphics(EchoObject settings)
     {
-        EchoObject? settings = Read(dir, PlayerSettingsFiles.TagsAndLayers);
-        if (settings == null) return;
+        TransparencySortMode mode = settings.TryGet("TransparencySortMode", out EchoObject? modeProp) ? Serializer.Deserialize<TransparencySortMode>(modeProp) : TransparencySortMode.Default;
+        Float3 axis = settings.TryGet("TransparencySortAxis", out EchoObject? axisProp) ? Serializer.Deserialize<Float3>(axisProp) : new Float3(0, 1, 0);
+        Graphics.TransparencySort = new TransparencySort(mode, axis);
+        Graphics.OcclusionCulling = settings.GetValue<bool>("OcclusionCulling", true);
 
-        try
-        {
-            if (settings.TryGet("Tags", out EchoObject? tagsProp) && Serializer.Deserialize<List<string>>(tagsProp) is { Count: > 0 } tags)
-                TagLayerManager.tags = tags;
+        if (settings.TryGet("RenderingPath", out EchoObject? path)) Graphics.RenderingPath = Serializer.Deserialize<RenderPath>(path);
+        if (settings.TryGet("EarlyDepth", out EchoObject? early)) Graphics.EarlyDepth = Serializer.Deserialize<EarlyDepth>(early);
+        if (settings.TryGet("HDR", out EchoObject? hdr)) Graphics.HDR = hdr.BoolValue;
+        if (settings.TryGet("LightCutoff", out EchoObject? cutoff)) Graphics.LightCutoff = cutoff.FloatValue;
 
-            if (settings.TryGet("Layers", out EchoObject? layersProp) && Serializer.Deserialize<string[]>(layersProp) is { } layers)
-                Array.Copy(layers, TagLayerManager.layers, Math.Min(layers.Length, TagLayerManager.layers.Length));
+        if (settings.TryGet("VSync", out EchoObject? vsync)) Application.GameVSync = Serializer.Deserialize<VSyncMode>(vsync);
+        if (settings.TryGet("TargetFrameRate", out EchoObject? rate)) Application.GameTargetFrameRate = rate.IntValue;
+        Application.VSync = Application.GameVSync;
+        Application.TargetFrameRate = Application.GameTargetFrameRate;
 
-            if (settings.TryGet("SortingLayers", out EchoObject? sortingProp) && Serializer.Deserialize<List<SortingLayerInfo>>(sortingProp) is { } sorting)
-                TagLayerManager.SetSortingLayers(sorting);
+        if (settings.TryGet("ColorPrecision", out EchoObject? color)) Graphics.ColorPrecision = Serializer.Deserialize<ColorPrecision>(color);
+        if (settings.TryGet("ShadowPrecision", out EchoObject? shadowDepth)) Graphics.ShadowPrecision = Serializer.Deserialize<DepthPrecision>(shadowDepth);
+        if (settings.TryGet("ReflectionPrecision", out EchoObject? reflection)) Graphics.ReflectionPrecision = Serializer.Deserialize<ColorPrecision>(reflection);
 
-            Debug.Log("[PlayerSettings] Tags & Layers applied.");
-        }
-        catch (Exception ex) { Debug.LogWarning($"[PlayerSettings] Failed to apply tags/layers: {ex.Message}"); }
+        if (settings.TryGet("Shadows", out EchoObject? shadows)) Graphics.Shadows = Serializer.Deserialize<ShadowSettings>(shadows) ?? new();
+        if (settings.TryGet("Lod", out EchoObject? lod)) Graphics.Lod = Serializer.Deserialize<LodSettings>(lod) ?? new();
     }
 
-    /// <summary>The navigation tables and world settings, which a navmesh world reads as its surfaces and agents register.</summary>
-    private static void ApplyNavigation(string dir)
+    private static void ApplyTagsAndLayers(EchoObject settings)
     {
-        EchoObject? settings = Read(dir, PlayerSettingsFiles.Navigation);
-        if (settings == null) return;
+        if (settings.TryGet("Tags", out EchoObject? tagsProp) && Serializer.Deserialize<List<string>>(tagsProp) is { Count: > 0 } tags)
+            TagLayerManager.Tags = tags;
 
-        try
-        {
-            List<string>? names = settings.TryGet("AreaNames", out EchoObject? namesProp) ? Serializer.Deserialize<List<string>>(namesProp) : null;
-            List<float>? costs = settings.TryGet("AreaCosts", out EchoObject? costsProp) ? Serializer.Deserialize<List<float>>(costsProp) : null;
-            if (names?.Count > 0 || costs?.Count > 0)
-            {
-                NavMeshAreas.ApplyTable(names ?? [], costs ?? []);
-                Debug.Log("[PlayerSettings] Navigation areas applied.");
-            }
+        if (settings.TryGet("Layers", out EchoObject? layersProp) && Serializer.Deserialize<string[]>(layersProp) is { } layers)
+            Array.Copy(layers, TagLayerManager.Layers, Math.Min(layers.Length, TagLayerManager.Layers.Length));
 
-            if (settings.TryGet("AgentTypes", out EchoObject? typesProp)
-                && Serializer.Deserialize<List<NavMeshAgentType>>(typesProp) is { Count: > 0 } types)
-            {
-                NavMeshAgentTypes.ApplyTable(types);
-                Debug.Log($"[PlayerSettings] Navigation agent types applied ({types.Count}).");
-            }
-
-            if (settings.TryGet("World", out EchoObject? worldProp)
-                && Serializer.Deserialize<NavMeshWorldSettings>(worldProp) is { } world)
-                NavMeshWorld.ApplyProjectSettings(world);
-        }
-        catch (Exception ex) { Debug.LogWarning($"[PlayerSettings] Failed to apply navigation settings: {ex.Message}"); }
+        if (settings.TryGet("SortingLayers", out EchoObject? sortingProp) && Serializer.Deserialize<List<SortingLayerInfo>>(sortingProp) is { } sorting)
+            TagLayerManager.SetSortingLayers(sorting);
     }
 
     /// <summary>
-    /// Reads one settings file, or null when there is nothing usable to read. A file that exists but
-    /// cannot be parsed is reported, since falling back to defaults silently is how a shipped game ends
-    /// up running with physics nobody configured.
+    /// Reads the packed binary settings compound, or null when there is nothing usable to read. A file that
+    /// exists but cannot be parsed is reported, since falling back to defaults silently is how a shipped game
+    /// ends up running with physics nobody configured.
     /// </summary>
-    private static EchoObject? Read(string dir, string name)
+    private static EchoObject? LoadBundle(string path, bool warnIfMissing)
     {
-        string path = Path.Combine(dir, $"{name}.yaml");
-        if (!File.Exists(path)) return null;
+        if (!File.Exists(path))
+        {
+            if (warnIfMissing)
+                Debug.LogWarning($"[PlayerSettings] Settings file not found: {path}");
+            return null;
+        }
 
         try
         {
-            return EchoObject.ReadFromYaml(File.ReadAllText(path));
+            EchoObject echo = ReadBundle(path);
+            if (echo is { TagType: EchoType.Compound })
+                return echo;
+
+            Debug.LogWarning($"[PlayerSettings] Could not read '{Path.GetFileName(path)}', using defaults: root tag was {echo?.TagType}.");
+            return null;
         }
         catch (Exception ex)
         {
-            Debug.LogWarning($"[PlayerSettings] Could not read '{name}.yaml', using defaults: {ex.Message}");
+            Debug.LogWarning($"[PlayerSettings] Could not read '{Path.GetFileName(path)}', using defaults: {ex.Message}");
             return null;
         }
     }
+
+    private static bool PathsEqual(string a, string b)
+        => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b),
+            OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 }

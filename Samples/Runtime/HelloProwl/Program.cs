@@ -153,6 +153,10 @@ public sealed class CubeSpawner : Component
             _spawned.Clear();
         }
 
+        // Toggle full-screen mode.
+        if (Input.GetKeyCombo(KeyCode.AltLeft, KeyCode.Enter))
+            Window.Mode = Window.Mode == WindowMode.Fullscreen ? WindowMode.Windowed : WindowMode.Fullscreen;
+
         if (Input.GetKeyDown(KeyCode.Escape))
             Game.Quit();
     }
@@ -163,7 +167,7 @@ public sealed class CubeSpawner : Component
         if (font == null) return;
 
         paper.Box("help").Margin(20).Height(30)
-            .Text($"Space  change color     C  drop a cube     X  clear     Escape  quit     {_spawned.Count} cubes", font)
+            .Text($"Space  change color     C  drop a cube     X  clear     Alt+Enter  full screen     Escape  quit     {_spawned.Count} cubes", font)
             .FontSize(18).TextColor(Color.White);
     }
 }

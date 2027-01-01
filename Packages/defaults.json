@@ -1,0 +1,25 @@
+{
+  "packages": {
+    "prowl.ocean":            {},
+    "prowl.input-editor":     { "core": true },
+    "prowl.graph-editor":     { "core": true },
+    "prowl.sprite-editor":    {},
+    "prowl.lightmapper":      {},
+    "prowl.modeling":         {},
+    "prowl.csg":              {},
+    "prowl.csg.editor":       {},
+    "prowl.animation":        { "core": true },
+    "prowl.animation.editor": { "core": true },
+    "prowl.navigation":       {},
+    "prowl.terrain":          { "core": true },
+    "prowl.particles":        {},
+    "prowl.xr":               { "newProjects": false, "detect": [
+      "(?<!Prowl\\.)\\bXR\\.|\\b(XRInput|XRInputBindings|XRHand|XRHandJoint|XRHandJointPose|XRNode|XRPose|XRButton|XRAxis|XRTouch|XRView|XRTrackingOrigin|XRPaperPointerInput|TrackedPoseDriver|PaperLaser|PaperPointerHaptics|StereoEye)\\b",
+      "StartInPlay(Mode|er): true"
+    ] },
+    "prowl.audio":            { "core": true },
+    "prowl.ui":               {},
+    "prowl.script-editor":    {},
+    "prowl.profiler":         {}
+  }
+}

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Globalization;
 using System.Linq;
 
 using Xunit;
@@ -18,5 +19,5 @@ public class VSyncModeTests
     }
 
     private static (string, int)[] Members<T>() where T : struct, Enum
-        => Enum.GetValues<T>().Select(v => (v.ToString(), Convert.ToInt32(v))).ToArray();
+        => Enum.GetValues<T>().Select(v => (v.ToString(), Convert.ToInt32(v, CultureInfo.InvariantCulture))).ToArray();
 }

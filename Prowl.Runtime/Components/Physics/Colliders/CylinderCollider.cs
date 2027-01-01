@@ -12,36 +12,24 @@ namespace Prowl.Runtime;
 [ComponentIcon("\uf46b")] // Capsules (closest shape)
 public sealed class CylinderCollider : Collider
 {
-    [SerializeField] private float radius = 0.5f;
-    [SerializeField] private float height = 2;
+    [SerializeField] [FormerlySerializedAs("radius")] private float _radius = 0.5f;
+    [SerializeField] [FormerlySerializedAs("height")] private float _height = 2;
 
-    public float Radius
+    public float Radius { get => _radius; set { _radius = value; Rebuild(); } }
+
+    public float Height { get => _height; set { _height = value; Rebuild(); } }
+
+    public override RigidBodyShape[] CreateShapes()
     {
-        get => radius;
-        set
-        {
-            radius = value;
-            Rebuild();
-        }
+        Float3 min = MinLocalSize();
+        // CylinderShape takes (height, radius) in that order.
+        return [new CylinderShape(Maths.Max(_height, min.Y), Maths.Max(_radius, Maths.Min(min.X, min.Z)))];
     }
-
-    public float Height
-    {
-        get => height;
-        set
-        {
-            height = value;
-            Rebuild();
-        }
-    }
-
-    // CylinderShape takes (height, radius) in that order.
-    public override RigidBodyShape[] CreateShapes() => [new CylinderShape(Maths.Max(height, 0.01f), Maths.Max(radius, 0.01f))];
 
     public override void DrawGizmosSelected()
     {
         Debug.PushMatrix(GizmoMatrix);
-        Debug.DrawWireCylinder(Float3.Zero, Quaternion.Identity, radius, height, Color.Green);
+        Debug.DrawWireCylinder(Float3.Zero, Quaternion.Identity, _radius, _height, Color.Green);
         Debug.PopMatrix();
     }
 }

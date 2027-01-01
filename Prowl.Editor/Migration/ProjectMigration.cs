@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -50,23 +51,26 @@ public static class ProjectMigration
     /// Backs the project up, runs every pending step, then drops the import caches so everything reimports.
     /// The project records each step as it finishes, so a failed migration resumes from the step that failed.
     /// </summary>
+    /// <remarks> A source-installed package's content files are left for its source to change; their .meta files are migrated. </remarks>
     public static void Migrate(Project project)
     {
         if (project.IsFromNewerEngine)
             throw new InvalidOperationException($"'{project.Name}' was saved with {project.Version}, which is newer than {Project.CurrentVersion}.");
 
         List<(MigrationRelease Release, int Index)> pending = PendingSteps(project);
+        var context = new MigrationContext(project);
         if (pending.Count > 0)
         {
             string backup = Backup(project);
             Debug.Log($"Backed up '{project.Name}' to {backup}");
 
-            var context = new MigrationContext(project);
             foreach ((MigrationRelease release, int index) in pending)
             {
                 MigrationStep step = release.Steps[index];
                 int before = context.ChangedFiles.Count;
+                context.BeginStep(release.Version, index);
                 step.Run(context);
+                context.EndStep();
                 project.MarkMigrated(release.Version, index + 1);
                 Debug.Log($"Migration {release.Version} '{step.Name}': {context.ChangedFiles.Count - before} files changed.");
             }
@@ -75,6 +79,10 @@ public static class ProjectMigration
             DeleteDirectory(project.ThumbnailsPath);
             if (File.Exists(project.MetadataDbPath)) File.Delete(project.MetadataDbPath);
         }
+
+        foreach ((string package, HashSet<string> files) in context.HeldPackages.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+            Debug.LogWarning($"{package} is installed from a source, so its {files.Count} files in a format from before {Project.CurrentVersion} were left as they are. " +
+                $"Update it to a version made for {Project.CurrentVersion}, or ask its author for one.");
 
         project.MarkCurrent();
         Debug.Log($"Migrated '{project.Name}' to {Project.CurrentVersion}, {pending.Count} steps.");
@@ -85,7 +93,7 @@ public static class ProjectMigration
     {
         Directory.CreateDirectory(project.BackupsPath);
         string version = project.Version.IsUnknown ? "unknown" : project.Version.ToString();
-        string zipPath = Path.Combine(project.BackupsPath, $"{project.Name}_{version}_{DateTime.Now:yyyyMMdd_HHmmss}.zip");
+        string zipPath = Path.Combine(project.BackupsPath, string.Create(CultureInfo.InvariantCulture, $"{project.Name}_{version}_{DateTime.Now:yyyyMMdd_HHmmss_fff}.zip"));
 
         using ZipArchive zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
         foreach (string folder in new[] { project.AssetsPath, project.ProjectSettingsPath, project.PackagesPath })
@@ -137,9 +145,43 @@ public sealed class MigrationContext
     private static readonly HashSet<string> s_echoBinaryImporters = ["NavMeshDataImporter"];
 
     public Project Project { get; }
-    public HashSet<string> ChangedFiles { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> ChangedFiles { get; } = [with(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary> Packages installed from a source, by name, with the content files of theirs a step would have changed but left. </summary>
+    public Dictionary<string, HashSet<string>> HeldPackages { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public MigrationContext(Project project) => Project = project;
+
+    // Files a step already converted before it failed, so resuming it does not convert them twice.
+    // A file is keyed by the pass of the step that wrote it, since one step may rewrite a file in several passes.
+    private string? _journalPath;
+    private HashSet<string> _resumed = [];
+    private int _pass;
+
+    internal void BeginStep(EngineVersion version, int index)
+    {
+        _journalPath = Path.Combine(Project.LibraryPath, $"migration-{version}-{index}.journal");
+        _resumed = File.Exists(_journalPath) ? [.. File.ReadAllLines(_journalPath)] : [];
+        _pass = 0;
+    }
+
+    internal void EndStep()
+    {
+        if (_journalPath != null && File.Exists(_journalPath)) File.Delete(_journalPath);
+        _journalPath = null;
+    }
+
+    private string Key(string path) => $"{_pass}|{Path.GetRelativePath(Project.RootPath, path)}";
+
+    private bool Converted(string path) => _journalPath != null && _resumed.Contains(Key(path));
+
+    private void Record(string path)
+    {
+        ChangedFiles.Add(path);
+        if (_journalPath == null) return;
+        Directory.CreateDirectory(Project.LibraryPath);
+        File.AppendAllText(_journalPath, Key(path) + "\n");
+    }
 
     /// <summary> Runs convert on every Echo asset file, every meta file's import settings and every project settings file. Convert returns null to leave one alone. </summary>
     public void RewriteEcho(Func<EchoObject, EchoObject?> convert)
@@ -154,6 +196,7 @@ public sealed class MigrationContext
     /// <summary> Runs convert on every Echo asset file with the asset's GUID. Convert returns null to leave one alone. </summary>
     public void RewriteEchoAssets(Func<Guid, EchoObject, EchoObject?> convert)
     {
+        _pass++;
         foreach (string metaPath in MetaFiles())
         {
             MetaFileData meta = MetaFile.Read(metaPath);
@@ -162,26 +205,26 @@ public sealed class MigrationContext
             if (!binary && !s_echoTextImporters.Contains(importer)) continue;
 
             string path = metaPath[..^".meta".Length];
-            if (!File.Exists(path)) continue;
+            if (!File.Exists(path) || Converted(path)) continue;
 
             EchoObject echo = binary ? EchoObject.ReadFromBinary(new FileInfo(path)) : EchoObject.ReadFromString(File.ReadAllText(path));
             if (convert(meta.Guid, echo) is not { } result) continue;
 
-            if (binary) result.WriteToBinary(new FileInfo(path));
-            else File.WriteAllText(path, result.WriteToString());
-            ChangedFiles.Add(path);
+            if (binary) Write(path, () => result.WriteToBinary(new FileInfo(path)));
+            else Write(path, () => File.WriteAllText(path, result.WriteToString()));
         }
     }
 
     public void RewriteMetaSettings(Func<EchoObject, EchoObject?> convert)
     {
+        _pass++;
         foreach (string metaPath in MetaFiles())
         {
+            if (Converted(metaPath)) continue;
             MetaFileData meta = MetaFile.Read(metaPath);
             if (meta.Settings == null || convert(meta.Settings) is not { } settings) continue;
             meta.Settings = settings;
-            MetaFile.Write(metaPath, meta);
-            ChangedFiles.Add(metaPath);
+            Write(metaPath, () => MetaFile.Write(metaPath, meta));
         }
     }
 
@@ -191,47 +234,69 @@ public sealed class MigrationContext
     /// </summary>
     public void RewriteImporterSettings(string importer, Func<string, EchoObject, EchoObject?> convert)
     {
+        _pass++;
         foreach (string metaPath in MetaFiles())
         {
+            if (Converted(metaPath)) continue;
             MetaFileData meta = MetaFile.Read(metaPath);
             if (ShortName(meta.ImporterType) != importer) continue;
             if (convert(metaPath[..^".meta".Length], meta.Settings ?? EchoObject.NewCompound()) is not { } settings) continue;
             meta.Settings = settings;
-            MetaFile.Write(metaPath, meta);
-            ChangedFiles.Add(metaPath);
+            Write(metaPath, () => MetaFile.Write(metaPath, meta));
         }
     }
 
     public void RewriteProjectSettings(Func<EchoObject, EchoObject?> convert)
     {
         if (!Directory.Exists(Project.ProjectSettingsPath)) return;
+        _pass++;
         foreach (string path in Directory.EnumerateFiles(Project.ProjectSettingsPath, "*.yaml"))
         {
+            if (Converted(path)) continue;
             if (convert(EchoObject.ReadFromYaml(File.ReadAllText(path))) is not { } result) continue;
-            File.WriteAllText(path, result.WriteToYaml());
-            ChangedFiles.Add(path);
+            Write(path, () => File.WriteAllText(path, result.WriteToYaml()));
         }
     }
 
     /// <summary> Runs convert on the text of every asset with one of the extensions, like ".shader". </summary>
     public void RewriteText(Func<string, string> convert, params string[] extensions)
     {
+        _pass++;
         foreach (string path in AssetFiles(extensions))
         {
+            if (Converted(path)) continue;
             string source = File.ReadAllText(path);
             string result = convert(source);
             if (result == source) continue;
-            File.WriteAllText(path, result);
-            ChangedFiles.Add(path);
+            Write(path, () => File.WriteAllText(path, result));
         }
     }
 
     /// <summary> Every asset with one of the extensions, like ".shader". </summary>
     public IEnumerable<string> AssetFiles(params string[] extensions)
-        => Directory.EnumerateFiles(Project.AssetsPath, "*.*", SearchOption.AllDirectories)
+        => Project.EnumerateContent()
             .Where(path => extensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase)));
 
-    private IEnumerable<string> MetaFiles() => Directory.EnumerateFiles(Project.AssetsPath, "*.meta", SearchOption.AllDirectories);
+    private IEnumerable<string> MetaFiles()
+        => Project.EnumerateContent("*.meta").Order(StringComparer.Ordinal);
+
+    /// <summary> Writes a file a step changed, except a source-installed package's content file, which is noted against it. </summary>
+    public void Write(string path, Action write)
+    {
+        if (SourcePackageOf(path) is { } package && !path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!HeldPackages.TryGetValue(package, out HashSet<string>? files))
+                HeldPackages[package] = files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            files.Add(path);
+            return;
+        }
+        write();
+        Record(path);
+    }
+
+    private string? SourcePackageOf(string path)
+        => Project.PackageNameOf(Project.GetAssetPath(path) ?? "") is { } name
+            && Packages.PackageMarker.Read(Path.Combine(Project.PackagesPath, name)) != null ? name : null;
 
     private static string ShortName(string typeName) => typeName[(typeName.LastIndexOf('.') + 1)..];
 }
@@ -240,10 +305,14 @@ public sealed class MigrationContext
 /// An engine release like "1.0-preview.5", "1.0", "1.1" or the hotfix "1.1a". Previews sort before their release,
 /// hotfixes after it. The default value is the unknown version of a project saved before versions were written.
 /// </summary>
-public readonly record struct EngineVersion : IComparable<EngineVersion>
+public readonly partial record struct EngineVersion : IComparable<EngineVersion>
 {
-    private static readonly Regex s_pattern = new(@"^(\d+)\.(\d+)([a-z]*)(?:-preview\.([1-9]\d*))?$");
-    private static readonly Regex s_legacyPreview = new(@"^preview-([1-9]\d*)$");
+    [GeneratedRegex(@"^(\d+)\.(\d+)([a-z]*)(?:-preview\.([1-9]\d*))?$")]
+    private static partial Regex VersionPattern();
+
+    [GeneratedRegex(@"^preview-([1-9]\d*)$")]
+    private static partial Regex LegacyPreview();
+
 
     private readonly string? _hotfix;
 
@@ -273,16 +342,16 @@ public readonly record struct EngineVersion : IComparable<EngineVersion>
         version = default;
         if (string.IsNullOrEmpty(text) || text == "0.0.1") return true;
 
-        if (s_legacyPreview.Match(text) is { Success: true } legacy)
+        if (LegacyPreview().Match(text) is { Success: true } legacy)
         {
-            version = new EngineVersion(1, 0, "", int.Parse(legacy.Groups[1].Value));
+            version = new EngineVersion(1, 0, "", int.Parse(legacy.Groups[1].Value, CultureInfo.InvariantCulture));
             return true;
         }
 
-        Match match = s_pattern.Match(text);
+        Match match = VersionPattern().Match(text);
         if (!match.Success) return false;
-        version = new EngineVersion(int.Parse(match.Groups[1].Value), int.Parse(match.Groups[2].Value), match.Groups[3].Value,
-            match.Groups[4].Success ? int.Parse(match.Groups[4].Value) : 0);
+        version = new EngineVersion(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture), match.Groups[3].Value,
+            match.Groups[4].Success ? int.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture) : 0);
         return true;
     }
 

@@ -4,12 +4,13 @@
 using Prowl.Echo;
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI;
-using Prowl.Editor.Importers;
 using Prowl.Editor.GUI.SceneView;
+using Prowl.Editor.Importers;
 using Prowl.Editor.Prefabs;
-using Prowl.Runtime.Resources;
 using Prowl.Runtime;
+using Prowl.Runtime.Resources;
 using Prowl.Vector;
+
 using Xunit;
 
 namespace Prowl.Editor.Test;
@@ -71,6 +72,23 @@ public sealed class DerivedStateComp : Component
 
     public override void OnValidate() => Derived = Source * 2;
 }
+
+/// <summary>Fields renamed since an override was recorded: one by case only, one with a former name.</summary>
+public sealed class RenamedFieldComp : Component
+{
+    public int Speed;
+    [FormerlySerializedAs("oldRange")] public int Range;
+}
+
+/// <summary>A saved private field declared on a base class, the way Light declares its intensity.</summary>
+public abstract class PrivateBaseFieldComp : Component
+{
+    [SerializeField] private int _hidden;
+
+    public int Hidden { get => _hidden; set => _hidden = value; }
+}
+
+public sealed class DerivedPrivateBaseFieldComp : PrivateBaseFieldComp;
 
 #endregion
 
@@ -667,7 +685,10 @@ public partial class PrefabTests : EditorTestHarness
         Assert.True(Build.BuildPipeline.StripEditorOnlyPrefabData(echo));
 
         string text = echo.WriteToString();
-        Assert.DoesNotContain("Overrides", text);
+        // Matched in the Prefab blocks only: other types (Material, for one) save a field of the same name.
+        List<EchoObject> links = PrefabBlocks(echo).ToList();
+        Assert.NotEmpty(links);
+        Assert.All(links, link => Assert.False(link.Contains("Overrides")));
         Assert.DoesNotContain("SourceComponentCount", text);
         Assert.DoesNotContain("SourceChildCount", text);
         Assert.DoesNotContain("SourceIdentifier", text);
@@ -677,6 +698,22 @@ public partial class PrefabTests : EditorTestHarness
         Assert.Contains("AssetId", text);
         // The overridden value survives as the object's own state, once rather than twice.
         Assert.Single(OverriddenValueSurvived().Matches(text));
+    }
+
+    /// <summary>Every GameObject's "Prefab" link block anywhere in a serialized tree.</summary>
+    private static IEnumerable<EchoObject> PrefabBlocks(EchoObject echo)
+    {
+        IEnumerable<EchoObject> children = echo.TagType switch
+        {
+            EchoType.Compound => echo.GetAllTags(),
+            EchoType.List => echo.List,
+            _ => [],
+        };
+        if (echo.TagType == EchoType.Compound && echo.TryGet("Prefab", out EchoObject? link) && link.TagType == EchoType.Compound)
+            yield return link;
+        foreach (EchoObject child in children)
+            foreach (EchoObject block in PrefabBlocks(child))
+                yield return block;
     }
 
     [System.Text.RegularExpressions.GeneratedRegex("12345")]
@@ -1376,6 +1413,24 @@ public partial class PrefabTests : EditorTestHarness
         Assert.False(PrefabUtility.HasAnyOverrides(instance)); // overrides cleared after apply
     }
 
+    [Fact]
+    public void ApplyOverrides_LeavesSceneViewFlagsOnTheInstanceOnly()
+    {
+        Guid g = MakePrefab(5, 5, "SceneViewFlags.prefab");
+        GameObject instance = Instantiate(g);
+        instance.HideFlags |= HideFlags.NotPickable | HideFlags.HiddenInSceneView;
+        OverrideComp comp = instance.GetComponent<OverrideComp>()!;
+        comp.A = 99;
+        PrefabUtility.RecordComponentOverrides(instance, comp);
+
+        PrefabUtility.ApplyOverrides(instance);
+
+        GameObject fresh = GameObject.InstantiateDetached(((PrefabAsset)AssetDatabase.Get(g)!))!;
+        Assert.Equal(99, fresh.GetComponent<OverrideComp>()!.A);
+        Assert.Equal(HideFlags.None, fresh.HideFlags);
+        Assert.Equal(HideFlags.NotPickable | HideFlags.HiddenInSceneView, instance.HideFlags);
+    }
+
     /// <summary>Reverting reads off the shared baseline, so it has to hand the instance a copy.</summary>
     [Fact]
     public void RevertSingleOverride_DoesNotHandTheInstanceThePrefabsOwnList()
@@ -1829,7 +1884,7 @@ public partial class PrefabTests : EditorTestHarness
         Assert.Equal(0.0, b.Children[0].Transform.LocalPosition.X, 3);
 
         // The move belongs to the instance that made it, and to no other.
-        Assert.Contains(a.PrefabOverrides, o => o.Path.EndsWith("/$/Transform.LocalPosition"));
+        Assert.Contains(a.PrefabOverrides, o => o.Path.EndsWith("/$/Transform.LocalPosition", StringComparison.Ordinal));
         Assert.Empty(b.PrefabOverrides);
     }
 
@@ -1845,7 +1900,7 @@ public partial class PrefabTests : EditorTestHarness
         PrefabUtility.ReconcileInstance(instance);
 
         // One name override, the child's. Naming the instance is placing it, not editing the prefab.
-        Assert.Single(instance.PrefabOverrides.Where(o => o.Path.EndsWith("/$/Name")));
+        Assert.Single(instance.PrefabOverrides, o => o.Path.EndsWith("/$/Name", StringComparison.Ordinal));
 
         PrefabUtility.RefreshAllInstances(g);
         GameObject live = EditorSceneManager.EditedWorld.Roots.First();
@@ -2035,7 +2090,25 @@ public partial class PrefabTests : EditorTestHarness
         Assert.Empty(PrefabUtility.DescribeAdditions(live));
 
         PrefabUtility.RefreshAllInstances(g);
-        Assert.Single(EditorSceneManager.EditedWorld.Roots.First().Children.Where(c => c.Name == "Extra"));
+        Assert.Single(EditorSceneManager.EditedWorld.Roots.First().Children, c => c.Name == "Extra");
+    }
+
+    [Fact]
+    public void ApplyAddition_StripsSceneViewFlagsFromAddedObject()
+    {
+        Guid g = MakeNestedPrefab("AddApplyFlags.prefab");
+        GameObject instance = Inst(g);
+        LoadSceneWith(instance);
+
+        var added = new GameObject("Extra") { HideFlags = HideFlags.NotPickable | HideFlags.HiddenInSceneView };
+        added.SetParent(instance);
+
+        PrefabUtility.AdditionDescription addition = PrefabUtility.DescribeAdditions(instance).Single(a => a.IsWholeObject);
+        PrefabUtility.ApplyAddition(instance, addition);
+
+        GameObject fresh = Inst(g);
+        GameObject freshChild = fresh.Children.Single(c => c.Name == "Extra");
+        Assert.Equal(HideFlags.None, freshChild.HideFlags);
     }
 
     [Fact]
@@ -2311,6 +2384,39 @@ public partial class PrefabTests : EditorTestHarness
         // The importer drops nested links on the way in, so a file that still carried them would
         // describe something the asset built from it is not.
         Assert.DoesNotContain(inner.ToString(), File.ReadAllText(AssetAbsolutePath("Save_Outer.prefab")));
+    }
+
+    [Fact]
+    public void PrefabEditingMode_SaveStripsSceneViewFlagsWithoutClearingTheSession()
+    {
+        Guid g = AuthorLeaf("Save_StripFlags", 1);
+        LoadSceneWith(new GameObject("InTheScene"));
+
+        PrefabEditingMode.Enter(g);
+        Scene.ProcessPendingLoad();
+        GameObject editingRoot = EditorSceneManager.EditedWorld.Roots.First(go => !go.HideFlags.HasFlag(HideFlags.HideAndDontSave));
+        try
+        {
+            var child = new GameObject("ReferencedChild") { HideFlags = HideFlags.NotPickable | HideFlags.HiddenInSceneView };
+            child.SetParent(editingRoot);
+            editingRoot.AddComponent<RefHolderComp>().Target = child;
+            editingRoot.HideFlags |= HideFlags.NotPickable | HideFlags.HiddenInSceneView;
+
+            Assert.True(PrefabEditingMode.Save());
+            Assert.Equal(HideFlags.NotPickable | HideFlags.HiddenInSceneView, editingRoot.HideFlags);
+            Assert.Equal(HideFlags.NotPickable | HideFlags.HiddenInSceneView, child.HideFlags);
+        }
+        finally
+        {
+            PrefabEditingMode.Exit();
+            Scene.ProcessPendingLoad();
+        }
+
+        GameObject fresh = Inst(g);
+        GameObject freshChild = fresh.Children.Single(c => c.Name == "ReferencedChild");
+        Assert.Equal(HideFlags.None, fresh.HideFlags);
+        Assert.Equal(HideFlags.None, freshChild.HideFlags);
+        Assert.Same(freshChild, fresh.GetComponent<RefHolderComp>()!.Target);
     }
 
     [Fact]
@@ -2590,6 +2696,104 @@ public partial class PrefabTests : EditorTestHarness
         GameObject refreshed = EditorSceneManager.EditedWorld.Roots.First();
         Assert.NotNull(refreshed.GetComponent<OverrideComp>());
         Assert.Null(refreshed.GetComponent<VecComp>());
+    }
+
+    /// <summary>An override on a private field declared on a base class is found and reapplied by a refresh.</summary>
+    [Fact]
+    public void OverrideOnAPrivateBaseClassField_SurvivesARefresh()
+    {
+        var root = new GameObject("Root");
+        root.AddComponent<DerivedPrivateBaseFieldComp>().Hidden = 1;
+        Guid g = CreatePrefabAsset(root, "PrivateBase.prefab");
+
+        GameObject instance = Instantiate(g);
+        DerivedPrivateBaseFieldComp comp = instance.GetComponent<DerivedPrivateBaseFieldComp>()!;
+        comp.Hidden = 5;
+        PrefabUtility.RecordComponentOverrides(instance, comp);
+        Assert.True(PrefabUtility.IsPropertyOverridden(instance, PrefabUtility.GetOverridePath(instance, comp, "_hidden")));
+        SetSceneCurrent(instance);
+
+        PrefabUtility.RefreshAllInstances(g);
+
+        Assert.Equal(5, EditorSceneManager.EditedWorld.Roots.First().GetComponent<DerivedPrivateBaseFieldComp>()!.Hidden);
+    }
+
+    /// <summary>An instance of a prefab holding a <see cref="RenamedFieldComp"/> at 1, overriding <paramref name="field"/> to 5 under <paramref name="savedName"/>.</summary>
+    private GameObject InstanceWithOverrideSavedUnder(string field, string savedName, out Guid prefab)
+    {
+        var root = new GameObject("Root");
+        RenamedFieldComp source = root.AddComponent<RenamedFieldComp>();
+        source.Speed = 1;
+        source.Range = 1;
+        prefab = CreatePrefabAsset(root, "Renamed.prefab");
+
+        GameObject instance = Instantiate(prefab);
+        RenamedFieldComp comp = instance.GetComponent<RenamedFieldComp>()!;
+        typeof(RenamedFieldComp).GetField(field)!.SetValue(comp, 5);
+        PrefabUtility.RecordComponentOverrides(instance, comp);
+
+        // As loading a scene saved before the field was renamed hands it over: a list nothing has seen yet.
+        EchoObject value = Assert.Single(instance.PrefabOverrides).Value;
+        instance.PrefabOverrides = [new PropertyOverride { Path = PrefabUtility.GetOverridePath(instance, comp, savedName), Value = value }];
+        return instance;
+    }
+
+    private static int FieldValue(GameObject go, string field)
+        => (int)typeof(RenamedFieldComp).GetField(field)!.GetValue(go.GetComponent<RenamedFieldComp>())!;
+
+    /// <summary>An override saved under a field's old name is reapplied by a refresh, then recorded under the current name.</summary>
+    /// <param name="field">The field's current name.</param>
+    /// <param name="savedName">The name the override was saved under.</param>
+    [Theory]
+    [InlineData(nameof(RenamedFieldComp.Speed), "speed")]
+    [InlineData(nameof(RenamedFieldComp.Range), "oldRange")]
+    public void OverrideSavedUnderAnOldFieldName_SurvivesARefresh_AndIsRewrittenToTheCurrentName(string field, string savedName)
+    {
+        GameObject instance = InstanceWithOverrideSavedUnder(field, savedName, out Guid g);
+        SetSceneCurrent(instance);
+
+        PrefabUtility.RefreshAllInstances(g);
+
+        GameObject refreshed = EditorSceneManager.EditedWorld.Roots.First();
+        Assert.Equal(5, FieldValue(refreshed, field));
+
+        RenamedFieldComp comp = refreshed.GetComponent<RenamedFieldComp>()!;
+        PrefabUtility.RecordComponentOverrides(refreshed, comp);
+        Assert.Equal(PrefabUtility.GetOverridePath(refreshed, comp, field), Assert.Single(refreshed.PrefabOverrides).Path);
+    }
+
+    /// <summary>An override saved under a field's old name can be reverted by that path.</summary>
+    /// <param name="field">The field's current name.</param>
+    /// <param name="savedName">The name the override was saved under.</param>
+    [Theory]
+    [InlineData(nameof(RenamedFieldComp.Speed), "speed")]
+    [InlineData(nameof(RenamedFieldComp.Range), "oldRange")]
+    public void OverrideSavedUnderAnOldFieldName_CanBeReverted(string field, string savedName)
+    {
+        GameObject instance = InstanceWithOverrideSavedUnder(field, savedName, out _);
+        RenamedFieldComp comp = instance.GetComponent<RenamedFieldComp>()!;
+
+        PrefabUtility.RevertSingleOverride(instance, PrefabUtility.GetOverridePath(instance, comp, savedName));
+
+        Assert.Equal(1, FieldValue(instance, field));
+        Assert.False(PrefabUtility.HasAnyOverrides(instance));
+    }
+
+    /// <summary>When the same field has overrides under its old and current names, the current one is kept.</summary>
+    [Fact]
+    public void OverrideSavedUnderAnOldFieldName_GivesWayToOneRecordedUnderTheCurrentName()
+    {
+        GameObject instance = InstanceWithOverrideSavedUnder("Range", "oldRange", out _);
+        RenamedFieldComp comp = instance.GetComponent<RenamedFieldComp>()!;
+        string current = PrefabUtility.GetOverridePath(instance, comp, "Range");
+        instance.PrefabOverrides.Add(new PropertyOverride { Path = current, Value = new EchoObject(7) });
+        comp.Range = 7;
+
+        PrefabUtility.RecordComponentOverrides(instance, comp);
+
+        PropertyOverride kept = Assert.Single(instance.PrefabOverrides);
+        Assert.Equal(current, kept.Path);
+        Assert.Equal(7, kept.Value.IntValue);
     }
 
     [Fact]

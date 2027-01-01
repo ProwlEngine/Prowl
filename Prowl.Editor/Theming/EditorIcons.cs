@@ -12,17 +12,22 @@ using Prowl.OrigamiUI;
 
 namespace Prowl.Editor.Theming;
 
+// 'M_' reads as a prefix, but this is the M icon
+// 'S_' reads as a prefix, but this is the S icon
+// 'T_' reads as a prefix, but this is the T icon
+#pragma warning disable IDE1006
+
 public class EditorIcons
 {
     public const string FontIconFileNameFAR = "fa-regular-400.ttf";
     public const string FontIconFileNameFAS = "fa-solid-900.ttf";
 
-    private static readonly Dictionary<int, string> _iconCache = [];
+    private static readonly Dictionary<int, string> s_iconCache = [];
 
     internal static string GetRandomIcon(int seed)
     {
         // Check if result for this seed is already in cache
-        if (_iconCache.TryGetValue(seed, out string cachedIcon))
+        if (s_iconCache.TryGetValue(seed, out string cachedIcon))
             return cachedIcon;
 
         var random = new Random(seed);
@@ -32,9 +37,9 @@ public class EditorIcons
             // Filter only unicode character fields (icons)
             .Where(field =>
                 field.FieldType == typeof(string) &&
-                !field.Name.StartsWith("FontIcon") &&
-                !field.Name.StartsWith("IconMin") &&
-                !field.Name.StartsWith("IconMax"))];
+                !field.Name.StartsWith("FontIcon", StringComparison.Ordinal) &&
+                !field.Name.StartsWith("IconMin", StringComparison.Ordinal) &&
+                !field.Name.StartsWith("IconMax", StringComparison.Ordinal))];
 
         if (fields.Length == 0)
         {
@@ -43,7 +48,7 @@ public class EditorIcons
 
         FieldInfo randomField = fields[random.Next(fields.Length)];
         string randomIcon = randomField.GetValue(null)?.ToString() ?? string.Empty;
-        _iconCache[seed] = randomIcon;
+        s_iconCache[seed] = randomIcon;
         return randomIcon;
     }
 
@@ -1478,8 +1483,8 @@ public class EditorIcons
     public static readonly IOrigamiIcon IceCream_I = new EditorGlyphIcon(IceCream);
     public const string Icicles = "\uf7ad";
     public static readonly IOrigamiIcon Icicles_I = new EditorGlyphIcon(Icicles);
-    public const string _Icons = "\uf86d";
-    public static readonly IOrigamiIcon _Icons_I = new EditorGlyphIcon(_Icons);
+    public const string Icons = "\uf86d";
+    public static readonly IOrigamiIcon Icons_I = new EditorGlyphIcon(Icons);
     public const string IdBadge = "\uf2c1";
     public static readonly IOrigamiIcon IdBadge_I = new EditorGlyphIcon(IdBadge);
     public const string IdCard = "\uf2c2";

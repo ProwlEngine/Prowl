@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -23,6 +24,20 @@ public sealed class Crate : Asset
     public AssetRef<Crate> Later;
 }
 
+/// <summary>An asset that can be written so that setting itself up after a read throws.</summary>
+public sealed class FragileCrate : Asset, ISerializationCallbackReceiver
+{
+    public int Size;
+    public bool ThrowOnLoad;
+
+    public void OnBeforeSerialize() { }
+
+    public void OnAfterDeserialize()
+    {
+        if (ThrowOnLoad) throw new InvalidOperationException("setup");
+    }
+}
+
 /// <summary>A component holding a crate, the way gameplay code holds an asset.</summary>
 public sealed class CrateHolder : Component
 {
@@ -42,11 +57,85 @@ public sealed class CrateBox
     public Crate? Crate;
 }
 
+/// <summary>A custom non-generic dictionary whose enumerator yields DictionaryEntry.</summary>
+public sealed class CustomNonGenericDictionary : IDictionary
+{
+    private readonly List<DictionaryEntry> _entries = [];
+
+    public int Count => _entries.Count;
+    public bool IsSynchronized => false;
+    public object SyncRoot => this;
+    public bool IsFixedSize => false;
+    public bool IsReadOnly => false;
+    public ICollection Keys => _entries.Select(e => e.Key).ToArray();
+    public ICollection Values => _entries.Select(e => e.Value).ToArray();
+
+    public object? this[object key]
+    {
+        get => _entries.FirstOrDefault(e => Equals(e.Key, key)).Value;
+        set => Add(key, value);
+    }
+
+    public void Add(object key, object? value) => _entries.Add(new DictionaryEntry(key, value));
+    public void Clear() => _entries.Clear();
+    public bool Contains(object key) => _entries.Any(e => Equals(e.Key, key));
+    public void CopyTo(Array array, int index) => ((ICollection)_entries).CopyTo(array, index);
+    public IDictionaryEnumerator GetEnumerator() => new Enumerator(_entries);
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    public void Remove(object key) => _entries.RemoveAll(e => Equals(e.Key, key));
+
+    private sealed class Enumerator(List<DictionaryEntry> entries) : IDictionaryEnumerator
+    {
+        private int _index = -1;
+        public DictionaryEntry Entry => entries[_index];
+        public object Key => Entry.Key;
+        public object? Value => Entry.Value;
+        public object Current => Entry;
+        public bool MoveNext() => ++_index < entries.Count;
+        public void Reset() => _index = -1;
+    }
+}
+
+/// <summary>Crates held in collections the walk cannot index or type: a grid and the base library's non-generic collections.</summary>
+public sealed class CrateTables
+{
+    public Crate?[,] Grid = new Crate?[2, 3];
+    public Array Offset = Array.CreateInstance(typeof(Crate), [3], [5]);
+    public Hashtable Table = new();
+    public ArrayList List = [];
+    public CustomNonGenericDictionary Custom = new();
+    public DictionaryEntry Entry;
+}
+
 /// <summary>A component holding crates in collections long enough for a walk to pause inside.</summary>
 public sealed class CrateList : Component
 {
     public List<Crate> Crates = [];
     public HashSet<CrateBox> Set = [];
+}
+
+/// <summary>A struct holding a crate, walked where it sits.</summary>
+public struct CrateSlot
+{
+    public int Count;
+    public Crate? Crate;
+}
+
+/// <summary>A struct nesting another, so the walk reads fields two levels in.</summary>
+public struct CratePair
+{
+    public CrateSlot First;
+    public Crate? Second;
+}
+
+/// <summary>Crates held inside structs, in fields and in collections.</summary>
+public sealed class CrateSlots
+{
+    public CratePair Pair;
+    public CrateSlot? Maybe;
+    public CrateSlot[] Array = [];
+    public List<CrateSlot> List = [];
+    public Dictionary<int, CrateSlot> Map = [];
 }
 
 /// <summary>
@@ -239,7 +328,7 @@ public class AssetDatabaseTests : RuntimeTestBase
         Crate crate = AssetDatabase.Get<Crate>(id)!;
         AssetLoader.SetMainThread();
 
-        Task load = crate.LoadAsync();
+        Task load = crate.LoadAsync(TestContext.Current.CancellationToken);
         WaitForBackgroundRead(id);
         _backend.Add(id, new Crate { Size = 9 });
         AssetDatabase.Refill(crate, ReloadReason.Reimport);
@@ -255,7 +344,7 @@ public class AssetDatabaseTests : RuntimeTestBase
         Crate crate = AssetDatabase.Get<Crate>(id)!;
         AssetLoader.SetMainThread();
 
-        Task load = crate.LoadAsync();
+        Task load = crate.LoadAsync(TestContext.Current.CancellationToken);
         WaitForBackgroundRead(id);
         _backend.Remove(id);
         AssetDatabase.MarkMissing(id);
@@ -332,7 +421,7 @@ public class AssetDatabaseTests : RuntimeTestBase
             var loads = new List<Task>();
             foreach (Guid id in BuiltInAssets.Entries.Keys)
                 if (AssetDatabase.Get(id) is { } builtIn)
-                    loads.Add(builtIn.LoadAsync());
+                    loads.Add(builtIn.LoadAsync(TestContext.Current.CancellationToken));
 
             Task all = Task.WhenAll(loads);
             PumpUntil(all);
@@ -409,6 +498,142 @@ public class AssetDatabaseTests : RuntimeTestBase
 
         Assert.Equal(AssetState.Failed, crate.State);
         Assert.Equal(0, crate.Size);
+    }
+
+    [Fact]
+    public void AnAnimationClip_LoadsWhenItsSettingsOrSkeletonAreRead()
+    {
+        var skeleton = new Motion.Skeleton(
+            [new Motion.StringID("Root"), new Motion.StringID("Child")],
+            [Motion.Skeleton.InvalidIndex, 0],
+            [Vector.Spatial.Transform3D.Identity, Vector.Spatial.Transform3D.Identity]);
+        Guid avatarId = _backend.Add(Avatar.CreateGeneric(skeleton, 0, "Rig"), "Rig.avatar");
+        Avatar avatar = AssetDatabase.Get<Avatar>(avatarId)!;
+
+        var pose = new Motion.Pose(skeleton);
+        pose.SetToReferencePose();
+        AnimationClip source = AnimationClip.FromSkeletal(new Motion.AnimationClip(skeleton, [pose, pose], 1f), avatar, "Walk");
+        source.Loop = false;
+        source.SourceName = "WalkTake";
+        source.TakeStart = 0.25f;
+        Guid clipId = _backend.Add(source, "Walk.anim");
+
+        // Each read starts from an unloaded clip, whose shell values would otherwise be read as the clip's.
+        AnimationClip clip = AssetDatabase.Get<AnimationClip>(clipId)!;
+        Assert.Equal(AssetState.Unloaded, clip.State);
+        Assert.False(clip.Loop);
+        Assert.True(clip.IsLoaded);
+
+        AssetDatabase.Unload(clip);
+        Assert.Equal(AssetState.Unloaded, clip.State);
+        Assert.Equal("WalkTake", clip.SourceName);
+
+        AssetDatabase.Unload(clip);
+        Assert.Equal(0.25f, clip.TakeStart);
+
+        AssetDatabase.Unload(clip);
+        Assert.Same(avatar, clip.Avatar);
+
+        AssetDatabase.Unload(clip);
+        Motion.Skeleton? read = clip.Skeleton;
+        Assert.NotNull(read);
+        Assert.Equal(2, read!.BoneCount);
+    }
+
+    [Fact]
+    public void AnAssetWhoseDeserializeThrows_Fails_RatherThanLoadingEmpty()
+    {
+        Guid id = _backend.Add(Avatar.CreateGeneric(TwoBoneSkeleton(), 0, "Rig"), "Rig.avatar");
+        _backend.Set(id, typeof(Avatar), WithUnreadableRig(), "Rig.avatar");
+
+        Avatar avatar = AssetDatabase.Load<Avatar>(id)!;
+
+        Assert.Equal(AssetState.Failed, avatar.State);
+        Assert.Null(avatar.Skeleton);
+    }
+
+    [Fact]
+    public void ALoadedAsset_KeepsItsContent_WhenItsNewContentCannotBeRead()
+    {
+        Guid id = _backend.Add(Avatar.CreateGeneric(TwoBoneSkeleton(), 0, "Rig"), "Rig.avatar");
+        Avatar avatar = AssetDatabase.Load<Avatar>(id)!;
+
+        _backend.Set(id, typeof(Avatar), WithUnreadableRig(), "Rig.avatar");
+        AssetDatabase.Refill(avatar, ReloadReason.Reimport);
+
+        Assert.True(avatar.IsLoaded);
+        Assert.Equal(2, avatar.Skeleton!.BoneCount);
+    }
+
+    [Fact]
+    public void RefillingFromATreeThatCannotBeReadWhole_KeepsTheCurrentContent()
+    {
+        Guid id = _backend.Add(Avatar.CreateGeneric(TwoBoneSkeleton(), 0, "Rig"), "Rig.avatar");
+        Avatar avatar = AssetDatabase.Load<Avatar>(id)!;
+        int reloads = 0;
+        void OnReloaded(Asset asset, ReloadReason reason) { if (asset == avatar) reloads++; }
+        AssetDatabase.Reloaded += OnReloaded;
+        try
+        {
+            Assert.False(AssetDatabase.Refill(avatar, WithUnreadableRig(), ReloadReason.Undo));
+        }
+        finally
+        {
+            AssetDatabase.Reloaded -= OnReloaded;
+        }
+
+        Assert.True(avatar.IsLoaded);
+        Assert.Equal(2, avatar.Skeleton!.BoneCount);
+        Assert.Equal(0, reloads);
+    }
+
+    [Fact]
+    public void RefillingFromATree_FillsTheAsset()
+    {
+        Guid id = AddCrate(1);
+        Crate crate = AssetDatabase.Load<Crate>(id)!;
+
+        Assert.True(AssetDatabase.Refill(crate, Serializer.Serialize(typeof(Crate), new Crate { Size = 6 }), ReloadReason.Undo));
+
+        Assert.Equal(6, crate.Size);
+    }
+
+    [Fact]
+    public void AnAssetWhoseSetupThrows_Fails()
+    {
+        Guid id = _backend.Add(new FragileCrate { Size = 3, ThrowOnLoad = true, Name = "Fragile" }, "Fragile.crate");
+
+        FragileCrate crate = AssetDatabase.Load<FragileCrate>(id)!;
+
+        Assert.Equal(AssetState.Failed, crate.State);
+    }
+
+    [Fact]
+    public void AnAssetWithOneUnreadableField_StillLoads_WithTheRest()
+    {
+        Guid id = _backend.Add(new FragileCrate { Size = 3, Name = "Fragile" }, "Fragile.crate");
+        EchoObject content = Serializer.Serialize(typeof(FragileCrate), new FragileCrate { Size = 3, Name = "Fragile" });
+        content["ThrowOnLoad"] = new EchoObject("not a bool");
+        _backend.Set(id, typeof(FragileCrate), content, "Fragile.crate");
+
+        FragileCrate crate = AssetDatabase.Load<FragileCrate>(id)!;
+
+        Assert.True(crate.IsLoaded);
+        Assert.Equal(3, crate.Size);
+        Assert.False(crate.ThrowOnLoad);
+    }
+
+    private static Motion.Skeleton TwoBoneSkeleton() => new(
+        [new Motion.StringID("Root"), new Motion.StringID("Child")],
+        [Motion.Skeleton.InvalidIndex, 0],
+        [Vector.Spatial.Transform3D.Identity, Vector.Spatial.Transform3D.Identity]);
+
+    // An avatar written as usual, then with its rig replaced by bytes that say a skeleton follows, but hold none.
+    private static EchoObject WithUnreadableRig()
+    {
+        EchoObject content = Serializer.Serialize(typeof(Avatar), Avatar.CreateGeneric(TwoBoneSkeleton(), 0, "Rig"));
+        content["Rig"] = new EchoObject(new byte[] { 1, 0xFF, 0xFF, 0xFF, 0xFF });
+        return content;
     }
 
     [Fact]
@@ -632,6 +857,83 @@ public class AssetDatabaseTests : RuntimeTestBase
     }
 
     [Fact]
+    public void CratesInATwoDimensionalArray_AndAnArrayNotFromZero_StayLoaded()
+    {
+        Crate cell = AssetDatabase.Load<Crate>(AddCrate(1))!;
+        Crate offset = AssetDatabase.Load<Crate>(AddCrate(2))!;
+        var tables = new CrateTables();
+        tables.Grid[1, 2] = cell;
+        tables.Offset.SetValue(offset, 6);
+        AssetDatabase.AddRoot(tables);
+
+        AssetDatabase.UnloadUnused();
+
+        Assert.True(cell.IsLoaded);
+        Assert.True(offset.IsLoaded);
+        AssetDatabase.RemoveRoot(tables);
+    }
+
+    [Fact]
+    public void CratesInAHashtable_AndAnArrayList_StayLoaded()
+    {
+        Crate key = AssetDatabase.Load<Crate>(AddCrate(1))!;
+        Crate value = AssetDatabase.Load<Crate>(AddCrate(2))!;
+        Crate listed = AssetDatabase.Load<Crate>(AddCrate(3))!;
+        var tables = new CrateTables { Table = { [key] = 1, ["value"] = value }, List = { listed } };
+        AssetDatabase.AddRoot(tables);
+
+        AssetDatabase.UnloadUnused();
+
+        Assert.True(key.IsLoaded);
+        Assert.True(value.IsLoaded);
+        Assert.True(listed.IsLoaded);
+        AssetDatabase.RemoveRoot(tables);
+    }
+
+    [Fact]
+    public void CratesInACustomIDictionary_AndADictionaryEntryField_StayLoaded()
+    {
+        Crate customKey = AssetDatabase.Load<Crate>(AddCrate(1))!;
+        Crate customValue = AssetDatabase.Load<Crate>(AddCrate(2))!;
+        Crate entryKey = AssetDatabase.Load<Crate>(AddCrate(3))!;
+        Crate entryValue = AssetDatabase.Load<Crate>(AddCrate(4))!;
+        var tables = new CrateTables { Entry = new DictionaryEntry(entryKey, entryValue) };
+        tables.Custom.Add(customKey, customValue);
+        AssetDatabase.AddRoot(tables);
+
+        AssetDatabase.UnloadUnused();
+
+        Assert.True(customKey.IsLoaded);
+        Assert.True(customValue.IsLoaded);
+        Assert.True(entryKey.IsLoaded);
+        Assert.True(entryValue.IsLoaded);
+        AssetDatabase.RemoveRoot(tables);
+    }
+
+    // Enumerating the Hashtable, which boxes a DictionaryEntry per entry, allocates over 300 KB here
+    [Fact]
+    public void WalkingAGrid_AndNonGenericCollections_MakesNoGarbagePerElement()
+    {
+        Crate crate = AssetDatabase.Load<Crate>(AddCrate(1))!;
+        var tables = new CrateTables { Grid = new Crate?[100, 100] };
+        for (int i = 0; i < 10000; i++)
+        {
+            tables.Grid[i / 100, i % 100] = crate;
+            tables.Table[i] = crate;
+            tables.List.Add(crate);
+        }
+        AssetDatabase.AddRoot(tables);
+
+        AssetDatabase.Walk();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        AssetDatabase.Walk();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(allocated < 100_000, $"The walk allocated {allocated} bytes");
+        AssetDatabase.RemoveRoot(tables);
+    }
+
+    [Fact]
     public void NotHeldFields_AndAssetRefs_HoldNothing()
     {
         Crate unheld = AssetDatabase.Load<Crate>(AddCrate(2))!;
@@ -645,6 +947,34 @@ public class AssetDatabaseTests : RuntimeTestBase
         Assert.False(unheld.IsLoaded);
         Assert.False(later.IsLoaded);
         AssetDatabase.RemoveRoot(root);
+    }
+
+    // Boxing each struct would allocate over a megabyte here
+    [Fact]
+    public void CratesInsideStructs_StayLoaded_AndWalkingThemMakesNoGarbagePerStruct()
+    {
+        Crate[] held = [.. Enumerable.Range(1, 6).Select(size => Assert.IsType<Crate>(AssetDatabase.Load<Crate>(AddCrate(size))))];
+        Crate unheld = Assert.IsType<Crate>(AssetDatabase.Load<Crate>(AddCrate(7)));
+        var slots = new CrateSlots
+        {
+            Pair = new CratePair { First = new CrateSlot { Crate = held[0] }, Second = held[1] },
+            Maybe = new CrateSlot { Crate = held[2] },
+            Array = [.. Enumerable.Repeat(new CrateSlot(), 10000), new CrateSlot { Crate = held[3] }],
+            List = [.. Enumerable.Repeat(new CrateSlot(), 10000), new CrateSlot { Crate = held[4] }],
+        };
+        for (int i = 0; i < 10000; i++) slots.Map[i] = new CrateSlot { Count = i };
+        slots.Map[-1] = new CrateSlot { Crate = held[5] };
+        AssetDatabase.AddRoot(slots);
+
+        AssetDatabase.UnloadUnused();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        AssetDatabase.Walk();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.All(held, crate => Assert.True(crate.IsLoaded));
+        Assert.False(unheld.IsLoaded);
+        Assert.True(allocated < 100_000, $"The walk allocated {allocated} bytes");
+        AssetDatabase.RemoveRoot(slots);
     }
 
     [Fact]
@@ -858,7 +1188,7 @@ public class AssetDatabaseTests : RuntimeTestBase
         Crate crate = AssetDatabase.Get<Crate>(AddCrate(5))!;
         AssetLoader.SetMainThread();
 
-        Task load = Task.Run(() => crate.Load());
+        Task load = Task.Run(() => crate.Load(), TestContext.Current.CancellationToken);
         for (int i = 0; i < 1000 && !load.IsCompleted; i++)
         {
             AssetDatabase.Pump();
@@ -874,11 +1204,11 @@ public class AssetDatabaseTests : RuntimeTestBase
     {
         Crate crate = AssetDatabase.Get<Crate>(AddCrate(4))!;
 
-        Task load = crate.LoadAsync();
+        Task load = crate.LoadAsync(TestContext.Current.CancellationToken);
         for (int i = 0; i < 500 && !load.IsCompleted; i++)
         {
             AssetDatabase.Pump();
-            await Task.Delay(2);
+            await Task.Delay(2, TestContext.Current.CancellationToken);
         }
 
         Assert.True(load.IsCompleted);

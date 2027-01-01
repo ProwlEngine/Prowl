@@ -1,0 +1,22 @@
+{
+  "name": "Prowl.Audio.Editor",
+  "references": [
+    "Prowl.Audio"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [
+
+  ],
+  "allowUnsafeCode": true,
+  "autoReferenced": true,
+  "overrideReferences": false,
+  "precompiledReferences": [
+
+  ],
+  "defineConstraints": [
+
+  ],
+  "noEngineReferences": false
+}

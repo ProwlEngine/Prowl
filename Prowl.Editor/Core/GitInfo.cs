@@ -29,32 +29,32 @@ public static class GitInfo
     public static bool HasChanges { get; private set; }
 
     private const long PollIntervalMs = 3000;
-    private static bool _installChecked;
-    private static bool _polling;
-    private static long _nextPollAt;
+    private static bool s_installChecked;
+    private static bool s_polling;
+    private static long s_nextPollAt;
 
     /// <summary>Refreshes the cached status at most once every few seconds. Safe to call every frame.</summary>
     public static void Poll()
     {
-        if (_polling || Environment.TickCount64 < _nextPollAt)
+        if (Prowl.Runtime.Application.IsPlaying || s_polling || Environment.TickCount64 < s_nextPollAt)
             return;
 
-        _nextPollAt = Environment.TickCount64 + PollIntervalMs;
-        _polling = true;
+        s_nextPollAt = Environment.TickCount64 + PollIntervalMs;
+        s_polling = true;
         string? root = Project.Current?.RootPath;
         Task.Run(() =>
         {
             try { Refresh(root); }
-            finally { _polling = false; }
+            finally { s_polling = false; }
         });
     }
 
     private static void Refresh(string? root)
     {
-        if (!_installChecked)
+        if (!s_installChecked)
         {
             GitInstalled = TryRun(null, "--version", out _);
-            _installChecked = true;
+            s_installChecked = true;
         }
 
         if (!GitInstalled || root == null || !Directory.Exists(root)
@@ -87,23 +87,19 @@ public static class GitInfo
             {
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                UseShellExecute = false,
                 CreateNoWindow = true,
             };
             if (workingDir != null)
                 psi.WorkingDirectory = workingDir;
 
-            using Process? p = Process.Start(psi);
-            if (p == null)
+            // Reads both streams without deadlocking. On timeout git is killed and either a
+            // TimeoutException is thrown (caught below) or ExitStatus.Canceled is set.
+            ProcessTextOutput result = Process.RunAndCaptureText(psi, TimeSpan.FromSeconds(3));
+            if (result.ExitStatus.Canceled)
                 return false;
 
-            output = p.StandardOutput.ReadToEnd();
-            if (!p.WaitForExit(3000))
-            {
-                try { p.Kill(); } catch { }
-                return false;
-            }
-            return p.ExitCode == 0;
+            output = result.StandardOutput;
+            return result.ExitStatus.ExitCode == 0;
         }
         catch
         {

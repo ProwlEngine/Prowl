@@ -319,6 +319,14 @@ public static class Debug
         if (ShouldReport(id)) LogCore(Tag(id, message), LogSeverity.Error);
     }
 
+    /// <inheritdoc cref="LogOnce"/>
+    public static void LogExceptionOnce(string id, string context, Exception exception)
+    {
+        if (!ShouldReport(id)) return;
+        DebugStackTrace? trace = DebugStackTrace.FromException(exception, out string message);
+        LogCore(Tag(id, context + " " + message), LogSeverity.Exception, trace);
+    }
+
     /// <summary>
     /// How many times an id has been reported, suppressed repeats included. Zero if it never has.
     /// Useful for surfacing "this happened 4,000 times" in a summary rather than in the log itself.
@@ -461,8 +469,14 @@ public static class Debug
     // Draw calls land in the scene whose code is running, so a preview never draws the game's lines.
     private static GizmoBuilder s_gizmoBuilder => Resources.Scene.Active.Gizmos;
 
-    // Built games draw no gizmos, so their draw calls return before touching a scene
-    private static GizmoBatch? Gizmos => Application.IsEditor ? s_gizmoBuilder.Batch : null;
+    /// <summary>Set through <see cref="Game.DrawGizmos"/> so a built game can show gizmos too.</summary>
+    internal static bool GameDrawsGizmos { get; set; }
+
+    /// <summary>Gizmos draw in the editor, and in a built game that turned them on.</summary>
+    internal static bool GizmosEnabled => Application.IsEditor || GameDrawsGizmos;
+
+    // Built games without gizmos return from draw calls before touching a scene
+    private static GizmoBatch? Gizmos => GizmosEnabled ? s_gizmoBuilder.Batch : null;
 
     private static Prowl.Graphite.Rendering.Gizmos? s_gizmoFeature;
 
@@ -485,23 +499,25 @@ public static class Debug
     /// <summary>Shows a scene's gizmos for this frame in the views of a world that draw gizmos.</summary>
     internal static void SubmitGizmos(Resources.Scene? scene, RenderWorld world)
     {
-        if (scene.IsNotValid() || !Application.IsEditor) return;
+        if (scene.IsNotValid() || !GizmosEnabled) return;
         scene.Gizmos.Submit(world, GizmoFeature);
     }
 
     public static void PushMatrix(Float4x4 matrix)
     {
-        if (Application.IsEditor) s_gizmoBuilder.PushMatrix(matrix);
+        if (GizmosEnabled) s_gizmoBuilder.PushMatrix(matrix);
     }
 
     public static void PopMatrix()
     {
-        if (Application.IsEditor) s_gizmoBuilder.PopMatrix();
+        if (GizmosEnabled) s_gizmoBuilder.PopMatrix();
     }
 
     public static void DrawLine(Float3 start, Float3 end, Color color) => Gizmos?.Line(start, end, color);
     public static void DrawTriangle(Float3 a, Float3 b, Float3 c, Color color) => Gizmos?.Triangle(a, b, c, color);
+    public static void DrawWireQuad(Float3 a, Float3 b, Float3 c, Float3 d, Color color) => Gizmos?.Polyline([a, b, c, d], color, closed: true);
     public static void DrawWireCube(Float3 center, Float3 halfExtents, Color color) => Gizmos?.Box(center, halfExtents, Quaternion.Identity, color);
+    public static void DrawWireCube(Float3 center, Float3 halfExtents, Quaternion rotation, Color color) => Gizmos?.Box(center, halfExtents, rotation, color);
     public static void DrawCube(Float3 center, Float3 halfExtents, Color color) => Gizmos?.SolidBox(center, halfExtents, Quaternion.Identity, color);
     public static void DrawWireCircle(Float3 center, Float3 normal, float radius, Color color, int segments = 32) => Gizmos?.Circle(center, normal, radius, color, segments: segments);
 
@@ -545,7 +561,7 @@ public static class Debug
     /// <summary>A camera facing icon <paramref name="scale"/> world units across. It can be clicked to select the component drawing it.</summary>
     public static void DrawIcon(Texture2D icon, Float3 center, float scale, Color color)
     {
-        if (Application.IsEditor) s_gizmoBuilder.DrawIcon(icon, center, scale, color);
+        if (GizmosEnabled) s_gizmoBuilder.DrawIcon(icon, center, scale, color);
     }
 
     /// <summary>
@@ -553,12 +569,12 @@ public static class Debug
     /// them. Meant for outlines that always show, such as a volume's bounds, so the volume selects from its edges
     /// without taking clicks meant for what is inside it.
     /// </summary>
-    public static GizmoBuilder.HitboxLineScope GizmoHitboxLines() => Application.IsEditor ? s_gizmoBuilder.HitboxLines() : default;
+    public static GizmoBuilder.HitboxLineScope GizmoHitboxLines() => GizmosEnabled ? s_gizmoBuilder.HitboxLines() : default;
 
     /// <summary>A sphere that can be clicked in the scene view to select the component drawing it.</summary>
     public static void GizmoHitboxSphere(Float3 center, float radius)
     {
-        if (Application.IsEditor) s_gizmoBuilder.HitboxSphere(center, radius);
+        if (GizmosEnabled) s_gizmoBuilder.HitboxSphere(center, radius);
     }
 
     /// <summary>
@@ -643,7 +659,7 @@ public static class Debug
 
     /// <summary>
     /// A cone described by the half-angle it opens to from its axis, for swing limits, spotlights and
-    /// vision cones. <paramref name="length"/> is the slant length, so every drawn edge is that far from
+    /// vision cones. <paramref name="length"/> is the slant length, so the bottom edges are that far from
     /// the apex.
     /// </summary>
     public static void DrawWireConeAngle(Float3 apex, Float3 axis, float angleDegrees, float length, Color color, int segments = 32)
@@ -810,10 +826,7 @@ public class GizmoBuilder
     {
         if (_feature != feature)
         {
-            _feature?.Remove(_building);
-            _feature?.Remove(_shown);
-            _feature?.Remove(_surfaceBuilding);
-            _feature?.Remove(_surfaceShown);
+            Release();
             _feature = feature;
             feature.Add(_building);
             feature.Add(_shown);

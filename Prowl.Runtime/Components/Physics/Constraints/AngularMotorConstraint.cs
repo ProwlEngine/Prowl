@@ -16,24 +16,22 @@ namespace Prowl.Runtime;
 /// Useful for creating powered hinges, rotating platforms, and wheels.
 /// </summary>
 [AddComponentMenu("Physics/Constraints/Angular Motor")]
-public class AngularMotorConstraint : PhysicsConstraint
+public class AngularMotorConstraint : PhysicsConstraint<AngularMotor>
 {
-    [SerializeField] private Float3 axis1 = Float3.UnitY;
-    [SerializeField] private Float3 axis2 = Float3.UnitY;
-    [SerializeField] private float targetVelocity = 0.0f;
-    [SerializeField] private float maximumForce = 0.0f;
-
-    private AngularMotor constraint;
+    [SerializeField] [FormerlySerializedAs("axis1")] private Float3 _axis1 = Float3.UnitY;
+    [SerializeField] [FormerlySerializedAs("axis2")] private Float3 _axis2 = Float3.UnitY;
+    [SerializeField] [FormerlySerializedAs("targetVelocity")] private float _targetVelocity = 0.0f;
+    [SerializeField] [FormerlySerializedAs("maximumForce")] private float _maximumForce = 0.0f;
 
     /// <summary>
     /// The motor axis in local space of the first rigidbody.
     /// </summary>
     public Float3 Axis1
     {
-        get => axis1;
+        get => _axis1;
         set
         {
-            axis1 = RequireAxis(value);
+            _axis1 = RequireAxis(value);
             // The axis is already in the body's own space, which is where the live motor keeps it, so it can change every step.
             if (IsLive(constraint)) SetLiveAxis(ref constraint.Data.LocalAxis1, value);
             else RecreateConstraint();
@@ -46,10 +44,10 @@ public class AngularMotorConstraint : PhysicsConstraint
     /// </summary>
     public Float3 Axis2
     {
-        get => axis2;
+        get => _axis2;
         set
         {
-            axis2 = RequireAxis(value);
+            _axis2 = RequireAxis(value);
             // Against a connected body not in the world yet, the axis was fixed in the world when the motor was made.
             if (IsLive(constraint) && (connectedBody.IsNotValid() || connectedBody.IsSimulated)) SetLiveAxis(ref constraint.Data.LocalAxis2, value);
             else RecreateConstraint();
@@ -62,11 +60,11 @@ public class AngularMotorConstraint : PhysicsConstraint
     /// </summary>
     public float TargetVelocity
     {
-        get => targetVelocity;
+        get => _targetVelocity;
         set
         {
-            if (targetVelocity == value) return;
-            targetVelocity = value;
+            if (_targetVelocity == value) return;
+            _targetVelocity = value;
             if (IsLive(constraint)) constraint.TargetVelocity = -value;
             WakeBodies();
         }
@@ -77,11 +75,11 @@ public class AngularMotorConstraint : PhysicsConstraint
     /// </summary>
     public float MaximumForce
     {
-        get => maximumForce;
+        get => _maximumForce;
         set
         {
-            if (maximumForce == value) return;
-            maximumForce = value;
+            if (_maximumForce == value) return;
+            _maximumForce = value;
             if (IsLive(constraint)) constraint.MaximumTorque = value;
             WakeBodies();
         }
@@ -90,52 +88,26 @@ public class AngularMotorConstraint : PhysicsConstraint
     /// <summary>
     /// Gets the local axis on the first body.
     /// </summary>
-    public Float3 LocalAxis1
-    {
-        get
-        {
-            if (!IsLive(constraint)) return axis1;
-            JVector jaxis = constraint.LocalAxis1;
-            return jaxis.ToProwl();
-        }
-    }
+    public Float3 LocalAxis1 => IsLive(constraint) ? constraint.LocalAxis1.ToProwl() : _axis1;
 
     /// <summary>
     /// Gets the local axis on the second body.
     /// </summary>
-    public Float3 LocalAxis2
-    {
-        get
-        {
-            if (!IsLive(constraint)) return axis2;
-            JVector jaxis = constraint.LocalAxis2;
-            return jaxis.ToProwl();
-        }
-    }
-
-    protected override Constraint GetConstraint() => constraint;
+    public Float3 LocalAxis2 => IsLive(constraint) ? constraint.LocalAxis2.ToProwl() : _axis2;
 
     protected override void CreateConstraint(World world, RigidBody body1, RigidBody body2)
     {
-        JVector worldAxis1 = LocalDirToWorld(axis1, Body1.Transform);
-        JVector worldAxis2 = connectedBody.IsValid()
-            ? LocalDirToWorld(axis2, connectedBody.Transform)
-            : axis2.ToJitter();
+        JVector worldAxis1 = LocalDirToWorld(_axis1, Body1.Transform);
+        JVector worldAxis2 = ConnectedDirToWorld(_axis2);
 
         constraint = world.CreateConstraint<AngularMotor>(body1, body2);
         constraint.Initialize(worldAxis1, worldAxis2);
 
         // Jitter's motor drives the connected side relative to this body, so positive is negated to move this body along +axis.
-        constraint.TargetVelocity = -targetVelocity;
-        constraint.MaximumTorque = maximumForce;
+        constraint.TargetVelocity = -_targetVelocity;
+        constraint.MaximumTorque = _maximumForce;
     }
 
-
-    protected override void DestroyConstraint()
-    {
-        RemoveConstraint(constraint);
-        constraint = null;
-    }
 
     public override void DrawGizmos() => DrawJointMarker(WorldPivot);
 
@@ -145,21 +117,14 @@ public class AngularMotorConstraint : PhysicsConstraint
     {
         float scale = GizmoScale;
         Float3 pivot = WorldPivot;
-        Float3 a = WorldAxis(axis1);
-        Float3 b = WorldConnectedAxis(axis2);
+        Float3 a = WorldAxis(_axis1);
+        Float3 b = WorldConnectedAxis(_axis2);
 
         DrawJointMarker(pivot);
         Debug.DrawAxisLine(pivot, a, scale * 1.2f, AnchorColor);
         Debug.DrawAxisLine(pivot, b, scale * 1.0f, ConnectedColor);
 
         Debug.PerpendicularAxes(a, out Float3 zero, out _);
-        Debug.DrawSpinArrow(pivot, a, zero, scale * 0.8f, DriveSweep(targetVelocity), DriveColor(maximumForce));
+        Debug.DrawSpinArrow(pivot, a, zero, scale * 0.8f, DriveSweep(_targetVelocity), DriveColor(_maximumForce));
     }
-
-    // Enough sweep to read as a direction even at rest, growing with speed but capped so a fast motor
-    // does not wrap into an unreadable spiral.
-    private static float DriveSweep(float velocity)
-        => (velocity < 0.0f ? -1.0f : 1.0f) * Maths.Min(0.7f + Maths.Abs(velocity) * 0.3f, Maths.PI * 1.4f);
-
-    private Color DriveColor(float force) => force > 0.0f ? MotorColor : InactiveColor;
 }

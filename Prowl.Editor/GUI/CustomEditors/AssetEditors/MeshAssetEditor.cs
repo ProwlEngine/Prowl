@@ -7,7 +7,6 @@ using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.PaperUI.LayoutEngine;
 using Prowl.Runtime;
-using Prowl.Runtime.MeshFeatures;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
@@ -55,7 +54,7 @@ public class MeshAssetEditor : AssetImporterEditor
         {
             EditorGUI.SectionHeader(paper, $"{id}_h_info", "Mesh", first: true);
             paper.Box($"{id}_noasset").Height(m.RowHeight)
-                .Margin(m.PaddingLarge, m.PaddingLarge, 0, 0).IsNotInteractable()
+                .Margin(m.PaddingLarge, 0).IsNotInteractable()
                 .Text("Mesh asset failed to load.", font).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
             return;
@@ -64,7 +63,7 @@ public class MeshAssetEditor : AssetImporterEditor
         DrawPreview(paper, id, parentEntry, subEntry, mesh, m);
         DrawStatChips(paper, id, mesh, font, m);
         DrawDetails(paper, id, mesh, font, m);
-        DrawFeaturePanel(paper, id, parentEntry, subEntry, mesh, font, m);
+        DrawSDFPanel(paper, id, mesh, font, m);
     }
 
     private static void DrawPreview(Paper paper, string id, AssetEntry parentEntry, SubAssetEntry? subEntry, Mesh mesh, OrigamiMetrics m)
@@ -87,7 +86,7 @@ public class MeshAssetEditor : AssetImporterEditor
     {
         int verts = mesh.Vertices?.Length ?? 0;
         int tris = (mesh.Indices?.Length ?? 0) / 3;
-        Float3 size = mesh.bounds.Max - mesh.bounds.Min;
+        Float3 size = mesh.Bounds.Max - mesh.Bounds.Min;
 
         using (paper.Row($"{id}_stats").Height(UnitValue.Auto)
             .Margin(m.PaddingLarge, m.PaddingLarge, 0, m.SpacingLarge).Gap(m.SpacingMedium).Enter())
@@ -117,12 +116,11 @@ public class MeshAssetEditor : AssetImporterEditor
         ValueRow(paper, id, "_attrs", "Attributes", attrs.TrimEnd(), font, m);
     }
 
-    private static void DrawFeaturePanel(Paper paper, string id, AssetEntry parentEntry, SubAssetEntry? subEntry, Mesh mesh, Prowl.Scribe.FontFile font, OrigamiMetrics m)
+    private static void DrawSDFPanel(Paper paper, string id, Mesh mesh, Prowl.Scribe.FontFile font, OrigamiMetrics m)
     {
-        EditorGUI.SectionHeader(paper, $"{id}_h_feat", "Mesh Features");
+        EditorGUI.SectionHeader(paper, $"{id}_h_sdf", "Signed Distance Field");
 
-        MeshSDF? sdf = FindSDF(parentEntry, subEntry, mesh);
-        string sdfText = sdf.IsValid()
+        string sdfText = mesh.SDF is { } sdf
             ? $"{sdf.Resolution.X}x{sdf.Resolution.Y}x{sdf.Resolution.Z}  voxel={sdf.VoxelSize:F3}"
             : "Not generated (see the Assets project settings)";
         ValueRow(paper, id, "_sdf", "SDF", sdfText, font, m);
@@ -134,13 +132,5 @@ public class MeshAssetEditor : AssetImporterEditor
             paper.Box($"{id}{key}_v").Height(m.RowHeight).IsNotInteractable()
                 .Text(value, font).TextColor(EditorTheme.Ink400)
                 .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate());
-    }
-
-
-    private static MeshSDF? FindSDF(AssetEntry parentEntry, SubAssetEntry? subEntry, Mesh mesh)
-    {
-        string meshName = subEntry?.Name ?? mesh.Name ?? "Mesh";
-        Guid sdfGuid = AssetEntry.DeriveSubAssetGuid(parentEntry.Guid, $"{meshName}_sdf");
-        return Runtime.AssetDatabase.Get(sdfGuid) as MeshSDF;
     }
 }

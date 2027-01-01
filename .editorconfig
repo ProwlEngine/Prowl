@@ -55,8 +55,18 @@ csharp_style_var_elsewhere = false:suggestion
 dotnet_style_predefined_type_for_locals_parameters_members = true:suggestion
 dotnet_style_predefined_type_for_member_access = true:suggestion
 
+# Naming rule violations (IDE1006). Command-line builds ignore the per-rule severities below and
+# only report naming violations when this is set (and the project has EnforceCodeStyleInBuild on).
+dotnet_diagnostic.IDE1006.severity = warning
+
+# Warn if a culture is not specified when formatting or parsing.
+dotnet_diagnostic.CA1304.severity = warning
+dotnet_diagnostic.CA1305.severity = warning
+dotnet_diagnostic.CA1310.severity = warning
+dotnet_diagnostic.CA1311.severity = warning
+
 # name all constant fields using PascalCase
-dotnet_naming_rule.constant_fields_should_be_pascal_case.severity = suggestion
+dotnet_naming_rule.constant_fields_should_be_pascal_case.severity = warning
 dotnet_naming_rule.constant_fields_should_be_pascal_case.symbols  = constant_fields
 dotnet_naming_rule.constant_fields_should_be_pascal_case.style    = pascal_case_style
 dotnet_naming_symbols.constant_fields.applicable_kinds   = field
@@ -64,21 +74,21 @@ dotnet_naming_symbols.constant_fields.required_modifiers = const
 dotnet_naming_style.pascal_case_style.capitalization = pascal_case
 
 # public fields should be PascalCase
-dotnet_naming_rule.public_fields_should_be_pascal_case.severity = suggestion
+dotnet_naming_rule.public_fields_should_be_pascal_case.severity = warning
 dotnet_naming_rule.public_fields_should_be_pascal_case.symbols  = public_fields
 dotnet_naming_rule.public_fields_should_be_pascal_case.style    = pascal_case_style
 dotnet_naming_symbols.public_fields.applicable_kinds = field
 dotnet_naming_symbols.public_fields.applicable_accessibilities = public
 
 # public properties should be PascalCase
-dotnet_naming_rule.public_properties_should_be_pascal_case.severity = suggestion
+dotnet_naming_rule.public_properties_should_be_pascal_case.severity = warning
 dotnet_naming_rule.public_properties_should_be_pascal_case.symbols  = public_properties
 dotnet_naming_rule.public_properties_should_be_pascal_case.style    = pascal_case_style
 dotnet_naming_symbols.public_properties.applicable_kinds = property
 dotnet_naming_symbols.public_properties.applicable_accessibilities = public
 
 # static fields should have s_ prefix
-dotnet_naming_rule.static_fields_should_have_prefix.severity = suggestion
+dotnet_naming_rule.static_fields_should_have_prefix.severity = warning
 dotnet_naming_rule.static_fields_should_have_prefix.symbols  = static_fields
 dotnet_naming_rule.static_fields_should_have_prefix.style    = static_prefix_style
 dotnet_naming_symbols.static_fields.applicable_kinds   = field
@@ -88,13 +98,76 @@ dotnet_naming_style.static_prefix_style.required_prefix = s_
 dotnet_naming_style.static_prefix_style.capitalization = camel_case
 
 # internal and private fields should be _camelCase
-dotnet_naming_rule.camel_case_for_private_internal_fields.severity = suggestion
+dotnet_naming_rule.camel_case_for_private_internal_fields.severity = warning
 dotnet_naming_rule.camel_case_for_private_internal_fields.symbols  = private_internal_fields
 dotnet_naming_rule.camel_case_for_private_internal_fields.style    = camel_case_underscore_style
 dotnet_naming_symbols.private_internal_fields.applicable_kinds = field
 dotnet_naming_symbols.private_internal_fields.applicable_accessibilities = private, internal
 dotnet_naming_style.camel_case_underscore_style.required_prefix = _
 dotnet_naming_style.camel_case_underscore_style.capitalization = camel_case
+
+# public interfaces should be PascalCase with an I prefix
+dotnet_naming_rule.public_interfaces_should_have_i_prefix.severity = warning
+dotnet_naming_rule.public_interfaces_should_have_i_prefix.symbols  = public_interfaces
+dotnet_naming_rule.public_interfaces_should_have_i_prefix.style    = interface_prefix_style
+dotnet_naming_symbols.public_interfaces.applicable_kinds = interface
+dotnet_naming_symbols.public_interfaces.applicable_accessibilities = public
+
+# public types should be PascalCase
+dotnet_naming_rule.public_types_should_be_pascal_case.severity = warning
+dotnet_naming_rule.public_types_should_be_pascal_case.symbols  = public_types
+dotnet_naming_rule.public_types_should_be_pascal_case.style    = pascal_case_style
+dotnet_naming_symbols.public_types.applicable_kinds = class, struct, enum, delegate
+dotnet_naming_symbols.public_types.applicable_accessibilities = public
+
+# public methods and events should be PascalCase
+dotnet_naming_rule.public_methods_and_events_should_be_pascal_case.severity = warning
+dotnet_naming_rule.public_methods_and_events_should_be_pascal_case.symbols  = public_methods_and_events
+dotnet_naming_rule.public_methods_and_events_should_be_pascal_case.style    = pascal_case_style
+dotnet_naming_symbols.public_methods_and_events.applicable_kinds = method, event
+dotnet_naming_symbols.public_methods_and_events.applicable_accessibilities = public
+
+# interfaces should be PascalCase with an I prefix
+dotnet_naming_rule.interfaces_should_have_i_prefix.severity = warning
+dotnet_naming_rule.interfaces_should_have_i_prefix.symbols  = interfaces
+dotnet_naming_rule.interfaces_should_have_i_prefix.style    = interface_prefix_style
+dotnet_naming_symbols.interfaces.applicable_kinds = interface
+dotnet_naming_style.interface_prefix_style.required_prefix = I
+dotnet_naming_style.interface_prefix_style.capitalization = pascal_case
+
+# types and namespaces should be PascalCase
+dotnet_naming_rule.types_should_be_pascal_case.severity = warning
+dotnet_naming_rule.types_should_be_pascal_case.symbols  = types_and_namespaces
+dotnet_naming_rule.types_should_be_pascal_case.style    = pascal_case_style
+dotnet_naming_symbols.types_and_namespaces.applicable_kinds = namespace, class, struct, enum, delegate
+
+# type parameters should be PascalCase with a T prefix
+dotnet_naming_rule.type_parameters_should_have_t_prefix.severity = warning
+dotnet_naming_rule.type_parameters_should_have_t_prefix.symbols  = type_parameters
+dotnet_naming_rule.type_parameters_should_have_t_prefix.style    = type_parameter_prefix_style
+dotnet_naming_symbols.type_parameters.applicable_kinds = type_parameter
+dotnet_naming_style.type_parameter_prefix_style.required_prefix = T
+dotnet_naming_style.type_parameter_prefix_style.capitalization = pascal_case
+
+# methods, local functions and events should be PascalCase
+dotnet_naming_rule.methods_and_events_should_be_pascal_case.severity = warning
+dotnet_naming_rule.methods_and_events_should_be_pascal_case.symbols  = methods_and_events
+dotnet_naming_rule.methods_and_events_should_be_pascal_case.style    = pascal_case_style
+dotnet_naming_symbols.methods_and_events.applicable_kinds = method, local_function, event
+
+# local constants should be PascalCase
+dotnet_naming_rule.local_constants_should_be_pascal_case.severity = warning
+dotnet_naming_rule.local_constants_should_be_pascal_case.symbols  = local_constants
+dotnet_naming_rule.local_constants_should_be_pascal_case.style    = pascal_case_style
+dotnet_naming_symbols.local_constants.applicable_kinds   = local
+dotnet_naming_symbols.local_constants.required_modifiers = const
+
+# parameters and locals should be camelCase
+dotnet_naming_rule.parameters_and_locals_should_be_camel_case.severity = warning
+dotnet_naming_rule.parameters_and_locals_should_be_camel_case.symbols  = parameters_and_locals
+dotnet_naming_rule.parameters_and_locals_should_be_camel_case.style    = camel_case_style
+dotnet_naming_symbols.parameters_and_locals.applicable_kinds = parameter, local
+dotnet_naming_style.camel_case_style.capitalization = camel_case
 
 # Code style defaults
 csharp_style_namespace_declarations = file_scoped:warning
@@ -187,8 +260,19 @@ dotnet_diagnostic.IDE0044.severity = none
 # No primary constructor suggestions
 dotnet_diagnostic.IDE0290.severity = none
 
+# Only suggest static for members outside the public API, so instance APIs stay as they are
+dotnet_code_quality.CA1822.api_surface = private, internal
+
 # License header
 file_header_template = This file is part of the Prowl Game Engine\nLicensed under the MIT License. See the LICENSE file in the project root for details.
+
+# Code ported or vendored from other projects keeps its upstream license header, which the template would
+# overwrite. Each one is listed in THIRD-PARTY-NOTICES.md.
+[Anthology/{Courier/Courier/Transports/Kcp/Protocol,Motion/Motion/Compression,Vector/Vector/Noise,Origami/Origami/Gizmo,Prism/Prism/Cross,Prism/Prism/Optimizer,Quill/Quill/External,Scribe/Scribe/Internal}/**.cs]
+file_header_template = unset
+
+[Anthology/{Prism/Prism/Glsl/Preprocessor.cs,Prism/Prism/Compiler/PreciseAnalysis.cs,Prism/Prism/Compiler/Lowerer.cs,Prism/Prism/Compiler/LowererOverloads.cs,Prism/Prism/Compiler/LowererSampling.cs,Prism/Prism/SpirV/Spv.g.cs,Aperture/Aperture/Decoders/Tiff/LogLuvTable.cs,Aperture/Aperture/Decoders/Tiff/TiffLogLuv.cs,Unwrapper/Unwrapper/UvFlattener.cs,Vector/Vector/Geometry/GeometryCSG.cs,Vector/Vector/Geometry/CSGScene.cs,Ember/Ember/Metadata/CecilSignature.cs,Ember/Ember/Metadata/FieldInitializerReader.cs,Ember/Ember/Metadata/ILTranslator.cs,Ember/Ember/Metadata/AssemblyMetadata.cs,Ember/Ember/Mapping/TypeMap.cs,Ember/Ember/Mapping/SignatureComparer.cs,Ember/Ember/Mapping/SyntheticName.cs,Ember/Ember/Mapping/SyntheticIndex.cs,Ember/Ember/Planning/ObjectPlan.cs,Ember/Ember/Migrators/DelegateMigrator.cs}]
+file_header_template = unset
 
 # C++ Files
 [*.{cpp,h,in}]
@@ -224,8 +308,3 @@ end_of_line = lf
 
 [*.{cmd,bat}]
 end_of_line = crlf
-
-# Native interop bindings: pointer fields are declarations of native layout, never migrated by hot reload,
-# so EMBA002 has nothing actionable to say about them.
-[Prowl.Runtime/Audio/Native/*.cs]
-dotnet_diagnostic.EMBA002.severity = none

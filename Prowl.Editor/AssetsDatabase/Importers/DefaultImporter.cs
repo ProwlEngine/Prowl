@@ -9,6 +9,9 @@ public class DefaultImporter : AssetImporter
     /// <summary> Gets the importer version, currently 1. </summary>
     public override int Version => 1;
 
+    /// <summary> Gets whether files get a .meta file: false, as they have no settings and nothing can refer to them. </summary>
+    public override bool UsesMetaFile => false;
+
     /// <summary> Tracks the file in the database and returns true, producing no importable asset. </summary>
     public override bool Import(ImportContext ctx)
     {

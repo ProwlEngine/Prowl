@@ -12,11 +12,16 @@ namespace Prowl.Runtime;
 /// This attribute can only be applied to classes and cannot be used multiple times on the same class.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false)]
-public class ExecutionOrderAttribute : Attribute
+public class ExecutionOrderAttribute(int order) : Attribute
 {
-    public int Order { get; }
-    public ExecutionOrderAttribute(int order)
-    {
-        Order = order;
-    }
+    public int Order { get; } = order;
 }
+
+/// <summary>
+/// When applied to a Component, its gameplay methods also run outside play mode, such as in the editor: Start,
+/// Update, LateUpdate, FixedUpdate, OnEnable, OnDisable, and the collision, trigger and character callbacks.
+/// OnAddedToScene, OnRemovedFromScene, DrawGizmos, DrawGizmosSelected and OnGui always run, and components that draw
+/// join their scene's rendering whenever they are enabled.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = true)]
+public class ExecuteAlwaysAttribute : Attribute { }

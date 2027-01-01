@@ -89,7 +89,7 @@ public static class PrefabEditingMode
         EditorSceneManager.ApplyPendingNow();
         PrefabUtility.ReconcileOpenScene();
 
-        Scene editScene = Scene.Create($"Editing: {prefab.Name}", SceneMode.Edit);
+        Scene editScene = Scene.CreateScene($"Editing: {prefab.Name}", SceneMode.Edit);
         try
         {
             Build(editScene, go, edit, prefabGuid);
@@ -220,17 +220,18 @@ public static class PrefabEditingMode
             // it does not. The links come off the copy being written, not off the session's own objects,
             // which keep theirs for as long as the session lasts.
             Importers.ImportHelper.FlattenNestedPrefabLinks(echo, insideInstance: true);
+            PrefabUtility.ClearSceneViewFlags(echo);
 
             if (Path != null && Project.Current != null)
             {
-                string absolutePath = System.IO.Path.Combine(Project.Current.AssetsPath, Path);
+                string absolutePath = Project.Current.GetAbsolutePath(Path);
                 if (!PrefabUtility.TryWriteFile(absolutePath, echo.WriteToString()))
                     return false;
 
                 PrefabUtility.RaisePrefabSaved(Guid);
                 EditorAssetBackend.Instance?.Reimport(Guid);
 
-                IsDirty = false;
+                IsolatedWorld.MarkSaved(this);
                 Debug.Log($"[Prefab] Saved prefab: {Path}");
                 return true;
             }

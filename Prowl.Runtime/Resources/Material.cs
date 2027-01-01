@@ -47,7 +47,6 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
         string fileName = material switch
         {
             Prowl.Runtime.Resources.DefaultMaterial.Standard => "Standard.mat",
-            Prowl.Runtime.Resources.DefaultMaterial.Particle => "Particle.mat",
             _ => throw new ArgumentException($"Unknown default material: {material}")
         };
 
@@ -96,12 +95,12 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
         }
     }
 
-    [SerializeField]
-    public MaterialProperties _properties;
+    [SerializeField, FormerlySerializedAs("_properties")]
+    public MaterialProperties Properties;
 
     /// <summary>Names of the properties set on this material. The others read the shader's defaults.</summary>
-    [SerializeField]
-    public HashSet<string> _overrides = [];
+    [SerializeField, FormerlySerializedAs("_overrides")]
+    public HashSet<string> Overrides = [];
 
     /// <summary>The value of each keyword axis this material sets.</summary>
     [SerializeField]
@@ -115,15 +114,15 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
 
     public Material() : base("New Material")
     {
-        _properties = new();
+        Properties = new();
     }
 
     public Material(Shader shader, MaterialProperties? properties = null, Dictionary<string, bool>? keywords = null) : base("New Material")
     {
         ArgumentNullException.ThrowIfNull(shader);
-        _properties = properties != null ? new MaterialProperties(properties) : new();
+        Properties = properties != null ? new MaterialProperties(properties) : new();
         if (properties != null)
-            foreach (string name in _properties.EnumerateNames()) _overrides.Add(name);
+            foreach (string name in Properties.EnumerateNames()) Overrides.Add(name);
         _shader = shader;
         if (keywords != null)
             foreach (KeyValuePair<string, bool> keyword in keywords) _keywords[keyword.Key] = keyword.Value ? VariantSpace.ToggleValues[1] : VariantSpace.ToggleValues[0];
@@ -138,9 +137,9 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
         _shader = source._shader;
         _parent = source._parent;
         _surface = source._surface;
-        _properties = new MaterialProperties(source._properties);
-        _overrides = new HashSet<string>(source._overrides);
-        _keywords = new Dictionary<string, string>(source._keywords);
+        Properties = new MaterialProperties(source.Properties);
+        Overrides = [with(source.Overrides)];
+        _keywords = [with(source._keywords)];
         _renderQueue = source._renderQueue;
         _castShadows = source._castShadows;
     }
@@ -157,22 +156,23 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
 
     #region Values
 
-    public void SetColor(string name, Color value) { EnsureLoaded(); _overrides.Add(name); _properties.SetColor(name, value); Push(name); }
-    public void SetVector(string name, Float2 value) { EnsureLoaded(); _overrides.Add(name); _properties.SetVector(name, value); Push(name); }
-    public void SetVector(string name, Float3 value) { EnsureLoaded(); _overrides.Add(name); _properties.SetVector(name, value); Push(name); }
-    public void SetVector(string name, Float4 value) { EnsureLoaded(); _overrides.Add(name); _properties.SetVector(name, value); Push(name); }
-    public void SetFloat(string name, float value) { EnsureLoaded(); _overrides.Add(name); _properties.SetFloat(name, value); Push(name); }
-    public void SetInt(string name, int value) { EnsureLoaded(); _overrides.Add(name); _properties.SetInt(name, value); Push(name); }
-    public void SetMatrix(string name, Float4x4 value) { EnsureLoaded(); _overrides.Add(name); _properties.SetMatrix(name, value); Push(name); }
-    public void SetTexture(string name, Texture2D? value) { EnsureLoaded(); _overrides.Add(name); _properties.SetTexture(name, value); Push(name); }
-    public void SetTexture3D(string name, Texture3D? value) { EnsureLoaded(); _overrides.Add(name); _properties.SetTexture3D(name, value); Push(name); }
-    public void SetTextureCube(string name, Cubemap? value) { EnsureLoaded(); _overrides.Add(name); _properties.SetTextureCube(name, value); Push(name); }
+    public void SetColor(string name, Color value) { EnsureLoaded(); Overrides.Add(name); Properties.SetColor(name, value); Push(name); }
+    public void SetVector(string name, Float2 value) { EnsureLoaded(); Overrides.Add(name); Properties.SetVector(name, value); Push(name); }
+    public void SetVector(string name, Float3 value) { EnsureLoaded(); Overrides.Add(name); Properties.SetVector(name, value); Push(name); }
+    public void SetVector(string name, Float4 value) { EnsureLoaded(); Overrides.Add(name); Properties.SetVector(name, value); Push(name); }
+    public void SetFloat(string name, float value) { EnsureLoaded(); Overrides.Add(name); Properties.SetFloat(name, value); Push(name); }
+    public void SetInt(string name, int value) { EnsureLoaded(); Overrides.Add(name); Properties.SetInt(name, value); Push(name); }
+    public void SetBool(string name, bool value) => SetInt(name, value ? 1 : 0);
+    public void SetMatrix(string name, Float4x4 value) { EnsureLoaded(); Overrides.Add(name); Properties.SetMatrix(name, value); Push(name); }
+    public void SetTexture(string name, Texture2D? value) { EnsureLoaded(); Overrides.Add(name); Properties.SetTexture(name, value); Push(name); }
+    public void SetTexture3D(string name, Texture3D? value) { EnsureLoaded(); Overrides.Add(name); Properties.SetTexture3D(name, value); Push(name); }
+    public void SetTextureCube(string name, Cubemap? value) { EnsureLoaded(); Overrides.Add(name); Properties.SetTextureCube(name, value); Push(name); }
 
     /// <summary>The material's colour, or the shader's default when it sets none.</summary>
     public Color GetColor(string name)
     {
         EnsureLoaded();
-        if (_properties.HasColor(name)) return _properties.GetColor(name);
+        if (Properties.HasColor(name)) return Properties.GetColor(name);
         if (_parent.IsValid()) return _parent.GetColor(name);
         return Default(name) is { } property ? ToColor(property.Default.Vector) : Color.White;
     }
@@ -180,8 +180,8 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     public float GetFloat(string name)
     {
         EnsureLoaded();
-        if (_properties.HasFloat(name)) return _properties.GetFloat(name);
-        if (_properties.HasInt(name)) return _properties.GetInt(name);
+        if (Properties.HasFloat(name)) return Properties.GetFloat(name);
+        if (Properties.HasInt(name)) return Properties.GetInt(name);
         if (_parent.IsValid()) return _parent.GetFloat(name);
         return Default(name)?.Default.Float ?? 0;
     }
@@ -189,18 +189,20 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     public int GetInt(string name)
     {
         EnsureLoaded();
-        if (_properties.HasInt(name)) return _properties.GetInt(name);
-        if (_properties.HasFloat(name)) return (int)_properties.GetFloat(name);
+        if (Properties.HasInt(name)) return Properties.GetInt(name);
+        if (Properties.HasFloat(name)) return (int)Properties.GetFloat(name);
         if (_parent.IsValid()) return _parent.GetInt(name);
         return Default(name)?.Default.Int ?? 0;
     }
 
+    public bool GetBool(string name) => GetInt(name) != 0;
+
     public Float4 GetVector(string name)
     {
         EnsureLoaded();
-        if (_properties.HasVector4(name)) return _properties.GetVector4(name);
-        if (_properties.HasVector3(name)) { Float3 v = _properties.GetVector3(name); return new Float4(v.X, v.Y, v.Z, 0); }
-        if (_properties.HasVector2(name)) { Float2 v = _properties.GetVector2(name); return new Float4(v.X, v.Y, 0, 0); }
+        if (Properties.HasVector4(name)) return Properties.GetVector4(name);
+        if (Properties.HasVector3(name)) { Float3 v = Properties.GetVector3(name); return new Float4(v.X, v.Y, v.Z, 0); }
+        if (Properties.HasVector2(name)) { Float2 v = Properties.GetVector2(name); return new Float4(v.X, v.Y, 0, 0); }
         if (_parent.IsValid()) return _parent.GetVector(name);
         return Default(name)?.Default.Vector ?? Float4.Zero;
     }
@@ -208,7 +210,7 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     public Float4x4 GetMatrix(string name)
     {
         EnsureLoaded();
-        if (_properties.HasMatrix(name)) return _properties.GetMatrix(name);
+        if (Properties.HasMatrix(name)) return Properties.GetMatrix(name);
         return _parent.IsValid() ? _parent.GetMatrix(name) : Default(name)?.Default.Matrix ?? Float4x4.Identity;
     }
 
@@ -226,7 +228,7 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     {
         EnsureLoaded();
         string key = name + "_ST";
-        if (_properties.HasVector4(key)) return _properties.GetVector4(key);
+        if (Properties.HasVector4(key)) return Properties.GetVector4(key);
         return _parent.IsValid() ? _parent.GetTextureScaleOffset(name) : MaterialValue.IdentityScaleOffset;
     }
 
@@ -238,7 +240,7 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     {
         EnsureLoaded();
         string key = name + "_Channel";
-        if (_properties.HasInt(key)) return _properties.GetInt(key);
+        if (Properties.HasInt(key)) return Properties.GetInt(key);
         return _parent.IsValid() ? _parent.GetTextureChannel(name) : 0;
     }
 
@@ -247,7 +249,7 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     {
         EnsureLoaded();
         string key = name + "_UVSet";
-        if (_properties.HasInt(key)) return _properties.GetInt(key);
+        if (Properties.HasInt(key)) return Properties.GetInt(key);
         return _parent.IsValid() ? _parent.GetTextureUVSet(name) : 0;
     }
 
@@ -256,13 +258,13 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     {
         EnsureLoaded();
         string key = name + "_Rotation";
-        if (_properties.HasFloat(key)) return _properties.GetFloat(key);
+        if (Properties.HasFloat(key)) return Properties.GetFloat(key);
         return _parent.IsValid() ? _parent.GetTextureRotation(name) : 0f;
     }
 
-    public Texture2D? GetTexture(string name) { EnsureLoaded(); return _overrides.Contains(name) || _parent.IsNotValid() ? _properties.GetTexture(name) : _parent.GetTexture(name); }
-    public Texture3D? GetTexture3D(string name) { EnsureLoaded(); return _overrides.Contains(name) || _parent.IsNotValid() ? _properties.GetTexture3D(name) : _parent.GetTexture3D(name); }
-    public Cubemap? GetTextureCube(string name) { EnsureLoaded(); return _overrides.Contains(name) || _parent.IsNotValid() ? _properties.GetTextureCube(name) : _parent.GetTextureCube(name); }
+    public Texture2D? GetTexture(string name) { EnsureLoaded(); return Overrides.Contains(name) || _parent.IsNotValid() ? Properties.GetTexture(name) : _parent.GetTexture(name); }
+    public Texture3D? GetTexture3D(string name) { EnsureLoaded(); return Overrides.Contains(name) || _parent.IsNotValid() ? Properties.GetTexture3D(name) : _parent.GetTexture3D(name); }
+    public Cubemap? GetTextureCube(string name) { EnsureLoaded(); return Overrides.Contains(name) || _parent.IsNotValid() ? Properties.GetTextureCube(name) : _parent.GetTextureCube(name); }
 
     /// <summary>Whether the shader declares a property of that name.</summary>
     public bool HasProperty(string name) { EnsureLoaded(); return Default(name) != null; }
@@ -279,8 +281,8 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     public void RevertProperty(string name)
     {
         EnsureLoaded();
-        _overrides.Remove(name);
-        _properties.Remove(name);
+        Overrides.Remove(name);
+        Properties.Remove(name);
         _gpu?.ClearOverride(name);
         _boundTextures.Remove(name);
         if (_gpu != null && SettingTexture(name) is { } texture)
@@ -292,10 +294,7 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     }
 
     /// <summary>True if this material sets the property rather than reading the shader's default.</summary>
-    public bool IsOverridden(string name) { EnsureLoaded(); return _overrides.Contains(name); }
-
-    /// <summary>Kept for callers from before defaults were read live from the shader. Does nothing.</summary>
-    public void SyncShaderDefaults() { }
+    public bool IsOverridden(string name) { EnsureLoaded(); return Overrides.Contains(name); }
 
     #endregion
 
@@ -423,6 +422,7 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     public static void SetGlobalVector(string name, Float4 value) => Graphics.Renderer?.Globals.SetFloat4(name, value);
     public static void SetGlobalFloat(string name, float value) => Graphics.Renderer?.Globals.SetFloat(name, value);
     public static void SetGlobalInt(string name, int value) => Graphics.Renderer?.Globals.SetInt(name, value);
+    public static void SetGlobalBool(string name, bool value) => Graphics.Renderer?.Globals.SetBool(name, value);
     public static void SetGlobalMatrix(string name, Float4x4 value) => Graphics.Renderer?.Globals.SetMatrix(name, value);
     public static void SetGlobalTexture(string name, Texture2D value) => Graphics.Renderer?.Globals.SetTexture(name, value.GpuTexture, value.Sampler);
     public static void SetGlobalTexture3D(string name, Texture3D value) => Graphics.Renderer?.Globals.SetTexture(name, value.GpuTexture, value.Sampler);
@@ -461,12 +461,24 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
         }
     }
 
+    /// <summary>The Graphite material of a Prowl material ready to draw, loading it when it is not. Null while it cannot.</summary>
+    public static GMaterial? GpuMaterialOf(Material? material)
+    {
+        if (material.IsNotValid()) return null;
+        if (!material.IsLoaded)
+        {
+            material.RequestLoad();
+            return null;
+        }
+        return material.GpuMaterial;
+    }
+
     // A shader not loaded yet starts loading, and the Invalid shader stands in until SyncShader sees it ready
     private GShader? ResolveShader()
     {
         Shader? shader = Shader;
         if (shader.IsValid() && shader.GpuIfLoaded is { } gpu) return gpu;
-        if (shader.IsValid() && shader.State == AssetState.Unloaded) _ = shader.LoadAsync();
+        if (shader.IsValid()) shader.RequestLoad();
         Shader invalid = Shader.GetDefault(DefaultShader.Invalid);
         return invalid.IsValid() ? invalid.GpuShader : null;
     }
@@ -485,8 +497,8 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     {
         if (_gpu == null) return;
         foreach ((Graphite.PropertyID name, _) in new List<(Graphite.PropertyID, MaterialValue)>(_gpu.LocalValues))
-            if (!_overrides.Contains(Graphite.PropertyID.ToString(name) ?? "")) _gpu.ClearOverride(name);
-        foreach (string name in _properties.EnumerateNames()) Push(name);
+            if (!Overrides.Contains(Graphite.PropertyID.ToString(name) ?? "")) _gpu.ClearOverride(name);
+        foreach (string name in Properties.EnumerateNames()) Push(name);
         foreach (KeyValuePair<string, string> keyword in _keywords) PushKeyword(keyword.Key, keyword.Value);
         _gpu.RenderQueue = _renderQueue;
         _gpu.CastShadows = _castShadows;
@@ -500,17 +512,17 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
         if (_gpu.Shader.FindProperty(name) < 0)
         {
             if (SettingTexture(name) is not { } texture) return;
-            if (name.EndsWith("_ST", StringComparison.Ordinal) && _properties.HasVector4(name))
-                _gpu.SetTextureScaleOffset(texture, _properties.GetVector4(name));
-            else if (name.EndsWith("_Channel", StringComparison.Ordinal) && _properties.HasInt(name))
-                _gpu.SetTextureChannel(texture, _properties.GetInt(name));
-            else if (name.EndsWith("_UVSet", StringComparison.Ordinal) && _properties.HasInt(name))
-                _gpu.SetTextureUVSet(texture, _properties.GetInt(name));
-            else if (name.EndsWith("_Rotation", StringComparison.Ordinal) && _properties.HasFloat(name))
-                _gpu.SetTextureRotation(texture, _properties.GetFloat(name));
+            if (name.EndsWith("_ST", StringComparison.Ordinal) && Properties.HasVector4(name))
+                _gpu.SetTextureScaleOffset(texture, Properties.GetVector4(name));
+            else if (name.EndsWith("_Channel", StringComparison.Ordinal) && Properties.HasInt(name))
+                _gpu.SetTextureChannel(texture, Properties.GetInt(name));
+            else if (name.EndsWith("_UVSet", StringComparison.Ordinal) && Properties.HasInt(name))
+                _gpu.SetTextureUVSet(texture, Properties.GetInt(name));
+            else if (name.EndsWith("_Rotation", StringComparison.Ordinal) && Properties.HasFloat(name))
+                _gpu.SetTextureRotation(texture, Properties.GetFloat(name));
             return;
         }
-        MaterialProperties p = _properties;
+        MaterialProperties p = Properties;
         if (p._colors.TryGetValue(name, out Color color)) _gpu.SetColor(name, new Float4(color.R, color.G, color.B, color.A));
         else if (p._floats.TryGetValue(name, out float f)) PushNumber(name, f);
         else if (p._ints.TryGetValue(name, out int i)) PushNumber(name, i);
@@ -539,11 +551,12 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
         return null;
     }
 
-    // Older materials store ints and floats under either kind, so the value follows the shader's type
+    // Older materials store ints and floats under either kind, so the value follows the shader's type. A bool is an int of 1 or 0.
     private void PushNumber(string name, float value)
     {
         MaterialPropertyType type = _gpu!.Shader.Properties[_gpu.Shader.FindProperty(name)].Type;
         if (type == MaterialPropertyType.Int) _gpu.SetInt(name, (int)value);
+        else if (type == MaterialPropertyType.Bool) _gpu.SetBool(name, value != 0);
         else _gpu.SetFloat(name, value);
     }
 
@@ -567,17 +580,18 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     private static readonly List<(string Name, Texture Texture)> s_stale = [];
 
     // Gives again every texture whose Graphite texture or sampler changed, such as one that finished loading
-    private void SyncTextures()
+    internal void SyncTextures()
     {
         foreach (KeyValuePair<string, (GTexture? Texture, Graphite.SamplerDescription Sampler)> bound in _boundTextures)
         {
-            Texture? texture = _properties.GetTexture(bound.Key);
-            if (texture.IsNotValid()) texture = _properties.GetTexture3D(bound.Key);
-            if (texture.IsNotValid()) texture = _properties.GetTextureCube(bound.Key);
+            Texture? texture = Properties.GetTexture(bound.Key);
+            if (texture.IsNotValid()) texture = Properties.GetTexture3D(bound.Key);
+            if (texture.IsNotValid()) texture = Properties.GetTextureCube(bound.Key);
             if (texture.IsNotValid()) continue;
-            if (texture.State == AssetState.Unloaded && bound.Value.Texture == null)
-                _ = texture.LoadAsync();
-            GTexture? gpu = texture.GpuIfLoaded;
+            // PushTexture binds a placeholder as nothing, so that is what it has to be compared as
+            bool placeholder = BuiltInAssets.IsPlaceholderTexture(texture.AssetID);
+            if (!placeholder && bound.Value.Texture == null) texture.RequestLoad();
+            GTexture? gpu = placeholder ? null : texture.GpuIfLoaded;
             if (gpu != bound.Value.Texture || (gpu != null && !texture.SamplerUnchecked.Equals(bound.Value.Sampler)))
                 s_stale.Add((bound.Key, texture));
         }
@@ -610,11 +624,11 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
 
     public void OnAfterDeserialize()
     {
-        _overrides ??= [];
+        Overrides ??= [];
         _keywords ??= [];
-        _properties ??= new();
-        if (_overrides.Count == 0)
-            foreach (string name in _properties.EnumerateNames()) _overrides.Add(name);
+        Properties ??= new();
+        if (Overrides.Count == 0)
+            foreach (string name in Properties.EnumerateNames()) Overrides.Add(name);
     }
 
     // The Graphite material outlives reloads, so renderers drawing with it see the new values
@@ -649,6 +663,6 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
     // A runtime material nothing references still frees its Graphite material. Database materials are never collected.
     ~Material()
     {
-        if (!Registered) Dispose();
+        if (!_registered) Dispose();
     }
 }

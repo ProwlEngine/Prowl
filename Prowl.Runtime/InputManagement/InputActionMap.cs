@@ -216,8 +216,11 @@ public class InputActionMap : Asset, ISerializable
                 var type = (InputActionType)actionTag.Get("type").IntValue;
                 string valueTypeStr = actionTag.TryGet("valueType", out EchoObject? vt) ? vt.StringValue : "float";
 
-                var action = new InputAction(name, type) { ActionMap = this };
-                action.ExpectedValueType = valueTypeStr == "Float2" ? typeof(Float2) : typeof(float);
+                var action = new InputAction(name, type)
+                {
+                    ActionMap = this,
+                    ExpectedValueType = valueTypeStr == "Float2" ? typeof(Float2) : typeof(float)
+                };
 
                 // Deserialize bindings
                 if (actionTag.TryGet("bindings", out EchoObject? bindingsList) && bindingsList.TagType == EchoType.List)
@@ -251,22 +254,14 @@ public class InputActionMap : Asset, ISerializable
         if (binding.GamepadButton.HasValue) tag["gamepadButton"] = new EchoObject((int)binding.GamepadButton.Value);
         if (binding.AxisIndex.HasValue) tag["axisIndex"] = new EchoObject(binding.AxisIndex.Value);
         if (binding.RequiredDeviceIndex.HasValue) tag["deviceIndex"] = new EchoObject(binding.RequiredDeviceIndex.Value);
-        if (binding.XRHand.HasValue) tag["xrHand"] = new EchoObject((int)binding.XRHand.Value);
-        if (binding.XRButton.HasValue) tag["xrButton"] = new EchoObject((int)binding.XRButton.Value);
-        if (binding.XRAxis.HasValue) tag["xrAxis"] = new EchoObject((int)binding.XRAxis.Value);
-        if (binding.XRTouch.HasValue) tag["xrTouch"] = new EchoObject((int)binding.XRTouch.Value);
+        foreach ((string name, int value) in binding.Values) tag[name] = new EchoObject(value);
 
-        // Processors
-        if (binding.Processors.Count > 0)
-        {
-            var procList = EchoObject.NewList();
-            foreach (IInputProcessor proc in binding.Processors)
-                procList.ListAdd(SerializeProcessor(proc));
-            tag["processors"] = procList;
-        }
-
+        WriteProcessors(tag, binding);
         return tag;
     }
+
+    private static readonly HashSet<string> s_bindingKeys =
+        ["bindingType", "key", "mouseButton", "gamepadButton", "axisIndex", "deviceIndex", "interaction", "holdDuration", "tapCount", "tapWindow", "maxTapDuration", "pressPoint"];
 
     private static InputBinding DeserializeBinding(EchoObject tag)
     {
@@ -278,23 +273,15 @@ public class InputActionMap : Asset, ISerializable
         if (tag.TryGet("gamepadButton", out EchoObject? gb)) binding.GamepadButton = (GamepadButton)gb.IntValue;
         if (tag.TryGet("axisIndex", out EchoObject? ai)) binding.AxisIndex = ai.IntValue;
         if (tag.TryGet("deviceIndex", out EchoObject? di)) binding.RequiredDeviceIndex = di.IntValue;
-        if (tag.TryGet("xrHand", out EchoObject? xh)) binding.XRHand = (XRHand)xh.IntValue;
-        if (tag.TryGet("xrButton", out EchoObject? xb)) binding.XRButton = (XRButton)xb.IntValue;
-        if (tag.TryGet("xrAxis", out EchoObject? xa)) binding.XRAxis = (XRAxis)xa.IntValue;
-        if (tag.TryGet("xrTouch", out EchoObject? xt)) binding.XRTouch = (XRTouch)xt.IntValue;
+        foreach ((string name, EchoObject value) in tag.Tags)
+            if (value.TagType is >= EchoType.Byte and <= EchoType.ULong && !s_bindingKeys.Contains(name))
+                binding.Values[name] = value.IntValue;
 
-        // Processors
-        if (tag.TryGet("processors", out EchoObject? procList) && procList.TagType == EchoType.List)
-            foreach (EchoObject pt in procList.List)
-            {
-                IInputProcessor? proc = DeserializeProcessor(pt);
-                if (proc != null) binding.Processors.Add(proc);
-            }
-
+        ReadProcessors(tag, binding);
         return binding;
     }
 
-    private static void SerializeInteraction(EchoObject tag, IInputInteractionSettings settings)
+    private static void SerializeInteraction(EchoObject tag, InputInteractionSettings settings)
     {
         tag["interaction"] = new EchoObject((int)settings.Interaction);
         tag["holdDuration"] = new EchoObject(settings.HoldDuration);
@@ -304,7 +291,7 @@ public class InputActionMap : Asset, ISerializable
         tag["pressPoint"] = new EchoObject(settings.PressPoint);
     }
 
-    private static void DeserializeInteraction(EchoObject tag, IInputInteractionSettings settings)
+    private static void DeserializeInteraction(EchoObject tag, InputInteractionSettings settings)
     {
         if (tag.TryGet("interaction", out EchoObject? it)) settings.Interaction = (InputInteractionType)it.IntValue;
         if (tag.TryGet("holdDuration", out EchoObject? hd)) settings.HoldDuration = hd.FloatValue;
@@ -335,15 +322,7 @@ public class InputActionMap : Asset, ISerializable
             partsTag[partName] = SerializeBinding(partBinding);
         tag["parts"] = partsTag;
 
-        // Composite processors
-        if (composite.Processors.Count > 0)
-        {
-            var procList = EchoObject.NewList();
-            foreach (IInputProcessor proc in composite.Processors)
-                procList.ListAdd(SerializeProcessor(proc));
-            tag["processors"] = procList;
-        }
-
+        WriteProcessors(tag, composite);
         return tag;
     }
 
@@ -377,17 +356,28 @@ public class InputActionMap : Asset, ISerializable
         };
 
         if (composite != null)
+        {
             DeserializeInteraction(tag, composite);
-
-        // Composite processors
-        if (composite != null && tag.TryGet("processors", out EchoObject? cprocList) && cprocList.TagType == EchoType.List)
-            foreach (EchoObject pt in cprocList.List)
-            {
-                IInputProcessor? proc = DeserializeProcessor(pt);
-                if (proc != null) composite.Processors.Add(proc);
-            }
-
+            ReadProcessors(tag, composite);
+        }
         return composite;
+    }
+
+    private static void WriteProcessors(EchoObject tag, InputInteractionSettings settings)
+    {
+        if (settings.Processors.Count == 0) return;
+        var procList = EchoObject.NewList();
+        foreach (IInputProcessor proc in settings.Processors)
+            procList.ListAdd(SerializeProcessor(proc));
+        tag["processors"] = procList;
+    }
+
+    private static void ReadProcessors(EchoObject tag, InputInteractionSettings settings)
+    {
+        if (!tag.TryGet("processors", out EchoObject? procList) || procList.TagType != EchoType.List) return;
+        foreach (EchoObject pt in procList.List)
+            if (DeserializeProcessor(pt) is { } proc)
+                settings.Processors.Add(proc);
     }
 
     // ================================================================

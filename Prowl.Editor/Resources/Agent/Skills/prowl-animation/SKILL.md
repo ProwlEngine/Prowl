@@ -11,17 +11,18 @@ Prowl animation graphs are not Unity's Animator Controller. Transitions have no 
 
 - A model file imports as a `PrefabAsset` with sub assets: meshes, materials, an Avatar named `<model> Avatar`, and one `AnimationClip` per take, named after the take. `asset info --path Models/Arms.fbx` lists them.
 - Unless the rig type is None, the importer adds an `Animator` to the model's root with its Avatar and Clips filled in.
-- `importer Models/Arms.fbx --values '{"rigType": 2}'` switches the rig. 0 none, 1 Generic (the default), 2 Humanoid.
+- `importer Models/Arms.fbx --values '{"animation.rigType": 2}'` switches the rig. 0 none, 1 Generic (the default), 2 Humanoid.
 - A Generic clip plays on another model only where bone names match exactly. A Humanoid clip plays on any humanoid. Rigs that are only arms usually fail humanoid mapping, so keep first person arms and their gun animations Generic, with the same bone names.
-- Per clip settings are keyed by the take name: `importer Models/Arms.fbx --values '{"clips.Fire.loop": false, "clips.Fire.name": "Shoot"}'`. Keys are `loop`, `name`, `trimStart`, `trimEnd`, `rootTravel`, `rootTurn`, `rootHeight`. A take name containing a dot, such as `mixamo.com`, can not be written as a dotted key. Change that clip in the model inspector instead, since passing a whole `clips` object replaces every clip's settings.
+- Per clip settings are keyed by the take name: `importer Models/Arms.fbx --values '{"animation.clips.Fire.loop": false, "animation.clips.Fire.name": "Shoot"}'`. Keys are `loop`, `name`, `trimStart`, `trimEnd`, `rootTravel`, `rootTurn`, `rootHeight`. For take names containing a dot, such as `mixamo.com`, pass a nested JSON object (`'{"animation": {"clips": {"mixamo.com": {"loop": false}}}}'`), which merges into `clips` without overwriting other clips.
 - **Root travel and root turn are extracted by default**, so a walk clip plays in place and its movement becomes root motion. Set `rootTravel` to false on clips whose movement should stay in the pose.
+- Sub-asset IDs (including animation clips) use file order (`SubAssetIdentity.Order`), so adding, removing, or renaming a take that sorts earlier shifts later clips' IDs and re-points saved clip references. In Blender, exporting by NLA tracks preserves order while Actions sorts by name.
 
 ## Animator
 
 - It needs an `Avatar`, or nothing animates.
 - Each frame it runs after every `Update` and before `LateUpdate`. Set parameters in `Update`. Override bones in `LateUpdate`.
 - `SetFloat`, `SetBool`, `SetInt`, `SetTrigger`, `ResetTrigger`, and the matching getters. A parameter must be declared in the graph.
-- Without a graph: `Play(clip)` or `Play("Fire")` (by name from `Clips`), `CrossFade(clip, seconds)`. `PlayAutomatically` plays `Clips[0]`. There is no separate legacy Animation component.
+- Without a graph: `Play(clip)` or `Play("Fire")` (by name from `Clips`), `CrossFade(clip, normalizedStartTime, fadeDuration)` (so `CrossFade(clip, 0f, seconds)`). `Inertialize(clip, normalizedStartTime, blendTime)` jumps to the clip and smooths the jump in pose, velocity and root motion over `blendTime` while sampling only the new clip; prefer it to `CrossFade` when switching clips every few frames, as motion matching does. `PlayAutomatically` plays `Clips[0]`. There is no separate legacy Animation component.
 - Assign a graph with `set /Arms:Animator Graph Anim/Arms.animgraph`.
 - Call `Rebind()` after adding or removing bones under it.
 
@@ -65,8 +66,8 @@ public sealed class RootMotionMover : Component
     public override void LateUpdate()
     {
         var delta = _animator.RootMotionDelta;
-        _controller.Move(Transform.Rotation * delta.position);
-        Transform.Rotation = Transform.Rotation * delta.rotation;
+        _controller.Move(Transform.Rotation * delta.Position);
+        Transform.Rotation = Transform.Rotation * delta.Rotation;
     }
 }
 ```
@@ -83,7 +84,8 @@ How a graph works:
 - Open a gate permanently with `{"op": "gate", "state": "$idle", "enter": true}`, or wire a flag into the pin to make it conditional.
 - Any State transitions ignore the source's Exit.
 - `motion.stateFinished` is true once the state has played through (`Threshold` 0.99). Wire it into Exit for one shot states like fire and reload, and set their clip node's `Looping` to `Once`.
-- A trigger is a flag parameter with `"trigger": true`. It turns itself off when a transition fires on it.
+- A trigger is a flag parameter with `"trigger": true`. It turns itself off when a transition fires on it. A trigger set while no transition can use it stays set until consumed or cleared with `ResetTrigger`.
+- A looping state needs its `Exit` wired too (not only `Enter`), because `Exit` starts open and lets the graph leave immediately for any state whose `Enter` is open.
 - **An unwired required number pin reads 0**, not the value shown in the editor. Feed constants with `motion.constFloat` and its `Value` setting.
 - `motion.floatCompare` has pins `A` and `B` and an `Op` setting that defaults to `Greater`.
 - `motion.blend1d` has a `Parameter` pin, then one pose pin per input. Each pose input's threshold is its pin value, set with the `input` op. They default to 1, so set every one.

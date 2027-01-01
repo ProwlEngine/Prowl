@@ -2,14 +2,9 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
-using System.Collections.Generic;
-using System.Linq;
 
-using Prowl.Editor.Core;
 using Prowl.Editor.GUI.Widgets;
 using Prowl.Editor.Inspector;
-using Prowl.Editor.Projects.Settings;
-using Prowl.Editor.Theming;
 using Prowl.OrigamiUI;
 using Prowl.PaperUI;
 using Prowl.Runtime;
@@ -250,80 +245,6 @@ public class Int4PropertyEditor : PropertyEditor
     {
         EditorGUI.Row(paper, id, label, () =>
             Origami.Int4Field(paper, $"{id}_vf", (Int4)(value ?? Int4.Zero), v => onChange(v)).Show());
-    }
-}
-
-[CustomPropertyEditor(typeof(Color))]
-public class ColorPropertyEditor : PropertyEditor
-{
-    private static ColorPalette? s_palette;
-    private static readonly List<string> s_paletteSource = [];
-
-    private static ColorPalette GetEditorPalette()
-    {
-        ProjectsEditorSettings settings = EditorRegistries.GetSettings<ProjectsEditorSettings>();
-        // Rebuilt whenever the project palette was edited, reset or undone elsewhere.
-        if (s_palette != null && s_paletteSource.SequenceEqual(settings.ColorPalette)) return s_palette;
-        s_paletteSource.Clear();
-        s_paletteSource.AddRange(settings.ColorPalette);
-        // Convert hex strings to Color list, keep in sync
-        var colors = new List<Color>();
-        foreach (string hex in settings.ColorPalette)
-        {
-            System.Drawing.Color sc = ColorRamp.ParseHex(hex);
-            colors.Add(new Color(sc.R / 255f, sc.G / 255f, sc.B / 255f, 1f));
-        }
-
-        s_palette = new ColorPalette(colors)
-        {
-            OnAdd = () =>
-            {
-                // Return the color to add - caller provides current color via the palette list
-                return null; // Will be overridden per-instance below
-            },
-            OnRemoved = idx =>
-            {
-                if (idx >= 0 && idx < settings.ColorPalette.Count)
-                {
-                    RecordPalette(settings);
-                    settings.ColorPalette.RemoveAt(idx);
-                    EditorRegistries.SaveSettings();
-                }
-            },
-        };
-        return s_palette;
-    }
-
-    private static void RecordPalette(ProjectsEditorSettings settings)
-        => Undo.RecordObject(settings, UndoOwner.OfSettings(typeof(ProjectsEditorSettings)), "Edit Color Palette");
-
-    public override void OnGUI(Paper paper, string id, string label, object? value, Action<object?> onChange, int depth)
-    {
-        var color = (Color)(value ?? Color.White);
-        ColorPalette palette = GetEditorPalette();
-
-        // Set the OnAdd to capture the current color value
-        Color capturedColor = color;
-        palette.OnAdd = () =>
-        {
-            ProjectsEditorSettings settings = EditorRegistries.GetSettings<ProjectsEditorSettings>();
-            int r = Math.Clamp((int)(capturedColor.R * 255), 0, 255);
-            int g = Math.Clamp((int)(capturedColor.G * 255), 0, 255);
-            int b = Math.Clamp((int)(capturedColor.B * 255), 0, 255);
-            string hex = $"#{r:X2}{g:X2}{b:X2}";
-            if (!settings.ColorPalette.Contains(hex))
-            {
-                RecordPalette(settings);
-                settings.ColorPalette.Add(hex);
-                palette.Colors.Add(new Color(capturedColor.R, capturedColor.G, capturedColor.B, 1f));
-                EditorRegistries.SaveSettings();
-            }
-            return null; // Already added manually
-        };
-
-        EditorGUI.Row(paper, id, label, () =>
-            Origami.ColorField(paper, $"{id}_cf", color, v => onChange(v))
-                .Palette(palette).Show());
     }
 }
 

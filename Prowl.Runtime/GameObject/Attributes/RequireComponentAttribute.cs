@@ -3,6 +3,8 @@
 
 using System;
 
+namespace Prowl.Runtime;
+
 /// <summary>
 /// Specifies that a GameObject must have certain components in addition to the one where this attribute is applied.
 /// </summary>
@@ -12,29 +14,21 @@ using System;
 /// 
 /// This attribute can only be applied to classes (typically components deriving from Component).
 /// </remarks>
+/// <param name="types">An array of Type objects representing the required components.</param>
+/// <example>
+/// [RequireComponent(typeof(Rigidbody), typeof(Collider))]
+/// public class MyPhysicsComponent : Component
+/// {
+///     // This component requires both a Rigidbody and a Collider
+/// }
+/// </example>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
-public class RequireComponentAttribute : Attribute
+public class RequireComponentAttribute(params Type[] types) : Attribute
 {
     /// <summary>
     /// Gets the array of component types that are required by this component.
     /// </summary>
-    public Type[] types { get; }
-
-    /// <summary>
-    /// Initializes a new instance of the RequireComponentAttribute class.
-    /// </summary>
-    /// <param name="types">An array of Type objects representing the required components.</param>
-    /// <example>
-    /// [RequireComponent(typeof(Rigidbody), typeof(Collider))]
-    /// public class MyPhysicsComponent : Component
-    /// {
-    ///     // This component requires both a Rigidbody and a Collider
-    /// }
-    /// </example>
-    public RequireComponentAttribute(params Type[] types)
-    {
-        this.types = types;
-    }
+    public Type[] Types { get; } = types;
 }
 
 /// <summary>
@@ -42,6 +36,4 @@ public class RequireComponentAttribute : Attribute
 /// Adding a second one is refused with a warning.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class)]
-public class DisallowMultipleComponentAttribute : Attribute
-{
-}
+public class DisallowMultipleComponentAttribute : Attribute { }

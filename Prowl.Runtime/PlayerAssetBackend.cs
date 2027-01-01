@@ -13,7 +13,7 @@ namespace Prowl.Runtime;
 /// Asset content for built standalone players, from loose files, ProwlPak archives or embedded resources. The
 /// manifest names every shipped asset's file, type, size and dependencies, so nothing is opened until it loads.
 /// </summary>
-public class PlayerAssetBackend : AssetBackend, IDisposable
+public sealed class PlayerAssetBackend : AssetBackend, IDisposable
 {
     /// <summary>The manifest layout this build writes and reads.</summary>
     public const int ManifestFormat = 2;
@@ -171,10 +171,10 @@ public class PlayerAssetBackend : AssetBackend, IDisposable
             return;
         }
 
-        if (echo.TryGet("defaultScene", out EchoObject? dsTag) && Guid.TryParse(dsTag!.StringValue, out Guid ds))
+        if (echo.TryGet("defaultScene", out EchoObject? dsTag) && Guid.TryParse(dsTag.StringValue, out Guid ds))
             DefaultSceneGuid = ds;
 
-        if (echo.TryGet("assets", out EchoObject? assetsTag) && assetsTag!.TagType == EchoType.Compound)
+        if (echo.TryGet("assets", out EchoObject? assetsTag) && assetsTag.TagType == EchoType.Compound)
             foreach ((string? key, EchoObject? tag) in assetsTag.Tags)
                 if (Guid.TryParse(key, out Guid guid) && tag.TagType == EchoType.Compound)
                     _entries[guid] = new Entry
@@ -187,10 +187,10 @@ public class PlayerAssetBackend : AssetBackend, IDisposable
                         Soft = ReadGuids(tag.Get("soft")),
                     };
 
-        if (echo.TryGet("resources", out EchoObject? resTag) && resTag!.TagType == EchoType.List)
+        if (echo.TryGet("resources", out EchoObject? resTag) && resTag.TagType == EchoType.List)
             foreach (EchoObject item in resTag.List)
-                if (item.TryGet("path", out EchoObject? path) && item.TryGet("guid", out EchoObject? guidTag) && Guid.TryParse(guidTag!.StringValue, out Guid guid))
-                    _resources.Add(new ResourceEntry(path!.StringValue, guid, item.TryGet("type", out EchoObject? type) ? type!.StringValue : ""));
+                if (item.TryGet("path", out EchoObject? path) && item.TryGet("guid", out EchoObject? guidTag) && Guid.TryParse(guidTag.StringValue, out Guid guid))
+                    _resources.Add(new ResourceEntry(path.StringValue, guid, item.TryGet("type", out EchoObject? type) ? type.StringValue : ""));
     }
 
     private static Guid[] ReadGuids(EchoObject? list)

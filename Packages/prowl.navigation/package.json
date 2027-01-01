@@ -1,0 +1,13 @@
+{
+  "name": "prowl.navigation",
+  "displayName": "Navigation",
+  "description": "Navmesh baking, pathfinding, agents, crowds, links and obstacles.",
+  "license": "MIT",
+  "dependencies": {
+    "prowl.terrain": { "source": "prowl:" },
+    "prowl.recast": { "source": "nuget:Prowl.Recast" }
+  },
+  "prowl": {
+    "kind": "runtime"
+  }
+}

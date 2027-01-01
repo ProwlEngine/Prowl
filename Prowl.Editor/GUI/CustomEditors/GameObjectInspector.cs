@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
-using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Core;
 using Prowl.Editor.GUI;
 using Prowl.Editor.GUI.Panels;
+using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Prefabs;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Theming;
@@ -25,8 +25,11 @@ namespace Prowl.Editor.Inspector;
 /// <summary>
 /// Draws the inspector for a selected GameObject: header, transform, components, add component button.
 /// </summary>
-public static class GameObjectInspector
+public static partial class GameObjectInspector
 {
+    [System.Text.RegularExpressions.GeneratedRegex("[^A-Za-z0-9_]+")]
+    private static partial System.Text.RegularExpressions.Regex NonIdentifierChars();
+
     public static void Draw(Paper paper, Prowl.Scribe.FontFile font, GameObject go)
         => Draw(paper, font, go, null, null);
 
@@ -40,14 +43,7 @@ public static class GameObjectInspector
 
         DrawHeader(paper, go);
         EditorGUI.Divider(paper, "gi_sep_header", 6f);
-        if (go.RectTransform.IsValid())
-        {
-            DrawRectTransform(paper, font, go);
-        }
-        else
-        {
-            DrawTransform(paper, font, go);
-        }
+        DrawTransform(paper, font, go);
 
         EditorGUI.Divider(paper, "gi_sep_transform", 6f);
         DrawComponents(paper, font, go, viewportRect, layout ?? s_sharedLayout);
@@ -169,9 +165,9 @@ public static class GameObjectInspector
 
         using (paper.Row("gim_tag_layer").Height(22).Gap(6).Enter())
         {
-            string[] tagNames = [.. TagLayerManager.tags];
+            string[] tagNames = [.. TagLayerManager.Tags];
             bool tagMixed = gos.Select(g => g.Tag).Distinct().Count() > 1;
-            int tagIdx = tagMixed ? -1 : Math.Max(0, TagLayerManager.tags.IndexOf(gos[0].Tag));
+            int tagIdx = tagMixed ? -1 : Math.Max(0, TagLayerManager.Tags.IndexOf(gos[0].Tag));
 
             DrawInlineLabeled(paper, "gim_tag_row", MixLabel(Loc.Get("inspector.tag"), tagMixed), font, () =>
                 Origami.Dropdown(paper, "gim_tag", tagIdx,
@@ -182,7 +178,7 @@ public static class GameObjectInspector
                         foreach (GameObject g in gos) g.Tag = tagNames[v];
                     }, tagNames).Show());
 
-            string[] allLayers = TagLayerManager.layers;
+            string[] allLayers = TagLayerManager.Layers;
             var layerNames = new List<string>();
             var layerIndices = new List<int>();
             for (int i = 0; i < allLayers.Length; i++)
@@ -243,7 +239,6 @@ public static class GameObjectInspector
         foreach (Component c in gos[0].GetComponents<Component>())
         {
             if (c.HideFlags.HasFlag(HideFlags.Hide)) continue;
-            if (c is RectTransform) continue; // handled by the transform row at the top
             Type ct = c.GetType();
             if (!orderedTypes.Contains(ct)) orderedTypes.Add(ct);
         }
@@ -311,7 +306,7 @@ public static class GameObjectInspector
         using (paper.Row("gi_header")
             .Height(26)
             .Margin(0, 0, 8, 4)
-            .Padding(11, 11, 0, 0)
+            .Padding(11, 0)
             .Gap(8)
             .Enter())
         {
@@ -348,13 +343,13 @@ public static class GameObjectInspector
         // Tag + Layer row (label-inside sel dropdowns)
         using (paper.Row("gi_tag_layer")
             .Height(26)
-            .Margin(0, 0, 4, 0)
-            .Padding(11, 11, 0, 0)
+            .MarginTop(4)
+            .Padding(11, 0)
             .Gap(7)
             .Enter())
         {
-            string[] tagNames = [.. TagLayerManager.tags];
-            int tagIdx = TagLayerManager.tags.IndexOf(go.Tag);
+            string[] tagNames = [.. TagLayerManager.Tags];
+            int tagIdx = TagLayerManager.Tags.IndexOf(go.Tag);
             if (tagIdx < 0) tagIdx = 0;
             Origami.Dropdown(paper, "gi_tag", tagIdx,
                 v =>
@@ -367,7 +362,7 @@ public static class GameObjectInspector
                     }
                 }, tagNames).Inline(Loc.Get("inspector.tag")).Width(UnitValue.Stretch()).Height(26).Show();
 
-            string[] allLayers = TagLayerManager.layers;
+            string[] allLayers = TagLayerManager.Layers;
             var layerNames = new List<string>();
             var layerIndices = new List<int>();
             for (int i = 0; i < allLayers.Length; i++)
@@ -402,7 +397,7 @@ public static class GameObjectInspector
     /// <summary>
     /// Renders an auto-width label followed by the caller's control filling the remainder.
     /// Used for the Tag/Layer header where we want compact label gutters, not the inspector's
-    /// fixed-width LabelWidth gutter.
+    /// proportional 40% label column.
     /// </summary>
     private static void DrawInlineLabeled(Paper paper, string id, string label,
         Prowl.Scribe.FontFile font, Action drawControl)
@@ -411,7 +406,7 @@ public static class GameObjectInspector
         {
             paper.Box($"{id}_lbl")
                 .Width(UnitValue.Auto).Height(EditorTheme.RowHeight)
-                .Margin(4, 4, 0, 0)
+                .Margin(4, 0)
                 .IsNotInteractable()
                 .Text(label, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSize);
 
@@ -462,345 +457,6 @@ public static class GameObjectInspector
         t.LocalScale = Float3.One;
     }
 
-    private static readonly (Float2 min, Float2 max)[,] s_anchorPresets = new (Float2, Float2)[4, 4]
-    {
-        // Row 0: top fixed (TopLeft, TopCenter, TopRight) + horizontal-stretch top
-        { (new(0f, 1f), new(0f, 1f)),     (new(0.5f, 1f), new(0.5f, 1f)),     (new(1f, 1f), new(1f, 1f)),     (new(0f, 1f), new(1f, 1f)) },
-        // Row 1: middle fixed (MidLeft, MidCenter, MidRight) + horizontal-stretch middle
-        { (new(0f, 0.5f), new(0f, 0.5f)), (new(0.5f, 0.5f), new(0.5f, 0.5f)), (new(1f, 0.5f), new(1f, 0.5f)), (new(0f, 0.5f), new(1f, 0.5f)) },
-        // Row 2: bottom fixed (BottomLeft, BottomCenter, BottomRight) + horizontal-stretch bottom
-        { (new(0f, 0f), new(0f, 0f)),     (new(0.5f, 0f), new(0.5f, 0f)),     (new(1f, 0f), new(1f, 0f)),     (new(0f, 0f), new(1f, 0f)) },
-        // Row 3: vertical-stretch (left, center, right) + stretch-all
-        { (new(0f, 0f), new(0f, 1f)),     (new(0.5f, 0f), new(0.5f, 1f)),     (new(1f, 0f), new(1f, 1f)),     (new(0f, 0f), new(1f, 1f)) },
-    };
-
-    private static bool ApproxEq(Float2 a, Float2 b)
-        => System.Math.Abs(a.X - b.X) < 1e-4f && System.Math.Abs(a.Y - b.Y) < 1e-4f;
-
-    private static void DrawRectTransform(Paper paper, Prowl.Scribe.FontFile font, GameObject go)
-    {
-        RectTransform rt = go.RectTransform!;
-        Transform t = go.Transform;
-
-        paper.Box("gi_rt_header").Height(22).PaddingLeft(8)
-            .Text($"{EditorIcons.VectorSquare}  Rect Transform", font)
-            .TextColor(EditorTheme.Ink500)
-            .FontSize(EditorTheme.FontSize).Alignment(TextAlignment.MiddleLeft)
-            .OnRightClick(rt, (r, _) => Origami.ContextMenu((float)paper.PointerPos.X, (float)paper.PointerPos.Y,
-                b => AddRemoveComponentItem(b, go, r)));
-
-        // Top block: 4x4 anchor preset grid on the left, position + size fields filling the rest.
-        using (paper.Row("gi_rt_top").Height(UnitValue.Auto).Gap(8).Margin(4, 4, 2, 2).Enter())
-        {
-            DrawAnchorPresetGrid(paper, go, rt);
-
-            using (paper.Column("gi_rt_top_right").Width(UnitValue.Stretch()).Height(UnitValue.Auto).Enter())
-            {
-                DrawPositionRow(paper, go, rt, t);
-                DrawSizeRow(paper, go, rt);
-                DrawPivotRow(paper, go, rt);
-            }
-        }
-
-
-        // Anchors (Min/Max) exposed for fine-grained tweaking outside the preset grid.
-        EditorGUI.Row(paper, "gi_rt_amin", "Anchor Min", () =>
-        {
-            Origami.Float2Field(paper, "gi_rt_amin_vf", rt.AnchorMin, v =>
-            {
-                Undo.RecordObject(rt, "Change Anchor Min");
-                SetAnchorsPreservingRect(rt, v, rt.AnchorMax);
-            }).Show();
-        });
-
-        EditorGUI.Row(paper, "gi_rt_amax", "Anchor Max", () =>
-        {
-            Origami.Float2Field(paper, "gi_rt_amax_vf", rt.AnchorMax, v =>
-            {
-                Undo.RecordObject(rt, "Change Anchor Max");
-                SetAnchorsPreservingRect(rt, rt.AnchorMin, v);
-            }).Show();
-        });
-
-        // Rotation (as euler) and scale come from the underlying Transform.
-        Float3 euler = t.LocalEulerAngles;
-        EditorGUI.Row(paper, "gi_rt_rot", "Rotation", () =>
-        {
-            Origami.Float3Field(paper, "gi_rt_rot_vf", euler, v =>
-            {
-                Undo.RecordObject(go, "Change Rotation");
-                t.LocalEulerAngles = v;
-                rt.MarkLayoutDirty();
-            }).Show();
-        });
-
-        Float3 scale = t.LocalScale;
-        EditorGUI.Row(paper, "gi_rt_scale", "Scale", () =>
-        {
-            Origami.Float3Field(paper, "gi_rt_scale_vf", scale, v =>
-            {
-                Undo.RecordObject(go, "Change Scale");
-                t.LocalScale = v;
-                rt.MarkLayoutDirty();
-            }).Show();
-        });
-    }
-
-    /// <summary>
-    /// Renders the 4x4 anchor preset grid. The active preset is highlighted; clicking a cell
-    /// applies its (AnchorMin, AnchorMax) to the RectTransform.
-    /// </summary>
-    private static void DrawAnchorPresetGrid(Paper paper, GameObject go, RectTransform rt)
-    {
-        const float CellSize = 22f;
-        const float CellGap = 2f;
-        const float GridPad = 4f;
-        const float GridSize = CellSize * 4 + CellGap * 3 + GridPad * 2;
-
-        using (paper.Column("gi_rt_apreset")
-            .Width(GridSize).Height(GridSize)
-            .BackgroundColor(EditorTheme.Neutral200)
-            .BorderColor(EditorTheme.Ink100).BorderWidth(1)
-            .Rounded(Origami.Current.Metrics.SmallRounding)
-            .PaddingLeft(GridPad).PaddingRight(GridPad).PaddingTop(GridPad).PaddingBottom(GridPad)
-            .Gap(CellGap)
-            .Enter())
-        {
-            for (int row = 0; row < 4; row++)
-            {
-                using (paper.Row($"gi_rt_apreset_r{row}")
-                    .Height(CellSize).Gap(CellGap).Enter())
-                {
-                    for (int col = 0; col < 4; col++)
-                    {
-                        (Float2 min, Float2 max) = s_anchorPresets[row, col];
-                        DrawAnchorPresetCell(paper, $"gi_rt_acell_{row}_{col}", go, rt,
-                            min, max, CellSize);
-                    }
-                }
-            }
-        }
-    }
-
-    private static void DrawAnchorPresetCell(Paper paper, string id, GameObject go, RectTransform rt,
-        Float2 minPreset, Float2 maxPreset, float cellSize)
-    {
-        bool isFixed = ApproxEq(minPreset, maxPreset);
-        bool isActive = ApproxEq(rt.AnchorMin, minPreset) && ApproxEq(rt.AnchorMax, maxPreset);
-
-        Color bg = isActive ? EditorTheme.Purple400 : EditorTheme.Neutral300;
-        Color hoverBg = isActive ? EditorTheme.Purple400 : EditorTheme.Neutral400;
-        Color indicator = isActive ? EditorTheme.Neutral200 : EditorTheme.Purple400;
-
-        using (paper.Box(id)
-            .Width(cellSize).Height(cellSize)
-            .BackgroundColor(bg)
-            .Hovered.BackgroundColor(hoverBg).End()
-            .BorderColor(EditorTheme.Ink100).BorderWidth(1)
-            .Rounded(Origami.Current.Metrics.SmallRounding)
-            .OnClick((go, minPreset, maxPreset), (cap, _) =>
-            {
-                (GameObject? capGo, Float2 capMin, Float2 capMax) = cap;
-                RectTransform? r = capGo.RectTransform;
-                if (r.IsNotValid()) return;
-
-                Undo.RecordObject(r, "Change Anchor Preset");
-                SetAnchorsPreservingRect(r, capMin, capMax);
-            })
-            .Enter())
-        {
-            // Inner drawable area (cell minus 2px border on each side).
-            float inner = cellSize - 4f;
-
-            if (isFixed)
-            {
-                // Fixed anchor: small dot positioned at the preset corner of the cell.
-                // The cell is drawn in the editor's Y-down PaperUI, so flip the anchor's
-                // +Y-up Y to place a Y=1 (top) anchor at the visual top of the cell.
-                const float DotSize = 4f;
-                float range = inner - DotSize;
-                float dx = 2f + (float)minPreset.X * range;
-                float dy = 2f + (1f - (float)minPreset.Y) * range;
-                paper.Box($"{id}_dot")
-                    .PositionType(PositionType.SelfDirected)
-                    .Position(dx, dy)
-                    .Width(DotSize).Height(DotSize)
-                    .BackgroundColor(indicator)
-                    .IsNotInteractable()
-                    .Rounded(2);
-            }
-            else
-            {
-                // Stretch preset: a bar visualizing the spanned axis (or a filled square for stretch-all).
-                bool stretchX = !ApproxEq(new Float2(minPreset.X, 0), new Float2(maxPreset.X, 0));
-                bool stretchY = !ApproxEq(new Float2(0, minPreset.Y), new Float2(0, maxPreset.Y));
-
-                const float BarThickness = 4f;
-                float bx, by, bw, bh;
-
-                if (stretchX && !stretchY)
-                {
-                    // Horizontal bar at a fixed Y flip the +Y-up anchor Y for Y-down PaperUI.
-                    bx = 2f;
-                    by = 2f + (1f - (float)minPreset.Y) * (inner - BarThickness);
-                    bw = inner;
-                    bh = BarThickness;
-                }
-                else if (stretchY && !stretchX)
-                {
-                    bx = 2f + (float)minPreset.X * (inner - BarThickness);
-                    by = 2f;
-                    bw = BarThickness;
-                    bh = inner;
-                }
-                else
-                {
-                    // Stretch in both axes fill the cell.
-                    bx = 2f;
-                    by = 2f;
-                    bw = inner;
-                    bh = inner;
-                }
-
-                paper.Box($"{id}_bar")
-                    .PositionType(PositionType.SelfDirected)
-                    .Position(bx, by)
-                    .Width(bw).Height(bh)
-                    .BackgroundColor(indicator)
-                    .IsNotInteractable()
-                    .Rounded(1);
-            }
-        }
-    }
-
-    // Nebula axis colors, matching Origami's vector fields (X red, Y green, Z blue).
-    private static readonly System.Drawing.Color s_axisXColor = System.Drawing.Color.FromArgb(255, 251, 113, 133);
-    private static readonly System.Drawing.Color s_axisYColor = System.Drawing.Color.FromArgb(255, 74, 222, 128);
-    private static readonly System.Drawing.Color s_axisZColor = System.Drawing.Color.FromArgb(255, 96, 165, 250);
-
-    private static bool AxisStretched(float anchorMin, float anchorMax) => MathF.Abs(anchorMin - anchorMax) > 1e-5f;
-
-    // Rect edges relative to their anchors, as functions of AnchoredPosition/SizeDelta/Pivot only
-    // (the anchor pixel positions cancel, so no parent rect is needed for these).
-    private static float OffsetMin(float anchored, float size, float pivot) => anchored - pivot * size;
-    private static float OffsetMax(float anchored, float size, float pivot) => anchored + (1f - pivot) * size;
-
-    // Solve (AnchoredPosition, SizeDelta) for one axis so its min edge (offsetMin) becomes newMin while
-    // the max edge is held - i.e. dragging the Left/Bottom field keeps the opposite edge pinned.
-    private static void SolveHoldMax(float anchored, float size, float pivot, float newMin, out float outAnchored, out float outSize)
-    {
-        float omax = OffsetMax(anchored, size, pivot);
-        outSize = omax - newMin;
-        outAnchored = newMin + pivot * outSize;
-    }
-
-    // Solve so the max edge (offsetMax) becomes newMax while the min edge is held (Right/Top field).
-    private static void SolveHoldMin(float anchored, float size, float pivot, float newMax, out float outAnchored, out float outSize)
-    {
-        float omin = OffsetMin(anchored, size, pivot);
-        outSize = newMax - omin;
-        outAnchored = omin + pivot * outSize;
-    }
-
-    private static void NumCell(Paper paper, string id, string label, System.Drawing.Color color, float value, Action<float> onChange)
-        => Origami.NumericField<float>(paper, id, value, onChange).DraggableLabel(label, color, compact: true).Show();
-
-    // Writes a new value into one axis component of AnchoredPosition/SizeDelta.
-    private static void ApplyAxis(RectTransform rt, int axis, float newAnchored, float newSize, string desc)
-    {
-        Float2 pos = rt.AnchoredPosition, size = rt.SizeDelta;
-        Float2 nPos = axis == 0 ? new Float2(newAnchored, pos.Y) : new Float2(pos.X, newAnchored);
-        Float2 nSize = axis == 0 ? new Float2(newSize, size.Y) : new Float2(size.X, newSize);
-        Undo.RecordObject(rt, desc);
-        rt.AnchoredPosition = nPos;
-        rt.SizeDelta = nSize;
-    }
-
-    /// <summary>
-    /// Position row. Each axis is contextual: a fixed axis shows Pos X / Pos Y, a
-    /// stretched axis shows the edge inset (Left / Top) instead. Z always comes from Transform.LocalPosition.
-    /// </summary>
-    private static void DrawPositionRow(Paper paper, GameObject go, RectTransform rt, Transform t)
-    {
-        bool sx = AxisStretched(rt.AnchorMin.X, rt.AnchorMax.X);
-        bool sy = AxisStretched(rt.AnchorMin.Y, rt.AnchorMax.Y);
-        Float2 p = rt.AnchoredPosition, s = rt.SizeDelta, pv = rt.Pivot;
-
-        EditorGUI.Row(paper, "gi_rt_pos", "Position", () =>
-        {
-            using (paper.Row("gi_rt_pos_r").Height(UnitValue.Auto).Gap(6).Enter())
-            {
-                if (sx)
-                    NumCell(paper, "gi_rt_pos_x", "Left", s_axisXColor, OffsetMin(p.X, s.X, pv.X), nv =>
-                    { SolveHoldMax(p.X, s.X, pv.X, nv, out float a, out float sz); ApplyAxis(rt, 0, a, sz, "Rect Left"); });
-                else
-                    NumCell(paper, "gi_rt_pos_x", "X", s_axisXColor, p.X, nv =>
-                        ApplyAxis(rt, 0, nv, rt.SizeDelta.X, "Rect PosX"));
-
-                if (sy)
-                    NumCell(paper, "gi_rt_pos_y", "Top", s_axisYColor, -OffsetMax(p.Y, s.Y, pv.Y), nv =>
-                    { SolveHoldMin(p.Y, s.Y, pv.Y, -nv, out float a, out float sz); ApplyAxis(rt, 1, a, sz, "Rect Top"); });
-                else
-                    NumCell(paper, "gi_rt_pos_y", "Y", s_axisYColor, p.Y, nv =>
-                        ApplyAxis(rt, 1, nv, rt.SizeDelta.Y, "Rect PosY"));
-
-                NumCell(paper, "gi_rt_pos_z", "Z", s_axisZColor, t.LocalPosition.Z, nv =>
-                {
-                    var nl = new Float3(t.LocalPosition.X, t.LocalPosition.Y, nv);
-                    Undo.RecordObject(go, "Rect PosZ");
-                    t.LocalPosition = nl;
-                });
-            }
-        }, labelWidth: EditorTheme.LabelWidth / 2f);
-    }
-
-    /// <summary>
-    /// Size row. Contextual per axis: a fixed axis shows Width / Height, a stretched axis shows the
-    /// opposite edge inset (Right / Bottom). An empty third column keeps it aligned with the Z field above.
-    /// </summary>
-    private static void DrawSizeRow(Paper paper, GameObject go, RectTransform rt)
-    {
-        bool sx = AxisStretched(rt.AnchorMin.X, rt.AnchorMax.X);
-        bool sy = AxisStretched(rt.AnchorMin.Y, rt.AnchorMax.Y);
-        Float2 p = rt.AnchoredPosition, s = rt.SizeDelta, pv = rt.Pivot;
-
-        EditorGUI.Row(paper, "gi_rt_size", "Size", () =>
-        {
-            using (paper.Row("gi_rt_size_r").Height(UnitValue.Auto).Gap(6).Enter())
-            {
-                if (sx)
-                    NumCell(paper, "gi_rt_size_x", "Right", s_axisXColor, -OffsetMax(p.X, s.X, pv.X), nv =>
-                    { SolveHoldMin(p.X, s.X, pv.X, -nv, out float a, out float sz); ApplyAxis(rt, 0, a, sz, "Rect Right"); });
-                else
-                    NumCell(paper, "gi_rt_size_x", "W", s_axisXColor, s.X, nv =>
-                        ApplyAxis(rt, 0, rt.AnchoredPosition.X, nv, "Rect Width"));
-
-                if (sy)
-                    NumCell(paper, "gi_rt_size_y", "Bottom", s_axisYColor, OffsetMin(p.Y, s.Y, pv.Y), nv =>
-                    { SolveHoldMax(p.Y, s.Y, pv.Y, nv, out float a, out float sz); ApplyAxis(rt, 1, a, sz, "Rect Bottom"); });
-                else
-                    NumCell(paper, "gi_rt_size_y", "H", s_axisYColor, s.Y, nv =>
-                        ApplyAxis(rt, 1, rt.AnchoredPosition.Y, nv, "Rect Height"));
-
-                paper.Box("gi_rt_size_pad").Width(UnitValue.Stretch()).Height(1).IsNotInteractable();
-            }
-        }, labelWidth: EditorTheme.LabelWidth / 2f);
-    }
-
-    private static void DrawPivotRow(Paper paper, GameObject go, RectTransform rt)
-    {
-
-        EditorGUI.Row(paper, "gi_rt_pivot", "Pivot", () =>
-        {
-            Origami.Float2Field(paper, "gi_rt_pivot_vf", rt.Pivot, v =>
-            {
-                Undo.RecordObject(rt, "Change Pivot");
-                rt.Pivot = v;
-            }).Show();
-        }, labelWidth: EditorTheme.LabelWidth / 2f);
-
-    }
-
     // ================================================================
     //  Components
     // ================================================================
@@ -815,9 +471,9 @@ public static class GameObjectInspector
     /// </summary>
     public sealed class ComponentLayout
     {
-        internal Guid GameObject;
-        internal Rect Area;
-        internal Rect[] Rects = [];
+        internal Guid _gameObject;
+        internal Rect _area;
+        internal Rect[] _rects = [];
     }
 
     // Used by callers that do not supply their own layout (the 3-argument Draw).
@@ -842,11 +498,10 @@ public static class GameObjectInspector
         {
             Component comp = components[i];
             if (comp.HideFlags.HasFlag(HideFlags.Hide)) continue;
-            if (comp is RectTransform) continue; // drawn at the top in place of the Transform
             visible.Add(i);
         }
 
-        Rect hitBounds = viewportRect is { Size.X: > 0, Size.Y: > 0 } vp ? vp : layout.Area;
+        Rect hitBounds = viewportRect is { Size.X: > 0, Size.Y: > 0 } vp ? vp : layout._area;
         bool hasDrop = TryGetComponentDrop(go, layout, components, visible, hitBounds, paper.PointerPos, out ComponentDrop drop);
         bool showIndicator = hasDrop && DragDrop.IsDragging && !drop.IsNoOp;
         Component? dragged = DragDrop.IsDragging ? (DragDrop.Payload as ComponentDragPayload)?.Component : null;
@@ -857,12 +512,12 @@ public static class GameObjectInspector
             .Height(UnitValue.Auto)
             .OnPostLayout((handle, rect) =>
             {
-                layout.GameObject = go.Identifier;
-                layout.Area = rect;
-                if (layout.Rects.Length != visible.Count)
-                    layout.Rects = new Rect[visible.Count];
+                layout._gameObject = go.Identifier;
+                layout._area = rect;
+                if (layout._rects.Length != visible.Count)
+                    layout._rects = new Rect[visible.Count];
                 if (showIndicator)
-                    paper.DrawForeground(ref handle, (canvas, r) => DrawInsertionIndicator(canvas, r, layout.Rects, drop.Slot));
+                    paper.DrawForeground(ref handle, (canvas, r) => DrawInsertionIndicator(canvas, r, layout._rects, drop.Slot));
             });
 
         using (area.Enter())
@@ -875,7 +530,7 @@ public static class GameObjectInspector
                 ElementBuilder wrap = paper.Column($"gi_comp_{comp.Identifier}_wrap")
                     .Width(UnitValue.Stretch())
                     .Height(UnitValue.Auto)
-                    .OnPostLayout((_, rect) => { if (slot < layout.Rects.Length) layout.Rects[slot] = rect; });
+                    .OnPostLayout((_, rect) => { if (slot < layout._rects.Length) layout._rects[slot] = rect; });
                 if (ReferenceEquals(comp, dragged))
                     wrap.Opacity(0.55f);
 
@@ -904,7 +559,7 @@ public static class GameObjectInspector
             {
                 // Wrap the checkbox so its short toggle row centers vertically in the header.
                 using (paper.Box($"{compId}_en_wrap").Width(UnitValue.Auto).Height(UnitValue.Auto)
-                    .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+                    .Margin(0, UnitValue.StretchOne).Enter())
                     Origami.Checkbox(paper, $"{compId}_en", comp.Enabled,
                         v => { Undo.RecordObject(comp, "Toggle Component"); comp.Enabled = v; comp.OnValidate(); })
                         .NoLabel().Show();
@@ -925,10 +580,10 @@ public static class GameObjectInspector
                 GameObject overrideHost = prefabRoot.IsValid() ? prefabRoot : go;
                 foreach (PropertyOverride ov in overrideHost.PrefabOverrides)
                 {
-                    if (ov.Path.StartsWith(pathPrefix))
+                    if (ov.Path.StartsWith(pathPrefix, StringComparison.Ordinal))
                         overridden.Add(ov.Path[pathPrefix.Length..].Split('.')[0]);
                 }
-                PropertyGridUtils.OverriddenFields = overridden.Count > 0 ? overridden : null;
+                PropertyGridUtils.s_overriddenFields = overridden.Count > 0 ? overridden : null;
             }
 
             // Component body use custom editor or default PropertyGrid. A broken custom editor, a
@@ -953,7 +608,7 @@ public static class GameObjectInspector
             }
             finally
             {
-                PropertyGridUtils.OverriddenFields = null;
+                PropertyGridUtils.s_overriddenFields = null;
             }
         }
 
@@ -972,9 +627,9 @@ public static class GameObjectInspector
         Component? moving = null;
         AssetDragPayload? asset = null;
         if (DragDrop.Payload is ComponentDragPayload { Component: var comp }
-            && comp.IsValid() && comp.GameObject == go && comp is not RectTransform)
+            && comp.IsValid() && comp.GameObject == go)
             moving = comp;
-        else if (DragDrop.Payload is AssetDragPayload assetPayload && ScriptComponentResolver.IsScriptAsset(assetPayload) && !ModelEditingMode.IsEditing)
+        else if (DragDrop.Payload is AssetDragPayload assetPayload && ScriptComponentResolver.IsScriptAsset(assetPayload) && IsolatedWorld.Current is not { AllowsComponents: false })
             asset = assetPayload;
         else
             return false;
@@ -998,12 +653,12 @@ public static class GameObjectInspector
     private static int FindSlot(GameObject go, ComponentLayout layout, int visibleCount, float pointerY)
     {
         // Last frame's rects belong to another object, or the list changed since: append.
-        if (layout.GameObject != go.Identifier || layout.Rects.Length != visibleCount)
+        if (layout._gameObject != go.Identifier || layout._rects.Length != visibleCount)
             return visibleCount;
 
         for (int i = 0; i < visibleCount; i++)
         {
-            Rect r = layout.Rects[i];
+            Rect r = layout._rects[i];
             if (pointerY < (r.Min.Y + r.Max.Y) * 0.5) return i;
         }
         return visibleCount;
@@ -1145,9 +800,7 @@ public static class GameObjectInspector
                     Runtime.Debug.LogWarning($"No script in Assets declares {compType.Name}.");
                     return;
                 }
-                if (EditorRegistries.DispatchDoubleClick(script, EditorAssetBackend.Instance?.PathToGuid(script) ?? Guid.Empty)) return;
-                string abs = AssetCreateMenu.GetAbsoluteFolder(script);
-                if (!ExternalTools.OpenOnDoubleClick(abs)) ExternalTools.OpenWithSystem(abs);
+                ScriptEditors.Open(AssetCreateMenu.GetAbsoluteFolder(script));
             }, icon: EditorIcons.FileCode);
 
         }
@@ -1191,7 +844,7 @@ public static class GameObjectInspector
 
             string label = btnAttr.Label ?? PropertyGridUtils.NicifyName(method.Name);
             // The same room around it as the PropertyGrid gives its buttons
-            using var margin = paper.Row($"{id}_row_{btnIdx}").Height(UnitValue.Auto)
+            using IDisposable margin = paper.Row($"{id}_row_{btnIdx}").Height(UnitValue.Auto)
                 .PaddingLeft(6).PaddingTop(6).PaddingBottom(6).Enter();
             Origami.Button(paper, $"{id}_{btnIdx++}", label, () =>
             {
@@ -1210,8 +863,7 @@ public static class GameObjectInspector
 
     private static void DrawAddComponentButton(Paper paper, Prowl.Scribe.FontFile font, GameObject go)
     {
-        // A model saves model objects and nothing else, so nothing is added to them
-        if (ModelEditingMode.IsEditing) return;
+        if (IsolatedWorld.Current is { AllowsComponents: false }) return;
         using (paper.Row("gi_add_comp_row").Height(28).PaddingLeft(20).PaddingRight(20).Enter())
         {
             ElementBuilder trigger = paper.Box("gi_add_comp")
@@ -1282,7 +934,7 @@ public static class GameObjectInspector
             .BackgroundColor(barColor)
             .BorderColor(borderColor).BorderWidth(1)
             .Rounded(bannerRounding).Margin(4) // Paper takes left, right, top, bottom: the old (0, 4, 0, 4) hugged the left edge
-            .Padding(BannerPadding, BannerPadding, BannerPadding, BannerPadding)
+            .Padding(BannerPadding)
             .Enter())
         {
             // As tall as the row. No width: the button then measures its own text, so a translated label
@@ -1389,25 +1041,25 @@ public static class GameObjectInspector
 
     private static void RenderOverridesPopover(Paper paper, Prowl.Scribe.FontFile font, GameObject go, ElementHandle trigger)
     {
-        const float width = 420f, padding = 5f, maxHeight = 420f;
+        const float Width = 420f, Padding = 5f, MaxHeight = 420f;
         float triggerHeight = trigger.Data.LayoutRect.Size.Y > 0 ? (float)trigger.Data.LayoutRect.Size.Y : 24f;
 
         using (paper.Column("gi_prefab_ov_pop")
             .PositionType(PositionType.SelfDirected)
             .Position(0, triggerHeight + 4f)
-            .Width(width).Height(UnitValue.Auto)
+            .Width(Width).Height(UnitValue.Auto)
             .BackgroundColor(EditorTheme.Popover)
             .BorderColor(EditorTheme.BorderStrong).BorderWidth(1)
             .DropShadow(0, 14, 40, -6, EditorTheme.Shadow)
             .Rounded(Origami.Current.Metrics.ContainerRounding)
-            .Padding(padding, padding, padding, padding)
+            .Padding(Padding)
             .HookToParent()
             .Layer(Layer.Topmost)
             .ClampToScreen()
             .StopEventPropagation()
             .Enter())
         {
-            Origami.ScrollView(paper, "gi_prefab_ov_scroll", width - padding * 2, maxHeight)
+            Origami.ScrollView(paper, "gi_prefab_ov_scroll", Width - Padding * 2, MaxHeight)
                 .Padding(0)
                 .Body(() => DrawOverridesContent(paper, font, go));
         }
@@ -1461,7 +1113,7 @@ public static class GameObjectInspector
         using (paper.Row($"gi_add_{key}")
             .Height(EditorTheme.RowHeight)
             .BackgroundColor(EditorTheme.Neutral300)
-            .Rounded(EditorTheme.Roundness).Margin(0, 0, 0, 1)
+            .Rounded(EditorTheme.Roundness).MarginBottom(1)
             .PaddingLeft(6).Gap(4)
             .Enter())
         {
@@ -1588,60 +1240,6 @@ public static class GameObjectInspector
     private static string GetComponentIcon(Component comp) => EditorRegistries.GetComponentIcon(comp);
 
     // ================================================================
-    //  Anchor editing that preserves screen position
-    // ================================================================
-
-    /// <summary>
-    /// Change a RectTransform's anchors while keeping its on-screen rect fixed: the anchor reference
-    /// shifts and <see cref="RectTransform.AnchoredPosition"/> / <see cref="RectTransform.SizeDelta"/>
-    /// are back-solved against the parent rect so the element does not move.
-    /// </summary>
-    private static void SetAnchorsPreservingRect(RectTransform rt, Float2 newMin, Float2 newMax)
-    {
-        Rect world = rt.ComputedRect;
-        Rect parent = GetParentRect(rt);
-
-        rt.AnchorMin = newMin;
-        rt.AnchorMax = newMax;
-
-        // Without a laid-out rect (parent or self) there is nothing to preserve; just apply anchors.
-        if (parent.Size.X <= 0 || parent.Size.Y <= 0 || world.Size.X <= 0 || world.Size.Y <= 0)
-            return;
-
-        SolveAxis(parent.Min.X + newMin.X * parent.Size.X, parent.Min.X + newMax.X * parent.Size.X,
-            world.Min.X, world.Max.X, rt.Pivot.X, out float sizeX, out float posX);
-        SolveAxis(parent.Min.Y + newMin.Y * parent.Size.Y, parent.Min.Y + newMax.Y * parent.Size.Y,
-            world.Min.Y, world.Max.Y, rt.Pivot.Y, out float sizeY, out float posY);
-
-        rt.SizeDelta = new Float2(sizeX, sizeY);
-        rt.AnchoredPosition = new Float2(posX, posY);
-    }
-
-    // Inverse of RectTransform.ComputeRect for one axis (single formula covering both fixed and
-    // stretch anchors, matching ComputeRect: size = anchorSpan + SizeDelta, min = anchorMin +
-    // AnchoredPosition - Pivot*SizeDelta). Given the target span [rMin,rMax] and the anchor pixel
-    // positions, solve the SizeDelta/AnchoredPosition that reproduce it.
-    private static void SolveAxis(float aMinPx, float aMaxPx,
-        float rMin, float rMax, float pivot, out float size, out float pos)
-    {
-        size = (rMax - rMin) - (aMaxPx - aMinPx);
-        pos = rMin - aMinPx + pivot * size;
-    }
-
-    // The rect this element is laid out inside: the parent RectTransform's computed rect, or the
-    // canvas root rect when the element is a direct child of the canvas.
-    private static Rect GetParentRect(RectTransform rt)
-    {
-        GameCanvas? canvas = rt.GameObject.GetComponentInParent<GameCanvas>(includeSelf: true);
-        GameObject? parentGo = rt.GameObject.Parent;
-        RectTransform? parentRt = parentGo.IsValid() ? parentGo.RectTransform : null;
-        if (parentRt.IsValid() && parentGo != (canvas.IsValid() ? canvas.GameObject : null) &&
-            parentRt.ComputedRect.Size.X > 0 && parentRt.ComputedRect.Size.Y > 0)
-            return parentRt.ComputedRect;
-        return canvas.IsValid() ? canvas.RootRect : default;
-    }
-
-    // ================================================================
     //  Add Component Popup
     // ================================================================
 
@@ -1713,7 +1311,7 @@ public static class GameObjectInspector
     private static void CreateNewComponent(GameObject target, string search)
     {
         // "my cool thing!" -> "MyCoolThing"; the dialog still validates whatever is left.
-        string name = string.Concat(System.Text.RegularExpressions.Regex.Split(search, "[^A-Za-z0-9_]+")
+        string name = string.Concat(NonIdentifierChars().Split(search)
             .Where(w => w.Length > 0).Select(w => char.ToUpperInvariant(w[0]) + w[1..]));
         if (name.Length > 0 && char.IsDigit(name[0])) name = "_" + name;
         Guid targetId = target.Identifier;
@@ -1723,7 +1321,7 @@ public static class GameObjectInspector
             string className = System.IO.Path.GetFileNameWithoutExtension(relPath);
 
             // Only the project's own scripts, so a "Light" script can't resolve to the engine's Light.
-            IEnumerable<Type> Candidates() => EditorUtils.GetAllTypes().Where(t => t.Name == className &&
+            IEnumerable<Type> Candidates() => EditorUtils.GetEngineTypes().Where(t => t.Name == className &&
                 ScriptAssemblyManager.IsScriptAssembly(t.Assembly) && typeof(Component).IsAssignableFrom(t) && !t.IsAbstract);
             // Same-named components that already exist (other namespaces or assemblies), so the new one is the type
             // not in here. Keyed by assembly name and full name, which both stay the same across rebuilds.
@@ -1808,7 +1406,7 @@ public static class GameObjectInspector
     {
         var result = new List<MenuTreeEntry>();
 
-        foreach (Type type in EditorUtils.GetAllTypes())
+        foreach (Type type in EditorUtils.GetEngineTypes())
         {
             if (!typeof(Component).IsAssignableFrom(type) || type.IsAbstract) continue;
             if (type == typeof(Component)) continue;
@@ -1825,15 +1423,14 @@ public static class GameObjectInspector
             {
                 icon = category switch
                 {
-                    var c when c.StartsWith("Rendering") => EditorIcons.Cube,
-                    var c when c.StartsWith("Audio") => EditorIcons.VolumeHigh,
-                    var c when c.StartsWith("Light") => EditorIcons.Sun,
+                    var c when c.StartsWith("Rendering", StringComparison.Ordinal) => EditorIcons.Cube,
+                    var c when c.StartsWith("Light", StringComparison.Ordinal) => EditorIcons.Sun,
                     var c when c.Contains("Collider") => EditorIcons.VectorSquare,
                     var c when c.Contains("Constraint") || c.Contains("Joint") => EditorIcons.Link,
-                    var c when c.StartsWith("Physics") => EditorIcons.Atom,
-                    var c when c.StartsWith("UI") => EditorIcons.Desktop,
-                    var c when c.StartsWith("Effects") => EditorIcons.Burst,
-                    var c when c.StartsWith("Terrain") => EditorIcons.Mountain,
+                    var c when c.StartsWith("Physics", StringComparison.Ordinal) => EditorIcons.Atom,
+                    var c when c.StartsWith("UI", StringComparison.Ordinal) => EditorIcons.Desktop,
+                    var c when c.StartsWith("Effects", StringComparison.Ordinal) => EditorIcons.Burst,
+                    var c when c.StartsWith("Terrain", StringComparison.Ordinal) => EditorIcons.Mountain,
                     _ => EditorIcons.PuzzlePiece
                 };
             }

@@ -1,7 +1,9 @@
 ﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Buffers.Binary;
 using System.Reflection;
+using System.Runtime.InteropServices;
 
 using Prowl.Echo;
 using Prowl.Runtime.Audio;
@@ -40,7 +42,7 @@ public class AudioTests : RuntimeTestBase
     {
         public int Destroyed;
 
-        protected override void OnProcess(NativeArray<float> framesIn, uint frameCountIn, NativeArray<float> framesOut, ref uint frameCountOut, uint channels) { }
+        protected override void OnProcess(ReadOnlySpan<float> framesIn, uint frameCountIn, Span<float> framesOut, ref uint frameCountOut, uint channels) { }
         public override void OnDestroy() => Destroyed++;
     }
 
@@ -61,21 +63,16 @@ public class AudioTests : RuntimeTestBase
     /// Same, writing into a buffer the caller supplies. Handing in something other than silence is the
     /// only way to tell "wrote zeroes" apart from "wrote nothing".
     /// </summary>
-    private static unsafe float[] Run(AudioEffect effect, float[] input, float[] output, int channels = Channels)
+    private static float[] Run(AudioEffect effect, float[] input, float[] output, int channels = Channels)
     {
         if (!effect.IsInitialized)
             effect.Initialize(TestSampleRate, channels);
 
-        fixed (float* pIn = input, pOut = output)
-        {
-            var framesIn = new NativeArray<float>(pIn, input.Length);
-            var framesOut = new NativeArray<float>(pOut, output.Length);
-            uint frameCount = (uint)(input.Length / channels);
-            uint frameCountOut = frameCount;
+        uint frameCount = (uint)(input.Length / channels);
+        uint frameCountOut = frameCount;
 
-            // Process, not OnProcess: that is what a chain calls, and it is where bypassing lives.
-            effect.Process(framesIn, frameCount, framesOut, ref frameCountOut, (uint)channels);
-        }
+        // Process, not OnProcess: that is what a chain calls, and it is where bypassing lives.
+        effect.Process(input, frameCount, output, ref frameCountOut, (uint)channels);
 
         return output;
     }
@@ -155,38 +152,65 @@ public class AudioTests : RuntimeTestBase
 
     #endregion
 
-    #region AudioBuffer and NativeArray
+    #region Native bindings
 
-    // Read copies the whole written span, so a null or undersized destination has to be replaced before
-    // the copy rather than being written past the end of.
+    /// <summary>A mismatch means the bindings and the library are from different versions, which corrupts memory.</summary>
     [Fact]
-    public unsafe void AudioBuffer_Read_ProvidesADestinationBigEnoughForTheCapacity()
+    public void NativeStructs_MatchTheLibrary()
+    {
+        // These two only declare the fields that are used.
+        ma_allocation_type[] partial = [ma_allocation_type.device, ma_allocation_type.log];
+        var mismatches = new List<string>();
+        int compared = 0;
+
+        foreach (ma_allocation_type type in Enum.GetValues<ma_allocation_type>().Except(partial))
+        {
+            if (typeof(ma_allocation_type).Assembly.GetType($"Prowl.Runtime.Audio.Native.ma_{type}") is not { } managed) continue;
+
+            compared++;
+            ulong native = MiniAudioNative.ma_get_size_of_type(type);
+            if ((ulong)Marshal.SizeOf(managed) != native)
+                mismatches.Add($"{managed.Name} is {Marshal.SizeOf(managed)} bytes, not {native}");
+        }
+
+        Assert.Empty(mismatches);
+        Assert.True(compared > 20);
+
+        // The library can't report the size of a config, but the last field shows the layouts agree.
+        Assert.Equal(ma_format.f32, MiniAudioNative.ma_engine_config_init().pitchResampling.format);
+    }
+
+    #endregion
+
+    #region AudioBuffer
+
+    // Read copies only as much as the destination can hold, so a short one gets the start of the block
+    // rather than being written past the end of.
+    [Fact]
+    public void AudioBuffer_Read_FillsACapacitySizedDestination_AndTruncatesAShortOne()
     {
         var buffer = new AudioBuffer(8);
         float[] source = new float[8];
         for (int i = 0; i < source.Length; i++)
             source[i] = i + 1;
 
-        fixed (float* pSource = source)
-            buffer.Write(new NativeArray<float>(pSource, source.Length));
+        buffer.Write(source);
 
-        float[] output = null!;
-        Assert.Equal(8, buffer.Read(ref output));
-        Assert.Equal(8, output.Length);
+        float[] output = new float[buffer.Capacity];
+        Assert.Equal(8, buffer.Read(output));
         Assert.Equal(source, output);
 
-        // An array from a smaller capacity, or from before the block size grew.
+        // A destination shorter than the block receives the start of it, and nothing is written past it.
         float[] undersized = new float[2];
-        Assert.Equal(8, buffer.Read(ref undersized));
-        Assert.Equal(8, undersized.Length);
-        Assert.Equal(source, undersized);
+        Assert.Equal(2, buffer.Read(undersized));
+        Assert.Equal(source[..2], undersized);
     }
 
     // One writer on the audio thread and one reader on the game thread, with no lock between them. A
     // block written all of one value has to read back all of one value: anything else is two halves of
     // two different blocks, which is a visualiser drawing audio that was never played.
     [Fact]
-    public unsafe void AudioBuffer_UnderAConcurrentWriter_NeverReturnsATornBlock()
+    public void AudioBuffer_UnderAConcurrentWriter_NeverReturnsATornBlock()
     {
         const int Capacity = 4096;
         var buffer = new AudioBuffer(Capacity);
@@ -199,19 +223,14 @@ public class AudioTests : RuntimeTestBase
             float[] block = new float[Capacity];
             float value = 1f;
 
-            fixed (float* pBlock = block)
+            while (!stop.IsCancellationRequested)
             {
-                var native = new NativeArray<float>(pBlock, block.Length);
+                // Every sample of a block is the same, so a torn read is one that is not uniform.
+                for (int i = 0; i < block.Length; i++)
+                    block[i] = value;
 
-                while (!stop.IsCancellationRequested)
-                {
-                    // Every sample of a block is the same, so a torn read is one that is not uniform.
-                    for (int i = 0; i < block.Length; i++)
-                        block[i] = value;
-
-                    buffer.Write(native);
-                    value = value >= 64f ? 1f : value + 1f;
-                }
+                buffer.Write(block);
+                value = value >= 64f ? 1f : value + 1f;
             }
         });
 
@@ -221,7 +240,7 @@ public class AudioTests : RuntimeTestBase
         {
             const int Wanted = 2000;
 
-            float[] output = null!;
+            float[] output = new float[Capacity];
             int consistentReads = 0;
             var clock = System.Diagnostics.Stopwatch.StartNew();
 
@@ -229,7 +248,7 @@ public class AudioTests : RuntimeTestBase
             // long the thread took to get started.
             while (consistentReads < Wanted && clock.ElapsedMilliseconds < 10000)
             {
-                int length = buffer.Read(ref output);
+                int length = buffer.Read(output);
 
                 if (length == 0)
                     continue;
@@ -253,7 +272,7 @@ public class AudioTests : RuntimeTestBase
     // The destination is grown to hold the block, not to the largest block the buffer could ever
     // hold. A caller wanting a few hundred samples for a meter was handed 32 KB.
     [Fact]
-    public unsafe void AudioBuffer_Read_SizesToWhatWasWritten()
+    public void AudioBuffer_Read_SizesToWhatWasWritten()
     {
         var buffer = new AudioBuffer(1024);
         float[] source = new float[16];
@@ -261,75 +280,41 @@ public class AudioTests : RuntimeTestBase
         for (int i = 0; i < source.Length; i++)
             source[i] = i + 1;
 
-        fixed (float* pSource = source)
-            buffer.Write(new NativeArray<float>(pSource, source.Length));
+        buffer.Write(source);
 
-        float[] output = null!;
+        float[] output = new float[16];
 
-        Assert.Equal(16, buffer.Read(ref output));
-        Assert.Equal(16, output.Length);
+        Assert.Equal(16, buffer.Read(output));
         Assert.Equal(source, output);
 
-        // An array that is already big enough is kept rather than replaced.
+        // A bigger destination only has the written span touched.
         float[] roomy = new float[64];
-        Assert.Equal(16, buffer.Read(ref roomy));
-        Assert.Equal(64, roomy.Length);
+        Assert.Equal(16, buffer.Read(roomy));
+        Assert.Equal(source, roomy[..16]);
+        Assert.Equal(0f, roomy[16]);
     }
 
     // Write sized its destination from the source, so the bounds check compared the source against
     // itself and always passed. Anything longer than the capacity was memcpy'd past the end of the
     // managed array. The clamped return value is the observable half of that.
     [Fact]
-    public unsafe void AudioBuffer_Write_ClampsToCapacity()
+    public void AudioBuffer_Write_ClampsToCapacity()
     {
         var buffer = new AudioBuffer(8);
         float[] source = new float[32];
         for (int i = 0; i < source.Length; i++)
             source[i] = i;
 
-        int written;
-        fixed (float* pSource = source)
-            written = buffer.Write(new NativeArray<float>(pSource, source.Length));
+        int written = buffer.Write(source);
 
         Assert.Equal(8, written);
 
-        float[] output = null!;
-        int read = buffer.Read(ref output);
+        float[] output = new float[buffer.Capacity];
+        int read = buffer.Read(output);
 
         Assert.Equal(8, read);
         for (int i = 0; i < 8; i++)
             Assert.Equal(i, output[i]);
-    }
-
-    // The indexer built an IndexOutOfRangeException and dropped it on the floor, so a user effect
-    // reading past its buffer silently touched whatever native memory came next. The setter is the
-    // half that matters most: past the end it is a write into memory that belongs to something else.
-    [Fact]
-    public unsafe void NativeArray_OutOfRangeIndex_Throws()
-    {
-        // Padding either side, so a write that does get through lands here rather than in the heap.
-        float[] data = new float[12];
-
-        fixed (float* pData = data)
-        {
-            var array = new NativeArray<float>(pData + 4, 4);
-
-            // Written out rather than run through Assert.Throws, which needs a lambda, and a ref struct
-            // cannot be captured by one.
-            bool readPastEnd = false, readBeforeStart = false, writePastEnd = false;
-
-            try { _ = array[4]; } catch (IndexOutOfRangeException) { readPastEnd = true; }
-            try { _ = array[-1]; } catch (IndexOutOfRangeException) { readBeforeStart = true; }
-            try { array[4] = 1f; } catch (IndexOutOfRangeException) { writePastEnd = true; }
-
-            Assert.True(readPastEnd, "reading past the end was allowed");
-            Assert.True(readBeforeStart, "reading before the start was allowed");
-            Assert.True(writePastEnd, "writing past the end was allowed");
-        }
-
-        // Nothing outside the window was touched.
-        foreach (float sample in data)
-            Assert.Equal(0f, sample);
     }
 
     #endregion
@@ -373,6 +358,24 @@ public class AudioTests : RuntimeTestBase
         Assert.Equal(0ul, clip.SampleCount);
         Assert.Equal(0f, clip.LengthInSeconds);
         Assert.Empty(clip.GetSampleData());
+    }
+
+    // A clip with no bytes at all could only ever be silent, so it is refused where it is made rather
+    // than turning up later as a sound that never plays.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Clip_FromEmptyData_Throws(bool isUnique)
+    {
+        ArgumentException thrown = Assert.Throws<ArgumentException>(() => new AudioClip([], isUnique));
+        Assert.Equal("data", thrown.ParamName);
+    }
+
+    [Fact]
+    public void ClipHandles_ForEmptyData_Throw()
+    {
+        Assert.Throws<ArgumentException>(() => AudioContext.AcquireClipHandle(1, []));
+        Assert.Throws<ArgumentException>(() => AudioContext.AcquireUniqueClipHandle([], out _));
     }
 
     // A format that cannot exist would be written into the wave header and handed to the decoder, which
@@ -748,7 +751,7 @@ public class AudioTests : RuntimeTestBase
 
         AudioSource restored = Serializer.Deserialize<AudioSource>(Serializer.Serialize(source))!;
 
-        Assert.Equal(2, restored.EffectCount);
+        Assert.Equal(2, restored.Effects.Count);
 
         FilterEffect filter = Assert.IsType<FilterEffect>(restored.Effects[0]);
         Assert.Equal(FilterType.Highpass, filter.Type);
@@ -866,10 +869,10 @@ public class AudioTests : RuntimeTestBase
     [Fact]
     public void DelayEffect_ReturnsAnImpulseOneDelayLater()
     {
-        const int delayFrames = 8;
+        const int DelayFrames = 8;
 
         // Fully wet, so the repeat is on its own and nothing at frame zero can be the dry path.
-        var effect = new DelayEffect { DelayInSeconds = delayFrames / (float)TestSampleRate, Decay = 0f, Mix = 1f };
+        var effect = new DelayEffect { DelayInSeconds = DelayFrames / (float)TestSampleRate, Decay = 0f, Mix = 1f };
 
         float[] input = new float[64 * Channels];
         input[0] = 1f;
@@ -877,13 +880,13 @@ public class AudioTests : RuntimeTestBase
 
         float[] output = Run(effect, input);
 
-        Assert.Equal((uint)delayFrames, effect.DelayInFrames);
-        Assert.Equal(1f, output[delayFrames * Channels], 4);
-        Assert.Equal(1f, output[delayFrames * Channels + 1], 4);
+        Assert.Equal((uint)DelayFrames, effect.DelayInFrames);
+        Assert.Equal(1f, output[DelayFrames * Channels], 4);
+        Assert.Equal(1f, output[DelayFrames * Channels + 1], 4);
 
         for (int frame = 0; frame < 64; frame++)
         {
-            if (frame == delayFrames) continue;
+            if (frame == DelayFrames) continue;
             Assert.Equal(0f, output[frame * Channels], 4);
         }
     }
@@ -975,10 +978,10 @@ public class AudioTests : RuntimeTestBase
     [Fact]
     public void DelayEffect_OnValidate_KeepsItsBufferedAudio()
     {
-        const int delayFrames = 8;
-        var effect = new DelayEffect { DelayInSeconds = delayFrames / (float)TestSampleRate, Decay = 0f, Mix = 1f };
+        const int DelayFrames = 8;
+        var effect = new DelayEffect { DelayInSeconds = DelayFrames / (float)TestSampleRate, Decay = 0f, Mix = 1f };
 
-        float[] impulse = new float[delayFrames * Channels];
+        float[] impulse = new float[DelayFrames * Channels];
         impulse[0] = 1f;
         impulse[1] = 1f;
 
@@ -988,7 +991,7 @@ public class AudioTests : RuntimeTestBase
         // Stands in for an unrelated inspector edit somewhere else on the source.
         effect.OnValidate();
 
-        float[] output = Run(effect, new float[delayFrames * Channels]);
+        float[] output = Run(effect, new float[DelayFrames * Channels]);
 
         // It comes out on schedule. A fresh line would have swallowed it.
         Assert.Equal(1f, output[0], 4);
@@ -1000,8 +1003,8 @@ public class AudioTests : RuntimeTestBase
     [Fact]
     public void DelayEffect_KeepsTheDrySignal()
     {
-        const int delayFrames = 8;
-        var effect = new DelayEffect { DelayInSeconds = delayFrames / (float)TestSampleRate, Decay = 0f };
+        const int DelayFrames = 8;
+        var effect = new DelayEffect { DelayInSeconds = DelayFrames / (float)TestSampleRate, Decay = 0f };
 
         float[] input = new float[32 * Channels];
         input[0] = 1f;
@@ -1011,14 +1014,14 @@ public class AudioTests : RuntimeTestBase
 
         // Half and half at the default, so the impulse is heard when it happens and again on the repeat.
         Assert.Equal(0.5f, output[0], 4);
-        Assert.Equal(0.5f, output[delayFrames * Channels], 4);
+        Assert.Equal(0.5f, output[DelayFrames * Channels], 4);
 
         // And fully dry is the input untouched, which is what makes it a mix rather than two levels.
         effect.Mix = 0f;
 
         float[] dry = Run(effect, input);
         Assert.Equal(1f, dry[0], 4);
-        Assert.Equal(0f, dry[delayFrames * Channels], 4);
+        Assert.Equal(0f, dry[DelayFrames * Channels], 4);
     }
 
     // Feedback is how much of each repeat feeds the next one. It used to decide something else as
@@ -1027,22 +1030,22 @@ public class AudioTests : RuntimeTestBase
     [Fact]
     public void DelayEffect_FeedbackDoesNotChangeWhenTheRepeatArrives()
     {
-        const int delayFrames = 4;
+        const int DelayFrames = 4;
 
         float[] input = new float[32 * Channels];
         input[0] = 1f;
         input[1] = 1f;
 
-        float[] withoutFeedback = Run(new DelayEffect { DelayInSeconds = delayFrames / (float)TestSampleRate, Decay = 0f, Mix = 1f }, input);
-        float[] withFeedback = Run(new DelayEffect { DelayInSeconds = delayFrames / (float)TestSampleRate, Decay = 0.5f, Mix = 1f }, input);
+        float[] withoutFeedback = Run(new DelayEffect { DelayInSeconds = DelayFrames / (float)TestSampleRate, Decay = 0f, Mix = 1f }, input);
+        float[] withFeedback = Run(new DelayEffect { DelayInSeconds = DelayFrames / (float)TestSampleRate, Decay = 0.5f, Mix = 1f }, input);
 
         // The first repeat lands in the same place either way.
-        Assert.Equal(1f, withoutFeedback[delayFrames * Channels], 4);
-        Assert.Equal(1f, withFeedback[delayFrames * Channels], 4);
+        Assert.Equal(1f, withoutFeedback[DelayFrames * Channels], 4);
+        Assert.Equal(1f, withFeedback[DelayFrames * Channels], 4);
 
         // Feedback only decides what happens after it: a second repeat at half the level.
-        Assert.Equal(0f, withoutFeedback[2 * delayFrames * Channels], 4);
-        Assert.Equal(0.5f, withFeedback[2 * delayFrames * Channels], 4);
+        Assert.Equal(0f, withoutFeedback[2 * DelayFrames * Channels], 4);
+        Assert.Equal(0.5f, withFeedback[2 * DelayFrames * Channels], 4);
     }
 
     // Same reasoning as the delay. A reverb on an insert chain that defaults to no dry signal takes
@@ -1208,13 +1211,580 @@ public class AudioTests : RuntimeTestBase
             Assert.Equal(0.25f, sample, 5);
     }
 
+    // A reverb is built for one channel count, so a block of another has to pass through rather than
+    // be run over comb and allpass state that was laid out for something else.
+    [Fact]
+    public void ReverbEffect_HandedADifferentChannelCountThanItWasBuiltFor_PassesThrough()
+    {
+        var effect = new ReverbEffect();
+        effect.Initialize(TestSampleRate, 2);
+
+        var chain = new AudioEffectChain();
+        chain.Publish([effect]);
+
+        float[] input = new float[4];
+        for (int i = 0; i < input.Length; i++) input[i] = 0.25f;
+
+        float[] output = RunChain(chain, input, 4, channels: 1);
+
+        foreach (float sample in output)
+            Assert.Equal(0.25f, sample, 5);
+    }
+
+    // A filter holds one delay pair per channel. Growing them on the audio thread allocates there and
+    // throws away what the filter had settled into, so a block with more channels than it was built
+    // for is refused instead.
+    [Fact]
+    public void Filter_HandedMoreChannelsThanItWasBuiltFor_Throws()
+    {
+        var filter = new Filter(FilterType.Lowpass, 1000f, 0.7f, 0f, TestSampleRate, 2);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => filter.Process(new float[6], new float[6], 2, 3));
+
+        // And what it was built for still works.
+        filter.Process(new float[4], new float[4], 2, 2);
+    }
+
+    // NaN or infinity in any phaser parameter reaches the allpass state and stays there, so each one is
+    // refused where it is set rather than being left to corrupt the effect.
+    [Theory]
+    [InlineData(nameof(Phaser.Depth), float.NaN)]
+    [InlineData(nameof(Phaser.Depth), float.PositiveInfinity)]
+    [InlineData(nameof(Phaser.Feedback), float.NaN)]
+    [InlineData(nameof(Phaser.Feedback), float.NegativeInfinity)]
+    [InlineData(nameof(Phaser.Minimum), float.NaN)]
+    [InlineData(nameof(Phaser.Minimum), float.PositiveInfinity)]
+    [InlineData(nameof(Phaser.Maximum), float.NaN)]
+    [InlineData(nameof(Phaser.Maximum), float.PositiveInfinity)]
+    [InlineData(nameof(Phaser.Rate), float.NaN)]
+    [InlineData(nameof(Phaser.Rate), float.PositiveInfinity)]
+    [InlineData(nameof(Phaser.SampleRate), float.NaN)]
+    [InlineData(nameof(Phaser.SampleRate), float.PositiveInfinity)]
+    [InlineData(nameof(Phaser.SampleRate), 0f)]
+    [InlineData(nameof(Phaser.SampleRate), -44100f)]
+    public void Phaser_NonFiniteParameter_Throws(string property, float value)
+    {
+        var phaser = new Phaser();
+        PropertyInfo info = typeof(Phaser).GetProperty(property)!;
+        float before = (float)info.GetValue(phaser)!;
+
+        TargetInvocationException thrown = Assert.Throws<TargetInvocationException>(() => info.SetValue(phaser, value));
+        Assert.IsType<ArgumentOutOfRangeException>(thrown.InnerException);
+
+        // Refused, so the effect is exactly as it was and still produces finite audio.
+        Assert.Equal(before, (float)info.GetValue(phaser)!);
+
+        for (int i = 0; i < 256; i++)
+            Assert.True(float.IsFinite(phaser.Process(0.5f)));
+    }
+
+    [Theory]
+    [InlineData(nameof(PhaserEffect.Depth), float.NaN)]
+    [InlineData(nameof(PhaserEffect.Feedback), float.PositiveInfinity)]
+    [InlineData(nameof(PhaserEffect.Minimum), float.NaN)]
+    [InlineData(nameof(PhaserEffect.Maximum), float.NegativeInfinity)]
+    [InlineData(nameof(PhaserEffect.Rate), float.NaN)]
+    public void PhaserEffect_NonFiniteParameter_Throws_AndKeepsItsValue(string property, float value)
+    {
+        // Before it is bound to a format as well as after: there are no per channel phasers to refuse it
+        // then, and a NaN stored in the field would only blow up later at initialisation.
+        foreach (bool initialized in new[] { false, true })
+        {
+            var effect = new PhaserEffect();
+            if (initialized) effect.Initialize(TestSampleRate, Channels);
+
+            PropertyInfo info = typeof(PhaserEffect).GetProperty(property)!;
+            float before = (float)info.GetValue(effect)!;
+
+            TargetInvocationException thrown = Assert.Throws<TargetInvocationException>(() => info.SetValue(effect, value));
+            Assert.IsType<ArgumentOutOfRangeException>(thrown.InnerException);
+            Assert.Equal(before, (float)info.GetValue(effect)!);
+        }
+    }
+
+    // Negative and out of order values are clamped rather than thrown, and must still leave the phaser
+    // producing finite audio however long it runs.
+    [Theory]
+    [InlineData(-500f, 1600f, 5f)]
+    [InlineData(440f, -100f, 5f)]
+    [InlineData(440f, 1600f, -5f)]
+    [InlineData(5000f, 100f, 1e9f)]
+    public void Phaser_OutOfRangeParameters_StayFinite(float minimum, float maximum, float rate)
+    {
+        var phaser = new Phaser { Minimum = minimum, Maximum = maximum, Rate = rate };
+
+        for (int i = 0; i < 50000; i++)
+            Assert.True(float.IsFinite(phaser.Process(MathF.Sin(i * 0.05f))), $"sample {i} was not finite");
+    }
+
+    private static double MeasurePhaserSineGainDb(Phaser phaser, double sampleRate, double frequency, double settleSeconds, double measureSeconds)
+    {
+        int settleSamples = (int)Math.Round(settleSeconds * sampleRate);
+        int measureSamples = (int)Math.Round(measureSeconds * sampleRate);
+        double phaseStep = 2.0 * Math.PI * frequency / sampleRate;
+        double phase = 0.0;
+
+        for (int i = 0; i < settleSamples; i++)
+        {
+            phaser.Process((float)Math.Sin(phase));
+            phase += phaseStep;
+        }
+
+        double inSum = 0.0;
+        double outSum = 0.0;
+        for (int i = 0; i < measureSamples; i++)
+        {
+            float input = (float)Math.Sin(phase);
+            float output = phaser.Process(input);
+            inSum += input * input;
+            outSum += output * output;
+            phase += phaseStep;
+        }
+
+        double inRms = Math.Sqrt(inSum / measureSamples);
+        double outRms = Math.Sqrt(outSum / measureSamples);
+        return 20.0 * Math.Log10(outRms / inRms);
+    }
+
+    private static double SolvePhaserNotchFrequency(double sampleRate, double tuningFrequency, double angleDegrees)
+    {
+        double warpedTuning = Math.Tan(Math.PI * tuningFrequency / sampleRate);
+        double warpedNotch = warpedTuning * Math.Tan(angleDegrees * Math.PI / 180.0);
+        return (sampleRate / Math.PI) * Math.Atan(warpedNotch);
+    }
+
+    // With six first-order TPT allpass stages tuned to 1000 Hz, total phase hits -180, -540 and -900
+    // degrees at tan(15 deg), 1 and tan(75 deg) times the warped tuning frequency.
+    [Fact]
+    public void Phaser_Notches_MatchExpectedFrequencies()
+    {
+        const double SampleRate = 48000.0;
+        const double TuningHz = 1000.0;
+
+        var center = new Phaser { SampleRate = (float)SampleRate, Stages = 6, Rate = 0f, Minimum = (float)TuningHz, Maximum = (float)TuningHz, Depth = 1f, Feedback = 0f };
+        center.Reset();
+        Assert.True(MeasurePhaserSineGainDb(center, SampleRate, TuningHz, 0.5, 0.1) <= -40.0);
+
+        double lowNotch = SolvePhaserNotchFrequency(SampleRate, TuningHz, 15.0);
+        var low = new Phaser { SampleRate = (float)SampleRate, Stages = 6, Rate = 0f, Minimum = (float)TuningHz, Maximum = (float)TuningHz, Depth = 1f, Feedback = 0f };
+        low.Reset();
+        Assert.True(MeasurePhaserSineGainDb(low, SampleRate, lowNotch, 0.5, 0.1) <= -30.0);
+
+        double highNotch = SolvePhaserNotchFrequency(SampleRate, TuningHz, 75.0);
+        var high = new Phaser { SampleRate = (float)SampleRate, Stages = 6, Rate = 0f, Minimum = (float)TuningHz, Maximum = (float)TuningHz, Depth = 1f, Feedback = 0f };
+        high.Reset();
+        Assert.True(MeasurePhaserSineGainDb(high, SampleRate, highNotch, 0.5, 0.1) <= -30.0);
+    }
+
+    // Bilinear frequency prewarping via tan(pi * f / fs) keeps the tuning notch pinned at 1000 Hz across sample rates.
+    [Fact]
+    public void Phaser_Notch_IsSampleRateIndependent()
+    {
+        const double SampleRate = 44100.0;
+        var phaser = new Phaser { SampleRate = (float)SampleRate, Stages = 6, Rate = 0f, Minimum = 1000f, Maximum = 1000f, Depth = 1f, Feedback = 0f };
+        phaser.Reset();
+
+        double gainDb = MeasurePhaserSineGainDb(phaser, SampleRate, 1000.0, 0.5, 0.1);
+        Assert.True(gainDb <= -40.0, $"expected <= -40 dB at 44.1 kHz, got {gainDb:F2} dB");
+    }
+
+    // The normalized wet/dry mix keeps frequencies far below the tuning point at unity gain.
+    [Fact]
+    public void Phaser_Passband_IsUnityGain()
+    {
+        const double SampleRate = 48000.0;
+        var phaser = new Phaser { SampleRate = (float)SampleRate, Stages = 6, Rate = 0f, Minimum = 2000f, Maximum = 2000f, Depth = 1f, Feedback = 0f };
+        phaser.Reset();
+
+        double gainDb = MeasurePhaserSineGainDb(phaser, SampleRate, 20.0, 0.5, 0.1);
+        Assert.True(Math.Abs(gainDb) <= 0.5, $"expected passband within 0.5 dB of unity, got {gainDb:F3} dB");
+    }
+
+    // A fresh or reset phaser starts at Minimum and sweeps between Minimum and Maximum once per LFO cycle.
+    [Fact]
+    public void Phaser_Sweep_StaysInRangeAndStartsAtMinimum()
+    {
+        const int SampleRate = 48000;
+        var phaser = new Phaser { SampleRate = SampleRate, Rate = 1f, Minimum = 200f, Maximum = 2000f };
+        phaser.Reset();
+
+        for (int second = 0; second < 2; second++)
+        {
+            float minSeen = float.MaxValue;
+            float maxSeen = float.MinValue;
+
+            for (int i = 0; i < SampleRate; i++)
+            {
+                phaser.Process(0f);
+                float freq = phaser.CurrentFrequency;
+
+                if (second == 0 && i == 0)
+                    Assert.Equal(200f, freq, 3);
+
+                Assert.InRange(freq, 200f, 2000f);
+                if (freq < minSeen) minSeen = freq;
+                if (freq > maxSeen) maxSeen = freq;
+            }
+
+            Assert.True(minSeen <= 200f * 1.01f, $"second {second} min was {minSeen}");
+            Assert.True(maxSeen >= 2000f * 0.99f, $"second {second} max was {maxSeen}");
+        }
+    }
+
+    // Step changes in tuning frequency ease smoothly with roughly a 10 ms time constant rather than jumping.
+    [Fact]
+    public void Phaser_ParameterSmoothing_IsMonotonicAndWithinWindow()
+    {
+        const int SampleRate = 48000;
+        var phaser = new Phaser { SampleRate = SampleRate, Rate = 0f, Minimum = 200f, Maximum = 200f };
+        phaser.Reset();
+
+        for (int i = 0; i < SampleRate / 5; i++)
+            phaser.Process(0f);
+
+        float startFreq = phaser.CurrentFrequency;
+        phaser.Minimum = 2000f;
+        phaser.Maximum = 2000f;
+
+        float previous = startFreq;
+        int reachedSample = -1;
+        int totalSamples = SampleRate / 10;
+
+        for (int i = 0; i < totalSamples; i++)
+        {
+            phaser.Process(0f);
+            float current = phaser.CurrentFrequency;
+            Assert.True(current >= previous, $"frequency stepped down from {previous} to {current} at sample {i}");
+            previous = current;
+
+            if (reachedSample < 0 && current >= 2000f * 0.99f)
+                reachedSample = i + 1;
+        }
+
+        Assert.True(previous > startFreq);
+        Assert.True(reachedSample >= SampleRate * 5 / 1000 && reachedSample <= SampleRate * 60 / 1000,
+            $"reached 99% at sample {reachedSample} ({reachedSample * 1000.0 / SampleRate:F2} ms)");
+    }
+
+    // Extreme feedback magnitudes at both polarities stay finite and bounded across all even stage counts.
+    [Fact]
+    public void Phaser_HighFeedbackStability_StaysFiniteAndBounded()
+    {
+        const int SampleRate = 44100;
+        const int SampleCount = SampleRate * 10;
+        var random = new Random(12345);
+        float[] noise = new float[SampleCount];
+        for (int i = 0; i < noise.Length; i++)
+            noise[i] = (float)(random.NextDouble() * 2.0 - 1.0);
+
+        foreach (float rate in new[] { 7f, 2000f, SampleRate * 0.5f })
+        {
+            foreach (int stages in new[] { 2, 4, 6, 8, 10, 12 })
+            {
+                foreach (float feedback in new[] { 1f, -1f })
+                {
+                    var phaser = new Phaser
+                    {
+                        SampleRate = SampleRate,
+                        Stages = stages,
+                        Rate = rate,
+                        Minimum = 20f,
+                        Maximum = 20000f,
+                        Feedback = feedback,
+                    };
+                    phaser.Reset();
+
+                    float peak = 0f;
+                    for (int i = 0; i < noise.Length; i++)
+                    {
+                        float y = phaser.Process(noise[i]);
+                        Assert.True(float.IsFinite(y), $"non-finite output for rate={rate}, stages={stages}, feedback={feedback} at sample {i}");
+                        float abs = MathF.Abs(y);
+                        if (abs > peak) peak = abs;
+                    }
+
+                    Assert.True(peak < 32f, $"peak {peak} exceeded 32 for rate={rate}, stages={stages}, feedback={feedback}");
+                }
+            }
+        }
+    }
+
+    // Flushing denormals without injecting offsets or noise lets silence stay and return to exact zero.
+    [Fact]
+    public void Phaser_Silence_ReturnsExactlyZero()
+    {
+        const int SampleRate = 48000;
+        var fresh = new Phaser { SampleRate = SampleRate };
+        for (int i = 0; i < 4096; i++)
+            Assert.Equal(0f, fresh.Process(0f));
+
+        var ringing = new Phaser { SampleRate = SampleRate, Feedback = 0.9f };
+        var random = new Random(54321);
+        for (int i = 0; i < SampleRate; i++)
+            ringing.Process((float)(random.NextDouble() * 2.0 - 1.0));
+
+        float last = 1f;
+        for (int i = 0; i < SampleRate * 2; i++)
+            last = ringing.Process(0f);
+
+        Assert.Equal(0f, last);
+    }
+
+    // Allpass state is preallocated for the maximum stage count, so Process and changing Stages allocate nothing.
+    // Measure several windows so a one-off runtime allocation (such as tiered JIT) elsewhere in the run does not flake it.
+    [Fact]
+    public void Phaser_Process_DoesNotAllocate()
+    {
+        var phaser = new Phaser { SampleRate = 48000f };
+        float sink = phaser.Process(0.1f);
+
+        long minAllocated = long.MaxValue;
+        for (int window = 0; window < 5; window++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 5000; i++)
+                sink = phaser.Process(0.1f);
+
+            phaser.Stages = (window % 2 == 0) ? 10 : 6;
+            for (int i = 0; i < 5000; i++)
+                sink = phaser.Process(0.1f);
+
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (allocated < minAllocated)
+                minAllocated = allocated;
+
+            if (minAllocated == 0)
+                break;
+        }
+
+        Assert.True(float.IsFinite(sink));
+        Assert.Equal(0L, minAllocated);
+    }
+
+    // StereoPhase offsets the per-channel LFO sweeps without cross-channel coupling.
+    [Fact]
+    public void PhaserEffect_StereoPhase_OffsetsChannels()
+    {
+        const int NoiseFrames = 4096;
+        var random = new Random(999);
+        float[] input = new float[NoiseFrames * Channels];
+        for (int i = 0; i < NoiseFrames; i++)
+        {
+            float sample = (float)(random.NextDouble() * 2.0 - 1.0);
+            input[i * Channels] = sample;
+            input[i * Channels + 1] = sample;
+        }
+
+        var monoSweep = new PhaserEffect { StereoPhase = 0f };
+        float[] identical = Run(monoSweep, input);
+        for (int i = 0; i < NoiseFrames; i++)
+            Assert.Equal(identical[i * Channels], identical[i * Channels + 1]);
+
+        var offsetSweep = new PhaserEffect { StereoPhase = 90f };
+        float[] offset = Run(offsetSweep, input);
+        float maxDiff = 0f;
+        for (int i = 0; i < NoiseFrames; i++)
+        {
+            float diff = MathF.Abs(offset[i * Channels] - offset[i * Channels + 1]);
+            if (diff > maxDiff) maxDiff = diff;
+        }
+
+        Assert.True(maxDiff > 1e-3f, $"expected stereo channels to differ, max diff was {maxDiff}");
+    }
+
+    // Out-of-range stage counts clamp down to an even count in [2, 12]; non-finite phase offsets throw and preserve state.
+    [Fact]
+    public void Phaser_Validation_ClampsStagesAndRejectsNonFinitePhaseOffset()
+    {
+        foreach (int rawStages in new[] { -4, 0, 1, 3, 7, 13, 99 })
+        {
+            var phaser = new Phaser { Stages = rawStages };
+            for (int i = 0; i < 64; i++)
+                Assert.True(float.IsFinite(phaser.Process(0.25f)));
+        }
+
+        Assert.Equal(RunSingle(new Phaser { Stages = 2 }), RunSingle(new Phaser { Stages = 1 }));
+        Assert.Equal(RunSingle(new Phaser { Stages = 6 }), RunSingle(new Phaser { Stages = 7 }));
+        Assert.Equal(RunSingle(new Phaser { Stages = 12 }), RunSingle(new Phaser { Stages = 99 }));
+
+        foreach (float bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+        {
+            var phaser = new Phaser { PhaseOffset = 45f };
+            Assert.Throws<ArgumentOutOfRangeException>(() => phaser.PhaseOffset = bad);
+            Assert.Equal(45f, phaser.PhaseOffset);
+
+            foreach (bool initialized in new[] { false, true })
+            {
+                var effect = new PhaserEffect { StereoPhase = 60f };
+                if (initialized)
+                    effect.Initialize(TestSampleRate, Channels);
+
+                Assert.Throws<ArgumentOutOfRangeException>(() => effect.StereoPhase = bad);
+                Assert.Equal(60f, effect.StereoPhase);
+            }
+        }
+
+        static float[] RunSingle(Phaser phaser)
+        {
+            float[] output = new float[64];
+            for (int i = 0; i < output.Length; i++)
+                output[i] = phaser.Process(MathF.Sin(i * 0.1f));
+            return output;
+        }
+    }
+
+    /// <summary>An effect that holds a block open until the test lets it go.</summary>
+    private sealed class BlockingEffect : AudioEffect
+    {
+        // Continuations run off the audio thread, so a test awaiting this never ends up running on the
+        // thread it is about to hold open.
+        private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Completes once a block has reached the effect.</summary>
+        public Task Entered => _entered.Task;
+
+        // Stays a blocking event: what it holds is the audio thread itself, inside OnProcess.
+        public readonly ManualResetEventSlim ReleaseEvent = new();
+
+        protected override void OnProcess(ReadOnlySpan<float> framesIn, uint frameCountIn, Span<float> framesOut, ref uint frameCountOut, uint channels)
+        {
+            _entered.TrySetResult();
+            ReleaseEvent.Wait(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    /// <summary>Waits for <paramref name="task"/> without blocking, and reports whether it finished in time.</summary>
+    private static async Task<bool> CompletesWithin(Task task, TimeSpan timeout) =>
+        await Task.WhenAny(task, Task.Delay(timeout)) == task;
+
+    // An effect dropped from a chain is destroyed by whoever dropped it, and the audio thread may still
+    // be running it. Waiting for idle is what makes that safe, so it has to hold for as long as a block
+    // is in flight and let go once it is not.
+    [Fact]
+    public async Task EffectChain_WaitForIdle_WaitsForABlockInFlight()
+    {
+        var effect = new BlockingEffect();
+        effect.Initialize(TestSampleRate, Channels);
+
+        var chain = new AudioEffectChain();
+        chain.Publish([effect]);
+
+        var audio = Task.Run(() => RunChain(chain, new float[Channels * 4], 4));
+        Assert.True(await CompletesWithin(effect.Entered, TimeSpan.FromSeconds(5)), "the block never started");
+
+        chain.Publish([]);
+
+        // The block is let go from elsewhere, once the wait below is under way, and says so first.
+        // Well inside the wait's own time limit.
+        bool released = false;
+        var release = Task.Run(async () =>
+        {
+            await Task.Delay(20);
+            Volatile.Write(ref released, true);
+            effect.ReleaseEvent.Set();
+        }, TestContext.Current.CancellationToken);
+
+        // Called here rather than queued, so it is certain to start while the block is still held.
+        bool idle = chain.WaitForIdle();
+
+        Assert.True(Volatile.Read(ref released), "WaitForIdle returned while a block was running");
+        Assert.True(idle, "WaitForIdle gave up rather than seeing the block end");
+
+        await release;
+        Assert.True(await CompletesWithin(audio, TimeSpan.FromSeconds(5)), "the block never finished");
+    }
+
+    // A busy chain may start the next block the moment the last one ends, so waiting for a gap between
+    // blocks could miss every one. Only the block that held the old chain needs to finish: the next one
+    // reads the new chain, so the wait must not be held by it.
+    [Fact]
+    public async Task EffectChain_WaitForIdle_IsNotHeldByABlockThatStartsAfterIt()
+    {
+        var first = new BlockingEffect();
+        var second = new BlockingEffect();
+        first.Initialize(TestSampleRate, Channels);
+        second.Initialize(TestSampleRate, Channels);
+
+        var chain = new AudioEffectChain();
+        chain.Publish([first]);
+
+        // Two blocks back to back, the way the device callback runs them.
+        var audio = Task.Run(() =>
+        {
+            RunChain(chain, new float[Channels * 4], 4);
+            RunChain(chain, new float[Channels * 4], 4);
+        }, TestContext.Current.CancellationToken);
+
+        Assert.True(await CompletesWithin(first.Entered, TimeSpan.FromSeconds(5)), "the first block never started");
+
+        chain.Publish([second]);
+
+        // The first block is let go from elsewhere, and only once the wait below is under way. Started
+        // any later, the wait would first see the second block, which holds the new chain but looks the
+        // same from outside, and rightly wait that one out instead. Well inside the wait's time limit.
+        var release = Task.Run(async () =>
+        {
+            await Task.Delay(20);
+            first.ReleaseEvent.Set();
+        }, TestContext.Current.CancellationToken);
+
+        // Called here rather than queued, so it has read the state before the first block is let go.
+        bool idle = chain.WaitForIdle();
+        Assert.True(idle, "WaitForIdle gave up rather than seeing the first block end");
+
+        // The second block is now running the new chain, and stays there until released.
+        Assert.True(await CompletesWithin(second.Entered, TimeSpan.FromSeconds(5)), "the second block never started");
+        await release;
+
+        second.ReleaseEvent.Set();
+        Assert.True(await CompletesWithin(audio, TimeSpan.FromSeconds(5)), "the blocks never finished");
+    }
+
+    [Fact]
+    public void EffectChain_WaitForIdle_WithNothingRunning_ReturnsAtOnce()
+    {
+        var chain = new AudioEffectChain();
+        chain.Publish([new InertEffect()]);
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        chain.WaitForIdle();
+
+        Assert.True(clock.ElapsedMilliseconds < 50, $"took {clock.ElapsedMilliseconds} ms with nothing to wait for");
+    }
+
+    // Dropping an effect through the source has to destroy it exactly once.
+    [Fact]
+    public void RemoveEffect_DestroysTheEffectOnce()
+    {
+        AudioSource source = CreateSource();
+        var effect = new CountingEffect();
+
+        source.AddEffect(effect);
+        source.RemoveEffect(effect);
+
+        Assert.Equal(1, effect.Destroyed);
+        Assert.Empty(source.Effects);
+    }
+
+    // The linear volume used to read the field without loading the group first, where every sibling
+    // property loads it.
+    [Fact]
+    public void MixerGroup_Volume_ReadsTheStoredLevel()
+    {
+        var mixer = new AudioMixer();
+        AudioMixerGroup group = mixer.AddGroup("Music");
+
+        group.VolumeDB = -6f;
+
+        Assert.Equal(AudioMixerGroup.DecibelsToLinear(-6f), group.Volume, 5);
+    }
+
     /// <summary>Runs a chain over one block, the way the audio callback does.</summary>
-    private static unsafe float[] RunChain(AudioEffectChain chain, float[] input, int outFrames, out uint written, int channels = Channels)
+    private static float[] RunChain(AudioEffectChain chain, float[] input, int outFrames, out uint written, int channels = Channels)
     {
         float[] output = new float[outFrames * channels];
 
-        fixed (float* pIn = input, pOut = output)
-            written = chain.Process(pIn, (uint)(input.Length / channels), pOut, (uint)outFrames, (uint)channels);
+        written = chain.Process(input, (uint)(input.Length / channels), output, (uint)outFrames, (uint)channels);
 
         Assert.True(written <= outFrames, $"chain reported {written} frames into a {outFrames} frame buffer");
         return output;
@@ -1227,7 +1797,7 @@ public class AudioTests : RuntimeTestBase
     /// is handed a format it is not configured for.</summary>
     private sealed class InertEffect : AudioEffect
     {
-        protected override void OnProcess(NativeArray<float> framesIn, uint frameCountIn, NativeArray<float> framesOut, ref uint frameCountOut, uint channels) { }
+        protected override void OnProcess(ReadOnlySpan<float> framesIn, uint frameCountIn, Span<float> framesOut, ref uint frameCountOut, uint channels) { }
     }
 
     /// <summary>Reports the format it was bound to, and how many times.</summary>
@@ -1244,7 +1814,7 @@ public class AudioTests : RuntimeTestBase
             Initializations++;
         }
 
-        protected override void OnProcess(NativeArray<float> framesIn, uint frameCountIn, NativeArray<float> framesOut, ref uint frameCountOut, uint channels) { }
+        protected override void OnProcess(ReadOnlySpan<float> framesIn, uint frameCountIn, Span<float> framesOut, ref uint frameCountOut, uint channels) { }
     }
 
     // Initialize is documented as safe to call again, which is what a device change relies on: every
@@ -1283,7 +1853,7 @@ public class AudioTests : RuntimeTestBase
     /// <summary>An effect that claims it produced more frames than it was given room for.</summary>
     private sealed class GreedyEffect : AudioEffect
     {
-        protected override void OnProcess(NativeArray<float> framesIn, uint frameCountIn, NativeArray<float> framesOut, ref uint frameCountOut, uint channels)
+        protected override void OnProcess(ReadOnlySpan<float> framesIn, uint frameCountIn, Span<float> framesOut, ref uint frameCountOut, uint channels)
         {
             for (int i = 0; i < framesOut.Length; i++)
                 framesOut[i] = 1f;
@@ -1317,19 +1887,15 @@ public class AudioTests : RuntimeTestBase
             Assert.Equal(i < expected * Channels ? 0.5f : 0f, output[i], 4);
     }
 
-    // A block with nowhere to write leaves the working buffers empty, and a fixed statement over an
-    // empty array yields a null pointer, which is not something an effect should ever be handed.
+    // A block with nowhere to write leaves the working buffers empty, which must not trip up the chain.
     [Fact]
-    public unsafe void EffectChain_WithAnEmptyBlock_DoesNothing()
+    public void EffectChain_WithAnEmptyBlock_DoesNothing()
     {
         var chain = new AudioEffectChain();
         chain.Publish([new DistortionEffect()]);
 
         float[] nothing = [];
-        uint written;
-
-        fixed (float* pointer = nothing)
-            written = chain.Process(pointer, 0, pointer, 0, (uint)Channels);
+        uint written = chain.Process(nothing, 0, nothing, 0, (uint)Channels);
 
         Assert.Equal(0u, written);
     }
@@ -1676,6 +2242,27 @@ public class AudioTests : RuntimeTestBase
         Assert.Null(mixer.FindGroup("Music"));
     }
 
+    // The removed group's parent index was handed to its children in the old numbering. With that
+    // parent later in the list than the removed group, the children landed one slot too high, which
+    // here is the child itself: a bus feeding itself, and a loop in the native node graph.
+    [Fact]
+    public void RemoveGroup_WithAParentLaterInTheList_RepointsChildrenAtThatParent()
+    {
+        var mixer = new AudioMixer();
+        AudioMixerGroup a = mixer.AddGroup("A");
+        AudioMixerGroup b = mixer.AddGroup("B");
+        AudioMixerGroup c = mixer.AddGroup("C", a);
+
+        Assert.True(mixer.SetParent(a, b));
+        Assert.True(mixer.RemoveGroup(a));
+
+        Assert.Same(b, c.Parent);
+        Assert.Same(mixer.Master, b.Parent);
+
+        foreach (AudioMixerGroup group in mixer.Groups)
+            Assert.True(ReachesRoot(group), $"'{group.GroupName}' never reaches the master");
+    }
+
     // Only a hand edited or corrupted asset can contain routing that never reaches the root, and a
     // loop would be attached as a loop in the native node graph.
     [Fact]
@@ -1870,7 +2457,7 @@ public class AudioTests : RuntimeTestBase
         source.Enabled = true;
 
         Assert.Equal(0, effect.Destroyed);
-        Assert.Equal(1, source.EffectCount);
+        Assert.Single(source.Effects);
     }
 
     // The inspector replaces the whole list rather than editing it, so an effect deleted there never
@@ -1892,12 +2479,12 @@ public class AudioTests : RuntimeTestBase
 
         Assert.Equal(1, dropped.Destroyed);
         Assert.Equal(0, kept.Destroyed);
-        Assert.Equal(1, source.EffectCount);
+        Assert.Single(source.Effects);
 
         // And it is genuinely let go, so it can be put somewhere else afterwards.
         AudioSource other = CreateSource();
         other.AddEffect(dropped);
-        Assert.Equal(1, other.EffectCount);
+        Assert.Single(other.Effects);
     }
 
     // An effect carries its own filter and delay state, so one instance in two chains is two audio
@@ -1912,8 +2499,8 @@ public class AudioTests : RuntimeTestBase
         first.AddEffect(effect);
         second.AddEffect(effect);
 
-        Assert.Equal(1, first.EffectCount);
-        Assert.Equal(0, second.EffectCount);
+        Assert.Single(first.Effects);
+        Assert.Empty(second.Effects);
 
         // A mixer group is the other kind of chain, and it has to refuse for the same reason.
         var mixer = new AudioMixer();
@@ -1923,7 +2510,7 @@ public class AudioTests : RuntimeTestBase
         // Once its owner is done with it, it is free.
         first.RemoveEffect(effect);
         second.AddEffect(effect);
-        Assert.Equal(1, second.EffectCount);
+        Assert.Single(second.Effects);
     }
 
     // The same, for an effect that arrives in the list rather than through AddEffect, which is what
@@ -1942,8 +2529,8 @@ public class AudioTests : RuntimeTestBase
 
         second.OnValidate();
 
-        Assert.Equal(0, second.EffectCount);
-        Assert.Equal(1, first.EffectCount);
+        Assert.Empty(second.Effects);
+        Assert.Single(first.Effects);
 
         // Refused, not destroyed. It still belongs to the source that had it.
         Assert.Equal(0, effect.Destroyed);
@@ -1967,8 +2554,8 @@ public class AudioTests : RuntimeTestBase
 
         cloned.OnValidate();
 
-        Assert.Equal(1, cloned.EffectCount);
-        Assert.Equal(1, source.EffectCount);
+        Assert.Single(cloned.Effects);
+        Assert.Single(source.Effects);
         Assert.NotSame(source.Effects[0], cloned.Effects[0]);
 
         FilterEffect filter = Assert.IsType<FilterEffect>(cloned.Effects[0]);
@@ -1991,12 +2578,12 @@ public class AudioTests : RuntimeTestBase
 
         Assert.Equal(1, removed.Destroyed);
         Assert.Equal(0, cleared.Destroyed);
-        Assert.Equal(1, source.EffectCount);
+        Assert.Single(source.Effects);
 
         source.ClearEffects();
 
         Assert.Equal(1, cleared.Destroyed);
-        Assert.Equal(0, source.EffectCount);
+        Assert.Empty(source.Effects);
     }
 
     // Removing an effect that was never attached must not destroy it.
@@ -2307,7 +2894,7 @@ public class AudioTests : RuntimeTestBase
 
     private static int DeviceClosingSubscribers()
     {
-        FieldInfo? field = typeof(AudioContext).GetField("DeviceClosing",
+        FieldInfo? field = typeof(AudioContext).GetField(nameof(AudioContext.DeviceClosing),
             System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
 
         return (field?.GetValue(null) as Action)?.GetInvocationList().Length ?? 0;
@@ -2414,6 +3001,76 @@ public class AudioTests : RuntimeTestBase
         {
             AudioContext.MasterVolume = previous;
         }
+    }
+
+    #endregion
+
+    #region AudioClip PlaybackGain
+
+    [Fact]
+    public void AudioClip_PlaybackGain_SerializesOnlyWhenChanged_AndSanitizes()
+    {
+        using var defaultClip = AudioClip.Create("Default", Ramp(64, 1), channels: 1, sampleRate: TestSampleRate);
+        Assert.Equal(1.0f, defaultClip.PlaybackGain);
+
+        EchoObject defaultEcho = Serializer.Serialize(defaultClip);
+        Assert.Null(defaultEcho.Get("PlaybackGain"));
+
+        AudioClip legacyRestored = Serializer.Deserialize<AudioClip>(defaultEcho)!;
+        Assert.Equal(1.0f, legacyRestored.PlaybackGain);
+
+        defaultClip.PlaybackGain = 1.75f;
+        EchoObject customEcho = Serializer.Serialize(defaultClip);
+        Assert.NotNull(customEcho.Get("PlaybackGain"));
+
+        AudioClip customRestored = Serializer.Deserialize<AudioClip>(customEcho)!;
+        Assert.Equal(1.75f, customRestored.PlaybackGain, 5);
+
+        defaultClip.PlaybackGain = float.NaN;
+        Assert.Equal(1.0f, defaultClip.PlaybackGain);
+
+        defaultClip.PlaybackGain = float.PositiveInfinity;
+        Assert.Equal(1.0f, defaultClip.PlaybackGain);
+
+        defaultClip.PlaybackGain = -0.5f;
+        Assert.Equal(1.0f, defaultClip.PlaybackGain);
+
+        defaultClip.PlaybackGain = 0.0f;
+        Assert.Equal(0.0f, defaultClip.PlaybackGain);
+
+        EchoObject mutedEcho = Serializer.Serialize(defaultClip);
+        AudioClip mutedRestored = Serializer.Deserialize<AudioClip>(mutedEcho)!;
+        Assert.Equal(0.0f, mutedRestored.PlaybackGain);
+    }
+
+    [Fact]
+    public void AudioClip_PlaybackGain_CorruptedTagsAndEmptyData_ResetToOne()
+    {
+        using var clip = AudioClip.Create("Valid", Ramp(64, 1), channels: 1, sampleRate: TestSampleRate);
+        clip.PlaybackGain = 2.0f;
+
+        EchoObject[] badTags =
+        [
+            new EchoObject(EchoType.Null, null),
+            new EchoObject(false),
+            new EchoObject("loud"),
+            EchoObject.NewCompound(),
+        ];
+
+        foreach (EchoObject bad in badTags)
+        {
+            EchoObject echo = Serializer.Serialize(clip);
+            echo["PlaybackGain"] = bad;
+            AudioClip restored = Serializer.Deserialize<AudioClip>(echo)!;
+            Assert.Equal(1.0f, restored.PlaybackGain);
+        }
+
+        // Deserializing empty AudioData into an existing clip with non-unit gain resets it to 1.
+        EchoObject empty = EchoObject.NewCompound();
+        empty.Add("IsFileBased", new EchoObject(false));
+        empty.Add("AudioData", new EchoObject(Array.Empty<byte>()));
+        clip.Deserialize(empty, new SerializationContext());
+        Assert.Equal(1.0f, clip.PlaybackGain);
     }
 
     #endregion

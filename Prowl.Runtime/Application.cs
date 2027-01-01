@@ -10,18 +10,16 @@ namespace Prowl.Runtime;
 /// </summary>
 public static class Application
 {
-    private static bool s_isPlaying;
-
     /// <summary>
     /// True when the game is actively running (play mode in editor, or standalone player).
     /// </summary>
     public static bool IsPlaying
     {
-        get => s_isPlaying;
+        get;
         set
         {
-            if (s_isPlaying == value) return;
-            s_isPlaying = value;
+            if (field == value) return;
+            field = value;
 
             // Entering or leaving play mode is a fresh run, so conditions that were reported once
             // during the last one should be allowed to report again.
@@ -30,7 +28,8 @@ public static class Application
     }
 
     /// <summary>
-    /// True when running inside the editor (false in standalone builds).
+    /// True when running inside the editor (false in standalone builds). Set it before the window is created, since
+    /// the window picks editor or game behaviour (title bar, screensaver, focus clicks) as it is created.
     /// </summary>
     public static bool IsEditor { get; set; }
 
@@ -40,6 +39,9 @@ public static class Application
     /// </summary>
     public static bool IsHeadless { get; set; }
 
+    /// <summary>True from the moment the game starts shutting down, so teardown code can skip work that only matters while running.</summary>
+    public static bool IsQuitting { get; internal set; }
+
     /// <summary>
     /// True while gameplay code (Update/FixedUpdate) is executing.
     /// Used by the editor's input filtering to distinguish gameplay input from editor input.
@@ -47,7 +49,6 @@ public static class Application
     public static bool IsGameplayExecuting { get; set; }
 
     private static readonly FrameLimiter s_limiter = new();
-    private static VSyncMode s_vsync;
 
     /// <summary>
     /// Frames per second the loop is paced to, whether that loop is the editor's, a standalone
@@ -72,21 +73,29 @@ public static class Application
     /// </summary>
     public static VSyncMode VSync
     {
-        get => s_vsync;
+        get;
         set
         {
-            s_vsync = value;
+            field = value;
             Graphics.VSync = value;
         }
     }
+
+    /// <summary>The vsync a game starts with, in a build and as play mode starts. Set from the project's Graphics settings.</summary>
+    public static VSyncMode GameVSync { get; set; } = VSyncMode.Mailbox;
+
+    /// <summary>The frame rate a game starts paced to, 0 for unlimited. Set from the project's Graphics settings.</summary>
+    public static int GameTargetFrameRate { get; set; }
+
+    /// <summary>Asked each frame, and true skips the frame rate limit, as when a headset paces the loop.</summary>
+    public static System.Func<bool>? FramePacer { get; set; }
 
     /// <summary>Blocks until the next frame is due. The run loops call this, once per frame.</summary>
     internal static void WaitForNextFrame()
     {
         using FrameStatScope stats = FrameStats.Idle.Scope();
 
-        // A running XR session paces the loop through the headset's own frame timing.
-        if (XR.IsPacingFrames) return;
+        if (FramePacer?.Invoke() == true) return;
         s_limiter.Wait();
     }
 

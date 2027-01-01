@@ -1,0 +1,6 @@
+{
+  "scene.navigation": "내비게이션",
+  "scene.navmesh_always_show": "NavMesh 항상 표시",
+  "scene.navmesh_show_detail": "NavMesh 높이 세부 정보 표시",
+  "scene.navmesh_show_vertices": "NavMesh 정점 표시"
+}

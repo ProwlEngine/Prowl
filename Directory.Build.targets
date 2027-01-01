@@ -1,0 +1,48 @@
+<Project>
+
+     <!-- Shared publish/pack metadata for every NuGet package in the monorepo, identified by
+          having a PackageId set. Directory.Build.targets is imported after each project's own
+          body, so the PackageId a project declares is already visible here - unlike
+          Directory.Build.props, which is imported before it. Tests/Samples/Demos/Tools never
+          set PackageId, so they are unaffected without needing any changes of their own. -->
+     <PropertyGroup Condition="'$(PackageId)' != '' And '$(Configuration)' == 'Release'">
+          <GeneratePackageOnBuild Condition="'$(PackOnBuild)' != 'false'">true</GeneratePackageOnBuild>
+          <PackageReadmeFile>README.md</PackageReadmeFile>
+
+          <PublishRepositoryUrl>true</PublishRepositoryUrl>
+          <EmbedUntrackedSources>true</EmbedUntrackedSources>
+          <IncludeSymbols>true</IncludeSymbols>
+          <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+          <DebugType>portable</DebugType>
+          <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+     </PropertyGroup>
+
+     <ItemGroup Condition="'$(PackageId)' != ''">
+          <None Include="$(MSBuildProjectDirectory)/../README.md" Pack="true" PackagePath="\" Condition="Exists('$(MSBuildProjectDirectory)/../README.md')" />
+          <None Include="$(MSBuildThisFileDirectory)THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
+     </ItemGroup>
+
+     <!-- A self-contained publish (the editor release) ships the .NET runtime, whose license notices have to ship
+          beside it. Game builds get the same target from MSBuildProjectSpec, since their project sits outside the repo. -->
+     <Target Name="ProwlPublishRuntimeNotices" AfterTargets="Publish" Condition="'$(SelfContained)' == 'true'">
+          <Error Condition="'@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App'))' == ''" Text="No .NET runtime pack was resolved, so its license notices cannot ship with this self-contained build." />
+          <Copy SourceFiles="@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App')->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')" DestinationFiles="$(PublishDir)DOTNET-THIRD-PARTY-NOTICES.TXT" />
+     </Target>
+
+     <!-- Debug builds of a multi-targeted library only compile $(ProwlTestTargetFramework), the framework the
+          editor, runtime, tests and samples all use. The other frameworks only matter for the NuGet packages,
+          which are built in Release, where every framework is still compiled. TargetFrameworks itself is left
+          alone so restore stays the same in every configuration; only the outer build's list of inner builds
+          is trimmed. A project that doesn't target that framework still builds everything. Pass
+          -p:ProwlAllTargetFrameworks=true to build every framework in Debug too. -->
+     <Target Name="_ProwlSkipExtraTargetFrameworks"
+             AfterTargets="_ComputeTargetFrameworkItems"
+             Condition="'$(Configuration)' == 'Debug' And '$(ProwlAllTargetFrameworks)' != 'true' And '$(DesignTimeBuild)' != 'true'">
+          <ItemGroup>
+               <_ProwlDebugInnerBuild Include="@(_InnerBuildProjects)" Condition="'%(AdditionalProperties)' == 'TargetFramework=$(ProwlTestTargetFramework)'" />
+               <_InnerBuildProjects Remove="@(_InnerBuildProjects)" Condition="'@(_ProwlDebugInnerBuild)' != ''" />
+               <_InnerBuildProjects Include="@(_ProwlDebugInnerBuild)" />
+          </ItemGroup>
+     </Target>
+
+</Project>

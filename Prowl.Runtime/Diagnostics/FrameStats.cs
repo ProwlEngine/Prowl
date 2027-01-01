@@ -12,7 +12,7 @@ namespace Prowl.Runtime.Diagnostics;
 /// <summary>
 /// Where each frame's main-thread time goes, by category, over the last <see cref="HistoryLength"/> frames.
 /// <code>
-/// using FrameStatScope stats = FrameStats.Physics.Scope();  // built-in category, to the end of the method
+/// using FrameStatScope stats = FrameStats.Render.Scope();   // built-in category, to the end of the method
 /// using (FrameStats.Scope("AI")) UpdateAgents();             // your own, created on first use
 /// using (FrameStats.Scope("AI/Paths")) FindPaths();          // grouped under AI in viewers
 /// float avg = FrameStats.Render.GetStats(60).Avg;            // ms per frame, last 60 frames
@@ -28,7 +28,7 @@ public static class FrameStats
     // Declared ahead of the built-in categories below: static initializers run in order, and each
     // category registers itself as it is created.
     private static readonly object s_registryLock = new();
-    private static readonly Dictionary<string, FrameStat> s_byName = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, FrameStat> s_byName = [with(StringComparer.OrdinalIgnoreCase)];
     // Copy-on-write so readers on any thread can enumerate without a lock.
     private static FrameStat[] s_categories = [];
 
@@ -44,10 +44,6 @@ public static class FrameStats
     public static readonly FrameStat Async = new("Async", Hex(0xe9, 0xed, 0xc9));
     public static readonly FrameStat Assets = new("Assets", Hex(0xb5, 0x83, 0x8d));
     public static readonly FrameStat Update = new("Update", Hex(0x56, 0xcb, 0xf9));
-    public static readonly FrameStat Physics = new("Physics", Hex(0xf3, 0x77, 0x48));
-    public static readonly FrameStat Animation = new("Animation", Hex(0xff, 0x70, 0xa6));
-    public static readonly FrameStat Navigation = new("Navigation", Hex(0x73, 0x8d, 0x45));
-    public static readonly FrameStat Audio = new("Audio", Hex(0xbd, 0xb2, 0xff));
     public static readonly FrameStat Render = new("Render", Hex(0x8a, 0xc9, 0x26));
     public static readonly FrameStat UI = new("UI", Hex(0xb4, 0x86, 0x9f));
     /// <summary>The editor's own work. Its subcategories are made by the editor.</summary>
@@ -67,7 +63,6 @@ public static class FrameStats
 
     private static readonly float[] s_frameMs = new float[HistoryLength];
     private static int s_head;
-    private static long s_frameCount;
 
     private static int s_mainThreadId;
     private static FrameStat? s_current;
@@ -80,10 +75,10 @@ public static class FrameStats
     public static IReadOnlyList<FrameStat> Categories => s_categories;
 
     /// <summary>Number of frames recorded since startup, including those that have left the history.</summary>
-    public static long FrameCount => s_frameCount;
+    public static long FrameCount { get; private set; }
 
     /// <summary>Number of frames currently held in the history, at most <see cref="HistoryLength"/>.</summary>
-    public static int HistoryCount => (int)Math.Min(s_frameCount, HistoryLength);
+    public static int HistoryCount => (int)Math.Min(FrameCount, HistoryLength);
 
     /// <summary>Length of a recorded frame in milliseconds. 0 is the most recent frame.</summary>
     public static float GetFrameMs(int framesAgo) => s_frameMs[Slot(framesAgo)];
@@ -112,6 +107,9 @@ public static class FrameStats
         }
     }
 
+    /// <summary>Adds a feature's category, so viewers list it before its first scope. Returns the existing one if there is one.</summary>
+    public static FrameStat Register(string path, Color? color = null) => GetCategory(path, color);
+
     /// <summary>Opens a scope on the category at this path. See <see cref="FrameStat.Scope"/>.</summary>
     public static FrameStatScope Scope(string category) => GetCategory(category).Scope();
 
@@ -121,7 +119,7 @@ public static class FrameStats
         {
             if (!s_byName.TryAdd(category.Path, category))
                 throw new ArgumentException($"A frame stat named '{category.Path}' already exists.");
-            category.Index = s_categories.Length;
+            category._index = s_categories.Length;
             s_categories = [.. s_categories, category];
             category.Parent?.AddChild(category);
         }
@@ -138,8 +136,8 @@ public static class FrameStats
         // A loop that ran before (an earlier headless run) can leave a frame half counted.
         foreach (FrameStat c in s_categories)
         {
-            c.Ticks = 0;
-            c.Calls = 0;
+            c._ticks = 0;
+            c._calls = 0;
         }
         s_frameStart = s_segmentStart = Stopwatch.GetTimestamp();
         s_gcAtFrame = s_gcAtSegment = System.GC.GetTotalPauseDuration().Ticks;
@@ -153,7 +151,7 @@ public static class FrameStats
         CloseSegment(Stopwatch.GetTimestamp());
         FrameStat? parent = s_current;
         s_current = category;
-        category.Calls++;
+        category._calls++;
         return new FrameStatScope(parent);
     }
 
@@ -178,7 +176,7 @@ public static class FrameStats
 
         if (gcTicks > 0)
             elapsed -= Math.Min(elapsed, gcTicks * Stopwatch.Frequency / TimeSpan.TicksPerSecond);
-        s_current.Ticks += elapsed;
+        s_current._ticks += elapsed;
     }
 
     /// <summary>Closes the current frame and pushes it into the history. Called once per frame by the main loop.</summary>
@@ -194,7 +192,7 @@ public static class FrameStats
         s_frameStart = now;
 
         long gc = s_gcAtSegment;
-        GC.Ticks = (gc - s_gcAtFrame) * Stopwatch.Frequency / TimeSpan.TicksPerSecond;
+        GC._ticks = (gc - s_gcAtFrame) * Stopwatch.Frequency / TimeSpan.TicksPerSecond;
         s_gcAtFrame = gc;
 
         FrameStat[] categories = s_categories;
@@ -202,22 +200,22 @@ public static class FrameStats
         float claimedMs = 0;
         foreach (FrameStat c in categories)
             if (c != Other)
-                claimedMs += ToMs(c.Ticks);
+                claimedMs += ToMs(c._ticks);
 
-        Other.Ticks = 0;
-        Other.Calls = 0;
+        Other._ticks = 0;
+        Other._calls = 0;
 
         int slot = s_head;
         s_frameMs[slot] = frameMs;
         foreach (FrameStat c in categories)
         {
-            c.Record(slot, c == Other ? Math.Max(0, frameMs - claimedMs) : ToMs(c.Ticks));
-            c.Ticks = 0;
-            c.Calls = 0;
+            c.Record(slot, c == Other ? Math.Max(0, frameMs - claimedMs) : ToMs(c._ticks));
+            c._ticks = 0;
+            c._calls = 0;
         }
 
         s_head = (s_head + 1) % HistoryLength;
-        s_frameCount++;
+        FrameCount++;
     }
 
     internal static int Slot(int framesAgo)

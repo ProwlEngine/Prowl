@@ -1,47 +1,47 @@
-// This file is part of the Prowl Game Engine
+﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 
 using Prowl.Clay;
 using Prowl.Clay.Importer;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
 
-using ClayMesh = Prowl.Clay.Mesh;
 using ClayMaterial = Prowl.Clay.Material;
-using ClayAnim = Prowl.Clay.AnimationClip;
-using ClayTexture = Prowl.Clay.Texture;
+using ClayMesh = Prowl.Clay.Mesh;
 using ClaySettings = Prowl.Clay.Importer.ModelImporterSettings;
-using PMesh = Prowl.Runtime.Resources.Mesh;
-using PMaterial = Prowl.Runtime.Resources.Material;
-using PAnim = Prowl.Runtime.AnimationClip;
+using ClayTexture = Prowl.Clay.Texture;
 using PBlendShape = Prowl.Runtime.Resources.BlendShape;
 using PBlendShapeFrame = Prowl.Runtime.Resources.BlendShapeFrame;
+using PMaterial = Prowl.Runtime.Resources.Material;
+using PMesh = Prowl.Runtime.Resources.Mesh;
 
 namespace Prowl.Runtime.AssetImporting;
 
 /// <summary>
 /// Bakes a <see cref="Prowl.Clay.Model"/> into a Prowl <see cref="ModelImportResult"/>:
 /// runtime <see cref="PMesh"/>es, <see cref="PMaterial"/>s wired to the Standard shader, a
-/// <see cref="GameObject"/> hierarchy with MeshRenderer / SkinnedMeshRenderer components, and
-/// <see cref="PAnim"/>s with per-axis curves.
+/// <see cref="GameObject"/> hierarchy with MeshRenderer / SkinnedMeshRenderer components. Anything else, such as
+/// clips, comes from the <see cref="IModelImportExtension"/>s.
 /// </summary>
 internal static class ClayBackedImporter
 {
     public static ModelImportResult Import(FileInfo assetPath, ModelImporterSettings settings)
     {
         string ext = assetPath.Extension.ToLowerInvariant();
-        Model clayModel = Clay.Importer.ModelImporter.Load(assetPath.FullName, settings: MapSettings(settings, ext));
+        Model clayModel = Clay.Importer.ModelImporter.Load(assetPath.FullName, settings: MapSettings(settings, ext), resolver: settings.FileResolver);
         return Bake(clayModel, Path.GetFileNameWithoutExtension(assetPath.Name), settings);
     }
 
     public static ModelImportResult Import(Stream stream, string virtualPath, ModelImporterSettings settings)
     {
         string ext = Path.GetExtension(virtualPath).ToLowerInvariant();
-        Model clayModel = Clay.Importer.ModelImporter.Load(stream, formatHint: virtualPath, settings: MapSettings(settings, ext));
+        Model clayModel = Clay.Importer.ModelImporter.Load(stream, formatHint: virtualPath, settings: MapSettings(settings, ext), resolver: settings.FileResolver);
         return Bake(clayModel, Path.GetFileNameWithoutExtension(virtualPath), settings);
     }
 
@@ -66,21 +66,15 @@ internal static class ClayBackedImporter
         // Tangents come from Clay too. Its step runs before JoinIdenticalVertices, which is the
         // order tangent generation wants, and it keeps tangents the source authored rather than
         // overwriting them the way the old mesh-layer pass did.
-        if (s.CalculateTangentSpace) flags |= PostProcessFlags.CalcTangentSpace;
-        else flags &= ~PostProcessFlags.CalcTangentSpace;
+        flags = Toggle(flags, PostProcessFlags.CalcTangentSpace, s.CalculateTangentSpace);
 
         // Clay hands glTF and FBX UVs over with V=0 at the top of the texture, and OBJ with V=0 at
         // the bottom, which is what Prowl's shaders expect post-import because Texture2D uploads
         // bottom-up. So the flip is a property of the source format, not a preference: glTF and FBX
         // always need it and OBJ never does.
-        if (fileExt is ".gltf" or ".glb" or ".vrm" or ".fbx") flags |= PostProcessFlags.FlipUVs;
-        else flags &= ~PostProcessFlags.FlipUVs;
-
-        if (s.OptimizeMeshes) flags |= PostProcessFlags.OptimizeMeshes;
-        else flags &= ~PostProcessFlags.OptimizeMeshes;
-
-        if (s.OptimizeHierarchy) flags |= PostProcessFlags.OptimizeGraph;
-        else flags &= ~PostProcessFlags.OptimizeGraph;
+        flags = Toggle(flags, PostProcessFlags.FlipUVs, fileExt is ".gltf" or ".glb" or ".vrm" or ".fbx");
+        flags = Toggle(flags, PostProcessFlags.OptimizeMeshes, s.OptimizeMeshes);
+        flags = Toggle(flags, PostProcessFlags.OptimizeGraph, s.OptimizeHierarchy);
 
         // No mesh splitting: a mesh that outgrows a 16-bit index buffer gets a 32-bit one, which
         // the bake already picks per mesh from its vertex count. Cutting a model into pieces to fit
@@ -199,6 +193,18 @@ internal static class ClayBackedImporter
             PMesh mesh = meshes[n.MeshIndex];
             List<PMaterial> matRefs = BuildMatRefs(meshSubmeshMaterials[n.MeshIndex], materialRefs);
 
+            if (n.SkinIndex < 0 && !mesh.HasBlendShapes)
+            {
+                MeshRenderer mr = go.AddComponent<MeshRenderer>();
+                mr.Mesh = mesh;
+                mr.Materials = matRefs;
+                continue;
+            }
+
+            // A morph-only mesh (no skin) still gets a SkinnedMeshRenderer, which owns the blend-shape
+            // weights. No bones to wire skinning stays disabled in-shader.
+            Transform[]? boneTransforms = null;
+            Transform? rootBoneTransform = null;
             if (n.SkinIndex >= 0)
             {
                 if (meshSkin[n.MeshIndex] == UnclaimedMesh)
@@ -216,39 +222,26 @@ internal static class ClayBackedImporter
                 // Mirror Clay.Skin -> Prowl Mesh.BindPoses + Mesh.BoneNames (relative paths).
                 mesh.BindPoses = [.. clayskin.InverseBindPoses];
                 mesh.BoneNames = new string[clayskin.BoneNodeIndices.Length];
-                var boneTransforms = new Transform[clayskin.BoneNodeIndices.Length];
+                boneTransforms = new Transform[clayskin.BoneNodeIndices.Length];
                 for (int b = 0; b < clayskin.BoneNodeIndices.Length; b++)
                 {
                     int boneNodeIdx = clayskin.BoneNodeIndices[b];
                     boneTransforms[b] = nodeGOs[boneNodeIdx].Transform;
                     mesh.BoneNames[b] = Transform.GetRelativePath(boneTransforms[b], rootGO.Transform);
                 }
-
-                SkinnedMeshRenderer smr = go.AddComponent<SkinnedMeshRenderer>();
-                smr.SharedMesh = mesh;
-                smr.Materials = matRefs;
-                Transform? rootBoneTransform = clayskin.RootNodeIndex >= 0
+                rootBoneTransform = clayskin.RootNodeIndex >= 0
                     ? nodeGOs[clayskin.RootNodeIndex].Transform
                     : (boneTransforms.Length > 0 ? boneTransforms[0] : null);
-                smr.SetBones(boneTransforms, rootBoneTransform);
-                DefaultWeights(smr, clayModel.Meshes[n.MeshIndex]);
             }
-            else if (mesh.HasBlendShapes)
-            {
-                // Morph-only mesh (no skin): a SkinnedMeshRenderer still owns the blend-shape
-                // weights. No bones to wire skinning stays disabled in-shader.
-                SkinnedMeshRenderer smr = go.AddComponent<SkinnedMeshRenderer>();
-                smr.SharedMesh = mesh;
-                smr.Materials = matRefs;
-                DefaultWeights(smr, clayModel.Meshes[n.MeshIndex]);
-            }
-            else
-            {
-                MeshRenderer mr = go.AddComponent<MeshRenderer>();
-                mr.Mesh = mesh;
-                mr.Materials = matRefs;
-            }
+
+            SkinnedMeshRenderer smr = go.AddComponent<SkinnedMeshRenderer>();
+            smr.SharedMesh = mesh;
+            smr.Materials = matRefs;
+            if (boneTransforms != null) smr.SetBones(boneTransforms, rootBoneTransform);
+            DefaultWeights(smr, clayModel.Meshes[n.MeshIndex]);
         }
+
+        BuildLods(meshes, rootGO, settings);
 
         // 5b. Cameras, spot and directional lights aim down their node's -Z, so each goes on a child turned to face +Z.
         if (settings.ImportCameras)
@@ -264,42 +257,91 @@ internal static class ClayBackedImporter
                     BuildLight(light, light.Type != Clay.LightType.Point ? ForwardChild(nodeGOs[i], "Light") : nodeGOs[i]);
                 }
 
-        // 6. The rig, then the clips that play on it.
-        bool wantsRig = settings.RigType is ModelRigType.Generic or ModelRigType.Humanoid
-            && (clayModel.Skins.Count > 0 || (settings.ImportAnimations && clayModel.AnimationClips.Count > 0));
-
-        Avatar? avatar = null;
-        var animations = new List<PAnim>();
-        if (wantsRig)
-        {
-            ModelRigBuilder.Rig rig = ModelRigBuilder.BuildRig(clayModel, nodeGOs, rootGO);
-            avatar = BuildAvatar(rig, settings, modelName);
-            if (settings.ImportAnimations)
-                foreach (ClayAnim clip in clayModel.AnimationClips)
-                    animations.Add(BuildClip(clip, clayModel, rig, avatar, settings));
-
-            Animator animator = rootGO.AddComponent<Animator>();
-            animator.Avatar = avatar;
-            animator.Clips = [.. animations];
-        }
-        else if (settings.RigType == ModelRigType.Property && settings.ImportAnimations && clayModel.AnimationClips.Count > 0)
-        {
-            // RigType == Property: import non-skeletal node animations directly as property curve tracks on AnimationClips
-            foreach (ClayAnim clip in clayModel.AnimationClips)
-                animations.Add(BuildPropertyClip(clip, clayModel, nodeGOs, rootGO, settings));
-
-            Animator animator = rootGO.AddComponent<Animator>();
-            animator.Clips = [.. animations];
-        }
+        var subAssets = new List<ModelSubAsset>();
+        RunExtensions(clayModel, nodeGOs, rootGO, modelName, settings, subAssets);
 
         return new ModelImportResult
         {
             RootGO = rootGO,
             Meshes = meshes,
             Materials = materials,
-            Animations = animations,
-            Avatar = avatar,
+            SubAssets = subAssets,
         };
+    }
+
+    private static void RunExtensions(Model model, GameObject[] nodes, GameObject root, string modelName,
+        ModelImporterSettings settings, List<ModelSubAsset> subAssets)
+    {
+        foreach (IModelImportExtension extension in RuntimeImporters.ModelExtensions)
+        {
+            try
+            {
+                object own = settings.Extensions != null && settings.Extensions.TryGetValue(extension.Key, out object? stored) && stored != null
+                    ? stored
+                    : extension.CreateSettings();
+                extension.OnImported(new ModelImportContext(model, nodes, root, modelName, settings, own, subAssets));
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[Model] The '{extension.Key}' import extension failed on '{modelName}': {ex.Message}");
+            }
+        }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex s_lodName = new(@"^(.*?)[_\-\s]?LOD(\d+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>The screen size of the first authored level, each after it half the one before.</summary>
+    private const float AuthoredLodScreenSize = 0.5f;
+
+    // Sibling renderers named Name_LOD0, Name_LOD1 become one renderer whose mesh holds the rest as levels,
+    // every other static mesh is simplified into levels when the import asks for them
+    private static void BuildLods(List<PMesh> meshes, GameObject root, ModelImporterSettings settings)
+    {
+        HashSet<PMesh> authored = [];
+        var groups = new Dictionary<(GameObject?, string), List<(int Level, MeshRenderer Renderer)>>();
+        foreach (MeshRenderer renderer in root.GetComponentsInChildren<MeshRenderer>())
+        {
+            System.Text.RegularExpressions.Match match = s_lodName.Match(renderer.GameObject.Name);
+            if (!match.Success || renderer.Mesh.IsNotValid()) continue;
+            var key = (renderer.GameObject.Parent, match.Groups[1].Value);
+            if (!groups.TryGetValue(key, out var group))
+                groups[key] = group = [];
+            group.Add((int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture), renderer));
+        }
+
+        foreach (((GameObject? _, string name), var group) in groups)
+        {
+            if (group.Count < 2) continue;
+            group.Sort((a, b) => a.Level.CompareTo(b.Level));
+            MeshRenderer main = group[0].Renderer;
+            PMesh mesh = main.Mesh!;
+            List<MeshLod> levels = [];
+            float size = AuthoredLodScreenSize;
+            for (int i = 1; i < group.Count && levels.Count < Graphite.Rendering.LodSet.MaxLevels; i++, size *= 0.5f)
+            {
+                PMesh level = group[i].Renderer.Mesh!;
+                levels.Add(new MeshLod(level, size));
+                meshes.Remove(level);
+                group[i].Renderer.GameObject.SetParent(null, false);
+            }
+            mesh.SetLods(levels);
+            if (!string.IsNullOrEmpty(name)) main.GameObject.Name = name;
+            authored.Add(mesh);
+        }
+
+        if (!settings.GenerateLods) return;
+        foreach (PMesh mesh in meshes)
+        {
+            if (authored.Contains(mesh) || mesh.HasBlendShapes || mesh.BoneIndices.Length > 0) continue;
+            try
+            {
+                mesh.GenerateLods(new Graphite.Rendering.Tools.LodBuildOptions { PixelError = settings.LodPixelError });
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[Model] LODs not generated for '{mesh.Name}': {e.Message}");
+            }
+        }
     }
 
     /// <summary>No node has claimed this mesh for a skin yet.</summary>
@@ -312,16 +354,10 @@ internal static class ClayBackedImporter
         return string.IsNullOrEmpty(name) ? $"Material_{index}" : name;
     }
 
+    private static PostProcessFlags Toggle(PostProcessFlags flags, PostProcessFlags flag, bool on) => on ? flags | flag : flags & ~flag;
+
     private static List<PMaterial> BuildMatRefs(int[] submeshMatIndices, List<PMaterial?> materialRefs)
-    {
-        var matRefs = new List<PMaterial>(submeshMatIndices.Length);
-        for (int s = 0; s < submeshMatIndices.Length; s++)
-        {
-            int idx = submeshMatIndices[s];
-            matRefs.Add(idx >= 0 && idx < materialRefs.Count ? materialRefs[idx]! : null!);
-        }
-        return matRefs;
-    }
+        => [.. submeshMatIndices.Select(idx => idx >= 0 && idx < materialRefs.Count ? materialRefs[idx]! : null!)];
 
     // ----------------------------------------------------------------------------------------
     // Mesh bake
@@ -621,12 +657,7 @@ internal static class ClayBackedImporter
     }
 
     private static Texture2D? ResolveTexture(MaterialTextureSlot? slot, Texture2D?[] cache)
-    {
-        if (slot is null) return null;
-        int idx = slot.TextureIndex;
-        if ((uint)idx >= (uint)cache.Length) return null;
-        return cache[idx];
-    }
+        => slot is not null && (uint)slot.TextureIndex < (uint)cache.Length ? cache[slot.TextureIndex] : null;
 
     // Textures some material samples as colour (base colour, emission); the rest are only read as data
     private static bool[] ColourTextures(Model model)
@@ -659,108 +690,5 @@ internal static class ClayBackedImporter
             Debug.LogWarning($"[Clay] Failed to resolve texture '{src.Name ?? src.SourcePath ?? "(embedded)"}': {ex.Message}");
         }
         return default;
-    }
-
-    // ----------------------------------------------------------------------------------------
-    // Animation bake
-    // ----------------------------------------------------------------------------------------
-
-    private static Avatar BuildAvatar(ModelRigBuilder.Rig rig, ModelImporterSettings settings, string modelName)
-    {
-        string name = $"{modelName} Avatar";
-        if (settings.RigType != ModelRigType.Humanoid)
-            return Avatar.CreateGeneric(rig.Skeleton, 0, name);
-
-        Avatar avatar = Avatar.CreateAutomatic(rig.Skeleton, out Motion.HumanoidMapResult report, name);
-        avatar = ApplyBoneMap(avatar, rig.Skeleton, settings.HumanoidBoneMap, name);
-
-        if (!avatar.IsHuman)
-            Debug.LogWarning($"[Model] '{modelName}' was imported as humanoid but could not be mapped. Missing: {string.Join(", ", report.UnmappedBones)}. It plays as a generic rig until the mapping is fixed.");
-        else if (!report.IsRestPoseTPose)
-            Debug.LogWarning($"[Model] '{modelName}' does not rest in a T-pose. It retargets, but reach and hand orientation will be offset.");
-        return avatar;
-    }
-
-    /// <summary>
-    /// Lays the hand made mapping over the one the auto mapper found. Fixing the two bones it got wrong
-    /// is two entries rather than a whole rig, and a bone the mapper should not have claimed is cleared
-    /// by mapping it to nothing.
-    /// </summary>
-    private static Avatar ApplyBoneMap(Avatar avatar, Motion.Skeleton skeleton, Dictionary<string, string>? map, string name)
-    {
-        if (map is not { Count: > 0 }) return avatar;
-
-        Motion.HumanDescription description = avatar.Description?.Clone() ?? new Motion.HumanDescription();
-        foreach (KeyValuePair<string, string> entry in map)
-        {
-            if (!Enum.TryParse(entry.Key, ignoreCase: true, out Motion.HumanBodyBone humanBone)) continue;
-
-            int bone = string.IsNullOrEmpty(entry.Value)
-                ? Motion.Skeleton.InvalidIndex
-                : skeleton.GetBoneIndex(new Motion.StringID(entry.Value));
-            description.SetSkeletonBoneIndex(humanBone, bone);
-        }
-
-        return Avatar.CreateHumanoid(skeleton, description, name);
-    }
-
-    private static PAnim BuildClip(ClayAnim source, Clay.Model clayModel, ModelRigBuilder.Rig rig, Avatar avatar, ModelImporterSettings settings)
-    {
-        string sourceName = string.IsNullOrEmpty(source.Name) ? "Animation" : source.Name;
-        ModelClipSettings overrides = default;
-        settings.ClipOverrides?.TryGetValue(sourceName, out overrides);
-
-        string name = string.IsNullOrWhiteSpace(overrides.Name) ? sourceName : overrides.Name!;
-
-        // A humanoid moves by its hips; any other rig by the highest bone the clip moves.
-        int body = avatar.Runtime is { IsHuman: true } && avatar.Description is { } description
-            ? description.GetSkeletonBoneIndex(Motion.HumanBodyBone.Hips)
-            : ModelRigBuilder.AnimatedRootBone(source, rig.Skeleton);
-        int[]? feet = avatar.Runtime is { IsHuman: true } && avatar.Description is { } bodyMap
-            ? [bodyMap.GetSkeletonBoneIndex(Motion.HumanBodyBone.LeftFoot), bodyMap.GetSkeletonBoneIndex(Motion.HumanBodyBone.RightFoot)]
-            : null;
-        var root = new ModelRigBuilder.RootExtraction(body,
-            overrides.RootTravel ?? true, overrides.RootTurn ?? true, overrides.RootHeight ?? false, feet);
-
-        Motion.CompressedAnimationClip sampled = ModelRigBuilder.BuildClip(
-            source, clayModel, rig, settings.AnimationSampleRate, overrides.TrimStart, overrides.TrimEnd, root);
-
-        (float start, float end) = ModelRigBuilder.Trim(source, settings.AnimationSampleRate, overrides.TrimStart, overrides.TrimEnd);
-        List<ClipEvent>? events = overrides.Events is { Count: > 0 } onTake ? ModelRigBuilder.PlaceEvents(onTake, start, end) : null;
-
-        // A humanoid rig bakes into muscle space, which is what lets the clip play on another rig at all.
-        PAnim clip = settings.RigType == ModelRigType.Humanoid && avatar.Runtime is { IsHuman: true } human
-            ? PAnim.FromHumanoid(Motion.HumanoidClip.Bake(human, sampled), avatar, name, events)
-            : PAnim.FromSkeletal(sampled, avatar, name, events);
-
-        clip.Loop = overrides.Loop ?? settings.LoopAnimations;
-        clip.WrapMode = clip.Loop ? AnimationClipWrapMode.Loop : AnimationClipWrapMode.Once;
-        clip.SourceName = sourceName;
-        clip.TakeStart = start;
-        if (overrides.PropertyEvents is { Count: > 0 } propOnTake)
-            clip.PropertyEvents.AddRange(ModelRigBuilder.PlacePropertyEvents(propOnTake, start, end));
-        return clip;
-    }
-
-    private static PAnim BuildPropertyClip(ClayAnim source, Clay.Model clayModel, GameObject[] nodeGOs, GameObject rootGO, ModelImporterSettings settings)
-    {
-        string sourceName = string.IsNullOrEmpty(source.Name) ? "Animation" : source.Name;
-        ModelClipSettings overrides = default;
-        settings.ClipOverrides?.TryGetValue(sourceName, out overrides);
-
-        string name = string.IsNullOrWhiteSpace(overrides.Name) ? sourceName : overrides.Name!;
-        (float start, float end) = ModelRigBuilder.Trim(source, settings.AnimationSampleRate, overrides.TrimStart, overrides.TrimEnd);
-        List<ClipEvent>? events = overrides.Events is { Count: > 0 } onTake ? ModelRigBuilder.PlaceEvents(onTake, start, end) : null;
-
-        PAnim clip = ModelRigBuilder.BuildPropertyClip(
-            source, clayModel, nodeGOs, rootGO, settings.AnimationSampleRate, overrides.TrimStart, overrides.TrimEnd, name, events);
-
-        clip.Loop = overrides.Loop ?? settings.LoopAnimations;
-        clip.WrapMode = clip.Loop ? AnimationClipWrapMode.Loop : AnimationClipWrapMode.Once;
-        clip.SourceName = sourceName;
-        clip.TakeStart = start;
-        if (overrides.PropertyEvents is { Count: > 0 } propOnTake)
-            clip.PropertyEvents.AddRange(ModelRigBuilder.PlacePropertyEvents(propOnTake, start, end));
-        return clip;
     }
 }

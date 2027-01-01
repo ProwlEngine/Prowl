@@ -271,7 +271,7 @@ public sealed class TyreSpray : Component
         system.Renderer.Lit = true;
         if (texture.IsValid())
         {
-            var material = new Material(Shader.LoadDefault(DefaultShader.Particle));
+            var material = new Material(BuiltInAssets.Load<Shader>(ParticleDefaults.Shader));
             material.SetTexture("_MainTex", texture!);
             material.SetColor("_MainColor", Color.White);
             system.Renderer.Material = material;

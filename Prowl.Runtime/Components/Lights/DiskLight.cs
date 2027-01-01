@@ -16,8 +16,8 @@ namespace Prowl.Runtime;
 [ComponentIcon("")] // Lightbulb
 public sealed class DiskLight : AreaLight
 {
-    public float Diameter { get => diameter; set { diameter = value; Wake(); } }
-    [SerializeField] private float diameter = 1.0f;
+    public float Diameter { get => _diameter; set { _diameter = value; Wake(); } }
+    [SerializeField] [FormerlySerializedAs("diameter")] private float _diameter = 1.0f;
 
     private static readonly LightPreset[] s_presets =
     [
@@ -29,11 +29,9 @@ public sealed class DiskLight : AreaLight
 
     public override float SurfaceArea => Maths.PI * 0.25f * Maths.Max(Diameter, 0f) * Maths.Max(Diameter, 0f);
 
-    protected override float ProjectedArea => SurfaceArea;
-
     protected override void ApplyShape(LightPreset preset)
     {
-        if (preset.Width is float presetWidth) diameter = presetWidth;
+        if (preset.Width is float presetWidth) _diameter = presetWidth;
     }
 
     protected override bool HasShape(LightPreset preset) => preset.Width is not float w || Diameter == w;

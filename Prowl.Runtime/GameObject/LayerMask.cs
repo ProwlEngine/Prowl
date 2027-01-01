@@ -15,36 +15,31 @@ namespace Prowl.Runtime;
 /// </summary>
 public struct LayerMask : ISerializable
 {
-    public readonly static LayerMask Everything = default;
-    public readonly static LayerMask Nothing = FromMask(0);
+    public static readonly LayerMask Everything = default;
+    public static readonly LayerMask Nothing = FromMask(0);
 
     // Bits set here are the layers NOT matched, so all-zero (the default) matches everything.
-    [SerializeField] private uint excluded;
+    [SerializeField] private uint _excluded;
 
     /// <summary>The layers this mask matches, one bit per layer.</summary>
-    public uint Mask => ~excluded;
+    public uint Mask => ~_excluded;
 
     /// <summary>Builds a mask from inclusion bits, one per layer.</summary>
-    public static LayerMask FromMask(uint mask) => new() { excluded = ~mask };
+    public static LayerMask FromMask(uint mask) => new() { _excluded = ~mask };
 
-    public void Clear() => excluded = uint.MaxValue;
+    public void Clear() => _excluded = uint.MaxValue;
 
     // Use 1u (unsigned) so layer 31 works - a signed 1 << 31 is int.MinValue and sign-extends
     // to long in the comparison, which would make the top layer never match.
-    public bool HasLayer(int index) => (excluded & (1u << index)) == 0;
-    public void SetLayer(int index) => excluded &= ~(1u << index);
-    public void RemoveLayer(int index) => excluded |= 1u << index;
+    public bool HasLayer(int index) => (_excluded & (1u << index)) == 0;
+    public void SetLayer(int index) => _excluded &= ~(1u << index);
+    public void RemoveLayer(int index) => _excluded |= 1u << index;
 
     public static LayerMask operator |(LayerMask mask1, LayerMask mask2) => FromMask(mask1.Mask | mask2.Mask);
     public static LayerMask operator &(LayerMask mask1, LayerMask mask2) => FromMask(mask1.Mask & mask2.Mask);
 
-    public override bool Equals(object? obj)
-    {
-        if (obj is null || !(obj is LayerMask other))
-            return false;
-        return excluded == other.excluded;
-    }
-    public override int GetHashCode() => excluded.GetHashCode();
+    public override bool Equals(object? obj) => obj is LayerMask other && _excluded == other._excluded;
+    public override int GetHashCode() => _excluded.GetHashCode();
 
     public static bool operator ==(LayerMask left, LayerMask right) => left.Equals(right);
     public static bool operator !=(LayerMask left, LayerMask right) => !left.Equals(right);
@@ -54,7 +49,7 @@ public struct LayerMask : ISerializable
     public void Serialize(ref EchoObject value, SerializationContext ctx) => value.Add("mask", new EchoObject(Mask));
 
     public void Deserialize(EchoObject value, SerializationContext ctx)
-        => excluded = value.TryGet("mask", out EchoObject? mask) ? ~mask!.UIntValue : 0u;
+        => _excluded = value.TryGet("mask", out EchoObject? mask) ? ~mask!.UIntValue : 0u;
 
     public static string LayerToName(int index) => TagLayerManager.GetLayer(index);
     public static int NameToLayer(string name) => TagLayerManager.GetLayerIndex(name);

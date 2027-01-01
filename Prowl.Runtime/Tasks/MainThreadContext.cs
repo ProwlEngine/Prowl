@@ -421,7 +421,7 @@ public sealed class MainThreadContext : SynchronizationContext
 
     /// <summary>Throws when called off the main thread while a loop is running, whatever is being touched.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void AssertMainThread([CallerMemberName] string member = "")
+    public static void AssertMainThread([CallerMemberName] string member = "")
     {
         if (!OnMainThread) ThrowOffThread(member);
     }

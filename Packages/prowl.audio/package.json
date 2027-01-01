@@ -1,0 +1,10 @@
+{
+  "name": "prowl.audio",
+  "displayName": "Audio",
+  "description": "Audio playback with spatial sound, mixers and effects, on miniaudio.",
+  "license": "MIT",
+  "dependencies": {},
+  "prowl": {
+    "kind": "runtime"
+  }
+}

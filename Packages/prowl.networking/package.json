@@ -1,0 +1,14 @@
+{
+  "name": "prowl.networking",
+  "displayName": "Networking",
+  "description": "Multiplayer networking: network manager, transports, RPCs, synced values, ownership, spawning and scenes.",
+  "license": "MIT",
+  "dependencies": {
+    "prowl.animation": { "source": "prowl:" },
+    "prowl.audio": { "source": "prowl:" },
+    "k4os.compression.lz4": { "source": "nuget:K4os.Compression.LZ4", "version": "1.3.8" }
+  },
+  "prowl": {
+    "kind": "runtime"
+  }
+}

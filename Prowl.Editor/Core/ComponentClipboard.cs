@@ -65,7 +65,7 @@ public static class ComponentClipboard
         body = "";
 
         string text = Input.Clipboard;
-        if (string.IsNullOrEmpty(text) || !text.StartsWith(ClipboardHeader)) return false;
+        if (string.IsNullOrEmpty(text) || !text.StartsWith(ClipboardHeader, StringComparison.Ordinal)) return false;
 
         int newline = text.IndexOf('\n');
         if (newline < 0) return false;
@@ -151,8 +151,8 @@ public static class ComponentClipboard
     /// <summary>
     /// Overwrite a live component's serializable state from a snapshot, preserving its identity.
     /// Uses DeserializeInto so state reaches the target through the component's own Deserialize - a
-    /// field-by-field copy misses types like AudioSource that keep everything behind ISerializable.
-    /// Brackets the write with OnDisable/OnEnable so components with native state (rigidbodies, audio
+    /// field-by-field copy misses types that keep everything behind ISerializable.
+    /// Brackets the write with OnDisable/OnEnable so components with native state (rigidbodies, sound
     /// sources) rebuild against the new values.
     /// </summary>
     private static void ApplyState(Component target, EchoObject data)

@@ -1,0 +1,6 @@
+{
+  "scene.navigation": "Navegacion",
+  "scene.navmesh_always_show": "Mostrar siempre el NavMesh",
+  "scene.navmesh_show_detail": "Mostrar detalle de altura del NavMesh",
+  "scene.navmesh_show_vertices": "Mostrar vertices del NavMesh"
+}

@@ -12,38 +12,32 @@ namespace Prowl.Runtime;
 [ComponentIcon("\uf46b")] // Capsules
 public sealed class CapsuleCollider : Collider
 {
-    [SerializeField] private float radius = 0.5f;
-    [SerializeField] private float height = 2;
+    [SerializeField] [FormerlySerializedAs("radius")] private float _radius = 0.5f;
+    [SerializeField] [FormerlySerializedAs("height")] private float _height = 2;
 
-    public float Radius
+    public float Radius { get => _radius; set { _radius = value; Rebuild(); } }
+
+    public float Height { get => _height; set { _height = value; Rebuild(); } }
+
+    private (float Radius, float SegmentLength) ClampedSize()
     {
-        get => radius;
-        set
-        {
-            radius = value;
-            Rebuild();
-        }
+        // The caps make the radius count along the height too.
+        Float3 min = MinLocalSize();
+        float radius = Maths.Max(_radius, Maths.Min(min.X, Maths.Min(min.Y, min.Z)));
+        return (radius, Maths.Max(_height - radius * 2.0f, min.Y));
     }
 
-    public float Height
+    public override RigidBodyShape[] CreateShapes()
     {
-        get => height;
-        set
-        {
-            height = value;
-            Rebuild();
-        }
+        (float radius, float segmentLength) = ClampedSize();
+        return [new CapsuleShape(radius, segmentLength)];
     }
-
-    private float SegmentLength => Maths.Max(Maths.Max(height, 0.01f) - Maths.Max(radius, 0.01f) * 2.0f, 0.01f);
-
-    public override RigidBodyShape[] CreateShapes() => [new CapsuleShape(Maths.Max(radius, 0.01f), SegmentLength)];
 
     public override void DrawGizmosSelected()
     {
-        float halfSegment = SegmentLength * 0.5f;
+        float halfSegment = ClampedSize().SegmentLength * 0.5f;
         Debug.PushMatrix(GizmoMatrix);
-        Debug.DrawWireCapsule(new Float3(0, -halfSegment, 0), new Float3(0, halfSegment, 0), radius, Color.Green);
+        Debug.DrawWireCapsule(new Float3(0, -halfSegment, 0), new Float3(0, halfSegment, 0), _radius, Color.Green);
         Debug.PopMatrix();
     }
 }

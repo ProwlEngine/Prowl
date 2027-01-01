@@ -6,8 +6,9 @@ using Prowl.Echo;
 using Prowl.Editor.Projects;
 using Prowl.Runtime;
 using Prowl.Runtime.AssetImporting;
-using Prowl.Runtime.MeshFeatures;
 using Prowl.Runtime.Resources;
+
+using ClayFileResolver = Prowl.Clay.Importer.FileResolver;
 
 namespace Prowl.Editor.Importers;
 
@@ -19,9 +20,15 @@ public class EditorModelImporter : AssetImporter
     // 8: normals now come from Clay, which splits vertices on hard edges.
     // 12: Clay negates X instead of Z, so models face +Z as authored, and cameras and lights sit on a child.
     // 13: only cameras and spot lights sit on a turned child, directional and point lights stay on the node.
-    private const int BaseVersion = 17;
-    /// <summary> Combined version: the importer's own base version plus the aggregate version from MeshFeatureRegistry, so any change to mesh feature generation invalidates the cache. </summary>
-    public override int Version => BaseVersion + MeshFeatureRegistry.AggregateVersion;
+    // 20: compressed animation clips are written in Motion format 3, with variable bit rates per segment.
+    private const int BaseVersion = 20;
+
+    /// <summary>The settings the model importer stored at the top level before they moved under "animation".</summary>
+    private static readonly string[] s_legacyAnimationKeys =
+        ["importAnimations", "loopAnimations", "rigType", "animationSampleRate", "compressAnimations", "clips", "humanoidMap"];
+    private const string AnimationKey = "animation";
+    /// <summary> The importer's own base version plus the SDF settings' version, so changing those reimports every model. </summary>
+    public override int Version => BaseVersion + MeshSDFImport.Version;
 
     /// <summary>Splits the comma-separated preserve list the inspector stores as one field.</summary>
     private static string[] SplitNodeNames(string? value) =>
@@ -42,6 +49,7 @@ public class EditorModelImporter : AssetImporter
             if (ctx.Settings != null)
             {
                 EchoObject s = ctx.Settings;
+                UpgradeSettings(s);
                 importSettings.GenerateNormals = !s.TryGet("generateNormals", out EchoObject? gn) || gn.BoolValue;
                 importSettings.GenerateSmoothNormals = !s.TryGet("generateSmoothNormals", out EchoObject? gsn) || gsn.BoolValue;
                 importSettings.SmoothNormalsAngleDeg = s.TryGet("smoothNormalsAngle", out EchoObject? sna) ? sna.FloatValue : 80f;
@@ -49,7 +57,6 @@ public class EditorModelImporter : AssetImporter
                 importSettings.CalculateTangentSpace = !s.TryGet("calculateTangents", out EchoObject? ct) || ct.BoolValue;
                 importSettings.UnitScale = s.TryGet("unitScale", out EchoObject? us) ? us.FloatValue : 1.0f;
                 importSettings.ImportMaterials = !s.TryGet("importMaterials", out EchoObject? im) || im.BoolValue;
-                importSettings.ImportAnimations = !s.TryGet("importAnimations", out EchoObject? ia) || ia.BoolValue;
                 importSettings.ImportBlendShapes = !s.TryGet("importBlendShapes", out EchoObject? ibs) || ibs.BoolValue;
                 importSettings.OptimizeMeshes = s.TryGet("optimizeMeshes", out EchoObject? om) && om.BoolValue;
                 importSettings.OptimizeHierarchy = s.TryGet("optimizeHierarchy", out EchoObject? oh) && oh.BoolValue;
@@ -58,20 +65,18 @@ public class EditorModelImporter : AssetImporter
                 importSettings.SceneIndex = s.TryGet("sceneIndex", out EchoObject? si) ? si.IntValue : -1;
                 importSettings.ImportCameras = !s.TryGet("importCameras", out EchoObject? ic) || ic.BoolValue;
                 importSettings.ImportLights = !s.TryGet("importLights", out EchoObject? il) || il.BoolValue;
-                importSettings.LoopAnimations = !s.TryGet("loopAnimations", out EchoObject? la) || la.BoolValue;
-                importSettings.RigType = (ModelRigType)(s.TryGet("rigType", out EchoObject? rt) ? rt.IntValue : (int)ModelRigType.Generic);
-                importSettings.AnimationSampleRate = s.TryGet("animationSampleRate", out EchoObject? asr) ? asr.FloatValue : 30f;
-                importSettings.ClipOverrides = ModelImportOverrides.ReadClips(s);
                 importSettings.MaterialResolver = new ExtractedMaterialResolver(s);
-                importSettings.HumanoidBoneMap = ModelImportOverrides.ReadHumanoidMap(s);
+                importSettings.Extensions = ReadExtensionSettings(s);
                 // Off by default (slow; some models ship their own UV2). The importer runs the
                 // unwrap in its post-process so the baked UV2 is captured before serialization.
                 importSettings.GenerateLightmapUVs = s.TryGet("generateLightmapUVs", out EchoObject? glu) && glu.BoolValue;
+                importSettings.GenerateLods = !s.TryGet("generateLods", out EchoObject? gl) || gl.BoolValue;
+                importSettings.LodPixelError = s.TryGet("lodPixelError", out EchoObject? lpe) ? lpe.FloatValue : 4f;
+                importSettings.FileResolver = new EditorModelFileResolver(ctx.AbsolutePath, Project.Current);
             }
 
             // 1. Import creates live meshes, materials, animations, GO hierarchy (+ UV2 if enabled).
-            var importer = new ModelImporter();
-            ModelImportResult data = importer.Import(new FileInfo(ctx.AbsolutePath), importSettings);
+            ModelImportResult data = ModelImporter.Import(new FileInfo(ctx.AbsolutePath), importSettings);
 
             // 2. Register sub-assets assigns deterministic GUIDs immediately
             // Order: the model file has no stable per-mesh key of its own, and it is read front to back.
@@ -82,18 +87,15 @@ public class EditorModelImporter : AssetImporter
             for (int i = 0; i < data.Materials.Count; i++)
                 ctx.AddSubAsset(data.Materials[i].Name ?? $"Material_{i}", data.Materials[i], SubAssetIdentity.Order);
 
-            if (data.Avatar.IsValid())
-                ctx.AddSubAsset(data.Avatar.Name ?? "Avatar", data.Avatar, SubAssetIdentity.Order);
-
-            for (int i = 0; i < data.Animations.Count; i++)
-                ctx.AddSubAsset(data.Animations[i].Name ?? $"Animation_{i}", data.Animations[i], SubAssetIdentity.Order);
+            foreach (ModelSubAsset sub in data.SubAssets)
+                ctx.AddSubAsset(string.IsNullOrWhiteSpace(sub.Asset.Name) ? sub.Name : sub.Asset.Name, sub.Asset, SubAssetIdentity.Order);
 
             // Model-referenced textures are already resolved by this point: an external one is the database's
             // texture, and an embedded one is registered as a sub-asset, both by EditorModelTextureResolver
-            // while importer.Import() ran above.
+            // while ModelImporter.Import() ran above.
 
             // 2b. Generate mesh features (SDF, BVH, Prism, ...) per mesh, registered as sub-assets.
-            MeshFeatureImporter.GenerateAll(data.Meshes, ctx.Settings, ctx, meshIdentities);
+            MeshSDFImport.Generate(data.Meshes, ctx.Settings, data.RootGO);
 
             // 3. Serialize GO hierarchy. Sub-assets have their IDs, so they serialize as references.
             //    Tracked (matching SceneImporter/PrefabImporter) so the prefab's own dependency list
@@ -121,6 +123,45 @@ public class EditorModelImporter : AssetImporter
             Debug.LogError($"Failed to import model: {ctx.AbsolutePath}\n{ex.Message}");
             return false;
         }
+    }
+
+    /// <summary>
+    /// Moves the animation settings older metas kept at the top level under "animation". Once that block exists it
+    /// wins, and any top level copy left by an apply that merged over the old meta is dropped.
+    /// </summary>
+    public override void UpgradeSettings(EchoObject settings)
+    {
+        if (settings.TagType != EchoType.Compound) return;
+        bool hasBlock = settings.TryGet(AnimationKey, out EchoObject? block);
+        foreach (string key in s_legacyAnimationKeys)
+        {
+            if (!settings.TryGet(key, out EchoObject? value)) continue;
+            settings.Remove(key);
+            if (hasBlock) continue;
+            if (block == null) settings[AnimationKey] = block = EchoObject.NewCompound();
+            block[key] = value;
+        }
+    }
+
+    /// <summary>The settings of each model import extension, read from the block under its key.</summary>
+    private static Dictionary<string, object>? ReadExtensionSettings(EchoObject settings)
+    {
+        Dictionary<string, object>? result = null;
+        foreach (IModelImportExtension extension in RuntimeImporters.ModelExtensions)
+        {
+            if (!settings.TryGet(extension.Key, out EchoObject? block) || block.TagType != EchoType.Compound) continue;
+            object defaults = extension.CreateSettings();
+            try
+            {
+                if (Serializer.Deserialize(block, defaults.GetType()) is { } read)
+                    (result ??= [])[extension.Key] = read;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[Model] The '{extension.Key}' import settings could not be read, so the defaults are used: {ex.Message}");
+            }
+        }
+        return result;
     }
 
     /// <summary>
@@ -167,13 +208,11 @@ public class EditorModelImporter : AssetImporter
         s["unitScale"] = new EchoObject(1.0f);
         s["importCameras"] = new EchoObject(true);
         s["importLights"] = new EchoObject(true);
-        s["loopAnimations"] = new EchoObject(true);
-        s["rigType"] = new EchoObject((int)ModelRigType.Generic);
-        s["animationSampleRate"] = new EchoObject(30.0f);
-        s[ModelImportKeys.Clips] = EchoObject.NewCompound();
         s[ModelImportKeys.MaterialRemap] = EchoObject.NewCompound();
         s["generateLightmapUVs"] = new EchoObject(false);
-        MeshFeatureRegistry.PopulateDefaultSettings(s);
+        s["generateLods"] = new EchoObject(true);
+        s["lodPixelError"] = new EchoObject(4f);
+        MeshSDFImport.PopulateDefaults(s);
         return s;
     }
 }
@@ -188,38 +227,29 @@ public class EditorModelImporter : AssetImporter
 internal sealed class EditorModelTextureResolver : IModelTextureResolver
 {
     private readonly ImportContext _ctx;
-    private readonly string _assetsRoot;
+    private readonly Project? _project;
     private readonly EditorAssetBackend? _db;
 
     public EditorModelTextureResolver(ImportContext ctx)
     {
         _ctx = ctx;
-        // Project.AssetsPath is a plain Path.Combine(RootPath, "Assets"), not run through
-        // GetFullPath - sourcePath (below) comes from Clay's own, separately-normalized
-        // Path.GetFullPath pipeline. Normalizing both through GetFullPath here means a prefix
-        // comparison between them is comparing like with like, even if RootPath itself has a
-        // trailing separator or other cosmetic difference GetFullPath would otherwise collapse.
-        string assetsRoot = Project.Current?.AssetsPath ?? "";
-        _assetsRoot = string.IsNullOrEmpty(assetsRoot) ? "" : Path.GetFullPath(assetsRoot);
+        _project = Project.Current;
         _db = EditorAssetBackend.Instance;
     }
 
     // A texture file keeps its own import settings, its sRGB setting included
     public Texture2D? ResolveExternal(string sourcePath, bool srgb)
     {
-        if (_db == null || string.IsNullOrEmpty(_assetsRoot)) return null;
+        if (_db == null || _project == null) return null;
 
         // sourcePath is always already a resolved, existing, absolute path (guaranteed by Clay's
-        // Texture.SourcePath contract) - a plain prefix check + relative-path computation is enough,
-        // no need to re-resolve it against the model's own directory.
-        if (!sourcePath.StartsWith(_assetsRoot, StringComparison.OrdinalIgnoreCase))
+        // Texture.SourcePath contract), so it maps straight to an asset path in either root.
+        if (_project.GetAssetPath(sourcePath) is not { } relativePath)
         {
             Debug.LogWarning($"[Clay] External texture '{sourcePath}' is not under the project's " +
-                $"Assets folder '{_assetsRoot}' - using the default fallback texture instead.");
+                "Assets or Packages folder - using the default fallback texture instead.");
             return null;
         }
-
-        string relativePath = Path.GetRelativePath(_assetsRoot, sourcePath).Replace('\\', '/');
         AssetEntry? entry = _db.GetEntry(relativePath);
         if (entry == null)
         {
@@ -248,4 +278,62 @@ internal sealed class EditorModelTextureResolver : IModelTextureResolver
             return null;
         }
     }
+}
+
+/// <summary>
+/// Resolves model-related file paths within the editor asset and package hierarchy.
+/// </summary>
+internal sealed class EditorModelFileResolver : ClayFileResolver
+{
+    private readonly string _modelDirectory;
+    private readonly string _assetRoot;
+
+    public EditorModelFileResolver(string modelPath, Project? project) : base()
+    {
+        string fullModelPath = Path.GetFullPath(modelPath);
+        _modelDirectory = Path.GetDirectoryName(fullModelPath)!;
+        _assetRoot = FindAssetRoot(fullModelPath, _modelDirectory, project);
+    }
+
+    public override string? Resolve(string modelPath, string relativePath)
+    {
+        string? resolved = base.Resolve(modelPath, relativePath);
+        if (resolved != null) return resolved;
+
+        string fileName = Path.GetFileName(relativePath);
+        if (string.IsNullOrEmpty(fileName)) return null;
+
+        string inModelDirectory = Path.Combine(_modelDirectory, fileName);
+        if (File.Exists(inModelDirectory)) return Path.GetFullPath(inModelDirectory);
+
+        string? directory = _modelDirectory;
+        while (directory != null && IsWithinOrEqual(directory, _assetRoot))
+        {
+            string texturePath = Path.Combine(directory, "Textures", fileName);
+            if (File.Exists(texturePath)) return Path.GetFullPath(texturePath);
+            if (directory.Equals(_assetRoot, StringComparison.OrdinalIgnoreCase)) break;
+            directory = Path.GetDirectoryName(directory);
+        }
+
+        return null;
+    }
+
+    private static string FindAssetRoot(string modelPath, string modelDirectory, Project? project)
+    {
+        if (project == null || project.GetAssetPath(modelPath) is not { } assetPath)
+            return modelDirectory;
+
+        if (!Project.IsPackagePath(assetPath))
+            return Path.GetFullPath(project.AssetsPath);
+
+        string? packageName = Project.PackageNameOf(assetPath);
+        if (packageName == null)
+            return Path.GetFullPath(project.PackagesPath);
+
+        string packageRoot = Path.Combine(project.PackagesPath, packageName);
+        return Path.GetFullPath(Project.IsPackageFolder(packageRoot) ? packageRoot : project.PackagesPath);
+    }
+
+    private static bool IsWithinOrEqual(string path, string root)
+        => path.Equals(root, StringComparison.OrdinalIgnoreCase) || Project.IsInside(path, root);
 }

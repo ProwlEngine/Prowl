@@ -9,7 +9,17 @@ name: Release
       - 'v*'
 
 jobs:
+  check:
+    uses: ./.github/workflows/build.yml
+
+  packages:
+    needs: check
+    uses: ./.github/workflows/package-release.yml
+    permissions:
+      contents: write
+
   build:
+    needs: packages
     runs-on: ubuntu-latest
 
     strategy:
@@ -18,10 +28,13 @@ jobs:
         runtime: [win-x64, linux-x64, linux-arm64, osx-x64, osx-arm64]
 
     steps:
-      - uses: actions/checkout@v4
+      # Bundled packages are checked against their release tags.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '11.0.x'
 
@@ -31,6 +44,7 @@ jobs:
           --configuration Release
           --runtime ${{ matrix.runtime }}
           --self-contained true
+          -p:ProwlRequireReleasedPackages=true
           --output ./publish/${{ matrix.runtime }}/Prowl
 
       # macOS ships as a real Prowl.app bundle, not a bare folder. Not code-signed/notarized:
@@ -73,7 +87,7 @@ jobs:
           fi
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Prowl-${{ matrix.runtime }}
           path: Prowl-${{ github.ref_name }}-${{ matrix.runtime }}.zip
@@ -87,13 +101,13 @@ jobs:
 
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: ./artifacts
           merge-multiple: true
 
       - name: Create Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: ./artifacts/*.zip
           generate_release_notes: true

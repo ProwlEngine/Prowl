@@ -38,6 +38,20 @@ public class AssemblyDefinitionTests : EditorTestHarness
     }
 
     [Fact]
+    public void MissingReference_NamesTheAssemblyToAdd()
+    {
+        WriteAssemblyDefinition("A", new AssemblyDefinition { Name = "Sea.A" });
+        WriteScript(Path.Combine("A", "a.cs"), "namespace Sea { public class Wave { } }");
+        WriteAssemblyDefinition("B", new AssemblyDefinition { Name = "Sea.B" });
+        WriteScript(Path.Combine("B", "b.cs"), "public class Boat { public Sea.Wave Wave; }");
+
+        ScriptCompiler.CompileResult result = ScriptCompiler.CompileAll(Project);
+
+        Assert.False(result.Success);
+        Assert.Contains("Add it to the references of Sea.B.asmdef", result.Errors);
+    }
+
+    [Fact]
     public void DuplicateAssemblyNames_FailCompileWithClearError()
     {
         WriteAssemblyDefinition("A", new AssemblyDefinition { Name = "Same.Name" });
@@ -60,13 +74,28 @@ public class AssemblyDefinitionTests : EditorTestHarness
         Assert.Contains("reserved", result.Errors, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void ALockedOldDefaultAssemblyDoesNotFailAGoodCompile()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Open files only block a delete on Windows.");
+        Directory.CreateDirectory(Project.ScriptAssemblyPath);
+        string old = Path.Combine(Project.ScriptAssemblyPath, $"{Project.Name}.Game.dll");
+        File.WriteAllBytes(old, [0]);
+
+        ScriptCompiler.CompileResult result;
+        using (File.Open(old, FileMode.Open, FileAccess.Read, FileShare.None))
+            result = ScriptCompiler.CompileAll(Project);
+
+        Assert.True(result.Success, result.Errors);
+    }
+
     // ---- Build: real compilation / execution ----
 
     [Fact]
     [Trait("Category", "Build")]
     public void CompileInDependencyOrder_AndRun()
     {
-        const string marker = "ASMDEF_OK:8";
+        const string Marker = "ASMDEF_OK:8";
 
         WriteAssemblyDefinition("Core", new AssemblyDefinition { Name = "Acme.Core" });
         WriteScript(Path.Combine("Core", "CoreMath.cs"), """
@@ -101,7 +130,7 @@ public class AssemblyDefinitionTests : EditorTestHarness
         {
             Assert.True(File.Exists(Path.Combine(outDir, "Acme.Core.dll")), "Core assembly not shipped.");
             Assert.True(File.Exists(Path.Combine(outDir, "Acme.Gameplay.dll")), "Gameplay assembly not shipped.");
-            Assert.Contains(marker, RunPlayerHeadless(outDir));
+            Assert.Contains(Marker, RunPlayerHeadless(outDir));
         }
         finally { TryDeleteDir(outDir); }
     }

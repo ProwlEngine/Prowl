@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>$(ProwlTargetFrameworks)</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <PackageId>Prowl.Origami.CSharp</PackageId>
+    <Title>Prowl.Origami.CSharp</Title>
+    <Description>Roslyn backed C# language services for the Origami CodeEditor: completion, quick info, signature help, diagnostics, semantic colouring, navigation, code actions, formatting and rename.</Description>
+    <RootNamespace>Prowl.OrigamiUI.CSharp</RootNamespace>
+    <PackageTags>Roslyn;C#;code editor;intellisense;completion;Prowl;Origami</PackageTags>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Prowl.Origami.CSharp.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Features" Version="5.12.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0" />
+
+    <!-- System.Text.Json <= 10.0.16 has a security vulnerability, see https://github.com/advisories/GHSA-jhxf-6qff-p2jg -->
+    <PackageReference Include="System.Text.Json" Version="10.0.16" Condition="'$(TargetFramework)' == 'net8.0' Or '$(TargetFramework)' == 'net9.0'" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Origami\Origami.csproj" />
+  </ItemGroup>
+
+</Project>

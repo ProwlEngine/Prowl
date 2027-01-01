@@ -21,7 +21,7 @@ namespace Prowl.Runtime;
 /// </summary>
 [AddComponentMenu("Rendering/Line Renderer")]
 [ComponentIcon("\uf4d7")] // Route
-public class LineRenderer : Component, IMaterialRenderer, IRenderSync
+public class LineRenderer : Component, IMaterialRenderer, IRenderSync, IRaycastRenderer
 {
     int IMaterialRenderer.MaterialSlotCount => 1;
     Material? IMaterialRenderer.GetMaterial(int slot) { MaterialSlots.CheckSingle(slot); return Material; }
@@ -37,6 +37,12 @@ public class LineRenderer : Component, IMaterialRenderer, IRenderSync
     public TextureWrapMode TextureMode = TextureWrapMode.Stretch;
     public float TextureTiling = 1.0f; // Controls UV tiling for Tile mode
     public ShadowCasting ShadowCasting = ShadowCasting.Off;
+
+    /// <summary>The layer it draws in. Later layers draw in front, whatever the render queue or depth.</summary>
+    public SortingLayer SortingLayer;
+
+    /// <summary>Higher values draw in front of lower ones in the same sorting layer. Clamped to -32768 to 32767.</summary>
+    public int SortingOrder;
 
     /// <summary>Unused: the ribbon faces the view in its shader, so it has no fixed normals.</summary>
     public bool RecalculateNormals = false;
@@ -97,11 +103,50 @@ public class LineRenderer : Component, IMaterialRenderer, IRenderSync
             LayerMask = RenderableState.LayerBit(GameObject.LayerIndex),
             ObjectId = (uint)InstanceID,
             Bounds = WidenedBounds(),
+            Sort = SortingGroup.OrderOf(GameObject, SortingLayer, SortingOrder),
         });
         return false;
     }
 
     void IRenderSync.Detach(RenderWorld world) => _renderable.Detach(world);
+
+    /// <summary>Casts a world ray at the line, a hit passing within half its width of a segment, the distance in world units.</summary>
+    public bool Raycast(Ray worldRay, out float distance)
+    {
+        distance = float.MaxValue;
+        int count = Points.Count;
+        if (count < 2) return false;
+
+        Float4x4 toWorld = Transform.LocalToWorldMatrix;
+        int segments = Loop ? count : count - 1;
+        bool hit = false;
+        for (int i = 0; i < segments; i++)
+        {
+            Float3 a = Float4x4.TransformPoint(Points[i], toWorld);
+            Float3 b = Float4x4.TransformPoint(Points[(i + 1) % count], toWorld);
+            (float along, float onSegment, float gap) = Closest(worldRay, a, b);
+            float halfWidth = Maths.Lerp(StartWidth, EndWidth, (i + onSegment) / segments) * 0.5f;
+            if (along < 0 || gap > halfWidth || along >= distance) continue;
+            distance = along;
+            hit = true;
+        }
+        return hit;
+    }
+
+    // How far along the ray it passes closest to the segment, where on the segment from 0 to 1, and the gap between them
+    private static (float Along, float OnSegment, float Gap) Closest(Ray ray, Float3 a, Float3 b)
+    {
+        Float3 d = Float3.Normalize(ray.Direction);
+        Float3 e = b - a;
+        Float3 w = ray.Origin - a;
+        float ee = Float3.Dot(e, e), de = Float3.Dot(d, e), dw = Float3.Dot(d, w), ew = Float3.Dot(e, w);
+        float denominator = ee - de * de;
+        float s = ee > 1e-8f && denominator > 1e-8f ? Math.Clamp((ew - de * dw) / denominator, 0f, 1f) : 0f;
+        Float3 onSegment = a + e * s;
+        float along = Float3.Dot(onSegment - ray.Origin, d);
+        float gap = Float3.Distance(ray.Origin + d * along, onSegment);
+        return (along, s, gap);
+    }
 
     // The points' bounds grown by the widest width, which is in world units, so it grows by more on a shrunk object
     private AABB WidenedBounds()
@@ -175,16 +220,6 @@ public class LineRenderer : Component, IMaterialRenderer, IRenderSync
         _isDirty = true;
     }
 
-    public Material? GetMaterial() => Material;
-    public int GetLayer() => GameObject.LayerIndex;
-
-    private int _visualVersion;
-
-    /// <summary>Kept for callers from before the renderer pushed its own changes.</summary>
-    public void MarkVisuallyDirty() => _visualVersion++;
-
-    public int VisualVersion => _visualVersion;
-
     public override void OnDisable()
     {
         if (_mesh.IsValid()) _mesh.Dispose();
@@ -195,7 +230,7 @@ public class LineRenderer : Component, IMaterialRenderer, IRenderSync
     // Line shader pushes each one out by, sideways to the view.
     private void BuildMesh()
     {
-        List<Float3> points = new(Points);
+        List<Float3> points = [with(Points)];
         if (Loop && points.Count > 2)
             points.Add(points[0]);
 

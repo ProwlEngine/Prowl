@@ -2,8 +2,8 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
-using System.Linq;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 using Prowl.Graphite.Rendering;
 using Prowl.Runtime.Resources;
@@ -35,6 +35,12 @@ public interface IRenderSync
     void Detach(RenderWorld world);
 }
 
+/// <summary>A renderer a ray can hit, such as the scene view's click, the distance along the ray in world units.</summary>
+public interface IRaycastRenderer
+{
+    bool Raycast(Ray worldRay, out float distance);
+}
+
 /// <summary>
 /// A scene's link to Graphite: its <see cref="RenderWorld"/>, made when a renderer exists, the components that keep
 /// state in it, and the environment (ambient, fog, sky, sun) taken from the scene's settings.
@@ -58,6 +64,7 @@ public sealed class SceneRendering : IDisposable
     private readonly Action<Mesh> _onMeshChanged;
     private int _lightingVersion = -1;
     private int _qualityVersion = -1;
+    private int _graphicsVersion = -1;
     private int _sortingLayersVersion = -1;
 
     /// <summary>
@@ -89,6 +96,63 @@ public sealed class SceneRendering : IDisposable
 
     /// <summary>The world if it was made, without making one.</summary>
     public RenderWorld? WorldIfMade => _world;
+
+    private Double3 _sdfCenter, _sdfSettled;
+    private ulong _sdfFrame = ulong.MaxValue;
+    private bool _sdfFromSceneView, _hasSceneSdf;
+
+    /// <summary>
+    /// Centres the scene SDF on a camera this frame: the main camera's, or the scene view's, which wins while it draws.
+    /// The world keeps the scene SDF while something asks every frame.
+    /// </summary>
+    internal void RequestSceneSdf(Double3 center, bool sceneView)
+    {
+        if (_sdfFrame != Graphics.FrameIndex)
+        {
+            if (_sdfFrame != ulong.MaxValue) _sdfSettled = _sdfCenter;
+            _sdfFromSceneView = false;
+        }
+        else if (_sdfFromSceneView && !sceneView)
+            return;
+        _sdfCenter = center;
+        _sdfFromSceneView = sceneView;
+        _sdfFrame = Graphics.FrameIndex;
+    }
+
+    // Every camera's render syncs, so the centre is the last frame's settled choice, the same whichever camera draws first
+    private void SyncSceneSdf(RenderWorld world)
+    {
+        bool wanted = Graphics.SceneSdf && _sdfFrame != ulong.MaxValue && Graphics.FrameIndex - _sdfFrame <= 1;
+        Double3 center = _sdfFrame == Graphics.FrameIndex ? _sdfSettled : _sdfCenter;
+        if (wanted)
+            world.SetSceneSdf(new SceneSdfDesc { Center = center });
+        else if (_hasSceneSdf)
+            world.SetSceneSdf(null);
+        _hasSceneSdf = wanted;
+    }
+
+    private static void SyncProjectSettings(RenderWorld world)
+    {
+        ShadowSettings shadows = Graphics.Shadows, worldShadows = world.Shadows;
+        worldShadows.PageSize = shadows.PageSize;
+        worldShadows.TexelsPerPixel = shadows.TexelsPerPixel;
+        worldShadows.MinTileSize = shadows.MinTileSize;
+        worldShadows.MaxResizesPerFrame = shadows.MaxResizesPerFrame;
+        worldShadows.LocalDistance = shadows.LocalDistance;
+        worldShadows.MinScreenRadius = shadows.MinScreenRadius;
+        worldShadows.MaxUpdatesPerFrame = shadows.MaxUpdatesPerFrame;
+
+        LodSettings lod = Graphics.Lod, worldLod = world.Lod;
+        worldLod.Transition = lod.Transition;
+        worldLod.FadeSeconds = lod.FadeSeconds;
+        worldLod.Bias = lod.Bias;
+        worldLod.FinestLevel = lod.FinestLevel;
+        worldLod.MinScreenSize = lod.MinScreenSize;
+        worldLod.Hysteresis = lod.Hysteresis;
+        worldLod.ShadowOffset = lod.ShadowOffset;
+        worldLod.CaptureOffset = lod.CaptureOffset;
+        worldLod.ReferenceHeight = lod.ReferenceHeight;
+    }
 
     /// <summary>Adds a component to its scene's rendering, for OnEnable.</summary>
     public static void Join(IRenderSync member, GameObject gameObject)
@@ -178,13 +242,16 @@ public sealed class SceneRendering : IDisposable
         _spareUserSets.Clear();
     }
 
-    // Wakes the members drawing a mesh edited since the last sync, and every member after a lightmap rebake, a quality change or a sorting layer change
+    // Wakes the members drawing a mesh edited since the last sync, and every member after a lightmap rebake, a quality or
+    // graphics settings change or a sorting layer change
     internal void WakeChanged()
     {
-        if (_scene.BakedLightingVersion != _lightingVersion || QualitySettings.Version != _qualityVersion || TagLayerManager.SortingLayersVersion != _sortingLayersVersion)
+        if (_scene._bakedLightingVersion != _lightingVersion || QualitySettings.Version != _qualityVersion
+            || Graphics.SettingsVersion != _graphicsVersion || TagLayerManager.SortingLayersVersion != _sortingLayersVersion)
         {
-            _lightingVersion = _scene.BakedLightingVersion;
+            _lightingVersion = _scene._bakedLightingVersion;
             _qualityVersion = QualitySettings.Version;
+            _graphicsVersion = Graphics.SettingsVersion;
             _sortingLayersVersion = TagLayerManager.SortingLayersVersion;
             UnparkAll();
         }
@@ -230,6 +297,8 @@ public sealed class SceneRendering : IDisposable
 
         SyncEnvironment(world);
         SyncProbes(world);
+        SyncSceneSdf(world);
+        SyncProjectSettings(world);
         Epoch++;
         RenderStats.AddSceneSync(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds, synced, _parked.Count);
     }
@@ -240,9 +309,9 @@ public sealed class SceneRendering : IDisposable
     private void SyncProbes(RenderWorld world)
     {
         Scene.ProbeSet? baked = _scene.Probes;
-        if (baked == _probesFrom && _scene.BakedLightingVersion == _probesVersion) return;
+        if (baked == _probesFrom && _scene._bakedLightingVersion == _probesVersion) return;
         _probesFrom = baked;
-        _probesVersion = _scene.BakedLightingVersion;
+        _probesVersion = _scene._bakedLightingVersion;
 
         if (baked == null)
         {
@@ -269,18 +338,30 @@ public sealed class SceneRendering : IDisposable
     }
 
     private readonly List<FogVolumeDesc> _fogVolumes = [];
+    private FogVolumeDesc[] _fogSent = [];
 
     // The scene's enabled fog volumes, their density a multiple of the volumetric fog's
+    private readonly List<FogVolume> _fogVolumeComponents = [];
+
+    /// <summary>The enabled fog volumes in the scene, in the order they enabled.</summary>
+    internal IReadOnlyList<FogVolume> FogVolumeComponents => _fogVolumeComponents;
+
+    internal void AddFogVolume(FogVolume volume)
+    {
+        if (!_fogVolumeComponents.Contains(volume)) _fogVolumeComponents.Add(volume);
+    }
+
+    internal void RemoveFogVolume(FogVolume volume) => _fogVolumeComponents.Remove(volume);
+
     private FogVolumeDesc[] FogVolumes(float density)
     {
         _fogVolumes.Clear();
-        foreach (GameObject go in _scene.Objects.Where(o => o.EnabledInHierarchy))
-        {
-            FogVolume? volume = go.GetComponent<FogVolume>();
-            if (volume.IsValid() && volume.EnabledInHierarchy && _fogVolumes.Count < EnvironmentDesc.MaxFogVolumes)
+        foreach (FogVolume volume in _fogVolumeComponents)
+            if (volume.IsValid() && _fogVolumes.Count < EnvironmentDesc.MaxFogVolumes)
                 _fogVolumes.Add(volume.Describe(density));
-        }
-        return [.. _fogVolumes];
+        if (!CollectionsMarshal.AsSpan(_fogVolumes).SequenceEqual(_fogSent))
+            _fogSent = [.. _fogVolumes];
+        return _fogSent;
     }
 
     private Graphite.Rendering.VolumetricCloudsFeature? _clouds;
@@ -318,8 +399,8 @@ public sealed class SceneRendering : IDisposable
         env.Sun = sun.IsValid() ? sun.Handle : default;
     }
 
-    private readonly WindZone?[] _windZones = new WindZone?[WindZone.kMaxShaderZones];
-    private readonly Graphite.Rendering.WindZoneDesc[] _windScratch = new Graphite.Rendering.WindZoneDesc[WindZone.kMaxShaderZones];
+    private readonly WindZone?[] _windZones = new WindZone?[WindZone.MaxShaderZones];
+    private readonly Graphite.Rendering.WindZoneDesc[] _windScratch = new Graphite.Rendering.WindZoneDesc[WindZone.MaxShaderZones];
     private Graphite.Rendering.WindZoneDesc[] _windSent = [];
 
     // The wind zones nearest the main camera, or the scene's origin without one, the same array while they hold still
@@ -369,7 +450,7 @@ public sealed class SceneRendering : IDisposable
             _world.Dispose();
             _world = null;
         }
-        _clouds?.Dispose();
+        Graphics.DeferDispose(_clouds);
         _clouds = null;
         _members.Clear();
         _memberSet.Clear();

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -33,7 +34,7 @@ public struct ComputeKernel
 /// A dispatch runs at once, ahead of anything submitted later, so a buffer read afterwards sees its results. For work
 /// inside the frame, write a Graphite RenderFeature or RenderProvider instead.
 /// </summary>
-public sealed class ComputeShader : Asset
+public sealed partial class ComputeShader : Asset
 {
     [SerializeField] private string _source = "";
     [SerializeField] private ComputeKernel[] _kernels = [];
@@ -44,7 +45,8 @@ public sealed class ComputeShader : Asset
     [SerializeIgnore] private Dictionary<string, Action<PropertySet>> _shared = [];
     [SerializeIgnore] private Dictionary<string, ComputeBuffer>[] _kernelBuffers = [];
 
-    private static readonly Regex s_kernelPragma = new(@"^[ \t]*#pragma[ \t]+kernel[ \t]+(\w+)(?:[ \t]+(\d+))?(?:[ \t]+(\d+))?(?:[ \t]+(\d+))?[ \t]*\r?$", RegexOptions.Multiline);
+    [GeneratedRegex(@"^[ \t]*#pragma[ \t]+kernel[ \t]+(\w+)(?:[ \t]+(\d+))?(?:[ \t]+(\d+))?(?:[ \t]+(\d+))?[ \t]*\r?$", RegexOptions.Multiline)]
+    private static partial Regex KernelPragma();
 
     internal ComputeShader() : base("New Compute Shader") { }
 
@@ -62,20 +64,20 @@ public sealed class ComputeShader : Asset
     private void Parse(string source)
     {
         var kernels = new List<ComputeKernel>();
-        foreach (Match match in s_kernelPragma.Matches(source))
+        foreach (Match match in KernelPragma().Matches(source))
         {
             kernels.Add(new ComputeKernel
             {
                 Name = match.Groups[1].Value,
-                X = match.Groups[2].Success ? uint.Parse(match.Groups[2].Value) : 1,
-                Y = match.Groups[3].Success ? uint.Parse(match.Groups[3].Value) : 1,
-                Z = match.Groups[4].Success ? uint.Parse(match.Groups[4].Value) : 1,
+                X = match.Groups[2].Success ? uint.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) : 1,
+                Y = match.Groups[3].Success ? uint.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture) : 1,
+                Z = match.Groups[4].Success ? uint.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture) : 1,
             });
         }
         if (kernels.Count == 0)
             throw new ArgumentException($"Compute shader '{Name}' declares no kernels. Add a line such as '#pragma kernel Main 64'.");
 
-        _source = s_kernelPragma.Replace(source, "");
+        _source = KernelPragma().Replace(source, "");
         _kernels = [.. kernels];
         ResetKernels();
     }
@@ -137,10 +139,10 @@ public sealed class ComputeShader : Asset
         ComputeKernel k = Kernel(kernel);
         var sb = new StringBuilder();
         sb.Append("Compute\n{\n");
-        sb.Append($"#define KERNEL_{k.Name} 1\n");
-        sb.Append($"layout(local_size_x = {k.X}, local_size_y = {k.Y}, local_size_z = {k.Z}) in;\n");
+        sb.Append(CultureInfo.InvariantCulture, $"#define KERNEL_{k.Name} 1\n");
+        sb.Append(CultureInfo.InvariantCulture, $"layout(local_size_x = {k.X}, local_size_y = {k.Y}, local_size_z = {k.Z}) in;\n");
         sb.Append(_source);
-        sb.Append($"\nvoid main() {{ {k.Name}(); }}\n}}\n");
+        sb.Append(CultureInfo.InvariantCulture, $"\nvoid main() {{ {k.Name}(); }}\n}}\n");
         return sb.ToString();
     }
 
@@ -174,7 +176,7 @@ public sealed class ComputeShader : Asset
 
     public void SetFloat(string name, float value) => Shared(name, p => p.SetFloat(name, value));
     public void SetInt(string name, int value) => Shared(name, p => p.SetInt(name, value));
-    public void SetBool(string name, bool value) => Shared(name, p => p.SetInt(name, value ? 1 : 0));
+    public void SetBool(string name, bool value) => Shared(name, p => p.SetBool(name, value));
     public void SetVector(string name, Float2 value) => Shared(name, p => p.SetFloat2(name, value));
     public void SetVector(string name, Float3 value) => Shared(name, p => p.SetFloat3(name, value));
     public void SetVector(string name, Float4 value) => Shared(name, p => p.SetFloat4(name, value));
@@ -311,7 +313,7 @@ public sealed class ComputeBuffer : IDisposable
 
     private long CheckRange(int byteCount, int startIndex)
     {
-        if (IsDisposed) throw new ObjectDisposedException(nameof(ComputeBuffer));
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
         long offset = (long)startIndex * Stride;
         if (startIndex < 0 || offset + byteCount > (long)Count * Stride)
             throw new ArgumentException($"{byteCount} bytes from element {startIndex} do not fit a buffer of {Count} x {Stride} bytes.");

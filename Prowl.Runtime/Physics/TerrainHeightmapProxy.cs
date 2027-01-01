@@ -1,6 +1,8 @@
 ﻿// This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Runtime.CompilerServices;
+
 using Jitter2.Collision;
 using Jitter2.LinearMath;
 
@@ -94,10 +96,10 @@ public class TerrainHeightmapProxy : IDynamicTreeProxy, IRayCastable
         int height = _heightProvider.Height;
 
         // In grid cells, since that is what t counts.
-        const float maxCells = 10000.0f;
+        const float MaxCells = 10000.0f;
         float t = 0f;
 
-        while (t <= maxCells)
+        while (t <= MaxCells)
         {
             if (HasLeftGrid(x, z, stepX, stepZ, width, height)) break;
 
@@ -129,14 +131,7 @@ public class TerrainHeightmapProxy : IDynamicTreeProxy, IRayCastable
     /// the walk.
     /// </summary>
     private static bool HasLeftGrid(int x, int z, int stepX, int stepZ, int width, int height)
-    {
-        if (x < 0 && stepX <= 0) return true;
-        if (z < 0 && stepZ <= 0) return true;
-        if (x >= width - 1 && stepX >= 0) return true;
-        if (z >= height - 1 && stepZ >= 0) return true;
-
-        return false;
-    }
+        => (x < 0 && stepX <= 0) || (z < 0 && stepZ <= 0) || (x >= width - 1 && stepX >= 0) || (z >= height - 1 && stepZ >= 0);
 
     /// <summary>
     /// Intersects a terrain-local ray with one cell's two triangles, nearest hit winning. The normal
@@ -172,8 +167,8 @@ public class TerrainHeightmapProxy : IDynamicTreeProxy, IRayCastable
         JVector rayOrigin = localOrigin.ToJitter();
         JVector rayDir = localDir.ToJitter();
 
-        new JTriangle(a, c, b).RayIntersect(rayOrigin, rayDir, JTriangle.CullMode.BackFacing, out JVector normal0, out float lambda0);
-        new JTriangle(a, d, c).RayIntersect(rayOrigin, rayDir, JTriangle.CullMode.BackFacing, out JVector normal1, out float lambda1);
+        RayTriangle(a, c, b, rayOrigin, rayDir, out JVector normal0, out float lambda0);
+        RayTriangle(a, d, c, rayOrigin, rayDir, out JVector normal1, out float lambda1);
 
         if (lambda0 >= float.MaxValue && lambda1 >= float.MaxValue) return false;
 
@@ -190,6 +185,38 @@ public class TerrainHeightmapProxy : IDynamicTreeProxy, IRayCastable
         worldNormal = Float3.Normalize(worldNormal);
         normal = worldNormal.ToJitter();
         return true;
+    }
+    /// <summary>
+    /// Intersects a ray with the front of one triangle. Its edges and corners count as part of it, so a ray
+    /// landing exactly on the seam between two triangles hits one of them rather than slipping between.
+    /// </summary>
+    private static void RayTriangle(in JVector v0, in JVector v1, in JVector v2, in JVector origin, in JVector direction,
+        out JVector normal, out float lambda)
+    {
+        const float Edge = -1e-5f;
+
+        JVector u = v0 - v1;
+        JVector v = v0 - v2;
+        normal = u % v;
+        float inverse = 1.0f / normal.LengthSquared();
+        float denominator = JVector.Dot(direction, normal);
+        lambda = JVector.Dot(v0 - origin, normal);
+
+        if (Maths.Abs(denominator) >= 1e-06f && lambda <= 0.0f)
+        {
+            lambda /= denominator;
+            JVector at = v0 - (origin + lambda * direction);
+            float gamma = JVector.Dot(u % at, normal) * inverse;
+            float beta = JVector.Dot(at % v, normal) * inverse;
+            if (gamma >= Edge && beta >= Edge && 1.0f - gamma - beta >= Edge)
+            {
+                normal *= -Maths.Sign(denominator) * Maths.Sqrt(inverse);
+                return;
+            }
+        }
+
+        lambda = float.MaxValue;
+        normal = JVector.Zero;
     }
 }
 
@@ -302,9 +329,20 @@ public interface ITerrainHeightProvider
         return true;
     }
 
-    private static JVector ToWorld(Float3 local, in Float4x4 localToWorld)
+    /// <summary>The two world-space triangles of a solid cell, wound so their normals face out of the surface.</summary>
+    /// <returns>False for a missing cell, a hole, or a corner with no height.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool TryGetCellTriangles(ITerrainHeightProvider terrain, int x, int z, out CollisionTriangle first, out CollisionTriangle second)
     {
-        Float3 world = Float4x4.TransformPoint(local, localToWorld);
-        return world.ToJitter();
+        first = second = default;
+        if (!terrain.IsValidCell(x, z) || terrain.IsCellHole(x, z) ||
+            !terrain.TryGetWorldCorners(x, z, out JVector a, out JVector b, out JVector c, out JVector d))
+            return false;
+
+        first.A = a; first.B = c; first.C = b;
+        second.A = a; second.B = d; second.C = c;
+        return true;
     }
+
+    private static JVector ToWorld(Float3 local, in Float4x4 localToWorld) => Float4x4.TransformPoint(local, localToWorld).ToJitter();
 }

@@ -1,5 +1,7 @@
 using System;
+using System.Threading.Tasks;
 
+using Prowl.Aperture;
 using Prowl.Runtime;
 using Prowl.Runtime.Resources;
 
@@ -18,8 +20,17 @@ public class CustomThumbnailGeneratorAttribute : Attribute
 /// <summary> Defines a method for generating thumbnail images for engine assets. </summary>
 public interface IThumbnailGenerator
 {
-    /// <summary> Generates a thumbnail for the specified asset and hands its RGBA pixels to <paramref name="done"/>, or null if generation fails. A generator that renders calls it frames later, once the GPU has drawn it. </summary>
-    void Generate(EngineObject asset, string? sourceFilePath, Action<byte[]?> done);
+    /// <summary>
+    /// Generates a thumbnail for the specified asset.
+    /// </summary>
+    /// <param name="asset">The asset to generate a thumbnail for.</param>
+    /// <param name="sourceFilePath">The absolute path of the asset's source file, or <c>null</c> if it has none (a sub-asset, for example).</param>
+    /// <returns>
+    /// A task that yields a <see cref="ThumbnailGenerator.ThumbnailSize"/>-square RGBA8 image with premultiplied alpha, top row first.
+    /// The caller owns the image and disposes it.
+    /// </returns>
+    /// <exception cref="Exception">The thumbnail could not be generated. The exception may be thrown directly or carried by a faulted task.</exception>
+    Task<Image> Generate(EngineObject asset, string? sourceFilePath);
 }
 
 // ================================================================
@@ -29,34 +40,36 @@ public interface IThumbnailGenerator
 [CustomThumbnailGenerator(typeof(Texture2D))]
 internal class Texture2DThumbnailGenerator : IThumbnailGenerator
 {
-    public void Generate(EngineObject asset, string? sourceFilePath, Action<byte[]?> done)
-        => done(ThumbnailGenerator.GenerateForTextureFile(sourceFilePath));
+    public Task<Image> Generate(EngineObject asset, string? sourceFilePath)
+        => Task.FromResult(sourceFilePath != null
+            ? ThumbnailGenerator.GenerateForTextureFile(sourceFilePath)
+            : ThumbnailGenerator.GenerateForTexture((Texture2D)asset));
 }
 
 [CustomThumbnailGenerator(typeof(Sprite))]
 internal class SpriteThumbnailGenerator : IThumbnailGenerator
 {
-    public void Generate(EngineObject asset, string? sourceFilePath, Action<byte[]?> done)
-        => done(ThumbnailGenerator.GenerateForSprite((Sprite)asset));
+    public Task<Image> Generate(EngineObject asset, string? sourceFilePath)
+        => Task.FromResult(ThumbnailGenerator.GenerateForSprite((Sprite)asset));
 }
 
 [CustomThumbnailGenerator(typeof(Material))]
 internal class MaterialThumbnailGenerator : IThumbnailGenerator
 {
-    public void Generate(EngineObject asset, string? sourceFilePath, Action<byte[]?> done)
-        => ThumbnailGenerator.GenerateFor3D(p => p.SetupForMaterial((Material)asset), done);
+    public Task<Image> Generate(EngineObject asset, string? sourceFilePath)
+        => ThumbnailGenerator.GenerateFor3D(p => p.SetupForMaterial((Material)asset));
 }
 
 [CustomThumbnailGenerator(typeof(Mesh))]
 internal class MeshThumbnailGenerator : IThumbnailGenerator
 {
-    public void Generate(EngineObject asset, string? sourceFilePath, Action<byte[]?> done)
-        => ThumbnailGenerator.GenerateFor3D(p => p.SetupForMesh((Mesh)asset), done);
+    public Task<Image> Generate(EngineObject asset, string? sourceFilePath)
+        => ThumbnailGenerator.GenerateFor3D(p => p.SetupForMesh((Mesh)asset));
 }
 
 [CustomThumbnailGenerator(typeof(PrefabAsset))]
 internal class PrefabAssetThumbnailGenerator : IThumbnailGenerator
 {
-    public void Generate(EngineObject asset, string? sourceFilePath, Action<byte[]?> done)
-        => ThumbnailGenerator.GenerateFor3D(p => p.SetupForPrefab((PrefabAsset)asset), done);
+    public Task<Image> Generate(EngineObject asset, string? sourceFilePath)
+        => ThumbnailGenerator.GenerateFor3D(p => p.SetupForPrefab((PrefabAsset)asset));
 }

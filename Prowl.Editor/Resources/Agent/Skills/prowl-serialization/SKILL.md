@@ -51,7 +51,7 @@ public class Weapon : Component
 
 ## Supported types
 
-Primitives, `string`, `decimal`, enums (saved as numbers, so renaming a member is safe but changing its number is not), `Guid`, `DateTime`, `TimeSpan`, nullable types, tuples, arrays, `List`, `Dictionary` with any key type, `HashSet`, `Queue`, `Stack`, nested classes and structs, and the math types `Float2`, `Float3`, `Quaternion`, `Color`.
+Primitives, `string`, `decimal`, enums (saved and hot-reload migrated by numeric value, so append new members at the end rather than inserting in the middle — renaming a member is safe, changing its number is not), `Guid`, `DateTime`, `TimeSpan`, nullable types, tuples, arrays, `List`, `Dictionary` with any key type, `HashSet`, `Queue`, `Stack`, nested classes and structs, and the math types `Float2`, `Float3`, `Quaternion`, `Color`.
 
 - **Polymorphism works.** When the value's real type differs from the field type, the type is saved with it, so a `List<BaseThing>` keeps its subclasses. An interface or abstract field only loads if that type information is there.
 - **Shared references and cycles work.** An object referenced twice in one save is written once and both fields point at the same object after loading.
@@ -68,6 +68,7 @@ Primitives, `string`, `decimal`, enums (saved as numbers, so renaming a member i
 
 - Renaming a field drops its saved value unless you add `[FormerlySerializedAs("OldName")]` (repeat it for several old names). Field names also match case insensitively, so a change of case alone is safe.
 - Renaming a class needs `[FormerlySerializedAs("OldName")]` on the class (the old short name or the old namespace qualified name both work), or saved components of it become missing.
+- The same attribute lets a renamed class survive a script hot reload. Live components and assets of it move to the new class with their fields and references kept. Without it, the hot reload treats the class as deleted: its components are removed from their GameObjects and every field that referenced one of its objects becomes null in memory.
 
 ## Attributes (Prowl.Echo)
 
@@ -83,11 +84,12 @@ Primitives, `string`, `decimal`, enums (saved as numbers, so renaming a member i
 
 - **Hooks, keeping normal fields:** implement `ISerializationCallbackReceiver` with `OnBeforeSerialize()` and `OnAfterDeserialize()`. Use it to rebuild caches after loading or to copy live state into saved fields. On a component, override `OnBeforeSerialize` and `OnAfterDeserialize` instead.
 - **Full control:** implement `ISerializable` with `Serialize(ref EchoObject compound, SerializationContext ctx)` and `Deserialize(EchoObject value, SerializationContext ctx)`. This replaces field saving completely, so write and read everything yourself.
+- Echo picks a format by interface: `CollectionFormat` handles any `ICollection<T>` that is not a non-generic `IDictionary` and does not call `ISerializable` or `ISerializationCallbackReceiver`, so custom `ISerializable` containers should avoid implementing mutable `ICollection<T>` or `IDictionary<K, V>`.
 
 ## When state resets
 
 - **Entering play mode** saves the edit scene and loads a copy. Anything not serialized, such as values set in a private non `[SerializeField]` field from the editor, starts at its initializer value.
-- **Script hot reload does not go through serialization.** Live objects move to the new code with every field kept, private ones included. Mark a field `[Prowl.Ember.ReloadIgnore]` to reset it on reload instead.
+- **Script hot reload does not go through serialization.** Live objects move to the new code with every field kept, private ones included. Marking a field or auto property `[Prowl.Ember.ReloadIgnore]` opts it out so a replaced instance resets it to its field initializer (or default) instead.
 - **Duplicate, copy and paste, undo** all serialize, so they keep exactly the saved fields.
 
 ## Reading and writing Echo data directly

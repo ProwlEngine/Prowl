@@ -17,13 +17,13 @@ namespace Prowl.Runtime.Test;
 /// <summary>The Animator: binding a rig to a hierarchy, playing clips, and moving by root motion.</summary>
 public class AnimatorTests : RuntimeTestBase
 {
-    private static readonly StringID RootId = new("Rig");
-    private static readonly StringID HipsId = new("Hips");
-    private static readonly StringID SpineId = new("Spine");
+    private static readonly StringID s_rootId = new("Rig");
+    private static readonly StringID s_hipsId = new("Hips");
+    private static readonly StringID s_spineId = new("Spine");
 
     // Rig -> Hips -> Spine, each a unit above the last.
     private static MotionSkeleton BuildSkeleton() => new(
-        new[] { RootId, HipsId, SpineId },
+        new[] { s_rootId, s_hipsId, s_spineId },
         new[] { MotionSkeleton.InvalidIndex, 0, 1 },
         new[]
         {

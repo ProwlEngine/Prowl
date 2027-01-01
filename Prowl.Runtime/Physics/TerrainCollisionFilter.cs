@@ -124,23 +124,12 @@ public class TerrainCollisionFilter : IBroadPhaseFilter
         {
             for (int z = minZ; z < maxZ; z++)
             {
-                if (!_heightProvider.IsValidCell(x, z) || _heightProvider.IsCellHole(x, z)) continue;
-
-                if (!_heightProvider.TryGetWorldCorners(x, z, out JVector a, out JVector b, out JVector c, out JVector d))
+                if (!ITerrainHeightProvider.TryGetCellTriangles(_heightProvider, x, z, out CollisionTriangle first, out CollisionTriangle second))
                     continue;
 
                 ulong triangleIndex = _minTriangleIndex + (ulong)(2 * (x * _heightProvider.Height + z));
-
-                CollisionTriangle triangle;
-                triangle.A = a;
-                triangle.B = c;
-                triangle.C = b;
-                RegisterTriangleContact(rbs, ref body, triangle, triangleIndex);
-
-                triangle.A = a;
-                triangle.B = d;
-                triangle.C = c;
-                RegisterTriangleContact(rbs, ref body, triangle, triangleIndex + 1);
+                RegisterTriangleContact(rbs, ref body, first, triangleIndex);
+                RegisterTriangleContact(rbs, ref body, second, triangleIndex + 1);
             }
         }
     }

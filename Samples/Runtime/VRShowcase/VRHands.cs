@@ -265,7 +265,7 @@ public sealed class PhysicsHand : Component
     private static AnimationGraph FingerGraph(Animator animator)
     {
         AnimationClip Pose(string name)
-            => animator.Clips.Find(clip => clip.Name.EndsWith(name) || clip.SourceName == name)
+            => animator.Clips.Find(clip => clip.Name.EndsWith(name, StringComparison.Ordinal) || clip.SourceName == name)
                ?? throw new InvalidOperationException($"The hand model has no {name} pose.");
 
         var graph = new AnimationGraph { Name = "Fingers" };

@@ -10,8 +10,6 @@ using Prowl.Editor.Migration.Releases;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Settings;
 using Prowl.Runtime;
-using Prowl.Runtime.ParticleSystem;
-using Prowl.Runtime.ParticleSystem.Modules;
 using Prowl.Runtime.Rendering;
 using Prowl.Runtime.Resources;
 using Prowl.Vector;
@@ -34,6 +32,14 @@ public class ProjectMigrationTests : IDisposable
     {
         try { Directory.Delete(Path.GetDirectoryName(_root)!, true); } catch { }
         GC.SuppressFinalize(this);
+    }
+
+    /// <summary>Finds the 1.0 migration step whose name starts with the given text, failing the test if there is none.</summary>
+    private static int GetStepIndex<T>(string namePrefix) where T : MigrationRelease, new()
+    {
+        int index = Array.FindIndex(new T().Steps, s => s.Name.StartsWith(namePrefix, StringComparison.Ordinal));
+        Assert.True(index >= 0, $"No {typeof(T).Name} migration step is named \"{namePrefix}...\".");
+        return index;
     }
 
     private void WriteProwlFile(string? version, int? appliedSteps = null)
@@ -142,12 +148,36 @@ public class ProjectMigrationTests : IDisposable
         using (ZipArchive backup = ZipFile.OpenRead(Assert.Single(Directory.GetFiles(project.BackupsPath, "*.zip"))))
         {
             Assert.NotNull(backup.GetEntry("Assets/Main.scene"));
-            Assert.Contains(backup.Entries, e => e.FullName.EndsWith(".prowl"));
+            Assert.Contains(backup.Entries, e => e.FullName.EndsWith(".prowl", StringComparison.Ordinal));
         }
 
         Project reopened = Project.Open(_root);
         Assert.Equal(Project.CurrentVersion, reopened.Version);
         Assert.False(reopened.NeedsMigration);
+    }
+
+    private string WritePackageScene(string package, bool fromSource)
+    {
+        string folder = Path.Combine(_root, "Packages", package);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "package.json"), $"{{ \"name\": \"{package}\", \"version\": \"1.0.0\" }}");
+        if (fromSource) FolderLock.Write(folder, true, "installed", new JsonObject { ["spec"] = "fake:x", ["resolved"] = "1" });
+        string scene = Path.Combine(folder, "Main.scene");
+        File.WriteAllText(scene, Scene(OldComponent("MeshRenderer", Guid.NewGuid(), ("ShadowCasting", new EchoObject(0L)))));
+        MetaFile.Write(scene + ".meta", MetaFile.CreateNew("SceneImporter"));
+        return scene;
+    }
+
+    [Fact]
+    public void PackageFromASourceKeepsItsContentButALocalPackageIsMigrated()
+    {
+        string held = WritePackageScene("com.acme.source", fromSource: true);
+        string own = WritePackageScene("com.acme.own", fromSource: false);
+
+        ProjectMigration.Migrate(Project.Open(_root));
+
+        Assert.True(Item(held)[0].TryGet("ShadowCasting", out _));
+        Assert.Equal(0L, Item(own)[0]["shadowCasting"].LongValue);
     }
 
     [Fact]
@@ -174,7 +204,7 @@ public class ProjectMigrationTests : IDisposable
     public void CameraBackgroundDepthAndTarget_MoveBehindTheirProperties()
     {
         string scene = WriteAsset("Cam.scene", Scene(OldComponent("Camera", Guid.NewGuid(), ("Depth", new EchoObject(3L)), ("Background", new EchoObject(2L)))), "SceneImporter");
-        WriteProwlFile("1.0", appliedSteps: Array.FindIndex(new Release_1_0().Steps, s => s.Name.StartsWith("Camera background")));
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("Camera background"));
 
         ProjectMigration.Migrate(Project.Open(_root));
 
@@ -182,6 +212,27 @@ public class ProjectMigrationTests : IDisposable
         Assert.Equal(3L, camera["depth"].LongValue);
         Assert.Equal(2L, camera["background"].LongValue);
         Assert.False(camera.TryGet("Depth", out _));
+    }
+
+    [Fact]
+    public void CamerasWithTheirOwnRenderingSettings_OverrideTheProjectDefaults()
+    {
+        string scene = WriteAsset("Cams.scene", Scene(
+            OldComponent("Camera", Guid.NewGuid(), ("RenderingPath", new EchoObject(0L))),
+            OldComponent("Camera", Guid.NewGuid(), ("HDR", new EchoObject(false))),
+            OldComponent("Camera", Guid.NewGuid(), ("EarlyDepth", new EchoObject(1L))),
+            OldComponent("Camera", Guid.NewGuid(), ("HDR", new EchoObject(true)),
+                ("RenderingPath", new EchoObject(1L)),
+                ("EarlyDepth", new EchoObject(0L)))), "SceneImporter");
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("Cameras that set their own"));
+
+        ProjectMigration.Migrate(Project.Open(_root));
+
+        EchoObject cameras = Item(scene);
+        for (int i = 0; i < 3; i++)
+            Assert.True(cameras[i]["OverrideRendering"].BoolValue);
+        Assert.False(cameras[3].TryGet("OverrideRendering", out _));
+        Assert.Null(Release_1_0.CameraRenderingOverride(EchoObject.ReadFromString(File.ReadAllText(scene))));
     }
 
     [Fact]
@@ -242,7 +293,7 @@ public class ProjectMigrationTests : IDisposable
     private static EchoObject[] ProfileComponents(EchoObject camera) => [.. camera["Profile"]["Components"]["$values"].List];
 
     private static long TonemappingMode(EchoObject camera)
-        => ProfileComponents(camera).Single(c => c["$type"].StringValue.StartsWith("Prowl.Runtime.Rendering.Tonemapping,")).Get("Mode")!["Value"].LongValue;
+        => ProfileComponents(camera).Single(c => c["$type"].StringValue.StartsWith("Prowl.Runtime.Rendering.Tonemapping,", StringComparison.Ordinal)).Get("Mode")!["Value"].LongValue;
 
     [Fact]
     public void CameraTonemapping_MovesIntoTheBaseProfile()
@@ -334,6 +385,35 @@ public class ProjectMigrationTests : IDisposable
     }
 
     [Fact]
+    public void UnreadableProwlFile_IsRefusedNotTakenForUnversioned()
+    {
+        string path = Path.Combine(_root, "Old.prowl");
+        File.WriteAllText(path, "{ \"name\": \"Old\", \"version\": \"1.0\", \"appliedS");
+
+        Assert.Throws<InvalidOperationException>(() => Project.Open(_root));
+        Assert.StartsWith("{ \"name\"", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void FailedStep_ResumesWithoutScalingConvertedScenesAgain()
+    {
+        var release = new Release_1_0();
+        int step = Array.FindIndex(release.Steps, s => s.Name.StartsWith("Light, ambient and fog intensities", StringComparison.Ordinal));
+        string first = WriteAsset("A.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
+        string second = WriteAsset("B.scene", Scene(OldComponent("Light", Guid.NewGuid(), ("intensity", new EchoObject(3f)))), "SceneImporter");
+        WriteProwlFile("1.0", appliedSteps: step);
+
+        File.SetAttributes(second, FileAttributes.ReadOnly);
+        Assert.ThrowsAny<Exception>(() => ProjectMigration.Migrate(Project.Open(_root)));
+        File.SetAttributes(second, FileAttributes.Normal);
+
+        ProjectMigration.Migrate(Project.Open(_root));
+
+        Assert.Equal(3f * Release_1_0.LegacyLight, Item(first)[0]["intensity"].FloatValue);
+        Assert.Equal(3f * Release_1_0.LegacyLight, Item(second)[0]["intensity"].FloatValue);
+    }
+
+    [Fact]
     public void UnrecognizedVersion_FailsToOpen()
     {
         WriteProwlFile("banana");
@@ -391,8 +471,30 @@ public class ProjectMigrationTests : IDisposable
         Material material = new(Shader.LoadDefault(shader));
         if (surface != null) material.Surface = surface;
         set(material);
-        material._overrides.Clear();
-        return Serializer.Serialize(material);
+        material.Overrides.Clear();
+        return WithLegacyMaterialFieldNames(Serializer.Serialize(material));
+    }
+
+    /// <summary>Renames every material's Properties and Overrides back to the _properties and _overrides that releases before 1.0 saved.</summary>
+    private static EchoObject WithLegacyMaterialFieldNames(EchoObject echo)
+    {
+        if (echo.TagType == EchoType.List)
+        {
+            foreach (EchoObject item in echo.List) WithLegacyMaterialFieldNames(item);
+        }
+        else if (echo.TagType == EchoType.Compound)
+        {
+            bool isMaterial = echo.TryGet("$type", out EchoObject? type)
+                ? type.StringValue.StartsWith("Prowl.Runtime.Resources.Material,", StringComparison.Ordinal)
+                : echo.Contains("_shader");
+            if (isMaterial)
+            {
+                if (echo.Contains("Properties")) echo.Rename("Properties", "_properties");
+                if (echo.Contains("Overrides")) echo.Rename("Overrides", "_overrides");
+            }
+            foreach (EchoObject child in echo.GetAllTags().ToList()) WithLegacyMaterialFieldNames(child);
+        }
+        return echo;
     }
 
     // Saved by a release before Graphite: keyed dictionaries and no overrides
@@ -414,14 +516,14 @@ public class ProjectMigrationTests : IDisposable
     [Fact]
     public void MigrationLiterals_MatchTheBuiltInAssets()
     {
-        Assert.Equal(GuidOf(DefaultShader.Lit), Release_1_0.LitShader);
-        Assert.Equal(GuidOf(DefaultShader.Unlit), Release_1_0.UnlitShader);
+        Assert.Equal(GuidOf(DefaultShader.Lit), Release_1_0.s_litShader);
+        Assert.Equal(GuidOf(DefaultShader.Unlit), Release_1_0.s_unlitShader);
         Assert.Equal(new[] { GuidOf(DefaultShader.ProceduralSky), GuidOf(DefaultShader.CubemapSky), GuidOf(DefaultShader.PanoramaSky), GuidOf(DefaultShader.SixSidedSky) },
-            Release_1_0.ExposedSkyShaders);
+            Release_1_0.s_exposedSkyShaders);
         Assert.Equal(new[] { BuiltInAssets.GuidFor(DefaultTexture.White), BuiltInAssets.GuidFor(DefaultTexture.Gray18), BuiltInAssets.GuidFor(DefaultTexture.Normal),
-            BuiltInAssets.GuidFor(DefaultTexture.Surface), BuiltInAssets.GuidFor(DefaultTexture.Emission) }, Release_1_0.PlaceholderTextures);
-        Assert.Equal(17, Release_1_0.LegacyShaders.Count);
-        foreach ((Guid guid, (string name, _)) in Release_1_0.LegacyShaders)
+            BuiltInAssets.DeterministicGuid("$Default:Texture/Surface"), BuiltInAssets.GuidFor(DefaultTexture.Emission) }, Release_1_0.s_placeholderTextures);
+        Assert.Equal(17, Release_1_0.s_legacyShaders.Count);
+        foreach ((Guid guid, (string name, _)) in Release_1_0.s_legacyShaders)
             Assert.Equal(BuiltInAssets.DeterministicGuid($"$Default:Shader/{name}"), guid);
     }
 
@@ -456,7 +558,7 @@ public class ProjectMigrationTests : IDisposable
         Assert.Equal(Color.White, material.GetColor("emission_color"));
         Assert.False(material.IsOverridden("_Roughness"));
         Assert.False(material.IsOverridden("_Emission"));
-        Assert.False(material._properties.HasFloat("_EmissionIntensity"));
+        Assert.False(material.Properties.HasFloat("_EmissionIntensity"));
 
         Assert.Equal(grid.AssetID, material.GetTexture("base_color_map")!.AssetID);
         Assert.Equal(new Float4(2, 3, 0.5f, 0.25f), material.GetTextureScaleOffset("base_color_map"));
@@ -469,10 +571,10 @@ public class ProjectMigrationTests : IDisposable
         Assert.Equal(1, material.GetTextureUVSet("base_metalness_map"));
         Assert.Equal(grid.AssetID, material.GetTexture("ambient_occlusion_map")!.AssetID);
         Assert.Equal(0.35f, material.GetFloat("ambient_occlusion_map_strength"));
-        Assert.False(material._properties.HasFloat("_OcclusionStrength"));
-        Assert.Null(material._properties.GetTexture("_MainTex"));
-        Assert.Null(material._properties.GetTexture("_SurfaceTex"));
-        Assert.False(material._properties.HasVector4("_MainTex_ST"));
+        Assert.False(material.Properties.HasFloat("_OcclusionStrength"));
+        Assert.Null(material.Properties.GetTexture("_MainTex"));
+        Assert.Null(material.Properties.GetTexture("_SurfaceTex"));
+        Assert.False(material.Properties.HasVector4("_MainTex_ST"));
 
         // A value saved before overrides were tracked stays set beside the moved ones
         Assert.True(material.IsOverridden("_Custom"));
@@ -490,7 +592,7 @@ public class ProjectMigrationTests : IDisposable
         Material oldMaterial = ReadMaterial(old);
         Assert.Equal(Release_1_0.LegacyLuminance, oldMaterial.GetFloat("emission_luminance"));
         Assert.Equal(new Color(0.1f, 0.2f, 0.3f, 1f), oldMaterial.GetColor("base_color"));
-        Assert.False(oldMaterial._properties.HasFloat("geometry_opacity"));
+        Assert.False(oldMaterial.Properties.HasFloat("geometry_opacity"));
         Assert.Equal(500f, ReadMaterial(set).GetFloat("emission_luminance"));
     }
 
@@ -511,6 +613,21 @@ public class ProjectMigrationTests : IDisposable
     }
 
     [Fact]
+    public void LitMaterialWithOnlyANormalMap_KeepsTheMap()
+    {
+        string normal = BuiltInAssets.GuidFor(DefaultTexture.Grid).ToString();
+        string path = WriteAsset("Normal.mat", PreGraphiteMaterial("Standard", $"\"_NormalTex\": {{ \"$asset\": \"{normal}\" }}")
+            .Replace("\"_colors\": { \"_MainColor\": { \"R\": 1F, \"G\": 0.5F, \"B\": 0.25F, \"A\": 0.5F } },", "")
+            .Replace("\"_Metallic\": 0.8F, ", ""), "MaterialImporter");
+
+        ProjectMigration.Migrate(Project.Open(_root));
+
+        Material material = ReadMaterial(path);
+        Assert.Equal(normal, material.GetTexture("geometry_normal_map")!.AssetID.ToString());
+        Assert.Null(material.Properties.GetTexture("_NormalTex"));
+    }
+
+    [Fact]
     public void MaterialFromBeforeGraphite_DropsPlaceholders_AndTurnsEmissionOnForAnEmissionMap()
     {
         string white = BuiltInAssets.GuidFor(DefaultTexture.White).ToString();
@@ -522,21 +639,21 @@ public class ProjectMigrationTests : IDisposable
         ProjectMigration.Migrate(Project.Open(_root));
 
         Material material = ReadMaterial(path);
-        Assert.Null(material._properties.GetTexture("base_color_map"));
-        Assert.Null(material._properties.GetTexture("_MainTex"));
+        Assert.Null(material.Properties.GetTexture("base_color_map"));
+        Assert.Null(material.Properties.GetTexture("_MainTex"));
         Assert.Equal(grid, material.GetTexture("emission_color_map")!.AssetID.ToString());
         Assert.Equal(Release_1_0.LegacyLuminance, material.GetFloat("emission_luminance"));
-        Assert.False(material._properties.HasFloat("base_metalness"));
+        Assert.False(material.Properties.HasFloat("base_metalness"));
         float ratio = 0.7f / 1.3f;
         Assert.Equal(1f - ratio * ratio, material.GetFloat("specular_roughness_anisotropy"), 5);
-        Assert.False(material._properties.HasFloat("_Anisotropy"));
-        Assert.False(material._properties.HasFloat("tangent_rotation"));
+        Assert.False(material.Properties.HasFloat("_Anisotropy"));
+        Assert.False(material.Properties.HasFloat("tangent_rotation"));
 
         Material standard = ReadMaterial(plain);
-        Assert.False(standard._properties.HasFloat("_Anisotropy"));
-        Assert.False(standard._properties.HasFloat("specular_roughness_anisotropy"));
-        Assert.False(standard._properties.HasFloat("base_metalness"));
-        Assert.False(standard._properties.HasFloat("emission_luminance"));
+        Assert.False(standard.Properties.HasFloat("_Anisotropy"));
+        Assert.False(standard.Properties.HasFloat("specular_roughness_anisotropy"));
+        Assert.False(standard.Properties.HasFloat("base_metalness"));
+        Assert.False(standard.Properties.HasFloat("emission_luminance"));
     }
 
     [Fact]
@@ -557,8 +674,8 @@ public class ProjectMigrationTests : IDisposable
         Assert.Equal(MathF.PI * 0.5f, material.GetFloat("tangent_rotation"), 5);
         Assert.Equal(grid.AssetID, material.GetTexture("geometry_tangent_map")!.AssetID);
         Assert.Equal(new Float4(2, 2, 0, 0), material.GetTextureScaleOffset("geometry_tangent_map"));
-        Assert.False(material._properties.HasFloat("_Anisotropy"));
-        Assert.Null(material._properties.GetTexture("_AnisoDirectionMap"));
+        Assert.False(material.Properties.HasFloat("_Anisotropy"));
+        Assert.Null(material.Properties.GetTexture("_AnisoDirectionMap"));
     }
 
     [Fact]
@@ -572,7 +689,7 @@ public class ProjectMigrationTests : IDisposable
 
         Material skyMaterial = ReadMaterial(sky);
         Assert.Equal(2f * Release_1_0.LegacyLuminance, skyMaterial.GetFloat("intensity"));
-        Assert.False(skyMaterial._properties.HasFloat("_Exposure"));
+        Assert.False(skyMaterial.Properties.HasFloat("_Exposure"));
         Assert.Equal(Release_1_0.LegacyLuminance, ReadMaterial(cubemap).GetFloat("intensity"));
         Assert.Equal(3f, ReadMaterial(procedural).GetFloat("intensity"));
     }
@@ -581,7 +698,7 @@ public class ProjectMigrationTests : IDisposable
     {
         EchoObject scene = EchoObject.ReadFromString(Scene(items));
         scene["$type"] = new EchoObject("Prowl.Runtime.Resources.Scene, Prowl.Runtime");
-        scene["Environment"] = Serializer.Serialize(environment);
+        scene["Environment"] = WithLegacyMaterialFieldNames(Serializer.Serialize(environment));
         return scene;
     }
 
@@ -609,7 +726,7 @@ public class ProjectMigrationTests : IDisposable
         Assert.Equal(2f * Release_1_0.LegacyLuminance, migrated.Ambient.Intensity);
         Assert.Equal(Release_1_0.LegacyLuminance, migrated.Fog.Intensity);
         Assert.Equal(1.5f, migrated.SkyMaterial!.GetFloat("intensity"));
-        Assert.False(migrated.SkyMaterial._properties.HasFloat("_Exposure"));
+        Assert.False(migrated.SkyMaterial.Properties.HasFloat("_Exposure"));
 
         SceneEnvironment skyLit = ReadEnvironment(skyScene);
         Assert.Equal(2f, skyLit.Ambient.Intensity);
@@ -721,7 +838,7 @@ public class ProjectMigrationTests : IDisposable
         holder["Placements"] = EchoObject.NewCompound();
         holder["Placements"]["$type"] = new EchoObject("System.Collections.Generic.Dictionary`2[[System.Guid, System.Private.CoreLib],[Prowl.Runtime.Resources.Scene+LightmapPlacement, Prowl.Runtime]], System.Private.CoreLib");
         string prefab = WriteAsset("Holder.prefab", holder.WriteToString(), "PrefabImporter");
-        WriteProwlFile("1.0", appliedSteps: Array.FindIndex(new Release_1_0().Steps, s => s.Name.StartsWith("Scenes stored as SceneContent")));
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("Scenes stored as SceneContent"));
 
         ProjectMigration.Migrate(Project.Open(_root));
 
@@ -922,7 +1039,7 @@ public class ProjectMigrationTests : IDisposable
     [Fact]
     public void ShadersUsingOldLitNames_AreListed_AndLeftAlone()
     {
-        const string source = """
+        const string Source = """
             #include "Prowl/Lit.glsl"
             uniform vec4 _MainColor;
             uniform sampler2D _SurfaceTex;
@@ -930,7 +1047,7 @@ public class ProjectMigrationTests : IDisposable
             uniform float _MyRoughness;
             uniform float _ParallaxSteps;
             """;
-        List<string> found = Release_1_0.OldShaderNames(source);
+        List<string> found = Release_1_0.OldShaderNames(Source);
         Assert.Contains("the Prowl/Lit.glsl include", found);
         Assert.Contains("_MainColor is now base_color", found);
         Assert.Contains(found, f => f.StartsWith("_SurfaceTex is now", StringComparison.Ordinal));
@@ -939,7 +1056,7 @@ public class ProjectMigrationTests : IDisposable
         Assert.DoesNotContain(found, f => f.StartsWith("_Parallax ", StringComparison.Ordinal));
         Assert.Empty(Release_1_0.OldShaderNames("uniform vec4 base_color;"));
 
-        string shader = WriteAsset("Custom.shader", source, "ShaderImporter");
+        string shader = WriteAsset("Custom.shader", Source, "ShaderImporter");
         var warnings = new List<string>();
         void Collect(LogEvent e)
         {
@@ -950,7 +1067,7 @@ public class ProjectMigrationTests : IDisposable
         try { ProjectMigration.Migrate(Project.Open(_root)); }
         finally { Prowl.Runtime.Debug.OnLog -= Collect; }
 
-        Assert.Equal(source, File.ReadAllText(shader));
+        Assert.Equal(Source, File.ReadAllText(shader));
         Assert.Contains("_MainColor is now base_color", Assert.Single(warnings));
     }
 
@@ -974,7 +1091,7 @@ public class ProjectMigrationTests : IDisposable
         settings["LastScenePath"] = new EchoObject("Scenes/Level.scene");
         string path = Path.Combine(settingsFolder, "General.yaml");
         File.WriteAllText(path, settings.WriteToYaml());
-        WriteProwlFile("1.0", appliedSteps: Array.FindIndex(new Release_1_0().Steps, s => s.Name.StartsWith("The last opened scene")));
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("The last opened scene"));
 
         ProjectMigration.Migrate(Project.Open(_root));
 
@@ -1069,5 +1186,104 @@ public class ProjectMigrationTests : IDisposable
         EchoObject brush = Item(scene)[0];
         Assert.False(brush.TryGet("planes", out _));
         Assert.True(brush["controlMesh"].TryGet("points", out _));
+    }
+
+    private string GitIgnorePath => Path.Combine(_root, ".gitignore");
+
+    private static readonly MigrationStep s_gitIgnoreStep =
+        ProjectMigration.Releases.Single(r => r.Name == "1.0").Steps.Single(s => s.Name.StartsWith("A .gitignore left as Prowl wrote it", StringComparison.Ordinal));
+
+    public static TheoryData<int, bool> OldGitIgnores()
+    {
+        var data = new TheoryData<int, bool>();
+        for (int i = 0; i < Release_1_0.s_oldDefaultGitIgnores.Length; i++)
+        {
+            data.Add(i, false);
+            data.Add(i, true);
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(OldGitIgnores))]
+    public void DefaultGitIgnore_IsReplaced_InThePlatformsLineEndings(int index, bool crlf)
+    {
+        string old = Release_1_0.s_oldDefaultGitIgnores[index];
+        File.WriteAllText(GitIgnorePath, old.ReplaceLineEndings(crlf ? "\r\n" : "\n"));
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("A .gitignore left as Prowl wrote it"));
+
+        ProjectMigration.Migrate(Project.Open(_root));
+
+        Assert.Equal(Project.GitIgnoreTemplate.ReplaceLineEndings(), File.ReadAllText(GitIgnorePath));
+    }
+
+    public static TheoryData<string> EditedGitIgnores() => new(
+        Release_1_0.s_oldDefaultGitIgnores[^1].ReplaceLineEndings() + "Secrets/" + Environment.NewLine,
+        Release_1_0.s_oldDefaultGitIgnores[^1].ReplaceLineEndings().TrimEnd(),
+        "");
+
+    [Theory]
+    [MemberData(nameof(EditedGitIgnores))]
+    public void EditedGitIgnore_IsLeftAlone(string edited)
+    {
+        File.WriteAllText(GitIgnorePath, edited);
+        var ctx = new MigrationContext(Project.Open(_root));
+
+        s_gitIgnoreStep.Run(ctx);
+
+        Assert.Equal(edited, File.ReadAllText(GitIgnorePath));
+        Assert.Empty(ctx.ChangedFiles);
+    }
+
+    [Fact]
+    public void MissingGitIgnore_IsNotCreated()
+    {
+        var ctx = new MigrationContext(Project.Open(_root));
+
+        s_gitIgnoreStep.Run(ctx);
+
+        Assert.False(File.Exists(GitIgnorePath));
+        Assert.Empty(ctx.ChangedFiles);
+    }
+
+    [Fact]
+    public void GitIgnoreStep_WritesTheCurrentTemplate_AndANewProjectsGitIgnoreIsLeftAlone()
+    {
+        // A new template needs a new step, as projects with this step applied would otherwise keep the old one.
+        Assert.Equal(Project.GitIgnoreTemplate.ReplaceLineEndings(), Release_1_0.DefaultGitIgnore.ReplaceLineEndings());
+
+        string parent = Path.Combine(_root, "New");
+        Project project = Project.Create(parent, "Fresh");
+        Assert.Equal(Project.GitIgnoreTemplate.ReplaceLineEndings(), File.ReadAllText(Path.Combine(project.RootPath, ".gitignore")));
+        Assert.False(project.NeedsMigration);
+
+        var ctx = new MigrationContext(project);
+        s_gitIgnoreStep.Run(ctx);
+        Assert.Empty(ctx.ChangedFiles);
+    }
+
+    [Fact]
+    public void ScriptAndFolderMetas_AreDeleted_AndOtherMetasKept()
+    {
+        string script = WriteAsset("Player.cs", "class Player {}", "ScriptImporter");
+        string json = WriteAsset("data.json", "{}", "DefaultImporter");
+        string folder = Path.Combine(_root, "Assets", "Scripts");
+        Directory.CreateDirectory(folder);
+        MetaFile.Write(folder + ".meta", MetaFile.CreateNew("DefaultImporter"));
+        string nested = Path.Combine(folder, "Enemy.cs");
+        File.WriteAllText(nested, "class Enemy {}");
+        MetaFile.Write(nested + ".meta", MetaFile.CreateNew("ScriptImporter"));
+        File.SetAttributes(nested + ".meta", FileAttributes.ReadOnly);
+        WriteProwlFile("1.0", appliedSteps: GetStepIndex<Release_1_0>("Scripts and folders tracked without a .meta"));
+
+        ProjectMigration.Migrate(Project.Open(_root));
+
+        Assert.False(File.Exists(script + ".meta"));
+        Assert.False(File.Exists(nested + ".meta"));
+        Assert.False(File.Exists(folder + ".meta"));
+        Assert.True(File.Exists(script));
+        Assert.True(File.Exists(nested));
+        Assert.True(Directory.Exists(folder));
+        Assert.True(File.Exists(json + ".meta"));
     }
 }

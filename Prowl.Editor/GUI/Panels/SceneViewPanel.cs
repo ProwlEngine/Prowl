@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 using Prowl.Editor.Core;
@@ -25,12 +26,35 @@ using Gizmo = Prowl.OrigamiUI.Gizmo;
 
 namespace Prowl.Editor.GUI.Panels;
 
-public class SceneViewPanel : DockPanel
+public class SceneViewPanel : DockPanel, IEditCommandTarget
 {
-    [MenuItem("Window/General/Scene", priority: 5)]
-    static void Open() => EditorApplication.Instance?.OpenPanel<SceneViewPanel>();
+    [MenuItem("Window/Scene", priority: 5)]
+    static void Open() => EditorApplication.Instance?.TogglePanel<SceneViewPanel>();
 
     public override string Title => Loc.Get("panel.scene");
+
+    /// <summary>
+    /// Whether an Edit command can run on the selected objects. Nothing runs while a tool's modal operation owns the
+    /// view, while the camera is flying or orbiting (when the tools don't take keys either), or while a live tool
+    /// blocks the command because it is editing something other than the objects.
+    /// </summary>
+    /// <param name="command">The command to check.</param>
+    /// <returns><c>true</c> if the command can run; otherwise <c>false</c>.</returns>
+    public bool CanExecute(EditCommand command)
+        => !_handles.Modal && !Input.GetMouseButton(1) && !Input.GetMouseButton(2)
+            && !SceneToolManager.Live.Any(tool => tool.BlocksEditCommand(command)) && SceneViewMenu.CanExecute(command);
+
+    /// <summary>Runs an Edit command on the selected objects. Frame Selected frames them in this view.</summary>
+    /// <param name="command">The command to run.</param>
+    public void Execute(EditCommand command)
+    {
+        // SceneViewMenu frames in ActiveCamera, which every scene view sets as it draws, so with two scene views open it
+        // is whichever drew last. Framing here uses this view's own camera, so the view that got the command is the one
+        // that moves.
+        if (command == EditCommand.FrameSelected) _editorCamera.FocusSelection();
+        else SceneViewMenu.Execute(command);
+    }
+
     public override string Icon => EditorIcons.Shapes;
 
     private const string TransformControl = "sceneview_transform";
@@ -44,7 +68,7 @@ public class SceneViewPanel : DockPanel
     private EditorCamera? _editorCamera;
 
     /// <summary>The camera this view is seen through.</summary>
-    internal EditorCamera? EditorCamera => _editorCamera;
+    public EditorCamera? EditorCamera => _editorCamera;
     /// <summary>Includes restored settings before the camera is created on the first draw.</summary>
     internal bool ShowGizmos => _editorCamera?.ShowGizmos ?? _pendingGizmos ?? true;
     private Gizmo.TransformGizmo? _transformGizmo;
@@ -84,6 +108,9 @@ public class SceneViewPanel : DockPanel
     private bool _hasPendingPose;
     private Float3 _pendingPos;
     private float _pendingYaw, _pendingPitch;
+    private bool _pending2D;
+    private float? _pendingOrthoSize;
+    private EditorCamera.View3D? _pendingBefore2D;
 
     public override void OnGUI(Paper paper, float width, float height)
     {
@@ -99,6 +126,12 @@ public class SceneViewPanel : DockPanel
                 _hasPendingPose = false;
             }
             if (_pendingGrid is bool pg) { _editorCamera.ShowGrid = pg; _pendingGrid = null; }
+            if (_pending2D)
+            {
+                _editorCamera.Set2D(true, _pendingBefore2D);
+                if (_pendingOrthoSize is float size) _editorCamera.OrthographicSize = size;
+                _pending2D = false;
+            }
             if (_pendingLens is { } lens)
             {
                 if (lens.Fov is float fov) _editorCamera.FieldOfView = fov;
@@ -157,7 +190,7 @@ public class SceneViewPanel : DockPanel
                 HeaderToggle(paper, font, "sv_hdr_gizmos", EditorIcons.CompassDrafting, Loc.Get("scene.show_gizmos"), ShowGizmos,
                     () => { if (_editorCamera != null) _editorCamera.ShowGizmos = !_editorCamera.ShowGizmos; });
                 paper.Box("sv_hdr_gizmo_menu").Width(12).Height(ToggleSize).Rounded(EditorTheme.Roundness)
-                    .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+                    .Margin(0, UnitValue.StretchOne)
                     .Hovered.BackgroundColor(EditorTheme.Hover).End()
                     .Text(EditorIcons.CaretDown, font).TextColor(EditorTheme.Ink300).FontSize(10f).Alignment(TextAlignment.MiddleCenter)
                     .Tooltip(Loc.Get("scene.gizmos"))
@@ -185,7 +218,7 @@ public class SceneViewPanel : DockPanel
                 HeaderToggle(paper, font, "sv_hdr_rot_snap", EditorIcons.ArrowsRotate, Loc.Get("scene.rotation_snap"), SceneTools.RotationSnap,
                     () => SceneTools.RotationSnap = !SceneTools.RotationSnap);
                 // "45°" does not parse, but the field selects all on focus, so typing replaces the whole value.
-                HeaderField(paper, font, "sv_hdr_rot", RotateSnapLabels, () =>
+                HeaderField(paper, font, "sv_hdr_rot", s_rotateSnapLabels, () =>
                     Origami.NumericField<float>(paper, "sv_hdr_rot_field", SceneTools.RotateSnap, v => SceneTools.RotateSnap = v)
                         .Min(SceneTools.MinRotateSnap).Max(SceneTools.MaxRotateSnap).Format(SceneTools.RotateSnapFormat).DragHandle(false).Show());
                 HeaderStepper(paper, font, "sv_hdr_rot_step", SceneTools.StepRotateSnap);
@@ -195,7 +228,7 @@ public class SceneViewPanel : DockPanel
             {
                 HeaderToggle(paper, font, "sv_hdr_grid_snap", EditorIcons.TableCells, Loc.Get("scene.grid_snap"), SceneTools.GridSnap,
                     () => SceneTools.GridSnap = !SceneTools.GridSnap);
-                HeaderField(paper, font, "sv_hdr_grid", MoveSnapLabels, () =>
+                HeaderField(paper, font, "sv_hdr_grid", s_moveSnapLabels, () =>
                     Origami.NumericField<float>(paper, "sv_hdr_grid_field", SceneTools.MoveSnap, v => SceneTools.MoveSnap = v)
                         .Min(SceneTools.MinMoveSnap).Max(SceneTools.MaxMoveSnap).Format(SceneTools.CurrentMoveSnapFormat).DragHandle(false).Show());
                 HeaderStepper(paper, font, "sv_hdr_grid_step", SceneTools.StepMoveSnap);
@@ -213,8 +246,8 @@ public class SceneViewPanel : DockPanel
 
     // A pill holding a toggle and the controls that go with it.
     private static IDisposable HeaderGroup(Paper paper, string id)
-        => paper.Row(id).Width(UnitValue.Auto).Height(ToggleSize + 4).Gap(2).Padding(2, 2, 2, 2)
-            .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+        => paper.Row(id).Width(UnitValue.Auto).Height(ToggleSize + 4).Gap(2).Padding(2)
+            .Margin(0, UnitValue.StretchOne)
             .Rounded(EditorTheme.Roundness + 2)
             .BackgroundColor(EditorTheme.Neutral200)
             .Enter();
@@ -224,7 +257,7 @@ public class SceneViewPanel : DockPanel
     private static void HeaderToggle(Paper paper, Scribe.FontFile font, string id, string glyph, string tooltip, bool on, Action onClick)
     {
         paper.Box(id).Size(ToggleSize, ToggleSize).Rounded(EditorTheme.Roundness)
-            .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            .Margin(0, UnitValue.StretchOne)
             .BackgroundColor(on ? EditorTheme.Accent : Color.Transparent)
             .Hovered.BackgroundColor(on ? EditorTheme.AccentBright : EditorTheme.Hover).End()
             .Text(glyph, font).TextColor(on ? Color.White : EditorTheme.Ink300)
@@ -239,7 +272,7 @@ public class SceneViewPanel : DockPanel
     {
         PivotMode mode = SceneTools.Pivot;
         paper.Box("sv_hdr_pivot").Size(ToggleSize, ToggleSize).Rounded(EditorTheme.Roundness)
-            .Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne)
+            .Margin(0, UnitValue.StretchOne)
             .Hovered.BackgroundColor(EditorTheme.Hover).End()
             .Text(PivotIcon(mode), font).TextColor(EditorTheme.Ink300)
             .FontSize(12f).Alignment(TextAlignment.MiddleCenter)
@@ -260,8 +293,8 @@ public class SceneViewPanel : DockPanel
         _ => EditorIcons.CircleDot,
     };
 
-    // The cursor shows while a model is open, where most things use it, or while it is the pivot
-    private static bool ShowsCursor => ModelEditingMode.IsEditing || SceneTools.Pivot == PivotMode.Cursor;
+    // The cursor shows while a session wants it, as a model does, or while it is the pivot
+    private static bool ShowsCursor => IsolatedWorld.Current is { ShowsCursor: true } || SceneTools.Pivot == PivotMode.Cursor;
 
     /// <summary>Shift right click: the 3D cursor goes onto what is under the mouse, or along the view plane it is on.</summary>
     private void PlaceCursor(Ray ray)
@@ -291,7 +324,7 @@ public class SceneViewPanel : DockPanel
     // adding a fixed amount, so the grid doubles and halves.
     private static void HeaderStepper(Paper paper, Scribe.FontFile font, string id, Action<int> step)
     {
-        using (paper.Column(id).Width(12).Height(ToggleSize).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+        using (paper.Column(id).Width(12).Height(ToggleSize).Margin(0, UnitValue.StretchOne).Enter())
         {
             StepperArrow(paper, font, $"{id}_up", EditorIcons.CaretUp, () => step(1));
             StepperArrow(paper, font, $"{id}_down", EditorIcons.CaretDown, () => step(-1));
@@ -307,11 +340,11 @@ public class SceneViewPanel : DockPanel
             .OnClick(_ => onClick());
 
     // Every value the steppers move between, as the fields show them.
-    private static readonly string[] RotateSnapLabels =
-        [.. SceneTools.RotateSnapSteps.Select(v => v.ToString(SceneTools.RotateSnapFormat))];
-    private static readonly string[] MoveSnapLabels =
+    private static readonly string[] s_rotateSnapLabels =
+        [.. SceneTools.RotateSnapSteps.Select(v => v.ToString(SceneTools.RotateSnapFormat, CultureInfo.CurrentCulture))];
+    private static readonly string[] s_moveSnapLabels =
         [.. Enumerable.Range(0, 14).Select(i => SceneTools.MinMoveSnap * MathF.Pow(2, i))
-            .Where(v => v <= SceneTools.MaxMoveSnap).Select(v => v.ToString(SceneTools.MoveSnapFormat(v)))];
+            .Where(v => v <= SceneTools.MaxMoveSnap).Select(v => v.ToString(SceneTools.MoveSnapFormat(v), CultureInfo.CurrentCulture))];
 
     // Widths already measured, keyed by field and font size.
     private static readonly Dictionary<(string, float), float> s_headerFieldWidths = [];
@@ -331,7 +364,7 @@ public class SceneViewPanel : DockPanel
             s_headerFieldWidths[(id, fontSize)] = width;
         }
 
-        using (paper.Row(id).Width(width).Height(ToggleSize).Margin(0, 0, UnitValue.StretchOne, UnitValue.StretchOne).Enter())
+        using (paper.Row(id).Width(width).Height(ToggleSize).Margin(0, UnitValue.StretchOne).Enter())
             drawField();
     }
 
@@ -349,29 +382,36 @@ public class SceneViewPanel : DockPanel
                     () => _editorCamera?.PostProcessing ?? true);
                 b.Submenu(Loc.Get("scene.debug_view"), sub =>
                 {
+                    bool hasSdf = EditorSceneManager.EditedWorld.Rendering.World?.SceneSdf != null;
                     foreach (DebugViewMode mode in Enum.GetValues<DebugViewMode>())
                         sub.Toggle(Loc.Get($"scene.debug_view.{mode.ToString().ToLowerInvariant()}"),
                             () => { if (_editorCamera != null) _editorCamera.DebugView = mode; },
-                            () => (_editorCamera?.DebugView ?? DebugViewMode.Lit) == mode);
+                            () => (_editorCamera?.DebugView ?? DebugViewMode.Lit) == mode,
+                            mode < DebugViewMode.SdfNormals || hasSdf);
                 });
+
+                if (Graphics.Renderer is { } renderer)
+                {
+                    bool occlusion = Graphics.OcclusionCulling;
+                    b.Header(Loc.Get("scene.culling"));
+                    b.Toggle(Loc.Get("scene.occlusion_culling"),
+                        () => { if (_editorCamera != null) _editorCamera.Camera._skipsOcclusionCulling = !_editorCamera.Camera._skipsOcclusionCulling; },
+                        () => occlusion && !(_editorCamera?.Camera._skipsOcclusionCulling ?? false), occlusion);
+                    b.Toggle(Loc.Get("scene.freeze_culling"), () => renderer.FreezeCulling = !renderer.FreezeCulling, () => renderer.FreezeCulling);
+                }
 
                 if (_editorCamera != null)
                 {
                     EditorCamera cam = _editorCamera;
                     b.Header(Loc.Get("scene.camera"));
+                    SceneViewMenu.AddViewpointSubmenu(b, cam);
+                    // 2D mode is always orthographic
+                    b.Toggle(Loc.Get("scene.camera_orthographic"), cam.ToggleProjection, () => cam.IsOrthographic, enabled: !cam.Is2D);
+                    b.Toggle(Loc.Get("menu.view.mode_2d"), () => cam.Set2D(!cam.Is2D), () => cam.Is2D);
                     b.Custom(p => DrawCameraSettings(p, cam));
                 }
 
-                b.Header(Loc.Get("scene.navigation"));
-                b.Toggle(Loc.Get("scene.navmesh_always_show"),
-                    () => NavMeshDebugDisplay.AlwaysShow = !NavMeshDebugDisplay.AlwaysShow,
-                    () => NavMeshDebugDisplay.AlwaysShow);
-                b.Toggle(Loc.Get("scene.navmesh_show_detail"),
-                    () => NavMeshDebugDisplay.ShowDetail = !NavMeshDebugDisplay.ShowDetail,
-                    () => NavMeshDebugDisplay.ShowDetail);
-                b.Toggle(Loc.Get("scene.navmesh_show_vertices"),
-                    () => NavMeshDebugDisplay.ShowVertices = !NavMeshDebugDisplay.ShowVertices,
-                    () => NavMeshDebugDisplay.ShowVertices);
+                ContextMenus.AddItems(b, new SceneViewSettingsTarget());
             }));
     }
 
@@ -381,9 +421,6 @@ public class SceneViewPanel : DockPanel
     {
         Scribe.FontFile? font = EditorTheme.DefaultFont;
         if (font == null) return;
-
-        CameraRow(paper, font, "sv_cam_proj", Loc.Get("scene.camera_orthographic"), () =>
-            Origami.Switch(paper, "sv_cam_proj_v", cam.IsOrthographic, _ => cam.ToggleProjection()).NoLabel().Show());
 
         if (cam.IsOrthographic)
             CameraRow(paper, font, "sv_cam_size", Loc.Get("scene.camera_ortho_size"), () =>
@@ -462,6 +499,7 @@ public class SceneViewPanel : DockPanel
         bool isRotate = SceneTools.Transform == TransformTool.Rotate;
         bool isScale = SceneTools.Transform == TransformTool.Scale;
         bool isUniversal = SceneTools.Transform == TransformTool.Universal;
+        bool isRect = SceneTools.Transform == TransformTool.Rect;
 
         using IDisposable group = EditorGUI.ToolStripGroup(paper, "sv_transform_grp");
         EditorGUI.ToolStripButton(paper, "sv_move_btn", EditorIcons.ArrowsUpDownLeftRight_I,
@@ -476,6 +514,9 @@ public class SceneViewPanel : DockPanel
         EditorGUI.ToolStripButton(paper, "sv_universal_btn", EditorIcons.Expand_I,
             ShortcutManager.GetTooltip(Loc.Get("scene.tool_universal"), "Scene/ToolUniversal"), isUniversal,
             () => SetGizmoMode(TransformTool.Universal));
+        EditorGUI.ToolStripButton(paper, "sv_rect_btn", EditorIcons.VectorSquare_I,
+            ShortcutManager.GetTooltip(Loc.Get("scene.tool_rect"), "Scene/ToolRect"), isRect,
+            () => SetGizmoMode(TransformTool.Rect));
     }
 
     private void DrawViewport(Paper paper, Scribe.FontFile font, float width, float height)
@@ -521,12 +562,6 @@ public class SceneViewPanel : DockPanel
         }
 
 
-        // The scene view always presents and edits UI in world space (each canvas's ReferenceResolution
-        // + GameObject transform) regardless of its RenderMode, so screen-space UI can be manipulated
-        // like any other GameObject. This wraps input, gizmos AND the render so the canvas wireframe,
-        // the element handles and the drawn mesh all agree on the same rect.
-        bool prevWorldSpace = GameCanvas.EditorWorldSpaceOverride;
-        GameCanvas.EditorWorldSpaceOverride = true;
         try
         {
             // Everything interactive in the viewport registers a control with the same context, so
@@ -565,7 +600,6 @@ public class SceneViewPanel : DockPanel
                 }
                 UpdatePickControl(scene, new Float2(width, height));
 
-                _handles.EndFrame();
             }
 
             // Render scene (gizmos drawn via Debug.DrawLine render into the RT)
@@ -576,10 +610,6 @@ public class SceneViewPanel : DockPanel
         {
             // A broken scene view render or scene editor must not crash the editor. Keep the panel alive.
             Runtime.Debug.LogException($"[SceneView] Scene render/input threw and was skipped", ex);
-        }
-        finally
-        {
-            GameCanvas.EditorWorldSpaceOverride = prevWorldSpace;
         }
 
         // The selected camera, for the corner preview.
@@ -643,7 +673,7 @@ public class SceneViewPanel : DockPanel
 
             // Camera input. A tool's modal operation keeps the camera still, as if the pointer were elsewhere
             bool isHovered = paper.IsParentHovered;
-            _handles.PanelHovered = isHovered;
+            _handles.PanelFocused = EditorApplication.IsFocused(this);
             _editorCamera.ProcessInput(
                 (float)Time.UnscaledDeltaTime,
                 isHovered && !_handles.Modal,
@@ -659,32 +689,9 @@ public class SceneViewPanel : DockPanel
                 else SceneViewMenu.Open(_toolContext, scene, _editorCamera, pointer, pointer - viewportOrigin, new Float2(width, height));
             }
 
-            // Scene view keyboard shortcuts (only when hovered and not right-click flying)
-            if (isHovered && !_handles.KeysUsed && !_handles.Modal && !ShortcutManager.IsRebinding && !Input.GetMouseButton(1))
+            // Scene view keyboard shortcuts (only when focused and not right-click flying)
+            if (_handles.PanelFocused && !_handles.KeysUsed && !_handles.Modal && !ShortcutManager.IsRebinding && !Input.GetMouseButton(1))
             {
-                if (ShortcutManager.IsPressed("Scene/Delete"))
-                {
-                    // Shared with HierarchyPanel so the viewport enforces the same prefab
-                    // structural-child protection and undo registration as the Hierarchy's Delete.
-                    foreach (GameObject go in HierarchyPanel.ExcludeNestedSelections([.. Selection.GetSelected<GameObject>()]))
-                        HierarchyPanel.DeleteGameObject(go);
-                    Selection.Clear();
-                }
-                else if (ShortcutManager.IsPressed("Scene/Duplicate"))
-                {
-                    List<GameObject> dupes = GameObjectClipboard.Duplicate([.. Selection.GetSelected<GameObject>()]);
-                    foreach (GameObject d in dupes) Undo.RegisterCreatedObjectUndo(d, "Duplicate");
-                }
-                else if (ShortcutManager.IsPressed("Scene/Copy"))
-                {
-                    GameObjectClipboard.Copy([.. Selection.GetSelected<GameObject>()]);
-                }
-                else if (ShortcutManager.IsPressed("Scene/Paste"))
-                {
-                    List<GameObject> pasted = GameObjectClipboard.Paste();
-                    foreach (GameObject p in pasted) Undo.RegisterCreatedObjectUndo(p, "Paste");
-                }
-
                 // Gizmo tool switching
                 if (ShortcutManager.IsPressed("Scene/ToolTranslate"))
                     SetGizmoMode(TransformTool.Translate);
@@ -694,12 +701,8 @@ public class SceneViewPanel : DockPanel
                     SetGizmoMode(TransformTool.Scale);
                 else if (ShortcutManager.IsPressed("Scene/ToolUniversal"))
                     SetGizmoMode(TransformTool.Universal);
-
-                if (ShortcutManager.IsPressed("Scene/ToggleMaximize"))
-                    EditorApplication.Instance?.Maximizer.RequestToggle(this);
-
-                if (ShortcutManager.IsPressed("Scene/Rename") && Selection.GetSelected<GameObject>().FirstOrDefault() is { } renamed && renamed.IsValid())
-                    HierarchyPanel.StartRenameGO(renamed, Selection.GetSelected<GameObject>());
+                else if (ShortcutManager.IsPressed("Scene/ToolRect"))
+                    SetGizmoMode(TransformTool.Rect);
 
                 SceneViewMenu.Camera = _editorCamera;
                 if (ShortcutManager.IsPressed("Scene/FrameSelected")) _editorCamera.FocusSelection();
@@ -709,7 +712,7 @@ public class SceneViewPanel : DockPanel
                 else if (ShortcutManager.IsPressed("Scene/ViewLeft")) SceneViewMenu.ViewLeft();
                 else if (ShortcutManager.IsPressed("Scene/ViewTop")) SceneViewMenu.ViewTop();
                 else if (ShortcutManager.IsPressed("Scene/ViewBottom")) SceneViewMenu.ViewBottom();
-                else if (ShortcutManager.IsPressed("Scene/TogglePerspective")) SceneViewMenu.TogglePerspective();
+                else if (ShortcutManager.IsPressed("Scene/TogglePerspective")) SceneViewMenu.ToggleOrthographic();
             }
 
             // Paper-space pointer to viewport-local via the cached viewport rect. CurrentParent here is an
@@ -746,7 +749,7 @@ public class SceneViewPanel : DockPanel
             // An OS file drop over the viewport: remember where, so the files spawn here once imported.
             if (isHovered && ExternalAssetDrop.IsResolvingDropTarget)
             {
-                ExternalAssetDrop.SceneTarget = new SceneDropContext
+                ExternalAssetDrop.s_sceneTarget = new SceneDropContext
                 {
                     Scene = scene,
                     Camera = _editorCamera!,
@@ -784,9 +787,12 @@ public class SceneViewPanel : DockPanel
 
             // Speed indicator (shows briefly when scroll changes fly speed)
             DrawSpeedIndicator(paper, font, width, height);
+            DrawStatus(paper, font, width, height);
 
-            // View manipulator (orientation cube) drawn as 2D overlay on top-right
-            DrawViewManipulator(paper, font, width, height);
+            // View manipulator (orientation cube) drawn as 2D overlay on top-right, hidden in 2D mode
+            if (!_editorCamera!.Is2D) DrawViewManipulator(paper, font, width, height);
+            else _viewCubeRadius = 0f;
+            Draw2DToggle(paper, width);
 
             // What the selected camera sees, bottom-right
             _cameraPreview.Draw(paper, font, width, height, _editorCamera!);
@@ -798,12 +804,20 @@ public class SceneViewPanel : DockPanel
     private const float GizmoLinePickPixels = 6f;
     private const float GizmoMinPickPixels = 8f;
 
-    internal static GameObject? PickObjectAt(Scene scene, EditorCamera camera, Float2 screenPos, Float2 panelSize, bool pickGizmos = true)
+    /// <summary>False when the object or one of its parents is marked <see cref="HideFlags.NotPickable"/>, or the scene view hides it.</summary>
+    public static bool IsPickable(GameObject go)
+        => !go.HasHideFlagsInHierarchy(HideFlags.NotPickable) && !go.IsHiddenInSceneView;
+
+    /// <summary>
+    /// The object under the cursor. A <paramref name="selecting"/> pick also takes gizmos and sees through objects
+    /// that are not pickable; a drop pick still lands on them, so a locked floor keeps receiving dropped assets.
+    /// </summary>
+    internal static GameObject? PickObjectAt(Scene scene, EditorCamera camera, Float2 screenPos, Float2 panelSize, bool selecting)
     {
         Ray ray = camera.ScreenPointToRay(screenPos, panelSize);
 
         // Icons draw over everything, geometry and UI included, so one under the cursor wins outright.
-        GizmoPick gizmo = pickGizmos && camera.ShowGizmos
+        GizmoPick gizmo = selecting && camera.ShowGizmos
             ? PickGizmo(scene.Gizmos.Hitboxes, camera.Camera, screenPos, panelSize)
             : default;
         if (gizmo.IsIcon) return gizmo.Owner;
@@ -811,14 +825,15 @@ public class SceneViewPanel : DockPanel
         GameObject? bestHit = null;
         float bestDist = float.MaxValue;
 
-        foreach (GameObject go in scene.Objects.Where(o => o.EnabledInHierarchy && o.Section is not { HiddenInSceneView: true }))
+        foreach (GameObject go in scene.Objects)
         {
-            if (go.HideFlags.HasFlag(HideFlags.Hide)) continue;
+            if (!go.EnabledInHierarchy || (go.HideFlags & HideFlags.Hide) != 0 || go.IsHiddenInSceneView) continue;
+            if (selecting && go.HasHideFlagsInHierarchy(HideFlags.NotPickable)) continue;
 
-            MeshRenderer? meshRenderer = go.GetComponent<MeshRenderer>();
-            if (meshRenderer.IsValid() && meshRenderer.EnabledInHierarchy && meshRenderer.Raycast(ray, out float dist))
+            foreach (Component component in go.GetComponents())
             {
-                if (dist < bestDist) { bestDist = dist; bestHit = go; }
+                if (component is not Runtime.Rendering.IRaycastRenderer renderer || !component.EnabledInHierarchy) continue;
+                if (renderer.Raycast(ray, out float dist) && dist < bestDist) { bestDist = dist; bestHit = go; }
             }
         }
 
@@ -827,22 +842,6 @@ public class SceneViewPanel : DockPanel
         {
             bestHit = gizmo.Owner;
             bestDist = gizmo.Distance;
-        }
-
-        // UI elements aren't visible to MeshRenderer raycasts but should still be selectable from the
-        // scene view. The scene view lays UI out in world space (ReferenceResolution + transform), so
-        // pick with the same world-space override or the design-space hit test would disagree with
-        // what's drawn.
-        bool prevWorldSpace = GameCanvas.EditorWorldSpaceOverride;
-        GameCanvas.EditorWorldSpaceOverride = true;
-        try
-        {
-            GameObject? uiHit = UIPicker.Pick(scene, ray);
-            if (uiHit.IsValid()) return uiHit;
-        }
-        finally
-        {
-            GameCanvas.EditorWorldSpaceOverride = prevWorldSpace;
         }
 
         return bestHit;
@@ -868,7 +867,7 @@ public class SceneViewPanel : DockPanel
         {
             GameObject owner = hitbox.Owner;
             if (owner.IsNotValid() || !owner.EnabledInHierarchy || owner.HideFlags.HasFlag(HideFlags.Hide)) continue;
-            if (owner.Section is { HiddenInSceneView: true }) continue;
+            if (!IsPickable(owner)) continue;
 
             bool isIcon = hitbox.Kind == GizmoHitboxKind.Icon;
             if (best.IsIcon && !isIcon) continue;
@@ -1005,9 +1004,9 @@ public class SceneViewPanel : DockPanel
         // Children of one prefab resolve to the same root, which must be added or toggled once. The selected
         // level or else the outermost root: a box never drills in the way a repeated click does.
         var targets = new HashSet<GameObject>();
-        foreach (GameObject go in scene.Objects.Where(o => o.EnabledInHierarchy && o.Section is not { HiddenInSceneView: true }))
+        foreach (GameObject go in scene.Objects)
         {
-            if (go.HideFlags.HasFlag(HideFlags.Hide)) continue;
+            if (!go.EnabledInHierarchy || (go.HideFlags & HideFlags.Hide) != 0 || !IsPickable(go)) continue;
             if (!TryGetSelectionAnchor(go, out Float3 anchor)) continue;
 
             Float2? screen = _handles.WorldToScreen(anchor);
@@ -1031,7 +1030,7 @@ public class SceneViewPanel : DockPanel
         MeshRenderer? mr = go.GetComponent<MeshRenderer>();
         if (mr.IsValid() && mr.EnabledInHierarchy && mr.Mesh.IsValid())
         {
-            AABB b = mr.Mesh.bounds;
+            AABB b = mr.Mesh.Bounds;
             anchor = Float4x4.TransformPoint((b.Min + b.Max) * 0.5f, go.Transform.LocalToWorldMatrix);
             return true;
         }
@@ -1039,7 +1038,7 @@ public class SceneViewPanel : DockPanel
         SkinnedMeshRenderer? smr = go.GetComponent<SkinnedMeshRenderer>();
         if (smr.IsValid() && smr.EnabledInHierarchy && smr.SharedMesh.IsValid())
         {
-            AABB b = smr.SharedMesh.bounds;
+            AABB b = smr.SharedMesh.Bounds;
             anchor = Float4x4.TransformPoint((b.Min + b.Max) * 0.5f, go.Transform.LocalToWorldMatrix);
             return true;
         }
@@ -1051,7 +1050,7 @@ public class SceneViewPanel : DockPanel
 
     private void PickObject(Scene scene, Float2 screenPos, Float2 panelSize)
     {
-        GameObject? picked = PickObjectAt(scene, _editorCamera!, screenPos, panelSize);
+        GameObject? picked = PickObjectAt(scene, _editorCamera!, screenPos, panelSize, selecting: true);
 
         if (picked.IsValid())
         {
@@ -1080,6 +1079,14 @@ public class SceneViewPanel : DockPanel
         state["yaw"] = _editorCamera.Yaw;
         state["pitch"] = _editorCamera.Pitch;
         state["grid"] = _editorCamera.ShowGrid;
+        state["2d"] = _editorCamera.Is2D;
+        if (_editorCamera.Before2D is { } before)
+        {
+            state["b2dx"] = before.Position.X; state["b2dy"] = before.Position.Y; state["b2dz"] = before.Position.Z;
+            state["b2dyaw"] = before.Yaw; state["b2dpitch"] = before.Pitch;
+            state["b2dortho"] = before.Orthographic; state["b2dsize"] = before.OrthographicSize; state["b2ddist"] = before.Distance;
+        }
+        if (_editorCamera.IsOrthographic) state["orthoSize"] = _editorCamera.OrthographicSize;
         state["fov"] = _editorCamera.FieldOfView;
         state["near"] = _editorCamera.NearClip;
         state["far"] = _editorCamera.FarClip;
@@ -1088,9 +1095,6 @@ public class SceneViewPanel : DockPanel
         state["gizmos"] = _editorCamera.ShowGizmos;
         state["post"] = _editorCamera.PostProcessing;
         state["debugView"] = _editorCamera.DebugView.ToString();
-        state["navAlwaysShow"] = NavMeshDebugDisplay.AlwaysShow;
-        state["navShowDetail"] = NavMeshDebugDisplay.ShowDetail;
-        state["navShowVertices"] = NavMeshDebugDisplay.ShowVertices;
         state["orientation"] = SceneTools.Orientation.ToString();
         state["pivot"] = SceneTools.Pivot.ToString();
         state["gridSnap"] = SceneTools.GridSnap;
@@ -1112,16 +1116,18 @@ public class SceneViewPanel : DockPanel
 
         // Camera is created lazily in OnGUI; stash toggles and apply when it exists.
         _pendingGrid = state["grid"]?.GetValue<bool>();
+        _pending2D = state["2d"]?.GetValue<bool>() == true;
+        _pendingOrthoSize = state["orthoSize"]?.GetValue<float>();
+        _pendingBefore2D = state["b2dx"] is null ? null : new EditorCamera.View3D(
+            new Float3(state["b2dx"]!.GetValue<float>(), state["b2dy"]?.GetValue<float>() ?? 0f, state["b2dz"]?.GetValue<float>() ?? 0f),
+            state["b2dyaw"]?.GetValue<float>() ?? 0f, state["b2dpitch"]?.GetValue<float>() ?? 15f,
+            state["b2dortho"]?.GetValue<bool>() ?? false, state["b2dsize"]?.GetValue<float>() ?? 5f, state["b2ddist"]?.GetValue<float>() ?? 10f);
         _pendingLens = (state["fov"]?.GetValue<float>(), state["near"]?.GetValue<float>(),
                         state["far"]?.GetValue<float>(), state["speed"]?.GetValue<float>(),
                         state["smoothing"]?.GetValue<float>());
         _pendingGizmos = state["gizmos"]?.GetValue<bool>();
         _pendingPost = state["post"]?.GetValue<bool>();
         _pendingDebugView = Enum.TryParse(state["debugView"]?.GetValue<string>(), out DebugViewMode debugView) ? debugView : null;
-
-        NavMeshDebugDisplay.AlwaysShow = state["navAlwaysShow"]?.GetValue<bool>() ?? false;
-        NavMeshDebugDisplay.ShowDetail = state["navShowDetail"]?.GetValue<bool>() ?? false;
-        NavMeshDebugDisplay.ShowVertices = state["navShowVertices"]?.GetValue<bool>() ?? false;
 
         // Tool settings are editor wide; whichever Scene view restores last wins, as they all saved the same values.
         if (Enum.TryParse(state["orientation"]?.GetValue<string>(), out PivotOrientation orientation)) SceneTools.Orientation = orientation;
@@ -1156,9 +1162,9 @@ public class SceneViewPanel : DockPanel
         float bestDist = float.MaxValue;
         Float3? best = null;
 
-        foreach (GameObject go in scene.Objects.Where(o => o.EnabledInHierarchy && o.Section is not { HiddenInSceneView: true }))
+        foreach (GameObject go in scene.Objects)
         {
-            if (go.HideFlags.HasFlag(HideFlags.Hide)) continue;
+            if (!go.EnabledInHierarchy || (go.HideFlags & HideFlags.Hide) != 0 || go.IsHiddenInSceneView) continue;
 
             MeshRenderer? meshRenderer = go.GetComponent<MeshRenderer>();
             if (meshRenderer.IsValid() && meshRenderer.EnabledInHierarchy && meshRenderer.Raycast(ray, out float dist) && dist < bestDist)
@@ -1273,7 +1279,7 @@ public class SceneViewPanel : DockPanel
         }
 
         // Per object, not just the root: picking and drop raycasts test each object's own flags. Everything but
-        // renderers is disabled before the copy enters the scene, so lights, colliders, audio and [ExecuteAlways]
+        // renderers is disabled before the copy enters the scene, so lights, colliders, sound and [ExecuteAlways]
         // scripts never wake up.
         static void HideGhost(GameObject go)
         {
@@ -1294,7 +1300,7 @@ public class SceneViewPanel : DockPanel
         s_ghostOwners.Remove(this);
     }
 
-    private void DrawSelectionGizmos()
+    private static void DrawSelectionGizmos()
     {
         using FrameStatScope stats = EditorFrameStats.Gizmos.Scope();
         foreach (object obj in Selection.Selected)
@@ -1346,12 +1352,12 @@ public class SceneViewPanel : DockPanel
         // Check MeshRenderer
         MeshRenderer? mr = go.GetComponent<MeshRenderer>();
         if (mr.IsValid() && mr.Mesh.IsValid())
-            ExpandBounds(mr.Mesh.bounds, go.Transform.LocalToWorldMatrix, ref min, ref max, ref found);
+            ExpandBounds(mr.Mesh.Bounds, go.Transform.LocalToWorldMatrix, ref min, ref max, ref found);
 
         // Check SkinnedMeshRenderer
         SkinnedMeshRenderer? smr = go.GetComponent<SkinnedMeshRenderer>();
         if (smr.IsValid() && smr.SharedMesh.IsValid())
-            ExpandBounds(smr.SharedMesh.bounds, go.Transform.LocalToWorldMatrix, ref min, ref max, ref found);
+            ExpandBounds(smr.SharedMesh.Bounds, go.Transform.LocalToWorldMatrix, ref min, ref max, ref found);
 
         // Recurse into children
         foreach (GameObject child in go.Children)
@@ -1415,6 +1421,9 @@ public class SceneViewPanel : DockPanel
     private Float3 _moveRaw;
     private bool _moveSnapped;
 
+    // What a snapped move lands on the grid by its bounds when a tool gives it, else the pivot snaps
+    private IReadOnlyList<Float3>? _snapPoints;
+
     /// <summary>
     /// Where a move of <paramref name="movement"/> from <paramref name="start"/> lands with grid snapping: every
     /// axis the move changed rounds to the nearest multiple of <paramref name="step"/>, and the axes it left alone
@@ -1433,15 +1442,49 @@ public class SceneViewPanel : DockPanel
         return start + space * (snapped - localStart);
     }
 
+    /// <summary>
+    /// The move that lands moved points on the grid: on every axis the move changed, whichever side of their bounds
+    /// lies nearer a grid line lands on it, and the axes it left alone stay put. With every axis, all three land. The
+    /// grid is the handle's own as in <see cref="SnapToGrid"/>, so a handle turned only by right angles snaps to the
+    /// world grid.
+    /// </summary>
+    public static Float3 SnapBoundsToGrid(IReadOnlyList<Float3> points, Float3 movement, float step, Quaternion space, bool everyAxis = false)
+    {
+        if (step <= 0f || points.Count == 0) return movement;
+
+        bool world = IsAxisAligned(space);
+        Quaternion inverse = world ? Quaternion.Identity : Quaternion.Inverse(space);
+        Float3 min = new(float.MaxValue), max = new(float.MinValue);
+        foreach (Float3 point in points)
+        {
+            Float3 local = inverse * point;
+            min = Maths.Min(min, local);
+            max = Maths.Max(max, local);
+        }
+
+        Float3 move = inverse * movement, result = move;
+        Float3 far = Maths.Max(Maths.Abs(min), Maths.Abs(max));
+        float size = MathF.Max(far.X, MathF.Max(far.Y, far.Z));
+        float still = 2e-6f * (1f + size);
+        for (int i = 0; i < 3; i++)
+        {
+            if (!everyAxis && MathF.Abs(move[i]) <= still) continue;
+            float low = min[i] + move[i], high = max[i] + move[i];
+            float toLow = MathF.Round(low / step) * step - low, toHigh = MathF.Round(high / step) * step - high;
+            result[i] = move[i] + (MathF.Abs(toLow) <= MathF.Abs(toHigh) ? toLow : toHigh);
+        }
+        return world ? result : space * result;
+    }
+
     private static Float3 SnapMovedAxes(Float3 p, Float3 movement, float step)
     {
         // About 16 float ulps of the coordinates' size: a drag far from the origin leaves float noise on the axes
         // it did not move, but a real move bigger than that still snaps.
-        float Moved = 2e-6f * (1f +MathF.Max(MathF.Max(MathF.Abs(p.X), MathF.Abs(p.Y)), MathF.Abs(p.Z)));
+        float moved = 2e-6f * (1f +MathF.Max(MathF.Max(MathF.Abs(p.X), MathF.Abs(p.Y)), MathF.Abs(p.Z)));
         return new Float3(
-            MathF.Abs(movement.X) > Moved ? MathF.Round(p.X / step) * step : p.X,
-            MathF.Abs(movement.Y) > Moved ? MathF.Round(p.Y / step) * step : p.Y,
-            MathF.Abs(movement.Z) > Moved ? MathF.Round(p.Z / step) * step : p.Z);
+            MathF.Abs(movement.X) > moved ? MathF.Round(p.X / step) * step : p.X,
+            MathF.Abs(movement.Y) > moved ? MathF.Round(p.Y / step) * step : p.Y,
+            MathF.Abs(movement.Z) > moved ? MathF.Round(p.Z / step) * step : p.Z);
     }
 
     // Every axis of the rotation lies along a world axis, so its grid is the world's.
@@ -1633,6 +1676,7 @@ public class SceneViewPanel : DockPanel
             _gizmoTargets = [.. GameObjectClipboard.FilterToRoots(_gizmoSelection)];
             _moveStart = center;
             _moveApplied = _moveRaw = Float3.Zero;
+            _snapPoints = SceneToolManager.SnapPoints(_gizmoTargets);
             _moveSnapped = false;
         }
         _wasGizmoActive = dragging;
@@ -1687,7 +1731,9 @@ public class SceneViewPanel : DockPanel
                 _moveRaw = r.TotalTranslation ?? _moveRaw + delta;
                 _moveSnapped = GridSnapping;
                 if (_moveSnapped)
-                    step = SnapToGrid(_moveStart, _moveRaw, SceneTools.MoveSnap, handleSpace) - _moveStart - _moveApplied;
+                    step = (_snapPoints != null
+                        ? _moveStart + SnapBoundsToGrid(_snapPoints, _moveRaw, SceneTools.MoveSnap, handleSpace)
+                        : SnapToGrid(_moveStart, _moveRaw, SceneTools.MoveSnap, handleSpace)) - _moveStart - _moveApplied;
                 _moveApplied += step;
 
                 foreach (GameObject go in targets)
@@ -1754,6 +1800,37 @@ public class SceneViewPanel : DockPanel
             .TextColor(Color.FromArgb(ta, EditorTheme.Ink500))
             .FontSize(18f)
             .Alignment(TextAlignment.MiddleCenter);
+    }
+
+    /// <summary>A moment's word from the scene tools, such as why an edit was refused.</summary>
+    private static void DrawStatus(Paper paper, Scribe.FontFile font, float width, float height)
+    {
+        if (SceneStatus.Current is not string flash) return;
+        paper.Box("sv_status")
+            .PositionType(PositionType.SelfDirected)
+            .Position(0, height - 54).Size(width, 30)
+            .IsNotInteractable()
+            .Text(flash, font).TextColor(s_statusText)
+            .FontSize(EditorTheme.FontSizeSmall - 1f).Alignment(TextAlignment.MiddleCenter);
+    }
+
+    private static readonly Color s_statusText = Color.FromArgb(255, 255, 120, 110);
+
+    // The 2D mode switch, under the view cube, or in its place while in 2D
+    private void Draw2DToggle(Paper paper, float width)
+    {
+        EditorCamera camera = _editorCamera!;
+        using (paper.Row("sv_2d_toggle")
+            .PositionType(PositionType.SelfDirected)
+            .Position(width - 52, camera.Is2D ? 12 : 120)
+            .Size(44, 26)
+            .Enter())
+        {
+            ButtonBuilder button = Origami.Button(paper, "sv_2d_btn", "2D", () => camera.Set2D(!camera.Is2D))
+                .Small().Width(UnitValue.StretchOne).Height(26).Tooltip(Loc.Get("scene.mode_2d"));
+            if (camera.Is2D) button.Primary(); else button.Ghost();
+            button.Show();
+        }
     }
 
     private void DrawViewManipulator(Paper paper, Scribe.FontFile font, float width, float height)
