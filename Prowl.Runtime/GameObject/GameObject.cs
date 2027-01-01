@@ -234,7 +234,7 @@ public partial class GameObject : EngineObject, ISerializable
     public Scene? Scene
     {
         get => _scene != null && _scene.TryGetTarget(out Scene? scene) ? scene : null;
-        internal set => _scene = new(value);
+        internal set => _scene = ReferenceEquals(value, null) ? null : value._self;
     }
 
     // The section a root is in while in a world. Children are in their root's.

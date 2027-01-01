@@ -206,6 +206,9 @@ public class Scene : EngineObject, ISerializable
 
     private SceneState _state;
 
+    // Shared by every object in this world.
+    internal readonly WeakReference<Scene> _self;
+
     /// <summary>What kind of world this is, fixed at creation.</summary>
     public SceneMode Mode { get; }
 
@@ -1564,11 +1567,12 @@ public class Scene : EngineObject, ISerializable
     public Scene(SceneMode mode = SceneMode.Game)
     {
         Mode = mode;
+        _self = new WeakReference<Scene>(this);
         _sections.Add(new SceneSection(this, "Persistent", persistent: true));
         _activeSection = new SceneSection(this, "Untitled", persistent: false);
         _sections.Add(_activeSection);
         SyncModules();
-        lock (s_live) s_live.Add(new WeakReference<Scene>(this));
+        lock (s_live) s_live.Add(_self);
     }
 
     /// <summary>Wakes this world: it runs, and its components get OnEnable. A world made by Open stays dormant until this is called.</summary>
