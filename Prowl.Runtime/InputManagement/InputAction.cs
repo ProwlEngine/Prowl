@@ -491,7 +491,7 @@ public class InputAction
         return binding.BindingType switch
         {
             InputBindingType.Key or InputBindingType.AnyKey or InputBindingType.MouseButton
-                or InputBindingType.GamepadButton or InputBindingType.AnyGamepadButton => binding.IsPressed(inputHandler) ? 1.0f : 0.0f,
+                or InputBindingType.GamepadButton or InputBindingType.AnyGamepadButton => binding.IsPressed(inputHandler) ? s_pressed : s_released,
             InputBindingType.GamepadAxis => binding.ReadGamepadAxis(inputHandler),
             InputBindingType.GamepadTrigger => binding.ReadGamepadTrigger(inputHandler),
             InputBindingType.MouseAxis => binding.ReadMouseAxis(inputHandler),
@@ -516,11 +516,14 @@ public class InputAction
         return false;
     }
 
+    // Boxed once, as most actions rest at these every frame.
+    private static readonly object s_released = 0.0f;
+    private static readonly object s_pressed = 1.0f;
+    private static readonly object s_zeroVector = Float2.Zero;
+
     private object GetDefaultValue()
     {
-        if (ExpectedValueType == typeof(Float2))
-            return Float2.Zero;
-        return 0.0f;
+        return ExpectedValueType == typeof(Float2) ? s_zeroVector : s_released;
     }
 
     private void InvokeCallback(Action<InputActionContext>? callback, InputActionPhase phase, float time, float duration)
