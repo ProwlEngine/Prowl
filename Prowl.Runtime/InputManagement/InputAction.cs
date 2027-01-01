@@ -21,6 +21,7 @@ public class InputAction
     private object _previousValue = 0.0f;
     private InputActionPhase _phase = InputActionPhase.Disabled;
     private float _startTime;
+    private float _updateTime;
     private List<InputCompositeBinding> _composites = [];
 
     /// <summary>The composite bindings for this action (read-only).</summary>
@@ -95,9 +96,12 @@ public class InputAction
     {
         if (_phase != InputActionPhase.Disabled)
         {
+            bool active = _phase is InputActionPhase.Started or InputActionPhase.Performed;
             _phase = InputActionPhase.Disabled;
             _currentValue = GetDefaultValue();
             _previousValue = GetDefaultValue();
+            _interactionStates.Clear();
+            if (active) InvokeCallback(Canceled, InputActionPhase.Canceled, _updateTime, _updateTime - _startTime);
             _activeBinding = null;
         }
     }
@@ -183,6 +187,7 @@ public class InputAction
         if (!Enabled)
             return;
 
+        _updateTime = currentTime;
         _previousValue = _currentValue;
         _performedThisFrame = false;
 
