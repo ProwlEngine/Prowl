@@ -1980,8 +1980,9 @@ public class EditorAssetBackend : AssetBackend
             File.Move(oldAbsolute, newAbsolute);
             assetMoved = true;
 
+            // Nothing exists at the new path, so a .meta already there is an orphan and can be replaced.
             if (File.Exists(oldMeta))
-                File.Move(oldMeta, newMeta);
+                File.Move(oldMeta, newMeta, overwrite: true);
         }
         catch (Exception ex)
         {
