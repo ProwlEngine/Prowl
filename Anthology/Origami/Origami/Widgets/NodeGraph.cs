@@ -1901,7 +1901,7 @@ public sealed class NodeGraphBuilder
         }
         else if (_paper.IsKeyPressed(PaperKey.Escape))
         {
-            st.Mode = DragMode.None; st.ConnNode = null; st.RenamingGroup = null; st.EditingSticky = null;
+            st.Mode = DragMode.None; st.ConnNode = null; st.PendingArrow = null; st.RenamingGroup = null; st.EditingSticky = null;
             if (!SelectionEmpty(st)) { ClearSelection(st); FireSelection(st); }
         }
         else if (!_hostShortcuts && Ctrl() && _paper.IsKeyPressed(PaperKey.A))
