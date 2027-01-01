@@ -2593,7 +2593,7 @@ public class DtNavMeshQuery
                 // int va = a * 3;
                 // int vb = b * 3;
                 float dx = verts[b].X - verts[a].X;
-                float dz = verts[b].Z - verts[a].X;
+                float dz = verts[b].Z - verts[a].Z;
                 hit.hitNormal = RcVec3f.Normalize(new RcVec3f(dz, 0, -dx));
 
                 hit.pathCount = n;
