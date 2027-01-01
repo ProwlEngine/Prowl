@@ -49,6 +49,7 @@ public class Animator : Component
 
     internal AnimatorRagdoll? Ragdoll => _ragdoll;
     [NonSerialized] private AnimationClip? _pending;
+    [NonSerialized] private float _pendingStart;
     [NonSerialized] private bool _autoPlayPending;
     [NonSerialized] private readonly Dictionary<string, ParameterValue> _pendingParameters = [];
     [NonSerialized] private readonly Dictionary<string, PluggedGraph> _slots = [];
@@ -306,6 +307,7 @@ public class Animator : Component
                 $"[Animator] '{GameObject.Name}' runs a graph, so Play only takes effect if the graph is removed.");
         CurrentClip = clip;
         _pending = clip;
+        _pendingStart = normalizedStartTime;
         _autoPlayPending = false;
         if (_clips != null && Resolve(clip) is { } runtime)
         {
@@ -331,7 +333,7 @@ public class Animator : Component
     {
         AssertOwner();
         ArgumentNullException.ThrowIfNull(clip);
-        if (_clips == null || Resolve(clip) is not { } runtime) { Play(clip); return; }
+        if (_clips == null || Resolve(clip) is not { } runtime) { Play(clip, normalizedStartTime); return; }
 
         CurrentClip = clip;
         _autoPlayPending = false;
@@ -490,7 +492,7 @@ public class Animator : Component
         }
         if (Resolve(_pending) is not { } runtime) return;
 
-        _clips!.Play(runtime, loop: _pending.Loop);
+        _clips!.Play(runtime, _pendingStart, _pending.Loop);
         _pending = null;
     }
 
