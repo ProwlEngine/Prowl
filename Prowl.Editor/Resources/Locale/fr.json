@@ -393,7 +393,6 @@
   "launcher.create_project": "Creer le projet",
   "launcher.tpl_blank_name": "Vierge",
   "launcher.tpl_blank_desc": "Partir de zero",
-  "editor.no_project": "Aucun projet",
   "editor.status_ready": "Pret",
   "editor.dir_desktop": "Bureau",
   "editor.dir_documents": "Documents",

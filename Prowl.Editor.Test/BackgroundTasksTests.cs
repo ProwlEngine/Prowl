@@ -41,6 +41,19 @@ public sealed class BackgroundTasksTests : IDisposable
         Assert.Equal([_b], Shown());
     }
 
+    /// <summary>Checks that a task's time starts when it is first seen running, not while it waits.</summary>
+    [Fact]
+    public void ElapsedTime_StartsWhenTheTaskRuns()
+    {
+        BackgroundTasks.Add(_a);
+        Shown();
+        Assert.Equal(TimeSpan.Zero, BackgroundTasks.GetElapsed(_a));
+
+        _a.IsRunning = true;
+        Shown();
+        Assert.True(SpinWait.SpinUntil(() => BackgroundTasks.GetElapsed(_a) > TimeSpan.Zero, TimeSpan.FromSeconds(5)));
+    }
+
     /// <summary>Checks that a script reload removes tasks that belong to scripts, and no others.</summary>
     [Fact]
     public void AScriptReload_RemovesTasksFromScripts()

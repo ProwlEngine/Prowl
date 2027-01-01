@@ -189,7 +189,7 @@ public partial class EditorApplication : Game
         // BEFORE registries scan so user types are visible to all registries
         StartupProject? startupProject = Program.StartupProject;
         bool projectAlreadyInitialized = startupProject?.TryActivate() == true;
-        if (projectAlreadyInitialized) Window.Title = $"Prowl Editor - {Project.Current!.Name}";
+        if (projectAlreadyInitialized) Window.Title = WindowTitle(Project.Current!.Name);
 
         EditorRegistries.Initialize();
 
@@ -645,7 +645,7 @@ public partial class EditorApplication : Game
             if (Project.Current != null)
             {
                 using FrameStatScope projectStats = FrameStats.Editor.Scope();
-                Window.Title = $"Prowl Editor - {Project.Current.Name}";
+                Window.Title = WindowTitle(Project.Current.Name);
 
                 // Load a current build before the registries scan it, as the --project path does; a stale one is left to the
                 // startup compile, and files waiting on an importer it registers import once it loads.
@@ -856,6 +856,20 @@ public partial class EditorApplication : Game
         }
     }
 
+    /// <summary>The editor window's title, with the editor's version.</summary>
+    /// <param name="projectName">The open project's name, or null when there is none.</param>
+    internal static string WindowTitle(string? projectName = null)
+    {
+        Assembly assembly = Assembly.GetExecutingAssembly();
+        string version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?? assembly.GetName().Version?.ToString() ?? "";
+        int plus = version.IndexOf('+'); // the commit follows it
+        if (plus >= 0) version = version[..plus];
+
+        string editor = $"Prowl Editor {version}".TrimEnd();
+        return projectName == null ? editor : $"{projectName} - {editor}";
+    }
+
     // Smoothed perf readouts. FPS and frame time average the frames of the last few seconds, memory samples once a second.
     private const float PerfAverageSeconds = 2.5f;
     private static readonly Queue<float> s_frameTimes = new();
@@ -863,7 +877,7 @@ public partial class EditorApplication : Game
     private static double s_perfWindow;
     private static int s_dispFps;
     private static float s_dispMs;
-    private static long s_dispMemMb;
+    private static string s_dispMem = "";
 
     private static void TickPerfStats(float dt)
     {
@@ -879,34 +893,25 @@ public partial class EditorApplication : Game
         s_dispFps = Math.Min(9999, (int)MathF.Round(1000f / averageMs));
 
         s_perfWindow += dt;
-        if (s_perfWindow >= 1.0 || s_dispMemMb == 0)
+        if (s_perfWindow >= 1.0 || s_dispMem.Length == 0)
         {
-            s_dispMemMb = GC.GetTotalMemory(false) / (1024 * 1024);
+            s_dispMem = (GC.GetTotalMemory(false) / (1024 * 1024)).ToString(CultureInfo.CurrentCulture);
             s_perfWindow = 0.0;
         }
     }
 
-    /// <summary>Right-side status cluster: FPS, editor version and project name as themed chips,
-    /// then a ghost cog that opens Project Settings.</summary>
+    /// <summary>Right-side status cluster: FPS and memory as themed chips, then a ghost cog that opens
+    /// Project Settings.</summary>
     private void DrawHeaderStatus(Paper paper, float w, float band, Prowl.Scribe.FontFile font)
     {
         float clH = HeaderChipHeight;
         float pad = EditorTheme.DockPadding;
-        float blur = EditorTheme.DockedBlur;
-        float rectPadX = 10f, dot = 8f;
+        float dot = 8f;
 
         int fps = s_dispFps;
         string fpsNum = fps.ToString(CultureInfo.CurrentCulture);
         string msText = $"{s_dispMs:F1}ms";
         System.Drawing.Color dotColor = fps >= 50 ? EditorTheme.Green400 : (fps >= 25 ? EditorTheme.Amber400 : EditorTheme.Red400);
-
-        string version = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.0.1";
-        int plus = version.IndexOf('+');
-        if (plus >= 0) version = version[..plus];
-        string versionText = $"v{version}";
-        string projectText = Project.Current?.Name ?? Loc.Get("editor.no_project");
 
         // Cluster pinned to the right edge and vertically centered by margins; every child auto-sizes to
         // its text, so there's no width math or MeasureText.
@@ -916,9 +921,7 @@ public partial class EditorApplication : Game
         {
             // FPS chip: [status dot + count] left-anchored, [FPS + X.Xms] right-anchored, spacer between.
             // Auto width with a 120px floor lets the count grow into the spacer without moving anything.
-            using (paper.Row("hs_fps").Width(UnitValue.Auto).MinWidth(UnitValue.Pixels(120)).Height(clH).Rounded(Origami.Current.Metrics.ContainerRounding)
-                .Padding(rectPadX, 0).BackdropBlur(blur)
-                .BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1).Enter())
+            using (HeaderChip(paper, "hs_fps", 120f, clH).Enter())
             {
                 paper.Box("hs_fps_dot").Width(dot).Height(dot).Margin(0, 7, UnitValue.StretchOne, UnitValue.StretchOne).Rounded(dot / 2f)
                     .BackgroundColor(dotColor).IsNotInteractable();
@@ -934,27 +937,31 @@ public partial class EditorApplication : Game
                     .Alignment(TextAlignment.MiddleRight);
             }
 
-            StatusChip(paper, "hs_ver", clH, versionText, font);
-            StatusChip(paper, "hs_proj", clH, projectText, font);
+            // Memory chip: [icon + number] left-anchored, [MB] right-anchored, like the FPS chip.
+            using (HeaderChip(paper, "hs_mem", 92f, clH).Tooltip(Loc.Get("editor.stat_memory")).Enter())
+            {
+                paper.Box("hs_mem_i").Width(14).Height(clH).Margin(0, 6, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+                    .Text(EditorIcons.Microchip, font).TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall)
+                    .Alignment(TextAlignment.MiddleCenter);
+                paper.Box("hs_mem_num").Width(UnitValue.Auto).Height(clH).Margin(0, UnitValue.StretchOne).IsNotInteractable()
+                    .Text(s_dispMem, font).TextColor(EditorTheme.Ink500).FontSize(EditorTheme.FontSize)
+                    .Alignment(TextAlignment.MiddleLeft);
+                paper.Box("hs_mem_sp").Height(1).IsNotInteractable();
+                paper.Box("hs_mem_lbl").Width(UnitValue.Auto).Height(clH).Margin(0, UnitValue.StretchOne).IsNotInteractable()
+                    .Text("MB", font).TextColor(EditorTheme.Ink300).FontSize(EditorTheme.FontSizeSmall)
+                    .Alignment(TextAlignment.MiddleRight);
+            }
 
             Origami.IconButton(paper, "hs_cog", EditorIcons.Gear_I, () => OpenPanel<ProjectSettingsPanel>())
                 .Width(clH).Height(clH).Ghost().Show();
         }
     }
 
-    // A themed glass chip that auto-sizes to its text (horizontal padding + Auto width, no MeasureText).
-    private static void StatusChip(Paper paper, string id, float hRect, string text, Prowl.Scribe.FontFile font)
-    {
-        using (paper.Row(id).Width(UnitValue.Auto).Height(hRect).Padding(10, 0).Rounded(Origami.Current.Metrics.ContainerRounding)
-            .BackdropBlur(EditorTheme.DockedBlur)
-            .BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1)
-            .IsNotInteractable().Enter())
-        {
-            paper.Box(id + "_t").Width(UnitValue.Auto).Height(hRect).Margin(0, UnitValue.StretchOne).IsNotInteractable()
-                .Text(text, font).TextColor(EditorTheme.Ink400).FontSize(EditorTheme.FontSizeSmall)
-                .Alignment(TextAlignment.MiddleCenter);
-        }
-    }
+    /// <summary>A themed glass chip for the header, which grows past its minimum width to fit its contents.</summary>
+    private static ElementBuilder HeaderChip(Paper paper, string id, float minWidth, float height)
+        => paper.Row(id).Width(UnitValue.Auto).MinWidth(UnitValue.Pixels(minWidth)).Height(height).Rounded(Origami.Current.Metrics.ContainerRounding)
+            .Padding(10, 0).BackdropBlur(EditorTheme.DockedBlur)
+            .BackgroundColor(EditorTheme.Glass).BorderColor(EditorTheme.BorderSoft).BorderWidth(1);
 
     private void DrawAfterDocked(Paper paper)
     {
@@ -1079,18 +1086,20 @@ public partial class EditorApplication : Game
         System.Drawing.Color dim = EditorTheme.Ink300;
         Scribe.FontFile mono = EditorTheme.FontMono ?? font;
 
-        // Glyph-icon (EditorIcons/FontAwesome) + text cell.
+        // Glyph-icon (EditorIcons/FontAwesome) + text cell. One that can shrink cuts its text short when space runs out.
         void GlyphCell(string id, string glyph, System.Drawing.Color glyphColor, string text,
-            System.Drawing.Color textColor, string? tooltip = null)
+            System.Drawing.Color textColor, string? tooltip = null, bool canShrink = false)
         {
-            ElementBuilder row = paper.Row(id).Width(UnitValue.Auto).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne);
+            UnitValue width = canShrink ? UnitValue.Auto.Shrinkable() : UnitValue.Auto;
+            ElementBuilder row = paper.Row(id).Width(width).Height(sh).Margin(0, 8, UnitValue.StretchOne, UnitValue.StretchOne);
             if (tooltip != null) row.Tooltip(tooltip);
+            if (canShrink) row.Clip();
             using (row.Enter())
             {
                 paper.Box(id + "_i").Width(14).Height(sh).Margin(0, 4, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
                     .Text(glyph, font).TextColor(glyphColor).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleCenter);
-                paper.Box(id + "_t").Width(UnitValue.Auto).Height(sh).IsNotInteractable()
-                    .Text(text, font).TextColor(textColor).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleLeft);
+                paper.Box(id + "_t").Width(width).Height(sh).IsNotInteractable()
+                    .Text(text, font).TextColor(textColor).FontSize(fs).Alignment(PaperUI.TextAlignment.MiddleLeft).TextTruncate(canShrink);
             }
         }
 
@@ -1122,7 +1131,7 @@ public partial class EditorApplication : Game
             .BackgroundColor(EditorTheme.Neutral200).Enter())
         {
             // ---------- Column 1: notices, or the last log when there are none, then the console counters ----------
-            using (paper.Row("sb_console").Width(UnitValue.StretchOne).Height(sh).Padding(pad, 0).Enter())
+            using (paper.Row("sb_console").Width(UnitValue.StretchOne).MinWidth(UnitValue.Pixels(340)).Height(sh).Padding(pad, 0).Enter())
             {
                 if (!NoticesCell.Draw(paper, font, sh)) DrawLastLog();
 
@@ -1145,15 +1154,13 @@ public partial class EditorApplication : Game
 
             Divider("sb_div2");
 
-            // ---------- Column 3: background tasks on the left, memory, graphics backend + Git on the right ----------
-            using (paper.Row("sb_stats").Height(sh).Padding(pad, 0).Enter())
+            // ---------- Column 3: background tasks, then graphics backend + Git ----------
+            using (paper.Row("sb_stats").Width(UnitValue.Auto.Shrinkable()).Height(sh).Padding(pad, 0).Enter())
             {
-                BackgroundTasksCell.Draw(paper, font, sh);
+                // Not full width, so that a task's progress stays near its name on a wide screen.
+                BackgroundTasksCell.Draw(paper, font, Math.Clamp(w * 0.28f, 300f, 450f), sh);
 
-                paper.Box("sb_stats_spacer");
-
-                GlyphCell("sb_mem", EditorIcons.Microchip, EditorTheme.Ink300, $"{s_dispMemMb} MB", dim, Loc.Get("editor.stat_memory"));
-                GlyphCell("sb_gfx", EditorIcons.Display, EditorTheme.Ink300, Graphics.BackendName, EditorTheme.Ink400);
+                GlyphCell("sb_gfx", EditorIcons.Display, EditorTheme.Ink300, Graphics.BackendName, EditorTheme.Ink400, Graphics.BackendName, canShrink: true);
 
                 Divider("sb_div3");
                 DrawGitCell();
@@ -1169,7 +1176,7 @@ public partial class EditorApplication : Game
             (IOrigamiIcon? icon, System.Drawing.Color color) = ConsolePanel.SeverityStyle(sev);
             paper.Box("sb_log_i").Width(16).Height(sh).Margin(0, 5, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
                 .Icon(paper, icon, color, size: 13f);
-            paper.Box("sb_log_m").Width(UnitValue.StretchOne).Height(sh).Margin(0, 6, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
+            paper.Box("sb_log_m").Width(UnitValue.StretchOne).Height(sh).Clip().Margin(0, 6, UnitValue.StretchOne, UnitValue.StretchOne).IsNotInteractable()
                 .Text(msg, font).TextTruncate().TextColor(EditorTheme.Ink400).FontSize(fs)
                 .Alignment(PaperUI.TextAlignment.MiddleLeft).TextTruncate();
             if (!string.IsNullOrEmpty(src))

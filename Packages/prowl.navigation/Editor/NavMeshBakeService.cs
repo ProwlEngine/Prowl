@@ -52,26 +52,9 @@ public sealed class NavMeshBakeService
     /// <summary>One bake as the status bar shows it.</summary>
     private sealed class BakeTask(NavMeshBakeService service, string surfaceName) : IBackgroundTask, ITaskCancellation
     {
-        private int _seconds = -1;
-        private string _status = "";
-
         public string Title { get; } = Loc.Get("nav.task_bake");
 
-        public string Status
-        {
-            get
-            {
-                // Read every frame, so it's only built again when the seconds change.
-                int seconds = (int)service.Elapsed.TotalSeconds;
-                if (seconds != _seconds)
-                {
-                    _seconds = seconds;
-                    _status = Loc.Get("nav.task_bake_status", new { name = surfaceName, seconds });
-                }
-                return _status;
-            }
-        }
-
+        public string Status { get; } = Loc.Get("nav.task_bake_status", new { name = surfaceName });
         public float Progress => -1f;
         public string Icon => EditorIcons.Map;
         public bool IsRunning => !IsDone;

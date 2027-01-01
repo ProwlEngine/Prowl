@@ -393,7 +393,6 @@
   "launcher.create_project": "Projekt erstellen",
   "launcher.tpl_blank_name": "Leer",
   "launcher.tpl_blank_desc": "Bei Null anfangen",
-  "editor.no_project": "Kein Projekt",
   "editor.status_ready": "Bereit",
   "editor.dir_desktop": "Desktop",
   "editor.dir_documents": "Dokumente",

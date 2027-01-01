@@ -393,7 +393,6 @@
   "launcher.create_project": "Создать проект",
   "launcher.tpl_blank_name": "Пустой",
   "launcher.tpl_blank_desc": "Начать с нуля",
-  "editor.no_project": "Нет проекта",
   "editor.status_ready": "Готово",
   "editor.dir_desktop": "Рабочий стол",
   "editor.dir_documents": "Документы",

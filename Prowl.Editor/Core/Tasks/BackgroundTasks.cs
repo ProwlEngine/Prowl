@@ -1,7 +1,9 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 
 namespace Prowl.Editor.Core.Tasks;
@@ -18,7 +20,8 @@ public interface IBackgroundTask
 
     /// <summary>
     /// What it is doing right now, such as "Downloading com.acme.trees", or empty when there is nothing to add to the
-    /// title. The status bar shows it without the title, so it has to make sense alone.
+    /// title. The status bar shows it without the title, so it has to make sense alone. Leave out the elapsed time,
+    /// which is shown for every task.
     /// </summary>
     string Status { get; }
 
@@ -58,7 +61,8 @@ public interface ITaskCancellation
 public static class BackgroundTasks
 {
     private static readonly Lock s_lock = new();
-    private static readonly List<IBackgroundTask> s_tasks = [];
+    // Started is the timestamp at which the task was first seen running, or 0 before that.
+    private static readonly List<(IBackgroundTask Task, long Started)> s_tasks = [];
 
     /// <summary>Shows a task until it is done. Any thread.</summary>
     /// <param name="task">The task to show.</param>
@@ -68,8 +72,9 @@ public static class BackgroundTasks
         CopyTo([]);
         if (task.IsDone) return;
 
+        long started = task.IsRunning ? Stopwatch.GetTimestamp() : 0;
         lock (s_lock)
-            if (IndexOf(task) < 0) s_tasks.Add(task);
+            if (IndexOf(task) < 0) s_tasks.Add((task, started));
     }
 
     /// <summary>
@@ -80,7 +85,8 @@ public static class BackgroundTasks
     public static void CopyTo(List<IBackgroundTask> tasks)
     {
         tasks.Clear();
-        lock (s_lock) tasks.AddRange(s_tasks);
+        lock (s_lock)
+            foreach ((IBackgroundTask task, _) in s_tasks) tasks.Add(task);
 
         // The tasks are asked outside the lock, as their code may take locks of its own. One can start between two
         // looks at it, so each is looked at once.
@@ -97,14 +103,36 @@ public static class BackgroundTasks
             {
                 tasks.RemoveAt(i);
                 tasks.Insert(running++, task);
+                MarkStarted(task);
             }
+        }
+    }
+
+    /// <summary>How long a listed task has been running, or zero if it is still waiting or isn't listed. Any thread.</summary>
+    /// <param name="task">The task to look up.</param>
+    public static TimeSpan GetElapsed(IBackgroundTask task)
+    {
+        lock (s_lock)
+        {
+            int index = IndexOf(task);
+            return index >= 0 && s_tasks[index].Started != 0 ? Stopwatch.GetElapsedTime(s_tasks[index].Started) : TimeSpan.Zero;
         }
     }
 
     /// <summary>Forgets the tasks whose type belongs to a script or package, before a script reload replaces them.</summary>
     internal static void RemoveFromScripts()
     {
-        lock (s_lock) s_tasks.RemoveAll(task => task.GetType().IsCollectible);
+        lock (s_lock) s_tasks.RemoveAll(t => t.Task.GetType().IsCollectible);
+    }
+
+    /// <summary>Starts a task's elapsed time, unless it has started already.</summary>
+    private static void MarkStarted(IBackgroundTask task)
+    {
+        lock (s_lock)
+        {
+            int index = IndexOf(task);
+            if (index >= 0 && s_tasks[index].Started == 0) s_tasks[index] = (task, Stopwatch.GetTimestamp());
+        }
     }
 
     /// <summary>Stops showing a task.</summary>
@@ -121,7 +149,7 @@ public static class BackgroundTasks
     private static int IndexOf(IBackgroundTask task)
     {
         for (int i = 0; i < s_tasks.Count; i++)
-            if (ReferenceEquals(s_tasks[i], task)) return i;
+            if (ReferenceEquals(s_tasks[i].Task, task)) return i;
         return -1;
     }
 }

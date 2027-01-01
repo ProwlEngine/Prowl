@@ -26,6 +26,7 @@ internal static class NoticesCell
     // Reused every frame.
     private static readonly List<(string Key, EditorNotice Notice)> s_shown = [];
     private static bool s_listOpen;
+    private static float s_left; // where the cell was last drawn
 
     /// <summary>Draws the cell across the space available, or nothing when there are no notices.</summary>
     /// <param name="paper">The UI to draw into.</param>
@@ -44,7 +45,8 @@ internal static class NoticesCell
             .Padding(CellPadding, CellPadding, 0, 0).Gap(6).Rounded(4)
             .BackgroundColor(EditorTheme.WithAlpha(color, 26))
             .Hovered.BackgroundColor(EditorTheme.WithAlpha(color, 52)).End()
-            .Tooltip(first.Tooltip).Cursor(PaperCursor.Pointer).OnClick(_ => Click()).Enter())
+            .Tooltip(first.Tooltip).Cursor(PaperCursor.Pointer).OnClick(_ => Click())
+            .OnPostLayout(static (_, rect) => s_left = (float)rect.Min.X).Enter())
         {
             DrawNotice(paper, font, "sb_notice", first, height - 6f);
             if (s_shown.Count > 1)
@@ -59,7 +61,7 @@ internal static class NoticesCell
     /// <summary>Draws the list of every notice.</summary>
     // Apart from Draw, which would otherwise allocate for the lambda on every frame.
     private static void DrawList(Paper paper, FontFile font)
-        => StatusBarList.Draw(paper, "sb_notice_list", CellPadding, s_shown.Count, i => DrawListRow(paper, font, i), () => s_listOpen = false);
+        => StatusBarList.Draw(paper, "sb_notice_list", CellPadding, s_left, s_shown.Count, i => DrawListRow(paper, font, i), () => s_listOpen = false);
 
     /// <summary>Goes to the only notice's problem, or opens or closes the list of several.</summary>
     private static void Click()

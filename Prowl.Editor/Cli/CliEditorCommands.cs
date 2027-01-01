@@ -147,7 +147,8 @@ public static partial class CliEditorCommands
         return [.. notices.Select(n => new { id = n.Key, severity = n.Notice.Severity.ToString(), text = n.Notice.Text, detail = n.Notice.Tooltip })];
     }
 
-    /// <summary>The background tasks the status bar shows, in the same order. Progress is left out while it isn't known.</summary>
+    /// <summary>The background tasks the status bar shows, in the same order. Progress is left out while it isn't
+    /// known, and the elapsed seconds while the task waits.</summary>
     private static List<object> RunningTasks()
     {
         var tasks = new List<IBackgroundTask>();
@@ -156,7 +157,14 @@ public static partial class CliEditorCommands
         {
             bool running = t.IsRunning;
             float progress = t.Progress;
-            return new { title = t.Title, status = t.Status, running, progress = running && progress >= 0f ? MathF.Round(progress, 2) : (float?)null };
+            return new
+            {
+                title = t.Title,
+                status = t.Status,
+                running,
+                elapsedSeconds = running ? (int)BackgroundTasks.GetElapsed(t).TotalSeconds : (int?)null,
+                progress = running && progress >= 0f ? MathF.Round(progress, 2) : (float?)null,
+            };
         })];
     }
 

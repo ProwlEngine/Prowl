@@ -393,7 +393,6 @@
   "launcher.create_project": "プロジェクトを作成",
   "launcher.tpl_blank_name": "空",
   "launcher.tpl_blank_desc": "ゼロから始める",
-  "editor.no_project": "プロジェクトなし",
   "editor.status_ready": "準備完了",
   "editor.dir_desktop": "デスクトップ",
   "editor.dir_documents": "ドキュメント",

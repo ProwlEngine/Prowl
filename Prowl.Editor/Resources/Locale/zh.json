@@ -393,7 +393,6 @@
   "launcher.create_project": "创建项目",
   "launcher.tpl_blank_name": "空白",
   "launcher.tpl_blank_desc": "从零开始",
-  "editor.no_project": "无项目",
   "editor.status_ready": "就绪",
   "editor.dir_desktop": "桌面",
   "editor.dir_documents": "文档",

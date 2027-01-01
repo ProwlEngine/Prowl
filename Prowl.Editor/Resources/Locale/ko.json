@@ -393,7 +393,6 @@
   "launcher.create_project": "프로젝트 생성",
   "launcher.tpl_blank_name": "비어 있음",
   "launcher.tpl_blank_desc": "처음부터 시작",
-  "editor.no_project": "프로젝트 없음",
   "editor.status_ready": "준비됨",
   "editor.dir_desktop": "바탕화면",
   "editor.dir_documents": "문서",

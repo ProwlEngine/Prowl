@@ -714,6 +714,7 @@ public class CliEditorCommandTests : EditorTestHarness
             JsonNode Listed(string title) => status["tasks"]!.AsArray().Single(t => t!["title"]!.GetValue<string>() == title)!;
             Assert.True(Listed("cli known")["running"]!.GetValue<bool>());
             Assert.Equal("0.5", Listed("cli known")["progress"]!.ToJsonString());
+            Assert.True(Listed("cli known")["elapsedSeconds"]!.GetValue<int>() >= 0);
             Assert.Null(Listed("cli unknown")["progress"]);
         }
         finally
