@@ -1561,16 +1561,16 @@ public class EditorAssetBackend : AssetBackend
 
         // Create meta with correct importer version
         MetaFileData meta = MetaFile.CreateNew(importerName, importer?.Version ?? 1);
+        AssetEntry? entry = null;
+        // An asset created over another takes its GUID, so what references it gets the new one.
+        if (_pathToGuid.TryGetValue(relativePath, out Guid replaced) && _guidToEntry.TryGetValue(replaced, out entry))
+            meta.Guid = replaced;
         MetaFile.Write(MetaFile.GetMetaPath(absolutePath), meta);
 
         // Add to index and import
-        var entry = new AssetEntry
-        {
-            Guid = meta.Guid,
-            Path = relativePath,
-            ImporterType = importerName,
-            NeedsReimport = true
-        };
+        entry ??= new AssetEntry { Guid = meta.Guid, Path = relativePath };
+        entry.ImporterType = importerName;
+        entry.NeedsReimport = true;
         _guidToEntry[meta.Guid] = entry;
         _pathToGuid[relativePath] = meta.Guid;
         InvalidateFolderIndex();
