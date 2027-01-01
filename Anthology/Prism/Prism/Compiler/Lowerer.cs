@@ -6872,8 +6872,8 @@ public sealed partial class Lowerer
 
     Value DebugPrintf(Call call)
     {
-        if (call.Args[0] is not Literal { Kind: TokenKind.StringConst } fmt)
-            throw new NotSupportedException("debugPrintfEXT requires a string literal format");
+        if (call.Args.Count == 0 || call.Args[0] is not Literal { Kind: TokenKind.StringConst } fmt)
+            throw new GlslParseException("debugPrintfEXT requires a string literal format");
         uint strId = _m.StringConstant(fmt.Text);
         Value[] argVals = call.Args.Skip(1).Select(LowerExpr).ToArray();
         _m.AddExtension("SPV_KHR_non_semantic_info");
