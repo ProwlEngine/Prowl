@@ -1342,10 +1342,13 @@ internal sealed partial class FramePipeline
             if (!desc.Shadow.Enabled || desc.Type is not (LightType.Spot or LightType.Point))
                 (gone ??= []).Add(index);
         }
-        foreach (int index in gone ?? [])
+        if (gone != null)
         {
-            ReleaseShadow(shadows, index, shadows.Lights[index], keepState: false);
-            shadows.Lights.Remove(index);
+            foreach (int index in gone)
+            {
+                ReleaseShadow(shadows, index, shadows.Lights[index], keepState: false);
+                shadows.Lights.Remove(index);
+            }
         }
 
         shadows.Planner.Plan(_shadowPlans, (long)((double)pageSize * pageSize * ShadowPlanner.FitHeadroom), minTile);
