@@ -66,7 +66,7 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IRenderSync, IR
     [System.NonSerialized] private bool _resolved;
 
     // Skinning is only recomputed when the skeleton actually moves. The dirty check is the sum of every
-    // bone's Transform.Version plus the renderer's ancestors: versions are monotonic, so an unchanged sum
+    // bone's Transform.Version plus the renderer's ancestors and the mesh's version: versions are monotonic, so an unchanged sum
     // means a static pose and the whole skin loop is skipped.
     [System.NonSerialized] private ulong _lastSkeletonVersion = ulong.MaxValue;
     [System.NonSerialized] private RenderableHandle _bonesHandle;
@@ -325,7 +325,7 @@ public class SkinnedMeshRenderer : Component, IMaterialRenderer, IRenderSync, IR
                 _lastSkeletonVersion = ulong.MaxValue;
             }
 
-            ulong version = 0;
+            ulong version = mesh.Version;
             for (Transform? t = Transform; t != null; t = t.Parent)
                 version += t.Version;
             for (int i = 0; i < _bones.Length; i++)
