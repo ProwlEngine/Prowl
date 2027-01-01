@@ -48,7 +48,7 @@ public abstract class IsolatedSession
     /// <summary>Writes what is being edited. True when it was written.</summary>
     public abstract bool Save();
 
-    /// <summary>Saves, then ends the session.</summary>
+    /// <summary>Saves, then ends the session. It stays open when it could not be saved.</summary>
     public abstract void SaveAndClose();
 
     /// <summary>Ends the session without saving.</summary>
@@ -99,7 +99,7 @@ public static class IsolatedWorld
         {
             (string title, string body) = current.UnsavedQuestion;
             Origami.Confirm(title, body,
-                onYes: () => { current.SaveAndClose(); open(); },
+                onYes: () => { current.SaveAndClose(); if (Current == null) open(); },
                 onNo: () => { current.Close(); open(); });
             return;
         }

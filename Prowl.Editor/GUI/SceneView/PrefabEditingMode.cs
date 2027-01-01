@@ -246,7 +246,7 @@ public static class PrefabEditingMode
                 return;
             }
 
-            Save();
+            if (!Save()) return;
             PrefabUtility.MarkInstancesStale(Guid);
             IsolatedWorld.CloseWorld(this);
             IsolatedWorld.End(this);
