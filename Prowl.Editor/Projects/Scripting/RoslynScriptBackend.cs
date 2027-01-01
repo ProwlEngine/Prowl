@@ -147,6 +147,12 @@ internal static class RoslynScriptBackend
         }
     }
 
+    /// <summary>Drops the cached compilation state of one unit, so its next compile builds it again.</summary>
+    public static void Forget(string stateKey)
+    {
+        lock (s_lock) s_states.Remove(stateKey);
+    }
+
     /// <summary>Drops all cached compilation state (call when a project closes).</summary>
     public static void Reset()
     {

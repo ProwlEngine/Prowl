@@ -454,6 +454,21 @@ public class ScriptCompilationTests : EditorTestHarness
         finally { ForgetLoadedScripts(); }
     }
 
+    // A build that couldn't be written is written by the next compile, instead of passing for the one on disk.
+    [Fact]
+    public void Recompile_AfterAFailedWrite_WritesTheBuild()
+    {
+        WriteScript("Versioned.cs", "public static class Versioned { public static string Tag() => \"VERSION_ONE\"; }");
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteScript("Versioned.cs", "public static class Versioned { public static string Tag() => \"VERSION_TWO\"; }");
+        using (new FileStream(Project.GameAssemblyPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.ThrowsAny<IOException>(() => ScriptCompiler.CompileAll(Project));
+
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+        Assert.Equal("VERSION_TWO", InvokeVersionedTag());
+    }
+
     // Reopening the editor reuses the builds on disk instead of compiling everything again.
     [Fact]
     public void Reopen_Unchanged_ReusesBuildOnDisk()
