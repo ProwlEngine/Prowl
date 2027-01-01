@@ -5,7 +5,7 @@ Automatically generates colliders when importing models, using one of three meth
 - **Convex Hulls:** adds one or more convex mesh colliders to the prefab that use newly generated convex hull meshes. Needs watertight meshes. The algorithm and code are based on [CoACD](https://github.com/SarahWeiii/CoACD), used under the MIT license.
 - **Mesh:** adds a mesh collider that references the mesh. No simplification is performed, so this is only suitable for game objects that don't move, and works best with low detail meshes.
 
-To use this feature, open the Package Manager, choose **Add from Address...** and enter `prowl:prowl.auto-colliders`. Then choose a method on the Colliders tab of a model's import settings.
+To use this feature, open the Package Manager, go to the **Default** tab, select **Auto Colliders** and click **Add to Project**. Then choose a method on the Colliders tab of a model's import settings.
 
 ## Limits
 
