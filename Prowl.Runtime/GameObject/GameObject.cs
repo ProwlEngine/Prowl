@@ -1363,24 +1363,19 @@ public partial class GameObject : EngineObject, ISerializable
     /// <returns>True if the component is required, false otherwise.</returns>
     internal bool IsComponentRequired(Component requiredComponent, [NotNullWhen(true)] out Type? dependentType)
     {
-        Type componentType = requiredComponent.GetType();
-
-        // Check if there is multiple of the same type before checking if required.
-        int numType = _components.Count(x => x.GetType() == componentType);
-        if (numType > 1)
-        {
-            dependentType = null;
-            return false;
-        }
-
-        // If it is the last type on a GameObject, check if it is required by another component.
         foreach (Component component in _components)
         {
-            if (component.GetType().GetCustomAttributes<RequireComponentAttribute>().All(a => a.Types.All(type => type != componentType)))
-                continue;
+            if (ReferenceEquals(component, requiredComponent)) continue;
 
-            dependentType = component.GetType();
-            return true;
+            foreach (Type type in component.GetType().GetCustomAttributes<RequireComponentAttribute>().SelectMany(a => a.Types))
+            {
+                // Nothing is lost while another component still meets the requirement.
+                if (!type.IsInstanceOfType(requiredComponent)) continue;
+                if (_components.Exists(other => !ReferenceEquals(other, requiredComponent) && type.IsInstanceOfType(other))) continue;
+
+                dependentType = component.GetType();
+                return true;
+            }
         }
         dependentType = null;
         return false;
