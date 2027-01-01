@@ -38,6 +38,38 @@ public sealed class PostProcessTests
         }
     }
 
+    /// <summary>Each part of a split mesh gets a node of its own, and nodes stay in depth-first order.</summary>
+    [Fact]
+    public void SortByPrimitiveType_KeepsEveryPartInTheScene()
+    {
+        const string Prim = "\"attributes\": { \"POSITION\": 0 }";
+        byte[] json = Encoding.UTF8.GetBytes($$"""
+        {
+          "asset": { "version": "2.0" },
+          "scene": 0,
+          "scenes": [ { "nodes": [ 0, 2 ] } ],
+          "nodes": [ { "name": "A", "mesh": 0, "children": [ 1 ] }, { "name": "Child" }, { "name": "B", "mesh": 0 } ],
+          "meshes": [ { "primitives": [ { {{Prim}} }, { "mode": 1, {{Prim}} }, { "mode": 0, {{Prim}} } ] } ],
+          "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" } ],
+          "bufferViews": [ { "buffer": 0, "byteLength": 36 } ],
+          "buffers": [ { "byteLength": 36, "uri": "data:application/octet-stream;base64,{{Convert.ToBase64String(new byte[36])}}" } ]
+        }
+        """);
+
+        Model model = ModelImporter.Load(new MemoryStream(json), "gltf", ModelImporterSettings.Raw with { PostProcess = PostProcessFlags.SortByPrimitiveType }, cancellationToken: TestContext.Current.CancellationToken);
+
+        foreach (string name in new[] { "A", "B" })
+        {
+            IEnumerable<PrimitiveTopology> parts = model.Nodes
+                .Where(n => n.MeshIndex >= 0 && (n.Name == name || n.Parent?.Name == name))
+                .Select(n => Assert.Single(model.Meshes[n.MeshIndex].SubMeshes).Topology);
+            Assert.Equal([PrimitiveTopology.Points, PrimitiveTopology.Lines, PrimitiveTopology.Triangles], parts.Order());
+        }
+
+        IEnumerable<ModelNode> DepthFirst(ModelNode node) => node.Children.SelectMany(DepthFirst).Prepend(node);
+        Assert.Equal(DepthFirst(model.Root), model.Nodes);
+    }
+
     /// <summary>Flipping the UVs must not change which part of a texture a transformed slot shows.</summary>
     [Fact]
     public void FlipUVs_KeepsTextureTransformsSamplingTheSamePlace()
