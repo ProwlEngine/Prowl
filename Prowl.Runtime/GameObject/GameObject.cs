@@ -1184,10 +1184,7 @@ public partial class GameObject : EngineObject, ISerializable
         if (type == typeof(Component))
             return [.. _components];
 
-        if (_componentCache.TryGetValue(type, out List<Component>? components))
-            return [.. components];
-
-        return [.. _components.Where(comp => comp.GetType().IsAssignableTo(type))];
+        return [.. _components.Where(type.IsInstanceOfType)];
     }
 
     /// <summary>
