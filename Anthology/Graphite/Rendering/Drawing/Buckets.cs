@@ -226,6 +226,7 @@ internal sealed class DrawPrograms
     private readonly Dictionary<ushort, int> _prepassed = [];
 
     private readonly Dictionary<ushort, (bool Draws, bool Cutout)> _earlyDepth = [];
+    private readonly Dictionary<ushort, int> _earlyEqual = [];
     private readonly Dictionary<ushort, bool> _fragmentDepth = [];
     private readonly Dictionary<ushort, bool> _keepsVertices = [];
 
@@ -233,6 +234,7 @@ internal sealed class DrawPrograms
     {
         _prepassed.Clear();
         _earlyDepth.Clear();
+        _earlyEqual.Clear();
         _fragmentDepth.Clear();
         _keepsVertices.Clear();
     };
@@ -394,9 +396,14 @@ internal sealed class DrawPrograms
         equal = id;
         if (!EarlyDepthDraws(id, mode))
             return false;
-        DrawProgram program = _programs[id];
-        if (!Intern(program with { StateOverride = s_depthEqual.Apply(program.StateOverride ?? new PassState()) }, out equal))
+        if (!_earlyEqual.TryGetValue(id, out int found))
+        {
+            found = DepthEqual(id);
+            _earlyEqual[id] = found;
+        }
+        if (found < 0)
             return false;
+        equal = (ushort)found;
         Acquire(equal);
         _held.Add(equal);
         return true;
@@ -446,6 +453,13 @@ internal sealed class DrawPrograms
         DepthStencilStateDescription depth = state.ToDepthStencilState(DepthStencilStateDescription.DepthOnlyGreaterEqual);
         if (blended || !depth.DepthWriteEnabled || depth.DepthComparison == ComparisonKind.Equal)
             return -1;
+        return DepthEqual(id);
+    }
+
+    // The program with its depth test equal and no depth write, or -1 when every id is in use
+    private int DepthEqual(ushort id)
+    {
+        DrawProgram program = _programs[id];
         return Intern(program with { StateOverride = s_depthEqual.Apply(program.StateOverride ?? new PassState()) }, out ushort equal) ? equal : -1;
     }
 
