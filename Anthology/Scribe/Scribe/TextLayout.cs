@@ -104,11 +104,12 @@ public class TextLayout
             return;
         }
 
+        // Stamped first, so a layout whose own glyphs made the atlas grow counts as stale
+        AtlasVersion = fontSystem.AtlasVersion;
+
         LayoutText(fontSystem);
         ApplyAlignment();
         CalculateSize();
-
-        AtlasVersion = fontSystem.AtlasVersion;
     }
 
     /// <summary>
