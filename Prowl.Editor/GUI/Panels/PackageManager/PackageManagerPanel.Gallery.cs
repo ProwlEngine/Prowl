@@ -84,8 +84,15 @@ public sealed partial class PackageManagerPanel
         catch (PackageException) { return Loc.Get("pkg.gallery_unavailable"); }
     }
 
+    private const string DefaultScheme = "prowl";
+
+    private bool BrowsingDefaults => _galleryScheme == DefaultScheme;
+
+    // The defaults are few, so all of them are listed.
+    private int PageSize => BrowsingDefaults ? int.MaxValue : SearchPageSize;
+
     private static List<string> CatalogSchemes()
-        => [.. PackageSources.Switchable().Where(s => s is IPackageCatalog && PackageSources.IsEnabled(s.Scheme)).Select(s => s.Scheme)];
+        => [.. BundledPackages.Current != null ? [DefaultScheme] : Array.Empty<string>(), .. PackageSources.Switchable().Where(s => s is IPackageCatalog && PackageSources.IsEnabled(s.Scheme)).Select(s => s.Scheme)];
 
     private void SelectGalleryScheme(string scheme)
     {
@@ -102,6 +109,8 @@ public sealed partial class PackageManagerPanel
     }
 
     private static Color CatalogColor(string scheme) => scheme == "nuget" ? NuGetColor : GitHubColor;
+
+    private static string CatalogIcon(string scheme) => scheme == DefaultScheme ? EditorIcons.Cubes : EditorIcons.Cube;
 
     private static string NameOf(CatalogEntry entry) => PackageSources.AddressOf(entry.Spec);
 
@@ -163,7 +172,7 @@ public sealed partial class PackageManagerPanel
         _searched = wanted;
         CancelSearch();
         _searchCancel = new CancellationTokenSource();
-        try { _searchTask = Observed(manager.SearchAsync(_galleryScheme, wanted.Item1, wanted.Item2, 0, SearchPageSize, _searchCancel.Token)); }
+        try { _searchTask = Observed(manager.SearchAsync(_galleryScheme, wanted.Item1, wanted.Item2, 0, PageSize, _searchCancel.Token)); }
         catch (PackageException ex) { _searchTask = Task.FromException<IReadOnlyList<CatalogEntry>>(ex); }
     }
 
@@ -210,9 +219,10 @@ public sealed partial class PackageManagerPanel
             // A full page means nuget.org has more: the caption says these are the best matches, not all of them.
             string popular = _galleryScheme == "nuget" ? Loc.Get("pkg.popular_on_nuget", new { count = SearchPageSize })
                 : _galleryScheme == "github" ? Loc.Get("pkg.popular_on_github", new { count = SearchPageSize })
+                : BrowsingDefaults ? Loc.Get("pkg.default_packages")
                 : Loc.Get("pkg.popular_on_source", new { count = SearchPageSize, source = SchemeLabel(_galleryScheme) });
             string caption = _resultsQuery.Length == 0 ? popular
-                : _results.Count >= SearchPageSize ? Loc.Get("pkg.top_results", new { count = _results.Count })
+                : _results.Count >= PageSize ? Loc.Get("pkg.top_results", new { count = _results.Count })
                 : Loc.GetPlural("pkg.results", _results.Count);
             paper.Box("pm_gl_cap").Width(UnitValue.StretchOne).Height(HeaderH).IsNotInteractable()
                 .Text(caption.ToUpperInvariant(), EditorTheme.FontSemiBold ?? font).TextColor(EditorTheme.Ink400)
@@ -242,7 +252,7 @@ public sealed partial class PackageManagerPanel
         if (_results.Count == 0)
         {
             if (IsSearching || _searched == null)
-                DrawCenteredMessage(paper, "pm_gl_wait", EditorIcons.Globe, Loc.Get("pkg.searching"), Loc.Get("pkg.searching_body"), listH, null);
+                DrawCenteredMessage(paper, "pm_gl_wait", EditorIcons.Globe, _galleryScheme == "nuget" ? Loc.Get("pkg.searching") : Loc.Get("pkg.searching_source", new { source = SchemeLabel(_galleryScheme) }), Loc.Get("pkg.searching_body"), listH, null);
             else
                 DrawCenteredMessage(paper, "pm_gl_none", EditorIcons.MagnifyingGlass, Loc.Get("pkg.no_results_title"),
                     Loc.Get("pkg.no_results_body", new { query = _galleryQuery.Trim() }), listH, null);
@@ -268,12 +278,13 @@ public sealed partial class PackageManagerPanel
     {
         InstalledPackage? installed = InstalledFor(manager, result);
         string id = $"pm_gr_{NameOf(result)}";
-        string by = result.Downloads is { } count ? Loc.Get("pkg.by_downloads", new { authors = result.Author, downloads = FormatCount(count) })
+        string by = BrowsingDefaults ? NameOf(result)
+            : result.Downloads is { } count ? Loc.Get("pkg.by_downloads", new { authors = result.Author, downloads = FormatCount(count) })
             : result.Stars is { } stars ? Loc.Get("pkg.by_stars", new { authors = result.Author, stars = FormatCount(stars) })
             : Loc.Get("pkg.by", new { authors = result.Author });
 
         ListRow(paper, id, result.Spec.Equals(_gallerySelected, StringComparison.OrdinalIgnoreCase), () => _gallerySelected = result.Spec, null,
-            EditorIcons.Cube, CatalogColor(_galleryScheme), null, result.IconUrl, result.Title, EditorTheme.Ink500, by, font, result.LatestVersion, () =>
+            CatalogIcon(_galleryScheme), CatalogColor(_galleryScheme), null, result.IconUrl, result.Title, EditorTheme.Ink500, by, font, result.LatestVersion, () =>
         {
             if (installed != null)
                 using (paper.Row($"{id}_inst_r").Width(UnitValue.Auto).Height(17).Margin(UnitValue.StretchOne, 0, 0, 0).Enter())
@@ -316,7 +327,7 @@ public sealed partial class PackageManagerPanel
         string have = installed == null ? "" : onDefaultBranch ? "" : installed.Pin ?? installed.Version;
         // A branch, commit or range it is pinned to is offered too, so the picker shows where the package is.
         if (have.Length > 0 && !versions.Contains(have, StringComparer.OrdinalIgnoreCase)) versions.Insert(0, have);
-        string fallback = have.Length > 0 || onDefaultBranch ? have : PackageVersion.Latest(listed, _includePrerelease) ?? result.LatestVersion;
+        string fallback = have.Length > 0 || onDefaultBranch ? have : BrowsingDefaults ? result.LatestVersion : PackageVersion.Latest(listed, _includePrerelease) ?? result.LatestVersion;
         string chosen = _galleryVersion.TryGetValue(result.Spec, out string? v) && versions.Contains(v) ? v : fallback;
         // A range or branch names no one version: the one installed stands in for it where an exact version is needed.
         string exact = chosen.Length == 0 || PackageVersion.TryParse(chosen, out _) || installed == null ? chosen : installed.Version;
@@ -327,7 +338,9 @@ public sealed partial class PackageManagerPanel
                 Origami.Button(paper, "pm_gd_add", Loc.Get("pkg.add_to_project"), () =>
                     {
                         _galleryVersion.Remove(result.Spec);
-                        PackageOperation add = manager.Add(result.Spec, chosen.Length == 0 ? null : chosen);
+                        // Without a version, a default package follows updates rather than being pinned.
+                        bool unpinned = chosen.Length == 0 || BrowsingDefaults && chosen == result.LatestVersion;
+                        PackageOperation add = manager.Add(result.Spec, unpinned ? null : chosen);
                         _galleryAdds[result.Spec] = add;
                         SelectWhenDone(add);
                     })
@@ -350,10 +363,10 @@ public sealed partial class PackageManagerPanel
         {
             using (paper.Column("pm_gd").Height(UnitValue.Auto).Padding(0, 0, 16, 16).Gap(12).Enter())
             {
-                DetailHeader(paper, "pm_gd", EditorIcons.Cube, CatalogColor(_galleryScheme), SchemeLabel(_galleryScheme), result.IconUrl, result.Title, narrow, () =>
+                DetailHeader(paper, "pm_gd", CatalogIcon(_galleryScheme), CatalogColor(_galleryScheme), SchemeLabel(_galleryScheme), result.IconUrl, result.Title, narrow, () =>
                 {
                     paper.Box("pm_gd_by").Width(UnitValue.Auto).Height(18).IsNotInteractable()
-                        .Text(Loc.Get("pkg.by", new { authors = result.Author }), font).TextColor(EditorTheme.Ink300)
+                        .Text(BrowsingDefaults ? name : Loc.Get("pkg.by", new { authors = result.Author }), font).TextColor(EditorTheme.Ink300)
                         .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
                     if (result.Downloads is { } downloads)
                         Pill(paper, "pm_gd_dl", Loc.Get("pkg.downloads", new { downloads = FormatCount(downloads) }), EditorTheme.Ink400, font);
@@ -369,13 +382,14 @@ public sealed partial class PackageManagerPanel
 
                 Description(paper, "pm_gd_desc", result.Description);
 
-                using (paper.Row("pm_gd_links").Height(24).Padding(Gutter, Gutter, 0, 0).Gap(14).Enter())
-                    if (_galleryScheme == "nuget")
-                        LinkButton(paper, "pm_gd_l_ng", EditorIcons.ArrowUpRightFromSquare, Loc.Get("pkg.view_on_nuget"),
-                            () => EditorUtils.OpenUrl(NuGetClient.GalleryUrl(name, exact)), font);
-                    else
-                        LinkButton(paper, "pm_gd_l_gh", EditorIcons.ArrowUpRightFromSquare, Loc.Get("pkg.view_on_github"),
-                            () => EditorUtils.OpenUrl("https://github.com/" + name), font);
+                if (!BrowsingDefaults)
+                    using (paper.Row("pm_gd_links").Height(24).Padding(Gutter, Gutter, 0, 0).Gap(14).Enter())
+                        if (_galleryScheme == "nuget")
+                            LinkButton(paper, "pm_gd_l_ng", EditorIcons.ArrowUpRightFromSquare, Loc.Get("pkg.view_on_nuget"),
+                                () => EditorUtils.OpenUrl(NuGetClient.GalleryUrl(name, exact)), font);
+                        else
+                            LinkButton(paper, "pm_gd_l_gh", EditorIcons.ArrowUpRightFromSquare, Loc.Get("pkg.view_on_github"),
+                                () => EditorUtils.OpenUrl("https://github.com/" + name), font);
 
                 EditorGUI.Group(paper, "pm_gd_opts", installed == null ? Loc.Get("pkg.section_add") : Loc.Get("pkg.version"), () =>
                 {
@@ -390,7 +404,8 @@ public sealed partial class PackageManagerPanel
                     DrawReleaseNotes(paper, "pm_gd_rel", releases, exact, releaseProblem);
                 }, EditorIcons.Tag);
 
-                EditorGUI.Note(paper, "pm_gd_note", _galleryScheme == "nuget" ? Loc.Get("pkg.gallery_note") : Loc.Get("pkg.gallery_note_repo"));
+                EditorGUI.Note(paper, "pm_gd_note", _galleryScheme == "nuget" ? Loc.Get("pkg.gallery_note")
+                    : BrowsingDefaults ? Loc.Get("pkg.gallery_note_default") : Loc.Get("pkg.gallery_note_repo"));
             }
         });
     }

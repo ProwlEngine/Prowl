@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 namespace Prowl.Editor.Packages;
 
 /// <summary>Packages Prowl releases itself, from the editor's bundle first and GitHub releases after.</summary>
-public sealed class ProwlSource(HttpMessageHandler? handler = null) : IPackageSource, IReleaseBrowser
+public sealed class ProwlSource(HttpMessageHandler? handler = null) : IPackageSource, IReleaseBrowser, IPackageCatalog
 {
     public const string Prefix = "prowl:";
     public const string Repository = "ProwlEngine/Prowl";
@@ -124,6 +124,15 @@ public sealed class ProwlSource(HttpMessageHandler? handler = null) : IPackageSo
             throw new PackageVerificationException($"The download of {name} {package.Resolved} does not match the package index.");
         await archive.WriteAsync(data, cancel);
     }
+
+    /// <summary>Searches the default packages this editor carries.</summary>
+    public Task<IReadOnlyList<CatalogEntry>> SearchAsync(string query, bool includePreRelease, int skip, int take, CancellationToken cancel)
+        => Task.Run<IReadOnlyList<CatalogEntry>>(() =>
+        {
+            string q = query.Trim();
+            bool Has(string text) => text.Contains(q, StringComparison.OrdinalIgnoreCase);
+            return [.. (BundledPackages.Current?.Catalog ?? []).Where(e => Has(e.Spec[Prefix.Length..]) || Has(e.Title) || Has(e.Description)).Skip(skip).Take(take)];
+        }, cancel);
 
     public PackageDescriptor ReadManifest(string stagedFolder, ResolvedPackage package) => StagedDescriptor.Read(stagedFolder, package.Spec);
 
