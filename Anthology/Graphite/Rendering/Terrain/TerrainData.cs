@@ -23,8 +23,8 @@ public readonly record struct TerrainTriangle(Double3 A, Double3 B, Double3 C, i
 public sealed partial class TerrainData : IDisposable
 {
     private readonly Stream? _stream;
-    private readonly TerrainData? _source;
     private readonly object _streamLock = new();
+    private bool _streamDisposed;
     private readonly Dictionary<TerrainPageKey, TerrainPageEntry> _entries;
     private readonly ConcurrentDictionary<TerrainPageKey, TerrainPage?> _pages = new();
     private readonly List<TerrainTree> _trees;
@@ -34,63 +34,6 @@ public sealed partial class TerrainData : IDisposable
         _stream = stream;
         (Header, _entries, _trees) = TerrainPackage.ReadDirectory(stream);
     }
-
-    private TerrainData(TerrainData source)
-    {
-        _source = source;
-        Header = source.Header;
-        Position = source.Position;
-        _entries = source._entries.ToDictionary(e => e.Key, e => new TerrainPageEntry
-        {
-            Bounds = (ushort[])e.Value.Bounds.Clone(),
-            Offsets = e.Value.Offsets,
-            Lengths = e.Value.Lengths,
-        });
-        _trees = [.. source.Trees];
-    }
-
-    /// <summary>
-    /// A terrain showing another's pages until an edit here changes them, leaving the source as it is. Pages untouched
-    /// here follow the source live, while its trees are taken as they stand. The source does not know of it, so pass its
-    /// edits on through <see cref="NotifySourceEdited"/>.
-    /// </summary>
-    public static TerrainData CreateDerived(TerrainData source)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        return new TerrainData(source);
-    }
-
-    /// <summary>
-    /// Follows an edit of the terrain this one is derived from, raising <see cref="Edited"/> for it, its box moved to where
-    /// this one stands. A page changed here takes the source's splat weights, holes and details at every sample not changed
-    /// here, and its heights where only its surface was. Over the edit's box, write again whatever this terrain makes of its
-    /// source: heights with <see cref="ApplyHeightRegion"/>, the rest with <see cref="ApplySurfaceRegion"/>.
-    /// </summary>
-    public void NotifySourceEdited(TerrainEdited edited)
-    {
-        if (_source == null || edited.Areas.Count == 0)
-            return;
-        lock (_editLock)
-            foreach (TerrainPageKey key in edited.Pages)
-                Follow(key);
-        Double2 shift = Position.XZ - _source.Position.XZ;
-        Edited?.Invoke(shift == Double2.Zero ? edited : edited with { Min = edited.Min + shift, Max = edited.Max + shift });
-    }
-
-    // Catches a page changed here up with the source's. A page's arrays never change once it is in place, so both
-    // terrains can hold the same ones.
-    private void Follow(TerrainPageKey key)
-    {
-        if (!_edited.ContainsKey(key) || !_followed.TryGetValue(key, out TerrainPage? before) || GetPage(key) is not { } own || _source?.GetPage(key) is not { } now)
-            return;
-        bool heights = !SharesGround(key);
-        _pages[key] = new TerrainPage(key, heights ? own.Heights : now.Heights, heights ? own.NormalAo : now.NormalAo,
-            Follow(TerrainPageLayers.Splat, own, before, now), Follow(TerrainPageLayers.Holes, own, before, now), Follow(TerrainPageLayers.Details, own, before, now));
-        _followed[key] = now;
-    }
-
-    // Whether the page's ground is that of the terrain this one is derived from, bounds included, whatever lies on it here
-    private bool SharesGround(TerrainPageKey key) => _source != null && !_ownGround.ContainsKey(key);
 
     /// <summary>Opens a package file, keeping it open to read pages from.</summary>
     public static TerrainData Open(string path) =>
@@ -112,13 +55,12 @@ public sealed partial class TerrainData : IDisposable
     public (int X, int Z) PagesAt(int level) => (Header.PagesX(level), Header.PagesZ(level));
 
     /// <summary>The trees the package holds and edits since, see <see cref="SetTrees"/>.</summary>
-    public IReadOnlyList<TerrainTree> Trees
+    public IReadOnlyList<TerrainTree> Trees => CopyTrees();
+
+    private TerrainTree[] CopyTrees()
     {
-        get
-        {
-            lock (_trees)
-                return _trees.ToArray();
-        }
+        lock (_trees)
+            return _trees.ToArray();
     }
 
     /// <summary>Raised on the editing thread after the trees change.</summary>
@@ -167,24 +109,25 @@ public sealed partial class TerrainData : IDisposable
     /// <summary>The page, loading it if needed, or null where the package has none.</summary>
     public TerrainPage? GetPage(TerrainPageKey key)
     {
-        if (_pages.TryGetValue(key, out TerrainPage? page))
-            return page;
-        return _source != null ? _source.GetPage(key) : _pages.GetOrAdd(key, Read);
+        if (_virtual != null)
+            return GetVirtualPage(key, cache: true);
+        return _pages.TryGetValue(key, out TerrainPage? page) ? page : _pages.GetOrAdd(key, Read);
     }
 
     /// <summary>Lets go of a loaded page, unless an edit changed it.</summary>
     public void Unload(TerrainPageKey key)
     {
+        if (_virtual != null)
+        {
+            UnloadVirtual(key);
+            return;
+        }
         if (!_edited.ContainsKey(key))
             _pages.TryRemove(key, out _);
     }
 
-    public bool IsLoaded(TerrainPageKey key)
-    {
-        if (_pages.TryGetValue(key, out TerrainPage? page) && page != null)
-            return true;
-        return _source != null && _source.IsLoaded(key);
-    }
+    public bool IsLoaded(TerrainPageKey key) =>
+        _virtual != null ? IsVirtualLoaded(key) : _pages.TryGetValue(key, out TerrainPage? page) && page != null;
 
     /// <summary>
     /// Keeps the finest pages within a radius of the points loaded, for physics and queries around players and vehicles,
@@ -210,6 +153,8 @@ public sealed partial class TerrainData : IDisposable
                         wanted.Add(new TerrainPageKey(0, px, pz));
                 }
         }
+        if (_virtual != null)
+            return SetVirtualInterest(wanted);
         foreach (TerrainPageKey key in _pages.Keys)
         {
             if (key.Level == 0 && !wanted.Contains(key))
@@ -228,16 +173,17 @@ public sealed partial class TerrainData : IDisposable
         double spacing = Header.Spacing;
         int cx0 = Math.Max((int)Math.Floor((min.X - Position.X) / spacing), 0), cx1 = Math.Min((int)Math.Ceiling((max.X - Position.X) / spacing) - 1, Header.QuadsX - 1);
         int cz0 = Math.Max((int)Math.Floor((min.Z - Position.Z) / spacing), 0), cz1 = Math.Min((int)Math.Ceiling((max.Z - Position.Z) / spacing) - 1, Header.QuadsZ - 1);
+        bool needSplat = Header.SplatMaps > 0 && Header.SplatLevels > 0;
         for (int cz = cz0; cz <= cz1; cz++)
         {
             for (int cx = cx0; cx <= cx1; cx++)
             {
                 int px = cx / TerrainPage.Quads, pz = cz / TerrainPage.Quads;
-                if (GetPage(new TerrainPageKey(0, px, pz)) is not { } page)
+                if (!TryGetLayers(new TerrainPageKey(0, px, pz), needSplat, needNormalAo: false, out PageLayers page))
                     continue;
                 int lx = cx - px * TerrainPage.Quads, lz = cz - pz * TerrainPage.Quads;
                 int index = TerrainPage.Index(lx, lz);
-                if (page.IsHole(index))
+                if (page.Holes != null && page.Holes[index] != 0)
                     continue;
                 double h00 = Metres(page.Heights[TerrainPage.Index(lx, lz)]), h10 = Metres(page.Heights[TerrainPage.Index(lx + 1, lz)]);
                 double h01 = Metres(page.Heights[TerrainPage.Index(lx, lz + 1)]), h11 = Metres(page.Heights[TerrainPage.Index(lx + 1, lz + 1)]);
@@ -245,7 +191,7 @@ public sealed partial class TerrainData : IDisposable
                     continue;
                 double x0 = Position.X + cx * spacing, z0 = Position.Z + cz * spacing;
                 Double3 p00 = new(x0, h00, z0), p10 = new(x0 + spacing, h10, z0), p01 = new(x0, h01, z0 + spacing), p11 = new(x0 + spacing, h11, z0 + spacing);
-                int layer = Strongest(page, index);
+                int layer = Strongest(page.Splat, index);
                 triangles.Add(new TerrainTriangle(p00, p11, p10, layer));
                 triangles.Add(new TerrainTriangle(p00, p01, p11, layer));
             }
@@ -255,9 +201,9 @@ public sealed partial class TerrainData : IDisposable
     /// <summary>Reads and decodes the page without keeping it, for streaming it elsewhere. Any thread.</summary>
     public TerrainPage? ReadPage(TerrainPageKey key)
     {
-        if (_pages.TryGetValue(key, out TerrainPage? kept))
-            return kept;
-        return _source != null ? _source.ReadPage(key) : Read(key);
+        if (_virtual != null)
+            return GetVirtualPage(key, cache: false);
+        return _pages.TryGetValue(key, out TerrainPage? kept) ? kept : Read(key);
     }
 
     /// <summary>The keys of every page the package holds.</summary>
@@ -267,10 +213,20 @@ public sealed partial class TerrainData : IDisposable
     public bool TryGetQuarterBounds(TerrainPageKey key, int quarter, out double min, out double max)
     {
         min = max = 0;
-        if (!TryGetEntry(key, out TerrainPageEntry entry))
+        if (!TryGetQuarterSamples(key, quarter, out ushort low, out ushort high))
             return false;
-        min = Metres(entry.Bounds[quarter * 2]);
-        max = Metres(entry.Bounds[quarter * 2 + 1]);
+        min = Metres(low);
+        max = Metres(high);
+        return true;
+    }
+
+    /// <summary>The lowest and highest 16-bit height samples under a quarter of the page, 0 to 3 for -x -z, +x -z, -x +z, +x +z, independent of <see cref="Position"/>.</summary>
+    public bool TryGetQuarterSamples(TerrainPageKey key, int quarter, out ushort min, out ushort max)
+    {
+        min = max = 0;
+        if ((uint)quarter >= 4 || !_entries.TryGetValue(key, out TerrainPageEntry entry))
+            return false;
+        entry.ReadQuarter(quarter, out min, out max);
         return true;
     }
 
@@ -278,7 +234,7 @@ public sealed partial class TerrainData : IDisposable
     public bool TryGetPageBounds(TerrainPageKey key, out double min, out double max)
     {
         min = max = 0;
-        if (!TryGetEntry(key, out TerrainPageEntry entry))
+        if (!_entries.TryGetValue(key, out TerrainPageEntry entry))
             return false;
         (ushort low, ushort high) = entry.PageBounds();
         min = Metres(low);
@@ -294,7 +250,7 @@ public sealed partial class TerrainData : IDisposable
     {
         height = 0;
         hole = false;
-        if (!TryCell(xz, level, out Cell cell))
+        if (!TryCell(xz, level, fullPage: false, needSurface: false, out Cell cell))
             return false;
         hole = cell.Hole;
         if (hole)
@@ -307,7 +263,7 @@ public sealed partial class TerrainData : IDisposable
     public bool TryGetNormal(Double2 xz, out Float3 normal, bool smooth = false, int level = 0)
     {
         normal = new Float3(0f, 1f, 0f);
-        if (!TryCell(xz, level, out Cell cell) || cell.Hole)
+        if (!TryCell(xz, level, fullPage: smooth, needSurface: false, out Cell cell) || cell.Hole)
             return false;
         if (smooth)
         {
@@ -323,7 +279,7 @@ public sealed partial class TerrainData : IDisposable
     internal bool TryGetGround(Double2 xz, out double height, out Float3 normal)
     {
         (height, normal) = (0, new Float3(0f, 1f, 0f));
-        if (!TryCell(xz, 0, out Cell cell) || cell.Hole)
+        if (!TryCell(xz, 0, fullPage: false, needSurface: false, out Cell cell) || cell.Hole)
             return false;
         height = Metres(TerrainTriangles.Height(cell.H00, cell.H10, cell.H01, cell.H11, cell.Fx, cell.Fz));
         normal = NormalOf(cell, 0);
@@ -341,7 +297,7 @@ public sealed partial class TerrainData : IDisposable
     public bool TryGetAmbientOcclusion(Double2 xz, out float occlusion, int level = 0)
     {
         occlusion = 1f;
-        if (!TryCell(xz, level, out Cell cell))
+        if (!TryCell(xz, level, fullPage: true, needSurface: false, out Cell cell))
             return false;
         occlusion = (float)(Bilinear(cell, 2) / 255.0);
         return true;
@@ -351,10 +307,11 @@ public sealed partial class TerrainData : IDisposable
     public bool TryGetLayerWeight(Double2 xz, int layer, out float weight)
     {
         weight = 0f;
-        if (!TryCell(xz, 0, out Cell cell))
+        if (!TryCell(xz, 0, fullPage: false, needSurface: Header.SplatMaps > 0, out Cell cell))
             return false;
-        TerrainPage page = cell.Page;
-        weight = Blend(cell, (x, z) => page.Weight(layer, TerrainPage.Index(x, z)));
+        byte[]? splat = cell.Splat;
+        int maps = Header.SplatMaps;
+        weight = Blend(cell, (x, z) => TerrainPage.WeightOf(splat, maps, layer, TerrainPage.Index(x, z)));
         return true;
     }
 
@@ -362,21 +319,26 @@ public sealed partial class TerrainData : IDisposable
     public bool TryGetDetailDensity(Double2 xz, int prototype, out float density)
     {
         density = 0f;
-        if (!TryCell(xz, 0, out Cell cell))
+        if (!TryCell(xz, 0, fullPage: false, needSurface: Header.Details > 0, out Cell cell))
             return false;
-        TerrainPage page = cell.Page;
-        density = Blend(cell, (x, z) => page.Density(prototype, TerrainPage.Index(x, z)));
+        byte[]? details = cell.Details;
+        int count = Header.Details;
+        density = Blend(cell, (x, z) => TerrainPage.DensityOf(details, count, prototype, TerrainPage.Index(x, z)));
         return true;
     }
 
     /// <summary>The layer with the most weight at a sample of a page, the earliest on ties.</summary>
-    public int Strongest(TerrainPage page, int index)
+    public int Strongest(TerrainPage page, int index) => Strongest(page.Splat, index);
+
+    private int Strongest(byte[]? splat, int index)
     {
-        int best = 0;
+        if (splat == null)
+            return 0;
+        int best = 0, maps = splat.Length / (TerrainPage.Samples * 4);
         float weight = -1f;
         for (int layer = 0; layer < Header.Layers; layer++)
         {
-            float w = page.Weight(layer, index);
+            float w = TerrainPage.WeightOf(splat, maps, layer, index);
             if (w > weight)
                 (best, weight) = (layer, w);
         }
@@ -384,7 +346,7 @@ public sealed partial class TerrainData : IDisposable
     }
 
     /// <summary>Whether the finest quad under a world x and z is cut out.</summary>
-    public bool IsHole(Double2 xz) => TryCell(xz, 0, out Cell cell) && cell.Hole;
+    public bool IsHole(Double2 xz) => TryCell(xz, 0, fullPage: false, needSurface: false, out Cell cell) && cell.Hole;
 
     /// <summary>The first point a ray meets the finest level's triangles within a distance, skipping holes.</summary>
     public bool Raycast(Double3 origin, Float3 direction, double maxDistance, out TerrainHit hit)
@@ -412,8 +374,7 @@ public sealed partial class TerrainData : IDisposable
             double y0 = o.Y + d.Y * pageEnter, y1 = o.Y + d.Y * pageExit;
             if (Math.Max(y0, y1) < min - Position.Y - step || Math.Min(y0, y1) > max - Position.Y + step)
                 continue;
-            TerrainPage? page = GetPage(key);
-            if (page == null)
+            if (!TryGetLayers(key, needSurface: false, needNormalAo: false, out PageLayers page))
                 continue;
 
             int px0 = px * TerrainPage.Quads, pz0 = pz * TerrainPage.Quads;
@@ -421,9 +382,10 @@ public sealed partial class TerrainData : IDisposable
             foreach ((int lx, int lz, double _, double _) in Walk(inPage, d, spacing, Math.Min(TerrainPage.Quads, Header.QuadsX - px0), Math.Min(TerrainPage.Quads, Header.QuadsZ - pz0), pageEnter, pageExit))
             {
                 int cx = px0 + lx, cz = pz0 + lz;
-                if (page.IsHole(TerrainPage.Index(lx, lz)))
+                int index = TerrainPage.Index(lx, lz);
+                if (page.Holes != null && page.Holes[index] != 0)
                     continue;
-                double h00 = Metres(page.Heights[TerrainPage.Index(lx, lz)]) - Position.Y, h10 = Metres(page.Heights[TerrainPage.Index(lx + 1, lz)]) - Position.Y;
+                double h00 = Metres(page.Heights[index]) - Position.Y, h10 = Metres(page.Heights[TerrainPage.Index(lx + 1, lz)]) - Position.Y;
                 double h01 = Metres(page.Heights[TerrainPage.Index(lx, lz + 1)]) - Position.Y, h11 = Metres(page.Heights[TerrainPage.Index(lx + 1, lz + 1)]) - Position.Y;
                 Double3 p00 = new(cx * spacing, h00, cz * spacing), p10 = new((cx + 1) * spacing, h10, cz * spacing);
                 Double3 p01 = new(cx * spacing, h01, (cz + 1) * spacing), p11 = new((cx + 1) * spacing, h11, (cz + 1) * spacing);
@@ -447,21 +409,34 @@ public sealed partial class TerrainData : IDisposable
 
     public void Dispose()
     {
+        if (_virtual != null)
+        {
+            DisposeVirtual();
+            return;
+        }
         if (_stream == null)
             return;
         lock (_streamLock)
+        {
+            if (_streamDisposed)
+                return;
+            _streamDisposed = true;
             _stream.Dispose();
+        }
     }
-
-    // The page's entry, the source's own where the ground is
-    private bool TryGetEntry(TerrainPageKey key, out TerrainPageEntry entry) =>
-        _source != null && SharesGround(key) ? _source.TryGetEntry(key, out entry) : _entries.TryGetValue(key, out entry);
 
     private TerrainPage? Read(TerrainPageKey key)
     {
         if (_stream == null || !_entries.TryGetValue(key, out TerrainPageEntry entry))
             return null;
-        return TerrainPackage.DecodePage(key, Header, ReadBytes, entry);
+        try
+        {
+            return TerrainPackage.DecodePage(key, Header, ReadBytes, entry);
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
     }
 
     private byte[] ReadBytes(long offset, int length)
@@ -471,6 +446,7 @@ public sealed partial class TerrainData : IDisposable
             return bytes;
         lock (_streamLock)
         {
+            ObjectDisposedException.ThrowIf(_streamDisposed, this);
             _stream.Position = offset;
             _stream.ReadExactly(bytes);
         }
@@ -481,13 +457,15 @@ public sealed partial class TerrainData : IDisposable
 
     private struct Cell
     {
-        public TerrainPage Page;
+        public byte[]? NormalAo;
+        public byte[]? Splat;
+        public byte[]? Details;
         public int Lx, Lz;
         public double H00, H10, H01, H11, Fx, Fz;
         public bool Hole;
     }
 
-    private bool TryCell(Double2 xz, int level, out Cell cell)
+    private bool TryCell(Double2 xz, int level, bool fullPage, bool needSurface, out Cell cell)
     {
         cell = default;
         if (level < 0 || level >= Levels)
@@ -502,23 +480,26 @@ public sealed partial class TerrainData : IDisposable
         int cz = Math.Clamp((int)Math.Floor(v), 0, Math.Max(0, (int)Math.Ceiling(maxV) - 1));
         (int pagesX, int pagesZ) = PagesAt(level);
         int px = Math.Min(cx / TerrainPage.Quads, pagesX - 1), pz = Math.Min(cz / TerrainPage.Quads, pagesZ - 1);
-        TerrainPage? page = GetPage(new TerrainPageKey(level, px, pz));
-        if (page == null)
+        TerrainPageKey key = new(level, px, pz);
+        if (!TryGetLayers(key, needSurface, fullPage, out PageLayers page))
             return false;
 
         int lx = cx - px * TerrainPage.Quads, lz = cz - pz * TerrainPage.Quads;
+        int index = TerrainPage.Index(lx, lz);
         cell = new Cell
         {
-            Page = page,
+            NormalAo = page.NormalAo,
+            Splat = page.Splat,
+            Details = page.Details,
             Lx = lx,
             Lz = lz,
-            H00 = page.Heights[TerrainPage.Index(lx, lz)],
+            H00 = page.Heights[index],
             H10 = page.Heights[TerrainPage.Index(lx + 1, lz)],
             H01 = page.Heights[TerrainPage.Index(lx, lz + 1)],
             H11 = page.Heights[TerrainPage.Index(lx + 1, lz + 1)],
             Fx = u - cx,
             Fz = v - cz,
-            Hole = page.IsHole(TerrainPage.Index(lx, lz)),
+            Hole = page.Holes != null && page.Holes[index] != 0,
         };
         return true;
     }
@@ -532,7 +513,8 @@ public sealed partial class TerrainData : IDisposable
 
     private static double Bilinear(in Cell cell, int channel)
     {
-        byte[] values = cell.Page.NormalAo;
+        if (cell.NormalAo is not { } values)
+            return 0;
         double a = values[TerrainPage.Index(cell.Lx, cell.Lz) * 4 + channel], b = values[TerrainPage.Index(cell.Lx + 1, cell.Lz) * 4 + channel];
         double c = values[TerrainPage.Index(cell.Lx, cell.Lz + 1) * 4 + channel], e = values[TerrainPage.Index(cell.Lx + 1, cell.Lz + 1) * 4 + channel];
         return (a + (b - a) * cell.Fx) * (1 - cell.Fz) + (c + (e - c) * cell.Fx) * cell.Fz;

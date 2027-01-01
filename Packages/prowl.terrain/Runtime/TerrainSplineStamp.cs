@@ -33,7 +33,7 @@ internal sealed class SplinePath
     private const int ShortestRun = 8;
 
     private readonly record struct Piece(float X, float Y, float Z, float AlongX, float AlongY, float AlongZ, float InverseLengthSquared, float Scale, float Widening);
-    private readonly record struct Run(Float2 Min, Float2 Max, int Start, int End);
+    private readonly record struct Run(Float2 Min, Float2 Max, float MinY, float MaxY, int Start, int End);
 
     private readonly Spline _path;
     private readonly Spline _widths;
@@ -70,12 +70,16 @@ internal sealed class SplinePath
         {
             int start = i * length, end = Math.Min(start + length, _pieces.Length);
             Float2 min = new(float.MaxValue, float.MaxValue), max = new(float.MinValue, float.MinValue);
+            float minY = float.PositiveInfinity, maxY = float.NegativeInfinity;
             foreach (ref readonly Piece piece in _pieces.AsSpan(start, end - start))
             {
                 min = new Float2(MathF.Min(min.X, MathF.Min(piece.X, piece.X + piece.AlongX)), MathF.Min(min.Y, MathF.Min(piece.Z, piece.Z + piece.AlongZ)));
                 max = new Float2(MathF.Max(max.X, MathF.Max(piece.X, piece.X + piece.AlongX)), MathF.Max(max.Y, MathF.Max(piece.Z, piece.Z + piece.AlongZ)));
+                float endY = piece.Y + piece.AlongY;
+                minY = MathF.Min(minY, MathF.Min(piece.Y, endY));
+                maxY = MathF.Max(maxY, MathF.Max(piece.Y, endY));
             }
-            _runs[i] = new Run(min, max, start, end);
+            _runs[i] = new Run(min, max, minY, maxY, start, end);
             Min = new Float2(MathF.Min(Min.X, min.X), MathF.Min(Min.Y, min.Y));
             Max = new Float2(MathF.Max(Max.X, max.X), MathF.Max(Max.Y, max.Y));
         }
@@ -89,6 +93,18 @@ internal sealed class SplinePath
 
     /// <summary>The highest x and z the path reaches.</summary>
     public Float2 Max { get; }
+
+    /// <summary>How many straight-piece runs the path is grouped into.</summary>
+    public int RunCount => _runs.Length;
+
+    /// <summary>The terrain samples within <paramref name="reach"/> metres of one run along the path, with its vertical bounds.</summary>
+    public CellRect RunCells(int run, in StampGrid grid, float reach, out float minY, out float maxY)
+    {
+        ref readonly Run r = ref _runs[run];
+        (minY, maxY) = (r.MinY, r.MaxY);
+        Float2 margin = new(reach, reach);
+        return grid.CellsOver(r.Min - margin, r.Max + margin);
+    }
 
     /// <summary>Whether the path is the one a stamp's points make as they stand.</summary>
     public bool IsOf(TerrainSplineStamp stamp, Float3 origin)
@@ -108,18 +124,17 @@ internal sealed class SplinePath
     /// </summary>
     public void AddCells(in StampGrid grid, float reach, SplinePath? shared, CellRegion cells)
     {
-        Float2 margin = new(reach, reach);
         for (int i = 0; i < _runs.Length; i++)
             if (shared == null || !HasRunOf(shared, i))
-                cells.Add(grid.CellsOver(_runs[i].Min - margin, _runs[i].Max + margin));
+                cells.Add(RunCells(i, grid, reach, out _, out _));
     }
 
     private bool HasRunOf(SplinePath other, int run)
     {
         if (run >= other._runs.Length || _runs[run] != other._runs[run])
             return false;
-        (_, _, int start, int end) = _runs[run];
-        return _pieces.AsSpan(start, end - start).SequenceEqual(other._pieces.AsSpan(start, end - start));
+        Run current = _runs[run];
+        return _pieces.AsSpan(current.Start, current.End - current.Start).SequenceEqual(other._pieces.AsSpan(current.Start, current.End - current.Start));
     }
 
     /// <summary>Finds the spot of the path nearest to a point seen from above, false when none is within reach.</summary>
@@ -130,7 +145,7 @@ internal sealed class SplinePath
         foreach (ref readonly Run run in _runs.AsSpan())
         {
             float outX = MathF.Max(MathF.Max(run.Min.X - x, x - run.Max.X), 0f), outZ = MathF.Max(MathF.Max(run.Min.Y - z, z - run.Max.Y), 0f);
-            if (outX * outX + outZ * outZ >= nearest)
+            if (!(outX * outX + outZ * outZ < nearest))
                 continue;
             for (int i = run.Start; i < run.End; i++)
             {

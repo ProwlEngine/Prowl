@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -77,15 +78,6 @@ internal sealed class CellRegion
             Add(box);
     }
 
-    /// <summary>Whether any of the samples are in a box.</summary>
-    public bool Reaches(CellRect cells)
-    {
-        foreach (CellRect box in _boxes)
-            if (!box.Intersect(cells).IsEmpty)
-                return true;
-        return false;
-    }
-
     private static long CostOf(CellRect box) => (box.Width + 2L * Margin) * (box.Depth + 2L * Margin);
 }
 
@@ -113,9 +105,10 @@ internal readonly struct StampedHeights(GTerrain terrain, StampGrid grid, List<H
     // The height at a sample
     private double Sample(int i, int j)
     {
-        TerrainPage page = TerrainData.Sample(terrain, i, j, out int index);
+        Span<ushort> height = stackalloc ushort[1];
+        terrain.ReadHeightRegion(i, j, i, j, height);
         double unit = terrain.Header.Range / 65535.0;
-        return Apply(CollectionsMarshal.AsSpan(stamps), page.Heights[index], i, j, grid.Spacing, (float)unit) * unit;
+        return Apply(CollectionsMarshal.AsSpan(stamps), height[0], i, j, grid.Spacing, (float)unit) * unit;
     }
 
     /// <summary>A height sample with stamps over it, rounded as the terrain keeps it. The spacing is the metres between samples, the unit those one step of height is worth.</summary>
@@ -125,7 +118,7 @@ internal readonly struct StampedHeights(GTerrain terrain, StampGrid grid, List<H
         foreach (ref readonly HeightEval stamp in stamps)
             if (stamp.Footprint.Bounds.Contains(i, j))
                 metres = stamp.Apply(metres, i * spacing, j * spacing);
-        return (ushort)Math.Clamp(MathF.Round(metres / unit), 0f, 65535f);
+        return unit > 0f ? (ushort)Math.Clamp(MathF.Round(metres / unit), 0f, 65535f) : (ushort)0;
     }
 
     /// <summary>Where a ray first meets the heights from above.</summary>
@@ -168,9 +161,11 @@ internal readonly struct StampedHeights(GTerrain terrain, StampGrid grid, List<H
 }
 
 /// <summary>
-/// The ground of one Graphite terrain with stamps over it, kept in a terrain derived from it so the base never changes.
-/// Heights come first and what lies on them after, so stamps that go by the shape of the ground see it as it ends up.
-/// Follows edits of the base as they are made. Main thread, though any thread may query <see cref="Composed"/>.
+/// The ground of one Graphite terrain with stamps over it, backed by a virtual <see cref="GTerrain"/> that synthesizes
+/// pages on demand from an immutable <see cref="StampStackSnapshot"/> so the base never changes and untouched pages are
+/// never materialized. Heights come first and what lies on them after, so stamps that go by the shape of the ground see
+/// it as it ends up. Follows edits of the base as they are made. Main thread, though any thread may query
+/// <see cref="Composed"/>.
 /// </summary>
 internal sealed class TerrainStampStack : IDisposable
 {
@@ -183,14 +178,6 @@ internal sealed class TerrainStampStack : IDisposable
     private readonly TerrainData _data;
     private StampSet _applied = new();
     private StampSet _next = new();
-    private ushort[] _heights = [];
-    private ushort[] _ground = [];
-    private byte[] _splats = [];
-    private byte[] _composedSplats = [];
-    private byte[] _holes = [];
-    private byte[] _details = [];
-    private readonly CellRegion _baseHeights = new();
-    private readonly CellRegion _baseSurface = new();
     private readonly CellRegion _unbaked = new();
     // What one sync works out again, kept as it runs every frame
     private readonly CellRegion _raised = new();
@@ -198,20 +185,15 @@ internal sealed class TerrainStampStack : IDisposable
     private readonly CellRegion _painted = new();
     private readonly CellRegion _cut = new();
     private readonly CellRegion _grown = new();
-    private readonly CellRegion _surface = new();
-    // The stamps over the box being worked out, filled before its rows are and only read by those
-    private readonly List<HeightEval> _overHeights = [];
-    private readonly List<SplatEval> _overSplats = [];
-    private readonly List<HoleEval> _overHoles = [];
-    private readonly List<DetailEval> _overDetails = [];
-    private bool _heightsWritten;
+    private readonly List<TerrainDirtyRegion> _dirtyRegions = [];
     private long _lastChange;
 
     public TerrainStampStack(TerrainData data)
     {
         _data = data;
         Base = data.Terrain;
-        Composed = GTerrain.CreateDerived(Base);
+        Composed = GTerrain.Create(new StampStackSnapshot(Base, _applied));
+        Composed.Position = Base.Position;
         Base.Edited += OnBaseEdited;
         Base.TreesChanged += OnBaseTreesChanged;
     }
@@ -246,7 +228,6 @@ internal sealed class TerrainStampStack : IDisposable
             stamp.Snapshot(grid, _next);
 
         _raised.Clear();
-        _raised.Add(_baseHeights);
         AddChanged(_applied.Heights, _next.Heights, grid, _raised);
         _shaped.Clear();
         // A slope and a curve also read the samples next to them
@@ -256,27 +237,20 @@ internal sealed class TerrainStampStack : IDisposable
         FindDirty(_applied.Holes, _next.Holes, grid, _cut);
         FindDirty(_applied.Details, _next.Details, grid, _grown);
         AddReached(_next.Details, _painted, static stamp => stamp.RequiredLayer >= 0, _grown);
-        _surface.Clear();
-        _surface.Add(_painted);
-        _surface.Add(_cut);
-        _surface.Add(_grown);
         (_applied, _next) = (_next, _applied);
-        _baseHeights.Clear();
-        _baseSurface.Clear();
-        if (_raised.IsEmpty && _surface.IsEmpty)
+        if (_raised.IsEmpty && _painted.IsEmpty && _cut.IsEmpty && _grown.IsEmpty)
             return false;
 
-        // Until a height stamp has applied, the ground follows the base's heights by itself
-        _heightsWritten |= _applied.Heights.Count > 0;
-        if (_heightsWritten)
-            foreach (CellRect box in _raised.Boxes)
-            {
-                Composed.ApplyHeightRegion(box.I0, box.J0, box.I1, box.J1, EvaluateHeights(box, _applied.Heights), bakeOcclusion: false);
-                _unbaked.Add(box);
-            }
-        // Only once every height is in place, as masks read past the box they are worked out for
-        foreach (CellRect box in _surface.Boxes)
-            EvaluateSurface(box, _applied, _painted.Reaches(box), _cut.Reaches(box), _grown.Reaches(box), baking: false).ApplyTo(Composed);
+        _dirtyRegions.Clear();
+        foreach (CellRect box in _raised.Boxes)
+        {
+            _dirtyRegions.Add(new TerrainDirtyRegion(box.I0, box.J0, box.I1, box.J1, TerrainPageLayers.Ground));
+            _unbaked.Add(box);
+        }
+        AppendDirty(_painted, TerrainPageLayers.Splat);
+        AppendDirty(_cut, TerrainPageLayers.Holes);
+        AppendDirty(_grown, TerrainPageLayers.Details);
+        Composed.SetSource(new StampStackSnapshot(Base, _applied), CollectionsMarshal.AsSpan(_dirtyRegions), bakeOcclusion: false, treesChanged: false);
         _lastChange = Stopwatch.GetTimestamp();
         return true;
     }
@@ -298,13 +272,40 @@ internal sealed class TerrainStampStack : IDisposable
         CellRect heights = BoundsOf(stamps.Heights), splats = BoundsOf(stamps.Splats), holes = BoundsOf(stamps.Holes), details = BoundsOf(stamps.Details);
         CellRect surface = splats.Union(holes).Union(details);
 
-        // Both are worked out before either is written, as the stamped ground follows the base at once
-        ushort[] raised = heights.IsEmpty ? [] : EvaluateHeights(heights, stamps.Heights);
-        SurfaceRegion painted = surface.IsEmpty ? default : EvaluateSurface(surface, stamps, !splats.IsEmpty, !holes.IsEmpty, !details.IsEmpty, baking: true);
-        if (!heights.IsEmpty)
-            Base.ApplyHeightRegion(heights.I0, heights.J0, heights.I1, heights.J1, raised, bakeOcclusion: true);
-        if (!surface.IsEmpty)
-            painted.ApplyTo(Base);
+        ushort[]? rentedHeights = null;
+        byte[]? rentedSplats = null, rentedHoles = null, rentedDetails = null;
+        try
+        {
+            int heightCount = heights.IsEmpty ? 0 : heights.Width * heights.Depth;
+            if (!heights.IsEmpty)
+            {
+                rentedHeights = ArrayPool<ushort>.Shared.Rent(heightCount);
+                EvaluateHeights(heights, stamps.Heights, rentedHeights);
+            }
+
+            TerrainHeader header = Base.Header;
+            int surfaceSamples = surface.IsEmpty ? 0 : surface.Width * surface.Depth;
+            int layers = header.Layers, kinds = header.Details;
+            if (!surface.IsEmpty)
+                EvaluateBakeSurface(surface, stamps, !splats.IsEmpty, !holes.IsEmpty, !details.IsEmpty,
+                    ref rentedSplats, ref rentedHoles, ref rentedDetails);
+
+            // Both are worked out before either is written, as Base edits immediately invalidate Composed
+            if (!heights.IsEmpty && rentedHeights != null)
+                Base.ApplyHeightRegion(heights.I0, heights.J0, heights.I1, heights.J1, rentedHeights.AsSpan(0, heightCount), bakeOcclusion: true);
+            if (!surface.IsEmpty)
+                Base.ApplySurfaceRegion(surface.I0, surface.J0, surface.I1, surface.J1,
+                    !splats.IsEmpty && rentedSplats != null ? rentedSplats.AsSpan(0, surfaceSamples * layers) : [],
+                    !holes.IsEmpty && rentedHoles != null ? rentedHoles.AsSpan(0, surfaceSamples) : [],
+                    !details.IsEmpty && rentedDetails != null ? rentedDetails.AsSpan(0, surfaceSamples * kinds) : []);
+        }
+        finally
+        {
+            if (rentedHeights != null) ArrayPool<ushort>.Shared.Return(rentedHeights);
+            if (rentedSplats != null) ArrayPool<byte>.Shared.Return(rentedSplats);
+            if (rentedHoles != null) ArrayPool<byte>.Shared.Return(rentedHoles);
+            if (rentedDetails != null) ArrayPool<byte>.Shared.Return(rentedDetails);
+        }
     }
 
     public void Dispose()
@@ -348,13 +349,12 @@ internal sealed class TerrainStampStack : IDisposable
             next[i].Footprint.AddCells(grid, changed, null);
     }
 
-    // The samples surface stamps have to apply to again: under those that changed, where the base's own surface did, and
-    // where the ground those with a mask for its shape go by did
+    // The samples surface stamps have to apply to again: under those that changed, and where the ground those with a mask
+    // for its shape go by did
     private void FindDirty<T>(List<T> applied, List<T> next, in StampGrid grid, CellRegion dirty) where T : struct, ISurfaceEval, IStampEval<T>
     {
         dirty.Clear();
         AddChanged(applied, next, grid, dirty);
-        AddReached(next, _baseSurface, static _ => true, dirty);
         AddReached(next, _shaped, static stamp => stamp.Coverage.Mask.UsesTerrainShape, dirty);
     }
 
@@ -368,6 +368,12 @@ internal sealed class TerrainStampStack : IDisposable
                     reached.Add(stamp.Footprint.Bounds.Intersect(box));
     }
 
+    private void AppendDirty(CellRegion region, TerrainPageLayers layers)
+    {
+        foreach (CellRect box in region.Boxes)
+            _dirtyRegions.Add(new TerrainDirtyRegion(box.I0, box.J0, box.I1, box.J1, layers));
+    }
+
     private static CellRect BoundsOf<T>(List<T> stamps) where T : struct, IStampEval<T>
     {
         CellRect bounds = CellRect.Empty;
@@ -378,21 +384,109 @@ internal sealed class TerrainStampStack : IDisposable
 
     private void OnBaseEdited(TerrainEdited edited)
     {
-        Composed.NotifySourceEdited(edited);
+        if (edited.Areas.Count == 0)
+            return;
+        TerrainPageLayers surface = edited.Layers & (TerrainPageLayers.All & ~TerrainPageLayers.Ground);
+        if (!edited.Heights && surface == TerrainPageLayers.None)
+            return;
+
         // By the base itself, as the data can have moved on to another package by now
         StampGrid grid = new(Float3.Zero, (float)Base.Header.Spacing, Cells, Layers: 0, Details: 0);
         CellRect cells = grid.CellsOver((Float2)(edited.Min - Base.Position.XZ), (Float2)(edited.Max - Base.Position.XZ));
-        if ((edited.Layers & ~TerrainPageLayers.Ground) != 0)
-            _baseSurface.Add(cells);
+        if (cells.IsEmpty)
+            return;
+
+        _dirtyRegions.Clear();
+        TerrainPageLayers direct = (edited.Heights ? TerrainPageLayers.Ground : TerrainPageLayers.None) | surface;
+        _dirtyRegions.Add(new TerrainDirtyRegion(cells.I0, cells.J0, cells.I1, cells.J1, direct));
+
+        _painted.Clear();
+        if ((surface & TerrainPageLayers.Splat) != 0)
+            _painted.Add(cells);
+        _grown.Clear();
         if (edited.Heights)
-            _baseHeights.Add(cells);
+        {
+            _shaped.Clear();
+            _shaped.Add(cells.Grow().Intersect(Cells));
+            AddReached(_applied.Splats, _shaped, static stamp => stamp.Coverage.Mask.UsesTerrainShape, _painted);
+            _cut.Clear();
+            AddReached(_applied.Holes, _shaped, static stamp => stamp.Coverage.Mask.UsesTerrainShape, _cut);
+            AddReached(_applied.Details, _shaped, static stamp => stamp.Coverage.Mask.UsesTerrainShape, _grown);
+            foreach (CellRect box in _painted.Boxes)
+                if (box != cells || (surface & TerrainPageLayers.Splat) == 0)
+                    _dirtyRegions.Add(new TerrainDirtyRegion(box.I0, box.J0, box.I1, box.J1, TerrainPageLayers.Splat));
+            AppendDirty(_cut, TerrainPageLayers.Holes);
+        }
+        if (!_painted.IsEmpty)
+            AddReached(_applied.Details, _painted, static stamp => stamp.RequiredLayer >= 0, _grown);
+        AppendDirty(_grown, TerrainPageLayers.Details);
+        Composed.InvalidateRegions(CollectionsMarshal.AsSpan(_dirtyRegions), bakeOcclusion: true);
     }
 
     private void OnBaseTreesChanged() => Composed.SetTrees(Base.Trees);
 
     #endregion
 
-    #region Evaluation
+    #region Shared Surface Math & Baking
+
+    // Ground sample from a point and its four finest neighbors. At the world's edge two of them are the same, so the
+    // slope is taken over the one step there is and the bend is unknown.
+    internal static GroundSample MakeGroundSample(int i, int j, float height, float left, float right, float back, float front, int quadsX, int quadsZ, float spacing)
+    {
+        (float dx, float bendX) = Along(left, height, right, i > 0 && i < quadsX, spacing);
+        (float dz, float bendZ) = Along(back, height, front, j > 0 && j < quadsZ, spacing);
+        return new GroundSample(i * spacing, j * spacing, height, MathF.Atan(MathF.Sqrt(dx * dx + dz * dz)) * (180f / MathF.PI), bendX + bendZ);
+    }
+
+    private static (float Slope, float Bend) Along(float before, float middle, float after, bool inside, float spacing) => inside
+        ? ((after - before) / (2f * spacing), (2f * middle - before - after) / (spacing * spacing))
+        : ((after - before) / spacing, 0f);
+
+    internal static void MixSplat(Span<float> mixed, int targetLayer, float amount)
+    {
+        for (int layer = 0; layer < mixed.Length; layer++)
+            mixed[layer] = mixed[layer] * (1f - amount) + (layer == targetLayer ? 255f * amount : 0f);
+    }
+
+    internal static bool HitsHole(in HoleEval stamp, in GroundSample sample, float middle) =>
+        stamp.Coverage.Evaluate(sample, middle) is > 0f and float strength && strength >= stamp.EdgeCutoff;
+
+    internal static byte BlendDetail(byte current, in DetailEval stamp, float amount)
+    {
+        float before = current, full = stamp.Density * 255f;
+        float after = stamp.Mode switch
+        {
+            TerrainDetailStampMode.Add => before + full * amount,
+            TerrainDetailStampMode.Subtract => before - full * amount,
+            _ => before + (full - before) * amount,
+        };
+        return (byte)Math.Clamp(MathF.Round(after), 0f, 255f);
+    }
+
+    // Rounds mixed layer weights to bytes adding up to 255, the strongest taking up what rounding leaves.
+    internal static void NormalizeWeights(ReadOnlySpan<float> mixed, Span<byte> weights)
+    {
+        int left = 255, strongest = 0;
+        for (int layer = 0; layer < mixed.Length; layer++)
+        {
+            weights[layer] = (byte)Math.Clamp(MathF.Round(mixed[layer]), 0f, 255f);
+            left -= weights[layer];
+            if (mixed[layer] > mixed[strongest])
+                strongest = layer;
+        }
+        if (left == 0)
+            return;
+        int adjusted = weights[strongest] + left;
+        if (adjusted >= 1)
+        {
+            weights[strongest] = (byte)adjusted;
+            return;
+        }
+        int floor = weights.Length < 256 ? 1 : 0;
+        while (left < 0)
+            for (int layer = 0; layer < weights.Length && left < 0; layer++)
+                if (weights[layer] > floor) { weights[layer]--; left++; }
+    }
 
     private static void ForEachRow(CellRect cells, Action<int> row)
     {
@@ -403,124 +497,124 @@ internal sealed class TerrainStampStack : IDisposable
                 row(i);
     }
 
-    // Fills a list with the stamps over a box, none where they are not wanted
-    private static void FindOver<T>(List<T> stamps, CellRect cells, bool wanted, List<T> over) where T : struct, IStampEval<T>
-    {
-        over.Clear();
-        if (!wanted)
-            return;
-        foreach (T stamp in stamps)
-            if (!stamp.Footprint.Bounds.Intersect(cells).IsEmpty)
-                over.Add(stamp);
-    }
-
-    // The buffer, made larger where it is too small. Each keeps what was last read into it until it is next filled.
-    private static T[] Sized<T>(ref T[] buffer, int length)
-    {
-        if (buffer.Length < length)
-            buffer = new T[length];
-        return buffer;
-    }
-
-    // The base's heights in a box with the stamps over them
-    private ushort[] EvaluateHeights(CellRect cells, List<HeightEval> stamps)
+    private void EvaluateHeights(CellRect cells, List<HeightEval> stamps, ushort[] destination)
     {
         int width = cells.Width;
-        ushort[] heights = Sized(ref _heights, width * cells.Depth);
-        Base.ReadHeightRegion(cells.I0, cells.J0, cells.I1, cells.J1, heights);
+        Base.ReadHeightRegion(cells.I0, cells.J0, cells.I1, cells.J1, destination.AsSpan(0, width * cells.Depth));
 
-        List<HeightEval> over = _overHeights;
-        FindOver(stamps, cells, wanted: true, over);
+        List<HeightEval> over = FindOver(stamps, cells);
+        if (over.Count == 0)
+            return;
         float spacing = (float)Base.Header.Spacing, unit = (float)(Base.Header.Range / 65535.0);
         ForEachRow(cells, row =>
         {
             ReadOnlySpan<HeightEval> raising = CollectionsMarshal.AsSpan(over);
             int i = cells.I0, j = cells.J0 + row;
-            foreach (ref ushort sample in heights.AsSpan(row * width, width))
+            foreach (ref ushort sample in destination.AsSpan(row * width, width))
                 sample = StampedHeights.Apply(raising, sample, i++, j, spacing, unit);
         });
-        return heights;
     }
 
-    // What lies on the ground in a box, null for what is to stay as it is
-    private readonly record struct SurfaceRegion(CellRect Cells, byte[]? Splats, byte[]? Holes, byte[]? Details)
-    {
-        public void ApplyTo(GTerrain terrain)
-        {
-            int samples = Cells.Width * Cells.Depth, layers = terrain.Header.Layers, kinds = terrain.Header.Details;
-            terrain.ApplySurfaceRegion(Cells.I0, Cells.J0, Cells.I1, Cells.J1,
-                Splats != null ? Splats.AsSpan(0, samples * layers) : [],
-                Holes != null ? Holes.AsSpan(0, samples) : [],
-                Details != null ? Details.AsSpan(0, samples * kinds) : []);
-        }
-    }
-
-    // The base's surface in a box with the stamps over it, in the channels asked for. Masks see the stamped ground as it
-    // stands. Details that keep to a layer see its paint with every stamp over it, wherever they are in the order: as just
-    // worked out here, or when baking, which can leave some stamps out, as Composed already has it.
-    private SurfaceRegion EvaluateSurface(CellRect cells, StampSet stamps, bool splats, bool holes, bool details, bool baking)
+    private void EvaluateBakeSurface(
+        CellRect cells,
+        StampSet stamps,
+        bool splats,
+        bool holes,
+        bool details,
+        ref byte[]? weights,
+        ref byte[]? cut,
+        ref byte[]? densities)
     {
         TerrainHeader header = Base.Header;
         int width = cells.Width, samples = width * cells.Depth, layers = header.Layers, kinds = header.Details;
-        (List<SplatEval> overSplats, List<HoleEval> overHoles, List<DetailEval> overDetails) = (_overSplats, _overHoles, _overDetails);
-        FindOver(stamps.Splats, cells, splats, overSplats);
-        FindOver(stamps.Holes, cells, holes, overHoles);
-        FindOver(stamps.Details, cells, details, overDetails);
+        List<SplatEval> overSplats = splats ? FindOver(stamps.Splats, cells) : [];
+        List<HoleEval> overHoles = holes ? FindOver(stamps.Holes, cells) : [];
+        List<DetailEval> overDetails = details ? FindOver(stamps.Details, cells) : [];
 
-        byte[] weights = [], cut = [], densities = [];
         bool needsLayer = overDetails.Exists(static stamp => stamp.RequiredLayer >= 0);
         if (splats || needsLayer)
         {
-            weights = Sized(ref _splats, samples * layers);
-            (splats ? Base : Composed).ReadSplatRegion(cells.I0, cells.J0, cells.I1, cells.J1, weights);
+            weights = ArrayPool<byte>.Shared.Rent(samples * layers);
+            (splats ? Base : Composed).ReadSplatRegion(cells.I0, cells.J0, cells.I1, cells.J1, weights.AsSpan(0, samples * layers));
         }
-        byte[] growWeights = weights;
-        if (baking && splats && needsLayer)
-        {
-            growWeights = Sized(ref _composedSplats, samples * layers);
-            Composed.ReadSplatRegion(cells.I0, cells.J0, cells.I1, cells.J1, growWeights);
-        }
+        byte[]? composedWeights = splats && needsLayer ? ArrayPool<byte>.Shared.Rent(samples * layers) : null;
+        byte[]? growWeights = composedWeights ?? weights;
         if (holes)
         {
-            cut = Sized(ref _holes, samples);
-            Base.ReadHoleRegion(cells.I0, cells.J0, cells.I1, cells.J1, cut);
+            cut = ArrayPool<byte>.Shared.Rent(samples);
+            Base.ReadHoleRegion(cells.I0, cells.J0, cells.I1, cells.J1, cut.AsSpan(0, samples));
         }
         if (details)
         {
-            densities = Sized(ref _details, samples * kinds);
-            Base.ReadDetailRegion(cells.I0, cells.J0, cells.I1, cells.J1, densities);
+            densities = ArrayPool<byte>.Shared.Rent(samples * kinds);
+            Base.ReadDetailRegion(cells.I0, cells.J0, cells.I1, cells.J1, densities.AsSpan(0, samples * kinds));
         }
 
-        GroundReader ground = new(this, cells, ReadsShape(overSplats) || ReadsShape(overHoles) || ReadsShape(overDetails));
-        // A hole takes the whole quad beside its sample, so its middle decides
-        float middle = (float)header.Spacing * 0.5f;
-        ForEachRow(cells, row =>
+        bool shaped = ReadsShape(overSplats) || ReadsShape(overHoles) || ReadsShape(overDetails);
+        CellRect read = cells.Grow().Intersect(Cells);
+        ushort[]? groundHeights = shaped ? ArrayPool<ushort>.Shared.Rent(read.Width * read.Depth) : null;
+        try
         {
-            ReadOnlySpan<SplatEval> painting = CollectionsMarshal.AsSpan(overSplats);
-            ReadOnlySpan<HoleEval> cutting = CollectionsMarshal.AsSpan(overHoles);
-            ReadOnlySpan<DetailEval> growing = CollectionsMarshal.AsSpan(overDetails);
-            Span<float> mixed = stackalloc float[layers];
-            int j = cells.J0 + row;
-            for (int column = 0; column < width; column++)
+            if (composedWeights != null)
+                Composed.ReadSplatRegion(cells.I0, cells.J0, cells.I1, cells.J1, composedWeights.AsSpan(0, samples * layers));
+            if (groundHeights != null)
+                Composed.ReadHeightRegion(read.I0, read.J0, read.I1, read.J1, groundHeights.AsSpan(0, read.Width * read.Depth));
+
+            float spacing = (float)header.Spacing, unit = (float)(header.Range / 65535.0), middle = spacing * 0.5f;
+            CellRect worldCells = Cells;
+            byte[]? splatBuffer = weights, growBuffer = growWeights, holeBuffer = cut, detailBuffer = densities;
+            ForEachRow(cells, row =>
             {
-                int i = cells.I0 + column, at = row * width + column;
-                GroundSample sample = ground.At(i, j);
-                if (painting.Length > 0)
-                    Paint(painting, i, j, sample, weights.AsSpan(at * layers, layers), mixed);
-                foreach (ref readonly HoleEval stamp in cutting)
-                    if (stamp.Footprint.Bounds.Contains(i, j) && stamp.Coverage.Evaluate(sample, middle) is > 0f and float strength && strength >= stamp.EdgeCutoff)
-                        cut[at] = stamp.Cut ? (byte)1 : (byte)0;
-                if (growing.Length > 0)
-                    Grow(growing, i, j, sample, growWeights.Length > 0 ? growWeights.AsSpan(at * layers, layers) : [], densities.AsSpan(at * kinds, kinds));
-            }
-        });
-        return new SurfaceRegion(cells, splats ? weights : null, holes ? cut : null, details ? densities : null);
+                ReadOnlySpan<SplatEval> painting = CollectionsMarshal.AsSpan(overSplats);
+                ReadOnlySpan<HoleEval> cutting = CollectionsMarshal.AsSpan(overHoles);
+                ReadOnlySpan<DetailEval> growing = CollectionsMarshal.AsSpan(overDetails);
+                Span<float> mixed = stackalloc float[layers];
+                int j = cells.J0 + row;
+                for (int column = 0; column < width; column++)
+                {
+                    int i = cells.I0 + column, at = row * width + column;
+                    GroundSample sample = SampleGround(groundHeights, read, worldCells, spacing, unit, i, j);
+                    if (painting.Length > 0 && splatBuffer != null)
+                        Paint(painting, i, j, sample, splatBuffer.AsSpan(at * layers, layers), mixed);
+                    if (holeBuffer != null)
+                        foreach (ref readonly HoleEval stamp in cutting)
+                            if (stamp.Footprint.Bounds.Contains(i, j) && HitsHole(in stamp, in sample, middle))
+                                holeBuffer[at] = stamp.Cut ? (byte)1 : (byte)0;
+                    if (growing.Length > 0 && detailBuffer != null)
+                        Grow(growing, i, j, sample, growBuffer != null ? growBuffer.AsSpan(at * layers, layers) : [], detailBuffer.AsSpan(at * kinds, kinds));
+                }
+            });
+        }
+        finally
+        {
+            if (composedWeights != null) ArrayPool<byte>.Shared.Return(composedWeights);
+            if (groundHeights != null) ArrayPool<ushort>.Shared.Return(groundHeights);
+        }
 
         static bool ReadsShape<T>(List<T> over) where T : struct, ISurfaceEval => over.Exists(static stamp => stamp.Coverage.Mask.UsesTerrainShape);
     }
 
-    // Mixes each stamp's layer into a sample's weights, the others giving way in proportion as they do to a brush. They
-    // stay whole numbers only at the end, the strongest taking up what rounding leaves, so they always add up to 255.
+    private static List<T> FindOver<T>(List<T> stamps, CellRect cells) where T : struct, IStampEval<T>
+    {
+        List<T> over = [];
+        foreach (T stamp in stamps)
+            if (!stamp.Footprint.Bounds.Intersect(cells).IsEmpty)
+                over.Add(stamp);
+        return over;
+    }
+
+    private static GroundSample SampleGround(ushort[]? heights, CellRect read, CellRect worldCells, float spacing, float unit, int i, int j)
+    {
+        if (heights == null)
+            return new GroundSample(i * spacing, j * spacing, 0f, 0f, 0f);
+        return MakeGroundSample(i, j, HeightAt(i, j),
+            HeightAt(Math.Max(i - 1, 0), j), HeightAt(Math.Min(i + 1, worldCells.I1), j),
+            HeightAt(i, Math.Max(j - 1, 0)), HeightAt(i, Math.Min(j + 1, worldCells.J1)),
+            worldCells.I1, worldCells.J1, spacing);
+
+        float HeightAt(int si, int sj) => heights[(sj - read.J0) * read.Width + si - read.I0] * unit;
+    }
+
     private static void Paint(ReadOnlySpan<SplatEval> stamps, int i, int j, in GroundSample sample, Span<byte> weights, Span<float> mixed)
     {
         bool painted = false;
@@ -530,35 +624,15 @@ internal sealed class TerrainStampStack : IDisposable
             if (amount <= 0f)
                 continue;
             if (!painted)
+            {
                 for (int layer = 0; layer < mixed.Length; layer++)
                     mixed[layer] = weights[layer];
-            painted = true;
-            for (int layer = 0; layer < mixed.Length; layer++)
-                mixed[layer] = mixed[layer] * (1f - amount) + (layer == stamp.Layer ? 255f * amount : 0f);
+                painted = true;
+            }
+            MixSplat(mixed, stamp.Layer, amount);
         }
-        if (!painted)
-            return;
-
-        int left = 255, strongest = 0;
-        for (int layer = 0; layer < mixed.Length; layer++)
-        {
-            weights[layer] = (byte)Math.Clamp(MathF.Round(mixed[layer]), 0f, 255f);
-            left -= weights[layer];
-            if (mixed[layer] > mixed[strongest])
-                strongest = layer;
-        }
-        int adjusted = weights[strongest] + left;
-        if (left == 0)
-            return;
-        if (adjusted >= 1)
-        {
-            weights[strongest] = (byte)adjusted;
-            return;
-        }
-        int floor = weights.Length < 256 ? 1 : 0;
-        while (left < 0)
-            for (int layer = 0; layer < weights.Length && left < 0; layer++)
-                if (weights[layer] > floor) { weights[layer]--; left++; }
+        if (painted)
+            NormalizeWeights(mixed, weights);
     }
 
     private static void Grow(ReadOnlySpan<DetailEval> stamps, int i, int j, in GroundSample sample, ReadOnlySpan<byte> weights, Span<byte> densities)
@@ -578,56 +652,8 @@ internal sealed class TerrainStampStack : IDisposable
                     density = (byte)MathF.Round(density * (1f - amount));
                 continue;
             }
-            float before = densities[stamp.Prototype], full = stamp.Density * 255f;
-            float after = stamp.Mode switch
-            {
-                TerrainDetailStampMode.Add => before + full * amount,
-                TerrainDetailStampMode.Subtract => before - full * amount,
-                _ => before + (full - before) * amount,
-            };
-            densities[stamp.Prototype] = (byte)Math.Clamp(MathF.Round(after), 0f, 255f);
+            densities[stamp.Prototype] = BlendDetail(densities[stamp.Prototype], in stamp, amount);
         }
-    }
-
-    // The stamped ground's height, slope and curvature at the samples of a box, left at 0 where no stamp asks for them
-    private readonly struct GroundReader
-    {
-        private readonly ushort[] _heights;
-        private readonly CellRect _read, _cells;
-        private readonly float _spacing, _unit;
-        private readonly bool _shaped;
-
-        public GroundReader(TerrainStampStack stack, CellRect cells, bool shaped)
-        {
-            TerrainHeader header = stack.Base.Header;
-            _cells = stack.Cells;
-            _read = cells.Grow().Intersect(_cells);
-            _spacing = (float)header.Spacing;
-            _unit = (float)(header.Range / 65535.0);
-            _shaped = shaped;
-            _heights = shaped ? Sized(ref stack._ground, _read.Width * _read.Depth) : [];
-            if (shaped)
-                stack.Composed.ReadHeightRegion(_read.I0, _read.J0, _read.I1, _read.J1, _heights);
-        }
-
-        public GroundSample At(int i, int j)
-        {
-            float x = i * _spacing, z = j * _spacing;
-            if (!_shaped)
-                return new GroundSample(x, z, 0f, 0f, 0f);
-            float height = HeightAt(i, j);
-            (float dx, float bendX) = Along(HeightAt(Math.Max(i - 1, 0), j), height, HeightAt(Math.Min(i + 1, _cells.I1), j), i > 0 && i < _cells.I1);
-            (float dz, float bendZ) = Along(HeightAt(i, Math.Max(j - 1, 0)), height, HeightAt(i, Math.Min(j + 1, _cells.J1)), j > 0 && j < _cells.J1);
-            return new GroundSample(x, z, height, MathF.Atan(MathF.Sqrt(dx * dx + dz * dz)) * (180f / MathF.PI), bendX + bendZ);
-        }
-
-        // The slope and bend of the ground across three samples in a line. At the world's edge two of them are the same
-        // one, so the slope is taken over the one step there is and the bend is unknown.
-        private (float Slope, float Bend) Along(float before, float middle, float after, bool inside) => inside
-            ? ((after - before) / (2f * _spacing), (2f * middle - before - after) / (_spacing * _spacing))
-            : ((after - before) / _spacing, 0f);
-
-        private float HeightAt(int i, int j) => _heights[(j - _read.J0) * _read.Width + i - _read.I0] * _unit;
     }
 
     #endregion

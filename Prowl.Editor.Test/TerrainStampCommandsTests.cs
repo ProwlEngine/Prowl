@@ -2810,5 +2810,38 @@ public class TerrainStampCommandsTests : EditorTestHarness
         }
     }
 
+    /// <summary>HeightRangeOf samples virtual terrains coarsely for sculpted ground and falls back to bounds when a narrow stamp sits on a flat base.</summary>
+    [Fact]
+    public void HeightRangeOf_VirtualTerrain_HandlesSculptedAndNarrowStamps()
+    {
+        // Sculpted multi-level terrain (257x257, Levels == 2)
+        TerrainData large = new() { Size = 256f, Height = 100f };
+        large.ResizeHeightmap(257);
+        GameObject go = new("LargeTerrain");
+        TerrainComponent terrain = go.AddComponent<TerrainComponent>();
+        terrain.Data = large;
+        Scene.Main.Add(go);
+
+        // Narrow plateau between coarse top-level vertices triggers fallback to bounds rather than returning flat (0, 100)
+        TerrainHeightStamp spire = Assert.IsType<TerrainHeightStamp>(TerrainStampCommands.Add(terrain, TerrainStampPreset.Shapes[0], "Spire", new Float3(1f, 0f, 1f)));
+        (spire.BlendMode, spire.FalloffShape, spire.Size, spire.Height) = (TerrainStampBlendMode.Add, TerrainStampFalloff.None, new Float2(1f, 1f), 45f);
+        terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
+        Assert.NotNull(terrain.EffectiveTerrain);
+        Assert.True(terrain.EffectiveTerrain.IsVirtual);
+        Assert.True(terrain.EffectiveTerrain.Levels > 1);
+        (float narrowLow, float narrowHigh) = TerrainStampCommands.HeightRangeOf(terrain);
+        Assert.Equal(0f, narrowLow, 1);
+        Assert.True(narrowHigh >= 44f, $"Expected narrow stamp height in range, got [{narrowLow}, {narrowHigh}].");
+
+        // Broad hill sampled directly by topLevel stays tight (no full-range overestimate)
+        spire.Size = new Float2(160f, 160f);
+        spire.Transform.Position = new Float3(128f, 0f, 128f);
+        spire.Height = 32f;
+        terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
+        (float broadLow, float broadHigh) = TerrainStampCommands.HeightRangeOf(terrain);
+        Assert.Equal(0f, broadLow, 1);
+        Assert.InRange(broadHigh, 31f, 34f);
+    }
+
     #endregion
 }

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -317,14 +318,47 @@ public sealed class TerrainData : Asset, ISerializable
 
     // The same queries over any Graphite terrain, for the ground a component stamps over its data
 
-    internal static float GetHeight(GTerrain terrain, int x, int z) =>
-        (float)(Sample(terrain, x, z, out int index).Heights[index] / 65535.0 * terrain.Header.Range);
+    internal static float GetHeight(GTerrain terrain, int x, int z)
+    {
+        Span<ushort> height = stackalloc ushort[1];
+        terrain.ReadHeightRegion(x, z, x, z, height);
+        return (float)(height[0] / 65535.0 * terrain.Header.Range);
+    }
 
-    internal static bool IsCellHole(GTerrain terrain, int x, int z) => Sample(terrain, x, z, out int index).IsHole(index);
+    internal static bool IsCellHole(GTerrain terrain, int x, int z)
+    {
+        Span<byte> hole = stackalloc byte[1];
+        terrain.ReadHoleRegion(x, z, x, z, hole);
+        return hole[0] != 0;
+    }
 
-    internal static float GetSplat(GTerrain terrain, int x, int z, int layer) => Sample(terrain, x, z, out int index).Weight(layer, index);
+    internal static float GetSplat(GTerrain terrain, int x, int z, int layer)
+    {
+        if ((uint)layer >= (uint)terrain.Header.Layers)
+            return 0f;
+        Span<byte> weights = stackalloc byte[terrain.Header.Layers];
+        terrain.ReadSplatRegion(x, z, x, z, weights);
+        return weights[layer] / 255f;
+    }
 
-    internal static float GetDetailDensity(GTerrain terrain, int prototype, int x, int z) => Sample(terrain, x, z, out int index).Density(prototype, index);
+    internal static float GetDetailDensity(GTerrain terrain, int prototype, int x, int z)
+    {
+        int count = terrain.Header.Details;
+        if ((uint)prototype >= (uint)count)
+            return 0f;
+        byte[]? rented = count > 64 ? ArrayPool<byte>.Shared.Rent(count) : null;
+        try
+        {
+            Span<byte> densities = rented != null ? rented.AsSpan(0, count) : stackalloc byte[count];
+            terrain.ReadDetailRegion(x, z, x, z, densities);
+            return densities[prototype] / 255f;
+        }
+        finally
+        {
+            if (rented != null)
+                ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
 
     internal static float GetInterpolatedHeight(GTerrain terrain, float u, float v)
     {
@@ -332,17 +366,6 @@ public sealed class TerrainData : Asset, ISerializable
         float fx = Math.Clamp(u, 0f, 1f) * quads, fz = Math.Clamp(v, 0f, 1f) * quads;
         int x = Math.Min((int)fx, quads - 1), z = Math.Min((int)fz, quads - 1);
         return (float)TerrainTriangles.Height(GetHeight(terrain, x, z), GetHeight(terrain, x + 1, z), GetHeight(terrain, x, z + 1), GetHeight(terrain, x + 1, z + 1), fx - x, fz - z);
-    }
-
-    internal static TerrainPage Sample(GTerrain terrain, int x, int z, out int index)
-    {
-        x = Math.Clamp(x, 0, terrain.Header.QuadsX);
-        z = Math.Clamp(z, 0, terrain.Header.QuadsZ);
-        (int pagesX, int pagesZ) = terrain.PagesAt(0);
-        TerrainPageKey key = new(0, Math.Min(x / TerrainPage.Quads, pagesX - 1), Math.Min(z / TerrainPage.Quads, pagesZ - 1));
-        TerrainPage page = terrain.GetPage(key) ?? throw new InvalidOperationException($"The terrain holds no page {key}.");
-        index = TerrainPage.Index(x - key.X * TerrainPage.Quads, z - key.Z * TerrainPage.Quads);
-        return page;
     }
 
     /// <summary>Every sample's height from 0 at the base to 1 at the top, row by row from z 0.</summary>

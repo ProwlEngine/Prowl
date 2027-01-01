@@ -12,6 +12,9 @@ using Xunit;
 
 using GTerrain = Prowl.Graphite.Rendering.TerrainData;
 using TerrainBrush = Prowl.Graphite.Rendering.TerrainBrush;
+using TerrainEdited = Prowl.Graphite.Rendering.TerrainEdited;
+using TerrainExport = Prowl.Graphite.Rendering.TerrainExport;
+using TerrainImporter = Prowl.Graphite.Rendering.TerrainImporter;
 using TerrainPage = Prowl.Graphite.Rendering.TerrainPage;
 using TerrainPageKey = Prowl.Graphite.Rendering.TerrainPageKey;
 
@@ -290,17 +293,17 @@ public class TerrainStampTests : RuntimeTestBase
         return stamp;
     }
 
-    // Every page of every level is what stamping the ground as it stands from scratch gives, occlusion included
+    // Every page of every level is what importing the stamped ground from scratch gives, occlusion included
     private static void AssertFreshlyStamped(TerrainComponent terrain, TerrainData data)
     {
         terrain.SyncStamps(loadImages: false, bakeOcclusion: true);
         GTerrain? stamped = terrain.EffectiveTerrain;
         Assert.NotNull(stamped);
-        using GTerrain fresh = GTerrain.CreateDerived(data.Terrain);
-        int side = data.HeightmapResolution;
-        ushort[] heights = new ushort[side * side];
-        stamped.ReadHeightRegion(0, 0, side - 1, side - 1, heights);
-        fresh.ApplyHeightRegion(0, 0, side - 1, side - 1, heights, bakeOcclusion: true);
+        TerrainExport export = stamped.Export();
+        using MemoryStream stream = new();
+        TerrainImporter.Import(export.Heights, export.Settings, stream);
+        stream.Position = 0;
+        using GTerrain fresh = GTerrain.Load(stream);
         AssertSamePages(fresh, stamped);
     }
 
@@ -314,21 +317,45 @@ public class TerrainStampTests : RuntimeTestBase
             Assert.NotNull(actual);
             Assert.True(expected.Heights.AsSpan().SequenceEqual(actual.Heights), $"heights {key}");
             Assert.True(expected.NormalAo.AsSpan().SequenceEqual(actual.NormalAo), $"normals {key}");
-            Assert.True(expected.Splat.AsSpan().SequenceEqual(actual.Splat), $"splat {key}");
+            Assert.True(AreSameSplat(expected.Splat, actual.Splat), $"splat {key}");
             Assert.True(AreSame(expected.Holes, actual.Holes), $"holes {key}");
             Assert.True(AreSame(expected.Details, actual.Details), $"details {key}");
+        }
+        foreach (TerrainPageKey key in fresh.PageKeys)
             for (int q = 0; q < 4; q++)
             {
                 fresh.TryGetQuarterBounds(key, q, out double low, out double high);
                 stamped.TryGetQuarterBounds(key, q, out double stampedLow, out double stampedHigh);
                 Assert.Equal((low, high), (stampedLow, stampedHigh));
             }
-        }
 
         // A page that keeps none reads as nothing anywhere
         static bool AreSame(byte[]? expected, byte[]? actual) => expected != null && actual != null
             ? expected.AsSpan().SequenceEqual(actual)
             : (expected ?? actual).AsSpan().IndexOfAnyExcept((byte)0) < 0;
+
+        // A page without splat weights reads as all layer 0
+        static bool AreSameSplat(byte[]? expected, byte[]? actual)
+        {
+            if (expected != null && actual != null)
+                return expected.AsSpan().SequenceEqual(actual);
+            byte[]? present = expected ?? actual;
+            if (present == null)
+                return true;
+            int maps = present.Length / (TerrainPage.Samples * 4);
+            for (int i = 0; i < TerrainPage.Samples; i++)
+            {
+                if (present[i * 4] != 255 || present[i * 4 + 1] != 0 || present[i * 4 + 2] != 0 || present[i * 4 + 3] != 0)
+                    return false;
+                for (int m = 1; m < maps; m++)
+                {
+                    int at = (m * TerrainPage.Samples + i) * 4;
+                    if (present[at] != 0 || present[at + 1] != 0 || present[at + 2] != 0 || present[at + 3] != 0)
+                        return false;
+                }
+            }
+            return true;
+        }
     }
 
     [Fact]
@@ -2168,6 +2195,289 @@ public class TerrainStampTests : RuntimeTestBase
             stamp.Mesh = mesh;
             Assert.Equal(height, HeightsOf(terrain, data)[32 * 65 + 32], 0.01f);
         }
+    }
+
+    #endregion
+
+    #region Virtual Paging & Spatial Index
+
+    /// <summary>Whole-terrain rules and a diagonal path on a 4097x4097 map pin zero Base pages and materialize only queried Composed pages.</summary>
+    [Fact]
+    public void VirtualStampStack_4097_DoesNotPinBaseOrFullMapPages()
+    {
+        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(4096f, 400f, 4097);
+
+        TerrainHeightStamp noise = AddStamp(terrain.GameObject, "WorldNoise", new Float3(2048f, 0f, 2048f));
+        noise.Source = TerrainStampSource.Noise;
+        noise.BlendMode = TerrainStampBlendMode.Add;
+        noise.FalloffShape = TerrainStampFalloff.None;
+        noise.Size = new Float2(4096f, 4096f);
+        noise.Height = 60f;
+        noise.BumpsAcross = 8f;
+
+        TerrainDetailStamp ungated = AddSurface<TerrainDetailStamp>(terrain, Float3.Zero, 4096f);
+        (ungated.CoverWholeTerrain, ungated.OnlyOnLayer, ungated.PrototypeIndex, ungated.Density) = (true, false, 0, 0.6f);
+
+        TerrainSplineStamp road = AddPath(terrain, new Float3(32f, 120f, 32f), new Float3(2048f, 140f, 2048f), new Float3(4064f, 160f, 4064f));
+        (road.Width, road.BankFalloff, road.PaintLayer, road.LayerIndex, road.ClearDetails) = (10f, 6f, true, 2, true);
+
+        TerrainSplatStamp rock = AddSlopeRock(terrain, 1);
+        TerrainDetailStamp grass = AddSurface<TerrainDetailStamp>(terrain, Float3.Zero, 4096f);
+        (grass.CoverWholeTerrain, grass.OnlyOnLayer, grass.RequiredLayerIndex, grass.Density) = (true, true, 0, 0.8f);
+
+        Update(scene);
+        GTerrain? composed = terrain.EffectiveTerrain;
+        Assert.NotNull(composed);
+        Assert.True(composed.IsVirtual);
+        Assert.DoesNotContain(data.Terrain.PageKeys, data.Terrain.IsLoaded);
+        Assert.DoesNotContain(composed.PageKeys, composed.IsLoaded);
+
+        // Streaming the top 3 coarse levels (21 pinned GPU pages) pins neither Base nor Composed CPU caches
+        for (int level = composed.Levels - 3; level < composed.Levels; level++)
+        {
+            (int pxCount, int pzCount) = composed.PagesAt(level);
+            for (int pz = 0; pz < pzCount; pz++)
+                for (int px = 0; px < pxCount; px++)
+                    Assert.NotNull(composed.ReadPage(new TerrainPageKey(level, px, pz)));
+        }
+        Assert.DoesNotContain(data.Terrain.PageKeys, data.Terrain.IsLoaded);
+        Assert.DoesNotContain(composed.PageKeys, composed.IsLoaded);
+
+        // Query one sample on the diagonal path and one far off it (exact 2 L0 pages cached)
+        Assert.Equal(140f, terrain.GetHeight(2048, 2048), 1);
+        Assert.InRange(terrain.GetHeight(100, 3900), 0.01f, 65f);
+        Assert.Equal(1f, terrain.GetSplat(2048, 2048, 2), 2);
+        Assert.Equal(0f, terrain.GetDetailDensity(0, 2048, 2048));
+        Assert.True(terrain.GetDetailDensity(0, 100, 3900) > 0.1f);
+        Assert.DoesNotContain(data.Terrain.PageKeys, data.Terrain.IsLoaded);
+        Assert.Equal(2, composed.PageKeys.Count(composed.IsLoaded));
+
+        // Dragging the middle point of the 3-point diagonal bends the whole diagonal while leaving off-diagonal pages untouched
+        List<TerrainEdited> dragEvents = [];
+        composed.Edited += dragEvents.Add;
+        road.Points[1].LocalPosition = new Float3(2048f, 180f, 2048f);
+        Assert.True(terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
+        TerrainEdited drag = Assert.Single(dragEvents);
+        Assert.True(drag.Pages.Count() < composed.PageKeys.Count() / 2, $"Expected localized invalidation, got {drag.Pages.Count()} of {composed.PageKeys.Count()} pages.");
+        Assert.DoesNotContain(new TerrainPageKey(0, 0, 30), drag.Pages);
+        Assert.Equal(180f, terrain.GetHeight(2048, 2048), 1);
+        Assert.DoesNotContain(data.Terrain.PageKeys, data.Terrain.IsLoaded);
+    }
+
+    /// <summary>A diagonal path registers only into buckets its runs cross, and gathering preserves non-commutative stack order across global and local stamps.</summary>
+    [Fact]
+    public void StampIndex_DiagonalSpline_IsolatesBuckets_AndPreservesStackOrder()
+    {
+        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(1024f, 100f, 1025);
+
+        TerrainHeightStamp baseFloor = AddPlateau(terrain, new Float3(512f, 0f, 512f), 1024f, 10f);
+        baseFloor.BlendMode = TerrainStampBlendMode.Set;
+
+        TerrainSplatStamp globalBase = AddSurface<TerrainSplatStamp>(terrain, Float3.Zero, 1024f);
+        (globalBase.CoverWholeTerrain, globalBase.LayerIndex, globalBase.Strength) = (true, 1, 1f);
+
+        TerrainSplineStamp road = AddPath(terrain, new Float3(32f, 30f, 32f), new Float3(992f, 30f, 992f));
+        (road.Width, road.BankFalloff, road.PaintLayer, road.LayerIndex) = (8f, 4f, true, 2);
+
+        TerrainHeightStamp liftAll = AddPlateau(terrain, new Float3(512f, 0f, 512f), 1024f, 5f);
+        liftAll.BlendMode = TerrainStampBlendMode.Add;
+
+        TerrainSplatStamp globalTop = AddSurface<TerrainSplatStamp>(terrain, Float3.Zero, 1024f);
+        (globalTop.CoverWholeTerrain, globalTop.LayerIndex, globalTop.Strength) = (true, 3, 0.5f);
+
+        Update(scene);
+
+        // Build StampIndex directly from the live stamps to verify bucket isolation
+        StampGrid grid = TerrainStampStack.GridOf(data, terrain.Transform.Position);
+        StampSet set = new();
+        List<TerrainStampBase> live = [];
+        terrain.GetStamps(live);
+        foreach (TerrainStampBase stamp in live)
+            stamp.Snapshot(grid, set);
+        StampIndex heightIndex = StampIndex.Build([.. set.Heights], grid, 8, 8);
+        Span<int> gathered = stackalloc int[set.Heights.Count];
+
+        // Off-diagonal bucket (0, 7) skips the diagonal spline (index 1) and sees only [0, 2]
+        int offCount = heightIndex.Gather(64, 960, 64, 960, gathered);
+        Assert.Equal([0, 2], gathered[..offCount].ToArray());
+
+        // On-diagonal bucket (4, 4) gathers [0, 1, 2] in strict stack order (Set 10 -> Set 30 -> Add 5)
+        int onCount = heightIndex.Gather(512, 512, 512, 512, gathered);
+        Assert.Equal([0, 1, 2], gathered[..onCount].ToArray());
+
+        // Multi-bucket apron queries hit the bitset gather path across off-diagonal and diagonal buckets
+        int multiOffCount = heightIndex.Gather(-1, 895, 129, 1025, gathered);
+        Assert.Equal([0, 2], gathered[..multiOffCount].ToArray());
+        int multiCrossCount = heightIndex.Gather(-1, -1, 129, 129, gathered);
+        Assert.Equal([0, 1, 2], gathered[..multiCrossCount].ToArray());
+
+        // Over 512 stamps exercises the rented ulong[] bitset path in ascending order
+        HeightEval[] many = new HeightEval[540];
+        for (int i = 0; i < many.Length; i++)
+            many[i] = set.Heights[0] with { Footprint = set.Heights[0].Footprint with { Bounds = new CellRect(i, 0, i + 1, 1), Everywhere = false, Path = null } };
+        StampIndex manyIndex = StampIndex.Build(many, grid, 8, 8);
+        int[] manyOut = new int[many.Length];
+        int manyCount = manyIndex.Gather(0, 0, 539, 0, manyOut);
+        Assert.Equal(540, manyCount);
+        for (int i = 0; i < manyCount; i++)
+            Assert.Equal(i, manyOut[i]);
+
+        // Non-commutative height order: on-road is 30 + 5 = 35 (not 30); off-road is 10 + 5 = 15
+        Assert.Equal(35f, terrain.GetHeight(512, 512), 1);
+        Assert.Equal(15f, terrain.GetHeight(64, 960), 1);
+
+        // Non-commutative splat order: on-road is layer 1 -> road layer 2 -> 50% layer 3 (50% L2, 50% L3)
+        Assert.Equal(0.5f, terrain.GetSplat(512, 512, 2), 2);
+        Assert.Equal(0.5f, terrain.GetSplat(512, 512, 3), 2);
+        Assert.Equal(0f, terrain.GetSplat(512, 512, 1), 2);
+        Assert.Equal(0.5f, terrain.GetSplat(64, 960, 1), 2);
+        Assert.Equal(0.5f, terrain.GetSplat(64, 960, 3), 2);
+    }
+
+    /// <summary>Terrain-shape masks on coarse splat levels (L1 and L2) match TerrainImporter point-decimation bit-for-bit.</summary>
+    [Fact]
+    public void SurfaceMasks_AtLevel1AndLevel2_MatchTerrainImporterBitForBit()
+    {
+        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(512f, 200f, 513);
+        data.SetHeights([.. Enumerable.Range(0, 513 * 513).Select(_ => 0.15f)]);
+
+        AddCone(terrain, new Float3(140f, 0f, 140f), 90f, 70f);
+        TerrainHeightStamp crater = AddStamp(terrain.GameObject, "Crater", new Float3(340f, 0f, 340f));
+        (crater.Shape, crater.Size, crater.Height, crater.RimHeight) = (TerrainStampShape.Crater, new Float2(100f, 100f), 25f, 0.4f);
+        TerrainSplineStamp road = AddPath(terrain, new Float3(40f, 45f, 460f), new Float3(260f, 60f, 260f), new Float3(470f, 35f, 40f));
+        (road.PaintLayer, road.LayerIndex, road.ClearDetails) = (true, 3, true);
+        AddMesh(terrain, Mesh.CreateCube(new Float3(30f, 12f, 30f)), new Float3(380f, 55f, 130f)).SkirtWidth = 8f;
+
+        AddSlopeRock(terrain, 1);
+        TerrainSplatStamp snow = AddSurface<TerrainSplatStamp>(terrain, Float3.Zero, 512f);
+        (snow.CoverWholeTerrain, snow.LayerIndex, snow.Mask.UseHeightFilter, snow.Mask.MinHeight, snow.Mask.MaxHeight) = (true, 2, true, 65f, 200f);
+        TerrainSplatStamp ridge = AddSurface<TerrainSplatStamp>(terrain, Float3.Zero, 512f);
+        (ridge.CoverWholeTerrain, ridge.LayerIndex, ridge.Mask.UseCurvatureFilter, ridge.Mask.MinCurvature, ridge.Mask.MaxCurvature) = (true, 3, true, 0.25f, 1000f);
+        TerrainHoleStamp cliffHole = AddSurface<TerrainHoleStamp>(terrain, new Float3(140f, 0f, 140f), 80f);
+        (cliffHole.Mask.UseSlopeFilter, cliffHole.Mask.MinSlope, cliffHole.Mask.MaxSlope) = (true, 40f, 90f);
+        TerrainDetailStamp grass = AddSurface<TerrainDetailStamp>(terrain, Float3.Zero, 512f);
+        (grass.CoverWholeTerrain, grass.OnlyOnLayer, grass.Mask.UseSlopeFilter, grass.Mask.MaxSlope) = (true, true, true, 25f);
+
+        Update(scene);
+        GTerrain? composed = terrain.EffectiveTerrain;
+        Assert.NotNull(composed);
+        Assert.True(composed.Header.SplatLevels >= 3, $"Expected L0/L1/L2 splats, got SplatLevels={composed.Header.SplatLevels}");
+
+        // Confirm masks actually produced non-zero coverage for layers 1..3, holes and details before parity comparison
+        bool hasL1 = false, hasL2 = false, hasL3 = false, hasHole = false, hasDetail = false;
+        for (int z = 0; z <= 512; z += 4)
+            for (int x = 0; x <= 512; x += 4)
+            {
+                hasL1 |= terrain.GetSplat(x, z, 1) > 0.05f;
+                hasL2 |= terrain.GetSplat(x, z, 2) > 0.05f;
+                hasL3 |= terrain.GetSplat(x, z, 3) > 0.05f;
+                hasDetail |= terrain.GetDetailDensity(0, x, z) > 0.05f;
+                if (x < 512 && z < 512)
+                    hasHole |= terrain.IsCellHole(x, z);
+            }
+        Assert.True(hasL1, "Expected slope mask to paint layer 1.");
+        Assert.True(hasL2, "Expected height mask to paint layer 2.");
+        Assert.True(hasL3, "Expected curvature/road masks to paint layer 3.");
+        Assert.True(hasHole, "Expected cliff hole mask to cut at least one quad.");
+        Assert.True(hasDetail, "Expected detail mask to populate detail prototype 0.");
+
+        AssertFreshlyStamped(terrain, data);
+    }
+
+    /// <summary>Conservative quarter height bounds enclose actual synthesized heights across all 6 blend modes, Crater, Plateau, Spline, and Mesh stamps.</summary>
+    [Fact]
+    public void ConservativeQuarterBounds_AlwaysEncloseActualHeights_AcrossAllBlendModesAndSources()
+    {
+        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(256f, 200f, 257);
+        data.SetHeights([.. Enumerable.Range(0, 257 * 257).Select(i => 0.25f + (i % 257) / 256f * 0.1f)]);
+
+        // Exercise every blend mode including negative height, inverted Crater/Plateau, Spline Add, and Mesh variants
+        TerrainHeightStamp negAdd = AddPlateau(terrain, new Float3(40f, 0f, 40f), 30f, -20f);
+        negAdd.BlendMode = TerrainStampBlendMode.Add;
+        TerrainHeightStamp sub = AddPlateau(terrain, new Float3(90f, 0f, 40f), 28f, 35f);
+        sub.BlendMode = TerrainStampBlendMode.Subtract;
+        TerrainHeightStamp setStamp = AddPlateau(terrain, new Float3(180f, 10f, 40f), 32f, 90f);
+        (setStamp.BlendMode, setStamp.Invert) = (TerrainStampBlendMode.Set, true);
+        TerrainHeightStamp maxStamp = AddPlateau(terrain, new Float3(40f, 0f, 160f), 32f, 140f);
+        maxStamp.BlendMode = TerrainStampBlendMode.Max;
+        TerrainHeightStamp minStamp = AddPlateau(terrain, new Float3(100f, 0f, 160f), 32f, 15f);
+        minStamp.BlendMode = TerrainStampBlendMode.Min;
+        TerrainHeightStamp craterMul = AddStamp(terrain.GameObject, "CraterMul", new Float3(180f, 0f, 180f));
+        (craterMul.Shape, craterMul.BlendMode, craterMul.Size, craterMul.RimHeight, craterMul.Invert) = (TerrainStampShape.Crater, TerrainStampBlendMode.Multiply, new Float2(40f, 40f), 0.6f, true);
+        TerrainSplineStamp addRoad = AddPath(terrain, new Float3(20f, 120f, 220f), new Float3(100f, 30f, 230f));
+        addRoad.HeightBlendMode = TerrainStampBlendMode.Add;
+        Float3[] sheet = [new(-8f, 0f, -8f), new(8f, 0f, -8f), new(8f, 0f, 8f), new(-8f, 0f, 8f)];
+        TerrainMeshStamp mesh = AddMesh(terrain, MeshOf([.. sheet, new(-8f, -15f, -8f)], [0, 1, 2, 0, 2, 3, 0, 1, 4]), new Float3(220f, 80f, 210f));
+        (mesh.BlendMode, mesh.SkirtWidth) = (TerrainStampBlendMode.Min, 4f);
+
+        Update(scene);
+        GTerrain? composed = terrain.EffectiveTerrain;
+        Assert.NotNull(composed);
+        Assert.DoesNotContain(composed.PageKeys, composed.IsLoaded);
+
+        // Capture conservative quarter bounds before any L0 page synthesizes
+        Dictionary<(TerrainPageKey Key, int Q), (double Min, double Max)> conservative = [];
+        foreach (TerrainPageKey key in composed.PageKeys.Where(k => k.Level == 0))
+            for (int q = 0; q < 4; q++)
+            {
+                Assert.True(composed.TryGetQuarterBounds(key, q, out double min, out double max));
+                conservative[(key, q)] = (min, max);
+            }
+
+        // Untouched quarter (page (1, 0) q3 covers x=192..256, z=64..128) must be tighter than the full [0, 200] range
+        (double untouchedMin, double untouchedMax) = conservative[(new TerrainPageKey(0, 1, 0), 3)];
+        Assert.True(untouchedMin > 1.0 && untouchedMax < 199.0, $"Expected tightened bounds on untouched quarter, got [{untouchedMin}, {untouchedMax}].");
+
+        // Synthesize every L0 page so Graphite tightens quarter bounds to exact values
+        foreach (TerrainPageKey key in composed.PageKeys.Where(k => k.Level == 0))
+            Assert.NotNull(composed.GetPage(key));
+
+        foreach (((TerrainPageKey key, int q), (double cMin, double cMax)) in conservative)
+        {
+            Assert.True(composed.TryGetQuarterBounds(key, q, out double eMin, out double eMax));
+            Assert.True(cMin <= eMin + 1e-6, $"{key} q{q}: conservative min {cMin} > exact min {eMin}");
+            Assert.True(cMax >= eMax - 1e-6, $"{key} q{q}: conservative max {cMax} < exact max {eMax}");
+        }
+    }
+
+    [Fact]
+    public void DetailDensity_Over64Prototypes_UsesPooledFallback()
+    {
+        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(128f, 100f, 129);
+        for (int i = data.DetailPrototypes.Count; i < 70; i++)
+            data.AddDetailPrototype(new DetailPrototype { Density = 1f });
+
+        TerrainDetailStamp stamp = AddSurface<TerrainDetailStamp>(terrain, new Float3(64f, 0f, 64f), 64f);
+        (stamp.PrototypeIndex, stamp.Density, stamp.Strength) = (68, 0.75f, 1f);
+
+        Update(scene);
+        Assert.Equal(0.75f, terrain.GetDetailDensity(68, 64, 64), 2);
+        Assert.Equal(0f, terrain.GetDetailDensity(67, 64, 64), 2);
+    }
+
+    [Fact]
+    public void ReadHeightRegion_SingleSampleAndValidation()
+    {
+        (_, _, TerrainData data) = CreateFlatTerrain(128f, 100f, 129);
+        data.Edit(TerrainBrush.Flatten, new Float2(0f, 0f), 8f, 1f, 40f);
+        data.Edit(TerrainBrush.Flatten, new Float2(128f, 128f), 8f, 1f, 80f);
+        GTerrain? ground = data.Terrain;
+        Assert.NotNull(ground);
+
+        Span<ushort> single = stackalloc ushort[1];
+        ground.ReadHeightRegion(-5, -5, -5, -5, single);
+        Assert.Equal((ushort)Math.Round(40.0 / 100.0 * 65535.0), single[0]);
+
+        ground.ReadHeightRegion(200, 200, 200, 200, single);
+        Assert.Equal((ushort)Math.Round(80.0 / 100.0 * 65535.0), single[0]);
+
+        // Inverted box is a no-op
+        single[0] = 123;
+        ground.ReadHeightRegion(10, 10, 5, 10, single);
+        Assert.Equal((ushort)123, single[0]);
+
+        // Short destination buffer throws
+        Assert.Throws<ArgumentException>(() => ground.ReadHeightRegion(0, 0, 1, 1, new ushort[3]));
     }
 
     #endregion

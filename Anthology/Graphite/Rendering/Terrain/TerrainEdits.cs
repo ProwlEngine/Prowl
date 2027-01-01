@@ -81,22 +81,11 @@ public sealed partial class TerrainData
     private readonly ConcurrentDictionary<TerrainPageKey, byte> _edited = new();
     private readonly object _editLock = new();
 
-    // The source's page that each page changed here was made from or has since caught up with. What is still the same as
-    // there has no edit of its own.
-    private readonly ConcurrentDictionary<TerrainPageKey, TerrainPage> _followed = new();
-
-    // The pages of a derived terrain whose ground is its own, each added once its bounds and page are in place, as queries
-    // on other threads go by it for which terrain's bounds to read
-    private readonly ConcurrentDictionary<TerrainPageKey, byte> _ownGround = new();
-
     /// <summary>Raised on the editing thread after each edit, for renderers, placement and physics to refresh.</summary>
     public event Action<TerrainEdited>? Edited;
 
-    /// <summary>
-    /// Whether an edit has changed the page, here or in the terrain this one is derived from, so it stays loaded and is
-    /// no longer what the package holds.
-    /// </summary>
-    public bool IsEdited(TerrainPageKey key) => _edited.ContainsKey(key) || _source != null && _source.IsEdited(key);
+    /// <summary>Whether an edit has changed the page, so it stays loaded and is no longer what the package holds.</summary>
+    public bool IsEdited(TerrainPageKey key) => _edited.ContainsKey(key);
 
     /// <summary>
     /// Changes the finest samples under a brush, then every level over them. Height brushes rebuild the heights, the
@@ -108,6 +97,7 @@ public sealed partial class TerrainData
     /// </summary>
     public TerrainEdited Apply(in TerrainEdit edit)
     {
+        GuardInPlaceEdit();
         TerrainEdited result;
         lock (_editLock)
             result = Change(edit);
@@ -120,9 +110,24 @@ public sealed partial class TerrainData
     /// </summary>
     public void ReadHeightRegion(int i0, int j0, int i1, int j1, Span<ushort> destination)
     {
-        using TerrainGrid grid = new(i0, j0, i1 - i0 + 1, j1 - j0 + 1);
+        long width = (long)i1 - i0 + 1, depth = (long)j1 - j0 + 1;
+        if (width <= 0 || depth <= 0)
+            return;
+        if (destination.Length < width * depth)
+            throw new ArgumentException($"Need {width * depth} heights, {destination.Length} were given.", nameof(destination));
+        if (width == 1 && depth == 1)
+        {
+            int cx = Math.Clamp(i0, 0, Header.QuadsX), cz = Math.Clamp(j0, 0, Header.QuadsZ);
+            (int pagesX, int pagesZ) = PagesAt(0);
+            int px = Math.Min(cx / TerrainPage.Quads, pagesX - 1), pz = Math.Min(cz / TerrainPage.Quads, pagesZ - 1);
+            destination[0] = TryGetLayers(new TerrainPageKey(0, px, pz), needSurface: false, needNormalAo: false, out PageLayers page)
+                ? page.Heights[TerrainPage.Index(cx - px * TerrainPage.Quads, cz - pz * TerrainPage.Quads)]
+                : (ushort)0;
+            return;
+        }
+        using TerrainGrid grid = new(i0, j0, (int)width, (int)depth);
         Fill(grid, 0);
-        grid.Samples.AsSpan(0, grid.Width * grid.Depth).CopyTo(destination);
+        grid.Samples.AsSpan(0, (int)(width * depth)).CopyTo(destination);
     }
 
     /// <summary>
@@ -133,6 +138,7 @@ public sealed partial class TerrainData
     /// </summary>
     public TerrainEdited ApplyHeightRegion(int i0, int j0, int i1, int j1, ReadOnlySpan<ushort> heights, bool bakeOcclusion)
     {
+        GuardInPlaceEdit();
         Box box = InWorld(i0, j0, i1, j1);
         if (box.IsEmpty)
             return new TerrainEdited(Position.XZ, Position.XZ, []);
@@ -140,7 +146,6 @@ public sealed partial class TerrainData
         for (int j = box.J0; j <= box.J1; j++)
             heights.Slice((j - j0) * (i1 - i0 + 1) + box.I0 - i0, box.Width).CopyTo(grid.Row(j));
 
-        // The whole box counts as changed, as a derived terrain's coarser levels can be behind where its finest is not
         List<TerrainPageArea> areas = [];
         lock (_editLock)
             RebuildGround(grid, box, bakeOcclusion, areas);
@@ -156,6 +161,8 @@ public sealed partial class TerrainData
         Box box = InWorld(i0, j0, i1, j1);
         if (box.IsEmpty)
             return new TerrainEdited(Position.XZ, Position.XZ, []);
+        if (_virtual != null)
+            return BakeVirtualRegion(box);
         List<TerrainPageArea> areas = [];
         lock (_editLock)
             for (int level = 0; level < Levels; level++)
@@ -215,6 +222,14 @@ public sealed partial class TerrainData
             box.J0 == 0 ? -TerrainPage.Apron : (box.J0 + round) >> level, box.J1 == Header.QuadsZ ? pagesZ * TerrainPage.Quads + TerrainPage.Apron : box.J1 >> level);
     }
 
+    private Box Halo(in Box on, int level, int reach)
+    {
+        (int pagesX, int pagesZ) = PagesAt(level);
+        return new Box(
+            Math.Max(on.I0 - reach, -TerrainPage.Apron), Math.Min(on.I1 + reach, pagesX * TerrainPage.Quads + TerrainPage.Apron),
+            Math.Max(on.J0 - reach, -TerrainPage.Apron), Math.Min(on.J1 + reach, pagesZ * TerrainPage.Quads + TerrainPage.Apron));
+    }
+
     // A level's pages holding any sample of a box, aprons included, each with the part of the box in it as the page's own samples
     private List<(TerrainPageKey Key, Box Part)> PagesUnder(Box box, int level)
     {
@@ -232,25 +247,10 @@ public sealed partial class TerrainData
         return pages;
     }
 
-    private void Publish(TerrainPage before, TerrainPage page)
+    private void Publish(TerrainPage page)
     {
-        if (_source != null && !_edited.ContainsKey(page.Key))
-            _followed[page.Key] = before;
         _edited[page.Key] = 0;
         _pages[page.Key] = page;
-    }
-
-    // Puts a page's new ground in place with its quarter bounds. On a derived terrain the heights, what is baked from them
-    // and the bounds become its own together, as following the source takes all of them or none.
-    private void PublishGround(TerrainPage before, ushort[]? heights, byte[]? normalAo, ReadOnlySpan<ushort> bounds)
-    {
-        bool shared = SharesGround(before.Key);
-        bounds.CopyTo(_entries[before.Key].Bounds);
-        if (shared)
-            heights ??= (ushort[])before.Heights.Clone();
-        Publish(before, before.With(heights, normalAo));
-        if (shared)
-            _ownGround[before.Key] = 0;
     }
 
     // Applies a height brush, returning the box of finest samples it changed
@@ -380,7 +380,7 @@ public sealed partial class TerrainData
         }
         if (values == null)
             return null;
-        Publish(page, edit.Brush switch
+        Publish(edit.Brush switch
         {
             TerrainBrush.Paint => page.With(splat: values),
             TerrainBrush.Hole => page.With(holes: values),
@@ -452,13 +452,19 @@ public sealed partial class TerrainData
             int from = px == 0 ? grid.X : Math.Max(px * Quads, grid.X);
             int to = px == pagesX - 1 ? grid.X + grid.Width : Math.Min((px + 1) * Quads, grid.X + grid.Width);
             int inside = Math.Clamp(from, 0, lastX + 1), end = Math.Clamp(to, 0, lastX + 1);
-            TerrainPage? page = null;
+            ushort[]? pageHeights = null;
+            int heldZ = -1;
             for (int j = grid.Z; j < grid.Z + grid.Depth; j++)
             {
                 int z = Math.Clamp(j, 0, lastZ), pz = Math.Min(z / Quads, pagesZ - 1);
-                if (page == null || page.Key.Z != pz)
-                    page = GetPage(new TerrainPageKey(level, px, pz))!;
-                ReadOnlySpan<ushort> heights = page.Heights.AsSpan(TerrainPage.Index(0, z - pz * Quads), Quads + 1);
+                if (pageHeights == null || heldZ != pz)
+                {
+                    if (!TryGetLayers(new TerrainPageKey(level, px, pz), needSurface: false, needNormalAo: false, out PageLayers pageLayers))
+                        continue;
+                    pageHeights = pageLayers.Heights;
+                    heldZ = pz;
+                }
+                ReadOnlySpan<ushort> heights = pageHeights.AsSpan(TerrainPage.Index(0, z - pz * Quads), Quads + 1);
                 Span<ushort> row = grid.Row(j)[(from - grid.X)..(to - grid.X)];
                 if (inside > from)
                     row[..Math.Min(inside - from, row.Length)].Fill(heights[0]);
@@ -478,11 +484,8 @@ public sealed partial class TerrainData
         Box on = OnLevel(changed, level);
         if (on.IsEmpty)
             return;
-        (int pagesX, int pagesZ) = PagesAt(level);
         int reach = bakeOcclusion ? TerrainBake.Reach : TerrainBake.FastReach;
-        Box baked = new(
-            Math.Max(on.I0 - reach, -TerrainPage.Apron), Math.Min(on.I1 + reach, pagesX * TerrainPage.Quads + TerrainPage.Apron),
-            Math.Max(on.J0 - reach, -TerrainPage.Apron), Math.Min(on.J1 + reach, pagesZ * TerrainPage.Quads + TerrainPage.Apron));
+        Box baked = Halo(on, level, reach);
         using TerrainGrid grid = new(baked.I0 - reach, baked.J0 - reach, baked.Width + 2 * reach, baked.Depth + 2 * reach);
         Fill(grid, level);
         if (finest is { } samples)
@@ -535,37 +538,28 @@ public sealed partial class TerrainData
         }
         if (changed.IsEmpty)
             return null;
-        TryGetEntry(key, out TerrainPageEntry entry);
-        PublishGround(page, heights, normals, entry.Bounds);
+        Publish(page.With(heights, normals));
         return new TerrainPageArea(key, changed.I0, changed.J0, changed.I1, changed.J1, TerrainPageLayers.Ground);
     }
 
     // Rewrites the quarter bounds over a box of finest samples, the finest pages' from their samples and each coarser one's from the pages below
     private void Bound(in Box box)
     {
-        const int Quads = TerrainPage.Quads;
-        (int pagesX, int pagesZ) = PagesAt(0);
-        int px0 = Math.Max((box.I0 + Quads - 1) / Quads - 1, 0), px1 = Math.Min(box.I1 / Quads, pagesX - 1);
-        int pz0 = Math.Max((box.J0 + Quads - 1) / Quads - 1, 0), pz1 = Math.Min(box.J1 / Quads, pagesZ - 1);
+        PageRange(box, out int px0, out int px1, out int pz0, out int pz1);
         Span<ushort> bounds = stackalloc ushort[8];
         for (int level = 0; level < Levels; level++)
             for (int z = pz0 >> level; z <= pz1 >> level; z++)
                 for (int x = px0 >> level; x <= px1 >> level; x++)
                 {
                     TerrainPageKey key = new(level, x, z);
-                    if (!TryGetEntry(key, out TerrainPageEntry current) || GetPage(key) is not { } page)
+                    if (!_entries.TryGetValue(key, out TerrainPageEntry current) || GetPage(key) is not { } page)
                         continue;
                     if (level == 0)
                         TerrainBake.FinestBounds(page, bounds);
                     else
-                        TerrainBake.CoarseBounds(key, Header, (bx, bz) => TryGetEntry(new TerrainPageKey(key.Level - 1, bx, bz), out TerrainPageEntry below) ? below.Bounds : null, bounds);
-                    if (bounds.SequenceEqual(current.Bounds))
-                        continue;
-                    // Bounds can change with finer samples than any the page holds
-                    if (SharesGround(key))
-                        PublishGround(page, null, null, bounds);
-                    else
-                        bounds.CopyTo(_entries[key].Bounds);
+                        TerrainBake.CoarseBounds(key, Header, (bx, bz) => _entries.TryGetValue(new TerrainPageKey(key.Level - 1, bx, bz), out TerrainPageEntry below) ? below.Bounds : [], bounds);
+                    if (!bounds.SequenceEqual(current.Bounds))
+                        WriteBoundsAtomic(current.Bounds, bounds);
                 }
     }
 }
