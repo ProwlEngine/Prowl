@@ -25,15 +25,14 @@ namespace Prowl.Networking.Packing
                 return;
             }
 
-            if (value.isDisposed)
+            if (value.isDisposed || value.Count != newDisposableList.Count)
             {
+                if (!ReferenceEquals(value.array, oldValue.array))
+                    value.Dispose();
                 value = DisposableArray<T>.Create(newDisposableList);
                 newDisposableList.Dispose();
                 return;
             }
-
-            if (value.Count != newDisposableList.Count)
-                value.Resize(newDisposableList.Count);
 
             newDisposableList.CopyTo(value.array, 0);
             newDisposableList.Dispose();
