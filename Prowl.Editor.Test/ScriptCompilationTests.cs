@@ -9,6 +9,8 @@ using Prowl.Editor.GUI;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Projects.Settings;
+using Prowl.Runtime;
+using Prowl.Runtime.Resources;
 
 using Xunit;
 
@@ -251,6 +253,265 @@ public class ScriptCompilationTests : EditorTestHarness
         Assert.True(third.RequiresReload);
     }
 
+    // Going back to the last good source reuses its build, which reports its own warnings and not the errors in between.
+    [Fact]
+    public void Recompile_RestoredAfterAFailure_ReportsOnlyTheGoodBuildsDiagnostics()
+    {
+        const string Good = "public static class Restored { public static int V() { int unused = 1; return 2; } }";
+        WriteScript("Restored.cs", Good);
+        ScriptCompiler.CompileResult first = ScriptCompiler.CompileAll(Project);
+        Assert.True(first.Success, first.Errors);
+        Assert.Contains(first.Diagnostics, d => d.Id == "CS0219");
+
+        WriteScript("Restored.cs", "public static class Restored { public static int V() => missing; }");
+        ScriptCompiler.CompileResult broken = ScriptCompiler.CompileAll(Project);
+        Assert.False(broken.Success);
+        Assert.Contains(broken.Diagnostics, d => d.Severity == "Error");
+
+        WriteScript("Restored.cs", Good);
+        ScriptCompiler.CompileResult restored = ScriptCompiler.CompileAll(Project);
+        Assert.True(restored.Success);
+        Assert.False(restored.RequiresReload);
+        Assert.Empty(restored.Errors);
+        Assert.Equal(first.Diagnostics, restored.Diagnostics);
+    }
+
+    // An assembly brought back unchanged reuses its build, and reports that build's warnings like any other reuse.
+    [Fact]
+    public void Recompile_AssemblyExcludedAndRestored_StillReportsItsWarnings()
+    {
+        WriteScript(Path.Combine("Lib", "Lib.cs"), "public static class Lib { public static int V() { int unused = 1; return 2; } }");
+        WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib" });
+        Assert.Contains(ScriptCompiler.CompileAll(Project).Diagnostics, d => d.Id == "CS0219");
+
+        WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", DefineConstraints = ["NOT_DEFINED"] });
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib" });
+        Assert.Contains(ScriptCompiler.CompileAll(Project).Diagnostics, d => d.Id == "CS0219");
+    }
+
+    // The code editor looks a script up in the last compile, which may have reused a build from before a failed one.
+    [Fact]
+    public void Recompile_ScriptRestoredAfterAFailure_IsInTheScriptContext()
+    {
+        WriteScript("User.cs", "public static class User { public static int V() => Used.V; }");
+        WriteScript("Used.cs", "public static class Used { public const int V = 1; }");
+        string used = Path.GetFullPath(Path.Combine(Project.AssetsPath, "Used.cs"));
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        File.Delete(used);
+        Assert.False(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteScript("Used.cs", "public static class Used { public const int V = 1; }");
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+        Assert.True(RoslynScriptBackend.TryGetScriptContext(Project.RootPath, used, out _));
+    }
+
+    // Unsafe code keeps failing once it is no longer allowed, instead of falling back to the build from before.
+    [Fact]
+    public void Recompile_UnsafeCodeNoLongerAllowed_KeepsFailing()
+    {
+        WriteScript(Path.Combine("Raw", "Raw.cs"), "public static class Raw { public static unsafe int Read(int* p) => *p; }");
+        var definition = new AssemblyDefinition { Name = "Raw", AllowUnsafeCode = true };
+        WriteAssemblyDefinition("Raw", definition);
+        ScriptCompiler.CompileResult allowed = ScriptCompiler.CompileAll(Project);
+        Assert.True(allowed.Success, allowed.Errors);
+
+        definition.AllowUnsafeCode = false;
+        WriteAssemblyDefinition("Raw", definition);
+        Assert.False(ScriptCompiler.CompileAll(Project).Success);
+        Assert.False(ScriptCompiler.CompileAll(Project).Success);
+    }
+
+    // The references of a failed compile don't linger once its changes are undone, or later code could use them.
+    [Fact]
+    public void Recompile_ReferenceRemovedAfterAFailure_IsNotUsable()
+    {
+        const string Good = "public static class User { public static int V() => 1; }";
+        string script = Path.Combine("User", "User.cs");
+        WriteScript(Path.Combine("Lib", "Lib.cs"), "public static class Lib { public static int V() => 1; }");
+        WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib" });
+        WriteScript(script, Good);
+        WriteAssemblyDefinition("User", new AssemblyDefinition { Name = "User" });
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteScript(script, "public static class User { public static int V() => missing; }");
+        WriteAssemblyDefinition("User", new AssemblyDefinition { Name = "User", References = ["Lib"] });
+        Assert.False(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteScript(script, Good);
+        WriteAssemblyDefinition("User", new AssemblyDefinition { Name = "User" });
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteScript(script, "public static class User { public static int V() => Lib.V(); }");
+        Assert.False(ScriptCompiler.CompileAll(Project).Success);
+    }
+
+    // An assembly that lost its scripts to another isn't compiled again, and must not keep claiming them.
+    [Fact]
+    public void ScriptContext_FollowsAScriptIntoANewAssemblyDefinition()
+    {
+        WriteScript(Path.Combine("Raw", "Raw.cs"), "public static class Raw { }");
+        string script = Path.GetFullPath(Path.Combine(Project.AssetsPath, "Raw", "Raw.cs"));
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteAssemblyDefinition("Raw", new AssemblyDefinition { Name = "Raw" });
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        Assert.True(RoslynScriptBackend.TryGetScriptContext(Project.RootPath, script, out ScriptContext? context));
+        Assert.Equal("Raw", context!.UnitName);
+    }
+
+    // The old assembly isn't compiled while the new one it references is broken, and must not keep claiming the script either.
+    [Fact]
+    public void ScriptContext_FollowsAScriptIntoANewAssemblyDefinition_ThatDoesNotCompile()
+    {
+        WriteScript("Game.cs", "public static class Game { }");
+        WriteScript(Path.Combine("Raw", "Raw.cs"), "public static class Raw { }");
+        string script = Path.GetFullPath(Path.Combine(Project.AssetsPath, "Raw", "Raw.cs"));
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteScript(Path.Combine("Raw", "Raw.cs"), "public static class Raw { public static int V() => missing; }");
+        WriteAssemblyDefinition("Raw", new AssemblyDefinition { Name = "Raw" });
+        Assert.False(ScriptCompiler.CompileAll(Project).Success);
+
+        Assert.True(RoslynScriptBackend.TryGetScriptContext(Project.RootPath, script, out ScriptContext? context));
+        Assert.Equal("Raw", context!.UnitName);
+    }
+
+    // An assembly rebuilt while another one failed is loaded by the next compile that succeeds, even if that one builds nothing.
+    [Fact]
+    public void Compile_AfterAPartialFailure_LoadsWhatWasRebuilt()
+    {
+        string tool = Path.Combine("Editor", "Tool.cs");
+        WriteScript("Loaded.cs", "public static class Loaded { public static int V() => 1; }");
+        WriteScript(tool, "public static class Tool { }");
+        try
+        {
+            Assert.True(CompileInEditor().Reloaded);
+            Assert.Equal(1, LoadedValue());
+
+            WriteScript("Loaded.cs", "public static class Loaded { public static int V() => 2; }");
+            WriteScript(tool, "public static class Tool { public static int V() => missing; }");
+            Assert.False(CompileInEditor().Success);
+            Assert.Equal(1, LoadedValue());
+
+            WriteScript(tool, "public static class Tool { }");
+            Assert.True(CompileInEditor().Reloaded);
+            Assert.Equal(2, LoadedValue());
+
+            ScriptAssemblyManager.CompileReport unchanged = CompileInEditor();
+            Assert.True(unchanged.Success);
+            Assert.False(unchanged.Reloaded);
+        }
+        finally { ForgetLoadedScripts(); }
+    }
+
+    // A player build compiles the editor's scripts too, which must not hide the change from the editor.
+    [Fact]
+    public void Compile_AfterAPlayerBuildCompiledTheChange_LoadsIt()
+    {
+        WriteScript("Loaded.cs", "public static class Loaded { public static int V() => 1; }");
+        try
+        {
+            Assert.True(CompileInEditor().Reloaded);
+
+            WriteScript("Loaded.cs", "public static class Loaded { public static int V() => 2; }");
+            Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+            Assert.True(CompileInEditor().Reloaded);
+            Assert.Equal(2, LoadedValue());
+        }
+        finally { ForgetLoadedScripts(); }
+    }
+
+    // Bringing back an assembly that a reload left out builds nothing, but it still has to be loaded.
+    [Fact]
+    public void Compile_AssemblyRestoredAfterAReloadWithoutIt_IsLoaded()
+    {
+        WriteScript("Game.cs", "public static class Game { }");
+        WriteScript(Path.Combine("Lib", "Loaded.cs"), "public static class Loaded { public static int V() => 1; }");
+        WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", AutoReferenced = false });
+        try
+        {
+            Assert.True(CompileInEditor().Reloaded);
+
+            WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", AutoReferenced = false, DefineConstraints = ["NOT_DEFINED"] });
+            WriteScript("Game.cs", "public static class Game { public static int V() => 1; }");
+            Assert.True(CompileInEditor().Reloaded);
+            Assert.DoesNotContain(ScriptAssemblyManager.LiveAssemblies(), a => a.GetType("Loaded") != null);
+
+            WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", AutoReferenced = false });
+            Assert.True(CompileInEditor().Success);
+            Assert.Equal(1, LoadedValue());
+        }
+        finally { ForgetLoadedScripts(); }
+    }
+
+    // Excluding an assembly leaves it loaded, so components of its types move to the new code when it comes back.
+    [Fact]
+    public void Compile_AssemblyExcludedAndRestored_MigratesItsComponents()
+    {
+        WriteScript("Game.cs", "public static class Game { }");
+        WriteScript(Path.Combine("Lib", "Mover.cs"), "public class Mover : Prowl.Runtime.Component { public static int V() => 1; }");
+        WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", AutoReferenced = false });
+        try
+        {
+            Assert.True(CompileInEditor().Reloaded);
+            var go = new GameObject("Mover");
+            go.AddComponent(ScriptAssemblyManager.LiveAssemblies().Select(a => a.GetType("Mover")).First(t => t != null)!);
+            Scene.Main!.Add(go);
+
+            WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", AutoReferenced = false, DefineConstraints = ["NOT_DEFINED"] });
+            Assert.False(CompileInEditor().Reloaded);
+
+            WriteScript(Path.Combine("Lib", "Mover.cs"), "public class Mover : Prowl.Runtime.Component { public static int V() => 2; }");
+            WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", AutoReferenced = false });
+            Assert.True(CompileInEditor().Reloaded);
+            Assert.Equal(2, go.GetComponents().Single().GetType().GetMethod("V")!.Invoke(null, null));
+        }
+        finally { ForgetLoadedScripts(); }
+    }
+
+    // With every assembly excluded there is nothing to load, which isn't a failed reload.
+    [Fact]
+    public void Compile_EveryAssemblyExcludedAfterAPartialFailure_Succeeds()
+    {
+        WriteScript(Path.Combine("Lib", "Lib.cs"), "public static class Lib { public static int V() => 1; }");
+        WriteScript(Path.Combine("Tool", "Tool.cs"), "public static class Tool { }");
+        WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib" });
+        WriteAssemblyDefinition("Tool", new AssemblyDefinition { Name = "Tool" });
+        try
+        {
+            Assert.True(CompileInEditor().Reloaded);
+
+            WriteScript(Path.Combine("Lib", "Lib.cs"), "public static class Lib { public static int V() => 2; }");
+            WriteScript(Path.Combine("Tool", "Tool.cs"), "public static class Tool { public static int V() => missing; }");
+            Assert.False(CompileInEditor().Success);
+
+            WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", DefineConstraints = ["NOT_DEFINED"] });
+            WriteAssemblyDefinition("Tool", new AssemblyDefinition { Name = "Tool", DefineConstraints = ["NOT_DEFINED"] });
+            Assert.True(CompileInEditor().Success);
+        }
+        finally { ForgetLoadedScripts(); }
+    }
+
+    // A build that couldn't be written is written by the next compile, instead of passing for the one on disk.
+    [Fact]
+    public void Recompile_AfterAFailedWrite_WritesTheBuild()
+    {
+        WriteScript("Versioned.cs", "public static class Versioned { public static string Tag() => \"VERSION_ONE\"; }");
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteScript("Versioned.cs", "public static class Versioned { public static string Tag() => \"VERSION_TWO\"; }");
+        using (new FileStream(Project.GameAssemblyPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.ThrowsAny<IOException>(() => ScriptCompiler.CompileAll(Project));
+
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+        Assert.Equal("VERSION_TWO", InvokeVersionedTag());
+    }
+
     // Reopening the editor reuses the builds on disk instead of compiling everything again.
     [Fact]
     public void Reopen_Unchanged_ReusesBuildOnDisk()
@@ -384,6 +645,21 @@ public class ScriptCompilationTests : EditorTestHarness
         Assert.Null(Assembly.Load(File.ReadAllBytes(Project.GameAssemblyPath)).GetType("Relocated"));
         Assert.NotNull(Assembly.Load(File.ReadAllBytes(Project.EditorAssemblyPath)).GetType("Relocated"));
     }
+
+    /// <summary>Compiles and loads the scripts the way the running editor does.</summary>
+    private static ScriptAssemblyManager.CompileReport CompileInEditor()
+    {
+        ScriptAssemblyManager.RequestRecompile(isStartup: true); // without waiting for a focused window
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            ScriptAssemblyManager.Update();
+            return !ScriptAssemblyManager.IsCompiling;
+        }, TimeSpan.FromMinutes(1)), "The compile did not finish.");
+        return ScriptAssemblyManager.LastCompile!;
+    }
+
+    private static int LoadedValue()
+        => (int)ScriptAssemblyManager.LiveAssemblies().Select(a => a.GetType("Loaded")).First(t => t != null)!.GetMethod("V")!.Invoke(null, null)!;
 
     private string InvokeVersionedTag()
     {

@@ -222,6 +222,25 @@ public abstract class EditorTestHarness : IDisposable
         return Assembly.Load(bytes);
     }
 
+    /// <summary>
+    /// Forgets the scripts a test loaded into the editor, so a later test's first load doesn't look like a hot reload.
+    /// </summary>
+    protected static void ForgetLoadedScripts()
+    {
+        const BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Static;
+        Type manager = typeof(ScriptAssemblyManager);
+        ((System.Collections.IList)manager.GetField("s_scriptAssemblies", Flags)!.GetValue(null)!).Clear();
+        var context = (System.Runtime.Loader.AssemblyLoadContext?)manager.GetField("s_scriptContext", Flags)!.GetValue(null);
+        manager.GetField("s_scriptContext", Flags)!.SetValue(null, null);
+        context?.Unload();
+        ((System.Collections.IDictionary)manager.GetField("s_loadedPlugins", Flags)!.GetValue(null)!).Clear();
+        foreach (string name in new[] { "s_pluginContext", "s_retiredPluginContext" })
+        {
+            ((System.Runtime.Loader.AssemblyLoadContext?)manager.GetField(name, Flags)!.GetValue(null))?.Unload();
+            manager.GetField(name, Flags)!.SetValue(null, null);
+        }
+    }
+
     /// <summary>Enters play mode with a deterministic time source until the returned scope is disposed.</summary>
     protected static PlayModeScope EnterPlayMode() => new();
 
