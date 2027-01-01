@@ -779,9 +779,17 @@ public class NavMeshAgent : Component
 
     #endregion
 
+    // The crowd drops an agent for good once the navmesh under it goes, so place it again when there is one near.
+    private void ReturnToNavMesh()
+    {
+        if (!_crowdEntry!.Crowd.WarpAgent(_agent!, _agent!.npos)) return;
+        if (_hasDestination && !_arrived) RequestPathTo(_destination);
+    }
+
     public override void LateUpdate()
     {
         if (_agent == null) return;
+        if (_agent.state == DtCrowdAgentState.DT_CROWDAGENT_STATE_INVALID) ReturnToNavMesh();
 
         // Avoidance samples a DISCRETE set of candidate velocities, so running it with nothing in
         // range rounds the result and walks the agent sideways off a straight line. Engaged only when
