@@ -515,6 +515,7 @@ public partial class GameObject : EngineObject, ISerializable
     {
         MainThreadContext.AssertOwner(this);
         MainThreadContext.AssertOwner(newParent);
+        if (newParent.IsNotValid()) newParent = null;
         if (newParent == _parent)
             return true;
 
