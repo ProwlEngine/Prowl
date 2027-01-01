@@ -670,12 +670,13 @@ public class Mesh : Asset, ISerializable
 
     private void UploadGeometry()
     {
-        if (!changed && _gpuMesh != null)
+        if (!changed && (_gpuMesh != null || _uploadSkipped))
             return;
         changed = false;
 
         if (Graphics.Renderer == null)
             return;
+        _uploadSkipped = false;
 
         if (_vertices == null || _vertices.Length == 0)
             { WarnUploadSkipped("mesh has no vertices"); return; }
@@ -715,7 +716,13 @@ public class Mesh : Asset, ISerializable
 
     /// <summary>Logs why an upload was skipped, so <see cref="Upload"/> can bail without throwing into a loop.</summary>
     private void WarnUploadSkipped(string reason)
-        => Debug.LogWarning($"[Mesh] Upload skipped ({Name ?? "unnamed"}): {reason}");
+    {
+        _uploadSkipped = true;
+        Debug.LogWarning($"[Mesh] Upload skipped ({Name ?? "unnamed"}): {reason}");
+    }
+
+    // Whether the geometry as it stands was already tried and could not upload
+    [SerializeIgnore] private bool _uploadSkipped;
 
     // The mesh as Graphite takes it: one stream per attribute, 32 bit indices, list topologies for what Vulkan lacks
     private MeshData BuildMeshData()
