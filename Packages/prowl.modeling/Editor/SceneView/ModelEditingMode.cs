@@ -732,8 +732,7 @@ public static class ModelEditingMode
                 PromptSaveAs(Close);
                 return;
             }
-            Save();
-            Close();
+            if (Save()) Close();
         }
 
         public override void Close()
