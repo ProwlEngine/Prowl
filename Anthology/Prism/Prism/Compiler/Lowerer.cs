@@ -10712,7 +10712,8 @@ public sealed partial class Lowerer
             return midComp == dstComp ? Relaxed(new Value(mid, target, false), arg)
                                       : Relaxed(new Value(Emit(Op.Bitcast, dstType, mid), target, false), arg);
         }
-        return Relaxed(new Value(Emit(ConvertOp(srcComp, dstComp)!.Value, dstType, arg.Id), target, false), arg);
+        Op convert = ConvertOp(srcComp, dstComp) ?? throw new GlslParseException($"cannot convert '{Types.Name(arg.Type)}' to '{Types.Name(target)}'");
+        return Relaxed(new Value(Emit(convert, dstType, arg.Id), target, false), arg);
     }
 
     static GlslType WithComponent(GlslType t, Scalar c) => t is VectorType v ? new VectorType(c, v.Size) : new ScalarType(c);
