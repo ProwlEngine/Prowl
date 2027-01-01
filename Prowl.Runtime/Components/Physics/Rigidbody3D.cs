@@ -497,7 +497,7 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         // transform-sync set, and OnEnable would then skip creation because a body already exists.
         if (!IsSimulated)
         {
-            CreateBody(world);
+            if (EnabledInHierarchy) CreateBody(world);
             return;
         }
 
