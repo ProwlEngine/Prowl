@@ -347,10 +347,7 @@ public sealed class WheelCollider : Component
         _rayFilter = proxy => _world != null && _rayCar != null && _world.CastAccepts(_rayCar, proxy, _layerMask);
         Bind();
         if (_rb.IsNotValid())
-        {
             Debug.LogError("WheelCollider requires an enabled Rigidbody3D on itself or a parent GameObject.");
-            return;
-        }
 
         // PreStep finds the ground once a step; PreSubStep applies suspension, grip and spin every substep.
         _world = GameObject.Scene.Physics;
