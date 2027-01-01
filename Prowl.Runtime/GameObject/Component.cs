@@ -529,7 +529,7 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
                 Join(scene);
             }
         }
-        if (!ShouldExecuteGameplay) return;
+        if (_gameplayEnabled || !ShouldExecuteGameplay) return;
         _gameplayEnabled = true;
         try { OnEnable(); }
         catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] OnEnable() threw", ex); }
