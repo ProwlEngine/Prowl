@@ -65,7 +65,7 @@ public static class DtPolyUtils
     {
         for (int i = 0; i < 3; i++)
         {
-            if (MathF.Abs(verts[3 * v + i] - verts2[3 * v2 + 1]) > float.Epsilon)
+            if (MathF.Abs(verts[3 * v + i] - verts2[3 * v2 + i]) > float.Epsilon)
             {
                 return false;
             }
