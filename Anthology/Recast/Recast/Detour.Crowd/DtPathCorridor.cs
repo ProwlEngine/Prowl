@@ -412,16 +412,15 @@ public class DtPathCorridor
         m_pos = safePos;
         if (m_npath < 3 && m_npath > 0)
         {
+            m_path[2] = m_path[m_npath-1];
             m_path[0] = safeRef;
             m_path[1] = 0;
-            m_path[2] = m_path[m_npath-1];
             m_npath = 3;
         }
         else
         {
             m_path[0] = safeRef;
             m_path[1] = 0;
-            m_npath = 2;
         }
     }
 
