@@ -423,7 +423,12 @@ public abstract class Collider : Component
 
     public override void OnEnable() => Reattach();
 
-    public override void OnDisable() => Detach();
+    public override void OnDisable()
+    {
+        Rigidbody3D body = _attachedRigidbody3D;
+        Detach();
+        if (body.IsValid() && body.EnabledInHierarchy) body.ApplyMassInertia();
+    }
 
     /// <summary>Asks the physics world to check this collider's placement before the next step.</summary>
     internal void QueueCheck() => _watchingWorld?.QueueCheck(this);
