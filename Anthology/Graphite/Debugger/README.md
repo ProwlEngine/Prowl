@@ -1,3 +1,5 @@
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Graphite.Debugger?style=flat-square)
+
 # Prowl.Graphite.Debugger
 
 Record a Graphite graph execution, save it to disk, and replay any single pass (or even a single draw) later, on the same GPU or a different one.

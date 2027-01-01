@@ -1,3 +1,5 @@
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Vector?style=flat-square)
+
 # Prowl.Vector 3D Mathematics
 
 A comprehensive mathematics library (Built for the Prowl Game Engine).

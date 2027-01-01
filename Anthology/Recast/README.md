@@ -1,3 +1,5 @@
+![NuGet Version](https://img.shields.io/nuget/v/Prowl.Recast?style=flat-square)
+
 # Prowl.Recast
 
 > **This is [DotRecast](https://github.com/ikpil/DotRecast) by ikpil, vendored into Anthology.**
