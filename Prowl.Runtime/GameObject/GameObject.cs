@@ -830,7 +830,7 @@ public partial class GameObject : EngineObject, ISerializable
         MainThreadContext.AssertOwner(this, nameof(AddComponent));
         if (!CanConstruct(type)) return null;
 
-        if (RefusesAnother(type)) return null;
+        if (RefusesWhileDisposed(type) || RefusesAnother(type)) return null;
 
         pending ??= [];
         if (!pending.Add(type)) return null;
@@ -926,7 +926,7 @@ public partial class GameObject : EngineObject, ISerializable
         MainThreadContext.AssertOwner(comp.GameObject);
 
         if (ReferenceEquals(comp.GameObject, this)) return true;
-        if (RefusesAnother(comp.GetType())) return false;
+        if (RefusesWhileDisposed(comp.GetType()) || RefusesAnother(comp.GetType())) return false;
 
         // A component belongs to exactly one GameObject. Leaving it registered on its previous one
         // would have both report it from GetComponent, and would destroy it when that one is disposed.
@@ -942,6 +942,13 @@ public partial class GameObject : EngineObject, ISerializable
         AddLoadedComponent(comp);
 
         NotifyComponentAddedToScene(comp);
+        return true;
+    }
+
+    private bool RefusesWhileDisposed(Type type)
+    {
+        if (!IsDisposed) return false;
+        Debug.LogWarning($"'{Name}' has been destroyed, so the {type.Name} was not added.");
         return true;
     }
 
