@@ -556,6 +556,7 @@ namespace Prowl.Networking
         private void SendResizeToServer(int newLength)
         {
             if (!_ownerAuth) return;
+            DeserializationLimits.ValidateCollectionLength<T>(newLength);
             SendResizeToOthers(newLength);
         }
 
