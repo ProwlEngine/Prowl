@@ -251,6 +251,86 @@ public class ScriptCompilationTests : EditorTestHarness
         Assert.True(third.RequiresReload);
     }
 
+    // Going back to the last good source reuses its build, which reports its own warnings and not the errors in between.
+    [Fact]
+    public void Recompile_RestoredAfterAFailure_ReportsOnlyTheGoodBuildsDiagnostics()
+    {
+        const string Good = "public static class Restored { public static int V() { int unused = 1; return 2; } }";
+        WriteScript("Restored.cs", Good);
+        ScriptCompiler.CompileResult first = ScriptCompiler.CompileAll(Project);
+        Assert.True(first.Success, first.Errors);
+        Assert.Contains(first.Diagnostics, d => d.Id == "CS0219");
+
+        WriteScript("Restored.cs", "public static class Restored { public static int V() => missing; }");
+        ScriptCompiler.CompileResult broken = ScriptCompiler.CompileAll(Project);
+        Assert.False(broken.Success);
+        Assert.Contains(broken.Diagnostics, d => d.Severity == "Error");
+
+        WriteScript("Restored.cs", Good);
+        ScriptCompiler.CompileResult restored = ScriptCompiler.CompileAll(Project);
+        Assert.True(restored.Success);
+        Assert.False(restored.RequiresReload);
+        Assert.Empty(restored.Errors);
+        Assert.Equal(first.Diagnostics, restored.Diagnostics);
+    }
+
+    // The code editor looks a script up in the last compile, which may have reused a build from before a failed one.
+    [Fact]
+    public void Recompile_ScriptRestoredAfterAFailure_IsInTheScriptContext()
+    {
+        WriteScript("User.cs", "public static class User { public static int V() => Used.V; }");
+        WriteScript("Used.cs", "public static class Used { public const int V = 1; }");
+        string used = Path.GetFullPath(Path.Combine(Project.AssetsPath, "Used.cs"));
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        File.Delete(used);
+        Assert.False(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteScript("Used.cs", "public static class Used { public const int V = 1; }");
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+        Assert.True(RoslynScriptBackend.TryGetScriptContext(Project.RootPath, used, out _));
+    }
+
+    // Unsafe code keeps failing once it is no longer allowed, instead of falling back to the build from before.
+    [Fact]
+    public void Recompile_UnsafeCodeNoLongerAllowed_KeepsFailing()
+    {
+        WriteScript(Path.Combine("Raw", "Raw.cs"), "public static class Raw { public static unsafe int Read(int* p) => *p; }");
+        var definition = new AssemblyDefinition { Name = "Raw", AllowUnsafeCode = true };
+        WriteAssemblyDefinition("Raw", definition);
+        ScriptCompiler.CompileResult allowed = ScriptCompiler.CompileAll(Project);
+        Assert.True(allowed.Success, allowed.Errors);
+
+        definition.AllowUnsafeCode = false;
+        WriteAssemblyDefinition("Raw", definition);
+        Assert.False(ScriptCompiler.CompileAll(Project).Success);
+        Assert.False(ScriptCompiler.CompileAll(Project).Success);
+    }
+
+    // The references of a failed compile don't linger once its changes are undone, or later code could use them.
+    [Fact]
+    public void Recompile_ReferenceRemovedAfterAFailure_IsNotUsable()
+    {
+        const string Good = "public static class User { public static int V() => 1; }";
+        string script = Path.Combine("User", "User.cs");
+        WriteScript(Path.Combine("Lib", "Lib.cs"), "public static class Lib { public static int V() => 1; }");
+        WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib" });
+        WriteScript(script, Good);
+        WriteAssemblyDefinition("User", new AssemblyDefinition { Name = "User" });
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteScript(script, "public static class User { public static int V() => missing; }");
+        WriteAssemblyDefinition("User", new AssemblyDefinition { Name = "User", References = ["Lib"] });
+        Assert.False(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteScript(script, Good);
+        WriteAssemblyDefinition("User", new AssemblyDefinition { Name = "User" });
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteScript(script, "public static class User { public static int V() => Lib.V(); }");
+        Assert.False(ScriptCompiler.CompileAll(Project).Success);
+    }
+
     // Reopening the editor reuses the builds on disk instead of compiling everything again.
     [Fact]
     public void Reopen_Unchanged_ReusesBuildOnDisk()
