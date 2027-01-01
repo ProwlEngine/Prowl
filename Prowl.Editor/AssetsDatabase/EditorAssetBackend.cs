@@ -2484,14 +2484,11 @@ public class EditorAssetBackend : AssetBackend
         switch (type)
         {
             // Moved or deleted since, so its own Renamed or Deleted event does the bookkeeping.
-            case FileEventType.Created or FileEventType.Modified when !File.Exists(evt.Path):
+            case FileEventType.Created or FileEventType.Modified or FileEventType.Renamed when !File.Exists(evt.Path):
                 break;
 
             // Already imported as it now is, as after the editor's own save or import.
-            case FileEventType.Created or FileEventType.Modified
-                when _pathToGuid.TryGetValue(relativePath, out Guid known)
-                     && _guidToEntry.TryGetValue(known, out AssetEntry? current)
-                     && !current.NeedsReimport && !IsSourceNewerThanImport(current):
+            case FileEventType.Created or FileEventType.Modified when IsImportCurrent(relativePath):
                 break;
 
             case FileEventType.Created:
@@ -2541,14 +2538,17 @@ public class EditorAssetBackend : AssetBackend
                         if (AffectsCompilation(oldRelative) || AffectsCompilation(relativePath))
                             ScriptAssemblyManager.RequestRecompile();
 
-                        if (!_pathToGuid.TryGetValue(oldRelative, out Guid guid))
+                        // Another file may already be back at the old path, which then keeps what is tracked there.
+                        bool sameFile = oldRelative.Equals(relativePath, StringComparison.OrdinalIgnoreCase);
+                        if (!_pathToGuid.TryGetValue(oldRelative, out Guid guid) || (!sameFile && File.Exists(evt.OldPath)))
                         {
                             // The old path was never tracked e.g. the "write-to-temp-then-rename-
                             // into-place" atomic-save pattern collapses Created+Renamed within the
                             // debounce window before the temp file is ever imported. Treat the
                             // destination as a brand-new file instead of silently dropping it until
-                            // the next full rescan.
-                            RegisterFileChange(evt.Path, relativePath, toImport);
+                            // the next full rescan. The editor's own saves and moves are already imported.
+                            if (!IsImportCurrent(relativePath))
+                                RegisterFileChange(evt.Path, relativePath, toImport);
                         }
                         else
                         {
@@ -2577,10 +2577,13 @@ public class EditorAssetBackend : AssetBackend
                                 catch (Exception ex) { Runtime.Debug.LogError($"Failed to read the .meta of '{relativePath}': {ex.Message}"); }
                                 renamedEntry.ImporterType = newImporterName;
                                 renamedEntry.NeedsReimport = true;
-
-                                if (!toImport.Contains(renamedEntry))
-                                    toImport.Add(renamedEntry);
                             }
+
+                            // Edited as well as renamed
+                            if (IsSourceNewerThanImport(renamedEntry)) renamedEntry.NeedsReimport = true;
+
+                            if (renamedEntry.NeedsReimport && !toImport.Contains(renamedEntry))
+                                toImport.Add(renamedEntry);
 
                             OnAssetMoved?.Invoke(oldRelative, relativePath);
                         }
@@ -2653,6 +2656,12 @@ public class EditorAssetBackend : AssetBackend
             return null;
         }
     }
+
+    // Whether the file at a path is imported as it now is.
+    private bool IsImportCurrent(string relativePath)
+        => _pathToGuid.TryGetValue(relativePath, out Guid guid)
+           && _guidToEntry.TryGetValue(guid, out AssetEntry? entry)
+           && !entry.NeedsReimport && !IsSourceNewerThanImport(entry);
 
     /// <summary>True when the source file has been written since the entry was last imported, i.e. the
     /// cached import no longer represents what's on disk.</summary>
