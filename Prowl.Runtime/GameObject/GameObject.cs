@@ -142,7 +142,7 @@ public partial class GameObject : EngineObject, ISerializable
     public string Layer
     {
         get => TagLayerManager.GetLayer(LayerIndex);
-        set => LayerIndex = TagLayerManager.GetLayerIndex(value);
+        set => LayerIndex = Math.Max(0, TagLayerManager.GetLayerIndex(value));
     }
 
     /// <summary>
