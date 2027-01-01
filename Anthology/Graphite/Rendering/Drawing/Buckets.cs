@@ -1100,6 +1100,7 @@ internal sealed class BucketSet
     private readonly List<SortEntry> _sorted = [];
     private readonly List<ulong> _sortLevels = [];
     private Comparison<SortEntry>? _compareSort;
+    private Comparison<Bucket>? _comparePlace;
     private bool[] _visible = [];
     private byte[] _level = [];
     private byte[] _from = [];
@@ -1278,7 +1279,7 @@ internal sealed class BucketSet
                     Find(members[m].Bucket, index, fading, outgoing);
             }
         }
-        _touched.Sort((a, c) => PlaceOf(a).CompareTo(PlaceOf(c)));
+        _touched.Sort(_comparePlace ??= (a, c) => PlaceOf(a).CompareTo(PlaceOf(c)));
 
         for (int b = 0; b < _touched.Count; b++)
         {
@@ -1323,15 +1324,18 @@ internal sealed class BucketSet
         }
         if (_gpuView is { } view)
             AppendGpu(pass, list, view, lit);
-        foreach (ItemDraw item in provided?.Opaque ?? [])
+        if (provided != null)
         {
-            if (LeftToGBuffer(pass, item.Program, lit))
+            foreach (ItemDraw item in provided.Opaque)
             {
-                item.FirstCommand = -1;
-                continue;
+                if (LeftToGBuffer(pass, item.Program, lit))
+                {
+                    item.FirstCommand = -1;
+                    continue;
+                }
+                item.FirstCommand = list.CommandCount;
+                EmitProvided(list, item);
             }
-            item.FirstCommand = list.CommandCount;
-            EmitProvided(list, item);
         }
         if (pass >= BuiltInPasses)
             AppendTransparent(frustum, list, pass, provided?.Sorted);
@@ -1441,14 +1445,14 @@ internal sealed class BucketSet
     /// Fills the transparent draw list from the last <see cref="Cull(in CullFrustum, uint, CasterFilter, RenderableFlags)"/>: every visible transparent item, sorted by queue,
     /// sort bias, then back to front. Adjacent items of the same program, page, topology, winding and chunk share a command.
     /// </summary>
-    public void BuildTransparent(in CullFrustum frustum, DrawList list, IReadOnlyList<ItemDraw>? provided = null)
+    public void BuildTransparent(in CullFrustum frustum, DrawList list, List<ItemDraw>? provided = null)
     {
         list.Clear();
         AppendTransparent(frustum, list, 1, provided);
     }
 
     // The visible transparent items of a pass, back to front, after what the list holds, providers' items among them
-    private void AppendTransparent(in CullFrustum frustum, DrawList list, int pass, IReadOnlyList<ItemDraw>? provided = null)
+    private void AppendTransparent(in CullFrustum frustum, DrawList list, int pass, List<ItemDraw>? provided = null)
     {
         _sorted.Clear();
         _sortLevels.Clear();
@@ -1506,16 +1510,18 @@ internal sealed class BucketSet
     private readonly record struct DrawCommandRef(ushort Program, int Page, PrimitiveTopology Topology, bool Mirrored, uint Chunk, int Command);
 
     // The world's queue ranks, or ranks over its queues and providers' when a provider draws in a queue the world does not use
-    private Dictionary<int, int> RanksWith(IReadOnlyList<ItemDraw>? provided)
+    private Dictionary<int, int> RanksWith(List<ItemDraw>? provided)
     {
+        if (provided == null)
+            return _queueRanks;
         bool missing = false;
-        foreach (ItemDraw item in provided ?? [])
+        foreach (ItemDraw item in provided)
             missing |= !_queueRanks.ContainsKey(item.Queue);
         if (!missing)
             return _queueRanks;
         _unionQueues.Clear();
         _unionQueues.UnionWith(_queueRanks.Keys);
-        foreach (ItemDraw item in provided!)
+        foreach (ItemDraw item in provided)
             _unionQueues.Add(item.Queue);
         Rank(_unionQueues, _unionRanks);
         return _unionRanks;
