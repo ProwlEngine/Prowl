@@ -683,7 +683,12 @@ public class ScriptEditorWindow : DockPanel, IReloadAware
     {
         if (index < 0 || index >= _tabs.Count) return;
         ScriptTab tab = _tabs[index];
-        if (save && tab.Editor.IsDirty) Save(tab);
+        if (save && tab.Editor.IsDirty && !Save(tab))
+        {
+            Origami.Confirm("Close without saving?", $"{tab.Name} could not be saved. Close it and lose its unsaved edits?",
+                () => CloseTab(_tabs.IndexOf(tab), save: false));
+            return;
+        }
         tab.Editor.Dispose();
         _tabs.RemoveAt(index);
         if (_active > index || _active >= _tabs.Count) _active = Math.Max(0, _active - 1);
