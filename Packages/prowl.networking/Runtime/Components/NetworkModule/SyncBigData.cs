@@ -525,6 +525,12 @@ namespace Prowl.Networking
                 return false;
             }
 
+            if (totalParts != (totalLength + PART_SIZE - 1L) / PART_SIZE)
+            {
+                Debug.LogError($"Rejected {totalParts} parts for {totalLength} bytes for `<b>{GetType().Name} {name}</b>`.");
+                return false;
+            }
+
             if (_receivingState.id == tid && !_receivingState.confirmedParts.isDisposed)
             {
                 InsertConfirmedPart(data, 0);
@@ -575,23 +581,25 @@ namespace Prowl.Networking
             if (_receivingState.confirmedParts.isDisposed)
                 return;
 
-            int toInsert = _receivingState.confirmedParts.Count;
-            for (int i = 0; i < toInsert; i++)
-            {
-                if (_receivingState.confirmedParts[i] > partId)
-                {
-                    toInsert = i;
-                    break;
-                }
+            if (partId < 0 || partId >= Maths.Max(1, _receivingState.totalParts))
+                return;
 
+            int partSize = Maths.Min(PART_SIZE, _receivingState.totalLength - partId * PART_SIZE);
+            if (data.length != partSize)
+                return;
+
+            int toInsert = _receivingState.confirmedParts.Count;
+            while (toInsert > 0 && _receivingState.confirmedParts[toInsert - 1] >= partId)
+            {
                 // If we already have this part, we're done'
-                if (_receivingState.confirmedParts[i] == partId) return;
+                if (_receivingState.confirmedParts[toInsert - 1] == partId) return;
+
+                toInsert--;
             }
 
             _receivingState.confirmedParts.Insert(toInsert, partId);
             _receivingState.timeSinceLastReceivedPart = Time.UnscaledTotalTime;
 
-            int partSize = Maths.Min(PART_SIZE, _receivingState.totalLength - partId * PART_SIZE);
             if (partSize > 0)
                 Array.Copy(data.data, data.offset, _compressedData, partId * PART_SIZE, partSize);
 
