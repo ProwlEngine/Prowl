@@ -889,6 +889,17 @@ public partial class EditorApplication : Game
         }
     }
 
+    private static readonly string s_versionText = VersionText();
+
+    private static string VersionText()
+    {
+        string version = Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.0.1";
+        int plus = version.IndexOf('+');
+        return $"v{(plus >= 0 ? version[..plus] : version)}";
+    }
+
     /// <summary>Right-side status cluster: FPS, editor version and project name as themed chips,
     /// then a ghost cog that opens Project Settings.</summary>
     private void DrawHeaderStatus(Paper paper, float w, float band, Prowl.Scribe.FontFile font)
@@ -903,12 +914,6 @@ public partial class EditorApplication : Game
         string msText = $"{s_dispMs:F1}ms";
         System.Drawing.Color dotColor = fps >= 50 ? EditorTheme.Green400 : (fps >= 25 ? EditorTheme.Amber400 : EditorTheme.Red400);
 
-        string version = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.0.1";
-        int plus = version.IndexOf('+');
-        if (plus >= 0) version = version[..plus];
-        string versionText = $"v{version}";
         string projectText = Project.Current?.Name ?? Loc.Get("editor.no_project");
 
         // Cluster pinned to the right edge and vertically centered by margins; every child auto-sizes to
@@ -937,7 +942,7 @@ public partial class EditorApplication : Game
                     .Alignment(TextAlignment.MiddleRight);
             }
 
-            StatusChip(paper, "hs_ver", clH, versionText, font);
+            StatusChip(paper, "hs_ver", clH, s_versionText, font);
             StatusChip(paper, "hs_proj", clH, projectText, font);
 
             Origami.IconButton(paper, "hs_cog", EditorIcons.Gear_I, () => OpenPanel<ProjectSettingsPanel>())
