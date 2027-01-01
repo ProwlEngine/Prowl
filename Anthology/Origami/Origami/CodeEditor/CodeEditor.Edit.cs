@@ -278,7 +278,7 @@ public sealed partial class CodeEditor
             else
             {
                 string line = Document[p.Line];
-                from = new TextPosition(p.Line, p.Column - 1);
+                from = new TextPosition(p.Line, PreviousColumn(line, p.Column));
 
                 // In leading spaces, delete back to the previous indent stop.
                 if (Options.InsertSpaces && line[p.Column - 1] == ' ' && FirstNonBlank(line) >= p.Column)
@@ -313,7 +313,7 @@ public sealed partial class CodeEditor
                 if (p.Line >= Document.LineCount - 1) return null;
                 to = new TextPosition(p.Line + 1, 0);
             }
-            else to = new TextPosition(p.Line, p.Column + 1);
+            else to = new TextPosition(p.Line, NextColumn(Document[p.Line], p.Column));
             return new CodeSelection(Document.Delete(new TextRange(p, to)).NewEnd);
         }));
     }
