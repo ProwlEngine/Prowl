@@ -363,6 +363,97 @@ public class ScriptCompilationTests : EditorTestHarness
         Assert.Equal("Raw", context!.UnitName);
     }
 
+    // An assembly rebuilt while another one failed is loaded by the next compile that succeeds, even if that one builds nothing.
+    [Fact]
+    public void Compile_AfterAPartialFailure_LoadsWhatWasRebuilt()
+    {
+        string tool = Path.Combine("Editor", "Tool.cs");
+        WriteScript("Loaded.cs", "public static class Loaded { public static int V() => 1; }");
+        WriteScript(tool, "public static class Tool { }");
+        try
+        {
+            Assert.True(CompileInEditor().Reloaded);
+            Assert.Equal(1, LoadedValue());
+
+            WriteScript("Loaded.cs", "public static class Loaded { public static int V() => 2; }");
+            WriteScript(tool, "public static class Tool { public static int V() => missing; }");
+            Assert.False(CompileInEditor().Success);
+            Assert.Equal(1, LoadedValue());
+
+            WriteScript(tool, "public static class Tool { }");
+            Assert.True(CompileInEditor().Reloaded);
+            Assert.Equal(2, LoadedValue());
+
+            ScriptAssemblyManager.CompileReport unchanged = CompileInEditor();
+            Assert.True(unchanged.Success);
+            Assert.False(unchanged.Reloaded);
+        }
+        finally { ForgetLoadedScripts(); }
+    }
+
+    // A player build compiles the editor's scripts too, which must not hide the change from the editor.
+    [Fact]
+    public void Compile_AfterAPlayerBuildCompiledTheChange_LoadsIt()
+    {
+        WriteScript("Loaded.cs", "public static class Loaded { public static int V() => 1; }");
+        try
+        {
+            Assert.True(CompileInEditor().Reloaded);
+
+            WriteScript("Loaded.cs", "public static class Loaded { public static int V() => 2; }");
+            Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+            Assert.True(CompileInEditor().Reloaded);
+            Assert.Equal(2, LoadedValue());
+        }
+        finally { ForgetLoadedScripts(); }
+    }
+
+    // Neither leaving an assembly out nor bringing it back builds anything, but both change what should be loaded.
+    [Fact]
+    public void Compile_AssemblyExcludedAndRestored_IsUnloadedAndLoaded()
+    {
+        WriteScript("Game.cs", "public static class Game { }");
+        WriteScript(Path.Combine("Lib", "Loaded.cs"), "public static class Loaded { public static int V() => 1; }");
+        WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", AutoReferenced = false });
+        try
+        {
+            Assert.True(CompileInEditor().Reloaded);
+
+            WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", AutoReferenced = false, DefineConstraints = ["NOT_DEFINED"] });
+            Assert.True(CompileInEditor().Success);
+            Assert.DoesNotContain(ScriptAssemblyManager.LiveAssemblies(), a => a.GetType("Loaded") != null);
+
+            WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", AutoReferenced = false });
+            Assert.True(CompileInEditor().Success);
+            Assert.Equal(1, LoadedValue());
+        }
+        finally { ForgetLoadedScripts(); }
+    }
+
+    // With every assembly excluded there is nothing to load, which isn't a failed reload.
+    [Fact]
+    public void Compile_EveryAssemblyExcludedAfterAPartialFailure_Succeeds()
+    {
+        WriteScript(Path.Combine("Lib", "Lib.cs"), "public static class Lib { public static int V() => 1; }");
+        WriteScript(Path.Combine("Tool", "Tool.cs"), "public static class Tool { }");
+        WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib" });
+        WriteAssemblyDefinition("Tool", new AssemblyDefinition { Name = "Tool" });
+        try
+        {
+            Assert.True(CompileInEditor().Reloaded);
+
+            WriteScript(Path.Combine("Lib", "Lib.cs"), "public static class Lib { public static int V() => 2; }");
+            WriteScript(Path.Combine("Tool", "Tool.cs"), "public static class Tool { public static int V() => missing; }");
+            Assert.False(CompileInEditor().Success);
+
+            WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", DefineConstraints = ["NOT_DEFINED"] });
+            WriteAssemblyDefinition("Tool", new AssemblyDefinition { Name = "Tool", DefineConstraints = ["NOT_DEFINED"] });
+            Assert.True(CompileInEditor().Success);
+        }
+        finally { ForgetLoadedScripts(); }
+    }
+
     // Reopening the editor reuses the builds on disk instead of compiling everything again.
     [Fact]
     public void Reopen_Unchanged_ReusesBuildOnDisk()
@@ -496,6 +587,21 @@ public class ScriptCompilationTests : EditorTestHarness
         Assert.Null(Assembly.Load(File.ReadAllBytes(Project.GameAssemblyPath)).GetType("Relocated"));
         Assert.NotNull(Assembly.Load(File.ReadAllBytes(Project.EditorAssemblyPath)).GetType("Relocated"));
     }
+
+    /// <summary>Compiles and loads the scripts the way the running editor does.</summary>
+    private static ScriptAssemblyManager.CompileReport CompileInEditor()
+    {
+        ScriptAssemblyManager.RequestRecompile(isStartup: true); // without waiting for a focused window
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            ScriptAssemblyManager.Update();
+            return !ScriptAssemblyManager.IsCompiling;
+        }, TimeSpan.FromMinutes(1)), "The compile did not finish.");
+        return ScriptAssemblyManager.LastCompile!;
+    }
+
+    private static int LoadedValue()
+        => (int)ScriptAssemblyManager.LiveAssemblies().Select(a => a.GetType("Loaded")).First(t => t != null)!.GetMethod("V")!.Invoke(null, null)!;
 
     private string InvokeVersionedTag()
     {

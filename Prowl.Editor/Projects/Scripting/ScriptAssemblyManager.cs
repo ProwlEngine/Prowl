@@ -297,7 +297,8 @@ public static class ScriptAssemblyManager
             return true;
         }
         // Nothing is loaded yet when the startup load was left to this compile, so even an unchanged build loads now.
-        bool load = result.RequiresReload || s_deferred != null;
+        // The same goes for a build an earlier compile left unloaded, as it failed in part or was for a player.
+        bool load = result.RequiresReload || s_deferred != null || !IsBuildLoaded(Project.Current!);
         if (!load && result.CachedAssemblies > 0)
         {
             Runtime.Debug.LogSuccess($"[Scripts] Compiled scripts in {elapsedMs}ms{cached}.");
@@ -617,6 +618,25 @@ public static class ScriptAssemblyManager
     public static bool HasScriptAssemblies(Project project)
         => Directory.Exists(project.ScriptAssemblyPath)
            && Directory.EnumerateFiles(project.ScriptAssemblyPath, "*.dll").Any();
+
+    /// <summary>Whether the loaded assemblies are the ones on disk. Also true when there are none on disk to load.</summary>
+    private static bool IsBuildLoaded(Project project)
+    {
+        List<string> built = [.. ScriptCompiler.GetEditorAssemblyPaths(project).Where(File.Exists)];
+        if (built.Count == 0) return true;
+
+        Assembly[] loaded = ScriptAssemblySnapshot();
+        if (built.Count != loaded.Length) return false;
+        try
+        {
+            return built.All(path =>
+            {
+                byte[] bytes = File.ReadAllBytes(path);
+                return loaded.Any(a => GetAssemblyBytes(a).AsSpan().SequenceEqual(bytes));
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
 
     /// <summary>
     /// The single reload path: migrate the live graph onto the new types in place when there are loaded
