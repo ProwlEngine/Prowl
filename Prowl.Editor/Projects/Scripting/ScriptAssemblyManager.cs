@@ -619,17 +619,16 @@ public static class ScriptAssemblyManager
         => Directory.Exists(project.ScriptAssemblyPath)
            && Directory.EnumerateFiles(project.ScriptAssemblyPath, "*.dll").Any();
 
-    /// <summary>Whether the loaded assemblies are the ones on disk. Also true when there are none on disk to load.</summary>
+    /// <summary>
+    /// Whether every assembly on disk is loaded. One that is loaded but no longer built doesn't count, since a reload
+    /// without it would leave its live objects behind on the old types.
+    /// </summary>
     private static bool IsBuildLoaded(Project project)
     {
-        List<string> built = [.. ScriptCompiler.GetEditorAssemblyPaths(project).Where(File.Exists)];
-        if (built.Count == 0) return true;
-
         Assembly[] loaded = ScriptAssemblySnapshot();
-        if (built.Count != loaded.Length) return false;
         try
         {
-            return built.All(path =>
+            return ScriptCompiler.GetEditorAssemblyPaths(project).Where(File.Exists).All(path =>
             {
                 byte[] bytes = File.ReadAllBytes(path);
                 return loaded.Any(a => GetAssemblyBytes(a).AsSpan().SequenceEqual(bytes));

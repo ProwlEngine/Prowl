@@ -9,6 +9,8 @@ using Prowl.Editor.GUI;
 using Prowl.Editor.Projects;
 using Prowl.Editor.Projects.Scripting;
 using Prowl.Editor.Projects.Settings;
+using Prowl.Runtime;
+using Prowl.Runtime.Resources;
 
 using Xunit;
 
@@ -274,6 +276,21 @@ public class ScriptCompilationTests : EditorTestHarness
         Assert.Equal(first.Diagnostics, restored.Diagnostics);
     }
 
+    // An assembly brought back unchanged reuses its build, and reports that build's warnings like any other reuse.
+    [Fact]
+    public void Recompile_AssemblyExcludedAndRestored_StillReportsItsWarnings()
+    {
+        WriteScript(Path.Combine("Lib", "Lib.cs"), "public static class Lib { public static int V() { int unused = 1; return 2; } }");
+        WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib" });
+        Assert.Contains(ScriptCompiler.CompileAll(Project).Diagnostics, d => d.Id == "CS0219");
+
+        WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", DefineConstraints = ["NOT_DEFINED"] });
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib" });
+        Assert.Contains(ScriptCompiler.CompileAll(Project).Diagnostics, d => d.Id == "CS0219");
+    }
+
     // The code editor looks a script up in the last compile, which may have reused a build from before a failed one.
     [Fact]
     public void Recompile_ScriptRestoredAfterAFailure_IsInTheScriptContext()
@@ -409,9 +426,9 @@ public class ScriptCompilationTests : EditorTestHarness
         finally { ForgetLoadedScripts(); }
     }
 
-    // Neither leaving an assembly out nor bringing it back builds anything, but both change what should be loaded.
+    // Bringing back an assembly that a reload left out builds nothing, but it still has to be loaded.
     [Fact]
-    public void Compile_AssemblyExcludedAndRestored_IsUnloadedAndLoaded()
+    public void Compile_AssemblyRestoredAfterAReloadWithoutIt_IsLoaded()
     {
         WriteScript("Game.cs", "public static class Game { }");
         WriteScript(Path.Combine("Lib", "Loaded.cs"), "public static class Loaded { public static int V() => 1; }");
@@ -421,12 +438,38 @@ public class ScriptCompilationTests : EditorTestHarness
             Assert.True(CompileInEditor().Reloaded);
 
             WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", AutoReferenced = false, DefineConstraints = ["NOT_DEFINED"] });
-            Assert.True(CompileInEditor().Success);
+            WriteScript("Game.cs", "public static class Game { public static int V() => 1; }");
+            Assert.True(CompileInEditor().Reloaded);
             Assert.DoesNotContain(ScriptAssemblyManager.LiveAssemblies(), a => a.GetType("Loaded") != null);
 
             WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", AutoReferenced = false });
             Assert.True(CompileInEditor().Success);
             Assert.Equal(1, LoadedValue());
+        }
+        finally { ForgetLoadedScripts(); }
+    }
+
+    // Excluding an assembly leaves it loaded, so components of its types move to the new code when it comes back.
+    [Fact]
+    public void Compile_AssemblyExcludedAndRestored_MigratesItsComponents()
+    {
+        WriteScript("Game.cs", "public static class Game { }");
+        WriteScript(Path.Combine("Lib", "Mover.cs"), "public class Mover : Prowl.Runtime.Component { public static int V() => 1; }");
+        WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", AutoReferenced = false });
+        try
+        {
+            Assert.True(CompileInEditor().Reloaded);
+            var go = new GameObject("Mover");
+            go.AddComponent(ScriptAssemblyManager.LiveAssemblies().Select(a => a.GetType("Mover")).First(t => t != null)!);
+            Scene.Main!.Add(go);
+
+            WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", AutoReferenced = false, DefineConstraints = ["NOT_DEFINED"] });
+            Assert.False(CompileInEditor().Reloaded);
+
+            WriteScript(Path.Combine("Lib", "Mover.cs"), "public class Mover : Prowl.Runtime.Component { public static int V() => 2; }");
+            WriteAssemblyDefinition("Lib", new AssemblyDefinition { Name = "Lib", AutoReferenced = false });
+            Assert.True(CompileInEditor().Reloaded);
+            Assert.Equal(2, go.GetComponents().Single().GetType().GetMethod("V")!.Invoke(null, null));
         }
         finally { ForgetLoadedScripts(); }
     }

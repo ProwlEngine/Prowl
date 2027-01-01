@@ -131,7 +131,7 @@ internal static class RoslynScriptBackend
 
     /// <summary>
     /// Tells which units an editor compile is about to build, so scripts that moved between units belong to their new
-    /// one even if it or the old one doesn't get compiled. State of the project's other editor units is dropped.
+    /// one even if it or the old one doesn't get compiled. The project's other editor units no longer own any.
     /// </summary>
     public static void SetEditorUnits(string projectRoot, IEnumerable<CompilationUnit> units)
     {
@@ -139,11 +139,7 @@ internal static class RoslynScriptBackend
         lock (s_lock)
         {
             foreach ((string key, UnitState state) in s_states)
-            {
-                if (EditorUnitName(projectRoot, key) is not { } name) continue;
-                if (scripts.TryGetValue(name, out string[]? owned)) state.Scripts = owned;
-                else s_states.Remove(key);
-            }
+                if (EditorUnitName(projectRoot, key) is { } name) state.Scripts = scripts.GetValueOrDefault(name, []);
         }
     }
 
