@@ -668,7 +668,7 @@ public class ScriptEditorWindow : DockPanel, IReloadAware
 
         foreach (ScriptTab tab in _tabs)
         {
-            if (!tab.Editor.IsDirty) continue;
+            if (!tab.Editor.IsDirty || tab.Asking) continue;
             bool due = prefs.AutoSave switch
             {
                 ScriptAutoSave.AfterDelay => tab.Editor.TimeSinceLastEdit >= prefs.AutoSaveDelay,
