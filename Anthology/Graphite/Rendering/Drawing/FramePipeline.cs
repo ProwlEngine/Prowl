@@ -979,8 +979,13 @@ internal sealed partial class FramePipeline : IDisposable
     {
         foreach (RenderFeature feature in camera.Selected)
         {
-            if (LateDrawFeature.RunsBefore(feature, camera) && Array.Exists(feature.PassArray, type => type != PassType.Prepass && !(camera.OccludesInGBuffer && type == PassType.GBuffer)))
-                return true;
+            if (!LateDrawFeature.RunsBefore(feature, camera))
+                continue;
+            foreach (PassType type in feature.PassArray)
+            {
+                if (type != PassType.Prepass && !(camera.OccludesInGBuffer && type == PassType.GBuffer))
+                    return true;
+            }
         }
         return false;
     }
