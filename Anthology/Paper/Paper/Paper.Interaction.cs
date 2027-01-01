@@ -633,9 +633,19 @@ public partial class Paper
     #region Event Propagation
 
     /// <summary>
-    /// Builds the hover path from an element all the way to the root.
-    /// This always walks to root so that IsElementHovered works for all ancestors.
-    /// StopPropagation only affects event dispatch (BubbleEventToParents), not hover state.
+    /// The next element to count as hovered when the pointer is over <paramref name="element"/>, or an invalid
+    /// handle for none. That's the parent, except for a pop-up, which covers the element it was opened from.
+    /// </summary>
+    private static ElementHandle GetHoverParent(in ElementHandle element)
+    {
+        // Neither condition is enough alone: StopPropagation is often only there to block clicks, and a raised
+        // element that lets its events through still acts as part of its parent.
+        ref ElementData data = ref element.Data;
+        return data.Layer > Layer.Base && data.StopPropagation ? default : element.GetParentHandle();
+    }
+
+    /// <summary>
+    /// Builds the hover path from an element up to the root, or to the pop-up that contains it.
     /// </summary>
     private void BuildBubblePath(in ElementHandle handle)
     {
@@ -644,7 +654,7 @@ public partial class Paper
         {
             ref ElementData data = ref current.Data;
             _elementsInBubblePath.Add(data.ID);
-            current = current.GetParentHandle();
+            current = GetHoverParent(current);
         }
     }
 
@@ -652,7 +662,7 @@ public partial class Paper
     /// Resolves the desired mouse cursor and raises <see cref="OnCursorChange"/> if it changed.
     /// A pressed/dragged element wins over the hovered one; on each element up the chain a dragged
     /// element prefers <see cref="ElementData.CursorDragging"/> then <see cref="ElementData.Cursor"/>,
-    /// and the nearest set cursor wins (CSS-like inheritance).
+    /// and the nearest set cursor wins (CSS-like inheritance). A pop-up does not inherit from outside itself.
     /// </summary>
     private void UpdateCursor()
     {
@@ -674,7 +684,7 @@ public partial class Paper
                 resolved = data.Cursor;
                 break;
             }
-            current = current.GetParentHandle();
+            current = GetHoverParent(current);
         }
 
         if (resolved != _currentCursor)
