@@ -84,8 +84,9 @@ public sealed class PaperInput : Component
         if (!ReferenceEquals(Of(scene), this)) return;
 
         _reached.Clear();
-        foreach (PaperPointer pointer in PaperPointer.Active)
-            if (pointer.IsValid() && pointer.EnabledInHierarchy && ReferenceEquals(pointer.GameObject.Scene, scene))
+        IReadOnlyList<PaperPointer> pointers = PaperPointer.Active;
+        for (int i = 0; i < pointers.Count; i++)
+            if (pointers[i] is { } pointer && pointer.IsValid() && pointer.EnabledInHierarchy && ReferenceEquals(pointer.GameObject.Scene, scene))
                 Step(scene, pointer);
 
         StepTouches(scene);
