@@ -61,11 +61,9 @@ public static class GltfWriter
             var extensions = new SortedSet<string>();
 
             dom.Nodes = [.. model.Nodes.Select(Node)];
+            ILookup<int, int> childrenOf = Enumerable.Range(0, model.Nodes.Count).ToLookup(c => model.Nodes[c].Parent);
             for (int i = 0; i < model.Nodes.Count; i++)
-            {
-                int[] children = [.. Enumerable.Range(0, model.Nodes.Count).Where(c => model.Nodes[c].Parent == i)];
-                if (children.Length > 0) dom.Nodes[i].Children = children;
-            }
+                if (childrenOf.Contains(i)) dom.Nodes[i].Children = [.. childrenOf[i]];
             dom.Scenes = [new GltfScene { Name = model.Name, Nodes = [.. Enumerable.Range(0, model.Nodes.Count).Where(i => model.Nodes[i].Parent < 0)] }];
             dom.DefaultScene = 0;
 
