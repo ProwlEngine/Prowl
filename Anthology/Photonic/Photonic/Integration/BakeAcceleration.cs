@@ -76,11 +76,14 @@ internal sealed class BakeAcceleration
             }
 
             IReadOnlyList<BakeMesh.MaterialGroup> groups = mesh.MaterialGroups;
+            bool mirrored = Float4x4.Determinant(w) < 0f;
             for (int g = 0; g < groups.Count; g++)
             {
                 int[] src = groups[g].Indices;
                 int[] remapped = new int[src.Length];
                 for (int k = 0; k < src.Length; k++) remapped[k] = src[k] + baseV;
+                // A mirrored instance keeps its front faces to the front
+                for (int k = 0; mirrored && k + 2 < remapped.Length; k += 3) (remapped[k + 1], remapped[k + 2]) = (remapped[k + 2], remapped[k + 1]);
                 mergedGroups.Add(new BakeMesh.MaterialGroup(groups[g].MaterialName, remapped));
                 mergedMats.Add(scene.FindMaterial(groups[g].MaterialName));
             }
