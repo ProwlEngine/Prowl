@@ -548,11 +548,15 @@ internal sealed class ObjFormat : IModelFormat
             var root = new IntermediateNode { Name = "<RootNode>" };
 
             var objectsInOrder = new List<string>();
-            var seenObjects = new HashSet<string>(StringComparer.Ordinal);
-            foreach ((string Obj, string Mat) key in _meshByKey.Keys)
+            var meshesByObject = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            foreach (((string obj, string _), int mesh) in _meshByKey)
             {
-                if (seenObjects.Add(key.Obj))
-                    objectsInOrder.Add(key.Obj);
+                if (!meshesByObject.TryGetValue(obj, out List<int>? meshes))
+                {
+                    meshesByObject[obj] = meshes = [];
+                    objectsInOrder.Add(obj);
+                }
+                meshes.Add(mesh);
             }
 
             foreach (string obj in objectsInOrder)
@@ -560,13 +564,7 @@ internal sealed class ObjFormat : IModelFormat
                 var objectNode = new IntermediateNode { Name = obj, Parent = root };
                 root.Children.Add(objectNode);
 
-                var meshesForObj = new List<int>();
-                foreach (KeyValuePair<(string Obj, string Mat), int> kvp in _meshByKey)
-                    if (kvp.Key.Obj == obj)
-                        meshesForObj.Add(kvp.Value);
-                if (meshesForObj.Count == 0)
-                    continue;
-
+                List<int> meshesForObj = meshesByObject[obj];
                 if (meshesForObj.Count == 1)
                 {
                     objectNode.MeshIndex = meshesForObj[0];
