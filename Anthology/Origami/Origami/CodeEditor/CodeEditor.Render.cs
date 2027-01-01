@@ -702,19 +702,18 @@ public sealed partial class CodeEditor
         return open || c is ')' or ']' or '}';
     }
 
-    // Bracket nesting at the start of each line, counted from the lexed punctuation and rebuilt from the top after an edit.
+    // Bracket nesting at the start of each line, counted from the lexed punctuation. An edit drops the lines below it.
     private readonly List<int> _bracketDepths = [];
-    private int _bracketDepthVersion = -1;
     private readonly List<CodeToken> _bracketTokens = [];
 
-    private int BracketDepthAt(int line)
+    private void TrimBracketDepths(int line)
     {
-        if (_bracketDepthVersion != Document.Version)
-        {
-            _bracketDepthVersion = Document.Version;
-            _bracketDepths.Clear();
-            _bracketDepths.Add(0);
-        }
+        if (_bracketDepths.Count > line + 1) _bracketDepths.RemoveRange(line + 1, _bracketDepths.Count - line - 1);
+    }
+
+    internal int BracketDepthAt(int line)
+    {
+        if (_bracketDepths.Count == 0) _bracketDepths.Add(0);
 
         while (_bracketDepths.Count <= line)
         {
