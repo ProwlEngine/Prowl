@@ -551,15 +551,15 @@ public class ParticleSystemComponent : Component, IRenderSync
 
         // Any frame the emitter is not simulated breaks its motion history, so a system that resumes
         // after a pause or a cull does not treat everything it missed as one frame of travel.
-        float dt = (UseUnscaledTime ? Time.UnscaledDeltaTime : Time.DeltaTime) * MathF.Max(0f, SimulationSpeed);
+        // A debugger pause or loading hitch must not turn into hundreds of simulation steps.
+        float dt = MathF.Min(UseUnscaledTime ? Time.UnscaledDeltaTime : Time.DeltaTime, MaxFrameDelta) * MathF.Max(0f, SimulationSpeed);
         if (!_isPlaying || _isPaused || dt <= 0f)
         {
             _hasEmitterHistory = false;
             return;
         }
 
-        // A debugger pause or loading hitch must not turn into hundreds of simulation steps.
-        dt = MathF.Min(dt, MaxFrameDelta);
+
 
         if (IsInPlayingWorld && CullingMode != ParticleCullingMode.AlwaysSimulate && !IsDriven && Time.FrameCount - _lastVisibleFrame > 2)
         {
