@@ -493,6 +493,29 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
         PushAll();
     }
 
+    // Follows the parent a reload gave, once it is loaded and no longer draws from this material
+    private void SyncParent()
+    {
+        if (_gpu == null) return;
+        GMaterial? parent = null;
+        if (_parent.IsValid())
+        {
+            if (!_parent.IsLoaded) { _parent.RequestLoad(); return; }
+            parent = _parent.GpuMaterial;
+        }
+        for (GMaterial? ancestor = parent; ancestor != null; ancestor = ancestor.Parent)
+            if (ancestor == _gpu) return;
+        _gpu.Parent = parent;
+    }
+
+    // Drops every value and keyword the Graphite material holds of its own
+    private void ClearAll()
+    {
+        if (_gpu == null) return;
+        foreach ((Graphite.PropertyID name, _) in new List<(Graphite.PropertyID, MaterialValue)>(_gpu.LocalValues)) _gpu.ClearOverride(name);
+        foreach (Keyword keyword in new List<Keyword>(_gpu.LocalKeywords)) PushKeyword(keyword.Name, null);
+    }
+
     private void PushAll()
     {
         if (_gpu == null) return;
@@ -612,6 +635,7 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
                     continue;
                 }
                 if (!material.IsLoaded) continue;
+                material.SyncParent();
                 material.SyncShader();
                 material.SyncTextures();
             }
@@ -637,7 +661,9 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
         base.TakeContent(staging);
         if (_gpu == null) return;
         _boundTextures.Clear();
+        SyncParent();
         SyncShader();
+        ClearAll();
         PushAll();
     }
 
