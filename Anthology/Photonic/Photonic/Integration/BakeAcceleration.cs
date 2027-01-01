@@ -62,6 +62,7 @@ internal sealed class BakeAcceleration
         {
             BakeMesh mesh = inst.Mesh;
             Float4x4 w = inst.WorldTransform;
+            Float4x4 normalMatrix = Rasterization.ConservativeTexelMapper.NormalMatrix(w);
             int baseV = positions.Count;
 
             Float3[] srcPos = mesh.Positions;
@@ -70,7 +71,7 @@ internal sealed class BakeAcceleration
             for (int v = 0; v < srcPos.Length; v++)
             {
                 positions.Add(RayMath.Transform(w, srcPos[v], 1f));
-                normals.Add(RayMath.Transform(w, v < srcNrm.Length ? srcNrm[v] : Float3.Zero, 0f));
+                normals.Add(RayMath.Transform(normalMatrix, v < srcNrm.Length ? srcNrm[v] : Float3.Zero, 0f));
                 uv0.Add(srcUV0 != null && v < srcUV0.Length ? srcUV0[v] : Float2.Zero);
             }
 
