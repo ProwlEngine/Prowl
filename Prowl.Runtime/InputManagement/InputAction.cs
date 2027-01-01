@@ -531,7 +531,8 @@ public class InputAction
             duration
         );
 
-        callback.Invoke(context);
+        try { callback.Invoke(context); }
+        catch (Exception ex) { Debug.LogException($"[Input] A {phase} callback of '{Name}' threw", ex); }
     }
 
     public override string ToString() => $"{Name} ({ActionType})";
