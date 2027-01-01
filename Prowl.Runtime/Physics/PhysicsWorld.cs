@@ -372,6 +372,7 @@ public class PhysicsWorld : SceneModule
     internal void UnregisterBody(Rigidbody3D body)
     {
         if (ReferenceEquals(body._syncWorld, this)) body._syncWorld = null;
+        body._syncQueued = false;
         if (body.GameObject.IsValid() && ReferenceEquals(body.Transform._changeListener, body)) body.Transform._changeListener = null;
 
         int index = body._syncIndex;
