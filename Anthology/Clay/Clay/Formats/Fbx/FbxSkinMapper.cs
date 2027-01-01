@@ -167,7 +167,9 @@ internal static class FbxSkinMapper
                 if (boneNode is null)
                 {
                     ctx.Log.Warning($"Cluster '{cluster.Name}' has no bound Model; using identity bone.", "FbxSkinMapper");
-                    boneNode = new IntermediateNode { Name = $"<missing_bone_{cluster.Id}>" };
+                    boneNode = new IntermediateNode { Name = $"<missing_bone_{cluster.Id}>", Parent = modelMapping.Root };
+                    modelMapping.Root.Children.Add(boneNode);
+                    scene.Nodes.Add(boneNode);
                 }
 
                 // Read TransformLink (bone bind-pose world) and Transform (mesh bind-pose world).
