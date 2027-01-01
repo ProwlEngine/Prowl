@@ -107,6 +107,7 @@ public static partial class ScriptCompiler
         GenerateSolutionIfMissing(project, generated);
 
         var compileUnits = units.Where(u => u.Scripts.Count > 0).ToList();
+        RoslynScriptBackend.SetEditorUnits(project.RootPath, compileUnits.Where(u => u.Precompiled == null));
         CompileResult result;
         if (compileUnits.Count == 0)
             result = RestorePackagesOnly(project, units);

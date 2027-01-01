@@ -104,23 +104,47 @@ internal static class RoslynScriptBackend
     internal static bool TryGetScriptContext(string projectRoot, string scriptPath, out ScriptContext? context)
     {
         context = null;
-        string prefix = projectRoot + "::";
         lock (s_lock)
         {
-            foreach ((string? key, UnitState? state) in s_states)
+            foreach ((string key, UnitState state) in s_states)
             {
-                // Player builds share the cache under a "::player:" suffix and are not what the editor runs.
-                if (!key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || key.Contains("::player:", StringComparison.Ordinal))
-                    continue;
+                if (EditorUnitName(projectRoot, key) is not { } unitName) continue;
                 string[] scripts = state.Scripts;
                 if (!scripts.Contains(scriptPath, StringComparer.OrdinalIgnoreCase)) continue;
 
-                context = new ScriptContext(key.Substring(prefix.Length), state.References, scripts,
+                context = new ScriptContext(unitName, state.References, scripts,
                     BuildOptions(state.AllowUnsafe, state.Optimization), s_editorParseOptions);
                 return true;
             }
         }
         return false;
+    }
+
+    // The unit a state key is for, or null when it is another project's. Player builds share the cache under a
+    // "::player:" suffix and are not what the editor runs, so they give null too.
+    private static string? EditorUnitName(string projectRoot, string key)
+    {
+        string prefix = projectRoot + "::";
+        return key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && !key.Contains("::player:", StringComparison.Ordinal)
+            ? key[prefix.Length..] : null;
+    }
+
+    /// <summary>
+    /// Tells which units an editor compile is about to build, so scripts that moved between units belong to their new
+    /// one even if it or the old one doesn't get compiled. State of the project's other editor units is dropped.
+    /// </summary>
+    public static void SetEditorUnits(string projectRoot, IEnumerable<CompilationUnit> units)
+    {
+        var scripts = units.ToDictionary(u => u.Name, u => u.Scripts.Select(Path.GetFullPath).ToArray(), StringComparer.OrdinalIgnoreCase);
+        lock (s_lock)
+        {
+            foreach ((string key, UnitState state) in s_states)
+            {
+                if (EditorUnitName(projectRoot, key) is not { } name) continue;
+                if (scripts.TryGetValue(name, out string[]? owned)) state.Scripts = owned;
+                else s_states.Remove(key);
+            }
+        }
     }
 
     /// <summary>Drops all cached compilation state (call when a project closes).</summary>

@@ -331,6 +331,38 @@ public class ScriptCompilationTests : EditorTestHarness
         Assert.False(ScriptCompiler.CompileAll(Project).Success);
     }
 
+    // An assembly that lost its scripts to another isn't compiled again, and must not keep claiming them.
+    [Fact]
+    public void ScriptContext_FollowsAScriptIntoANewAssemblyDefinition()
+    {
+        WriteScript(Path.Combine("Raw", "Raw.cs"), "public static class Raw { }");
+        string script = Path.GetFullPath(Path.Combine(Project.AssetsPath, "Raw", "Raw.cs"));
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteAssemblyDefinition("Raw", new AssemblyDefinition { Name = "Raw" });
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        Assert.True(RoslynScriptBackend.TryGetScriptContext(Project.RootPath, script, out ScriptContext? context));
+        Assert.Equal("Raw", context!.UnitName);
+    }
+
+    // The old assembly isn't compiled while the new one it references is broken, and must not keep claiming the script either.
+    [Fact]
+    public void ScriptContext_FollowsAScriptIntoANewAssemblyDefinition_ThatDoesNotCompile()
+    {
+        WriteScript("Game.cs", "public static class Game { }");
+        WriteScript(Path.Combine("Raw", "Raw.cs"), "public static class Raw { }");
+        string script = Path.GetFullPath(Path.Combine(Project.AssetsPath, "Raw", "Raw.cs"));
+        Assert.True(ScriptCompiler.CompileAll(Project).Success);
+
+        WriteScript(Path.Combine("Raw", "Raw.cs"), "public static class Raw { public static int V() => missing; }");
+        WriteAssemblyDefinition("Raw", new AssemblyDefinition { Name = "Raw" });
+        Assert.False(ScriptCompiler.CompileAll(Project).Success);
+
+        Assert.True(RoslynScriptBackend.TryGetScriptContext(Project.RootPath, script, out ScriptContext? context));
+        Assert.Equal("Raw", context!.UnitName);
+    }
+
     // Reopening the editor reuses the builds on disk instead of compiling everything again.
     [Fact]
     public void Reopen_Unchanged_ReusesBuildOnDisk()
