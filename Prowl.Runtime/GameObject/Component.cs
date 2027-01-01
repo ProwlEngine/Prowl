@@ -634,9 +634,9 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     /// </summary>
     protected override void OnDispose()
     {
-        // Teardown, not an edit, so it goes through regardless of whether a prefab provided this.
+        // Teardown, not an edit, so it goes through regardless of whether a prefab provided this or another component requires it.
         if (GameObject.IsValid())
-            GameObject.RemoveComponentInternal(this);
+            GameObject.DetachComponent(this);
     }
 
     #endregion
