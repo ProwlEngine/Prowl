@@ -393,8 +393,9 @@ public abstract class Collider : Component
     /// </summary>
     internal Rigidbody3D FindOwningRigidbody()
     {
-        foreach (Rigidbody3D rb in GetComponentsInParent<Rigidbody3D>())
-            if (rb.IsValid() && rb.EnabledInHierarchy) return rb;
+        for (GameObject? go = GameObject; go.IsValid(); go = go.Parent)
+            foreach (Component component in go._components)
+                if (component is Rigidbody3D { EnabledInHierarchy: true } rb && rb.IsValid()) return rb;
 
         return null;
     }
