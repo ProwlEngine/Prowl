@@ -101,7 +101,7 @@ public class Animator : Component
     public override void OnEnable()
     {
         Rebind();
-        _autoPlayPending = PlayAutomatically;
+        _autoPlayPending = PlayAutomatically && _pending.IsNotValid();
         if (!IsInWorld) return;
         _registeredIn = Scene;
         _registeredIn.Animation.Register(this);
@@ -112,12 +112,18 @@ public class Animator : Component
         if (!ReferenceEquals(_registeredIn, null)) _registeredIn.Animation.Unregister(this);
         _registeredIn = null;
         Rebind();
+        if (PlayAutomatically) _pending = null;
     }
 
-    /// <summary>Binds the bones again. Call after the hierarchy under the animator changes.</summary>
+    /// <summary>
+    /// Binds the bones again. Call after the hierarchy under the animator changes. Graph parameters keep their
+    /// values and the playing clip carries on from where it was.
+    /// </summary>
     public void Rebind()
     {
         AssertOwner();
+        KeepParameters();
+        KeepClip();
         _animator = null;
         _clips = null;
         _graph = null;
@@ -364,10 +370,7 @@ public class Animator : Component
     internal void Tick(float deltaTime)
     {
         if (_animator != null && (GraphOutOfDate() || AvatarChanged()))
-        {
-            KeepParameters();
             Rebind();
-        }
 
         if (_graph != null)
             foreach ((string slot, PluggedGraph plugged) in _slots)
@@ -529,6 +532,14 @@ public class Animator : Component
 
         foreach (ControlParameterDefinition parameter in running.Graph.Parameters)
             _pendingParameters[parameter.Name] = Read(running, parameter.Name);
+    }
+
+    /// <summary>Carries the playing clip and its time across a rebind.</summary>
+    private void KeepClip()
+    {
+        if (_clips?.CurrentClip == null || _pending.IsValid()) return;
+        _pending = CurrentClip;
+        _pendingStart = _clips.NormalizedTime;
     }
 
     private static ParameterValue Read(AnimationGraphInstance graph, string name) => graph.GetParameterType(graph.GetParameterIndex(name)) switch
