@@ -483,6 +483,9 @@ public sealed class Material : Asset, ISerializationCallbackReceiver
         return invalid.IsValid() ? invalid.GpuShader : null;
     }
 
+    /// <summary>Whether the Graphite material draws with the material's own shader, not one standing in while it loads.</summary>
+    internal bool ShaderReady => _gpu != null && Shader is { } shader && shader.IsValid() && shader.GpuIfLoaded == _gpu.Shader;
+
     private void SyncShader()
     {
         if (_gpu == null) return;
