@@ -157,7 +157,13 @@ internal static class FbxModelMapper
                 if (range.MeshCount == 0) continue;
 
                 // Bake geometric transform onto the geometry's vertices (if any).
-                BakeGeometricTransformIfNeeded(modelObj, range, scene);
+                IntermediateNode owner = node;
+                if (ApplyGeometricTransform(modelObj, range, scene) is { } offset)
+                {
+                    SceneBakerHelpers.DecomposeMatrix(offset, out Float3 t, out Quaternion r, out Float3 s);
+                    owner = new IntermediateNode { Name = $"{node.Name}_geometry", Parent = node, LocalPosition = t, LocalRotation = r, LocalScale = s };
+                    node.Children.Add(owner);
+                }
 
                 // Resolve per-mesh material from the per-slot table.
                 for (int i = 0; i < range.MeshCount; i++)
@@ -167,19 +173,19 @@ internal static class FbxModelMapper
                     scene.Meshes[meshIdx].MaterialIndex = slot < materialSlot.Count ? materialSlot[slot] : -1;
                 }
 
-                if (firstMeshOnNode)
+                if (firstMeshOnNode || owner != node)
                 {
-                    node.MeshIndex = range.FirstMeshIndex;
-                    firstMeshOnNode = false;
+                    owner.MeshIndex = range.FirstMeshIndex;
+                    firstMeshOnNode &= owner != node;
                     for (int i = 1; i < range.MeshCount; i++)
                     {
                         var sub = new IntermediateNode
                         {
                             Name = $"{node.Name}_slot{i}",
-                            Parent = node,
+                            Parent = owner,
                             MeshIndex = range.FirstMeshIndex + i,
                         };
-                        node.Children.Add(sub);
+                        owner.Children.Add(sub);
                     }
                 }
                 else
@@ -249,24 +255,30 @@ internal static class FbxModelMapper
 
     /// <summary>
     /// Bakes the model's geometric transform (which doesn't inherit to children) directly into
-    /// the geometry's vertex positions. Only applied once per geometry by sentinel check.
+    /// the geometry's vertices. Only applied once per geometry: a later model that places the same
+    /// geometry differently gets back the transform from the baked vertices to its own placement.
     /// </summary>
-    private static void BakeGeometricTransformIfNeeded(
+    private static Float4x4? ApplyGeometricTransform(
         FbxObject modelObj, FbxMeshMapper.GeometryMapping range, IntermediateScene scene)
     {
         FbxPropertyTable p = modelObj.Properties;
         bool hasT = p.TryGetVec3("GeometricTranslation", out double gtX, out double gtY, out double gtZ);
         bool hasR = p.TryGetVec3("GeometricRotation", out double grX, out double grY, out double grZ);
         bool hasS = p.TryGetVec3("GeometricScaling", out double gsX, out double gsY, out double gsZ);
-        if (!hasT && !hasR && !hasS) return;
 
         Float3 gt = new((float)gtX, (float)gtY, (float)gtZ);
         Float3 gr = new((float)grX, (float)grY, (float)grZ);
         Float3 gs = hasS ? new Float3((float)gsX, (float)gsY, (float)gsZ) : Float3.One;
-        if (gt == Float3.Zero && gr == Float3.Zero && gs == Float3.One) return;
+        bool identity = gt == Float3.Zero && gr == Float3.Zero && gs == Float3.One;
+        Float4x4 geomMatrix = identity ? Float4x4.Identity : Float4x4.CreateTRS(gt, EulerToQuat(gr, 0), gs);
 
-        var geomMatrix = Float4x4.CreateTRS(gt, EulerToQuat(gr, 0), gs);
+        if (range.Geometric is { } baked)
+            return baked == geomMatrix || !Float4x4.Invert(baked, out Float4x4 unbake) ? null : geomMatrix * unbake;
 
+        range.Geometric = geomMatrix;
+        if (identity) return null;
+
+        Float4x4 normalMatrix = Float4x4.Invert(geomMatrix, out Float4x4 inverse) ? Float4x4.Transpose(inverse) : geomMatrix;
         for (int m = range.FirstMeshIndex; m < range.FirstMeshIndex + range.MeshCount; m++)
         {
             IntermediateMesh mesh = scene.Meshes[m];
@@ -276,10 +288,14 @@ internal static class FbxModelMapper
                 Float4 v4 = geomMatrix * new Float4(v.X, v.Y, v.Z, 1f);
                 mesh.Positions[i] = new Float3(v4.X, v4.Y, v4.Z);
             }
-            // Normals + tangents would also need the geometric rotation applied. For Phase 6
-            // we leave the source layered data alone - JoinIdenticalVertices doesn't run before
-            // this point, and normals/tangents are typically re-derived at the runtime layer.
+            if (mesh.Normals is { } normals)
+                for (int i = 0; i < normals.Count; i++)
+                    normals[i] = Float3.Normalize(SceneBakerHelpers.TransformVector(normalMatrix, normals[i]));
+            if (mesh.Tangents is { } tangents)
+                for (int i = 0; i < tangents.Count; i++)
+                    tangents[i] = new Float4(Float3.Normalize(SceneBakerHelpers.TransformVector(geomMatrix, tangents[i].XYZ)), tangents[i].W);
         }
+        return null;
     }
 
     private static void ReadVec3(FbxPropertyTable p, string name, out Float3 dst, Float3 fallback)

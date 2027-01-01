@@ -47,6 +47,8 @@ internal static class FbxMeshMapper
         public required int[] Starts;
         public required int[] MeshIndices;
         public required int[] VertexIndices;
+        /// <summary>The geometric transform baked into the vertices, or null before a Model claims the geometry.</summary>
+        public Float4x4? Geometric;
     }
 
     public static MeshMapping MapAll(FbxDocument doc, IntermediateScene scene, ImportContext ctx)
