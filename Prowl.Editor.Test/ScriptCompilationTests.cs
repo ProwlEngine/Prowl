@@ -505,7 +505,7 @@ public class ScriptCompilationTests : EditorTestHarness
         Assert.True(ScriptCompiler.CompileAll(Project).Success);
 
         WriteScript("Versioned.cs", "public static class Versioned { public static string Tag() => \"VERSION_TWO\"; }");
-        using (new FileStream(Project.GameAssemblyPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (new FileStream(Project.GameAssemblyPath, FileMode.Open, FileAccess.Read, FileShare.None))
             Assert.ThrowsAny<IOException>(() => ScriptCompiler.CompileAll(Project));
 
         Assert.True(ScriptCompiler.CompileAll(Project).Success);
