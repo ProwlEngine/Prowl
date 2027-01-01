@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 
 using Prowl.Echo;
+using Prowl.Vector;
 
 namespace Prowl.Runtime.AssetImporting;
 
@@ -30,6 +31,7 @@ public sealed class AnimationImportSettings : ISerializable
     public const string ClipLoop = "loop";
     public const string ClipTrimStart = "trimStart";
     public const string ClipTrimEnd = "trimEnd";
+    public const string ClipRotationOffset = "rotationOffset";
     public const string ClipRootTravel = "rootTravel";
     public const string ClipRootTurn = "rootTurn";
     public const string ClipRootHeight = "rootHeight";
@@ -129,6 +131,7 @@ public sealed class AnimationImportSettings : ISerializable
                 Loop = value.TryGet(ClipLoop, out EchoObject l) ? l.BoolValue : null,
                 TrimStart = value.TryGet(ClipTrimStart, out EchoObject ts) ? ts.FloatValue : 0f,
                 TrimEnd = value.TryGet(ClipTrimEnd, out EchoObject te) ? te.FloatValue : 0f,
+                RotationOffset = value.TryGet(ClipRotationOffset, out EchoObject ro) ? Serializer.Deserialize<Float3>(ro) : Float3.Zero,
                 RootTravel = value.TryGet(ClipRootTravel, out EchoObject rt) ? rt.BoolValue : null,
                 RootTurn = value.TryGet(ClipRootTurn, out EchoObject rr) ? rr.BoolValue : null,
                 RootHeight = value.TryGet(ClipRootHeight, out EchoObject rh) ? rh.BoolValue : null,
@@ -145,6 +148,7 @@ public sealed class AnimationImportSettings : ISerializable
         if (clip.Loop is bool loop) block[ClipLoop] = new EchoObject(loop);
         if (clip.TrimStart != 0f) block[ClipTrimStart] = new EchoObject(clip.TrimStart);
         if (clip.TrimEnd != 0f) block[ClipTrimEnd] = new EchoObject(clip.TrimEnd);
+        if (!clip.RotationOffset.Equals(Float3.Zero)) block[ClipRotationOffset] = Serializer.Serialize(clip.RotationOffset);
         if (clip.RootTravel is bool travel) block[ClipRootTravel] = new EchoObject(travel);
         if (clip.RootTurn is bool turn) block[ClipRootTurn] = new EchoObject(turn);
         if (clip.RootHeight is bool height) block[ClipRootHeight] = new EchoObject(height);
@@ -220,6 +224,12 @@ public struct ModelClipSettings
 
     /// <summary>The clip's new end, in seconds from its original start. Zero keeps the original end.</summary>
     public float TrimEnd;
+
+    /// <summary>
+    /// Euler angles in degrees the whole character is turned by, about the model's origin. Its root motion
+    /// turns with it, so a clip authored facing the wrong way both faces and travels the right way.
+    /// </summary>
+    public Float3 RotationOffset;
 
     /// <summary>
     /// Whether the body's travel across the ground moves the character instead of staying in the pose,
