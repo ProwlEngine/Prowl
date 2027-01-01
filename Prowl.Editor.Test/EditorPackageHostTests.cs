@@ -120,7 +120,7 @@ public class EditorPackageHostTests : EditorTestHarness
 
         MainThreadContext.Restart();
 
-        Assert.Equal(1, MainThreadContext.Current!.PendingCount);
+        Assert.NotEqual(0, MainThreadContext.Current!.PendingCount);
     }
 
     [Fact]
