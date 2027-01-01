@@ -628,11 +628,13 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         // Get all colliders in this GameObject and its children
         IEnumerable<Collider> colliders = GetComponentsInChildren<Collider>();
 
-        // A collider under a nested rigidbody belongs to that one, not to this.
         foreach (Collider collider in colliders)
-            if (ReferenceEquals(collider.FindOwningRigidbody(), this))
+            if (Owns(collider))
                 collider.TryAttachTo(this);
     }
+
+    // A collider under a nested rigidbody belongs to that one, not to this.
+    private bool Owns(Collider collider) => collider.EnabledInHierarchy && ReferenceEquals(collider.FindOwningRigidbody(), this);
 
     public override void OnDisable()
     {
@@ -772,6 +774,8 @@ public sealed class Rigidbody3D : Component, ITransformChangeListener
         IEnumerable<Collider> colliders = GetComponentsInChildren<Collider>();
         foreach (Collider collider in colliders)
         {
+            if (!Owns(collider)) continue;
+
             // Detach the collider first (in case it's attached to us or static)
             collider.Detach();
             // Then try to attach it to this rigidbody
