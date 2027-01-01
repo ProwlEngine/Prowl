@@ -111,6 +111,19 @@ public class EditorPackageHostTests : EditorTestHarness
     }
 
     [Fact]
+    public void AResultIsStillShownWhenScriptsReloadFirst()
+    {
+        var operation = new PackageOperation("Add com.a.b", "com.a.b");
+        operation.SetState(PackageOperationState.Succeeded);
+        EditorPackageHost.Instance.OperationFinished(operation);
+        WaitUntilTheMainThreadIsAskedFor();
+
+        MainThreadContext.Restart();
+
+        Assert.Equal(1, MainThreadContext.Current!.PendingCount);
+    }
+
+    [Fact]
     public void AFailureNotYetReportedKeepsItsPackagesOutOfTheGenericToast()
     {
         var operation = new PackageOperation("Restore com.a.b", "com.a.b");

@@ -315,7 +315,7 @@ public sealed class EditorPackageHost : IPackageHost
     private static void Toast(Action show)
     {
         if (Program.BuildMode || EditorApplication.Instance == null) return;
-        GameTask.Post(show);
+        RunOnMainThread(show);
     }
 
     public Task<ChangedFilesChoice> AskAboutChangedFilesAsync(string package, IReadOnlyList<string> changedFiles, CancellationToken cancel)
@@ -361,7 +361,7 @@ public sealed class EditorPackageHost : IPackageHost
         return answer.Task;
     }
 
-    // Unlike GameTask.Post, a script reload or a change of play mode doesn't drop the work, so an operation can wait for it.
+    // Unlike GameTask.Post, a script reload or a change of play mode doesn't drop the work.
     private static Task RunOnMainThread(Action work) => Task.Run(() => GameTask.Run(() =>
     {
         try { work(); }
