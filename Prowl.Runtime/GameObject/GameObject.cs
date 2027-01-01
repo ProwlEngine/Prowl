@@ -998,25 +998,23 @@ public partial class GameObject : EngineObject, ISerializable
     /// <typeparam name="T">The type of components to remove.</typeparam>
     public void RemoveAll<T>() where T : Component
     {
-        if (_componentCache.TryGetValue(typeof(T), out List<Component>? components))
+        // Create a copy to avoid potential collection modification issues
+        List<Component> componentList = [.. GetComponents(typeof(T))];
+        if (componentList.Count == 0) return;
+
+        // OnDisable is only called if OnEnable was previously called
+        foreach (Component c in componentList)
+            if (c.HasBeenEnabled && c.EnabledInHierarchy)
+                c.InternalOnDisable();
+
+        foreach (Component c in componentList)
         {
-            // Create a copy to avoid potential collection modification issues
-            var componentList = components.ToList();
-
-            // OnDisable is only called if OnEnable was previously called
-            foreach (Component c in componentList)
-                if (c.HasBeenEnabled && c.EnabledInHierarchy)
-                    c.InternalOnDisable();
-
-            foreach (Component c in componentList)
-            {
-                c.Destroy(); // Will call Dispose at end of frame not immediately so the component technically is still usable
-                c.DetachFromGameObject();
-                _components.Remove(c);
-            }
-            _componentCache.Remove(typeof(T));
-            MarkSubtreeChanged();
+            c.Destroy(); // Will call Dispose at end of frame not immediately so the component technically is still usable
+            c.DetachFromGameObject();
+            _components.Remove(c);
+            UncacheComponent(c);
         }
+        MarkSubtreeChanged();
     }
 
     /// <summary>
