@@ -214,6 +214,10 @@ public abstract class Collider : Component
         if (_attachedBody?.IsValid != true)
             return;
 
+        _lastTransformVersion = CurrentTransformVersion();
+        _lastBodyScale = _attachedRigidbody3D.IsValid() ? _attachedRigidbody3D.Transform.LocalScale : Float3.One;
+        _lastLayer = GameObject.LayerIndex;
+
         _attachedShapes = PlaceShapes(_attachedRigidbody3D);
 
         if (_attachedShapes != null)
@@ -415,9 +419,6 @@ public abstract class Collider : Component
         if (rb.IsValid()) TryAttachTo(rb);
         else AttachToStatic();
 
-        _lastTransformVersion = CurrentTransformVersion();
-        _lastBodyScale = _attachedRigidbody3D.IsValid() ? _attachedRigidbody3D.Transform.LocalScale : Float3.One;
-        _lastLayer = GameObject.LayerIndex;
     }
 
     public override void OnEnable() => Reattach();
