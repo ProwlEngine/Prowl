@@ -154,13 +154,13 @@ public class Transform : ISerializationCallbackReceiver
     public Float3 Right
     {
         get => Rotation * Float3.UnitX;
-        set => Rotation = Quaternion.FromToRotation(Float3.UnitX, value) * Rotation;
+        set => Rotation = Quaternion.FromToRotation(Right, value) * Rotation;
     }
 
     public Float3 Up
     {
         get => Rotation * Float3.UnitY;
-        set => Rotation = Quaternion.FromToRotation(Float3.UnitY, value) * Rotation;
+        set => Rotation = Quaternion.FromToRotation(Up, value) * Rotation;
     }
 
     /// <summary>
