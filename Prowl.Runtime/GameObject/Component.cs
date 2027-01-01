@@ -504,9 +504,8 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     /// <summary>Gated Start only runs in play mode or with [ExecuteAlways].</summary>
     internal void InternalStart()
     {
+        if (HasStarted || !RunsGameplay) return;
         using Scene.SceneScope active = EnterOwnWorld();
-        if (HasStarted) return;
-        if (!RunsGameplay) return;
         HasStarted = true;
         try { Start(); }
         catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] Start() threw", ex); }
@@ -575,8 +574,8 @@ public abstract class Component : EngineObject, ISerializationCallbackReceiver
     /// <summary>Gated updates and physics callbacks only run in play mode or with [ExecuteAlways].</summary>
     internal void InternalOnEvent<TEvent>(in TEvent evt) where TEvent : struct, IComponentEvent, allows ref struct
     {
-        using Scene.SceneScope active = EnterOwnWorld();
         if (!RunsGameplay) return;
+        using Scene.SceneScope active = EnterOwnWorld();
         try { evt.Invoke(this); }
         catch (Exception ex) { Debug.LogException($"[{Name}/{GetType().Name}] {TEvent.Name}() threw", ex); }
     }
