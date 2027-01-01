@@ -208,6 +208,7 @@ public class InputAction
                 _phase = InputActionPhase.Started;
                 _startTime = currentTime;
                 InvokeCallback(Started, InputActionPhase.Started, currentTime, 0);
+                if (!Enabled) return;
             }
 
             // Action is performing
@@ -222,7 +223,7 @@ public class InputAction
             _phase = InputActionPhase.Canceled;
             float duration = currentTime - _startTime;
             InvokeCallback(Canceled, InputActionPhase.Canceled, currentTime, duration);
-            _phase = InputActionPhase.Waiting;
+            if (Enabled) _phase = InputActionPhase.Waiting;
         }
     }
 
