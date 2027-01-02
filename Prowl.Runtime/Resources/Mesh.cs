@@ -1110,7 +1110,14 @@ public class Mesh : Asset, ISerializable
 
     #endregion
 
-    protected override void OnUnload() => DeleteGPUBuffers();
+    // The levels go with the payload, while the mesh's own geometry stays for the refill to write into
+    protected override void OnUnload()
+    {
+        ReleaseLodIndices();
+        _lodsChanged = true;
+        if (IsDisposed) DeleteGPUBuffers();
+        else GeometryChanged?.Invoke(this);
+    }
 
     // Version keeps moving forward across a refill, so a cache built from the old content never matches the new.
     protected override void TakeContent(Asset staging)
@@ -1433,10 +1440,8 @@ public class Mesh : Asset, ISerializable
 
     private void DeleteGPUBuffers()
     {
-        if (!IsDisposed) return;
         Graphics.DeferDispose(_gpuMesh);
         _gpuMesh = null;
-        ReleaseLodIndices();
         ReleaseGpuSdf();
     }
 
