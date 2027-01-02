@@ -39,7 +39,10 @@ public sealed class DecodeOptions
     /// <summary>Largest total buffer a single decode may allocate for pixel data.</summary>
     public long MaxAllocationBytes { get; set; } = 1L << 30;
 
-    /// <summary>Largest number of frames read from an animation or a multi-image container.</summary>
+    /// <summary>
+    /// Largest number of frames read from an animation or a multi-image container. For a DDS texture it limits the
+    /// slices, each of which can have several mip levels.
+    /// </summary>
     public int MaxFrames { get; set; } = 1024;
 
     /// <summary>

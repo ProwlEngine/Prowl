@@ -26,6 +26,28 @@ public sealed class IcoDecoderTests
         Assert.Equal([77, 255, 77, 255], image.RootFrame.GetRow(1 - top)[..4].ToArray());
     }
 
+    [Theory]
+    [InlineData(2, 2)]
+    [InlineData(0, 1)]
+    [InlineData(1024, 3)]
+    public void DecodeAllFrames_StopsAtMaxFrames(int maxFrames, int expected)
+    {
+        // Three entries, each with its own copy of the bitmap.
+        byte[] single = MakeIcon();
+        byte[] bitmap = single[22..];
+        List<byte> icon = [0, 0, 1, 0, 3, 0];
+        for (int i = 0; i < 3; i++)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(single.AsSpan(18), 6 + (3 * 16) + (i * bitmap.Length));
+            icon.AddRange(single[6..22]);
+        }
+
+        icon.AddRange([.. bitmap, .. bitmap, .. bitmap]);
+        using Image image = Image.Load([.. icon], new DecodeOptions { DecodeAllFrames = true, MaxFrames = maxFrames });
+
+        Assert.Equal(expected, image.Frames.Count);
+    }
+
     /// <summary>A 2x2 icon holding a 24 bit bitmap, whose rows are stored bottom first.</summary>
     private static byte[] MakeIcon()
     {

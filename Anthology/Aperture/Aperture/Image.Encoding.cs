@@ -169,7 +169,7 @@ public sealed partial class Image
         try
         {
             using MemoryStream buffer = new();
-            if (!TrySave(buffer, options, out error))
+            if (!TrySave(buffer, options, out error, out cause))
                 return false;
 
             using FileStream file = File.Create(path);

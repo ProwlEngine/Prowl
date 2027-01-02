@@ -59,6 +59,25 @@ public sealed class ApertureExceptionTests
     }
 
     [Fact]
+    public void Save_FileWithAFailingEncoder_KeepsTheCause()
+    {
+        using Image image = Image.FromPixels([1, 2, 3], 1, 1, PixelFormat.Rgb8);
+        ImageEncoderRegistry.Register(new FailingEncoder());
+        try
+        {
+            ApertureException exception = Assert.Throws<ApertureException>(
+                () => image.Save(s_missing, new EncodeOptions { Format = ImageFormat.Bmp }));
+
+            Assert.Equal(ApertureError.IoError, exception.Error);
+            Assert.Same(FailingEncoder.Failure, exception.InnerException);
+        }
+        finally
+        {
+            ImageEncoderRegistry.Unregister(ImageFormat.Bmp);
+        }
+    }
+
+    [Fact]
     public void Load_BadData_HasNoCause()
     {
         ApertureException exception = Assert.Throws<ApertureException>(() => Image.Load([1, 2, 3]));
@@ -71,5 +90,17 @@ public sealed class ApertureExceptionTests
     {
         using Image image = Image.FromPixels([1, 2, 3], 1, 1, PixelFormat.Rgb8);
         image.Save(path, new EncodeOptions { Format = ImageFormat.Png });
+    }
+
+    private sealed class FailingEncoder : IImageEncoder
+    {
+        public static readonly IOException Failure = new("No.");
+
+        public ImageFormat Format => ImageFormat.Bmp;
+        public string FileExtension => ".bmp";
+        public IReadOnlyList<PixelFormat> SupportedPixelFormats => [PixelFormat.Rgb8];
+        public PixelFormat PreferredPixelFormat => PixelFormat.Rgb8;
+
+        public bool TryEncode(ImageFrame frame, EncodeOptions options, Stream destination, out ApertureError error) => throw Failure;
     }
 }

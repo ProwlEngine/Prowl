@@ -97,6 +97,9 @@ public sealed class IcoDecoder : DecoderBase
 
         foreach (IcoEntry other in ordered)
         {
+            if (frames.Count >= options.MaxFrames)
+                break;
+
             if (other.Offset == best.Offset && other.Length == best.Length)
                 continue;
 

@@ -40,6 +40,18 @@ public sealed class TextureDataTests
         Assert.False(texture.IsCubeMap);
     }
 
+    [Theory]
+    [InlineData(5, 5)]
+    [InlineData(0, 1)]
+    [InlineData(1024, 12)]
+    public void DecodeAllFrames_StopsAtMaxFrames(int maxFrames, int expected)
+    {
+        byte[] dds = MakeDds(2, 0, ExtendedCubeMap, 12);
+        using Image image = Image.Load(dds, new DecodeOptions { DecodeAllFrames = true, MaxFrames = maxFrames });
+
+        Assert.Equal(expected, image.Frames.Count);
+    }
+
     /// <summary>A 4x4 RGBA8 texture with the extended header.</summary>
     private static byte[] MakeDds(int arraySize, uint caps2, uint miscFlags, int slices)
     {

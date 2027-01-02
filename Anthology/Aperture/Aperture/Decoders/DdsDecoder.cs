@@ -60,7 +60,7 @@ public sealed class DdsDecoder : DecoderBase
 
         // A stack rather than a picture: faces or array slices, each with its own chain of
         // smaller copies. The two options decide which of them the caller wants.
-        bool everything = options.DecodeAllFrames;
+        int slices = options.DecodeAllFrames ? Math.Max(1, options.MaxFrames) : 1;
         int levels = options.DecodeMipmaps ? surface.MipLevels : 1;
 
         List<DdsPlane> planes = DdsPlanes.Enumerate(surface, data.Length);
@@ -77,7 +77,7 @@ public sealed class DdsDecoder : DecoderBase
         {
             foreach (DdsPlane plane in planes)
             {
-                if (plane.MipLevel >= levels || (!everything && plane.Slice > 0))
+                if (plane.MipLevel >= levels || plane.Slice >= slices)
                     continue;
 
                 DdsSurface one = surface;
