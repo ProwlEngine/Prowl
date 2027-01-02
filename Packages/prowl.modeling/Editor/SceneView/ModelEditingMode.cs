@@ -576,7 +576,7 @@ public static class ModelEditingMode
     private sealed class ModelSession(Guid guid, string? path, string name) : IsolatedSession
     {
         public Guid Guid { get; private set; } = guid;
-        public string? Path { get; private set; } = path;
+        public string? Path { get => EditorAssetBackend.Instance?.GetEntry(Guid)?.Path ?? field; private set; } = path;
 
         public override string Name => Path != null ? System.IO.Path.GetFileNameWithoutExtension(Path) : name;
 
