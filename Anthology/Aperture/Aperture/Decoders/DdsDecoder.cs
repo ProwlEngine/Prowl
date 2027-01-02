@@ -269,10 +269,6 @@ public sealed class DdsDecoder : DecoderBase
                 arraySize = 1;
         }
 
-        // A cube map stores six faces; the caps2 face bits are advisory and often incomplete.
-        int slices = (caps2 & Caps2CubeMap) != 0 ? 6 : 1;
-        slices *= (int)Math.Min(arraySize, 4096);
-
         int mipLevels = (int)Math.Clamp(mipMapCount == 0 ? 1 : mipMapCount, 1, 32);
 
         // A volume holds a stack of slices at every level, each level half as deep as the last.
@@ -297,6 +293,10 @@ public sealed class DdsDecoder : DecoderBase
 
         // The reader decides this, so it is asked rather than guessed at a second time.
         bool read = DdsSurface.TryRead(data, out DdsSurface full, out _);
+
+        // A cube map stores six faces; the caps2 face bits are advisory and often incomplete.
+        int slices = read ? full.Slices : ((caps2 & Caps2CubeMap) != 0 ? 6 : 1) * (int)Math.Min(arraySize, 4096);
+
         PixelFormat preferred = read
             ? full.NearestFormat
             : surface.HasAlpha ? PixelFormat.Rgba8 : PixelFormat.Rgb8;

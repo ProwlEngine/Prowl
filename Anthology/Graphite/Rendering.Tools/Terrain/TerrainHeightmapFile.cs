@@ -50,8 +50,9 @@ public static class TerrainHeightmapFile
         ImageInfo info = Image.Identify(path);
         bool isFloat = info.IsHdr || info.PreferredPixelFormat.IsFloatingPoint();
 
-        // Loaded in the file's own layout, since asking for greyscale would give the luminance of colour.
-        using Image image = Image.Load(path);
+        // Loaded in the file's own layout, since asking for greyscale would give the luminance of colour, and with its
+        // alpha as stored, since straightening premultiplied colour would change the heights.
+        using Image image = Image.Load(path, new DecodeOptions { TargetAlpha = AlphaMode.Unspecified });
         ImageFrame frame = image.RootFrame;
         if (isFloat)
         {

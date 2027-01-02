@@ -23,6 +23,21 @@ public sealed class TextureDataTests
 
         Assert.Equal(slices, texture.SliceCount);
         Assert.Equal(expected, texture.IsCubeMap);
+        Assert.Equal(slices, Image.Identify(MakeDds(arraySize, caps2, miscFlags, slices)).FrameCount);
+    }
+
+    [Theory]
+    [InlineData(2)] // 1D
+    [InlineData(4)] // volume
+    public void IsCubeMap_IgnoresTheExtendedFlagUnlessTheTextureIs2D(uint dimension)
+    {
+        byte[] dds = MakeDds(1, 0, ExtendedCubeMap, 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(dds.AsSpan(132), dimension);
+
+        Assert.True(TextureData.TryLoad(dds, out TextureData? texture, out _));
+
+        Assert.Equal(1, texture.SliceCount);
+        Assert.False(texture.IsCubeMap);
     }
 
     [Fact]
