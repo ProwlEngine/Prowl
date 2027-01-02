@@ -148,21 +148,28 @@ internal sealed class PathIntegrator
         Blas.TriRef triRef = _blas.Triangles[hit.TriangleIndex];
         BakeMaterial? mat = _mats[triRef.MaterialGroupIndex];
         emissive = mat is not null ? mat.Emissive : Float3.Zero;
+        if (mat?.EmissiveTexture is not null && TryGetUV(hit, triRef, "UV0", out Float2 emissiveUV))
+            emissive = emissive * mat.EmissiveTexture.SampleNearestRGB(emissiveUV.X, emissiveUV.Y);
         if (_ignoreAlbedo)
         {
             albedo = Float3.One;
             return;
         }
         albedo = mat is not null ? mat.DiffuseColor : new Float3(0.7f);
-        if (mat is not null && mat.DiffuseTexture is not null
-            && _blas.Mesh.UVLayers.TryGetValue(mat.DiffuseUVLayer, out Float2[]? uvLayer))
+        if (mat?.DiffuseTexture is not null && TryGetUV(hit, triRef, mat.DiffuseUVLayer, out Float2 uv))
         {
-            Float2 uvA = uvLayer[triRef.I0]; Float2 uvB = uvLayer[triRef.I1]; Float2 uvC = uvLayer[triRef.I2];
-            float w = 1f - (float)hit.U - (float)hit.V;
-            Float2 uv = uvA * w + uvB * (float)hit.U + uvC * (float)hit.V;
             // Nearest sample on the bounce path: variance averages out across indirect samples.
             albedo = albedo * mat.DiffuseTexture.SampleNearestRGB(uv.X, uv.Y);
         }
+    }
+
+    private bool TryGetUV(HitInfo hit, Blas.TriRef triRef, string layer, out Float2 uv)
+    {
+        uv = default;
+        if (!_blas.Mesh.UVLayers.TryGetValue(layer, out Float2[]? uvs)) return false;
+        float w = 1f - (float)hit.U - (float)hit.V;
+        uv = uvs[triRef.I0] * w + uvs[triRef.I1] * (float)hit.U + uvs[triRef.I2] * (float)hit.V;
+        return true;
     }
 
     /// <summary>
