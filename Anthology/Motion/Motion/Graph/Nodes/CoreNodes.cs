@@ -204,7 +204,7 @@ public sealed class ClipNodeDefinition : PoseNodeDefinition
     /// </summary>
     public bool RandomStart { get; set; }
 
-    /// <summary>The seed a random start picks with, so a graph can be replayed exactly. 0 seeds from the clock.</summary>
+    /// <summary>The seed a random start picks with, so a graph can be replayed exactly. 0 picks a seed at random.</summary>
     public uint RandomSeed { get; set; }
 
     public override GraphNodeInstance CreateInstance() => new ClipNodeInstance(this);
