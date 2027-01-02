@@ -383,6 +383,7 @@ public class TerrainEditor : CustomEditor
             })).LeadingIcon(EditorIcons.Plus_I).Small().FullWidth().Soft().Tooltip("Adds a stamp where the Scene view looks at the terrain.").Show();
 
         bool anyOn = _stamps.Exists(stamp => stamp.Enabled);
+        bool anyActive = _stamps.Exists(stamp => stamp.EnabledInHierarchy);
         DrawSectionActions(paper, $"{id}_stackh", $"Stamp Stack ({_stamps.Count})", () =>
         {
             MiniButton(paper, $"{id}_all", anyOn ? EditorIcons.ToggleOn_I : EditorIcons.ToggleOff_I, anyOn ? "Turn every stamp off" : "Turn every stamp on", () =>
@@ -392,32 +393,16 @@ public class TerrainEditor : CustomEditor
                 terrain.GetStamps(all);
                 TerrainStampCommands.SetEnabled(all, !anyOn);
             }, danger: false, enabled: true);
-            Origami.Button(paper, $"{id}_bakeall", "Bake All", () =>
-                Origami.Confirm("Bake All Stamps?",
-                    "This writes every stamp that is on into the terrain and removes them. The ground keeps its look. Rules such as rock on every cliff stop following it. Undo brings them back.",
-                    () =>
-                    {
-                        if (terrain.IsNotValid())
-                            return;
-                        List<TerrainStampBase> all = [], targets = [];
-                        terrain.GetStamps(all);
-                        terrain.CollectBakeable(all, targets);
-                        if (targets.Count == 0)
-                        {
-                            TerrainStampGUI.ReportNothingBaked();
-                            return;
-                        }
-                        TerrainStampCommands.RunBreakingDelete(targets, () =>
-                        {
-                            if (terrain.IsNotValid())
-                                return;
-                            if (!TerrainStampCommands.BakeAll(terrain, out int skipped))
-                                TerrainStampGUI.ReportNothingBaked();
-                            else if (skipped > 0)
-                                TerrainStampGUI.ReportPartiallyBaked(skipped);
-                        });
-                    })).Small().Soft().Margin(0, UnitValue.Stretch()).Disabled(terrain.ActiveStampCount == 0)
-                .Tooltip("Makes every stamp that is on a permanent part of the terrain and removes them.").Show();
+            string? bakeBlocked = Application.IsPlaying ? "Exit Play Mode to bake terrain."
+                : !terrain.GameObject.EnabledInHierarchy ? "Enable this terrain to bake."
+                : !anyActive ? "Turn on at least one stamp to bake."
+                : null;
+            Origami.Button(paper, $"{id}_bake", "Bake Terrain", () =>
+            {
+                if (terrain.IsValid())
+                    TerrainStampCommands.BakeTerrain(terrain);
+            }).Small().Soft().Margin(0, UnitValue.Stretch()).Disabled(bakeBlocked != null)
+                .Tooltip(bakeBlocked ?? "Bakes this terrain and its active stamps into a new standalone terrain and TerrainData asset, and deactivates this one.").Show();
         });
 
         TerrainStampBase? selected = _stamps.Find(stamp => stamp.IsValid() && stamp.Identifier == SelectedStamp);
@@ -448,7 +433,6 @@ public class TerrainEditor : CustomEditor
         {
             Origami.Button(paper, $"{controls}_go", "Select in Scene", () => SelectInScene(selected)).Small().Soft().Margin(0, UnitValue.Stretch()).Show();
             TerrainStampGUI.DrawDropButton(paper, $"{controls}_drop", selected);
-            TerrainStampGUI.DrawBakeButton(paper, $"{controls}_bake", terrain, selected, selectedNoEffect);
         });
         TerrainStampGUI.DrawControls(paper, controls, selected, selectedNoEffect);
 
@@ -859,7 +843,7 @@ public class TerrainEditor : CustomEditor
             if (semi != null)
                 paper.Box($"{id}_t").Width(UnitValue.StretchOne).Height(UnitValue.StretchOne).IsNotInteractable()
                     .Text(text.ToUpperInvariant(), semi).TextColor(EditorTheme.AccentText)
-                    .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft);
+                    .FontSize(EditorTheme.FontSizeSmall).Alignment(TextAlignment.MiddleLeft).TextTruncate();
             drawActions();
         }
     }

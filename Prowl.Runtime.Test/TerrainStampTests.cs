@@ -40,13 +40,6 @@ public class TerrainStampTests : RuntimeTestBase
         return go.AddComponent<TerrainHeightStamp>();
     }
 
-    private static bool BakeAll(TerrainComponent terrain)
-    {
-        List<TerrainStampBase> stamps = [];
-        terrain.GetStamps(stamps);
-        return terrain.BakeStamps(stamps);
-    }
-
     [Fact]
     public void HeightStamp_ModifiesEffectiveTerrain_AndToggleRevertsWithoutMutatingBase()
     {
@@ -574,13 +567,9 @@ public class TerrainStampTests : RuntimeTestBase
         TerrainHeightStamp stamp = AddPlateau(terrain, new Float3(32f, 0f, 32f), 16f, 10f);
         Update(scene);
         Assert.NotSame(data.Terrain, terrain.EffectiveTerrain);
-        Assert.True(BakeAll(terrain));
-        Assert.Same(data.Terrain, terrain.EffectiveTerrain);
         Assert.Equal(10f, terrain.GetHeight(32, 32), 1);
 
         // One turned off for a moment, as in comparing with and without, keeps it until the ground has rested
-        stamp.Enabled = true;
-        Update(scene);
         GTerrain? stamped = terrain.EffectiveTerrain;
         stamp.Enabled = false;
         Update(scene);
@@ -676,7 +665,9 @@ public class TerrainStampTests : RuntimeTestBase
         stamp.Heightmap = image;
         Update(scene);
         Assert.Equal(ground, terrain.GetHeight(32, 32), 2);
-        Assert.False(BakeAll(terrain));
+        TerrainData? baked = terrain.BakeToData();
+        Assert.NotNull(baked);
+        Assert.Equal(ground, baked.GetHeight(32, 32), 2);
         Assert.True(stamp.Enabled);
 
         image.Dispose();
@@ -1119,9 +1110,11 @@ public class TerrainStampTests : RuntimeTestBase
     }
 
     [Fact]
-    public void BakeStamps_WritesEveryChannel_LeavingTheGroundTheSame()
+    public void BakeToData_WritesEveryChannel_LeavingSourceUntouched()
     {
         (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
+        data.TreePrototypes.Add(new TreePrototype());
+        data.AddTree(new TreeInstance { Position = new Float2(0.25f, 0.75f), PrototypeIndex = 0, Rotation = 1.2f });
         List<TerrainStampBase> stamps = AddOneOfEach(terrain);
         TerrainSplineStamp road = AddPath(terrain, new Float3(6f, 4f, 58f), new Float3(58f, 4f, 58f));
         (road.Strength, road.PaintStrength, road.LayerIndex, road.PaintLayer, road.ClearDetails, road.Width) = (0.5f, 0.5f, 2, true, true, 6f);
@@ -1129,65 +1122,35 @@ public class TerrainStampTests : RuntimeTestBase
         TerrainSplatStamp away = AddSurface<TerrainSplatStamp>(terrain, new Float3(900f, 0f, 0f), 8f);
         Update(scene);
         (float, bool, string)[] stamped = ReadGround(terrain, data);
-        TerrainSnapshot before = data.Capture();
 
-        Assert.True(BakeAll(terrain));
-        Assert.All(stamps, stamp => Assert.False(stamp.Enabled));
+        TerrainData? baked = terrain.BakeToData();
+        Assert.NotNull(baked);
+        Assert.NotSame(data, baked);
+        Assert.All(stamps, stamp => Assert.True(stamp.Enabled));
         Assert.True(away.Enabled);
-        Assert.Equal(stamped, ReadGround(terrain, data));
-        Assert.Equal(20f, data.GetHeight(30, 30), 1);
-        Assert.Equal(1f, data.GetSplat(36, 30, 1), 2);
-        Assert.True(data.IsCellHole(12, 50));
-        Assert.Equal(0.7f, data.GetDetailDensity(0, 55, 10), 2);
-        Update(scene);
-        Assert.Equal(stamped, ReadGround(terrain, data));
-        Assert.False(BakeAll(terrain));
-
-        Assert.True(data.Restore(before));
-        stamps.ForEach(stamp => stamp.Enabled = true);
-        Update(scene);
-        Assert.Equal(stamped, ReadGround(terrain, data));
+        Assert.Equal(0f, data.GetHeight(30, 30), 3);
         Assert.Equal(0f, data.GetSplat(36, 30, 1));
         Assert.False(data.IsCellHole(12, 50));
 
-        Assert.True(terrain.BakeStamps([road]));
-        Assert.False(terrain.BakeStamps([road]));
-    }
+        // Standalone baked data matches every channel and keeps cloned prototypes independent of the source
+        GameObject bakedGo = CreateGameObject("Baked");
+        TerrainComponent bakedTerrain = bakedGo.AddComponent<TerrainComponent>();
+        bakedTerrain.Data = baked;
+        scene.Add(bakedGo);
+        Assert.Equal(stamped, ReadGround(bakedTerrain, baked));
+        Assert.Equal(20f, baked.GetHeight(30, 30), 1);
+        Assert.Equal(1f, baked.GetSplat(36, 30, 1), 2);
+        Assert.True(baked.IsCellHole(12, 50));
+        Assert.Equal(0.7f, baked.GetDetailDensity(0, 55, 10), 2);
+        Assert.Single(baked.Trees);
+        Assert.Equal(0.25f, baked.Trees[0].Position.X, 3);
 
-    [Fact]
-    public void BakeStamps_OneSurfaceStamp_SeesTheStampedGround()
-    {
-        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
-        List<TerrainStampBase> stamps = AddOneOfEach(terrain);
-        Update(scene);
-        (float, bool, string)[] stamped = ReadGround(terrain, data);
-        foreach (TerrainStampBase stamp in Enumerable.Reverse(stamps))
-        {
-            Assert.True(terrain.BakeStamps([stamp]));
-            Assert.False(stamp.Enabled);
-            Assert.Equal(stamped, ReadGround(terrain, data));
-        }
-        Assert.Equal(1f, data.GetSplat(36, 30, 1), 2);
-        Assert.Equal(20f, data.GetHeight(30, 30), 1);
-    }
-
-    /// <summary>Grass baked with one paint stamp still grows on what another, left live, paints, whose paint stays out of the data.</summary>
-    [Fact]
-    public void BakeStamps_PaintAndDetails_GrowOnThePaintLeftLive()
-    {
-        (Scene scene, TerrainComponent terrain, TerrainData data) = CreateFlatTerrain(64f, 100f, 65);
-        data.SetDetailDensities([new float[65 * 65]]);
-        TerrainSplatStamp live = AddSurface<TerrainSplatStamp>(terrain, new Float3(16f, 0f, 32f), 10f);
-        TerrainSplatStamp baked = AddSurface<TerrainSplatStamp>(terrain, new Float3(48f, 0f, 32f), 10f);
-        TerrainDetailStamp grass = AddSurface<TerrainDetailStamp>(terrain, new Float3(32f, 0f, 32f), 60f);
-        (live.LayerIndex, baked.LayerIndex, grass.OnlyOnLayer, grass.RequiredLayerIndex) = (2, 1, true, 2);
-        Update(scene);
-        (float, bool, string)[] stamped = ReadGround(terrain, data);
-
-        Assert.True(terrain.BakeStamps([baked, grass]));
-        Assert.Equal((1f, 0f), (data.GetDetailDensity(0, 16, 32), data.GetDetailDensity(0, 48, 32)));
-        Assert.Equal((0f, 1f), (data.GetSplat(16, 32, 2), data.GetSplat(48, 32, 1)));
-        Assert.Equal(stamped, ReadGround(terrain, data));
+        baked.Layers[0].Tiling = 99f;
+        baked.DetailPrototypes[0].Density = 42f;
+        baked.TreePrototypes[0].Materials.Add(null);
+        Assert.NotEqual(99f, data.Layers[0].Tiling);
+        Assert.NotEqual(42f, data.DetailPrototypes[0].Density);
+        Assert.Empty(data.TreePrototypes[0].Materials);
     }
 
     [Fact]
@@ -1274,8 +1237,9 @@ public class TerrainStampTests : RuntimeTestBase
                         moved.Transform.LocalPosition += new Float3(random.Next(9) - 4, 0f, random.Next(9) - 4);
                     break;
                 case 10 when step % 3 == 0:
-                    history.Add(data.Capture());
-                    terrain.BakeStamps([stamp]);
+                    TerrainData? baked = terrain.BakeToData();
+                    Assert.NotNull(baked);
+                    Assert.Equal(terrain.GetHeight(32, 32), baked.GetHeight(32, 32), 2);
                     break;
                 default: stamp.Transform.LocalPosition = stamp is TerrainSplineStamp ? new Float3(random.Next(20), random.Next(4), random.Next(20)) : Somewhere(); break;
             }
@@ -1342,8 +1306,11 @@ public class TerrainStampTests : RuntimeTestBase
         Update(scene);
         Assert.Equal(1f, terrain.GetSplat(32, 32, 0));
         Assert.True(terrain.IsCellHole(32, 32));
-        Assert.True(BakeAll(terrain));
-        Assert.False(hole.Enabled);
+        TerrainData? baked = terrain.BakeToData();
+        Assert.NotNull(baked);
+        Assert.True(baked.IsCellHole(32, 32));
+        Assert.Equal(1f, baked.GetSplat(32, 32, 0));
+        Assert.True(hole.Enabled);
         Assert.True(paint.Enabled);
     }
 
@@ -1690,7 +1657,9 @@ public class TerrainStampTests : RuntimeTestBase
         AddPath(terrain, new Float3(at, 10f, at), new Float3(at, 10f, at));
         terrain.SyncStamps(loadImages: false, bakeOcclusion: false);
         Assert.Equal((0f, 0f), (terrain.GetHeight(0, 0), terrain.GetHeight(64, 64)));
-        Assert.False(BakeAll(terrain));
+        TerrainData? baked = terrain.BakeToData();
+        Assert.NotNull(baked);
+        Assert.Equal((0f, 0f), (baked.GetHeight(0, 0), baked.GetHeight(64, 64)));
     }
 
     /// <summary>A disposed terrain takes up neither its data nor its stamps again, which would then hold on to it.</summary>
@@ -1728,7 +1697,9 @@ public class TerrainStampTests : RuntimeTestBase
         AssertStartsAt(new Float3(101f, 0f, -10f));
         Assert.Equal(points > 1, terrain.SyncStamps(loadImages: false, bakeOcclusion: false));
         AssertStartsAt(new Float3(101f, 0f, -10f));
-        Assert.Equal(points > 1, BakeAll(terrain));
+        TerrainData? baked = terrain.BakeToData();
+        Assert.NotNull(baked);
+        Assert.Equal(points > 1, baked.GetHeight(1, 30) > 5f);
 
         void AssertStartsAt(Float3 at)
         {
@@ -1922,24 +1893,32 @@ public class TerrainStampTests : RuntimeTestBase
         stamp.SkirtWidth = 3f;
         TerrainMeshStamp away = AddMesh(terrain, stamp.Mesh, new Float3(900f, 20f, 0f));
         Update(scene);
-        AssertStood();
+        AssertStood(terrain, collider);
         Assert.Equal(0f, data.GetHeight(32, 32), 3);
         (float, bool, string)[] stamped = ReadGround(terrain, data);
 
-        Assert.True(BakeAll(terrain));
-        Assert.Equal((false, true), (stamp.Enabled, away.Enabled));
-        Assert.Equal(22f, data.GetHeight(32, 32), 0.01f);
-        Assert.Equal(stamped, ReadGround(terrain, data));
-        Update(scene);
-        AssertStood();
-        Assert.False(BakeAll(terrain));
+        TerrainData? bakedData = terrain.BakeToData();
+        Assert.NotNull(bakedData);
+        Assert.Equal((true, true), (stamp.Enabled, away.Enabled));
+        Assert.Equal(0f, data.GetHeight(32, 32), 3);
+        Assert.Equal(22f, bakedData.GetHeight(32, 32), 0.01f);
 
-        void AssertStood()
+        terrain.GameObject.Enabled = false;
+        GameObject bakedGo = CreateGameObject("Terrain - Baked");
+        TerrainComponent bakedTerrain = bakedGo.AddComponent<TerrainComponent>();
+        bakedTerrain.Data = bakedData;
+        TerrainCollider bakedCollider = bakedGo.AddComponent<TerrainCollider>();
+        scene.Add(bakedGo);
+        Update(scene);
+        Assert.Equal(stamped, ReadGround(bakedTerrain, bakedData));
+        AssertStood(bakedTerrain, bakedCollider);
+
+        void AssertStood(TerrainComponent target, TerrainCollider targetCollider)
         {
-            Assert.Equal(22f, collider.GetWorldHeight(32f, 32f), 0.01f);
+            Assert.Equal(22f, targetCollider.GetWorldHeight(32f, 32f), 0.01f);
             Assert.True(scene.Physics.Raycast(new Float3(32.3f, 90f, 32.4f), -Float3.UnitY, 100f, out RaycastHit hit));
             Assert.Equal(22f, hit.Point.Y, 0.05f);
-            Assert.All(NavMeshHeightsNear(terrain, 32f, 32f), height => Assert.Equal(22f, height, 0.05f));
+            Assert.All(NavMeshHeightsNear(target, 32f, 32f), height => Assert.Equal(22f, height, 0.05f));
         }
     }
 

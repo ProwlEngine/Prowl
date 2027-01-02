@@ -239,45 +239,16 @@ public class TerrainComponent : Component, IRenderSync, IRaycastRenderer
     }
 
     /// <summary>
-    /// Writes those of some stamps that are turned on into the data and turns them off, false when there was nothing to
-    /// write. Ones that change nothing, such as those off the terrain, stay on. A mask sees the ground as it stands, every
-    /// stamp included. Baking every stamp leaves the ground looking the same. Baking only some puts them beneath those
-    /// still on, so the ground changes where they were applying over others.
+    /// Creates a standalone <see cref="TerrainData"/> holding this terrain's ground with every active stamp applied and
+    /// ambient occlusion baked. Returns null when this component or its <see cref="Data"/> is invalid.
     /// </summary>
-    /// <summary>Collects the stamps from <paramref name="candidates"/> that would change the terrain if baked right now.</summary>
-    internal void CollectBakeable(List<TerrainStampBase> candidates, List<TerrainStampBase> result)
+    public TerrainData? BakeToData()
     {
-        result.Clear();
+        if (this.IsNotValid() || Data is not { } data || data.IsNotValid())
+            return null;
         SyncStamps(loadImages: true, bakeOcclusion: true);
-        TerrainData? data = Data;
-        if (_stamps == null || data.IsNotValid())
-            return;
-        StampGrid grid = TerrainStampStack.GridOf(data, Transform.Position);
-        StampSet scratch = new();
-        foreach (TerrainStampBase stamp in _activeStamps)
-            if (candidates.Contains(stamp) && stamp.Snapshot(grid, scratch))
-                result.Add(stamp);
-    }
-
-    internal bool BakeStamps(List<TerrainStampBase> stamps)
-    {
-        SyncStamps(loadImages: true, bakeOcclusion: true);
-        TerrainData? data = Data;
-        if (_stamps == null || data.IsNotValid())
-            return false;
-        StampSet baked = new();
-        StampGrid grid = TerrainStampStack.GridOf(data, Transform.Position);
-        bool any = false;
-        foreach (TerrainStampBase stamp in _activeStamps)
-        {
-            if (!stamps.Contains(stamp) || !stamp.Snapshot(grid, baked))
-                continue;
-            stamp.Enabled = false;
-            any = true;
-        }
-        _stamps.BakeToBase(baked);
-        SyncStamps(loadImages: true, bakeOcclusion: true);
-        return any;
+        GTerrain? effective = EffectiveTerrain;
+        return effective != null ? data.CloneWithComposed(effective) : null;
     }
 
     /// <summary>

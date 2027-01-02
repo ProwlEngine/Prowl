@@ -787,67 +787,228 @@ internal static class TerrainStampCommands
         public void Redo() => ApplyMeta(guid, after);
     }
 
-    /// <summary>Writes one stamp into the terrain's data and removes it, false when it changes nothing.</summary>
-    public static bool Bake(TerrainComponent terrain, TerrainStampBase stamp) =>
-        Bake(terrain, [stamp], "Bake Stamp", out _);
+    private const string BakedSuffix = " - Baked";
+
+    private readonly record struct BakedAssetTarget(string Path, Guid OverwriteGuid, bool InMemory);
 
     /// <summary>
-    /// Writes every stamp turned on into the terrain's data and removes those, false when they change nothing. Counts the
-    /// stamps turned on that change nothing and so stay as they are.
+    /// Bakes a terrain and its active stamps into a standalone <c>&lt;Name&gt; - Baked</c> terrain and <see cref="TerrainData"/> asset,
+    /// deactivating the source terrain and selecting the baked one. Updates an existing baked sibling and asset in place when present.
+    /// Returns the baked terrain, or null in Play mode or when the source cannot be baked or saved.
     /// </summary>
-    public static bool BakeAll(TerrainComponent terrain, out int skipped)
+    public static TerrainComponent? BakeTerrain(TerrainComponent terrain)
     {
-        List<TerrainStampBase> stamps = [];
-        terrain.GetStamps(stamps);
-        return Bake(terrain, stamps, "Bake Stamps", out skipped);
+        if (Application.IsPlaying || terrain.IsNotValid() || terrain.Data is not { } sourceData || sourceData.IsNotValid())
+            return null;
+        GameObject sourceGo = terrain.GameObject;
+        Scene? scene = sourceGo.Scene;
+        if (scene.IsNotValid())
+            return null;
+
+        string sourceName = string.IsNullOrWhiteSpace(sourceGo.Name)
+            ? (string.IsNullOrWhiteSpace(sourceData.Name) ? "Terrain" : sourceData.Name)
+            : sourceGo.Name;
+        string bakedName = $"{sourceName}{BakedSuffix}";
+        TerrainComponent? existingTerrain = FindBakedSibling(sourceGo, scene, bakedName);
+        TerrainData? existingBakedData = existingTerrain.IsValid() ? existingTerrain.Data : null;
+
+        if (!TryResolveBakedAssetTarget(sourceData, existingBakedData, sourceName, out BakedAssetTarget target))
+            return null;
+
+        TerrainData? bakedData = terrain.BakeToData();
+        if (bakedData.IsNotValid())
+            return null;
+
+        TerrainData? savedData = SaveBakedAsset(bakedData, target);
+        if (savedData.IsNotValid())
+            return null;
+
+        const string UndoName = "Bake Terrain";
+        bool isExisting = existingTerrain.IsValid();
+        GameObject bakedGo;
+        TerrainComponent bakedTerrain;
+        if (existingTerrain.IsValid())
+        {
+            bakedTerrain = existingTerrain;
+            bakedGo = existingTerrain.GameObject;
+            Undo.RecordObject(bakedGo, UndoName);
+            Undo.RecordObject(bakedTerrain, UndoName);
+            bakedGo.Enabled = true;
+        }
+        else
+        {
+            bakedGo = new GameObject(bakedName);
+            scene.Add(bakedGo, sourceGo.Section);
+            if (sourceGo.Parent.IsValid())
+                bakedGo.SetParent(sourceGo.Parent, worldPositionStays: false);
+            bakedGo.SetSiblingIndex(sourceGo.SiblingIndex + 1);
+            bakedTerrain = bakedGo.AddComponent<TerrainComponent>();
+        }
+
+        CopyObjectProperties(sourceGo, bakedGo);
+        CopyTerrainSettings(terrain, bakedTerrain, savedData);
+        SyncBakedCollider(sourceGo, bakedGo, isExisting, UndoName);
+
+        if (isExisting)
+        {
+            PrefabUtility.NotifyEdited(bakedGo);
+            PrefabUtility.NotifyEdited(bakedTerrain);
+        }
+        else
+        {
+            Undo.RegisterCreatedObjectUndo(bakedGo, UndoName);
+        }
+
+        Undo.RecordObject(sourceGo, UndoName);
+        sourceGo.Enabled = false;
+        PrefabUtility.NotifyEdited(sourceGo);
+        Selection.Select(bakedGo);
+        return bakedTerrain;
     }
 
-    private static bool Bake(TerrainComponent terrain, List<TerrainStampBase> stamps, string name, out int skipped)
+    private static bool TryResolveBakedAssetTarget(TerrainData sourceData, TerrainData? existingBakedData, string sourceName, out BakedAssetTarget target)
     {
-        skipped = 0;
-        TerrainData? data = terrain.Data;
-        if (data.IsNotValid())
-            return false;
-        stamps.RemoveAll(stamp => !stamp.EnabledInHierarchy);
-        int requested = stamps.Count;
-        TerrainSnapshot before = data.Capture();
-        if (!terrain.BakeStamps(stamps))
+        string safeBase = $"{EditorUtils.SafeFileName(sourceName, "Terrain").Replace(':', '_')}{BakedSuffix}";
+        if (EditorAssetBackend.Instance is not { } assets || Project.Current == null)
         {
-            skipped = requested;
-            return false;
+            target = new BakedAssetTarget(safeBase, Guid.Empty, InMemory: true);
+            return true;
         }
-        TerrainSnapshot after = data.Capture();
-        stamps.RemoveAll(stamp => stamp.Enabled);
-        skipped = requested - stamps.Count;
-        Guid[] baked = [.. stamps.Select(stamp => stamp.Identifier)];
-        foreach (TerrainStampBase stamp in stamps)
-            PrefabUtility.NotifyEdited(stamp);
 
-        // Undone last, once the stamps are back, still turned off as the bake left them. A rebuilt terrain does not take the
-        // capture, and turning them on over baked ground would apply them twice.
-        TerrainDataUndo.RegisterWithScene(name, terrain, data,
-            d => { if (d.Restore(before)) SetEnabledById(baked, enabled: true); },
-            d => { if (d.Restore(after)) SetEnabledById(baked, enabled: false); });
+        // Reuse the baked sibling's own writable database asset in place (even if moved or uniquely suffixed)
+        if (existingBakedData.IsValid() && existingBakedData.IsFromDatabase && existingBakedData.AssetID != sourceData.AssetID
+            && assets.GetEntry(existingBakedData.AssetID) is { } existingBakedEntry
+            && !Project.IsPackagePath(existingBakedEntry.Path)
+            && !FolderLock.IsLocked(existingBakedEntry.Path, out _))
+        {
+            target = new BakedAssetTarget(existingBakedEntry.Path, existingBakedEntry.Guid, InMemory: false);
+            return true;
+        }
 
-        // Those further down first, as an object is only removed with its stamp when it holds nothing else
-        for (int i = stamps.Count - 1; i >= 0; i--)
-            Delete(stamps[i]);
+        string relativeFolder = "";
+        if (sourceData.IsFromDatabase && assets.GetEntry(sourceData.AssetID) is { } sourceEntry && !Project.IsPackagePath(sourceEntry.Path))
+            relativeFolder = Path.GetDirectoryName(sourceEntry.Path)?.Replace('\\', '/') ?? "";
+
+        string fileName = $"{safeBase}.terraindata";
+        string relativePath = EditorAssetBackend.NormalizePath(string.IsNullOrEmpty(relativeFolder) ? fileName : $"{relativeFolder}/{fileName}");
+        if (FolderLock.IsLocked(relativePath, out _))
+        {
+            relativeFolder = "";
+            relativePath = EditorAssetBackend.NormalizePath(fileName);
+            if (FolderLock.IsLocked(relativePath, out _))
+            {
+                target = default;
+                return false;
+            }
+        }
+
+        AssetEntry? existingEntry = assets.GetEntry(relativePath);
+        if (existingEntry != null)
+        {
+            if (existingEntry.Guid != sourceData.AssetID && existingEntry.ImporterType == nameof(TerrainDataImporter))
+            {
+                target = new BakedAssetTarget(existingEntry.Path, existingEntry.Guid, InMemory: false);
+                return true;
+            }
+            string uniqueFile = AssetCreateMenu.FindUniqueName(AssetCreateMenu.GetAbsoluteFolder(relativeFolder), safeBase, ".terraindata");
+            relativePath = EditorAssetBackend.NormalizePath(string.IsNullOrEmpty(relativeFolder) ? uniqueFile : $"{relativeFolder}/{uniqueFile}");
+        }
+
+        target = new BakedAssetTarget(relativePath, Guid.Empty, InMemory: false);
         return true;
     }
 
-    // Found by identifier, as undoing past a stamp's deletion brings it back as another object
-    private static void SetEnabledById(Guid[] stamps, bool enabled)
+    private static TerrainData? SaveBakedAsset(TerrainData bakedData, BakedAssetTarget target)
     {
-        Scene scene = EditorSceneManager.EditedWorld;
-        if (scene.IsNotValid())
-            return;
-        foreach (Guid id in stamps)
+        if (target.InMemory || EditorAssetBackend.Instance is not { } assets)
         {
-            TerrainStampBase? stamp = scene.FindObject<TerrainStampBase>(id);
-            if (stamp.IsNotValid())
-                continue;
-            stamp.Enabled = enabled;
-            PrefabUtility.NotifyEdited(stamp);
+            bakedData.Name = target.Path;
+            return bakedData;
         }
+
+        bakedData.Name = Path.GetFileNameWithoutExtension(target.Path);
+        if (target.OverwriteGuid != Guid.Empty)
+        {
+            EchoObject serialized = Serializer.Serialize(typeof(object), bakedData);
+            if (!assets.SaveAsset(target.OverwriteGuid, serialized))
+                return null;
+            EditorUtility.ClearAssetDirty(target.OverwriteGuid);
+            TerrainData? reloaded = AssetDatabase.Load<TerrainData>(target.OverwriteGuid);
+            if (reloaded.IsNotValid())
+                return null;
+            // Invalidate pre-rebake snapshots so Ctrl+Z cannot restore stale sculpts over the re-baked asset
+            reloaded.InvalidateCaptures();
+            return reloaded;
+        }
+
+        assets.CreateAsset(bakedData, target.Path);
+        return bakedData.IsFromDatabase ? bakedData : null;
+    }
+
+    private static void SyncBakedCollider(GameObject sourceGo, GameObject bakedGo, bool isExisting, string undoName)
+    {
+        TerrainCollider? sourceCollider = sourceGo.GetComponent<TerrainCollider>();
+        if (sourceCollider.IsNotValid())
+            return;
+
+        TerrainCollider? existingCollider = isExisting ? bakedGo.GetComponent<TerrainCollider>() : null;
+        if (existingCollider.IsValid())
+        {
+            Undo.RecordObject(existingCollider, undoName);
+            existingCollider.Enabled = sourceCollider.Enabled;
+            // Re-register immediately so resolution or dimension changes apply in Edit mode too
+            if (existingCollider.Enabled)
+                existingCollider.OnValidate();
+            PrefabUtility.NotifyEdited(existingCollider);
+        }
+        else
+        {
+            TerrainCollider added = isExisting ? Undo.AddComponent<TerrainCollider>(bakedGo) : bakedGo.AddComponent<TerrainCollider>();
+            added.Enabled = sourceCollider.Enabled;
+        }
+    }
+
+    private static TerrainComponent? FindBakedSibling(GameObject sourceGo, Scene scene, string bakedName)
+    {
+        GameObject? parent = sourceGo.Parent;
+        if (parent.IsValid())
+        {
+            foreach (GameObject child in parent.Children)
+                if (MatchBakedSibling(child, sourceGo, bakedName) is { } found)
+                    return found;
+            return null;
+        }
+        Scene.RootObjects roots = sourceGo.Section is { } section ? section.Roots : scene.Roots;
+        foreach (GameObject root in roots)
+            if (MatchBakedSibling(root, sourceGo, bakedName) is { } found)
+                return found;
+        return null;
+    }
+
+    private static TerrainComponent? MatchBakedSibling(GameObject candidate, GameObject sourceGo, string bakedName) =>
+        !ReferenceEquals(candidate, sourceGo) && candidate.IsValid() && candidate.Name == bakedName
+            && candidate.GetComponent<TerrainComponent>() is { } terrain && terrain.IsValid()
+            ? terrain
+            : null;
+
+    private static void CopyObjectProperties(GameObject source, GameObject target)
+    {
+        target.Transform.LocalPosition = source.Transform.LocalPosition;
+        target.Transform.LocalRotation = source.Transform.LocalRotation;
+        target.Transform.LocalScale = source.Transform.LocalScale;
+        target.LayerIndex = source.LayerIndex;
+        target.TagIndex = source.TagIndex;
+        target.IsStatic = source.IsStatic;
+    }
+
+    private static void CopyTerrainSettings(TerrainComponent source, TerrainComponent target, TerrainData data)
+    {
+        target.Data = data;
+        target.Material = source.Material;
+        target.LODQuality = source.LODQuality;
+        target.DetailDistance = source.DetailDistance;
+        target.TreeDistance = source.TreeDistance;
+        target.ShadowCasting = source.ShadowCasting;
+        target.ReceiveShadows = source.ReceiveShadows;
     }
 }
