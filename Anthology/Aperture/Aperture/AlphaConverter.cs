@@ -22,6 +22,27 @@ internal static class AlphaConverter
     }
 
     /// <summary>
+    /// Multiplies or divides the colour of every pixel in a row of any layout by its alpha, in place, in linear light
+    /// where the row is sRGB.
+    /// </summary>
+    /// <param name="row">The pixels, at least <paramref name="width"/> of them.</param>
+    /// <param name="format">Layout of <paramref name="row"/>.</param>
+    /// <param name="colorSpace">What the values in <paramref name="row"/> mean.</param>
+    /// <param name="width">Number of pixels to convert.</param>
+    /// <param name="premultiply">Whether to multiply by alpha rather than divide by it.</param>
+    /// <param name="scratch">Working memory, at least four floats a pixel.</param>
+    public static void ConvertRow(Span<byte> row, PixelFormat format, ColorSpace colorSpace, int width,
+                                  bool premultiply, Span<float> scratch)
+    {
+        ColorSpace working = colorSpace == ColorSpace.Srgb ? ColorSpace.LinearSrgb : colorSpace;
+        Span<float> floats = scratch[..(width * 4)];
+        Span<byte> bytes = MemoryMarshal.AsBytes(floats);
+        PixelConverter.ConvertRow(row, format, colorSpace, bytes, PixelFormat.RgbaF32, working, width);
+        ConvertRow(floats, premultiply);
+        PixelConverter.ConvertRow(bytes, PixelFormat.RgbaF32, working, row, format, colorSpace, width);
+    }
+
+    /// <summary>
     /// Multiplies the colour of every pixel in a row of linear RGBA floats by its alpha as sRGB values, for blending
     /// that works on those.
     /// </summary>
@@ -49,20 +70,12 @@ internal static class AlphaConverter
         {
             PixelFormat format = frame.PixelFormat;
             ColorSpace stored = frame.ColorSpace;
-            ColorSpace working = stored == ColorSpace.Srgb ? ColorSpace.LinearSrgb : stored;
             int width = frame.Width;
             float[] buffer = BufferPool.Floats.Rent(width * 4);
             try
             {
-                Span<float> floats = buffer.AsSpan(0, width * 4);
-                Span<byte> bytes = MemoryMarshal.AsBytes(floats);
                 for (int y = 0; y < frame.Height; y++)
-                {
-                    Span<byte> row = frame.GetRow(y);
-                    PixelConverter.ConvertRow(row, format, stored, bytes, PixelFormat.RgbaF32, working, width);
-                    ConvertRow(floats, to == AlphaMode.Premultiplied);
-                    PixelConverter.ConvertRow(bytes, PixelFormat.RgbaF32, working, row, format, stored, width);
-                }
+                    ConvertRow(frame.GetRow(y), format, stored, width, to == AlphaMode.Premultiplied, buffer);
             }
             finally
             {

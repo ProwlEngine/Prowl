@@ -14,8 +14,8 @@ namespace Prowl.Aperture;
 public static class FormatDetector
 {
     /// <summary>
-    /// Bytes needed to place every format that has a leading signature. The ISO base media
-    /// brands sit furthest in, at offsets 4 through 12.
+    /// Bytes needed to recognise every format that has a leading signature. Some camera raw files are TIFFs marked
+    /// only by a directory further in, so this many bytes can identify one as <see cref="ImageFormat.Tiff"/>.
     /// </summary>
     public const int MaxSignatureLength = 32;
 
@@ -37,6 +37,12 @@ public static class FormatDetector
     /// Identifies the container, falling back to a TGA header check when the content carries no
     /// signature and <paramref name="fileName"/> claims a TGA extension.
     /// </summary>
+    /// <param name="data">The content of the file, as <see cref="Detect(ReadOnlySpan{byte})"/> takes it.</param>
+    /// <param name="fileName">
+    /// The name or path the data came from, or null if there is none. Only its extension is used, so the file does not
+    /// have to exist.
+    /// </param>
+    /// <returns>The container, or <see cref="ImageFormat.Unknown"/> when it is not recognised.</returns>
     public static ImageFormat Detect(ReadOnlySpan<byte> data, string? fileName)
     {
         ImageFormat detected = Detect(data);
@@ -53,6 +59,8 @@ public static class FormatDetector
     /// Maps a file name or bare extension to the format it claims to be. Only a hint: nothing in
     /// the library decodes on the strength of an extension alone.
     /// </summary>
+    /// <param name="pathOrExtension">A path, a file name, or an extension with or without its dot, in any case.</param>
+    /// <returns>The format, or <see cref="ImageFormat.Unknown"/> when the extension is not one Aperture knows.</returns>
     public static ImageFormat FromExtension(string pathOrExtension)
     {
         ArgumentNullException.ThrowIfNull(pathOrExtension);
@@ -82,7 +90,7 @@ public static class FormatDetector
         };
     }
 
-    /// <summary>Whether the data ends with the Truevision TGA 2.0 footer.</summary>
+    /// <summary>Whether <paramref name="data"/> ends with the Truevision TGA 2.0 footer.</summary>
     public static bool HasTgaFooter(ReadOnlySpan<byte> data)
     {
         ReadOnlySpan<byte> signature = "TRUEVISION-XFILE."u8;

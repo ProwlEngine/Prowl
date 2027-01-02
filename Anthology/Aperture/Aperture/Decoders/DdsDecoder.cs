@@ -11,6 +11,7 @@ namespace Prowl.Aperture.Decoders;
 /// Reads DirectDraw Surface textures: the legacy FourCC and mask based pixel formats as well as
 /// the DX10 extension header that carries a DXGI format.
 /// </summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class DdsDecoder : DecoderBase
 {
     private const uint HeaderSize = 124;
@@ -59,7 +60,7 @@ public sealed class DdsDecoder : DecoderBase
 
         // A stack rather than a picture: faces or array slices, each with its own chain of
         // smaller copies. The two options decide which of them the caller wants.
-        bool everything = options.DecodeAllFrames;
+        int slices = options.DecodeAllFrames ? Math.Max(1, options.MaxFrames) : 1;
         int levels = options.DecodeMipmaps ? surface.MipLevels : 1;
 
         List<DdsPlane> planes = DdsPlanes.Enumerate(surface, data.Length);
@@ -76,7 +77,7 @@ public sealed class DdsDecoder : DecoderBase
         {
             foreach (DdsPlane plane in planes)
             {
-                if (plane.MipLevel >= levels || (!everything && plane.Slice > 0))
+                if (plane.MipLevel >= levels || plane.Slice >= slices)
                     continue;
 
                 DdsSurface one = surface;
@@ -268,10 +269,6 @@ public sealed class DdsDecoder : DecoderBase
                 arraySize = 1;
         }
 
-        // A cube map stores six faces; the caps2 face bits are advisory and often incomplete.
-        int slices = (caps2 & Caps2CubeMap) != 0 ? 6 : 1;
-        slices *= (int)Math.Min(arraySize, 4096);
-
         int mipLevels = (int)Math.Clamp(mipMapCount == 0 ? 1 : mipMapCount, 1, 32);
 
         // A volume holds a stack of slices at every level, each level half as deep as the last.
@@ -296,6 +293,10 @@ public sealed class DdsDecoder : DecoderBase
 
         // The reader decides this, so it is asked rather than guessed at a second time.
         bool read = DdsSurface.TryRead(data, out DdsSurface full, out _);
+
+        // A cube map stores six faces; the caps2 face bits are advisory and often incomplete.
+        int slices = read ? full.Slices : ((caps2 & Caps2CubeMap) != 0 ? 6 : 1) * (int)Math.Min(arraySize, 4096);
+
         PixelFormat preferred = read
             ? full.NearestFormat
             : surface.HasAlpha ? PixelFormat.Rgba8 : PixelFormat.Rgb8;

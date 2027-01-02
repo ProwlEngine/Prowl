@@ -44,6 +44,7 @@ public static class TextureDecoder
     /// <param name="sourceFormat">The layout <paramref name="blocks"/> are stored in.</param>
     /// <param name="destinationFormat">
     /// The layout to expand into. Pass <see cref="GetDecodedFormat(TextureFormat)"/> to avoid any conversion.
+    /// Converting colour to greyscale stores its luminance.
     /// </param>
     /// <returns>The expanded pixels.</returns>
     /// <exception cref="NotSupportedException"><paramref name="sourceFormat"/> cannot be decoded.</exception>
@@ -73,6 +74,7 @@ public static class TextureDecoder
     /// <param name="destination">Receives the expanded pixels.</param>
     /// <param name="stride">Bytes between the start of one row and the next in <paramref name="destination"/>.</param>
     /// <exception cref="NotSupportedException"><paramref name="format"/> cannot be decoded.</exception>
+    [Obsolete("Use the overload that takes a PixelFormat.")]
     public static void Decode(ReadOnlySpan<byte> blocks, int width, int height, TextureFormat format,
                               Span<byte> destination, int stride) =>
         Decode(blocks, width, height, format, destination, stride, PixelFormat.Rgba8);
@@ -86,6 +88,7 @@ public static class TextureDecoder
     /// <param name="stride">Bytes between the start of one row and the next in <paramref name="destination"/>.</param>
     /// <param name="destinationFormat">
     /// The layout to expand into. Pass <see cref="GetDecodedFormat(TextureFormat)"/> to avoid any conversion.
+    /// Converting colour to greyscale stores its luminance.
     /// </param>
     /// <exception cref="NotSupportedException"><paramref name="sourceFormat"/> cannot be decoded.</exception>
     public static void Decode(ReadOnlySpan<byte> blocks, int width, int height, TextureFormat sourceFormat,

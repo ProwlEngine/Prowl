@@ -11,12 +11,13 @@ namespace Prowl.Aperture;
 /// </summary>
 public sealed class DecodeOptions
 {
-    /// <summary>Shared instance with the default limits. Treat as immutable.</summary>
-    public static DecodeOptions Default { get; } = new();
+    /// <summary>A new instance with the default limits and conversions.</summary>
+    public static DecodeOptions Default => new();
 
     /// <summary>
     /// Convert the decoded pixels to this layout. <see cref="PixelFormat.Unknown"/>, the default, keeps whatever the
-    /// decoder produces naturally, reported by <see cref="ImageInfo.PreferredPixelFormat"/>.
+    /// decoder produces naturally, reported by <see cref="ImageInfo.PreferredPixelFormat"/>. Converting colour
+    /// to a greyscale layout stores the luminance of the values as the file holds them, which are usually sRGB.
     /// </summary>
     public PixelFormat TargetPixelFormat { get; set; }
 
@@ -38,7 +39,10 @@ public sealed class DecodeOptions
     /// <summary>Largest total buffer a single decode may allocate for pixel data.</summary>
     public long MaxAllocationBytes { get; set; } = 1L << 30;
 
-    /// <summary>Largest number of frames read from an animation or a multi-image container.</summary>
+    /// <summary>
+    /// Largest number of frames read from an animation or a multi-image container. The first is always read. For a DDS
+    /// texture it limits the slices, each of which can have several mip levels.
+    /// </summary>
     public int MaxFrames { get; set; } = 1024;
 
     /// <summary>
@@ -48,8 +52,8 @@ public sealed class DecodeOptions
     public bool DecodeAllFrames { get; set; }
 
     /// <summary>
-    /// Decode the mipmap chain of container formats that store one, currently DDS and KTX style
-    /// textures. When false only the largest level is read.
+    /// Decode the mipmap chain of container formats that store one, such as DDS.
+    /// When false only the largest level is read.
     /// </summary>
     public bool DecodeMipmaps { get; set; }
 
@@ -157,8 +161,11 @@ public sealed class DecodeOptions
     public DecodeOptions Clone() => (DecodeOptions)MemberwiseClone();
 
     /// <summary>
-    /// Row length in bytes for a frame of this width, rounded up to <see cref="RowAlignment"/>.
+    /// Row length in bytes for a frame <paramref name="width"/> pixels wide in <paramref name="format"/>, rounded up to
+    /// <see cref="RowAlignment"/>.
     /// </summary>
+    /// <param name="width">Width of the frame in pixels.</param>
+    /// <param name="format">Layout of the pixels.</param>
     public int GetStride(int width, PixelFormat format)
     {
         int packed = width * format.BytesPerPixel();
@@ -178,6 +185,14 @@ public sealed class DecodeOptions
     /// <summary>
     /// Checks a declared frame geometry against the limits. Decoders call this before allocating.
     /// </summary>
+    /// <param name="width">Width of the frame in pixels.</param>
+    /// <param name="height">Height of the frame in pixels.</param>
+    /// <param name="bytesPerPixel">Bytes one pixel takes in memory once decoded.</param>
+    /// <param name="error">
+    /// <see cref="ApertureError.InvalidDimensions"/> when a dimension is not positive,
+    /// <see cref="ApertureError.LimitExceeded"/> when the frame is too large, otherwise
+    /// <see cref="ApertureError.None"/>.
+    /// </param>
     public bool IsWithinLimits(int width, int height, int bytesPerPixel, out ApertureError error)
     {
         if (width <= 0 || height <= 0)

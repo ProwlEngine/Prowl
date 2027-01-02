@@ -7,6 +7,7 @@ using Prowl.Aperture.Metadata;
 namespace Prowl.Aperture.Decoders;
 
 /// <summary>Reads the Photoshop document header for both PSD and the large document PSB variant.</summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class PsdDecoder : DecoderBase
 {
     private const int HeaderSize = 26;

@@ -1,6 +1,8 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace Prowl.Aperture.Decoders;
 
 /// <summary>
@@ -8,6 +10,7 @@ namespace Prowl.Aperture.Decoders;
 /// <see cref="ParseHeader"/>; pixel decoding is opt in through <see cref="CanDecodePixels"/> so a
 /// decoder can ship identification support before its codec is written.
 /// </summary>
+[Obsolete("Implement IImageDecoder instead.")]
 public abstract class DecoderBase : IImageDecoder
 {
     /// <inheritdoc />
@@ -40,11 +43,11 @@ public abstract class DecoderBase : IImageDecoder
     }
 
     /// <inheritdoc />
-    public bool TryIdentify(ReadOnlySpan<byte> data, out ImageInfo? info, out ApertureError error) =>
+    public bool TryIdentify(ReadOnlySpan<byte> data, [NotNullWhen(true)] out ImageInfo? info, out ApertureError error) =>
         TryIdentify(data, DecodeOptions.Default, out info, out error);
 
     /// <summary>Reads the header under the given options.</summary>
-    private bool TryIdentify(ReadOnlySpan<byte> data, DecodeOptions options, out ImageInfo? info,
+    private bool TryIdentify(ReadOnlySpan<byte> data, DecodeOptions options, [NotNullWhen(true)] out ImageInfo? info,
                              out ApertureError error)
     {
         info = null;
@@ -55,7 +58,7 @@ public abstract class DecoderBase : IImageDecoder
             return false;
         }
 
-        if (!ParseHeader(data, options, out info, out error))
+        if (!ParseHeader(data, options, out info, out error) || info is null)
         {
             info = null;
             if (error == ApertureError.None)
@@ -67,7 +70,8 @@ public abstract class DecoderBase : IImageDecoder
     }
 
     /// <inheritdoc />
-    public bool TryDecode(ReadOnlySpan<byte> data, DecodeOptions options, out Image? image, out ApertureError error)
+    public bool TryDecode(ReadOnlySpan<byte> data, DecodeOptions options, [NotNullWhen(true)] out Image? image,
+                          out ApertureError error)
     {
         ArgumentNullException.ThrowIfNull(options);
         image = null;
@@ -75,15 +79,20 @@ public abstract class DecoderBase : IImageDecoder
         if (!TryIdentify(data, options, out ImageInfo? info, out error))
             return false;
 
-        if (!options.IsWithinLimits(info!.Width, info.Height, Math.Max(1, info.PreferredPixelFormat.BytesPerPixel()), out error))
+        if (!options.IsWithinLimits(info.Width, info.Height, Math.Max(1, info.PreferredPixelFormat.BytesPerPixel()), out error))
             return false;
 
-        if (!DecodePixels(data, options, info, out image, out error))
+        if (!DecodePixels(data, options, info, out image, out error) || image is null)
+        {
+            image = null;
+            if (error == ApertureError.None)
+                error = ApertureError.InvalidData;
             return false;
+        }
 
         // A format that hands back the rows as the file stored them leaves any recorded
         // orientation outstanding, and a caller may ask for it to be settled here.
-        if (options.ApplyExifOrientation && OrientationIsPending && image is not null &&
+        if (options.ApplyExifOrientation && OrientationIsPending &&
             OrientationPass.Turns(info.Orientation))
         {
             if (!OrientationPass.TryApply(image, options, info.Orientation, out Image? turned, out error))
@@ -95,22 +104,21 @@ public abstract class DecoderBase : IImageDecoder
                 return false;
             }
 
-            image = turned;
+            image = turned!;
         }
 
         // What the pixels mean is settled once here, from the header and the caller's overrides,
         // so every frame of every format reports it the same way, and the alpha is converted to
         // what the caller asked for.
-        if (image is not null)
-            image = WithPixelMeaning(image,
-                                     options.ColorSpace != ColorSpace.Unspecified ? options.ColorSpace : (info.ColorSpace != ColorSpace.Unspecified ? info.ColorSpace : options.FallbackColorSpace),
-                                     options.Alpha == AlphaMode.Unspecified ? info.Alpha : options.Alpha,
-                                     options.TargetAlpha,
-                                     options.RowOrder);
+        image = WithPixelMeaning(image,
+                                 options.ColorSpace != ColorSpace.Unspecified ? options.ColorSpace : (info.ColorSpace != ColorSpace.Unspecified ? info.ColorSpace : options.FallbackColorSpace),
+                                 options.Alpha == AlphaMode.Unspecified ? info.Alpha : options.Alpha,
+                                 options.TargetAlpha,
+                                 options.RowOrder);
 
         // Reading the ancillary blocks is the same work whatever came out of the pixels, so it
         // happens here rather than in each decoder, where one of them would eventually forget.
-        if (options.ReadMetadata && image is not null)
+        if (options.ReadMetadata)
             image.Metadata = ReadMetadata(data);
 
         return true;

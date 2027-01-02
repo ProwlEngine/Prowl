@@ -12,6 +12,7 @@ namespace Prowl.Aperture.Encoders;
 /// <summary>
 /// Writes PNG. Greyscale, greyscale with alpha, truecolour and truecolour with alpha, at eight or
 /// sixteen bits a channel, which is every layout the format defines that does not need a palette.
+/// Premultiplied colour is written straight, as the format requires.
 /// </summary>
 internal sealed class PngEncoder : IImageEncoder
 {
@@ -109,6 +110,9 @@ internal sealed class PngEncoder : IImageEncoder
             byte[] previous = BufferPool.Bytes.Rent(rowBytes);
             byte[] filtered = BufferPool.Bytes.Rent(rowBytes + 1);
             byte[] scratch = BufferPool.Bytes.Rent(rowBytes);
+            float[]? straighten = frame.Alpha == AlphaMode.Premultiplied && frame.PixelFormat.HasAlpha()
+                ? BufferPool.Floats.Rent(frame.Width * 4)
+                : null;
 
             try
             {
@@ -125,6 +129,12 @@ internal sealed class PngEncoder : IImageEncoder
                     int from = reverse ? frame.Height - 1 - y : y;
                     frame.GetRow(from)[..rowBytes].CopyTo(current);
 
+                    if (straighten is not null)
+                    {
+                        AlphaConverter.ConvertRow(current.AsSpan(0, rowBytes), frame.PixelFormat, frame.ColorSpace,
+                                                  frame.Width, premultiply: false, straighten);
+                    }
+
                     // Sixteen bit samples are written most significant byte first whatever the
                     // machine holds them as.
                     if (bitDepth == 16 && BitConverter.IsLittleEndian)
@@ -139,6 +149,8 @@ internal sealed class PngEncoder : IImageEncoder
             }
             finally
             {
+                if (straighten is not null)
+                    BufferPool.Floats.Return(straighten);
                 BufferPool.Bytes.Return(scratch);
                 BufferPool.Bytes.Return(filtered);
                 BufferPool.Bytes.Return(previous);

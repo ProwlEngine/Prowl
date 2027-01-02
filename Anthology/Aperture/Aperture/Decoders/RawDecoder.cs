@@ -13,6 +13,7 @@ namespace Prowl.Aperture.Decoders;
 /// <see cref="TiffDecoder"/> and differ only in which flavour they report; Fujifilm RAF and Canon
 /// CR3 use their own containers and are handled separately.
 /// </summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class RawDecoder : DecoderBase
 {
     /// <summary>Cap on sub-directories followed while hunting for the full resolution image.</summary>

@@ -9,9 +9,10 @@ namespace Prowl.Aperture;
 /// <summary>Settings for <see cref="TextureEncoder"/>.</summary>
 public sealed class TextureEncodeOptions
 {
-    /// <summary>The settings used when a caller passes none.</summary>
-    public static TextureEncodeOptions Default { get; } = new();
+    /// <summary>A new instance with the settings used when a caller passes none.</summary>
+    public static TextureEncodeOptions Default => new();
 
+    /// <summary>How long to search for the best blocks. Slower settings lose less detail.</summary>
     public TextureEncodeQuality Quality { get; set; } = TextureEncodeQuality.Balanced;
 
     /// <summary>Threads used across rows of blocks. Zero or less uses every core.</summary>
@@ -126,7 +127,11 @@ public static class TextureEncoder
         return output;
     }
 
-    /// <summary>Compresses one frame, converting its pixels a row of blocks at a time where the encoder needs another layout.</summary>
+    /// <summary>
+    /// Compresses one frame. Pixels are compressed as they are stored: rows keep the frame's
+    /// <see cref="ImageFrame.RowOrder"/>, and values are not converted to the colour space or alpha mode
+    /// <paramref name="format"/> implies. Use <see cref="Processing.ImageProcessor"/> first where they need to be.
+    /// </summary>
     /// <param name="frame">The frame to compress.</param>
     /// <param name="format">The block compressed layout to write.</param>
     /// <param name="options">Search settings, or null for <see cref="TextureEncodeOptions.Default"/>.</param>
@@ -150,6 +155,7 @@ public static class TextureEncoder
     /// <param name="destination">Receives the compressed blocks; at least <see cref="GetEncodedSize"/> bytes.</param>
     /// <param name="options">Search settings, or null for <see cref="TextureEncodeOptions.Default"/>.</param>
     /// <exception cref="NotSupportedException"><paramref name="format"/> cannot be encoded.</exception>
+    [Obsolete("Use the overload that takes a PixelFormat.")]
     public static void Encode(ReadOnlySpan<byte> rgba, int width, int height, int stride, TextureFormat format,
                               Span<byte> destination, TextureEncodeOptions? options = null) =>
         Encode(rgba, width, height, stride, PixelFormat.Rgba8, format, destination, options);

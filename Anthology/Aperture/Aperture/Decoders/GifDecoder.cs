@@ -9,6 +9,7 @@ using Prowl.Aperture.Metadata;
 namespace Prowl.Aperture.Decoders;
 
 /// <summary>Reads GIF87a and GIF89a, including multi frame animations.</summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class GifDecoder : DecoderBase
 {
     /// <summary>Cap on blocks walked while counting frames, so a crafted block chain cannot spin.</summary>
@@ -35,19 +36,6 @@ public sealed class GifDecoder : DecoderBase
             return false;
 
         PixelFormat target = options.TargetOr(PixelFormat.Rgba8);
-        int channels = target switch
-        {
-            PixelFormat.Rgb8 => 3,
-            PixelFormat.Rgba8 => 4,
-            _ => 0,
-        };
-
-        if (channels == 0)
-        {
-            error = ApertureError.UnsupportedFeature;
-            return false;
-        }
-
         int stride = options.GetStride(width, target);
         long total = (long)stride * height;
 
@@ -87,7 +75,7 @@ public sealed class GifDecoder : DecoderBase
                 }
 
                 Draw(surface, width, height, frame);
-                output.Add(Copy(surface, width, height, stride, channels, target, frame, options));
+                output.Add(Copy(surface, width, height, stride, target, frame, options));
 
                 switch (frame.Disposal)
                 {
@@ -186,7 +174,7 @@ public sealed class GifDecoder : DecoderBase
     }
 
     private static ImageFrame Copy(ReadOnlySpan<byte> canvas, int width, int height, int stride,
-                                   int channels, PixelFormat target, GifFrame frame, DecodeOptions options)
+                                   PixelFormat target, GifFrame frame, DecodeOptions options)
     {
         long total = (long)stride * height;
         byte[] buffer = options.UsePooledMemory ? BufferPool.Bytes.Rent((int)total) : new byte[(int)total];
@@ -197,20 +185,9 @@ public sealed class GifDecoder : DecoderBase
         {
             ReadOnlySpan<byte> source = canvas.Slice(y * width * 4, width * 4);
             Span<byte> row = pixels.Slice((options.BottomFirst ? height - 1 - y : y) * stride,
-                                          width * channels);
+                                          width * target.BytesPerPixel());
 
-            if (channels == 4)
-            {
-                source.CopyTo(row);
-                continue;
-            }
-
-            for (int x = 0; x < width; x++)
-            {
-                row[x * 3] = source[x * 4];
-                row[(x * 3) + 1] = source[(x * 4) + 1];
-                row[(x * 3) + 2] = source[(x * 4) + 2];
-            }
+            PixelConverter.ConvertRow(source, PixelFormat.Rgba8, row, target, width);
         }
 
         return new ImageFrame(buffer, (int)total, width, height, stride, target, options.UsePooledMemory)

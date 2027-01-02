@@ -1,16 +1,20 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Diagnostics.CodeAnalysis;
+
 using Prowl.Aperture.Decoders;
 
 namespace Prowl.Aperture;
 
 /// <summary>
 /// Maps a detected <see cref="ImageFormat"/> to the decoder that handles it. Pre-populated with
-/// every built in decoder; <see cref="Register"/> replaces one or adds a format of your own.
+/// every built in decoder; <see cref="Register"/> replaces one. Only
+/// formats that <see cref="FormatDetector"/> recognises are ever looked up when loading.
 /// </summary>
 public static class ImageDecoderRegistry
 {
+#pragma warning disable CS0618 // The decoder classes are only obsolete for use outside Aperture.
     private static readonly Dictionary<ImageFormat, IImageDecoder> s_decoders = new()
     {
         [ImageFormat.Bmp] = new BmpDecoder(),
@@ -28,6 +32,7 @@ public static class ImageDecoderRegistry
         [ImageFormat.Psd] = new PsdDecoder(),
         [ImageFormat.Raw] = new RawDecoder(),
     };
+#pragma warning restore CS0618
 
     private static readonly object s_gate = new();
 
@@ -49,21 +54,21 @@ public static class ImageDecoderRegistry
             s_decoders[decoder.Format] = decoder;
     }
 
-    /// <summary>Removes the decoder for a format, so loads of it fail with <see cref="ApertureError.NotSupported"/>.</summary>
+    /// <summary>Removes the decoder for <paramref name="format"/>, so loads of it fail with <see cref="ApertureError.NotSupported"/>.</summary>
     public static bool Unregister(ImageFormat format)
     {
         lock (s_gate)
             return s_decoders.Remove(format);
     }
 
-    /// <summary>Looks up the decoder for a format.</summary>
-    public static bool TryGet(ImageFormat format, out IImageDecoder? decoder)
+    /// <summary>Looks up the decoder for <paramref name="format"/>.</summary>
+    public static bool TryGet(ImageFormat format, [NotNullWhen(true)] out IImageDecoder? decoder)
     {
         lock (s_gate)
             return s_decoders.TryGetValue(format, out decoder);
     }
 
-    /// <summary>Looks up the decoder for a format, or null when none is registered.</summary>
+    /// <summary>Looks up the decoder for <paramref name="format"/>, or null when none is registered.</summary>
     public static IImageDecoder? Get(ImageFormat format)
     {
         TryGet(format, out IImageDecoder? decoder);

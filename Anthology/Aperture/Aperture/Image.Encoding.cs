@@ -30,7 +30,9 @@ public sealed partial class Image
     /// right way up.
     /// </param>
     /// <returns>A single-frame image holding a copy of the pixels.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The size or stride is impossible, or the row order is not known.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The size or <paramref name="stride"/> is impossible, or <paramref name="rowOrder"/> is not known.
+    /// </exception>
     /// <exception cref="ArgumentException"><paramref name="pixels"/> is shorter than the geometry describes.</exception>
     public static Image FromPixels(ReadOnlySpan<byte> pixels, int width, int height, PixelFormat format,
                                    int stride = 0, bool usePooledMemory = true,
@@ -94,27 +96,41 @@ public sealed partial class Image
     // ---- Writing ----------------------------------------------------------------------
 
     /// <summary>
-    /// Writes the image to a file, choosing the format from the extension.
+    /// Writes the image to a file, choosing the format from the extension unless <paramref name="options"/>
+    /// names one. Only <see cref="RootFrame"/> is written, without <see cref="Metadata"/>.
     /// </summary>
+    /// <param name="path">The file to write, replacing any that exists.</param>
+    /// <param name="options">
+    /// How to write the image, or null for the defaults. <see cref="EncodeOptions.Format"/> overrides the extension of
+    /// <paramref name="path"/>.
+    /// </param>
     /// <exception cref="ApertureException">Nothing can write that format, or the file cannot be written.</exception>
     public void Save(string path, EncodeOptions? options = null)
     {
-        if (!TrySave(path, options, out ApertureError error))
-            throw ApertureException.ForSave(error, options?.Format ?? ImageFormat.Unknown);
+        if (!TrySave(path, options, out ApertureError error, out Exception? cause))
+            throw ApertureException.ForSave(error, options?.Format ?? ImageFormat.Unknown, path, cause);
     }
 
     /// <summary>
     /// Writes the image to a stream. <see cref="EncodeOptions.Format"/> has to name the format,
-    /// since a stream carries no name to take it from.
+    /// since a stream carries no name to take it from. Only <see cref="RootFrame"/> is written, without
+    /// <see cref="Metadata"/>.
     /// </summary>
-    /// <exception cref="ApertureException">Nothing can write that format.</exception>
+    /// <param name="destination">Where to write. Left open.</param>
+    /// <param name="options">How to write the image. <see cref="EncodeOptions.Format"/> has to be set.</param>
+    /// <exception cref="ApertureException">
+    /// Nothing can write that format, or <paramref name="destination"/> cannot be written to.
+    /// </exception>
     public void Save(Stream destination, EncodeOptions options)
     {
-        if (!TrySave(destination, options, out ApertureError error))
-            throw ApertureException.ForSave(error, options.Format);
+        if (!TrySave(destination, options, out ApertureError error, out Exception? cause))
+            throw ApertureException.ForSave(error, options.Format, cause: cause);
     }
 
-    /// <summary>Encodes the image and hands back the bytes.</summary>
+    /// <summary>
+    /// Encodes the image and hands back the bytes. Only <see cref="RootFrame"/> is written, without <see cref="Metadata"/>.
+    /// </summary>
+    /// <param name="options">How to write the image. <see cref="EncodeOptions.Format"/> has to be set.</param>
     /// <exception cref="ApertureException">Nothing can write that format.</exception>
     public byte[] Encode(EncodeOptions options)
     {
@@ -123,10 +139,22 @@ public sealed partial class Image
         return buffer.ToArray();
     }
 
-    /// <summary>Writes the image to a file, reporting a failure rather than throwing.</summary>
-    public bool TrySave(string path, EncodeOptions? options, out ApertureError error)
+    /// <summary>
+    /// Writes the image to a file, reporting a failure rather than throwing. Only <see cref="RootFrame"/> is written, without <see cref="Metadata"/>.
+    /// </summary>
+    /// <param name="path">The file to write, replacing any that exists.</param>
+    /// <param name="options">
+    /// How to write the image, or null for the defaults. <see cref="EncodeOptions.Format"/> overrides the extension of
+    /// <paramref name="path"/>.
+    /// </param>
+    /// <param name="error">Why it failed, or <see cref="ApertureError.None"/>.</param>
+    public bool TrySave(string path, EncodeOptions? options, out ApertureError error) =>
+        TrySave(path, options, out error, out _);
+
+    private bool TrySave(string path, EncodeOptions? options, out ApertureError error, out Exception? cause)
     {
         ArgumentNullException.ThrowIfNull(path);
+        cause = null;
 
         options = options?.Clone() ?? new EncodeOptions();
         if (options.Format == ImageFormat.Unknown)
@@ -141,7 +169,7 @@ public sealed partial class Image
         try
         {
             using MemoryStream buffer = new();
-            if (!TrySave(buffer, options, out error))
+            if (!TrySave(buffer, options, out error, out cause))
                 return false;
 
             using FileStream file = File.Create(path);
@@ -151,18 +179,28 @@ public sealed partial class Image
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            cause = e;
             error = ApertureError.IoError;
             return false;
         }
     }
 
-    /// <summary>Writes the image to a stream, reporting a failure rather than throwing.</summary>
-    public bool TrySave(Stream destination, EncodeOptions options, out ApertureError error)
+    /// <summary>
+    /// Writes the image to a stream, reporting a failure rather than throwing. Only <see cref="RootFrame"/> is written, without <see cref="Metadata"/>.
+    /// </summary>
+    /// <param name="destination">Where to write. Left open.</param>
+    /// <param name="options">How to write the image. <see cref="EncodeOptions.Format"/> has to be set.</param>
+    /// <param name="error">Why it failed, or <see cref="ApertureError.None"/>.</param>
+    public bool TrySave(Stream destination, EncodeOptions options, out ApertureError error) =>
+        TrySave(destination, options, out error, out _);
+
+    private bool TrySave(Stream destination, EncodeOptions options, out ApertureError error, out Exception? cause)
     {
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(options);
+        cause = null;
 
-        if (!ImageEncoderRegistry.TryGet(options.Format, out IImageEncoder? encoder) || encoder is null)
+        if (!ImageEncoderRegistry.TryGet(options.Format, out IImageEncoder? encoder))
         {
             error = ApertureError.NotSupported;
             return false;
@@ -173,17 +211,23 @@ public sealed partial class Image
                            : encoder.SupportedPixelFormats.Contains(frame.PixelFormat) ? frame.PixelFormat
                            : encoder.PreferredPixelFormat;
 
-        if (target == frame.PixelFormat)
-            return encoder.TryEncode(frame, options, destination, out error);
-
-        if (!PixelConverter.CanConvert(frame.PixelFormat, target))
+        if (target != frame.PixelFormat && !PixelConverter.CanConvert(frame.PixelFormat, target))
         {
             error = ApertureError.UnsupportedFeature;
             return false;
         }
 
-        using Image converted = Convert(frame, target);
-        return encoder.TryEncode(converted.RootFrame, options, destination, out error);
+        using Image? converted = target == frame.PixelFormat ? null : Convert(frame, target);
+        try
+        {
+            return encoder.TryEncode(converted?.RootFrame ?? frame, options, destination, out error);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ObjectDisposedException or NotSupportedException)
+        {
+            cause = e;
+            error = ApertureError.IoError;
+            return false;
+        }
     }
 
     /// <summary>
@@ -200,16 +244,38 @@ public sealed partial class Image
             ? ColorSpace.Srgb
             : frame.ColorSpace;
 
+        // Without its alpha, premultiplied colour would be left too dark.
+        bool straighten = frame.Alpha == AlphaMode.Premultiplied && frame.PixelFormat.HasAlpha() && !target.HasAlpha();
+        int rowBytes = frame.Width * frame.PixelFormat.BytesPerPixel();
+        byte[]? straight = straighten ? BufferPool.Bytes.Rent(rowBytes) : null;
+        float[]? scratch = straighten ? BufferPool.Floats.Rent(frame.Width * 4) : null;
+
         for (int y = 0; y < frame.Height; y++)
         {
-            PixelConverter.ConvertRow(frame.GetRow(y), frame.PixelFormat, frame.ColorSpace,
+            ReadOnlySpan<byte> row = frame.GetRow(y);
+            if (straight is not null)
+            {
+                Span<byte> copy = straight.AsSpan(0, rowBytes);
+                row[..rowBytes].CopyTo(copy);
+                AlphaConverter.ConvertRow(copy, frame.PixelFormat, frame.ColorSpace, frame.Width, premultiply: false, scratch);
+                row = copy;
+            }
+
+            PixelConverter.ConvertRow(row, frame.PixelFormat, frame.ColorSpace,
                                       buffer.AsSpan(y * stride, stride), target, targetSpace, frame.Width);
         }
+
+        if (straight is not null)
+            BufferPool.Bytes.Return(straight);
+        if (scratch is not null)
+            BufferPool.Floats.Return(scratch);
+
+        AlphaMode alpha = straighten ? AlphaMode.Straight : frame.Alpha;
 
         ImageFrame result = new(buffer, stride * frame.Height, frame.Width, frame.Height, stride, target, true)
         {
             ColorSpace = targetSpace,
-            Alpha = frame.Alpha,
+            Alpha = alpha,
             RowOrder = frame.RowOrder,
         };
 
@@ -220,7 +286,7 @@ public sealed partial class Image
             Height = frame.Height,
             PixelFormat = target,
             ColorSpace = targetSpace,
-            Alpha = frame.Alpha,
+            Alpha = alpha,
             RowOrder = frame.RowOrder,
             Frames = [result],
             Info = new ImageInfo

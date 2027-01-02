@@ -8,6 +8,49 @@ namespace Prowl.Aperture.Tests;
 /// <summary>Checks the colour-space-aware <see cref="PixelConverter.ConvertRow(ReadOnlySpan{byte}, PixelFormat, ColorSpace, Span{byte}, PixelFormat, ColorSpace, int)"/>.</summary>
 public class PixelConverterColorSpaceTests
 {
+    [Theory]
+    [InlineData(PixelFormat.L8)]
+    [InlineData(PixelFormat.La8)]
+    [InlineData(PixelFormat.L16)]
+    [InlineData(PixelFormat.LF32)]
+    public void ColourToGrey_StoresLuminance(PixelFormat format)
+    {
+        // 0.2126 * 10 + 0.7152 * 200 + 0.0722 * 90 = 151.7
+        byte[] grey = new byte[format.BytesPerPixel()];
+        PixelConverter.ConvertRow([10, 200, 90, 77], PixelFormat.Rgba8, grey, format, 1);
+
+        byte[] result = new byte[4];
+        PixelConverter.ConvertRow(grey, format, result, PixelFormat.Rgba8, 1);
+
+        Assert.Equal([152, 152, 152, format.HasAlpha() ? (byte)77 : (byte)255], result);
+    }
+
+    [Fact]
+    public void ColourToGrey_LeavesGreyExactlyAsItWas()
+    {
+        ushort[] greys = [.. Enumerable.Range(0, 65536).Select(value => (ushort)value)];
+        ushort[] colour = [.. greys.SelectMany(value => new[] { value, value, value })];
+
+        ushort[] result = new ushort[greys.Length];
+        PixelConverter.ConvertRow(MemoryMarshal.AsBytes(colour.AsSpan()), PixelFormat.Rgb16,
+                                  MemoryMarshal.AsBytes(result.AsSpan()), PixelFormat.L16, greys.Length);
+
+        Assert.Equal(greys, result);
+    }
+
+    [Theory]
+    [InlineData(ColorSpace.Srgb, ColorSpace.LinearSrgb, 0.7152f)]
+    [InlineData(ColorSpace.LinearSrgb, ColorSpace.Srgb, 0.8627f)]
+    public void ColourToGrey_TakesLuminanceInLinearLight(ColorSpace from, ColorSpace to, float expected)
+    {
+        float[] green = [0, 1, 0];
+        float[] grey = new float[1];
+        PixelConverter.ConvertRow(MemoryMarshal.AsBytes(green.AsSpan()), PixelFormat.RgbF32, from,
+                                  MemoryMarshal.AsBytes(grey.AsSpan()), PixelFormat.LF32, to, 1);
+
+        Assert.Equal(expected, grey[0], 0.001f);
+    }
+
     private static double ReferenceToLinear(double value) =>
         value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
 

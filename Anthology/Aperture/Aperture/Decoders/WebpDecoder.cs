@@ -12,6 +12,7 @@ using Prowl.Aperture.Metadata;
 namespace Prowl.Aperture.Decoders;
 
 /// <summary>Reads WebP: the simple VP8 and VP8L layouts and the extended VP8X container.</summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class WebpDecoder : DecoderBase
 {
     /// <summary>Cap on RIFF chunks walked, so a chain of empty chunks cannot stall the parse.</summary>
@@ -279,15 +280,13 @@ public sealed class WebpDecoder : DecoderBase
         byte[] buffer = options.UsePooledMemory ? BufferPool.Bytes.Rent((int)total) : new byte[(int)total];
         Span<byte> pixels = buffer.AsSpan(0, (int)total);
 
-        int channels = target.ChannelCount();
-        bool wide = target.BytesPerChannel() == 2;
-        int pixelBytes = channels * target.BytesPerChannel();
+        int pixelBytes = target.BytesPerPixel();
 
         // Every byte of a row is written, so only what an alignment adds past the row needs it.
         if (stride != width * pixelBytes)
             pixels.Clear();
 
-        Span<byte> row = stackalloc byte[4];
+        byte[]? scratch = target == PixelFormat.Rgba8 ? null : BufferPool.Bytes.Rent(width * 4);
 
         for (int y = 0; y < height; y++)
         {
@@ -295,35 +294,19 @@ public sealed class WebpDecoder : DecoderBase
             Span<byte> line = pixels.Slice(to * stride, width * pixelBytes);
             ReadOnlySpan<uint> source = canvas.AsSpan(y * width, width);
 
-            if (target == PixelFormat.Rgba8)
+            if (scratch is null)
             {
                 WriteRgba(source, line);
                 continue;
             }
 
-            for (int x = 0; x < width; x++)
-            {
-                uint colour = source[x];
-                row[0] = (byte)(colour >> 16);
-                row[1] = (byte)(colour >> 8);
-                row[2] = (byte)colour;
-                row[3] = (byte)(colour >> 24);
-
-                for (int c = 0; c < channels; c++)
-                {
-                    byte value = row[Math.Min(c, 3)];
-                    if (wide)
-                    {
-                        line[((x * channels) + c) * 2] = value;
-                        line[(((x * channels) + c) * 2) + 1] = value;
-                    }
-                    else
-                    {
-                        line[(x * channels) + c] = value;
-                    }
-                }
-            }
+            Span<byte> rgba = scratch.AsSpan(0, width * 4);
+            WriteRgba(source, rgba);
+            PixelConverter.ConvertRow(rgba, PixelFormat.Rgba8, line, target, width);
         }
+
+        if (scratch is not null)
+            BufferPool.Bytes.Return(scratch);
 
         return new ImageFrame(buffer, (int)total, width, height, stride, target, options.UsePooledMemory)
         {

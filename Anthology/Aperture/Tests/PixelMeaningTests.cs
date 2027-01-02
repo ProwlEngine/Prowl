@@ -213,10 +213,11 @@ public class PixelMeaningTests
     [Fact]
     public void TargetAlpha_AppliesWhenADecoderIsCalledDirectly()
     {
-        Assert.True(new Prowl.Aperture.Decoders.DdsDecoder().TryDecode(MakeDx10Dds(29, 2), new DecodeOptions(), out Image? image, out _));
+        IImageDecoder decoder = ImageDecoderRegistry.Get(ImageFormat.Dds)!;
+        Assert.True(decoder.TryDecode(MakeDx10Dds(29, 2), new DecodeOptions(), out Image? image, out _));
         using (image)
         {
-            Assert.Equal(AlphaMode.Straight, image!.Alpha);
+            Assert.Equal(AlphaMode.Straight, image.Alpha);
             Assert.Equal(AlphaMode.Straight, image.RootFrame.Alpha);
             Assert.InRange(image.Pixels[0], 222, 224);
         }
@@ -388,6 +389,66 @@ public class PixelMeaningTests
         Assert.True(top.Pixels.SequenceEqual(reloaded.Pixels));
     }
 
+    [Theory]
+    [InlineData(ColorSpace.LinearSrgb, 128)]
+    [InlineData(ColorSpace.Srgb, 90)]
+    public void Save_Png_WritesPremultipliedColourStraight(ColorSpace colorSpace, int expected)
+    {
+        // 64 at alpha 128 is half covered: 128 as stored values, and in linear light sRGB 90.
+        byte[] pixels = [64, 0, 0, 128];
+        using Image image = Image.FromPixels(pixels, 1, 1, PixelFormat.Rgba8, colorSpace: colorSpace,
+                                            alpha: AlphaMode.Premultiplied);
+
+        using Image reloaded = Image.Load(image.Encode(new EncodeOptions { Format = ImageFormat.Png }));
+
+        Assert.InRange(reloaded.Pixels[0], expected - 1, expected + 1);
+        Assert.Equal(128, reloaded.Pixels[3]);
+        Assert.Equal(pixels, image.Pixels.ToArray());
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 1)]
+    [InlineData(1024, 2)]
+    public void Load_AnimatedPng_AlwaysReadsTheFirstFrame(int maxFrames, int expected)
+    {
+        using Image image = Image.Load(MakeAnimatedPng(), new DecodeOptions { DecodeAllFrames = true, MaxFrames = maxFrames });
+
+        Assert.Equal(expected, image.Frames.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Load_Stream_ReadsFromTheCurrentPositionToTheEnd(bool exposesItsBuffer)
+    {
+        byte[] file = [9, 9, 9, 9, .. MakePng()];
+        using MemoryStream stream = new(file, 0, file.Length, writable: false, publiclyVisible: exposesItsBuffer);
+        stream.Position = 4;
+
+        using Image image = Image.Load(stream);
+
+        Assert.Equal(ImageFormat.Png, image.Format);
+        Assert.Equal(stream.Length, stream.Position);
+        Assert.False(Image.TryLoad(stream, null, out _, out _));
+    }
+
+    [Theory]
+    [InlineData(PixelFormat.Rgb8)]
+    [InlineData(PixelFormat.L8)]
+    public void Save_Png_StraightensPremultipliedColourBeforeDroppingAlpha(PixelFormat target)
+    {
+        byte[] pixels = [64, 64, 64, 128];
+        using Image image = Image.FromPixels(pixels, 1, 1, PixelFormat.Rgba8, colorSpace: ColorSpace.LinearSrgb,
+                                            alpha: AlphaMode.Premultiplied);
+
+        using Image reloaded = Image.Load(image.Encode(new EncodeOptions { Format = ImageFormat.Png, TargetPixelFormat = target }));
+
+        // Half in linear light, which is 188 in sRGB.
+        Assert.InRange(reloaded.Pixels[0], 187, 189);
+        Assert.Equal(pixels, image.Pixels.ToArray());
+    }
+
 #pragma warning disable CS0618 // The obsolete option is what is under test.
     [Theory]
     [InlineData(RowOrder.TopFirst, false, false)]
@@ -449,6 +510,22 @@ public class PixelMeaningTests
     }
 
     // ---- Builders ------------------------------------------------------------------------
+
+    /// <summary>A PNG with two animation frames, the first of which is also its still image.</summary>
+    private static byte[] MakeAnimatedPng()
+    {
+        byte[] first = MakePng(Chunk("acTL", [0, 0, 0, 2, 0, 0, 0, 0]), Chunk("fcTL", FrameControl(0)));
+        int imageData = first.AsSpan().IndexOf("IDAT"u8);
+        int length = BinaryPrimitives.ReadInt32BigEndian(first.AsSpan(imageData - 4));
+
+        // The second frame repeats the first's pixels, and goes before the 12 byte end chunk.
+        byte[] second = Chunk("fdAT", [0, 0, 0, 2, .. first.AsSpan(imageData + 4, length)]);
+        return [.. first[..^12], .. Chunk("fcTL", FrameControl(1)), .. second, .. first[^12..]];
+
+        // Sequence number, width, height, x, y, a 1/10 s delay, then no disposal or blending.
+        static byte[] FrameControl(byte sequence) =>
+            [0, 0, 0, sequence, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 10, 0, 0];
+    }
 
     /// <summary>A 2x2 RGBA PNG with distinct rows and the given chunks placed after IHDR.</summary>
     private static byte[] MakePng(params byte[][] chunks)

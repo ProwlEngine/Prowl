@@ -67,6 +67,12 @@ internal struct DdsSurface
     private const uint CubeMap = 0x200;
     private const uint CubeFaces = 0xFC00;
 
+    /// <summary>The extended header's own way to say that the texture is a cube map.</summary>
+    private const uint ExtendedCubeMap = 0x4;
+
+    /// <summary>What the extended header calls a 2D texture, the only kind that can be a cube map.</summary>
+    private const uint ExtendedTexture2D = 3;
+
     public int Width;
     public int Height;
     public int DataOffset;
@@ -76,6 +82,9 @@ internal struct DdsSurface
 
     /// <summary>How many whole textures the file holds: six for a cube map, more for an array.</summary>
     public int Slices;
+
+    /// <summary>True where the slices are the faces of cube maps, six to a cube.</summary>
+    public bool IsCubeMap;
 
     /// <summary>How many slices deep a volume texture is, one for a flat one.</summary>
     public int Depth;
@@ -358,7 +367,8 @@ internal struct DdsSurface
 
         surface.DataOffset = 4 + HeaderSize;
         surface.MipLevels = (int)Math.Clamp(mipLevels == 0 ? 1 : mipLevels, 1, 32);
-        surface.Slices = (caps2 & CubeMap) != 0 ? 6 : 1;
+        surface.IsCubeMap = (caps2 & CubeMap) != 0;
+        surface.Slices = surface.IsCubeMap ? 6 : 1;
         surface.Depth = (int)Math.Max(1, Math.Min(depth, 65536));
 
         if ((pixelFlags & FourCc) != 0 && fourCc.SequenceEqual("DX10"u8))
@@ -370,6 +380,8 @@ internal struct DdsSurface
             }
 
             uint dxgi = BinaryPrimitives.ReadUInt32LittleEndian(data[surface.DataOffset..]);
+            uint dimension = BinaryPrimitives.ReadUInt32LittleEndian(data[(surface.DataOffset + 4)..]);
+            uint miscFlags = BinaryPrimitives.ReadUInt32LittleEndian(data[(surface.DataOffset + 8)..]);
             uint arraySize = BinaryPrimitives.ReadUInt32LittleEndian(data[(surface.DataOffset + 12)..]);
             surface.AlphaModeField = BinaryPrimitives.ReadUInt32LittleEndian(data[(surface.DataOffset + 16)..]) & 7;
 
@@ -377,6 +389,13 @@ internal struct DdsSurface
             {
                 error = ApertureError.InvalidHeader;
                 return false;
+            }
+
+            // The array counts cubes rather than faces, whichever of the headers names the cube map.
+            if (dimension == ExtendedTexture2D && (miscFlags & ExtendedCubeMap) != 0)
+            {
+                surface.IsCubeMap = true;
+                surface.Slices = 6;
             }
 
             surface.DataOffset += 20;

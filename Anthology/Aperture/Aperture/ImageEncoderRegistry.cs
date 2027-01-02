@@ -1,6 +1,8 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Diagnostics.CodeAnalysis;
+
 using Prowl.Aperture.Encoders;
 
 namespace Prowl.Aperture;
@@ -36,21 +38,21 @@ public static class ImageEncoderRegistry
             s_encoders[encoder.Format] = encoder;
     }
 
-    /// <summary>Removes the encoder for a format, so saves of it fail with <see cref="ApertureError.NotSupported"/>.</summary>
+    /// <summary>Removes the encoder for <paramref name="format"/>, so saves of it fail with <see cref="ApertureError.NotSupported"/>.</summary>
     public static bool Unregister(ImageFormat format)
     {
         lock (s_gate)
             return s_encoders.Remove(format);
     }
 
-    /// <summary>Looks up the encoder for a format.</summary>
-    public static bool TryGet(ImageFormat format, out IImageEncoder? encoder)
+    /// <summary>Looks up the encoder for <paramref name="format"/>.</summary>
+    public static bool TryGet(ImageFormat format, [NotNullWhen(true)] out IImageEncoder? encoder)
     {
         lock (s_gate)
             return s_encoders.TryGetValue(format, out encoder);
     }
 
-    /// <summary>Looks up the encoder for a format, or null when none is registered.</summary>
+    /// <summary>Looks up the encoder for <paramref name="format"/>, or null when none is registered.</summary>
     public static IImageEncoder? Get(ImageFormat format)
     {
         TryGet(format, out IImageEncoder? encoder);

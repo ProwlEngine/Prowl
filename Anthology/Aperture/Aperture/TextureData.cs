@@ -1,6 +1,9 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Diagnostics.CodeAnalysis;
+
+using Prowl.Aperture.Decoders;
 using Prowl.Aperture.Decoders.Dds;
 
 namespace Prowl.Aperture;
@@ -62,10 +65,10 @@ public sealed class TextureData
     /// <summary>Mip levels the file holds, the largest included.</summary>
     public required int MipCount { get; init; }
 
-    /// <summary>Faces of a cube map or elements of an array, one for a plain texture.</summary>
+    /// <summary>Faces of every cube map or elements of an array, one for a plain texture.</summary>
     public required int SliceCount { get; init; }
 
-    /// <summary>Whether the slices are the six faces of a cube rather than array elements.</summary>
+    /// <summary>Whether the slices are cube map faces, six for each cube, rather than array elements.</summary>
     public required bool IsCubeMap { get; init; }
 
     /// <summary>Whether the surfaces are compressed into blocks rather than stored a pixel at a time.</summary>
@@ -87,6 +90,10 @@ public sealed class TextureData
     public required IReadOnlyList<TextureLevel> Levels { get; init; }
 
     /// <summary>Finds one surface, or null where the file does not hold it.</summary>
+    /// <param name="mipLevel">The mipmap level, zero being the full resolution surface.</param>
+    /// <param name="slice">
+    /// The array slice, the depth slice of a volume, or the face of a cube map, where each cube of an array takes six.
+    /// </param>
     public TextureLevel? Level(int mipLevel, int slice = 0)
     {
         foreach (TextureLevel level in Levels)
@@ -99,23 +106,21 @@ public sealed class TextureData
     }
 
     /// <summary>Reads a texture file, keeping the bytes it read.</summary>
-    /// <exception cref="ApertureException">The file is not a texture this library can describe.</exception>
+    /// <exception cref="ApertureException">The file could not be read, or is not a texture this library can describe.</exception>
     public static TextureData Load(string path)
     {
-        ArgumentNullException.ThrowIfNull(path);
-
-        byte[] data = File.ReadAllBytes(path);
+        byte[] data = Image.ReadAllBytes(path);
         if (!TryLoad(data, out TextureData? texture, out ApertureError error))
-            throw new ApertureException(error, FormatDetector.Detect(data, path), path);
+            throw ApertureException.For(error, FormatDetector.Detect(data, path), path);
 
-        return texture!;
+        return texture;
     }
 
     /// <summary>
     /// Reads a texture from bytes the caller keeps. The surfaces are windows onto
     /// <paramref name="data"/> rather than copies of it.
     /// </summary>
-    public static bool TryLoad(byte[] data, out TextureData? texture, out ApertureError error)
+    public static bool TryLoad(byte[] data, [NotNullWhen(true)] out TextureData? texture, out ApertureError error)
     {
         ArgumentNullException.ThrowIfNull(data);
         texture = null;
@@ -149,7 +154,11 @@ public sealed class TextureData
             });
         }
 
-        if (!ImageDecoderRegistry.Get(ImageFormat.Dds)!.TryIdentify(data, out ImageInfo? info, out error))
+        // Asked directly rather than through the registry, whose DDS decoder a caller can replace or remove.
+#pragma warning disable CS0618 // Only obsolete for use outside Aperture.
+        DdsDecoder decoder = new();
+#pragma warning restore CS0618
+        if (!decoder.TryIdentify(data, out ImageInfo? info, out error))
             return false;
 
         texture = new TextureData
@@ -159,13 +168,13 @@ public sealed class TextureData
                 ? (TextureFormat)surface.DxgiFormat
                 : TextureFormat.Unknown,
             FormatNumber = surface.DxgiFormat,
-            FormatName = info!.Compression ?? string.Empty,
+            FormatName = info.Compression ?? string.Empty,
             Width = surface.Width,
             Height = surface.Height,
             Depth = surface.Depth,
             MipCount = surface.MipLevels,
             SliceCount = surface.Slices,
-            IsCubeMap = surface.Slices == 6 && surface.Depth == 1,
+            IsCubeMap = surface.IsCubeMap && surface.Depth == 1,
             BlockWidth = surface.BlockWidth,
             BlockHeight = surface.BlockHeight,
             BytesPerBlock = surface.BlockBytes,

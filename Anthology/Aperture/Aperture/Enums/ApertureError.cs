@@ -15,7 +15,7 @@ public enum ApertureError
     /// <summary>The data matched no known container signature.</summary>
     UnknownFormat,
 
-    /// <summary>The container was recognised but no decoder is registered for it.</summary>
+    /// <summary>No decoder, or when saving no encoder, is registered for the container.</summary>
     NotSupported,
 
     /// <summary>
@@ -26,8 +26,8 @@ public enum ApertureError
     NotImplemented,
 
     /// <summary>
-    /// The file is well formed but uses a feature this decoder does not implement, such as an
-    /// arithmetic coded JPEG or an unhandled TIFF compression scheme.
+    /// The file is well formed but uses a feature this decoder does not implement, such as a
+    /// vendor's own raw compression, or an encoder cannot write the pixel layout it was given.
     /// </summary>
     UnsupportedFeature,
 
@@ -64,7 +64,7 @@ public enum ApertureError
     /// <summary>An allocation inside the permitted limits still failed.</summary>
     OutOfMemory,
 
-    /// <summary>The underlying stream or file could not be read.</summary>
+    /// <summary>The underlying stream or file could not be read or written.</summary>
     IoError,
 
     /// <summary>The container is valid but holds no image, for example an ICO with zero entries.</summary>

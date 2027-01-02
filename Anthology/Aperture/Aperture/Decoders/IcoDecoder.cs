@@ -10,6 +10,7 @@ namespace Prowl.Aperture.Decoders;
 /// Reads Windows icons and cursors. Each directory entry holds either a headerless BMP or a
 /// complete PNG, so an ICO is a container of other formats rather than a codec of its own.
 /// </summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class IcoDecoder : DecoderBase
 {
     /// <inheritdoc />
@@ -96,6 +97,9 @@ public sealed class IcoDecoder : DecoderBase
 
         foreach (IcoEntry other in ordered)
         {
+            if (frames.Count >= options.MaxFrames)
+                break;
+
             if (other.Offset == best.Offset && other.Length == best.Length)
                 continue;
 
@@ -197,13 +201,6 @@ public sealed class IcoDecoder : DecoderBase
         }
 
         PixelFormat target = options.TargetOr(PixelFormat.Rgba8);
-        if (target != PixelFormat.Rgba8 && target != PixelFormat.Rgb8)
-        {
-            error = ApertureError.UnsupportedFeature;
-            return false;
-        }
-
-        int channels = target == PixelFormat.Rgba8 ? 4 : 3;
         int stride = options.GetStride(header.Width, target);
         long total = (long)stride * header.Height;
 
@@ -213,20 +210,42 @@ public sealed class IcoDecoder : DecoderBase
             return false;
         }
 
+        // The reader writes RGB8 or RGBA8, so any other layout is converted from RGBA8.
+        bool converts = target is not (PixelFormat.Rgba8 or PixelFormat.Rgb8);
+        int channels = target == PixelFormat.Rgb8 ? 3 : 4;
+        int readStride = converts ? header.Width * 4 : stride;
+
         byte[] buffer = options.UsePooledMemory ? BufferPool.Bytes.Rent((int)total) : new byte[(int)total];
+        byte[]? scratch = converts ? BufferPool.Bytes.Rent(readStride * header.Height) : null;
         try
         {
-            Span<byte> pixels = buffer.AsSpan(0, (int)total);
-            pixels.Clear();
+            Span<byte> output = buffer.AsSpan(0, (int)total);
+            output.Clear();
 
-            if (!BmpImageReader.TryDecode(payload, header, channels, pixels, stride,
+            Span<byte> pixels = output;
+            if (scratch is not null)
+            {
+                pixels = scratch.AsSpan(0, readStride * header.Height);
+                pixels.Clear();
+            }
+
+            if (!BmpImageReader.TryDecode(payload, header, channels, pixels, readStride,
                                           options.BottomFirst, out error))
                 return false;
 
             // The mask decides transparency only where the colour data does not, so a thirty
             // two bit entry whose alpha was filled in keeps it.
-            if (channels == 4 && IsOpaque(pixels, stride, header.Width, header.Height))
-                ApplyMask(payload, header, maskOffset, pixels, stride, options.BottomFirst);
+            if (channels == 4 && IsOpaque(pixels, readStride, header.Width, header.Height))
+                ApplyMask(payload, header, maskOffset, pixels, readStride, options.BottomFirst);
+
+            if (converts)
+            {
+                for (int y = 0; y < header.Height; y++)
+                {
+                    PixelConverter.ConvertRow(pixels.Slice(y * readStride, readStride), PixelFormat.Rgba8,
+                                              output[(y * stride)..], target, header.Width);
+                }
+            }
 
             ImageFrame frame = new(buffer, (int)total, header.Width, header.Height, stride, target,
                                    options.UsePooledMemory);
@@ -248,6 +267,8 @@ public sealed class IcoDecoder : DecoderBase
         {
             if (buffer.Length != 0 && options.UsePooledMemory)
                 BufferPool.Bytes.Return(buffer);
+            if (scratch is not null)
+                BufferPool.Bytes.Return(scratch);
         }
     }
 

@@ -10,6 +10,7 @@ using Prowl.Aperture.Metadata;
 namespace Prowl.Aperture.Decoders;
 
 /// <summary>Reads PNG and its APNG animation extension.</summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class PngDecoder : DecoderBase
 {
     private static readonly byte[] s_signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
@@ -181,7 +182,7 @@ public sealed class PngDecoder : DecoderBase
                 output.Add(still!);
             }
 
-            int count = Math.Min(frames.Length, options.MaxFrames - output.Count);
+            int count = Math.Min(frames.Length, Math.Max(1, options.MaxFrames) - output.Count);
             for (int i = 0; i < count; i++)
             {
                 PngAnimationFrame frame = frames[i];

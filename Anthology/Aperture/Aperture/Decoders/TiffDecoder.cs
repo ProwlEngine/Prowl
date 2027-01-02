@@ -7,6 +7,7 @@ using Prowl.Aperture.Metadata;
 namespace Prowl.Aperture.Decoders;
 
 /// <summary>Reads TIFF and BigTIFF in both byte orders.</summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class TiffDecoder : DecoderBase
 {
     /// <summary>Cap on directories followed, so a self referencing IFD chain cannot loop forever.</summary>

@@ -996,6 +996,15 @@ public class ImageProcessorTests
     }
 
     [Fact]
+    public void GreyOutput_StoresTheRedChannelRatherThanLuminance()
+    {
+        using Image image = Image.FromPixels([10, 200, 90], 1, 1, PixelFormat.Rgb8, colorSpace: ColorSpace.LinearSrgb);
+        using Image result = ImageProcessor.Run(image, new OutputSpecification { PixelFormat = PixelFormat.L8 });
+
+        Assert.Equal(10, result.Pixels[0]);
+    }
+
+    [Fact]
     public void SingleChannel_StoresTheChosenChannelInL8()
     {
         byte[] pixels = [10, 1, 2, 30, 20, 1, 2, 40, 30, 1, 2, 50, 40, 1, 2, 60];

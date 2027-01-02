@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 
 using Prowl.Aperture;
 
@@ -48,15 +49,32 @@ public static class TerrainHeightmapFile
 
         ImageInfo info = Image.Identify(path);
         bool isFloat = info.IsHdr || info.PreferredPixelFormat.IsFloatingPoint();
-        using Image image = Image.Load(path, new DecodeOptions { TargetPixelFormat = isFloat ? Prowl.Aperture.PixelFormat.LF32 : Prowl.Aperture.PixelFormat.L16 });
+
+        // Loaded in the file's own layout, since asking for greyscale would give the luminance of colour, and with its
+        // alpha as stored, since straightening premultiplied colour would change the heights.
+        using Image image = Image.Load(path, new DecodeOptions { TargetAlpha = AlphaMode.Unspecified });
         ImageFrame frame = image.RootFrame;
         if (isFloat)
         {
-            float[] values = frame.AsSpan<float>().ToArray();
+            float[] values = FirstChannel<float>(frame, Prowl.Aperture.PixelFormat.RgbaF32);
             return Map(frame.Width, frame.Height, options, i => values[i]);
         }
-        ushort[] samples = frame.AsSpan<ushort>().ToArray();
+        ushort[] samples = FirstChannel<ushort>(frame, Prowl.Aperture.PixelFormat.Rgba16);
         return Map(frame.Width, frame.Height, options, i => samples[i] / 65535.0);
+    }
+
+    /// <summary>The first channel of every pixel, as the channel type of <paramref name="rgba"/>, a four channel layout.</summary>
+    private static T[] FirstChannel<T>(ImageFrame frame, Prowl.Aperture.PixelFormat rgba) where T : unmanaged
+    {
+        T[] values = new T[frame.Width * frame.Height];
+        T[] row = new T[frame.Width * 4];
+        for (int y = 0; y < frame.Height; y++)
+        {
+            PixelConverter.ConvertRow(frame.GetRow(y), frame.PixelFormat, MemoryMarshal.AsBytes(row.AsSpan()), rgba, frame.Width);
+            for (int x = 0; x < frame.Width; x++)
+                values[y * frame.Width + x] = row[x * 4];
+        }
+        return values;
     }
 
     /// <summary>Loads tiles laid out [row along z, column along x] and joins them, see <see cref="TerrainHeightmap.Join"/>.</summary>
