@@ -282,13 +282,16 @@ namespace Prowl.Networking.Modules
             if (_asServer)
                 SendOwnershipSnapshot(player, scene, ownerships);
 
-            var owned = ownerships.TryGetOwnedObjects(player);
+            var owned = ListPool<NetworkID>.Instantiate();
+            owned.AddRange(ownerships.TryGetOwnedObjects(player));
 
-            foreach (var id in owned)
+            for (var i = 0; i < owned.Count; i++)
             {
-                if (_hierarchy.TryGetIdentity(scene, id, out var identity))
+                if (_hierarchy.TryGetIdentity(scene, owned[i], out var identity))
                     identity.TriggerOnOwnerReconnected(player, asServer);
             }
+
+            ListPool<NetworkID>.Destroy(owned);
         }
 
         private void SendOwnershipSnapshot(PlayerID player, SceneID scene, SceneOwnership ownerships)
