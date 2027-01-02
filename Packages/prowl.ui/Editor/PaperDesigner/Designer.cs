@@ -606,6 +606,7 @@ internal sealed partial class Designer
         var nodes = TopSelection();
         if (nodes.RemoveAll(n => n.IsInstance && !ComponentSync.IsInstanceRoot(n, Doc)) > 0)
             Status("Layers inside an instance cannot be deleted. Hide them, or detach the instance.");
+        if (nodes.RemoveAll(IsLocked) > 0) Status("Locked layers cannot be deleted. Unlock them first.");
         if (nodes.Count == 0) return;
         Record();
         int orphaned = DetachOrphans(nodes);
@@ -911,7 +912,7 @@ internal sealed partial class Designer
     {
         var view = ActiveView;
         if (view == null) return;
-        var moving = TopSelection().Where(n => IsAbsolute(n) && view.Pass.Layouts.ContainsKey(n.Id) && view.Pass.Layouts.ContainsKey(n.Parent.Id)).ToList();
+        var moving = TopSelection().Where(n => !IsLocked(n) && IsAbsolute(n) && view.Pass.Layouts.ContainsKey(n.Id) && view.Pass.Layouts.ContainsKey(n.Parent.Id)).ToList();
         if (moving.Count == 0) return;
         Record("nudge" + string.Join(",", moving.Select(n => n.Id)));
         foreach (var n in moving)
