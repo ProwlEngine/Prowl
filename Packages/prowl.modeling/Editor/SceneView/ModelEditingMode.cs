@@ -272,6 +272,11 @@ public static class ModelEditingMode
         if (others.Count == 0) return;
 
         Undo.RecordObject(target, Name);
+        GameObject? keep = active.Parent;
+        for (GameObject? above = active.Parent; above.IsValid(); above = above!.Parent)
+            if (others.Exists(o => o.GameObject == above)) keep = above!.Parent;
+        if (keep != active.Parent) Undo.SetTransformParent(active, keep, true, Name);
+
         Float4x4 toTarget = active.Transform.WorldToLocalMatrix;
         foreach (ModelObject other in others)
         {
