@@ -32,7 +32,7 @@ public static class PaperInputBridge
     /// <param name="paper">The Paper to feed.</param>
     /// <param name="pointerPos">The mouse, in the Paper's canvas units.</param>
     /// <param name="receivesInput">Whether the Paper can be reached at all. When not, whatever it held is let go.</param>
-    /// <param name="touchScale">Canvas units per unit of <see cref="Input.GetTouch"/> positions.</param>
+    /// <param name="touchScale">Canvas units per unit of <see cref="Input.GetTouch"/> and <see cref="Input.MousePosition"/> positions.</param>
     public static void Pump(Paper paper, Float2 pointerPos, bool receivesInput = true, float touchScale = 1f)
     {
         using FrameStatScope stats = FrameStats.Input.Scope();
@@ -49,7 +49,7 @@ public static class PaperInputBridge
 
         PumpTouches(paper, touchScale);
         if (!Input.IsMouseFromTouch && Input.TouchCount == 0)
-            PumpMouse(paper, pointerPos);
+            PumpMouse(paper, pointerPos, touchScale);
 
         float wheelDelta = Input.MouseWheelDelta;
         if (wheelDelta != 0)
@@ -61,9 +61,9 @@ public static class PaperInputBridge
         PumpKeys(paper);
     }
 
-    private static void PumpMouse(Paper paper, Float2 pointerPos)
+    private static void PumpMouse(Paper paper, Float2 pointerPos, float scale)
     {
-        pointerPos = ApplyPointerWrap(paper, pointerPos);
+        pointerPos = ApplyPointerWrap(paper, pointerPos, scale);
         float x = pointerPos.X;
         float y = pointerPos.Y;
         paper.SetPointerState(PaperMouseBtn.Unknown, x, y, false, true);
@@ -140,13 +140,12 @@ public static class PaperInputBridge
     /// to the opposite window edge instead of letting it run out of screen. Paper is told the jump so
     /// <see cref="Paper.PointerDelta"/> stays continuous, and the widget never learns it happened.
     /// </summary>
-    private static Float2 ApplyPointerWrap(Paper paper, Float2 pointerPos)
+    private static Float2 ApplyPointerWrap(Paper paper, Float2 pointerPos, float scale)
     {
-        Int2 size = Window.Size;
-        if (!paper.TryWrapPointer(pointerPos, size.X, size.Y, out Float2 wrapped))
+        if (!paper.TryWrapPointer(pointerPos, paper.Width, paper.Height, out Float2 wrapped))
             return pointerPos;
 
-        Input.MousePosition = new Int2((int)wrapped.X, (int)wrapped.Y);
+        Input.MousePosition = new Int2((int)(wrapped.X / scale), (int)(wrapped.Y / scale));
         return wrapped;
     }
 
