@@ -65,6 +65,7 @@ public class Animator : Component
     // The avatar content the binding was built from, so a reimported rig rebinds.
     [NonSerialized] private Avatar? _boundAvatarAsset;
     [NonSerialized] private int _boundAvatarContent;
+    [NonSerialized] private int _playingContent;
 
     /// <summary>How long a graph has to stop changing before a running animator picks the edit up.</summary>
     private const long SettleMilliseconds = 150;
@@ -371,7 +372,7 @@ public class Animator : Component
     /// <summary>Advances the animation and pushes the pose onto the hierarchy.</summary>
     internal void Tick(float deltaTime)
     {
-        if (_animator != null && (GraphOutOfDate() || AvatarChanged()))
+        if (_animator != null && (GraphOutOfDate() || AvatarChanged() || ClipReloaded()))
             Rebind();
 
         if (_graph != null)
@@ -501,7 +502,15 @@ public class Animator : Component
         _pending = null;
     }
 
-    private MotionClip? Resolve(AnimationClip clip) => clip.GetClip(_boundAvatar);
+    private MotionClip? Resolve(AnimationClip clip)
+    {
+        MotionClip? runtime = clip.GetClip(_boundAvatar);
+        _playingContent = clip.ContentVersion;
+        return runtime;
+    }
+
+    private bool ClipReloaded()
+        => _clips?.CurrentClip != null && CurrentClip.IsValid() && CurrentClip.ContentVersion != _playingContent;
 
     private bool GraphOutOfDate()
     {
