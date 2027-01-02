@@ -135,7 +135,7 @@ public sealed class CSGModel : Component
 
         Float4x4 toLocal = Transform.WorldToLocalMatrix;
         Float3 origin = Float4x4.TransformPoint(worldRay.Origin, toLocal);
-        Float3 direction = Float4x4.TransformNormal(worldRay.Direction, toLocal);
+        Float3 direction = Float4x4.TransformVector(worldRay.Direction, toLocal);
 
         List<CSGPickHit> hits = CSGPicking.RaycastAll(_geometry, origin, direction);
         if (_scene.KeepDiscarded)

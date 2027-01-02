@@ -902,9 +902,9 @@ public sealed class CSGMeshTool : SceneTool
 
             Float4x4 toLocal = brush.Transform.WorldToLocalMatrix;
             Func<int, bool>? skip = edited ? p => _hiddenFaces.Contains(p) || TouchesSelection(mesh, p) : null;
-            if (mesh.Raycast(Float4x4.TransformPoint(ray.Origin, toLocal), Float4x4.TransformNormal(ray.Direction, toLocal), out float t, out _, skip: skip))
+            if (mesh.Raycast(Float4x4.TransformPoint(ray.Origin, toLocal), Float4x4.TransformVector(ray.Direction, toLocal), out float t, out _, skip: skip))
             {
-                Float3 hit = Float4x4.TransformPoint(Float4x4.TransformPoint(ray.Origin, toLocal) + Float4x4.TransformNormal(ray.Direction, toLocal) * t, toWorld);
+                Float3 hit = Float4x4.TransformPoint(Float4x4.TransformPoint(ray.Origin, toLocal) + Float4x4.TransformVector(ray.Direction, toLocal) * t, toWorld);
                 float distance = Float3.Distance(hit, ray.Origin);
                 if (distance < nearestHit)
                 {
@@ -1454,7 +1454,7 @@ public sealed class CSGMeshTool : SceneTool
     {
         Float4x4 toLocal = Target!.Transform.WorldToLocalMatrix;
         Float3 origin = Float4x4.TransformPoint(handles.MouseRay.Origin, toLocal);
-        Float3 direction = Float4x4.TransformNormal(handles.MouseRay.Direction, toLocal);
+        Float3 direction = Float4x4.TransformVector(handles.MouseRay.Direction, toLocal);
         return _mesh!.Raycast(origin, direction, out distance, out polygon, bothSides: true, HiddenSkip);
     }
 
@@ -2267,7 +2267,7 @@ public sealed class CSGMeshTool : SceneTool
             List<GeometryData.Face> faces = _target.FacesOf([polygon]);
             if (faces.Count > 0) point.Face = faces[0];
             Float3 origin = Float4x4.TransformPoint(sight.Origin, toLocal);
-            point.Point = origin + Float4x4.TransformNormal(sight.Direction, toLocal) * hit;
+            point.Point = origin + Float4x4.TransformVector(sight.Direction, toLocal) * hit;
         }
         return (mouse, point);
     }
