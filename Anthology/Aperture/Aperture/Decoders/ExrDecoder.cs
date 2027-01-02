@@ -6,6 +6,7 @@ using Prowl.Aperture.Decoders.Exr;
 namespace Prowl.Aperture.Decoders;
 
 /// <summary>Reads OpenEXR: scanline, tiled and multi part images, and all eight compressions.</summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class ExrDecoder : DecoderBase
 {
     /// <summary>Cap on attributes read, so a header of empty entries cannot stall the parse.</summary>

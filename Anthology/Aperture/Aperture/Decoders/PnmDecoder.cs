@@ -6,6 +6,7 @@ using Prowl.Aperture.Decoders.Pnm;
 namespace Prowl.Aperture.Decoders;
 
 /// <summary>Reads the Netpbm family: PBM, PGM and PPM in both encodings, plus PAM.</summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class PnmDecoder : DecoderBase
 {
     /// <summary>Cap on header bytes scanned, so a file of nothing but comments cannot stall.</summary>

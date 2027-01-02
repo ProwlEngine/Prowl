@@ -73,6 +73,7 @@ public static class TextureDecoder
     /// <param name="destination">Receives the expanded pixels.</param>
     /// <param name="stride">Bytes between the start of one row and the next in <paramref name="destination"/>.</param>
     /// <exception cref="NotSupportedException"><paramref name="format"/> cannot be decoded.</exception>
+    [Obsolete("Use the overload that takes a PixelFormat.")]
     public static void Decode(ReadOnlySpan<byte> blocks, int width, int height, TextureFormat format,
                               Span<byte> destination, int stride) =>
         Decode(blocks, width, height, format, destination, stride, PixelFormat.Rgba8);

@@ -1,6 +1,8 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace Prowl.Aperture;
 
 /// <summary>
@@ -61,8 +63,12 @@ public sealed partial class Image : IDisposable
     /// <summary>Pixel data of <see cref="RootFrame"/>.</summary>
     public Span<byte> Pixels => _frames[0].Pixels;
 
-    /// <summary>Whether the frames form an animation rather than independent images or mip levels.</summary>
-    public bool IsAnimated => Info.IsAnimated;
+    /// <summary>
+    /// Whether the frames form an animation rather than independent images or mip levels. An animated file decoded
+    /// without <see cref="DecodeOptions.DecodeAllFrames"/> holds one still frame, so this is false for it;
+    /// <see cref="ImageInfo.IsAnimated"/> says whether the file itself is animated.
+    /// </summary>
+    public bool IsAnimated => Info.IsAnimated && _frames.Length > 1;
 
     /// <summary>
     /// Returns the pixel memory of every frame to the pool. Safe to call more than once; the
@@ -82,15 +88,19 @@ public sealed partial class Image : IDisposable
     // ---- Detection -------------------------------------------------------------------
 
     /// <summary>
-    /// Identifies the container from a leading chunk of a file. Needs at most
-    /// <see cref="FormatDetector.MaxSignatureLength"/> bytes and never reads pixel data.
+    /// Identifies the container from the start of a file, or all of it.
     /// </summary>
+    /// <param name="data">
+    /// At least the first <see cref="FormatDetector.MaxSignatureLength"/> bytes, or the whole file if it is shorter.
+    /// Pass the whole file to also recognise TGA, and camera raw formats that otherwise come back as
+    /// <see cref="ImageFormat.Tiff"/>.
+    /// </param>
+    /// <returns>The container, or <see cref="ImageFormat.Unknown"/> when it is not recognised.</returns>
     public static ImageFormat DetectFormat(ReadOnlySpan<byte> data) => FormatDetector.Detect(data);
 
     /// <summary>
-    /// Identifies the container of a file, reading only the head and tail. A camera raw whose
-    /// marking directory sits past the probe comes back as <see cref="ImageFormat.Tiff"/>;
-    /// <see cref="Identify(string)"/> reads the whole file and still reports it as raw.
+    /// Identifies the container of a file. Faster than <see cref="Identify(string)"/>, but can report a camera raw
+    /// as <see cref="ImageFormat.Tiff"/> where that reports it as raw.
     /// </summary>
     public static ImageFormat DetectFormat(string path)
     {
@@ -107,7 +117,7 @@ public sealed partial class Image : IDisposable
     {
         if (!TryIdentify(data, out ImageInfo? info, out ApertureError error))
             throw ApertureException.For(error, FormatDetector.Detect(data));
-        return info!;
+        return info;
     }
 
     /// <summary>Reads header facts from a file without decoding pixels.</summary>
@@ -116,11 +126,11 @@ public sealed partial class Image : IDisposable
     {
         if (!TryIdentify(path, out ImageInfo? info, out ApertureError error))
             throw ApertureException.For(error, DetectFormat(path));
-        return info!;
+        return info;
     }
 
     /// <summary>Reads header facts without decoding pixels, reporting failure instead of throwing.</summary>
-    public static bool TryIdentify(ReadOnlySpan<byte> data, out ImageInfo? info, out ApertureError error) =>
+    public static bool TryIdentify(ReadOnlySpan<byte> data, [NotNullWhen(true)] out ImageInfo? info, out ApertureError error) =>
         TryIdentify(data, null, out info, out error);
 
     /// <summary>
@@ -128,17 +138,17 @@ public sealed partial class Image : IDisposable
     /// settle formats that carry no signature.
     /// </summary>
     public static bool TryIdentify(ReadOnlySpan<byte> data, string? fileName,
-                                   out ImageInfo? info, out ApertureError error)
+                                   [NotNullWhen(true)] out ImageInfo? info, out ApertureError error)
     {
         info = null;
         if (!Resolve(data, fileName, out IImageDecoder? decoder, out error))
             return false;
 
-        return decoder!.TryIdentify(data, out info, out error);
+        return decoder.TryIdentify(data, out info, out error);
     }
 
     /// <summary>Reads header facts from a file, reporting failure instead of throwing.</summary>
-    public static bool TryIdentify(string path, out ImageInfo? info, out ApertureError error)
+    public static bool TryIdentify(string path, [NotNullWhen(true)] out ImageInfo? info, out ApertureError error)
     {
         info = null;
         byte[]? data = TryReadAllBytes(path, out error);
@@ -153,7 +163,7 @@ public sealed partial class Image : IDisposable
     {
         if (!TryLoad(data, options, out Image? image, out ApertureError error))
             throw ApertureException.For(error, FormatDetector.Detect(data));
-        return image!;
+        return image;
     }
 
     /// <summary>Decodes an image from a file.</summary>
@@ -162,7 +172,7 @@ public sealed partial class Image : IDisposable
     {
         if (!TryLoad(path, options, out Image? image, out ApertureError error))
             throw ApertureException.For(error, DetectFormat(path));
-        return image!;
+        return image;
     }
 
     /// <summary>Decodes an image from a stream, reading it to the end.</summary>
@@ -171,12 +181,12 @@ public sealed partial class Image : IDisposable
     {
         if (!TryLoad(stream, options, out Image? image, out ApertureError error))
             throw ApertureException.For(error, ImageFormat.Unknown);
-        return image!;
+        return image;
     }
 
     /// <summary>Decodes an image from memory, reporting failure instead of throwing.</summary>
     public static bool TryLoad(ReadOnlySpan<byte> data, DecodeOptions? options,
-                               out Image? image, out ApertureError error) =>
+                               [NotNullWhen(true)] out Image? image, out ApertureError error) =>
         TryLoad(data, null, options, out image, out error);
 
     /// <summary>
@@ -184,17 +194,17 @@ public sealed partial class Image : IDisposable
     /// that carry no signature.
     /// </summary>
     public static bool TryLoad(ReadOnlySpan<byte> data, string? fileName, DecodeOptions? options,
-                               out Image? image, out ApertureError error)
+                               [NotNullWhen(true)] out Image? image, out ApertureError error)
     {
         image = null;
         if (!Resolve(data, fileName, out IImageDecoder? decoder, out error))
             return false;
 
-        return decoder!.TryDecode(data, options ?? DecodeOptions.Default, out image, out error);
+        return decoder.TryDecode(data, options ?? DecodeOptions.Default, out image, out error);
     }
 
     /// <summary>Decodes an image from a file, reporting failure instead of throwing.</summary>
-    public static bool TryLoad(string path, DecodeOptions? options, out Image? image, out ApertureError error)
+    public static bool TryLoad(string path, DecodeOptions? options, [NotNullWhen(true)] out Image? image, out ApertureError error)
     {
         image = null;
         byte[]? data = TryReadAllBytes(path, out error);
@@ -202,7 +212,7 @@ public sealed partial class Image : IDisposable
     }
 
     /// <summary>Decodes an image from a stream, reporting failure instead of throwing.</summary>
-    public static bool TryLoad(Stream stream, DecodeOptions? options, out Image? image, out ApertureError error)
+    public static bool TryLoad(Stream stream, DecodeOptions? options, [NotNullWhen(true)] out Image? image, out ApertureError error)
     {
         ArgumentNullException.ThrowIfNull(stream);
         image = null;
@@ -229,7 +239,7 @@ public sealed partial class Image : IDisposable
     // ---- Helpers ---------------------------------------------------------------------
 
     private static bool Resolve(ReadOnlySpan<byte> data, string? fileName,
-                                out IImageDecoder? decoder, out ApertureError error)
+                                [NotNullWhen(true)] out IImageDecoder? decoder, out ApertureError error)
     {
         decoder = null;
         ImageFormat format = FormatDetector.Detect(data, fileName);
@@ -249,7 +259,8 @@ public sealed partial class Image : IDisposable
         return true;
     }
 
-    private static byte[]? TryReadAllBytes(string path, out ApertureError error)
+    /// <summary>Reads a whole file, or gives null and <see cref="ApertureError.IoError"/> where it cannot be read.</summary>
+    internal static byte[]? TryReadAllBytes(string path, out ApertureError error)
     {
         ArgumentNullException.ThrowIfNull(path);
         try

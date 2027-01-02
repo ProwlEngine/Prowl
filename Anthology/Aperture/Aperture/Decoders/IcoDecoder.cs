@@ -10,6 +10,7 @@ namespace Prowl.Aperture.Decoders;
 /// Reads Windows icons and cursors. Each directory entry holds either a headerless BMP or a
 /// complete PNG, so an ICO is a container of other formats rather than a codec of its own.
 /// </summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class IcoDecoder : DecoderBase
 {
     /// <inheritdoc />

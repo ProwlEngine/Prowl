@@ -9,8 +9,9 @@ namespace Prowl.Aperture;
 /// </summary>
 public sealed class EncodeOptions
 {
-    /// <summary>The settings an encoder uses when a caller passes none.</summary>
-    public static EncodeOptions Default { get; } = new();
+    /// <summary>A new instance with the default settings.</summary>
+    [Obsolete("Use new EncodeOptions() instead.")]
+    public static EncodeOptions Default => new();
 
     /// <summary>
     /// The container to write. <see cref="ImageFormat.Unknown"/> asks the entry point to choose,

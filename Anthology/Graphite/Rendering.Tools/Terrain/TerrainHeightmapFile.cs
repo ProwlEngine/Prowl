@@ -48,15 +48,22 @@ public static class TerrainHeightmapFile
 
         ImageInfo info = Image.Identify(path);
         bool isFloat = info.IsHdr || info.PreferredPixelFormat.IsFloatingPoint();
-        using Image image = Image.Load(path, new DecodeOptions { TargetPixelFormat = isFloat ? Prowl.Aperture.PixelFormat.LF32 : Prowl.Aperture.PixelFormat.L16 });
+
+        // Colour is loaded as colour, since loading it as greyscale would give its luminance rather than its first channel.
+        bool isColour = info.PreferredPixelFormat.ChannelCount() >= 3;
+        Prowl.Aperture.PixelFormat format = isFloat
+            ? isColour ? Prowl.Aperture.PixelFormat.RgbF32 : Prowl.Aperture.PixelFormat.LF32
+            : isColour ? Prowl.Aperture.PixelFormat.Rgb16 : Prowl.Aperture.PixelFormat.L16;
+        int step = format.ChannelCount();
+        using Image image = Image.Load(path, new DecodeOptions { TargetPixelFormat = format });
         ImageFrame frame = image.RootFrame;
         if (isFloat)
         {
             float[] values = frame.AsSpan<float>().ToArray();
-            return Map(frame.Width, frame.Height, options, i => values[i]);
+            return Map(frame.Width, frame.Height, options, i => values[i * step]);
         }
         ushort[] samples = frame.AsSpan<ushort>().ToArray();
-        return Map(frame.Width, frame.Height, options, i => samples[i] / 65535.0);
+        return Map(frame.Width, frame.Height, options, i => samples[i * step] / 65535.0);
     }
 
     /// <summary>Loads tiles laid out [row along z, column along x] and joins them, see <see cref="TerrainHeightmap.Join"/>.</summary>

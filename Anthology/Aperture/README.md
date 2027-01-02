@@ -8,9 +8,9 @@ dependency-free API that identifies and decodes fourteen formats.
 ```csharp
 using Prowl.Aperture;
 
-// Header only. Reads a few kilobytes, never touches pixel data.
+// Header facts only. Never decodes pixel data.
 ImageInfo info = Image.Identify("photo.png");
-Console.WriteLine($"{info.Width}x{info.Height} {info.PixelFormat} {info.Compression}");
+Console.WriteLine($"{info.Width}x{info.Height} {info.PreferredPixelFormat} {info.Compression}");
 
 // Full decode, with limits.
 Image image = Image.Load("photo.png", new DecodeOptions
@@ -21,7 +21,7 @@ Image image = Image.Load("photo.png", new DecodeOptions
 
 // Nothing here throws, whatever the bytes are.
 if (Image.TryLoad(untrusted, DecodeOptions.Default, out Image? loaded, out ApertureError error))
-    Upload(loaded!.RootFrame.Pixels);
+    Upload(loaded.RootFrame.Pixels);
 ```
 
 ## Formats
@@ -94,7 +94,7 @@ public static Texture2D FromImage(ReadOnlySpan<byte> encoded, bool generateMipma
     DecodeOptions options = new()
     {
         TargetPixelFormat = PixelFormat.Rgba8,  // tightly packed R,G,B,A
-        FlipVertically = true,                  // OpenGL's origin is the lower left
+        RowOrder = RowOrder.BottomFirst,        // OpenGL's origin is the lower left
         RowAlignment = 4,                       // matches the default GL_UNPACK_ALIGNMENT
     };
 
@@ -126,7 +126,7 @@ public static Texture2D FromImage(ReadOnlySpan<byte> encoded, bool generateMipma
 }
 ```
 
-`FlipVertically` costs nothing: the decoder writes one row at a time and simply picks the
+`RowOrder` costs nothing: the decoder writes one row at a time and simply picks the
 destination row from the other end, where flipping afterwards is a second pass over the image.
 
 `RowAlignment` is `GL_UNPACK_ALIGNMENT`. Four is the driver default and is what the code above
@@ -148,7 +148,7 @@ the caller's choice.
 using Image animation = Image.Load(bytes, new DecodeOptions { DecodeAllFrames = true });
 
 foreach (ImageFrame frame in animation.Frames)
-    Console.WriteLine($"{frame.Width}x{frame.Height} for {frame.Delay}ms");
+    Console.WriteLine($"{frame.Width}x{frame.Height} for {frame.Delay.TotalMilliseconds}ms");
 
 // The smaller copies a texture file carries, rather than only the largest.
 using Image texture = Image.Load(bytes, new DecodeOptions { DecodeMipmaps = true });
@@ -161,8 +161,9 @@ Block compressed data can also be taken as it lies, for a pipeline that would ra
 blocks than a decoded picture:
 
 ```csharp
-using TextureData data = TextureData.Load("terrain.dds");
-Graphics.CompressedTexImage2D(handle, data.Format, data.Width, data.Height, data.GetLevel(0));
+TextureData data = TextureData.Load("terrain.dds");
+TextureLevel level = data.Level(0)!;
+UploadCompressed(data.Format, level.Width, level.Height, level.Bytes.Span);
 ```
 
 ### Orientation
@@ -323,6 +324,6 @@ Aperture is safe to use from several threads at once, as long as concurrent call
 
 **Global settings and your own code**
 
-- `DecodeOptions.Default`, `EncodeOptions.Default` and `TextureEncodeOptions.Default` are shared objects, and they are what a call uses when you pass no options. Don't change their properties: that changes the settings of every caller, including calls already running on other threads. Create your own options object instead.
+- `DecodeOptions.Default` and `TextureEncodeOptions.Default` return a new object each time, so changing one affects nobody else.
 - A decoder or encoder you register is a single instance that every thread uses, possibly several at once, so it must be thread-safe.
 - `TextureEncoder` already spreads one encode across cores. `TextureEncodeOptions.MaxDegreeOfParallelism` limits how many it uses.

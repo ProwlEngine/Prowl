@@ -14,8 +14,8 @@ namespace Prowl.Aperture;
 public static class FormatDetector
 {
     /// <summary>
-    /// Bytes needed to place every format that has a leading signature. The ISO base media
-    /// brands sit furthest in, at offsets 4 through 12.
+    /// Bytes needed to recognise every format that has a leading signature. Some camera raw files are TIFFs marked
+    /// only by a directory further in, so this many bytes can identify one as <see cref="ImageFormat.Tiff"/>.
     /// </summary>
     public const int MaxSignatureLength = 32;
 

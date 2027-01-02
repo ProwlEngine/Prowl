@@ -5,8 +5,8 @@ namespace Prowl.Aperture;
 
 /// <summary>
 /// Everything Aperture can report about an image without decoding its pixels. Produced by
-/// <see cref="Image.Identify(string)"/>, which reads only as much of the file as the header
-/// occupies, so it stays cheap on large files and on files that would fail to decode.
+/// <see cref="Image.Identify(string)"/>, which is far cheaper than a decode and works on files whose pixels
+/// would fail to decode.
 /// </summary>
 public sealed class ImageInfo
 {

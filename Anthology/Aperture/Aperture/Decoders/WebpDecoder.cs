@@ -12,6 +12,7 @@ using Prowl.Aperture.Metadata;
 namespace Prowl.Aperture.Decoders;
 
 /// <summary>Reads WebP: the simple VP8 and VP8L layouts and the extended VP8X container.</summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class WebpDecoder : DecoderBase
 {
     /// <summary>Cap on RIFF chunks walked, so a chain of empty chunks cannot stall the parse.</summary>

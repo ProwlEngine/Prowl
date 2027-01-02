@@ -9,6 +9,7 @@ using Prowl.Aperture.Metadata;
 namespace Prowl.Aperture.Decoders;
 
 /// <summary>Reads JPEG in JFIF and Exif framing, baseline through progressive and lossless.</summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class JpegDecoder : DecoderBase
 {
     /// <summary>Cap on markers walked before the file is treated as corrupt.</summary>

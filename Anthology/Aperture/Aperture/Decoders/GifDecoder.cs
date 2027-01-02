@@ -9,6 +9,7 @@ using Prowl.Aperture.Metadata;
 namespace Prowl.Aperture.Decoders;
 
 /// <summary>Reads GIF87a and GIF89a, including multi frame animations.</summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class GifDecoder : DecoderBase
 {
     /// <summary>Cap on blocks walked while counting frames, so a crafted block chain cannot spin.</summary>

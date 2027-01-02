@@ -6,6 +6,7 @@ using Prowl.Aperture.Decoders.Tga;
 namespace Prowl.Aperture.Decoders;
 
 /// <summary>Reads Truevision TGA, both the original 1.0 layout and the 2.0 footer extension.</summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class TgaDecoder : DecoderBase
 {
     private const int HeaderSize = 18;

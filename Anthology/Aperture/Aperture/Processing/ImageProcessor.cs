@@ -352,7 +352,7 @@ public static class ImageProcessor
             Span<byte> stored = pixels.AsSpan((reversed ? height - 1 - y : y) * stride, stride);
             if (!changesAlpha)
             {
-                PixelConverter.ConvertRow(MemoryMarshal.AsBytes(surface.GetRow(y)), PixelFormat.RgbaF32, from, stored, format, to, width);
+                PixelConverter.ConvertRowKeepingRed(MemoryMarshal.AsBytes(surface.GetRow(y)), PixelFormat.RgbaF32, from, stored, format, to, width);
                 return;
             }
 
@@ -367,7 +367,7 @@ public static class ImageProcessor
             else if (output.Alpha == AlphaMode.Premultiplied)
                 AlphaConverter.ConvertRow(row, premultiply: true);
 
-            PixelConverter.ConvertRow(MemoryMarshal.AsBytes(row), PixelFormat.RgbaF32, from, stored, format, to, width);
+            PixelConverter.ConvertRowKeepingRed(MemoryMarshal.AsBytes(row), PixelFormat.RgbaF32, from, stored, format, to, width);
             BufferPool.Floats.Return(buffer);
         });
 

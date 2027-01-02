@@ -6,6 +6,7 @@ using Prowl.Aperture.Decoders.Bmp;
 namespace Prowl.Aperture.Decoders;
 
 /// <summary>Reads Windows and OS/2 bitmaps, from the 12 byte core header through V5.</summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class BmpDecoder : DecoderBase
 {
     /// <inheritdoc />

@@ -10,7 +10,8 @@ namespace Prowl.Aperture.Processing;
 public sealed record OutputSpecification
 {
     /// <summary>
-    /// The pixel format to store. Channels it lacks are dropped. Left <see cref="PixelFormat.Unknown"/>, the result is stored in the source's format,
+    /// The pixel format to store. Channels it lacks are dropped, so a greyscale format stores the red
+    /// channel rather than a brightness. Left <see cref="PixelFormat.Unknown"/>, the result is stored in the source's format,
     /// which must be able to hold every channel the operations leave holding data.
     /// </summary>
     public PixelFormat PixelFormat { get; init; }

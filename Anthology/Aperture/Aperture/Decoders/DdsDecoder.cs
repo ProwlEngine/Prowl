@@ -11,6 +11,7 @@ namespace Prowl.Aperture.Decoders;
 /// Reads DirectDraw Surface textures: the legacy FourCC and mask based pixel formats as well as
 /// the DX10 extension header that carries a DXGI format.
 /// </summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class DdsDecoder : DecoderBase
 {
     private const uint HeaderSize = 124;

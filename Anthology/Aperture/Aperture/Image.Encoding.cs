@@ -94,7 +94,8 @@ public sealed partial class Image
     // ---- Writing ----------------------------------------------------------------------
 
     /// <summary>
-    /// Writes the image to a file, choosing the format from the extension.
+    /// Writes the image to a file, choosing the format from the extension unless <paramref name="options"/>
+    /// names one. Only <see cref="RootFrame"/> is written, without <see cref="Metadata"/>.
     /// </summary>
     /// <exception cref="ApertureException">Nothing can write that format, or the file cannot be written.</exception>
     public void Save(string path, EncodeOptions? options = null)
@@ -105,7 +106,8 @@ public sealed partial class Image
 
     /// <summary>
     /// Writes the image to a stream. <see cref="EncodeOptions.Format"/> has to name the format,
-    /// since a stream carries no name to take it from.
+    /// since a stream carries no name to take it from. Only <see cref="RootFrame"/> is written, without
+    /// <see cref="Metadata"/>.
     /// </summary>
     /// <exception cref="ApertureException">Nothing can write that format.</exception>
     public void Save(Stream destination, EncodeOptions options)
@@ -114,7 +116,9 @@ public sealed partial class Image
             throw ApertureException.ForSave(error, options.Format);
     }
 
-    /// <summary>Encodes the image and hands back the bytes.</summary>
+    /// <summary>
+    /// Encodes the image and hands back the bytes. Only <see cref="RootFrame"/> is written, without <see cref="Metadata"/>.
+    /// </summary>
     /// <exception cref="ApertureException">Nothing can write that format.</exception>
     public byte[] Encode(EncodeOptions options)
     {
@@ -123,7 +127,9 @@ public sealed partial class Image
         return buffer.ToArray();
     }
 
-    /// <summary>Writes the image to a file, reporting a failure rather than throwing.</summary>
+    /// <summary>
+    /// Writes the image to a file, reporting a failure rather than throwing. Only <see cref="RootFrame"/> is written, without <see cref="Metadata"/>.
+    /// </summary>
     public bool TrySave(string path, EncodeOptions? options, out ApertureError error)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -156,13 +162,15 @@ public sealed partial class Image
         }
     }
 
-    /// <summary>Writes the image to a stream, reporting a failure rather than throwing.</summary>
+    /// <summary>
+    /// Writes the image to a stream, reporting a failure rather than throwing. Only <see cref="RootFrame"/> is written, without <see cref="Metadata"/>.
+    /// </summary>
     public bool TrySave(Stream destination, EncodeOptions options, out ApertureError error)
     {
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(options);
 
-        if (!ImageEncoderRegistry.TryGet(options.Format, out IImageEncoder? encoder) || encoder is null)
+        if (!ImageEncoderRegistry.TryGet(options.Format, out IImageEncoder? encoder))
         {
             error = ApertureError.NotSupported;
             return false;

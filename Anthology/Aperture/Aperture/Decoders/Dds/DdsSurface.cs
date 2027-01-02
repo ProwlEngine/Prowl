@@ -77,6 +77,9 @@ internal struct DdsSurface
     /// <summary>How many whole textures the file holds: six for a cube map, more for an array.</summary>
     public int Slices;
 
+    /// <summary>True where the slices are the faces of cube maps, six to a cube.</summary>
+    public bool IsCubeMap;
+
     /// <summary>How many slices deep a volume texture is, one for a flat one.</summary>
     public int Depth;
 
@@ -358,7 +361,8 @@ internal struct DdsSurface
 
         surface.DataOffset = 4 + HeaderSize;
         surface.MipLevels = (int)Math.Clamp(mipLevels == 0 ? 1 : mipLevels, 1, 32);
-        surface.Slices = (caps2 & CubeMap) != 0 ? 6 : 1;
+        surface.IsCubeMap = (caps2 & CubeMap) != 0;
+        surface.Slices = surface.IsCubeMap ? 6 : 1;
         surface.Depth = (int)Math.Max(1, Math.Min(depth, 65536));
 
         if ((pixelFlags & FourCc) != 0 && fourCc.SequenceEqual("DX10"u8))

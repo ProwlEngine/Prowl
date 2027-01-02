@@ -11,12 +11,13 @@ namespace Prowl.Aperture;
 /// </summary>
 public sealed class DecodeOptions
 {
-    /// <summary>Shared instance with the default limits. Treat as immutable.</summary>
-    public static DecodeOptions Default { get; } = new();
+    /// <summary>A new instance with the default limits and conversions.</summary>
+    public static DecodeOptions Default => new();
 
     /// <summary>
     /// Convert the decoded pixels to this layout. <see cref="PixelFormat.Unknown"/>, the default, keeps whatever the
-    /// decoder produces naturally, reported by <see cref="ImageInfo.PreferredPixelFormat"/>.
+    /// decoder produces naturally, reported by <see cref="ImageInfo.PreferredPixelFormat"/>. Converting colour
+    /// to a greyscale layout stores its luminance.
     /// </summary>
     public PixelFormat TargetPixelFormat { get; set; }
 
@@ -48,8 +49,8 @@ public sealed class DecodeOptions
     public bool DecodeAllFrames { get; set; }
 
     /// <summary>
-    /// Decode the mipmap chain of container formats that store one, currently DDS and KTX style
-    /// textures. When false only the largest level is read.
+    /// Decode the mipmap chain of container formats that store one, such as DDS.
+    /// When false only the largest level is read.
     /// </summary>
     public bool DecodeMipmaps { get; set; }
 

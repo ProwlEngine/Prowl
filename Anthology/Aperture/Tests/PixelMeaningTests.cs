@@ -213,10 +213,11 @@ public class PixelMeaningTests
     [Fact]
     public void TargetAlpha_AppliesWhenADecoderIsCalledDirectly()
     {
-        Assert.True(new Prowl.Aperture.Decoders.DdsDecoder().TryDecode(MakeDx10Dds(29, 2), new DecodeOptions(), out Image? image, out _));
+        IImageDecoder decoder = ImageDecoderRegistry.Get(ImageFormat.Dds)!;
+        Assert.True(decoder.TryDecode(MakeDx10Dds(29, 2), new DecodeOptions(), out Image? image, out _));
         using (image)
         {
-            Assert.Equal(AlphaMode.Straight, image!.Alpha);
+            Assert.Equal(AlphaMode.Straight, image.Alpha);
             Assert.Equal(AlphaMode.Straight, image.RootFrame.Alpha);
             Assert.InRange(image.Pixels[0], 222, 224);
         }
@@ -386,6 +387,23 @@ public class PixelMeaningTests
 
         using Image reloaded = Image.Load(stream.ToArray());
         Assert.True(top.Pixels.SequenceEqual(reloaded.Pixels));
+    }
+
+    [Theory]
+    [InlineData(ColorSpace.LinearSrgb, 128)]
+    [InlineData(ColorSpace.Srgb, 90)]
+    public void Save_Png_WritesPremultipliedColourStraight(ColorSpace colorSpace, int expected)
+    {
+        // 64 at alpha 128 is half covered: 128 as stored values, and in linear light sRGB 90.
+        byte[] pixels = [64, 0, 0, 128];
+        using Image image = Image.FromPixels(pixels, 1, 1, PixelFormat.Rgba8, colorSpace: colorSpace,
+                                            alpha: AlphaMode.Premultiplied);
+
+        using Image reloaded = Image.Load(image.Encode(new EncodeOptions { Format = ImageFormat.Png }));
+
+        Assert.InRange(reloaded.Pixels[0], expected - 1, expected + 1);
+        Assert.Equal(128, reloaded.Pixels[3]);
+        Assert.Equal(pixels, image.Pixels.ToArray());
     }
 
 #pragma warning disable CS0618 // The obsolete option is what is under test.

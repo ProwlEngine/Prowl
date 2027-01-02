@@ -272,7 +272,7 @@ public sealed class TextureEncoderTests
 
         byte[] expected = TextureEncoder.Encode(tight, width, height, TextureFormat.Bc1Unorm);
         byte[] actual = new byte[expected.Length];
-        TextureEncoder.Encode(padded, width, height, stride, TextureFormat.Bc1Unorm, actual);
+        TextureEncoder.Encode(padded, width, height, stride, PixelFormat.Rgba8, TextureFormat.Bc1Unorm, actual);
 
         Assert.Equal(expected, actual);
     }

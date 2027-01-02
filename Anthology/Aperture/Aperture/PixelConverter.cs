@@ -13,7 +13,8 @@ namespace Prowl.Aperture;
 /// Converts pixels between the layouts in <see cref="PixelFormat"/>. Widening a channel
 /// replicates its bits rather than shifting, so full intensity stays full, and narrowing is the
 /// exact inverse and therefore rounds. A missing alpha reads as opaque, and greyscale expands by
-/// copying its one channel rather than by any weighting.
+/// copying its one channel rather than by any weighting. Colour narrows to greyscale as its
+/// Rec. 709 luminance, which leaves colour that is already grey as it is.
 /// </summary>
 public static class PixelConverter
 {
@@ -23,10 +24,20 @@ public static class PixelConverter
 
     /// <summary>
     /// Converts one row. The spans must hold <paramref name="width"/> pixels of their respective
-    /// formats.
+    /// formats. Luminance is taken of the values as they are stored.
     /// </summary>
     public static void ConvertRow(ReadOnlySpan<byte> source, PixelFormat sourceFormat,
                                   Span<byte> destination, PixelFormat destinationFormat, int width)
+    {
+        if (NarrowsToGrey(sourceFormat, destinationFormat))
+            ConvertToGrey(source, sourceFormat, destination, destinationFormat, width, decode: false, encode: false);
+        else
+            ConvertChannels(source, sourceFormat, destination, destinationFormat, width);
+    }
+
+    /// <summary>Converts one row channel by channel, leaving the values as they are. Greyscale takes the red channel.</summary>
+    private static void ConvertChannels(ReadOnlySpan<byte> source, PixelFormat sourceFormat,
+                                        Span<byte> destination, PixelFormat destinationFormat, int width)
     {
         if (sourceFormat == destinationFormat)
         {
@@ -53,7 +64,7 @@ public static class PixelConverter
     /// Converts one row between layouts and colour spaces. Where both colour spaces are known and
     /// differ, the colour channels go through the sRGB curve on the way, decoding it into
     /// <see cref="ColorSpace.LinearSrgb"/> or encoding it into <see cref="ColorSpace.Srgb"/>.
-    /// Alpha is never curved. Where either side is <see cref="ColorSpace.Unspecified"/>, or both
+    /// Alpha is never curved, and luminance is taken in linear light. Where either side is <see cref="ColorSpace.Unspecified"/>, or both
     /// are the same, the values are carried across as
     /// <see cref="ConvertRow(ReadOnlySpan{byte}, PixelFormat, Span{byte}, PixelFormat, int)"/> does.
     /// </summary>
@@ -68,15 +79,80 @@ public static class PixelConverter
                                   Span<byte> destination, PixelFormat destinationFormat,
                                   ColorSpace destinationColorSpace, int width)
     {
-        if (sourceColorSpace == destinationColorSpace ||
-            sourceColorSpace == ColorSpace.Unspecified || destinationColorSpace == ColorSpace.Unspecified)
+        if (!NarrowsToGrey(sourceFormat, destinationFormat))
         {
-            ConvertRow(source, sourceFormat, destination, destinationFormat, width);
+            ConvertRowKeepingRed(source, sourceFormat, sourceColorSpace, destination, destinationFormat, destinationColorSpace, width);
             return;
         }
 
-        ConvertWithCurve(source, sourceFormat, destination, destinationFormat, width,
-                         toLinear: destinationColorSpace == ColorSpace.LinearSrgb);
+        bool curved = NeedsCurve(sourceColorSpace, destinationColorSpace);
+        ConvertToGrey(source, sourceFormat, destination, destinationFormat, width,
+                      decode: curved && destinationColorSpace == ColorSpace.LinearSrgb,
+                      encode: curved && destinationColorSpace == ColorSpace.Srgb);
+    }
+
+    /// <summary>
+    /// Converts one row as <see cref="ConvertRow(ReadOnlySpan{byte}, PixelFormat, ColorSpace, Span{byte}, PixelFormat, ColorSpace, int)"/>
+    /// does, except that colour narrows to greyscale by dropping green and blue, for a greyscale layout used to store
+    /// one channel of data.
+    /// </summary>
+    internal static void ConvertRowKeepingRed(ReadOnlySpan<byte> source, PixelFormat sourceFormat, ColorSpace sourceColorSpace,
+                                              Span<byte> destination, PixelFormat destinationFormat,
+                                              ColorSpace destinationColorSpace, int width)
+    {
+        if (NeedsCurve(sourceColorSpace, destinationColorSpace))
+        {
+            ConvertWithCurve(source, sourceFormat, destination, destinationFormat, width,
+                             toLinear: destinationColorSpace == ColorSpace.LinearSrgb);
+            return;
+        }
+
+        ConvertChannels(source, sourceFormat, destination, destinationFormat, width);
+    }
+
+    /// <summary>Whether values have to go through the sRGB curve to get from one colour space to the other.</summary>
+    private static bool NeedsCurve(ColorSpace source, ColorSpace destination) =>
+        source != destination && source != ColorSpace.Unspecified && destination != ColorSpace.Unspecified;
+
+    /// <summary>Whether a conversion has to make one grey channel out of three of colour.</summary>
+    private static bool NarrowsToGrey(PixelFormat source, PixelFormat destination) =>
+        source.ChannelCount() >= 3 && destination.ChannelCount() is 1 or 2;
+
+    /// <summary>
+    /// Converts a row of colour to its luminance, decoding the sRGB curve before taking it or encoding the curve after
+    /// where asked.
+    /// </summary>
+    private static void ConvertToGrey(ReadOnlySpan<byte> source, PixelFormat sourceFormat,
+                                      Span<byte> destination, PixelFormat destinationFormat,
+                                      int width, bool decode, bool encode)
+    {
+        int sourceChannels = sourceFormat.ChannelCount();
+        int destinationChannels = destinationFormat.ChannelCount();
+        bool sourceHasAlpha = sourceFormat.HasAlpha();
+        bool destinationHasAlpha = destinationFormat.HasAlpha();
+
+        for (int x = 0; x < width; x++)
+        {
+            int from = x * sourceChannels;
+            int to = x * destinationChannels;
+
+            float red = Read(source, sourceFormat, from);
+            float green = Read(source, sourceFormat, from + 1);
+            float blue = Read(source, sourceFormat, from + 2);
+            if (decode)
+            {
+                red = SrgbCurve.ToLinear(red);
+                green = SrgbCurve.ToLinear(green);
+                blue = SrgbCurve.ToLinear(blue);
+            }
+
+            // Grey is passed through, as the weighted sum could round to something else.
+            float grey = red == green && green == blue ? red : (0.2126f * red) + (0.7152f * green) + (0.0722f * blue);
+            Write(destination, destinationFormat, to, encode ? SrgbCurve.ToSrgb(grey) : grey);
+
+            if (destinationHasAlpha)
+                Write(destination, destinationFormat, to + 1, sourceHasAlpha ? Read(source, sourceFormat, from + 3) : 1f);
+        }
     }
 
     /// <summary>Converts a row, decoding or encoding the sRGB curve on the colour channels.</summary>
@@ -181,17 +257,12 @@ public static class PixelConverter
                 for (int c = 0; c < destinationColour; c++)
                     destination[to + c] = source[from + c];
             }
-            else if (sourceColour == 1)
+            else
             {
+                // Only grey to colour is left, as integer colour to grey goes through ConvertToGrey.
                 byte grey = source[from];
                 for (int c = 0; c < destinationColour; c++)
                     destination[to + c] = grey;
-            }
-            else
-            {
-                // Colour down to grey keeps the red channel: a decoded image reaching here is
-                // already grey, and averaging would only introduce rounding.
-                destination[to] = source[from];
             }
 
             if (destinationHasAlpha)
@@ -229,7 +300,7 @@ public static class PixelConverter
 
             for (int c = 0; c < destinationColour; c++)
             {
-                int channel = destinationColour == sourceColour ? c : sourceColour == 1 ? 0 : Math.Min(c, sourceColour - 1);
+                int channel = sourceColour == 1 ? 0 : c;
                 ushort value = sourceWide ? wideSource[from + channel] : Widen(source[from + channel]);
                 Write(destination, wideDestination, to + c, value, destinationWide);
             }

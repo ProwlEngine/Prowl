@@ -10,6 +10,7 @@ using Prowl.Aperture.Metadata;
 namespace Prowl.Aperture.Decoders;
 
 /// <summary>Reads Radiance RGBE and XYZE high dynamic range images.</summary>
+[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
 public sealed class HdrDecoder : DecoderBase
 {
     /// <summary>Cap on header bytes scanned before the file is called malformed.</summary>

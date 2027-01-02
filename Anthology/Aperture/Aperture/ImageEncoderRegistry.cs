@@ -1,6 +1,8 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System.Diagnostics.CodeAnalysis;
+
 using Prowl.Aperture.Encoders;
 
 namespace Prowl.Aperture;
@@ -44,7 +46,7 @@ public static class ImageEncoderRegistry
     }
 
     /// <summary>Looks up the encoder for a format.</summary>
-    public static bool TryGet(ImageFormat format, out IImageEncoder? encoder)
+    public static bool TryGet(ImageFormat format, [NotNullWhen(true)] out IImageEncoder? encoder)
     {
         lock (s_gate)
             return s_encoders.TryGetValue(format, out encoder);
