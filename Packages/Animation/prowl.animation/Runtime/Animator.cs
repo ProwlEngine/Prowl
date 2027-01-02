@@ -342,6 +342,7 @@ public class Animator : Component
         if (_clips == null || Resolve(clip) is not { } runtime) { Play(clip, normalizedStartTime); return; }
 
         CurrentClip = clip;
+        _pending = null;
         _autoPlayPending = false;
         _clips.CrossFade(runtime, normalizedStartTime, fadeDuration, clip.Loop);
     }
@@ -362,6 +363,7 @@ public class Animator : Component
         if (_clips == null || Resolve(clip) is not { } runtime) { Play(clip, normalizedStartTime); return; }
 
         CurrentClip = clip;
+        _pending = null;
         _autoPlayPending = false;
         _clips.Inertialize(runtime, normalizedStartTime, blendTime, clip.Loop);
     }
