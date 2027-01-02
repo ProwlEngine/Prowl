@@ -1984,6 +1984,17 @@ public abstract class RenderProvider : RenderExtension
 
     public ViewKinds RunsOn { get; }
 
+    /// <summary>
+    /// Whether what it casts only changes where <see cref="InvalidateShadows"/> says, so local lights keep its shadows as they
+    /// keep those of static renderables. Otherwise every light it casts into draws each frame.
+    /// </summary>
+    public bool CachesShadows { get; init; }
+
+    internal readonly List<(Double3 Center, float Radius)> _shadowChanges = [];
+
+    /// <summary>Draws the kept shadows of lights that reach a sphere again. Host thread.</summary>
+    public void InvalidateShadows(Double3 center, float radius) => _shadowChanges.Add((center, radius));
+
     /// <summary>Adds this view's items to the sink. Render thread.</summary>
     public abstract void Cull(in ProviderView view, DrawItemSink sink);
 }
@@ -2065,12 +2076,16 @@ public sealed class DrawItemSink
     private bool _shadowView;
     internal RenderableFlags _hidden = RenderableFlags.Hidden;
 
+    /// <summary>Whether the items added next are of a provider that caches its shadows, and whether any other added a caster to a shadow view.</summary>
+    internal bool _cached, _castsEveryFrame;
+
     /// <summary>Indirect items whose instance count is copied from the provider's buffer into the view's commands.</summary>
     internal readonly List<(BucketSet.ItemDraw Item, DrawList List, RenderResourceID Source, uint Offset)> _counts = [];
 
     internal void Begin(CameraFrame camera, WorldFrame world, in CullFrustum frustum, uint cullingMask, bool shadowView = false)
     {
         _shadowView = shadowView;
+        (_cached, _castsEveryFrame) = (false, false);
         _hidden = shadowView ? camera.ShadowHidden : RenderableFlagsExtensions.HiddenIn(camera.Info.Kind);
         _camera = camera;
         _world = world;
@@ -2237,8 +2252,10 @@ public sealed class DrawItemSink
         {
             bool shadows = type == PassType.ShadowCaster;
             bool skip = shadows ? (flags & RenderableFlags.CastShadows) == 0 || !draw.CastShadows : shadowsOnly;
-            if (!skip)
-                Into(list, type, sorted: draw.Transparent && !shadows);
+            if (skip)
+                continue;
+            _castsEveryFrame |= shadows && !_cached;
+            Into(list, type, sorted: draw.Transparent && !shadows);
         }
     }
 

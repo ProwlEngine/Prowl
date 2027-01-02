@@ -1671,6 +1671,8 @@ internal sealed partial class FramePipeline
                 statics += s;
                 moving += m;
             }
+            if (CastingProviders(world, cached: true))
+                statics++;
             light.Statics = statics;
             light.Movings = moving;
             bool wants = statics > 0 && (moving > 0 || light.ProviderCasts);
@@ -1714,7 +1716,7 @@ internal sealed partial class FramePipeline
                 light.Pages[f]!.Draws.Add(new ShadowDraw(camera, light.Tiles[f], Clear: true, index, f));
             }
             everyFrame |= EveryFrameCasters(camera);
-            providerCasts |= camera.FindList(PassType.ShadowCaster) is { } list && camera.Sink.For(list) != null;
+            providerCasts |= camera.Sink._castsEveryFrame;
             complete &= ShadowReady(camera);
             CollectShaders(camera, light.Shaders);
             light.Views[f] = camera.Desc;
@@ -2028,7 +2030,7 @@ internal sealed partial class FramePipeline
     {
         if (camera.FindList(PassType.ShadowCaster) is not { } list)
             return false;
-        if (camera.Sink.For(list) != null)
+        if (camera.Sink._castsEveryFrame)
             return true;
         foreach (DrawCall call in list.Calls)
         {
@@ -2039,11 +2041,11 @@ internal sealed partial class FramePipeline
         return false;
     }
 
-    private static bool CastingProviders(WorldFrame world)
+    private static bool CastingProviders(WorldFrame world, bool cached = false)
     {
         foreach (RenderProvider provider in world.World._providerSnapshot)
         {
-            if (provider._enabledSnapshot && (provider.RunsOn & ViewKinds.Shadow) != 0)
+            if (provider._enabledSnapshot && (provider.RunsOn & ViewKinds.Shadow) != 0 && provider.CachesShadows == cached)
                 return true;
         }
         return false;
@@ -2053,13 +2055,13 @@ internal sealed partial class FramePipeline
     private bool ProvidersCastInto(WorldFrame world, LightShadow light)
     {
         _providerProbe ??= ShadowCamera();
-        DrawList list = _providerProbe.ListFor(PassType.ShadowCaster);
+        _providerProbe.ListFor(PassType.ShadowCaster);
         for (int f = 0; f < light.Faces; f++)
         {
             if (light.Views[f].World == null)
                 continue;
             CullProviders(_providerProbe, light.Views[f], world, light.Culls[f]);
-            if (_providerProbe.Sink.For(list) != null)
+            if (_providerProbe.Sink._castsEveryFrame)
                 return true;
         }
         return false;

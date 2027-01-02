@@ -811,6 +811,10 @@ internal sealed partial class FramePipeline : IDisposable
         {
             if (!provider._enabledSnapshot || (provider.RunsOn & kind) == 0 || (provider._viewFlagsSnapshot & camera.Sink._hidden) != 0)
                 continue;
+            bool cached = camera.IsShadowView && provider.CachesShadows;
+            if (cached && camera.ShadowFilter == CasterFilter.MovingOnly)
+                continue;
+            camera.Sink._cached = cached;
             try
             {
                 provider.Cull(providerView, camera.Sink);

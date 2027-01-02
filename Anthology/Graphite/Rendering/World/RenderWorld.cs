@@ -746,6 +746,12 @@ public sealed partial class RenderWorld : IDisposable
         }
         _dirty.Clear();
         _render.EndExtract();
+        foreach (RenderProvider provider in _providerSnapshot)
+        {
+            foreach ((Double3 center, float radius) in provider._shadowChanges)
+                _render.ShadowChanges.Add((center, radius, true));
+            provider._shadowChanges.Clear();
+        }
         ExtractLighting();
         ExtractSceneSdf();
         _spatialSets.AddRange(_newHostSets);
