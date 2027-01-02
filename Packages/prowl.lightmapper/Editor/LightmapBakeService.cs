@@ -427,6 +427,33 @@ public sealed class LightmapBakeService
 
     private static bool IsSurface(SubMeshDescriptor sub) => sub.Topology == Topology.Triangles && sub.IndexCount > 0;
 
+    /// <summary>The normals of a mesh, made from its triangles where it has none.</summary>
+    internal static Float3[] SurfaceNormals(Mesh mesh)
+    {
+        if (mesh.HasNormals) return mesh.Normals;
+
+        Float3[] vertices = mesh.Vertices;
+        uint[] indices = mesh.Indices;
+        var normals = new Float3[vertices.Length];
+        for (int s = 0; s < mesh.SubMeshCount; s++)
+        {
+            SubMeshDescriptor sub = mesh.GetSubMesh(s);
+            if (!IsSurface(sub)) continue;
+            for (int i = sub.IndexStart; i + 2 < sub.IndexStart + sub.IndexCount; i += 3)
+            {
+                uint a = indices[i], b = indices[i + 1], c = indices[i + 2];
+                Float3 normal = Float3.Cross(vertices[b] - vertices[a], vertices[c] - vertices[a]);
+                normals[a] += normal;
+                normals[b] += normal;
+                normals[c] += normal;
+            }
+        }
+
+        for (int i = 0; i < normals.Length; i++)
+            normals[i] = Float3.NormalizeSafe(normals[i], Float3.UnitY);
+        return normals;
+    }
+
     private bool TryBuildBakeMesh(BakeScene bake, Mesh? mesh, IReadOnlyList<Material> materials,
                                   string nameKey, ref int matCounter, out BakeMesh result, out bool hasLightmapUV)
     {
@@ -446,7 +473,7 @@ public sealed class LightmapBakeService
         Float2[] uv1 = lmUV ?? new Float2[mesh.VertexCount];
 
         BakeMesh.Builder builder = bake.BeginMesh($"{nameKey}_{mesh.Name}")
-            .AddVertices(mesh.Vertices, mesh.Normals)
+            .AddVertices(mesh.Vertices, SurfaceNormals(mesh))
             .AddUVLayer("UV0", uv0)
             .AddUVLayer("UV1", uv1);
 
