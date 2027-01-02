@@ -360,6 +360,11 @@ public static class ModelEditingMode
         model.Mesh.MarkChanged();
         foreach (PMeshBone bone in model.Bones) bone.Transform(Float4x4.CreateTranslation(-local));
         go.Transform.Position = go.Transform.TransformPoint(local);
+        foreach (GameObject child in go.Children)
+        {
+            Undo.RecordObject(child, undoName);
+            child.Transform.LocalPosition -= local;
+        }
         model.RefreshPreview();
     }
 
