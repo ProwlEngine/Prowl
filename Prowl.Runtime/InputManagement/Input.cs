@@ -36,7 +36,7 @@ public static class Input
 {
     private static Stack<IInputHandler> s_handlers = [];
     [HeldStatic] private static List<InputActionMap> s_actionMaps = [];
-    private static float s_currentTime = 0;
+    private static double s_currentTime = 0;
 
     /// <summary>
     /// The stack of input handlers. The topmost handler is <see cref="Current"/> and receives every query;
@@ -584,7 +584,7 @@ public static class Input
         Current.SetGamepadVibration(gamepadIndex, leftMotor, rightMotor);
     }
 
-    private static readonly Dictionary<int, float> s_vibrationEnds = [];
+    private static readonly Dictionary<int, double> s_vibrationEnds = [];
     private static readonly List<int> s_expiredVibrations = [];
 
     /// <summary>
@@ -611,7 +611,7 @@ public static class Input
     /// <summary>Stops every timed vibration whose end time has passed.</summary>
     private static void StopExpiredVibrations()
     {
-        foreach ((int pad, float end) in s_vibrationEnds)
+        foreach ((int pad, double end) in s_vibrationEnds)
             if (s_currentTime >= end) s_expiredVibrations.Add(pad);
 
         foreach (int pad in s_expiredVibrations)
@@ -697,7 +697,7 @@ public static class Input
         {
             InputActionMap map = s_actionMaps[i];
             if (map.Enabled)
-                map.UpdateActions(Current, s_currentTime);
+                map.UpdateActions(Current, (float)s_currentTime);
         }
     }
 
