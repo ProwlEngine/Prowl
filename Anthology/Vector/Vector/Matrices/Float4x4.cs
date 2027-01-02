@@ -456,6 +456,13 @@ public partial struct Float4x4 : System.IEquatable<Float4x4>, IFormattable
     /// <returns>The transformed 4D point.</returns>
     public static Float4 TransformPoint(Float4 point, Float4x4 matrix) => matrix * point;
 
+    /// <summary>Transforms a direction or an offset by a 4x4 matrix, ignoring its translation. The result is not normalized.</summary>
+    /// <param name="vector">The vector to transform.</param>
+    /// <param name="matrix">The 4x4 transformation matrix.</param>
+    /// <returns>The transformed vector, turned and scaled by the matrix.</returns>
+    public static Float3 TransformVector(Float3 vector, Float4x4 matrix)
+        => (matrix.C0 * vector.X + matrix.C1 * vector.Y + matrix.C2 * vector.Z).XYZ;
+
     /// <summary>Transforms a 3D normal vector using the upper-left 3x3 portion of a 4x4 matrix.</summary>
     /// <param name="normal">The 3D normal vector to transform.</param>
     /// <param name="matrix">The 4x4 transformation matrix.</param>
