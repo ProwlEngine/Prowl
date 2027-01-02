@@ -295,6 +295,7 @@ public sealed class Texture2D : Texture, ISerializable
     {
         EnsureLoaded();
         Resize(width, height, MipCount > 1 ? FullChain(width, height) : 1);
+        MarkReplaced();
     }
 
     private void ValidateByteCapacity(long providedBytes, long requiredBytes, string paramName)
