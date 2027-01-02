@@ -62,7 +62,7 @@ namespace Prowl.Networking.Packing
                 else value.Clear();
 
                 foreach (var item in oldValue)
-                    value.Add(item);
+                    value.Add(NetworkCopy<T>.Copy(item));
 
                 return;
             }
