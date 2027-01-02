@@ -284,6 +284,18 @@ public sealed class RendererTextures : IMaterialResources, IDisposable
             viewTable._samplerBias = bias;
             for (int i = 0; i < _samplers.Count; i++)
                 viewTable.Set("Graphite_Samplers", (uint)i, Biased(i, bias));
+            DropUnusedBiases();
+        }
+    }
+
+    private void DropUnusedBiases()
+    {
+        foreach (((int Slot, float Bias) key, Sampler sampler) in _biased)
+        {
+            if (_viewTables.Exists(table => table._samplerBias == key.Bias))
+                continue;
+            sampler.Dispose();
+            _biased.Remove(key);
         }
     }
 
