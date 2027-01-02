@@ -546,7 +546,7 @@ public class Mesh : Asset, ISerializable
     public float LodCullScreenSize
     {
         get { EnsureLoaded(); return _lodCullScreenSize; }
-        set { EnsureLoaded(); _lodCullScreenSize = Math.Max(value, 0f); _lodsChanged = true; }
+        set { EnsureLoaded(); _lodCullScreenSize = Math.Max(value, 0f); MarkLodsChanged(); }
     }
 
     /// <summary>Replaces the coarser levels. Their screen sizes must fall from level to level.</summary>
@@ -555,7 +555,13 @@ public class Mesh : Asset, ISerializable
         EnsureLoaded();
         ReleaseLodIndices();
         _lods = [.. lods];
+        MarkLodsChanged();
+    }
+
+    private void MarkLodsChanged()
+    {
         _lodsChanged = true;
+        GeometryChanged?.Invoke(this);
     }
 
     private void ReleaseLodIndices()
