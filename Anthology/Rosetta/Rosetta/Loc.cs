@@ -107,9 +107,9 @@ public static partial class Loc
         try
         {
             if (s_currentLocale == locale) return;
+            LoadLocale(locale);
             previousLocale = s_currentLocale;
             s_currentLocale = locale;
-            LoadLocale(locale);
         }
         finally
         {
