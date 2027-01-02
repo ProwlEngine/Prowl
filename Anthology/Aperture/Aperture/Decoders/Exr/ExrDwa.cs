@@ -59,7 +59,7 @@ internal static class ExrDwa
         for (int i = 0; i < HeaderFields; i++)
         {
             ulong value = BinaryPrimitives.ReadUInt64LittleEndian(source[(i * 8)..]);
-            if (value > long.MaxValue)
+            if (value > int.MaxValue)
                 return false;
 
             counts[i] = (long)value;
@@ -86,6 +86,9 @@ internal static class ExrDwa
         int rleAt = dcAt + (int)counts[DcCompressed];
 
         List<Plane> planes = Classify(header, rules, firstRow, rows, width, out List<int[]> colourSets);
+
+        if (!CountsFit(counts, planes, destination.Length))
+            return false;
 
         // Everything that is neither colour nor alpha is deflated whole.
         byte[]? unknown = null;
@@ -139,6 +142,19 @@ internal static class ExrDwa
 
         return TryPlace(header, planes, colourSets, destination, firstRow, rows, width,
                         ac, dc, unknown, rle);
+    }
+
+    /// <summary>Whether the sizes a block states are ones its channels could need.</summary>
+    private static bool CountsFit(ReadOnlySpan<long> counts, List<Plane> planes, int bandBytes)
+    {
+        long samples = 0;
+        foreach (Plane plane in planes)
+            samples += ((plane.Width + 7L) / 8) * ((plane.Height + 7L) / 8) * 64;
+
+        // A run length coded byte takes at most two
+        return counts[AcCount] <= samples && counts[DcCount] <= samples &&
+               counts[UnknownUncompressed] <= bandBytes && counts[RleRaw] <= bandBytes &&
+               counts[RleUncompressed] <= bandBytes * 2L && samples * 2 <= int.MaxValue;
     }
 
     /// <summary>
