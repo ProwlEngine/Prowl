@@ -41,7 +41,7 @@ public static partial class PrefabUtility
     /// <summary>
     /// Save a GameObject hierarchy as a new .prefab file and convert the source to a prefab instance.
     /// A prefab instance inside the hierarchy is flattened into the asset, which holds one self contained
-    /// tree, while the instance in the scene keeps its own link.
+    /// tree, and its objects in the scene become part of the new instance.
     /// </summary>
     /// <param name="source">The GameObject to save as a prefab.</param>
     /// <param name="relativeSavePath">Path relative to the Assets folder (e.g., "Prefabs/Enemy.prefab").</param>
@@ -55,7 +55,7 @@ public static partial class PrefabUtility
         // Stamp the source GO as an instance of the new prefab, with the identities it was written
         // out under. Undo restores the previous prefab links; the created asset is left on disk.
         if (source.Scene.IsValid()) Undo.RegisterFullObjectHierarchyUndo(source, "Create Prefab");
-        StampAsPrefabInstance(source, cleanCopy, prefabGuid, source.PrefabAssetId);
+        StampAsPrefabInstance(source, cleanCopy, prefabGuid);
 
         Runtime.Debug.Log($"[Prefab] Created prefab: {relativeSavePath}");
         return true;
@@ -893,7 +893,7 @@ public static partial class PrefabUtility
             copy.SetParent(sourceParent, worldPositionStays: false);
             copy.ClearPrefabDataRecursive();
 
-            adopt = () => StampAsPrefabInstance(added!, copy, prefabGuid, added!.PrefabAssetId);
+            adopt = () => StampAsPrefabInstance(added!, copy, prefabGuid);
             return true;
         }
 
@@ -2157,19 +2157,17 @@ public static partial class PrefabUtility
 
 
     /// <summary>
-    /// Convert every object that belonged to <paramref name="boundaryId"/> into an instance of the
-    /// prefab just written, taking each one's identity from the object in <paramref name="written"/>
-    /// it was written out as. Nested instances of other prefabs are left alone.
+    /// Convert every object in the tree into an instance of the prefab just written, taking each one's
+    /// identity from the object in <paramref name="written"/> it was written out as. Nested instances
+    /// of other prefabs are included, since the written tree holds them as its own content.
     /// <para/>
     /// The identities are the point. An override path names its object and component by the identity
     /// the prefab holds them under, so a tree marked as an instance without them addresses nothing
     /// and can never record an override against the asset it was just made from. The two trees are
     /// the same tree moments apart, so position is what pairs them.
     /// </summary>
-    private static void StampAsPrefabInstance(GameObject go, GameObject written, Guid prefabGuid, Guid boundaryId)
+    private static void StampAsPrefabInstance(GameObject go, GameObject written, Guid prefabGuid)
     {
-        if (go.PrefabAssetId != boundaryId) return;
-
         // StabilizeSourceIdentifiers left every identifier in the written tree equal to the source
         // identity it will be read back under, so the identifiers are what to take.
         PrefabLink link = go.EnsurePrefabLink();
@@ -2183,7 +2181,7 @@ public static partial class PrefabUtility
             components[i].SourceIdentifier = writtenComponents[i].Identifier;
 
         for (int i = 0; i < Math.Min(go.Children.Count, written.Children.Count); i++)
-            StampAsPrefabInstance(go.Children[i], written.Children[i], prefabGuid, boundaryId);
+            StampAsPrefabInstance(go.Children[i], written.Children[i], prefabGuid);
     }
 
     /// <summary>Copy the prefab source's name and root transform onto a tree about to overwrite it.</summary>
