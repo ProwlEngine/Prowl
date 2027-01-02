@@ -777,6 +777,19 @@ public sealed partial class RenderWorld : IDisposable
     internal void DisposeRender()
     {
         Reflections.Dispose();
+        Sdf.Release(_tables.Store);
+        Probes.Release();
+        foreach (GpuTable table in _render.Tables)
+            table.Release();
+        foreach (GpuTable table in Lighting.Tables)
+            table.Release();
+        _spatialSets.AddRange(_newHostSets);
+        _newHostSets.Clear();
+        foreach (SpatialIndex set in _spatialSets)
+        {
+            set.StaticRecords.Release();
+            set.StaticNodes.Release();
+        }
         foreach (string name in _hostSetNames)
             _spatialSlots.Release(_owner?.SpatialSlots, name);
         _hostSetNames.Clear();

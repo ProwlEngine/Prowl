@@ -271,6 +271,14 @@ internal sealed class WorldProbes
     /// <summary>Whether the world has probes. Renderables hold harmonics slots only while it does.</summary>
     public bool Active { get; private set; }
 
+    public void Release()
+    {
+        ProbeRecords.Release();
+        TetRecords.Release();
+        Requests.Release();
+        ObjectShBuffer.Release(_tables.Store);
+    }
+
     public bool TakeSlotsChanged()
     {
         bool changed = SlotsChanged;

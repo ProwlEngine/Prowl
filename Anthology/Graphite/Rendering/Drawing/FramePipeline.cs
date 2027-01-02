@@ -897,6 +897,7 @@ internal sealed partial class FramePipeline : IDisposable
         {
             foreach (ShadowPage page in world.Shadows.AllPages())
                 page.Persistent.Release(_store);
+            world.Shadows.Faces.Release();
         }
         if (world.SkyProgram is ushort program)
             DrawPrograms.Release(program);

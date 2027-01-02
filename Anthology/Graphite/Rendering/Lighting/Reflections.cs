@@ -675,6 +675,9 @@ internal sealed class WorldReflections : IDisposable
             scratch.Dispose();
         foreach (PendingBake bake in _pendingBakes)
             bake.Buffer.Dispose();
+        foreach (Target? target in _targets)
+            target?.Persistent.Release(_store);
+        Sky?.Persistent.Release(_store);
         SkyAmbient.Dispose();
         _sampledCubes = [];
     }
