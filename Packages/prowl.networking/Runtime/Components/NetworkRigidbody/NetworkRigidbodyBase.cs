@@ -2654,7 +2654,7 @@ namespace Prowl.Networking
         [ServerRpc(requireOwnership: false, deltaPacked: true)]
         private void RequestTeleport(CompressedVector3 position, Double3 absolutePosition, RigidbodyPositionFrame frame, PackedQuaternion rotation)
         {
-            if (_ownerAuth && owner.HasValue)
+            if (_ownerAuth && hasConnectedOwner && owner.HasValue)
             {
                 // position stays in the peer-agnostic wire frame; the owner converts it.
                 ForwardTeleportRequest(owner.Value, position, absolutePosition, frame, rotation);
