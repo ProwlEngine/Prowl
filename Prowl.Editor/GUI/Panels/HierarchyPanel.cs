@@ -1308,7 +1308,7 @@ public class HierarchyPanel : DockPanel, IEditCommandTarget
             builder.Item(Loc.Get("hierarchy.move_view_to"), () =>
             {
                 cam.SetPosition(clickedItem.Transform.Position);
-                cam.SetOrientation(clickedItem.Transform.LocalEulerAngles.Y, clickedItem.Transform.LocalEulerAngles.X);
+                cam.SetOrientation(clickedItem.Transform.EulerAngles.Y, clickedItem.Transform.EulerAngles.X);
             }, icon: EditorIcons.Eye);
 
             builder.Separator();
