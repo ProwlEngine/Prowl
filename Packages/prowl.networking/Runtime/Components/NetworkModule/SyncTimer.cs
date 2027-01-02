@@ -23,11 +23,11 @@ namespace Prowl.Networking
     [Serializable]
     public partial class SyncTimer : NetworkModule, ITick
     {
-        private readonly bool _ownerAuth;
-        private readonly bool _ownerOnly;
+        [SerializeField, HideInInspector] private bool _ownerAuth;
+        [SerializeField, HideInInspector] private bool _ownerOnly;
 
         public override bool ownerOnly => _ownerOnly;
-        private readonly float _reconcileInterval;
+        [SerializeField, HideInInspector] private float _reconcileInterval;
 
         [SerializeField, HideInInspector] private TimerState _state;
         [SerializeField, HideInInspector] private float _remaining;
