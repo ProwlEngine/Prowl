@@ -85,8 +85,8 @@ public struct ClipCursor
         int wraps = (int)MathF.Min(crossings, MaxWrapsPerStep);
 
         // Taking the fraction directly keeps the result in range whatever the magnitude of the step.
-        float wrapped = raw - MathF.Floor(raw);
-        Time = wrapped >= 1f ? 0f : wrapped;
+        // Only a step just below zero can round up to 1, which is the end of the clip it wrapped to.
+        Time = MathF.Min(raw - MathF.Floor(raw), 1f);
         LoopCount += backward ? -wraps : wraps;
         return new PlaybackSpan(from, Time, wraps, backward, includeStart);
     }
