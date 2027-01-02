@@ -124,8 +124,9 @@ public sealed partial class Image : IDisposable
     /// <exception cref="ApertureException">The file is not a recognised or well formed image.</exception>
     public static ImageInfo Identify(string path)
     {
-        if (!TryIdentify(path, out ImageInfo? info, out ApertureError error))
-            throw ApertureException.For(error, DetectFormat(path));
+        byte[] data = ReadAllBytes(path);
+        if (!TryIdentify(data, path, out ImageInfo? info, out ApertureError error))
+            throw ApertureException.For(error, FormatDetector.Detect(data, path), path);
         return info;
     }
 
@@ -158,7 +159,7 @@ public sealed partial class Image : IDisposable
     public static bool TryIdentify(string path, [NotNullWhen(true)] out ImageInfo? info, out ApertureError error)
     {
         info = null;
-        byte[]? data = TryReadAllBytes(path, out error);
+        byte[]? data = TryReadAllBytes(path, out error, out _);
         return data is not null && TryIdentify(data, path, out info, out error);
     }
 
@@ -181,8 +182,9 @@ public sealed partial class Image : IDisposable
     /// <exception cref="ApertureException">The file could not be read or decoded.</exception>
     public static Image Load(string path, DecodeOptions? options = null)
     {
-        if (!TryLoad(path, options, out Image? image, out ApertureError error))
-            throw ApertureException.For(error, DetectFormat(path));
+        byte[] data = ReadAllBytes(path);
+        if (!TryLoad(data, path, options, out Image? image, out ApertureError error))
+            throw ApertureException.For(error, FormatDetector.Detect(data, path), path);
         return image;
     }
 
@@ -192,8 +194,10 @@ public sealed partial class Image : IDisposable
     /// <exception cref="ApertureException"><paramref name="stream"/> could not be read or decoded.</exception>
     public static Image Load(Stream stream, DecodeOptions? options = null)
     {
-        if (!TryLoad(stream, options, out Image? image, out ApertureError error))
-            throw ApertureException.For(error, ImageFormat.Unknown);
+        if (!TryReadToEnd(stream, out ArraySegment<byte> data, out Exception? cause))
+            throw ApertureException.For(ApertureError.IoError, ImageFormat.Unknown, cause: cause);
+        if (!TryLoad(data, options, out Image? image, out ApertureError error))
+            throw ApertureException.For(error, FormatDetector.Detect(data));
         return image;
     }
 
@@ -236,7 +240,7 @@ public sealed partial class Image : IDisposable
     public static bool TryLoad(string path, DecodeOptions? options, [NotNullWhen(true)] out Image? image, out ApertureError error)
     {
         image = null;
-        byte[]? data = TryReadAllBytes(path, out error);
+        byte[]? data = TryReadAllBytes(path, out error, out _);
         return data is not null && TryLoad(data, path, options, out image, out error);
     }
 
@@ -247,30 +251,12 @@ public sealed partial class Image : IDisposable
     /// <param name="error">Why it failed, or <see cref="ApertureError.None"/>.</param>
     public static bool TryLoad(Stream stream, DecodeOptions? options, [NotNullWhen(true)] out Image? image, out ApertureError error)
     {
-        ArgumentNullException.ThrowIfNull(stream);
         image = null;
+        if (TryReadToEnd(stream, out ArraySegment<byte> data, out _))
+            return TryLoad(data, options, out image, out error);
 
-        byte[] data;
-        try
-        {
-            if (stream is MemoryStream memory && memory.TryGetBuffer(out ArraySegment<byte> segment))
-            {
-                int start = (int)Math.Min(memory.Position, memory.Length);
-                memory.Seek(0, SeekOrigin.End);
-                return TryLoad(segment.AsSpan(start), options, out image, out error);
-            }
-
-            using MemoryStream buffer = new();
-            stream.CopyTo(buffer);
-            data = buffer.ToArray();
-        }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or NotSupportedException)
-        {
-            error = ApertureError.IoError;
-            return false;
-        }
-
-        return TryLoad(data, options, out image, out error);
+        error = ApertureError.IoError;
+        return false;
     }
 
     // ---- Helpers ---------------------------------------------------------------------
@@ -296,10 +282,46 @@ public sealed partial class Image : IDisposable
         return true;
     }
 
-    /// <summary>Reads a whole file, or gives null and <see cref="ApertureError.IoError"/> where it cannot be read.</summary>
-    internal static byte[]? TryReadAllBytes(string path, out ApertureError error)
+    /// <summary>Reads the rest of a stream, or gives the reason it cannot be read.</summary>
+    private static bool TryReadToEnd(Stream stream, out ArraySegment<byte> data, out Exception? cause)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        cause = null;
+        try
+        {
+            if (stream is MemoryStream memory && memory.TryGetBuffer(out data))
+            {
+                data = data.Slice((int)Math.Min(memory.Position, memory.Length));
+                memory.Seek(0, SeekOrigin.End);
+                return true;
+            }
+
+            using MemoryStream buffer = new();
+            stream.CopyTo(buffer);
+            data = buffer.ToArray();
+            return true;
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or NotSupportedException)
+        {
+            data = default;
+            cause = e;
+            return false;
+        }
+    }
+
+    /// <summary>Reads a whole file.</summary>
+    /// <exception cref="ApertureException">The file could not be read.</exception>
+    internal static byte[] ReadAllBytes(string path) =>
+        TryReadAllBytes(path, out ApertureError error, out Exception? cause)
+            ?? throw ApertureException.For(error, ImageFormat.Unknown, path, cause);
+
+    /// <summary>
+    /// Reads a whole file, or gives null, <see cref="ApertureError.IoError"/> and the reason where it cannot be read.
+    /// </summary>
+    private static byte[]? TryReadAllBytes(string path, out ApertureError error, out Exception? cause)
     {
         ArgumentNullException.ThrowIfNull(path);
+        cause = null;
         try
         {
             error = ApertureError.None;
@@ -307,6 +329,7 @@ public sealed partial class Image : IDisposable
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            cause = e;
             error = ApertureError.IoError;
             return null;
         }

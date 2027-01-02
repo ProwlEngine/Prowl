@@ -109,12 +109,9 @@ public sealed class TextureData
     /// <exception cref="ApertureException">The file could not be read, or is not a texture this library can describe.</exception>
     public static TextureData Load(string path)
     {
-        byte[]? data = Image.TryReadAllBytes(path, out ApertureError error);
-        if (data is null)
-            throw ApertureException.For(error, FormatDetector.FromExtension(path));
-
-        if (!TryLoad(data, out TextureData? texture, out error))
-            throw ApertureException.For(error, FormatDetector.Detect(data, path));
+        byte[] data = Image.ReadAllBytes(path);
+        if (!TryLoad(data, out TextureData? texture, out ApertureError error))
+            throw ApertureException.For(error, FormatDetector.Detect(data, path), path);
 
         return texture;
     }

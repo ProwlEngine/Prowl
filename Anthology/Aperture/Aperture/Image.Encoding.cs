@@ -107,8 +107,8 @@ public sealed partial class Image
     /// <exception cref="ApertureException">Nothing can write that format, or the file cannot be written.</exception>
     public void Save(string path, EncodeOptions? options = null)
     {
-        if (!TrySave(path, options, out ApertureError error))
-            throw ApertureException.ForSave(error, options?.Format ?? ImageFormat.Unknown);
+        if (!TrySave(path, options, out ApertureError error, out Exception? cause))
+            throw ApertureException.ForSave(error, options?.Format ?? ImageFormat.Unknown, path, cause);
     }
 
     /// <summary>
@@ -146,9 +146,13 @@ public sealed partial class Image
     /// <paramref name="path"/>.
     /// </param>
     /// <param name="error">Why it failed, or <see cref="ApertureError.None"/>.</param>
-    public bool TrySave(string path, EncodeOptions? options, out ApertureError error)
+    public bool TrySave(string path, EncodeOptions? options, out ApertureError error) =>
+        TrySave(path, options, out error, out _);
+
+    private bool TrySave(string path, EncodeOptions? options, out ApertureError error, out Exception? cause)
     {
         ArgumentNullException.ThrowIfNull(path);
+        cause = null;
 
         options = options?.Clone() ?? new EncodeOptions();
         if (options.Format == ImageFormat.Unknown)
@@ -173,6 +177,7 @@ public sealed partial class Image
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            cause = e;
             error = ApertureError.IoError;
             return false;
         }

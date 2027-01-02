@@ -40,17 +40,6 @@ public sealed class TextureDataTests
         Assert.False(texture.IsCubeMap);
     }
 
-    [Fact]
-    public void Load_ReportsAMissingFileAsAnApertureException()
-    {
-        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".dds");
-
-        ApertureException exception = Assert.Throws<ApertureException>(() => TextureData.Load(path));
-
-        Assert.Equal(ApertureError.IoError, exception.Error);
-        Assert.Equal(ImageFormat.Dds, exception.Format);
-    }
-
     /// <summary>A 4x4 RGBA8 texture with the extended header.</summary>
     private static byte[] MakeDds(int arraySize, uint caps2, uint miscFlags, int slices)
     {

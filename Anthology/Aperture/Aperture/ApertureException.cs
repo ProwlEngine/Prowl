@@ -6,7 +6,8 @@ namespace Prowl.Aperture;
 /// <summary>
 /// Thrown by the throwing overloads of <see cref="Image.Load(string, DecodeOptions?)"/> and
 /// <see cref="Image.Identify(string)"/>. The Try variants report the same
-/// <see cref="ApertureError"/> without throwing.
+/// <see cref="ApertureError"/> without throwing. When a file or stream could not be read or written,
+/// <see cref="Exception.InnerException"/> says why.
 /// </summary>
 public sealed class ApertureException : Exception
 {
@@ -18,39 +19,47 @@ public sealed class ApertureException : Exception
 
     /// <summary>Creates an exception describing a decode or identify failure.</summary>
     public ApertureException(ApertureError error, ImageFormat format, string message)
-        : base(message)
+        : this(error, format, message, null)
+    {
+    }
+
+    /// <summary>Creates an exception describing a decode or identify failure that another exception caused.</summary>
+    public ApertureException(ApertureError error, ImageFormat format, string message, Exception? innerException)
+        : base(message, innerException)
     {
         Error = error;
         Format = format;
     }
 
-    internal static ApertureException For(ApertureError error, ImageFormat format) =>
-        new(error, format, Describe(error, format));
+    internal static ApertureException For(ApertureError error, ImageFormat format, string? path = null, Exception? cause = null) =>
+        new(error, format, Describe(error, format, path), cause);
 
     /// <summary>The same failures worded for a write rather than a read.</summary>
-    internal static ApertureException ForSave(ApertureError error, ImageFormat format)
+    internal static ApertureException ForSave(ApertureError error, ImageFormat format, string? path = null, Exception? cause = null)
     {
-        string what = format == ImageFormat.Unknown ? "image" : format.ToString();
+        string type = format == ImageFormat.Unknown ? "image" : format.ToString();
+        string what = path is null ? type : $"{type} '{path}'";
         string message = error switch
         {
             ApertureError.UnknownFormat => "No format was named and the file extension does not imply one.",
-            ApertureError.NotSupported => $"No encoder is registered for {what}.",
-            ApertureError.UnsupportedFeature => $"The {what} encoder cannot write that pixel layout.",
+            ApertureError.NotSupported => $"No encoder is registered for {type}.",
+            ApertureError.UnsupportedFeature => $"The {type} encoder cannot write that pixel layout.",
             ApertureError.InvalidDimensions => "An image is at least one pixel each way.",
             ApertureError.IoError => $"The {what} could not be written.",
-            _ => Describe(error, format),
+            _ => Describe(error, format, path),
         };
 
-        return new ApertureException(error, format, message);
+        return new ApertureException(error, format, message, cause);
     }
 
-    private static string Describe(ApertureError error, ImageFormat format)
+    private static string Describe(ApertureError error, ImageFormat format, string? path)
     {
-        string what = format == ImageFormat.Unknown ? "image" : format.ToString();
+        string type = format == ImageFormat.Unknown ? "image" : format.ToString();
+        string what = path is null ? type : $"{type} '{path}'";
         return error switch
         {
-            ApertureError.UnknownFormat => "The data does not match any container signature Aperture knows.",
-            ApertureError.NotSupported => $"No decoder is registered for {what}.",
+            ApertureError.UnknownFormat => $"The {(path is null ? "data" : what)} does not match any container signature Aperture knows.",
+            ApertureError.NotSupported => $"No decoder is registered for {type}.",
             ApertureError.UnsupportedFeature => $"The {what} uses a feature this decoder does not implement.",
             ApertureError.InvalidHeader => $"The {what} header is malformed.",
             ApertureError.InvalidBitDepth => $"The {what} declares a bit depth the format does not allow.",
