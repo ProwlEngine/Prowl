@@ -144,7 +144,7 @@ public static partial class ScriptCompiler
         if (error != null) return false;
         var compileUnits = units.Where(u => u.Scripts.Count > 0).ToList();
         if (compileUnits.Count == 0) return true;
-        if (NuGetReferenceResolver.NeedsRestore(project)) return false;
+        if (NuGetReferenceResolver.NeedsRestore(project, compileUnits)) return false;
         return CompileUnits(project, editorOnly, compileUnits, RoslynScriptBackend.s_editorParseOptions,
             Microsoft.CodeAnalysis.OptimizationLevel.Debug, "", unit => unit.OutputDllPath, cacheOnly: true).Success;
     }

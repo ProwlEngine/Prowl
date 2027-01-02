@@ -756,13 +756,14 @@ internal static class NuGetReferenceResolver
 
     /// <summary>Per unit list of absolute package assembly paths. Empty when the project has no packages.</summary>
     /// <summary>Whether <see cref="Resolve"/> would run a restore rather than read its cache.</summary>
-    public static bool NeedsRestore(Project project)
+    public static bool NeedsRestore(Project project, List<CompilationUnit> units)
     {
         if (!ScriptCompiler.ProjectDeclaresPackages(project)) return false;
         string propsPath = Path.Combine(project.RootPath, "Directory.Build.props");
         string cachePath = Path.Combine(project.ScriptAssemblyPath, "nuget-refs.json");
         DateTime propsTime = File.Exists(propsPath) ? File.GetLastWriteTimeUtc(propsPath) : DateTime.MinValue;
-        return !File.Exists(cachePath) || File.GetLastWriteTimeUtc(cachePath) < propsTime;
+        return !File.Exists(cachePath) || File.GetLastWriteTimeUtc(cachePath) < propsTime
+            || LoadCache(cachePath) is not { } cached || !units.All(u => cached.ContainsKey(u.Name));
     }
 
     public static Dictionary<string, List<string>> Resolve(Project project, List<CompilationUnit> units)
@@ -775,19 +776,20 @@ internal static class NuGetReferenceResolver
         string cachePath = Path.Combine(project.ScriptAssemblyPath, "nuget-refs.json");
         DateTime propsTime = File.Exists(propsPath) ? File.GetLastWriteTimeUtc(propsPath) : DateTime.MinValue;
 
-        // Fresh cache: reuse it, no restore.
+        var result = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+        // Fresh cache: reuse it, and restore only the units it lacks.
         if (File.Exists(cachePath) && File.GetLastWriteTimeUtc(cachePath) >= propsTime)
         {
-            Dictionary<string, List<string>>? cached = LoadCache(cachePath);
-            if (cached != null) return cached;
+            result = LoadCache(cachePath) ?? result;
+            if (units.All(u => result.ContainsKey(u.Name))) return result;
         }
 
         // Refresh: restore each unit and parse its assets immediately (the units share one
         // obj/project.assets.json, so each is parsed before the next restore overwrites it).
-        var result = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         string assetsPath = Path.Combine(project.RootPath, "obj", "project.assets.json");
 
-        foreach (CompilationUnit unit in units)
+        foreach (CompilationUnit unit in units.Where(u => !result.ContainsKey(u.Name)).ToList())
         {
             Runtime.Debug.Log($"[ScriptCompiler] Restoring NuGet packages for {unit.Name}...");
             (int exit, string? stdout, string? stderr) = s_runDotnet(["restore", unit.CsprojPath], project.RootPath);
