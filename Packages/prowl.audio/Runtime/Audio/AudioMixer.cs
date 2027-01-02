@@ -346,6 +346,7 @@ public sealed class AudioMixerGroup : Asset
             _onEffectNodeProcess,
             IntPtr.Zero);
 
+        _effectNode.Free();
         _effectNode = new ma_effect_node_ptr(true);
         _effectNodeReady = MiniAudioNative.ma_effect_node_init(MiniAudioNative.ma_engine_get_node_graph(engine), ref config, _effectNode) == ma_result.success;
 
