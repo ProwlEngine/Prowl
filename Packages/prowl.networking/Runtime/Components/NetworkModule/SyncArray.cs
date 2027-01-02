@@ -239,8 +239,11 @@ namespace Prowl.Networking
                 SendInitialArrayToServer(_array);
         }
 
-        public override void OnObserverAdded(PlayerID player)
+        public override void OnObserverAdded(PlayerID player, bool isSpawner)
         {
+            if (isSpawner && ownerAuth && owner == player)
+                return;
+
             if (_isDirty && IsController(_ownerAuth))
                 FlushPendingChanges();
 

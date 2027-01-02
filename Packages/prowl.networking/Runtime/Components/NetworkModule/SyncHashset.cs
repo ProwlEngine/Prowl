@@ -96,8 +96,11 @@ namespace Prowl.Networking
             else SendInitialStateToServer(_set);
         }
 
-        public override void OnObserverAdded(PlayerID player)
+        public override void OnObserverAdded(PlayerID player, bool isSpawner)
         {
+            if (isSpawner && ownerAuth && owner == player)
+                return;
+
             HandleInitialStateTarget(player, _set);
         }
 
