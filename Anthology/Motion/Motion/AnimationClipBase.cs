@@ -205,10 +205,10 @@ public abstract class AnimationClipBase
     {
         for (int i = 0; i < _events.Length; i++)
         {
-            if (added[i])
+            AnimationEvent e = _events[i];
+            if (added[i] && !e.IsImmediate)
                 continue;
 
-            AnimationEvent e = _events[i];
             bool triggered;
             float percentage = 1f;
 
