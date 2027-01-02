@@ -24,9 +24,13 @@ public static class PixelConverter
         source != PixelFormat.Unknown && destination != PixelFormat.Unknown;
 
     /// <summary>
-    /// Converts one row. The spans must hold <paramref name="width"/> pixels of their respective
-    /// formats. Luminance is taken of the values as they are stored.
+    /// Converts one row between layouts. Luminance is taken of the values as they are stored.
     /// </summary>
+    /// <param name="source">The source pixels, at least <paramref name="width"/> of them.</param>
+    /// <param name="sourceFormat">Layout of <paramref name="source"/>.</param>
+    /// <param name="destination">Where to write, with room for <paramref name="width"/> pixels.</param>
+    /// <param name="destinationFormat">Layout of <paramref name="destination"/>.</param>
+    /// <param name="width">Number of pixels to convert.</param>
     public static void ConvertRow(ReadOnlySpan<byte> source, PixelFormat sourceFormat,
                                   Span<byte> destination, PixelFormat destinationFormat, int width)
     {

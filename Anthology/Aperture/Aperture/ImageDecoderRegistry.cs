@@ -54,21 +54,21 @@ public static class ImageDecoderRegistry
             s_decoders[decoder.Format] = decoder;
     }
 
-    /// <summary>Removes the decoder for a format, so loads of it fail with <see cref="ApertureError.NotSupported"/>.</summary>
+    /// <summary>Removes the decoder for <paramref name="format"/>, so loads of it fail with <see cref="ApertureError.NotSupported"/>.</summary>
     public static bool Unregister(ImageFormat format)
     {
         lock (s_gate)
             return s_decoders.Remove(format);
     }
 
-    /// <summary>Looks up the decoder for a format.</summary>
+    /// <summary>Looks up the decoder for <paramref name="format"/>.</summary>
     public static bool TryGet(ImageFormat format, [NotNullWhen(true)] out IImageDecoder? decoder)
     {
         lock (s_gate)
             return s_decoders.TryGetValue(format, out decoder);
     }
 
-    /// <summary>Looks up the decoder for a format, or null when none is registered.</summary>
+    /// <summary>Looks up the decoder for <paramref name="format"/>, or null when none is registered.</summary>
     public static IImageDecoder? Get(ImageFormat format)
     {
         TryGet(format, out IImageDecoder? decoder);

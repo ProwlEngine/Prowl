@@ -29,7 +29,7 @@ public static class PixelFormatInfo
     /// <summary>Storage size of one pixel in bytes.</summary>
     public static int BytesPerPixel(this PixelFormat format) => format.ChannelCount() * format.BytesPerChannel();
 
-    /// <summary>Whether the format carries an alpha channel.</summary>
+    /// <summary>Whether <paramref name="format"/> carries an alpha channel.</summary>
     public static bool HasAlpha(this PixelFormat format) => format switch
     {
         PixelFormat.La8 or PixelFormat.La16 or PixelFormat.Rgba8 or PixelFormat.Rgba16

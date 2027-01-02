@@ -112,7 +112,7 @@ public sealed partial class Image : IDisposable
     // ---- Identify --------------------------------------------------------------------
 
     /// <summary>Reads header facts without decoding pixels.</summary>
-    /// <exception cref="ApertureException">The data is not a recognised or well formed image.</exception>
+    /// <exception cref="ApertureException"><paramref name="data"/> is not a recognised or well formed image.</exception>
     public static ImageInfo Identify(ReadOnlySpan<byte> data)
     {
         if (!TryIdentify(data, out ImageInfo? info, out ApertureError error))
@@ -137,6 +137,13 @@ public sealed partial class Image : IDisposable
     /// Reads header facts without decoding pixels, using <paramref name="fileName"/> only to
     /// settle formats that carry no signature.
     /// </summary>
+    /// <param name="data">The whole content of an image file.</param>
+    /// <param name="fileName">
+    /// The name or path the data came from, or null if there is none. Only its extension is used, so the file does not
+    /// have to exist.
+    /// </param>
+    /// <param name="info">The header facts, or null on failure.</param>
+    /// <param name="error">Why it failed, or <see cref="ApertureError.None"/>.</param>
     public static bool TryIdentify(ReadOnlySpan<byte> data, string? fileName,
                                    [NotNullWhen(true)] out ImageInfo? info, out ApertureError error)
     {
@@ -158,7 +165,9 @@ public sealed partial class Image : IDisposable
     // ---- Load ------------------------------------------------------------------------
 
     /// <summary>Decodes an image from memory.</summary>
-    /// <exception cref="ApertureException">The data could not be decoded.</exception>
+    /// <param name="data">The whole content of an image file.</param>
+    /// <param name="options">Limits and conversions to apply, or null for the defaults.</param>
+    /// <exception cref="ApertureException"><paramref name="data"/> could not be decoded.</exception>
     public static Image Load(ReadOnlySpan<byte> data, DecodeOptions? options = null)
     {
         if (!TryLoad(data, options, out Image? image, out ApertureError error))
@@ -167,6 +176,8 @@ public sealed partial class Image : IDisposable
     }
 
     /// <summary>Decodes an image from a file.</summary>
+    /// <param name="path">The file to read.</param>
+    /// <param name="options">Limits and conversions to apply, or null for the defaults.</param>
     /// <exception cref="ApertureException">The file could not be read or decoded.</exception>
     public static Image Load(string path, DecodeOptions? options = null)
     {
@@ -176,7 +187,9 @@ public sealed partial class Image : IDisposable
     }
 
     /// <summary>Decodes an image from a stream, reading it to the end.</summary>
-    /// <exception cref="ApertureException">The stream could not be read or decoded.</exception>
+    /// <param name="stream">The stream to read.</param>
+    /// <param name="options">Limits and conversions to apply, or null for the defaults.</param>
+    /// <exception cref="ApertureException"><paramref name="stream"/> could not be read or decoded.</exception>
     public static Image Load(Stream stream, DecodeOptions? options = null)
     {
         if (!TryLoad(stream, options, out Image? image, out ApertureError error))
@@ -185,6 +198,10 @@ public sealed partial class Image : IDisposable
     }
 
     /// <summary>Decodes an image from memory, reporting failure instead of throwing.</summary>
+    /// <param name="data">The whole content of an image file.</param>
+    /// <param name="options">Limits and conversions to apply, or null for the defaults.</param>
+    /// <param name="image">The decoded image, which the caller disposes, or null on failure.</param>
+    /// <param name="error">Why it failed, or <see cref="ApertureError.None"/>.</param>
     public static bool TryLoad(ReadOnlySpan<byte> data, DecodeOptions? options,
                                [NotNullWhen(true)] out Image? image, out ApertureError error) =>
         TryLoad(data, null, options, out image, out error);
@@ -193,6 +210,14 @@ public sealed partial class Image : IDisposable
     /// Decodes an image from memory, using <paramref name="fileName"/> only to settle formats
     /// that carry no signature.
     /// </summary>
+    /// <param name="data">The whole content of an image file.</param>
+    /// <param name="fileName">
+    /// The name or path the data came from, or null if there is none. Only its extension is used, so the file does not
+    /// have to exist.
+    /// </param>
+    /// <param name="options">Limits and conversions to apply, or null for the defaults.</param>
+    /// <param name="image">The decoded image, which the caller disposes, or null on failure.</param>
+    /// <param name="error">Why it failed, or <see cref="ApertureError.None"/>.</param>
     public static bool TryLoad(ReadOnlySpan<byte> data, string? fileName, DecodeOptions? options,
                                [NotNullWhen(true)] out Image? image, out ApertureError error)
     {
@@ -204,6 +229,10 @@ public sealed partial class Image : IDisposable
     }
 
     /// <summary>Decodes an image from a file, reporting failure instead of throwing.</summary>
+    /// <param name="path">The file to read.</param>
+    /// <param name="options">Limits and conversions to apply, or null for the defaults.</param>
+    /// <param name="image">The decoded image, which the caller disposes, or null on failure.</param>
+    /// <param name="error">Why it failed, or <see cref="ApertureError.None"/>.</param>
     public static bool TryLoad(string path, DecodeOptions? options, [NotNullWhen(true)] out Image? image, out ApertureError error)
     {
         image = null;
@@ -212,6 +241,10 @@ public sealed partial class Image : IDisposable
     }
 
     /// <summary>Decodes an image from a stream, reporting failure instead of throwing.</summary>
+    /// <param name="stream">The stream to read.</param>
+    /// <param name="options">Limits and conversions to apply, or null for the defaults.</param>
+    /// <param name="image">The decoded image, which the caller disposes, or null on failure.</param>
+    /// <param name="error">Why it failed, or <see cref="ApertureError.None"/>.</param>
     public static bool TryLoad(Stream stream, DecodeOptions? options, [NotNullWhen(true)] out Image? image, out ApertureError error)
     {
         ArgumentNullException.ThrowIfNull(stream);

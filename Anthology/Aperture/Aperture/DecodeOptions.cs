@@ -158,8 +158,11 @@ public sealed class DecodeOptions
     public DecodeOptions Clone() => (DecodeOptions)MemberwiseClone();
 
     /// <summary>
-    /// Row length in bytes for a frame of this width, rounded up to <see cref="RowAlignment"/>.
+    /// Row length in bytes for a frame <paramref name="width"/> pixels wide in <paramref name="format"/>, rounded up to
+    /// <see cref="RowAlignment"/>.
     /// </summary>
+    /// <param name="width">Width of the frame in pixels.</param>
+    /// <param name="format">Layout of the pixels.</param>
     public int GetStride(int width, PixelFormat format)
     {
         int packed = width * format.BytesPerPixel();
@@ -179,6 +182,14 @@ public sealed class DecodeOptions
     /// <summary>
     /// Checks a declared frame geometry against the limits. Decoders call this before allocating.
     /// </summary>
+    /// <param name="width">Width of the frame in pixels.</param>
+    /// <param name="height">Height of the frame in pixels.</param>
+    /// <param name="bytesPerPixel">Bytes one pixel takes in memory once decoded.</param>
+    /// <param name="error">
+    /// <see cref="ApertureError.InvalidDimensions"/> when a dimension is not positive,
+    /// <see cref="ApertureError.LimitExceeded"/> when the frame is too large, otherwise
+    /// <see cref="ApertureError.None"/>.
+    /// </param>
     public bool IsWithinLimits(int width, int height, int bytesPerPixel, out ApertureError error)
     {
         if (width <= 0 || height <= 0)

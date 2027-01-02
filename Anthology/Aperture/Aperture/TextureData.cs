@@ -90,6 +90,10 @@ public sealed class TextureData
     public required IReadOnlyList<TextureLevel> Levels { get; init; }
 
     /// <summary>Finds one surface, or null where the file does not hold it.</summary>
+    /// <param name="mipLevel">The mipmap level, zero being the full resolution surface.</param>
+    /// <param name="slice">
+    /// The array slice, the depth slice of a volume, or the face of a cube map, where each cube of an array takes six.
+    /// </param>
     public TextureLevel? Level(int mipLevel, int slice = 0)
     {
         foreach (TextureLevel level in Levels)

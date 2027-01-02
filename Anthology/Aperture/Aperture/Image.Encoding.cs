@@ -30,7 +30,9 @@ public sealed partial class Image
     /// right way up.
     /// </param>
     /// <returns>A single-frame image holding a copy of the pixels.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The size or stride is impossible, or the row order is not known.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The size or <paramref name="stride"/> is impossible, or <paramref name="rowOrder"/> is not known.
+    /// </exception>
     /// <exception cref="ArgumentException"><paramref name="pixels"/> is shorter than the geometry describes.</exception>
     public static Image FromPixels(ReadOnlySpan<byte> pixels, int width, int height, PixelFormat format,
                                    int stride = 0, bool usePooledMemory = true,
@@ -97,6 +99,11 @@ public sealed partial class Image
     /// Writes the image to a file, choosing the format from the extension unless <paramref name="options"/>
     /// names one. Only <see cref="RootFrame"/> is written, without <see cref="Metadata"/>.
     /// </summary>
+    /// <param name="path">The file to write, replacing any that exists.</param>
+    /// <param name="options">
+    /// How to write the image, or null for the defaults. <see cref="EncodeOptions.Format"/> overrides the extension of
+    /// <paramref name="path"/>.
+    /// </param>
     /// <exception cref="ApertureException">Nothing can write that format, or the file cannot be written.</exception>
     public void Save(string path, EncodeOptions? options = null)
     {
@@ -109,6 +116,8 @@ public sealed partial class Image
     /// since a stream carries no name to take it from. Only <see cref="RootFrame"/> is written, without
     /// <see cref="Metadata"/>.
     /// </summary>
+    /// <param name="destination">Where to write. Left open.</param>
+    /// <param name="options">How to write the image. <see cref="EncodeOptions.Format"/> has to be set.</param>
     /// <exception cref="ApertureException">Nothing can write that format.</exception>
     public void Save(Stream destination, EncodeOptions options)
     {
@@ -119,6 +128,7 @@ public sealed partial class Image
     /// <summary>
     /// Encodes the image and hands back the bytes. Only <see cref="RootFrame"/> is written, without <see cref="Metadata"/>.
     /// </summary>
+    /// <param name="options">How to write the image. <see cref="EncodeOptions.Format"/> has to be set.</param>
     /// <exception cref="ApertureException">Nothing can write that format.</exception>
     public byte[] Encode(EncodeOptions options)
     {
@@ -130,6 +140,12 @@ public sealed partial class Image
     /// <summary>
     /// Writes the image to a file, reporting a failure rather than throwing. Only <see cref="RootFrame"/> is written, without <see cref="Metadata"/>.
     /// </summary>
+    /// <param name="path">The file to write, replacing any that exists.</param>
+    /// <param name="options">
+    /// How to write the image, or null for the defaults. <see cref="EncodeOptions.Format"/> overrides the extension of
+    /// <paramref name="path"/>.
+    /// </param>
+    /// <param name="error">Why it failed, or <see cref="ApertureError.None"/>.</param>
     public bool TrySave(string path, EncodeOptions? options, out ApertureError error)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -165,6 +181,9 @@ public sealed partial class Image
     /// <summary>
     /// Writes the image to a stream, reporting a failure rather than throwing. Only <see cref="RootFrame"/> is written, without <see cref="Metadata"/>.
     /// </summary>
+    /// <param name="destination">Where to write. Left open.</param>
+    /// <param name="options">How to write the image. <see cref="EncodeOptions.Format"/> has to be set.</param>
+    /// <param name="error">Why it failed, or <see cref="ApertureError.None"/>.</param>
     public bool TrySave(Stream destination, EncodeOptions options, out ApertureError error)
     {
         ArgumentNullException.ThrowIfNull(destination);

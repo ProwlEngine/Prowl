@@ -22,11 +22,11 @@ public static class ImageProcessor
     /// </returns>
     /// <exception cref="NotSupportedException">The image is animated, or holds several images for one surface, as a multi-entry icon does.</exception>
     /// <exception cref="InvalidOperationException">
-    /// An operation or the output needs a colour space or alpha mode the image does not state, normals are read from or
+    /// An operation or <paramref name="output"/> needs a colour space or alpha mode the image does not state, normals are read from or
     /// stored as sRGB, or, with no <see cref="OutputSpecification.PixelFormat"/>, the operations give the image colour or
     /// alpha its own format cannot hold.
     /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException">An operation or the output has an invalid parameter.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An operation or <paramref name="output"/> has an invalid parameter.</exception>
     /// <exception cref="ArgumentException">
     /// An operation is <c>null</c>, or a <see cref="BuildMipChainOperation"/> is not the last.
     /// </exception>
@@ -56,11 +56,11 @@ public static class ImageProcessor
     /// no metadata.
     /// </returns>
     /// <exception cref="InvalidOperationException">
-    /// An operation or the output needs a colour space or alpha mode the frame does not state, normals are read from or
+    /// An operation or <paramref name="output"/> needs a colour space or alpha mode the frame does not state, normals are read from or
     /// stored as sRGB, or, with no <see cref="OutputSpecification.PixelFormat"/>, the operations give the frame colour or
     /// alpha its own format cannot hold.
     /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException">An operation or the output has an invalid parameter.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An operation or <paramref name="output"/> has an invalid parameter.</exception>
     /// <exception cref="ArgumentException">
     /// An operation is <c>null</c>, or a <see cref="BuildMipChainOperation"/> is not the last.
     /// </exception>

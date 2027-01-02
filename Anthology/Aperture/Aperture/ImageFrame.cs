@@ -98,6 +98,8 @@ public sealed class ImageFrame
     }
 
     /// <summary>One row of pixels.</summary>
+    /// <param name="y">The row, counted in the order the frame stores them, which <see cref="RowOrder"/> gives.</param>
+    /// <returns>The row's <see cref="Stride"/> bytes, including any padding.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Span<byte> GetRow(int y)
     {
@@ -110,6 +112,8 @@ public sealed class ImageFrame
     /// One row reinterpreted as pixels of type <typeparamref name="T"/>, whose size the caller is
     /// trusted to match to <see cref="PixelFormat"/>.
     /// </summary>
+    /// <param name="y">The row, counted in the order the frame stores them, which <see cref="RowOrder"/> gives.</param>
+    /// <returns>The row's pixels, without any padding.</returns>
     public Span<T> GetRowAs<T>(int y) where T : unmanaged =>
         MemoryMarshal.Cast<byte, T>(GetRow(y)[..(Width * PixelFormat.BytesPerPixel())]);
 
@@ -125,7 +129,7 @@ public sealed class ImageFrame
     /// <param name="destinationStride">
     /// Bytes between rows in <paramref name="destination"/>, or zero to use this frame's stride.
     /// </param>
-    /// <returns>False when the destination is too small; nothing is written in that case.</returns>
+    /// <returns>False when <paramref name="destination"/> is too small; nothing is written in that case.</returns>
     public bool CopyTo(Span<byte> destination, int destinationStride = 0)
     {
         int rowBytes = Width * PixelFormat.BytesPerPixel();
@@ -151,6 +155,9 @@ public sealed class ImageFrame
     }
 
     /// <summary>Bytes a <see cref="CopyTo(Span{byte}, int)"/> at the given row pitch needs.</summary>
+    /// <param name="destinationStride">
+    /// Bytes between rows in the destination, or zero to use this frame's stride.
+    /// </param>
     public long GetRequiredBytes(int destinationStride = 0)
     {
         int rowBytes = Width * PixelFormat.BytesPerPixel();
