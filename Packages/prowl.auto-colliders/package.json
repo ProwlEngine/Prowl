@@ -1,0 +1,10 @@
+{
+  "name": "prowl.auto-colliders",
+  "displayName": "Auto Colliders",
+  "description": "Colliders for imported models, made of primitives, convex hulls or the meshes themselves.",
+  "license": "MIT",
+  "dependencies": {},
+  "prowl": {
+    "kind": "editor"
+  }
+}
