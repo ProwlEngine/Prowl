@@ -65,7 +65,7 @@ public class HierarchyPanel : DockPanel, IEditCommandTarget
 
     // Drag-drop state
     private bool _assetDropTarget;
-    private enum DropPosition { Into, Above, Below }
+    internal enum DropPosition { Into, Above, Below }
     // Double-buffered drag hover state: deferred callbacks write to *Next,
     // promoted to current at frame start so layout reads the resolved value.
     private GameObject? _dragHoverTarget;
@@ -1086,14 +1086,17 @@ public class HierarchyPanel : DockPanel, IEditCommandTarget
         ProcessGODropCore(dragged, target, targetId, dropPos, insertIndex);
     }
 
-    private static void ProcessGODropCore(List<GameObject> draggedObjects, GameObject target, string targetId, DropPosition dropPos, int insertIndex)
+    internal static void ProcessGODropCore(List<GameObject> draggedObjects, GameObject target, string targetId, DropPosition dropPos, int insertIndex)
     {
         GameObject? targetParent = target.Parent;
         bool targetIsRoot = targetParent.IsNotValid();
 
+        // Each object lands right after the target or at the insert index, so the last one goes in first to keep their order.
+        bool lastFirst = dropPos == DropPosition.Below || insertIndex >= 0;
+
         // A descendant dragged alongside its own ancestor moves implicitly with it; reparenting it
         // again here would yank it out from under the ancestor and flatten it as a sibling instead.
-        foreach (GameObject dragged in draggedObjects)
+        foreach (GameObject dragged in lastFirst ? Enumerable.Reverse(draggedObjects) : draggedObjects)
         {
             if (dragged.IsNotValid() || dragged == target || IsDescendantOf(target, dragged))
                 continue;
