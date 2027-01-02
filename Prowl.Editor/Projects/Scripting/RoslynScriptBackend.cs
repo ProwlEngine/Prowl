@@ -754,7 +754,11 @@ internal static class NuGetReferenceResolver
     // Replaced by tests so no real dotnet process runs.
     internal static Func<IReadOnlyList<string>, string, (int exitCode, string stdout, string stderr)> s_runDotnet = ScriptCompiler.RunDotnetCommand;
 
-    /// <summary>Per unit list of absolute package assembly paths. Empty when the project has no packages.</summary>
+    private const long RestoreRetryMilliseconds = 60_000;
+
+    // When each failed restore may be tried again, so an offline editor does not wait on one every compile.
+    internal static readonly ConcurrentDictionary<(string CsprojPath, DateTime PropsTime), long> s_failedRestores = new();
+
     /// <summary>Whether <see cref="Resolve"/> would run a restore rather than read its cache.</summary>
     public static bool NeedsRestore(Project project, List<CompilationUnit> units)
     {
@@ -766,6 +770,7 @@ internal static class NuGetReferenceResolver
             || LoadCache(cachePath) is not { } cached || !units.All(u => cached.ContainsKey(u.Name));
     }
 
+    /// <summary>Per unit list of absolute package assembly paths. Empty when the project has no packages.</summary>
     public static Dictionary<string, List<string>> Resolve(Project project, List<CompilationUnit> units)
     {
         var empty = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -789,21 +794,30 @@ internal static class NuGetReferenceResolver
         // obj/project.assets.json, so each is parsed before the next restore overwrites it).
         string assetsPath = Path.Combine(project.RootPath, "obj", "project.assets.json");
 
+        var failed = new List<string>();
         foreach (CompilationUnit unit in units.Where(u => !result.ContainsKey(u.Name)).ToList())
         {
+            if (s_failedRestores.TryGetValue((unit.CsprojPath, propsTime), out long retryAt) && Environment.TickCount64 < retryAt)
+            {
+                failed.Add(unit.Name);
+                continue;
+            }
+
             Runtime.Debug.Log($"[ScriptCompiler] Restoring NuGet packages for {unit.Name}...");
             (int exit, string? stdout, string? stderr) = s_runDotnet(["restore", unit.CsprojPath], project.RootPath);
             if (exit != 0)
             {
                 Runtime.Debug.LogError($"[ScriptCompiler] Package restore failed for {unit.Name}.");
                 ScriptCompiler.LogBuildOutput(stdout, stderr);
-                result[unit.Name] = [];
+                s_failedRestores[(unit.CsprojPath, propsTime)] = Environment.TickCount64 + RestoreRetryMilliseconds;
+                failed.Add(unit.Name);
                 continue;
             }
             result[unit.Name] = ParseAssetsFile(assetsPath);
         }
 
-        SaveCache(cachePath, result);
+        if (result.Count > 0) SaveCache(cachePath, result);
+        foreach (string name in failed) result[name] = [];
         return result;
     }
 
