@@ -73,6 +73,7 @@ public static class Serializer
         s_formatCache.Clear();
         CollectionReferences.ClearCache();
         DictionaryFormat.ClearCache();
+        AnyObjectFormat.ClearCache();
         ReflectionUtils.ClearCache();
         TypeNameRegistry.ClearCache();
     }

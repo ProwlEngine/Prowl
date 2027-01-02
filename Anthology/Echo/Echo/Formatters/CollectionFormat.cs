@@ -20,10 +20,14 @@ internal sealed class CollectionFormat : ISerializationFormat
             return false;
 
         if (type.IsGenericType)
-            return true;
+            return !CollectionReferences.HasCustomSerialization(type) || CanBuildFromItems(type);
 
         return cols.Length == 1 && InheritsItems(type);
     }
+
+    private static bool CanBuildFromItems(Type type) =>
+        type.GetConstructor(Type.EmptyTypes) != null ||
+        FindItemListConstructor(type, typeof(List<>).MakeGenericType(CollectionReferences.GetCollectionElementType(type))) != null;
 
     // Only built-in mutable collection bases are taken when non-generic, leaving ReadOnlyCollection and user types alone.
     private static bool InheritsItems(Type type)

@@ -2,11 +2,16 @@
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
 using System.Globalization;
+using System.Reflection;
 
 namespace Prowl.Echo.Formatters;
 
 public sealed class AnyObjectFormat : ISerializationFormat
 {
+    private static readonly GenerationalCache<Type, ConstructorInfo?> s_optionalConstructors = new();
+
+    internal static void ClearCache() => s_optionalConstructors.Clear();
+
     public bool CanHandle(Type type) => true; // Fallback format for any object
 
     public EchoObject Serialize(Type? targetType, object value, SerializationContext context)
@@ -145,7 +150,7 @@ public sealed class AnyObjectFormat : ISerializationFormat
             // Create the object instance
             try
             {
-                result = Activator.CreateInstance(objectType, nonPublic: true)!;
+                result = CreateInstance(objectType);
             }
             catch (MissingMethodException ex)
             {
@@ -173,6 +178,23 @@ public sealed class AnyObjectFormat : ISerializationFormat
 
         DeserializeBody(value, result, context);
         return result;
+    }
+
+    private static object CreateInstance(Type type)
+    {
+        if (s_optionalConstructors.GetOrAdd(type, FindOptionalConstructor) is not { } constructor)
+            return Activator.CreateInstance(type, nonPublic: true)!;
+
+        object?[] defaults = Array.ConvertAll(constructor.GetParameters(), p => p.DefaultValue);
+        return constructor.Invoke(BindingFlags.DoNotWrapExceptions, null, defaults, null);
+    }
+
+    // The public constructor callable without arguments, for a type with no parameterless one.
+    private static ConstructorInfo? FindOptionalConstructor(Type type)
+    {
+        const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        if (type.IsValueType || type.GetConstructor(Any, null, Type.EmptyTypes, null) != null) return null;
+        return Array.Find(type.GetConstructors(), c => Array.TrueForAll(c.GetParameters(), p => p.HasDefaultValue));
     }
 
     /// <summary>
