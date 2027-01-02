@@ -407,6 +407,17 @@ public class PixelMeaningTests
     }
 
     [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 1)]
+    [InlineData(1024, 2)]
+    public void Load_AnimatedPng_AlwaysReadsTheFirstFrame(int maxFrames, int expected)
+    {
+        using Image image = Image.Load(MakeAnimatedPng(), new DecodeOptions { DecodeAllFrames = true, MaxFrames = maxFrames });
+
+        Assert.Equal(expected, image.Frames.Count);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void Load_Stream_ReadsFromTheCurrentPositionToTheEnd(bool exposesItsBuffer)
@@ -499,6 +510,22 @@ public class PixelMeaningTests
     }
 
     // ---- Builders ------------------------------------------------------------------------
+
+    /// <summary>A PNG with two animation frames, the first of which is also its still image.</summary>
+    private static byte[] MakeAnimatedPng()
+    {
+        byte[] first = MakePng(Chunk("acTL", [0, 0, 0, 2, 0, 0, 0, 0]), Chunk("fcTL", FrameControl(0)));
+        int imageData = first.AsSpan().IndexOf("IDAT"u8);
+        int length = BinaryPrimitives.ReadInt32BigEndian(first.AsSpan(imageData - 4));
+
+        // The second frame repeats the first's pixels, and goes before the 12 byte end chunk.
+        byte[] second = Chunk("fdAT", [0, 0, 0, 2, .. first.AsSpan(imageData + 4, length)]);
+        return [.. first[..^12], .. Chunk("fcTL", FrameControl(1)), .. second, .. first[^12..]];
+
+        // Sequence number, width, height, x, y, a 1/10 s delay, then no disposal or blending.
+        static byte[] FrameControl(byte sequence) =>
+            [0, 0, 0, sequence, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 10, 0, 0];
+    }
 
     /// <summary>A 2x2 RGBA PNG with distinct rows and the given chunks placed after IHDR.</summary>
     private static byte[] MakePng(params byte[][] chunks)

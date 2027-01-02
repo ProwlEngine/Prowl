@@ -40,8 +40,8 @@ public sealed class DecodeOptions
     public long MaxAllocationBytes { get; set; } = 1L << 30;
 
     /// <summary>
-    /// Largest number of frames read from an animation or a multi-image container. For a DDS texture it limits the
-    /// slices, each of which can have several mip levels.
+    /// Largest number of frames read from an animation or a multi-image container. The first is always read. For a DDS
+    /// texture it limits the slices, each of which can have several mip levels.
     /// </summary>
     public int MaxFrames { get; set; } = 1024;
 

@@ -182,7 +182,7 @@ public sealed class PngDecoder : DecoderBase
                 output.Add(still!);
             }
 
-            int count = Math.Min(frames.Length, options.MaxFrames - output.Count);
+            int count = Math.Min(frames.Length, Math.Max(1, options.MaxFrames) - output.Count);
             for (int i = 0; i < count; i++)
             {
                 PngAnimationFrame frame = frames[i];
