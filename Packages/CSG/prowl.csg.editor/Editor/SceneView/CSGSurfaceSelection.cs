@@ -657,7 +657,7 @@ public static class CSGSurfaceSelection
     {
         ApplyDrag("Move CSG Texture", start =>
         {
-            Float3 d = Float4x4.TransformNormal(worldDelta, start.ToProjection);
+            Float3 d = Float4x4.TransformVector(worldDelta, start.ToProjection);
             CSGSurfaceGeometry.Basis(start.Normal, start.Data.Rotation, out Float3 u, out Float3 v);
             Float2 scale = CSGSurfaceGeometry.Effective(start.Data, s_dragTexel);
 
