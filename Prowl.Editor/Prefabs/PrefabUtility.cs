@@ -850,6 +850,7 @@ public static partial class PrefabUtility
         string? newFileContent = echo?.WriteToString();
         if (newFileContent == null || !TryWriteFile(absolutePath, newFileContent)) return;
 
+        RaisePrefabSaved(prefabGuid);
         ReportDroppedSceneReferences(writeContext, "Applying this addition");
 
         Undo.RegisterFullObjectHierarchyUndo(root, "Apply Prefab Addition");
