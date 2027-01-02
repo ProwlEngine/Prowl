@@ -156,7 +156,7 @@ namespace Prowl.Networking
 
         protected override void OnObserverAdded(PlayerID player)
         {
-            if (!IsController(_ownerAuth))
+            if (_audioSource.IsNotValid() || (isServer ? player == localPlayer : !IsController(_ownerAuth)))
                 return;
 
             var state = CaptureState();
