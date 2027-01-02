@@ -16,6 +16,9 @@ namespace Prowl.Editor.Colliders;
 /// <summary>Which of the fixed limits is used instead of <see cref="ColliderImportSettings.MaxErrorPercent"/>.</summary>
 internal enum ErrorLimit { None, Minimum, Maximum }
 
+/// <summary>A mesh drawn by an imported model, with its size in metres for each scale it is drawn at.</summary>
+internal readonly record struct ImportedMesh(int Triangles, Double3[] Sizes);
+
 /// <summary>Adds colliders to the objects of an imported model, around the meshes they draw.</summary>
 public sealed class ColliderModelImport : IModelImportExtension
 {
@@ -40,6 +43,15 @@ public sealed class ColliderModelImport : IModelImportExtension
     private const int MaxHullTriangles = 50_000;
 
     /// <summary>
+    /// A mesh that can't have the colliders asked for is simplified to this many triangles. A <see cref="MeshCollider"/> logs
+    /// a warning about more.
+    /// </summary>
+    internal const int MaxFallbackTriangles = 5000;
+
+    /// <summary>Each mesh can take a few hundred megabytes while it is worked on, so there is a limit however many cores there are.</summary>
+    private static readonly ParallelOptions s_parallel = new() { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount - 1, 1, 4) };
+
+    /// <summary>
     /// How far apart two scales can be and still share colliders, as part of the larger. Exporters and turned parents leave
     /// some rounding in them.
     /// </summary>
@@ -61,8 +73,10 @@ public sealed class ColliderModelImport : IModelImportExtension
         public List<ConvexHull> Hulls = [];
         /// <summary>The hulls as assets.</summary>
         public readonly List<Mesh> HullMeshes = [];
-        /// <summary>Why the mesh gets a collider of its exact triangles, or null when it has the ones asked for.</summary>
+        /// <summary>Why the mesh gets a mesh collider, or null when it has the ones asked for.</summary>
         public string? Problem;
+        /// <summary>Fewer triangles for a mesh collider, or null to use the mesh itself.</summary>
+        public (Float3[] Vertices, uint[] Indices)? Simplified;
     }
 
     public void OnImported(ModelImportContext context)
@@ -75,11 +89,17 @@ public sealed class ColliderModelImport : IModelImportExtension
 
         if (settings.Mode == ColliderGeneration.Mesh)
         {
-            foreach ((GameObject target, Job job) in targets) AddMeshCollider(target, job.Mesh);
+            // The limit has nothing to do with the scale, so a mesh only needs to be simplified once
+            Job[] meshes = [.. jobs.DistinctBy(job => job.Mesh)];
+            if (settings.MaxTriangles > 0)
+                Parallel.ForEach(meshes, s_parallel, job => Simplify(job, Double3x3.Identity, settings.MaxTriangles, double.PositiveInfinity));
+            Dictionary<Mesh, Mesh> colliderMeshes = [];
+            foreach ((Job job, int occurrence) in Numbered(meshes)) colliderMeshes[job.Mesh] = ColliderMesh(job, occurrence, context);
+            foreach ((GameObject target, Job job) in targets) AddMeshCollider(target, colliderMeshes[job.Mesh]);
             return;
         }
 
-        Parallel.ForEach(jobs, job =>
+        Parallel.ForEach(jobs, s_parallel, job =>
         {
             try
             {
@@ -90,17 +110,22 @@ public sealed class ColliderModelImport : IModelImportExtension
                 // The other meshes can still have the colliders asked for
                 job.Problem = $"failed with \"{ex.Message}\"";
             }
+            if (job.Problem != null)
+                Simplify(job, job.Stretch, MaxFallbackTriangles, ErrorFor(settings.Mode, settings.MaxErrorPercent, Size(job), out _));
         });
 
-        var timesNamed = new Dictionary<string, int>();
-        foreach (Job job in jobs)
+        var fallbacks = new Dictionary<Job, Mesh>();
+        // Those without hulls are numbered too, or a mesh that starts to fail would pass its keys on to the next one
+        foreach ((Job job, int occurrence) in Numbered(jobs))
         {
-            // Counted for those without hulls too, or a mesh that starts to fail would pass its keys on to the next one
-            int occurrence = timesNamed[job.Mesh.Name] = timesNamed.GetValueOrDefault(job.Mesh.Name) + 1;
-            if (job.Problem != null)
-                Debug.LogWarning($"[Model] '{job.Mesh.Name}' in '{context.ModelName}' {job.Problem}, so it gets a mesh collider instead.");
-            else
+            if (job.Problem == null)
+            {
                 AddHullMeshes(job, occurrence, context);
+                continue;
+            }
+            string simplified = job.Simplified is { } simpler ? $", simplified from {job.Indices.Length / 3} triangles to {simpler.Indices.Length / 3}" : "";
+            Debug.LogWarning($"[Model] '{job.Mesh.Name}' in '{context.ModelName}' {job.Problem}, so it gets a mesh collider instead{simplified}.");
+            fallbacks[job] = ColliderMesh(job, occurrence, context);
         }
 
         foreach ((GameObject target, Job job) in targets)
@@ -112,9 +137,52 @@ public sealed class ColliderModelImport : IModelImportExtension
             }
             else
             {
-                AddMeshCollider(target, job.Mesh);
+                AddMeshCollider(target, fallbacks[job]);
             }
         }
+    }
+
+    /// <summary>Counts the jobs for meshes with the same name from 1, to tell apart the assets made for them.</summary>
+    private static IEnumerable<(Job Job, int Occurrence)> Numbered(IEnumerable<Job> jobs)
+    {
+        var timesNamed = new Dictionary<string, int>();
+        foreach (Job job in jobs)
+            yield return (job, timesNamed[job.Mesh.Name] = timesNamed.GetValueOrDefault(job.Mesh.Name) + 1);
+    }
+
+    private static void Simplify(Job job, Double3x3 stretch, int maxTriangles, double maxError)
+    {
+        try
+        {
+            job.Simplified = MeshSimplifier.Simplify(job.Vertices, job.Indices, stretch, maxTriangles, maxError);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[Model] '{job.Mesh.Name}' couldn't be simplified for its collider: {ex.Message}");
+        }
+    }
+
+    /// <summary>The mesh for a job's mesh collider, which is an asset of its own if it was simplified.</summary>
+    private static Mesh ColliderMesh(Job job, int occurrence, ModelImportContext context)
+    {
+        if (job.Simplified is not { } simplified) return job.Mesh;
+        Mesh mesh = NewMesh($"{job.Mesh.Name} Collider", simplified.Vertices, simplified.Indices);
+        context.AddSubAsset(mesh.Name, mesh, $"{SettingsKey}/{job.Mesh.Name}/{occurrence}/simplified");
+        return mesh;
+    }
+
+    private static Mesh NewMesh(string name, Float3[] vertices, uint[] indices)
+    {
+        var mesh = new Mesh
+        {
+            Name = name,
+            IndexFormat = vertices.Length > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16,
+            Vertices = vertices,
+            Indices = indices,
+        };
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        return mesh;
     }
 
     private static (List<Job> Jobs, List<(GameObject Target, Job Job)> Targets) FindJobs(IEnumerable<GameObject> nodes)
@@ -143,15 +211,13 @@ public sealed class ColliderModelImport : IModelImportExtension
         return (jobs, targets);
     }
 
-    /// <summary>
-    /// The sizes in metres of each mesh drawn by an imported model, one for each scale it is drawn at. Leaves out those that
-    /// never get colliders.
-    /// </summary>
-    internal static List<Double3[]> MeshSizes(GameObject model)
+    /// <summary>The meshes drawn by an imported model, apart from those that never get colliders.</summary>
+    internal static List<ImportedMesh> MeshesIn(GameObject model)
     {
         MeshRenderer[] renderers = [.. model.GetComponentsInChildren<MeshRenderer>(includeInactive: true).Where(r => r.Mesh.IsValid())];
         foreach (MeshRenderer renderer in renderers) renderer.Mesh!.Load();
-        return [.. FindJobs(renderers.Select(r => r.GameObject)).Jobs.Where(job => job.Indices.Length > 0).GroupBy(job => job.Mesh, job => Size(job)).Select(sizes => sizes.ToArray())];
+        return [.. FindJobs(renderers.Select(r => r.GameObject)).Jobs.Where(job => job.Indices.Length > 0).GroupBy(job => job.Mesh)
+            .Select(scales => new ImportedMesh(scales.First().Indices.Length / 3, [.. scales.Select(Size)]))];
     }
 
     /// <summary>How far a collider may reach past a mesh of a size, all in metres.</summary>
@@ -195,17 +261,10 @@ public sealed class ColliderModelImport : IModelImportExtension
         {
             uint[] indices = Array.ConvertAll(hull.Indices, i => (uint)i);
             if (isMirrored) Array.Reverse(indices);
-            var mesh = new Mesh
-            {
-                Name = $"{job.Mesh.Name} Hull {job.HullMeshes.Count + 1}",
-                IndexFormat = hull.Vertices.Length > ushort.MaxValue ? IndexFormat.UInt32 : IndexFormat.UInt16,
-                Vertices = Array.ConvertAll(hull.Vertices, v => (Float3)(back * v)),
-                Indices = indices,
-            };
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
+            Mesh mesh = NewMesh($"{job.Mesh.Name} Hull {job.HullMeshes.Count + 1}", Array.ConvertAll(hull.Vertices, v => (Float3)(back * v)), indices);
             job.HullMeshes.Add(mesh);
-            // Named after the mesh it is for, so that adding another mesh to the file doesn't change which hull is which
+            // Named after the mesh it is for, so that adding one with another name to the file doesn't change which hull is
+            // which. Meshes with the same name only have their order to tell them apart.
             context.AddSubAsset(mesh.Name, mesh, $"{SettingsKey}/{job.Mesh.Name}/{occurrence}/{job.HullMeshes.Count}");
         }
     }
@@ -280,6 +339,7 @@ public sealed class ColliderModelImport : IModelImportExtension
         if (status == CoacdStatus.BudgetReached) job.Problem = "is too large or detailed for convex hulls at this accuracy";
         else if (job.Hulls.Count == 0) job.Problem = "is flat, so it has no convex hulls";
         else if (status == CoacdStatus.MissingFlatPiece) job.Problem = "has a flat piece, which can't have a convex hull";
+        else if (status == CoacdStatus.ReachesTooFar) job.Problem = "has parts that convex hulls can't follow at this accuracy";
         else if (job.Hulls.Count > maxColliders) job.Problem = $"needs {job.Hulls.Count} convex hulls, over the limit of {maxColliders}";
     }
 

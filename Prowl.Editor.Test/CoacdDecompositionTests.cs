@@ -199,6 +199,21 @@ public class CoacdDecompositionTests
         Assert.Equal(CoacdStatus.MissingFlatPiece, status);
     }
 
+    // The U is under 1% as long as the slab, which is too small to cut, and the middle of its hull is 0.1 from it
+    [Theory]
+    [InlineData(0.05, CoacdStatus.ReachesTooFar)]
+    [InlineData(0.08, CoacdStatus.Complete)]
+    public void PartsTooSmallToCut_MayOnlyReachALittleTooFar(double threshold, CoacdStatus expected)
+    {
+        Shape shape = U();
+        for (int i = 0; i < shape.Vertices.Count; i++) shape.Vertices[i] *= 0.2;
+        shape.Box(new Double3(0, 5, 0), new Double3(80, 6, 10));
+        List<ConvexHull> hulls = CoacdDecomposition.Run(shape.Vertices.ToArray(), shape.Indices.ToArray(),
+            new CoacdOptions { Threshold = threshold, ThresholdInMeshUnits = true }, out CoacdStatus status);
+        Assert.Equal(expected, status);
+        Assert.Equal(2, hulls.Count);
+    }
+
     [Fact]
     public void BudgetReached_IsReported()
     {

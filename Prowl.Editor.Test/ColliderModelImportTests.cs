@@ -125,6 +125,62 @@ public class ColliderModelImportTests : RuntimeTestBase
         Assert.Same(collider.GetComponent<MeshRenderer>()!.Mesh, collider.Mesh);
     }
 
+    /// <summary>A hilly square, a metre across for each ten cells, with no thickness unless it is given a back.</summary>
+    private static Shape Hills(int cells, bool hasBack = false)
+    {
+        var shape = new Shape();
+        Double3 P(int x, int z) => new(x * 0.1, 0.5 * Math.Sin(x * 0.13) * Math.Cos(z * 0.17), z * 0.1);
+        for (int x = 0; x < cells; x++)
+        {
+            for (int z = 0; z < cells; z++)
+            {
+                shape.Quad(P(x, z), P(x, z + 1), P(x + 1, z + 1), P(x + 1, z));
+                if (hasBack) shape.Quad(P(x, z), P(x + 1, z), P(x + 1, z + 1), P(x, z + 1));
+            }
+        }
+        return shape;
+    }
+
+    [Fact]
+    public void MaxTriangles_SimplifiesOnlyTheCollidersOfMeshesOverIt()
+    {
+        const string Nodes = """
+            { "name": "Root", "children": [ 1, 2, 3 ] }, { "name": "Hills", "mesh": 0 }, { "name": "Flipped", "mesh": 0, "scale": [ -2, 1, 1 ] },
+            { "name": "Cube", "mesh": 1 }
+            """;
+        ModelImportResult result = ImportAll(Gltf(Nodes, [Hills(20, hasBack: true), Cube]), new() { Mode = ColliderGeneration.Mesh, MaxTriangles = 400 });
+        MeshCollider ColliderOf(string name) => Find(result.RootGO!, name).GetComponent<MeshCollider>()!;
+        Mesh drawn = Find(result.RootGO!, "Hills").GetComponent<MeshRenderer>()!.Mesh!, simplified = ColliderOf("Hills").Mesh!;
+
+        Assert.Equal(1600, drawn.Indices.Length / 3);
+        Assert.InRange(simplified.Indices.Length / 3, 300, 400);
+        Assert.Same(simplified, Assert.Single(result.SubAssets).Asset);
+        Assert.Same(simplified, ColliderOf("Flipped").Mesh);
+        Assert.Same(ColliderOf("Cube").GetComponent<MeshRenderer>()!.Mesh, ColliderOf("Cube").Mesh);
+
+        // Both sides are still there, and nothing has moved
+        Float3[] normals = [.. simplified.Indices.Chunk(3).Select(t => Float3.Cross(simplified.Vertices[t[1]] - simplified.Vertices[t[0]], simplified.Vertices[t[2]] - simplified.Vertices[t[0]]))];
+        Assert.InRange(normals.Count(n => n.Y > 0), normals.Length / 3, normals.Length * 2 / 3);
+        Assert.Empty(simplified.Vertices.Except(drawn.Vertices));
+    }
+
+    // Open at the edges, so it can't have hulls
+    [Theory]
+    [InlineData(40, 1)]
+    [InlineData(60, 1)]
+    [InlineData(60, 0.01)]
+    public void Fallback_IsSimplifiedWhenItIsTooDetailed(int cells, double scale)
+    {
+        string nodes = string.Create(CultureInfo.InvariantCulture, $$"""{ "name": "Root", "children": [ 1 ] }, { "name": "Thing", "mesh": 0, "scale": [ {{scale}}, {{scale}}, {{scale}} ] }""");
+        var collider = Assert.IsType<MeshCollider>(Assert.Single(Import(Gltf(nodes, [Hills(cells)]), Hulls).GetComponentsInChildren<Collider>()));
+        Mesh drawn = collider.GetComponent<MeshRenderer>()!.Mesh!;
+
+        Assert.False(collider.Convex);
+        if (cells * cells * 2 <= ColliderModelImport.MaxFallbackTriangles) Assert.Same(drawn, collider.Mesh);
+        else Assert.InRange(collider.Mesh!.Indices.Length / 3, 4000, ColliderModelImport.MaxFallbackTriangles);
+        Assert.Empty(collider.Mesh!.Vertices.Except(drawn.Vertices));
+    }
+
     [Fact]
     public void Mode_ConvexHulls_AddsAMeshForEachHull()
     {

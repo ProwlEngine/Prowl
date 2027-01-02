@@ -19,8 +19,11 @@ public enum ColliderGeneration
     /// fewer colliders than <see cref="Primitives"/> but are slower to collide with. Only for watertight meshes.
     /// </summary>
     ConvexHulls,
-    
-    /// <summary>One <see cref="MeshCollider"/> per mesh, of its exact triangles. Meant for things that don't move.</summary>
+
+    /// <summary>
+    /// One <see cref="MeshCollider"/> per mesh, of its exact triangles unless it has more than
+    /// <see cref="ColliderImportSettings.MaxTriangles"/>. Meant for things that don't move.
+    /// </summary>
     Mesh,
 }
 
@@ -30,6 +33,7 @@ public sealed class ColliderImportSettings : ISerializable
     public const string ModeKey = "mode";
     public const string MaxErrorPercentKey = "maxErrorPercent";
     public const string MaxCollidersKey = "maxColliders";
+    public const string MaxTrianglesKey = "maxTriangles";
 
     public ColliderGeneration Mode = ColliderGeneration.None;
 
@@ -40,14 +44,21 @@ public sealed class ColliderImportSettings : ISerializable
     /// </summary>
     public float MaxErrorPercent = 3f;
 
-    /// <summary>A mesh that needs more primitives or hulls than this gets a <see cref="MeshCollider"/> of its exact triangles.</summary>
+    /// <summary>A mesh that needs more primitives or hulls than this gets a <see cref="MeshCollider"/> instead.</summary>
     public int MaxColliders = 64;
+
+    /// <summary>
+    /// A mesh with more triangles than this is simplified for its collider, or none are when it is 0. Only for
+    /// <see cref="ColliderGeneration.Mesh"/>.
+    /// </summary>
+    public int MaxTriangles;
 
     public void Serialize(ref EchoObject compound, SerializationContext ctx)
     {
         compound[ModeKey] = new EchoObject((int)Mode);
         compound[MaxErrorPercentKey] = new EchoObject(MaxErrorPercent);
         compound[MaxCollidersKey] = new EchoObject(MaxColliders);
+        compound[MaxTrianglesKey] = new EchoObject(MaxTriangles);
     }
 
     public void Deserialize(EchoObject value, SerializationContext ctx)
@@ -55,5 +66,6 @@ public sealed class ColliderImportSettings : ISerializable
         if (value.TryGet(ModeKey, out EchoObject? mode)) Mode = (ColliderGeneration)mode.IntValue;
         if (value.TryGet(MaxErrorPercentKey, out EchoObject? percent)) MaxErrorPercent = percent.FloatValue;
         if (value.TryGet(MaxCollidersKey, out EchoObject? max)) MaxColliders = max.IntValue;
+        if (value.TryGet(MaxTrianglesKey, out EchoObject? triangles)) MaxTriangles = triangles.IntValue;
     }
 }

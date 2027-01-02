@@ -87,18 +87,21 @@ public class ModelColliderImportTests : EditorTestHarness
     public void ImportNote_CountsTheMeshesAtEachLimit()
     {
         // Diagonals of 17.3, 1.73 and 0.17 metres, and the first is also drawn at another size
-        List<Double3[]> sizes = [[new Double3(10, 10, 10), new Double3(1, 1, 1)], [new Double3(1, 1, 1)], [new Double3(0.1, 0.1, 0.1)]];
-        void AssertNote(string limits, float percent, ColliderGeneration mode = ColliderGeneration.Primitives) => Assert.Equal(
+        List<ImportedMesh> meshes = [new(100, [new Double3(10, 10, 10), new Double3(1, 1, 1)]), new(200, [new Double3(1, 1, 1)]), new(300, [new Double3(0.1, 0.1, 0.1)])];
+        void AssertNote(string limits, float percent, ColliderGeneration mode = ColliderGeneration.Primitives, int maxTriangles = 0) => Assert.Equal(
             $"The last import made 5 colliders. {limits}Importing again can replace the colliders, along with any overrides on them.",
-            ColliderImportTab.ImportNote(mode, percent, 5, sizes));
+            ColliderImportTab.ImportNote(mode, percent, maxTriangles, 5, meshes));
 
         AssertNote("Based on the sizes of its meshes, 1 is too large for the max error above and will use the 0.25m maximum, and 1 is too small and will use the 0.01m minimum. ", 3);
         AssertNote("Based on the sizes of its meshes, 2 are too large for the max error above and will use the 0.25m maximum instead. ", 20);
         AssertNote("Based on the sizes of its meshes, 3 are too small for the max error above and will use the 0.01m minimum instead. ", 0.05f);
         AssertNote("Based on the sizes of its meshes, 3 are too small for the max error above and will use the minimum of 0.01m or more instead. ", 0.05f, ColliderGeneration.ConvexHulls);
         AssertNote("", 3, ColliderGeneration.Mesh);
-        sizes.RemoveAt(0);
-        sizes.RemoveAt(1);
+        AssertNote("2 of its meshes have more triangles than the limit above and will be simplified. ", 3, ColliderGeneration.Mesh, 100);
+        AssertNote("1 of its meshes has more triangles than the limit above and will be simplified. ", 3, ColliderGeneration.Mesh, 200);
+        AssertNote("", 3, ColliderGeneration.Mesh, 300);
+        meshes.RemoveAt(0);
+        meshes.RemoveAt(1);
         AssertNote("", 3);
     }
 
@@ -120,7 +123,7 @@ public class ModelColliderImportTests : EditorTestHarness
         Guid guid = WriteCrates();
         GameObject model = GameObject.InstantiateDetached(Load<PrefabAsset>(guid)!)!;
         model.Transform.LocalScale = new Float3(2);
-        Double3 size = Assert.Single(Assert.Single(ColliderModelImport.MeshSizes(model)));
+        Double3 size = Assert.Single(Assert.Single(ColliderModelImport.MeshesIn(model)).Sizes);
         Assert.Equal(new Double3(8, 2, 2), size);
     }
 

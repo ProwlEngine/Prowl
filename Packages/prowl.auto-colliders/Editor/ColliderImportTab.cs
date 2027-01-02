@@ -26,7 +26,7 @@ internal sealed class ColliderImportTab : ModelImportTab
     private sealed class Imported(PrefabAsset asset, EchoObject data)
     {
         public readonly int Colliders = CountColliders(data);
-        public readonly List<Double3[]> MeshSizes = SizesIn(asset);
+        public readonly List<ImportedMesh> Meshes = MeshesIn(asset);
     }
 
     /// <summary>Kept for as long as the models aren't imported again.</summary>
@@ -57,8 +57,8 @@ internal sealed class ColliderImportTab : ModelImportTab
         EditorGUI.EnumRow(paper, $"{id}_colMode", "Generate Colliders", mode,
             v => Set(ColliderImportSettings.ModeKey, new EchoObject((int)v)),
             tooltip: "Primitives puts a few boxes, spheres, capsules and cylinders around each mesh. Convex Hulls fits uneven shapes "
-                + "more closely, but needs watertight meshes, imports slower and costs more in physics. Mesh uses the exact triangles, "
-                + "which suits things that don't move. Skinned meshes and meshes with blend shapes get no colliders.");
+                + "more closely, but needs watertight meshes, imports slower and costs more in physics. Mesh uses the triangles of the "
+                + "mesh itself, which suits things that don't move. Skinned meshes and meshes with blend shapes get no colliders.");
         if (mode == ColliderGeneration.None) return;
 
         float percent = Float(colliders, ColliderImportSettings.MaxErrorPercentKey, defaults.MaxErrorPercent);
@@ -72,22 +72,32 @@ internal sealed class ColliderImportTab : ModelImportTab
             EditorGUI.Row(paper, $"{id}_colMax", "Max Per Mesh", () =>
                 Origami.NumericField<int>(paper, $"{id}_colMax_v", Int(colliders, ColliderImportSettings.MaxCollidersKey, defaults.MaxColliders),
                     v => Set(ColliderImportSettings.MaxCollidersKey, new EchoObject(Math.Clamp(v, 1, 1024)))).Min(1).Max(1024).Show(),
-                tooltip: "A mesh that needs more colliders than this gets a mesh collider of its exact triangles, and a warning in the console.");
+                tooltip: "A mesh that needs more colliders than this gets a mesh collider instead, and a warning in the console.");
+        }
+
+        int maxTriangles = Int(colliders, ColliderImportSettings.MaxTrianglesKey, defaults.MaxTriangles);
+        if (mode == ColliderGeneration.Mesh)
+        {
+            EditorGUI.Row(paper, $"{id}_colTris", "Max Triangles", () =>
+                Origami.NumericField<int>(paper, $"{id}_colTris_v", maxTriangles,
+                    v => Set(ColliderImportSettings.MaxTrianglesKey, new EchoObject(Math.Max(v, 0)))).Min(0).Show(),
+                tooltip: "Meshes with more triangles than this are simplified for their collider, which makes it faster but less exact. "
+                    + "What is drawn stays the same. 0 always uses the exact triangles.");
         }
 
         PrefabAsset? asset = AssetDatabase.Get<PrefabAsset>(model.Entry.Guid);
         if (asset.IsNotValid() || asset.GameObjectData is not { } data) return;
         Imported imported = s_imported.GetValue(data, d => new Imported(asset, d));
-        EditorGUI.Note(paper, $"{id}_colNote", ImportNote(mode, percent, imported.Colliders, imported.MeshSizes));
+        EditorGUI.Note(paper, $"{id}_colNote", ImportNote(mode, percent, maxTriangles, imported.Colliders, imported.Meshes));
     }
 
-    private static List<Double3[]> SizesIn(PrefabAsset asset)
+    private static List<ImportedMesh> MeshesIn(PrefabAsset asset)
     {
         GameObject? instance = GameObject.InstantiateDetached(asset);
         if (instance.IsNotValid()) return [];
         try
         {
-            return ColliderModelImport.MeshSizes(instance);
+            return ColliderModelImport.MeshesIn(instance);
         }
         finally
         {
@@ -95,17 +105,23 @@ internal sealed class ColliderImportTab : ModelImportTab
         }
     }
 
-    /// <summary>Says what the last import made, and how many of its meshes are too large or small for the percentage.</summary>
-    internal static string ImportNote(ColliderGeneration mode, float percent, int colliders, List<Double3[]> meshSizes)
+    /// <summary>Says what the last import made, and how many of its meshes the settings' limits apply to.</summary>
+    internal static string ImportNote(ColliderGeneration mode, float percent, int maxTriangles, int colliders, List<ImportedMesh> meshes)
     {
-        string limits = mode is ColliderGeneration.Primitives or ColliderGeneration.ConvexHulls ? ErrorLimits(mode, percent, meshSizes) : "";
+        string limits = mode == ColliderGeneration.Mesh ? TriangleLimit(maxTriangles, meshes) : ErrorLimits(mode, percent, meshes);
         return $"The last import made {colliders} {(colliders == 1 ? "collider" : "colliders")}. {limits}"
             + "Importing again can replace the colliders, along with any overrides on them.";
     }
 
-    private static string ErrorLimits(ColliderGeneration mode, float percent, List<Double3[]> meshSizes)
+    private static string TriangleLimit(int maxTriangles, List<ImportedMesh> meshes)
     {
-        int Count(ErrorLimit limit) => meshSizes.Count(sizes => Array.Exists(sizes, size =>
+        int count = maxTriangles > 0 ? meshes.Count(mesh => mesh.Triangles > maxTriangles) : 0;
+        return count == 0 ? "" : $"{count} of its meshes {(count == 1 ? "has" : "have")} more triangles than the limit above and will be simplified. ";
+    }
+
+    private static string ErrorLimits(ColliderGeneration mode, float percent, List<ImportedMesh> meshes)
+    {
+        int Count(ErrorLimit limit) => meshes.Count(mesh => Array.Exists(mesh.Sizes, size =>
         {
             // These get a mesh collider, whatever the error
             if (mode == ColliderGeneration.ConvexHulls && ColliderModelImport.IsTooLongForHulls(size)) return false;

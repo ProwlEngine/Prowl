@@ -62,6 +62,11 @@ public enum CoacdStatus
     /// </summary>
     MissingFlatPiece,
     /// <summary>
+    /// A hull reaches past the mesh by more than 1.5 times the threshold, around a part that couldn't be cut any further. Parts
+    /// under 1.5% of the longest side of the mesh are too small to cut.
+    /// </summary>
+    ReachesTooFar,
+    /// <summary>
     /// It took more than <see cref="CoacdOptions.CutBudget"/> or <see cref="CoacdOptions.MeasureBudget"/>. No hulls are
     /// returned.
     /// </summary>
@@ -82,6 +87,9 @@ public static class CoacdDecomposition
 {
     /// <summary>What a cut takes besides its triangles, as a number of them.</summary>
     private const int TrianglesPerCut = 500;
+
+    /// <summary>How far parts that can't be cut may be from their hull, as a multiple of the threshold.</summary>
+    private const double Leeway = 1.5;
 
     /// <summary>Whether every edge has triangles on both sides, once vertices in the same place are merged.</summary>
     public static bool IsWatertight(ReadOnlySpan<Double3> vertices, ReadOnlySpan<int> indices)
@@ -121,17 +129,19 @@ public static class CoacdDecomposition
         double unit = Math.Max(size.X, Math.Max(size.Y, size.Z)) / 2;
 
         // CoACD aims a little lower when it is given a distance.
-        double threshold = options.ThresholdInMeshUnits ? 0.8 * options.Threshold / unit : options.Threshold;
+        double asked = options.ThresholdInMeshUnits ? options.Threshold / unit : options.Threshold;
+        double threshold = options.ThresholdInMeshUnits ? 0.8 * asked : asked;
 
         List<MeshPart> solids = Solids(points.ConvertAll(p => (p - center) * (1 / unit)), triangles);
         var budget = new WorkBudget(options.MeasureBudget);
         var flat = new List<MeshPart>();
-        if (CutUp(solids, threshold, options, budget, flat) is not { } parts || new HullMerger(parts, threshold, options, budget).Run() is not { } hulls)
+        if (CutUp(solids, threshold, Leeway * asked, options, budget, flat, out bool reachesTooFar) is not { } parts || new HullMerger(parts, threshold, options, budget).Run() is not { } hulls)
         {
             status = CoacdStatus.BudgetReached;
             return [];
         }
         if (HasUncoveredFlatPiece(flat, hulls, threshold)) status = CoacdStatus.MissingFlatPiece;
+        else if (reachesTooFar) status = CoacdStatus.ReachesTooFar;
 
         return [.. hulls
             .Select(h => new ConvexHull(Array.ConvertAll(h.Vertices, v => v * unit + center), h.Indices, h.Volume * unit * unit * unit))
@@ -209,10 +219,12 @@ public static class CoacdDecomposition
 
     /// <summary>
     /// Cuts solids into parts that are all within the threshold of their hull, or returns null if that takes too much. Those
-    /// without a hull are added to <paramref name="flat"/> instead.
+    /// without a hull are added to <paramref name="flat"/> instead. A part can be over the threshold if it can't be cut, and
+    /// <paramref name="reachesTooFar"/> says whether one is over <paramref name="limit"/>.
     /// </summary>
-    private static List<MeshPart>? CutUp(List<MeshPart> waiting, double threshold, CoacdOptions options, WorkBudget budget, List<MeshPart> flat)
+    private static List<MeshPart>? CutUp(List<MeshPart> waiting, double threshold, double limit, CoacdOptions options, WorkBudget budget, List<MeshPart> flat, out bool reachesTooFar)
     {
+        reachesTooFar = false;
         var done = new List<MeshPart>();
         long work = 0;
         while (waiting.Count > 0)
@@ -238,9 +250,20 @@ public static class CoacdDecomposition
             var next = new List<MeshPart>();
             for (int i = 0; i < cuts.Length; i++)
             {
-                if (cuts[i] is (MeshPart above, MeshPart below)) next.AddRange([above, below]);
-                else if (waiting[i].Hull != null) done.Add(waiting[i]);
-                else flat.Add(waiting[i]);
+                MeshPart part = waiting[i];
+                if (cuts[i] is (MeshPart above, MeshPart below))
+                {
+                    next.AddRange([above, below]);
+                }
+                else if (part.Hull != null)
+                {
+                    done.Add(part);
+                    reachesTooFar |= isConcave[i] && Concavity.Measure(part, part.Hull, options.SampleResolution, budget, limit) > limit;
+                }
+                else
+                {
+                    flat.Add(part);
+                }
             }
             waiting = next;
         }
