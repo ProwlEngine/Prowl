@@ -608,6 +608,8 @@ public sealed class AudioMixer : Asset, ISerializationCallbackReceiver
         // Its node is attached to the bus it used to feed, so it has to be built again against the new
         // one. Releasing takes the buses feeding it with it, and tells any source attached to let go.
         group.ReleaseNative();
+
+        if (AnySolo) ApplyVolumes();
         return true;
     }
 
@@ -689,6 +691,8 @@ public sealed class AudioMixer : Asset, ISerializationCallbackReceiver
 
         // Detached, so it cannot claim whichever group has taken its old index in the meantime.
         group.ParentIndex = -1;
+
+        if (group.Solo) ApplyVolumes();
 
         Debug.LogWarning($"Removed audio mixer group '{group.GroupName}' from '{Name}'. " +
                          "Any AudioSource still routed to it now feeds the master output.");
