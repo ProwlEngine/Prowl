@@ -75,7 +75,8 @@ public partial class Paper
         LayoutAlignment? Self,
         LayoutJustification? Justify,
         int Columns,
-        bool Reverse);
+        bool Reverse,
+        LayoutType? LineFill);
     private readonly record struct TextMetrics(
         string? Text,
         FontFile? Font,
@@ -235,7 +236,8 @@ public partial class Paper
             data._alignSelf,
             data._justify,
             data._gridColumns,
-            data._reverseLayout);
+            data._reverseLayout,
+            LineFill(data));
         if (!ReferenceEquals(state.StyleSource, data._elementStyle)
             || state.StyleRevision != styleRevision
             || state.Controls != controls)
@@ -269,6 +271,14 @@ public partial class Paper
         state.Revision = data._contentRevision;
     }
 
+    /// <summary>The layout of a parent that stretches its children to fill each wrapped line, or null for any other parent.</summary>
+    private LayoutType? LineFill(in ElementData data)
+    {
+        if (data.ParentIndex < 0 || data.PositionType != PositionType.ParentDirected) return null;
+        ref ElementData parent = ref GetElementData(data.ParentIndex);
+        return parent.ContentWrap && parent._justify == LayoutJustification.Fill ? parent.LayoutType : null;
+    }
+
     private LayoutBackend.Style MapLayout(ref ElementData data)
     {
         ElementStyle style = data._elementStyle;
@@ -277,19 +287,15 @@ public partial class Paper
         UnitValue right = Margin(style, GuiProp.Right);
         UnitValue bottom = Margin(style, GuiProp.Bottom);
         UnitValue widthValue = style.GetUnit(GuiProp.Width), heightValue = style.GetUnit(GuiProp.Height);
-        if (data.ParentIndex >= 0 && data.PositionType == PositionType.ParentDirected)
+        if (LineFill(data) is { } parentLayout)
         {
-            ref ElementData parentData = ref GetElementData(data.ParentIndex);
-            if (parentData.ContentWrap && parentData._justify == LayoutJustification.Fill)
+            if (parentLayout == LayoutType.Row)
             {
-                if (parentData.LayoutType == LayoutType.Row)
-                {
-                    widthValue.Grow = 1;
-                }
-                else
-                {
-                    heightValue.Grow = 1;
-                }
+                widthValue.Grow = 1;
+            }
+            else
+            {
+                heightValue.Grow = 1;
             }
         }
 
