@@ -54,7 +54,7 @@ public class NavMeshAgent : Component
     [Tooltip("Stop this far short of the destination.")]
     [SerializeField] [FormerlySerializedAs("stoppingDistance")] private float _stoppingDistance = 0f;
 
-    [Tooltip("Decelerate to a stop as the destination is approached instead of overshooting.")]
+    [Tooltip("Slow down as the destination is approached. Off, the agent keeps its speed and arrives once it is within its radius, which suits moving through waypoints.")]
     [SerializeField] [FormerlySerializedAs("autoBraking")] private bool _autoBraking = true;
 
     [Header("Obstacle Avoidance")]
@@ -122,6 +122,8 @@ public class NavMeshAgent : Component
 
     public float PathOptimizationRange { get => _pathOptimizationRange; set => SetParam(ref _pathOptimizationRange, value); }
 
+    public bool AutoBraking { get => _autoBraking; set => SetParam(ref _autoBraking, value); }
+
     public NavMeshAreaMask AreaMask { get => _areaMask; set => SetParam(ref _areaMask, value); }
 
     // Read where they are used, every frame or on the event that needs them, so there is nothing
@@ -129,7 +131,6 @@ public class NavMeshAgent : Component
     public float BaseOffset { get => _baseOffset; set => _baseOffset = value; }
     public float AngularSpeed { get => _angularSpeed; set => _angularSpeed = value; }
     public float StoppingDistance { get => _stoppingDistance; set => _stoppingDistance = value; }
-    public bool AutoBraking { get => _autoBraking; set => _autoBraking = value; }
     public bool AutoRepath { get => _autoRepath; set => _autoRepath = value; }
     public bool UpdatePosition { get => _updatePosition; set => _updatePosition = value; }
     public bool UpdateRotation { get => _updateRotation; set => _updateRotation = value; }
@@ -422,6 +423,8 @@ public class NavMeshAgent : Component
             | DtCrowdAgentUpdateFlags.DT_CROWD_OPTIMIZE_TOPO;
         if (Separation)
             updateFlags |= DtCrowdAgentUpdateFlags.DT_CROWD_SEPARATION;
+        if (!AutoBraking)
+            updateFlags |= DtCrowdAgentUpdateFlags.DT_CROWD_KEEP_SPEED;
         if (ObstacleAvoidanceQuality != ObstacleAvoidanceType.NoObstacleAvoidance && _avoidanceEngaged)
             updateFlags |= DtCrowdAgentUpdateFlags.DT_CROWD_OBSTACLE_AVOIDANCE;
 
@@ -498,16 +501,19 @@ public class NavMeshAgent : Component
     }
 
     /// <summary>Request a path to <paramref name="target"/>. Returns false when the agent is
-    /// not on a navmesh or the target cannot be mapped onto it. A stopped agent
+    /// not on a navmesh or the target cannot be mapped onto it. An agent already following a path
+    /// then keeps it and its destination, any other remembers the target. A stopped agent
     /// (<see cref="IsStopped"/>) plans the route but stays halted until resumed: IsStopped is a
     /// pause flag that survives new destinations.</summary>
     public bool SetDestination(Float3 target)
     {
+        bool requested = RequestPathTo(target);
+        if (!requested && (HasPath || PathPending)) return false;
+
         _destination = target;
         _hasDestination = true;
         _arrived = false;
-        if (_agent == null) return false; // remembered; requested on registration
-        return RequestPathTo(target);
+        return requested;
     }
 
     private bool RequestPathTo(Float3 target)
@@ -866,7 +872,7 @@ public class NavMeshAgent : Component
         if (_agent.ncorners > 0 && (_agent.corners[_agent.ncorners - 1].flags & DtStraightPathFlags.DT_STRAIGHTPATH_END) == 0)
             return;
         float remaining = PathWindowDistance();
-        float threshold = MathF.Max(ArrivalEpsilon, StoppingDistance);
+        float threshold = MathF.Max(AutoBraking ? ArrivalEpsilon : Radius, StoppingDistance);
 
         Float3 vel = _agent.vel.ToFloat3();
         float horizontalSpeed = MathF.Sqrt((float)(vel.X * vel.X + vel.Z * vel.Z));

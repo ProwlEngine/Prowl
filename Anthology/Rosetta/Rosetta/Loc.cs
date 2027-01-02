@@ -107,9 +107,9 @@ public static partial class Loc
         try
         {
             if (s_currentLocale == locale) return;
+            LoadLocale(locale);
             previousLocale = s_currentLocale;
             s_currentLocale = locale;
-            LoadLocale(locale);
         }
         finally
         {
@@ -410,9 +410,6 @@ public static partial class Loc
 
     private static string Interpolate(string template, object args)
     {
-        if (args is Dictionary<string, string> dict)
-            return Interpolate(template, dict);
-
         return Interpolate(template, ObjectToDict(args));
     }
 
@@ -427,6 +424,9 @@ public static partial class Loc
 
     private static Dictionary<string, string> ObjectToDict(object obj)
     {
+        if (obj is Dictionary<string, string> values)
+            return [with(values)];
+
         var dict = new Dictionary<string, string>();
         foreach (PropertyInfo prop in obj.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {

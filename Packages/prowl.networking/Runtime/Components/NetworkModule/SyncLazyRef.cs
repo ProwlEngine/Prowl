@@ -14,9 +14,12 @@ namespace Prowl.Networking
     /// </summary>
     /// <typeparam name="T">The NetworkIdentity subtype this reference points to.</typeparam>
     [Serializable]
-    public class SyncLazyRef<T> : NetworkModule where T : NetworkIdentity
+    public class SyncLazyRef<T> : NetworkModule, ISerializationCallbackReceiver where T : NetworkIdentity
     {
         [SerializeField, ReadOnly] private T _value;
+
+        [SerializeField, HideInInspector] private bool _ownerAuth;
+        [SerializeField, HideInInspector] private bool _ownerOnly;
 
         private SyncVar<GlobalNetworkID> _networkID;
 
@@ -54,9 +57,20 @@ namespace Prowl.Networking
 
         public SyncLazyRef(bool ownerAuth = false, bool ownerOnly = false)
         {
-            _networkID = new SyncVar<GlobalNetworkID>(default, ownerAuth: ownerAuth, ownerOnly: ownerOnly);
+            _ownerAuth = ownerAuth;
+            _ownerOnly = ownerOnly;
+            CreateNetworkID();
+        }
+
+        private void CreateNetworkID()
+        {
+            _networkID = new SyncVar<GlobalNetworkID>(default, ownerAuth: _ownerAuth, ownerOnly: _ownerOnly);
             _networkID.onChanged += OnNetworkIDChanged;
         }
+
+        public void OnBeforeSerialize() { }
+
+        public void OnAfterDeserialize() => CreateNetworkID();
 
         private void OnNetworkIDChanged(GlobalNetworkID globalId)
         {

@@ -2452,7 +2452,7 @@ public class DtNavMeshQuery
             }
             else
             {
-                status |= DtStatus.DT_BUFFER_TOO_SMALL;
+                status |= DtStatus.DT_BUFFER_TOO_SMALL | DtStatus.DT_PARTIAL_RESULT;
             }
 
             // Ray end is completely inside the polygon.
@@ -2608,13 +2608,6 @@ public class DtNavMeshQuery
             tile = nextTile;
             prevPoly = poly;
             poly = nextPoly;
-
-
-            if (status.Has(DtStatus.DT_BUFFER_TOO_SMALL))
-            {
-                status |= DtStatus.DT_PARTIAL_RESULT;
-                break;
-            }
         }
 
         hit.pathCount = n;

@@ -1060,7 +1060,7 @@ namespace Prowl.Networking.Packing
 
         public char ReadChar()
         {
-            return (char)ReadBits(8);
+            return (char)ReadBits(16);
         }
 
         [UsedByIL]

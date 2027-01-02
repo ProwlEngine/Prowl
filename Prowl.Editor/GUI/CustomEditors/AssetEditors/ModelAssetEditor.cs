@@ -66,7 +66,6 @@ public class ModelAssetEditor : ImportSettingsEditor
         PreviewWidget.For(entry.Guid, showGrid: true).Invalidate();
         foreach (SubAssetEntry sub in entry.SubAssets)
             PreviewWidget.Invalidate(sub.Guid);
-        s_views.Remove(entry.Guid);
         return true;
     }
 
@@ -138,7 +137,6 @@ public class ModelAssetEditor : ImportSettingsEditor
                 Origami.Button(paper, $"{id}_reimport", $"{EditorIcons.ArrowsRotate}  Reimport", () =>
                 {
                     PreviewWidget.For(entry.Guid, showGrid: true).Invalidate();
-                    s_views.Remove(entry.Guid);
                     EditorAssetBackend.Instance?.Reimport(entry.Guid);
                 }).Primary().Height(30).Show();
         }

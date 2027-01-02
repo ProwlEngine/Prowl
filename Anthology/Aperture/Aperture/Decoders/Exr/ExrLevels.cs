@@ -57,8 +57,8 @@ internal static class ExrLevels
         {
             int levelWidth = SizeAt(width, x, roundUp);
             int levelHeight = SizeAt(height, y, roundUp);
-            int across = (levelWidth + header.TileWidth - 1) / header.TileWidth;
-            int down = (levelHeight + header.TileHeight - 1) / header.TileHeight;
+            int across = ((levelWidth - 1) / header.TileWidth) + 1;
+            int down = ((levelHeight - 1) / header.TileHeight) + 1;
 
             levels.Add(new ExrLevel(x, y, levelWidth, levelHeight, across, down, at));
             at += across * down;

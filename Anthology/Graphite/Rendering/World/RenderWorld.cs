@@ -746,6 +746,12 @@ public sealed partial class RenderWorld : IDisposable
         }
         _dirty.Clear();
         _render.EndExtract();
+        foreach (RenderProvider provider in _providerSnapshot)
+        {
+            foreach ((Double3 center, float radius) in provider._shadowChanges)
+                _render.ShadowChanges.Add((center, radius, true));
+            provider._shadowChanges.Clear();
+        }
         ExtractLighting();
         ExtractSceneSdf();
         _spatialSets.AddRange(_newHostSets);
@@ -777,6 +783,19 @@ public sealed partial class RenderWorld : IDisposable
     internal void DisposeRender()
     {
         Reflections.Dispose();
+        Sdf.Release(_tables.Store);
+        Probes.Release();
+        foreach (GpuTable table in _render.Tables)
+            table.Release();
+        foreach (GpuTable table in Lighting.Tables)
+            table.Release();
+        _spatialSets.AddRange(_newHostSets);
+        _newHostSets.Clear();
+        foreach (SpatialIndex set in _spatialSets)
+        {
+            set.StaticRecords.Release();
+            set.StaticNodes.Release();
+        }
         foreach (string name in _hostSetNames)
             _spatialSlots.Release(_owner?.SpatialSlots, name);
         _hostSetNames.Clear();

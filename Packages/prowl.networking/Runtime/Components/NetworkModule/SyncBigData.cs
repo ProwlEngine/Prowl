@@ -77,6 +77,8 @@ namespace Prowl.Networking
         /// </summary>
         public float progress => _syncStatus.percent;
 
+        protected bool hasData => _compressedData != null;
+
         public ArraySegment<byte> compressedData => _compressedData ?? Array.Empty<byte>();
         public ArraySegment<byte> data => _uncompressedData ?? Array.Empty<byte>();
 
@@ -116,6 +118,21 @@ namespace Prowl.Networking
             _ownerOnly = ownerOnly;
             _maxKBPerSec = Maths.Max(1, maxKBPerSec);
             _maxSizeMB = DEFAULT_MAX_SIZE_MB;
+        }
+
+        public override void OnPoolReset()
+        {
+            _pending?.Clear();
+
+            if (!_receivingState.confirmedParts.isDisposed)
+                _receivingState.confirmedParts.Dispose();
+
+            _receivingState = default;
+            _syncStatus = default;
+            _compressedData = null;
+            _uncompressedData = null;
+            _totalParts = 0;
+            _partsCounter = 0;
         }
 
         public override void OnOwnerChanged(PlayerID? oldOwner, PlayerID? newOwner, bool asServer)

@@ -153,6 +153,7 @@ public sealed class AudioSource : Component
 
     // What the engine was last told. Pushing all of it every frame is five calls across the native
     // boundary per source per frame for a scene full of emitters that mostly stand still.
+    private bool _pushedSpatial;
     private Float3 _pushedForward;
     private Float3 _pushedVelocity;
     private ma_effect_node_process_proc _onEffectNodeProcess;
@@ -338,8 +339,7 @@ public sealed class AudioSource : Component
         set
         {
             _spatial = value;
-            if (_soundGroup.pointer != IntPtr.Zero)
-                MiniAudioNative.ma_sound_group_set_spatialization_enabled(_soundGroup, value ? (uint)1 : 0);
+            PushSpatialization();
         }
     }
 
@@ -617,17 +617,28 @@ public sealed class AudioSource : Component
             RouteToOutputGroup();
 
             // Apply all serialized settings
+            _pushedSpatial = false;
             ApplySettings();
-
-            // Pushed in full once, because from here on only what changes is sent, and because a
-            // source that starts playing before its first update has to be heard where it is rather
-            // than wherever the engine last had it.
-            if (_spatial)
-                PushSpatialState(Transform.Position, Transform.Forward, Float3.Zero);
 
             // Publishes the chain, and builds the node to run it on if anything wants one.
             RefreshEffects();
         }
+    }
+
+    /// <summary>Turns spatialization on or off to match <see cref="Spatial"/>.</summary>
+    private void PushSpatialization()
+    {
+        if (_soundGroup.pointer == IntPtr.Zero)
+            return;
+
+        // Pushed in full once, because from here on only what changes is sent, and because a
+        // source that starts playing before its first update has to be heard where it is rather
+        // than wherever the engine last had it.
+        if (_spatial && !_pushedSpatial)
+            PushSpatialState(Transform.Position, Transform.Forward, Float3.Zero);
+
+        MiniAudioNative.ma_sound_group_set_spatialization_enabled(_soundGroup, _spatial ? (uint)1 : 0);
+        _pushedSpatial = _spatial;
     }
 
     /// <summary>Sends the whole spatial state across and records what was sent.</summary>
@@ -1542,7 +1553,7 @@ public sealed class AudioSource : Component
         MiniAudioNative.ma_sound_group_set_pitch(_soundGroup, _pitch);
         MiniAudioNative.ma_sound_group_set_pan(_soundGroup, _pan);
         MiniAudioNative.ma_sound_group_set_pan_mode(_soundGroup, (ma_pan_mode)_panMode);
-        MiniAudioNative.ma_sound_group_set_spatialization_enabled(_soundGroup, _spatial ? (uint)1 : 0);
+        PushSpatialization();
         MiniAudioNative.ma_sound_group_set_doppler_factor(_soundGroup, _dopplerFactor);
         MiniAudioNative.ma_sound_group_set_attenuation_model(_soundGroup, (ma_attenuation_model)_attenuationModel);
 

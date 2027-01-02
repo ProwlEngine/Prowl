@@ -324,6 +324,8 @@ internal sealed class GpuTable
 
     public uint StrideWords { get; }
 
+    public void Release() => _persistent.Release(_store);
+
     /// <summary>One past the highest index ever written.</summary>
     public uint Count => _count;
 

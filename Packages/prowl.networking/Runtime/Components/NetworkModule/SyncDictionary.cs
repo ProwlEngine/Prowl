@@ -94,6 +94,7 @@ namespace Prowl.Networking
         private float _lastSendTime;
         private bool _isDirty;
         private bool _wasLastDirty;
+        private bool _changed;
         private TickManager _subscribedTicker;
         private int _tickHandle;
 
@@ -178,7 +179,10 @@ namespace Prowl.Networking
 
         public void OnBeforeSerialize()
         {
+            // Unchanged contents are left alone, since the inspector edits the serialized dictionary directly.
+            if (!_changed) return;
             _serializedDict?.FromDictionary(_dict);
+            _changed = false;
         }
 
         public void OnAfterDeserialize()
@@ -189,6 +193,7 @@ namespace Prowl.Networking
 
             _serializedDict.CopyTo(_dict);
             CacheInitialDict();
+            _changed = false;
         }
 
         private void CacheInitialDict()
@@ -373,6 +378,7 @@ namespace Prowl.Networking
 
         private void InvokeChange(SyncDictionaryChange<TKey, TValue> change)
         {
+            _changed = true;
             RecordedChanged();
             try
             {

@@ -566,7 +566,10 @@ namespace Prowl.Networking.Modules
             {
                 if (actions[i].IsSame(boxed))
                 {
-                    actions.RemoveAt(i);
+                    // Copied so a handler can unsubscribe while the handlers are being called
+                    var remaining = new List<IBroadcastCallback>(actions);
+                    remaining.RemoveAt(i);
+                    _actions[hash] = remaining;
                     return;
                 }
             }

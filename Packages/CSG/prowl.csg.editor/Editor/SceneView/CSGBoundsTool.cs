@@ -309,9 +309,9 @@ public sealed class CSGBoundsTool : SceneTool
 
     private static float Length(Float3 size, Float3 axis) => Float3.Dot(Maths.Abs(axis), size);
 
-    private static float AxisScale(Float4x4 toWorld, Float3 axis) => MathF.Max(1e-5f, Float3.Length(Float4x4.TransformNormal(Maths.Abs(axis), toWorld)));
+    private static float AxisScale(Float4x4 toWorld, Float3 axis) => MathF.Max(1e-5f, Float3.Length(Float4x4.TransformVector(Maths.Abs(axis), toWorld)));
 
-    private static Float3 Direction(Float4x4 toWorld, Float3 axis) => Float3.Normalize(Float4x4.TransformNormal(axis, toWorld));
+    private static Float3 Direction(Float4x4 toWorld, Float3 axis) => Float3.Normalize(Float4x4.TransformVector(axis, toWorld));
 
     /// <summary>A length in the frame, snapped so its world length lands on the grid.</summary>
     private static float Snap(HandleContext handles, float length, float scale)

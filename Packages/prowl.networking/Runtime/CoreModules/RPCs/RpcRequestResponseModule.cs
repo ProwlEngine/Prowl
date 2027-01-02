@@ -85,7 +85,7 @@ namespace Prowl.Networking.Modules
     }
 
     [PackerDependencies]
-    public class RpcRequestResponseModule : INetworkModule, IFixedUpdate, IPromoteToServerModule
+    public class RpcRequestResponseModule : INetworkModule, IFixedUpdate, IConnectionStateListener, IPromoteToServerModule
     {
         private readonly NetworkManager _manager;
         private readonly PlayersManager _playersManager;
@@ -128,6 +128,30 @@ namespace Prowl.Networking.Modules
             _playersManager.Unsubscribe<ImmediateRpcRejection>(OnImmediateRpcRejection);
             _playersManager.UnregisterImmediateType<ImmediateRpcRejection>();
             _playersManager.onPlayerLeft -= OnPlayerLeft;
+            FailAllRequests();
+        }
+
+        public void OnConnectionState(ConnectionState state, bool asServer)
+        {
+            if (state == ConnectionState.Disconnected) FailAllRequests();
+        }
+
+        private void FailAllRequests()
+        {
+            RpcRequest[] waiting = _requests.ToArray();
+            _requests.Clear();
+            foreach (RpcRequest request in waiting)
+            {
+                try
+                {
+                    request.completer.Fail(new RpcNetworkStoppedException(
+                        $"Async RPC with request id of '{request.id}' failed because the network stopped."));
+                }
+                catch (Exception e)
+                {
+                    Debug.LogError($"Error while failing RPC request after the network stopped: {e}");
+                }
+            }
         }
 
         private void OnPlayerLeft(PlayerID player, bool asServer)

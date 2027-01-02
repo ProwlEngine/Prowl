@@ -80,7 +80,7 @@ namespace Prowl.Networking
             {
                 // Rebase on the rendered value, else the restarted lerp snaps back mid-segment.
                 _lastValue = _lerp(_lastValue, _buffer[0], _timer / _tickDelta);
-                var removeCount = _buffer.Count - minBufferSize;
+                var removeCount = Math.Max(0, _buffer.Count - minBufferSize);
                 _buffer.RemoveRange(0, removeCount);
                 _timer = 0f;
             }

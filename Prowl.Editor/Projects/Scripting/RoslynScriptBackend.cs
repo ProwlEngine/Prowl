@@ -754,17 +754,23 @@ internal static class NuGetReferenceResolver
     // Replaced by tests so no real dotnet process runs.
     internal static Func<IReadOnlyList<string>, string, (int exitCode, string stdout, string stderr)> s_runDotnet = ScriptCompiler.RunDotnetCommand;
 
-    /// <summary>Per unit list of absolute package assembly paths. Empty when the project has no packages.</summary>
+    private const long RestoreRetryMilliseconds = 60_000;
+
+    // When each failed restore may be tried again, so an offline editor does not wait on one every compile.
+    internal static readonly ConcurrentDictionary<(string CsprojPath, DateTime PropsTime), long> s_failedRestores = new();
+
     /// <summary>Whether <see cref="Resolve"/> would run a restore rather than read its cache.</summary>
-    public static bool NeedsRestore(Project project)
+    public static bool NeedsRestore(Project project, List<CompilationUnit> units)
     {
         if (!ScriptCompiler.ProjectDeclaresPackages(project)) return false;
         string propsPath = Path.Combine(project.RootPath, "Directory.Build.props");
         string cachePath = Path.Combine(project.ScriptAssemblyPath, "nuget-refs.json");
         DateTime propsTime = File.Exists(propsPath) ? File.GetLastWriteTimeUtc(propsPath) : DateTime.MinValue;
-        return !File.Exists(cachePath) || File.GetLastWriteTimeUtc(cachePath) < propsTime;
+        return !File.Exists(cachePath) || File.GetLastWriteTimeUtc(cachePath) < propsTime
+            || LoadCache(cachePath) is not { } cached || !units.All(u => cached.ContainsKey(u.Name));
     }
 
+    /// <summary>Per unit list of absolute package assembly paths. Empty when the project has no packages.</summary>
     public static Dictionary<string, List<string>> Resolve(Project project, List<CompilationUnit> units)
     {
         var empty = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -775,33 +781,43 @@ internal static class NuGetReferenceResolver
         string cachePath = Path.Combine(project.ScriptAssemblyPath, "nuget-refs.json");
         DateTime propsTime = File.Exists(propsPath) ? File.GetLastWriteTimeUtc(propsPath) : DateTime.MinValue;
 
-        // Fresh cache: reuse it, no restore.
+        var result = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+        // Fresh cache: reuse it, and restore only the units it lacks.
         if (File.Exists(cachePath) && File.GetLastWriteTimeUtc(cachePath) >= propsTime)
         {
-            Dictionary<string, List<string>>? cached = LoadCache(cachePath);
-            if (cached != null) return cached;
+            result = LoadCache(cachePath) ?? result;
+            if (units.All(u => result.ContainsKey(u.Name))) return result;
         }
 
         // Refresh: restore each unit and parse its assets immediately (the units share one
         // obj/project.assets.json, so each is parsed before the next restore overwrites it).
-        var result = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         string assetsPath = Path.Combine(project.RootPath, "obj", "project.assets.json");
 
-        foreach (CompilationUnit unit in units)
+        var failed = new List<string>();
+        foreach (CompilationUnit unit in units.Where(u => !result.ContainsKey(u.Name)).ToList())
         {
+            if (s_failedRestores.TryGetValue((unit.CsprojPath, propsTime), out long retryAt) && Environment.TickCount64 < retryAt)
+            {
+                failed.Add(unit.Name);
+                continue;
+            }
+
             Runtime.Debug.Log($"[ScriptCompiler] Restoring NuGet packages for {unit.Name}...");
             (int exit, string? stdout, string? stderr) = s_runDotnet(["restore", unit.CsprojPath], project.RootPath);
             if (exit != 0)
             {
                 Runtime.Debug.LogError($"[ScriptCompiler] Package restore failed for {unit.Name}.");
                 ScriptCompiler.LogBuildOutput(stdout, stderr);
-                result[unit.Name] = [];
+                s_failedRestores[(unit.CsprojPath, propsTime)] = Environment.TickCount64 + RestoreRetryMilliseconds;
+                failed.Add(unit.Name);
                 continue;
             }
             result[unit.Name] = ParseAssetsFile(assetsPath);
         }
 
-        SaveCache(cachePath, result);
+        if (result.Count > 0) SaveCache(cachePath, result);
+        foreach (string name in failed) result[name] = [];
         return result;
     }
 

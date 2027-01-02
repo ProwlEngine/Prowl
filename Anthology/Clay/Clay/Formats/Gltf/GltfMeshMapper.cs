@@ -409,13 +409,11 @@ internal static class GltfMeshMapper
             if (target.TryGetValue("TANGENT", out int tanAcc))
                 deltaTangents = reader.ReadVec3(tanAcc);
 
+            // Weights address targets by index, so one that moves no positions still takes its place
+            deltaPos ??= new Float3[vertexCount];
+
             // Ensure the delta arrays match the vertex count - a sparse position accessor will
             // already have been expanded by the accessor reader.
-            if (deltaPos is null)
-            {
-                ctx.Log.Warning($"{parentName}: morph target {ti} has no POSITION; skipping.", "GltfMeshMapper");
-                continue;
-            }
             if (deltaPos.Length != vertexCount)
             {
                 ctx.Log.Warning(

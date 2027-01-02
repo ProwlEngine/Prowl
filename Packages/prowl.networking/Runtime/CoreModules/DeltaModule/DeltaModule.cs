@@ -440,6 +440,12 @@ namespace Prowl.Networking.Modules
             }
         }
 
+        // The server keeps one set of receiving trackers per sender, a client only ever receives from the server.
+        private PlayerID GetReceivingKey(PlayerID sender)
+        {
+            return _asServer ? sender : _players?.localPlayerId ?? default;
+        }
+
         private ClientDeltaTracker GetTracker(PlayerID player, KeyHash key, bool isWriting)
         {
             var dictionary = isWriting ? _sendingTrackers : _receivingTrackers;
@@ -712,7 +718,7 @@ namespace Prowl.Networking.Modules
 
         public void ReadReliable<Key, T>(BitPacker packer, Key key, PlayerID sender, ref T newValue) where Key : struct, IStableHashable
         {
-            var player = _players?.localPlayerId ?? default;
+            var player = GetReceivingKey(sender);
 
             var keyHash = GetKeyHash(key);
             var tracker = GetOrCreateTracker<T>(player, keyHash, false);
@@ -747,7 +753,7 @@ namespace Prowl.Networking.Modules
 
         public void ReadReliableWithModifier<Key, T>(BitPacker packer, Key key, PlayerID sender, ref T newValue, ValueModifier<T> modifier) where Key : struct, IStableHashable
         {
-            var player = _players?.localPlayerId ?? default;
+            var player = GetReceivingKey(sender);
 
             var keyHash = GetKeyHash(key);
             var tracker = GetOrCreateTracker<T>(player, keyHash, false);
@@ -812,7 +818,7 @@ namespace Prowl.Networking.Modules
 
         public void Read<T>(BitPacker packer, uint precomputedHash, PlayerID sender, ref T newValue, ref PackedUInt cachedKey)
         {
-            var player = _players?.localPlayerId ?? default;
+            var player = GetReceivingKey(sender);
             var tracker = GetOrCreateTracker<T>(player, precomputedHash, false);
             LastRead<T>.Clear(this);
 
@@ -925,7 +931,7 @@ namespace Prowl.Networking.Modules
         private void RejectRead<T>(PlayerID sender, uint precomputedHash, uint baselineId, uint valueId)
         {
             uint keyType = Hasher.GetStableHashU32<T>();
-            var player = _players?.localPlayerId ?? default;
+            var player = GetReceivingKey(sender);
             var tracker = GetOrCreateTracker<T>(player, precomputedHash, false);
 
             uint watermark = tracker.highestReceivedId;
@@ -946,7 +952,7 @@ namespace Prowl.Networking.Modules
 
         private void RejectReliableRead<T>(PlayerID sender, uint precomputedHash, uint baselineId, uint valueId)
         {
-            var player = _players?.localPlayerId ?? default;
+            var player = GetReceivingKey(sender);
             var tracker = GetOrCreateTracker<T>(player, precomputedHash, false);
             tracker.CleanupUpTo(uint.MaxValue);
 
@@ -1122,7 +1128,7 @@ namespace Prowl.Networking.Modules
 
         private void Cleanup(PlayerID sender, DeltaCleanup data, bool asserver)
         {
-            ApplyCleanupByWireHash(data.keyType.value, data.keyHash.value, data.upToId.value);
+            ApplyCleanupByWireHash(sender, data.keyType.value, data.keyHash.value, data.upToId.value);
         }
 
         private void CleanupBatch(PlayerID sender, DeltaCleanupBatch data, bool asserver)
@@ -1144,14 +1150,14 @@ namespace Prowl.Networking.Modules
                     DeltaPacker<PackedUInt>.Read(packer, prevHash, ref prevHash);
                     DeltaPacker<PackedUInt>.Read(packer, prevUpTo, ref prevUpTo);
 
-                    ApplyCleanupByWireHash(prevType.value, prevHash.value, prevUpTo.value);
+                    ApplyCleanupByWireHash(sender, prevType.value, prevHash.value, prevUpTo.value);
                 }
             }
         }
 
-        private void ApplyCleanupByWireHash(uint keyType, uint keyHash, uint upToId)
+        private void ApplyCleanupByWireHash(PlayerID sender, uint keyType, uint keyHash, uint upToId)
         {
-            var player = _players?.localPlayerId ?? default;
+            var player = GetReceivingKey(sender);
 
             if (!Hasher.TryGetType(keyType, out var type))
                 return;

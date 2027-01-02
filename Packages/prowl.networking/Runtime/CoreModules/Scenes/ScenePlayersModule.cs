@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 
+using Prowl.Networking.Pooling;
 using Prowl.Runtime;
 namespace Prowl.Networking.Modules
 {
@@ -487,10 +488,11 @@ namespace Prowl.Networking.Modules
             if (_scenePlayers.TryGetValue(scene, out var playersInScene))
             {
                 // remove all players from the scene
-                foreach (var player in playersInScene)
+                using var leaving = DisposableList<PlayerID>.Create(playersInScene);
+                for (var i = 0; i < leaving.Count; i++)
                 {
-                    onPlayerLeftScene?.Invoke(player, scene, asServer);
-                    onPlayerUnloadedScene?.Invoke(player, scene, asServer);
+                    onPlayerLeftScene?.Invoke(leaving[i], scene, asServer);
+                    onPlayerUnloadedScene?.Invoke(leaving[i], scene, asServer);
                 }
 
                 _scenePlayers.Remove(scene);

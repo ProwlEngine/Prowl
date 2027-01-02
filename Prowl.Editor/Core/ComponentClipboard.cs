@@ -166,8 +166,10 @@ public static class ComponentClipboard
         // OnAfterDeserialize regenerates the identifier; preserve it so undo records and scene
         // lookups that key on it survive a values paste.
         Guid identifier = target.Identifier;
+        Guid sourceIdentifier = target.SourceIdentifier;
         Serializer.DeserializeInto(data, target, DeserializeContext());
         target.Identifier = identifier;
+        target.SourceIdentifier = sourceIdentifier;
 
         // AttachToGameObject re-derives _enabledInHierarchy from the pasted _enabled via the engine's
         // own rule rather than restating it here.

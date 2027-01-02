@@ -274,14 +274,16 @@ public abstract class Texture : Asset
     private protected static uint FullChain(uint width, uint height, uint depth = 1)
         => 1 + (uint)Math.Floor(Math.Log2(Math.Max(width, Math.Max(height, Math.Max(depth, 1u)))));
 
-    /// <summary>Moves each time a texture that had loaded before is filled again, as by a reimport.</summary>
+    /// <summary>Moves each time a texture that had loaded before is filled again, as by a reimport, or is resized.</summary>
     internal static int ReloadVersion => Volatile.Read(ref s_reloadVersion);
     private static int s_reloadVersion;
+
+    private protected static void MarkReplaced() => Interlocked.Increment(ref s_reloadVersion);
 
     protected override void TakeContent(Asset staging)
     {
         base.TakeContent(staging);
-        if (ContentVersion > 0) Interlocked.Increment(ref s_reloadVersion);
+        if (ContentVersion > 0) MarkReplaced();
     }
 
     protected override void OnUnload() => ReplaceGpu(null);

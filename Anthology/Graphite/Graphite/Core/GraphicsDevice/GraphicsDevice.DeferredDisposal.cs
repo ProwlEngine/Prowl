@@ -57,16 +57,16 @@ public abstract partial class GraphicsDevice
             lock (_retireLock)
             {
                 ulong completedExecution = Volatile.Read(ref _lastCompletedExecutionId);
+                int kept = 0;
                 for (int i = 0; i < _retired.Count; i++)
                 {
                     (ulong serial, ulong executionId, Action destroy) = _retired[i];
                     if (!everything && (serial > _completedSerial || executionId > completedExecution))
-                        continue;
-
-                    (ready ??= []).Add(destroy);
-                    _retired.RemoveAt(i);
-                    i--;
+                        _retired[kept++] = _retired[i];
+                    else
+                        (ready ??= []).Add(destroy);
                 }
+                _retired.RemoveRange(kept, _retired.Count - kept);
             }
 
             if (ready == null || ready.Count == 0)

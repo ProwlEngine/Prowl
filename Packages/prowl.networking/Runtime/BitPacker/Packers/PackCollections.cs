@@ -340,12 +340,17 @@ namespace Prowl.Networking.Packing
                 value = new Stack<T>(DeserializationLimits.ClampCapacity(packer, (int)length));
             else value.Clear();
 
+            // A stack is written from its top down
+            using var items = DisposableList<T>.Create();
             for (int i = 0; i < length; i++)
             {
                 T item = default;
                 Packer<T>.Read(packer, ref item);
-                value.Push(item);
+                items.Add(item);
             }
+
+            for (int i = items.Count - 1; i >= 0; i--)
+                value.Push(items[i]);
         }
 
         private static void WriteDictionary<K, V>(BitPacker packer, Dictionary<K, V> value)

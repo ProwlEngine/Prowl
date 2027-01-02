@@ -1156,12 +1156,18 @@ namespace Prowl.Networking
             {
                 var worldScale = _scale.Advance(Time.UnscaledDeltaTime).scale;
                 var parentTrs = _trs.Parent;
-                var ls = parentTrs.IsValid() ? worldScale / parentTrs.LossyScale : worldScale;
+                var ls = parentTrs.IsValid() ? ToLocalScale(worldScale, parentTrs.LossyScale, _trs.LocalScale) : worldScale;
                 if (!_trs.LocalScale.Equals(ls))
                     _trs.LocalScale = ls;
                 this.localScale = ls;
             }
         }
+
+        // An axis the parent flattens keeps its current scale
+        private static Float3 ToLocalScale(Float3 world, Float3 parent, Float3 current) => new(
+            parent.X != 0f ? world.X / parent.X : current.X,
+            parent.Y != 0f ? world.Y / parent.Y : current.Y,
+            parent.Z != 0f ? world.Z / parent.Z : current.Z);
 
         private static bool HasRotationChanged(Quaternion current, Quaternion target, float tolerance)
         {

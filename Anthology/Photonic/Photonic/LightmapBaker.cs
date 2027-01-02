@@ -127,6 +127,8 @@ public sealed class LightmapBaker : System.IDisposable
                 "BakeProbes needs scene geometry: add mesh instances to a target (they act as occluders) before baking probes.");
 
         var accel = BakeAcceleration.Build(_scene, allInstances.ToArray());
+        AABB bounds = accel.Blas.Mesh.Bounds;
+        Options.Resolve(Float3.Length(bounds.Max - bounds.Min));
         var integrator = new PathIntegrator(_scene, accel.Blas, accel.MergedMats, Options);
 
         int b = System.Math.Max(0, bounces ?? Options.Bounces);

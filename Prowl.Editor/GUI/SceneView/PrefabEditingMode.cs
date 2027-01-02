@@ -162,7 +162,7 @@ public static class PrefabEditingMode
     private sealed class PrefabSession(Guid guid, string? path, GameObject root) : IsolatedSession
     {
         public Guid Guid { get; } = guid;
-        public string? Path { get; } = path;
+        public string? Path => EditorAssetBackend.Instance?.GetEntry(Guid)?.Path ?? path;
 
         // Tracked so Save can serialize the prefab root specifically, skipping the editor-only camera and light
         private readonly GameObject _root = root;

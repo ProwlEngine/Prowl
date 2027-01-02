@@ -173,7 +173,7 @@ namespace Prowl.Networking.Packing
                 else value.Clear();
 
                 foreach (var (k, v) in oldvalue)
-                    value.Add(k, v);
+                    value.Add(NetworkCopy<TKey>.Copy(k), NetworkCopy<TValue>.Copy(v));
 
                 return;
             }

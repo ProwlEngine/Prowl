@@ -9,13 +9,15 @@ using Prowl.Echo;
 namespace Prowl.Networking
 {
     [Serializable]
-    public partial class SyncQueue<T> : NetworkModule, IReadOnlyCollection<T>
+    public partial class SyncQueue<T> : NetworkModule, IReadOnlyCollection<T>, ISerializationCallbackReceiver
     {
         [SerializeField] private bool _ownerAuth;
 
         [SerializeField] private bool _ownerOnly;
         [SerializeField] private SerializableQueue<T> _serializedQueue = new SerializableQueue<T>();
         private Queue<T> _queue = new Queue<T>();
+        private readonly List<T> _initialQueue = new List<T>();
+        private bool _changed;
 
         public delegate void SyncQueueChanged<TYPE>(SyncQueueChange<TYPE> change);
 
@@ -29,7 +31,9 @@ namespace Prowl.Networking
         public override void OnPoolReset()
         {
             onChanged = null;
-
+            _queue.Clear();
+            foreach (var item in _initialQueue)
+                _queue.Enqueue(item);
         }
 
         public SyncQueue(bool ownerAuth = false, bool ownerOnly = false)
@@ -41,14 +45,20 @@ namespace Prowl.Networking
 
         public void OnBeforeSerialize()
         {
+            // Unchanged contents are left alone, since the inspector edits the serialized queue directly.
+            if (!_changed) return;
             _serializedQueue ??= new SerializableQueue<T>();
             _serializedQueue.FromQueue(_queue);
+            _changed = false;
         }
 
         public void OnAfterDeserialize()
         {
             _serializedQueue ??= new SerializableQueue<T>();
             _queue = _serializedQueue.ToQueue();
+            _initialQueue.Clear();
+            _initialQueue.AddRange(_queue);
+            _changed = false;
         }
 
 
@@ -62,8 +72,11 @@ namespace Prowl.Networking
                 SendInitialStateToServer(_queue);
         }
 
-        public override void OnObserverAdded(PlayerID player)
+        public override void OnObserverAdded(PlayerID player, bool isSpawner)
         {
+            if (isSpawner && ownerAuth && owner == player)
+                return;
+
             SendInitialToTarget(player, _queue);
         }
 
@@ -184,6 +197,7 @@ namespace Prowl.Networking
 
         private void InvokeChange(SyncQueueChange<T> change)
         {
+            _changed = true;
             RecordedChanged();
             try
             {

@@ -188,6 +188,13 @@ public sealed class AssetWatcher : IDisposable
                     if (existing.Type == FileEventType.Renamed && evt.Type == FileEventType.Modified)
                         continue;
 
+                    // Deleted + Created = Modified, so deleting it again still counts
+                    if (existing.Type == FileEventType.Deleted && evt.Type == FileEventType.Created)
+                    {
+                        coalesced[evt.Path] = evt with { Type = FileEventType.Modified };
+                        continue;
+                    }
+
                     // Everything else: latest wins
                     coalesced[evt.Path] = evt;
                 }

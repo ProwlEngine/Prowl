@@ -57,7 +57,7 @@ public class TerrainHeightmapProxy : IDynamicTreeProxy, IRayCastable
         // caller gets back needs no correction even when the terrain is scaled.
         Float4x4 worldToLocal = _heightProvider.WorldToLocal;
         Float3 localOrigin = Float4x4.TransformPoint(origin.ToProwl(), worldToLocal);
-        Float3 localDir = Float4x4.TransformNormal(direction.ToProwl(), worldToLocal);
+        Float3 localDir = Float4x4.TransformVector(direction.ToProwl(), worldToLocal);
 
         Float3 gridOrigin = localOrigin / cellSize;
 
@@ -178,7 +178,7 @@ public class TerrainHeightmapProxy : IDynamicTreeProxy, IRayCastable
 
         // A normal is a direction, and under a scaled transform it needs the inverse transpose. The
         // terrain matrix has no shear, so transforming by the inverse's transpose is just this.
-        Float3 worldNormal = Float4x4.TransformNormal(
+        Float3 worldNormal = Float4x4.TransformVector(
             localNormal.ToProwl(),
             Float4x4.Transpose(_heightProvider.WorldToLocal));
 

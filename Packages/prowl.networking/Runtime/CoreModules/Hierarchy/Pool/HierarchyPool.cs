@@ -973,6 +973,14 @@ namespace Prowl.Networking.Modules
                     return false;
                 }
 
+                if (!HasValidChildCounts(prototype.framework))
+                {
+                    Debug.LogError("Rejected a prototype whose child counts do not form a tree.");
+                    result = null;
+                    shouldBeActive = false;
+                    return false;
+                }
+
                 return TryBuildPrototypeHelper(pair, prototype, createdNids, null, 0, out result,
                     out shouldBeActive);
             }
@@ -987,6 +995,14 @@ namespace Prowl.Networking.Modules
             {
                 pair.prefabPool?.ClearToDestroy();
             }
+        }
+
+        private static bool HasValidChildCounts(DisposableList<GameObjectFrameworkPiece> framework)
+        {
+            long total = 0;
+            for (var i = 0; i < framework.Count; i++)
+                total += framework[i].childCount.value;
+            return total == framework.Count - 1;
         }
 
         private static bool TryBuildPrototypeHelper(PoolPair pair, GameObjectPrototype prototype,

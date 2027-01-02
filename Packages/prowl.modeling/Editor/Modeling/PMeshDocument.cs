@@ -87,6 +87,8 @@ public sealed class PMeshBone
         }
         BindPose *= change.Invert();
     }
+
+    public PMeshBone Clone() => (PMeshBone)MemberwiseClone();
 }
 
 /// <summary>A blend shape of a model object: its name, its weight from 0 to 100, and the weight each frame is reached at.</summary>
@@ -95,6 +97,8 @@ public sealed class PMeshShape
     public string Name = "Shape";
     public float Weight;
     public float[] FrameWeights = [100f];
+
+    public PMeshShape Clone() => new() { Name = Name, Weight = Weight, FrameWeights = [.. FrameWeights] };
 }
 
 /// <summary>

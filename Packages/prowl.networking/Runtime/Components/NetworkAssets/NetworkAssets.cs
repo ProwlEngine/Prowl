@@ -53,14 +53,21 @@ namespace Prowl.Networking
         private readonly Dictionary<(Type, string), int> typeNameToId = new();
         private HashSet<(Type, string)> _warnedAmbiguous;
         private HashSet<int> _warnedUnresolved;
+        private bool _lookupBuilt;
 
         [SerializeField, HideInInspector] private List<int> _bakedIds = new();
         [SerializeField, HideInInspector] private List<EngineObject> _bakedAssets = new();
         [SerializeField, HideInInspector] private List<string> _bakedPersistentIds = new();
 
-        public EngineObject GetAsset(int index) => idToAsset.GetValueOrDefault(index);
+        public EngineObject GetAsset(int index)
+        {
+            EnsureLookup();
+            return idToAsset.GetValueOrDefault(index);
+        }
+
         public EngineObject GetAssetByPersistentId(string persistentId)
         {
+            EnsureLookup();
             return !string.IsNullOrEmpty(persistentId) &&
                    persistentIdToAsset.TryGetValue(persistentId, out var obj)
                 ? obj
@@ -87,6 +94,7 @@ namespace Prowl.Networking
             id = -1;
             if (obj.IsNotValid()) return false;
 
+            EnsureLookup();
             int objectId = GetObjectId(obj);
             if (objectIdToId.TryGetValue(objectId, out id))
                 return true;
@@ -106,6 +114,7 @@ namespace Prowl.Networking
             persistentId = null;
             if (obj.IsNotValid()) return false;
 
+            EnsureLookup();
             int objectId = GetObjectId(obj);
             if (objectIdToPersistentId.TryGetValue(objectId, out persistentId))
                 return true;
@@ -118,11 +127,13 @@ namespace Prowl.Networking
 
         public bool TryGetPersistentId(int id, out string persistentId)
         {
+            EnsureLookup();
             return idToPersistentId.TryGetValue(id, out persistentId);
         }
 
         public bool TryGetAssetByPersistentId(string persistentId, out EngineObject obj)
         {
+            EnsureLookup();
             if (!string.IsNullOrEmpty(persistentId) &&
                 persistentIdToAsset.TryGetValue(persistentId, out obj))
                 return true;
@@ -133,6 +144,7 @@ namespace Prowl.Networking
 
         public bool TryGetIdByPersistentId(string persistentId, out int id)
         {
+            EnsureLookup();
             if (!string.IsNullOrEmpty(persistentId) &&
                 persistentIdToId.TryGetValue(persistentId, out id))
                 return true;
@@ -190,8 +202,12 @@ namespace Prowl.Networking
         }
 
 
-        private void OnEnable()
+        private void EnsureLookup()
         {
+            if (_lookupBuilt)
+                return;
+
+            _lookupBuilt = true;
             ClearLookups();
 
             if (_bakedAssets.Count == 0 &&
@@ -297,11 +313,27 @@ namespace Prowl.Networking
         }
 
         public IReadOnlyList<EngineObject> AllAssets => assets;
-        public IReadOnlyDictionary<int, EngineObject> IndexToAsset => idToAsset;
-        public IReadOnlyDictionary<string, EngineObject> PersistentIdToAsset => persistentIdToAsset;
+        public IReadOnlyDictionary<int, EngineObject> IndexToAsset
+        {
+            get
+            {
+                EnsureLookup();
+                return idToAsset;
+            }
+        }
+
+        public IReadOnlyDictionary<string, EngineObject> PersistentIdToAsset
+        {
+            get
+            {
+                EnsureLookup();
+                return persistentIdToAsset;
+            }
+        }
 
         public void Refresh()
         {
+            _lookupBuilt = true;
             ClearLookups();
             _bakedIds.Clear();
             _bakedAssets.Clear();
@@ -360,6 +392,7 @@ namespace Prowl.Networking
         {
             if (obj.IsNotValid()) return;
 
+            EnsureLookup();
             if (objectIdToId.ContainsKey(GetObjectId(obj)))
             {
                 if (logIfDuplicate)
@@ -397,9 +430,20 @@ namespace Prowl.Networking
         /// <summary>
         /// Number of ids this registry hands out; the highest id is count - 1.
         /// </summary>
-        public int count => _count;
+        public int count
+        {
+            get
+            {
+                EnsureLookup();
+                return _count;
+            }
+        }
 
-        public bool TryGetAsset(int id, out EngineObject obj) => idToAsset.TryGetValue(id, out obj);
+        public bool TryGetAsset(int id, out EngineObject obj)
+        {
+            EnsureLookup();
+            return idToAsset.TryGetValue(id, out obj);
+        }
 
         public bool TryGetId(EngineObject obj, out int id)
         {

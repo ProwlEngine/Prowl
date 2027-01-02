@@ -33,6 +33,12 @@ namespace Prowl.Networking
 
         public abstract ArraySegment<byte> GetBytes(T content);
 
+        public override void OnPoolReset()
+        {
+            base.OnPoolReset();
+            _content = default;
+        }
+
         private void AssetChanged()
         {
             if (_content.IsNotValid())

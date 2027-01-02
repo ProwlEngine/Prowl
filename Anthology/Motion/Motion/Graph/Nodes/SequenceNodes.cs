@@ -27,7 +27,7 @@ public sealed class RandomSelectorDefinition : PoseNodeDefinition
     /// <summary>When false the node keeps playing the child it chose instead of picking again at the end.</summary>
     public bool RepickWhenFinished { get; set; } = true;
 
-    /// <summary>Seed for the picks, so a graph can be replayed exactly. 0 seeds from the clock.</summary>
+    /// <summary>Seed for the picks, so a graph can be replayed exactly. 0 picks a seed at random.</summary>
     public uint Seed { get; set; }
 
     public override GraphNodeInstance CreateInstance() => new Instance(this);
@@ -221,7 +221,7 @@ internal struct RandomSource
 {
     private uint _state;
 
-    public RandomSource(uint seed) => _state = seed != 0 ? seed : (uint)Environment.TickCount | 1u;
+    public RandomSource(uint seed) => _state = seed != 0 ? seed : (uint)Random.Shared.Next() | 1u;
 
     /// <summary>The next value below <paramref name="exclusiveMax"/>.</summary>
     public uint Next(uint exclusiveMax) => exclusiveMax == 0 ? 0 : NextBits() % exclusiveMax;

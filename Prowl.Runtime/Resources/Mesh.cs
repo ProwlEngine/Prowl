@@ -546,7 +546,7 @@ public class Mesh : Asset, ISerializable
     public float LodCullScreenSize
     {
         get { EnsureLoaded(); return _lodCullScreenSize; }
-        set { EnsureLoaded(); _lodCullScreenSize = Math.Max(value, 0f); _lodsChanged = true; }
+        set { EnsureLoaded(); _lodCullScreenSize = Math.Max(value, 0f); MarkLodsChanged(); }
     }
 
     /// <summary>Replaces the coarser levels. Their screen sizes must fall from level to level.</summary>
@@ -555,7 +555,13 @@ public class Mesh : Asset, ISerializable
         EnsureLoaded();
         ReleaseLodIndices();
         _lods = [.. lods];
+        MarkLodsChanged();
+    }
+
+    private void MarkLodsChanged()
+    {
         _lodsChanged = true;
+        GeometryChanged?.Invoke(this);
     }
 
     private void ReleaseLodIndices()
@@ -1110,7 +1116,14 @@ public class Mesh : Asset, ISerializable
 
     #endregion
 
-    protected override void OnUnload() => DeleteGPUBuffers();
+    // The levels go with the payload, while the mesh's own geometry stays for the refill to write into
+    protected override void OnUnload()
+    {
+        ReleaseLodIndices();
+        _lodsChanged = true;
+        if (IsDisposed) DeleteGPUBuffers();
+        else GeometryChanged?.Invoke(this);
+    }
 
     // Version keeps moving forward across a refill, so a cache built from the old content never matches the new.
     protected override void TakeContent(Asset staging)
@@ -1433,10 +1446,8 @@ public class Mesh : Asset, ISerializable
 
     private void DeleteGPUBuffers()
     {
-        if (!IsDisposed) return;
         Graphics.DeferDispose(_gpuMesh);
         _gpuMesh = null;
-        ReleaseLodIndices();
         ReleaseGpuSdf();
     }
 

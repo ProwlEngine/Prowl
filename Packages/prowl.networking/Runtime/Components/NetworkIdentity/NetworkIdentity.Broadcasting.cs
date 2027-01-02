@@ -528,7 +528,7 @@ namespace Prowl.Networking
                     return false;
                 }
 
-                if (signature.excludeOwner && isOwner)
+                if (!asServer && signature.excludeOwner && isOwner)
                     return false;
 
                 if (signature.type == RPCType.ServerRPC)

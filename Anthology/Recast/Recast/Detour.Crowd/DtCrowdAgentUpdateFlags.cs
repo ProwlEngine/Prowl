@@ -10,4 +10,5 @@ public static class DtCrowdAgentUpdateFlags
     public const int DT_CROWD_SEPARATION = 4;
     public const int DT_CROWD_OPTIMIZE_VIS = 8; //< Use #dtPathCorridor::optimizePathVisibility() to optimize the agent path.
     public const int DT_CROWD_OPTIMIZE_TOPO = 16; //< Use dtPathCorridor::optimizePathTopology() to optimize the agent path.
+    public const int DT_CROWD_KEEP_SPEED = 32; //< Reach the end of the path at full speed instead of slowing down for it.
 }

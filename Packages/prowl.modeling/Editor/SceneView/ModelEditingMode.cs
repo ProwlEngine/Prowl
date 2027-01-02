@@ -272,6 +272,11 @@ public static class ModelEditingMode
         if (others.Count == 0) return;
 
         Undo.RecordObject(target, Name);
+        GameObject? keep = active.Parent;
+        for (GameObject? above = active.Parent; above.IsValid(); above = above!.Parent)
+            if (others.Exists(o => o.GameObject == above)) keep = above!.Parent;
+        if (keep != active.Parent) Undo.SetTransformParent(active, keep, true, Name);
+
         Float4x4 toTarget = active.Transform.WorldToLocalMatrix;
         foreach (ModelObject other in others)
         {
@@ -355,6 +360,11 @@ public static class ModelEditingMode
         model.Mesh.MarkChanged();
         foreach (PMeshBone bone in model.Bones) bone.Transform(Float4x4.CreateTranslation(-local));
         go.Transform.Position = go.Transform.TransformPoint(local);
+        foreach (GameObject child in go.Children)
+        {
+            Undo.RecordObject(child, undoName);
+            child.Transform.LocalPosition -= local;
+        }
         model.RefreshPreview();
     }
 
@@ -566,7 +576,7 @@ public static class ModelEditingMode
     private sealed class ModelSession(Guid guid, string? path, string name) : IsolatedSession
     {
         public Guid Guid { get; private set; } = guid;
-        public string? Path { get; private set; } = path;
+        public string? Path { get => EditorAssetBackend.Instance?.GetEntry(Guid)?.Path ?? field; private set; } = path;
 
         public override string Name => Path != null ? System.IO.Path.GetFileNameWithoutExtension(Path) : name;
 

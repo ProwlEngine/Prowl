@@ -114,6 +114,9 @@ internal sealed unsafe partial class OpenXRSession : IDisposable
     /// <summary>The runtime is going away or exiting, so the session has to be torn down.</summary>
     public bool IsLost { get; private set; }
 
+    /// <summary>The player quit the application from the headset.</summary>
+    public bool ExitRequested { get; private set; }
+
     /// <summary>Why a frame call on the render thread failed, so the main thread can stop XR instead of carrying on blind.</summary>
     public string? RenderThreadFailure { get => _renderThreadFailure; private set => _renderThreadFailure = value; }
     private volatile string? _renderThreadFailure;
@@ -852,7 +855,8 @@ internal sealed unsafe partial class OpenXRSession : IDisposable
             case SessionState.Exiting:
                 _pacing = false;
                 _sessionRunning = false;
-                IsLost = true;
+                IsLost = state == SessionState.LossPending;
+                ExitRequested = state == SessionState.Exiting;
                 break;
         }
     }

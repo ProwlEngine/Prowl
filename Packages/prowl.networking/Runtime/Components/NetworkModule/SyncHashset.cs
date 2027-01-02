@@ -40,13 +40,15 @@ namespace Prowl.Networking
     }
 
     [Serializable]
-    public partial class SyncHashSet<T> : NetworkModule, ISet<T>
+    public partial class SyncHashSet<T> : NetworkModule, ISet<T>, ISerializationCallbackReceiver
     {
         [SerializeField] private bool _ownerAuth;
 
         [SerializeField] private bool _ownerOnly;
         [SerializeField] private List<T> _serializedSet = new List<T>();
         private HashSet<T> _set = new HashSet<T>();
+        private readonly List<T> _initialSet = new List<T>();
+        private bool _changed;
 
         public delegate void SyncHashSetChanged<Key>(SyncHashSetChange<Key> change);
 
@@ -76,15 +78,22 @@ namespace Prowl.Networking
 
         }
 
-        protected virtual void OnValidate()
+        public void OnBeforeSerialize()
         {
-            _set = new HashSet<T>(_serializedSet);
-        }
-
-        protected virtual void OnBeforeSerialize()
-        {
+            // Unchanged contents are left alone, since the inspector edits the serialized list directly.
+            if (!_changed) return;
             _serializedSet.Clear();
             _serializedSet.AddRange(_set);
+            _changed = false;
+        }
+
+        public void OnAfterDeserialize()
+        {
+            _serializedSet ??= new List<T>();
+            _initialSet.Clear();
+            _initialSet.AddRange(_serializedSet);
+            _set = new HashSet<T>(_initialSet);
+            _changed = false;
         }
 
         public override void OnSpawn()
@@ -96,8 +105,11 @@ namespace Prowl.Networking
             else SendInitialStateToServer(_set);
         }
 
-        public override void OnObserverAdded(PlayerID player)
+        public override void OnObserverAdded(PlayerID player, bool isSpawner)
         {
+            if (isSpawner && ownerAuth && owner == player)
+                return;
+
             HandleInitialStateTarget(player, _set);
         }
 
@@ -271,6 +283,7 @@ namespace Prowl.Networking
 
         private void InvokeChange(SyncHashSetChange<T> change)
         {
+            _changed = true;
             RecordedChanged();
             try
             {
@@ -285,6 +298,8 @@ namespace Prowl.Networking
         public override void OnPoolReset()
         {
             onChanged = null;
+            _set.Clear();
+            _set.UnionWith(_initialSet);
         }
 
         #region RPCs

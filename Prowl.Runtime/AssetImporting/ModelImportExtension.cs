@@ -25,7 +25,10 @@ public interface IModelImportExtension
 }
 
 /// <summary>A sub asset an extension added to a model import.</summary>
-public readonly record struct ModelSubAsset(string Name, Asset Asset);
+/// <param name="Name">The name it is shown with.</param>
+/// <param name="Asset">The asset itself.</param>
+/// <param name="Key">What the editor tells it apart by when the model is imported again, or null to go by its order.</param>
+public readonly record struct ModelSubAsset(string Name, Asset Asset, string? Key = null);
 
 /// <summary>What a <see cref="IModelImportExtension"/> sees of one model import.</summary>
 public sealed class ModelImportContext
@@ -63,5 +66,12 @@ public sealed class ModelImportContext
     public object Settings { get; }
 
     /// <summary>Hands an asset back with the model, after its meshes and materials.</summary>
-    public void AddSubAsset(string name, Asset asset) => _subAssets.Add(new ModelSubAsset(name, asset));
+    /// <param name="name">The name it is shown with.</param>
+    /// <param name="asset">The asset to add.</param>
+    /// <param name="key">
+    /// Keeps references to the asset right in the editor when the model is imported again with others added or removed. It has
+    /// to be different for each asset, so start it with the extension's own key. Without one, assets of a type are told apart
+    /// by their order, along with the model's own.
+    /// </param>
+    public void AddSubAsset(string name, Asset asset, string? key = null) => _subAssets.Add(new ModelSubAsset(name, asset, key));
 }

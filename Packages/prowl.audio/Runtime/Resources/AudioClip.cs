@@ -536,6 +536,11 @@ public sealed class AudioClip : Asset, ISerializable
                 waveChannels = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(body + 2, 2));
                 waveRate = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(body + 4, 4));
                 blockAlign = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(body + 12, 2));
+                int bits = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(body + 14, 2));
+
+                // A block that is not one frame is compressed, so its frames cannot be counted from its size.
+                if (blockAlign * 8 != waveChannels * bits)
+                    return false;
             }
             else if (id.SequenceEqual("data"u8))
             {

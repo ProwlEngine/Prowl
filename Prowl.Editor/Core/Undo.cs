@@ -135,7 +135,15 @@ public static class EditorUtility
 
     public static bool IsDirty(Asset asset) => asset.IsFromDatabase && s_dirtyAssets.Contains(asset.AssetID);
 
-    internal static IReadOnlyCollection<Guid> DirtyAssets => s_dirtyAssets;
+    /// <summary>The assets with unsaved changes, without those whose file is gone.</summary>
+    internal static IReadOnlyCollection<Guid> DirtyAssets
+    {
+        get
+        {
+            s_dirtyAssets.RemoveWhere(id => AssetDatabase.TryGetExisting(id, out Asset asset) && asset.IsMissing);
+            return s_dirtyAssets;
+        }
+    }
 
     internal static void MarkAssetDirty(Guid asset) => s_dirtyAssets.Add(asset);
 
@@ -163,7 +171,7 @@ public static class EditorUtility
         Projects.SaveManager.OnSave += SaveDirtyAssets;
         Projects.SaveManager.CollectUnsaved += unsaved =>
         {
-            foreach (Guid id in s_dirtyAssets)
+            foreach (Guid id in DirtyAssets)
                 if (AssetDatabase.TryGetExisting(id, out Asset asset)) unsaved.Add(asset.Name);
         };
     }
@@ -171,7 +179,7 @@ public static class EditorUtility
     /// <summary>Writes every dirty asset through the asset backend. Nothing during play, since play code may have changed loaded assets.</summary>
     internal static string? SaveDirtyAssets()
     {
-        if (s_dirtyAssets.Count == 0 || Application.IsPlaying) return null;
+        if (DirtyAssets.Count == 0 || Application.IsPlaying) return null;
         if (EditorAssetBackend.Instance is not EditorAssetBackend backend) return null;
 
         var saved = new List<string>();

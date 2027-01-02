@@ -499,8 +499,8 @@ public sealed class ModelMeshTool : SceneTool
             split.Materials = [with(model.Materials)];
             split.SmoothingAngle = model.SmoothingAngle;
             split.Modifiers = [.. model.Modifiers.Select(m => m.Clone())];
-            split.Bones = [with(model.Bones)];
-            split.Shapes = [with(model.Shapes)];
+            split.Bones = [.. model.Bones.Select(b => b.Clone())];
+            split.Shapes = [.. model.Shapes.Select(s => s.Clone())];
             split.RefreshPreview();
             Undo.RegisterCreatedObjectUndo(go, Name);
         }
@@ -2707,7 +2707,7 @@ public sealed class ModelMeshTool : SceneTool
         Float4x4 toLocal = model.Transform.LocalToWorldMatrix.Invert();
         Float3[] corners = [.. _quadCorners.Select(c => Float4x4.TransformPoint(c.World, toLocal))];
         GeometryData.Vertex?[] shared = [.. _quadCorners.Select(c => c.Existing)];
-        Float3 view = Float4x4.TransformNormal(ctx.Camera.GameObject.Transform.Forward, toLocal);
+        Float3 view = Float4x4.TransformVector(ctx.Camera.GameObject.Transform.Forward, toLocal);
         _quadCorners.Clear();
         EditMeshes("Draw Quad", (owner, mesh, s) =>
         {

@@ -7,9 +7,9 @@ namespace Prowl.Networking
     public sealed class NetworkOwnershipToggle : NetworkIdentity
     {
         [Tooltip("Components to toggle from the owner's perspective")]
-        [SerializeField] private OwnershipComponentToggle[] _components;
+        [SerializeField] private OwnershipComponentToggle[] _components = [];
         [Tooltip("GameObjects to toggle from the owner's perspective")]
-        [SerializeField] private OwnershipGameObjectToggle[] _gameObjects;
+        [SerializeField] private OwnershipGameObjectToggle[] _gameObjects = [];
         [Tooltip("Apply the final controller state in LateUpdate to avoid transient ownership changes during spawning")]
         [SerializeField] private bool _applyInLateUpdate;
 

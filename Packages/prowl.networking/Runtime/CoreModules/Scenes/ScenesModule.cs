@@ -686,6 +686,7 @@ namespace Prowl.Networking.Modules
                         if (!_scenes.TryGetValue(idx, out var sceneState))
                         {
                             Debug.LogError($"Couldn't find scene with index {idx} to unload");
+                            _actionsQueue.Dequeue();
                             break;
                         }
 

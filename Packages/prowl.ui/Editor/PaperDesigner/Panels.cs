@@ -149,7 +149,7 @@ internal sealed partial class Designer
 
     private void SelectFromLayers(DesignNode node, bool ctrl, bool shift, List<TreeNode> flat)
     {
-        if (shift && Primary != null && Primary.Parent == node.Parent)
+        if (shift && Primary != null && node.Parent != null && Primary.Parent == node.Parent)
         {
             var siblings = node.Parent.Children;
             int a = siblings.IndexOf(Primary), b = siblings.IndexOf(node);

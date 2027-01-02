@@ -64,7 +64,7 @@ public sealed class WebpDecoder : DecoderBase
         {
             foreach (WebPFrame frame in frames)
             {
-                if (!TryReadFrame(data, frame, out uint[]? pixels, out bool rented,
+                if (!TryReadFrame(data, frame, options, out uint[]? pixels, out bool rented,
                                   out int frameWidth, out int frameHeight, out error))
                     return false;
 
@@ -133,7 +133,7 @@ public sealed class WebpDecoder : DecoderBase
     }
 
     /// <summary>Decodes one frame's own picture, before anything is drawn anywhere.</summary>
-    private static bool TryReadFrame(ReadOnlySpan<byte> data, WebPFrame frame, out uint[]? pixels,
+    private static bool TryReadFrame(ReadOnlySpan<byte> data, WebPFrame frame, DecodeOptions options, out uint[]? pixels,
                                      out bool rented, out int frameWidth, out int frameHeight,
                                      out ApertureError error)
     {
@@ -154,6 +154,10 @@ public sealed class WebpDecoder : DecoderBase
             error = ApertureError.InvalidHeader;
             return false;
         }
+
+        // A frame states its own size, which the size of the canvas says nothing about
+        if (!options.IsWithinLimits(frameWidth, frameHeight, 1, out error))
+            return false;
 
         ReadOnlySpan<byte> body = data.Slice(frame.Offset, frame.Length);
 

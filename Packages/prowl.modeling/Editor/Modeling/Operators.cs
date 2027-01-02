@@ -577,19 +577,18 @@ public static class Operators
         const string Normal = Prowl.Runtime.Resources.MeshGeometry.Normal, Tangent = Prowl.Runtime.Resources.MeshGeometry.Tangent;
 
         GeometryData copy = other.Clone();
-        foreach (GeometryData.Vertex vertex in copy.Vertices) vertex.Point = Float4x4.TransformPoint(vertex.Point, otherToTarget);
+        List<string> shapes = [.. copy.LoopAttributeNames().Where(n => n.StartsWith(Prowl.Runtime.Resources.MeshGeometry.BlendShapePrefix, StringComparison.Ordinal))];
+        GeometryOperators.Transform(copy, otherToTarget, shapes, [Normal]);
         foreach (GeometryData.Loop loop in copy.Loops)
-            foreach (string name in new[] { Normal, Tangent })
-                if (loop.TryGetAttribute(name, out GeometryData.AttributeValue? value) && value is GeometryData.FloatAttributeValue { Data.Length: >= 3 } f)
-                {
-                    Float3 turned = Float3.NormalizeSafe(Float4x4.TransformNormal(new Float3(f.Data[0], f.Data[1], f.Data[2]), otherToTarget), Float3.UnitY);
-                    float[] data = (float[])f.Data.Clone();
-                    data[0] = turned.X;
-                    data[1] = turned.Y;
-                    data[2] = turned.Z;
-                    loop.SetAttribute(name, new GeometryData.FloatAttributeValue(data));
-                }
-        if (Float4x4.Determinant(otherToTarget) < 0f) GeometryOperators.FlipFaces(copy, [.. copy.Faces]);
+            if (loop.TryGetAttribute(Tangent, out GeometryData.AttributeValue? value) && value is GeometryData.FloatAttributeValue { Data.Length: >= 3 } f)
+            {
+                Float3 turned = Float3.NormalizeSafe(Float4x4.TransformVector(new Float3(f.Data[0], f.Data[1], f.Data[2]), otherToTarget), Float3.UnitY);
+                float[] data = (float[])f.Data.Clone();
+                data[0] = turned.X;
+                data[1] = turned.Y;
+                data[2] = turned.Z;
+                loop.SetAttribute(Tangent, new GeometryData.FloatAttributeValue(data));
+            }
 
         int[] slotOf = new int[Math.Max(1, otherSlots.Count)];
         for (int i = 0; i < otherSlots.Count; i++)

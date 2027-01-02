@@ -47,6 +47,12 @@ namespace Prowl.Networking
         }
     }
 
+    /// <summary>The network stopped before the RPC was answered.</summary>
+    public class RpcNetworkStoppedException : RpcException
+    {
+        public RpcNetworkStoppedException(string message) : base(message) { }
+    }
+
     /// <summary>
     /// Wraps an exception thrown by an RPC handler so the manifest entry shows up in the message
     /// while the original stack trace is preserved as InnerException for clickable navigation.

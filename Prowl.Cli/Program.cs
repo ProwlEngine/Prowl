@@ -290,7 +290,7 @@ public static class Program
             try { lockFile = JsonSerializer.Deserialize<CliLockFile>(File.ReadAllText(path), CliProtocol.Json); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { lockFile = null; }
 
-            if (lockFile != null && IsLockWriterAlive(lockFile.ProcessId, File.GetLastWriteTimeUtc(path)))
+            if (lockFile != null && CliProtocol.IsLockWriterAlive(lockFile.ProcessId, File.GetLastWriteTimeUtc(path)))
                 return lockFile;
             stale ??= path;
         }
@@ -419,19 +419,6 @@ public static class Program
             yield return dir;
             if (Path.Exists(Path.Combine(dir.FullName, ".git"))) yield break;
         }
-    }
-
-    // A process started after the lock file was written cannot have written it, which catches a reused process id.
-    private static bool IsLockWriterAlive(int pid, DateTime writtenUtc)
-    {
-        try
-        {
-            using var process = Process.GetProcessById(pid);
-            if (process.HasExited) return false;
-            try { return process.StartTime.ToUniversalTime() <= writtenUtc.AddSeconds(5); }
-            catch (Win32Exception) { return true; }
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; }
     }
 
     private static async Task<int> ListAsync(HttpClient client, bool json)

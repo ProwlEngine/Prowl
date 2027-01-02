@@ -263,7 +263,7 @@ internal static class ExrImageReader
             return false;
         }
 
-        long blockBytes = header.BandBytes(0, header.TileHeight, header.TileWidth);
+        long blockBytes = header.BandBytes(0, Math.Min(header.TileHeight, height), Math.Min(header.TileWidth, width));
         if (blockBytes > int.MaxValue || blockBytes <= 0)
         {
             error = ApertureError.LimitExceeded;

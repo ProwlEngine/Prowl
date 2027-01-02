@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 
@@ -23,26 +24,11 @@ namespace Prowl.Ember;
 /// </summary>
 internal static class ILTranslator
 {
-    private static readonly EmitOpCode[] s_conversionTable = BuildConversionTable();
-
-    private static EmitOpCode[] BuildConversionTable()
-    {
-        var opCodes = new List<EmitOpCode>();
-        int max = 0;
-
-        foreach (FieldInfo field in typeof(EmitOpCodes).GetFields(BindingFlags.Public | BindingFlags.Static))
-        {
-            var value = (EmitOpCode)field.GetValue(null)!;
-            opCodes.Add(value);
-            max = Math.Max(max, value.Value + 1);
-        }
-
-        var table = new EmitOpCode[max];
-        foreach (EmitOpCode opCode in opCodes)
-            if (opCode.Value >= 0)
-                table[opCode.Value] = opCode;
-        return table;
-    }
+    // Two byte opcodes have negative values.
+    private static readonly Dictionary<short, EmitOpCode> s_conversionTable = typeof(EmitOpCodes)
+        .GetFields(BindingFlags.Public | BindingFlags.Static)
+        .Select(field => (EmitOpCode)field.GetValue(null)!)
+        .ToDictionary(opCode => opCode.Value);
 
     private static EmitOpCode Convert(CecilOpCode code) => s_conversionTable[code.Value];
 
@@ -86,6 +72,9 @@ internal static class ILTranslator
 
             Emit(il, Convert(instructions[i].OpCode), operands[i]);
         }
+
+        if (labels.TryGetValue(until, out Label end))
+            il.MarkLabel(end);
     }
 
     private static void Emit(ILGenerator il, EmitOpCode opCode, object? operand)

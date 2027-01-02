@@ -23,6 +23,7 @@
   <ItemGroup>
     <AssemblyMetadata Include="PkgFody" Value="$(PkgFody)" />
     <AssemblyMetadata Include="PkgPropertyChanged_Fody" Value="$(PkgPropertyChanged_Fody)" />
+    <Compile Include="..\Prowl.Runtime.Test\RuntimeTestBase.cs" Link="RuntimeTestBase.cs" />
     <Compile Include="..\Anthology\Ember\Tests\Weavers\WeaverKit.cs" Link="WeaverKit.cs" />
   </ItemGroup>
 

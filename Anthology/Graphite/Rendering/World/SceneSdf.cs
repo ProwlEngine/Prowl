@@ -214,6 +214,15 @@ internal sealed class WorldSdf(TableHost tables)
         _had = [];
     }
 
+    public void Release(RenderStore store)
+    {
+        foreach (GpuArray array in (ReadOnlySpan<GpuArray>)[Instances, Work, Candidates, Cascades, Materials])
+            array.Release();
+        if (Distance != null) store.Retire(Distance);
+        if (Ids != null) store.Retire(Ids);
+        Distance = Ids = null;
+    }
+
     private void EnsureTextures(in SceneSdfDesc desc, List<IDisposable> retired)
     {
         var shape = (desc.VoxelSize, desc.Resolution, desc.Cascades);

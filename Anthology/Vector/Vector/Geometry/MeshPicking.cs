@@ -22,7 +22,7 @@ public static class MeshPicking
         distance = float.MaxValue;
         Float4x4 toLocal = toWorld.Invert();
         Float3 origin = Float4x4.TransformPoint(ray.Origin, toLocal);
-        Float3 direction = Float3.NormalizeSafe(Float4x4.TransformNormal(ray.Direction, toLocal), Float3.UnitZ);
+        Float3 direction = Float3.NormalizeSafe(Float4x4.TransformVector(ray.Direction, toLocal), Float3.UnitZ);
 
         foreach (GeometryData.Face face in mesh.Faces)
         {
@@ -290,7 +290,7 @@ public sealed class MeshBvh
         if (nodes.Length == 0) return false;
         Float4x4 toLocal = toWorld.Invert();
         Float3 origin = Float4x4.TransformPoint(ray.Origin, toLocal);
-        Float3 direction = Float3.NormalizeSafe(Float4x4.TransformNormal(ray.Direction, toLocal), Float3.UnitZ);
+        Float3 direction = Float3.NormalizeSafe(Float4x4.TransformVector(ray.Direction, toLocal), Float3.UnitZ);
         var inverse = new Float3(Inverse(direction.X), Inverse(direction.Y), Inverse(direction.Z));
 
         float nearestLocal = float.MaxValue;

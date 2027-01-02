@@ -4158,7 +4158,6 @@ namespace Prowl.Networking.Modules
             UnregisterIdentity(identity);
 
             identity.SetIsSpawned(false, false);
-            onIdentityRemoved?.Invoke(identity);
         }
 
         /// <summary>

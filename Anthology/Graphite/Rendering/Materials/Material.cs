@@ -789,7 +789,8 @@ internal sealed class MaterialSystem(GraphicsDevice device, RenderStore store, I
         {
             foreach (Shader shader in empty)
             {
-                _tables.Remove(shader);
+                _tables.Remove(shader, out MaterialTable? table);
+                table!.Records.Release();
             }
             _tablesChanged = true;
         }
