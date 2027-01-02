@@ -963,7 +963,7 @@ public partial class Canvas
         if (texture != null && (_state._hasDefaultTextureTransform || _state._brush.TextureTransform == Transform2D.Identity))
         {
             Int2 size = _renderer.GetTextureSize(texture);
-            _state._brush.TextureTransform = Transform2D.CreateScale(1.0f / size.X, 1.0f / size.Y);
+            _state._brush.TextureTransform = Transform2D.CreateScale(size.X, size.Y);
             _state._hasDefaultTextureTransform = true;
             _anchorVersion++;
         }
