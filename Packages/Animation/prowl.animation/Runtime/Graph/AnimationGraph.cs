@@ -58,7 +58,7 @@ public sealed class AnimationGraph : Asset
     /// <summary>Goes up with every edit, so anything running this graph can tell it is out of date.</summary>
     public int Version => _version;
 
-    /// <summary>This graph's version combined with every sub graph it runs.</summary>
+    /// <summary>This graph's version combined with every sub graph, clip, mask and avatar it uses.</summary>
     public int DeepVersion => unchecked(DeepVersionOf([]) * 31 + s_nodeTypes);
 
     /// <summary>Milliseconds since the last edit to this graph or any sub graph it runs, for letting a drag settle.</summary>
@@ -115,10 +115,21 @@ public sealed class AnimationGraph : Asset
         if (!visiting.Add(this)) return 0;
 
         int version = unchecked(_version * 31 + ContentVersion);
+        foreach (GraphNodeRecord record in Nodes)
+            foreach (NodeValue value in record.Properties.Values)
+                if (ContentOf(value) is { } used) version = unchecked(version * 31 + used.ContentVersion);
         foreach (AnimationGraph inner in SubGraphs())
             version = unchecked(version * 31 + inner.DeepVersionOf(visiting));
         return version;
     }
+
+    private static Asset? ContentOf(NodeValue value) => value.Kind switch
+    {
+        NodeValueKind.Clip => value.Clip,
+        NodeValueKind.Mask => value.Mask,
+        NodeValueKind.Avatar => value.Avatar,
+        _ => null,
+    };
 
     private long LatestChange(HashSet<AnimationGraph> visiting)
     {
@@ -167,9 +178,8 @@ public sealed class AnimationGraph : Asset
         ArgumentNullException.ThrowIfNull(skeleton);
         EnsureLoaded();
 
-        int deepVersion = DeepVersion;
         _compiles ??= [];
-        if (_compiles.TryGetValue(skeleton, out RigCompile? cached) && cached.DeepVersion == deepVersion)
+        if (_compiles.TryGetValue(skeleton, out RigCompile? cached) && cached.DeepVersion == DeepVersion)
             return cached.Graph;
 
         var graph = new MotionGraph();
@@ -193,7 +203,7 @@ public sealed class AnimationGraph : Asset
                 Graph = graph,
                 Nodes = [with(context.Compiled)],
                 States = [with(context.States)],
-                DeepVersion = deepVersion,
+                DeepVersion = DeepVersion,
             };
             _compiles[skeleton] = compile;
             return graph;
