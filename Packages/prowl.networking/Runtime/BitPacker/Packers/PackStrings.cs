@@ -18,10 +18,18 @@ namespace Prowl.Networking.Packing
             }
 
             int strLen = value.Length;
-            packer.EnsureBitsExist(checked(33 + (strLen << 3)));
+            bool wide = value.AsSpan().ContainsAnyExceptInRange('\0', '\u00FF');
+            packer.EnsureBitsExist(checked(33 + (strLen << (wide ? 4 : 3))));
 
-            // Null flag (1 bit = 1) + 32-bit length in a single write
-            packer.WriteBitsWithoutChecks(1UL | ((ulong)(uint)strLen << 1), 33);
+            // Null flag (1 bit = 1) + 32-bit length, whose top bit marks 16 bit characters, in a single write
+            packer.WriteBitsWithoutChecks(1UL | ((ulong)((uint)strLen | (wide ? WideFlag : 0u)) << 1), 33);
+
+            if (wide)
+            {
+                foreach (char c in value)
+                    packer.WriteBitsWithoutChecks(c, 16);
+                return;
+            }
 
             int i = 0;
             int chunksEnd = strLen & ~7;
@@ -54,6 +62,8 @@ namespace Prowl.Networking.Packing
         /// </summary>
         private const int MAX_STRING_LENGTH = 64 * 1024;
 
+        private const uint WideFlag = 1u << 31;
+
         [UsedByIL]
         public static void Read(this BitPacker packer, ref string value)
         {
@@ -63,9 +73,11 @@ namespace Prowl.Networking.Packing
                 return;
             }
 
-            int strLen = (int)packer.ReadBits(32);
+            uint header = (uint)packer.ReadBits(32);
+            bool wide = (header & WideFlag) != 0;
+            int strLen = (int)(header & ~WideFlag);
 
-            if (strLen is < 0 or > MAX_STRING_LENGTH)
+            if (strLen > MAX_STRING_LENGTH)
             {
                 throw new System.Runtime.Serialization.SerializationException(
                     $"Invalid string length during deserialization: {strLen}. " +
@@ -78,8 +90,9 @@ namespace Prowl.Networking.Packing
                 return;
             }
 
-            DeserializationLimits.ValidateByteLength(packer, strLen);
-            packer.EnsureReadableBits(packer.positionInBits, strLen << 3);
+            int byteLength = wide ? strLen * 2 : strLen;
+            DeserializationLimits.ValidateByteLength(packer, byteLength);
+            packer.EnsureReadableBits(packer.positionInBits, byteLength << 3);
 
             char[] rented = null;
             Span<char> chars = strLen <= 256
@@ -88,6 +101,14 @@ namespace Prowl.Networking.Packing
 
             try
             {
+                if (wide)
+                {
+                    for (int c = 0; c < strLen; c++)
+                        chars[c] = (char)packer.ReadBitsCore(16);
+                    value = new string(chars);
+                    return;
+                }
+
                 int i = 0;
                 int chunksEnd = strLen & ~7;
                 for (; i < chunksEnd; i += 8)
@@ -123,13 +144,13 @@ namespace Prowl.Networking.Packing
         [UsedByIL, MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void Write(this BitPacker packer, char value)
         {
-            packer.WriteBits(value, 8);
+            packer.WriteBits(value, 16);
         }
 
         [UsedByIL, MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void Read(this BitPacker packer, ref char value)
         {
-            value = (char)packer.ReadBits(8);
+            value = packer.ReadChar();
         }
     }
 }

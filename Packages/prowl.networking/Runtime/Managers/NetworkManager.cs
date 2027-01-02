@@ -750,7 +750,7 @@ namespace Prowl.Networking
             CallAllRegisters();
         }
 
-        public const string version = "v1";
+        public const string version = "v2";
 
         public static bool VerifyVersion(string va) => va == "v?" || va == version;
 
