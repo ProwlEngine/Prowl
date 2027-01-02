@@ -393,7 +393,6 @@
   "launcher.create_project": "Создать проект",
   "launcher.tpl_blank_name": "Пустой",
   "launcher.tpl_blank_desc": "Начать с нуля",
-  "editor.no_project": "Нет проекта",
   "editor.status_ready": "Готово",
   "editor.dir_desktop": "Рабочий стол",
   "editor.dir_documents": "Документы",
@@ -710,7 +709,6 @@
   "header.theme_settings": "Настройки темы",
 
   "editor.untitled_scene": "Без названия",
-  "editor.stat_selected": "Выбранные элементы",
   "editor.stat_memory": "Управляемая память",
   "editor.git_not_installed": "Git не установлен",
   "editor.git_not_installed_tip": "Git не найден в PATH",

@@ -224,23 +224,6 @@ public class PluginTests : EditorTestHarness
         return holder.GameObject.GetComponents().Single();
     }
 
-    // LoadAssemblies keeps its contexts in statics, which would make a later test's first load look like a hot reload.
-    private static void ForgetLoadedScripts()
-    {
-        const BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Static;
-        Type manager = typeof(ScriptAssemblyManager);
-        ((System.Collections.IList)manager.GetField("s_scriptAssemblies", Flags)!.GetValue(null)!).Clear();
-        var context = (System.Runtime.Loader.AssemblyLoadContext?)manager.GetField("s_scriptContext", Flags)!.GetValue(null);
-        manager.GetField("s_scriptContext", Flags)!.SetValue(null, null);
-        context?.Unload();
-        ((System.Collections.IDictionary)manager.GetField("s_loadedPlugins", Flags)!.GetValue(null)!).Clear();
-        foreach (string name in new[] { "s_pluginContext", "s_retiredPluginContext" })
-        {
-            ((System.Runtime.Loader.AssemblyLoadContext?)manager.GetField(name, Flags)!.GetValue(null))?.Unload();
-            manager.GetField(name, Flags)!.SetValue(null, null);
-        }
-    }
-
     // A plugin whose file name differs from its assembly name must be shipped under its ASSEMBLY name
     // (that's what the player's managed resolver probes for).
     [Fact]

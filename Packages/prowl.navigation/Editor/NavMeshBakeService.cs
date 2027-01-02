@@ -9,8 +9,11 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using Prowl.Echo;
+using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.GUI.SceneView;
 using Prowl.Editor.Projects;
+using Prowl.Editor.Theming;
+using Prowl.Rosetta;
 using Prowl.Runtime;
 using Prowl.Runtime.Diagnostics;
 using Prowl.Runtime.Resources;
@@ -21,6 +24,15 @@ namespace Prowl.Editor.Navigation;
 
 internal sealed class NavMeshBakeModule : EngineModule
 {
+    // A script reload replaces the type of the bake's result, so a bake can't carry on through one.
+    public override void Shutdown()
+    {
+        NavMeshBakeService bake = NavMeshBakeService.Instance;
+        if (!bake.IsBaking) return;
+        bake.Cancel();
+        Runtime.Debug.LogWarning("[Navigation] The navmesh bake was cancelled, as scripts are reloading or the editor is closing.");
+    }
+
     public override void BeginFrame()
     {
         using (FrameStats.Navigation.Scope())
@@ -37,6 +49,23 @@ public sealed class NavMeshBakeService
 {
     public static NavMeshBakeService Instance { get; } = new();
 
+    /// <summary>One bake as the status bar shows it.</summary>
+    private sealed class BakeTask(NavMeshBakeService service, string surfaceName) : IBackgroundTask, ITaskCancellation
+    {
+        public string Title { get; } = Loc.Get("nav.task_bake");
+
+        public string Status { get; } = Loc.Get("nav.task_bake_status", new { name = surfaceName });
+        public float Progress => -1f;
+        public string Icon => EditorIcons.Map;
+        public bool IsRunning => !IsDone;
+        public bool IsDone => !ReferenceEquals(service._shownTask, this);
+        public ITaskCancellation? Cancellation => this;
+        public bool CanCancel => !IsDone;
+        public string CancelTooltip { get; } = Loc.Get("nav.task_bake_cancel");
+        public void Cancel() => service.Cancel();
+    }
+
+    private BakeTask? _shownTask;
     private NavMeshSurface? _surface;
     private Task<NavMeshData?>? _task;
     private CancellationTokenSource? _cancellation;
@@ -61,6 +90,8 @@ public sealed class NavMeshBakeService
         _task = surface.BuildNavMeshAsync(_cancellation.Token);
         _timer.Restart();
         Status = "Baking";
+        _shownTask = new BakeTask(this, surface.GameObject.Name);
+        BackgroundTasks.Add(_shownTask);
         return true;
     }
 
@@ -109,6 +140,7 @@ public sealed class NavMeshBakeService
         _cancellation?.Dispose();
         _cancellation = null;
         _task = null;
+        _shownTask = null;
         _surface = null;
     }
 
