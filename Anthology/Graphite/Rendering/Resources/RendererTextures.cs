@@ -74,6 +74,9 @@ internal sealed class TableRing : IDisposable
     {
         switch (resource)
         {
+            case GraphicsResource { IsDisposed: true }:
+            case DeviceBufferRange { Buffer.IsDisposed: true }:
+                break;
             case Texture texture:
                 table.SetTexture(name, index, texture);
                 break;
