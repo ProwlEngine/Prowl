@@ -213,13 +213,19 @@ internal static class TiffImageReader
         int blockWidth = image.IsTiled ? image.TileWidth : image.Width;
         int blockHeight = image.IsTiled ? image.TileLength : image.RowsPerStrip;
         int blockRowBytes = RowBytes(image, blockWidth);
-        int across = image.IsTiled ? (image.Width + blockWidth - 1) / blockWidth : 1;
-        int down = (image.Height + blockHeight - 1) / blockHeight;
+        int across = image.IsTiled ? ((image.Width - 1) / blockWidth) + 1 : 1;
+        int down = ((image.Height - 1) / blockHeight) + 1;
         int perPlane = across * down;
 
         if (blockRowBytes <= 0 || perPlane <= 0)
         {
             error = ApertureError.InvalidData;
+            return false;
+        }
+
+        if ((long)blockRowBytes * blockHeight > int.MaxValue)
+        {
+            error = ApertureError.LimitExceeded;
             return false;
         }
 
