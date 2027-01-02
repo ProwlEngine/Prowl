@@ -13,6 +13,8 @@
   "env.advanced": "Advanced",
   "env.ignore_albedo": "Ignore Albedo (debug)",
   "env.generate_lighting": "Generate Lighting",
+  "env.task_bake": "Bake lightmaps",
+  "env.task_bake_cancel": "Stop baking and keep the lighting as it was",
   "env.toast_bake_busy": "Bake In Progress",
   "env.toast_bake_busy_msg": "Another scene is already baking. Wait for it to finish before starting another.",
   "env.toast_bake_untitled": "Save the scene first",

@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using Prowl.Editor.Core;
+using Prowl.Editor.GUI.Panels;
 using Prowl.Editor.Projects;
 using Prowl.OrigamiUI;
 using Prowl.Rosetta;
@@ -33,11 +34,11 @@ public sealed class EditorPackageHost : IPackageHost
         s_openRestore = null;
         s_openRestoreSettled = false;
         // Counted from nothing, so packages left out of line on opening are told.
-        s_outOfLine = 0;
         s_outOfLineUntold = 0;
         s_lastBlock = PackageBlock.None;
         s_nextCheck = DateTime.UtcNow;
         s_check = null;
+        s_operationsInCheck = s_operationsChecked = 0;
         s_coreUpdatesOffered = false;
         s_askedAbout.Clear();
         s_chainRestores.Clear();
@@ -86,13 +87,19 @@ public sealed class EditorPackageHost : IPackageHost
 
     private static DateTime s_nextCheck;
     private static Task<PackageChanges>? s_check;
-    private static int s_outOfLine, s_outOfLineUntold;
+    private static int s_operationsInCheck, s_operationsChecked; // how many had been queued, when last none was running
+    private static int s_outOfLineUntold;
     private static bool s_restorePending;
     private static PackageOperation? s_openRestore;
     private static bool s_openRestoreSettled = true;
 
     /// <summary>Until the restore on open has finished or turned out not to be needed.</summary>
     public static bool AwaitingOpenRestore => !s_openRestoreSettled;
+
+    /// <summary>Whether packages have changed, or may still, without the scripts having been asked to recompile if they need to.</summary>
+    // Play mode puts the checks off, so there is nothing to wait for until it ends.
+    public static bool AwaitingCheck => !Runtime.Application.IsPlaying
+        && PackageManager.Instance is { } manager && manager.QueuedOperations != s_operationsChecked;
 
     /// <summary>The restore on open while it runs.</summary>
     public static PackageOperation? OpenRestore => s_openRestore;
@@ -101,18 +108,7 @@ public sealed class EditorPackageHost : IPackageHost
 
     private static readonly HashSet<string> s_askedAbout = new(StringComparer.OrdinalIgnoreCase);
 
-    public static int NeedingAttention => PackageManager.Instance == null ? 0 : s_outOfLine;
-
-    public static PackageBlock Blocked => PackageManager.Instance?.Block ?? PackageBlock.None;
-
     private static PackageBlock s_lastBlock;
-
-    public static string BlockLabel(PackageBlock block) => Loc.Get("pkg.status_unreadable");
-
-    public static string? FirstNeedingAttention
-        => PackageManager.Instance is { } manager
-            ? manager.Packages.FirstOrDefault(p => p.State is FolderState.NeedsRestore or FolderState.Unlisted && manager.OperationFor(p.Name) == null)?.Name
-            : null;
 
     /// <summary>Called every frame; once a second picks up package files changed outside the editor, as by a pull.</summary>
     public static void Tick()
@@ -125,13 +121,28 @@ public sealed class EditorPackageHost : IPackageHost
             Projects.Scripting.ScriptAssemblyManager.RequestRecompile(isStartup: EditorApplication.Instance?.SceneLoadPending == true);
         }
 
+        if (PackageManager.Instance is not { } manager)
+        {
+            EditorNotices.Clear(UnreadableNotice);
+            EditorNotices.Clear(RestoreNotice);
+            return;
+        }
+
         if (s_openRestoreSettled && Runtime.Application.IsPlaying) return;
 
-        if (DateTime.UtcNow < s_nextCheck || PackageManager.Instance is not { } manager) return;
+        if (DateTime.UtcNow < s_nextCheck) return;
         s_nextCheck = DateTime.UtcNow.AddSeconds(1);
         // Hashing runs off the main thread; its answer is taken up a second later.
         Task<PackageChanges>? done = s_check is { IsCompleted: true } ? s_check : null;
-        if (done != null || s_check == null) s_check = manager.CheckAsync();
+        // With a file in use, the operations stay unchecked until a later check can read it.
+        if (done != null && !(done.IsCompletedSuccessfully && done.Result.InputsInUse)) s_operationsChecked = s_operationsInCheck;
+        if (done != null || s_check == null)
+        {
+            // Read before looking for a running one, so one queued in between is left for the next check.
+            int queued = manager.QueuedOperations;
+            if (!manager.IsBusy) s_operationsInCheck = queued;
+            s_check = manager.CheckAsync();
+        }
         if (done is { IsFaulted: true })
         {
             Runtime.Debug.LogWarning($"[Packages] Reading the package files failed: {done.Exception!.GetBaseException().Message}");
@@ -145,7 +156,7 @@ public sealed class EditorPackageHost : IPackageHost
         if (block != s_lastBlock && block == PackageBlock.Unreadable)
         {
             Runtime.Debug.LogWarning($"[Packages] {manager.LoadError}");
-            Toasts.Show(BlockLabel(block), manager.LoadError ?? "", ToastType.Warning, 8f);
+            Toasts.Show(Loc.Get("pkg.status_unreadable"), manager.LoadError ?? "", ToastType.Warning, 8f);
         }
 
         if (block != PackageBlock.Unreadable && s_restorePending)
@@ -176,8 +187,41 @@ public sealed class EditorPackageHost : IPackageHost
         int untold = manager.Packages.Count(p => OutOfLine(manager, p) && !FailureTold(p) && !AwaitingReport(operations, p.Name));
         if (untold > s_outOfLineUntold)
             Toasts.Show(Loc.Get("pkg.out_of_line_title"), Loc.GetPlural("pkg.out_of_line_body", outOfLine), ToastType.Info, 8f);
-        s_outOfLine = outOfLine;
         s_outOfLineUntold = untold;
+        UpdateNotices(manager);
+    }
+
+    private const string UnreadableNotice = "packages.unreadable", RestoreNotice = "packages.restore";
+
+    /// <summary>Tells the user when the package list can't be read, or packages are missing or not the version the project asks for.</summary>
+    private static void UpdateNotices(PackageManager manager)
+    {
+        if (manager.LoadError is { } error)
+            EditorNotices.Set(UnreadableNotice, new EditorNotice(NoticeSeverity.Error, Loc.Get("pkg.status_unreadable"),
+                Loc.Get("pkg.status_blocked_tip", new { reason = error }), PackageManagerPanel.Show));
+        else
+            EditorNotices.Clear(UnreadableNotice);
+
+        // Without the project's list there is nothing to compare the packages with.
+        int toRestore = manager.LoadError != null ? 0 : manager.Packages.Count(p => ToRestore(manager, p));
+        if (toRestore > 0)
+            EditorNotices.Set(RestoreNotice, new EditorNotice(NoticeSeverity.Warning, Loc.GetPlural("pkg.status_restore", toRestore),
+                Loc.Get("pkg.status_restore_tip"), ShowFirstToRestore));
+        else
+            EditorNotices.Clear(RestoreNotice);
+    }
+
+    /// <summary>Whether a package has to be restored and nothing is doing so yet.</summary>
+    private static bool ToRestore(PackageManager manager, InstalledPackage p)
+        => p.Source == PackageSource.Remote && p.State is FolderState.Missing or FolderState.NeedsRestore && manager.OperationFor(p.Name) == null;
+
+    /// <summary>Opens the Package Manager at the first package to restore.</summary>
+    private static void ShowFirstToRestore()
+    {
+        if (PackageManager.Instance is { } manager && manager.Packages.FirstOrDefault(p => ToRestore(manager, p)) is { } first)
+            PackageManagerPanel.Reveal(first.Name);
+        else
+            PackageManagerPanel.Show();
     }
 
     private static bool OutOfLine(PackageManager manager, InstalledPackage p)

@@ -3,6 +3,7 @@
 
 
 using Prowl.Echo;
+using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.Importers;
 using Prowl.Editor.Navigation;
 using Prowl.Editor.Thumbnails;
@@ -98,6 +99,81 @@ public class AssetDatabaseTests : EditorTestHarness
         Assert.Equal("M.mat", material.AssetPath);
         Assert.Same(material, AssetDatabase.Get(material.AssetID));
         Assert.True(material.IsLoaded);
+    }
+
+    [Fact]
+    public void CreateAsset_OverAnotherKeepsItsGuid()
+    {
+        Guid first = CreateMaterial("M.mat", 1f).AssetID;
+        Material second = CreateMaterial("M.mat", 2f);
+
+        Assert.Equal(first, second.AssetID);
+        Assert.Same(second, AssetDatabase.Get(first));
+        Assert.Equal(first, MetaFile.Read(AssetAbsolutePath("M.mat.meta")).Guid);
+        Assert.Single(Assets.GetAllEntries(), e => e.Path == "M.mat");
+    }
+
+    private void SwapFiles(string a, string b)
+    {
+        foreach (string suffix in (string[])["", ".meta"])
+        {
+            string fileA = AssetAbsolutePath(a + suffix), fileB = AssetAbsolutePath(b + suffix), temp = Path.Combine(Project.RootPath, "swap");
+            File.Move(fileA, temp);
+            File.Move(fileB, fileA);
+            File.Move(temp, fileB);
+        }
+    }
+
+    [Fact]
+    public void Refresh_FilesSwappedOutsideTheEditorKeepTheirGuids()
+    {
+        Guid a = CreateMaterial("A.mat", 1f).AssetID, b = CreateMaterial("B.mat", 2f).AssetID;
+        SwapFiles("A.mat", "B.mat");
+
+        Assets.Refresh();
+
+        Assert.Equal(b, Assets.PathToGuid("A.mat"));
+        Assert.Equal(a, Assets.PathToGuid("B.mat"));
+        Assert.Equal("A.mat", Assets.GuidToPath(b));
+        Assert.Equal("B.mat", Assets.GuidToPath(a));
+        Assert.Equal(1f, Load<Material>(a)!.GetFloat("_Value"));
+        Assert.Equal(2f, Load<Material>(b)!.GetFloat("_Value"));
+    }
+
+    [Fact]
+    public void Refresh_AFileMovedOutsideTheEditorMovesItsLoadedAsset()
+    {
+        Material material = CreateMaterial("Old.mat");
+        foreach (string suffix in (string[])["", ".meta"])
+            File.Move(AssetAbsolutePath("Old.mat" + suffix), AssetAbsolutePath("New.mat" + suffix));
+        Assets.Refresh();
+
+        Assert.Equal("New.mat", material.AssetPath);
+        Assert.Equal("New", material.Name);
+    }
+
+    [Fact]
+    public void MoveAsset_ReplacesAMetaLeftBehindAtTheNewPath()
+    {
+        Guid guid = CreateMaterial("M.mat").AssetID;
+        File.WriteAllText(AssetAbsolutePath("N.mat.meta"), "left behind");
+
+        Assert.True(Assets.MoveAsset("M.mat", "N.mat"));
+        Assert.Equal(guid, MetaFile.Read(AssetAbsolutePath("N.mat.meta")).Guid);
+    }
+
+    [Fact]
+    public void Watcher_JoinsRenamesInARow()
+    {
+        using var watcher = new AssetWatcher();
+        watcher.QueueEvent(FileEventType.Renamed, "b", "a");
+        watcher.QueueEvent(FileEventType.Renamed, "c", "b");
+        FileEvent joined = Assert.Single(watcher.DrainEvents(force: true));
+        Assert.Equal((FileEventType.Renamed, "c", "a"), (joined.Type, joined.Path, joined.OldPath));
+
+        watcher.QueueEvent(FileEventType.Renamed, "b", "a");
+        watcher.QueueEvent(FileEventType.Deleted, "b");
+        Assert.Contains(watcher.DrainEvents(force: true), e => e.Type == FileEventType.Deleted && e.Path == "a");
     }
 
     [Fact]
@@ -1514,6 +1590,9 @@ public class AssetDatabaseTests : EditorTestHarness
             NavMeshBakeService bake = Navigation.NavMeshBakeService.Instance;
             Assert.True(bake.Start(surface));
             Assert.Same(surface, bake.TargetSurface);
+            var tasks = new List<IBackgroundTask>();
+            BackgroundTasks.CopyTo(tasks);
+            IBackgroundTask shown = Assert.Single(tasks, t => t.Icon == Theming.EditorIcons.Map);
 
             var timeout = System.Diagnostics.Stopwatch.StartNew();
             while (bake.IsBaking && timeout.Elapsed < TimeSpan.FromSeconds(60))
@@ -1523,6 +1602,7 @@ public class AssetDatabaseTests : EditorTestHarness
             }
 
             Assert.Equal("Done", bake.Status);
+            Assert.True(shown.IsDone);
             Assert.NotNull(surface.NavMeshData);
             Assert.NotEqual(Guid.Empty, surface.NavMeshData!.AssetID);
             Assert.StartsWith("Scene_navmesh/", Navigation.NavMeshBakeService.BakePath(surface));
@@ -1530,6 +1610,34 @@ public class AssetDatabaseTests : EditorTestHarness
         }
         finally
         {
+            scene.Dispose();
+        }
+    }
+
+    /// <summary>Checks that a bake ends when its module shuts down, as on a script reload, so that another can start.</summary>
+    [Fact]
+    public void NavMeshBakeIsCancelledWhenItsModuleShutsDown()
+    {
+        var scene = new Scene(SceneMode.Edit);
+        NavMeshBakeService bake = Navigation.NavMeshBakeService.Instance;
+        try
+        {
+            var go = new GameObject("Surface");
+            scene.Add(go);
+            NavMeshSurface surface = go.AddComponent<NavMeshSurface>();
+            Assert.True(bake.Start(surface));
+            var tasks = new List<IBackgroundTask>();
+            BackgroundTasks.CopyTo(tasks);
+            IBackgroundTask shown = Assert.Single(tasks, t => t.Icon == Theming.EditorIcons.Map);
+
+            new NavMeshBakeModule().Shutdown();
+            Assert.False(bake.IsBaking);
+            Assert.True(shown.IsDone);
+            Assert.True(bake.Start(surface));
+        }
+        finally
+        {
+            bake.Cancel();
             scene.Dispose();
         }
     }

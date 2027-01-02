@@ -22,6 +22,8 @@ namespace Prowl.Editor.Lightmapping;
 
 internal sealed class LightmapBakeModule : EngineModule
 {
+    public override void Initialize() => LightmapSection.ShowBake();
+
     public override void BeginFrame() => LightmapSection.Poll();
 }
 
@@ -32,6 +34,9 @@ internal sealed class LightmapSection : EditorSlot
     private static readonly LightmapBakeService s_bake = new();
 
     internal static void Poll() => s_bake.Poll();
+
+    /// <summary>Shows a bake that a script reload interrupted in the status bar again.</summary>
+    internal static void ShowBake() => s_bake.ShowTask();
 
     public override void Draw(Paper paper, string id, object? context)
     {
