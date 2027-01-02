@@ -118,11 +118,13 @@ public sealed partial class Image
     /// </summary>
     /// <param name="destination">Where to write. Left open.</param>
     /// <param name="options">How to write the image. <see cref="EncodeOptions.Format"/> has to be set.</param>
-    /// <exception cref="ApertureException">Nothing can write that format.</exception>
+    /// <exception cref="ApertureException">
+    /// Nothing can write that format, or <paramref name="destination"/> cannot be written to.
+    /// </exception>
     public void Save(Stream destination, EncodeOptions options)
     {
-        if (!TrySave(destination, options, out ApertureError error))
-            throw ApertureException.ForSave(error, options.Format);
+        if (!TrySave(destination, options, out ApertureError error, out Exception? cause))
+            throw ApertureException.ForSave(error, options.Format, cause: cause);
     }
 
     /// <summary>
@@ -189,10 +191,14 @@ public sealed partial class Image
     /// <param name="destination">Where to write. Left open.</param>
     /// <param name="options">How to write the image. <see cref="EncodeOptions.Format"/> has to be set.</param>
     /// <param name="error">Why it failed, or <see cref="ApertureError.None"/>.</param>
-    public bool TrySave(Stream destination, EncodeOptions options, out ApertureError error)
+    public bool TrySave(Stream destination, EncodeOptions options, out ApertureError error) =>
+        TrySave(destination, options, out error, out _);
+
+    private bool TrySave(Stream destination, EncodeOptions options, out ApertureError error, out Exception? cause)
     {
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(options);
+        cause = null;
 
         if (!ImageEncoderRegistry.TryGet(options.Format, out IImageEncoder? encoder))
         {
@@ -205,17 +211,23 @@ public sealed partial class Image
                            : encoder.SupportedPixelFormats.Contains(frame.PixelFormat) ? frame.PixelFormat
                            : encoder.PreferredPixelFormat;
 
-        if (target == frame.PixelFormat)
-            return encoder.TryEncode(frame, options, destination, out error);
-
-        if (!PixelConverter.CanConvert(frame.PixelFormat, target))
+        if (target != frame.PixelFormat && !PixelConverter.CanConvert(frame.PixelFormat, target))
         {
             error = ApertureError.UnsupportedFeature;
             return false;
         }
 
-        using Image converted = Convert(frame, target);
-        return encoder.TryEncode(converted.RootFrame, options, destination, out error);
+        using Image? converted = target == frame.PixelFormat ? null : Convert(frame, target);
+        try
+        {
+            return encoder.TryEncode(converted?.RootFrame ?? frame, options, destination, out error);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ObjectDisposedException or NotSupportedException)
+        {
+            cause = e;
+            error = ApertureError.IoError;
+            return false;
+        }
     }
 
     /// <summary>

@@ -41,6 +41,23 @@ public sealed class ApertureExceptionTests
         Assert.IsType<ObjectDisposedException>(exception.InnerException);
     }
 
+    [Theory]
+    [InlineData(PixelFormat.Rgb8)]
+    [InlineData(PixelFormat.RgbF32)] // converted before it is written
+    public void Save_UnwritableStream_KeepsTheCause(PixelFormat format)
+    {
+        using Image image = Image.FromPixels(new byte[format.BytesPerPixel()], 1, 1, format);
+        EncodeOptions options = new() { Format = ImageFormat.Png };
+        using MemoryStream stream = new(new byte[4]); // too small, and can't grow
+
+        Assert.False(image.TrySave(stream, options, out ApertureError error));
+        Assert.Equal(ApertureError.IoError, error);
+
+        ApertureException exception = Assert.Throws<ApertureException>(() => image.Save(stream, options));
+        Assert.Equal(ApertureError.IoError, exception.Error);
+        Assert.IsType<NotSupportedException>(exception.InnerException);
+    }
+
     [Fact]
     public void Load_BadData_HasNoCause()
     {
