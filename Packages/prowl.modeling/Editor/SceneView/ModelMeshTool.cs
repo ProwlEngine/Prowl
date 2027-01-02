@@ -499,8 +499,8 @@ public sealed class ModelMeshTool : SceneTool
             split.Materials = [with(model.Materials)];
             split.SmoothingAngle = model.SmoothingAngle;
             split.Modifiers = [.. model.Modifiers.Select(m => m.Clone())];
-            split.Bones = [with(model.Bones)];
-            split.Shapes = [with(model.Shapes)];
+            split.Bones = [.. model.Bones.Select(b => b.Clone())];
+            split.Shapes = [.. model.Shapes.Select(s => s.Clone())];
             split.RefreshPreview();
             Undo.RegisterCreatedObjectUndo(go, Name);
         }
