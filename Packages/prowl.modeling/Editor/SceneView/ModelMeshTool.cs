@@ -2707,7 +2707,7 @@ public sealed class ModelMeshTool : SceneTool
         Float4x4 toLocal = model.Transform.LocalToWorldMatrix.Invert();
         Float3[] corners = [.. _quadCorners.Select(c => Float4x4.TransformPoint(c.World, toLocal))];
         GeometryData.Vertex?[] shared = [.. _quadCorners.Select(c => c.Existing)];
-        Float3 view = Float4x4.TransformNormal(ctx.Camera.GameObject.Transform.Forward, toLocal);
+        Float3 view = Float4x4.TransformVector(ctx.Camera.GameObject.Transform.Forward, toLocal);
         _quadCorners.Clear();
         EditMeshes("Draw Quad", (owner, mesh, s) =>
         {
