@@ -70,6 +70,7 @@ namespace Prowl.Networking
         [SerializeField] private float _sendIntervalInSeconds;
 
         private T[] _array;
+        private T[] _initialArray;
 
         public delegate void SyncArrayChanged<TYPE>(SyncArrayChange<TYPE> change);
 
@@ -127,6 +128,7 @@ namespace Prowl.Networking
             _ownerOnly = ownerOnly;
             _length = length;
             _array = new T[length];
+            _initialArray = new T[length];
             _serializedItems = new List<T>(length);
             for (int i = 0; i < length; i++)
                 _serializedItems.Add(default);
@@ -151,6 +153,8 @@ namespace Prowl.Networking
 
             for (int i = 0; i < _serializedItems.Count && i < _length; i++)
                 _array[i] = _serializedItems[i];
+
+            _initialArray = (T[])_array.Clone();
         }
 
         public T this[int index]
@@ -448,6 +452,8 @@ namespace Prowl.Networking
             UnsubscribeFromTickManager();
             onChanged = null;
             _pendingChanges.Clear();
+            _array = (T[])_initialArray.Clone();
+            _length = _array.Length;
             _lastSendTime = default;
             _isDirty = default;
         }

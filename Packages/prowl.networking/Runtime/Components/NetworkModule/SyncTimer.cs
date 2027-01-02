@@ -55,6 +55,13 @@ namespace Prowl.Networking
             _manualUpdate = manualUpdate;
         }
 
+        public override void OnPoolReset()
+        {
+            _state = TimerState.Stopped;
+            _remaining = 0;
+            _lastReconcile = 0;
+        }
+
         public void OnTick(float delta)
         {
             if (_manualUpdate) 

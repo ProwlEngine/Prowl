@@ -288,6 +288,7 @@ namespace Prowl.Networking
         public override void OnPoolReset()
         {
             onChanged = null;
+            _set.Clear();
         }
 
         #region RPCs

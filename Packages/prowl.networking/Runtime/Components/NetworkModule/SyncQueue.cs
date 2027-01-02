@@ -29,7 +29,7 @@ namespace Prowl.Networking
         public override void OnPoolReset()
         {
             onChanged = null;
-
+            _queue.Clear();
         }
 
         public SyncQueue(bool ownerAuth = false, bool ownerOnly = false)

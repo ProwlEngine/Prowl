@@ -23,7 +23,7 @@ namespace Prowl.Networking
             set
             {
                 var trimmed = value?.Trim('"');
-                if (_filePath != trimmed)
+                if (_filePath != trimmed || !hasData)
                 {
                     _filePath = trimmed;
                     FilePathChanged();
@@ -34,6 +34,12 @@ namespace Prowl.Networking
         protected SyncFile(bool ownerAuth = false, int maxKBPerSec = 15, bool ownerOnly = false) : base(ownerAuth, maxKBPerSec, ownerOnly) { }
 
         public abstract void FromBytes(ArraySegment<byte> bytes, ref T content);
+
+        public override void OnPoolReset()
+        {
+            base.OnPoolReset();
+            _content = default;
+        }
 
         private void FilePathChanged()
         {
