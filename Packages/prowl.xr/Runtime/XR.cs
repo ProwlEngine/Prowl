@@ -99,6 +99,8 @@ public static class XR
     private static XRTrackingOrigin s_origin;
     private static long s_reconnectAt;
     private const long ReconnectMilliseconds = 2000;
+    private static long s_connectedAt;
+    private const long SettledMilliseconds = 10000;
 
     // The runtime connection made with the device, used by the first Start, and what the device was made with.
     private static OpenXRSession? s_prepared;
@@ -246,6 +248,7 @@ public static class XR
         }
 
         Session = session;
+        s_connectedAt = Environment.TickCount64;
         Started?.Invoke();
         return true;
     }
@@ -302,15 +305,20 @@ public static class XR
         }
         catch (Exception e)
         {
-            Debug.LogError($"XR frame failed, stopping XR: {e.Message}");
+            FrameFailed(e.Message);
+            return;
+        }
+
+        if (Session.ExitRequested)
+        {
             Stop();
+            Application.Quit();
             return;
         }
 
         if (Session.RenderThreadFailure is { } failure)
         {
-            Debug.LogError($"XR frame failed on the render thread, stopping XR: {failure}");
-            Stop();
+            FrameFailed(failure);
             return;
         }
 
@@ -324,6 +332,21 @@ public static class XR
 
         // Off doesn't wait for a refresh, so the window can't hold back the frames the headset paces
         Graphics.VSync = Session.IsPacingFrames ? VSyncMode.Off : Application.VSync;
+    }
+
+    /// <summary>Reconnects after a failed frame, or stops when the session failed soon after it started.</summary>
+    private static void FrameFailed(string error)
+    {
+        if (Environment.TickCount64 - s_connectedAt < SettledMilliseconds)
+        {
+            Debug.LogError($"XR frame failed, stopping XR: {error}");
+            Stop();
+            return;
+        }
+
+        Debug.LogError($"XR frame failed, reconnecting: {error}");
+        Disconnect();
+        s_reconnectAt = Environment.TickCount64 + ReconnectMilliseconds;
     }
 
     /// <summary>Hands the frame's eyes to the headset. Runs after everything for the frame has been drawn.</summary>
