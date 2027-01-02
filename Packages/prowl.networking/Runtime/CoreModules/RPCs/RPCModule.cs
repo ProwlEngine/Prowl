@@ -819,6 +819,8 @@ namespace Prowl.Networking.Modules
 
             if (keys.TryGetValue(rpcid, out var data))
             {
+                data.header = header;
+                data.sig = signature;
                 data.stream.ResetPosition();
                 data.stream.WriteBitDataWithoutConsumingIt(bitData);
             }
