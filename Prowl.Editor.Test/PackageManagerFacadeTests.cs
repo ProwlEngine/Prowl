@@ -1,6 +1,7 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.Packages;
 
 using Xunit;
@@ -746,6 +747,22 @@ public class PackageManagerFacadeTests : IDisposable
 
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"Dispose waited {clock.Elapsed}.");
         Assert.Equal(PackageOperationState.Cancelled, op.State);
+    }
+
+    /// <summary>Checks that the status bar lists an operation while it runs, and not once it is done.</summary>
+    [Fact]
+    public async Task AnOperationIsABackgroundTaskUntilItIsDone()
+    {
+        _source.ResolveGate = new TaskCompletionSource();
+        PackageOperation op = _manager.Add("fake:com.a.lib", "2.0.0");
+        var tasks = new List<IBackgroundTask>();
+        BackgroundTasks.CopyTo(tasks);
+        Assert.Contains(op, tasks);
+
+        _source.ResolveGate.SetResult();
+        await op.Completion.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+        BackgroundTasks.CopyTo(tasks);
+        Assert.DoesNotContain(op, tasks);
     }
 
     [Theory]

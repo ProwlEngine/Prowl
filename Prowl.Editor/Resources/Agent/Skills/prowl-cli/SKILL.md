@@ -81,6 +81,7 @@ Animation graphs are built with the `graph` command. See the prowl-animation ski
 - `ui` reads and drives the game's Paper UI without measuring a screenshot. `ui tree --depth 4` and `ui query "Play"` list elements with their id, key, text and `[x, y, width, height]`. `ui click --query "Play"` clicks one, `ui scroll --query inventory --delta -3` turns the wheel over one (negative is down), and either takes `--id` when several match. `ui overflow` lists what the viewport or a clipping parent cuts off, with the pixels lost on each side, at the Game view's current resolution.
 - `screenshot --view scene` or `--view game` saves a PNG and returns its path. Open the view first if it is not open with `menu --path Window/Game`; the Window items toggle, so running one on a panel that is already showing closes it.
 - `logs --since <nextSeq>` returns only what is new since the last call.
+- `status` lists `notices`, which are problems that need attention, such as script errors or packages to restore, and `tasks`, which is work running or waiting in the background, with `elapsedSeconds` for those running. Tell notices apart by `id`, as the text is in the editor's language. To wait for the editor to settle, repeat `status` until `compiling` is false and `tasks` is empty. Neither says how a task went, so check `lastCompile` and `logs` for that.
 - `snapshot --action capture`, `snapshot_dump` and `snapshot_replay` inspect how a frame was rendered and write images of pass outputs. See the prowl-profiler skill.
 
 ## Building

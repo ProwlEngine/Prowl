@@ -223,7 +223,7 @@ public static class Program
         if (s_xr) LoadEarly();
 
         var editor = new EditorApplication();
-        editor.Run("Prowl Editor", 1920, 1080);
+        editor.Run(EditorApplication.WindowTitle(), 1920, 1080);
     }
 
     // Packages configure the graphics device only if they load before it opens.

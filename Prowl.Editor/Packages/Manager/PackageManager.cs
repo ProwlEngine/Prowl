@@ -11,13 +11,17 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.Projects;
 
 namespace Prowl.Editor.Packages;
 
 public enum RestoreOnOpenMode { Automatic, Manual }
 
-public readonly record struct PackageChanges(bool Reloaded, bool CompileInputs);
+/// <param name="Reloaded">Whether the package list was read again.</param>
+/// <param name="CompileInputs">Whether what the scripts compile against has changed.</param>
+/// <param name="InputsInUse">Whether that couldn't be told, as a file was in use.</param>
+public readonly record struct PackageChanges(bool Reloaded, bool CompileInputs, bool InputsInUse = false);
 
 public sealed record NewPackageOptions(string Name, string DisplayName, string Description = "", string Author = "", bool WithAssemblies = true, string Version = "1.0.0");
 
@@ -345,16 +349,15 @@ public sealed class PackageManager : IDisposable
         ScanModified(cancel);
         int settled;
         lock (_checkLock) settled = _settled;
-        bool compile = false;
-        if (CompileStamp() is { } inputs)
-            lock (_checkLock)
-            {
-                // Settled while this was reading: that newer stamp stands.
-                if (settled != _settled) return new(reloaded, false);
-                compile = _compileStamp != null && inputs != _compileStamp;
-                _compileStamp = inputs;
-            }
-        return new(reloaded, compile);
+        if (CompileStamp() is not { } inputs) return new(reloaded, false, InputsInUse: true);
+        lock (_checkLock)
+        {
+            // Settled while this was reading: that newer stamp stands.
+            if (settled != _settled) return new(reloaded, false);
+            bool compile = _compileStamp != null && inputs != _compileStamp;
+            _compileStamp = inputs;
+            return new(reloaded, compile);
+        }
     }
 
     // Null when a folder moved aside mid-look, as every install does, to be looked at again on the next check.
@@ -534,6 +537,14 @@ public sealed class PackageManager : IDisposable
 
     public bool IsBusy => ActiveOperation != null;
 
+    /// <summary>How many operations have been queued since the project was opened, finished or not.</summary>
+    internal int QueuedOperations
+    {
+        get { lock (_operations) return _queued; }
+    }
+
+    private int _queued;
+
     public PackageOperation? OperationFor(string name)
     {
         lock (_operations) return _operations.LastOrDefault(o => !o.IsDone && o.IsFor(name));
@@ -552,6 +563,7 @@ public sealed class PackageManager : IDisposable
         lock (_operations)
         {
             _operations.Add(operation);
+            _queued++;
             int finished = _operations.Count(o => o.IsDone);
             for (int i = 0; i < _operations.Count && finished > KeptOperations; i++)
             {
@@ -562,6 +574,7 @@ public sealed class PackageManager : IDisposable
         }
 
         operation.Report("Waiting for the previous operation...");
+        BackgroundTasks.Add(operation);
         lock (_queueLock)
         {
             Task previous = _tail;

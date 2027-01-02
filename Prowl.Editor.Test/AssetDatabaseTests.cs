@@ -3,6 +3,7 @@
 
 
 using Prowl.Echo;
+using Prowl.Editor.Core.Tasks;
 using Prowl.Editor.Importers;
 using Prowl.Editor.Navigation;
 using Prowl.Editor.Thumbnails;
@@ -1514,6 +1515,9 @@ public class AssetDatabaseTests : EditorTestHarness
             NavMeshBakeService bake = Navigation.NavMeshBakeService.Instance;
             Assert.True(bake.Start(surface));
             Assert.Same(surface, bake.TargetSurface);
+            var tasks = new List<IBackgroundTask>();
+            BackgroundTasks.CopyTo(tasks);
+            IBackgroundTask shown = Assert.Single(tasks, t => t.Icon == Theming.EditorIcons.Map);
 
             var timeout = System.Diagnostics.Stopwatch.StartNew();
             while (bake.IsBaking && timeout.Elapsed < TimeSpan.FromSeconds(60))
@@ -1523,6 +1527,7 @@ public class AssetDatabaseTests : EditorTestHarness
             }
 
             Assert.Equal("Done", bake.Status);
+            Assert.True(shown.IsDone);
             Assert.NotNull(surface.NavMeshData);
             Assert.NotEqual(Guid.Empty, surface.NavMeshData!.AssetID);
             Assert.StartsWith("Scene_navmesh/", Navigation.NavMeshBakeService.BakePath(surface));
@@ -1530,6 +1535,34 @@ public class AssetDatabaseTests : EditorTestHarness
         }
         finally
         {
+            scene.Dispose();
+        }
+    }
+
+    /// <summary>Checks that a bake ends when its module shuts down, as on a script reload, so that another can start.</summary>
+    [Fact]
+    public void NavMeshBakeIsCancelledWhenItsModuleShutsDown()
+    {
+        var scene = new Scene(SceneMode.Edit);
+        NavMeshBakeService bake = Navigation.NavMeshBakeService.Instance;
+        try
+        {
+            var go = new GameObject("Surface");
+            scene.Add(go);
+            NavMeshSurface surface = go.AddComponent<NavMeshSurface>();
+            Assert.True(bake.Start(surface));
+            var tasks = new List<IBackgroundTask>();
+            BackgroundTasks.CopyTo(tasks);
+            IBackgroundTask shown = Assert.Single(tasks, t => t.Icon == Theming.EditorIcons.Map);
+
+            new NavMeshBakeModule().Shutdown();
+            Assert.False(bake.IsBaking);
+            Assert.True(shown.IsDone);
+            Assert.True(bake.Start(surface));
+        }
+        finally
+        {
+            bake.Cancel();
             scene.Dispose();
         }
     }

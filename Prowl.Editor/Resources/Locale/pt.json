@@ -393,7 +393,6 @@
   "launcher.create_project": "Criar projeto",
   "launcher.tpl_blank_name": "Vazio",
   "launcher.tpl_blank_desc": "Comecar do zero",
-  "editor.no_project": "Sem projeto",
   "editor.status_ready": "Pronto",
   "editor.dir_desktop": "Area de Trabalho",
   "editor.dir_documents": "Documentos",
@@ -710,7 +709,6 @@
   "header.theme_settings": "Configuracoes de tema",
 
   "editor.untitled_scene": "Sem titulo",
-  "editor.stat_selected": "Itens selecionados",
   "editor.stat_memory": "Memoria gerenciada",
   "editor.git_not_installed": "Git nao instalado",
   "editor.git_not_installed_tip": "Git nao encontrado no PATH",
