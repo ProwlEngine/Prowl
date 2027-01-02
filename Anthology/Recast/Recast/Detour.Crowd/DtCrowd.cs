@@ -1245,8 +1245,12 @@ public class DtCrowd
                 }
 
                 // Calculate speed scale, which tells the agent to slowdown at the end of the path.
-                float slowDownRadius = ag.option.radius * 2; // TODO: make less hacky.
-                float speedScale = ag.GetDistanceToGoal(slowDownRadius) / slowDownRadius;
+                float speedScale = 1f;
+                if ((ag.option.updateFlags & DtCrowdAgentUpdateFlags.DT_CROWD_KEEP_SPEED) == 0)
+                {
+                    float slowDownRadius = ag.option.radius * 2; // TODO: make less hacky.
+                    speedScale = ag.GetDistanceToGoal(slowDownRadius) / slowDownRadius;
+                }
 
                 ag.desiredSpeed = ag.option.maxSpeed;
                 dvel = dvel * (ag.desiredSpeed * speedScale);
