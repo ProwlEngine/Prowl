@@ -407,6 +407,22 @@ public class PixelMeaningTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Load_Stream_ReadsFromTheCurrentPositionToTheEnd(bool exposesItsBuffer)
+    {
+        byte[] file = [9, 9, 9, 9, .. MakePng()];
+        using MemoryStream stream = new(file, 0, file.Length, writable: false, publiclyVisible: exposesItsBuffer);
+        stream.Position = 4;
+
+        using Image image = Image.Load(stream);
+
+        Assert.Equal(ImageFormat.Png, image.Format);
+        Assert.Equal(stream.Length, stream.Position);
+        Assert.False(Image.TryLoad(stream, null, out _, out _));
+    }
+
+    [Theory]
     [InlineData(PixelFormat.Rgb8)]
     [InlineData(PixelFormat.L8)]
     public void Save_Png_StraightensPremultipliedColourBeforeDroppingAlpha(PixelFormat target)

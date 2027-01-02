@@ -187,7 +187,7 @@ public sealed partial class Image : IDisposable
     }
 
     /// <summary>Decodes an image from a stream, reading it to the end.</summary>
-    /// <param name="stream">The stream to read.</param>
+    /// <param name="stream">Where to read from, starting at its current position.</param>
     /// <param name="options">Limits and conversions to apply, or null for the defaults.</param>
     /// <exception cref="ApertureException"><paramref name="stream"/> could not be read or decoded.</exception>
     public static Image Load(Stream stream, DecodeOptions? options = null)
@@ -241,7 +241,7 @@ public sealed partial class Image : IDisposable
     }
 
     /// <summary>Decodes an image from a stream, reporting failure instead of throwing.</summary>
-    /// <param name="stream">The stream to read.</param>
+    /// <param name="stream">Where to read from, starting at its current position.</param>
     /// <param name="options">Limits and conversions to apply, or null for the defaults.</param>
     /// <param name="image">The decoded image, which the caller disposes, or null on failure.</param>
     /// <param name="error">Why it failed, or <see cref="ApertureError.None"/>.</param>
@@ -253,8 +253,12 @@ public sealed partial class Image : IDisposable
         byte[] data;
         try
         {
-            if (stream is MemoryStream seekable && seekable.TryGetBuffer(out ArraySegment<byte> segment))
-                return TryLoad(segment.AsSpan(), options, out image, out error);
+            if (stream is MemoryStream memory && memory.TryGetBuffer(out ArraySegment<byte> segment))
+            {
+                int start = (int)Math.Min(memory.Position, memory.Length);
+                memory.Seek(0, SeekOrigin.End);
+                return TryLoad(segment.AsSpan(start), options, out image, out error);
+            }
 
             using MemoryStream buffer = new();
             stream.CopyTo(buffer);
