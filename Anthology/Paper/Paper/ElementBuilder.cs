@@ -459,10 +459,10 @@ public class StateDrivenStyle : StyleSetterBase<StateDrivenStyle>
         return this;
     }
 
-    /// <summary> Conditionally applies the named style templates to the element when condition is true. </summary>
+    /// <summary> Conditionally applies the named style templates to the element when condition is true and the state is active. </summary>
     public StateDrivenStyle StyleIf(bool condition, params string[] names)
     {
-        if (condition)
+        if (_isActive && condition)
         {
             foreach (string styleName in names)
                 _owner._paper.ApplyStyleWithStates(Handle, styleName);
