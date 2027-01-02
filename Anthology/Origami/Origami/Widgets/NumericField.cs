@@ -324,7 +324,8 @@ public sealed class NumericFieldBuilder<T> where T : struct, INumber<T>
     private void Increment(int dir)
     {
         T s = _step ?? T.One;
-        T nv = _value + s * T.CreateChecked(dir);
+        T nv = dir > 0 ? _value + s : _value - s;
+        if (dir > 0 ? nv < _value : nv > _value) nv = _value;
         if (_min is T mn && nv < mn) nv = mn;
         if (_max is T mx && nv > mx) nv = mx;
         _setter(nv);
