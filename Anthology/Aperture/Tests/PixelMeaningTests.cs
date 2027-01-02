@@ -406,6 +406,22 @@ public class PixelMeaningTests
         Assert.Equal(pixels, image.Pixels.ToArray());
     }
 
+    [Theory]
+    [InlineData(PixelFormat.Rgb8)]
+    [InlineData(PixelFormat.L8)]
+    public void Save_Png_StraightensPremultipliedColourBeforeDroppingAlpha(PixelFormat target)
+    {
+        byte[] pixels = [64, 64, 64, 128];
+        using Image image = Image.FromPixels(pixels, 1, 1, PixelFormat.Rgba8, colorSpace: ColorSpace.LinearSrgb,
+                                            alpha: AlphaMode.Premultiplied);
+
+        using Image reloaded = Image.Load(image.Encode(new EncodeOptions { Format = ImageFormat.Png, TargetPixelFormat = target }));
+
+        // Half in linear light, which is 188 in sRGB.
+        Assert.InRange(reloaded.Pixels[0], 187, 189);
+        Assert.Equal(pixels, image.Pixels.ToArray());
+    }
+
 #pragma warning disable CS0618 // The obsolete option is what is under test.
     [Theory]
     [InlineData(RowOrder.TopFirst, false, false)]

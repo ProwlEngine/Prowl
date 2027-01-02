@@ -37,4 +37,14 @@ public sealed class GifDecoderTests
         Assert.True(image.IsAnimated);
         Assert.Throws<NotSupportedException>(() => ImageProcessor.Run(image, new OutputSpecification()));
     }
+
+    [Fact]
+    public void Load_ConvertsColourToGreyscale()
+    {
+        byte[] file = [.. s_animated];
+        new byte[] { 10, 200, 90, 10, 200, 90 }.CopyTo(file, 13); // the palette
+        using Image image = Image.Load(file, new DecodeOptions { TargetPixelFormat = PixelFormat.La8 });
+
+        Assert.Equal([152, 255], image.Pixels.ToArray());
+    }
 }

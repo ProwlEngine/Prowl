@@ -9,14 +9,17 @@ namespace Prowl.Aperture.Tests;
 public sealed class TextureDataTests
 {
     private const uint CubeMapWithAllFaces = 0xFE00;
+    private const uint ExtendedCubeMap = 0x4;
 
     [Theory]
-    [InlineData(6, 0, 6, false)]
-    [InlineData(1, CubeMapWithAllFaces, 6, true)]
-    [InlineData(2, CubeMapWithAllFaces, 12, true)]
-    public void IsCubeMap_ComesFromTheHeaderRatherThanTheSliceCount(int arraySize, uint caps2, int slices, bool expected)
+    [InlineData(6, 0, 0, 6, false)]
+    [InlineData(1, CubeMapWithAllFaces, 0, 6, true)]
+    [InlineData(2, CubeMapWithAllFaces, 0, 12, true)]
+    [InlineData(2, 0, ExtendedCubeMap, 12, true)]
+    [InlineData(2, CubeMapWithAllFaces, ExtendedCubeMap, 12, true)]
+    public void IsCubeMap_ComesFromTheHeaderRatherThanTheSliceCount(int arraySize, uint caps2, uint miscFlags, int slices, bool expected)
     {
-        Assert.True(TextureData.TryLoad(MakeDds(arraySize, caps2, slices), out TextureData? texture, out _));
+        Assert.True(TextureData.TryLoad(MakeDds(arraySize, caps2, miscFlags, slices), out TextureData? texture, out _));
 
         Assert.Equal(slices, texture.SliceCount);
         Assert.Equal(expected, texture.IsCubeMap);
@@ -34,7 +37,7 @@ public sealed class TextureDataTests
     }
 
     /// <summary>A 4x4 RGBA8 texture with the extended header.</summary>
-    private static byte[] MakeDds(int arraySize, uint caps2, int slices)
+    private static byte[] MakeDds(int arraySize, uint caps2, uint miscFlags, int slices)
     {
         byte[] dds = new byte[148 + (slices * 4 * 4 * 4)];
         "DDS "u8.CopyTo(dds);
@@ -50,6 +53,7 @@ public sealed class TextureDataTests
         Write(112, caps2);
         Write(128, (uint)TextureFormat.R8G8B8A8Unorm);
         Write(132, 3);              // 2D
+        Write(136, miscFlags);
         Write(140, (uint)arraySize);
         return dds;
 

@@ -10,7 +10,7 @@ namespace Prowl.Aperture.Decoders;
 /// <see cref="ParseHeader"/>; pixel decoding is opt in through <see cref="CanDecodePixels"/> so a
 /// decoder can ship identification support before its codec is written.
 /// </summary>
-[Obsolete("Use ImageDecoderRegistry.Get to reach a built in decoder.")]
+[Obsolete("Implement IImageDecoder instead.")]
 public abstract class DecoderBase : IImageDecoder
 {
     /// <inheritdoc />

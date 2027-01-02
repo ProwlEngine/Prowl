@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 
 using Prowl.Aperture;
 
@@ -49,21 +50,30 @@ public static class TerrainHeightmapFile
         ImageInfo info = Image.Identify(path);
         bool isFloat = info.IsHdr || info.PreferredPixelFormat.IsFloatingPoint();
 
-        // Colour is loaded as colour, since loading it as greyscale would give its luminance rather than its first channel.
-        bool isColour = info.PreferredPixelFormat.ChannelCount() >= 3;
-        Prowl.Aperture.PixelFormat format = isFloat
-            ? isColour ? Prowl.Aperture.PixelFormat.RgbF32 : Prowl.Aperture.PixelFormat.LF32
-            : isColour ? Prowl.Aperture.PixelFormat.Rgb16 : Prowl.Aperture.PixelFormat.L16;
-        int step = format.ChannelCount();
-        using Image image = Image.Load(path, new DecodeOptions { TargetPixelFormat = format });
+        // Loaded in the file's own layout, since asking for greyscale would give the luminance of colour.
+        using Image image = Image.Load(path);
         ImageFrame frame = image.RootFrame;
         if (isFloat)
         {
-            float[] values = frame.AsSpan<float>().ToArray();
-            return Map(frame.Width, frame.Height, options, i => values[i * step]);
+            float[] values = FirstChannel<float>(frame, Prowl.Aperture.PixelFormat.RgbaF32);
+            return Map(frame.Width, frame.Height, options, i => values[i]);
         }
-        ushort[] samples = frame.AsSpan<ushort>().ToArray();
-        return Map(frame.Width, frame.Height, options, i => samples[i * step] / 65535.0);
+        ushort[] samples = FirstChannel<ushort>(frame, Prowl.Aperture.PixelFormat.Rgba16);
+        return Map(frame.Width, frame.Height, options, i => samples[i] / 65535.0);
+    }
+
+    /// <summary>The first channel of every pixel, as the channel type of <paramref name="rgba"/>, a four channel layout.</summary>
+    private static T[] FirstChannel<T>(ImageFrame frame, Prowl.Aperture.PixelFormat rgba) where T : unmanaged
+    {
+        T[] values = new T[frame.Width * frame.Height];
+        T[] row = new T[frame.Width * 4];
+        for (int y = 0; y < frame.Height; y++)
+        {
+            PixelConverter.ConvertRow(frame.GetRow(y), frame.PixelFormat, MemoryMarshal.AsBytes(row.AsSpan()), rgba, frame.Width);
+            for (int x = 0; x < frame.Width; x++)
+                values[y * frame.Width + x] = row[x * 4];
+        }
+        return values;
     }
 
     /// <summary>Loads tiles laid out [row along z, column along x] and joins them, see <see cref="TerrainHeightmap.Join"/>.</summary>

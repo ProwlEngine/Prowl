@@ -92,8 +92,8 @@ public sealed partial class Image : IDisposable
     /// </summary>
     /// <param name="data">
     /// At least the first <see cref="FormatDetector.MaxSignatureLength"/> bytes, or the whole file if it is shorter.
-    /// Pass the whole file to also recognise TGA, and camera raw formats that otherwise come back as
-    /// <see cref="ImageFormat.Tiff"/>.
+    /// Pass the whole file to also recognise TGA files that have a footer, and camera raw formats that otherwise
+    /// come back as <see cref="ImageFormat.Tiff"/>.
     /// </param>
     /// <returns>The container, or <see cref="ImageFormat.Unknown"/> when it is not recognised.</returns>
     public static ImageFormat DetectFormat(ReadOnlySpan<byte> data) => FormatDetector.Detect(data);

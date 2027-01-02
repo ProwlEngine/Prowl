@@ -3,6 +3,7 @@
 
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -64,8 +65,8 @@ public static class PixelConverter
     /// Converts one row between layouts and colour spaces. Where both colour spaces are known and
     /// differ, the colour channels go through the sRGB curve on the way, decoding it into
     /// <see cref="ColorSpace.LinearSrgb"/> or encoding it into <see cref="ColorSpace.Srgb"/>.
-    /// Alpha is never curved, and luminance is taken in linear light. Where either side is <see cref="ColorSpace.Unspecified"/>, or both
-    /// are the same, the values are carried across as
+    /// Alpha is never curved, and luminance is taken of the linear values. Where either side is
+    /// <see cref="ColorSpace.Unspecified"/>, or both are the same, the values are carried across as
     /// <see cref="ConvertRow(ReadOnlySpan{byte}, PixelFormat, Span{byte}, PixelFormat, int)"/> does.
     /// </summary>
     /// <param name="source">The source pixels, at least <paramref name="width"/> of them.</param>
@@ -118,6 +119,29 @@ public static class PixelConverter
     private static bool NarrowsToGrey(PixelFormat source, PixelFormat destination) =>
         source.ChannelCount() >= 3 && destination.ChannelCount() is 1 or 2;
 
+    /// <summary>Converts a row of integer colour to luminance of the same depth.</summary>
+    private static void IntegerToGrey<T>(ReadOnlySpan<T> source, int sourceChannels,
+                                         Span<T> destination, int destinationChannels, int width)
+        where T : unmanaged, IBinaryInteger<T>, IMinMaxValue<T>
+    {
+        // The Rec. 709 weights in 16 bit fixed point. They add up to exactly 65536, so grey comes out as it went in.
+        const uint Red = 13933, Green = 46871, Blue = 4732;
+
+        for (int x = 0; x < width; x++)
+        {
+            int from = x * sourceChannels;
+            int to = x * destinationChannels;
+
+            uint sum = (Red * uint.CreateTruncating(source[from])) +
+                       (Green * uint.CreateTruncating(source[from + 1])) +
+                       (Blue * uint.CreateTruncating(source[from + 2]));
+            destination[to] = T.CreateTruncating((sum + 32768) >> 16);
+
+            if (destinationChannels == 2)
+                destination[to + 1] = sourceChannels == 4 ? source[from + 3] : T.MaxValue;
+        }
+    }
+
     /// <summary>
     /// Converts a row of colour to its luminance, decoding the sRGB curve before taking it or encoding the curve after
     /// where asked.
@@ -130,6 +154,22 @@ public static class PixelConverter
         int destinationChannels = destinationFormat.ChannelCount();
         bool sourceHasAlpha = sourceFormat.HasAlpha();
         bool destinationHasAlpha = destinationFormat.HasAlpha();
+
+        if (!decode && !encode && !sourceFormat.IsFloatingPoint() && !destinationFormat.IsFloatingPoint() &&
+            sourceFormat.BytesPerChannel() == destinationFormat.BytesPerChannel())
+        {
+            if (sourceFormat.BytesPerChannel() == 1)
+            {
+                IntegerToGrey(source, sourceChannels, destination, destinationChannels, width);
+            }
+            else
+            {
+                IntegerToGrey(MemoryMarshal.Cast<byte, ushort>(source), sourceChannels,
+                              MemoryMarshal.Cast<byte, ushort>(destination), destinationChannels, width);
+            }
+
+            return;
+        }
 
         for (int x = 0; x < width; x++)
         {

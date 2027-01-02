@@ -40,6 +40,24 @@ public class WebpDecoderTests
         Assert.Equal(2, image.Frames.Count);
     }
 
+    [Theory]
+    [InlineData(PixelFormat.L8)]
+    [InlineData(PixelFormat.La8)]
+    [InlineData(PixelFormat.Rgb16)]
+    [InlineData(PixelFormat.RgbF32)]
+    public void Load_ConvertsToTheTargetLayout(PixelFormat format)
+    {
+        byte[] file = Chunk("RIFF"u8, [.. "WEBP"u8, .. Chunk("VP8L"u8, FlatPicture([10, 200, 90]))]);
+        using Image image = Image.Load(file, new DecodeOptions { TargetPixelFormat = format });
+
+        byte[] expected = new byte[Size * format.BytesPerPixel()];
+        byte[] colours = [.. Enumerable.Repeat(new byte[] { 10, 200, 90, 255 }, Size).SelectMany(colour => colour)];
+        PixelConverter.ConvertRow(colours, PixelFormat.Rgba8, expected, format, Size);
+
+        Assert.Equal(format, image.PixelFormat);
+        Assert.Equal(expected, image.RootFrame.GetRow(0).ToArray());
+    }
+
     private static void AssertFlat(ImageFrame frame, byte[] colour)
     {
         Assert.Equal(PixelFormat.Rgb8, frame.PixelFormat);

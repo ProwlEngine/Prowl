@@ -208,16 +208,38 @@ public sealed partial class Image
             ? ColorSpace.Srgb
             : frame.ColorSpace;
 
+        // Without its alpha, premultiplied colour would be left too dark.
+        bool straighten = frame.Alpha == AlphaMode.Premultiplied && frame.PixelFormat.HasAlpha() && !target.HasAlpha();
+        int rowBytes = frame.Width * frame.PixelFormat.BytesPerPixel();
+        byte[]? straight = straighten ? BufferPool.Bytes.Rent(rowBytes) : null;
+        float[]? scratch = straighten ? BufferPool.Floats.Rent(frame.Width * 4) : null;
+
         for (int y = 0; y < frame.Height; y++)
         {
-            PixelConverter.ConvertRow(frame.GetRow(y), frame.PixelFormat, frame.ColorSpace,
+            ReadOnlySpan<byte> row = frame.GetRow(y);
+            if (straight is not null)
+            {
+                Span<byte> copy = straight.AsSpan(0, rowBytes);
+                row[..rowBytes].CopyTo(copy);
+                AlphaConverter.ConvertRow(copy, frame.PixelFormat, frame.ColorSpace, frame.Width, premultiply: false, scratch);
+                row = copy;
+            }
+
+            PixelConverter.ConvertRow(row, frame.PixelFormat, frame.ColorSpace,
                                       buffer.AsSpan(y * stride, stride), target, targetSpace, frame.Width);
         }
+
+        if (straight is not null)
+            BufferPool.Bytes.Return(straight);
+        if (scratch is not null)
+            BufferPool.Floats.Return(scratch);
+
+        AlphaMode alpha = straighten ? AlphaMode.Straight : frame.Alpha;
 
         ImageFrame result = new(buffer, stride * frame.Height, frame.Width, frame.Height, stride, target, true)
         {
             ColorSpace = targetSpace,
-            Alpha = frame.Alpha,
+            Alpha = alpha,
             RowOrder = frame.RowOrder,
         };
 
@@ -228,7 +250,7 @@ public sealed partial class Image
             Height = frame.Height,
             PixelFormat = target,
             ColorSpace = targetSpace,
-            Alpha = frame.Alpha,
+            Alpha = alpha,
             RowOrder = frame.RowOrder,
             Frames = [result],
             Info = new ImageInfo

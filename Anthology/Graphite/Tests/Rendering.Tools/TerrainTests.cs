@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
+using Prowl.Aperture;
 using Prowl.Vector;
 
 using Xunit;
@@ -11,6 +12,31 @@ namespace Prowl.Graphite.Rendering.Tools.Tests;
 /// <summary>Terrain packages built from small height maps, and the height, triangle and ray queries over them.</summary>
 public sealed class TerrainTests
 {
+    /// <summary>A colour heightmap's heights are its first channel, not its brightness.</summary>
+    [Theory]
+    [InlineData(Aperture.PixelFormat.Rgb8)]
+    [InlineData(Aperture.PixelFormat.Rgba16)]
+    public void HeightmapFile_TakesTheFirstChannelOfColour(Aperture.PixelFormat format)
+    {
+        byte[] colour = [10, 200, 90, 255, 250, 0, 30, 255, 0, 255, 255, 255, 77, 77, 77, 255];
+        byte[] pixels = new byte[4 * format.BytesPerPixel()];
+        PixelConverter.ConvertRow(colour, Aperture.PixelFormat.Rgba8, pixels, format, 4);
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".png");
+        try
+        {
+            using (Image image = Image.FromPixels(pixels, 2, 2, format))
+                image.Save(path);
+
+            TerrainHeightmap map = TerrainHeightmapFile.Load(path);
+
+            Assert.Equal([10 * 257, 250 * 257, 0, 77 * 257], map.Samples);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     private static TerrainData Build(int width, int height, Func<int, int, double> metres, TerrainImportSettings settings, Func<int, int, bool>? hole = null)
     {
         ushort[] samples = new ushort[width * height];

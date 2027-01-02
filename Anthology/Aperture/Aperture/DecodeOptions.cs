@@ -17,7 +17,7 @@ public sealed class DecodeOptions
     /// <summary>
     /// Convert the decoded pixels to this layout. <see cref="PixelFormat.Unknown"/>, the default, keeps whatever the
     /// decoder produces naturally, reported by <see cref="ImageInfo.PreferredPixelFormat"/>. Converting colour
-    /// to a greyscale layout stores its luminance.
+    /// to a greyscale layout stores the luminance of the values as the file holds them, which are usually sRGB.
     /// </summary>
     public PixelFormat TargetPixelFormat { get; set; }
 

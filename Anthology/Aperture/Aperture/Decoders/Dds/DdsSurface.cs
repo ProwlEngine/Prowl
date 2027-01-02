@@ -67,6 +67,9 @@ internal struct DdsSurface
     private const uint CubeMap = 0x200;
     private const uint CubeFaces = 0xFC00;
 
+    /// <summary>The extended header's own way to say that the texture is a cube map.</summary>
+    private const uint ExtendedCubeMap = 0x4;
+
     public int Width;
     public int Height;
     public int DataOffset;
@@ -374,6 +377,7 @@ internal struct DdsSurface
             }
 
             uint dxgi = BinaryPrimitives.ReadUInt32LittleEndian(data[surface.DataOffset..]);
+            uint miscFlags = BinaryPrimitives.ReadUInt32LittleEndian(data[(surface.DataOffset + 8)..]);
             uint arraySize = BinaryPrimitives.ReadUInt32LittleEndian(data[(surface.DataOffset + 12)..]);
             surface.AlphaModeField = BinaryPrimitives.ReadUInt32LittleEndian(data[(surface.DataOffset + 16)..]) & 7;
 
@@ -381,6 +385,13 @@ internal struct DdsSurface
             {
                 error = ApertureError.InvalidHeader;
                 return false;
+            }
+
+            // The array counts cubes rather than faces, whichever of the headers names the cube map.
+            if ((miscFlags & ExtendedCubeMap) != 0)
+            {
+                surface.IsCubeMap = true;
+                surface.Slices = 6;
             }
 
             surface.DataOffset += 20;
