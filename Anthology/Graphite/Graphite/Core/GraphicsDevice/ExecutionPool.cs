@@ -68,10 +68,15 @@ internal sealed class ExecutionPool<TDesc, TResource>(
 
     private void ReclaimCompleted()
     {
+        if (_rented.Count == 0)
+            return;
+
+        _device.IsExecutionIdComplete(_lastRentingExecutionId);
+        ulong completed = _device.LastCompletedExecutionId;
         for (int i = _rented.Count - 1; i >= 0; i--)
         {
             Entry entry = _rented[i];
-            if (!_device.IsExecutionIdComplete(entry.LastRentedExecutionId))
+            if (entry.LastRentedExecutionId > completed)
                 continue;
 
             _rented.RemoveAt(i);
