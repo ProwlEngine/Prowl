@@ -49,8 +49,8 @@ public class DockNode
         if (Tabs == null || index < 0 || index >= Tabs.Count) return null;
         DockPanel panel = Tabs[index];
         Tabs.RemoveAt(index);
-        if (ActiveTabIndex >= Tabs.Count)
-            ActiveTabIndex = Math.Max(0, Tabs.Count - 1);
+        if (index < ActiveTabIndex || ActiveTabIndex >= Tabs.Count)
+            ActiveTabIndex = Math.Max(0, ActiveTabIndex - 1);
         return panel;
     }
 
