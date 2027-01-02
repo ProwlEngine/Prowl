@@ -225,7 +225,8 @@ public static class CliServer
         CliLockFile? existing = ReadLockFile(server.LockPath);
         if (existing?.Token == server.Token) return;
 
-        if (existing != null && existing.ProcessId != Environment.ProcessId && IsProcessAlive(existing.ProcessId))
+        if (existing != null && existing.ProcessId != Environment.ProcessId
+            && CliProtocol.IsLockWriterAlive(existing.ProcessId, File.GetLastWriteTimeUtc(server.LockPath)))
         {
             if (!server.WarnedAboutOtherEditor)
                 Debug.LogWarning($"[CLI] Another editor (process {existing.ProcessId}) already serves this project, so the prowl CLI talks to that one.");
@@ -266,13 +267,6 @@ public static class CliServer
     {
         try { return File.Exists(path) ? JsonSerializer.Deserialize<CliLockFile>(File.ReadAllText(path), CliProtocol.Json) : null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
-    }
-
-    private static bool IsProcessAlive(int pid)
-    {
-        if (!Process.TryGetProcessById(pid, out Process? process))
-            return false;
-        return !process.HasExited;
     }
 
     private static async Task AcceptLoopAsync(Server server)

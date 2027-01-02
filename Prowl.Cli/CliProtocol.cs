@@ -1,7 +1,10 @@
 // This file is part of the Prowl Game Engine
 // Licensed under the MIT License. See the LICENSE file in the project root for details.
 
+using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -28,6 +31,19 @@ public static class CliProtocol
     };
 
     public static readonly JsonSerializerOptions Indented = new(Json) { WriteIndented = true };
+
+    /// <summary> Whether the editor that wrote a lock file is still running. </summary>
+    public static bool IsLockWriterAlive(int processId, DateTime writtenUtc)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            // A process started after the lock file was written cannot have written it, which catches a reused process id.
+            return process.StartTime.ToUniversalTime() <= writtenUtc.AddSeconds(5) && !process.HasExited;
+        }
+        catch (Win32Exception) { return true; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; }
+    }
 }
 
 /// <summary> Written to the project's Library folder by a running editor so the CLI can find and authenticate with it. </summary>
