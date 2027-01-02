@@ -76,7 +76,7 @@ public sealed class AudioMixerGroup : Asset
     [SerializeIgnore]
     private int _builtForDevice = -1;
 
-    [SerializeIgnore]
+    [SerializeIgnore, NotContent]
     private int _nodeGeneration;
 
     [SerializeIgnore]
