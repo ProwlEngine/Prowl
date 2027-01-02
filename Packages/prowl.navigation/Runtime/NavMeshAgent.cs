@@ -501,16 +501,19 @@ public class NavMeshAgent : Component
     }
 
     /// <summary>Request a path to <paramref name="target"/>. Returns false when the agent is
-    /// not on a navmesh or the target cannot be mapped onto it. A stopped agent
+    /// not on a navmesh or the target cannot be mapped onto it. An agent already following a path
+    /// then keeps it and its destination, any other remembers the target. A stopped agent
     /// (<see cref="IsStopped"/>) plans the route but stays halted until resumed: IsStopped is a
     /// pause flag that survives new destinations.</summary>
     public bool SetDestination(Float3 target)
     {
+        bool requested = RequestPathTo(target);
+        if (!requested && (HasPath || PathPending)) return false;
+
         _destination = target;
         _hasDestination = true;
         _arrived = false;
-        if (_agent == null) return false; // remembered; requested on registration
-        return RequestPathTo(target);
+        return requested;
     }
 
     private bool RequestPathTo(Float3 target)
